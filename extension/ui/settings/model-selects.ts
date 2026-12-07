@@ -37,33 +37,26 @@ import type { ProviderRowItem } from "../provider-row.js";
 import type { SettingsElements } from "./elements.js";
 import {
   buildSingleSettingPatch,
+  createOptimisticSettingChannel,
   type KnownSettingsPatch,
-  type ScalarFieldPersist
-} from "./scalar-bindings.js";
+  type OptimisticSettingChannel,
+  type SaveSettingPatchFn
+} from "./scalar-engine.js";
 
-interface ModelSelectRuntimeState {
-  seq: number;
-  committedSeq: number;
-  committedProviderId: string;
-  committedModel: string;
-  hasCommitted: boolean;
+interface ModelSelection {
+  readonly providerId: string;
+  readonly model: string;
 }
 
-const modelSelectStateByEl = new WeakMap<HTMLElement, ModelSelectRuntimeState>();
+const modelSelectChannelByEl = new WeakMap<HTMLElement, OptimisticSettingChannel<ModelSelection>>();
 
-function getModelSelectState(el: HTMLElement): ModelSelectRuntimeState {
-  let entry = modelSelectStateByEl.get(el);
-  if (!entry) {
-    entry = {
-      seq: 0,
-      committedSeq: 0,
-      committedProviderId: "",
-      committedModel: "",
-      hasCommitted: false
-    };
-    modelSelectStateByEl.set(el, entry);
+function getModelSelectChannel(el: HTMLElement): OptimisticSettingChannel<ModelSelection> {
+  let channel = modelSelectChannelByEl.get(el);
+  if (!channel) {
+    channel = createOptimisticSettingChannel<ModelSelection>();
+    modelSelectChannelByEl.set(el, channel);
   }
-  return entry;
+  return channel;
 }
 
 function syncModelSelectCommitted(
@@ -72,12 +65,10 @@ function syncModelSelectCommitted(
   model: unknown
 ): void {
   if (!el) return;
-  const entry = getModelSelectState(el);
-  entry.seq += 1;
-  entry.committedSeq = entry.seq;
-  entry.committedProviderId = String(providerId || "").trim();
-  entry.committedModel = String(model || "").trim();
-  entry.hasCommitted = true;
+  getModelSelectChannel(el).hydrate({
+    providerId: String(providerId || "").trim(),
+    model: String(model || "").trim()
+  });
 }
 
 interface ProviderModelSelectGroup {
@@ -88,12 +79,7 @@ interface ProviderModelSelectGroup {
 }
 
 export interface ModelSelectBindDeps {
-  savePatch: (
-    elements: SettingsElements,
-    patch: KnownSettingsPatch,
-    persist?: ScalarFieldPersist,
-    options?: { isCurrent?: () => boolean }
-  ) => Promise<boolean>;
+  savePatch: SaveSettingPatchFn;
   loadAiProviders: () => Promise<ProviderRowItem[]>;
   syncSummaries: (elements: SettingsElements) => void;
   setStatus?: (elements: SettingsElements, text: string, isError?: boolean) => void;
@@ -388,37 +374,25 @@ export function renderAiModelSelects({
   syncSummaries?.(elements);
 }
 
-function commitModelSelection(options: {
-  guardEl: HTMLElement;
-  reqId: number;
-  providerId: string;
-  model: string;
-  patch: KnownSettingsPatch;
-  prev: KnownSettingsPatch;
-  elements: SettingsElements;
-  deps: ModelSelectBindDeps;
-  rollback: (isCurrent: () => boolean) => void;
-}): void {
-  const guardState = getModelSelectState(options.guardEl);
-  const isCurrent = (): boolean => guardState.seq === options.reqId;
-  state.patchSettings(options.patch);
-  options.deps.syncSummaries(options.elements);
-  void options.deps
-    .savePatch(options.elements, options.patch, undefined, { isCurrent })
-    .then((saved) => {
-      if (saved) {
-        if (options.reqId >= guardState.committedSeq) {
-          guardState.committedSeq = options.reqId;
-          guardState.committedProviderId = options.providerId;
-          guardState.committedModel = options.model;
-          guardState.hasCommitted = true;
-        }
-        return;
-      }
-      if (!isCurrent()) return;
-      state.patchSettings(options.prev);
-      options.rollback(isCurrent);
-    });
+function readModelSelectionBaseline(
+  providerKey: "defaultModel" | "subtitleTranslateProviderId",
+  modelKey: "defaultAiModel" | "subtitleTranslateModel"
+): ModelSelection {
+  return {
+    providerId: String(state.settings?.[providerKey] || "").trim(),
+    model: String(state.settings?.[modelKey] || "").trim()
+  };
+}
+
+function buildModelSelectionPatch(
+  providerKey: "defaultModel" | "subtitleTranslateProviderId",
+  modelKey: "defaultAiModel" | "subtitleTranslateModel",
+  selection: ModelSelection
+): KnownSettingsPatch {
+  return {
+    ...buildSingleSettingPatch(providerKey, selection.providerId),
+    ...buildSingleSettingPatch(modelKey, selection.model)
+  };
 }
 
 function bindProviderModelSelect(
@@ -430,40 +404,31 @@ function bindProviderModelSelect(
   onRollback?: (providers: ProviderRowItem[], prevProviderId: string, prevModel: string) => void
 ): void {
   if (!selectEl) return;
-  const guardState = getModelSelectState(selectEl);
+  const channel = getModelSelectChannel(selectEl);
+  const readBaseline = (): ModelSelection => readModelSelectionBaseline(providerKey, modelKey);
   selectEl.addEventListener("change", () => {
     const { providerId, model } = parseModelOptionValue(selectEl.value || "");
     if (!providerId || !model) return;
-    if (!guardState.hasCommitted) {
-      guardState.committedProviderId = String(state.settings?.[providerKey] || "").trim();
-      guardState.committedModel = String(state.settings?.[modelKey] || "").trim();
-      guardState.hasCommitted = true;
-    }
-    const prevProviderId = guardState.committedProviderId;
-    const prevModel = guardState.committedModel;
-    const reqId = ++guardState.seq;
-    commitModelSelection({
-      guardEl: selectEl,
-      reqId,
-      providerId,
-      model,
-      patch: {
-        ...buildSingleSettingPatch(providerKey, providerId),
-        ...buildSingleSettingPatch(modelKey, model)
-      },
-      prev: {
-        ...buildSingleSettingPatch(providerKey, prevProviderId),
-        ...buildSingleSettingPatch(modelKey, prevModel)
-      },
+    const next: ModelSelection = { providerId, model };
+    const patch = buildModelSelectionPatch(providerKey, modelKey, next);
+    void channel.commit({
       elements,
-      deps,
-      rollback: (isCurrent) => {
+      readBaseline,
+      next,
+      patch,
+      savePatch: deps.savePatch,
+      applyOptimistic: () => {
+        state.patchSettings(patch);
+        deps.syncSummaries(elements);
+      },
+      applyRollback: (baseline, isCurrent) => {
+        state.patchSettings(buildModelSelectionPatch(providerKey, modelKey, baseline));
         void deps.loadAiProviders().then((providers) => {
           if (!isCurrent()) return;
           if (onRollback) {
-            onRollback(providers, prevProviderId, prevModel);
+            onRollback(providers, baseline.providerId, baseline.model);
           } else {
-            renderProviderModelSelect(selectEl, providers, prevProviderId, prevModel);
+            renderProviderModelSelect(selectEl, providers, baseline.providerId, baseline.model);
           }
           deps.syncSummaries(elements);
         });
@@ -476,98 +441,87 @@ function bindSubtitleTranslateSourceSelect(
   elements: SettingsElements,
   deps: ModelSelectBindDeps
 ): void {
-  const guardEl = elements.subtitleTranslateModel;
-  const guardState = getModelSelectState(guardEl);
+  const channel = getModelSelectChannel(elements.subtitleTranslateModel);
+  const readBaseline = (): ModelSelection =>
+    readModelSelectionBaseline("subtitleTranslateProviderId", "subtitleTranslateModel");
+  const commitSubtitleTranslateSelection = (
+    next: ModelSelection,
+    applyUi: () => void,
+    cachedProviders?: ProviderRowItem[]
+  ): void => {
+    const patch = buildModelSelectionPatch("subtitleTranslateProviderId", "subtitleTranslateModel", next);
+    void channel.commit({
+      elements,
+      readBaseline,
+      next,
+      patch,
+      savePatch: deps.savePatch,
+      applyOptimistic: () => {
+        applyUi();
+        state.patchSettings(patch);
+        deps.syncSummaries(elements);
+      },
+      applyRollback: (baseline, isCurrent) => {
+        const prevPatch = buildModelSelectionPatch(
+          "subtitleTranslateProviderId",
+          "subtitleTranslateModel",
+          baseline
+        );
+        state.patchSettings(prevPatch);
+        if (cachedProviders) {
+          if (!isCurrent()) return;
+          renderSubtitleTranslateSelects(elements, cachedProviders, prevPatch);
+          deps.syncSummaries(elements);
+          return;
+        }
+        void deps.loadAiProviders().then((providers) => {
+          if (!isCurrent()) return;
+          renderSubtitleTranslateSelects(elements, providers, prevPatch);
+          deps.syncSummaries(elements);
+        });
+      }
+    });
+  };
+
   elements.subtitleTranslateSource.addEventListener("change", () => {
     const source = elements.subtitleTranslateSource.value;
-    if (!guardState.hasCommitted) {
-      guardState.committedProviderId = String(state.settings?.subtitleTranslateProviderId || "").trim();
-      guardState.committedModel = String(state.settings?.subtitleTranslateModel || "").trim();
-      guardState.hasCommitted = true;
-    }
-    const prevProviderId = guardState.committedProviderId;
-    const prevModel = guardState.committedModel;
-    const prev = { subtitleTranslateProviderId: prevProviderId, subtitleTranslateModel: prevModel };
-    const reqId = ++guardState.seq;
 
     if (source === INDEX_TRANSLATE_PROVIDER_ID) {
-      setSiliconFlowKeyRowVisible(elements, false);
-      setSubtitleTranslateModelRowVisible(elements, true);
-      renderIndexTranslateModelSelect(elements.subtitleTranslateModel, INDEX_TRANSLATE_DEFAULT_MODEL);
-      commitModelSelection({
-        guardEl,
-        reqId,
-        providerId: INDEX_TRANSLATE_PROVIDER_ID,
-        model: INDEX_TRANSLATE_DEFAULT_MODEL,
-        patch: {
-          subtitleTranslateProviderId: INDEX_TRANSLATE_PROVIDER_ID,
-          subtitleTranslateModel: INDEX_TRANSLATE_DEFAULT_MODEL
-        },
-        prev,
-        elements,
-        deps,
-        rollback: (isCurrent) => {
-          void deps.loadAiProviders().then((providers) => {
-            if (!isCurrent()) return;
-            renderSubtitleTranslateSelects(elements, providers, prev);
-            deps.syncSummaries(elements);
-          });
+      commitSubtitleTranslateSelection(
+        { providerId: INDEX_TRANSLATE_PROVIDER_ID, model: INDEX_TRANSLATE_DEFAULT_MODEL },
+        () => {
+          setSiliconFlowKeyRowVisible(elements, false);
+          setSubtitleTranslateModelRowVisible(elements, true);
+          renderIndexTranslateModelSelect(elements.subtitleTranslateModel, INDEX_TRANSLATE_DEFAULT_MODEL);
         }
-      });
+      );
       return;
     }
 
     if (source === CHROME_TRANSLATOR_PROVIDER_ID) {
-      setSiliconFlowKeyRowVisible(elements, false);
-      setSubtitleTranslateModelRowVisible(elements, false);
-      renderChromeTranslatorModelSelect(elements.subtitleTranslateModel);
-      commitModelSelection({
-        guardEl,
-        reqId,
-        providerId: CHROME_TRANSLATOR_PROVIDER_ID,
-        model: CHROME_TRANSLATOR_DEFAULT_MODEL,
-        patch: {
-          subtitleTranslateProviderId: CHROME_TRANSLATOR_PROVIDER_ID,
-          subtitleTranslateModel: CHROME_TRANSLATOR_DEFAULT_MODEL
-        },
-        prev,
-        elements,
-        deps,
-        rollback: (isCurrent) => {
-          void deps.loadAiProviders().then((providers) => {
-            if (!isCurrent()) return;
-            renderSubtitleTranslateSelects(elements, providers, prev);
-            deps.syncSummaries(elements);
-          });
+      commitSubtitleTranslateSelection(
+        { providerId: CHROME_TRANSLATOR_PROVIDER_ID, model: CHROME_TRANSLATOR_DEFAULT_MODEL },
+        () => {
+          setSiliconFlowKeyRowVisible(elements, false);
+          setSubtitleTranslateModelRowVisible(elements, false);
+          renderChromeTranslatorModelSelect(elements.subtitleTranslateModel);
         }
-      });
+      );
       return;
     }
 
     if (source === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
-      setSubtitleTranslateModelRowVisible(elements, true);
-      renderSiliconFlowTranslateModelSelect(elements.subtitleTranslateModel, SILICONFLOW_TRANSLATE_DEFAULT_MODEL);
-      setSiliconFlowKeyRowVisible(elements, true);
-      commitModelSelection({
-        guardEl,
-        reqId,
-        providerId: SILICONFLOW_TRANSLATE_PROVIDER_ID,
-        model: SILICONFLOW_TRANSLATE_DEFAULT_MODEL,
-        patch: {
-          subtitleTranslateProviderId: SILICONFLOW_TRANSLATE_PROVIDER_ID,
-          subtitleTranslateModel: SILICONFLOW_TRANSLATE_DEFAULT_MODEL
-        },
-        prev,
-        elements,
-        deps,
-        rollback: (isCurrent) => {
-          void deps.loadAiProviders().then((providers) => {
-            if (!isCurrent()) return;
-            renderSubtitleTranslateSelects(elements, providers, prev);
-            deps.syncSummaries(elements);
-          });
+      commitSubtitleTranslateSelection(
+        { providerId: SILICONFLOW_TRANSLATE_PROVIDER_ID, model: SILICONFLOW_TRANSLATE_DEFAULT_MODEL },
+        () => {
+          setSubtitleTranslateModelRowVisible(elements, true);
+          renderSiliconFlowTranslateModelSelect(
+            elements.subtitleTranslateModel,
+            SILICONFLOW_TRANSLATE_DEFAULT_MODEL
+          );
+          setSiliconFlowKeyRowVisible(elements, true);
         }
-      });
+      );
       void refreshSiliconFlowTranslateKeyStatus(elements).then(async (keyStatus) => {
         if (!keyStatus.hasOwnKey && !keyStatus.hasAsrKey) return;
         const granted = await hasHostPermissionViaBackground(SILICONFLOW_TRANSLATE_BASE_URL).catch(() => true);
@@ -582,11 +536,12 @@ function bindSubtitleTranslateSourceSelect(
       return;
     }
 
+    const isStillCurrent = channel.invalidateInFlight(readBaseline);
     setSiliconFlowKeyRowVisible(elements, false);
     setSubtitleTranslateModelRowVisible(elements, true);
 
     void deps.loadAiProviders().then((providers) => {
-      if (guardState.seq !== reqId) return;
+      if (!isStillCurrent()) return;
       const groups = buildEnabledModelSelectGroups(providers);
       const chosenGroup = groups[0];
       if (!chosenGroup) {
@@ -595,25 +550,18 @@ function bindSubtitleTranslateSourceSelect(
         return;
       }
       const chosenModel = resolveCatalogModel(chosenGroup.provider);
-      renderProviderModelSelect(elements.subtitleTranslateModel, providers, chosenGroup.providerId, chosenModel);
-      commitModelSelection({
-        guardEl,
-        reqId,
-        providerId: chosenGroup.providerId,
-        model: chosenModel,
-        patch: {
-          subtitleTranslateProviderId: chosenGroup.providerId,
-          subtitleTranslateModel: chosenModel
+      commitSubtitleTranslateSelection(
+        { providerId: chosenGroup.providerId, model: chosenModel },
+        () => {
+          renderProviderModelSelect(
+            elements.subtitleTranslateModel,
+            providers,
+            chosenGroup.providerId,
+            chosenModel
+          );
         },
-        prev,
-        elements,
-        deps,
-        rollback: (isCurrent) => {
-          if (!isCurrent()) return;
-          renderSubtitleTranslateSelects(elements, providers, prev);
-          deps.syncSummaries(elements);
-        }
-      });
+        providers
+      );
     });
   });
 }

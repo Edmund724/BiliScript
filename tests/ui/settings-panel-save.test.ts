@@ -957,6 +957,74 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     expect(lastStatus(host).textContent).toBe("已保存");
     expect(lastStatus(host).dataset.error).toBe("false");
   });
+
+  it("data-retention（videoCacheMaxMb）快速 A -> B 切换时，前序请求 A 延迟失败不覆盖后序成功值 B", async () => {
+    const pendingSaves: Array<{
+      settings: Record<string, unknown>;
+      resolve: (resp: Record<string, unknown>) => void;
+    }> = [];
+
+    installMessageBus({
+      "get-settings": () => ({
+        ok: true,
+        settings: {
+          videoCacheMaxMb: 150
+        }
+      })
+    });
+    const baseSend = chrome.runtime.sendMessage as unknown as (
+      message: SentMessage,
+      callback?: (response?: unknown) => void
+    ) => undefined;
+    (chrome as unknown as { runtime: { sendMessage: unknown } }).runtime.sendMessage = vi.fn(
+      (message: SentMessage, callback?: (response?: unknown) => void) => {
+        if (message.type === "save-settings") {
+          pendingSaves.push({
+            settings: (message.settings ?? {}) as Record<string, unknown>,
+            resolve: (resp) => callback?.(resp)
+          });
+          return undefined;
+        }
+        return baseSend(message, callback);
+      }
+    );
+
+    const host = await mountPanel();
+    const cacheSelect = host.querySelector<HTMLSelectElement>("#videoCacheMaxMb")!;
+    expect(cacheSelect.value).toBe("150");
+
+    cacheSelect.value = "300";
+    cacheSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    cacheSelect.value = "500";
+    cacheSelect.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(pendingSaves).toHaveLength(2);
+    expect(pendingSaves[0].settings).toEqual({ videoCacheMaxMb: 300 });
+    expect(pendingSaves[1].settings).toEqual({ videoCacheMaxMb: 500 });
+
+    pendingSaves[1].resolve({ ok: true });
+    await flushMicrotasks();
+    pendingSaves[0].resolve({ ok: false, error: "过期的缓存上限请求失败" });
+    await flushMicrotasks();
+
+    expect(state.settings.videoCacheMaxMb).toBe(500);
+    expect(cacheSelect.value).toBe("500");
+    expect(host.querySelector("#systemHubSummary")?.textContent).toContain("500 MB");
+    expect(lastStatus(host).textContent).toBe("已保存");
+    expect(lastStatus(host).dataset.error).toBe("false");
+
+    cacheSelect.value = "1024";
+    cacheSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(pendingSaves).toHaveLength(3);
+    pendingSaves[2].resolve({ ok: false, error: "写入限流" });
+    await flushMicrotasks();
+
+    expect(state.settings.videoCacheMaxMb).toBe(500);
+    expect(cacheSelect.value).toBe("500");
+    expect(host.querySelector("#systemHubSummary")?.textContent).toContain("500 MB");
+    expect(lastStatus(host).textContent).toBe("写入限流");
+    expect(lastStatus(host).dataset.error).toBe("true");
+  });
 });
 
 describe("实时伴看播放器开关未就绪防呆提示", () => {

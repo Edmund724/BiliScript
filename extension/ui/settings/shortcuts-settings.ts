@@ -20,7 +20,7 @@ import { renderUiIcon } from "../icon-registry.js";
 import { READING_RESET_ICON } from "../reading-icons.js";
 import { SETTINGS_PANEL_DOM_IDS } from "./dom-ids.js";
 import { setStatus, type SettingsElements } from "./elements.js";
-import type { KnownSettingsPatch } from "./scalar-bindings.js";
+import type { KnownSettingsPatch } from "./scalar-engine.js";
 
 export interface ShortcutGroupSpec {
   readonly id: string;

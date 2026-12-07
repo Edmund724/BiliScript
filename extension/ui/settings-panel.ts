@@ -106,12 +106,10 @@ import {
   disposeScalarBindings,
   hydrateScalarSettings,
   saveSettingField,
+  syncPlayerLiveQuickActionAvailability,
+  syncPlayerQuickPromptVisibility,
   type ScalarBindingRuntimeHooks
 } from "./settings/scalar-engine.js";
-import {
-  syncPlayerLiveQuickActionAvailability,
-  syncPlayerQuickPromptVisibility
-} from "./settings/scalar-bindings.js";
 import {
   createSetupFlows,
   ensureDownloadsPermissionForNoteSettings,

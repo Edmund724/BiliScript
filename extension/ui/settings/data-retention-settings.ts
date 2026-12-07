@@ -14,8 +14,10 @@ import { resolveActiveSubtitleStore } from "../../subtitle/store-client.js";
 import { confirmDialog } from "../confirm-dialog.js";
 import { initCustomSelect, setCustomSelectValue } from "../custom-select.js";
 import { setStatus, type SettingsElements } from "./elements.js";
-import type { KnownSettingsPatch } from "./scalar-bindings.js";
-import { saveSettingField } from "./scalar-engine.js";
+import {
+  createOptimisticSettingChannel,
+  type KnownSettingsPatch
+} from "./scalar-engine.js";
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
@@ -55,8 +57,10 @@ export function bindDataRetentionSettings(
   elements: SettingsElements,
   deps: { syncSummaries: () => void }
 ): DataRetentionSettingsController {
-  let committedChatHistoryMaxCount: ChatHistoryMaxCount = 0;
-  let committedVideoCacheMaxMb: VideoCacheMaxMb = 150;
+  const chatChannel = createOptimisticSettingChannel<ChatHistoryMaxCount>();
+  chatChannel.hydrate(0);
+  const cacheChannel = createOptimisticSettingChannel<VideoCacheMaxMb>();
+  cacheChannel.hydrate(150);
   let disposed = false;
   let usageRequestSeq = 0;
   let pendingChatChange = false;
@@ -65,16 +69,19 @@ export function bindDataRetentionSettings(
   const cacheSelect = elements.videoCacheMaxMb;
   const usageEl = elements.videoCacheUsage;
 
+  const getCommittedChatLimit = (): ChatHistoryMaxCount => chatChannel.getCommitted(() => 0);
+  const getCommittedCacheLimit = (): VideoCacheMaxMb => cacheChannel.getCommitted(() => 150);
+
   function renderSelectValues(): void {
-    setCustomSelectValue(chatSelect, String(committedChatHistoryMaxCount));
+    setCustomSelectValue(chatSelect, String(getCommittedChatLimit()));
     initCustomSelect(chatSelect, "custom-select-wrapper");
-    setCustomSelectValue(cacheSelect, String(committedVideoCacheMaxMb));
+    setCustomSelectValue(cacheSelect, String(getCommittedCacheLimit()));
     initCustomSelect(cacheSelect, "custom-select-wrapper");
   }
 
   function renderUsage(usage: VideoCacheUsage): void {
     if (disposed) return;
-    usageEl.textContent = formatVideoCacheUsageText(usage, committedVideoCacheMaxMb);
+    usageEl.textContent = formatVideoCacheUsageText(usage, getCommittedCacheLimit());
   }
 
   async function refreshUsage(): Promise<void> {
@@ -85,18 +92,18 @@ export function bindDataRetentionSettings(
       renderUsage(usage);
     } catch {
       if (disposed || reqId !== usageRequestSeq) return;
-      usageEl.textContent = `— / ${formatCacheLimitMb(committedVideoCacheMaxMb)}`;
+      usageEl.textContent = `— / ${formatCacheLimitMb(getCommittedCacheLimit())}`;
     }
   }
 
   const onChatHistoryChange = async (): Promise<void> => {
     if (disposed || pendingChatChange) {
-      setCustomSelectValue(chatSelect, String(committedChatHistoryMaxCount));
+      setCustomSelectValue(chatSelect, String(getCommittedChatLimit()));
       return;
     }
     const nextValue = normalizeChatHistoryMaxCount(chatSelect.value);
-    const prevValue = committedChatHistoryMaxCount;
-    if (nextValue === prevValue) {
+    const prevValue = getCommittedChatLimit();
+    if (!chatChannel.hasInFlight() && nextValue === prevValue) {
       return;
     }
 
@@ -122,24 +129,28 @@ export function bindDataRetentionSettings(
         });
         if (disposed) return;
         if (!confirmed) {
-          setCustomSelectValue(chatSelect, String(prevValue));
+          setCustomSelectValue(chatSelect, String(getCommittedChatLimit()));
           return;
         }
       }
 
-      committedChatHistoryMaxCount = nextValue;
-      state.patchSettings({ chatHistoryMaxCount: nextValue });
-      deps.syncSummaries();
-
-      const ok = await saveSettingField(elements, { chatHistoryMaxCount: nextValue });
-      if (disposed) return;
-      if (!ok) {
-        committedChatHistoryMaxCount = prevValue;
-        state.patchSettings({ chatHistoryMaxCount: prevValue });
-        setCustomSelectValue(chatSelect, String(prevValue));
-        deps.syncSummaries();
-        return;
-      }
+      const ok = await chatChannel.commit({
+        elements,
+        readBaseline: getCommittedChatLimit,
+        next: nextValue,
+        patch: { chatHistoryMaxCount: nextValue },
+        applyOptimistic: () => {
+          state.patchSettings({ chatHistoryMaxCount: nextValue });
+          deps.syncSummaries();
+        },
+        applyRollback: (baseline) => {
+          if (disposed) return;
+          state.patchSettings({ chatHistoryMaxCount: baseline });
+          setCustomSelectValue(chatSelect, String(baseline));
+          deps.syncSummaries();
+        }
+      });
+      if (disposed || !ok) return;
 
       if (nextValue > 0) {
         try {
@@ -158,24 +169,27 @@ export function bindDataRetentionSettings(
   const onVideoCacheChange = async (): Promise<void> => {
     if (disposed) return;
     const nextValue = normalizeVideoCacheMaxMb(cacheSelect.value);
-    const prevValue = committedVideoCacheMaxMb;
-    if (nextValue === prevValue) {
+    if (!cacheChannel.hasInFlight() && nextValue === getCommittedCacheLimit()) {
       return;
     }
 
-    committedVideoCacheMaxMb = nextValue;
-    state.patchSettings({ videoCacheMaxMb: nextValue });
-    deps.syncSummaries();
-
-    const ok = await saveSettingField(elements, { videoCacheMaxMb: nextValue });
-    if (disposed) return;
-    if (!ok) {
-      committedVideoCacheMaxMb = prevValue;
-      state.patchSettings({ videoCacheMaxMb: prevValue });
-      setCustomSelectValue(cacheSelect, String(prevValue));
-      deps.syncSummaries();
-      return;
-    }
+    const ok = await cacheChannel.commit({
+      elements,
+      readBaseline: getCommittedCacheLimit,
+      next: nextValue,
+      patch: { videoCacheMaxMb: nextValue },
+      applyOptimistic: () => {
+        state.patchSettings({ videoCacheMaxMb: nextValue });
+        deps.syncSummaries();
+      },
+      applyRollback: (baseline) => {
+        if (disposed) return;
+        state.patchSettings({ videoCacheMaxMb: baseline });
+        setCustomSelectValue(cacheSelect, String(baseline));
+        deps.syncSummaries();
+      }
+    });
+    if (disposed || !ok) return;
 
     const reqId = ++usageRequestSeq;
     try {
@@ -202,23 +216,23 @@ export function bindDataRetentionSettings(
 
   return {
     sync(settings) {
-      committedChatHistoryMaxCount = normalizeChatHistoryMaxCount(settings.chatHistoryMaxCount);
-      committedVideoCacheMaxMb = normalizeVideoCacheMaxMb(settings.videoCacheMaxMb);
+      chatChannel.hydrate(normalizeChatHistoryMaxCount(settings.chatHistoryMaxCount));
+      cacheChannel.hydrate(normalizeVideoCacheMaxMb(settings.videoCacheMaxMb));
       renderSelectValues();
       void refreshUsage();
     },
     applyStorageChanges(changes) {
       let changed = false;
       if (changes.chatHistoryMaxCount) {
-        committedChatHistoryMaxCount = normalizeChatHistoryMaxCount(
-          changes.chatHistoryMaxCount.newValue
-        );
-        setCustomSelectValue(chatSelect, String(committedChatHistoryMaxCount));
+        const nextChat = normalizeChatHistoryMaxCount(changes.chatHistoryMaxCount.newValue);
+        chatChannel.hydrate(nextChat);
+        setCustomSelectValue(chatSelect, String(nextChat));
         changed = true;
       }
       if (changes.videoCacheMaxMb) {
-        committedVideoCacheMaxMb = normalizeVideoCacheMaxMb(changes.videoCacheMaxMb.newValue);
-        setCustomSelectValue(cacheSelect, String(committedVideoCacheMaxMb));
+        const nextCache = normalizeVideoCacheMaxMb(changes.videoCacheMaxMb.newValue);
+        cacheChannel.hydrate(nextCache);
+        setCustomSelectValue(cacheSelect, String(nextCache));
         void refreshUsage();
         changed = true;
       }
@@ -229,6 +243,8 @@ export function bindDataRetentionSettings(
     refreshUsage,
     dispose() {
       disposed = true;
+      chatChannel.invalidateInFlight();
+      cacheChannel.invalidateInFlight();
       chatSelect.removeEventListener("change", chatChangeListener);
       cacheSelect.removeEventListener("change", cacheChangeListener);
     }
