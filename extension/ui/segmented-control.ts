@@ -47,9 +47,10 @@ interface VelocitySample {
 }
 
 const DRAG_THRESHOLD_PX = 6;
-const CLICK_DAMPING_RATIO = 0.94;
+const CLICK_DAMPING_RATIO = 1.0;
 const DRAG_DAMPING_RATIO = 0.82;
 const SPRING_RESPONSE_SEC = 0.27;
+const FIRST_FRAME_MAX_DT = 1 / 60;
 const PROJECTION_DECEL = 0.992;
 const POSITION_EPSILON = 0.45;
 const VELOCITY_EPSILON = 6.0;
@@ -62,6 +63,70 @@ const attachedControls = new WeakMap<HTMLElement, SegmentedControlHandle>();
 
 function clamp(value: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, value));
+}
+
+function stepSpring(
+  disp: number,
+  vel: number,
+  omega: number,
+  dampingRatio: number,
+  dt: number
+): { disp: number; vel: number } {
+  const zeta = Math.max(0.01, dampingRatio);
+  if (Math.abs(zeta - 1) <= 1e-4) {
+    const decay = Math.exp(-omega * dt);
+    const b = vel + omega * disp;
+    return {
+      disp: decay * (disp + b * dt),
+      vel: decay * (vel - omega * b * dt)
+    };
+  }
+  if (zeta < 1) {
+    const omegaD = omega * Math.sqrt(1 - zeta * zeta);
+    const decay = Math.exp(-zeta * omega * dt);
+    const cos = Math.cos(omegaD * dt);
+    const sin = Math.sin(omegaD * dt);
+    const b = (vel + zeta * omega * disp) / omegaD;
+    return {
+      disp: decay * (disp * cos + b * sin),
+      vel: decay * ((b * omegaD - disp * zeta * omega) * cos - (disp * omegaD + b * zeta * omega) * sin)
+    };
+  }
+  const gamma = omega * Math.sqrt(zeta * zeta - 1);
+  const r1 = -zeta * omega + gamma;
+  const r2 = -zeta * omega - gamma;
+  const c1 = (vel - r2 * disp) / (r1 - r2);
+  const c2 = disp - c1;
+  const e1 = Math.exp(r1 * dt);
+  const e2 = Math.exp(r2 * dt);
+  return {
+    disp: c1 * e1 + c2 * e2,
+    vel: c1 * r1 * e1 + c2 * r2 * e2
+  };
+}
+
+function hasSameMetricsLayout(prev: SlotMetrics | null, next: SlotMetrics): boolean {
+  if (!prev) return false;
+  if (
+    Math.abs(prev.trackWidth - next.trackWidth) > 0.25 ||
+    Math.abs(prev.trackHeight - next.trackHeight) > 0.25 ||
+    Math.abs(prev.borderLeft - next.borderLeft) > 0.25 ||
+    Math.abs(prev.borderTop - next.borderTop) > 0.25 ||
+    prev.tabs.length !== next.tabs.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < next.tabs.length; i += 1) {
+    if (
+      Math.abs((prev.slotCenters[i] ?? 0) - (next.slotCenters[i] ?? 0)) > 0.25 ||
+      Math.abs((prev.slotCenterYs[i] ?? 0) - (next.slotCenterYs[i] ?? 0)) > 0.25 ||
+      Math.abs((prev.slotWidths[i] ?? 0) - (next.slotWidths[i] ?? 0)) > 0.25 ||
+      (prev.tabs[i]?.textContent ?? "").trim() !== (next.tabs[i]?.textContent ?? "").trim()
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function rubberband(overshoot: number, dimension: number, constant = 0.55): number {
@@ -153,6 +218,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   let destroyed = false;
   let rafId: number | null = null;
   let lastFrameTime = 0;
+  let firstLoopFrame = false;
   let initializedPosition = false;
   let dragMovedSinceLastFrame = false;
 
@@ -165,6 +231,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   let targetW = 0;
   let dragTargetX = 0;
   let activeDamping = CLICK_DAMPING_RATIO;
+  let motionMode: "click" | "drag" = "click";
 
   let press = 0;
   let pressTarget = 0;
@@ -413,8 +480,10 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const vNorm = clamp(renderVelNorm, -1, 1);
     const absV = Math.abs(vNorm);
     const reduced = prefersReducedMotion();
-    const stretchX = reduced ? 1 : 1 + 0.20 * absV + 0.025 * press;
-    const stretchY = reduced ? 1 : 1 - 0.05 * absV - 0.03 * press;
+    const stretchGainX = motionMode === "drag" ? 0.20 : 0.08;
+    const stretchGainY = motionMode === "drag" ? 0.05 : 0.025;
+    const stretchX = reduced ? 1 : 1 + stretchGainX * absV + 0.025 * press;
+    const stretchY = reduced ? 1 : 1 - stretchGainY * absV - 0.03 * press;
 
     const left = currentX - currentW * 0.5;
     if (indicator) {
@@ -463,11 +532,13 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       rafId = null;
     }
     lastFrameTime = 0;
+    firstLoopFrame = false;
   }
 
   function startLoop(): void {
     if (destroyed || rafId !== null) return;
     lastFrameTime = win.performance?.now() ?? Date.now();
+    firstLoopFrame = true;
     rafId = win.requestAnimationFrame(step);
   }
 
@@ -475,7 +546,11 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     rafId = null;
     if (destroyed) return;
 
-    const dt = clamp((now - lastFrameTime) * 0.001, 0.001, 0.05);
+    const rawDt = (now - lastFrameTime) * 0.001;
+    const dt = firstLoopFrame
+      ? clamp(rawDt, 0.001, FIRST_FRAME_MAX_DT)
+      : clamp(rawDt, 0.001, 0.05);
+    firstLoopFrame = false;
     lastFrameTime = now;
 
     const m = metrics ?? measure();
@@ -493,12 +568,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     if (!dragging) {
       const omega = (Math.PI * 2) / SPRING_RESPONSE_SEC;
-      const stiffness = omega * omega;
-      const damping = 2 * activeDamping * omega;
-      const disp = currentX - targetX;
-      const accel = -stiffness * disp - damping * velocityX;
-      velocityX += accel * dt;
-      currentX += velocityX * dt;
+      const next = stepSpring(currentX - targetX, velocityX, omega, activeDamping, dt);
+      currentX = targetX + next.disp;
+      velocityX = next.vel;
 
       const widthLerp = 1 - Math.exp(-18 * dt);
       currentW += (targetW - currentW) * widthLerp;
@@ -522,7 +594,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     dragMovedSinceLastFrame = false;
 
     const targetVelNorm = clamp(velocityX / Math.max(m.trackWidth * 2.1, 320), -1, 1);
-    const velLerp = 1 - Math.exp(-16 * dt);
+    const velLerp = 1 - Math.exp(-24 * dt);
     renderVelNorm += (targetVelNorm - renderVelNorm) * velLerp;
     if (Math.abs(renderVelNorm) < 0.004 && Math.abs(targetVelNorm) < 0.004) {
       renderVelNorm = 0;
@@ -555,22 +627,26 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   }
 
   function snapToActive(animate: boolean): void {
-    glSceneDirty = true;
     const visibleTabs = getVisibleTabs();
     const count = visibleTabs.length;
     const activeIndex = resolveClampedActiveIndex(count);
     tablist.setAttribute("data-segment-count", String(count));
     tablist.setAttribute("data-active-index", String(activeIndex));
 
+    const prevMetrics = metrics;
     const m = measure();
     metrics = m;
     if (!m) {
+      glSceneDirty = true;
       if (indicator) {
         indicator.style.width = "";
         indicator.style.transform = "";
       }
       setGlActive(false);
       return;
+    }
+    if (!hasSameMetricsLayout(prevMetrics, m)) {
+      glSceneDirty = true;
     }
 
     const nextX = m.slotCenters[activeIndex];
@@ -594,12 +670,14 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       renderVelNorm = 0;
       press = 0;
       pressTarget = 0;
+      motionMode = "click";
       initializedPosition = true;
       applyVisualFrame(m);
       return;
     }
 
     initializedPosition = true;
+    motionMode = "click";
     activeDamping = CLICK_DAMPING_RATIO;
     startLoop();
   }
@@ -689,6 +767,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     if (!dragging) {
       if (Math.abs(deltaX) < DRAG_THRESHOLD_PX) return;
       dragging = true;
+      motionMode = "drag";
       pressTarget = 1;
       tablist.setAttribute("data-seg-dragging", "1");
       try {
@@ -792,6 +871,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const nextWidth = m.slotWidths[nextIndex];
     if (nextCenter === undefined || nextWidth === undefined) return;
 
+    motionMode = "drag";
     activeDamping = DRAG_DAMPING_RATIO;
     velocityX = releaseVx;
     targetX = nextCenter;

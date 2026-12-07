@@ -406,4 +406,52 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       raf.restore();
     }
   });
+
+  it("跨两格从 AI 对话单击切回字幕时，首帧长任务与连续掉帧下严格单调收敛且不过冲抽动", () => {
+    const raf = createFakeRaf();
+    const { tablist, buttons } = mountFixture();
+    let activeIndex = 2;
+
+    const handle = attachSegmentedControl({
+      tablist,
+      getTabs: () => buttons,
+      getActiveIndex: () => activeIndex,
+      onSelect: (idx) => {
+        activeIndex = idx;
+      }
+    });
+
+    const readLeft = (el: HTMLElement): number => {
+      const match = el.style.transform.match(/translate3d\((-?[0-9.]+)px/);
+      return Number(match?.[1]);
+    };
+
+    try {
+      const indicator = tablist.querySelector<HTMLElement>(":scope > .biliscript-seg-indicator")!;
+      const startLeft = readLeft(indicator);
+      expect(startLeft).toBeGreaterThan(200);
+
+      activeIndex = 0;
+      handle.sync({ animate: true });
+
+      const lagFrameDts = [80, 50, 50, 33, 33, 16];
+      const trace = lagFrameDts.map((dtMs) => {
+        raf.step(dtMs);
+        return readLeft(indicator);
+      });
+
+      expect(trace[0]).toBeLessThan(startLeft);
+      expect(trace[0]).toBeGreaterThan(150);
+
+      expect(trace.every((x) => x >= 4)).toBe(true);
+      expect(trace.slice(1).every((x, i) => x <= trace[i]!)).toBe(true);
+
+      raf.drain(120, 16);
+      expect(raf.pendingCount()).toBe(0);
+      expect(readLeft(indicator)).toBeCloseTo(4, 1);
+    } finally {
+      handle.destroy();
+      raf.restore();
+    }
+  });
 });
