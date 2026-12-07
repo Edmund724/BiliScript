@@ -73,7 +73,9 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       "github-markdown-theme.css",
       "player-ai.css",
       "playback-rate.css",
-      "interpret-subtitles.css"
+      "interpret-subtitles.css",
+      "onboarding.css",
+      "permission-grant.css"
     ];
 
     const createReaderQuoteCardPresetExemption = () => {
