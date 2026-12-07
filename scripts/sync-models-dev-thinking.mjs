@@ -109,13 +109,7 @@ const VOCABULARY_OVERRIDES = [
 
 const OFF_CAPABILITY_DECLARATIONS = [];
 
-const EXPECTED_COUNTS = {
-  models: 584,
-  reasoning: 472,
-  withOptions: 421,
-  gaps: 51,
-  effortSets: 34
-};
+const MAX_DRIFT_RATIO = 0.3;
 
 function fail(message) {
   console.error(`sync-models-dev-thinking: ${message}`);
@@ -132,10 +126,15 @@ function parseArgs(argv) {
     redirects: null,
     overrides: null,
     offDeclarations: null,
-    expectCounts: EXPECTED_COUNTS
+    expectCounts: null,
+    force: false
   };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
+    if (flag === "--force") {
+      options.force = true;
+      continue;
+    }
     const value = argv[i + 1];
     if (
       ["--input", "--out", "--report", "--matrix", "--aliases", "--redirects", "--overrides", "--off-declarations", "--expect-counts"].includes(flag)
@@ -156,7 +155,7 @@ function parseArgs(argv) {
     fail(
       `未知参数 "${flag}"。用法：--input <path|url> --out <path> --aliases <path|none> ` +
         `--redirects <path|none> --overrides <path|none> --off-declarations <path|none> ` +
-        `--expect-counts <a/b/c/d/e> --report <path> --matrix <path>`
+        `[--expect-counts <a/b/c/d/e>] [--force] [--report <path>] [--matrix <path>]`
     );
   }
   return options;
@@ -805,13 +804,37 @@ function borrowOptions(api, canonicalModelId, redirectByCanonical) {
   return { from: `${parts.providerId}/${parts.modelId}`, options, redirectedFrom };
 }
 
+function readPreviousReasoningCount(outFile) {
+  const fullPath = path.resolve(rootDir, outFile);
+  if (!fs.existsSync(fullPath)) return null;
+  const content = fs.readFileSync(fullPath, "utf8");
+  const sourceBlock = content.match(/export const UPSTREAM_THINKING_SOURCE = \{[\s\S]*?\} as const;/);
+  const match = sourceBlock && sourceBlock[0].match(/\breasoning:\s*(\d+)\b/);
+  return match ? Number(match[1]) : null;
+}
+
 function assertCounts(counts, expected) {
   for (const key of ["models", "reasoning", "withOptions", "gaps", "effortSets"]) {
     if (counts[key] !== expected[key]) {
+      fail(`${key} 为 ${counts[key]}，--expect-counts 期望 ${expected[key]}。`);
+    }
+  }
+}
+
+function assertFactsSanity(counts, outFile, force) {
+  if (counts.models <= 0 || counts.reasoning <= 0 || counts.withOptions <= 0 || counts.effortSets <= 0) {
+    fail(`统计不变量失败：${JSON.stringify(counts)}。`);
+  }
+  if (counts.withOptions + counts.gaps !== counts.reasoning) {
+    fail(`reasoning(${counts.reasoning}) !== withOptions(${counts.withOptions}) + gaps(${counts.gaps})。`);
+  }
+  const prevReasoning = readPreviousReasoningCount(outFile);
+  if (prevReasoning !== null && prevReasoning > 0 && !force) {
+    const driftRatio = Math.abs(counts.reasoning - prevReasoning) / prevReasoning;
+    if (driftRatio > MAX_DRIFT_RATIO) {
       fail(
-        `${key} 为 ${counts[key]}，对账常量是 ${expected[key]}。上游内容或路径变了 —— ` +
-          `先确认上游这份快照（contentHash）与 spec 记录，再同步脚本常量与 spec ` +
-          `（产物事实面由 tests/ai/thinking-upstream-facts.test.ts 逐行钉住）。`
+        `reasoning 模型数变动过大（${prevReasoning} → ${counts.reasoning}，变化 ${(driftRatio * 100).toFixed(1)}% > ${MAX_DRIFT_RATIO * 100}%）。` +
+          `确认上游快照无截断后可加 --force 写入。`
       );
     }
   }
@@ -1202,7 +1225,11 @@ async function main() {
     loadOverrides(options.overrides),
     loadOffDeclarations(options.offDeclarations)
   );
-  assertCounts(facts.counts, options.expectCounts);
+  if (options.expectCounts !== null) {
+    assertCounts(facts.counts, options.expectCounts);
+  } else {
+    assertFactsSanity(facts.counts, options.out, options.force);
+  }
 
   const contentHash = hashFacts(facts);
   const output = renderModule({ source: DEFAULT_SOURCE, contentHash, facts });

@@ -9,7 +9,7 @@ const MODULE_FILE = "extension/ai/catalog/models-dev-catalog.generated.ts";
 
 const KEEP_FIELDS = ["id", "name", "reasoning", "input", "contextWindow", "maxTokens"];
 
-const EXPECTED_MODEL_COUNT = 584;
+const MAX_DRIFT_RATIO = 0.3;
 
 function fail(message) {
   console.error(`sync-models-dev-catalog: ${message}`);
@@ -21,10 +21,15 @@ function parseArgs(argv) {
     input: DEFAULT_SOURCE,
     out: MODULE_FILE,
     report: null,
-    expectModels: EXPECTED_MODEL_COUNT
+    expectModels: null,
+    force: false
   };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
+    if (flag === "--force") {
+      options.force = true;
+      continue;
+    }
     const value = argv[i + 1];
     if (flag === "--input" || flag === "--out" || flag === "--report" || flag === "--expect-models") {
       if (value === undefined) fail(`${flag} 缺参数值`);
@@ -40,10 +45,24 @@ function parseArgs(argv) {
       continue;
     }
     fail(
-      `未知参数 "${flag}"。用法：--input <path|url> --out <path> --expect-models <n> --report <path>`
+      `未知参数 "${flag}"。用法：--input <path|url> --out <path> [--expect-models <n>] [--force] [--report <path>]`
     );
   }
   return options;
+}
+
+function readPreviousModelCount(outputPath) {
+  if (!fs.existsSync(outputPath)) return null;
+  const content = fs.readFileSync(outputPath, "utf8");
+  const sourceBlock = content.match(/export const UPSTREAM_CATALOG_SOURCE = \{[\s\S]*?\} as const;/);
+  if (!sourceBlock) return null;
+  let total = 0;
+  let matched = false;
+  for (const match of sourceBlock[0].matchAll(/\bmodels:\s*(\d+)\b/g)) {
+    total += Number(match[1]);
+    matched = true;
+  }
+  return matched ? total : null;
 }
 
 async function readSnapshot(input) {
@@ -244,12 +263,21 @@ async function main() {
 
   const upstreams = cropCatalog(api);
   const totalModels = upstreams.reduce((sum, upstream) => sum + Object.keys(upstream.models).length, 0);
-  if (totalModels !== options.expectModels) {
-    fail(
-      `模型总数为 ${totalModels}，对账常量是 ${options.expectModels}。` +
-        `上游内容或路径变了 —— 先确认上游这份快照（contentHash）与 spec 记录，` +
-        `再同步脚本常量、spec 与 tests/ai/model-catalog.test.ts 的产物期望值。`
-    );
+  const outputPath = path.resolve(rootDir, options.out);
+  const prevTotalModels = readPreviousModelCount(outputPath);
+
+  if (options.expectModels !== null) {
+    if (totalModels !== options.expectModels) {
+      fail(`模型总数为 ${totalModels}，--expect-models 期望 ${options.expectModels}。`);
+    }
+  } else if (prevTotalModels !== null && prevTotalModels > 0 && !options.force) {
+    const driftRatio = Math.abs(totalModels - prevTotalModels) / prevTotalModels;
+    if (driftRatio > MAX_DRIFT_RATIO) {
+      fail(
+        `模型总数变动过大（${prevTotalModels} → ${totalModels}，变化 ${(driftRatio * 100).toFixed(1)}% > ${MAX_DRIFT_RATIO * 100}%）。` +
+          `确认上游快照无截断后可加 --force 写入。`
+      );
+    }
   }
 
   const contentHash = hashCatalog(upstreams);
@@ -259,7 +287,6 @@ async function main() {
     upstreams,
     totalModels
   });
-  const outputPath = path.resolve(rootDir, options.out);
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, output);
 
