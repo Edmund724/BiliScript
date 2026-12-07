@@ -1,381 +1,499 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-let createReaderChatPopovers: typeof import("../../extension/reader/chat-popovers.js").createReaderChatPopovers;
+let createChatSurfaceStack: typeof import("../../extension/reader/chat-popovers.js").createChatSurfaceStack;
 let ids: typeof import("../../extension/reader/state.js").ids;
 
 beforeEach(async () => {
   resetModuleState();
+  document.body.innerHTML = "";
   const module = await import("../../extension/reader/chat-popovers.js");
-  createReaderChatPopovers = module.createReaderChatPopovers;
+  createChatSurfaceStack = module.createChatSurfaceStack;
   ids = (await import("../../extension/reader/state.js")).ids;
 });
 
-function makeHarness() {
+afterEach(() => {
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+function createFakeAnimation() {
+  const listeners = new Map<string, Set<EventListener>>();
+  const anim = {
+    addEventListener: vi.fn((type: string, cb: EventListener) => {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)!.add(cb);
+    }),
+    cancel: vi.fn(() => {
+      listeners.get("cancel")?.forEach((cb) => cb(new Event("cancel")));
+      listeners.clear();
+    }),
+    finish: () => {
+      listeners.get("finish")?.forEach((cb) => cb(new Event("finish")));
+      listeners.clear();
+    }
+  };
+  return anim;
+}
+
+function makeStackHarness() {
   const container = document.createElement("div");
   document.body.appendChild(container);
-  const historyPopover = document.createElement("div");
+
+  const chatMessages = document.createElement("main");
+  chatMessages.className = "chat-messages";
+
+  const historyPopover = document.createElement("section");
   historyPopover.id = ids.readingChatHistoryPopover;
+  historyPopover.className = "chat-history-popover";
+  historyPopover.hidden = true;
+  const historyTitle = document.createElement("span");
+  historyTitle.className = "chat-history-popover-title";
   const historyBackBtn = document.createElement("button");
   historyBackBtn.id = ids.readingChatHistoryBackBtn;
-  historyPopover.appendChild(historyBackBtn);
-  const conversationInput = document.createElement("textarea");
-  conversationInput.id = ids.readingChatInput;
-  const modelPanel = document.createElement("div");
-  modelPanel.id = ids.readingChatModelPanel;
+  historyPopover.append(historyTitle, historyBackBtn);
+
+  const noteDraftDrawer = document.createElement("section");
+  noteDraftDrawer.id = ids.readingChatNoteDraftDrawer;
+  noteDraftDrawer.className = "chat-note-draft-drawer";
+  noteDraftDrawer.hidden = true;
+  const noteDraftTitle = document.createElement("span");
+  noteDraftTitle.className = "chat-note-draft-title";
+  const noteDraftBackBtn = document.createElement("button");
+  noteDraftBackBtn.id = ids.readingChatNoteDraftBackBtn;
+  noteDraftDrawer.append(noteDraftTitle, noteDraftBackBtn);
+
   const historyBtn = document.createElement("button");
   historyBtn.id = ids.readingChatHistoryBtn;
+  const noteDraftBtn = document.createElement("button");
+  noteDraftBtn.id = ids.readingChatNoteDraftBtn;
   const modelChipBtn = document.createElement("button");
   modelChipBtn.id = ids.readingChatModelChip;
+  const modelPanel = document.createElement("div");
+  modelPanel.id = ids.readingChatModelPanel;
+  modelPanel.hidden = true;
   const moreBtn = document.createElement("button");
   moreBtn.id = ids.readingChatMoreBtn;
   const moreMenu = document.createElement("div");
   moreMenu.id = ids.readingChatMoreMenu;
+  moreMenu.hidden = true;
+  const moreFirstItem = document.createElement("button");
+  moreFirstItem.className = "biliscript-reading-chat-more-item";
+  moreMenu.appendChild(moreFirstItem);
+
   const toolsBtn = document.createElement("button");
   toolsBtn.id = ids.readingChatToolsBtn;
   const toolsMenu = document.createElement("div");
   toolsMenu.id = ids.readingChatToolsMenu;
-  container.append(historyPopover, modelPanel, historyBtn, modelChipBtn, moreBtn, moreMenu, toolsBtn, toolsMenu, conversationInput);
-  const deps = {
+  toolsMenu.hidden = true;
+  const noteBarAccordion = document.createElement("div");
+  noteBarAccordion.className = "chat-tools-note-accordion";
+  const noteBarToggle = document.createElement("button");
+  noteBarAccordion.appendChild(noteBarToggle);
+  toolsMenu.appendChild(noteBarAccordion);
+
+  const input = document.createElement("textarea");
+  input.id = ids.readingChatInput;
+  const slashMenu = document.createElement("div");
+  slashMenu.id = ids.readingChatSlashMenu;
+  slashMenu.hidden = true;
+  const mentionMenu = document.createElement("div");
+  mentionMenu.id = ids.readingChatMentionMenu;
+  mentionMenu.hidden = true;
+
+  container.append(
     historyPopover,
-    modelPanel,
+    noteDraftDrawer,
+    chatMessages,
     historyBtn,
+    noteDraftBtn,
     modelChipBtn,
-    historyBackBtn,
-    conversationInput,
+    modelPanel,
     moreBtn,
     moreMenu,
     toolsBtn,
     toolsMenu,
-    renderHistoryList: vi.fn(),
-    settlePendingDeletion: vi.fn(),
-    renderModelPanel: vi.fn()
+    input,
+    slashMenu,
+    mentionMenu
+  );
+
+  let noteBarOpen = false;
+  let slashOpen = false;
+  let mentionOpen = false;
+
+  const hooks = {
+    onHistoryOpen: vi.fn(),
+    onHistoryClose: vi.fn(),
+    onHistoryExitDone: vi.fn(),
+    exitLiveHistoryDetail: vi.fn(() => false),
+    onNoteDraftClose: vi.fn(),
+    onModelOpen: vi.fn(),
+    onToolsOpen: vi.fn(),
+    onNoteBarClose: vi.fn(({ restoreFocus }: { restoreFocus?: boolean }) => {
+      noteBarOpen = false;
+      if (restoreFocus) noteBarToggle.focus({ preventScroll: true });
+      return true;
+    }),
+    onSlashClose: vi.fn(() => {
+      slashOpen = false;
+      slashMenu.hidden = true;
+      return true;
+    }),
+    onMentionClose: vi.fn(() => {
+      mentionOpen = false;
+      mentionMenu.hidden = true;
+      return true;
+    })
   };
-  const popovers = createReaderChatPopovers(deps);
-  historyPopover.hidden = false;
-  modelPanel.hidden = false;
-  moreMenu.hidden = false;
-  toolsMenu.hidden = true;
-  return { deps, popovers, historyPopover, modelPanel, historyBtn, modelChipBtn, historyBackBtn, conversationInput, moreBtn, moreMenu, toolsBtn, toolsMenu };
+
+  const stack = createChatSurfaceStack();
+  stack.register({
+    id: "note-draft",
+    kind: "sheet",
+    element: noteDraftDrawer,
+    trigger: noteDraftBtn,
+    triggerActiveClass: "is-active",
+    escPriority: 60,
+    sheetTitleSelector: ".chat-note-draft-title",
+    dismissOnOutsideClick: false,
+    openFocusTarget: noteDraftBackBtn,
+    exitFocusTarget: noteDraftBtn,
+    onClose: hooks.onNoteDraftClose
+  });
+  stack.register({
+    id: "mention-menu",
+    kind: "inline-menu",
+    escPriority: 50,
+    isOpen: () => mentionOpen,
+    containsTarget: (target) => mentionMenu.contains(target) || input.contains(target),
+    onOpen: () => {
+      mentionOpen = true;
+      mentionMenu.hidden = false;
+    },
+    onClose: hooks.onMentionClose
+  });
+  stack.register({
+    id: "slash-menu",
+    kind: "inline-menu",
+    escPriority: 45,
+    isOpen: () => slashOpen,
+    containsTarget: (target) => slashMenu.contains(target) || input.contains(target),
+    onOpen: () => {
+      slashOpen = true;
+      slashMenu.hidden = false;
+    },
+    onClose: hooks.onSlashClose
+  });
+  stack.register({
+    id: "note-bar",
+    kind: "inline-menu",
+    parentId: "tools",
+    escPriority: 35,
+    isOpen: () => noteBarOpen,
+    containsTarget: (target) => noteBarAccordion.contains(target),
+    onOpen: () => {
+      noteBarOpen = true;
+    },
+    onClose: hooks.onNoteBarClose
+  });
+  stack.register({
+    id: "history",
+    kind: "sheet",
+    element: historyPopover,
+    trigger: historyBtn,
+    escPriority: 30,
+    sheetTitleSelector: ".chat-history-popover-title",
+    openFocusTarget: historyBackBtn,
+    exitFocusTarget: moreBtn,
+    inputFocusTarget: input,
+    outsideClickFocus: "trigger",
+    onOpen: hooks.onHistoryOpen,
+    onClose: hooks.onHistoryClose,
+    onExitAnimationDone: hooks.onHistoryExitDone,
+    onEscape: () => hooks.exitLiveHistoryDetail()
+  });
+  stack.register({
+    id: "model",
+    kind: "popover",
+    element: modelPanel,
+    trigger: modelChipBtn,
+    triggerActiveClass: "is-open",
+    syncTriggerPopupAria: true,
+    escPriority: 25,
+    onOpen: hooks.onModelOpen
+  });
+  stack.register({
+    id: "more",
+    kind: "popover",
+    element: moreMenu,
+    trigger: moreBtn,
+    triggerActiveClass: "is-active",
+    escPriority: 20,
+    openFocusTarget: () =>
+      moreMenu.querySelector<HTMLElement>(
+        ".biliscript-reading-chat-more-item:not([hidden]), button:not([hidden]), input:not([hidden])"
+      )
+  });
+  stack.register({
+    id: "tools",
+    kind: "popover",
+    element: toolsMenu,
+    trigger: toolsBtn,
+    triggerActiveClass: "is-open",
+    escPriority: 15,
+    onOpen: hooks.onToolsOpen
+  });
+
+  return {
+    stack,
+    hooks,
+    els: {
+      container,
+      chatMessages,
+      historyPopover,
+      historyBackBtn,
+      noteDraftDrawer,
+      noteDraftBackBtn,
+      historyBtn,
+      noteDraftBtn,
+      modelChipBtn,
+      modelPanel,
+      moreBtn,
+      moreMenu,
+      moreFirstItem,
+      toolsBtn,
+      toolsMenu,
+      noteBarAccordion,
+      noteBarToggle,
+      input,
+      slashMenu,
+      mentionMenu
+    }
+  };
 }
 
-describe("toggleHistoryPopover", () => {
-  it("开历史：刷新列表、关模型面板、聚焦返回键并同步 aria-expanded", () => {
-    const { popovers, deps, historyPopover, modelPanel, historyBtn, historyBackBtn } = makeHarness();
-    historyPopover.hidden = true;
-    modelPanel.hidden = true;
+describe("createChatSurfaceStack：三类浮层互斥与父子级联", () => {
+  it("打开任一 sheet / popover / inline-menu 自动互斥关闭其余非祖先浮层，不抢回旧浮层焦点", () => {
+    const { stack, hooks, els } = makeStackHarness();
 
-    popovers.toggleHistoryPopover();
+    stack.toggle("model");
+    expect(stack.isOpen("model")).toBe(true);
+    expect(hooks.onModelOpen).toHaveBeenCalledTimes(1);
+    expect(els.modelChipBtn.classList.contains("is-open")).toBe(true);
+    expect(els.modelChipBtn.getAttribute("aria-haspopup")).toBe("true");
+    expect(els.modelChipBtn.getAttribute("aria-controls")).toBe(els.modelPanel.id);
+    expect(els.modelChipBtn.getAttribute("aria-expanded")).toBe("true");
 
-    expect(historyPopover.hidden).toBe(false);
-    expect(modelPanel.hidden).toBe(true);
-    expect(deps.renderHistoryList).toHaveBeenCalledWith({ revealCurrent: true });
-    expect(historyBtn.getAttribute("aria-expanded")).toBe("true");
-    expect(document.activeElement).toBe(historyBackBtn);
+    stack.open("slash-menu");
+    expect(stack.isOpen("slash-menu")).toBe(true);
+    expect(stack.isOpen("model")).toBe(false);
+    expect(els.modelChipBtn.classList.contains("is-open")).toBe(false);
+    expect(document.activeElement).not.toBe(els.modelChipBtn);
+
+    stack.open("note-draft");
+    expect(stack.isOpen("note-draft")).toBe(true);
+    expect(stack.isOpen("slash-menu")).toBe(false);
+    expect(document.activeElement).toBe(els.noteDraftBackBtn);
+
+    stack.open("history");
+    expect(stack.isOpen("history")).toBe(true);
+    expect(stack.isOpen("note-draft")).toBe(false);
+    expect(hooks.onNoteDraftClose).toHaveBeenCalledTimes(1);
+    expect(hooks.onHistoryOpen).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(els.historyBackBtn);
+
+    stack.open("history");
+    expect(hooks.onHistoryOpen).toHaveBeenCalledTimes(2);
   });
 
-  it("可见时再 toggle：关闭并把焦点还给历史入口", () => {
-    const { popovers, historyPopover, historyBtn } = makeHarness();
+  it("父子浮层（tools -> note-bar）：打开子菜单保持父菜单开启，关闭父菜单级联收起子菜单", () => {
+    const { stack, els } = makeStackHarness();
 
-    popovers.toggleHistoryPopover();
+    stack.toggle("tools");
+    expect(stack.isOpen("tools")).toBe(true);
+    expect(els.toolsBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(els.toolsBtn.classList.contains("is-open")).toBe(true);
 
-    expect(historyPopover.hidden).toBe(true);
-    expect(historyBtn.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(historyBtn);
+    stack.open("note-bar");
+    expect(stack.isOpen("tools")).toBe(true);
+    expect(stack.isOpen("note-bar")).toBe(true);
+
+    stack.toggle("more");
+    expect(stack.isOpen("more")).toBe(true);
+    expect(stack.isOpen("tools")).toBe(false);
+    expect(stack.isOpen("note-bar")).toBe(false);
+    expect(document.activeElement).toBe(els.moreFirstItem);
   });
 
-  it("选定会话后的退出直接聚焦输入框", () => {
-    const { popovers, historyPopover, conversationInput } = makeHarness();
+  it("重复关闭幂等：onClose 仅在由开转关时结算一次；toggle 传参事件被 stopPropagation", () => {
+    const { stack, hooks } = makeStackHarness();
+    const ev = new MouseEvent("click", { bubbles: true });
+    const stopSpy = vi.spyOn(ev, "stopPropagation");
 
-    popovers.hideHistoryPopover({ focus: "input" });
+    expect(stack.toggle("history", ev)).toBe(true);
+    expect(stopSpy).toHaveBeenCalledTimes(1);
 
-    expect(historyPopover.hidden).toBe(true);
-    expect(document.activeElement).toBe(conversationInput);
-  });
-
-  it("退出历史结算撤销；重复关闭不重复结算", () => {
-    const { popovers, deps } = makeHarness();
-
-    popovers.hideHistoryPopover({ focus: "none" });
-    popovers.hideHistoryPopover({ focus: "none" });
-
-    expect(deps.settlePendingDeletion).toHaveBeenCalledTimes(1);
-  });
-
-  it("事件对象被 stopPropagation（不冒泡触发文档级关闭）", () => {
-    const { popovers } = makeHarness();
-    const event = new MouseEvent("click", { bubbles: true });
-    const stopSpy = vi.spyOn(event, "stopPropagation");
-
-    popovers.toggleHistoryPopover(event);
-
-    expect(stopSpy).toHaveBeenCalled();
-  });
-});
-
-describe("toggleModelPanel", () => {
-  it("开模型面板：刷新列表、同步 chip 箭头与 popup ARIA，并关历史", () => {
-    const { popovers, deps, historyPopover, modelPanel, modelChipBtn } = makeHarness();
-    historyPopover.hidden = true;
-    modelPanel.hidden = true;
-
-    popovers.toggleModelPanel();
-
-    expect(modelPanel.hidden).toBe(false);
-    expect(historyPopover.hidden).toBe(true);
-    expect(deps.renderModelPanel).toHaveBeenCalledTimes(1);
-    expect(modelChipBtn.classList.contains("is-open")).toBe(true);
-    expect(modelChipBtn.getAttribute("aria-haspopup")).toBe("true");
-    expect(modelChipBtn.getAttribute("aria-controls")).toBe(modelPanel.id);
-    expect(modelChipBtn.getAttribute("aria-expanded")).toBe("true");
-  });
-
-  it("可见时再 toggle：关闭（不重复刷新），箭头复位且焦点回 chip", () => {
-    const { popovers, deps, modelPanel, modelChipBtn } = makeHarness();
-    modelPanel.hidden = true;
-    popovers.toggleModelPanel();
-    const inside = document.createElement("button");
-    modelPanel.appendChild(inside);
-    inside.focus();
-
-    popovers.toggleModelPanel();
-
-    expect(modelPanel.hidden).toBe(true);
-    expect(deps.renderModelPanel).toHaveBeenCalledTimes(1);
-    expect(modelChipBtn.classList.contains("is-open")).toBe(false);
-    expect(modelChipBtn.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(modelChipBtn);
-  });
-
-  it("互斥：开历史 popover 关模型面板时不把焦点抢回 chip", () => {
-    const { popovers, historyPopover, modelPanel, modelChipBtn, historyBackBtn } = makeHarness();
-    historyPopover.hidden = true;
-    modelPanel.hidden = true;
-    popovers.toggleModelPanel();
-    modelChipBtn.focus();
-
-    popovers.toggleHistoryPopover();
-
-    expect(modelPanel.hidden).toBe(true);
-    expect(modelChipBtn.classList.contains("is-open")).toBe(false);
-    expect(document.activeElement).toBe(historyBackBtn);
+    stack.close("history", { focus: "none" });
+    stack.close("history", { focus: "none" });
+    expect(hooks.onHistoryClose).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("handleDocumentClick（外点关闭，readingChat* id）", () => {
-  it("两个弹层都隐藏时 no-op", () => {
-    const { popovers, historyPopover, modelPanel } = makeHarness();
-    historyPopover.hidden = true;
-    modelPanel.hidden = true;
-    const outside = document.createElement("div");
-    document.body.appendChild(outside);
+describe("createChatSurfaceStack：共享水平 sheet 过渡与 inert 清理", () => {
+  it("sheet 退场挂 data-biliscript-closing 与 inert，排除同类 sheet 仅推动可见兄弟，结束后彻底清理", () => {
+    const { stack, hooks, els } = makeStackHarness();
+    const anims: ReturnType<typeof createFakeAnimation>[] = [];
+    const animatedEls: HTMLElement[] = [];
 
-    popovers.handleDocumentClick({ target: outside } as unknown as MouseEvent);
+    for (const node of [els.historyPopover, els.noteDraftDrawer, els.chatMessages]) {
+      node.animate = vi.fn(() => {
+        const anim = createFakeAnimation();
+        anims.push(anim);
+        animatedEls.push(node);
+        return anim as unknown as Animation;
+      }) as unknown as HTMLElement["animate"];
+    }
 
-    expect(historyPopover.hidden).toBe(true);
-    expect(modelPanel.hidden).toBe(true);
+    stack.open("history");
+    expect(els.historyPopover.hidden).toBe(false);
+    expect(els.historyPopover.inert).toBe(false);
+    expect(els.historyPopover.hasAttribute("data-biliscript-closing")).toBe(false);
+
+    animatedEls.length = 0;
+    anims.length = 0;
+    stack.close("history", { focus: "input" });
+
+    expect(els.historyPopover.hidden).toBe(true);
+    expect(els.historyPopover.getAttribute("data-biliscript-closing")).toBe("1");
+    expect(els.historyPopover.inert).toBe(true);
+    expect(animatedEls).toContain(els.historyPopover);
+    expect(animatedEls).toContain(els.chatMessages);
+    expect(animatedEls).not.toContain(els.noteDraftDrawer);
+    expect(document.activeElement).toBe(els.input);
+    expect(hooks.onHistoryExitDone).not.toHaveBeenCalled();
+
+    anims.forEach((anim) => anim.finish());
+    expect(els.historyPopover.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(els.historyPopover.inert).toBe(false);
+    expect(hooks.onHistoryExitDone).toHaveBeenCalledTimes(1);
   });
 
-  it("点击弹层内部 / 触发按钮：不关闭", () => {
-    const { popovers, historyPopover, modelPanel, historyBtn, modelChipBtn } = makeHarness();
-    const insideHistory = document.createElement("span");
-    historyPopover.appendChild(insideHistory);
-    const insideModel = document.createElement("span");
-    modelPanel.appendChild(insideModel);
+  it("sheet 退场动画途中立即打开另一 sheet：旧 sheet 的 closing 与 inert 被同步清理", () => {
+    const { stack, hooks, els } = makeStackHarness();
+    for (const node of [els.historyPopover, els.noteDraftDrawer, els.chatMessages]) {
+      node.animate = vi.fn(() => createFakeAnimation() as unknown as Animation) as unknown as HTMLElement["animate"];
+    }
 
-    popovers.handleDocumentClick({ target: insideHistory } as unknown as MouseEvent);
-    expect(historyPopover.hidden).toBe(false);
-    expect(modelPanel.hidden).toBe(false);
+    stack.open("history");
+    stack.close("history", { focus: "none" });
+    expect(els.historyPopover.inert).toBe(true);
+    expect(els.historyPopover.getAttribute("data-biliscript-closing")).toBe("1");
 
-    popovers.handleDocumentClick({ target: historyBtn } as unknown as MouseEvent);
-    expect(historyPopover.hidden).toBe(false);
-
-    popovers.handleDocumentClick({ target: insideModel } as unknown as MouseEvent);
-    expect(modelPanel.hidden).toBe(false);
-
-    popovers.handleDocumentClick({ target: modelChipBtn } as unknown as MouseEvent);
-    expect(modelPanel.hidden).toBe(false);
-  });
-
-  it("点击外部：只关闭最上层历史并归还焦点，下层不在同一事件结算", () => {
-    const { popovers, historyPopover, modelPanel, moreMenu, historyBtn } = makeHarness();
-    const outside = document.createElement("div");
-    document.body.appendChild(outside);
-    outside.focus();
-
-    popovers.handleDocumentClick({ target: outside } as unknown as MouseEvent);
-
-    expect(historyPopover.hidden).toBe(true);
-    expect(modelPanel.hidden).toBe(false);
-    expect(moreMenu.hidden).toBe(false);
-    expect(document.activeElement).toBe(historyBtn);
-  });
-
-  it("非 Element target 同样只关闭最上层", () => {
-    const { popovers, historyPopover, modelPanel } = makeHarness();
-
-    popovers.handleDocumentClick({ target: document } as unknown as MouseEvent);
-
-    expect(historyPopover.hidden).toBe(true);
-    expect(modelPanel.hidden).toBe(false);
+    stack.open("note-draft");
+    expect(els.historyPopover.inert).toBe(false);
+    expect(els.historyPopover.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(hooks.onHistoryExitDone).toHaveBeenCalledTimes(1);
+    expect(els.noteDraftDrawer.hidden).toBe(false);
   });
 });
 
-describe("handleEscapeKey（Esc 逐层结算）", () => {
-  it("每次 Escape 只关闭当前最上层，模型面板关闭时焦点回 chip", () => {
-    const { popovers, historyPopover, modelPanel, moreMenu, modelChipBtn } = makeHarness();
-
-    popovers.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape" }));
-    expect(historyPopover.hidden).toBe(true);
-    expect(modelPanel.hidden).toBe(false);
-    expect(moreMenu.hidden).toBe(false);
-
-    popovers.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape" }));
-    expect(modelPanel.hidden).toBe(true);
-    expect(document.activeElement).toBe(modelChipBtn);
-    expect(moreMenu.hidden).toBe(false);
-
-    popovers.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape" }));
-    expect(moreMenu.hidden).toBe(true);
-  });
-
-  it("确认框的 Escape 不穿透到历史；确认结算后下一次才退出历史", async () => {
+describe("createChatSurfaceStack：Esc 优先级链、外点关闭与作用域清理", () => {
+  it("Esc 按优先级逐层结算，支持 history 伴看详情先回退，确认框 Esc 不穿透", async () => {
     document.body.innerHTML = `<div id="${ids.readingView}"><section id="${ids.readingSettingsPanel}"></section></div>`;
-    const { popovers, historyPopover } = makeHarness();
-    const handler = (event: KeyboardEvent) => popovers.handleEscapeKey(event);
-    window.addEventListener("keydown", handler);
+    const { stack, hooks, els } = makeStackHarness();
+
+    stack.open("tools");
+    stack.open("note-bar");
+    expect(stack.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))).toBe(true);
+    expect(stack.isOpen("note-bar")).toBe(false);
+    expect(stack.isOpen("tools")).toBe(true);
+    expect(document.activeElement).toBe(els.noteBarToggle);
+
+    expect(stack.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))).toBe(true);
+    expect(stack.isOpen("tools")).toBe(false);
+    expect(document.activeElement).toBe(els.toolsBtn);
+
+    hooks.exitLiveHistoryDetail.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    stack.open("history");
+    expect(stack.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))).toBe(true);
+    expect(stack.isOpen("history")).toBe(true);
+
+    const winHandler = (event: KeyboardEvent) => {
+      stack.handleEscapeKey(event);
+    };
+    window.addEventListener("keydown", winHandler);
     try {
       const { confirmDialog } = await import("../../extension/ui/confirm-dialog.js");
       const pending = confirmDialog({ message: "确认清空" });
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       await expect(pending).resolves.toBe(false);
-      expect(historyPopover.hidden).toBe(false);
+      expect(stack.isOpen("history")).toBe(true);
 
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-      expect(historyPopover.hidden).toBe(true);
+      expect(stack.isOpen("history")).toBe(false);
+      expect(document.activeElement).toBe(els.moreBtn);
     } finally {
-      window.removeEventListener("keydown", handler);
+      window.removeEventListener("keydown", winHandler);
     }
+
+    expect(stack.handleEscapeKey(new KeyboardEvent("keydown", { key: "Enter" }))).toBe(false);
   });
 
-  it("非 Escape 键：no-op", () => {
-    const { popovers, historyPopover, modelPanel } = makeHarness();
+  it("外点关闭：点内/触发键不关；点 tools 内部外于 note-bar 仅关 note-bar；点最外层同步收起父子；note-draft 不受外点影响", () => {
+    const { stack, els } = makeStackHarness();
+    const outside = document.createElement("div");
+    document.body.appendChild(outside);
 
-    popovers.handleEscapeKey(new KeyboardEvent("keydown", { key: "Enter" }));
+    stack.open("tools");
+    stack.open("note-bar");
+    stack.handleOutsideClick({ target: els.noteBarToggle } as unknown as MouseEvent);
+    expect(stack.isOpen("note-bar")).toBe(true);
+    expect(stack.isOpen("tools")).toBe(true);
 
-    expect(historyPopover.hidden).toBe(false);
-    expect(modelPanel.hidden).toBe(false);
-  });
-});
+    stack.handleOutsideClick({ target: els.toolsMenu } as unknown as MouseEvent);
+    expect(stack.isOpen("note-bar")).toBe(false);
+    expect(stack.isOpen("tools")).toBe(true);
 
-describe("toggleMoreMenu", () => {
-  it("开更多菜单：关闭历史与模型面板", () => {
-    const { popovers, historyPopover, modelPanel, moreMenu, moreBtn } = makeHarness();
-    historyPopover.hidden = false;
-    modelPanel.hidden = false;
-    moreMenu.hidden = true;
+    stack.open("note-bar");
+    stack.handleOutsideClick({ target: outside } as unknown as MouseEvent);
+    expect(stack.isOpen("note-bar")).toBe(false);
+    expect(stack.isOpen("tools")).toBe(false);
 
-    popovers.toggleMoreMenu();
+    stack.open("history");
+    stack.handleOutsideClick({ target: els.historyBtn } as unknown as MouseEvent);
+    expect(stack.isOpen("history")).toBe(true);
+    stack.handleOutsideClick({ target: document } as unknown as MouseEvent);
+    expect(stack.isOpen("history")).toBe(false);
+    expect(document.activeElement).toBe(els.moreBtn);
 
-    expect(moreMenu.hidden).toBe(false);
-    expect(historyPopover.hidden).toBe(true);
-    expect(modelPanel.hidden).toBe(true);
-    expect(moreBtn.getAttribute("aria-expanded")).toBe("true");
-    expect(moreBtn.classList.contains("is-active")).toBe(true);
-  });
-
-  it("可见时再 toggle：关闭", () => {
-    const { popovers, moreMenu, moreBtn } = makeHarness();
-    moreMenu.hidden = false;
-
-    popovers.toggleMoreMenu();
-
-    expect(moreMenu.hidden).toBe(true);
-    expect(moreBtn.getAttribute("aria-expanded")).toBe("false");
-    expect(moreBtn.classList.contains("is-active")).toBe(false);
+    stack.open("note-draft");
+    stack.handleOutsideClick({ target: outside } as unknown as MouseEvent);
+    expect(stack.isOpen("note-draft")).toBe(true);
   });
 
-  it("打开更多菜单聚焦首项；Esc 关闭更多菜单归还触发键焦点", () => {
-    const { popovers, moreMenu, moreBtn, historyPopover, modelPanel } = makeHarness();
-    historyPopover.hidden = true;
-    modelPanel.hidden = true;
-    moreMenu.hidden = true;
-    const item = document.createElement("button");
-    item.className = "biliscript-reading-chat-more-item";
-    moreMenu.appendChild(item);
-
-    popovers.toggleMoreMenu();
-    expect(document.activeElement).toBe(item);
-
-    popovers.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-    expect(moreMenu.hidden).toBe(true);
-    expect(document.activeElement).toBe(moreBtn);
-  });
-
-  it("伴看详情内按 Esc 先回退历史列表，二次按 Esc 才退出历史；hideModelPanel({ restoreFocus: false }) 不抢焦点", () => {
-    const exitLiveHistoryDetail = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
-    const { popovers, historyPopover, modelPanel, deps } = makeHarness();
-    (deps as { exitLiveHistoryDetail?: () => boolean }).exitLiveHistoryDetail = exitLiveHistoryDetail;
-    historyPopover.hidden = false;
-    modelPanel.hidden = true;
-
-    popovers.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-    expect(exitLiveHistoryDetail).toHaveBeenCalledTimes(1);
-    expect(historyPopover.hidden).toBe(false);
-
-    popovers.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-    expect(exitLiveHistoryDetail).toHaveBeenCalledTimes(2);
-    expect(historyPopover.hidden).toBe(true);
-
+  it("closeAll 作用域：host-change 仅收起瞬态菜单与弹层保留 sheet；all / new-chat 全量收起且不抢焦", () => {
+    const { stack, els } = makeStackHarness();
     const outsider = document.createElement("button");
     document.body.appendChild(outsider);
     outsider.focus();
-    modelPanel.hidden = false;
-    popovers.hideModelPanel({ restoreFocus: false });
-    expect(modelPanel.hidden).toBe(true);
+
+    stack.open("tools");
+    stack.open("note-bar");
+    els.historyPopover.hidden = false;
+
+    stack.closeAll("host-change");
+    expect(stack.isOpen("tools")).toBe(false);
+    expect(stack.isOpen("note-bar")).toBe(false);
+    expect(stack.isOpen("history")).toBe(true);
     expect(document.activeElement).toBe(outsider);
-  });
 
-  it("toggleToolsMenu：与其他弹层互斥，支持外点关闭与 Esc 归还焦点到 + 按钮", () => {
-    const { popovers, historyPopover, modelPanel, moreMenu, toolsBtn, toolsMenu } = makeHarness();
-    historyPopover.hidden = true;
-    modelPanel.hidden = false;
-    moreMenu.hidden = true;
-    toolsMenu.hidden = true;
-
-    popovers.toggleToolsMenu();
-    expect(toolsMenu.hidden).toBe(false);
-    expect(modelPanel.hidden).toBe(true);
-    expect(toolsBtn.getAttribute("aria-expanded")).toBe("true");
-    expect(toolsBtn.classList.contains("is-open")).toBe(true);
-
-    const outside = document.createElement("div");
-    document.body.appendChild(outside);
-    popovers.handleDocumentClick({ target: outside } as unknown as MouseEvent);
-    expect(toolsMenu.hidden).toBe(true);
-    expect(toolsBtn.getAttribute("aria-expanded")).toBe("false");
-
-    popovers.toggleToolsMenu();
-    expect(toolsMenu.hidden).toBe(false);
-    popovers.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-    expect(toolsMenu.hidden).toBe(true);
-    expect(document.activeElement).toBe(toolsBtn);
-  });
-
-  it("openHistoryPopover 幂等打开历史弹层，关闭 toolsMenu 时触发 onToolsMenuClose", () => {
-    const onToolsMenuClose = vi.fn();
-    const { popovers, deps, historyPopover, toolsMenu } = makeHarness();
-    (deps as { onToolsMenuClose?: () => void }).onToolsMenuClose = onToolsMenuClose;
-    historyPopover.hidden = true;
-    toolsMenu.hidden = false;
-
-    popovers.openHistoryPopover();
-    expect(historyPopover.hidden).toBe(false);
-    expect(toolsMenu.hidden).toBe(true);
-    expect(onToolsMenuClose).toHaveBeenCalledTimes(1);
-    expect(deps.renderHistoryList).toHaveBeenCalledWith({ revealCurrent: true });
-
-    popovers.openHistoryPopover();
-    expect(historyPopover.hidden).toBe(false);
+    stack.open("slash-menu");
+    els.noteDraftDrawer.hidden = false;
+    stack.closeAll("new-chat");
+    expect(stack.isOpen("slash-menu")).toBe(false);
+    expect(stack.isOpen("note-draft")).toBe(false);
+    expect(stack.isOpen("history")).toBe(false);
+    expect(document.activeElement).toBe(outsider);
   });
 });

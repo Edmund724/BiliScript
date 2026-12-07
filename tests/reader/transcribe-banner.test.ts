@@ -12,7 +12,6 @@ let shell: typeof import("../../extension/reader/index.js");
 let ids: typeof import("../../extension/reader/state.js").ids;
 let statusBus: typeof import("../../extension/shared/subtitle-status-bus.js");
 let bannerCopy: typeof import("../../extension/reader/transcribe-banner.js");
-let skeletonMod: typeof import("../../extension/reader/transcribe-skeleton.js");
 let detachedMod: typeof import("../../extension/reader/detached-window.js");
 let commitMod: typeof import("../../extension/subtitle/commit.js");
 let clockMod: typeof import("../../extension/shared/clock-text.js");
@@ -28,7 +27,6 @@ async function loadReaderModules() {
   shell = await import("../../extension/reader/index.js");
   ids = (await import("../../extension/reader/state.js")).ids;
   bannerCopy = await import("../../extension/reader/transcribe-banner.js");
-  skeletonMod = await import("../../extension/reader/transcribe-skeleton.js");
   detachedMod = await import("../../extension/reader/detached-window.js");
   commitMod = await import("../../extension/subtitle/commit.js");
   clockMod = await import("../../extension/shared/clock-text.js");
@@ -56,7 +54,7 @@ function bannerTitleText(doc: Document = document): string {
 
 function skeletonRows(doc: Document = document): HTMLElement[] {
   return Array.from(
-    subtitleList(doc).querySelectorAll<HTMLElement>(`.${skeletonMod.TRANSCRIBE_SKELETON_ROW_CLASS}`)
+    subtitleList(doc).querySelectorAll<HTMLElement>(".biliscript-reading-skeleton-row")
   );
 }
 
@@ -177,12 +175,12 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
     shell.updateReadingTranscribeBanner();
     const titleNode = document.getElementById(ids.readingTranscribeBannerTitle) as HTMLElement;
-    const firstSkeletonRoot = subtitleList().querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_CLASS}`);
+    const firstSkeletonRoot = subtitleList().querySelector(".biliscript-reading-skeleton");
 
     shell.updateReadingTranscribeBanner();
 
     expect(titleNode.textContent).toBe(bannerCopy.TRANSCRIBE_BANNER_COPY["asr-transcribing"].title);
-    expect(subtitleList().querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_CLASS}`)).toBe(firstSkeletonRoot);
+    expect(subtitleList().querySelector(".biliscript-reading-skeleton")).toBe(firstSkeletonRoot);
   });
 
   it("renderReadingView 恢复呈现：打开视图晚于转写发起（相位先于渲染发布）", () => {
@@ -218,7 +216,7 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
     expect(rows.length).toBeGreaterThanOrEqual(6);
     expect(rows.length).toBeLessThanOrEqual(8);
     const parsedSeconds = rows.map((row) => {
-      const timeEl = row.querySelector<HTMLElement>(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`);
+      const timeEl = row.querySelector<HTMLElement>(".biliscript-reading-skeleton-time");
       expect(timeEl).not.toBeNull();
       return clockMod.parseClock(timeEl!.textContent);
     });
@@ -230,14 +228,14 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
       expect(parsedSeconds[i]!).toBeLessThanOrEqual(600);
     }
     const barWidths = new Set(
-      Array.from(subtitleList().querySelectorAll<HTMLElement>(`.${skeletonMod.TRANSCRIBE_SKELETON_BAR_CLASS}`))
+      Array.from(subtitleList().querySelectorAll<HTMLElement>(".biliscript-reading-skeleton-bar"))
         .map((bar) => bar.style.width)
     );
     expect(barWidths.size).toBeGreaterThanOrEqual(3);
 
     clipState.setVideoDuration(4200);
     shell.renderReadingView();
-    const hourTime = skeletonRows()[0]?.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`)?.textContent;
+    const hourTime = skeletonRows()[0]?.querySelector(".biliscript-reading-skeleton-time")?.textContent;
     expect(hourTime).toBe("0:00:00");
 
     clipState.setVideoDuration(20);
@@ -245,7 +243,7 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
     const shortRows = skeletonRows();
     expect(shortRows.length).toBe(6);
     const shortSeconds = shortRows.map((row) =>
-      clockMod.parseClock(row.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`)?.textContent)
+      clockMod.parseClock(row.querySelector(".biliscript-reading-skeleton-time")?.textContent)
     );
     expect(shortSeconds[0]).toBe(0);
     expect(shortSeconds[shortSeconds.length - 1]).toBeLessThanOrEqual(20);
@@ -259,13 +257,13 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
     shell.renderReadingView();
 
-    const skeletonRoot = subtitleList().querySelector<HTMLElement>(`.${skeletonMod.TRANSCRIBE_SKELETON_CLASS}`);
-    expect(skeletonRoot?.classList.contains(skeletonMod.TRANSCRIBE_SKELETON_TIMELESS_CLASS)).toBe(true);
+    const skeletonRoot = subtitleList().querySelector<HTMLElement>(".biliscript-reading-skeleton");
+    expect(skeletonRoot?.classList.contains("is-timeless")).toBe(true);
     const rows = skeletonRows();
     expect(rows).toHaveLength(6);
     rows.forEach((row) => {
-      expect(row.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`)).toBeNull();
-      expect(row.querySelectorAll(`.${skeletonMod.TRANSCRIBE_SKELETON_BAR_CLASS}`).length).toBeGreaterThanOrEqual(1);
+      expect(row.querySelector(".biliscript-reading-skeleton-time")).toBeNull();
+      expect(row.querySelectorAll(".biliscript-reading-skeleton-bar").length).toBeGreaterThanOrEqual(1);
     });
   });
 
@@ -277,7 +275,7 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
     shell.bindReadingViewVideo(video);
     video.currentTime = 42;
 
-    const skeletonRoot = subtitleList().querySelector<HTMLElement>(`.${skeletonMod.TRANSCRIBE_SKELETON_CLASS}`)!;
+    const skeletonRoot = subtitleList().querySelector<HTMLElement>(".biliscript-reading-skeleton")!;
     expect(skeletonRoot.getAttribute("aria-hidden")).toBe("true");
     const rows = skeletonRows();
     expect(subtitleList().querySelectorAll(".biliscript-reading-item")).toHaveLength(0);
@@ -342,7 +340,7 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
     expect(skeletonRows(detachedDoc).length).toBeGreaterThanOrEqual(6);
 
     const overviewBody = detachedDoc.getElementById(ids.readingOverviewBody) as HTMLElement;
-    expect(overviewBody.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_CLASS}`)).toBeNull();
+    expect(overviewBody.querySelector(".biliscript-reading-skeleton")).toBeNull();
 
     detachedMod.teardownDetachedViewHost({
       readingView,
@@ -498,7 +496,7 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     expect(gapNode.getAttribute("aria-hidden")).toBe("true");
     expect(gapNode.classList.contains("biliscript-reading-item")).toBe(false);
     expect(gapNode.dataset.subtitleIndex).toBeUndefined();
-    expect(gapNode.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`)?.textContent).toBe(
+    expect(gapNode.querySelector(".biliscript-reading-skeleton-time")?.textContent).toBe(
       clockMod.formatClock(15, { hours: "never" })
     );
 
@@ -614,9 +612,43 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     expect(progressFill().style.width).toBe("");
     expect(progressText()).toBe("已转写 1 片…");
     const timelessGaps = subtitleList().querySelectorAll(
-      `.${skeletonMod.TRANSCRIBE_SKELETON_ROW_CLASS}.${skeletonMod.TRANSCRIBE_SKELETON_TIMELESS_CLASS}`
+      ".biliscript-reading-skeleton-row.is-timeless"
     );
     expect(timelessGaps).toHaveLength(6);
+  });
+
+  it("Stage 2 零空洞终态幂等：全部分片到达且无剩余骨架槽时，周期性 syncTranscribeStatus 不重绘列表 DOM", () => {
+    clipState.setVideoDuration(15);
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+
+    const ac = new AbortController();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+
+    controller.onChunkResult({
+      index: 0,
+      startSec: 0,
+      durationSec: 15,
+      result: { text: "唯一分片已全部转写完成。" }
+    });
+    controller.onSlicingDone({ totalChunks: 1 });
+
+    expect(subtitleList().querySelectorAll('[data-skeleton-stage="2"]')).toHaveLength(0);
+    const firstItemBefore = subtitleList().querySelector<HTMLElement>(".biliscript-reading-item");
+    expect(firstItemBefore).not.toBeNull();
+
+    bannerCopy.syncTranscribeStatus();
+    shell.syncReadingViewPlayback();
+
+    const firstItemAfter = subtitleList().querySelector<HTMLElement>(".biliscript-reading-item");
+    expect(firstItemAfter).toBe(firstItemBefore);
   });
 
   it("流式预览期间下游能力严格锁定、切 P 竞态迟到分片被丢弃，且分离窗口热切换完整同步 Stage 2 状态", () => {

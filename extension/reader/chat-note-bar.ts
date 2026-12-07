@@ -9,6 +9,7 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { READING_CHEVRON_DOWN_ICON } from "../ui/reading-icons.js";
+import type { ChatSurfaceStack } from "./chat-popovers.js";
 
 export interface CreateChatNoteBarDeps {
   host: HTMLElement | null;
@@ -16,6 +17,8 @@ export interface CreateChatNoteBarDeps {
   onPickVideoNote: () => void;
   onPresetChange?: (preset: NotePromptPreset) => void;
   onOpenMenu?: () => void;
+  surfaceStack?: ChatSurfaceStack;
+  parentSurfaceId?: string;
 }
 
 export interface ChatNoteBar {
@@ -96,6 +99,9 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
       return;
     }
     deps.onOpenMenu?.();
+    if (deps.surfaceStack) {
+      deps.surfaceStack.open("note-bar", { focus: false });
+    }
     menuOpen = true;
     syncMenuDom();
     if (focusTarget !== "none") {
@@ -251,6 +257,22 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
     ensureRendered();
     syncPresetDom(currentNotePreset());
     deps.host.hidden = false;
+  }
+
+  if (deps.surfaceStack) {
+    deps.surfaceStack.register({
+      id: "note-bar",
+      kind: "inline-menu",
+      parentId: deps.parentSurfaceId ?? "tools",
+      escPriority: 35,
+      isOpen: () => menuOpen,
+      containsTarget: (target) => Boolean(getParts().accordion?.contains(target)),
+      onClose: ({ restoreFocus = false }) => {
+        closeMenu({ restoreFocus });
+        return true;
+      },
+      onEscape: (event) => handleEscapeKey(event)
+    });
   }
 
   return {

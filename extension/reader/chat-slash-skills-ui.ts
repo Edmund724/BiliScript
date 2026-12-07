@@ -14,6 +14,7 @@ import {
 } from "../chat/slash-skills.js";
 import { isElementNode, resolveNodeDocument } from "../shared/cross-doc.js";
 import type { StorageArea } from "../shared/storage-area.js";
+import type { ChatSurfaceStack } from "./chat-popovers.js";
 
 export interface CreateChatSlashSkillsUiDeps {
   input: HTMLTextAreaElement;
@@ -24,6 +25,7 @@ export interface CreateChatSlashSkillsUiDeps {
   onAttachedChange?: () => void;
   onInputMutated?: () => void;
   onMenuOpen?: () => void;
+  surfaceStack?: ChatSurfaceStack;
 }
 
 export interface ChatSlashSkillsUi {
@@ -371,6 +373,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     activeIndex = 0;
     menuOpen = true;
     if (!wasOpen) {
+      deps.surfaceStack?.open("slash-menu", { focus: false });
       deps.onMenuOpen?.();
     }
     renderMenu();
@@ -551,6 +554,21 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       input.removeEventListener("keyup", onKeyUp);
       input.removeEventListener("scroll", onScroll);
     };
+  }
+
+  if (deps.surfaceStack) {
+    deps.surfaceStack.register({
+      id: "slash-menu",
+      kind: "inline-menu",
+      escPriority: 45,
+      isOpen: () => menuOpen,
+      containsTarget: (target) => Boolean((menu && menu.contains(target)) || input.contains(target)),
+      onClose: () => {
+        closeMenu();
+        return true;
+      },
+      onEscape: (event) => handleEscapeKey(event)
+    });
   }
 
   return {

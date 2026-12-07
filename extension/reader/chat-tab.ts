@@ -54,7 +54,7 @@ import { createChatNoteDraftDrawer } from "./chat-note-draft-drawer.js";
 import { resolveCurrentVideoNoteContext } from "../notes/video-notes-tool-executor.js";
 import { createChatSuggestionsSlot } from "./chat-suggestions-slot.js";
 import { createReaderChatModelPanel } from "./chat-model-panel.js";
-import { createReaderChatPopovers } from "./chat-popovers.js";
+import { createChatSurfaceStack } from "./chat-popovers.js";
 import { createChatSetupFlow } from "./chat-setup-flow.js";
 import { onReaderSettingsClosed } from "./settings-mode.js";
 import { createChatLiveBridge } from "./chat-live-bridge.js";
@@ -216,6 +216,7 @@ function collectChatTabElements() {
 }
 
 const els = collectChatTabElements();
+const surfaceStack = createChatSurfaceStack();
 
 function getNativeVideoBarElements() {
   return {
@@ -302,8 +303,9 @@ function syncToolsVideoContextItems(): void {
 const noteBar = createChatNoteBar({
   host: els.noteBar,
   hasSelectableModels: () => modelPanel.hasSelectableModels(),
+  surfaceStack,
   onPickVideoNote: () => {
-    popovers.hideToolsMenu({ restoreFocus: false });
+    surfaceStack.close("tools", { restoreFocus: false });
     void runVideoNotePrompt();
   }
 });
@@ -332,8 +334,8 @@ const liveBridge = createChatLiveBridge({
   isTurnActive: () => chatDomain.isTurnActive(),
   stopActiveStream: () => chatDomain.stopActiveStream(),
   updateSendBtnState: () => composer.updateSendBtnState(),
-  hideHistoryPopover: () => popovers.hideHistoryPopover({ focus: "none" }),
-  hideMoreMenu: () => popovers.hideMoreMenu()
+  hideHistoryPopover: () => surfaceStack.close("history", { focus: "none" }),
+  hideMoreMenu: () => surfaceStack.close("more")
 });
 
 const inputImages = createChatInputImages({
@@ -349,15 +351,9 @@ const slashSkillsUi = createChatSlashSkillsUi({
   menu: els.slashMenu,
   storage: chrome.storage.local,
   isVideoContextAvailable: () => chatSessionState.contextData?.isVideoContext !== false,
+  surfaceStack,
   onAttachedChange: () => composer.autosizeInput(),
-  onInputMutated: () => composer.autosizeInput(),
-  onMenuOpen: () => {
-    atMentionsUi.closeMenu();
-    popovers.hideModelPanel({ restoreFocus: false });
-    popovers.hideMoreMenu();
-    popovers.hideToolsMenu({ restoreFocus: false });
-    noteBar.closeMenu();
-  }
+  onInputMutated: () => composer.autosizeInput()
 });
 
 let pendingMentionIds: string[] = [];
@@ -413,24 +409,18 @@ const atMentionsUi = createChatAtMentionsUi({
     slashSkillsUi.syncFromInput();
     composer.autosizeInput();
   },
-  onMenuOpen: () => {
-    slashSkillsUi.closeMenu();
-    popovers.hideModelPanel({ restoreFocus: false });
-    popovers.hideMoreMenu();
-    popovers.hideToolsMenu({ restoreFocus: false });
-    noteBar.closeMenu();
-  }
+  surfaceStack
 });
 
 const chatMcpMenu = createChatMcpMenu({
   container: els.mcpSection,
   storage: chrome.storage.local,
   onOpenSettings: () => {
-    popovers.hideToolsMenu({ restoreFocus: false });
+    surfaceStack.close("tools", { restoreFocus: false });
     liveBridge.openChatSettings("agent");
   },
   onRequestCloseMenu: () => {
-    popovers.hideToolsMenu({ restoreFocus: true });
+    surfaceStack.close("tools", { restoreFocus: true });
   },
   onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs)
 });
@@ -466,7 +456,7 @@ const fileIntake = createChatInputFileIntake({
   fileInput: els.fileInput,
   inputImages,
   inputTextFiles,
-  onAttachClick: () => popovers.hideToolsMenu({ restoreFocus: false })
+  onAttachClick: () => surfaceStack.close("tools", { restoreFocus: false })
 });
 
 let liveCredentialReady = false;
@@ -613,7 +603,7 @@ const chatDomain = createChatTabDomain({
     setStreamingUiState: composer.setStreamingUiState,
     messagesNotice,
     inputNotice,
-    hideHistoryPopover: () => popovers.hideHistoryPopover(),
+    hideHistoryPopover: () => surfaceStack.close("history", { focus: "trigger" }),
     removeCenteredState,
     removeSuggestions: () => {
       suggestionsSlot.clear();
@@ -665,15 +655,10 @@ const chatDomain = createChatTabDomain({
     resetScrollFollow: () => scrollFollow.reset(),
     prepareForNewConversation: () => {
       setupFlow.invalidate();
-      popovers.hideHistoryPopover({ focus: "none" });
-      popovers.hideModelPanel();
-      noteBar.closeMenu();
-      slashSkillsUi.closeMenu();
+      surfaceStack.closeAll("new-chat");
       slashSkillsUi.clearAttachedSkill();
-      atMentionsUi.closeMenu();
       atMentionsUi.clearAttachedMentions();
       chatDomain.cancelUserMessageEdit();
-      void noteDraftDrawer.close({ restoreFocus: false });
     },
     seekReadingTarget: (seconds) => seekReadingTarget(seconds)
   },
@@ -834,33 +819,63 @@ const lists = createReaderChatLists({
   isTurnActive: () => chatDomain.isTurnActive(),
   confirmDeleteCurrent: (message) => confirmDialog({ message, confirmText: "删除", danger: true }),
   startNewConversation: () => chatDomain.startNewConversation(),
-  hideHistoryPopover: () => popovers.hideHistoryPopover({ focus: "input" })
+  hideHistoryPopover: () => surfaceStack.close("history", { focus: "input" })
 });
 
-const popovers = createReaderChatPopovers({
-  historyPopover: els.historyPopover,
-  modelPanel: els.modelPanel,
-  historyBtn: els.historyBtn,
-  modelChipBtn: els.modelChip,
-  historyBackBtn: els.historyBackBtn,
-  conversationInput: els.input,
-  historyExitFocusEl: els.moreBtn,
-  moreBtn: els.moreBtn,
-  moreMenu: els.moreMenu,
-  toolsBtn: els.toolsBtn,
-  toolsMenu: els.toolsMenu,
-  renderHistoryList: (options) => lists.renderHistoryList(options),
-  settlePendingDeletion: () => lists.settlePendingDeletion(),
-  cancelPendingSwitch: () => lists.cancelPendingSwitch(),
-  exitLiveHistoryDetail: () => lists.exitLiveHistoryDetail(),
-  resetLiveHistoryDetail: () => lists.resetLiveHistoryDetail(),
-  renderModelPanel: () => modelPanel.renderPanel(),
-  onToolsMenuOpen: () => {
+surfaceStack.register({
+  id: "history",
+  kind: "sheet",
+  element: els.historyPopover,
+  trigger: els.historyBtn,
+  escPriority: 30,
+  sheetTitleSelector: ".chat-history-popover-title",
+  openFocusTarget: els.historyBackBtn,
+  exitFocusTarget: els.moreBtn ?? els.historyBtn,
+  inputFocusTarget: els.input,
+  outsideClickFocus: "trigger",
+  onOpen: () => lists.renderHistoryList({ revealCurrent: true }),
+  onClose: () => {
+    lists.cancelPendingSwitch();
+    lists.settlePendingDeletion();
+  },
+  onExitAnimationDone: () => lists.resetLiveHistoryDetail(),
+  onEscape: () => lists.exitLiveHistoryDetail()
+});
+
+surfaceStack.register({
+  id: "model",
+  kind: "popover",
+  element: els.modelPanel,
+  trigger: els.modelChip,
+  triggerActiveClass: "is-open",
+  syncTriggerPopupAria: true,
+  escPriority: 25,
+  onOpen: () => modelPanel.renderPanel()
+});
+
+surfaceStack.register({
+  id: "more",
+  kind: "popover",
+  element: els.moreMenu,
+  trigger: els.moreBtn,
+  triggerActiveClass: "is-active",
+  escPriority: 20,
+  openFocusTarget: () =>
+    els.moreMenu?.querySelector<HTMLElement>(
+      ".biliscript-reading-chat-more-item:not([hidden]), button:not([hidden]), input:not([hidden])"
+    )
+});
+
+surfaceStack.register({
+  id: "tools",
+  kind: "popover",
+  element: els.toolsMenu,
+  trigger: els.toolsBtn,
+  triggerActiveClass: "is-open",
+  escPriority: 15,
+  onOpen: () => {
     syncToolsVideoContextItems();
     void chatMcpMenu.refresh({ discoverTools: true });
-  },
-  onToolsMenuClose: () => {
-    noteBar.closeMenu();
   }
 });
 
@@ -876,7 +891,7 @@ const modelPanel = createReaderChatModelPanel({
   thinkingHint: els.thinkingHint,
   webSearchPill: els.webSearchPill,
   storage: chrome.storage.local,
-  hidePanel: () => popovers.hideModelPanel(),
+  hidePanel: () => surfaceStack.close("model", { restoreFocus: true }),
   onSelect: () => {
     refreshChatNativeVideoEligibility();
   },
@@ -914,13 +929,7 @@ const noteDraftDrawer = createChatNoteDraftDrawer({
   getTimestampNavDeps: () => chatDomain.getTimestampNavDeps(),
   getNoteExportTarget: () => normalizeNoteExportTarget(state.settings?.noteExportTarget),
   onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs),
-  onOpen: () => {
-    noteBar.closeMenu();
-    popovers.hideHistoryPopover({ focus: "none" });
-    popovers.hideMoreMenu();
-    popovers.hideModelPanel({ restoreFocus: false });
-    popovers.hideToolsMenu({ restoreFocus: false });
-  },
+  surfaceStack,
   onClose: ({ restoreFocus, hasDraft }) => {
     const returnTab = consumeNoteDraftReturnTab();
     if (!returnTab || !restoreFocus) return false;
@@ -1126,10 +1135,7 @@ function activateSessionTriggers(): void {
   }));
 
   setChatTabOutsideClickHandler((event) => {
-    popovers.handleDocumentClick(event);
-    noteBar.handleOutsideClick(event);
-    slashSkillsUi.handleOutsideClick(event);
-    atMentionsUi.handleOutsideClick(event);
+    surfaceStack.handleOutsideClick(event);
   });
   scope.track(() => setChatTabOutsideClickHandler(null));
 
@@ -1149,9 +1155,7 @@ function activateSessionTriggers(): void {
   boundWin.addEventListener("keydown", onWindowEscapeKey);
   boundWin.addEventListener("pagehide", onWindowUnload);
   const stopHostWatch = onActiveHostChange((ctx) => {
-    noteBar.closeMenu();
-    slashSkillsUi.closeMenu();
-    atMentionsUi.closeMenu();
+    surfaceStack.closeAll("host-change");
     ensureReaderPlayerSession();
     safeRemoveListener(boundWin, "keydown", onWindowEscapeKey);
     safeRemoveListener(boundWin, "pagehide", onWindowUnload);
@@ -1174,22 +1178,10 @@ function deactivateSessionTriggers(): void {
 }
 
 function onWindowEscapeKey(event: KeyboardEvent): void {
-  if (noteDraftDrawer.handleEscapeKey(event)) {
+  if (surfaceStack.handleEscapeKey(event)) {
     return;
   }
-  if (atMentionsUi.handleEscapeKey(event)) {
-    return;
-  }
-  if (slashSkillsUi.handleEscapeKey(event)) {
-    return;
-  }
-  if (chatDomain.handleUserMessageEditEscape(event)) {
-    return;
-  }
-  if (noteBar.handleEscapeKey(event)) {
-    return;
-  }
-  popovers.handleEscapeKey(event);
+  chatDomain.handleUserMessageEditEscape(event);
 }
 
 async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promise<void> {
@@ -1305,14 +1297,7 @@ export function stopChatSpeech(): void {
 }
 
 export function deactivateChatTabOverlays(): void {
-  slashSkillsUi.closeMenu();
-  atMentionsUi.closeMenu();
-  void noteDraftDrawer.close({ restoreFocus: false });
-  noteBar.closeMenu();
-  popovers.hideToolsMenu({ restoreFocus: false });
-  popovers.hideMoreMenu();
-  popovers.hideModelPanel({ restoreFocus: false });
-  popovers.hideHistoryPopover({ focus: "none" });
+  surfaceStack.closeAll("all");
   chatDomain.closeImageViewer({ restoreFocus: false });
   inputImages.closeViewer(false);
   inputTextFiles.closeViewer(false);
@@ -1419,21 +1404,15 @@ export async function runVideoNotePrompt(): Promise<boolean> {
 
 export async function startNewChatConversation(): Promise<void> {
   await ensureChatTabActivated({ consumeIntent: false });
-  void noteDraftDrawer.close({ restoreFocus: false });
-  noteBar.closeMenu();
-  popovers.hideMoreMenu();
-  popovers.hideToolsMenu({ restoreFocus: false });
-  popovers.hideHistoryPopover({ focus: "none" });
+  surfaceStack.closeAll("new-chat");
   await chatDomain.startNewConversation();
   els.input.focus({ preventScroll: true });
 }
 
 export async function openChatHistoryPopover(): Promise<void> {
   await ensureChatTabActivated({ consumeIntent: false });
-  void noteDraftDrawer.close({ restoreFocus: false });
-  noteBar.closeMenu();
   chatDomain.stopSpeech();
-  popovers.openHistoryPopover();
+  surfaceStack.open("history");
 }
 
 function bindEvents(): void {
@@ -1471,14 +1450,11 @@ function bindEvents(): void {
   syncMoreMenuSlidersPatch = (patch) => chatDisplaySliders.syncPatch(patch);
 
   els.moreBtn?.addEventListener("click", (event) => {
-    void noteDraftDrawer.close({ restoreFocus: false });
-    noteBar.closeMenu();
     syncMoreMenuSlidersFromState();
-    popovers.toggleMoreMenu(event);
+    surfaceStack.toggle("more", event);
   });
   els.newChatBtn?.addEventListener("click", () => {
-    noteBar.closeMenu();
-    popovers.hideMoreMenu();
+    surfaceStack.closeAll("new-chat");
     void chatDomain.startNewConversation();
   });
   els.nativeVideoToggle?.addEventListener("click", () => {
@@ -1486,14 +1462,11 @@ function bindEvents(): void {
   });
   syncChatNativeVideoUi();
   els.historyBtn?.addEventListener("click", (event) => {
-    void noteDraftDrawer.close({ restoreFocus: false });
-    noteBar.closeMenu();
     chatDomain.stopSpeech();
-    popovers.toggleHistoryPopover(event);
+    surfaceStack.toggle("history", event);
   });
   els.moreNoteDraftBtn?.addEventListener("click", () => {
-    noteBar.closeMenu();
-    popovers.hideMoreMenu();
+    surfaceStack.close("more");
     void noteDraftDrawer.open();
   });
   els.displaySettingsBtn?.addEventListener("click", () => {
@@ -1503,24 +1476,22 @@ function bindEvents(): void {
     void chatDomain.clearConversations();
   });
   els.historyBackBtn?.addEventListener("click", () => {
-    popovers.hideHistoryPopover();
+    surfaceStack.close("history", { focus: "trigger" });
   });
 
   if (isLiveCompanionAllowed()) {
     liveBridge.initEvents();
   }
   els.toolsBtn?.addEventListener("click", (event) => {
-    noteBar.closeMenu();
-    popovers.toggleToolsMenu(event);
+    surfaceStack.toggle("tools", event);
   });
   els.slashSkillBtn?.addEventListener("click", (event) => {
     event.stopPropagation();
-    popovers.hideToolsMenu({ restoreFocus: false });
+    surfaceStack.close("tools", { restoreFocus: false });
     slashSkillsUi.invokeSkillPicker();
   });
   els.modelChip.addEventListener("click", (event) => {
-    noteBar.closeMenu();
-    popovers.toggleModelPanel(event);
+    surfaceStack.toggle("model", event);
   });
   els.root.addEventListener("click", (event) => {
     const target = isElementNode(event.target) ? event.target : null;

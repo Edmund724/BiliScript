@@ -57,7 +57,13 @@ import {
   setReadingSubtitleBatchHook
 } from "./batched-render.js";
 import { createSubtitleSearch } from "./subtitle-search.js";
-import { bindReadingTranscribeBanner, updateReadingTranscribeBanner } from "./transcribe-banner.js";
+import {
+  bindTranscribeStatusBus,
+  clearSubtitleListSurface,
+  handleAsrPreviewUpdated,
+  projectSubtitleList,
+  syncTranscribeStatus
+} from "./transcribe-banner.js";
 import {
   createSubtitleToolbar,
   type SubtitleToolbar
@@ -94,10 +100,8 @@ import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
 import {
   createViewRender,
   getRenderableSubtitleItems,
-  projectReadingSubtitleList,
   renderReaderPanels
 } from "./view-render.js";
-import { clearSubtitleItemIndex } from "./subtitle-item-dom.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
 import { warmUpInitialQuickPrompts } from "./quick-prompts.js";
 import { extractYoutubeVideoId } from "../shared/site.js";
@@ -122,7 +126,7 @@ setReadingSubtitleBatchHook((fromIndex, toIndex) => {
   applySubtitleHighlightsToRange(activeById(ids.readingSubtitleList), fromIndex, toIndex);
 }
 );
-bindReadingTranscribeBanner();
+bindTranscribeStatusBus();
 export const subtitleToolbar: SubtitleToolbar = createSubtitleToolbar({
   onNotice: (text) => notifyReaderPresenter({ kind: "notice", text })
 });
@@ -133,7 +137,7 @@ const subtitleSearch = createSubtitleSearch({
   getSubtitleList: () => activeById(ids.readingSubtitleList),
   flushReadingSubtitleToIndex: (itemIndex) => readerPorts.flushReadingSubtitleToIndex(itemIndex),
   noteManualReaderInteraction: () => noteManualReaderInteraction(),
-  projectTranscribeSearchList: () => projectReadingSubtitleList()
+  projectTranscribeSearchList: (searchQuery) => projectSubtitleList({ searchQuery })
 });
 
 export function refreshReadingSubtitleSearch(
@@ -273,8 +277,8 @@ export function renderReadingOverview(snapshot?: ReaderOverviewSnapshot): void {
 
 const viewRender = createViewRender({
   sessionProjections: [
-    { id: "subtitle-search", project: () => subtitleSearch.refresh({ scroll: false, reprojectList: false }) },
-    { id: "transcribe-banner", project: updateReadingTranscribeBanner },
+    { id: "subtitle-search", project: () => subtitleSearch.refresh({ scroll: false }) },
+    { id: "transcribe-banner", project: syncTranscribeStatus },
     { id: "overview", project: () => renderReadingOverview() },
     { id: "subtitle-toolbar", project: () => subtitleToolbar.render() }
   ]
@@ -442,10 +446,10 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       return;
     case "asr-preview-updated":
       if (state.reader.readingViewOpen) {
-        projectReadingSubtitleList();
-        subtitleSearch.refresh({ preserveIndex: true, scroll: false, reprojectList: false });
-        updateReadingTranscribeBanner({ skipListProjection: true });
-        syncReadingViewPlayback();
+        handleAsrPreviewUpdated(() => {
+          subtitleSearch.refresh({ preserveIndex: true, scroll: false });
+          syncReadingViewPlayback();
+        });
       }
       return;
     case "notice":
@@ -757,11 +761,7 @@ export function closeReadingView() {
   stopReadingViewSync();
   closeScriptHost();
   if (readingView) {
-    const subtitleList = readingView.querySelector<HTMLElement>(`#${ids.readingSubtitleList}`);
-    if (subtitleList) {
-      clearSubtitleItemIndex(subtitleList);
-      subtitleList.textContent = "";
-    }
+    clearSubtitleListSurface(readingView.querySelector<HTMLElement>(`#${ids.readingSubtitleList}`));
     const overviewBody = readingView.querySelector<HTMLElement>(`#${ids.readingOverviewBody}`);
     if (overviewBody) {
       overviewBody.textContent = "";

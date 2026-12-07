@@ -42,11 +42,11 @@ export interface SubtitleSearchDeps {
   getSubtitleList(): HTMLElement | null;
   flushReadingSubtitleToIndex(itemIndex: number): void;
   noteManualReaderInteraction(): void;
-  projectTranscribeSearchList?: () => void;
+  projectTranscribeSearchList?: (searchQuery: string) => void;
 }
 
 export interface SubtitleSearch {
-  refresh(options?: { preserveIndex?: boolean; scroll?: boolean; reprojectList?: boolean }): void;
+  refresh(options?: { preserveIndex?: boolean; scroll?: boolean }): void;
   move(direction: 1 | -1): void;
   clear(): void;
   handleRangeAppended(fromIndex: number, toIndex: number): void;
@@ -272,16 +272,14 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
   function refresh(
     {
       preserveIndex = false,
-      scroll = true,
-      reprojectList = true
-    }: { preserveIndex?: boolean; scroll?: boolean; reprojectList?: boolean } = {}
+      scroll = true
+    }: { preserveIndex?: boolean; scroll?: boolean } = {}
   ): void {
     const input = deps.getSearchInput();
     const nextQuery = String(input?.value || "").trim();
     const transcribing = isReaderTranscribing();
-    const hasTranscribeSearchDom =
-      transcribing && deps.getSubtitleList()?.dataset.transcribeSearchActive === "true";
-    if (!nextQuery && !query && !hasTranscribeSearchDom) {
+    const queryChanged = nextQuery !== query;
+    if (!nextQuery && !query) {
       clearCurrentMatchHighlight();
       matches = [];
       matchesByItem = new Map();
@@ -298,15 +296,15 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     currentIndex = -1;
     query = nextQuery;
     if (!query) {
-      if (transcribing && reprojectList) {
-        deps.projectTranscribeSearchList?.();
+      if (transcribing && queryChanged) {
+        deps.projectTranscribeSearchList?.("");
       }
       updateSearchControls();
       return;
     }
     computeMatches(query);
-    if (transcribing && reprojectList) {
-      deps.projectTranscribeSearchList?.();
+    if (transcribing && queryChanged) {
+      deps.projectTranscribeSearchList?.(query);
     }
     applyHighlightsToRendered(query);
     if (matches.length > 0) {
@@ -326,8 +324,7 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
   }
 
   function clear(): void {
-    const hadTranscribeSearch =
-      Boolean(query) || deps.getSubtitleList()?.dataset.transcribeSearchActive === "true";
+    const hadQuery = Boolean(query);
     const input = deps.getSearchInput();
     if (input) {
       input.value = "";
@@ -342,8 +339,8 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     itemRanges = new Map();
     currentIndex = -1;
     query = "";
-    if (hadTranscribeSearch && isReaderTranscribing()) {
-      deps.projectTranscribeSearchList?.();
+    if (hadQuery && isReaderTranscribing()) {
+      deps.projectTranscribeSearchList?.("");
     }
     updateSearchControls();
   }

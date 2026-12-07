@@ -7,6 +7,7 @@ import {
 } from "../chat/at-mentions.js";
 import { isElementNode, resolveNodeDocument } from "../shared/cross-doc.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import type { ChatSurfaceStack } from "./chat-popovers.js";
 
 const CANDIDATES_TTL_MS = 5000;
 
@@ -19,6 +20,7 @@ export interface CreateChatAtMentionsUiDeps {
   onAttachedChange?: () => void;
   onInputMutated?: () => void;
   onMenuOpen?: () => void;
+  surfaceStack?: ChatSurfaceStack;
 }
 
 export interface ChatAtMentionsUi {
@@ -382,6 +384,7 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
     activeIndex = 0;
     menuOpen = true;
     if (!wasOpen) {
+      deps.surfaceStack?.open("mention-menu", { focus: false });
       deps.onMenuOpen?.();
       ensureCandidatesFresh();
     }
@@ -516,6 +519,21 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
       input.removeEventListener("click", onClick);
       input.removeEventListener("keyup", onKeyUp);
     };
+  }
+
+  if (deps.surfaceStack) {
+    deps.surfaceStack.register({
+      id: "mention-menu",
+      kind: "inline-menu",
+      escPriority: 50,
+      isOpen: () => menuOpen,
+      containsTarget: (target) => Boolean((menu && menu.contains(target)) || input.contains(target)),
+      onClose: () => {
+        closeMenu();
+        return true;
+      },
+      onEscape: (event) => handleEscapeKey(event)
+    });
   }
 
   return {

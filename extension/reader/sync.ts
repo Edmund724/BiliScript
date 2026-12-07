@@ -20,7 +20,7 @@ import {
 import { bindReadingViewVideo, unbindReadingViewVideoSync } from "./video-bind.js";
 import { showSubtitleNotice } from "./subtitle-notice.js";
 import { readerPorts } from "./reader-bus.js";
-import { updateReadingTranscribeBanner } from "./transcribe-banner.js";
+import { syncTranscribeStatus } from "./transcribe-banner.js";
 import { isReaderExplainCardOpen } from "./explain-card.js";
 import { closestSubtitleItem, findSubtitleItem, SUBTITLE_ITEM_CLASS } from "./subtitle-item-dom.js";
 import { isSubtitleClickOutsideAbLoop } from "./subtitle-loop.js";
@@ -93,7 +93,7 @@ export function syncReadingViewPlayback(forceScroll = false, overrideTime?: numb
     syncReadingOverviewActiveChapter(currentTime);
   }
   updateReaderFollowState(currentTime);
-  updateReadingTranscribeBanner();
+  syncTranscribeStatus();
 }
 
 const lastActiveItems: { subtitle: ActiveItemCache; overviewChapter: OverviewChapterCache } = {

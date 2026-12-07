@@ -187,3 +187,37 @@ describe("createSubtitleSearch：批次回执只对新区间打高亮", () => {
     expect(deps.flushReadingSubtitleToIndex).not.toHaveBeenCalled();
   });
 });
+
+describe("createSubtitleSearch：转写中查询变化投影回调", () => {
+  it("转写中仅在查询变化或清空时调用 projectTranscribeSearchList(query)，同查询重复刷新不重复投影", async () => {
+    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+    state.clip.setSubtitleBody([]);
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    mountSearchShell(0);
+
+    const projectTranscribeSearchList = vi.fn();
+    const search = createSubtitleSearch({
+      ...makeDeps(),
+      projectTranscribeSearchList
+    });
+
+    input.value = "量子";
+    search.refresh({ scroll: false });
+    expect(projectTranscribeSearchList).toHaveBeenCalledTimes(1);
+    expect(projectTranscribeSearchList).toHaveBeenLastCalledWith("量子");
+
+    search.refresh({ preserveIndex: true, scroll: false });
+    expect(projectTranscribeSearchList).toHaveBeenCalledTimes(1);
+
+    input.value = "超导";
+    search.refresh({ scroll: false });
+    expect(projectTranscribeSearchList).toHaveBeenCalledTimes(2);
+    expect(projectTranscribeSearchList).toHaveBeenLastCalledWith("超导");
+
+    search.clear();
+    expect(projectTranscribeSearchList).toHaveBeenCalledTimes(3);
+    expect(projectTranscribeSearchList).toHaveBeenLastCalledWith("");
+
+    statusBus.publishSubtitleStatusPhase("idle");
+  });
+});

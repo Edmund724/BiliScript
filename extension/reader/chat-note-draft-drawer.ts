@@ -27,7 +27,6 @@ import { chatSessionState } from "../chat/chat-state.js";
 import type { SaveNoteActionResult } from "../chat/render/message-actions.js";
 import { CHAT_MARKDOWN_OPTIONS } from "../chat/render/token-stream.js";
 import {
-  isElementNode,
   prefersActiveReducedMotion,
   resolveNodeDocument,
   resolveNodeWindow,
@@ -38,13 +37,12 @@ import { confirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.j
 import { hydrateMarkdownContent, renderMarkdownStripped } from "../ui/markdown.js";
 import {
   animateNavFadeIn,
-  cancelNavTransition,
   NAV_ENTER_EASING,
-  runHorizontalLayerTransition,
   supportsWebAnimations
 } from "../ui/nav-motion.js";
 import { getNoteExportActionVisual } from "../ui/note-export-visual.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../ui/timestamp-nav.js";
+import type { ChatSurfaceStack } from "./chat-popovers.js";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
 import { syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";
 
@@ -75,6 +73,8 @@ export interface CreateChatNoteDraftDrawerDeps {
   onNotice?: (message: string, autoHideMs?: number) => void;
   onOpen?: () => void;
   onClose?: (options: { restoreFocus: boolean; hasDraft: boolean }) => boolean | void;
+  surfaceStack?: ChatSurfaceStack;
+  surfaceId?: string;
   confirm?: (options: ConfirmDialogOptions) => Promise<boolean>;
   dispatchExport?: (options?: DispatchNoteExportOptions) => Promise<DispatchNoteExportResult>;
   copyNote?: typeof copyCurrentVideoNote;
@@ -120,6 +120,8 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   let timerWin: Window | null = null;
   let busy = false;
   let frames: NoteKeyframeCandidate[] = [];
+  let pendingCloseSave: Promise<void> | null = null;
+  const surfaceId = deps.surfaceId ?? "note-draft";
 
   const isOpen = () => Boolean(els.drawer && !els.drawer.hidden);
   const stopTimer = () => {
@@ -177,26 +179,15 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
 
   let activeModeAnim: Animation | null = null;
 
-  function collectVisibleChatSiblings(drawer: HTMLElement): HTMLElement[] {
-    const parent = drawer.parentElement;
-    if (!parent) return [];
-    const result: HTMLElement[] = [];
-    for (const child of Array.from(parent.children)) {
-      if (
-        isElementNode(child) &&
-        child !== drawer &&
-        !(child as HTMLElement).hidden &&
-        !child.classList.contains("chat-history-popover")
-      ) {
-        result.push(child as HTMLElement);
-      }
+  function resolveExitFocusElement(): HTMLElement | null {
+    const hasDraft = countVideoNoteDraftChars(md) > 0;
+    if (hasDraft && isFocusableControl(els.triggerBtn)) {
+      return els.triggerBtn;
     }
-    return result;
-  }
-
-  function clearDrawerClosingState(drawer: HTMLElement): void {
-    drawer.removeAttribute("data-biliscript-closing");
-    drawer.inert = false;
+    if (isFocusableControl(els.moreBtn)) {
+      return els.moreBtn;
+    }
+    return null;
   }
 
   function animateModePanel(panel: HTMLElement | null, direction: "forward" | "backward"): void {
@@ -277,70 +268,76 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   async function open(options?: { mode?: NoteDraftDrawerMode }): Promise<void> {
     const drawer = els.drawer;
     if (!drawer) return;
-    const wasOpen = !drawer.hidden;
     deps.onOpen?.();
     await refresh();
     mode = options?.mode ?? (md.trim() ? "preview" : "edit");
-    const scope = drawer.parentElement;
-    if (scope) cancelNavTransition(scope);
-    clearDrawerClosingState(drawer);
+    syncExportTarget(); syncMeta(); syncMode();
+    if (deps.surfaceStack) {
+      deps.surfaceStack.open(surfaceId);
+      return;
+    }
     drawer.hidden = false;
     els.triggerBtn?.setAttribute("aria-expanded", "true");
     els.triggerBtn?.classList.add("is-active");
-    syncExportTarget(); syncMeta(); syncMode();
-    if (!wasOpen && scope && supportsWebAnimations(drawer)) {
-      runHorizontalLayerTransition({
-        scope,
-        direction: "forward",
-        incoming: [{ el: drawer, distancePx: 20 }],
-        title: drawer.querySelector<HTMLElement>(".chat-note-draft-title"),
-        durationEnterMs: 200,
-        durationExitMs: 110,
-        enterDelayMs: 0
+    (mode === "edit" ? els.editorEl : els.backBtn)?.focus({ preventScroll: true });
+  }
+
+  function handleDrawerClosed(restoreFocus: boolean): boolean {
+    const savePromise = dirty ? flushPendingSave() : null;
+    if (savePromise) {
+      pendingCloseSave = savePromise;
+      void savePromise.finally(() => {
+        if (pendingCloseSave === savePromise) {
+          pendingCloseSave = null;
+        }
       });
     }
-    (mode === "edit" ? els.editorEl : els.backBtn)?.focus({ preventScroll: true });
+    syncMeta();
+    const hasDraft = countVideoNoteDraftChars(md) > 0;
+    return deps.onClose?.({ restoreFocus, hasDraft }) === true;
   }
 
   async function close({ restoreFocus = true }: { restoreFocus?: boolean } = {}): Promise<void> {
     const drawer = els.drawer;
     if (!drawer) return;
+    if (deps.surfaceStack) {
+      deps.surfaceStack.close(surfaceId, {
+        restoreFocus,
+        focus: restoreFocus ? "trigger" : "none"
+      });
+      if (pendingCloseSave) await pendingCloseSave;
+      return;
+    }
     const was = !drawer.hidden;
     const savePromise = dirty ? flushPendingSave() : null;
     syncMeta();
-    const scope = drawer.parentElement;
-    if (scope) cancelNavTransition(scope);
-    clearDrawerClosingState(drawer);
     drawer.hidden = true;
     els.triggerBtn?.setAttribute("aria-expanded", "false");
     els.triggerBtn?.classList.remove("is-active");
-    if (was && scope && supportsWebAnimations(drawer)) {
-      drawer.setAttribute("data-biliscript-closing", "1");
-      drawer.inert = true;
-      const incomingSiblings = collectVisibleChatSiblings(drawer);
-      runHorizontalLayerTransition({
-        scope,
-        direction: "backward",
-        outgoing: [{ el: drawer, distancePx: 20 }],
-        incoming: incomingSiblings.map((el) => ({ el, distancePx: 14 })),
-        durationEnterMs: 190,
-        durationExitMs: 110,
-        enterDelayMs: 20,
-        onExitDone: () => clearDrawerClosingState(drawer)
-      });
-    }
     if (was) {
       const hasDraft = countVideoNoteDraftChars(md) > 0;
       const handledByCaller = deps.onClose?.({ restoreFocus, hasDraft }) === true;
       if (restoreFocus && !handledByCaller) {
-        if (hasDraft && isFocusableControl(els.triggerBtn)) {
-          els.triggerBtn.focus({ preventScroll: true });
-        } else if (isFocusableControl(els.moreBtn)) {
-          els.moreBtn.focus({ preventScroll: true });
-        }
+        resolveExitFocusElement()?.focus({ preventScroll: true });
       }
     }
     if (savePromise) await savePromise;
+  }
+
+  if (deps.surfaceStack) {
+    deps.surfaceStack.register({
+      id: surfaceId,
+      kind: "sheet",
+      element: els.drawer,
+      trigger: els.triggerBtn,
+      triggerActiveClass: "is-active",
+      escPriority: 60,
+      sheetTitleSelector: ".chat-note-draft-title",
+      dismissOnOutsideClick: false,
+      openFocusTarget: () => (mode === "edit" ? els.editorEl : els.backBtn),
+      exitFocusTarget: resolveExitFocusElement,
+      onClose: ({ restoreFocus = true }) => handleDrawerClosed(restoreFocus)
+    });
   }
 
   async function setMode(next: NoteDraftDrawerMode, focus = false): Promise<void> {

@@ -1,10 +1,54 @@
-import { state } from "../core/state.js";
-import { getActiveAsrPreviewSession, isReaderTranscribing } from "../core/reader-transcribing.js";
+import { decideChunks, resolveChunkPlan, type AudioChunkPlanInput } from "../asr/chunker.js";
+import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
+import {
+  getActiveAsrPreviewSession,
+  getRenderableSubtitleItems,
+  isReaderTranscribing
+} from "../core/reader-transcribing.js";
+import {
+  state,
+  type NoSubtitleReason,
+  type ReaderAsrPreviewIsland,
+  type ReaderAsrPreviewSession
+} from "../core/state.js";
+import { shouldShowHoursInNote } from "../notes/section-lines.js";
 import { activeById } from "../shared/active-host.js";
+import { formatClock } from "../shared/clock-text.js";
+import { isHtmlElement, requireActiveById } from "../shared/cross-doc.js";
+import { getSiteCapabilities } from "../shared/site.js";
+import { escapeHtml } from "../shared/string-utils.js";
 import { getSubtitleStatusPhase, subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
+import {
+  getReadingSubtitleItems,
+  getReadingSubtitlePlaceholderText,
+  getRenderableReadingSubtitleItems,
+  type ReadingSubtitleItem
+} from "../subtitle/core.js";
+import {
+  SUBTITLE_FIRST_BATCH,
+  buildReadingSubtitleItemHtml,
+  calibrateReadingSubtitleItemEstimate,
+  cancelReadingSubtitleAppend,
+  findFirstVisibleChildIndex,
+  startReadingSubtitleAppendTask
+} from "./batched-render.js";
 import { ids } from "./state.js";
-import { computeTranscribeProgressState, hasTranscribeSkeleton } from "./transcribe-skeleton.js";
-import { projectReadingSubtitleList } from "./view-render.js";
+import {
+  applySubtitleHighlightsToList,
+  refreshSubtitleHighlightsFromStore
+} from "./subtitle-highlights-ui.js";
+import {
+  SUBTITLE_ITEM_CLASS,
+  clearSubtitleItemIndex,
+  findSubtitleItem,
+  indexSubtitleItems
+} from "./subtitle-item-dom.js";
+import { subtitleScrollFollow } from "./subtitle-scroll-follow.js";
+import {
+  findLiteralMatches,
+  TRANSCRIBING_SEARCH_EMPTY_CLASS,
+  TRANSCRIBING_SEARCH_EMPTY_TEXT
+} from "./subtitle-search.js";
 
 export { isReaderTranscribing };
 
@@ -23,16 +67,553 @@ export const TRANSCRIBE_BANNER_COPY: {
   "asr-transcribing": DEFAULT_TRANSCRIBE_BANNER_COPY
 };
 
+export type SubtitleSurfaceMode =
+  | "regular"
+  | "empty"
+  | "transcribe-stage1"
+  | "transcribe-stage2"
+  | "transcribe-search";
+
+const surfaceModes = new WeakMap<HTMLElement, SubtitleSurfaceMode>();
+
+const TRANSCRIBE_SKELETON_CLASS = "biliscript-reading-skeleton";
+const TRANSCRIBE_SKELETON_ROW_CLASS = "biliscript-reading-skeleton-row";
+const TRANSCRIBE_SKELETON_TIME_CLASS = "biliscript-reading-skeleton-time";
+const TRANSCRIBE_SKELETON_LINES_CLASS = "biliscript-reading-skeleton-lines";
+const TRANSCRIBE_SKELETON_BAR_CLASS = "biliscript-reading-skeleton-bar";
+const TRANSCRIBE_SKELETON_TIMELESS_CLASS = "is-timeless";
+const TRANSCRIBE_SKELETON_COMPACT_CLASS = "is-compact";
+
+const STAGE2_MAX_TAIL_SLOTS = 12;
+const STAGE2_TIMELESS_TAIL_SLOTS = 6;
+const SUBTITLE_ANCHOR_LOOKAHEAD = 20;
+
+const STAGE1_DEFAULT_OFFSETS = [0, 6, 13, 21, 29, 38, 48] as const;
+const STAGE1_TIMELESS_ROW_COUNT = 6;
+const STAGE1_BAR_PATTERNS: readonly (readonly number[])[] = [
+  [88, 62],
+  [74],
+  [92, 54],
+  [80, 46],
+  [68],
+  [86, 60],
+  [76, 48]
+];
+const STAGE2_COMPACT_BAR_WIDTHS = [76, 64, 84, 70, 58, 80] as const;
+
+interface TranscribeProgressState {
+  determinate: boolean;
+  percent: number | null;
+  text: string | null;
+}
+
+type Stage2TimelineEntry =
+  | { kind: "island"; island: ReaderAsrPreviewIsland }
+  | { kind: "gap"; chunkIndex: number | null; startSec: number | null };
+
+type SubtitleScrollAnchorTarget =
+  | { kind: "item"; seconds: number }
+  | { kind: "skeleton"; chunkIndex: number | null; seconds: number | null };
+
+interface SubtitleScrollAnchor {
+  mode: "auto" | "manual";
+  target: SubtitleScrollAnchorTarget;
+  offsetTop: number;
+  center: boolean;
+  wasActiveItem: boolean;
+}
+
+function isTranscribeSurfaceMode(mode: SubtitleSurfaceMode | undefined): boolean {
+  return (
+    mode === "transcribe-stage1" ||
+    mode === "transcribe-stage2" ||
+    mode === "transcribe-search"
+  );
+}
+
 function bannerCopyForPhase(phase: string): TranscribeBannerCopy {
   return TRANSCRIBE_BANNER_COPY[phase] ?? DEFAULT_TRANSCRIBE_BANNER_COPY;
 }
 
-export function updateReadingTranscribeBanner(options?: { skipListProjection?: boolean }): void {
-  const banner = activeById(ids.readingTranscribeBanner);
-  if (!banner) {
+function buildStage1SkeletonTimestamps(videoDuration: number): number[] | null {
+  if (!Number.isFinite(videoDuration) || videoDuration <= 0) {
+    return null;
+  }
+  const maxSeconds = Math.floor(videoDuration);
+  const lastDefault = STAGE1_DEFAULT_OFFSETS[STAGE1_DEFAULT_OFFSETS.length - 1] ?? 48;
+  if (maxSeconds >= lastDefault) {
+    return [...STAGE1_DEFAULT_OFFSETS];
+  }
+  const denominator = STAGE1_TIMELESS_ROW_COUNT - 1;
+  return Array.from({ length: STAGE1_TIMELESS_ROW_COUNT }, (_, index) =>
+    Math.min(maxSeconds, Math.round((index * maxSeconds) / denominator))
+  );
+}
+
+function buildSkeletonBarsHtml(rowIndex: number): string {
+  const widths = STAGE1_BAR_PATTERNS[rowIndex % STAGE1_BAR_PATTERNS.length] ?? [80];
+  return widths
+    .map((width) => `<span class="${TRANSCRIBE_SKELETON_BAR_CLASS}" style="width:${width}%"></span>`)
+    .join("");
+}
+
+function buildTranscribeStage1SkeletonHtml(options: {
+  videoDuration: number;
+  withHours: boolean;
+}): string {
+  const timestamps = buildStage1SkeletonTimestamps(options.videoDuration);
+  const hours = options.withHours ? "always" : "never";
+  if (timestamps === null) {
+    let rowsHtml = "";
+    for (let i = 0; i < STAGE1_TIMELESS_ROW_COUNT; i += 1) {
+      rowsHtml += `<div class="${TRANSCRIBE_SKELETON_ROW_CLASS}" aria-hidden="true"><div class="${TRANSCRIBE_SKELETON_LINES_CLASS}">${buildSkeletonBarsHtml(i)}</div></div>`;
+    }
+    return `<div class="${TRANSCRIBE_SKELETON_CLASS} ${TRANSCRIBE_SKELETON_TIMELESS_CLASS}" data-skeleton-stage="1" aria-hidden="true">${rowsHtml}</div>`;
+  }
+  const rowsHtml = timestamps
+    .map(
+      (seconds, index) =>
+        `<div class="${TRANSCRIBE_SKELETON_ROW_CLASS}" aria-hidden="true"><span class="${TRANSCRIBE_SKELETON_TIME_CLASS}">${escapeHtml(
+          formatClock(seconds, { hours })
+        )}</span><div class="${TRANSCRIBE_SKELETON_LINES_CLASS}">${buildSkeletonBarsHtml(index)}</div></div>`
+    )
+    .join("");
+  return `<div class="${TRANSCRIBE_SKELETON_CLASS}" data-skeleton-stage="1" aria-hidden="true">${rowsHtml}</div>`;
+}
+
+function estimateTotalChunksFromPlan(
+  videoDuration: number,
+  plan: AudioChunkPlanInput | null | undefined
+): number {
+  if (!Number.isFinite(videoDuration) || videoDuration <= 0) {
+    return 0;
+  }
+  const resolved = resolveChunkPlan(plan);
+  if (!(resolved.chunkSeconds > 0)) {
+    return 0;
+  }
+  return decideChunks(videoDuration, resolved).length;
+}
+
+function resolveChunkStartSeconds(
+  chunkIndex: number,
+  session: ReaderAsrPreviewSession
+): number | null {
+  const known = session.knownChunks[chunkIndex];
+  if (known && Number.isFinite(known.startSec)) {
+    return Math.max(0, known.startSec);
+  }
+  if (chunkIndex === 0) {
+    return 0;
+  }
+  const resolved = resolveChunkPlan(session.plan);
+  if (!(resolved.chunkSeconds > 0)) {
+    return null;
+  }
+  return resolved.firstChunkSeconds + (chunkIndex - 1) * resolved.chunkSeconds;
+}
+
+function computeTranscribeProgressState(
+  session: ReaderAsrPreviewSession | null,
+  videoDuration: number
+): TranscribeProgressState {
+  if (!session || session.completedChunkIndices.length === 0) {
+    return { determinate: false, percent: null, text: null };
+  }
+  const completedCount = session.completedChunkIndices.length;
+  const hasDuration = Number.isFinite(videoDuration) && videoDuration > 0;
+  const percent = hasDuration
+    ? Math.min(95, Math.max(0, Math.round((session.coveredDurationSec / videoDuration) * 100)))
+    : null;
+
+  if (session.slicingCompleted && session.totalChunks !== null && session.totalChunks > 0) {
+    const exactTotal = Math.max(session.totalChunks, completedCount);
+    return {
+      determinate: hasDuration,
+      percent,
+      text: `已完成 ${completedCount} / ${exactTotal} 片`
+    };
+  }
+
+  if (hasDuration) {
+    const estimatedTotal = estimateTotalChunksFromPlan(videoDuration, session.plan);
+    const clampedTotal = Math.max(estimatedTotal, session.maxKnownChunkIndex + 1, completedCount);
+    return {
+      determinate: true,
+      percent,
+      text: `已完成 ${completedCount} / 约 ${clampedTotal} 片`
+    };
+  }
+
+  return {
+    determinate: false,
+    percent: null,
+    text: `已转写 ${completedCount} 片…`
+  };
+}
+
+function buildTranscribeStage2TimelineEntries(
+  session: ReaderAsrPreviewSession,
+  videoDuration: number
+): Stage2TimelineEntry[] {
+  const completedIndices = session.completedChunkIndices;
+  if (completedIndices.length === 0) {
+    return [];
+  }
+
+  const entries: Stage2TimelineEntry[] = [];
+  const islandByStart = new Map<number, ReaderAsrPreviewIsland>();
+  for (const island of session.islands) {
+    islandByStart.set(island.startChunkIndex, island);
+  }
+  const completedSet = new Set<number>(completedIndices);
+  const lastCompletedIndex = completedIndices[completedIndices.length - 1] ?? 0;
+
+  let cursor = 0;
+  while (cursor <= lastCompletedIndex) {
+    const island = islandByStart.get(cursor);
+    if (island) {
+      entries.push({ kind: "island", island });
+      cursor = island.endChunkIndex + 1;
+      continue;
+    }
+    if (completedSet.has(cursor)) {
+      cursor += 1;
+      continue;
+    }
+    entries.push({
+      kind: "gap",
+      chunkIndex: cursor,
+      startSec: resolveChunkStartSeconds(cursor, session)
+    });
+    cursor += 1;
+  }
+
+  const hasDuration = Number.isFinite(videoDuration) && videoDuration > 0;
+  if (session.slicingCompleted && session.totalChunks !== null) {
+    const remaining = Math.max(0, session.totalChunks - 1 - lastCompletedIndex);
+    const count = Math.min(STAGE2_MAX_TAIL_SLOTS, remaining);
+    for (let i = 1; i <= count; i += 1) {
+      const idx = lastCompletedIndex + i;
+      entries.push({
+        kind: "gap",
+        chunkIndex: idx,
+        startSec: resolveChunkStartSeconds(idx, session)
+      });
+    }
+    return entries;
+  }
+
+  if (hasDuration) {
+    const estimatedTotal = estimateTotalChunksFromPlan(videoDuration, session.plan);
+    const effectiveTotal = Math.max(estimatedTotal, session.maxKnownChunkIndex + 1, lastCompletedIndex + 1);
+    const remaining = Math.max(0, effectiveTotal - 1 - lastCompletedIndex);
+    const count = Math.min(STAGE2_MAX_TAIL_SLOTS, remaining);
+    for (let i = 1; i <= count; i += 1) {
+      const idx = lastCompletedIndex + i;
+      entries.push({
+        kind: "gap",
+        chunkIndex: idx,
+        startSec: resolveChunkStartSeconds(idx, session)
+      });
+    }
+    return entries;
+  }
+
+  for (let i = 0; i < STAGE2_TIMELESS_TAIL_SLOTS; i += 1) {
+    entries.push({
+      kind: "gap",
+      chunkIndex: null,
+      startSec: null
+    });
+  }
+  return entries;
+}
+
+function buildTranscribeStage2CompactSlotHtml(options: {
+  chunkIndex: number | null;
+  startSec: number | null;
+  withHours: boolean;
+  rowIndex: number;
+}): string {
+  const width = STAGE2_COMPACT_BAR_WIDTHS[options.rowIndex % STAGE2_COMPACT_BAR_WIDTHS.length] ?? 72;
+  const barHtml = `<span class="${TRANSCRIBE_SKELETON_BAR_CLASS}" style="width:${width}%"></span>`;
+  const chunkAttr =
+    options.chunkIndex !== null ? ` data-skeleton-chunk-index="${options.chunkIndex}"` : "";
+  if (options.startSec === null) {
+    return `<div class="${TRANSCRIBE_SKELETON_ROW_CLASS} ${TRANSCRIBE_SKELETON_COMPACT_CLASS} ${TRANSCRIBE_SKELETON_TIMELESS_CLASS}" data-skeleton-stage="2"${chunkAttr} aria-hidden="true"><div class="${TRANSCRIBE_SKELETON_LINES_CLASS}">${barHtml}</div></div>`;
+  }
+  const hours = options.withHours ? "always" : "never";
+  return `<div class="${TRANSCRIBE_SKELETON_ROW_CLASS} ${TRANSCRIBE_SKELETON_COMPACT_CLASS}" data-skeleton-stage="2"${chunkAttr} data-seconds="${options.startSec}" aria-hidden="true"><span class="${TRANSCRIBE_SKELETON_TIME_CLASS}">${escapeHtml(
+    formatClock(options.startSec, { hours })
+  )}</span><div class="${TRANSCRIBE_SKELETON_LINES_CLASS}">${barHtml}</div></div>`;
+}
+
+function canOfferManualAsrTrigger(reason: NoSubtitleReason): boolean {
+  if (!getSiteCapabilities(state.clip.site).supportsAsr || isReaderTranscribing()) {
+    return false;
+  }
+  return (
+    reason === "youtube-no-subtitles" ||
+    reason === "youtube-captions-unavailable" ||
+    reason === "asr-disabled"
+  );
+}
+
+function parseAnchorTargetFromElement(
+  node: HTMLElement,
+  allowSkeleton: boolean
+): SubtitleScrollAnchorTarget | null {
+  if (node.classList.contains(SUBTITLE_ITEM_CLASS)) {
+    const seconds = Number(node.dataset.seconds);
+    return Number.isFinite(seconds) ? { kind: "item", seconds } : null;
+  }
+  if (allowSkeleton && node.dataset.skeletonStage === "2") {
+    const rawChunkIndex = node.dataset.skeletonChunkIndex;
+    const parsedChunk = rawChunkIndex !== undefined ? Number(rawChunkIndex) : Number.NaN;
+    const chunkIndex = Number.isInteger(parsedChunk) && parsedChunk >= 0 ? parsedChunk : null;
+    const rawSeconds = node.dataset.seconds;
+    const parsedSeconds = rawSeconds !== undefined ? Number(rawSeconds) : Number.NaN;
+    const seconds = Number.isFinite(parsedSeconds) ? parsedSeconds : null;
+    if (chunkIndex !== null || seconds !== null) {
+      return { kind: "skeleton", chunkIndex, seconds };
+    }
+  }
+  return null;
+}
+
+function captureVisibleItemAnchor(
+  listEl: HTMLElement,
+  mode: "auto" | "manual",
+  allowSkeleton = false
+): SubtitleScrollAnchor | null {
+  const listRect = listEl.getBoundingClientRect();
+  if (!(listRect.height > 0)) {
+    return null;
+  }
+  const children = listEl.children;
+  const start = findFirstVisibleChildIndex(children, listRect.top);
+  let fallback: { target: SubtitleScrollAnchorTarget; rect: DOMRect } | null = null;
+  let picked: { target: SubtitleScrollAnchorTarget; rect: DOMRect } | null = null;
+  for (let i = start; i < children.length; i += 1) {
+    const child = children[i];
+    if (!isHtmlElement(child)) {
+      continue;
+    }
+    const target = parseAnchorTargetFromElement(child, allowSkeleton);
+    if (!target) {
+      continue;
+    }
+    const rect = child.getBoundingClientRect();
+    if (rect.bottom <= listRect.top) {
+      continue;
+    }
+    if (rect.top >= listRect.bottom) {
+      break;
+    }
+    if (rect.top >= listRect.top) {
+      picked = { target, rect };
+      break;
+    }
+    fallback ??= { target, rect };
+  }
+  const visible = picked ?? fallback;
+  if (!visible) {
+    return null;
+  }
+  return {
+    mode,
+    target: visible.target,
+    offsetTop: visible.rect.top - listRect.top,
+    center: false,
+    wasActiveItem: false
+  };
+}
+
+function captureSubtitleScrollAnchor(
+  listEl: HTMLElement,
+  isStage2Preview = false
+): SubtitleScrollAnchor | null {
+  const hasRenderedItems =
+    listEl.children.length > 0 &&
+    Boolean(listEl.firstElementChild?.classList.contains(SUBTITLE_ITEM_CLASS));
+  const hasStage2Nodes =
+    listEl.children.length > 0 &&
+    Boolean(listEl.querySelector(`.${SUBTITLE_ITEM_CLASS}, [data-skeleton-stage="2"]`));
+  const isManual = subtitleScrollFollow.isManualPaused();
+
+  if (isManual) {
+    return hasStage2Nodes ? captureVisibleItemAnchor(listEl, "manual", true) : null;
+  }
+
+  if (isStage2Preview) {
+    const activeNode = listEl.querySelector<HTMLElement>(`.${SUBTITLE_ITEM_CLASS}.is-active`);
+    if (activeNode) {
+      const listRect = listEl.getBoundingClientRect();
+      const activeRect = activeNode.getBoundingClientRect();
+      const seconds = Number(activeNode.dataset.seconds);
+      if (listRect.height > 0 && activeRect.height > 0 && Number.isFinite(seconds)) {
+        return {
+          mode: "auto",
+          target: { kind: "item", seconds },
+          offsetTop: activeRect.top - listRect.top,
+          center: false,
+          wasActiveItem: true
+        };
+      }
+    }
+    return hasStage2Nodes ? captureVisibleItemAnchor(listEl, "auto", true) : null;
+  }
+
+  const video = state.reader.readingVideoEl;
+  const currentTime = video ? Number(video.currentTime) : Number.NaN;
+  if (Number.isFinite(currentTime) && currentTime > 0) {
+    return {
+      mode: "auto",
+      target: { kind: "item", seconds: currentTime },
+      offsetTop: 0,
+      center: true,
+      wasActiveItem: false
+    };
+  }
+  return hasRenderedItems && listEl.scrollTop > 0 ? captureVisibleItemAnchor(listEl, "auto") : null;
+}
+
+function findClosestSubtitleArrayPos(items: ReadingSubtitleItem[], seconds: number): number {
+  const len = items.length;
+  if (len === 0) {
+    return -1;
+  }
+  let lo = 0;
+  let hi = len - 1;
+  let best = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const midItem = items[mid];
+    if (!midItem) {
+      break;
+    }
+    if (midItem.from <= seconds) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
+function findNearestSubtitleItem(
+  items: ReadingSubtitleItem[],
+  seconds: number,
+  preferAtOrAfter = false
+): ReadingSubtitleItem | null {
+  if (items.length === 0) {
+    return null;
+  }
+  if (preferAtOrAfter) {
+    for (const item of items) {
+      if (item.from >= seconds - 0.5) {
+        return item;
+      }
+    }
+  }
+  const pos = findClosestSubtitleArrayPos(items, seconds);
+  const current = pos >= 0 ? items[pos] : undefined;
+  if (!current) {
+    return items[0] ?? null;
+  }
+  const next = items[pos + 1];
+  if (next && Math.abs(next.from - seconds) < Math.abs(current.from - seconds)) {
+    return next;
+  }
+  return current;
+}
+
+function applyScrollAnchorPosition(
+  listEl: HTMLElement,
+  anchorNode: HTMLElement,
+  anchor: SubtitleScrollAnchor
+): void {
+  const listRect = listEl.getBoundingClientRect();
+  const itemRect = anchorNode.getBoundingClientRect();
+  if (!(listRect.height > 0) || !(itemRect.height > 0)) {
     return;
   }
-  const transcribing = isReaderTranscribing();
+  if (listEl.scrollHeight <= listEl.clientHeight + 8) {
+    return;
+  }
+  const desiredOffset = anchor.center
+    ? Math.max(0, (listRect.height - itemRect.height) / 2)
+    : anchor.offsetTop;
+  const maxScrollTop = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
+  const targetTop = Math.min(
+    maxScrollTop,
+    Math.max(0, Math.round(listEl.scrollTop + (itemRect.top - listRect.top) - desiredOffset))
+  );
+  listEl.scrollTop = targetTop;
+}
+
+function restoreSubtitleScrollAnchor(
+  listEl: HTMLElement,
+  anchor: SubtitleScrollAnchor,
+  anchorItem: ReadingSubtitleItem
+): void {
+  const anchorNode = findSubtitleItem(listEl, anchorItem.index);
+  if (!anchorNode) {
+    return;
+  }
+  applyScrollAnchorPosition(listEl, anchorNode, anchor);
+}
+
+function restoreStage2ScrollAnchor(
+  listEl: HTMLElement,
+  anchor: SubtitleScrollAnchor,
+  previewItems: ReadingSubtitleItem[]
+): void {
+  let anchorNode: HTMLElement | null = null;
+  let resolvedSubtitleIndex: number | null = null;
+
+  if (anchor.target.kind === "item") {
+    const matched = findNearestSubtitleItem(previewItems, anchor.target.seconds);
+    if (matched) {
+      anchorNode = findSubtitleItem(listEl, matched.index);
+      resolvedSubtitleIndex = matched.index;
+    }
+  } else {
+    if (anchor.target.chunkIndex !== null) {
+      anchorNode = listEl.querySelector<HTMLElement>(
+        `[data-skeleton-stage="2"][data-skeleton-chunk-index="${anchor.target.chunkIndex}"]`
+      );
+    }
+    if (!anchorNode && anchor.target.seconds !== null) {
+      const matched = findNearestSubtitleItem(previewItems, anchor.target.seconds, true);
+      if (matched) {
+        anchorNode = findSubtitleItem(listEl, matched.index);
+        resolvedSubtitleIndex = matched.index;
+      } else {
+        anchorNode = listEl.querySelector<HTMLElement>(
+          `[data-skeleton-stage="2"][data-seconds="${anchor.target.seconds}"]`
+        );
+      }
+    }
+  }
+
+  if (!anchorNode) {
+    return;
+  }
+  applyScrollAnchorPosition(listEl, anchorNode, anchor);
+  if (anchor.wasActiveItem && resolvedSubtitleIndex !== null) {
+    anchorNode.classList.add("is-active");
+    state.reader.setActiveSubtitleIndex(resolvedSubtitleIndex);
+  }
+}
+
+function updateBannerElements(transcribing: boolean): boolean {
+  const banner = activeById(ids.readingTranscribeBanner);
+  if (!banner) {
+    return false;
+  }
   const nextHidden = !transcribing;
   if (banner.hidden !== nextHidden) {
     banner.hidden = nextHidden;
@@ -79,29 +660,212 @@ export function updateReadingTranscribeBanner(options?: { skipListProjection?: b
       fillNode.style.width = "";
     }
   }
-  if (!options?.skipListProjection) {
-    const subtitleList = activeById(ids.readingSubtitleList);
-    if (subtitleList) {
-      const skeletonMounted = hasTranscribeSkeleton(subtitleList);
-      const searchMounted = subtitleList.dataset.transcribeSearchActive === "true";
-      const transcribeListMounted =
-        subtitleList.dataset.transcribeListActive === "true" || skeletonMounted || searchMounted;
-      if ((transcribing && !transcribeListMounted) || (!transcribing && transcribeListMounted)) {
-        projectReadingSubtitleList();
+  return true;
+}
+
+export function projectSubtitleList(options?: { searchQuery?: string }): void {
+  cancelReadingSubtitleAppend();
+  const subtitleItems = getReadingSubtitleItems();
+  const previewSession = getActiveAsrPreviewSession();
+  const renderableBody = getRenderableSubtitleItems();
+  const withHours = shouldShowHoursInNote(state.clip, [...renderableBody]);
+
+  const subtitleList = requireActiveById(ids.readingSubtitleList);
+  const transcribing = subtitleItems.length === 0 && isReaderTranscribing();
+  const isStage2Preview =
+    transcribing && Boolean(previewSession && previewSession.completedChunkIndices.length > 0);
+  const scrollAnchor =
+    subtitleItems.length > 0 || isStage2Preview
+      ? captureSubtitleScrollAnchor(subtitleList, isStage2Preview)
+      : null;
+  subtitleScrollFollow.guardLayoutReset();
+  clearSubtitleItemIndex(subtitleList);
+
+  if (subtitleItems.length === 0) {
+    if (transcribing) {
+      const rawQuery =
+        options?.searchQuery !== undefined
+          ? options.searchQuery
+          : String(activeById(ids.readingSearchInput, "input")?.value || "");
+      const searchQuery = rawQuery.trim();
+      if (searchQuery) {
+        surfaceModes.set(subtitleList, "transcribe-search");
+        const renderableItems = getRenderableReadingSubtitleItems();
+        let matchedHtml = "";
+        for (const item of renderableItems) {
+          if (findLiteralMatches(item.content, searchQuery).length > 0) {
+            matchedHtml += buildReadingSubtitleItemHtml(item, withHours);
+          }
+        }
+        if (matchedHtml) {
+          subtitleList.innerHTML = matchedHtml;
+          indexSubtitleItems(subtitleList, subtitleList.children);
+        } else {
+          subtitleList.innerHTML = `<div class="${TRANSCRIBING_SEARCH_EMPTY_CLASS}" data-search-empty-state="transcribing" role="status" aria-live="polite">${escapeHtml(
+            TRANSCRIBING_SEARCH_EMPTY_TEXT
+          )}</div>`;
+        }
+        subtitleScrollFollow.guardLayoutReset();
+        return;
       }
+      if (previewSession && previewSession.completedChunkIndices.length > 0) {
+        surfaceModes.set(subtitleList, "transcribe-stage2");
+        const videoDuration = Number(state.clip.videoDuration) || 0;
+        const entries = buildTranscribeStage2TimelineEntries(previewSession, videoDuration);
+        const stage2Items: ReadingSubtitleItem[] = [];
+        let stage2Html = "";
+        let gapRowIndex = 0;
+        for (const entry of entries) {
+          if (entry.kind === "island") {
+            for (let idx = entry.island.itemStartOffset; idx < entry.island.itemEndOffset; idx += 1) {
+              const raw = previewSession.segmentedPreviewItems[idx];
+              const content = String(raw?.content || "").trim();
+              if (!content) {
+                continue;
+              }
+              const item: ReadingSubtitleItem = {
+                index: idx,
+                from: Number(raw?.from || 0) || 0,
+                to: Number(raw?.to || 0) || 0,
+                content
+              };
+              stage2Items.push(item);
+              stage2Html += buildReadingSubtitleItemHtml(item, withHours);
+            }
+          } else {
+            stage2Html += buildTranscribeStage2CompactSlotHtml({
+              chunkIndex: entry.chunkIndex,
+              startSec: entry.startSec,
+              withHours,
+              rowIndex: gapRowIndex
+            });
+            gapRowIndex += 1;
+          }
+        }
+        subtitleList.innerHTML = stage2Html;
+        indexSubtitleItems(subtitleList, subtitleList.children);
+        if (scrollAnchor) {
+          restoreStage2ScrollAnchor(subtitleList, scrollAnchor, stage2Items);
+        }
+        subtitleScrollFollow.guardLayoutReset();
+        return;
+      }
+      surfaceModes.set(subtitleList, "transcribe-stage1");
+      subtitleList.innerHTML = buildTranscribeStage1SkeletonHtml({
+        videoDuration: Number(state.clip.videoDuration) || 0,
+        withHours
+      });
+      return;
     }
+
+    surfaceModes.set(subtitleList, "empty");
+    const isEmpty = state.clip.subtitleFetchState === "empty";
+    const isError = state.clip.subtitleFetchState === "error";
+    const detailHtml =
+      isEmpty && state.clip.noSubtitleDetail
+        ? `<div class="biliscript-reading-empty-detail">${escapeHtml(state.clip.noSubtitleDetail)}</div>`
+        : "";
+    const manualAsrAction =
+      isEmpty && canOfferManualAsrTrigger(state.clip.noSubtitleReason)
+        ? `<button type="button" class="biliscript-reading-mini-btn is-primary" data-subtitle-action="manual-asr">使用语音转写</button>`
+        : "";
+    const setupAction =
+      isEmpty && requiresAsrSetup(state.clip.noSubtitleReason)
+        ? `<button type="button" class="biliscript-reading-mini-btn${manualAsrAction ? "" : " is-primary"}" data-subtitle-action="asr-setup">前往设置</button>`
+        : "";
+    const retryAction =
+      isError || (isEmpty && getAsrFailureNotice(state.clip.noSubtitleReason)?.remedy === "retry-later")
+        ? `<button type="button" class="biliscript-reading-mini-btn" data-subtitle-action="retry-fetch">重新抓取</button>`
+        : "";
+    const actionsHtml = `${manualAsrAction}${setupAction}${retryAction}`;
+    const actionsWrap = actionsHtml
+      ? `<div class="biliscript-reading-empty-actions">${actionsHtml}</div>`
+      : "";
+    subtitleList.innerHTML = `<div class="biliscript-reading-empty">${escapeHtml(
+      getReadingSubtitlePlaceholderText()
+    )}${detailHtml}${actionsWrap}</div>`;
+    return;
+  }
+
+  surfaceModes.set(subtitleList, "regular");
+  const anchorSeconds = scrollAnchor ? scrollAnchor.target.seconds : null;
+  const anchorPos =
+    anchorSeconds !== null ? findClosestSubtitleArrayPos(subtitleItems, anchorSeconds) : -1;
+  const minFirstBatch =
+    anchorPos >= SUBTITLE_FIRST_BATCH
+      ? anchorPos + SUBTITLE_ANCHOR_LOOKAHEAD
+      : SUBTITLE_FIRST_BATCH;
+  const firstEnd = Math.min(subtitleItems.length, minFirstBatch);
+  let firstHtml = "";
+  for (let i = 0; i < firstEnd; i += 1) {
+    const item = subtitleItems[i];
+    if (item) {
+      firstHtml += buildReadingSubtitleItemHtml(item, withHours);
+    }
+  }
+  subtitleList.innerHTML = firstHtml;
+  indexSubtitleItems(subtitleList, subtitleList.children);
+  applySubtitleHighlightsToList(subtitleList);
+  void refreshSubtitleHighlightsFromStore();
+  const anchorItem = anchorPos >= 0 && anchorPos < firstEnd ? subtitleItems[anchorPos] : undefined;
+  if (scrollAnchor && anchorItem) {
+    restoreSubtitleScrollAnchor(subtitleList, scrollAnchor, anchorItem);
+  }
+  subtitleScrollFollow.guardLayoutReset();
+  calibrateReadingSubtitleItemEstimate(subtitleList, {
+    onBeforeScrollAdjust: () => subtitleScrollFollow.guardLayoutReset()
+  });
+  if (firstEnd < subtitleItems.length) {
+    startReadingSubtitleAppendTask({
+      listEl: subtitleList,
+      items: subtitleItems,
+      cursor: firstEnd,
+      withHours
+    });
   }
 }
 
+export function syncTranscribeStatus(): void {
+  const transcribing = isReaderTranscribing();
+  if (!updateBannerElements(transcribing)) {
+    return;
+  }
+  const subtitleList = activeById(ids.readingSubtitleList);
+  if (!subtitleList) {
+    return;
+  }
+  const transcribeMounted = isTranscribeSurfaceMode(surfaceModes.get(subtitleList));
+  if (transcribing !== transcribeMounted) {
+    projectSubtitleList();
+  }
+}
+
+export const updateReadingTranscribeBanner = syncTranscribeStatus;
+
+export function handleAsrPreviewUpdated(onAfterListProjected?: () => void): void {
+  projectSubtitleList();
+  updateBannerElements(isReaderTranscribing());
+  onAfterListProjected?.();
+}
+
+export function clearSubtitleListSurface(listEl: HTMLElement | null): void {
+  if (!listEl) {
+    return;
+  }
+  surfaceModes.delete(listEl);
+  clearSubtitleItemIndex(listEl);
+  listEl.textContent = "";
+}
+
 let bannerStatusBound = false;
-export function bindReadingTranscribeBanner(): void {
+export function bindTranscribeStatusBus(): void {
   if (bannerStatusBound) {
     return;
   }
   bannerStatusBound = true;
   subscribeSubtitleStatusPhase(() => {
     if (state.reader.readingViewOpen) {
-      updateReadingTranscribeBanner();
+      syncTranscribeStatus();
     }
   });
 }

@@ -183,29 +183,38 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     expect(chatTab.ensureChatTabActivated).toBeTypeOf("function");
     expect(chatTab.deactivateChatTabOverlays).toBeTypeOf("function");
 
-    const { createReaderChatPopovers } = await import("../../extension/reader/chat-popovers.js");
+    const { createChatSurfaceStack } = await import("../../extension/reader/chat-popovers.js");
     const historyPopover = realm.doc.createElement("div");
     historyPopover.id = ids.readingChatHistoryPopover;
     historyPopover.hidden = false;
     const innerItem = realm.doc.createElement("button");
     historyPopover.appendChild(innerItem);
     const modelPanel = realm.doc.createElement("div");
-    modelPanel.hidden = true;
+    modelPanel.hidden = false;
     const historyBtn = realm.doc.createElement("button");
     const modelChipBtn = realm.doc.createElement("button");
     realm.doc.body.append(historyPopover, modelPanel, historyBtn, modelChipBtn);
 
     expect(innerItem instanceof window.Element).toBe(false);
-    const popovers = createReaderChatPopovers({
-      historyPopover,
-      modelPanel,
-      historyBtn,
-      modelChipBtn,
-      renderHistoryList: vi.fn(),
-      settlePendingDeletion: vi.fn(),
-      renderModelPanel: vi.fn(),
+    const surfaceStack = createChatSurfaceStack();
+    surfaceStack.register({
+      id: "history",
+      kind: "sheet",
+      element: historyPopover,
+      trigger: historyBtn,
+      escPriority: 30
     });
-    popovers.handleDocumentClick({ target: innerItem } as unknown as MouseEvent);
+    surfaceStack.register({
+      id: "model",
+      kind: "popover",
+      element: modelPanel,
+      trigger: modelChipBtn,
+      escPriority: 25
+    });
+    surfaceStack.handleOutsideClick({ target: innerItem } as unknown as MouseEvent);
+    expect(historyPopover.hidden).toBe(false);
+    surfaceStack.closeAll("host-change");
+    expect(modelPanel.hidden).toBe(true);
     expect(historyPopover.hidden).toBe(false);
 
     const { createScrollFollowController } = await import("../../extension/reader/chat-scroll-follow.js");
