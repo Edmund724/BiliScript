@@ -571,12 +571,14 @@ describe("探针走真链路：请求构造与实际转写逐字同源", () => {
     expect((init?.body as FormData).get("response_format")).toBe("verbose_json");
   });
 
-  it("语言档位 en → ?language=english 由适配器的 URL 构造给出（探针不再自抄一份）", async () => {
+  it("语言档位 en → URL 不含 ?language 查询参数，FormData 传入 ISO-639-1 language=en", async () => {
     await loadOffscreen();
 
     await probe.runProbe({ ...PROBE_TASK, language: "en" });
 
-    expect(probe.requests[0].url).toBe(`${ASR_BASE_URL}/audio/transcriptions?language=english`);
+    expect(probe.requests[0].url).toBe(`${ASR_BASE_URL}/audio/transcriptions`);
+    expect(probe.requests[0].init?.body).toBeInstanceOf(FormData);
+    expect((probe.requests[0].init?.body as FormData).get("language")).toBe("en");
   });
 
   it("平台 401 → 文案 / kind / status 与实际转写同一串，且不再发第二次请求", async () => {

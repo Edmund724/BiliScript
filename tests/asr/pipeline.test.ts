@@ -427,10 +427,12 @@ describe("openai-transcriptions 适配器", () => {
     expect(capturedUrl).toBe("https://api.siliconflow.cn/v1/audio/transcriptions");
   });
 
-  it("language=en 时 URL 附加 ?language=english（英文转写链路）", async () => {
+  it("language=en 时 URL 不带 ?language 查询参数，FormData 传入 ISO-639-1 language=en", async () => {
     const capturedUrls: string[] = [];
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const capturedLanguages: Array<FormDataEntryValue | null> = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       capturedUrls.push(String(input));
+      capturedLanguages.push(init?.body instanceof FormData ? init.body.get("language") : null);
       return makeJsonResponse({ text: "hello" });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -443,14 +445,17 @@ describe("openai-transcriptions 适配器", () => {
     });
 
     expect(capturedUrls).toEqual([
-      "https://api.siliconflow.cn/v1/audio/transcriptions?language=english"
+      "https://api.siliconflow.cn/v1/audio/transcriptions"
     ]);
+    expect(capturedLanguages).toEqual(["en"]);
   });
 
-  it("language=zh 时 URL 附加 ?language=zh", async () => {
+  it("language=zh 时 URL 不带 ?language 查询参数，FormData 传入 ISO-639-1 language=zh", async () => {
     const capturedUrls: string[] = [];
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const capturedLanguages: Array<FormDataEntryValue | null> = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       capturedUrls.push(String(input));
+      capturedLanguages.push(init?.body instanceof FormData ? init.body.get("language") : null);
       return makeJsonResponse({ text: "你好" });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -461,7 +466,8 @@ describe("openai-transcriptions 适配器", () => {
       durationSec: 60,
       provider: { ...OPENAI_PROVIDER, language: "zh" }
     });
-    expect(capturedUrls[0]).toBe("https://api.siliconflow.cn/v1/audio/transcriptions?language=zh");
+    expect(capturedUrls[0]).toBe("https://api.siliconflow.cn/v1/audio/transcriptions");
+    expect(capturedLanguages).toEqual(["zh"]);
   });
 
   it("apiKey 为空时不带 Authorization 头", async () => {

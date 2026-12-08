@@ -1,7 +1,14 @@
+import { isGroqAsrProvider } from "../asr-provider-normalize.js";
 import type { AsrProvider } from "../asr-provider-store.js";
 import { classifyAsrFailure } from "../failure-kind.js";
 import type { AsrFailureKind } from "../failure-kind.js";
-import type { TranscriptSegment, TranscriptWord, TranscriptionResult } from "../protocol.js";
+import { makeAsrTranscriptionError } from "../protocol.js";
+import type {
+  AsrTranscriptionError,
+  TranscriptSegment,
+  TranscriptWord,
+  TranscriptionResult
+} from "../protocol.js";
 import { logWarn } from "../../shared/logging.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 
@@ -25,13 +32,31 @@ interface PostTranscriptionResult {
   words?: TranscriptWord[];
 }
 
-type AsrTranscriptionError = Error & { status?: number; detail?: string; kind?: AsrFailureKind };
+const GROQ_RATELIMIT_MARKERS = [
+  "audio seconds per",
+  "tokens per minute",
+  "tokens per day",
+  "requests per minute",
+  "requests per day"
+];
+
+const HARD_QUOTA_MARKERS = [
+  "insufficient_quota",
+  "insufficient quota",
+  "quota exceeded",
+  "billing"
+];
+
+const URL_PARSE_ERROR_MARKERS = [
+  "invalid url",
+  "failed to parse url"
+];
 
 function makeTranscriptionError(
   message: string,
   { status, detail, kind }: { status?: number; detail: string; kind: AsrFailureKind }
 ): AsrTranscriptionError {
-  return Object.assign(new Error(message), {
+  return makeAsrTranscriptionError(message, {
     ...(status !== undefined ? { status } : {}),
     detail,
     kind
@@ -43,32 +68,70 @@ function classifyPlatformFailure(
   status: number | null | undefined,
   body: string
 ): AsrFailureKind {
-  return classifyAsrFailure({
+  const kind = classifyAsrFailure({
     source: "platform",
     ...(status !== undefined ? { status } : {}),
     body,
     provider
   });
+  if (status === 429 && kind === "asr-quota") {
+    const lower = body.toLowerCase();
+    const hasHardQuota = HARD_QUOTA_MARKERS.some((marker) => lower.includes(marker));
+    if (!hasHardQuota && GROQ_RATELIMIT_MARKERS.some((marker) => lower.includes(marker))) {
+      return "asr-ratelimit";
+    }
+  }
+  return kind;
+}
+
+function formatFetchFailureDetail(
+  provider: AsrProvider,
+  kind: AsrFailureKind,
+  rawDetail: string
+): string {
+  if (kind === "asr-network" && isGroqAsrProvider(provider)) {
+    const suffix = rawDetail ? `：${rawDetail.slice(0, 160)}` : "";
+    return `Groq 需国外网络环境，当前无法连接${suffix}`;
+  }
+  return rawDetail.slice(0, 200);
 }
 
 function logPlatformFailure(status: number, raw: string): void {
   logWarn("[BILISCRIPT] asr platform rejected transcription request", { status, body: raw });
 }
 
-export function buildTranscriptionUrl(baseUrl: string, language?: string): string {
-  const normalized = String(baseUrl || "").trim().replace(/\/+$/, "");
-  const lang = String(language || "").trim().toLowerCase();
-  if (lang !== "zh" && lang !== "en") {
-    return `${normalized}/audio/transcriptions`;
+export function normalizeTranscriptionLanguage(language?: string): "zh" | "en" | undefined {
+  const normalized = String(language || "").trim().toLowerCase().replace(/_/g, "-");
+  if (!normalized || normalized === "auto") {
+    return undefined;
   }
-  return `${normalized}/audio/transcriptions?language=${lang === "zh" ? "zh" : "english"}`;
+  if (normalized === "zh" || normalized === "chinese" || normalized.startsWith("zh-")) {
+    return "zh";
+  }
+  if (normalized === "en" || normalized === "english" || normalized.startsWith("en-")) {
+    return "en";
+  }
+  return undefined;
 }
 
-function buildTranscriptionForm(wavBlob: Blob, provider: AsrProvider, responseFormat: string): FormData {
+export function buildTranscriptionUrl(baseUrl: string): string {
+  const normalized = String(baseUrl || "").trim().replace(/\/+$/, "");
+  return `${normalized}/audio/transcriptions`;
+}
+
+export function buildTranscriptionForm(
+  wavBlob: Blob,
+  provider: AsrProvider,
+  responseFormat: string
+): FormData {
   const form = new FormData();
   form.append("file", wavBlob, "chunk.wav");
   form.append("model", provider?.model || "");
   form.append("response_format", responseFormat || "verbose_json");
+  const language = normalizeTranscriptionLanguage(provider?.language);
+  if (language) {
+    form.append("language", language);
+  }
   return form;
 }
 
@@ -134,7 +197,7 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
 
   let response: Response;
   try {
-    response = await fetch(buildTranscriptionUrl(baseUrl, provider?.language), {
+    response = await fetch(buildTranscriptionUrl(baseUrl), {
       method: "POST",
       headers,
       body: form,
@@ -146,12 +209,18 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
       abortError.name = "AbortError";
       throw abortError;
     }
+    const rawDetail = getErrorMessage(error);
+    const classified = classifyPlatformFailure(provider, undefined, rawDetail);
+    const lowerRaw = rawDetail.toLowerCase();
+    const isUrlParseError = URL_PARSE_ERROR_MARKERS.some((marker) => lowerRaw.includes(marker));
+    const kind: AsrFailureKind =
+      classified === "asr-unknown" && !isUrlParseError ? "asr-network" : classified;
+    const detail = formatFetchFailureDetail(provider, kind, rawDetail);
     if (typeof error === "object" && error !== null) {
-      Object.assign(error, {
-        kind: classifyPlatformFailure(provider, undefined, getErrorMessage(error))
-      });
+      Object.assign(error, { kind, detail });
+      throw error;
     }
-    throw error;
+    throw makeTranscriptionError(detail, { detail, kind });
   }
 
   if (!response.ok) {
