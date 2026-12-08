@@ -62,6 +62,14 @@ describe("EvidenceProvenance 跨站点归一化契约", () => {
 
     expect(
       resolveEvidenceSubtitleSource({
+        site: "bilibili",
+        language: "语音转写（中文）",
+        hasSubtitles: true
+      })
+    ).toBe("offscreen_asr");
+
+    expect(
+      resolveEvidenceSubtitleSource({
         site: "youtube",
         explicitSource: "asr",
         trackId: "asr",

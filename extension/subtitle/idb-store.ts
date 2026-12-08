@@ -2053,14 +2053,18 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         return removedRaw;
       }),
 
-    clearTranslatedTracksForPage: ({ bvid, cid, sourceTrackKey, site }) =>
+    clearTranslatedTracksForPage: ({ bvid, cid, sourceTrackKey, targetLang, site }) =>
       enqueue(async () => {
         const resolved = resolveVideoStorageIdentity(bvid, cid, site);
         const pageId = buildSubtitlePageId(resolved.bvid, resolved.cid);
         if (!pageId) return [];
+        const cleanTargetLang = targetLang ? String(targetLang).trim() : "";
         return deleteTracksForPage(
           pageId,
-          (row) => row.tier === "translated" && (!sourceTrackKey || row.data.sourceTrackKey === sourceTrackKey)
+          (row) =>
+            row.tier === "translated" &&
+            (!sourceTrackKey || row.data.sourceTrackKey === sourceTrackKey) &&
+            (!cleanTargetLang || row.data.targetLang === cleanTargetLang)
         );
       }),
 

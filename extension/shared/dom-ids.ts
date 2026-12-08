@@ -30,6 +30,7 @@ export const ids = {
   readingSearchCount: "biliscript-reading-search-count",
   readingSearchPrevBtn: "biliscript-reading-search-prev",
   readingSearchNextBtn: "biliscript-reading-search-next",
+  readingRegenerateSubtitleBtn: "biliscript-reading-regenerate-subtitle",
   readingCopySubtitleBtn: "biliscript-reading-copy-subtitle",
   readingExportSubtitleBtn: "biliscript-reading-export-subtitle",
   readingFollowBtn: "biliscript-reading-follow-btn",

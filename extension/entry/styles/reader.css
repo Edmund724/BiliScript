@@ -221,6 +221,11 @@
     background: var(--biliscript-reader-fill-hover, rgba(var(--biliscript-primitive-color-black-rgb), 0.06));
   }
 
+  .biliscript-reading-icon-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
   .biliscript-reading-icon-btn.is-active {
     background: var(--biliscript-reader-accent-soft, rgba(var(--biliscript-primitive-color-blue-500-rgb), 0.1));
     color: var(--biliscript-reader-accent, var(--biliscript-primitive-color-blue-500));
@@ -702,7 +707,7 @@
   }
 
   .biliscript-reading-sub-toolbar .biliscript-reading-search {
-    flex: 1 1 150px;
+    flex: 1 1 112px;
   }
 
   .biliscript-reading-search {

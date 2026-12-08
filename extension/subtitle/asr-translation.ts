@@ -5,6 +5,7 @@ import type { SubtitleTranslateProviderResolution } from "../ai/subtitle-transla
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { logWarn } from "../shared/logging.js";
 import { createSubtitleChunkScheduler } from "./chunk-scheduler.js";
+import { clearTranslatedSubtitleCache } from "./cache.js";
 import { slot } from "./slot.js";
 import {
   readCachedL1VideoIndex,
@@ -38,6 +39,7 @@ export interface AsrTranslationDeps {
 export interface AsrTranslationArgs {
   mode: "cache-only" | "translate";
   targetLang: string;
+  forceRefresh?: boolean;
   runId?: number;
   signal?: AbortSignal | null;
   onProgress?: (progress: AsrTranslationProgress) => void;
@@ -108,6 +110,19 @@ export async function ensureAsrSecondarySubtitle(
     return { kind: "done", total: 0, done: 0, failed: 0 };
   }
 
+  if (args.forceRefresh) {
+    await clearTranslatedSubtitleCache({
+      bvid,
+      cid,
+      sourceTrackKey: session.sourceKey,
+      targetLang: session.canonicalTargetLang,
+      site: state.clip.site
+    });
+    if (isStale()) {
+      return { kind: "aborted", total: chunks.length, done: 0, failed: 0 };
+    }
+  }
+
   let l1Index: L1VideoIndexCacheRecord | null = null;
   let baseContext: SubtitleTranslatePromptContext | undefined;
   let primaryProviderRes: SubtitleTranslateProviderResolution | null = null;
@@ -116,6 +131,7 @@ export async function ensureAsrSecondarySubtitle(
   const hydrated = await session.hydrate({
     mode: args.mode,
     acceptOnHit: true,
+    ...(args.forceRefresh ? { forceRefresh: true } : {}),
     protocolItems: body,
     loadTranslator: async () => {
       const [translateModule, cachedL1] = await Promise.all([
@@ -224,6 +240,11 @@ export async function ensureAsrSecondarySubtitle(
           });
           if (res.status === "aborted") {
             scheduler.stop();
+            return;
+          }
+          if (res.status === "incomplete") {
+            failed += 1;
+            report(done, failed);
             return;
           }
           if (res.items.length > 0) {

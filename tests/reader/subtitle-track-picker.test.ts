@@ -341,7 +341,7 @@ describe("08 选轨控件：列表 ≡ clip.subtitles", () => {
 
     expect(optionTexts()).toEqual(["自配平台转写（中文）"]);
     expect(optionIds()).toEqual(["asr"]);
-    expect(triggerText()).toBe("自配平台转写（中文）");
+    expect(triggerText()).toBe("转写");
     expect(trigger().disabled).toBe(false);
     expect(panelSubtitleText()).not.toContain("暂无字幕");
     expect(listText()).toContain("缓存句");
@@ -436,7 +436,7 @@ describe("08 选轨控件：装载（只经 chain.loadSubtitle，不直调渲染
     expect(state.clip.selectedSubtitleUrl).toBe("");
     expect(state.clip.selectedSubtitleLang).toBe("自配平台转写（中文）");
     expect(state.clip.subtitleBody).toEqual(lazy.asrBody);
-    expect(triggerText()).toBe("自配平台转写（中文）");
+    expect(triggerText()).toBe("转写");
     expect(trigger().disabled).toBe(false);
 
     selectViaList("English（B 站 AI）");

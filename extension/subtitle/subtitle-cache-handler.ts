@@ -154,7 +154,8 @@ export function createSubtitleCacheHandler(
           removedKeys: await store.clearTranslatedTracksForPage({
             bvid: str(m.bvid),
             cid: str(m.cid),
-            ...(m.sourceTrackKey !== undefined ? { sourceTrackKey: m.sourceTrackKey } : {})
+            ...(m.sourceTrackKey !== undefined ? { sourceTrackKey: m.sourceTrackKey } : {}),
+            ...(m.targetLang !== undefined ? { targetLang: m.targetLang } : {})
           })
         }),
       "get-ai-artifact": async (m) => ok({ artifact: await store.getAiArtifact(str(m.key)) }),

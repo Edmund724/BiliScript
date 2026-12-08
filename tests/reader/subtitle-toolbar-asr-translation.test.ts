@@ -58,7 +58,16 @@ function render(facts: SubtitleToolbarFacts): void {
 function mountAnchor(): void {
   const select = document.createElement("select");
   select.id = ids.readingSubtitleSelect;
-  document.body.appendChild(select);
+  const regen = document.createElement("button");
+  regen.id = ids.readingRegenerateSubtitleBtn;
+  regen.type = "button";
+  regen.hidden = true;
+  document.body.append(select, regen);
+}
+
+function regenerateButton(): HTMLButtonElement | null {
+  const node = document.getElementById(ids.readingRegenerateSubtitleBtn) as HTMLButtonElement | null;
+  return shown(node) ? node : null;
 }
 
 function wrapper(): HTMLElement {
@@ -210,5 +219,23 @@ describe("副列的说明行与按钮（进度 / 启动 / 补齐）", () => {
 
     expect(retryButton()?.textContent).toBe("重试");
     expect(secondarySelect().disabled).toBe(false);
+  });
+
+  it("外层工具栏重译按钮：仅 AI 双语开启且 canRegenerate 时显示，生成中置 disabled + aria-busy", () => {
+    render(asrFacts({ canRegenerate: true, busy: false }));
+    expect(regenerateButton()).not.toBeNull();
+    expect(regenerateButton()?.disabled).toBe(false);
+    expect(regenerateButton()?.getAttribute("aria-busy")).toBe("false");
+    expect(regenerateButton()?.getAttribute("aria-label")).toBe("重新生成译文");
+
+    render(asrFacts({ canRegenerate: true, busy: true }));
+    expect(regenerateButton()).not.toBeNull();
+    expect(regenerateButton()?.disabled).toBe(true);
+    expect(regenerateButton()?.classList.contains("is-loading")).toBe(true);
+    expect(regenerateButton()?.getAttribute("aria-busy")).toBe("true");
+    expect(regenerateButton()?.getAttribute("aria-label")).toBe("正在生成译文…");
+
+    render(asrFacts({ bilingual: false, canRegenerate: false }));
+    expect(regenerateButton()).toBeNull();
   });
 });

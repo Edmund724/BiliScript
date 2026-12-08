@@ -234,20 +234,20 @@ describe("maybeRunAsrFallback 成功与缓存", () => {
     expect(state.clip.subtitles[0]).toEqual({
       id: "asr",
       lan: "asr-zh",
-      lanDoc: "自配平台转写",
+      lanDoc: "语音转写",
       subtitleUrl: "",
       source: "asr",
       origin: "asr"
     });
     expect(state.clip.selectedSubtitleId).toBe("asr");
-    expect(state.clip.selectedSubtitleLang).toBe("自配平台转写");
+    expect(state.clip.selectedSubtitleLang).toBe("语音转写");
 
     expect(deps.acceptSubtitle).toHaveBeenCalledTimes(1);
     expect(deps.acceptSubtitle).toHaveBeenCalledWith({
       body: TRANSCRIBED_BODY,
       selectedSubtitleId: "asr",
       selectedSubtitleUrl: "",
-      selectedSubtitleLang: "自配平台转写"
+      selectedSubtitleLang: "语音转写"
     });
 
     const runningStatus = deps.setStatus.mock.calls.map((c) => String(c[0]));
@@ -272,11 +272,11 @@ describe("maybeRunAsrFallback 成功与缓存", () => {
 
     await fallback.maybeRunAsrFallback({ runId: RUN_ID });
 
-    expect(state.clip.selectedSubtitleLang).toBe("自配平台转写（中文）");
+    expect(state.clip.selectedSubtitleLang).toBe("语音转写（中文）");
     expect(state.clip.subtitles[0]).toEqual({
       id: "asr",
       lan: "asr-zh",
-      lanDoc: "自配平台转写（中文）",
+      lanDoc: "语音转写（中文）",
       subtitleUrl: "",
       source: "asr",
       origin: "asr"
@@ -319,20 +319,20 @@ describe("maybeRunAsrFallback 成功与缓存", () => {
       {
         id: "asr",
         lan: "asr-zh",
-        lanDoc: "自配平台转写",
+        lanDoc: "语音转写",
         subtitleUrl: "",
         source: "asr",
         origin: "asr"
       }
     ]);
     expect(state.clip.selectedSubtitleId).toBe("asr");
-    expect(state.clip.selectedSubtitleLang).toBe("自配平台转写");
+    expect(state.clip.selectedSubtitleLang).toBe("语音转写");
     expect(deps.acceptSubtitle).toHaveBeenCalledTimes(1);
     expect(deps.acceptSubtitle).toHaveBeenCalledWith({
       body: cachedBody,
       selectedSubtitleId: "asr",
       selectedSubtitleUrl: "",
-      selectedSubtitleLang: "自配平台转写"
+      selectedSubtitleLang: "语音转写"
     });
     const statusCalls = deps.setStatus.mock.calls.map((c) => String(c[0]));
     expect(statusCalls.some((s) => s.includes("缓存命中"))).toBe(true);

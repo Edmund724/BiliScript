@@ -434,7 +434,7 @@ export type SubtitleCacheRequestPayloadMap = {
   };
   "delete-entry": { bvid: string; cid: string; tier?: SubtitleCacheTier; key: string };
   "prune-asr": { bvid: string; cid: string; keepTrackKey?: string };
-  "clear-translated": { bvid: string; cid: string; sourceTrackKey?: string };
+  "clear-translated": { bvid: string; cid: string; sourceTrackKey?: string; targetLang?: string };
   "get-ai-artifact": { key: string };
   "get-ai-artifacts": { keys: string[] };
   "put-ai-artifact": {

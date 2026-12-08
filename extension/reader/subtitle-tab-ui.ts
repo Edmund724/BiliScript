@@ -24,6 +24,7 @@ import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { ensureBilingualSubtitleStyles } from "../shared/style-injector.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import {
+  ASR_SUBTITLE_TRIGGER_LABEL,
   formatSubtitleTrackOptionLabel,
   resolveSubtitleTrackLabel,
   shouldMarkAiSubtitleTracks
@@ -53,10 +54,11 @@ import { READER_SETTINGS_WATCH_KEYS } from "./presentation-fields.js";
 import { state } from "../core/state.js";
 import { withReader } from "../ui/reader-gate.js";
 import { initCustomSelect, rebuildCustomSelectOptions, setCustomSelectSlots, setCustomSelectState, setCustomSelectValue } from "../ui/custom-select.js";
-import { READING_COPY_ICON, READING_DOWNLOAD_ICON } from "../ui/reading-icons.js";
+import { READING_COPY_ICON, READING_DOWNLOAD_ICON, READING_RESET_ICON } from "../ui/reading-icons.js";
 import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
 import {
   handleMainSubtitleSwitched,
+  regenerateSecondaryTranslation,
   resolveBilingualPickerView,
   selectSecondaryOption,
   syncBilingualSettingsFromStorage,
@@ -118,6 +120,14 @@ export function buildSubtitleTabBodyHtml(): string {
                 class="biliscript-reading-track-select"
                 aria-label="${SUBTITLE_TRACK_FIELD_LABEL}"
               ></select>
+              <button
+                id="${ids.readingRegenerateSubtitleBtn}"
+                type="button"
+                class="biliscript-reading-icon-btn"
+                title="重新生成译文"
+                aria-label="重新生成译文"
+                hidden
+              >${READING_RESET_ICON}</button>
               <button id="${ids.readingCopySubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="复制字幕" aria-label="复制字幕">${READING_COPY_ICON}</button>
               <button id="${ids.readingExportSubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="导出字幕" aria-label="导出字幕">${READING_DOWNLOAD_ICON}</button>
             </div>
@@ -164,7 +174,8 @@ function buildSubtitleTrackOptionHtml(
   const bareLabel = resolveSubtitleTrackLabel(track);
   const text = formatSubtitleTrackOptionLabel(track, marked);
   const origin = resolveSubtitleTrackOrigin(track);
-  const triggerAttr = text !== bareLabel ? ` data-trigger-label="${escapeHtml(bareLabel)}"` : "";
+  const compactTriggerLabel = origin === "asr" ? ASR_SUBTITLE_TRIGGER_LABEL : bareLabel;
+  const triggerAttr = text !== compactTriggerLabel ? ` data-trigger-label="${escapeHtml(compactTriggerLabel)}"` : "";
   const groupAttr = groupLabel ? ` data-group="${escapeHtml(groupLabel)}"` : "";
   return `<option value="${escapeHtml(track.subtitleUrl || "")}" data-lang="${escapeHtml(
     track.lan || ""
@@ -276,6 +287,18 @@ export function renderReadingSubtitleTrackPicker(
     busy: facts.switchInFlight !== null
   });
 
+  const regenerateBtn = activeById(ids.readingRegenerateSubtitleBtn, "button");
+  if (regenerateBtn) {
+    const canRegenerate = dual && facts.bilingualPicker.canRegenerate === true;
+    const busy = facts.bilingualPicker.busy;
+    regenerateBtn.hidden = !canRegenerate;
+    regenerateBtn.disabled = !canRegenerate || transcribing || busy || facts.switchInFlight !== null;
+    regenerateBtn.classList.toggle("is-loading", canRegenerate && busy);
+    regenerateBtn.setAttribute("aria-busy", canRegenerate && busy ? "true" : "false");
+    const label = busy ? "正在生成译文…" : "重新生成译文";
+    regenerateBtn.title = label;
+    regenerateBtn.setAttribute("aria-label", label);
+  }
   const copyBtn = activeById(ids.readingCopySubtitleBtn, "button");
   if (copyBtn) {
     copyBtn.disabled = transcribing;
@@ -972,6 +995,12 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
 
   let subtitleCopyInFlight = false;
   let subtitleExportInFlight = false;
+  activeById(ids.readingRegenerateSubtitleBtn, "button")?.addEventListener("click", () => {
+    if (isReaderTranscribing()) return;
+    const btn = activeById(ids.readingRegenerateSubtitleBtn, "button");
+    if (btn?.disabled) return;
+    regenerateSecondaryTranslation();
+  });
   requireActiveById(ids.readingCopySubtitleBtn).addEventListener("click", async () => {
     if (subtitleCopyInFlight || isReaderTranscribing()) return;
     subtitleCopyInFlight = true;

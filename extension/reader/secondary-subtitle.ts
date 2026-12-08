@@ -73,6 +73,7 @@ export interface BilingualPickerView {
   selectedValue: string;
   selectDisabled: boolean;
   busy: boolean;
+  canRegenerate?: boolean;
   action: BilingualSecondaryAction | null;
   aiRefineAction: BilingualAiRefineAction | null;
   translationOptions: ReadonlyArray<BilingualTranslationOption>;
@@ -469,7 +470,8 @@ function cancelTranslationInternal(options: { notify?: boolean } = {}): void {
 async function runTranslationWithAbort(
   effectiveMode: TranslationEnsureMode,
   lang: LiveInterpretTargetLang,
-  externalSignal?: AbortSignal
+  externalSignal?: AbortSignal,
+  forceRefresh = false
 ): Promise<TranslationEnsureResult> {
   if (externalSignal?.aborted || activeAbort) {
     return { kind: "skipped" };
@@ -494,6 +496,7 @@ async function runTranslationWithAbort(
     const result = await chain.ensureAsrTranslation({
       mode: effectiveMode,
       targetLang: lang,
+      ...(forceRefresh ? { forceRefresh: true } : {}),
       runId: clipState.fetchRunId,
       signal: abort.signal,
       isStale: () => resolveTranslationLang() !== lang,
@@ -531,7 +534,7 @@ async function runTranslationWithAbort(
 
 async function ensureTranslation(
   mode: TranslationEnsureMode = "cache-only",
-  options: { manual?: boolean } = {}
+  options: { manual?: boolean; forceRefresh?: boolean } = {}
 ): Promise<TranslationEnsureResult> {
   syncTranslationContext();
   if (!isTranslationSecondaryScenario(state.clip.subtitles)) {
@@ -551,6 +554,7 @@ async function ensureTranslation(
   const lang = resolveTranslationLang();
   const currentUrl = String(state.clip.currentUrl || (typeof location !== "undefined" ? location.href : ""));
   const isManual = options.manual !== false;
+  const forceRefresh = options.forceRefresh === true;
 
   if (effectiveMode === "translate" && !isManual && isYoutubeShortsPage(currentUrl)) {
     const cachedResult = await runTranslationWithAbort("cache-only", lang);
@@ -597,7 +601,7 @@ async function ensureTranslation(
 
   cancelPendingShortsTranslationDwell?.();
   cancelPendingShortsTranslationDwell = null;
-  return runTranslationWithAbort(effectiveMode, lang);
+  return runTranslationWithAbort(effectiveMode, lang, undefined, forceRefresh);
 }
 
 async function activateAiTranslationRefineInternal(options?: {
@@ -670,6 +674,7 @@ export function resolveBilingualPickerView(): BilingualPickerView {
       selectedValue: plan.targetLang,
       selectDisabled: busy,
       busy,
+      canRegenerate: false,
       action,
       aiRefineAction,
       translationOptions: plan.availableTargetLangOptions
@@ -705,6 +710,7 @@ export function resolveBilingualPickerView(): BilingualPickerView {
       selectedValue: plan.targetLang,
       selectDisabled: false,
       busy: inFlight,
+      canRegenerate: bilingual && !switchDisabled && (hasBody || inFlight),
       action,
       aiRefineAction,
       translationOptions: plan.availableTargetLangOptions
@@ -746,6 +752,7 @@ export function resolveBilingualPickerView(): BilingualPickerView {
     selectedValue,
     selectDisabled: busy,
     busy,
+    canRegenerate: false,
     action,
     aiRefineAction,
     translationOptions: []
@@ -903,6 +910,27 @@ export function triggerSecondaryAction(): SecondaryEnsureOutcome {
     return { kind: "skipped", reason: resolution.reason };
   }
   return ensureNativeSecondaryLoaded({ target: resolution.target, forceRefresh: true });
+}
+
+export function regenerateSecondaryTranslation(): SecondaryEnsureOutcome {
+  syncTranslationContext();
+  if (state.settings.bilingualSubtitles !== true) {
+    return { kind: "skipped", reason: "bilingual-off" };
+  }
+  const plan = resolveCurrentBilingualPlan();
+  if (plan.kind !== "ai-translation") {
+    return { kind: "skipped", reason: "no-track" };
+  }
+  if ((state.clip.subtitleBody || []).length === 0) {
+    return { kind: "skipped", reason: "no-track" };
+  }
+  cancelTranslationInternal({ notify: false });
+  clipState.clearSecondarySubtitle();
+  notifyReaderPresenter({ kind: "rerender" });
+  return {
+    kind: "translation",
+    settled: ensureTranslation("translate", { manual: true, forceRefresh: true })
+  };
 }
 
 export function triggerAiRefineAction(kind: BilingualAiRefineAction["kind"]): SecondaryEnsureOutcome {

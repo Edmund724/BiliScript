@@ -706,6 +706,7 @@ export function normalizeBridgeSubtitleSource({
     id === "asr" ||
     langLower === "asr" ||
     langLower.startsWith("asr-") ||
+    languageRaw.startsWith("语音转写") ||
     languageRaw.startsWith("自配平台转写")
   ) {
     return "offscreen_asr";

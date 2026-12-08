@@ -688,7 +688,7 @@ export function scheduleTranslatedTrackWrite(options: TranslatedTrackWriteOption
   const pendingKey = buildPendingTranslatedKey(cleanBvid, cleanCid, cleanSource, cleanLang, cleanSig);
   const existing = pendingWrites.get(pendingKey);
   const mergedItems = mergeTranslatedItems(existing?.items ?? [], cleanItems, options.replaceRange);
-  if (mergedItems.length === 0) {
+  if (mergedItems.length === 0 && !options.replaceRange) {
     return;
   }
 
@@ -989,11 +989,13 @@ export async function clearTranslatedSubtitleCache({
   bvid,
   cid,
   sourceTrackKey,
+  targetLang,
   site
 }: {
   bvid: string;
   cid: string;
   sourceTrackKey?: string;
+  targetLang?: string;
   site?: SiteId;
 }): Promise<string[]> {
   try {
@@ -1003,13 +1005,15 @@ export async function clearTranslatedSubtitleCache({
     if (!cleanBvid || !cleanCid) {
       return [];
     }
+    const cleanTargetLang = targetLang ? toCanonicalTargetLangBcp47(targetLang) : "";
 
     const pendingWrites = getPendingTranslatedWrites();
     for (const [key, entry] of pendingWrites.entries()) {
       if (
         entry.bvid === cleanBvid &&
         entry.cid === cleanCid &&
-        (!sourceTrackKey || entry.sourceTrackKey === sourceTrackKey)
+        (!sourceTrackKey || entry.sourceTrackKey === sourceTrackKey) &&
+        (!cleanTargetLang || entry.targetLang === cleanTargetLang)
       ) {
         clearPendingWriteTimer(entry);
         pendingWrites.delete(key);
@@ -1019,13 +1023,16 @@ export async function clearTranslatedSubtitleCache({
     const removedMapKeys = await resolveActiveStore().clearTranslatedTracksForPage({
       bvid: cleanBvid,
       cid: cleanCid,
-      ...(sourceTrackKey !== undefined ? { sourceTrackKey } : {})
+      ...(sourceTrackKey !== undefined ? { sourceTrackKey } : {}),
+      ...(cleanTargetLang ? { targetLang: cleanTargetLang } : {})
     });
 
     const removedKeys = new Set<string>(removedMapKeys);
-    const keyPrefix = `${CACHE_KEY_PREFIX}${cleanBvid}_${cleanCid}_${TRANSLATED_SOURCE_KEY_PREFIX}`;
-    for (const key of await removeLegacyStorageByPrefix(keyPrefix)) {
-      removedKeys.add(key);
+    if (!cleanTargetLang) {
+      const keyPrefix = `${CACHE_KEY_PREFIX}${cleanBvid}_${cleanCid}_${TRANSLATED_SOURCE_KEY_PREFIX}`;
+      for (const key of await removeLegacyStorageByPrefix(keyPrefix)) {
+        removedKeys.add(key);
+      }
     }
 
     return Array.from(removedKeys);

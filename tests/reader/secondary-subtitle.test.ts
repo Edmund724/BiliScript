@@ -11,6 +11,7 @@ const lazy = vi.hoisted(() => ({
   translationCalls: [] as Array<{
     mode: string;
     targetLang: string;
+    forceRefresh?: boolean;
     runId: number;
     signal: AbortSignal;
     onProgress: (progress: { total: number; done: number; failed: number }) => void;
@@ -732,5 +733,36 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
       "yt-tlang-yt-cc-.es-ja",
       false
     ]);
+  });
+
+  it("regenerateSecondaryTranslation 仅在 AI 双语模式可用：清空副轨槽并以 forceRefresh 重新触发译文生成", async () => {
+    seedNativePair([ZH_TRACK, EN_TRACK], ZH_TRACK);
+    setBilingual(true, "en-US");
+    expect(module.resolveBilingualPickerView().canRegenerate).toBe(false);
+    expect(module.regenerateSecondaryTranslation()).toEqual({ kind: "skipped", reason: "no-track" });
+
+    seedTranslationClip();
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: false, liveInterpretTargetLang: "en" });
+    expect(module.resolveBilingualPickerView().canRegenerate).toBe(false);
+    expect(module.regenerateSecondaryTranslation()).toEqual({ kind: "skipped", reason: "bilingual-off" });
+
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, liveInterpretTargetLang: "en" });
+    clipState.applySecondarySubtitle({
+      id: "translate-en",
+      url: "",
+      body: [{ from: 0, to: 3, content: "old translation" }] as never
+    });
+    expect(module.resolveBilingualPickerView().canRegenerate).toBe(true);
+
+    const outcome = expectTranslation(module.regenerateSecondaryTranslation());
+    expect(clipState.secondarySubtitle.state).toBe("idle");
+    expect(clipState.secondarySubtitle.body).toEqual([]);
+    await expect(outcome.settled).resolves.toEqual({ kind: "done" });
+    expect(lazy.translationCalls).toHaveLength(1);
+    expect(lazy.translationCalls[0]).toMatchObject({
+      mode: "translate",
+      targetLang: "en",
+      forceRefresh: true
+    });
   });
 });

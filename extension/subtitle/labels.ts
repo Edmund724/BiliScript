@@ -8,7 +8,8 @@ import { subtitlePrimaryLangTag } from "./lang-family.js";
 export const BILI_AI_TRACK_SUFFIX = "（B 站 AI）";
 export const YOUTUBE_AUTO_TRACK_SUFFIX = "（YouTube 自动）";
 
-export const ASR_SUBTITLE_SOURCE = "自配平台转写";
+export const ASR_SUBTITLE_SOURCE = "语音转写";
+export const ASR_SUBTITLE_TRIGGER_LABEL = "转写";
 
 export function buildAsrSubtitleLabel(language: unknown): string {
   const lang = String(language ?? "").trim().toLowerCase();

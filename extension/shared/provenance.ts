@@ -246,6 +246,7 @@ export function resolveEvidenceSubtitleSource(
     id === "asr" ||
     lan === "asr" ||
     lan.startsWith("asr-") ||
+    languageRaw.startsWith("语音转写") ||
     languageRaw.startsWith("自配平台转写")
   ) {
     return "offscreen_asr";

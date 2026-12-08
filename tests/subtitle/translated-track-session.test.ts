@@ -764,4 +764,191 @@ describe("TranslatedTrackSession deepened interface", () => {
       })
     ).toBe(false);
   });
+
+  it("缓存仅覆盖分片内部分语音条目时，hydrate 不得将该分片标为 done，且重译后应覆盖旧半成品", async () => {
+    const primary: SubtitleBodyItem[] = [
+      { from: 120, to: 124, content: "First line in chunk 2." },
+      { from: 150, to: 154, content: "Second line in chunk 2." },
+      { from: 165, to: 170, content: "Third line in chunk 2." }
+    ];
+    const source = resolveTranslatedTrackSource({ isAsrSource: true }, "zh");
+    const probe = createTranslatedTrackSession({
+      bvid: "BV1session01",
+      cid: "100",
+      primaryItems: primary,
+      source
+    });
+
+    await idbStore.upsertTranslatedTrack({
+      bvid: "BV1session01",
+      cid: "100",
+      sourceTrackKey: "asr",
+      targetLang: "zh-CN",
+      translationSig: probe.translationSig,
+      mode: "boundary-v3",
+      items: [{ from: 120, to: 124, content: "仅第一句半成品" }]
+    });
+
+    const session = createTranslatedTrackSession({
+      bvid: "BV1session01",
+      cid: "100",
+      primaryItems: primary,
+      source
+    });
+
+    const hydrated = await session.hydrate({ mode: "cache-only" });
+    expect(hydrated.status).toBe("pending");
+    expect(hydrated.doneChunks).toBe(0);
+    expect(hydrated.pendingChunks.map((c) => c.index)).toEqual([2]);
+    expect(session.isChunkDone(2)).toBe(false);
+  });
+
+  it("后续分块流式输出触发防抖落盘后再失败时，回滚必须清除该分块已落盘的半成品缓存", async () => {
+    const primary: SubtitleBodyItem[] = [
+      { from: 0, to: 4, content: "Chunk 0 line" },
+      { from: 60, to: 64, content: "Chunk 1 line A" },
+      { from: 70, to: 74, content: "Chunk 1 line B" }
+    ];
+    let callCount = 0;
+    const session = createTranslatedTrackSession(
+      {
+        bvid: "BV1session01",
+        cid: "100",
+        primaryItems: primary,
+        source: resolveTranslatedTrackSource({ isAsrSource: true }, "zh")
+      },
+      {
+        translateTrack: async (input) => {
+          callCount += 1;
+          if (callCount === 1) {
+            return asTrackResult([{ from: 0, to: 4, content: "第零块完成" }]);
+          }
+          input.onCueReady?.({
+            startIndex: 0,
+            endIndex: 0,
+            from: 60,
+            to: 64,
+            text: "Chunk 1 line A",
+            translation: "第一块防抖半成品"
+          });
+          await vi.advanceTimersByTimeAsync(2000);
+          throw new Error("502 upstream gateway error");
+        }
+      }
+    );
+
+    await session.translateChunk({ chunkIndex: 0, chunkFromSec: 0, chunkToSec: 60 });
+    await expect(
+      session.translateChunk({ chunkIndex: 1, chunkFromSec: 60, chunkToSec: 120 })
+    ).rejects.toThrow("502 upstream gateway error");
+
+    await session.flush();
+    const cached = await loadTranslatedSubtitleTrack({
+      bvid: "BV1session01",
+      cid: "100",
+      sourceTrackKey: "asr",
+      targetLang: "zh-CN",
+      translationSig: session.translationSig
+    });
+    expect(cached).toEqual([{ from: 0, to: 4, content: "第零块完成" }]);
+  });
+
+  it("流式分块被 signal 中止后，不得把半成品残留到 IDB 缓存中", async () => {
+    const primary: SubtitleBodyItem[] = [
+      { from: 0, to: 4, content: "Chunk 0 line" },
+      { from: 60, to: 64, content: "Chunk 1 line A" },
+      { from: 70, to: 74, content: "Chunk 1 line B" }
+    ];
+    const abortController = new AbortController();
+    let callCount = 0;
+    const session = createTranslatedTrackSession(
+      {
+        bvid: "BV1session01",
+        cid: "100",
+        primaryItems: primary,
+        source: resolveTranslatedTrackSource({ isAsrSource: true }, "zh")
+      },
+      {
+        translateTrack: async (input) => {
+          callCount += 1;
+          if (callCount === 1) {
+            return asTrackResult([{ from: 0, to: 4, content: "第零块完成" }]);
+          }
+          input.onCueReady?.({
+            startIndex: 0,
+            endIndex: 0,
+            from: 60,
+            to: 64,
+            text: "Chunk 1 line A",
+            translation: "中止前流式半成品"
+          });
+          await vi.advanceTimersByTimeAsync(2000);
+          abortController.abort();
+          throw new DOMException("Aborted", "AbortError");
+        }
+      }
+    );
+
+    await session.translateChunk({ chunkIndex: 0, chunkFromSec: 0, chunkToSec: 60 });
+    await expect(
+      session.translateChunk({
+        chunkIndex: 1,
+        chunkFromSec: 60,
+        chunkToSec: 120,
+        signal: abortController.signal
+      })
+    ).rejects.toThrow();
+
+    await session.flush();
+    const cached = await loadTranslatedSubtitleTrack({
+      bvid: "BV1session01",
+      cid: "100",
+      sourceTrackKey: "asr",
+      targetLang: "zh-CN",
+      translationSig: session.translationSig
+    });
+    expect(cached).toEqual([{ from: 0, to: 4, content: "第零块完成" }]);
+  });
+
+  it("含语音分块返回零译文时应抛错且不标 done；仅部分覆盖时不标 done 并返回 incomplete", async () => {
+    const primary: SubtitleBodyItem[] = [
+      { from: 0, to: 4, content: "Line A" },
+      { from: 10, to: 14, content: "Line B" },
+      { from: 20, to: 24, content: "Line C" }
+    ];
+    const emptySession = createTranslatedTrackSession(
+      {
+        bvid: "BV1session01",
+        cid: "100",
+        primaryItems: primary,
+        source: resolveTranslatedTrackSource({ isAsrSource: true }, "zh")
+      },
+      {
+        translateTrack: async () => asTrackResult([])
+      }
+    );
+
+    await expect(
+      emptySession.translateChunk({ chunkIndex: 0, chunkFromSec: 0, chunkToSec: 60 })
+    ).rejects.toThrow(/未返回有效译文/);
+    expect(emptySession.isChunkDone(0)).toBe(false);
+
+    const partialSession = createTranslatedTrackSession(
+      {
+        bvid: "BV1session01",
+        cid: "100",
+        primaryItems: primary,
+        source: resolveTranslatedTrackSource({ isAsrSource: true }, "zh")
+      },
+      {
+        translateTrack: async () =>
+          asTrackResult([{ from: 0, to: 4, content: "仅第一句译文" }])
+      }
+    );
+
+    const res = await partialSession.translateChunk({ chunkIndex: 0, chunkFromSec: 0, chunkToSec: 60 });
+    expect(res.status).toBe("incomplete");
+    expect(partialSession.isChunkDone(0)).toBe(false);
+    expect(partialSession.getSecondaryItems()).toEqual([{ from: 0, to: 4, content: "仅第一句译文" }]);
+  });
 });

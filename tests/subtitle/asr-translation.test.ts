@@ -19,6 +19,7 @@ const translator = vi.hoisted(() => ({
     source?: string;
   }>,
   failStarts: new Set<number>(),
+  partialStarts: new Set<number>(),
   gate: null as null | (() => void)
 }));
 
@@ -61,6 +62,13 @@ vi.mock("../../extension/ai/subtitle-translate.js", async () => {
       });
       if (translator.failStarts.has(start)) {
         throw new Error("平台 429");
+      }
+      if (translator.partialStarts.has(start)) {
+        return {
+          mode: "boundary-v3" as const,
+          items,
+          translations: items.slice(0, 1).map((item) => ({ ...item, content: `[${targetLang}] ${item.content}` }))
+        };
       }
       return {
         mode: "boundary-v3" as const,
@@ -107,6 +115,7 @@ beforeEach(async () => {
   translator.calls = [];
   translator.protocolInputs = [];
   translator.failStarts = new Set();
+  translator.partialStarts = new Set();
   translator.gate = null;
   module = await import("../../extension/subtitle/asr-translation.js");
   cache = await import("../../extension/subtitle/cache.js");
@@ -311,5 +320,39 @@ describe("YouTube 轨道元数据透传与站点感知调度", () => {
       kind: "asr",
       source: "youtube-auto"
     });
+  });
+
+  it("forceRefresh 仅清理当前目标语言译文缓存并强制全量重译，保留其他目标语言缓存", async () => {
+    await module.ensureAsrSecondarySubtitle({ mode: "translate", targetLang: "en" });
+    await module.ensureAsrSecondarySubtitle({ mode: "translate", targetLang: "ja" });
+    const callsBeforeRefresh = translator.calls.length;
+
+    const refreshed = await module.ensureAsrSecondarySubtitle({
+      mode: "translate",
+      targetLang: "en",
+      forceRefresh: true
+    });
+
+    expect(refreshed).toEqual({ kind: "done", total: 2, done: 2, failed: 0 });
+    expect(translator.calls.length).toBe(callsBeforeRefresh + 2);
+
+    const callsAfterEnRefresh = translator.calls.length;
+    const jaCached = await module.ensureAsrSecondarySubtitle({ mode: "translate", targetLang: "ja" });
+    expect(jaCached).toEqual({ kind: "done", total: 2, done: 2, failed: 0 });
+    expect(translator.calls.length).toBe(callsAfterEnRefresh);
+  });
+
+  it("分片返回残缺译文时计入 failed 且不封片，后续重试可自动补齐该分片", async () => {
+    translator.partialStarts = new Set([0]);
+
+    const first = await module.ensureAsrSecondarySubtitle({ mode: "translate", targetLang: "en" });
+    expect(first).toEqual({ kind: "done", total: 2, done: 1, failed: 1 });
+
+    translator.partialStarts = new Set();
+    translator.calls = [];
+    const retry = await module.ensureAsrSecondarySubtitle({ mode: "translate", targetLang: "en" });
+    expect(retry).toEqual({ kind: "done", total: 2, done: 2, failed: 0 });
+    expect(translator.calls).toHaveLength(1);
+    expect(translator.calls[0]).toMatchObject({ startSec: 0, count: 2 });
   });
 });

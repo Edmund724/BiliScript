@@ -387,7 +387,8 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
           op: "clear-translated",
           bvid: args.bvid,
           cid: args.cid,
-          ...(args.sourceTrackKey ? { sourceTrackKey: args.sourceTrackKey } : {})
+          ...(args.sourceTrackKey ? { sourceTrackKey: args.sourceTrackKey } : {}),
+          ...(args.targetLang ? { targetLang: args.targetLang } : {})
         },
         (response) => response.removedKeys ?? [],
         (fallbackStore) => fallbackStore.clearTranslatedTracksForPage(args),

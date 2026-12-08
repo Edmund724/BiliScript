@@ -664,7 +664,7 @@ export interface SubtitleIdbStore {
   upsertTranslatedTrack(input: UpsertTranslatedTrackInput): Promise<SubtitleStoreWriteResult>;
   deleteTrackEntry(input: DeleteTrackEntryInput): Promise<boolean>;
   pruneAsrVariants(args: { bvid: string; cid: string; keepTrackKey?: string; site?: SiteId }): Promise<string[]>;
-  clearTranslatedTracksForPage(args: { bvid: string; cid: string; sourceTrackKey?: string; site?: SiteId }): Promise<string[]>;
+  clearTranslatedTracksForPage(args: { bvid: string; cid: string; sourceTrackKey?: string; targetLang?: string; site?: SiteId }): Promise<string[]>;
 
   getAiArtifact<TPayload = unknown>(key: string): Promise<AiArtifactRecord<TPayload> | null>;
   readAiArtifactPayloadRaw<TPayload = unknown>(key: string): Promise<TPayload | null>;

@@ -129,7 +129,7 @@ describe("Agent Bridge 视频服务", () => {
       service.getSubtitles({ bvid }),
       service.getSubtitles({ bvid })
     ]);
-    expect(left.subtitle).toMatchObject({ source: "asr", language: "自配平台转写（中文）" });
+    expect(left.subtitle).toMatchObject({ source: "asr", language: "语音转写（中文）" });
     expect(right.subtitle.items).toEqual([{ from: 0, to: 4, content: "转写结果" }]);
     await service.getSubtitles({ bvid });
     expect(transcribe).toHaveBeenCalledTimes(1);

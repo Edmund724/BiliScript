@@ -15,6 +15,7 @@ import { logWarn } from "../shared/logging.js";
 import { isStaleRunError } from "../shared/error-helpers.js";
 import { buildSecondaryAlignment, type SecondaryAlignment } from "./alignment.js";
 import { findActiveSubtitleIndexInItems } from "./core.js";
+import { isNonSpeechSegment } from "./text-classification.js";
 import {
   buildTranslationSignature,
   flushSubtitleCache,
@@ -212,7 +213,7 @@ export interface TranslateSessionChunkInput {
 }
 
 export interface TranslateSessionChunkResult {
-  status: "done" | "aborted" | "stale-revision";
+  status: "done" | "incomplete" | "aborted" | "stale-revision";
   items: SubtitleBodyItem[];
 }
 
@@ -243,6 +244,7 @@ export interface HydrateTranslatedTrackInput {
   mode: "cache-only" | "translate";
   loadTranslator?: () => Promise<TranslatedTrackTranslatorConfig | null | undefined | void>;
   acceptOnHit?: boolean;
+  forceRefresh?: boolean;
   protocolItems?: readonly SubtitleBodyItem[];
 }
 
@@ -336,6 +338,28 @@ function inferDefaultProtocolMode(source: TranslatedTrackSourceSpec): Translatio
   return trackKind === "asr" || trackKind === "bili-ai" || trackKind === "youtube-auto"
     ? "boundary-v3"
     : "cc-json";
+}
+
+function getTranslatableSpeechItems(items: readonly SubtitleBodyItem[]): SubtitleBodyItem[] {
+  return items.filter((item) => {
+    const content = String(item?.content ?? "").trim();
+    return content.length > 0 && !isNonSpeechSegment(content);
+  });
+}
+
+function isChunkSpeechCovered(
+  chunkPrimaryItems: readonly SubtitleBodyItem[],
+  secondaryItems: readonly SubtitleBodyItem[]
+): boolean {
+  const speechItems = getTranslatableSpeechItems(chunkPrimaryItems);
+  if (speechItems.length === 0) {
+    return true;
+  }
+  if (secondaryItems.length === 0) {
+    return false;
+  }
+  const alignment = buildSecondaryAlignment(secondaryItems);
+  return speechItems.every((item) => Boolean(alignment.query({ from: item.from, to: item.to })));
 }
 
 function computeItemsRange(items: readonly SubtitleBodyItem[]): { from: number; to: number } | undefined {
@@ -561,7 +585,12 @@ export function createTranslatedTrackSession(
       } else {
         completedSecondaryByChunk.set(idx, [item]);
       }
-      doneChunks.add(idx);
+    }
+    for (const idx of completedSecondaryByChunk.keys()) {
+      const primaryChunkItems = primaryByChunk.get(idx);
+      if (!primaryChunkItems || isChunkSpeechCovered(primaryChunkItems, sorted)) {
+        doneChunks.add(idx);
+      }
     }
     return sorted;
   }
@@ -624,7 +653,8 @@ export function createTranslatedTrackSession(
 
   async function persistSecondarySnapshot(
     displayBody: SubtitleBodyItem[],
-    cacheBodyToSave?: SubtitleBodyItem[]
+    cacheBodyToSave?: SubtitleBodyItem[],
+    replaceRange?: { from: number; to: number }
   ): Promise<void> {
     if (displayBody.length > 0) {
       await acceptSecondarySubtitle({
@@ -648,7 +678,8 @@ export function createTranslatedTrackSession(
         targetLang: canonicalTargetLang,
         translationSig,
         mode: protocolMode,
-        items: cacheBodyToSave
+        items: cacheBodyToSave,
+        ...(replaceRange ? { replaceRange } : {})
       });
       if (saveResult && saveResult.ok === false) {
         logWarn("[BILISCRIPT] failed to persist translated subtitle cache", {
@@ -657,6 +688,34 @@ export function createTranslatedTrackSession(
           targetLang
         });
       }
+    }
+  }
+
+  async function rollbackChunkCacheRange(
+    chunkIndex: number,
+    chunkFromSec: number,
+    chunkToSec: number
+  ): Promise<void> {
+    if (!bvid || !cid || persistenceLockedForMixedFallback || !(chunkToSec > chunkFromSec)) {
+      return;
+    }
+    const saveResult = await saveTranslatedSubtitleTrack({
+      bvid,
+      cid,
+      sourceTrackKey: sourceKey,
+      targetLang: canonicalTargetLang,
+      translationSig,
+      mode: protocolMode,
+      items: [],
+      replaceRange: { from: chunkFromSec, to: chunkToSec }
+    });
+    if (saveResult && saveResult.ok === false) {
+      logWarn("[BILISCRIPT] failed to rollback translated subtitle cache", {
+        bvid,
+        cid,
+        chunkIndex,
+        error: saveResult.error
+      });
     }
   }
 
@@ -721,12 +780,20 @@ export function createTranslatedTrackSession(
         };
       }
 
-      const cached = await loadCachedInternal();
-      if (isStale()) {
-        return abortedResult();
-      }
-      if (cached.length > 0) {
-        seedSecondaryInternal(cached);
+      if (input.forceRefresh === true) {
+        completedSecondaryByChunk.clear();
+        streamingCuesByChunk.clear();
+        doneChunks.clear();
+        hasUnflushedStreamingCues = false;
+        invalidateSecondaryCache();
+      } else {
+        const cached = await loadCachedInternal();
+        if (isStale()) {
+          return abortedResult();
+        }
+        if (cached.length > 0) {
+          seedSecondaryInternal(cached);
+        }
       }
 
       let pending = getPendingPrimaryChunks();
@@ -771,7 +838,7 @@ export function createTranslatedTrackSession(
             ...(protocolItems !== undefined ? { protocolItems } : {})
           });
         }
-        if (sigChanged) {
+        if (sigChanged && input.forceRefresh !== true) {
           const exactCached = await loadCachedInternal();
           if (isStale()) {
             return abortedResult();
@@ -847,8 +914,12 @@ export function createTranslatedTrackSession(
     },
 
     setPrimaryChunk(chunkIndex: number, items: readonly SubtitleBodyItem[]): void {
-      primaryByChunk.set(chunkIndex, sortSubtitleItemsByFrom(items));
+      const sortedItems = sortSubtitleItemsByFrom(items);
+      primaryByChunk.set(chunkIndex, sortedItems);
       primaryRevisionByChunk.set(chunkIndex, (primaryRevisionByChunk.get(chunkIndex) ?? 0) + 1);
+      if (doneChunks.has(chunkIndex) && !isChunkSpeechCovered(sortedItems, collectCompletedSecondary())) {
+        doneChunks.delete(chunkIndex);
+      }
     },
 
     getPrimaryItems,
@@ -963,6 +1034,7 @@ export function createTranslatedTrackSession(
           }
         : undefined;
 
+      let hadStreamingBeforeCleanup = false;
       try {
         const translated = await translateTrackFn({
           items,
@@ -1052,28 +1124,50 @@ export function createTranslatedTrackSession(
           }
         });
 
+        hadStreamingBeforeCleanup = streamingCuesByChunk.has(chunkIndex);
         streamingCuesByChunk.delete(chunkIndex);
         invalidateSecondaryCache();
         if (isStale() || signal?.aborted) {
+          if (hadStreamingBeforeCleanup) {
+            await persistQueue.catch(() => {}).then(() =>
+              rollbackChunkCacheRange(chunkIndex, chunkFromSec, chunkToSec)
+            );
+          }
           return { status: "aborted", items: [] };
         }
 
         if ((primaryRevisionByChunk.get(chunkIndex) ?? 0) !== revisionAtStart) {
+          if (hadStreamingBeforeCleanup) {
+            await persistQueue.catch(() => {}).then(() =>
+              rollbackChunkCacheRange(chunkIndex, chunkFromSec, chunkToSec)
+            );
+          }
           return { status: "stale-revision", items: [] };
         }
 
         const usable = sortSubtitleItemsByFrom(
           (Array.isArray(translated?.translations) ? translated.translations : []).filter(isUsableSubtitleItem)
         );
+        const speechItems = getTranslatableSpeechItems(items);
+        if (speechItems.length > 0 && usable.length === 0) {
+          throw new Error("字幕翻译未返回有效译文");
+        }
+        const isComplete = isChunkSpeechCovered(items, usable);
         if (usable.length > 0) {
           completedSecondaryByChunk.set(chunkIndex, usable);
           invalidateSecondaryCache();
         }
-        doneChunks.add(chunkIndex);
+        if (isComplete) {
+          doneChunks.add(chunkIndex);
+        } else {
+          doneChunks.delete(chunkIndex);
+        }
 
         const displayBody = getDisplaySecondary().slice();
         const completedBody = collectCompletedSecondary();
         const updatedRange = computeItemsRange(usable.length > 0 ? usable : items);
+        const chunkReplaceRange =
+          chunkToSec > chunkFromSec ? { from: chunkFromSec, to: chunkToSec } : undefined;
         if (usable.length > 0 || deps.onBeforePersistChunk) {
           await enqueuePersist(async () => {
             hasUnflushedStreamingCues = false;
@@ -1083,7 +1177,8 @@ export function createTranslatedTrackSession(
             }
             await persistSecondarySnapshot(
               displayBody,
-              deps.saveCustomCache ? displayBody : completedBody
+              deps.saveCustomCache ? displayBody : completedBody,
+              chunkReplaceRange
             );
             if (!isStale()) {
               deps.onAfterPersistChunk?.({
@@ -1097,11 +1192,11 @@ export function createTranslatedTrackSession(
         }
 
         return {
-          status: "done",
+          status: isComplete ? "done" : "incomplete",
           items: usable
         };
       } catch (err) {
-        const hadStreamingForChunk = streamingCuesByChunk.has(chunkIndex);
+        const hadStreamingForChunk = hadStreamingBeforeCleanup || streamingCuesByChunk.has(chunkIndex);
         streamingCuesByChunk.delete(chunkIndex);
         invalidateSecondaryCache();
         if (hadStreamingForChunk && !isStale() && !signal?.aborted) {
@@ -1121,24 +1216,7 @@ export function createTranslatedTrackSession(
                 });
               } else {
                 hasUnflushedStreamingCues = false;
-                const saveResult = await saveTranslatedSubtitleTrack({
-                  bvid,
-                  cid,
-                  sourceTrackKey: sourceKey,
-                  targetLang: canonicalTargetLang,
-                  translationSig,
-                  mode: protocolMode,
-                  items: [],
-                  replaceRange: { from: chunkFromSec, to: chunkToSec }
-                });
-                if (saveResult && saveResult.ok === false) {
-                  logWarn("[BILISCRIPT] failed to rollback translated subtitle cache", {
-                    bvid,
-                    cid,
-                    chunkIndex,
-                    error: saveResult.error
-                  });
-                }
+                await rollbackChunkCacheRange(chunkIndex, chunkFromSec, chunkToSec);
               }
             }
             await acceptSecondarySubtitle({
@@ -1154,6 +1232,11 @@ export function createTranslatedTrackSession(
               rollbackErr
             );
           });
+        } else if (hadStreamingForChunk) {
+          hasUnflushedStreamingCues = false;
+          await persistQueue.catch(() => {}).then(() =>
+            rollbackChunkCacheRange(chunkIndex, chunkFromSec, chunkToSec)
+          );
         }
         throw err;
       }

@@ -403,4 +403,30 @@ describe("Tail Retry 与 finalizeAiCues 四重容错闭环端到端验证", () =
     expect(cues[0]?.translation).toBe("合并译文");
     expect(cues[1]?.translation).toBe("");
   });
+
+  it("finalizeAiCues 遇到连续条目时间戳轻微重叠时应钳制起点并保留已有 AI 译文，而非截断丢弃后续译文", async () => {
+    const overlappingEvents = [
+      { text: "First line.", startMs: 150_000, endMs: 153_000 },
+      { text: "Overlapping second line.", startMs: 150_000, endMs: 155_000 },
+      { text: "Third line.", startMs: 156_000, endMs: 159_000 }
+    ];
+    const cues = [
+      { startIndex: 0, endIndex: 0, from: 150, to: 153, text: "First line.", translation: "第一句。" },
+      { startIndex: 1, endIndex: 1, from: 150, to: 155, text: "Overlapping second line.", translation: "第二句重叠。" },
+      { startIndex: 2, endIndex: 2, from: 156, to: 159, text: "Third line.", translation: "第三句。" }
+    ];
+
+    const finalized = await finalizeAiCues(cues, overlappingEvents, {
+      sourceLang: "en",
+      fallbackToOriginal: false
+    });
+
+    expect(finalized.translations.map((item) => item.content)).toEqual([
+      "第一句。",
+      "第二句重叠。",
+      "第三句。"
+    ]);
+    expect(finalized.translations[1]!.from).toBeGreaterThanOrEqual(finalized.translations[0]!.to);
+    expect(finalized.translations[1]!.to).toBeGreaterThan(finalized.translations[1]!.from);
+  });
 });

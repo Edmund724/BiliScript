@@ -328,7 +328,7 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
     expect(state.clip.subtitles[0]).toMatchObject({
       id: "asr",
       origin: "asr",
-      lanDoc: "自配平台转写（中文）"
+      lanDoc: "语音转写（中文）"
     });
     expect(state.clip.selectedSubtitleId).toBe("asr");
     expect(state.clip.subtitleFetchState).toBe("ready");

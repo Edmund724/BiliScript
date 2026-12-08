@@ -582,11 +582,12 @@ export async function finalizeAiCues(
       !text ||
       !Number.isFinite(cue.from) ||
       !Number.isFinite(cue.to) ||
-      !(cue.to > cue.from) ||
-      (lastTo !== null && cue.from < lastTo)
+      !(cue.to > cue.from)
     ) {
       break;
     }
+    const safeFrom: number = lastTo !== null && cue.from < lastTo ? lastTo : cue.from;
+    const safeTo: number = cue.to > safeFrom ? cue.to : Number((safeFrom + 0.001).toFixed(3));
     const translation =
       cue.translation && cue.translation.trim().length > 0
         ? cue.translation.trim()
@@ -596,12 +597,12 @@ export async function finalizeAiCues(
     validCues.push({
       startIndex: cue.startIndex,
       endIndex: cue.endIndex,
-      from: cue.from,
-      to: cue.to,
+      from: safeFrom,
+      to: safeTo,
       text,
       translation
     });
-    lastTo = cue.to;
+    lastTo = safeTo;
   }
 
   const lastValidCue = validCues[validCues.length - 1];
