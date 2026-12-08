@@ -1752,6 +1752,12 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   clip-path: inset(0);
 }
 
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-split="1"] .biliscript-reading-script-panel {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
   :has(.bpx-player-container[data-screen="web"]),
   :has(.bpx-player-container[data-screen="full"]),
@@ -1831,7 +1837,7 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:no
   :has(body.player-mode-webfullscreen),
   :has(body.player-full-win)
 ) .bili-header__bar {
-  max-width: calc(100vw - var(--biliscript-split-width, 420px)) !important;
+  max-width: var(--biliscript-split-page-width, calc(100% - var(--biliscript-split-width, 420px))) !important;
   min-width: 0 !important;
   right: auto !important;
   box-sizing: border-box !important;

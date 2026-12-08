@@ -8,6 +8,7 @@ import {
   normalizeSettingsPatch
 } from "../../extension/core/settings-store.js";
 import {
+  SPLIT_PAGE_WIDTH_VAR,
   SPLIT_PANEL_DEFAULT_WIDTH,
   SPLIT_ROOT_ATTR,
   SPLIT_SITE_ATTR,
@@ -17,7 +18,8 @@ import {
   clampSplitPanelWidth,
   getSplitPanelMaxWidth,
   resolveSplitLayoutSite,
-  resolveSplitPanelWidth
+  resolveSplitPanelWidth,
+  syncSplitPageWidthPreview
 } from "../../extension/reader/split-layout.js";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
@@ -119,6 +121,7 @@ beforeEach(() => {
   document.documentElement.removeAttribute(SPLIT_ROOT_ATTR);
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
+  document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
   document.body.className = "";
   Object.defineProperty(document, "fullscreenElement", {
     value: null,
@@ -133,6 +136,7 @@ afterEach(() => {
   document.documentElement.removeAttribute(SPLIT_ROOT_ATTR);
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
+  document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
   document.body.className = "";
   Object.defineProperty(document, "fullscreenElement", {
     value: null,
@@ -211,6 +215,12 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe("bilibili");
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("420px");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1500px");
+    expect(resizeSpy).toHaveBeenCalledTimes(1);
+
+    syncSplitPageWidthPreview(500);
+    expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("500px");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1420px");
     expect(resizeSpy).toHaveBeenCalledTimes(1);
 
     scriptHost.relayoutScriptHost();
@@ -223,6 +233,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe(null);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("");
     expect(vars(readingView()).left).toBe("1520px");
     expect(resizeSpy).toHaveBeenCalledTimes(2);
     window.removeEventListener("resize", resizeSpy);
@@ -368,14 +379,20 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     const childWin: Window = Object.create(window, {
       closed: { value: false, configurable: true }
     });
+    const viewNode = readingView();
+    childDoc.body.appendChild(viewNode);
     activeHost.setActiveReaderHost(childDoc, childWin);
     scriptHost.closeScriptHost();
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
+    expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("");
+    expect(viewNode.getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
     expect(resizeSpy).toHaveBeenCalledTimes(4);
 
     scriptHost.openScriptHost();
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
 
+    document.body.appendChild(viewNode);
     activeHost.resetActiveReaderHost();
     scriptHost.openScriptHost();
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
@@ -383,7 +400,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     window.removeEventListener("resize", resizeSpy);
   });
 
-  it("beginClosingReadingView 在过渡开始时即刻释放页面挤压并保留面板直角属性至完全关闭", async () => {
+  it("beginClosingReadingView 在过渡开始时即刻释放页面挤压，过渡期间重排不破坏直角属性直至完全关闭", async () => {
     await loadModules("https://www.bilibili.com/video/BV1xx411c7mD/");
     runRafSynchronously();
     coreState.state.patchSettings({ readerSplitLayout: true });
@@ -402,20 +419,29 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
     expect(resizeSpy).toHaveBeenCalledTimes(2);
 
+    scriptHost.relayoutScriptHost();
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
+    expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
+    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+
     scriptHost.closeScriptHost();
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
     expect(resizeSpy).toHaveBeenCalledTimes(2);
     window.removeEventListener("resize", resizeSpy);
   });
 
-  it("reader-gate.css 包含通顶直角样式、左侧 1px 分割线与 B 站全屏豁免挤压规则", () => {
+  it("reader-gate.css 包含通顶直角样式、内层面板直角覆盖、左侧 1px 分割线与 B 站全屏豁免挤压规则", () => {
     const css = readFileSync(
       resolve(process.cwd(), "extension/entry/styles/reader-gate.css"),
       "utf8"
     );
     expect(css).toContain('#biliscript-reading-view[data-biliscript-script-split="1"]');
+    expect(css).toContain(
+      '#biliscript-reading-view[data-biliscript-script-split="1"] .biliscript-reading-script-panel'
+    );
     expect(css).toContain("border-left: 1px solid var(--biliscript-reader-border");
     expect(css).toContain("box-shadow: none;");
+    expect(css).toContain("--biliscript-split-page-width");
     expect(css).toContain('html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]');
     expect(css).toContain(".bili-header__bar");
     expect(css).toContain(".palette-button-wrap");

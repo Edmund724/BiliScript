@@ -231,7 +231,7 @@ export function closeScriptHost(): void {
   endScriptScroll();
   lastSnapshot = null;
   const readingView = activeById(ids.readingView) ?? getOpenerDocument().getElementById(ids.readingView);
-  clearSplitLayout(readingView);
+  clearSplitLayout(readingView, { doc: getOpenerDocument() });
   if (!readingView) {
     return;
   }
@@ -479,7 +479,7 @@ function applyScriptRect(finding?: AnchorFinding): void {
     return;
   }
   const readingView = document.getElementById(ids.readingView);
-  if (!readingView) {
+  if (!readingView || readingView.classList.contains("closing")) {
     return;
   }
 

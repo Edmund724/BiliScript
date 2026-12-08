@@ -415,9 +415,6 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     format: (val) => `${val}%`,
     onPreview: () => {
       applyReadingViewTypography();
-    if (state.reader.readingViewOpen) {
-      withReader("reset split layout", (reader) => reader.relayoutScriptHost());
-    }
     }
   },
   {

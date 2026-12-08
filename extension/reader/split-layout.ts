@@ -16,6 +16,7 @@ export const SPLIT_ROOT_ATTR = "data-biliscript-split-layout";
 export const SPLIT_SITE_ATTR = "data-biliscript-split-site";
 export const SPLIT_VIEW_ATTR = "data-biliscript-script-split";
 export const SPLIT_WIDTH_VAR = "--biliscript-split-width";
+export const SPLIT_PAGE_WIDTH_VAR = "--biliscript-split-page-width";
 
 export type SplitLayoutSite = "bilibili" | "youtube";
 
@@ -42,6 +43,7 @@ export interface SplitLayoutResolution {
 
 export interface SplitLayoutApplyOptions {
   notifyResize?: boolean;
+  doc?: Document;
 }
 
 let dispatchingSyntheticResize = false;
@@ -140,6 +142,15 @@ export function dispatchSplitLayoutResize(): void {
   }
 }
 
+function resolveSplitPageWidthCss(root: HTMLElement, splitWidth: number): string {
+  const win = root.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : null);
+  const viewportWidth = root.clientWidth || win?.innerWidth || 0;
+  if (viewportWidth > splitWidth) {
+    return `${Math.round(viewportWidth - splitWidth)}px`;
+  }
+  return "";
+}
+
 export function syncSplitPageWidthPreview(
   width: number,
   doc: Document | undefined = defaultDocument()
@@ -150,6 +161,12 @@ export function syncSplitPageWidthPreview(
   }
   const rounded = Math.max(SPLIT_PANEL_MIN_WIDTH, Math.round(width));
   root.style.setProperty(SPLIT_WIDTH_VAR, `${rounded}px`);
+  const pageWidthCss = resolveSplitPageWidthCss(root, rounded);
+  if (pageWidthCss) {
+    root.style.setProperty(SPLIT_PAGE_WIDTH_VAR, pageWidthCss);
+  } else {
+    root.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
+  }
 }
 
 export function applySplitLayout(
@@ -158,16 +175,18 @@ export function applySplitLayout(
   site: SplitLayoutSite,
   options: SplitLayoutApplyOptions = {}
 ): boolean {
-  const doc = readingView.ownerDocument ?? defaultDocument();
+  const doc = options.doc ?? readingView.ownerDocument ?? defaultDocument();
   const root = doc?.documentElement;
   if (!root) {
     return false;
   }
   const rounded = Math.max(SPLIT_PANEL_MIN_WIDTH, Math.round(width));
   const widthCss = `${rounded}px`;
+  const pageWidthCss = resolveSplitPageWidthCss(root, rounded);
   const wasActive = root.getAttribute(SPLIT_ROOT_ATTR) === "1";
   const prevSite = root.getAttribute(SPLIT_SITE_ATTR);
   const prevWidth = root.style.getPropertyValue(SPLIT_WIDTH_VAR);
+  const prevPageWidth = root.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR);
   const prevViewAttr = readingView.getAttribute(SPLIT_VIEW_ATTR);
 
   if (!wasActive) {
@@ -179,6 +198,13 @@ export function applySplitLayout(
   if (prevWidth !== widthCss) {
     root.style.setProperty(SPLIT_WIDTH_VAR, widthCss);
   }
+  if (pageWidthCss) {
+    if (prevPageWidth !== pageWidthCss) {
+      root.style.setProperty(SPLIT_PAGE_WIDTH_VAR, pageWidthCss);
+    }
+  } else if (prevPageWidth) {
+    root.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
+  }
   if (prevViewAttr !== "1") {
     readingView.setAttribute(SPLIT_VIEW_ATTR, "1");
   }
@@ -186,7 +212,13 @@ export function applySplitLayout(
   if (!wasActive && options.notifyResize !== false) {
     dispatchSplitLayoutResize();
   }
-  return !wasActive || prevSite !== site || prevWidth !== widthCss || prevViewAttr !== "1";
+  return (
+    !wasActive ||
+    prevSite !== site ||
+    prevWidth !== widthCss ||
+    prevPageWidth !== pageWidthCss ||
+    prevViewAttr !== "1"
+  );
 }
 
 export function releaseSplitPageSqueeze(
@@ -201,6 +233,7 @@ export function releaseSplitPageSqueeze(
   root.removeAttribute(SPLIT_ROOT_ATTR);
   root.removeAttribute(SPLIT_SITE_ATTR);
   root.style.removeProperty(SPLIT_WIDTH_VAR);
+  root.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
   if (wasActive && options.notifyResize !== false) {
     dispatchSplitLayoutResize();
   }
@@ -212,6 +245,6 @@ export function clearSplitLayout(
   options: SplitLayoutApplyOptions = {}
 ): boolean {
   readingView?.removeAttribute(SPLIT_VIEW_ATTR);
-  const doc = readingView?.ownerDocument ?? defaultDocument();
+  const doc = options.doc ?? readingView?.ownerDocument ?? defaultDocument();
   return releaseSplitPageSqueeze(doc, options);
 }
