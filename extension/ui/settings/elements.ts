@@ -112,6 +112,7 @@ export function collectElements(host: HTMLElement) {
     readerPalette: byIdIn<HTMLSelectElement>(dom.readerPalette),
     chatInputGlow: byIdIn<HTMLInputElement>(dom.chatInputGlow),
     reduceTransparency: byIdIn<HTMLInputElement>(dom.reduceTransparency),
+    readerSplitLayout: byIdIn<HTMLInputElement>(dom.readerSplitLayout),
     readerFontSizeScaleContainer: byIdIn<HTMLElement>(dom.readerFontSizeScaleContainer),
     readerFontSizeScale: byIdIn<HTMLInputElement>(dom.readerFontSizeScale),
     readerFontSizeScaleValue: byIdIn<HTMLElement>(dom.readerFontSizeScaleValue),

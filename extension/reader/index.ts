@@ -1,5 +1,6 @@
 export { enterReaderMode, focusReadingView } from "./lifecycle.js";
 export { beginClosingReadingView, closeReadingView, restoreReadingViewFocus } from "./lifecycle.js";
+export { relayoutScriptHost } from "./script-host.js";
 export { renderReadingView } from "./lifecycle.js";
 export { updateReaderPreferences } from "./lifecycle.js";
 export { renderReaderPanels, getRenderableSubtitleItems, getActiveAsrPreviewSession } from "./view-render.js";

@@ -81,6 +81,7 @@ export interface KnownSettings {
   chatParagraphSpacing: number;
   customPanelWidthEnabled: boolean;
   customPanelWidth: number;
+  readerSplitLayout: boolean;
   detachedWindowMode: DetachedWindowMode;
   autoOpenReader: boolean;
   timestampSeekAutoPlay: boolean;
@@ -172,6 +173,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatParagraphSpacing: 12,
   customPanelWidthEnabled: false,
   customPanelWidth: 540,
+  readerSplitLayout: false,
   detachedWindowMode: "pip",
   autoOpenReader: false,
   timestampSeekAutoPlay: true,

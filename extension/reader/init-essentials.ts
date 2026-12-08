@@ -57,15 +57,20 @@ export function bindSettingsWatcher() {
   }
   uiState.setSettingsWatcherBound(true);
 
-  watchStorageKeys(async () => {
+  watchStorageKeys(async (changes) => {
     try {
       const next = await getSettings();
       state.setSettings(next);
       if (isReaderViewOpen()) {
+        const splitChanged = Object.prototype.hasOwnProperty.call(changes, "readerSplitLayout");
         void (async () => {
           try {
             await hydrateReaderStateFromSettings(next);
             await applyReadingViewPresentation();
+            if (splitChanged) {
+              const reader = await ensureReaderDomain();
+              reader.relayoutScriptHost();
+            }
           } catch (error) {
             logWarn("[BILISCRIPT] failed to apply reader presentation after storage change", error);
           }

@@ -392,6 +392,8 @@ export const normalizeCustomPanelWidth = clampedIntField({
   fallback: DEFAULT_SETTINGS.customPanelWidth
 });
 
+export const normalizeReaderSplitLayout = BOOL_FALSE;
+
 export function normalizeDetachedWindowMode(value: unknown): DetachedWindowMode {
   return value === "popup" ? "popup" : "pip";
 }

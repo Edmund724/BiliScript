@@ -1740,6 +1740,146 @@ body[data-biliscript-detached="1"] {
   color: var(--biliscript-reader-text, var(--biliscript-primitive-color-gray-950));
 }
 
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-split="1"] {
+  border: 0;
+  border-left: 1px solid var(--biliscript-reader-border, var(--biliscript-primitive-color-gray-300));
+  border-radius: 0;
+  box-shadow: none;
+}
+
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-split="1"]::before {
+  border-radius: 0;
+  clip-path: inset(0);
+}
+
+html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :has(.bpx-player-container[data-screen="web"]),
+  :has(.bpx-player-container[data-screen="full"]),
+  :has(.bpx-player-container[data-screen="fullscreen"]),
+  :has(.bpx-player-container.bpx-state-web-fullscreen),
+  :has(.bpx-player-container.bpx-state-fullscreen),
+  :has(body.player-mode-webfullscreen),
+  :has(body.player-full-win)
+) {
+  overflow-x: clip !important;
+}
+
+html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :has(.bpx-player-container[data-screen="web"]),
+  :has(.bpx-player-container[data-screen="full"]),
+  :has(.bpx-player-container[data-screen="fullscreen"]),
+  :has(.bpx-player-container.bpx-state-web-fullscreen),
+  :has(.bpx-player-container.bpx-state-fullscreen),
+  :has(body.player-mode-webfullscreen),
+  :has(body.player-full-win)
+) body {
+  width: calc(100% - var(--biliscript-split-width, 420px)) !important;
+  max-width: calc(100% - var(--biliscript-split-width, 420px)) !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  overflow-x: clip !important;
+}
+
+html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :has(.bpx-player-container[data-screen="web"]),
+  :has(.bpx-player-container[data-screen="full"]),
+  :has(.bpx-player-container[data-screen="fullscreen"]),
+  :has(.bpx-player-container.bpx-state-web-fullscreen),
+  :has(.bpx-player-container.bpx-state-fullscreen),
+  :has(body.player-mode-webfullscreen),
+  :has(body.player-full-win)
+) :is(
+  #app,
+  #__next,
+  #mirror-vdcon,
+  .video-container-v1,
+  .playlist-container,
+  .main-container,
+  .festival-container,
+  .cheese-body,
+  [class*="home_container"]
+) {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :has(.bpx-player-container[data-screen="web"]),
+  :has(.bpx-player-container[data-screen="full"]),
+  :has(.bpx-player-container[data-screen="fullscreen"]),
+  :has(.bpx-player-container.bpx-state-web-fullscreen),
+  :has(.bpx-player-container.bpx-state-fullscreen),
+  :has(body.player-mode-webfullscreen),
+  :has(body.player-full-win)
+) :is(
+  #biliMainHeader,
+  #internationalHeader,
+  .bili-header
+) {
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :has(.bpx-player-container[data-screen="web"]),
+  :has(.bpx-player-container[data-screen="full"]),
+  :has(.bpx-player-container[data-screen="fullscreen"]),
+  :has(.bpx-player-container.bpx-state-web-fullscreen),
+  :has(.bpx-player-container.bpx-state-fullscreen),
+  :has(body.player-mode-webfullscreen),
+  :has(body.player-full-win)
+) .bili-header__bar {
+  max-width: calc(100vw - var(--biliscript-split-width, 420px)) !important;
+  min-width: 0 !important;
+  right: auto !important;
+  box-sizing: border-box !important;
+}
+
+html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :has(.bpx-player-container[data-screen="web"]),
+  :has(.bpx-player-container[data-screen="full"]),
+  :has(.bpx-player-container[data-screen="fullscreen"]),
+  :has(.bpx-player-container.bpx-state-web-fullscreen),
+  :has(.bpx-player-container.bpx-state-fullscreen),
+  :has(body.player-mode-webfullscreen),
+  :has(body.player-full-win)
+) :is(
+  .bili-header__bar.slide-down,
+  .bili-header__bar[style*="position: fixed"],
+  .bili-header__bar[style*="position:fixed"],
+  .mini-header,
+  .fixed-header
+) {
+  width: calc(100% - var(--biliscript-split-width, 420px)) !important;
+  max-width: calc(100% - var(--biliscript-split-width, 420px)) !important;
+  min-width: 0 !important;
+  right: auto !important;
+  box-sizing: border-box !important;
+}
+
+html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :has(.bpx-player-container[data-screen="web"]),
+  :has(.bpx-player-container[data-screen="full"]),
+  :has(.bpx-player-container[data-screen="fullscreen"]),
+  :has(.bpx-player-container.bpx-state-web-fullscreen),
+  :has(.bpx-player-container.bpx-state-fullscreen),
+  :has(body.player-mode-webfullscreen),
+  :has(body.player-full-win)
+) :is(
+  .palette-button-wrap,
+  .fixed-sidenav-storage,
+  .float-nav-exp,
+  .nav-tools,
+  [class*="fixedTool"],
+  [class*="sideTool"],
+  [class*="BackTop_"],
+  [class*="backTop"]
+) {
+  right: calc(var(--biliscript-split-width, 420px) + 16px) !important;
+}
+
 body[data-biliscript-reader-mode="1"] #biliscript-reading-view#biliscript-reading-view[data-biliscript-detached="1"],
 #biliscript-reading-view#biliscript-reading-view[data-biliscript-detached="1"] {
   --biliscript-script-width: 100vw;

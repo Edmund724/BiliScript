@@ -415,6 +415,9 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     format: (val) => `${val}%`,
     onPreview: () => {
       applyReadingViewTypography();
+    if (state.reader.readingViewOpen) {
+      withReader("reset split layout", (reader) => reader.relayoutScriptHost());
+    }
     }
   },
   {
@@ -621,6 +624,17 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.reduceTransparency,
     onApply: () => {
       applyReduceTransparency();
+    }
+  },
+  {
+    kind: "toggle",
+    key: "readerSplitLayout",
+    getElement: (el) => el.readerSplitLayout,
+    watchSync: true,
+    onApply: () => {
+      if (state.reader.readingViewOpen) {
+        withReader("split layout change", (reader) => reader.relayoutScriptHost());
+      }
     }
   },
   {
@@ -1078,6 +1092,9 @@ async function resetPreferences(
     await resetDetachedWindowBounds();
     state.patchSettings(payload);
     applyReadingViewTypography();
+    if (state.reader.readingViewOpen) {
+      withReader("reset split layout", (reader) => reader.relayoutScriptHost());
+    }
     applyChatDisplaySettings({
       chatLineHeight: payload.chatLineHeight,
       chatParagraphSpacing: payload.chatParagraphSpacing,

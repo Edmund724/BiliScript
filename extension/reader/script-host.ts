@@ -1,3 +1,4 @@
+import { isPlayerFullscreen } from "../bilibili/fullscreen.js";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { isFestivalPage } from "../bilibili/video-id-shared.js";
 import { findReaderPlayerHost } from "../bilibili/video-probe.js";
@@ -15,6 +16,16 @@ import {
 import { logWarn } from "../shared/logging.js";
 import { ensureReaderShell } from "./lazy-shell.js";
 import { bindPanelResizeHandle, clearPanelResizeVisualState } from "./panel-resize.js";
+import {
+  SPLIT_PANEL_DEFAULT_WIDTH,
+  applySplitLayout,
+  clearSplitLayout,
+  evaluateSplitLayout,
+  getSplitPanelMaxWidth,
+  isSyntheticSplitResize,
+  type SplitLayoutResolution,
+  type SplitLayoutSite
+} from "./split-layout.js";
 import { ids } from "./state.js";
 
 const ANCHOR_SELECTORS = BILI_HOST_SELECTORS.rightColumnAnchors;
@@ -70,17 +81,42 @@ const YOUTUBE_FLEXY_OBSERVED_ATTRS = [
   "style"
 ];
 
+const BILI_FULLSCREEN_OBSERVED_ATTRS = ["data-screen", "class"];
+
 let hostScope: DisposableContext | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let observedAnchor: Element | null = null;
 let observedYoutubePlayer: Element | null = null;
 let observedYoutubeFlexy: Element | null = null;
 let youtubeFlexyObserver: MutationObserver | null = null;
+let observedBiliPlayer: Element | null = null;
+let biliFullscreenObserver: MutationObserver | null = null;
+let lastBiliFullscreenState = false;
 let layoutRafId = 0;
 let scrollIdleTimer = 0;
-let lastSnapshot: { floating: boolean; values: string[]; floatWidth?: string } | null = null;
+let lastSnapshot: { floating: boolean; split: boolean; values: string[]; floatWidth?: string } | null = null;
 
 let anchorWaitTimer = 0;
+
+function resolveCurrentSplitLayout(
+  readingView: HTMLElement | null = document.getElementById(ids.readingView),
+  openOverride?: boolean
+): SplitLayoutResolution {
+  const open =
+    openOverride ??
+    Boolean(readingView && !readingView.classList.contains("closing") && hostScope && !hostScope.isDisposed());
+  return evaluateSplitLayout(
+    {
+      enabled: state.settings?.readerSplitLayout === true,
+      viewportWidth: getViewportRightBound(),
+      url: typeof location !== "undefined" ? location.href : "",
+      detached: isReaderDetached(),
+      open,
+      doc: document
+    },
+    state.settings
+  );
+}
 
 export function hasScriptAnchor(): boolean {
   if (typeof window === "undefined") {
@@ -94,6 +130,9 @@ export function hasScriptAnchor(): boolean {
 
 export function waitForScriptAnchor(timeoutMs = 2000): Promise<boolean> {
   if (typeof window === "undefined" || !canPinInViewport()) {
+    return Promise.resolve(true);
+  }
+  if (resolveCurrentSplitLayout(null, true).active) {
     return Promise.resolve(true);
   }
   if (isYoutubeSite()) {
@@ -145,8 +184,14 @@ export function openScriptHost(): void {
   applyScriptRect();
   bindScriptHostListeners(scope);
   bindPanelResizeHandle(scope, {
-    getMaxWidth: () => getMaxPinnedPanelWidth(),
-    getSnapWidth: () => getDefaultPinnedPanelWidth(),
+    getMaxWidth: () =>
+      resolveCurrentSplitLayout().active
+        ? getSplitPanelMaxWidth(getViewportRightBound())
+        : getMaxPinnedPanelWidth(),
+    getSnapWidth: () =>
+      resolveCurrentSplitLayout().active
+        ? SPLIT_PANEL_DEFAULT_WIDTH
+        : getDefaultPinnedPanelWidth(),
     applyLayout: () => applyScriptRect(),
     onDragClose: () => {
       void ensureReaderShell()
@@ -178,11 +223,15 @@ export function closeScriptHost(): void {
   observedYoutubePlayer = null;
   observedYoutubeFlexy = null;
   youtubeFlexyObserver = null;
+  observedBiliPlayer = null;
+  biliFullscreenObserver = null;
+  lastBiliFullscreenState = false;
   layoutRafId = 0;
   scrollIdleTimer = 0;
   endScriptScroll();
   lastSnapshot = null;
   const readingView = activeById(ids.readingView) ?? getOpenerDocument().getElementById(ids.readingView);
+  clearSplitLayout(readingView);
   if (!readingView) {
     return;
   }
@@ -221,6 +270,50 @@ function bindYoutubeWatchFlexyObserver(scope: DisposableContext): void {
   });
 }
 
+function bindBiliFullscreenObserver(scope: DisposableContext): void {
+  if (typeof MutationObserver === "undefined" || isYoutubeSite()) {
+    return;
+  }
+  if (biliFullscreenObserver && observedBiliPlayer?.isConnected) {
+    return;
+  }
+  const player = document.querySelector(BILI_HOST_SELECTORS.playerBpxContainer);
+  if (biliFullscreenObserver && player === observedBiliPlayer) {
+    return;
+  }
+  lastBiliFullscreenState = isPlayerFullscreen();
+  if (!biliFullscreenObserver) {
+    biliFullscreenObserver = new MutationObserver(() => {
+      const next = isPlayerFullscreen();
+      if (next !== lastBiliFullscreenState) {
+        lastBiliFullscreenState = next;
+        applyScriptRect();
+      }
+    });
+    scope.track(biliFullscreenObserver);
+  } else {
+    biliFullscreenObserver.disconnect();
+  }
+  if (document.body) {
+    biliFullscreenObserver.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["class"]
+    });
+  }
+  observedBiliPlayer = player;
+  if (player) {
+    biliFullscreenObserver.observe(player, {
+      attributes: true,
+      attributeFilter: BILI_FULLSCREEN_OBSERVED_ATTRS
+    });
+  }
+}
+
+function onFullscreenChange(): void {
+  lastBiliFullscreenState = isPlayerFullscreen();
+  applyScriptRect();
+}
+
 function bindScriptHostListeners(scope: DisposableContext): void {
   const youtubeSite = isYoutubeSite();
   if (typeof ResizeObserver !== "undefined") {
@@ -241,13 +334,20 @@ function bindScriptHostListeners(scope: DisposableContext): void {
   }
   if (youtubeSite) {
     bindYoutubeWatchFlexyObserver(scope);
+  } else if (state.settings?.readerSplitLayout === true) {
+    bindBiliFullscreenObserver(scope);
   }
+  scope.addListener(document, "fullscreenchange", onFullscreenChange);
+  scope.addListener(document, "webkitfullscreenchange", onFullscreenChange);
   scope.addListener(window, "resize", requestScriptLayout);
   scope.addListener(window, "scroll", onScriptScroll, { passive: true });
   scope.addListener(document, "scrollend", endScriptScroll);
 }
 
 function requestScriptLayout(): void {
+  if (isSyntheticSplitResize()) {
+    return;
+  }
   scheduleScriptLayout();
 }
 
@@ -322,6 +422,8 @@ function checkReanchor(): void {
   }
   if (isYoutubeSite()) {
     bindYoutubeWatchFlexyObserver(hostScope);
+  } else if (state.settings?.readerSplitLayout === true) {
+    bindBiliFullscreenObserver(hostScope);
   }
   scheduleScriptLayout(findScriptAnchor() ?? undefined);
 }
@@ -396,6 +498,19 @@ function applyScriptRect(finding?: AnchorFinding): void {
       syncYoutubePlayerObservation(null);
     }
   }
+
+  const split = resolveCurrentSplitLayout(readingView);
+  if (split.active && split.site) {
+    if (observedAnchor) {
+      observeScriptAnchor(null);
+    }
+    if (hostScope && !hostScope.isDisposed() && split.site === "bilibili") {
+      bindBiliFullscreenObserver(hostScope);
+    }
+    applySplitRect(readingView, split.width, split.site);
+    return;
+  }
+  clearSplitLayout(readingView);
 
   const found = finding ?? findScriptAnchor();
   const anchor = found?.anchor ?? null;
@@ -534,6 +649,32 @@ function getPlayerRect(): DOMRect | null {
   return rect;
 }
 
+function applySplitRect(
+  readingView: HTMLElement,
+  width: number,
+  site: SplitLayoutSite
+): void {
+  const right = getViewportRightBound();
+  const roundedWidth = Math.round(width);
+  const left = Math.max(0, Math.round(right - roundedWidth));
+  const values = [`${left}px`, "0px", `${roundedWidth}px`, "100vh"];
+  const sameRect =
+    Boolean(lastSnapshot && !lastSnapshot.floating && lastSnapshot.split) &&
+    lastSnapshot?.values.join() === values.join();
+  if (!sameRect) {
+    lastSnapshot = { floating: false, split: true, values };
+    readingView.removeAttribute(FLOAT_ATTR);
+    readingView.style.removeProperty(FLOAT_WIDTH_VAR);
+    SCRIPT_VARS.forEach((name, index) => {
+      const value = values[index];
+      if (value !== undefined) {
+        readingView.style.setProperty(SCRIPT_VAR_PREFIX + name, value);
+      }
+    });
+  }
+  applySplitLayout(readingView, roundedWidth, site);
+}
+
 function applyPinnedRect(
   readingView: HTMLElement,
   rect: { left: number; top: number; width: number; height: number }
@@ -544,10 +685,15 @@ function applyPinnedRect(
     `${Math.round(rect.width)}px`,
     `${Math.round(rect.height)}px`
   ];
-  if (lastSnapshot && !lastSnapshot.floating && lastSnapshot.values.join() === values.join()) {
+  if (
+    lastSnapshot &&
+    !lastSnapshot.floating &&
+    !lastSnapshot.split &&
+    lastSnapshot.values.join() === values.join()
+  ) {
     return;
   }
-  lastSnapshot = { floating: false, values };
+  lastSnapshot = { floating: false, split: false, values };
   readingView.removeAttribute(FLOAT_ATTR);
   readingView.style.removeProperty(FLOAT_WIDTH_VAR);
   SCRIPT_VARS.forEach((name, index) => {
@@ -561,10 +707,10 @@ function applyPinnedRect(
 function applyFloating(readingView: HTMLElement): void {
   const custom = getCustomPanelWidth();
   const floatWidth = custom == null ? "" : `${custom}px`;
-  if (lastSnapshot?.floating && lastSnapshot.floatWidth === floatWidth) {
+  if (lastSnapshot?.floating && !lastSnapshot.split && lastSnapshot.floatWidth === floatWidth) {
     return;
   }
-  lastSnapshot = { floating: true, values: [], floatWidth };
+  lastSnapshot = { floating: true, split: false, values: [], floatWidth };
   for (const name of SCRIPT_VARS) {
     readingView.style.removeProperty(SCRIPT_VAR_PREFIX + name);
   }

@@ -112,6 +112,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   readerPalette: "readerPalette",
   chatInputGlow: "chatInputGlow",
   reduceTransparency: "reduceTransparency",
+  readerSplitLayout: "readerSplitLayout",
   readerFontSizeScaleContainer: "readerFontSizeScaleContainer",
   readerFontSizeScale: "readerFontSizeScale",
   readerFontSizeScaleValue: "readerFontSizeScaleValue",
