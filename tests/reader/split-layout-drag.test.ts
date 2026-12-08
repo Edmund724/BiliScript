@@ -7,6 +7,7 @@ import {
   normalizeCustomPanelWidth
 } from "../../extension/core/validators.js";
 import {
+  SPLIT_PAGE_TIER_ATTR,
   SPLIT_PAGE_WIDTH_VAR,
   SPLIT_PANEL_MIN_WIDTH,
   SPLIT_ROOT_ATTR,
@@ -99,6 +100,7 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="biliscript-reading-view" class="open"></div>';
   document.documentElement.removeAttribute(SPLIT_ROOT_ATTR);
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
+  document.documentElement.removeAttribute(SPLIT_PAGE_TIER_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
   document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
   Object.defineProperty(document, "fullscreenElement", {
@@ -113,6 +115,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   document.documentElement.removeAttribute(SPLIT_ROOT_ATTR);
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
+  document.documentElement.removeAttribute(SPLIT_PAGE_TIER_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
   document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
   vi.restoreAllMocks();

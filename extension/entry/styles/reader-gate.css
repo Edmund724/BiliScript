@@ -1905,11 +1905,140 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:no
   :has(.bpx-player-container.bpx-state-fullscreen),
   :has(body.player-mode-webfullscreen),
   :has(body.player-full-win)
-) .bili-header__bar {
-  max-width: var(--biliscript-split-page-width, calc(100% - var(--biliscript-split-width, 420px))) !important;
-  min-width: 0 !important;
-  right: auto !important;
-  box-sizing: border-box !important;
+) {
+  & .bili-header__bar {
+    width: var(--biliscript-split-page-width, calc(100% - var(--biliscript-split-width, 420px))) !important;
+    max-width: var(--biliscript-split-page-width, calc(100% - var(--biliscript-split-width, 420px))) !important;
+    min-width: 0 !important;
+    right: auto !important;
+    box-sizing: border-box !important;
+
+    & .center-search-container {
+      min-width: 0 !important;
+      flex: 1 1 0% !important;
+    }
+
+    & .center-search-container .center-search__bar .nav-search-input {
+      min-width: 0 !important;
+      width: 100% !important;
+    }
+
+    & .left-entry {
+      margin-right: 16px !important;
+    }
+  }
+
+  &:is(
+    [data-biliscript-split-page-tier="compact"],
+    [data-biliscript-split-page-tier="tight"],
+    [data-biliscript-split-page-tier="narrow"]
+  ) .bili-header__bar {
+    & .left-entry {
+      margin-right: 10px !important;
+    }
+
+    & .left-entry.is-zh .left-entry__item {
+      margin-right: 10px !important;
+    }
+
+    & .left-entry.is-zh .left-entry__item:last-child {
+      margin-right: 0 !important;
+    }
+
+    & .left-entry .left-entry__item.home-page-panel-entry .left-entry__item-trigger .trigger-icon {
+      margin-right: 10px !important;
+    }
+
+    & .left-entry.is-zh .left-entry__item.left-loc-entry {
+      display: none !important;
+    }
+
+    & :is(.menu-center, .center-search-container) {
+      margin: 0 10px !important;
+    }
+
+    & .right-entry.is-zh .right-entry__item {
+      min-width: 25px !important;
+      margin-right: 8px !important;
+    }
+
+    & .right-entry.is-zh .right-entry__item:last-child {
+      margin-right: 0 !important;
+    }
+
+    & .right-entry.is-zh .right-entry__item.right-upload-entry {
+      margin-left: 8px !important;
+    }
+  }
+
+  &:is(
+    [data-biliscript-split-page-tier="tight"],
+    [data-biliscript-split-page-tier="narrow"]
+  ) .bili-header__bar {
+    padding: 0 16px !important;
+
+    & .right-entry.is-zh .right-entry__item .right-entry__item-trigger .trigger-text {
+      display: none !important;
+    }
+
+    & .right-entry.is-zh .right-entry__item.right-upload-entry {
+      margin-left: 0 !important;
+    }
+
+    & .upload-entry .upload-entry__trigger {
+      min-width: 34px !important;
+    }
+
+    & .upload-entry .upload-entry__trigger .trigger-icon {
+      margin: 0 !important;
+    }
+
+    & .upload-entry .upload-entry__trigger .trigger-text {
+      display: none !important;
+    }
+
+    & .left-entry.not-zh :is(.home-page-entry, .home-page-panel-entry) .trigger-icon {
+      margin-right: 0 !important;
+    }
+
+    & .left-entry.not-zh :is(.home-page-entry, .home-page-panel-entry) .trigger-text {
+      display: none !important;
+    }
+  }
+
+  &[data-biliscript-split-page-tier="narrow"] .bili-header__bar {
+    padding: 0 12px !important;
+
+    & .left-entry {
+      margin-right: 0 !important;
+      font-size: 13px !important;
+    }
+
+    & .left-entry.is-zh .left-entry__item {
+      margin-right: 6px !important;
+    }
+
+    & .left-entry .left-entry__item.home-page-panel-entry .left-entry__item-trigger .trigger-icon {
+      width: 50px !important;
+      margin-right: 6px !important;
+    }
+
+    & .left-entry .left-entry__item:has(:is(a[href*="app.bilibili.com"], .download-client-trigger)) {
+      display: none !important;
+    }
+
+    & :is(.menu-center, .center-search-container) {
+      margin: 0 8px !important;
+    }
+
+    & .center-search-container .center-search__bar {
+      min-width: 110px !important;
+    }
+
+    & .right-entry.is-zh .right-entry__item {
+      margin-right: 6px !important;
+    }
+  }
 }
 
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(

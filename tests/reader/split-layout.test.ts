@@ -8,6 +8,7 @@ import {
   normalizeSettingsPatch
 } from "../../extension/core/settings-store.js";
 import {
+  SPLIT_PAGE_TIER_ATTR,
   SPLIT_PAGE_WIDTH_VAR,
   SPLIT_PANEL_DEFAULT_WIDTH,
   SPLIT_ROOT_ATTR,
@@ -18,6 +19,7 @@ import {
   clampSplitPanelWidth,
   getSplitPanelMaxWidth,
   resolveSplitLayoutSite,
+  resolveSplitPageTier,
   resolveSplitPanelWidth,
   syncSplitPageWidthPreview
 } from "../../extension/reader/split-layout.js";
@@ -120,6 +122,7 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="biliscript-reading-view" class="open"></div>';
   document.documentElement.removeAttribute(SPLIT_ROOT_ATTR);
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
+  document.documentElement.removeAttribute(SPLIT_PAGE_TIER_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
   document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
   document.body.className = "";
@@ -135,6 +138,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   document.documentElement.removeAttribute(SPLIT_ROOT_ATTR);
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
+  document.documentElement.removeAttribute(SPLIT_PAGE_TIER_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
   document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
   document.body.className = "";
@@ -174,6 +178,17 @@ describe("侧边分栏设置与宽度夹紧纯逻辑", () => {
     expect(wideSaved.customPanelWidth).toBe(960);
 
     expect(clampSplitPanelWidth(200, 1920)).toBe(300);
+  });
+
+  it("resolveSplitPageTier 按剩余页宽分档并在宽屏返回 null", () => {
+    expect(resolveSplitPageTier(1367)).toBeNull();
+    expect(resolveSplitPageTier(1366)).toBe("compact");
+    expect(resolveSplitPageTier(1280)).toBe("compact");
+    expect(resolveSplitPageTier(1279)).toBe("tight");
+    expect(resolveSplitPageTier(1060)).toBe("tight");
+    expect(resolveSplitPageTier(1059)).toBe("narrow");
+    expect(resolveSplitPageTier(860)).toBe("narrow");
+    expect(resolveSplitPageTier(0)).toBeNull();
   });
 
   it.each([
@@ -217,12 +232,23 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe("bilibili");
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("420px");
     expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1500px");
+    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBeNull();
     expect(resizeSpy).toHaveBeenCalledTimes(1);
 
     syncSplitPageWidthPreview(500);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("500px");
     expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1420px");
+    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBeNull();
     expect(resizeSpy).toHaveBeenCalledTimes(1);
+
+    syncSplitPageWidthPreview(600);
+    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe("compact");
+
+    syncSplitPageWidthPreview(700);
+    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe("tight");
+
+    syncSplitPageWidthPreview(900);
+    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe("narrow");
 
     scriptHost.relayoutScriptHost();
     expect(resizeSpy).toHaveBeenCalledTimes(1);
@@ -233,6 +259,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe(null);
+    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe(null);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("");
     expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("");
     expect(vars(readingView()).left).toBe("1520px");
@@ -445,6 +472,11 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(css).toContain("--biliscript-split-page-width");
     expect(css).toContain('html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]');
     expect(css).toContain(".bili-header__bar");
+    expect(css).toContain('data-biliscript-split-page-tier="compact"');
+    expect(css).toContain('data-biliscript-split-page-tier="tight"');
+    expect(css).toContain('data-biliscript-split-page-tier="narrow"');
+    expect(css).toContain(".left-loc-entry");
+    expect(css).toContain(".upload-entry__trigger");
     expect(css).toContain(".palette-button-wrap");
     expect(css).toContain(".fixed-sidenav-storage");
   });

@@ -12,14 +12,19 @@ export const SPLIT_PANEL_MIN_WIDTH = CUSTOM_PANEL_WIDTH_STORAGE_MIN;
 export const SPLIT_PANEL_MAX_WIDTH = 900;
 export const SPLIT_PAGE_MIN_WIDTH = 860;
 export const SPLIT_VIEWPORT_MIN_WIDTH = SPLIT_PAGE_MIN_WIDTH + SPLIT_PANEL_MIN_WIDTH;
+export const SPLIT_PAGE_COMPACT_MAX_WIDTH = 1366;
+export const SPLIT_PAGE_TIGHT_MAX_WIDTH = 1279;
+export const SPLIT_PAGE_NARROW_MAX_WIDTH = 1059;
 
 export const SPLIT_ROOT_ATTR = "data-biliscript-split-layout";
 export const SPLIT_SITE_ATTR = "data-biliscript-split-site";
+export const SPLIT_PAGE_TIER_ATTR = "data-biliscript-split-page-tier";
 export const SPLIT_VIEW_ATTR = "data-biliscript-script-split";
 export const SPLIT_WIDTH_VAR = "--biliscript-split-width";
 export const SPLIT_PAGE_WIDTH_VAR = "--biliscript-split-page-width";
 
 export type SplitLayoutSite = "bilibili" | "youtube";
+export type SplitPageTier = "compact" | "tight" | "narrow";
 
 export interface SplitLayoutWidthSettings {
   customPanelWidthEnabled?: boolean;
@@ -143,13 +148,46 @@ export function dispatchSplitLayoutResize(): void {
   }
 }
 
-function resolveSplitPageWidthCss(root: HTMLElement, splitWidth: number): string {
+export function resolveSplitPageTier(pageWidth: number): SplitPageTier | null {
+  if (!Number.isFinite(pageWidth) || pageWidth <= 0) {
+    return null;
+  }
+  if (pageWidth <= SPLIT_PAGE_NARROW_MAX_WIDTH) {
+    return "narrow";
+  }
+  if (pageWidth <= SPLIT_PAGE_TIGHT_MAX_WIDTH) {
+    return "tight";
+  }
+  if (pageWidth <= SPLIT_PAGE_COMPACT_MAX_WIDTH) {
+    return "compact";
+  }
+  return null;
+}
+
+function resolveSplitPageWidth(root: HTMLElement, splitWidth: number): number | null {
   const win = root.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : null);
   const viewportWidth = root.clientWidth || win?.innerWidth || 0;
   if (viewportWidth > splitWidth) {
-    return `${Math.round(viewportWidth - splitWidth)}px`;
+    return Math.round(viewportWidth - splitWidth);
   }
-  return "";
+  return null;
+}
+
+function syncSplitPageTierAttr(root: HTMLElement, pageWidth: number | null): boolean {
+  const nextTier = pageWidth === null ? null : resolveSplitPageTier(pageWidth);
+  const prevTier = root.getAttribute(SPLIT_PAGE_TIER_ATTR);
+  if (nextTier) {
+    if (prevTier !== nextTier) {
+      root.setAttribute(SPLIT_PAGE_TIER_ATTR, nextTier);
+      return true;
+    }
+    return false;
+  }
+  if (prevTier !== null) {
+    root.removeAttribute(SPLIT_PAGE_TIER_ATTR);
+    return true;
+  }
+  return false;
 }
 
 export function syncSplitPageWidthPreview(
@@ -162,12 +200,13 @@ export function syncSplitPageWidthPreview(
   }
   const rounded = Math.max(0, Math.round(width));
   root.style.setProperty(SPLIT_WIDTH_VAR, `${rounded}px`);
-  const pageWidthCss = resolveSplitPageWidthCss(root, rounded);
-  if (pageWidthCss) {
-    root.style.setProperty(SPLIT_PAGE_WIDTH_VAR, pageWidthCss);
+  const pageWidth = resolveSplitPageWidth(root, rounded);
+  if (pageWidth !== null) {
+    root.style.setProperty(SPLIT_PAGE_WIDTH_VAR, `${pageWidth}px`);
   } else {
     root.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
   }
+  syncSplitPageTierAttr(root, pageWidth);
 }
 
 export function applySplitLayout(
@@ -183,7 +222,8 @@ export function applySplitLayout(
   }
   const rounded = Math.max(SPLIT_PANEL_MIN_WIDTH, Math.round(width));
   const widthCss = `${rounded}px`;
-  const pageWidthCss = resolveSplitPageWidthCss(root, rounded);
+  const pageWidth = resolveSplitPageWidth(root, rounded);
+  const pageWidthCss = pageWidth === null ? "" : `${pageWidth}px`;
   const wasActive = root.getAttribute(SPLIT_ROOT_ATTR) === "1";
   const prevSite = root.getAttribute(SPLIT_SITE_ATTR);
   const prevWidth = root.style.getPropertyValue(SPLIT_WIDTH_VAR);
@@ -206,6 +246,7 @@ export function applySplitLayout(
   } else if (prevPageWidth) {
     root.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
   }
+  const tierChanged = syncSplitPageTierAttr(root, pageWidth);
   if (prevViewAttr !== "1") {
     readingView.setAttribute(SPLIT_VIEW_ATTR, "1");
   }
@@ -218,6 +259,7 @@ export function applySplitLayout(
     prevSite !== site ||
     prevWidth !== widthCss ||
     prevPageWidth !== pageWidthCss ||
+    tierChanged ||
     prevViewAttr !== "1"
   );
 }
@@ -233,6 +275,7 @@ export function releaseSplitPageSqueeze(
   const wasActive = root.getAttribute(SPLIT_ROOT_ATTR) === "1";
   root.removeAttribute(SPLIT_ROOT_ATTR);
   root.removeAttribute(SPLIT_SITE_ATTR);
+  root.removeAttribute(SPLIT_PAGE_TIER_ATTR);
   root.style.removeProperty(SPLIT_WIDTH_VAR);
   root.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
   if (wasActive && options.notifyResize !== false) {
