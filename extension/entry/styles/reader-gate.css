@@ -81,6 +81,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   transform-origin: var(--biliscript-float-origin, top right);
   translate: -50% -50%;
   scale: 0.94;
+  opacity: 0;
   border-radius: var(--biliscript-radius-panel);
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   box-shadow: var(--biliscript-reader-shadow);
@@ -88,9 +89,15 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   pointer-events: auto;
 }
 
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-float="1"] > .biliscript-reading-script-panel {
+  opacity: 1;
+  transition: none;
+}
+
 body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-float="1"].open {
   translate: -50% -50%;
   scale: 1;
+  opacity: 1;
   transition:
     scale 320ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
     opacity 180ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
@@ -101,6 +108,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-float="1"].closing {
   translate: -50% -50%;
   scale: 0.94;
+  opacity: 0;
   pointer-events: none;
   transition:
     scale 280ms cubic-bezier(0.4, 0, 1, 1),
@@ -139,8 +147,61 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-readi
   pointer-events: auto;
 }
 
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-resizing="1"] {
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-resize-handle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 44px;
+  border-radius: var(--biliscript-radius-full);
+  background: var(--biliscript-reader-accent);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 140ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+    height 140ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+    background-color 140ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+}
+
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-resize-handle:hover::after,
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-resize-handle::after {
+  opacity: 1;
+}
+
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-resize-handle::after {
+  height: 64px;
+}
+
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-drag-close-armed="1"] .biliscript-reading-resize-handle::after {
+  opacity: 1;
+  height: 84px;
+  background: var(--biliscript-reader-danger);
+}
+
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-resizing="1"]:not([data-biliscript-script-drag-collapsing="1"]):not([data-biliscript-script-drag-reopening="1"]),
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-resizing="1"]:not([data-biliscript-script-drag-collapsing="1"]):not([data-biliscript-script-drag-reopening="1"]) > .biliscript-reading-script-panel {
   transition: none !important;
+}
+
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-drag-collapsing="1"] {
+  translate: calc(100% + 24px) 0;
+  transition: translate 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-drag-collapsing="1"] > .biliscript-reading-script-panel {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-drag-reopening="1"] {
+  transition: translate 220ms var(--biliscript-reader-ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-drag-reopening="1"] > .biliscript-reading-script-panel {
+  transition: opacity 140ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)) 25ms;
 }
 
 body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-float="1"] .biliscript-reading-resize-handle,
@@ -1712,4 +1773,6 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view#biliscript-readin
   border: 0;
   border-radius: 0;
   box-shadow: none;
+  opacity: 1;
+  transition: none;
 }

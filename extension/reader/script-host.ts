@@ -12,7 +12,9 @@ import {
   findYoutubeScriptAnchor,
   getYoutubeWatchFlexy
 } from "../youtube/host-adapter.js";
-import { bindPanelResizeHandle } from "./panel-resize.js";
+import { logWarn } from "../shared/logging.js";
+import { ensureReaderShell } from "./lazy-shell.js";
+import { bindPanelResizeHandle, clearPanelResizeVisualState } from "./panel-resize.js";
 import { ids } from "./state.js";
 
 const ANCHOR_SELECTORS = BILI_HOST_SELECTORS.rightColumnAnchors;
@@ -145,7 +147,14 @@ export function openScriptHost(): void {
   bindPanelResizeHandle(scope, {
     getMaxWidth: () => getMaxPinnedPanelWidth(),
     getSnapWidth: () => getDefaultPinnedPanelWidth(),
-    applyLayout: () => applyScriptRect()
+    applyLayout: () => applyScriptRect(),
+    onDragClose: () => {
+      void ensureReaderShell()
+        .then((shell) => shell.exitReaderShell({ skipTransition: true }))
+        .catch((error) => {
+          logWarn("[BILISCRIPT] drag close reading view failed", error);
+        });
+    }
   });
   scope.setInterval(checkReanchor, REANCHOR_INTERVAL_MS);
 }
@@ -183,6 +192,7 @@ export function closeScriptHost(): void {
   readingView.style.removeProperty(FLOAT_WIDTH_VAR);
   readingView.removeAttribute(FLOAT_ATTR);
   readingView.removeAttribute(YOUTUBE_SURFACE_ATTR);
+  clearPanelResizeVisualState(readingView);
 }
 
 function bindYoutubeWatchFlexyObserver(scope: DisposableContext): void {

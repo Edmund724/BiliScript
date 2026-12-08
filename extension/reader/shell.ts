@@ -76,6 +76,10 @@ export { isReaderShellIntact };
 
 export type ReaderShellIntent = "open" | "restore" | "chat" | "overview";
 
+export interface ExitReaderShellOptions {
+  skipTransition?: boolean;
+}
+
 export interface EnterReaderShellOptions {
   readerUrl: string;
   intent: ReaderShellIntent;
@@ -217,13 +221,15 @@ function waitForReaderExitTransition(readingView: HTMLElement): Promise<void> {
   }
   return new Promise((resolve) => {
     let timeout = 0;
+    const expectedProperty =
+      readingView.getAttribute("data-biliscript-script-float") === "1" ? "scale" : "translate";
     const finish = () => {
       window.clearTimeout(timeout);
       readingView.removeEventListener("transitionend", onTransitionEnd);
       resolve();
     };
     const onTransitionEnd = (event: TransitionEvent) => {
-      if (event.target === readingView && event.propertyName === "scale") {
+      if (event.target === readingView && event.propertyName === expectedProperty) {
         finish();
       }
     };
@@ -833,7 +839,7 @@ export function switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<
   });
 }
 
-export function exitReaderShell(): Promise<void> {
+export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<void> {
   return runReaderEntryExclusive(async () => {
     if (getReaderShellState() !== "closed") {
       transitionReaderShell("exiting");
@@ -852,7 +858,7 @@ export function exitReaderShell(): Promise<void> {
     }
     const reader = await ensureReaderDomain();
     await closeReaderViewAfterTransition(reader, {
-      skipTransition: wasDetached,
+      skipTransition: wasDetached || Boolean(options.skipTransition),
       preserveFocusRestore
     });
     removeReaderStyles();

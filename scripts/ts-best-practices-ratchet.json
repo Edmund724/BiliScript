@@ -257,8 +257,7 @@
     "otherAs": 2
   },
   "extension/reader/panel-resize.ts": {
-    "otherAs": 4,
-    "nonNull": 1
+    "otherAs": 4
   },
   "extension/reader/presentation.ts": {
     "nonNull": 2

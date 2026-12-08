@@ -491,7 +491,7 @@ describe("exitReaderShell：退出逆事务（吸收 reader-close 处理器与�
     );
   });
 
-  it("收回过渡等待缩放结束后再收尾摘表", async () => {
+  it("贴栏态收回过渡等待 translate 结束后再收尾摘表", async () => {
     mountShell();
     ensureReaderStyles();
     const reader = makeReaderStub();
@@ -504,6 +504,31 @@ describe("exitReaderShell：退出逆事务（吸收 reader-close 处理器与�
     expectReaderStylesMounted(true);
 
     const readingView = document.getElementById("biliscript-reading-view") as HTMLElement;
+    readingView.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "scale" }));
+    expect(reader.closeReadingView).not.toHaveBeenCalled();
+    expectReaderStylesMounted(true);
+
+    readingView.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "translate" }));
+    await exitPromise;
+
+    expect(reader.closeReadingView).toHaveBeenCalledTimes(1);
+    expectReaderStylesMounted(false);
+  });
+
+  it("浮层态收回过渡等待 scale 结束后再收尾摘表", async () => {
+    mountShell();
+    ensureReaderStyles();
+    const readingView = document.getElementById("biliscript-reading-view") as HTMLElement;
+    readingView.setAttribute("data-biliscript-script-float", "1");
+    const reader = makeReaderStub();
+    reader.beginClosingReadingView.mockReturnValue(true);
+    ensureReaderDomain.mockResolvedValue(reader);
+
+    const exitPromise = exitReaderShell();
+    await vi.waitFor(() => expect(reader.beginClosingReadingView).toHaveBeenCalledTimes(1));
+    expect(reader.closeReadingView).not.toHaveBeenCalled();
+    expectReaderStylesMounted(true);
+
     readingView.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "translate" }));
     expect(reader.closeReadingView).not.toHaveBeenCalled();
     expectReaderStylesMounted(true);
@@ -511,6 +536,20 @@ describe("exitReaderShell：退出逆事务（吸收 reader-close 处理器与�
     readingView.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "scale" }));
     await exitPromise;
 
+    expect(reader.closeReadingView).toHaveBeenCalledTimes(1);
+    expectReaderStylesMounted(false);
+  });
+
+  it("exitReaderShell({ skipTransition: true }) 跳过过渡等待直接收尾", async () => {
+    mountShell();
+    ensureReaderStyles();
+    const reader = makeReaderStub();
+    reader.beginClosingReadingView.mockReturnValue(true);
+    ensureReaderDomain.mockResolvedValue(reader);
+
+    await exitReaderShell({ skipTransition: true });
+
+    expect(reader.beginClosingReadingView).toHaveBeenCalledTimes(1);
     expect(reader.closeReadingView).toHaveBeenCalledTimes(1);
     expectReaderStylesMounted(false);
   });

@@ -4,6 +4,13 @@ import { resolve } from "node:path";
 import { resetModuleState, setLocationUrl } from "../setup.js";
 import { READER_MODE_URL } from "../setup.js";
 
+const exitReaderShellMock = vi.fn().mockResolvedValue(undefined);
+vi.mock("../../extension/reader/lazy-shell.js", () => ({
+  ensureReaderShell: vi.fn(async () => ({
+    exitReaderShell: exitReaderShellMock
+  }))
+}));
+
 type ScriptHost = typeof import("../../extension/reader/script-host.js");
 type CoreState = typeof import("../../extension/core/state.js");
 
@@ -1101,5 +1108,126 @@ describe("script-host 左边缘拖拽改宽", () => {
     scriptHost.relayoutScriptHost();
     handle.dispatchEvent(makePointerEvent("pointerdown", { clientX: 1420, button: 2 }));
     expect(readingView().getAttribute("data-biliscript-script-resizing")).toBe(null);
+  });
+
+  it("阻尼预告区卡住 400px，拖过 160px 触发收起预览，松手关闭且不污染已保存宽度", async () => {
+    vi.useFakeTimers();
+    try {
+      exitReaderShellMock.mockClear();
+      await loadModules();
+      runRafSynchronously();
+      const sendMessage = vi.fn((_msg, cb?: (resp: unknown) => void) => cb?.({ ok: true }));
+      vi.stubGlobal("chrome", { runtime: { sendMessage } });
+
+      mountAnchor(".right-container-inner", makeRect(1420, 80, 360, 2000));
+      coreState.state.patchSettings({ customPanelWidthEnabled: true, customPanelWidth: 640 });
+      const handle = mountResizeHandle();
+      readingView().classList.add("open");
+
+      scriptHost.openScriptHost();
+      expect(vars(readingView())).toMatchObject({ left: "1280px", width: "640px" });
+
+      handle.dispatchEvent(makePointerEvent("pointerdown", { clientX: 1280, pointerId: 3 }));
+      window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1700, pointerId: 3 }));
+      expect(vars(readingView())).toMatchObject({ left: "1520px", width: "400px" });
+      expect(readingView().getAttribute("data-biliscript-script-drag-collapsing")).toBe(null);
+      expect(readingView().style.getPropertyValue("--biliscript-script-drag-shift")).not.toBe("");
+      expect(readingView().style.getPropertyValue("--biliscript-script-drag-content-opacity")).not.toBe("");
+      expect(readingView().getAttribute("data-biliscript-script-drag-close-armed")).toBe("1");
+
+      window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1770, pointerId: 3 }));
+      expect(readingView().getAttribute("data-biliscript-script-drag-collapsing")).toBe("1");
+      expect(readingView().style.getPropertyValue("--biliscript-script-drag-shift")).toBe("");
+      expect(exitReaderShellMock).not.toHaveBeenCalled();
+
+      window.dispatchEvent(makePointerEvent("pointerup", { clientX: 1770, pointerId: 3 }));
+      expect(readingView().getAttribute("data-biliscript-script-resizing")).toBe(null);
+      expect(readingView().getAttribute("data-biliscript-script-drag-collapsing")).toBe("1");
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(exitReaderShellMock).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(220);
+      expect(exitReaderShellMock).toHaveBeenCalledTimes(1);
+      expect(exitReaderShellMock).toHaveBeenCalledWith({ skipTransition: true });
+      expect(coreState.state.settings.customPanelWidthEnabled).toBe(true);
+      expect(coreState.state.settings.customPanelWidth).toBe(640);
+      expect(sendMessage).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("收起预览未松手时遵守 220px 迟滞回拉展开，并按当前指针落位持久化", async () => {
+    vi.useFakeTimers();
+    try {
+      exitReaderShellMock.mockClear();
+      await loadModules();
+      runRafSynchronously();
+      const sendMessage = vi.fn((_msg, cb?: (resp: unknown) => void) => cb?.({ ok: true }));
+      vi.stubGlobal("chrome", { runtime: { sendMessage } });
+
+      mountAnchor(".right-container-inner", makeRect(1420, 80, 360, 2000));
+      const handle = mountResizeHandle();
+      readingView().classList.add("open");
+
+      scriptHost.openScriptHost();
+      expect(vars(readingView())).toMatchObject({ left: "1420px", width: "500px" });
+
+      handle.dispatchEvent(makePointerEvent("pointerdown", { clientX: 1420, pointerId: 9 }));
+      window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1770, pointerId: 9 }));
+      expect(readingView().getAttribute("data-biliscript-script-drag-collapsing")).toBe("1");
+
+      window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1720, pointerId: 9 }));
+      expect(readingView().getAttribute("data-biliscript-script-drag-collapsing")).toBe("1");
+
+      window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1690, pointerId: 9 }));
+      expect(readingView().getAttribute("data-biliscript-script-drag-collapsing")).toBe(null);
+      expect(readingView().getAttribute("data-biliscript-script-drag-reopening")).toBe("1");
+      expect(vars(readingView())).toMatchObject({ left: "1520px", width: "400px" });
+
+      window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1300, pointerId: 9 }));
+      expect(vars(readingView())).toMatchObject({ left: "1300px", width: "620px" });
+      expect(readingView().getAttribute("data-biliscript-script-drag-reopening")).toBe("1");
+
+      window.dispatchEvent(makePointerEvent("pointerup", { clientX: 1300, pointerId: 9 }));
+      expect(exitReaderShellMock).not.toHaveBeenCalled();
+      expect(sendMessage).toHaveBeenCalledWith(
+        {
+          type: "save-settings",
+          settings: { customPanelWidth: 620, customPanelWidthEnabled: true }
+        },
+        expect.any(Function)
+      );
+
+      await vi.advanceTimersByTimeAsync(220);
+      expect(readingView().getAttribute("data-biliscript-script-drag-reopening")).toBe(null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("收起预览态中途 pointercancel 回滚拖拽前宽度且不关闭面板", async () => {
+    exitReaderShellMock.mockClear();
+    await loadModules();
+    runRafSynchronously();
+    const sendMessage = vi.fn((_msg, cb?: (resp: unknown) => void) => cb?.({ ok: true }));
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+
+    mountAnchor(".right-container-inner", makeRect(1420, 80, 360, 2000));
+    coreState.state.patchSettings({ customPanelWidthEnabled: true, customPanelWidth: 680 });
+    const handle = mountResizeHandle();
+    readingView().classList.add("open");
+
+    scriptHost.openScriptHost();
+    handle.dispatchEvent(makePointerEvent("pointerdown", { clientX: 1240, pointerId: 11 }));
+    window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1780, pointerId: 11 }));
+    expect(readingView().getAttribute("data-biliscript-script-drag-collapsing")).toBe("1");
+
+    window.dispatchEvent(makePointerEvent("pointercancel", { clientX: 1780, pointerId: 11 }));
+    expect(readingView().getAttribute("data-biliscript-script-drag-collapsing")).toBe(null);
+    expect(vars(readingView())).toMatchObject({ left: "1240px", width: "680px" });
+    expect(coreState.state.settings.customPanelWidth).toBe(680);
+    expect(exitReaderShellMock).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 });
