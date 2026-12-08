@@ -1581,16 +1581,69 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
 #biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"] {
   --biliscript-reader-overlay-bg: var(--biliscript-reader-surface);
-  --biliscript-reader-popover-bg: var(--biliscript-reader-surface);
-  --biliscript-reader-mist-surface: var(--biliscript-reader-surface);
   --biliscript-reader-mist-blobs: none;
   --biliscript-reader-mist-filter: none;
   --biliscript-reader-glass-filter: none;
-  --biliscript-reader-glass-solid-bg: var(--biliscript-reader-surface);
+  --biliscript-reader-glass-solid-bg: var(--biliscript-reader-card);
   --biliscript-quote-mask-bg: var(--biliscript-primitive-color-black);
   --biliscript-quote-deco-display: none;
   --biliscript-quote-card-solid-bg: var(--biliscript-primitive-color-dark-gray-800);
-  --pill-indicator-glass-bg: var(--biliscript-reader-card);
+}
+
+#biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"]:not([data-theme="dark"]):not([data-palette="editorial"]) {
+  --biliscript-reader-mist-surface: var(--biliscript-reader-surface-2);
+  --biliscript-reader-overlay-bg: var(--biliscript-reader-surface-2);
+  --biliscript-reader-topbar-bg: var(--biliscript-reader-surface-2);
+  --biliscript-reader-card: var(--biliscript-reader-surface);
+  --biliscript-reader-glass-solid-bg: var(--biliscript-reader-surface);
+  --biliscript-reader-popover-bg: var(--biliscript-primitive-color-blue-card-tint);
+  --biliscript-reader-card-highlight:
+    var(--biliscript-reader-fine-border),
+    0 1px 3px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.06);
+  --pill-track-bg: var(--biliscript-reader-surface-3);
+  --pill-track-border: var(--biliscript-reader-border);
+  --pill-indicator-glass-bg: var(--biliscript-reader-surface);
+  --pill-indicator-border: var(--biliscript-reader-border);
+  --pill-indicator-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.08);
+}
+
+#biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"][data-theme="dark"]:not([data-palette="editorial"]) {
+  --biliscript-reader-mist-surface: var(--biliscript-reader-surface);
+  --biliscript-reader-overlay-bg: var(--biliscript-reader-surface);
+  --biliscript-reader-topbar-bg: var(--biliscript-reader-surface);
+  --biliscript-reader-card: var(--biliscript-reader-surface-2);
+  --biliscript-reader-glass-solid-bg: var(--biliscript-reader-surface-2);
+  --biliscript-reader-popover-bg: var(--biliscript-reader-surface-3);
+  --biliscript-reader-card-highlight:
+    var(--biliscript-reader-fine-border),
+    0 1px 4px rgba(var(--biliscript-primitive-color-black-rgb), 0.28);
+  --pill-track-bg: var(--biliscript-reader-surface-2);
+  --pill-track-border: var(--biliscript-reader-border);
+  --pill-indicator-glass-bg: var(--biliscript-reader-surface-3);
+  --pill-indicator-border: var(--biliscript-reader-border);
+  --pill-indicator-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.32);
+}
+
+#biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-reading-settings-panel[data-biliscript-settings-scrolled="1"] .biliscript-settings-nav-bar {
+  background: var(--biliscript-reader-mist-surface);
+}
+
+#biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"]:not([data-palette="editorial"]) :is(
+  .biliscript-set-input,
+  .biliscript-set-select,
+  .biliscript-set-textarea,
+  .provider-editor-dialog input[type="text"],
+  .provider-editor-dialog input[type="password"],
+  .provider-editor-dialog select,
+  .provider-editor-fetch-dialog input[type="text"],
+  .custom-select-trigger,
+  .biliscript-reading-search
+):not(:focus):not(:focus-within) {
+  box-shadow: var(--biliscript-reader-fine-border);
+}
+
+#biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"]:not([data-palette="editorial"]) .biliscript-reading-item.is-active {
+  box-shadow: var(--biliscript-reader-card-highlight);
 }
 
 #biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-seg-indicator {
@@ -1607,18 +1660,78 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme][data-biliscript-reader-palette],
   html[data-biliscript-reader-mode="1"],
   body[data-biliscript-reader-mode="1"],
+  :root[data-biliscript-onboarding="1"],
   #biliscript-reading-view#biliscript-reading-view {
     --biliscript-reader-overlay-bg: var(--biliscript-reader-surface);
-    --biliscript-reader-popover-bg: var(--biliscript-reader-surface);
-    --biliscript-reader-mist-surface: var(--biliscript-reader-surface);
     --biliscript-reader-mist-blobs: none;
     --biliscript-reader-mist-filter: none;
     --biliscript-reader-glass-filter: none;
-    --biliscript-reader-glass-solid-bg: var(--biliscript-reader-surface);
+    --biliscript-reader-glass-solid-bg: var(--biliscript-reader-card);
     --biliscript-quote-mask-bg: var(--biliscript-primitive-color-black);
     --biliscript-quote-deco-display: none;
     --biliscript-quote-card-solid-bg: var(--biliscript-primitive-color-dark-gray-800);
-    --pill-indicator-glass-bg: var(--biliscript-reader-card);
+  }
+
+  html[data-biliscript-reader-mode="1"]:not([data-biliscript-reader-theme="dark"]):not([data-biliscript-reader-palette="editorial"]),
+  body[data-biliscript-reader-mode="1"]:not([data-biliscript-reader-theme="dark"]):not([data-biliscript-reader-palette="editorial"]),
+  :root[data-biliscript-onboarding="1"]:not([data-theme="dark"]):not([data-palette="editorial"]),
+  #biliscript-reading-view#biliscript-reading-view:not([data-theme="dark"]):not([data-palette="editorial"]) {
+    --biliscript-reader-mist-surface: var(--biliscript-reader-surface-2);
+    --biliscript-reader-overlay-bg: var(--biliscript-reader-surface-2);
+    --biliscript-reader-topbar-bg: var(--biliscript-reader-surface-2);
+    --biliscript-reader-card: var(--biliscript-reader-surface);
+    --biliscript-reader-glass-solid-bg: var(--biliscript-reader-surface);
+    --biliscript-reader-popover-bg: var(--biliscript-primitive-color-blue-card-tint);
+    --biliscript-reader-card-highlight:
+      var(--biliscript-reader-fine-border),
+      0 1px 3px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.06);
+    --pill-track-bg: var(--biliscript-reader-surface-3);
+    --pill-track-border: var(--biliscript-reader-border);
+    --pill-indicator-glass-bg: var(--biliscript-reader-surface);
+    --pill-indicator-border: var(--biliscript-reader-border);
+    --pill-indicator-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.08);
+  }
+
+  html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"]:not([data-biliscript-reader-palette="editorial"]),
+  body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"]:not([data-biliscript-reader-palette="editorial"]),
+  :root[data-biliscript-onboarding="1"][data-theme="dark"]:not([data-palette="editorial"]),
+  #biliscript-reading-view#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) {
+    --biliscript-reader-mist-surface: var(--biliscript-reader-surface);
+    --biliscript-reader-overlay-bg: var(--biliscript-reader-surface);
+    --biliscript-reader-topbar-bg: var(--biliscript-reader-surface);
+    --biliscript-reader-card: var(--biliscript-reader-surface-2);
+    --biliscript-reader-glass-solid-bg: var(--biliscript-reader-surface-2);
+    --biliscript-reader-popover-bg: var(--biliscript-reader-surface-3);
+    --biliscript-reader-card-highlight:
+      var(--biliscript-reader-fine-border),
+      0 1px 4px rgba(var(--biliscript-primitive-color-black-rgb), 0.28);
+    --pill-track-bg: var(--biliscript-reader-surface-2);
+    --pill-track-border: var(--biliscript-reader-border);
+    --pill-indicator-glass-bg: var(--biliscript-reader-surface-3);
+    --pill-indicator-border: var(--biliscript-reader-border);
+    --pill-indicator-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.32);
+  }
+
+  #biliscript-reading-view#biliscript-reading-view .biliscript-reading-settings-panel[data-biliscript-settings-scrolled="1"] .biliscript-settings-nav-bar {
+    background: var(--biliscript-reader-mist-surface);
+  }
+
+  #biliscript-reading-view#biliscript-reading-view:not([data-palette="editorial"]) :is(
+    .biliscript-set-input,
+    .biliscript-set-select,
+    .biliscript-set-textarea,
+    .provider-editor-dialog input[type="text"],
+    .provider-editor-dialog input[type="password"],
+    .provider-editor-dialog select,
+    .provider-editor-fetch-dialog input[type="text"],
+    .custom-select-trigger,
+    .biliscript-reading-search
+  ):not(:focus):not(:focus-within) {
+    box-shadow: var(--biliscript-reader-fine-border);
+  }
+
+  #biliscript-reading-view#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-item.is-active {
+    box-shadow: var(--biliscript-reader-card-highlight);
   }
 
   #biliscript-reading-view .biliscript-seg-indicator {
