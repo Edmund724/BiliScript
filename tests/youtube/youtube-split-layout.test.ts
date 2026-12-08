@@ -518,11 +518,11 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     const ytSection = css.slice(ytStart);
 
     expect(css).toContain(
-      'body:has(ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])) #biliscript-reading-view:not([data-biliscript-detached="1"])'
+      'body:has(ytd-watch-flexy:not([hidden])[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])) #biliscript-reading-view:not([data-biliscript-detached="1"])'
     );
     expect(ytSection).toContain(":fullscreen");
     expect(ytSection).toContain(":has(:fullscreen)");
-    expect(ytSection).toContain('ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])');
+    expect(ytSection).toContain('ytd-watch-flexy:not([hidden])[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])');
     expect(ytSection).toContain(":has(#movie_player.ytp-fullscreen)");
     expect(ytSection).toContain(":has(.html5-video-player.ytp-fullscreen)");
     expect(ytSection).not.toContain("ytd-watch-flexy[theater]");

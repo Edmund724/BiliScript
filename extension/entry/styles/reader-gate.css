@@ -19,6 +19,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view.closing {
 }
 
 body:has(.bpx-player-container[data-screen="web"]) #biliscript-reading-view:not([data-biliscript-detached="1"]),
+body:has(.bpx-player-container[data-screen="full"]) #biliscript-reading-view:not([data-biliscript-detached="1"]),
+body:has(.bpx-player-container[data-screen="fullscreen"]) #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body:has(.bpx-player-container.bpx-state-web-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body:has(.bpx-player-container.bpx-state-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body.player-mode-webfullscreen #biliscript-reading-view:not([data-biliscript-detached="1"]),
@@ -1759,6 +1761,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 }
 
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :fullscreen,
+  :has(:fullscreen),
   :has(.bpx-player-container[data-screen="web"]),
   :has(.bpx-player-container[data-screen="full"]),
   :has(.bpx-player-container[data-screen="fullscreen"]),
@@ -1771,6 +1775,8 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:no
 }
 
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :fullscreen,
+  :has(:fullscreen),
   :has(.bpx-player-container[data-screen="web"]),
   :has(.bpx-player-container[data-screen="full"]),
   :has(.bpx-player-container[data-screen="fullscreen"]),
@@ -1779,14 +1785,16 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:no
   :has(body.player-mode-webfullscreen),
   :has(body.player-full-win)
 ) body {
-  width: calc(100% - var(--biliscript-split-width, 420px)) !important;
-  max-width: calc(100% - var(--biliscript-split-width, 420px)) !important;
+  width: var(--biliscript-split-page-width, calc(100% - var(--biliscript-split-width, 420px))) !important;
+  max-width: var(--biliscript-split-page-width, calc(100% - var(--biliscript-split-width, 420px))) !important;
   min-width: 0 !important;
   box-sizing: border-box !important;
   overflow-x: clip !important;
 }
 
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :fullscreen,
+  :has(:fullscreen),
   :has(.bpx-player-container[data-screen="web"]),
   :has(.bpx-player-container[data-screen="full"]),
   :has(.bpx-player-container[data-screen="fullscreen"]),
@@ -1811,6 +1819,8 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:no
 }
 
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :fullscreen,
+  :has(:fullscreen),
   :has(.bpx-player-container[data-screen="web"]),
   :has(.bpx-player-container[data-screen="full"]),
   :has(.bpx-player-container[data-screen="fullscreen"]),
@@ -1829,6 +1839,8 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:no
 }
 
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :fullscreen,
+  :has(:fullscreen),
   :has(.bpx-player-container[data-screen="web"]),
   :has(.bpx-player-container[data-screen="full"]),
   :has(.bpx-player-container[data-screen="fullscreen"]),
@@ -1844,6 +1856,8 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:no
 }
 
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :fullscreen,
+  :has(:fullscreen),
   :has(.bpx-player-container[data-screen="web"]),
   :has(.bpx-player-container[data-screen="full"]),
   :has(.bpx-player-container[data-screen="fullscreen"]),
@@ -1858,14 +1872,16 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:no
   .mini-header,
   .fixed-header
 ) {
-  width: calc(100% - var(--biliscript-split-width, 420px)) !important;
-  max-width: calc(100% - var(--biliscript-split-width, 420px)) !important;
+  width: var(--biliscript-split-page-width, calc(100% - var(--biliscript-split-width, 420px))) !important;
+  max-width: var(--biliscript-split-page-width, calc(100% - var(--biliscript-split-width, 420px))) !important;
   min-width: 0 !important;
   right: auto !important;
   box-sizing: border-box !important;
 }
 
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
+  :fullscreen,
+  :has(:fullscreen),
   :has(.bpx-player-container[data-screen="web"]),
   :has(.bpx-player-container[data-screen="full"]),
   :has(.bpx-player-container[data-screen="fullscreen"]),
@@ -1923,7 +1939,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view#biliscript-readin
   transition: none;
 }
 
-body:has(ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])) #biliscript-reading-view:not([data-biliscript-detached="1"]),
+body:has(ytd-watch-flexy:not([hidden])[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])) #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body:has(#movie_player.ytp-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body:has(.html5-video-player.ytp-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]) {
   display: none !important;
@@ -1933,7 +1949,7 @@ body:has(.html5-video-player.ytp-fullscreen) #biliscript-reading-view:not([data-
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not(
   :fullscreen,
   :has(:fullscreen),
-  :has(ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
+  :has(ytd-watch-flexy:not([hidden])[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
   :has(#movie_player.ytp-fullscreen),
   :has(.html5-video-player.ytp-fullscreen)
 ) {
@@ -1943,7 +1959,7 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not(
   :fullscreen,
   :has(:fullscreen),
-  :has(ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
+  :has(ytd-watch-flexy:not([hidden])[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
   :has(#movie_player.ytp-fullscreen),
   :has(.html5-video-player.ytp-fullscreen)
 ) body {
@@ -1957,7 +1973,7 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not(
   :fullscreen,
   :has(:fullscreen),
-  :has(ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
+  :has(ytd-watch-flexy:not([hidden])[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
   :has(#movie_player.ytp-fullscreen),
   :has(.html5-video-player.ytp-fullscreen)
 ) ytd-app {
@@ -1971,7 +1987,7 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not(
   :fullscreen,
   :has(:fullscreen),
-  :has(ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
+  :has(ytd-watch-flexy:not([hidden])[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
   :has(#movie_player.ytp-fullscreen),
   :has(.html5-video-player.ytp-fullscreen)
 ) :is(
@@ -1990,7 +2006,7 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not(
   :fullscreen,
   :has(:fullscreen),
-  :has(ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
+  :has(ytd-watch-flexy:not([hidden])[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
   :has(#movie_player.ytp-fullscreen),
   :has(.html5-video-player.ytp-fullscreen)
 ) #masthead-container {
@@ -2004,7 +2020,7 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not(
   :fullscreen,
   :has(:fullscreen),
-  :has(ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
+  :has(ytd-watch-flexy:not([hidden])[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])),
   :has(#movie_player.ytp-fullscreen),
   :has(.html5-video-player.ytp-fullscreen)
 ) ytd-masthead {

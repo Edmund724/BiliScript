@@ -14,9 +14,9 @@
 
 ### 2. Opt-in 侧边分栏模式的受控让位边界
 
-- **触发前提与回退**：侧边分栏模式默认关闭，仅在用户主动开启设置开关、面板在当前页展开且未弹出为独立窗口、视口宽度 `>= 1160px`（保障主文档 `>= 860px` 与面板 `>= 300px`）、当前页面属于受支持视频页（豁免 YouTube Shorts 与 B 站直播间）且未处于系统全屏或网页全屏时生效；任一条件不满足时立即撤除页面让位并回退至既有三级几何降级链。
-- **受控样式作用域**：通过 `extension/reader/split-layout.ts` 在 `<html>` 上切换分栏属性（`data-biliscript-split-layout`、`data-biliscript-split-site`）与宽度变量（`--biliscript-split-width`），由 `reader-gate.css` 收窄主文档宽度并精准适配站点固定顶栏与右下角悬浮工具条，不对未知第三方弹窗做全局定位劫持；挤压一步到位，不做逐帧宽度过渡，仅在状态切换后单次派发 `window resize` 通知播放器与弹幕画布重算尺寸。
-- **不变量保持**：仍沿用 Light DOM 页内面板与 `script-host.ts` 几何链，不搬移宿主 DOM 节点、不迁入 Shadow DOM、不引入原生侧栏 API；全屏态同步仅依赖浏览器全屏事件与单节点低频属性观察，不挂子树高频 `MutationObserver`。
+- **触发前提与回退**：侧边分栏模式默认关闭，仅在用户主动开启设置开关、面板在当前页展开且未弹出为独立窗口、视口满足最小分栏宽度预算、当前页面属于受支持视频页（豁免 YouTube Shorts 与 B 站直播间）且未处于系统全屏或网页全屏时生效；具体阈值与站点判定以 `extension/reader/split-layout.ts` 及 `extension/youtube/split-layout.ts` 为单一事实源，任一条件不满足时立即撤除页面让位并回退至既有三级几何降级链。
+- **受控样式作用域**：通过 `extension/reader/split-layout.ts` 在根元素上维护分栏状态与宽度变量，由 `extension/entry/styles/reader-gate.css` 收窄主文档宽度并精准适配站点固定顶栏与右下角悬浮工具条，不对未知第三方弹窗做全局定位劫持；挤压一步到位，不做逐帧宽度过渡，仅在状态切换或拖拽提交后单次通知视口重算，避免播放器与弹幕画布连续重排。
+- **不变量保持**：仍沿用 Light DOM 页内面板与 `extension/reader/script-host.ts` 几何链，不搬移宿主 DOM 节点、不迁入 Shadow DOM、不引入原生侧栏 API；全屏态同步仅依赖浏览器全屏事件与单节点低频属性观察，不挂子树高频 `MutationObserver`。
 
 ### 3. 无闪烁进退场与常驻壳根
 

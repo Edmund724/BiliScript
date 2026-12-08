@@ -217,7 +217,6 @@ export function bindPanelResizeHandle(
       if (widthChanged) {
         active.snappedToDefault = target.snapped;
         active.currentWidth = target.width;
-        applyWidthSettings(active, target);
       }
       active.dampedShiftPx = 0;
       active.dampedContentOpacity = 1;
@@ -228,6 +227,9 @@ export function bindPanelResizeHandle(
         shiftPx: 0,
         collapsed: true
       });
+      if (widthChanged) {
+        applyWidthSettings(active, target);
+      }
       return;
     }
 
@@ -246,12 +248,6 @@ export function bindPanelResizeHandle(
           }
         }, PANEL_DRAG_CLOSE_DURATION_MS);
       }
-    }
-
-    if (widthChanged) {
-      active.snappedToDefault = target.snapped;
-      active.currentWidth = target.width;
-      applyWidthSettings(active, target);
     }
 
     const preserveReopen = active.reopeningTimer !== 0;
@@ -275,6 +271,10 @@ export function bindPanelResizeHandle(
       view.removeAttribute(DRAG_CLOSE_ARMED_ATTR);
     }
 
+    if (widthChanged) {
+      active.snappedToDefault = target.snapped;
+      active.currentWidth = target.width;
+    }
     active.dampedShiftPx = shiftPx;
     active.dampedContentOpacity = opacity;
     active.closeArmed = armed;
@@ -284,6 +284,9 @@ export function bindPanelResizeHandle(
       shiftPx,
       collapsed: false
     });
+    if (widthChanged) {
+      applyWidthSettings(active, target);
+    }
   };
 
   const flushPendingPreview = (active: ActiveResizeSession): void => {

@@ -554,4 +554,58 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
     expect(splitPanelBlock).not.toContain("transition:");
     expect(splitPanelBlock).not.toContain("overflow:");
   });
+
+  it("1200px 视口（maxWidth=340 < 420）拖到上限 340px 不误磁吸，正确保存自定义宽度", async () => {
+    await loadModules();
+    runRafSynchronously();
+    setViewport(1200, 900);
+    const sendMessage = vi.fn((_msg, cb?: (resp: unknown) => void) => cb?.({ ok: true }));
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+
+    coreState.state.patchSettings({
+      readerSplitLayout: true,
+      customPanelWidthEnabled: true,
+      customPanelWidth: 310
+    });
+    const handle = mountResizeHandle();
+
+    scriptHost.openScriptHost();
+    expect(vars(readingView())).toMatchObject({ left: "890px", width: "310px" });
+
+    handle.dispatchEvent(makePointerEvent("pointerdown", { clientX: 890, pointerId: 12 }));
+    window.dispatchEvent(makePointerEvent("pointermove", { clientX: 860, pointerId: 12 }));
+    expect(readingView().getAttribute("data-biliscript-script-snapped")).toBe(null);
+    expect(vars(readingView())).toMatchObject({ left: "860px", width: "340px" });
+    expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("340px");
+
+    window.dispatchEvent(makePointerEvent("pointerup", { clientX: 860, pointerId: 12 }));
+    expect(sendMessage).toHaveBeenCalledWith(
+      {
+        type: "save-settings",
+        settings: { customPanelWidth: 340, customPanelWidthEnabled: true }
+      },
+      expect.any(Function)
+    );
+  });
+
+  it("单帧直接拖入收起预览时同帧撤除挤压，不先写入 300px 新挤压再撤除", async () => {
+    await loadModules();
+    runRafSynchronously();
+    coreState.state.patchSettings({ readerSplitLayout: true });
+    const handle = mountResizeHandle();
+
+    scriptHost.openScriptHost();
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("420px");
+
+    const setPropertySpy = vi.spyOn(document.documentElement.style, "setProperty");
+    handle.dispatchEvent(makePointerEvent("pointerdown", { clientX: 1500, pointerId: 13 }));
+    window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1770, pointerId: 13 }));
+
+    expect(readingView().getAttribute("data-biliscript-script-drag-collapsing")).toBe("1");
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
+    expect(
+      setPropertySpy.mock.calls.filter(([prop]) => prop === SPLIT_WIDTH_VAR)
+    ).toEqual([]);
+  });
 });

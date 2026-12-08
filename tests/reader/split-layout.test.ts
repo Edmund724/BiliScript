@@ -448,4 +448,25 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(css).toContain(".palette-button-wrap");
     expect(css).toContain(".fixed-sidenav-storage");
   });
+
+  it("关闭 readerSplitLayout 开关后断开 B 站全屏观察器，后续播放器属性变化不再触发多余重排", async () => {
+    await loadModules("https://www.bilibili.com/video/BV1xx411c7mD/");
+    runRafSynchronously();
+    mountAnchor(".right-container-inner", makeRect(1520, 80, 360, 2000));
+    const player = mountBiliPlayer("normal");
+    coreState.state.patchSettings({ readerSplitLayout: true });
+
+    scriptHost.openScriptHost();
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
+
+    coreState.state.patchSettings({ readerSplitLayout: false });
+    scriptHost.relayoutScriptHost();
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
+
+    const querySpy = vi.spyOn(document, "querySelector");
+    player.setAttribute("data-screen", "web");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(querySpy).not.toHaveBeenCalled();
+  });
 });

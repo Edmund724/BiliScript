@@ -25,7 +25,6 @@ import {
   SPLIT_PANEL_MIN_WIDTH,
   SPLIT_VIEW_ATTR,
   applySplitLayout,
-  clampSplitPanelWidth,
   clearSplitLayout,
   dispatchSplitLayoutResize,
   evaluateSplitLayout,
@@ -205,10 +204,13 @@ export function openScriptHost(): void {
       resolveCurrentSplitLayout().active
         ? getSplitPanelMaxWidth(getViewportRightBound())
         : getMaxPinnedPanelWidth(),
-    getSnapWidth: () =>
-      resolveCurrentSplitLayout().active
-        ? clampSplitPanelWidth(SPLIT_PANEL_DEFAULT_WIDTH, getViewportRightBound())
-        : getDefaultPinnedPanelWidth(),
+    getSnapWidth: () => {
+      if (!resolveCurrentSplitLayout().active) {
+        return getDefaultPinnedPanelWidth();
+      }
+      const maxWidth = getSplitPanelMaxWidth(getViewportRightBound());
+      return SPLIT_PANEL_DEFAULT_WIDTH <= maxWidth ? SPLIT_PANEL_DEFAULT_WIDTH : null;
+    },
     applyLayout: () => applyScriptRect(),
     onPreview: (preview) => {
       const split = resolveCurrentSplitLayout();
@@ -251,7 +253,11 @@ export function openScriptHost(): void {
         return;
       }
       if (kind === "cancel") {
-        applyScriptRect(undefined, { notifySplitResize: false });
+        const readingView = document.getElementById(ids.readingView);
+        const split = resolveCurrentSplitLayout(readingView);
+        if (readingView && split.active && split.site) {
+          applySplitLayout(readingView, split.width, split.site, { notifyResize: false });
+        }
         dispatchSplitLayoutResize();
         return;
       }
@@ -293,9 +299,7 @@ export function closeScriptHost(): void {
   observedYoutubePlayer = null;
   observedYoutubeFlexy = null;
   youtubeFlexyObserver = null;
-  observedBiliPlayer = null;
-  biliFullscreenObserver = null;
-  lastBiliFullscreenState = false;
+  disconnectBiliFullscreenObserver();
   layoutRafId = 0;
   scrollIdleTimer = 0;
   endScriptScroll();
@@ -340,6 +344,13 @@ function bindYoutubeWatchFlexyObserver(scope: DisposableContext): void {
     attributes: true,
     attributeFilter: YOUTUBE_FLEXY_OBSERVED_ATTRS
   });
+}
+
+function disconnectBiliFullscreenObserver(): void {
+  biliFullscreenObserver?.disconnect();
+  biliFullscreenObserver = null;
+  observedBiliPlayer = null;
+  lastBiliFullscreenState = false;
 }
 
 function bindBiliFullscreenObserver(scope: DisposableContext): void {
@@ -584,6 +595,9 @@ function applyScriptRect(
     }
     applySplitRect(readingView, split.width, split.site, options.notifySplitResize);
     return;
+  }
+  if (state.settings?.readerSplitLayout !== true) {
+    disconnectBiliFullscreenObserver();
   }
   clearSplitLayout(readingView);
 

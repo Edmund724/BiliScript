@@ -111,4 +111,39 @@ describe("readerSplitLayout 设置开关与实时生效", () => {
     }
     expect(toggle.checked).toBe(true);
   });
+
+  it("点击「恢复默认偏好」将 readerSplitLayout 重置为 false 并立即释放当前页分栏挤压", async () => {
+    const { host, sent } = await mountPanel({ readerSplitLayout: true });
+    state.patchSettings({ readerSplitLayout: true });
+    transitionReaderShell("open");
+    openScriptHost();
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
+
+    const resetBtn = host.querySelector("#biliscriptSettingsResetBtn");
+    if (!resetBtn) {
+      throw new Error("missing #biliscriptSettingsResetBtn");
+    }
+    resetBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+    const confirmBtn = await waitForFast(() => {
+      const node = document.querySelector(".confirm-dialog-confirm");
+      if (!node) {
+        throw new Error("confirm dialog not mounted");
+      }
+      return node;
+    });
+    confirmBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+    await waitForFast(() => {
+      expect(
+        sent.some(
+          (message) =>
+            message.type === "save-settings" && message.settings?.readerSplitLayout === false
+        )
+      ).toBe(true);
+    });
+    await waitForFast(() => {
+      expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
+    });
+  });
 });
