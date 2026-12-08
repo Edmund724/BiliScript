@@ -48,21 +48,21 @@ function expectedOfficialHttpsOriginsFromPresets(): string[] {
 }
 
 describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
-  it("实时同步 core/presets.ts 的官方 HTTPS 预设并与既有 11 域合并为 24 个常驻域", () => {
+  it("实时同步 core/presets.ts 的官方 HTTPS 预设并与既有 13 域合并为 25 个常驻域", () => {
     const derived = deriveFirefoxManifest(chromiumManifest, {
       presets: PRESETS,
       asrPresets: ASR_PROVIDER_PRESETS,
     });
 
     const expectedPresetOrigins = expectedOfficialHttpsOriginsFromPresets();
-    expect(expectedPresetOrigins).toHaveLength(14);
+    expect(expectedPresetOrigins).toHaveLength(15);
     for (const origin of expectedPresetOrigins) {
       expect(derived.host_permissions).toContain(origin);
     }
 
     expect(derived.host_permissions).toContain("https://www.youtube.com/*");
-    expect(derived.host_permissions).toHaveLength(24);
-    expect(new Set(derived.host_permissions).size).toBe(24);
+    expect(derived.host_permissions).toHaveLength(25);
+    expect(new Set(derived.host_permissions).size).toBe(25);
     expect(new Set(derived.host_permissions)).toEqual(
       new Set(
         [...chromiumManifest.host_permissions, ...expectedPresetOrigins].filter(
