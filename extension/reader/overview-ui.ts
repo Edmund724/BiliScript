@@ -32,6 +32,7 @@ import { jumpReadingTarget, syncReadingOverviewActiveChapter } from "./sync.js";
 import { withReader } from "../ui/reader-gate.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { openQuoteShareModal } from "./quote-share-modal.js";
+import { confirmSiliconFlowManualTranscribeIfNeeded } from "./siliconflow-billing-ui.js";
 import type { AnalysisChapter, AnalysisQuote, OverviewAnalysis } from "../ai/analysis.js";
 import {
   NATIVE_VIDEO_ACTIVE_NOTICE,
@@ -427,17 +428,20 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
       title = notice.cause || title;
       copy = notice.remedyText || copy;
     }
+    const isPaidBlocked = noSubtitleReason === "asr-siliconflow-paid-blocked";
     if (
       noSubtitleReason === "youtube-no-subtitles" ||
       noSubtitleReason === "youtube-captions-unavailable" ||
-      noSubtitleReason === "asr-disabled"
+      noSubtitleReason === "asr-disabled" ||
+      isPaidBlocked
     ) {
       manualAsrAction = `
-        <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="manual-asr">使用语音转写</button>`;
+        <button type="button" class="biliscript-reading-mini-btn${isPaidBlocked ? "" : " is-primary"}" data-overview-action="manual-asr">使用语音转写</button>`;
     }
     if (requiresAsrSetup(noSubtitleReason)) {
+      const setupLabel = isPaidBlocked ? "切换免费平台" : "前往设置";
       settingsAction = `
-        <button type="button" class="biliscript-reading-mini-btn${manualAsrAction ? "" : " is-primary"}" data-overview-action="open-transcribe-settings">前往设置</button>`;
+        <button type="button" class="biliscript-reading-mini-btn${!manualAsrAction || isPaidBlocked ? " is-primary" : ""}" data-overview-action="open-transcribe-settings">${setupLabel}</button>`;
     }
   } else if (snapshot.switchedFromNativeVideo) {
     const notice = getAsrFailureNotice(null);
@@ -749,13 +753,18 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
       return;
     }
     if (action === "manual-asr") {
-      void ensureSummarizeChain()
-        .then((chain) =>
-          chain.loadAsrSubtitle({
-            runId: state.clip.fetchRunId,
-            allowTranscribe: true
-          })
-        )
+      void confirmSiliconFlowManualTranscribeIfNeeded()
+        .then((allowed) => {
+          if (!allowed) {
+            return;
+          }
+          return ensureSummarizeChain().then((chain) =>
+            chain.loadAsrSubtitle({
+              runId: state.clip.fetchRunId,
+              allowTranscribe: true
+            })
+          );
+        })
         .catch((error: unknown) => {
           const msg =
             error instanceof Error && error.message

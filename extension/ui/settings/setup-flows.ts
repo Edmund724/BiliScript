@@ -1,4 +1,5 @@
 import { resolveAsrSetupState } from "../../asr/asr-setup.js";
+import { isSiliconFlowXingChenBillingTarget } from "../../asr/siliconflow-billing-guard.js";
 import { requestOptionalPermissionViaBackground } from "../../core/host-permissions.js";
 import type { OverviewSetupErrorClass } from "../../core/overview-setup-error.js";
 import { getSettings } from "../../core/runtime.js";
@@ -284,6 +285,13 @@ async function openReaderAsrSetup(deps: SetupFlowDeps): Promise<void> {
         : "请先开启「无字幕时自动生成字幕」以自动转写视频语音"
     );
     elements.asrAutoFallback.focus();
+    return;
+  }
+  const activeProvider =
+    providers.find((provider) => String(provider?.id || "").trim() === setupState.targetProviderId) ?? null;
+  if (setupState.kind === "provider-config" && isSiliconFlowXingChenBillingTarget(activeProvider)) {
+    setStatus(elements, "请切换或添加免费语音转写平台");
+    elements.addAsrProviderBtn.focus();
     return;
   }
   const banner =

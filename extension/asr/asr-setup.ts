@@ -79,6 +79,8 @@ export function resolveAsrSetupPlan(input: AsrSetupInput): AsrSetupPlan {
 
 export interface AsrProviderListEntry {
   id: string;
+  presetId?: string;
+  baseUrl?: string;
   name?: string;
   model?: string;
   type?: string;

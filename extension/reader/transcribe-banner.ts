@@ -1,5 +1,17 @@
+import { ASR_PROVIDERS_STORAGE } from "../asr/asr-provider-store.js";
+import {
+  resolveActiveAsrRuntimeState,
+  type ActiveAsrRuntimeState,
+  type ResolveActiveAsrRuntimeDeps
+} from "../asr/asr-setup.js";
 import { decideChunks, resolveChunkPlan, type AudioChunkPlanInput } from "../asr/chunker.js";
+import {
+  SILICONFLOW_PRE_BILLING_NOTICE_TEXT,
+  shouldShowSiliconFlowPreBillingNotice
+} from "../asr/siliconflow-billing-guard.js";
 import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
+import type { Settings } from "../core/defaults.js";
+import { getSettings } from "../core/runtime.js";
 import {
   getActiveAsrPreviewSession,
   getRenderableSubtitleItems,
@@ -14,10 +26,11 @@ import {
 import { shouldShowHoursInNote } from "../notes/section-lines.js";
 import { activeById } from "../shared/active-host.js";
 import { formatClock } from "../shared/clock-text.js";
-import { isHtmlElement, requireActiveById } from "../shared/cross-doc.js";
+import { isElementNode, isHtmlElement, requireActiveById, resolveCreationDocument } from "../shared/cross-doc.js";
 import { getSiteCapabilities } from "../shared/site.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { getSubtitleStatusPhase, subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
+import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import {
   getReadingSubtitleItems,
   getReadingSubtitlePlaceholderText,
@@ -32,6 +45,8 @@ import {
   findFirstVisibleChildIndex,
   startReadingSubtitleAppendTask
 } from "./batched-render.js";
+import { beginReaderAsrSetupFlow } from "./setup-resume.js";
+import { persistSiliconFlowPreBillingDismissed } from "./siliconflow-billing-ui.js";
 import { ids } from "./state.js";
 import {
   applySubtitleHighlightsToList,
@@ -51,6 +66,8 @@ import {
 } from "./subtitle-search.js";
 
 export { isReaderTranscribing };
+
+export const READING_ASR_BILLING_WARNING_ID = "biliscript-reading-asr-billing-warning";
 
 export interface TranscribeBannerCopy {
   title: string;
@@ -356,7 +373,8 @@ function canOfferManualAsrTrigger(reason: NoSubtitleReason): boolean {
   return (
     reason === "youtube-no-subtitles" ||
     reason === "youtube-captions-unavailable" ||
-    reason === "asr-disabled"
+    reason === "asr-disabled" ||
+    reason === "asr-siliconflow-paid-blocked"
   );
 }
 
@@ -765,19 +783,23 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
       isEmpty && state.clip.noSubtitleDetail
         ? `<div class="biliscript-reading-empty-detail">${escapeHtml(state.clip.noSubtitleDetail)}</div>`
         : "";
+    const isPaidBlocked = state.clip.noSubtitleReason === "asr-siliconflow-paid-blocked";
     const manualAsrAction =
       isEmpty && canOfferManualAsrTrigger(state.clip.noSubtitleReason)
-        ? `<button type="button" class="biliscript-reading-mini-btn is-primary" data-subtitle-action="manual-asr">使用语音转写</button>`
+        ? `<button type="button" class="biliscript-reading-mini-btn${isPaidBlocked ? "" : " is-primary"}" data-subtitle-action="manual-asr">使用语音转写</button>`
         : "";
+    const setupLabel = isPaidBlocked ? "切换免费平台" : "前往设置";
     const setupAction =
       isEmpty && requiresAsrSetup(state.clip.noSubtitleReason)
-        ? `<button type="button" class="biliscript-reading-mini-btn${manualAsrAction ? "" : " is-primary"}" data-subtitle-action="asr-setup">前往设置</button>`
+        ? `<button type="button" class="biliscript-reading-mini-btn${!manualAsrAction || isPaidBlocked ? " is-primary" : ""}" data-subtitle-action="asr-setup">${setupLabel}</button>`
         : "";
     const retryAction =
       isError || (isEmpty && getAsrFailureNotice(state.clip.noSubtitleReason)?.remedy === "retry-later")
         ? `<button type="button" class="biliscript-reading-mini-btn" data-subtitle-action="retry-fetch">重新抓取</button>`
         : "";
-    const actionsHtml = `${manualAsrAction}${setupAction}${retryAction}`;
+    const actionsHtml = isPaidBlocked
+      ? `${setupAction}${manualAsrAction}${retryAction}`
+      : `${manualAsrAction}${setupAction}${retryAction}`;
     const actionsWrap = actionsHtml
       ? `<div class="biliscript-reading-empty-actions">${actionsHtml}</div>`
       : "";
@@ -825,11 +847,137 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
   }
 }
 
+export interface SyncSiliconFlowPreBillingBannerDeps {
+  resolveRuntime?: (deps?: ResolveActiveAsrRuntimeDeps) => Promise<ActiveAsrRuntimeState>;
+  readSettings?: () => Promise<Partial<Settings>>;
+  now?: () => number;
+  onSwitchFreePlatform?: () => void | Promise<void>;
+  onDismiss?: () => void | Promise<void>;
+}
+
+interface BillingWarningHandlers {
+  onSwitchFreePlatform: () => void | Promise<void>;
+  onDismiss: () => void | Promise<void>;
+}
+
+const billingWarningHandlers = new WeakMap<HTMLElement, BillingWarningHandlers>();
+let billingWarningSyncSeq = 0;
+
+function ensureReadingBillingWarningBanner(): HTMLElement | null {
+  const existing = activeById(READING_ASR_BILLING_WARNING_ID);
+  if (existing) {
+    return existing;
+  }
+  const tabBody = activeById(ids.readingTabBodySubtitle);
+  if (!tabBody) {
+    return null;
+  }
+  const doc = resolveCreationDocument(tabBody);
+  const aside = doc.createElement("aside");
+  aside.id = READING_ASR_BILLING_WARNING_ID;
+  aside.className = "biliscript-asr-billing-warning biliscript-reading-asr-billing-warning";
+  aside.setAttribute("role", "note");
+  aside.hidden = true;
+  const transcribeBanner = activeById(ids.readingTranscribeBanner);
+  if (transcribeBanner && transcribeBanner.parentNode === tabBody) {
+    tabBody.insertBefore(aside, transcribeBanner);
+  } else {
+    tabBody.prepend(aside);
+  }
+  return aside;
+}
+
+function bindReadingBillingWarningEvents(
+  banner: HTMLElement,
+  handlers: BillingWarningHandlers
+): void {
+  const alreadyBound = billingWarningHandlers.has(banner);
+  billingWarningHandlers.set(banner, handlers);
+  if (alreadyBound) {
+    return;
+  }
+  banner.addEventListener("click", (event) => {
+    const actionNode = isElementNode(event.target)
+      ? event.target.closest<HTMLElement>("[data-billing-warning-action]")
+      : null;
+    if (!actionNode) {
+      return;
+    }
+    const action = actionNode.dataset.billingWarningAction;
+    const current = billingWarningHandlers.get(banner);
+    if (!current) {
+      return;
+    }
+    if (action === "switch-free") {
+      event.preventDefault();
+      event.stopPropagation();
+      void Promise.resolve(current.onSwitchFreePlatform()).catch(() => {});
+      return;
+    }
+    if (action === "dismiss") {
+      event.preventDefault();
+      event.stopPropagation();
+      billingWarningSyncSeq += 1;
+      banner.hidden = true;
+      void Promise.resolve(current.onDismiss()).catch(() => {});
+    }
+  });
+}
+
+export async function syncSiliconFlowPreBillingBanner(
+  deps: SyncSiliconFlowPreBillingBannerDeps = {}
+): Promise<boolean> {
+  const banner = ensureReadingBillingWarningBanner();
+  if (!banner) {
+    return false;
+  }
+  if (!getSiteCapabilities(state.clip.site).supportsAsr) {
+    banner.hidden = true;
+    return false;
+  }
+  const seq = ++billingWarningSyncSeq;
+  const readSettings = deps.readSettings ?? (() => getSettings().catch(() => state.settings));
+  const resolveRuntime = deps.resolveRuntime ?? resolveActiveAsrRuntimeState;
+  const now = deps.now ?? Date.now;
+  let settings: Partial<Settings>;
+  let runtime: ActiveAsrRuntimeState;
+  try {
+    settings = await readSettings();
+    runtime = await resolveRuntime({
+      getSettings: async () => settings
+    });
+  } catch {
+    if (seq === billingWarningSyncSeq) {
+      banner.hidden = true;
+    }
+    return false;
+  }
+  if (seq !== billingWarningSyncSeq) {
+    return false;
+  }
+  const visible = shouldShowSiliconFlowPreBillingNotice(runtime.activeProvider, settings, now());
+  if (!visible) {
+    banner.hidden = true;
+    return false;
+  }
+  banner.dataset.billingWarning = "siliconflow-xingchen";
+  banner.innerHTML = `<div class="biliscript-asr-billing-warning-body"><div class="biliscript-asr-billing-warning-text">${escapeHtml(
+    SILICONFLOW_PRE_BILLING_NOTICE_TEXT
+  )}</div><div class="biliscript-asr-billing-warning-actions"><button type="button" class="biliscript-asr-billing-warning-action" data-billing-warning-action="switch-free">切换免费平台</button></div></div><button type="button" class="biliscript-asr-billing-warning-close" data-billing-warning-action="dismiss" aria-label="关闭提醒" title="12/14 前不再提示">×</button>`;
+  bindReadingBillingWarningEvents(banner, {
+    onSwitchFreePlatform: deps.onSwitchFreePlatform ?? (() => beginReaderAsrSetupFlow()),
+    onDismiss: deps.onDismiss ?? persistSiliconFlowPreBillingDismissed
+  });
+  banner.hidden = false;
+  return true;
+}
+
 export function syncTranscribeStatus(): void {
   const transcribing = isReaderTranscribing();
   if (!updateBannerElements(transcribing)) {
     return;
   }
+  void syncSiliconFlowPreBillingBanner();
   const subtitleList = activeById(ids.readingSubtitleList);
   if (!subtitleList) {
     return;
@@ -868,4 +1016,14 @@ export function bindTranscribeStatusBus(): void {
       syncTranscribeStatus();
     }
   });
+  watchStorageKeys(
+    () => {
+      if (state.reader.readingViewOpen) {
+        void syncSiliconFlowPreBillingBanner();
+      }
+    },
+    {
+      sync: [ASR_PROVIDERS_STORAGE, "activeAsrProviderId", "asrSiliconFlowPreBillingDismissed"]
+    }
+  );
 }

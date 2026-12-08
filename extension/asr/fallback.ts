@@ -12,6 +12,7 @@ import type { RunAsrPipelineArgs } from "./pipeline.js";
 import { readAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode } from "./protocol.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "./site-session.js";
+import { shouldBlockSiliconFlowAutoFallback } from "./siliconflow-billing-guard.js";
 import type { BiliContentKind, SiteId } from "../shared/site.js";
 import {
   loadSubtitleFromCache,
@@ -45,7 +46,11 @@ function noSubtitleReasonFromAsrSkipError(error: unknown): NoSubtitleReason {
   if (typeof error !== "object" || error === null || !("reason" in error)) {
     return null;
   }
-  if (error.reason === "asr-disabled" || error.reason === "no-asr-config") {
+  if (
+    error.reason === "asr-disabled" ||
+    error.reason === "no-asr-config" ||
+    error.reason === "asr-siliconflow-paid-blocked"
+  ) {
     return error.reason;
   }
   return null;
@@ -77,10 +82,14 @@ export interface AsrSettings {
   asrAutoFallback?: boolean;
   activeAsrProviderId?: string;
   asrLanguage?: string;
+  asrSiliconFlowPreBillingDismissed?: boolean;
+  asrSiliconFlowPaidConfirmed?: boolean;
 }
 
 export interface AsrProviderMeta {
   id: string;
+  presetId?: string;
+  baseUrl?: string;
   name?: string;
   model?: string;
   type?: string;
@@ -114,6 +123,7 @@ export interface CreateAsrFallbackDeps {
   broadcastSubtitleStatus: (status: string) => void;
   probeYoutubeAudioTrack?: YoutubeAudioTrackProber;
   sleepFor?: (ms: number) => Promise<void>;
+  now?: () => number;
 }
 
 export interface ActiveAsrTranscribe {
@@ -149,7 +159,8 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     runAsrPipeline,
     broadcastSubtitleStatus,
     probeYoutubeAudioTrack,
-    sleepFor = sleep
+    sleepFor = sleep,
+    now = Date.now
   } = deps;
 
   const activeAsrTranscribes = new Map<string, ActiveAsrTranscribe>();
@@ -504,6 +515,12 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       ensureRunActive(runId, state.clip.fetchRunId);
       if (await tryAcceptCachedAsr({ runId, cacheKey, body: cachedBody, sourceLabel })) {
         return "done";
+      }
+
+      if (shouldBlockSiliconFlowAutoFallback(target.runtime.activeProvider, settings, now())) {
+        setNoSubtitleReasonWithDetail("asr-siliconflow-paid-blocked", "");
+        await commitNoSubtitle({ noSubtitleReason: "asr-siliconflow-paid-blocked" });
+        return "skip";
       }
 
       return await runOrJoinAsrTranscribe({

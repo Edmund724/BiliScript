@@ -395,9 +395,15 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
       if (
         Boolean(changes[ASR_PROVIDERS_STORAGE]) ||
         Boolean(changes[SEARCH_PROVIDERS_STORAGE]) ||
-        Boolean(changes[LIVE_PROVIDERS_STORAGE])
+        Boolean(changes[LIVE_PROVIDERS_STORAGE]) ||
+        Boolean(changes.activeAsrProviderId)
       ) {
         void ctx.providerHost?.load();
+      }
+      if (changes.asrSiliconFlowPreBillingDismissed) {
+        ctx.providerHost?.syncAsrBillingNotice({
+          asrSiliconFlowPreBillingDismissed: changes.asrSiliconFlowPreBillingDismissed.newValue === true
+        });
       }
       if (
         AI_MODEL_EXTERNAL_SYNC_KEYS.some((key) => Boolean(changes[key])) ||
@@ -423,6 +429,9 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
         "agentBridgeUrl",
         "shortcuts",
         ASR_PROVIDERS_STORAGE,
+        "activeAsrProviderId",
+        "asrSiliconFlowPreBillingDismissed",
+        "asrSiliconFlowPaidConfirmed",
         SEARCH_PROVIDERS_STORAGE,
         LIVE_PROVIDERS_STORAGE,
         ...AI_MODEL_EXTERNAL_SYNC_KEYS

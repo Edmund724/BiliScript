@@ -9,6 +9,7 @@ import type { Settings } from "../core/defaults.js";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import {
   ASR_PROVIDER_PRESETS,
+  BAILIAN_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   PRESETS,
   SEARCH_PROVIDER_PRESETS,
@@ -19,6 +20,11 @@ import { getSettings } from "../core/runtime.js";
 import { isSmartSearchActive } from "../core/search-mode.js";
 import { state } from "../core/state.js";
 import { resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
+import {
+  SILICONFLOW_PRE_BILLING_NOTICE_TEXT,
+  shouldShowSiliconFlowPreBillingNotice
+} from "../asr/siliconflow-billing-guard.js";
+import { persistSiliconFlowPreBillingDismissed } from "../reader/siliconflow-billing-ui.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import { LIVE_PROVIDER_PRESETS, resolveActiveLiveProviderId } from "../live/live-provider-store.js";
 import { normalizeSearchProviderOrder, providerOrderRank } from "../search/search-order.js";
@@ -127,6 +133,7 @@ export interface ProviderSettingsHostOptions {
   onSummaryChange?: (snapshot: ProviderSummarySnapshot) => void;
   onMutated?: (event: { kind: ProviderEditorKind; action: "save" | "delete"; providerId: string }) => void;
   reportMutationStatus?: boolean;
+  now?: () => number;
 }
 
 export interface ProviderSettingsHost {
@@ -139,6 +146,7 @@ export interface ProviderSettingsHost {
   openLiveTarget(target: LiveSettingsTarget): Promise<void>;
   upsertProvider(kind: ProviderEditorKind, upsert: ProviderRowItem): Promise<MutationResult>;
   deleteProvider(kind: ProviderEditorKind, target: { id: string; baseUrl: string }): Promise<DeleteProviderResult>;
+  syncAsrBillingNotice(settings?: Partial<Settings>): void;
   dispose(): void;
 }
 
@@ -191,6 +199,10 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
 
   const aiNodes = resolveFamilyNodes("ai", ids.aiProvidersList, ids.aiProvidersEmpty, ids.addAiProviderBtn);
   const asrNodes = resolveFamilyNodes("asr", ids.asrProvidersList, ids.asrProvidersEmpty, ids.addAsrProviderBtn);
+  const asrBillingWarningBanner = hasFamily("asr") ? byId<HTMLElement>(ids.asrBillingWarningBanner) : null;
+  const asrBillingWarningText = hasFamily("asr") ? byId<HTMLElement>(ids.asrBillingWarningText) : null;
+  const asrBillingWarningSwitchBtn = hasFamily("asr") ? byId<HTMLButtonElement>(ids.asrBillingWarningSwitchBtn) : null;
+  const asrBillingWarningDismissBtn = hasFamily("asr") ? byId<HTMLButtonElement>(ids.asrBillingWarningDismissBtn) : null;
   const liveNodes = resolveFamilyNodes("live", ids.liveProvidersList, ids.liveProvidersEmpty, ids.addLiveProviderBtn);
   const searchNodes = resolveFamilyNodes(
     "search",
@@ -221,6 +233,8 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   let activeLiveId = "";
   let asrProviders: ProviderRowItem[] = [];
   let activeAsrId = "";
+  let asrPreBillingDismissed = false;
+  const now = options.now ?? Date.now;
   let searchProviders: ProviderRowItem[] = [];
   let activeSearchProviderId = "";
   let searchProviderOrder: string[] = [];
@@ -350,14 +364,21 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     return aiPresets.length ? aiPresets : PRESETS;
   }
 
-  function setStoredActiveId(kind: ActiveRadioFamilyKind, nextId: string): void {
+  function setStoredActiveId(kind: ActiveRadioFamilyKind, nextId: string): boolean {
     const key = activeSettingsKey(kind);
+    const prevId = kind === "live" ? activeLiveId : activeAsrId;
+    const changed = prevId !== nextId;
     if (kind === "live") {
       activeLiveId = nextId;
     } else {
       activeAsrId = nextId;
     }
-    state.patchSettings({ [key]: nextId });
+    state.patchSettings(
+      kind === "asr" && changed
+        ? { [key]: nextId, asrSiliconFlowPaidConfirmed: false }
+        : { [key]: nextId }
+    );
+    return changed;
   }
 
   function activeSettingsKey(kind: ActiveRadioFamilyKind): "activeLiveProviderId" | "activeAsrProviderId" {
@@ -369,10 +390,14 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     nextId: string,
     fallbackError: string
   ): Promise<void> {
-    setStoredActiveId(kind, nextId);
+    const changed = setStoredActiveId(kind, nextId);
+    const settingsPayload =
+      kind === "asr" && changed
+        ? { [activeSettingsKey(kind)]: nextId, asrSiliconFlowPaidConfirmed: false }
+        : { [activeSettingsKey(kind)]: nextId };
     const task = sendRuntimeMessage({
       type: "save-settings",
-      settings: { [activeSettingsKey(kind)]: nextId }
+      settings: settingsPayload
     })
       .then((response) => {
         if (!disposed && !response?.ok) {
@@ -424,6 +449,24 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     emitSummarySnapshot();
   }
 
+  function syncAsrBillingNotice(settings?: Partial<Settings>): void {
+    if (settings && typeof settings.asrSiliconFlowPreBillingDismissed === "boolean") {
+      asrPreBillingDismissed = settings.asrSiliconFlowPreBillingDismissed;
+    }
+    if (disposed || !asrBillingWarningBanner) return;
+    const activeProvider =
+      asrProviders.find((provider) => String(provider?.id || "").trim() === activeAsrId) ?? null;
+    const visible = shouldShowSiliconFlowPreBillingNotice(
+      activeProvider,
+      { asrSiliconFlowPreBillingDismissed: asrPreBillingDismissed },
+      now()
+    );
+    if (asrBillingWarningText && visible) {
+      asrBillingWarningText.textContent = SILICONFLOW_PRE_BILLING_NOTICE_TEXT;
+    }
+    asrBillingWarningBanner.hidden = !visible;
+  }
+
   function renderAsrProviders(providers: ProviderRowItem[], rawActiveId?: string): void {
     if (disposed || !asrNodes) return;
     asrProviders = providers;
@@ -441,10 +484,12 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
         activeId: nextActiveId
       }
     );
-    activeAsrId = nextActiveId;
     if (nextActiveId !== prevActiveId) {
       void persistActiveRadioId("asr", nextActiveId, "保存默认平台失败");
+    } else {
+      activeAsrId = nextActiveId;
     }
+    syncAsrBillingNotice();
     emitSummarySnapshot();
   }
 
@@ -1043,6 +1088,9 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       if (kind === "live" && (!meta.pending || meta.rolledBack)) {
         void refreshConsumerCredentialForKind("live");
       }
+      if (kind === "asr") {
+        syncAsrBillingNotice();
+      }
       emitSummarySnapshot();
     });
     nodes.addButton.addEventListener("click", () => void openEditor({ kind, providerId: "" }));
@@ -1053,6 +1101,16 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   }
   if (asrNodes) {
     bindActiveRadioFamily("asr", asrNodes);
+    asrBillingWarningSwitchBtn?.addEventListener("click", () => {
+      void openEditor({ kind: "asr", providerId: "", presetId: BAILIAN_ASR_PRESET_ID });
+    });
+    asrBillingWarningDismissBtn?.addEventListener("click", () => {
+      asrPreBillingDismissed = true;
+      syncAsrBillingNotice();
+      void persistSiliconFlowPreBillingDismissed().catch((error) => {
+        reportStatus(readErrorMessage(error, "保存提醒关闭状态失败"), true);
+      });
+    });
   }
   if (aiNodes) {
     familyRows.ai.controller.setErrorHandler((msg) => reportStatus(msg, true));
@@ -1135,6 +1193,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
         if (disposed || sessionGeneration !== generation) return;
       }
       if (hasFamily("asr")) {
+        asrPreBillingDismissed = settings.asrSiliconFlowPreBillingDismissed === true;
         activeAsrId = typeof settings.activeAsrProviderId === "string" ? settings.activeAsrProviderId.trim() : "";
         renderAsrProviders(nextAsr, activeAsrId);
         await refreshConsumerCredentialForKind("asr");
@@ -1181,6 +1240,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     openLiveTarget,
     upsertProvider,
     deleteProvider,
+    syncAsrBillingNotice,
     dispose
   };
 }

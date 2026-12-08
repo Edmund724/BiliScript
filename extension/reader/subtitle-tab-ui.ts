@@ -70,8 +70,13 @@ import {
   type SecondaryEnsureOutcome
 } from "./secondary-subtitle.js";
 import { beginReaderAsrSetupFlow } from "./setup-resume.js";
+import { confirmSiliconFlowManualTranscribeIfNeeded } from "./siliconflow-billing-ui.js";
 import { playTrackSwitchAnimation } from "./track-switch-animation.js";
-import { TRANSCRIBE_BANNER_COPY, isReaderTranscribing } from "./transcribe-banner.js";
+import {
+  READING_ASR_BILLING_WARNING_ID,
+  TRANSCRIBE_BANNER_COPY,
+  isReaderTranscribing
+} from "./transcribe-banner.js";
 import { subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
 import { removeSubtitleItemHighlight } from "./subtitle-highlights-ui.js";
 import { showSubtitleNotice } from "./subtitle-notice.js";
@@ -133,6 +138,8 @@ export function buildSubtitleTabBodyHtml(): string {
             </div>
 
             <p id="${ids.readingSubtitleNotice}" class="biliscript-reading-subtitle-notice" role="alert" hidden></p>
+
+            <aside id="${READING_ASR_BILLING_WARNING_ID}" class="biliscript-asr-billing-warning biliscript-reading-asr-billing-warning" role="note" hidden></aside>
 
             <aside id="${ids.readingTranscribeBanner}" class="biliscript-reading-asr-banner" role="status" aria-live="polite" hidden>
               <div id="${ids.readingTranscribeBannerTitle}" class="biliscript-reading-asr-title">${TRANSCRIBE_BANNER_COPY["asr-transcribing"].title}</div>
@@ -376,6 +383,10 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
       try {
         const chain = await ensureSummarizeChain();
         if (target.origin === "asr") {
+          const allowed = await confirmSiliconFlowManualTranscribeIfNeeded();
+          if (!allowed) {
+            return;
+          }
           await chain.loadAsrSubtitle({
             runId: expectedRunId,
             sourceLabel: target.lang,
@@ -1195,13 +1206,18 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
         }
         manualAsrInFlight = true;
         const expectedRunId = state.clip.fetchRunId;
-        void ensureSummarizeChain()
-          .then((chain) =>
-            chain.loadAsrSubtitle({
-              runId: expectedRunId,
-              allowTranscribe: true
-            })
-          )
+        void confirmSiliconFlowManualTranscribeIfNeeded()
+          .then((allowed) => {
+            if (!allowed) {
+              return;
+            }
+            return ensureSummarizeChain().then((chain) =>
+              chain.loadAsrSubtitle({
+                runId: expectedRunId,
+                allowTranscribe: true
+              })
+            );
+          })
           .catch((error) => {
             const msg = getErrorMessage(error);
             if (msg.includes("未配置语音转写服务")) {

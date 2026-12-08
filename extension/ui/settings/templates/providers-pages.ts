@@ -76,6 +76,16 @@ export function buildProvidersPagesHtml(): string {
         aria-labelledby="${ids.voiceSearchLiveTabAsr}"
         data-service-panel="asr"
       >
+        <aside id="${ids.asrBillingWarningBanner}" class="biliscript-asr-billing-warning biliscript-settings-asr-billing-warning" role="note" data-billing-warning="siliconflow-xingchen" hidden>
+          <div class="biliscript-asr-billing-warning-body">
+            <div id="${ids.asrBillingWarningText}" class="biliscript-asr-billing-warning-text"></div>
+            <div class="biliscript-asr-billing-warning-actions">
+              <button id="${ids.asrBillingWarningSwitchBtn}" type="button" class="biliscript-asr-billing-warning-action">切换免费平台</button>
+            </div>
+          </div>
+          <button id="${ids.asrBillingWarningDismissBtn}" type="button" class="biliscript-asr-billing-warning-close" aria-label="关闭提醒" title="12/14 前不再提示">×</button>
+        </aside>
+
         <section class="biliscript-set-group" data-settings-section="asr">
           <div class="biliscript-set-header-row">
             <div class="biliscript-set-h">语音转写平台</div>

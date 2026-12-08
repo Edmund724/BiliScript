@@ -65,7 +65,7 @@ export interface CreateProviderRowConfig {
   resolvePreset: (presets: readonly ProviderRowPreset[], presetId: string) => ProviderRowPreset | null;
   displayName: (item: ProviderRowItem, preset: ProviderRowPreset | null) => string;
   displayModel: (item: ProviderRowItem, preset: ProviderRowPreset | null) => string;
-  resolveBadge?: (preset: ProviderRowPreset | null, hasSavedKey: boolean) => string;
+  resolveBadge?: (preset: ProviderRowPreset | null, hasSavedKey: boolean, item?: ProviderRowItem) => string;
   dragHandleClass?: string;
   virtualRow?: ProviderRowVirtualRow;
   buildTailFields?: (ctx: { id: string; isActive: boolean }) => string;
@@ -98,6 +98,7 @@ export interface ActiveRadioTailConfig {
   classPrefix: string;
   title: string;
   settingsKey: string;
+  buildSaveSettings?: (providerId: string, prevActiveId: string) => Record<string, unknown>;
 }
 
 export interface ActiveRadioTail {
@@ -110,7 +111,12 @@ export interface ActiveRadioTail {
   setActiveChangeHandler: (handler: ActiveRadioChangeHandler) => void;
 }
 
-export function buildActiveRadioTail({ classPrefix, title, settingsKey }: ActiveRadioTailConfig): ActiveRadioTail {
+export function buildActiveRadioTail({
+  classPrefix,
+  title,
+  settingsKey,
+  buildSaveSettings
+}: ActiveRadioTailConfig): ActiveRadioTail {
   const radioClass = `${classPrefix}-provider-active-radio`;
   const rowClass = `${classPrefix}-provider-row`;
   let onError: ProviderRowErrorHandler = () => {};
@@ -136,7 +142,10 @@ export function buildActiveRadioTail({ classPrefix, title, settingsKey }: Active
       requestSeqByList.set(listNode, reqId);
       onActiveChange(providerId, { pending: true, rolledBack: false });
       try {
-        const resp = await sendRuntimeMessage({ type: "save-settings", settings: { [settingsKey]: providerId } });
+        const savePayload = buildSaveSettings
+          ? buildSaveSettings(providerId, prevActiveId)
+          : { [settingsKey]: providerId };
+        const resp = await sendRuntimeMessage({ type: "save-settings", settings: savePayload });
         if (requestSeqByList.get(listNode) !== reqId) return;
         if (!resp?.ok) {
           const respError =
@@ -282,7 +291,7 @@ export function createProviderRow({
           : keyState === "keyless"
             ? "免 Key 可用"
             : "未保存 API Key";
-      const badge = String(resolveBadge?.(preset, hasSavedKey) || "");
+      const badge = String(resolveBadge?.(preset, hasSavedKey, item) || "");
       const dragHandle = dragHandleClass
         ? `<button type="button" class="${dragHandleClass}" title="拖拽或按上下方向键调整搜索顺序" aria-label="调整 ${escapeHtml(nameText)} 搜索顺序">${renderUiIcon("gripVertical")}</button>`
         : "";

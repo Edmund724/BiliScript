@@ -4,9 +4,37 @@ import type { SaveSettingsResponse } from "../shared/messaging-protocol.js";
 
 export interface SaveSettingsHandlerDeps {
   saveSettingsWithInvalidate: (payload: unknown) => Promise<unknown>;
-  getSettingsSnapshot: () => Promise<{ webSearchEnabled?: boolean }>;
+  getSettingsSnapshot: () => Promise<{
+    webSearchEnabled?: boolean;
+    activeAsrProviderId?: string;
+    asrSiliconFlowPaidConfirmed?: boolean;
+  }>;
   onSearchOptOut?: () => Promise<void>;
   onSettingsSaved?: () => Promise<void>;
+}
+
+function applyAsrProviderSwitchReset(
+  payload: unknown,
+  prevActiveAsrProviderId: unknown
+): unknown {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return payload;
+  }
+  if (
+    !("activeAsrProviderId" in payload) ||
+    Object.hasOwn(payload, "asrSiliconFlowPaidConfirmed")
+  ) {
+    return payload;
+  }
+  const prevId = typeof prevActiveAsrProviderId === "string" ? prevActiveAsrProviderId.trim() : "";
+  const nextId = typeof payload.activeAsrProviderId === "string" ? payload.activeAsrProviderId.trim() : "";
+  if (prevId === nextId) {
+    return payload;
+  }
+  return {
+    ...payload,
+    asrSiliconFlowPaidConfirmed: false
+  };
 }
 
 export function createSaveSettingsHandler({
@@ -26,15 +54,17 @@ export function createSaveSettingsHandler({
   ): void {
     withOkResponse(
       (async () => {
-        const payload =
+        const rawPayload =
           message && typeof message === "object" && "settings" in message && message.settings
             ? message.settings
             : {};
-        const searchOptOut = isSearchOptOut(
-          (await getSettingsSnapshot()).webSearchEnabled === true,
-          payload
+        const prevSnapshot = await getSettingsSnapshot();
+        const searchOptOut = isSearchOptOut(prevSnapshot.webSearchEnabled === true, rawPayload);
+        const effectivePayload = applyAsrProviderSwitchReset(
+          rawPayload,
+          prevSnapshot.activeAsrProviderId
         );
-        await saveSettingsWithInvalidate(payload);
+        await saveSettingsWithInvalidate(effectivePayload);
         if (searchOptOut && onSearchOptOut) {
           await onSearchOptOut();
         }

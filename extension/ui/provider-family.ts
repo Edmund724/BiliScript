@@ -1,11 +1,16 @@
 import {
   DEEPSEEK_ASR_BASE_URL,
-  DEFAULT_SEARCH_PROVIDER_PRESET
+  DEFAULT_SEARCH_PROVIDER_PRESET,
+  SILICONFLOW_ASR_PRESET_ID
 } from "../core/presets.js";
 import { SMART_SEARCH_ACTIVE_ID } from "../core/search-mode.js";
 import { validateAiProviders } from "../core/validators.js";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
 import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
+import {
+  SILICONFLOW_PAID_BADGE_LABEL,
+  isSiliconFlowAsrProvider
+} from "../asr/siliconflow-billing-guard.js";
 import { resolveMossLivePermissionOrigins } from "../live/moss-live-protocol.js";
 import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
 import type { ProviderEditorKind } from "./provider-editor.js";
@@ -39,7 +44,7 @@ export interface FamilyEditorDeclaration {
   defaultPresetId: (presets: readonly ProviderRowPreset[]) => string;
   apiKeyPlaceholder: (preset: ProviderRowPreset | null, hasSavedKey: boolean) => string;
   isKeyRequired: (preset: ProviderRowPreset | null) => boolean;
-  accessBadge: (preset: ProviderRowPreset | null, hasSavedKey: boolean) => string;
+  accessBadge: (preset: ProviderRowPreset | null, hasSavedKey: boolean, item?: ProviderRowItem) => string;
   modelSource: "catalog" | "input" | "none";
   usesProtocol: boolean;
   supportsPlatformTest: boolean;
@@ -126,14 +131,22 @@ const ASR_FAMILY: FamilyRowDeclaration = {
   activeRadio: {
     classPrefix: "asr",
     title: "选用该平台自动生成字幕",
-    settingsKey: "activeAsrProviderId"
+    settingsKey: "activeAsrProviderId",
+    buildSaveSettings: (providerId, prevActiveId) =>
+      providerId !== prevActiveId
+        ? { activeAsrProviderId: providerId, asrSiliconFlowPaidConfirmed: false }
+        : { activeAsrProviderId: providerId }
   },
   editor: {
     title: "语音转写平台",
     defaultPresetId: (presets) => presets.find((p) => p.id === "siliconflow-sensevoice")?.id || "siliconflow-sensevoice",
     apiKeyPlaceholder: (_preset, hasSavedKey) => (hasSavedKey ? "已保存" : "API Key"),
     isKeyRequired: presetKeyRequired,
-    accessBadge: () => "",
+    accessBadge: (preset, _hasSavedKey, item) =>
+      preset?.id === SILICONFLOW_ASR_PRESET_ID ||
+      isSiliconFlowAsrProvider(item ?? (preset ? { presetId: preset.id, baseUrl: preset.baseUrl } : null))
+        ? SILICONFLOW_PAID_BADGE_LABEL
+        : "",
     modelSource: "input",
     usesProtocol: false,
     supportsPlatformTest: true,

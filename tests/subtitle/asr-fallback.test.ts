@@ -73,6 +73,7 @@ function buildDeps(overrides: Partial<Deps> = {}): Deps {
     broadcastSubtitleStatus: vi.fn<DepsFns["broadcastSubtitleStatus"]>(),
     probeYoutubeAudioTrack: vi.fn<DepsFns["probeYoutubeAudioTrack"]>(async () => null),
     sleepFor: vi.fn<DepsFns["sleepFor"]>(async () => {}),
+    now: vi.fn<DepsFns["now"]>(() => Date.now()),
     ...overrides
   };
 }
