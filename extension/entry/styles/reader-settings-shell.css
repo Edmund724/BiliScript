@@ -171,6 +171,7 @@
   :scope {
     position: relative;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--biliscript-space-2xl);
     padding-bottom: var(--biliscript-space-2xl);
   }
@@ -210,6 +211,7 @@
 
   .biliscript-settings-view {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--biliscript-space-2xl);
   }
 
@@ -300,6 +302,7 @@
 
   .biliscript-settings-segment-panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--biliscript-space-2xl);
   }
 
@@ -345,6 +348,7 @@
 
   .biliscript-set-group {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--biliscript-space-sm);
     scroll-margin-top: 56px;
   }
@@ -364,6 +368,7 @@
   .biliscript-set-card {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));

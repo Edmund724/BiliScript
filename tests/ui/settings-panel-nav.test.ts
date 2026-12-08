@@ -498,10 +498,10 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(document.activeElement).toBe(noteExportHeading);
   });
 
-  it("概览快捷键说明同步指向「快捷键、数据与外部连接 → 快捷键」", async () => {
+  it("视频概览区块不展示常驻快捷键解释段落", async () => {
     const host = await mountPanel();
-    const hint = host.querySelector<HTMLElement>("#overviewShortcutHint")!;
-    expect(hint.textContent).toContain("「快捷键、数据与外部连接 → 快捷键」");
+    expect(host.querySelector('[data-settings-section="overview"] .biliscript-set-hint')).toBeNull();
+    expect(host.querySelector("#overviewShortcutHint")).toBeNull();
   });
 });
 

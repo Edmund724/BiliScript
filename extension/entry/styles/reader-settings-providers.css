@@ -527,7 +527,8 @@
   }
 
   .provider-editor-model-remove {
-    width: 24px;
+    width: 32px;
+    min-width: 32px;
     min-height: 32px;
     flex: 0 0 auto;
     padding: 0;
@@ -540,7 +541,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: transform 100ms ease-out, color 0.15s, background 0.15s;
+    transition: transform 100ms ease-out, color 150ms ease-out, background 150ms ease-out;
   }
 
   .provider-editor-model-remove:hover:not(:disabled) {

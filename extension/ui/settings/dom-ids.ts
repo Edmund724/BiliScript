@@ -37,7 +37,6 @@ export const SETTINGS_PANEL_DOM_IDS = {
   openShortcutsBtn: "openShortcutsBtn",
   shortcutsSettingsSummary: "shortcutsSettingsSummary",
   shortcutsResetAllBtn: "shortcutsResetAllBtn",
-  overviewShortcutHint: "overviewShortcutHint",
   openAgentSettingsBtn: "openAgentSettingsBtn",
   agentSettingsSummary: "agentSettingsSummary",
   openOnboardingBtn: "openOnboardingBtn",

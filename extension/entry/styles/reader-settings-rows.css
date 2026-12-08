@@ -61,10 +61,14 @@
   transform: scale(var(--biliscript-reader-press-scale, 0.97));
 }
 
-#biliscript-reading-view .provider-editor-host .ai-provider-model-option:hover,
+#biliscript-reading-view .provider-editor-host .ai-provider-model-option:hover {
+  background: var(--biliscript-reader-surface-2);
+}
+
 #biliscript-reading-view .provider-editor-host .ai-provider-model-option:focus-visible {
   background: var(--biliscript-reader-surface-2);
-  outline: none;
+  outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+  outline-offset: -2px;
 }
 
 #biliscript-reading-view .provider-editor-host .ai-provider-model-option[data-selected="true"] {
@@ -167,6 +171,7 @@
 
   .provider-editor-host .ai-provider-model-search-input:focus {
     border-color: var(--biliscript-reader-accent);
+    box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
   }
 
   .provider-editor-host .ai-provider-model-empty {
@@ -212,11 +217,14 @@
 
   .provider-editor-host .ai-provider-model-toggle {
     position: absolute;
-    right: 2px;
-    top: 50%;
-    transform: translateY(-50%);
-    height: 24px;
-    width: 24px;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    margin-block: auto;
+    height: 32px;
+    width: 32px;
+    min-height: 32px;
+    min-width: 32px;
     padding: 0;
     border: 0;
     border-radius: var(--biliscript-radius-panel);
@@ -227,19 +235,33 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: transform 100ms ease-out;
+    transition: transform 100ms ease-out, color 150ms ease-out;
+  }
+
+  .provider-editor-host .ai-provider-model-toggle::before {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: transparent;
+    transition: background 150ms ease-out;
   }
 
   .provider-editor-host .ai-provider-model-toggle:active:not(:disabled) {
-    transform: translateY(-50%) scale(var(--biliscript-reader-press-scale, 0.97));
+    transform: scale(var(--biliscript-reader-press-scale, 0.97));
   }
 
   .provider-editor-host .ai-provider-model-toggle:hover:not(:disabled) {
-    background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-text);
   }
 
+  .provider-editor-host .ai-provider-model-toggle:hover:not(:disabled)::before {
+    background: var(--biliscript-reader-surface-2);
+  }
+
   .provider-editor-host .ai-provider-model-toggle svg {
+    position: relative;
     width: var(--select-arrow-size, 14px);
     height: var(--select-arrow-size, 14px);
     stroke: currentColor;
@@ -300,17 +322,21 @@
     position: absolute;
     top: var(--biliscript-space-md);
     right: var(--biliscript-space-md);
-    display: grid;
-    place-items: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 32px;
     height: 32px;
+    min-width: 32px;
+    min-height: 32px;
     padding: 0;
     border: 0;
-    border-radius: var(--biliscript-radius-circle);
+    border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
+    transition: transform 100ms ease-out, background 150ms ease-out, color 150ms ease-out;
   }
 
   .agent-bridge-install-close:hover {
@@ -319,8 +345,9 @@
   }
 
   .agent-bridge-install-close svg {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
+    display: block;
   }
 
   .agent-bridge-install-desc {
@@ -519,7 +546,11 @@
     color: var(--biliscript-reader-text);
   }
 
-  .provider-editor-host .ai-provider-model-toggle:focus-visible,
+  .provider-editor-host .ai-provider-model-toggle:focus-visible {
+    outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+    outline-offset: -2px;
+  }
+
   .agent-bridge-install-close:focus-visible,
   .agent-bridge-install-tab:focus-visible,
   .agent-bridge-install-cmd:focus-visible,
@@ -664,6 +695,7 @@
   .asr-providers-list {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     gap: 0;
   }
 
@@ -680,6 +712,7 @@
   .live-provider-row {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     gap: 2px;
     width: 100%;
     padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
@@ -702,6 +735,13 @@
     align-items: center;
     gap: var(--biliscript-space-sm);
     min-width: 0;
+  }
+
+  @container (max-width: 460px) {
+    .provider-row-line {
+      gap: var(--biliscript-space-xs);
+      flex-wrap: wrap;
+    }
   }
 
   .provider-row-dot {
@@ -756,8 +796,10 @@
   }
 
   .provider-row-remove {
-    width: 24px;
+    width: 32px;
     height: 32px;
+    min-width: 32px;
+    min-height: 32px;
     flex: 0 0 auto;
     padding: 0;
     border: 0;
@@ -769,7 +811,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: transform 100ms ease-out, color 0.15s, background 0.15s;
+    transition: transform 100ms ease-out, color 150ms ease-out, background 150ms ease-out;
   }
 
   .provider-row-remove:hover {
@@ -857,8 +899,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
+    width: 32px;
     height: 32px;
+    min-width: 32px;
+    min-height: 32px;
     padding: 0;
     border: 0;
     border-radius: var(--biliscript-radius-xs);
@@ -877,8 +921,8 @@
 
   .provider-row-drag-handle:focus-visible {
     color: var(--biliscript-reader-text);
-    outline: 2px solid var(--biliscript-reader-accent);
-    outline-offset: 1px;
+    outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+    outline-offset: 2px;
   }
 
   .provider-row-drag-handle svg {
@@ -907,14 +951,16 @@
   }
 
   .biliscript-slider-reset-btn {
-    background: none;
+    position: relative;
+    background: transparent;
     border: none;
     padding: 0;
-    margin: 0;
-    width: 20px;
-    height: 20px;
-    min-width: 20px;
-    flex: 0 0 20px;
+    margin: -4px;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    flex: 0 0 32px;
     box-sizing: border-box;
     border-radius: var(--btn-radius, var(--biliscript-radius-pill));
     cursor: pointer;
@@ -923,19 +969,35 @@
     justify-content: center;
     color: var(--biliscript-reader-muted);
     opacity: 1;
-    transition: transform 100ms ease-out, opacity 0.15s ease-out, background 0.15s ease-out, color 0.15s ease-out;
+    transition: transform 100ms ease-out, opacity 150ms ease-out, color 150ms ease-out;
+  }
+
+  .biliscript-slider-reset-btn::before {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border-radius: inherit;
+    corner-shape: inherit;
+    background: transparent;
+    transition: background 150ms ease-out;
   }
 
   .biliscript-slider-reset-btn:hover:not(:disabled) {
-    background: var(--biliscript-reader-fill-hover);
     color: var(--biliscript-reader-text);
   }
 
-  .biliscript-slider-reset-btn:focus-visible {
+  .biliscript-slider-reset-btn:hover:not(:disabled)::before {
     background: var(--biliscript-reader-fill-hover);
+  }
+
+  .biliscript-slider-reset-btn:focus-visible {
     color: var(--biliscript-reader-text);
     outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
-    outline-offset: 2px;
+    outline-offset: -2px;
+  }
+
+  .biliscript-slider-reset-btn:focus-visible::before {
+    background: var(--biliscript-reader-fill-hover);
   }
 
   .biliscript-slider-reset-btn:disabled {
@@ -944,6 +1006,7 @@
   }
 
   .biliscript-slider-reset-btn svg {
+    position: relative;
     width: 14px;
     height: 14px;
   }

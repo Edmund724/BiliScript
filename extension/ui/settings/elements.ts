@@ -91,7 +91,6 @@ export function collectElements(host: HTMLElement) {
     openShortcutsBtn: byIdIn<HTMLButtonElement>(dom.openShortcutsBtn),
     shortcutsSettingsSummary: byIdIn<HTMLElement>(dom.shortcutsSettingsSummary),
     shortcutsResetAllBtn: byIdIn<HTMLButtonElement>(dom.shortcutsResetAllBtn),
-    overviewShortcutHint: byIdIn<HTMLElement>(dom.overviewShortcutHint),
     openAgentSettingsBtn: byIdIn<HTMLButtonElement>(dom.openAgentSettingsBtn),
     agentSettingsSummary: byIdIn<HTMLElement>(dom.agentSettingsSummary),
     openOnboardingBtn: byIdIn<HTMLButtonElement>(dom.openOnboardingBtn),

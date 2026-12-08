@@ -70,11 +70,10 @@ describe("设置页快捷键子页与录制交互", () => {
     const summary = host.querySelector<HTMLElement>("#shortcutsSettingsSummary")!;
     const status = host.querySelector<HTMLElement>("#biliscriptSettingsStatus")!;
     const resetAllBtn = host.querySelector<HTMLButtonElement>("#shortcutsResetAllBtn")!;
-    const overviewHint = host.querySelector<HTMLElement>("#overviewShortcutHint")!;
 
     expect(summary.textContent?.trim()).toBe("");
     expect(resetAllBtn.hidden).toBe(true);
-    expect(overviewHint.textContent).toContain("Alt+G");
+    expect(host.querySelector("#overviewShortcutHint")).toBeNull();
 
     await openShortcutsSettings();
     const subpage = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageShortcuts")!;
@@ -130,7 +129,6 @@ describe("设置页快捷键子页与录制交互", () => {
         openSettings: "Alt+Shift+S"
       }
     });
-    expect(overviewHint.hidden).toBe(true);
     expect(summary.textContent?.trim()).toBe("已自定义 2 项");
 
     const openSettingsClearBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-clear="openSettings"]')!;
@@ -144,7 +142,6 @@ describe("设置页快捷键子页与录制交互", () => {
     overviewResetBtn.click();
     await vi.waitFor(() => expect(savedPayloads).toHaveLength(4));
     expect(savedPayloads[3]).toEqual({ shortcuts: {} });
-    expect(overviewHint.hidden).toBe(false);
     expect(resetAllBtn.hidden).toBe(true);
     expect(summary.textContent?.trim()).toBe("");
   });

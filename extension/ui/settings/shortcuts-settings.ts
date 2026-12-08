@@ -213,16 +213,6 @@ export function bindShortcutsSettings(
     if (resetBtn) resetButtons.set(id, resetBtn);
   }
 
-  function syncOverviewHint(): void {
-    const combo = bindings.generateOverview;
-    if (!combo) {
-      elements.overviewShortcutHint.hidden = true;
-      return;
-    }
-    elements.overviewShortcutHint.hidden = false;
-    elements.overviewShortcutHint.textContent = `快捷键 ${formatShortcutLabel(combo)} 可随时展开并生成当前视频概览，可在「快捷键、数据与外部连接 → 快捷键」中修改。`;
-  }
-
   function renderAllRows(): void {
     for (const id of SHORTCUT_ACTION_IDS) {
       const combo = bindings[id];
@@ -240,7 +230,6 @@ export function bindShortcutsSettings(
       }
     }
     elements.shortcutsResetAllBtn.hidden = countCustomizedShortcuts(bindings) === 0;
-    syncOverviewHint();
   }
 
   function detachRecordingListeners(): void {
