@@ -244,7 +244,9 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
 
     expect(pendingPermission, "权限代申请必须同步触发").toBeTruthy();
     expect(sent.find((message) => message.type === "request-provider-origins")?.baseUrls).toEqual([
-      "https://asr.example.com/v1"
+      "https://asr.example.com/v1",
+      "https://*.oss-cn-beijing.aliyuncs.com/*",
+      "https://*.oss-cn-wulanchabu.aliyuncs.com/*"
     ]);
     expect(testAsrConnection).not.toHaveBeenCalled();
 

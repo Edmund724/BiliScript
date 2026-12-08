@@ -46,11 +46,13 @@ export const OPENROUTER_API_KEY_URL = "https://openrouter.ai/keys" as const;
 export const BAILIAN_ASR_CONCURRENCY = 3 as const;
 export const GROQ_ASR_CONCURRENCY = 2 as const;
 export const TENCENT_ASR_CONCURRENCY = 2 as const;
+export const OPENROUTER_ASR_CONCURRENCY = 2 as const;
 
 export const ASR_PRESET_CONCURRENCY: Readonly<Record<string, number>> = {
   [BAILIAN_ASR_PRESET_ID]: BAILIAN_ASR_CONCURRENCY,
   [GROQ_ASR_PRESET_ID]: GROQ_ASR_CONCURRENCY,
-  [TENCENT_ASR_PRESET_ID]: TENCENT_ASR_CONCURRENCY
+  [TENCENT_ASR_PRESET_ID]: TENCENT_ASR_CONCURRENCY,
+  [OPENROUTER_ASR_PRESET_ID]: OPENROUTER_ASR_CONCURRENCY
 };
 
 export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
@@ -101,7 +103,7 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     model: "fish-audio/transcribe-2-pro:free",
     supportsTimestamps: true,
     requiresKey: true,
-    concurrency: 2,
+    concurrency: OPENROUTER_ASR_CONCURRENCY,
     credentialMode: "api-key",
     note: "内置 fish-audio/transcribe-2-pro:free 免费语音转写模型，需国外网络环境，免费层级受平台限流约束。"
   },

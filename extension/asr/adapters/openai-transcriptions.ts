@@ -1,6 +1,5 @@
-import { OPENROUTER_ASR_PRESET_ID } from "../../core/presets.js";
 import { bytesToBase64 } from "../../shared/bytes.js";
-import { isGroqAsrProvider } from "../asr-provider-normalize.js";
+import { isGroqAsrProvider, isOpenRouterAsrProvider } from "../asr-provider-normalize.js";
 import type { AsrProvider } from "../asr-provider-store.js";
 import { classifyAsrFailure } from "../failure-kind.js";
 import type { AsrFailureKind } from "../failure-kind.js";
@@ -14,6 +13,7 @@ import type {
 import { logWarn } from "../../shared/logging.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 
+export { isOpenRouterAsrProvider };
 export type { TranscriptSegment, TranscriptWord, TranscriptionResult } from "../protocol.js";
 
 export interface TranscribeArgs {
@@ -53,27 +53,6 @@ const URL_PARSE_ERROR_MARKERS = [
   "invalid url",
   "failed to parse url"
 ];
-
-function readProviderHostname(baseUrl: unknown): string {
-  if (typeof baseUrl !== "string") return "";
-  const trimmed = baseUrl.trim();
-  if (!trimmed) return "";
-  try {
-    return new URL(trimmed).hostname.toLowerCase();
-  } catch {
-    return "";
-  }
-}
-
-export function isOpenRouterAsrProvider(
-  provider: { presetId?: unknown; baseUrl?: unknown } | null | undefined
-): boolean {
-  if (provider?.presetId === OPENROUTER_ASR_PRESET_ID) {
-    return true;
-  }
-  const hostname = readProviderHostname(provider?.baseUrl);
-  return hostname === "openrouter.ai" || hostname.endsWith(".openrouter.ai");
-}
 
 function makeTranscriptionError(
   message: string,

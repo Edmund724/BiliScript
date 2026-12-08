@@ -4,6 +4,7 @@ import {
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
+  OPENROUTER_ASR_PRESET_ID,
   TENCENT_ASR_PRESET_ID,
   normalizeBaseUrl
 } from "../core/presets.js";
@@ -77,6 +78,14 @@ export function isTencentAsrProvider(
   );
 }
 
+export function isOpenRouterAsrProvider(
+  provider: { type?: unknown; presetId?: unknown; baseUrl?: unknown } | null | undefined
+): boolean {
+  if (provider?.presetId === OPENROUTER_ASR_PRESET_ID) return true;
+  const host = readProviderHostname(provider?.baseUrl);
+  return host === "openrouter.ai" || host.endsWith(".openrouter.ai");
+}
+
 export interface AsrProvider {
   id: string;
   presetId: string;
@@ -103,6 +112,9 @@ export function resolveAsrConcurrency(
   if (isBailianAsrProvider(provider)) return presetConcurrencyById(BAILIAN_ASR_PRESET_ID) ?? ASR_CONCURRENCY;
   if (isTencentAsrProvider(provider)) return presetConcurrencyById(TENCENT_ASR_PRESET_ID) ?? ASR_CONCURRENCY;
   if (isGroqAsrProvider(provider)) return presetConcurrencyById(GROQ_ASR_PRESET_ID) ?? ASR_CONCURRENCY;
+  if (isOpenRouterAsrProvider(provider)) {
+    return presetConcurrencyById(OPENROUTER_ASR_PRESET_ID) ?? ASR_CONCURRENCY;
+  }
   return ASR_CONCURRENCY;
 }
 

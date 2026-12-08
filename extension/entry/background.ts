@@ -695,7 +695,9 @@ chrome.runtime.onInstalled.addListener(async (details) => {
       await reapAllBiliMediaSessionRules();
       await clearMossLiveWsAuthRule();
       await ensureIndexTranslateSessionRule();
-      await syncLiveRoomContentScriptRegistration();
+      if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+        await syncLiveRoomContentScriptRegistration();
+      }
     },
     initializeSettingsStorage,
     autoActivateSearchPresets,
@@ -792,13 +794,17 @@ watchStorageKeys(
   { sync: ["enableAgentBridge", "agentBridgeUrl"], local: [AGENT_BRIDGE_TOKEN_STORAGE_KEY] }
 );
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
-attachLiveRoomPermissionListeners(() => {
-  void agentBridge.sync();
-});
+if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+  attachLiveRoomPermissionListeners(() => {
+    void agentBridge.sync();
+  });
+}
 chrome.runtime.onStartup.addListener(() => {
   void ytTempTab.reapZombieTabs();
   void agentBridge.sync();
-  void syncLiveRoomContentScriptRegistration();
+  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+    void syncLiveRoomContentScriptRegistration();
+  }
   syncVideoCacheQuotaFromSettings();
   void ensureIndexTranslateSessionRule().catch((error) => {
     logWarn("[BILISCRIPT] ensureIndexTranslateSessionRule onStartup failed", error);
@@ -812,7 +818,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 void ytTempTab.reapZombieTabs();
 void agentBridge.sync();
-void syncLiveRoomContentScriptRegistration();
+if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+  void syncLiveRoomContentScriptRegistration();
+}
 syncVideoCacheQuotaFromSettings();
 void migrateLegacyLocalStorageToIdb().catch((error) => {
   logWarn("[BILISCRIPT] legacy storage migration on cold start failed", error);

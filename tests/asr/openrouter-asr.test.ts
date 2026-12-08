@@ -126,6 +126,13 @@ describe("OpenRouter ASR 预设元数据、排序、凭证与权限契约", () =
     ).toEqual([OPENROUTER_ASR_BASE_URL]);
 
     expect(resolveAsrConcurrency(OPENROUTER_PROVIDER)).toBe(2);
+    expect(
+      resolveAsrConcurrency({
+        type: "openai-transcriptions",
+        presetId: "custom",
+        baseUrl: OPENROUTER_ASR_BASE_URL
+      })
+    ).toBe(2);
   });
 
   it("isOpenRouterAsrProvider 按 presetId 或 openrouter.ai 域名（大小写不敏感）精准识别", () => {
