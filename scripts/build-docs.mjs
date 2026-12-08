@@ -26,7 +26,7 @@ const PAGES = [
     out: "index.html",
     topLabel: "首页",
     navTitle: "概览与快速开始",
-    description: "BiliScript 浏览器扩展功能概览、安装方式与快速上手指南。"
+    description: "BiliScript 开源浏览器扩展：在 B 站与 YouTube 视频页提供免 Key 双语字幕、AI 章节概览、多模态对话与本地 Agent 桥接。"
   },
   {
     src: "docs/guide.md",

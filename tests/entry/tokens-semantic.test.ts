@@ -307,7 +307,7 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
           texts: ["--biliscript-primitive-color-gray-950", "--biliscript-primitive-color-gray-600", "--biliscript-primitive-color-gray-500"],
           accent: "--biliscript-primitive-color-blue-500",
           onFill: "--biliscript-primitive-color-white",
-          minAccentContrast: 3.0
+          minAccentContrast: 4.5
         },
         {
           name: "Neutral Dark",
