@@ -213,14 +213,28 @@ function formatProtocolShortLabel(protocol: AiProtocol): string {
   return opt?.label ?? protocol;
 }
 
-function applyRootAppearance(settings: Partial<Settings>): void {
-  const root = document.documentElement;
+function applyRootAppearance(settings: Partial<Settings>, doc: Document = document): void {
+  const root = doc.documentElement;
   root.setAttribute("data-biliscript-onboarding", "1");
   const mode = resolveReaderThemeMode(settings);
-  const theme = resolveEffectiveTheme(mode, document);
+  const theme = resolveEffectiveTheme(mode, doc);
   const palette = normalizeReaderPalette(settings.readerPalette);
   root.setAttribute("data-theme", theme);
   root.setAttribute("data-palette", palette);
+  const schemeMeta = doc.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (schemeMeta) {
+    schemeMeta.setAttribute("content", mode === "dark" || mode === "light" ? mode : "light dark");
+  }
+  const paletteBtns = doc.querySelectorAll<HTMLButtonElement>("[data-palette-option]");
+  for (const btn of paletteBtns) {
+    btn.setAttribute("aria-pressed", btn.dataset.paletteOption === palette ? "true" : "false");
+  }
+  const themeBtn = doc.getElementById("onboardingThemeBtn");
+  if (themeBtn) {
+    const label = theme === "dark" ? "切换到浅色模式" : "切换到深色模式";
+    themeBtn.setAttribute("aria-label", label);
+    themeBtn.setAttribute("title", label);
+  }
   writeThemeSnapshot({ mode, palette, resolved: theme });
 }
 
@@ -376,6 +390,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
   const versionEl = byId("onboardingVersion");
   const themeBtn = byId("onboardingThemeBtn", "button");
+  const paletteBtns = Array.from(doc.querySelectorAll<HTMLButtonElement>("[data-palette-option]"));
 
   const aiForm = byId("onboardingAiForm", "form");
   const aiReadyBadge = byId("aiReadyBadge");
@@ -1177,7 +1192,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         ? `已就绪 · ${activeAsr.name}`
         : activeAsr
           ? "待补充 Key"
-          : "可选";
+          : "未配置";
     }
   }
 
@@ -1254,7 +1269,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     currentSettings = { ...DEFAULT_SETTINGS, ...(settingsResp?.ok ? settingsResp.settings : {}) };
     aiProviders = aiResp?.ok && Array.isArray(aiResp.providers) ? aiResp.providers : [];
     asrProviders = asrResp?.ok && Array.isArray(asrResp.providers) ? asrResp.providers : [];
-    applyRootAppearance(currentSettings);
+    applyRootAppearance(currentSettings, doc);
     hydrateForms();
     renderReadiness(currentSettings, aiProviders, asrProviders);
   }
@@ -1337,12 +1352,25 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const current = doc.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
     const next = current === "dark" ? "light" : "dark";
     currentSettings = { ...currentSettings, readerTheme: next, readerThemeUserSet: true };
-    applyRootAppearance(currentSettings);
+    applyRootAppearance(currentSettings, doc);
     void sendRuntimeMessage({
       type: "save-settings",
       settings: { readerTheme: next, readerThemeUserSet: true }
     }).catch(() => {});
   }, { signal });
+
+  for (const btn of paletteBtns) {
+    btn.addEventListener("click", () => {
+      const nextPalette = normalizeReaderPalette(btn.dataset.paletteOption);
+      if (nextPalette === normalizeReaderPalette(currentSettings.readerPalette)) return;
+      currentSettings = { ...currentSettings, readerPalette: nextPalette };
+      applyRootAppearance(currentSettings, doc);
+      void sendRuntimeMessage({
+        type: "save-settings",
+        settings: { readerPalette: nextPalette }
+      }).catch(() => {});
+    }, { signal });
+  }
 
   colorSchemeMedia = typeof win.matchMedia === "function"
     ? win.matchMedia("(prefers-color-scheme: dark)")
@@ -1350,7 +1378,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   onColorSchemeChange = () => {
     const mode = resolveReaderThemeMode(currentSettings);
     if (mode === "bilibili" || mode === "system") {
-      applyRootAppearance(currentSettings);
+      applyRootAppearance(currentSettings, doc);
     }
   };
   colorSchemeMedia?.addEventListener?.("change", onColorSchemeChange);

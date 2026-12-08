@@ -792,4 +792,34 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(document.documentElement.getAttribute("data-palette"), errorMessage).toBe("flyme");
     lightCtrl.dispose();
   });
+
+  it("顶栏蓝雾/刊物切换器同步 aria-pressed、data-palette 并持久化 readerPalette", async () => {
+    const store = installOnboardingRuntimeMock({
+      settings: {
+        readerTheme: "light",
+        readerThemeUserSet: true,
+        readerPalette: "flyme"
+      }
+    });
+    const ctrl = await mountOnboardingPage(document);
+
+    const flymeBtn = document.querySelector<HTMLButtonElement>('[data-palette-option="flyme"]')!;
+    const editorialBtn = document.querySelector<HTMLButtonElement>('[data-palette-option="editorial"]')!;
+    expect(flymeBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(editorialBtn.getAttribute("aria-pressed")).toBe("false");
+
+    editorialBtn.click();
+    expect(document.documentElement.getAttribute("data-palette")).toBe("editorial");
+    expect(flymeBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(editorialBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(store.getSettings().readerPalette).toBe("editorial");
+
+    flymeBtn.click();
+    expect(document.documentElement.getAttribute("data-palette")).toBe("flyme");
+    expect(flymeBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(editorialBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(store.getSettings().readerPalette).toBe("flyme");
+
+    ctrl.dispose();
+  });
 });

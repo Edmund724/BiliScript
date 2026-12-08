@@ -15,7 +15,7 @@
     <div class="onboarding-backdrop" aria-hidden="true"></div>
     <header class="onboarding-topbar">
       <div class="onboarding-brand">
-        <svg class="onboarding-logo" viewBox="0 0 128 128" width="32" height="32" aria-hidden="true">
+        <svg class="onboarding-logo" viewBox="0 0 128 128" width="28" height="28" aria-hidden="true">
           <defs>
             <linearGradient id="bsLogoBg" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0" stop-color="#FB7299" />
@@ -28,9 +28,13 @@
           <rect x="34" y="100" width="38" height="9" rx="4.5" fill="#fff" opacity=".55" />
         </svg>
         <span class="onboarding-brand-title">BiliScript｜视频文摘</span>
-        <span id="onboardingVersion" class="onboarding-version-pill"></span>
+        <span id="onboardingVersion" class="onboarding-version"></span>
       </div>
       <div class="onboarding-topbar-actions">
+        <div id="onboardingPaletteSwitch" class="palette-switch" role="group" aria-label="界面风格">
+          <button type="button" class="palette-btn" data-palette-option="flyme" aria-pressed="true">蓝雾</button>
+          <button type="button" class="palette-btn" data-palette-option="editorial" aria-pressed="false">刊物</button>
+        </div>
         <button id="onboardingThemeBtn" type="button" class="onboarding-icon-btn" aria-label="切换明暗模式" title="切换明暗模式">
           <svg class="theme-icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"></circle>
@@ -51,159 +55,122 @@
     </header>
 
     <main class="onboarding-shell">
-      <section class="onboarding-hero" aria-labelledby="onboardingHeroTitle">
-        <span class="onboarding-step-badge">1 · 固定扩展与唤起文摘面板</span>
-        <h1 id="onboardingHeroTitle" class="onboarding-hero-title">固定扩展图标，在任意 B 站或 YouTube 视频页展开文摘面板</h1>
+      <section class="onboarding-hero">
+        <h1 id="onboardingHeroTitle" class="onboarding-hero-title">固定扩展图标，在 B 站或 YouTube 视频页展开文摘面板</h1>
 
         <div class="onboarding-visual-grid">
           <article class="onboarding-card visual-card">
-            <div class="visual-svg-frame" aria-hidden="true">
-              <svg viewBox="0 0 360 156" width="100%" height="156" fill="none">
-                <defs>
-                  <linearGradient id="bsMiniLogoBg" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0" stop-color="#FB7299" />
-                    <stop offset="1" stop-color="#F0508A" />
-                  </linearGradient>
-                  <symbol id="bsMiniIcon" viewBox="0 0 24 24">
-                    <rect width="24" height="24" rx="6" fill="url(#bsMiniLogoBg)" />
-                    <path fill="#fff" d="M6.2 11.4c0-1.9 1.3-3.6 3.3-4.5l.6 1c-1.3.7-2 1.6-2.1 2.7.9.1 1.6.7 1.6 1.6 0 .9-.7 1.6-1.6 1.6-1.1 0-1.8-.9-1.8-2.4zm5.4 0c0-1.9 1.3-3.6 3.3-4.5l.6 1c-1.3.7-2 1.6-2.1 2.7.9.1 1.6.7 1.6 1.6 0 .9-.7 1.6-1.6 1.6-1.1 0-1.8-.9-1.8-2.4z" />
-                    <rect x="6.5" y="15.4" width="11" height="1.8" rx="0.9" fill="#fff" />
-                    <rect x="6.5" y="18.4" width="7" height="1.8" rx="0.9" fill="#fff" opacity=".6" />
-                  </symbol>
-                  <filter id="bsSvgShadow" x="-10%" y="-10%" width="125%" height="135%">
-                    <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.1" />
-                  </filter>
-                  <linearGradient id="bsMistPanelBg" x1="0" y1="0" x2="0.4" y2="1">
-                    <stop offset="0" class="svg-mist-stop-top" />
-                    <stop offset="1" class="svg-mist-stop-bot" />
-                  </linearGradient>
-                  <radialGradient id="bsMistGlowTL" cx="0.18" cy="0.05" r="0.65">
-                    <stop offset="0" class="svg-mist-glow-1" />
-                    <stop offset="1" class="svg-mist-glow-clear" />
-                  </radialGradient>
-                  <radialGradient id="bsMistGlowBR" cx="0.88" cy="0.92" r="0.6">
-                    <stop offset="0" class="svg-mist-glow-2" />
-                    <stop offset="1" class="svg-mist-glow-clear" />
-                  </radialGradient>
-                </defs>
-                <rect x="8" y="10" width="344" height="36" rx="10" class="svg-popover" stroke="currentColor" stroke-opacity="0.1" filter="url(#bsSvgShadow)" />
-                <circle cx="26" cy="28" r="4.5" fill="#FF5F57" opacity="0.85" />
-                <circle cx="40" cy="28" r="4.5" fill="#FEBC2E" opacity="0.85" />
-                <circle cx="54" cy="28" r="4.5" fill="#28C840" opacity="0.85" />
-                <rect x="72" y="18" width="190" height="20" rx="10" class="svg-surface-2" stroke="currentColor" stroke-opacity="0.08" />
-                <text x="84" y="31" class="svg-muted" font-size="8.5">bilibili.com/video/...</text>
-                <rect x="272" y="17" width="22" height="22" rx="6" class="svg-accent-soft" />
-                <use href="#bsMiniIcon" x="276" y="21" width="14" height="14" />
-                <path d="M305 23.5h3a1.5 1.5 0 0 1 3 0h3v3a1.5 1.5 0 0 1 0 3v3h-9v-9z" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.3" stroke-linejoin="round" />
-                <circle cx="328" cy="28" r="6" class="svg-surface-2" />
-                <path d="M309.5 38 L309.5 52" class="svg-accent-stroke" stroke-width="1.5" stroke-dasharray="2.5 2" />
-                <rect x="210" y="52" width="142" height="92" rx="14" class="svg-popover" stroke="currentColor" stroke-opacity="0.1" filter="url(#bsSvgShadow)" />
-                <text id="onboardingExtMenuTitle" x="224" y="72" class="svg-text" font-size="10.5" font-weight="600">扩展程序</text>
-                <rect x="220" y="81" width="122" height="28" rx="9" class="svg-accent-soft" />
-                <use href="#bsMiniIcon" x="227" y="87" width="16" height="16" />
-                <text x="249" y="99" class="svg-text" font-size="10.5" font-weight="600">BiliScript</text>
-                <g id="onboardingPinIconChromium">
-                  <path d="M324.5 89.5h6l-.8 3.2 1.6 1.5v1h-3.1v3.3l-.7.8-.7-.8v-3.3h-3.1v-1l1.6-1.5-.8-3.2z" class="svg-accent-fill" />
+            <div class="visual-card-layout">
+              <svg class="visual-svg" viewBox="0 0 184 104" width="184" height="104" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="bsMiniLogoBg" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#FB7299" />
+                  <stop offset="1" stop-color="#F0508A" />
+                </linearGradient>
+                <symbol id="bsMiniIcon" viewBox="0 0 24 24">
+                  <rect width="24" height="24" rx="6" fill="url(#bsMiniLogoBg)" />
+                  <path fill="#fff" d="M6.2 11.4c0-1.9 1.3-3.6 3.3-4.5l.6 1c-1.3.7-2 1.6-2.1 2.7.9.1 1.6.7 1.6 1.6 0 .9-.7 1.6-1.6 1.6-1.1 0-1.8-.9-1.8-2.4zm5.4 0c0-1.9 1.3-3.6 3.3-4.5l.6 1c-1.3.7-2 1.6-2.1 2.7.9.1 1.6.7 1.6 1.6 0 .9-.7 1.6-1.6 1.6-1.1 0-1.8-.9-1.8-2.4z" />
+                  <rect x="6.5" y="15.4" width="11" height="1.8" rx="0.9" fill="#fff" />
+                  <rect x="6.5" y="18.4" width="7" height="1.8" rx="0.9" fill="#fff" opacity=".6" />
+                </symbol>
+                <linearGradient id="bsMistPanelBg" x1="0" y1="0" x2="0.4" y2="1">
+                  <stop offset="0" class="svg-mist-stop-top" />
+                  <stop offset="1" class="svg-mist-stop-bot" />
+                </linearGradient>
+                <radialGradient id="bsMistGlowTL" cx="0.18" cy="0.05" r="0.65">
+                  <stop offset="0" class="svg-mist-glow-1" />
+                  <stop offset="1" class="svg-mist-glow-clear" />
+                </radialGradient>
+                <radialGradient id="bsMistGlowBR" cx="0.88" cy="0.92" r="0.6">
+                  <stop offset="0" class="svg-mist-glow-2" />
+                  <stop offset="1" class="svg-mist-glow-clear" />
+                </radialGradient>
+              </defs>
+              <rect x="8" y="8" width="168" height="26" rx="8" class="svg-popover" stroke="currentColor" stroke-opacity="0.12" />
+              <rect x="16" y="15" width="90" height="12" rx="6" class="svg-surface-2" />
+              <rect x="116" y="12" width="18" height="18" rx="5" class="svg-accent-soft" />
+              <use href="#bsMiniIcon" x="119" y="15" width="12" height="12" />
+              <path d="M142 17h2.5a1.3 1.3 0 0 1 2.6 0h2.4v2.5a1.3 1.3 0 0 1 0 2.6v2.4h-7.5V17z" stroke="currentColor" stroke-opacity="0.58" stroke-width="1.25" stroke-linejoin="round" />
+              <circle cx="163" cy="21" r="4.5" class="svg-surface-2" />
+              <path d="M145.8 31v9" class="svg-accent-stroke" stroke-width="1.4" stroke-dasharray="2.5 2" />
+              <rect x="44" y="42" width="132" height="54" rx="10" class="svg-popover" stroke="currentColor" stroke-opacity="0.12" />
+              <text id="onboardingExtMenuTitle" x="54" y="57" class="svg-muted" font-size="9.5" font-weight="600">扩展程序</text>
+              <rect x="52" y="63" width="116" height="25" rx="7" class="svg-accent-soft" />
+              <use href="#bsMiniIcon" x="58" y="68.5" width="14" height="14" />
+              <text x="77" y="79" class="svg-text" font-size="10.5" font-weight="600">BiliScript</text>
+              <g id="onboardingPinIconChromium">
+                <path d="M150.5 70.5h6l-.8 3.2 1.6 1.5v1h-3.1v3.3l-.7.8-.7-.8v-3.3h-3.1v-1l1.6-1.5-.8-3.2z" class="svg-accent-fill" />
+              </g>
+              <g id="onboardingPinIconFirefox" display="none" hidden>
+                <g transform="translate(147.5 70) scale(0.5)" class="svg-accent-stroke" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
                 </g>
-                <g id="onboardingPinIconFirefox" display="none" hidden>
-                  <g transform="translate(321.5 89) scale(0.5)" class="svg-accent-stroke" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                  </g>
-                </g>
-                <text id="onboardingPinCaption" x="224" y="128" class="svg-muted" font-size="9.5">点击图钉固定到工具栏</text>
-              </svg>
+              </g>
+            </svg>
+            <div class="visual-copy-group">
+              <h2 class="visual-title">1. 右上角固定扩展图标</h2>
+              <p class="visual-copy"><span id="onboardingPinCaption">点击图钉固定到工具栏</span>，在任意视频页一键唤起。</p>
             </div>
-            <h2 class="visual-title">右上角固定扩展图标</h2>
-            <p class="visual-copy">点浏览器拼图图标固定 BiliScript，随时一键唤起面板。</p>
+            </div>
           </article>
 
           <article class="onboarding-card visual-card">
-            <div class="visual-svg-frame" aria-hidden="true">
-              <svg viewBox="0 0 360 156" width="100%" height="156" fill="none">
-                <rect x="8" y="8" width="200" height="140" rx="12" class="svg-surface" stroke="currentColor" stroke-opacity="0.1" />
-                <rect x="14" y="14" width="188" height="88" rx="7" fill="#17181A" />
-                <polygon points="101,45 101,67 119,56" fill="#FFFFFF" opacity="0.92" />
-                <rect x="20" y="92" width="176" height="2.5" rx="1.25" fill="#FFFFFF" opacity="0.22" />
-                <rect x="20" y="92" width="68" height="2.5" rx="1.25" fill="#FB7299" />
-                <circle cx="88" cy="93.25" r="2.8" fill="#FB7299" />
-                <rect x="14" y="106" width="188" height="14" rx="4" class="svg-surface-2" />
-                <text x="20" y="116" class="svg-muted" font-size="7">发个友善的弹幕见证当下</text>
-                <rect x="176" y="108" width="22" height="10" rx="3" fill="currentColor" fill-opacity="0.12" />
-                <text x="181" y="115.5" class="svg-muted" font-size="6.5">发送</text>
-                <circle cx="23" cy="133" r="4.5" class="svg-muted-fill" opacity="0.32" />
-                <rect x="30" y="131.5" width="10" height="3" rx="1.5" class="svg-muted-fill" opacity="0.25" />
-                <circle cx="48" cy="133" r="4.5" class="svg-muted-fill" opacity="0.32" />
-                <rect x="55" y="131.5" width="8" height="3" rx="1.5" class="svg-muted-fill" opacity="0.25" />
-                <circle cx="71" cy="133" r="4.5" class="svg-muted-fill" opacity="0.32" />
-                <rect x="78" y="131.5" width="10" height="3" rx="1.5" class="svg-muted-fill" opacity="0.25" />
-                <rect x="122" y="124.5" width="32" height="16" rx="4" fill="#FB7299" />
-                <text x="138" y="135.5" text-anchor="middle" fill="#FFFFFF" font-size="8" font-weight="600">文摘</text>
-                <rect x="159" y="130" width="16" height="5" rx="2" class="svg-muted-fill" opacity="0.26" />
-                <rect x="179" y="130" width="16" height="5" rx="2" class="svg-muted-fill" opacity="0.26" />
-                <rect x="215" y="8" width="137" height="140" rx="14" fill="url(#bsMistPanelBg)" stroke="currentColor" stroke-opacity="0.1" filter="url(#bsSvgShadow)" />
-                <rect x="215" y="8" width="137" height="140" rx="14" fill="url(#bsMistGlowTL)" />
-                <rect x="215" y="8" width="137" height="140" rx="14" fill="url(#bsMistGlowBR)" />
-                <text x="225" y="23" class="svg-muted" font-size="7.5">UP主：...</text>
-                <circle cx="317" cy="20.5" r="1.8" stroke="currentColor" stroke-opacity="0.5" stroke-width="0.95" />
-                <path d="M317 17v.9m0 5.2v.9m-3.5-3.5h.9m5.2 0h.9m-5.6-2.5.6.6m3.8 3.8.6.6m0-5-.6.6m-3.8 3.8-.6.6" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.85" stroke-linecap="round" />
-                <circle cx="329" cy="20.5" r="1.5" stroke="currentColor" stroke-opacity="0.5" stroke-width="0.95" />
-                <circle cx="329" cy="20.5" r="3" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9" stroke-dasharray="1.3 1.1" />
-                <path d="M339.5 18.5l4 4m0-4l-4 4" stroke="currentColor" stroke-opacity="0.5" stroke-width="1.1" stroke-linecap="round" />
-                <rect x="223" y="30" width="40" height="16" rx="8" class="svg-glass-card" filter="url(#bsSvgShadow)" />
-                <text x="243" y="40.8" text-anchor="middle" class="svg-accent-fill" font-size="8" font-weight="700">字幕</text>
-                <text x="283" y="40.8" text-anchor="middle" class="svg-muted" font-size="8">概览</text>
-                <text x="324" y="40.8" text-anchor="middle" class="svg-muted" font-size="8">AI 对话</text>
-                <rect x="223" y="51" width="66" height="13" rx="6.5" class="svg-glass-card" />
-                <text x="229" y="59.8" class="svg-muted" font-size="6.8">搜索字幕...</text>
-                <rect x="293" y="51" width="28" height="13" rx="6.5" class="svg-glass-card" />
-                <text x="298" y="59.8" class="svg-text" font-size="6.8">中文</text>
-                <path d="M313.5 56.8l1.8 1.8 1.8-1.8" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.95" stroke-linecap="round" stroke-linejoin="round" />
-                <rect x="326" y="54" width="6" height="7" rx="1.2" stroke="currentColor" stroke-opacity="0.4" stroke-width="1" />
-                <path d="M339 54v5m-2-2l2 2 2-2" stroke="currentColor" stroke-opacity="0.4" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
-                <rect x="223" y="70" width="121" height="22" rx="8" class="svg-glass-card" filter="url(#bsSvgShadow)" />
-                <rect x="228" y="75" width="27" height="12" rx="6" class="svg-time-bg" />
-                <text x="241.5" y="83.5" text-anchor="middle" class="svg-time-text" font-size="7.5" font-weight="700">00:24</text>
-                <rect x="261" y="78" width="75" height="5" rx="2.5" class="svg-text" opacity="0.72" />
-                <text x="241.5" y="106" text-anchor="middle" class="svg-muted" font-size="7.2">01:12</text>
-                <rect x="261" y="101" width="72" height="4.5" rx="2.25" class="svg-muted-fill" opacity="0.38" />
-                <rect x="261" y="109" width="48" height="4.5" rx="2.25" class="svg-muted-fill" opacity="0.28" />
-                <text x="241.5" y="128" text-anchor="middle" class="svg-muted" font-size="7.2">02:08</text>
-                <rect x="261" y="123" width="64" height="4.5" rx="2.25" class="svg-muted-fill" opacity="0.32" />
-                <rect x="261" y="131" width="54" height="4.5" rx="2.25" class="svg-muted-fill" opacity="0.22" />
-              </svg>
+            <div class="visual-card-layout">
+              <svg class="visual-svg" viewBox="0 0 184 104" width="184" height="104" fill="none" aria-hidden="true">
+              <rect x="8" y="8" width="90" height="88" rx="9" class="svg-surface" stroke="currentColor" stroke-opacity="0.1" />
+              <rect x="13" y="13" width="80" height="54" rx="6" class="svg-player-screen" />
+              <polygon points="49,33 49,47 61,40" class="svg-player-play" />
+              <rect x="19" y="59" width="68" height="2.5" rx="1.25" class="svg-player-track" />
+              <rect x="19" y="59" width="28" height="2.5" rx="1.25" class="svg-accent-fill" />
+              <rect x="14" y="75" width="38" height="5" rx="2.5" class="svg-muted-fill" opacity="0.28" />
+              <rect x="14" y="84" width="24" height="4" rx="2" class="svg-muted-fill" opacity="0.2" />
+              <rect x="65" y="74" width="28" height="14" rx="7" class="svg-accent-fill" />
+              <text x="79" y="83.6" text-anchor="middle" class="svg-accent-ink" font-size="8" font-weight="600">文摘</text>
+
+              <rect x="103" y="8" width="73" height="88" rx="10" fill="url(#bsMistPanelBg)" stroke="currentColor" stroke-opacity="0.12" />
+              <rect x="103" y="8" width="73" height="88" rx="10" fill="url(#bsMistGlowTL)" />
+              <rect x="103" y="8" width="73" height="88" rx="10" fill="url(#bsMistGlowBR)" />
+              <rect x="109" y="16" width="61" height="12" rx="6" class="svg-surface-2" opacity="0.85" />
+              <rect x="111" y="18" width="20" height="8" rx="4" class="svg-glass-card" />
+              <rect x="109" y="34" width="61" height="18" rx="6" class="svg-glass-card" />
+              <rect x="113" y="39" width="16" height="8" rx="4" class="svg-time-bg" />
+              <rect x="133" y="40.5" width="32" height="5" rx="2.5" class="svg-text" opacity="0.72" />
+              <rect x="113" y="59" width="14" height="4" rx="2" class="svg-muted-fill" opacity="0.34" />
+              <rect x="131" y="59" width="36" height="4" rx="2" class="svg-muted-fill" opacity="0.36" />
+              <rect x="131" y="66" width="24" height="4" rx="2" class="svg-muted-fill" opacity="0.24" />
+              <rect x="113" y="77" width="14" height="4" rx="2" class="svg-muted-fill" opacity="0.34" />
+              <rect x="131" y="77" width="32" height="4" rx="2" class="svg-muted-fill" opacity="0.32" />
+              <rect x="131" y="84" width="20" height="4" rx="2" class="svg-muted-fill" opacity="0.22" />
+            </svg>
+            <div class="visual-copy-group">
+              <h2 class="visual-title">2. 右侧展开「文摘面板」</h2>
+              <p class="visual-copy">边看边精读字幕、生成 AI 概览与多模态对话，支持 B 站与 YouTube。</p>
             </div>
-            <h2 class="visual-title">右侧展开「文摘面板」</h2>
-            <p class="visual-copy">点击 B 站或 YouTube 视频页的「文摘」按钮，边看视频边精读字幕、生成 AI 概览与多模态对话。</p>
+            </div>
           </article>
         </div>
       </section>
 
-      <section class="onboarding-setup" aria-labelledby="onboardingSetupTitle">
+      <section class="onboarding-setup">
         <div class="section-head">
-          <div>
-            <span class="onboarding-step-badge">2 · 当场配置 AI 平台与转写</span>
-            <h2 id="onboardingSetupTitle" class="section-title">全部功能均支持免费 API，保存后文摘面板立即生效</h2>
-          </div>
-          <span class="privacy-badge">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <h2 id="onboardingSetupTitle" class="section-title">配置免费 AI 与语音转写，保存后立即生效</h2>
+          <p class="privacy-note">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>
               <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
             </svg>
             <span>API Key 仅存本机，请求直连服务商</span>
-          </span>
+          </p>
         </div>
 
         <div class="setup-grid">
-          <form id="onboardingAiForm" class="onboarding-card setup-card setup-card--primary" aria-labelledby="aiCardTitle" novalidate>
+          <form id="onboardingAiForm" class="onboarding-card setup-card" aria-labelledby="aiCardTitle" novalidate>
             <div class="card-head">
-              <div class="card-title-group">
-                <span class="card-role-tag card-role-tag--primary">主配置</span>
-                <h3 id="aiCardTitle" class="card-title">总结与对话 AI 平台</h3>
-              </div>
+              <h3 id="aiCardTitle" class="card-title">总结与对话 AI 平台</h3>
               <span id="aiReadyBadge" class="status-pill" data-ready="false">未配置</span>
             </div>
-            <p class="card-subtitle">优先列出免费平台（ModelScope / 商汤 / AMD / 书生·端砚等），配完即可总结、对话与选区讲解。</p>
+            <p class="card-subtitle">优先列出免费平台（ModelScope / 商汤 / AMD / 书生·端砚等），配完即可总结、对话与划词讲解。</p>
 
             <div class="field-group">
               <label for="aiPresetSelect">平台预设</label>
@@ -218,6 +185,7 @@
                     id="aiKeyGuideBtn"
                     type="button"
                     class="helper-link helper-link-btn"
+                    aria-label="申请教程（总结与对话 AI 平台）"
                   >申请教程</button>
                   <a
                     id="aiCredentialLink"
@@ -329,7 +297,7 @@
             </details>
 
             <div class="card-actions">
-              <button id="aiSaveBtn" type="submit" class="btn-primary">验证并保存</button>
+              <button id="aiSaveBtn" type="submit" class="btn-primary" aria-label="验证并保存（总结与对话 AI 平台）">验证并保存</button>
               <button id="aiSaveDirectBtn" type="button" class="btn-secondary" hidden>跳过验证直接保存</button>
             </div>
             <p id="aiPermissionHint" class="permission-hint" hidden></p>
@@ -340,15 +308,12 @@
           </form>
 
           <div class="setup-side-column">
-            <form id="onboardingAsrForm" class="onboarding-card setup-card setup-card--secondary" aria-labelledby="asrCardTitle" novalidate>
+            <form id="onboardingAsrForm" class="onboarding-card setup-card" aria-labelledby="asrCardTitle" novalidate>
               <div class="card-head">
-                <div class="card-title-group">
-                  <span class="card-role-tag">无字幕时使用</span>
-                  <h3 id="asrCardTitle" class="card-title">无字幕语音转写（ASR）</h3>
-                </div>
-                <span id="asrReadyBadge" class="status-pill" data-ready="false">可选</span>
+                <h3 id="asrCardTitle" class="card-title">无字幕语音转写（ASR）</h3>
+                <span id="asrReadyBadge" class="status-pill" data-ready="false">未配置</span>
               </div>
-              <p class="card-subtitle">仅视频缺少自带字幕时触发；默认选用硅基流动免费转写模型，也可复用 DeepSeek Key 或接入本地 Whisper。</p>
+              <p class="card-subtitle">视频缺少字幕时自动语音转写；默认硅基流动免费模型，也可复用 DeepSeek Key 或接本地 Whisper。</p>
 
               <div class="field-group">
                 <label for="asrPresetSelect">转写平台</label>
@@ -364,6 +329,7 @@
                       id="asrKeyGuideBtn"
                       type="button"
                       class="helper-link helper-link-btn"
+                      aria-label="申请教程（无字幕语音转写）"
                       hidden
                     >申请教程</button>
                     <a
@@ -479,7 +445,7 @@
               </div>
 
               <div class="card-actions">
-                <button id="asrSaveBtn" type="submit" class="btn-primary">验证并保存</button>
+                <button id="asrSaveBtn" type="submit" class="btn-primary" aria-label="验证并保存（无字幕语音转写）">验证并保存</button>
                 <button id="asrSaveDirectBtn" type="button" class="btn-secondary" hidden>跳过验证直接保存</button>
               </div>
               <p id="asrPermissionHint" class="permission-hint" hidden></p>
@@ -492,10 +458,9 @@
         </div>
       </section>
 
-      <section class="onboarding-cta-section" aria-labelledby="onboardingTryTitle">
+      <section class="onboarding-cta-section">
         <div class="onboarding-card cta-card">
           <div class="cta-copy">
-            <span class="onboarding-step-badge">3 · 立即体验</span>
             <h2 id="onboardingTryTitle" class="section-title">前往 B 站或 YouTube 视频页实测「文摘面板」</h2>
             <p class="cta-note">未配置 Key 也可直接使用字幕精读、时间轴跳转、多格式导出与内置字幕翻译。</p>
           </div>
@@ -507,20 +472,22 @@
               target="_blank"
               rel="noopener noreferrer"
             >前往 B 站视频页实测</a>
-            <a
-              id="skipToBilibiliBtn"
-              class="btn-secondary btn-cta"
-              href="https://www.bilibili.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-            >打开 B 站首页</a>
-            <a
-              id="tryYoutubeBtn"
-              class="btn-secondary btn-cta"
-              href="https://www.youtube.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-            >打开 YouTube</a>
+            <div class="cta-secondary-links">
+              <a
+                id="skipToBilibiliBtn"
+                class="cta-text-link"
+                href="https://www.bilibili.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >打开 B 站首页 ↗</a>
+              <a
+                id="tryYoutubeBtn"
+                class="cta-text-link"
+                href="https://www.youtube.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >打开 YouTube ↗</a>
+            </div>
           </div>
         </div>
       </section>

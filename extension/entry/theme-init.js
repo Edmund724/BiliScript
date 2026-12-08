@@ -27,6 +27,10 @@
       mode === "dark" ? "dark" : mode === "light" ? "light" : prefersDark ? "dark" : "light";
     root.setAttribute("data-theme", theme);
     root.setAttribute("data-palette", palette);
+    var meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) {
+      meta.setAttribute("content", mode === "dark" || mode === "light" ? mode : "light dark");
+    }
   } catch (_) {
   }
 })();

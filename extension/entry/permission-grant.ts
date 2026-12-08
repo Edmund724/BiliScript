@@ -32,6 +32,10 @@ function applyAppearance(settings: Partial<Settings>, doc: Document = document):
   const palette = normalizeReaderPalette(settings.readerPalette);
   root.setAttribute("data-theme", theme);
   root.setAttribute("data-palette", palette);
+  const schemeMeta = doc.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (schemeMeta) {
+    schemeMeta.setAttribute("content", mode === "dark" || mode === "light" ? mode : "light dark");
+  }
   writeThemeSnapshot({ mode, palette, resolved: theme });
 }
 

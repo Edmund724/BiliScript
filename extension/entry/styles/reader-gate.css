@@ -470,6 +470,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
   --biliscript-reader-accent: var(--biliscript-primitive-color-blue-400);
   --biliscript-reader-accent-soft: rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.16);
   --biliscript-reader-accent-ink: var(--biliscript-primitive-color-dark-gray-950);
+  --biliscript-reader-time-color: var(--biliscript-primitive-color-blue-400);
+  --biliscript-reader-time-bg: rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.16);
   --biliscript-reader-on-fill: var(--biliscript-primitive-color-dark-gray-950);
   --biliscript-reader-quote-mark: rgba(var(--biliscript-primitive-color-dark-gray-100-rgb), 0.09);
   --biliscript-reader-pill-bg: var(--biliscript-primitive-color-dark-gray-800);
@@ -590,6 +592,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   --biliscript-reader-accent: var(--biliscript-primitive-color-terracotta-400);
   --biliscript-reader-accent-soft: rgba(var(--biliscript-primitive-color-terracotta-400-rgb), 0.16);
   --biliscript-reader-accent-ink: var(--biliscript-primitive-color-charcoal-950);
+  --biliscript-reader-time-color: var(--biliscript-primitive-color-terracotta-400);
+  --biliscript-reader-time-bg: rgba(var(--biliscript-primitive-color-terracotta-400-rgb), 0.16);
   --biliscript-reader-on-fill: var(--biliscript-primitive-color-charcoal-950);
   --biliscript-reader-quote-mark: rgba(var(--biliscript-primitive-color-charcoal-100-rgb), 0.09);
   --biliscript-reader-pill-bg: var(--biliscript-primitive-color-charcoal-800);
@@ -627,6 +631,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     --biliscript-reader-faint: var(--biliscript-primitive-color-dark-gray-500);
     --biliscript-reader-accent: var(--biliscript-primitive-color-blue-400);
     --biliscript-reader-accent-ink: var(--biliscript-primitive-color-dark-gray-950);
+    --biliscript-reader-time-color: var(--biliscript-primitive-color-blue-400);
+    --biliscript-reader-time-bg: rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.16);
     --biliscript-reader-on-fill: var(--biliscript-primitive-color-dark-gray-950);
     --biliscript-reader-topbar-bg: rgba(var(--biliscript-primitive-color-blue-mist-top-dark-rgb), 0.94);
     --biliscript-reader-mist-surface: linear-gradient(180deg, rgba(var(--biliscript-primitive-color-blue-mist-top-dark-rgb), 0.88), rgba(var(--biliscript-primitive-color-dark-gray-950-rgb), 0.84) 180px);
