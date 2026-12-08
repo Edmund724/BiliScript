@@ -7,7 +7,7 @@
 ### 文摘面板与右栏锚点
 
 - **文摘面板**：阅读模式承载主体，含「字幕 / 概览 / AI 对话」三标签与全部子浮层；页内采用 Light DOM 右栏固定定位，不搬宿主 `<video>`。当前激活标签唯一状态位在 `extension/reader/state.ts`，写手单点在 `extension/reader/script-tab-activation.ts`。
-- **右栏锚点**：按站点路由的贴栏候选链（B 站 `.right-container-inner` 至 `#reco_list`，YouTube `#secondary` 且剧场模式跳过），有效判据为存在、宽度 `>= 280` 且未滚出视口；失效时依次回落至贴播放器与居中浮层。
+- **右栏锚点**：按站点路由的贴栏候选链（B 站 `.right-container-inner` 至 `#reco_list`，YouTube `#secondary` 且剧场模式与下沉布局跳过），有效判据为存在、宽度 `>= 280`、未下沉至播放器下方且左缘在视口内可见宽 `>= 120`；失效或窄视口时依次回落至贴播放器右缘、播放器下方停靠（静止剩余高度 `>= 260`）与右贴边窄抽屉。
 - **阅读壳**：进入/退出唯一四态状态机（`closed / entering / open / exiting`，单源 `extension/core/state.ts`），退出时不拆壳根以保持域叶子节点引用有效。
 - **播放器快捷按钮**：挂于 B 站（`.bpx-player-container`）与 YouTube `/watch`（`#movie_player`）右侧居中位并走自愈重挂；SW 侧图标/快捷键入口编排收口于 `extension/core/background-content-orchestration.ts`。
 

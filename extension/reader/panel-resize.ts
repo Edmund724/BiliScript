@@ -14,7 +14,7 @@ const RESIZING_ROOT_ATTR = "data-biliscript-panel-resizing";
 const DRAG_COLLAPSING_ATTR = "data-biliscript-script-drag-collapsing";
 const DRAG_REOPENING_ATTR = "data-biliscript-script-drag-reopening";
 const DRAG_CLOSE_ARMED_ATTR = "data-biliscript-script-drag-close-armed";
-const FLOAT_ATTR = "data-biliscript-script-float";
+const DOCK_ATTR = "data-biliscript-script-dock";
 const DETACHED_ATTR = "data-biliscript-detached";
 const READY_ATTR = "data-biliscript-reader-ready";
 const SCRIPT_WIDTH_VAR = "--biliscript-script-width";
@@ -106,7 +106,7 @@ function canStartResize(readingView: HTMLElement): boolean {
   if (readingView.getAttribute(DRAG_COLLAPSING_ATTR) === "1") {
     return false;
   }
-  if (readingView.getAttribute(FLOAT_ATTR) === "1") {
+  if (readingView.getAttribute(DOCK_ATTR) === "below") {
     return false;
   }
   if (readingView.getAttribute(DETACHED_ATTR) === "1") {

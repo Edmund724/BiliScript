@@ -456,15 +456,15 @@ describe("reader 生命周期", () => {
       expect(readerCss.slice(openRuleIdx, pinnedStartingIdx)).not.toContain("display 320ms allow-discrete");
 
       const gateCss = readFileSync(join(process.cwd(), "extension/entry/styles/reader-gate.css"), "utf8");
-      const floatOpenIdx = gateCss.indexOf(
-        'body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-float="1"].open {'
+      const belowOpenIdx = gateCss.indexOf(
+        'body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-dock="below"].open {'
       );
-      const floatStartingIdx = gateCss.indexOf("@starting-style {", floatOpenIdx);
+      const belowStartingIdx = gateCss.indexOf("@starting-style {", belowOpenIdx);
 
-      expect(floatOpenIdx).toBeGreaterThan(-1);
-      expect(floatStartingIdx).toBeGreaterThan(floatOpenIdx);
-      expect(gateCss.slice(floatOpenIdx, floatStartingIdx)).toContain("transition-behavior: allow-discrete;");
-      expect(gateCss.slice(floatOpenIdx, floatStartingIdx)).not.toContain("display 320ms allow-discrete");
+      expect(belowOpenIdx).toBeGreaterThan(-1);
+      expect(belowStartingIdx).toBeGreaterThan(belowOpenIdx);
+      expect(gateCss.slice(belowOpenIdx, belowStartingIdx)).toContain("transition-behavior: allow-discrete;");
+      expect(gateCss.slice(belowOpenIdx, belowStartingIdx)).not.toContain("display 260ms allow-discrete");
     });
   });
 

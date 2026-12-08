@@ -41,7 +41,6 @@ import { ids, isReaderViewOpen } from "./state.js";
 import { isReaderShellIntact } from "./shell-intact.js";
 import { requestUiCommand } from "./reader-bus.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
-import { captureTriggerRect, resolveTriggerElement } from "../ui/trigger-motion.js";
 import {
   closeDetachedWindowHost,
   focusDetachedWindowHost,
@@ -147,7 +146,6 @@ interface ReaderEntrySequenceOptions {
   readerUrl: string;
   intent?: ReaderShellIntent;
   beforeEntry?: () => Promise<void>;
-  triggerRect?: DOMRect | null;
 }
 
 const shellTransactionQueue = createSerialQueue();
@@ -199,10 +197,7 @@ async function runReaderEntrySequence(options: ReaderEntrySequenceOptions): Prom
   }
   if (!isReaderViewOpen()) {
     const reader = await ensureReaderDomain();
-    await reader.enterReaderMode(
-      options.intent === "restore" ? "restore" : "open",
-      options.triggerRect ? { triggerRect: options.triggerRect } : undefined
-    );
+    await reader.enterReaderMode(options.intent === "restore" ? "restore" : "open");
   } else if (options.intent === "open") {
     const reader = await ensureReaderDomain();
     reader.focusReadingView();
@@ -221,15 +216,13 @@ function waitForReaderExitTransition(readingView: HTMLElement): Promise<void> {
   }
   return new Promise((resolve) => {
     let timeout = 0;
-    const expectedProperty =
-      readingView.getAttribute("data-biliscript-script-float") === "1" ? "scale" : "translate";
     const finish = () => {
       window.clearTimeout(timeout);
       readingView.removeEventListener("transitionend", onTransitionEnd);
       resolve();
     };
     const onTransitionEnd = (event: TransitionEvent) => {
-      if (event.target === readingView && event.propertyName === expectedProperty) {
+      if (event.target === readingView && event.propertyName === "translate") {
         finish();
       }
     };
@@ -537,13 +530,6 @@ export function enterReaderShell(options: EnterReaderShellOptions): Promise<void
   };
 
   const alreadyDetached = isReaderViewOpen() && isReaderDetached();
-  const launchTriggerRect = alreadyDetached
-    ? null
-    : captureTriggerRect(
-        resolveTriggerElement() ??
-          document.getElementById("biliscript-script-button") ??
-          document.getElementById("biliscript-player-ai-quick-action")
-      );
 
   suppressUntil(Date.now() + 2500);
 
@@ -593,8 +579,7 @@ export function enterReaderShell(options: EnterReaderShellOptions): Promise<void
     await runReaderEntrySequence({
       readerUrl,
       intent,
-      ...(intent === "restore" ? { beforeEntry: restoreSelfHealBeforeEntry } : {}),
-      triggerRect: launchTriggerRect
+      ...(intent === "restore" ? { beforeEntry: restoreSelfHealBeforeEntry } : {})
     });
     if (intent === "chat") {
       await dispatchChatEntryIntent({

@@ -241,6 +241,9 @@ describe("YouTube host-adapter DOM 探测与视频筛选", () => {
     expect(adapter.findYoutubeScriptAnchor(document, 1440).reason).toBe("narrow");
 
     mockElementRect(secondary, makeRect(1100, 80, 400, 700));
+    expect(adapter.findYoutubeScriptAnchor(document, 1440).reason).toBe("ok");
+
+    mockElementRect(secondary, makeRect(1360, 80, 400, 700));
     expect(adapter.findYoutubeScriptAnchor(document, 1440).reason).toBe("out-of-viewport");
 
     mockElementRect(secondary, makeRect(24, 620, 400, 700));
@@ -402,7 +405,7 @@ describe("YouTube script-host 右栏锚定、剧场降级与实时重排", () =>
     const host = await import("../../extension/reader/script-host.js");
     host.openScriptHost();
 
-    expect(view.getAttribute("data-biliscript-script-float")).toBeNull();
+    expect(view.getAttribute("data-biliscript-script-dock")).toBeNull();
     expect(getVars(view)).toEqual({
       left: "990px",
       top: "80px",
@@ -412,20 +415,20 @@ describe("YouTube script-host 右栏锚定、剧场降级与实时重排", () =>
 
     flexy.setAttribute("theater", "");
     await vi.waitFor(() => {
-      expect(view.getAttribute("data-biliscript-script-float")).toBe("1");
+      expect(view.getAttribute("data-biliscript-script-dock")).toBe("below");
     });
 
     flexy.removeAttribute("theater");
     await vi.waitFor(() => {
-      expect(view.getAttribute("data-biliscript-script-float")).toBeNull();
+      expect(view.getAttribute("data-biliscript-script-dock")).toBeNull();
     });
 
     mockElementRect(secondary, makeRect(24, 620, 410, 700));
     window.dispatchEvent(new Event("resize"));
-    expect(view.getAttribute("data-biliscript-script-float")).toBe("1");
+    expect(view.getAttribute("data-biliscript-script-dock")).toBe("below");
 
     host.closeScriptHost();
-    expect(view.getAttribute("data-biliscript-script-float")).toBeNull();
+    expect(view.getAttribute("data-biliscript-script-dock")).toBeNull();
 
     mockElementRect(secondary, makeRect(990, 80, 410, 700));
     flexy.setAttribute("theater", "");
@@ -689,7 +692,7 @@ describe("YouTube 视频绑定、PageContext、独立窗口 SPA 换片保持与�
     await shell.enterReaderShell({ readerUrl: YOUTUBE_WATCH_A, intent: "open" });
 
     const readingView = document.getElementById("biliscript-reading-view")!;
-    expect(readingView.getAttribute("data-biliscript-script-float")).not.toBe("1");
+    expect(readingView.getAttribute("data-biliscript-script-dock")).toBeNull();
     expect(Number.parseInt(getVars(readingView).left, 10)).toBeGreaterThan(0);
 
     expect(await shell.detachReaderShell()).toBe(true);

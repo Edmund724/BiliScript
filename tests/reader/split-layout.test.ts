@@ -212,7 +212,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
       height: "100vh"
     });
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe("bilibili");
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("420px");
@@ -271,7 +271,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     scriptHost.openScriptHost();
 
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(vars(readingView())).toEqual({
       left: "1500px",
@@ -320,7 +320,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     window.removeEventListener("resize", resizeSpy);
   });
 
-  it("窄屏 <1160px 自动回退覆盖/浮层并释放挤压，拉宽 >=1160px 后自动恢复分栏", async () => {
+  it("窄屏 <1160px 自动回退覆盖/窄抽屉并释放挤压，拉宽 >=1160px 后自动恢复分栏", async () => {
     await loadModules("https://www.bilibili.com/video/BV1xx411c7mD/");
     runRafSynchronously();
     coreState.state.patchSettings({ readerSplitLayout: true });
@@ -336,14 +336,14 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     scriptHost.relayoutScriptHost();
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe("1");
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe("drawer");
     expect(resizeSpy).toHaveBeenCalledTimes(2);
 
     setViewport(1160, 900);
     scriptHost.relayoutScriptHost();
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
     expect(vars(readingView())).toEqual({
       left: "860px",
       top: "0px",
@@ -423,7 +423,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     scriptHost.relayoutScriptHost();
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
 
     scriptHost.closeScriptHost();
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe(null);

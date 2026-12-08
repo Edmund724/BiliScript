@@ -674,7 +674,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     scriptHost.relayoutScriptHost();
 
     expect(movedView.style.getPropertyValue("--biliscript-script-left")).toBe("");
-    expect(movedView.getAttribute("data-biliscript-script-float")).toBeNull();
+    expect(movedView.getAttribute("data-biliscript-script-dock")).toBeNull();
   });
 
   it("SPA 切 P/切视频保持独立窗口打开且 ensureUiReady 不重复建壳，离开视频页时退出", async () => {

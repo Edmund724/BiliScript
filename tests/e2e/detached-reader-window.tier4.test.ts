@@ -199,7 +199,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     expect(document.getElementById("biliscript-reading-view")?.classList.contains("open")).toBe(true);
   });
 
-  it("T4-09: popup-blocker resilience and narrow-viewport redock into degraded float layout", async () => {
+  it("T4-09: popup-blocker resilience and narrow-viewport redock into degraded dock layout", async () => {
     const h = await bootHarness({
       sync: { detachedWindowMode: "popup" },
       popupMode: "blocked",
@@ -208,12 +208,16 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     await h.openReaderInPage();
     const blocked = await h.attemptDetachReader();
     expect(blocked).toBeNull();
-    expect(document.getElementById("biliscript-reading-view")?.getAttribute("data-biliscript-script-float")).toBe("1");
+    expect(["below", "drawer"]).toContain(
+      document.getElementById("biliscript-reading-view")?.getAttribute("data-biliscript-script-dock")
+    );
     h.fakePlatform.setPopupMode("allow");
     const popupWin = await h.detachReader();
-    expect(popupWin.document.getElementById("biliscript-reading-view")?.hasAttribute("data-biliscript-script-float")).toBe(false);
+    expect(popupWin.document.getElementById("biliscript-reading-view")?.hasAttribute("data-biliscript-script-dock")).toBe(false);
     await h.redockReader();
-    expect(document.getElementById("biliscript-reading-view")?.getAttribute("data-biliscript-script-float")).toBe("1");
+    expect(["below", "drawer"]).toContain(
+      document.getElementById("biliscript-reading-view")?.getAttribute("data-biliscript-script-dock")
+    );
   });
 
   it("T4-10: tab-close pagehide cleanup plus reload reader-restore strictly in-page", async () => {

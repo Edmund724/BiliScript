@@ -99,25 +99,25 @@ describe("进入视频页自动展开 / 直达时，首载无锚点瞬态防闪�
     expect(ready).toBe(true);
   });
 
-  it("enterReaderMode：宽屏首载 DOM 水合期间不提前展开居中浮层，锚点就绪后直接落位贴栏", async () => {
+  it("enterReaderMode：宽屏首载 DOM 水合期间不提前展开窄屏停靠，锚点就绪后直接落位贴栏", async () => {
     const enterPromise = lifecycle.enterReaderMode();
 
     const view = readingView();
 
     expect(view.classList.contains("open")).toBe(false);
-    expect(view.getAttribute("data-biliscript-script-float")).toBeNull();
+    expect(view.getAttribute("data-biliscript-script-dock")).toBeNull();
 
     mountAnchor(".right-container-inner", makeRect(1520, 80, 360, 2000));
 
     await enterPromise;
 
     expect(view.classList.contains("open")).toBe(true);
-    expect(view.getAttribute("data-biliscript-script-float")).toBeNull();
+    expect(view.getAttribute("data-biliscript-script-dock")).toBeNull();
     expect(view.style.getPropertyValue("--biliscript-script-left")).toBe("1520px");
     expect(view.getAttribute("data-biliscript-reader-ready")).toBe("1");
   });
 
-  it("enterReaderMode：超时未等到锚点时兜底放行降级为居中浮层", async () => {
+  it("enterReaderMode：超时未等到锚点时兜底放行降级为右贴边窄抽屉", async () => {
     await lifecycle.enterReaderMode();
     const view = readingView();
     expect(view.classList.contains("open")).toBe(true);

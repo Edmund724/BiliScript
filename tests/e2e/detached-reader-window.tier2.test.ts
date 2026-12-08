@@ -609,22 +609,24 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
       ]);
     });
 
-    it("T2-F11-02: minimum 360x420 detached child window does not trigger opener float attribute", async () => {
+    it("T2-F11-02: minimum 360x420 detached child window does not trigger opener dock attribute", async () => {
       const h = await bootHarness();
       await h.openReaderInPage();
       const childWin = await h.detachReader();
       childWin.simulateResize(360, 420);
       await h.flushTimersAndMicrotasks(100);
-      expect(childWin.document.getElementById("biliscript-reading-view")?.hasAttribute("data-biliscript-script-float")).toBe(false);
+      expect(childWin.document.getElementById("biliscript-reading-view")?.hasAttribute("data-biliscript-script-dock")).toBe(false);
     });
 
-    it("T2-F11-03: redocking into narrow opener viewport (<1000px) engages degraded float layout", async () => {
+    it("T2-F11-03: redocking into narrow opener viewport (<1000px) engages degraded drawer/below dock layout", async () => {
       const h = await bootHarness({ viewportWidth: 1440 });
       await h.openReaderInPage();
       await h.detachReader();
       Object.defineProperty(window, "innerWidth", { value: 820, configurable: true, writable: true });
       await h.redockReader();
-      expect(document.getElementById("biliscript-reading-view")?.getAttribute("data-biliscript-script-float")).toBe("1");
+      expect(["below", "drawer"]).toContain(
+        document.getElementById("biliscript-reading-view")?.getAttribute("data-biliscript-script-dock")
+      );
     });
 
     it("T2-F11-04: closing from detached mode leaves zero stale --biliscript-script-* variables", async () => {

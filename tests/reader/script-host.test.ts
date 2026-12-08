@@ -80,8 +80,8 @@ function vars(el: HTMLElement): Record<string, string> {
   return result;
 }
 
-function floatWidthVar(el: HTMLElement): string {
-  return el.style.getPropertyValue("--biliscript-script-float-width");
+function dockMode(el: HTMLElement): string | null {
+  return el.getAttribute("data-biliscript-script-dock");
 }
 
 async function loadModules() {
@@ -153,6 +153,7 @@ afterEach(async () => {
   scriptHost?.closeScriptHost();
   document.body.innerHTML = "";
   window.innerWidth = 1024;
+  window.innerHeight = 768;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -175,7 +176,7 @@ describe("script-host 锚点命中", () => {
     scriptHost.openScriptHost();
 
     const el = readingView();
-    expect(el.getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(dockMode(el)).toBe(null);
     expect(vars(el)).toEqual({
       left: "1520px",
       top: "80px",
@@ -235,15 +236,51 @@ describe("script-host 锚点命中", () => {
     expect(anchor).toBeTruthy();
   });
 
-  it("锚点 rect.right 超出视口的候选被跳过，落到下一个有效候选", async () => {
+  it("锚点可见宽不足 120px（滚出/偏出视口右侧）的候选被跳过，落到下一个有效候选", async () => {
     await loadModules();
-    const outOfViewport = mountAnchor(".right-container-inner", makeRect(1640, 80, 360, 2000));
+    const outOfViewport = mountAnchor(".right-container-inner", makeRect(1840, 80, 360, 2000));
     document.body.appendChild(outOfViewport);
     mountAnchor(".right-container", makeRect(1520, 80, 360, 2000));
 
     scriptHost.openScriptHost();
 
-    expect(vars(readingView()).top).toBe("80px");
+    expect(dockMode(readingView())).toBe(null);
+    expect(vars(readingView())).toMatchObject({ left: "1520px", top: "80px", width: "400px" });
+  });
+
+  it("方案 A：带横向滚动条时右栏轻度溢出视口右缘仍命中贴栏，且不向左覆盖播放器", async () => {
+    await loadModules();
+    window.innerWidth = 1050;
+    mountPlayerChain(makeRect(16, 94, 668, 376));
+    mountAnchor(".playlist-container--right", makeRect(708, 94, 350, 2000));
+
+    scriptHost.openScriptHost();
+
+    expect(dockMode(readingView())).toBe(null);
+    expect(vars(readingView())).toEqual({
+      left: "696px",
+      top: "94px",
+      width: "354px",
+      height: "674px"
+    });
+  });
+
+  it("宽屏下沉至播放器下方的右栏锚点被跳过，进入组合降级", async () => {
+    await loadModules();
+    window.innerWidth = 1280;
+    window.innerHeight = 900;
+    mountPlayerChain(makeRect(16, 80, 1200, 480));
+    mountAnchor(".right-container-inner", makeRect(860, 580, 350, 1200));
+
+    scriptHost.openScriptHost();
+
+    expect(dockMode(readingView())).toBe("below");
+    expect(vars(readingView())).toEqual({
+      left: "12px",
+      top: "568px",
+      width: "1256px",
+      height: "320px"
+    });
   });
 });
 
@@ -294,28 +331,28 @@ describe("script-host 降级链", () => {
     });
   });
 
-  it("播放器右缘太靠右挤不出 300 宽 → 继续降级为浮层", async () => {
+  it("播放器右缘太靠右且下方高度不足 260 → 降级为右贴边窄抽屉", async () => {
     await loadModules();
     mountPlayerChain(makeRect(0, 80, 1700, 560));
 
     scriptHost.openScriptHost();
 
     const el = readingView();
-    expect(el.getAttribute("data-biliscript-script-float")).toBe("1");
-    expect(vars(el)).toEqual({ left: "", top: "", width: "", height: "" });
+    expect(dockMode(el)).toBe("drawer");
+    expect(vars(el)).toEqual({ left: "1540px", top: "0px", width: "380px", height: "768px" });
   });
 
-  it("锚点与播放器都没有：浮层属性，不写变量", async () => {
+  it("锚点与播放器都没有 → 降级为右贴边窄抽屉", async () => {
     await loadModules();
 
     scriptHost.openScriptHost();
 
     const el = readingView();
-    expect(el.getAttribute("data-biliscript-script-float")).toBe("1");
-    expect(vars(el)).toEqual({ left: "", top: "", width: "", height: "" });
+    expect(dockMode(el)).toBe("drawer");
+    expect(vars(el)).toEqual({ left: "1540px", top: "0px", width: "380px", height: "768px" });
   });
 
-  it("innerWidth < 1000：直接浮层形态（即使锚点有效）", async () => {
+  it("innerWidth < 1000 且无播放器：降级为右贴边窄抽屉（即使锚点存在）", async () => {
     await loadModules();
     window.innerWidth = 900;
     mountAnchor(".right-container-inner", makeRect(520, 80, 360, 2000));
@@ -323,17 +360,72 @@ describe("script-host 降级链", () => {
     scriptHost.openScriptHost();
 
     const el = readingView();
-    expect(el.getAttribute("data-biliscript-script-float")).toBe("1");
-    expect(vars(el)).toEqual({ left: "", top: "", width: "", height: "" });
+    expect(dockMode(el)).toBe("drawer");
+    expect(vars(el)).toEqual({ left: "540px", top: "0px", width: "360px", height: "768px" });
   });
 
-  it("浮层 → 贴栏双向切换：resize 到宽视口后清浮层属性并写变量", async () => {
+  it("组合策略：窄视口偏矮（播放器下方静止高度 < 260）走右贴边窄抽屉，避让顶栏且滚动不跳变", async () => {
+    await loadModules();
+    window.innerWidth = 900;
+    window.innerHeight = 680;
+    mountAnchor(".bili-header__bar", makeRect(0, 0, 900, 64));
+    const { host } = mountPlayerChain(makeRect(16, 94, 668, 376));
+
+    scriptHost.openScriptHost();
+
+    expect(dockMode(readingView())).toBe("drawer");
+    expect(vars(readingView())).toEqual({
+      left: "540px",
+      top: "72px",
+      width: "360px",
+      height: "608px"
+    });
+
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(200);
+    host.getBoundingClientRect = () => makeRect(16, -106, 668, 376) as DOMRect;
+    runRafSynchronously();
+    window.dispatchEvent(new Event("scroll"));
+
+    expect(dockMode(readingView())).toBe("drawer");
+  });
+
+  it("组合策略：窄视口较高（播放器下方静止高度 >= 260）停靠播放器下方，滚动平滑跟随不横跳", async () => {
+    await loadModules();
+    window.innerWidth = 780;
+    window.innerHeight = 920;
+    const { host } = mountPlayerChain(makeRect(16, 94, 668, 376));
+
+    scriptHost.openScriptHost();
+
+    expect(dockMode(readingView())).toBe("below");
+    expect(vars(readingView())).toEqual({
+      left: "12px",
+      top: "478px",
+      width: "756px",
+      height: "430px"
+    });
+
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(120);
+    host.getBoundingClientRect = () => makeRect(16, -26, 668, 376) as DOMRect;
+    runRafSynchronously();
+    window.dispatchEvent(new Event("scroll"));
+
+    expect(dockMode(readingView())).toBe("below");
+    expect(vars(readingView())).toEqual({
+      left: "12px",
+      top: "358px",
+      width: "756px",
+      height: "550px"
+    });
+  });
+
+  it("窄抽屉 → 贴栏双向切换：resize 到宽视口后清 dock 属性并写贴栏变量", async () => {
     await loadModules();
     window.innerWidth = 900;
     const anchor = mountAnchor(".right-container-inner", makeRect(520, 80, 360, 2000));
 
     scriptHost.openScriptHost();
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe("1");
+    expect(dockMode(readingView())).toBe("drawer");
 
     window.innerWidth = 1920;
     anchor.getBoundingClientRect = () => makeRect(1520, 80, 360, 2000) as DOMRect;
@@ -342,7 +434,7 @@ describe("script-host 降级链", () => {
     vi.restoreAllMocks();
 
     const el = readingView();
-    expect(el.getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(dockMode(el)).toBe(null);
     expect(vars(el).width).toBe("400px");
   });
 });
@@ -408,29 +500,29 @@ describe("script-host 宽度偏好（05 号票：三种壳层形态）", () => {
 
     window.innerWidth = 1100;
     scriptHost.relayoutScriptHost();
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe("1");
+    expect(dockMode(readingView())).toBe("drawer");
     vi.restoreAllMocks();
   });
 
-  it("播放器降级：可用宽度 300px 下限——可用 300 成立、298 降浮层", async () => {
+  it("播放器降级：可用宽度 300px 下限——可用 300 成立、298 降右贴边窄抽屉", async () => {
     await loadModules();
     const { host } = mountPlayerChain(makeRect(0, 80, 1608, 560));
     coreState.state.patchSettings({ customPanelWidthEnabled: false });
     scriptHost.openScriptHost();
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(dockMode(readingView())).toBe(null);
     expect(vars(readingView())).toMatchObject({ left: "1620px", width: "300px" });
 
     runRafSynchronously();
     host.getBoundingClientRect = () => makeRect(0, 80, 1610, 560) as DOMRect;
     scriptHost.relayoutScriptHost();
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe("1");
-    expect(vars(readingView())).toEqual({ left: "", top: "", width: "", height: "" });
+    expect(dockMode(readingView())).toBe("drawer");
+    expect(vars(readingView())).toMatchObject({ left: "1540px", width: "380px" });
     vi.restoreAllMocks();
   });
 
-  it.each([[999, "1"], [1000, null]])(
-    "视口 %ipx（PINNED_VIEWPORT_MIN_WIDTH=1000 边界）：浮层属性 %s",
-    async (innerWidth, floatAttr) => {
+  it.each([[999, "drawer"], [1000, null]])(
+    "视口 %ipx（PINNED_VIEWPORT_MIN_WIDTH=1000 边界）：dock 属性 %s",
+    async (innerWidth, expectedDock) => {
       await loadModules();
       expect(scriptHost.PINNED_VIEWPORT_MIN_WIDTH).toBe(1000);
       window.innerWidth = innerWidth;
@@ -438,67 +530,69 @@ describe("script-host 宽度偏好（05 号票：三种壳层形态）", () => {
 
       scriptHost.openScriptHost();
 
-      expect(readingView().getAttribute("data-biliscript-script-float")).toBe(floatAttr);
-      if (floatAttr === null) {
+      expect(dockMode(readingView())).toBe(expectedDock);
+      if (expectedDock === null) {
         expect(vars(readingView()).width).toBe("480px");
       }
     }
   );
 
-  it("浮层形态：显式自定义宽度写 --biliscript-script-float-width，未自定义不写", async () => {
+  it("窄抽屉形态：显式自定义宽度生效并受抽屉上限钳制，未自定义回落自适应窄宽", async () => {
     await loadModules();
     window.innerWidth = 900;
 
     coreState.state.patchSettings({ customPanelWidthEnabled: true, customPanelWidth: 460 });
     scriptHost.openScriptHost();
     const el = readingView();
-    expect(el.getAttribute("data-biliscript-script-float")).toBe("1");
-    expect(floatWidthVar(el)).toBe("460px");
+    expect(dockMode(el)).toBe("drawer");
+    expect(vars(el)).toMatchObject({ left: "440px", width: "460px" });
 
     runRafSynchronously();
+    coreState.state.patchSettings({ customPanelWidthEnabled: true, customPanelWidth: 330 });
+    scriptHost.relayoutScriptHost();
+    expect(vars(el)).toMatchObject({ left: "570px", width: "330px" });
+
     coreState.state.patchSettings({ customPanelWidthEnabled: false });
     scriptHost.relayoutScriptHost();
-    expect(floatWidthVar(readingView())).toBe("");
+    expect(vars(el)).toMatchObject({ left: "540px", width: "360px" });
     vi.restoreAllMocks();
   });
 
-  it("贴栏 ↔ 浮层双向切换：定位变量与浮层宽度变量随形态清写", async () => {
+  it("贴栏 ↔ 窄抽屉双向切换：定位变量与 dock 属性随形态更新", async () => {
     await loadModules();
     coreState.state.patchSettings({ customPanelWidthEnabled: true, customPanelWidth: 500 });
     const anchor = mountAnchor(".right-container-inner", makeRect(1520, 80, 360, 2000));
 
     scriptHost.openScriptHost();
     expect(vars(readingView()).width).toBe("500px");
-    expect(floatWidthVar(readingView())).toBe("");
+    expect(dockMode(readingView())).toBe(null);
 
     runRafSynchronously();
     window.innerWidth = 900;
     anchor.getBoundingClientRect = () => makeRect(520, 80, 360, 2000) as DOMRect;
     window.dispatchEvent(new Event("resize"));
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe("1");
-    expect(vars(readingView())).toEqual({ left: "", top: "", width: "", height: "" });
-    expect(floatWidthVar(readingView())).toBe("500px");
+    expect(dockMode(readingView())).toBe("drawer");
+    expect(vars(readingView())).toMatchObject({ left: "400px", width: "500px" });
 
     window.innerWidth = 1920;
     anchor.getBoundingClientRect = () => makeRect(1520, 80, 360, 2000) as DOMRect;
     window.dispatchEvent(new Event("resize"));
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(dockMode(readingView())).toBe(null);
     expect(vars(readingView())).toMatchObject({ left: "1420px", width: "500px" });
-    expect(floatWidthVar(readingView())).toBe("");
     vi.restoreAllMocks();
   });
 
-  it("close 清除浮层宽度变量与浮层属性", async () => {
+  it("close 清除定位变量与 dock 属性", async () => {
     await loadModules();
     window.innerWidth = 900;
     coreState.state.patchSettings({ customPanelWidthEnabled: true, customPanelWidth: 460 });
     scriptHost.openScriptHost();
-    expect(floatWidthVar(readingView())).toBe("460px");
+    expect(dockMode(readingView())).toBe("drawer");
 
     scriptHost.closeScriptHost();
     const el = readingView();
-    expect(floatWidthVar(el)).toBe("");
-    expect(el.getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(vars(el)).toEqual({ left: "", top: "", width: "", height: "" });
+    expect(dockMode(el)).toBe(null);
   });
 });
 
@@ -715,7 +809,7 @@ describe("script-host close", () => {
 
     const el = readingView();
     expect(vars(el)).toEqual({ left: "", top: "", width: "", height: "" });
-    expect(el.getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(dockMode(el)).toBe(null);
 
     mountAnchor(".right-container", makeRect(1500, 100, 360, 1800));
     runRafSynchronously();
@@ -754,7 +848,7 @@ describe("script-host close", () => {
     expect(vars(view).width).toBe("400px");
   });
 
-  it("窄窗浮层 → 贴栏切换：重算后清浮层属性并写变量", async () => {
+  it("窄窗抽屉 → 贴栏切换：重算后清 dock 属性并写贴栏变量", async () => {
     await loadModules();
     window.innerWidth = 900;
     mountAnchor(".right-container-inner", makeRect(1640, 80, 280, 2000));
@@ -762,13 +856,13 @@ describe("script-host close", () => {
     scriptHost.openScriptHost();
 
     const el = readingView();
-    expect(el.getAttribute("data-biliscript-script-float")).toBe("1");
-    expect(vars(el)).toEqual({ left: "", top: "", width: "", height: "" });
+    expect(dockMode(el)).toBe("drawer");
+    expect(vars(el)).toEqual({ left: "540px", top: "0px", width: "360px", height: "768px" });
 
     window.innerWidth = 1920;
     runRafSynchronously();
     window.dispatchEvent(new Event("resize"));
-    expect(el.getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(dockMode(el)).toBe(null);
     expect(vars(el)).toEqual({
       left: "1520px",
       top: "80px",
@@ -1091,19 +1185,33 @@ describe("script-host 左边缘拖拽改宽", () => {
     expect(document.documentElement.getAttribute("data-biliscript-panel-resizing")).toBe(null);
   });
 
-  it("浮窗模式与非主按键点击不启动拖拽", async () => {
+  it("底部停靠态与非主按键点击不启动水平拖拽，右贴边窄抽屉支持拖至 300px", async () => {
     await loadModules();
     runRafSynchronously();
-    window.innerWidth = 900;
+    window.innerWidth = 780;
+    window.innerHeight = 920;
+    mountPlayerChain(makeRect(16, 94, 668, 376));
     const handle = mountResizeHandle();
     readingView().classList.add("open");
 
     scriptHost.openScriptHost();
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe("1");
+    expect(dockMode(readingView())).toBe("below");
     handle.dispatchEvent(makePointerEvent("pointerdown", { clientX: 200, button: 0 }));
     expect(readingView().getAttribute("data-biliscript-script-resizing")).toBe(null);
 
+    window.innerWidth = 900;
+    window.innerHeight = 680;
+    scriptHost.relayoutScriptHost();
+    expect(dockMode(readingView())).toBe("drawer");
+    expect(vars(readingView())).toMatchObject({ left: "540px", width: "360px" });
+    handle.dispatchEvent(makePointerEvent("pointerdown", { clientX: 540, button: 0, pointerId: 5 }));
+    expect(readingView().getAttribute("data-biliscript-script-resizing")).toBe("1");
+    window.dispatchEvent(makePointerEvent("pointermove", { clientX: 600, pointerId: 5 }));
+    expect(vars(readingView())).toMatchObject({ left: "600px", width: "300px" });
+    window.dispatchEvent(makePointerEvent("pointercancel", { clientX: 600, pointerId: 5 }));
+
     window.innerWidth = 1920;
+    window.innerHeight = 768;
     mountAnchor(".right-container-inner", makeRect(1420, 80, 360, 2000));
     scriptHost.relayoutScriptHost();
     handle.dispatchEvent(makePointerEvent("pointerdown", { clientX: 1420, button: 2 }));

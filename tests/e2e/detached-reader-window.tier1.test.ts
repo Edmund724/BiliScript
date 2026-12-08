@@ -646,7 +646,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       const childWin = await h.detachReader();
       const detachedView = childWin.document.getElementById("biliscript-reading-view")!;
       expect(getReadingViewAnchorVars(detachedView)).toEqual([]);
-      expect(detachedView.hasAttribute("data-biliscript-script-float")).toBe(false);
+      expect(detachedView.hasAttribute("data-biliscript-script-dock")).toBe(false);
     });
 
     it("T1-F11-02: detached readingView positions cleanly inside child viewport without anchor coords or float attr", async () => {
@@ -658,7 +658,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       expect(detachedView.parentElement).toBe(childWin.document.body);
       expect(detachedView.style.getPropertyValue("--biliscript-script-left")).toBe("");
       expect(detachedView.style.getPropertyValue("--biliscript-script-top")).toBe("");
-      expect(detachedView.hasAttribute("data-biliscript-script-float")).toBe(false);
+      expect(detachedView.hasAttribute("data-biliscript-script-dock")).toBe(false);
       expect(detachedView.classList.contains("open")).toBe(true);
       assertStyleLinksPresent(childWin.document, ["reader.css", "reader-gate.css"]);
       const cssRulesText =

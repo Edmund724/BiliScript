@@ -515,11 +515,11 @@ describe("exitReaderShell：退出逆事务（吸收 reader-close 处理器与�
     expectReaderStylesMounted(false);
   });
 
-  it("浮层态收回过渡等待 scale 结束后再收尾摘表", async () => {
+  it("底部停靠态收回过渡统一等待 translate 结束后再收尾摘表", async () => {
     mountShell();
     ensureReaderStyles();
     const readingView = document.getElementById("biliscript-reading-view") as HTMLElement;
-    readingView.setAttribute("data-biliscript-script-float", "1");
+    readingView.setAttribute("data-biliscript-script-dock", "below");
     const reader = makeReaderStub();
     reader.beginClosingReadingView.mockReturnValue(true);
     ensureReaderDomain.mockResolvedValue(reader);
@@ -529,11 +529,11 @@ describe("exitReaderShell：退出逆事务（吸收 reader-close 处理器与�
     expect(reader.closeReadingView).not.toHaveBeenCalled();
     expectReaderStylesMounted(true);
 
-    readingView.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "translate" }));
+    readingView.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "opacity" }));
     expect(reader.closeReadingView).not.toHaveBeenCalled();
     expectReaderStylesMounted(true);
 
-    readingView.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "scale" }));
+    readingView.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "translate" }));
     await exitPromise;
 
     expect(reader.closeReadingView).toHaveBeenCalledTimes(1);

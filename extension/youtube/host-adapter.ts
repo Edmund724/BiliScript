@@ -416,7 +416,8 @@ export function findYoutubeScriptAnchor(
     return { anchor: null, rect: null, reason: "narrow" };
   }
 
-  if (rect.left < 0 || rect.right > resolvedViewportWidth) {
+  const minVisibleWidth = 120;
+  if (rect.left < 0 || resolvedViewportWidth - rect.left < minVisibleWidth) {
     return { anchor: null, rect: null, reason: "out-of-viewport" };
   }
 

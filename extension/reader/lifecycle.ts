@@ -48,7 +48,6 @@ import {
 } from "./settings-mode.js";
 import { resolveOverviewConfigFromSettings } from "../shared/overview-sections.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../ui/settings/dom-ids.js";
-import { captureTriggerRect, computeRelativeOrigin } from "../ui/trigger-motion.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
 import { countVideoNoteDraftChars, loadVideoNoteDraft } from "../notes/note-draft-store.js";
 import { syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";
@@ -563,16 +562,10 @@ function bindReloadRestoreOnPageHide(): void {
   });
 }
 
-export async function enterReaderMode(
-  mode: "open" | "restore" = "open",
-  options: { triggerRect?: DOMRect | null } = {}
-) {
+export async function enterReaderMode(mode: "open" | "restore" = "open") {
   persistReaderReloadRestoreState(false);
   bindReloadRestoreOnPageHide();
   const readingView = requireReadingView();
-  const launchTriggerRect =
-    captureTriggerRect(options.triggerRect) ??
-    captureTriggerRect(document.activeElement instanceof Element ? document.activeElement : null);
   captureReaderReturnFocus(readingView);
   readerPanelScope?.dispose();
   readerPanelScope = createDisposableContext();
@@ -596,16 +589,6 @@ export async function enterReaderMode(
   openScriptHost();
   openReaderViewShell(readingView, mode);
   ensureReaderPlayerSession();
-  if (readingView && readingView.getAttribute("data-biliscript-script-float") === "1") {
-    const floatOrigin = computeRelativeOrigin(
-      readingView.getBoundingClientRect(),
-      launchTriggerRect,
-      "top right"
-    );
-    readingView.style.setProperty("--biliscript-float-origin", floatOrigin);
-  } else if (readingView) {
-    readingView.style.removeProperty("--biliscript-float-origin");
-  }
   onReaderSubtitleReady({
     syncPlayback: true,
     ensureSecondarySubtitle: true,
@@ -733,7 +716,7 @@ export function closeReadingView() {
     readingView.setAttribute(READER_READY_ATTR, "0");
     readingView.removeAttribute("data-biliscript-reader-restore");
     readingView.removeAttribute("data-biliscript-detached");
-    readingView.style.removeProperty("--biliscript-float-origin");
+    readingView.removeAttribute("data-biliscript-script-dock");
     for (const attr of READER_CLOSE_ATTRS.readingView) {
       readingView.removeAttribute(attr);
     }

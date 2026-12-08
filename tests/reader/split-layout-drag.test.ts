@@ -274,7 +274,7 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
     expect(vars(readingView())).toMatchObject({ left: "860px", width: "580px" });
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
 
     window.dispatchEvent(makePointerEvent("pointercancel", { clientX: 200, pointerId: 5 }));
     expect(coreState.state.settings.customPanelWidth).toBe(820);
@@ -529,7 +529,7 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
     window.removeEventListener("resize", resizeSpy);
   });
 
-  it("reader-gate.css 与 reader.css 中 a59dca2c 拖拽视觉规则在分栏模式下全部生效且未被覆盖", () => {
+  it("reader-gate.css 与 reader.css 在分栏模式下隐藏左侧竖条并保留拖拽位移动画", () => {
     const gateCss = readFileSync(
       resolve(process.cwd(), "extension/entry/styles/reader-gate.css"),
       "utf8"
@@ -541,6 +541,9 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
 
     expect(gateCss).toContain(".biliscript-reading-resize-handle::after");
     expect(gateCss).toContain('[data-biliscript-script-drag-close-armed="1"] .biliscript-reading-resize-handle::after');
+    expect(gateCss).toMatch(
+      /body\[data-biliscript-reader-mode="1"\] #biliscript-reading-view\[data-biliscript-script-split="1"\] \.biliscript-reading-resize-handle::after\s*\{\s*display:\s*none;\s*\}/
+    );
     expect(gateCss).toContain('[data-biliscript-script-drag-collapsing="1"]');
     expect(gateCss).toContain('[data-biliscript-script-drag-reopening="1"]');
     expect(readerCss).toContain("--biliscript-script-drag-shift");

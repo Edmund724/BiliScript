@@ -3,7 +3,11 @@ import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { isFestivalPage } from "../bilibili/video-id-shared.js";
 import { findReaderPlayerHost } from "../bilibili/video-probe.js";
 import { state } from "../core/state.js";
-import { CUSTOM_PANEL_WIDTH_MAX, CUSTOM_PANEL_WIDTH_MIN } from "../core/validators.js";
+import {
+  CUSTOM_PANEL_WIDTH_MAX,
+  CUSTOM_PANEL_WIDTH_MIN,
+  CUSTOM_PANEL_WIDTH_STORAGE_MIN
+} from "../core/validators.js";
 import { activeById, getOpenerDocument, isReaderDetached } from "../shared/active-host.js";
 import { detectActiveSite, parseYoutubeRouteSurface } from "../shared/site.js";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
@@ -40,24 +44,55 @@ import { ids } from "./state.js";
 
 const ANCHOR_SELECTORS = BILI_HOST_SELECTORS.rightColumnAnchors;
 const TOP_HEADER_SELECTORS = BILI_HOST_SELECTORS.topHeaderBars;
+const YOUTUBE_TOP_HEADER_SELECTORS = ["#masthead-container", "ytd-masthead"] as const;
 const FESTIVAL_HEADER_GAP = 8;
+const DRAWER_HEADER_GAP = 8;
+const TOP_HEADER_MAX_BOTTOM = 160;
 
 const ANCHOR_MIN_WIDTH = 280;
+const ANCHOR_MIN_VISIBLE_WIDTH = 120;
+const ANCHOR_BELOW_PLAYER_TOLERANCE = 16;
 const PANEL_MIN_WIDTH = 300;
 export const MIN_PINNED_VIEWPORT_GUTTER = 320;
+export const BELOW_PLAYER_MIN_HEIGHT = 260;
+const BELOW_PLAYER_GAP = 8;
+const BELOW_PLAYER_GUTTER = 12;
+export const NARROW_DRAWER_MIN_WIDTH = 320;
+const NARROW_DRAWER_DEFAULT_MAX_WIDTH = 380;
+const NARROW_DRAWER_RATIO = 0.4;
+const NARROW_DRAWER_VIEWPORT_GUTTER = 16;
 
 export function getMaxPinnedPanelWidth(viewportRight = getViewportRightBound()): number {
   const maxByViewport = Math.round(viewportRight - MIN_PINNED_VIEWPORT_GUTTER);
   return Math.max(CUSTOM_PANEL_WIDTH_MIN, Math.min(CUSTOM_PANEL_WIDTH_MAX, maxByViewport));
 }
 
-function getCustomPanelWidth(): number | null {
+export function getMaxNarrowDrawerWidth(viewportRight = getViewportRightBound()): number {
+  const viewportLimit = Math.max(0, Math.round(viewportRight - NARROW_DRAWER_VIEWPORT_GUTTER));
+  const gutterLimit = Math.round(viewportRight - MIN_PINNED_VIEWPORT_GUTTER);
+  const preferredMax = Math.max(
+    Math.min(NARROW_DRAWER_DEFAULT_MAX_WIDTH, viewportLimit),
+    gutterLimit
+  );
+  return Math.min(CUSTOM_PANEL_WIDTH_MAX, viewportLimit, preferredMax);
+}
+
+function getDefaultNarrowDrawerWidth(viewportRight = getViewportRightBound()): number {
+  const maxWidth = getMaxNarrowDrawerWidth(viewportRight);
+  const preferred = Math.max(
+    NARROW_DRAWER_MIN_WIDTH,
+    Math.min(NARROW_DRAWER_DEFAULT_MAX_WIDTH, Math.round(viewportRight * NARROW_DRAWER_RATIO))
+  );
+  return Math.min(preferred, maxWidth);
+}
+
+function getCustomPanelWidth(minWidth = CUSTOM_PANEL_WIDTH_MIN): number | null {
   if (state.settings?.customPanelWidthEnabled !== true) {
     return null;
   }
   const custom = Number(state.settings?.customPanelWidth);
   if (Number.isFinite(custom) && custom > 0) {
-    return Math.max(CUSTOM_PANEL_WIDTH_MIN, Math.min(CUSTOM_PANEL_WIDTH_MAX, Math.round(custom)));
+    return Math.max(minWidth, Math.min(CUSTOM_PANEL_WIDTH_MAX, Math.round(custom)));
   }
   return null;
 }
@@ -77,10 +112,11 @@ function canPinInViewport(viewportWidth = window.innerWidth): boolean {
 
 const SCRIPT_VAR_PREFIX = "--biliscript-script-";
 const SCRIPT_VARS = ["left", "top", "width", "height"] as const;
-const FLOAT_ATTR = "data-biliscript-script-float";
+export const SCRIPT_DOCK_ATTR = "data-biliscript-script-dock";
 const YOUTUBE_SURFACE_ATTR = "data-biliscript-youtube-surface";
-const FLOAT_WIDTH_VAR = "--biliscript-script-float-width";
 const SCROLLING_ATTR = "data-biliscript-script-scrolling";
+
+type ScriptDockMode = "pinned" | "split" | "below" | "drawer";
 const SCROLL_IDLE_TIMEOUT_MS = 150;
 const YOUTUBE_FLEXY_OBSERVED_ATTRS = [
   "theater",
@@ -104,7 +140,7 @@ let biliFullscreenObserver: MutationObserver | null = null;
 let lastBiliFullscreenState = false;
 let layoutRafId = 0;
 let scrollIdleTimer = 0;
-let lastSnapshot: { floating: boolean; split: boolean; values: string[]; floatWidth?: string } | null = null;
+let lastSnapshot: { mode: ScriptDockMode; values: string[] } | null = null;
 let splitDragPreview: PanelResizePreviewState | null = null;
 let splitPendingDragClose = false;
 
@@ -196,20 +232,33 @@ export function openScriptHost(): void {
   applyScriptRect();
   bindScriptHostListeners(scope);
   bindPanelResizeHandle(scope, {
-    getMinWidth: () =>
-      resolveCurrentSplitLayout().active
-        ? SPLIT_PANEL_MIN_WIDTH
-        : CUSTOM_PANEL_WIDTH_MIN,
-    getMaxWidth: () =>
-      resolveCurrentSplitLayout().active
-        ? getSplitPanelMaxWidth(getViewportRightBound())
-        : getMaxPinnedPanelWidth(),
-    getSnapWidth: () => {
-      if (!resolveCurrentSplitLayout().active) {
-        return getDefaultPinnedPanelWidth();
+    getMinWidth: () => {
+      if (resolveCurrentSplitLayout().active) {
+        return SPLIT_PANEL_MIN_WIDTH;
       }
-      const maxWidth = getSplitPanelMaxWidth(getViewportRightBound());
-      return SPLIT_PANEL_DEFAULT_WIDTH <= maxWidth ? SPLIT_PANEL_DEFAULT_WIDTH : null;
+      if (document.getElementById(ids.readingView)?.getAttribute(SCRIPT_DOCK_ATTR) === "drawer") {
+        return CUSTOM_PANEL_WIDTH_STORAGE_MIN;
+      }
+      return CUSTOM_PANEL_WIDTH_MIN;
+    },
+    getMaxWidth: () => {
+      if (resolveCurrentSplitLayout().active) {
+        return getSplitPanelMaxWidth(getViewportRightBound());
+      }
+      if (document.getElementById(ids.readingView)?.getAttribute(SCRIPT_DOCK_ATTR) === "drawer") {
+        return getMaxNarrowDrawerWidth();
+      }
+      return getMaxPinnedPanelWidth();
+    },
+    getSnapWidth: () => {
+      if (resolveCurrentSplitLayout().active) {
+        const maxWidth = getSplitPanelMaxWidth(getViewportRightBound());
+        return SPLIT_PANEL_DEFAULT_WIDTH <= maxWidth ? SPLIT_PANEL_DEFAULT_WIDTH : null;
+      }
+      if (document.getElementById(ids.readingView)?.getAttribute(SCRIPT_DOCK_ATTR) === "drawer") {
+        return getDefaultNarrowDrawerWidth();
+      }
+      return getDefaultPinnedPanelWidth();
     },
     applyLayout: () => applyScriptRect(),
     onPreview: (preview) => {
@@ -314,8 +363,7 @@ export function closeScriptHost(): void {
   for (const name of SCRIPT_VARS) {
     readingView.style.removeProperty(SCRIPT_VAR_PREFIX + name);
   }
-  readingView.style.removeProperty(FLOAT_WIDTH_VAR);
-  readingView.removeAttribute(FLOAT_ATTR);
+  readingView.removeAttribute(SCRIPT_DOCK_ATTR);
   readingView.removeAttribute(YOUTUBE_SURFACE_ATTR);
   clearPanelResizeVisualState(readingView);
 }
@@ -511,25 +559,54 @@ function checkReanchor(): void {
   scheduleScriptLayout(findScriptAnchor() ?? undefined);
 }
 
-type AnchorFinding = { anchor: Element; rect: DOMRect } | null;
+type AnchorFinding = { anchor: Element; rect: DOMRect; playerRect?: DOMRect | null } | null;
+
+const ANCHOR_BELOW_PLAYER_CHECK_MIN_TOP = 200;
 
 function findScriptAnchor(): AnchorFinding {
   if (isYoutubeSite()) {
-    const found = findYoutubeScriptAnchor(document, window.innerWidth);
+    const found = findYoutubeScriptAnchor(document, getViewportRightBound());
     if (found.anchor && found.rect) {
       return { anchor: found.anchor, rect: found.rect };
     }
     return null;
   }
+  const viewportRight = getViewportRightBound();
+  let playerRect: DOMRect | null | undefined;
+  const resolvePlayerRect = (): DOMRect | null => {
+    if (playerRect === undefined) {
+      playerRect = getPlayerRect();
+    }
+    return playerRect;
+  };
+  const scrollY = Math.max(0, Number(window.scrollY) || 0);
   for (const selector of ANCHOR_SELECTORS) {
     const candidate = document.querySelector(selector);
     if (!candidate) {
       continue;
     }
     const rect = candidate.getBoundingClientRect();
-    if (rect.width >= ANCHOR_MIN_WIDTH && rect.right <= window.innerWidth) {
-      return { anchor: candidate, rect };
+    if (rect.width < ANCHOR_MIN_WIDTH) {
+      continue;
     }
+    if (rect.left < 0 || viewportRight - rect.left < ANCHOR_MIN_VISIBLE_WIDTH) {
+      continue;
+    }
+    const needsPlayerCheck =
+      rect.right > viewportRight ||
+      rect.top >= ANCHOR_BELOW_PLAYER_CHECK_MIN_TOP ||
+      scrollY > 0;
+    if (needsPlayerCheck) {
+      const activePlayer = resolvePlayerRect();
+      if (activePlayer && rect.top >= activePlayer.bottom - ANCHOR_BELOW_PLAYER_TOLERANCE) {
+        continue;
+      }
+    }
+    return {
+      anchor: candidate,
+      rect,
+      ...(playerRect !== undefined ? { playerRect } : {})
+    };
   }
   return null;
 }
@@ -610,8 +687,8 @@ function applyScriptRect(
   const anchorRect = found?.rect;
   const canPin = canPinInViewport();
   if (anchorRect && canPin) {
-    const rect = clampAnchorRect(anchorRect);
-    applyPinnedRect(readingView, rect);
+    const rect = clampAnchorRect(anchorRect, found?.playerRect);
+    applyDockedRect(readingView, rect, "pinned");
     return;
   }
 
@@ -626,18 +703,28 @@ function applyScriptRect(
           custom == null ? available : Math.min(custom, getMaxPinnedPanelWidth(right));
         const left = right - width;
         const top = resolvePinnedTop(playerRect.top);
-        applyPinnedRect(readingView, {
-          left,
-          top,
-          width,
-          height: window.innerHeight - top
-        });
+        applyDockedRect(
+          readingView,
+          {
+            left,
+            top,
+            width,
+            height: window.innerHeight - top
+          },
+          "pinned"
+        );
         return;
       }
     }
   }
 
-  applyFloating(readingView);
+  const belowRect = resolveBelowPlayerRect(youtubeSite);
+  if (belowRect) {
+    applyDockedRect(readingView, belowRect, "below");
+    return;
+  }
+
+  applyDockedRect(readingView, resolveNarrowDrawerRect(youtubeSite), "drawer");
 }
 
 function getViewportRightBound(): number {
@@ -649,6 +736,21 @@ function clampTopIntoViewport(rawTop: number): number {
     0,
     Math.min(Math.max(rawTop, 0), window.innerHeight - PINNED_MIN_HEIGHT)
   );
+}
+
+function findVisibleTopHeaderBottom(youtubeSite: boolean): number | null {
+  const selectors = youtubeSite ? YOUTUBE_TOP_HEADER_SELECTORS : TOP_HEADER_SELECTORS;
+  for (const selector of selectors) {
+    const candidate = document.querySelector(selector);
+    if (!candidate) {
+      continue;
+    }
+    const rect = candidate.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.bottom <= TOP_HEADER_MAX_BOTTOM) {
+      return Math.round(rect.bottom);
+    }
+  }
+  return null;
 }
 
 function findFestivalHeaderBottom(): number | null {
@@ -675,6 +777,28 @@ function resolvePinnedTop(rawTop: number): number {
   return clampTopIntoViewport(effectiveTop);
 }
 
+function resolveDefaultAnchorLeft(
+  rect: DOMRect,
+  right: number,
+  getPlayer: () => DOMRect | null
+): number {
+  const minLeftForFloor = right - CUSTOM_PANEL_WIDTH_MIN;
+  let left = Math.min(rect.left, minLeftForFloor);
+  if (rect.left > minLeftForFloor) {
+    const playerRect = getPlayer();
+    if (playerRect && playerRect.right + PLAYER_GAP > left) {
+      const clearLeft = Math.min(
+        rect.left,
+        Math.max(minLeftForFloor, playerRect.right + PLAYER_GAP)
+      );
+      if (right - clearLeft >= PANEL_MIN_WIDTH) {
+        left = clearLeft;
+      }
+    }
+  }
+  return left;
+}
+
 function getDefaultPinnedPanelWidth(): number | null {
   if (!canPinInViewport()) {
     return null;
@@ -682,7 +806,9 @@ function getDefaultPinnedPanelWidth(): number | null {
   const right = getViewportRightBound();
   const found = findScriptAnchor();
   if (found?.rect) {
-    const left = Math.min(found.rect.left, right - CUSTOM_PANEL_WIDTH_MIN);
+    const left = resolveDefaultAnchorLeft(found.rect, right, () =>
+      isYoutubeSite() ? null : found.playerRect !== undefined ? found.playerRect : getPlayerRect()
+    );
     return Math.round(right - left);
   }
   if (!isYoutubeSite()) {
@@ -697,7 +823,10 @@ function getDefaultPinnedPanelWidth(): number | null {
   return null;
 }
 
-function clampAnchorRect(rect: DOMRect): { left: number; top: number; width: number; height: number } {
+function clampAnchorRect(
+  rect: DOMRect,
+  cachedPlayerRect?: DOMRect | null
+): { left: number; top: number; width: number; height: number } {
   const right = getViewportRightBound();
   const custom = getCustomPanelWidth();
   const top = resolvePinnedTop(rect.top);
@@ -721,8 +850,77 @@ function clampAnchorRect(rect: DOMRect): { left: number; top: number; width: num
     const width = Math.min(custom, getMaxPinnedPanelWidth(right));
     return { left: right - width, top, width, height: window.innerHeight - top };
   }
-  const left = Math.min(rect.left, right - CUSTOM_PANEL_WIDTH_MIN);
+  const left = resolveDefaultAnchorLeft(rect, right, () =>
+    isYoutubeSite() ? null : cachedPlayerRect !== undefined ? cachedPlayerRect : getPlayerRect()
+  );
   return { left, top, width: right - left, height: window.innerHeight - top };
+}
+
+function getActivePlayerRect(youtubeSite: boolean): DOMRect | null {
+  if (youtubeSite) {
+    const host = findYoutubePlayerHost(document);
+    if (!host) {
+      return null;
+    }
+    const rect = host.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return null;
+    }
+    return rect;
+  }
+  return getPlayerRect();
+}
+
+function resolveBelowPlayerRect(
+  youtubeSite: boolean
+): { left: number; top: number; width: number; height: number } | null {
+  if (youtubeSite && isYoutubeShortsPage(location.href)) {
+    return null;
+  }
+  const playerRect = getActivePlayerRect(youtubeSite);
+  if (!playerRect) {
+    return null;
+  }
+  const scrollY = Math.max(0, Number(window.scrollY) || 0);
+  const restingBottom = playerRect.bottom + scrollY;
+  const restingAvailableBelow =
+    window.innerHeight - (restingBottom + BELOW_PLAYER_GAP + BELOW_PLAYER_GUTTER);
+  if (restingAvailableBelow < BELOW_PLAYER_MIN_HEIGHT) {
+    return null;
+  }
+  const right = getViewportRightBound();
+  const rawTop = Math.round(playerRect.bottom + BELOW_PLAYER_GAP);
+  const maxTop = Math.max(
+    BELOW_PLAYER_GUTTER,
+    window.innerHeight - PINNED_MIN_HEIGHT - BELOW_PLAYER_GUTTER
+  );
+  const top = Math.max(BELOW_PLAYER_GUTTER, Math.min(rawTop, maxTop));
+  const height = Math.max(PINNED_MIN_HEIGHT, window.innerHeight - top - BELOW_PLAYER_GUTTER);
+  const left = Math.min(
+    BELOW_PLAYER_GUTTER,
+    Math.max(0, Math.floor((right - PANEL_MIN_WIDTH) / 2))
+  );
+  const width = Math.max(0, right - left * 2);
+  return { left, top, width, height };
+}
+
+function resolveNarrowDrawerRect(
+  youtubeSite: boolean
+): { left: number; top: number; width: number; height: number } {
+  const right = getViewportRightBound();
+  const maxWidth = getMaxNarrowDrawerWidth(right);
+  const custom = getCustomPanelWidth(CUSTOM_PANEL_WIDTH_STORAGE_MIN);
+  const width =
+    custom == null ? getDefaultNarrowDrawerWidth(right) : Math.min(custom, maxWidth);
+  const headerBottom = findVisibleTopHeaderBottom(youtubeSite);
+  const rawTop = headerBottom === null ? 0 : headerBottom + DRAWER_HEADER_GAP;
+  const top = clampTopIntoViewport(rawTop);
+  return {
+    left: Math.max(0, right - width),
+    top,
+    width,
+    height: Math.max(PINNED_MIN_HEIGHT, window.innerHeight - top)
+  };
 }
 
 function getPlayerRect(): DOMRect | null {
@@ -749,12 +947,11 @@ function applySplitRect(
   const left = Math.max(0, Math.round(right - roundedWidth));
   const values = [`${left}px`, "0px", `${roundedWidth}px`, "100vh"];
   const sameRect =
-    Boolean(lastSnapshot && !lastSnapshot.floating && lastSnapshot.split) &&
-    lastSnapshot?.values.join() === values.join();
+    lastSnapshot?.mode === "split" &&
+    lastSnapshot.values.join() === values.join();
   if (!sameRect) {
-    lastSnapshot = { floating: false, split: true, values };
-    readingView.removeAttribute(FLOAT_ATTR);
-    readingView.style.removeProperty(FLOAT_WIDTH_VAR);
+    lastSnapshot = { mode: "split", values };
+    readingView.removeAttribute(SCRIPT_DOCK_ATTR);
     SCRIPT_VARS.forEach((name, index) => {
       const value = values[index];
       if (value !== undefined) {
@@ -781,9 +978,10 @@ function applySplitRect(
   );
 }
 
-function applyPinnedRect(
+function applyDockedRect(
   readingView: HTMLElement,
-  rect: { left: number; top: number; width: number; height: number }
+  rect: { left: number; top: number; width: number; height: number },
+  mode: "pinned" | "below" | "drawer"
 ): void {
   const values = [
     `${Math.round(rect.left)}px`,
@@ -791,39 +989,19 @@ function applyPinnedRect(
     `${Math.round(rect.width)}px`,
     `${Math.round(rect.height)}px`
   ];
-  if (
-    lastSnapshot &&
-    !lastSnapshot.floating &&
-    !lastSnapshot.split &&
-    lastSnapshot.values.join() === values.join()
-  ) {
+  if (lastSnapshot?.mode === mode && lastSnapshot.values.join() === values.join()) {
     return;
   }
-  lastSnapshot = { floating: false, split: false, values };
-  readingView.removeAttribute(FLOAT_ATTR);
-  readingView.style.removeProperty(FLOAT_WIDTH_VAR);
+  lastSnapshot = { mode, values };
+  if (mode === "pinned") {
+    readingView.removeAttribute(SCRIPT_DOCK_ATTR);
+  } else {
+    readingView.setAttribute(SCRIPT_DOCK_ATTR, mode);
+  }
   SCRIPT_VARS.forEach((name, index) => {
     const value = values[index];
     if (value !== undefined) {
       readingView.style.setProperty(SCRIPT_VAR_PREFIX + name, value);
     }
   });
-}
-
-function applyFloating(readingView: HTMLElement): void {
-  const custom = getCustomPanelWidth();
-  const floatWidth = custom == null ? "" : `${custom}px`;
-  if (lastSnapshot?.floating && !lastSnapshot.split && lastSnapshot.floatWidth === floatWidth) {
-    return;
-  }
-  lastSnapshot = { floating: true, split: false, values: [], floatWidth };
-  for (const name of SCRIPT_VARS) {
-    readingView.style.removeProperty(SCRIPT_VAR_PREFIX + name);
-  }
-  if (floatWidth) {
-    readingView.style.setProperty(FLOAT_WIDTH_VAR, floatWidth);
-  } else {
-    readingView.style.removeProperty(FLOAT_WIDTH_VAR);
-  }
-  readingView.setAttribute(FLOAT_ATTR, "1");
 }

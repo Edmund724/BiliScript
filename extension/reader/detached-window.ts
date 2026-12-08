@@ -639,8 +639,7 @@ export function mountViewInDetachedHost(
   opts: MountViewInDetachedHostOptions
 ): HTMLElement {
   applyDetachedHostDocumentAttrs(target.document);
-  view.removeAttribute("data-biliscript-script-float");
-  view.style.removeProperty("--biliscript-float-origin");
+  view.removeAttribute("data-biliscript-script-dock");
   view.setAttribute("data-biliscript-detached", "1");
   pinOpenerRealmWrappers(view);
   const mountedView = safeAdoptNode(target.document, view);

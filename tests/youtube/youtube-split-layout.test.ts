@@ -272,7 +272,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("420px");
     expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1500px");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
     expect(readingView().getAttribute("data-biliscript-youtube-surface")).toBe("watch");
     expect(vars(readingView())).toEqual({
       left: "1500px",
@@ -312,7 +312,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe("youtube");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
     expect(vars(readingView())).toEqual({
       left: "1500px",
       top: "0px",
@@ -329,7 +329,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
 
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
   });
 
   it("系统全屏与 ytd-watch-flexy[fullscreen] 立即释放 100% 宽度，退出全屏后恢复分栏（含剧场模式）", async () => {
@@ -359,7 +359,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe("youtube");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
     expect(resizeSpy).toHaveBeenCalledTimes(3);
 
     flexy.setAttribute("fullscreen", "");
@@ -375,7 +375,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     });
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe("youtube");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
     expect(resizeSpy).toHaveBeenCalledTimes(5);
     window.removeEventListener("resize", resizeSpy);
   });
@@ -433,7 +433,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     scriptHost.relayoutScriptHost();
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe("1");
+    expect(["below", "drawer"]).toContain(readingView().getAttribute("data-biliscript-script-dock"));
     expect(resizeSpy).toHaveBeenCalledTimes(2);
 
     setViewport(1160, 900);
@@ -441,7 +441,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe("youtube");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
-    expect(readingView().getAttribute("data-biliscript-script-float")).toBe(null);
+    expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
     expect(vars(readingView())).toEqual({
       left: "860px",
       top: "0px",
