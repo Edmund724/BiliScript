@@ -23,8 +23,10 @@ import { resolveAiCredentialKey } from "../core/ai-credential-reference.js";
 import { hasHostPermission } from "../core/host-permissions.js";
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import { isDeepSeekAsrProvider } from "../asr/asr-provider-normalize.js";
+import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
+import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import {
   createEvidenceProvenance,
@@ -101,11 +103,14 @@ interface AsrRuntime {
   providerCount?: number;
   hasApiKey?: boolean;
   hostPermissionGranted?: boolean;
+  siliconFlowPaidConfirmed?: boolean;
   language: string;
 }
 
 const ASR_SETTINGS_UI = "请在浏览器扩展「设置 → 语音识别」";
 const ASR_KEY_SCOPE_SUFFIX = "，而非 DSH 或 AI 模型平台）。";
+const ASR_SILICONFLOW_PAID_BLOCKED_CLI_ERROR =
+  "当前激活的硅基流动语音转写模型已转为按量计费，已阻止静默扣费。请在浏览器扩展内手动触发一次转写以确认按量计费，或在「设置 → 语音识别」中切换为免费平台（阿里云百炼 / Groq / 腾讯云 ASR）。";
 
 type BridgeAccessBlocker = BiliSubtitleAccessBlocker | PlayurlRestrictedNoSubtitleReason;
 
@@ -217,9 +222,11 @@ async function defaultAsrRuntime(): Promise<AsrRuntime> {
   }
   const hasApiKey = Boolean(savedKey || String(provider?.apiKey || "").trim());
   let hostPermissionGranted: boolean | undefined;
-  if (provider?.baseUrl && typeof chrome !== "undefined" && typeof chrome.permissions?.contains === "function") {
+  const permissionOrigins = provider ? resolveAsrPermissionOrigins(provider) : [];
+  if (permissionOrigins.length > 0 && typeof chrome !== "undefined" && typeof chrome.permissions?.contains === "function") {
     try {
-      hostPermissionGranted = await hasHostPermission(provider.baseUrl);
+      const checks = await Promise.all(permissionOrigins.map((origin) => hasHostPermission(origin)));
+      hostPermissionGranted = checks.every(Boolean);
     } catch {
       hostPermissionGranted = undefined;
     }
@@ -230,6 +237,7 @@ async function defaultAsrRuntime(): Promise<AsrRuntime> {
     providerCount: enabledProviders.length,
     hasApiKey,
     ...(hostPermissionGranted !== undefined ? { hostPermissionGranted } : {}),
+    siliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true,
     language: String(settings.asrLanguage || "").trim() || "auto"
   };
 }
@@ -471,6 +479,13 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         `当前激活的语音识别平台「${providerLabel}」尚未获得浏览器域名访问权限。${ASR_SETTINGS_UI}中打开该平台并点击「测试」或「保存」完成授权后重试。`
       );
     }
+    if (
+      shouldBlockSiliconFlowAutoFallback(runtime.provider, {
+        asrSiliconFlowPaidConfirmed: runtime.siliconFlowPaidConfirmed === true
+      })
+    ) {
+      throw new Error(ASR_SILICONFLOW_PAID_BLOCKED_CLI_ERROR);
+    }
 
     const supportsTimestamps = runtime.provider.supportsTimestamps !== false;
     const { bvid, cid, site } = resolved.ref;
@@ -533,6 +548,9 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         typeof error === "object" && error !== null && "reason" in error ? error.reason : undefined;
       if (!manual && reason === "asr-disabled") {
         throw new Error(ASR_DISABLED_CLI_ERROR);
+      }
+      if (reason === "asr-siliconflow-paid-blocked") {
+        throw new Error(ASR_SILICONFLOW_PAID_BLOCKED_CLI_ERROR);
       }
       if (reason === "no-asr-config") {
         throw new Error("语音识别平台不可用。请在扩展设置中检查平台、模型与域名授权后重试。");

@@ -189,9 +189,9 @@ export function resolveAsrProvider(
     apiKey: String(config.activeKey || ""),
     language: config.asrLanguage || "auto"
   };
-  if (!options.manual && shouldBlockSiliconFlowAutoFallback(provider, config)) {
+  if (shouldBlockSiliconFlowAutoFallback(provider, config)) {
     throw makeAsrSkipError(
-      "硅基流动语音转写模型已转为按量计费，已阻止自动转写",
+      "硅基流动语音转写模型已转为按量计费，已阻止转写",
       "asr-siliconflow-paid-blocked"
     );
   }
@@ -370,17 +370,20 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
   return async function handleAsrDecodeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
     const task = parseAsrTask(rawTask);
     let aborted = false;
+    const abortController = new AbortController();
     const abortState: { fatal: boolean; failure: AsrFailureSummary | null } = {
       fatal: false,
       failure: null
     };
     let providerRef: AsrProvider | null = null;
     let skippedSegments = 0;
-    port.onDisconnect.addListener(() => {
+    const onDisconnect = () => {
       consumeRuntimeLastError();
       aborted = true;
+      abortController.abort();
       onTaskTerminal(port);
-    });
+    };
+    port.onDisconnect.addListener(onDisconnect);
     try {
       const sourceMode: AsrDecodeSourceMode = task.sourceMode === "stream" ? "stream" : "url";
       const manual = task.trigger === "manual";
@@ -423,12 +426,14 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
               startSec: chunk.startSec,
               durationSec: chunk.durationSec,
               provider,
+              signal: abortController.signal,
               onProgress
             });
           } catch (error) {
             if (!aborted && !isRetryableNetworkError(error)) {
               abortState.fatal = true;
               abortState.failure = summarizeFailure(error, provider);
+              abortController.abort();
             }
             throw error;
           }
@@ -583,6 +588,11 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
       };
       safePostMessage(port, payload);
       onTaskTerminal(port);
+    } finally {
+      try {
+        port.onDisconnect.removeListener(onDisconnect);
+      } catch {
+      }
     }
   };
 }

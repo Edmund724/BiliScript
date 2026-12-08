@@ -173,12 +173,19 @@ export function createLiveRoomScriptRegistrar(deps: LiveRoomScriptRegistrationDe
   };
 }
 
-const defaultLiveRoomScriptRegistrar = createLiveRoomScriptRegistrar();
+let defaultLiveRoomScriptRegistrar: ReturnType<typeof createLiveRoomScriptRegistrar> | null = null;
+
+function getDefaultLiveRoomScriptRegistrar(): ReturnType<typeof createLiveRoomScriptRegistrar> {
+  if (!defaultLiveRoomScriptRegistrar) {
+    defaultLiveRoomScriptRegistrar = createLiveRoomScriptRegistrar();
+  }
+  return defaultLiveRoomScriptRegistrar;
+}
 
 export function syncLiveRoomContentScriptRegistration(): Promise<LiveRoomScriptSyncResult> {
-  return defaultLiveRoomScriptRegistrar.sync();
+  return getDefaultLiveRoomScriptRegistrar().sync();
 }
 
 export function attachLiveRoomPermissionListeners(onChanged?: () => void): void {
-  defaultLiveRoomScriptRegistrar.attachPermissionListeners(onChanged);
+  getDefaultLiveRoomScriptRegistrar().attachPermissionListeners(onChanged);
 }

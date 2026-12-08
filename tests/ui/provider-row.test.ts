@@ -270,10 +270,7 @@ describe("createProviderRow：ASR 平台行（provider-family.js 的 ASR 族声�
     radios[1].dispatchEvent(new Event("change"));
     await flushMicrotasks();
 
-    expect(sendRuntimeMessageMock).toHaveBeenCalledWith({
-      type: "save-settings",
-      settings: { activeAsrProviderId: "asr2", asrSiliconFlowPaidConfirmed: false }
-    });
+    expect(sendRuntimeMessageMock).toHaveBeenCalledWith({ type: "save-settings", settings: { activeAsrProviderId: "asr2" } });
     expect(radios[0].checked).toBe(false);
     expect(radios[1].checked).toBe(true);
     expect(bindings.asr.getActiveId!(listNode)).toBe("asr2");

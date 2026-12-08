@@ -240,7 +240,10 @@ export async function testSessionPlatform(session: ProviderEditorSession): Promi
   };
   if (probeIo.preflightOrigin) {
     await session.runWithOriginPreflight(
-      family.editor.resolvePermissionOrigins(baseUrl, model),
+      family.editor.resolvePermissionOrigins(baseUrl, model, {
+        ...(session.draft.presetId ? { presetId: session.draft.presetId } : {}),
+        ...(preset?.type ? { type: preset.type } : {})
+      }),
       () => probeIo.probePlatform(probeParams),
       {
         denied: (error) => {

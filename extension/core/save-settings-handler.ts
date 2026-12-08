@@ -28,7 +28,7 @@ function applyAsrProviderSwitchReset(
   }
   const prevId = typeof prevActiveAsrProviderId === "string" ? prevActiveAsrProviderId.trim() : "";
   const nextId = typeof payload.activeAsrProviderId === "string" ? payload.activeAsrProviderId.trim() : "";
-  if (prevId === nextId) {
+  if (!prevId || prevId === nextId) {
     return payload;
   }
   return {

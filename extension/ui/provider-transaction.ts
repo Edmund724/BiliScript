@@ -89,8 +89,13 @@ export function createProviderTransactions(deps: ProviderTransactionsDeps): Prov
     if (family.optionalHostPermission && upsert.baseUrl) {
       const rawUrl = String(upsert.baseUrl);
       const model = typeof upsert.model === "string" ? upsert.model : undefined;
+      const presetId = typeof upsert.presetId === "string" ? upsert.presetId : undefined;
+      const type = typeof upsert.type === "string" ? upsert.type : undefined;
       const permission = await deps.requestOrigins(
-        resolveProviderPermissionOrigins(kind, rawUrl, model)
+        resolveProviderPermissionOrigins(kind, rawUrl, model, {
+          ...(presetId !== undefined ? { presetId } : {}),
+          ...(type !== undefined ? { type } : {})
+        })
       );
       if (!permission.ok) {
         return {

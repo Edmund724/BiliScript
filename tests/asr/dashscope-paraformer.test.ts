@@ -810,6 +810,62 @@ describe("输入校验与百炼错误分类", () => {
     });
   });
 
+  it("OSS 503 与 404 XML 含 <HostId>...oss-cn-beijing 时不得误判为 asr-auth", async () => {
+    const oss503Xml =
+      "<Error><Code>ServiceUnavailable</Code><Message>Please reduce your request rate.</Message><HostId>dashscope-file-mgr.oss-cn-beijing.aliyuncs.com</HostId></Error>";
+    vi.stubGlobal(
+      "fetch",
+      createSequenceFetch([
+        makePolicyResponse(),
+        new Response(oss503Xml, { status: 503 })
+      ])
+    );
+
+    await expect(
+      transcribeDashScopeParaformer(
+        { wavBlob: makeWavBlob(), provider: makeProvider() },
+        { sleep: async () => {}, now: () => 1700000000003, randomId: () => "k503" }
+      )
+    ).rejects.toMatchObject({
+      status: 503,
+      kind: "asr-server"
+    });
+
+    const oss404Xml =
+      "<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message><HostId>dashscope-file-mgr.oss-cn-beijing.aliyuncs.com</HostId></Error>";
+    vi.stubGlobal(
+      "fetch",
+      createSequenceFetch([
+        makePolicyResponse(),
+        new Response("", { status: 200 }),
+        makeSubmitResponse("task-oss-404"),
+        jsonResponse({
+          output: {
+            task_id: "task-oss-404",
+            task_status: "SUCCEEDED",
+            results: [
+              {
+                subtask_status: "SUCCEEDED",
+                transcription_url: "https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/missing.json"
+              }
+            ]
+          }
+        }),
+        new Response(oss404Xml, { status: 404 })
+      ])
+    );
+
+    await expect(
+      transcribeDashScopeParaformer(
+        { wavBlob: makeWavBlob(), provider: makeProvider() },
+        { sleep: async () => {}, now: () => 1700000000004, randomId: () => "k404" }
+      )
+    ).rejects.toMatchObject({
+      status: 404,
+      kind: "asr-server"
+    });
+  });
+
   it("fetch 抛出网络异常时附加 kind=asr-network", async () => {
     vi.stubGlobal("fetch", createSequenceFetch([new TypeError("Failed to fetch")]));
 

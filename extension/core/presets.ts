@@ -40,6 +40,16 @@ export const TENCENT_ASR_BASE_URL = "https://asr.tencentcloudapi.com" as const;
 export const TENCENT_API_KEY_URL = "https://console.cloud.tencent.com/cam/capi" as const;
 export const TENCENT_ASR_FREE_ENGINES = ["16k_zh", "16k_zh-PY", "16k_en"] as const;
 
+export const BAILIAN_ASR_CONCURRENCY = 3 as const;
+export const GROQ_ASR_CONCURRENCY = 2 as const;
+export const TENCENT_ASR_CONCURRENCY = 2 as const;
+
+export const ASR_PRESET_CONCURRENCY: Readonly<Record<string, number>> = {
+  [BAILIAN_ASR_PRESET_ID]: BAILIAN_ASR_CONCURRENCY,
+  [GROQ_ASR_PRESET_ID]: GROQ_ASR_CONCURRENCY,
+  [TENCENT_ASR_PRESET_ID]: TENCENT_ASR_CONCURRENCY
+};
+
 export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
   {
     id: BAILIAN_ASR_PRESET_ID,
@@ -49,7 +59,7 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     model: "paraformer-v2",
     supportsTimestamps: true,
     requiresKey: true,
-    concurrency: 3,
+    concurrency: BAILIAN_ASR_CONCURRENCY,
     credentialMode: "api-key",
     extraPermissionOrigins: BAILIAN_EXTRA_PERMISSION_ORIGINS,
     note: "国内直连，每月 10 小时免费额度。请使用华北2（北京）地域通用 API Key，并建议在控制台开启默认关闭的「免费额度用完即停」开关。"
@@ -63,7 +73,7 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     modelOptions: ["whisper-large-v3-turbo", "whisper-large-v3"],
     supportsTimestamps: true,
     requiresKey: true,
-    concurrency: 2,
+    concurrency: GROQ_ASR_CONCURRENCY,
     credentialMode: "api-key",
     note: "需国外网络环境，每日免费 8 小时 / 20 RPM，支持 whisper-large-v3-turbo 与 whisper-large-v3。"
   },
@@ -76,7 +86,7 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     modelOptions: TENCENT_ASR_FREE_ENGINES,
     supportsTimestamps: true,
     requiresKey: true,
-    concurrency: 2,
+    concurrency: TENCENT_ASR_CONCURRENCY,
     credentialMode: "tencent-secret-pair",
     note: "国内直连，每月 10 小时免费通用引擎（16k_zh / 16k_zh-PY / 16k_en），无需自备 COS。"
   },

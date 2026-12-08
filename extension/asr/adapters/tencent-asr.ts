@@ -2,6 +2,7 @@ import {
   TENCENT_ASR_BASE_URL,
   TENCENT_ASR_FREE_ENGINES
 } from "../../core/presets.js";
+import { bytesToBase64 } from "../../shared/bytes.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 import { logWarn } from "../../shared/logging.js";
 import { classifyAsrFailure, type AsrFailureKind } from "../failure-kind.js";
@@ -182,16 +183,6 @@ export async function signTencentTc3Request(
       "X-TC-Version": version
     }
   };
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  const chunkSize = 0x2000;
-  const parts: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    const slice = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length));
-    parts.push(String.fromCharCode(...slice));
-  }
-  return btoa(parts.join(""));
 }
 
 function defaultSleep(ms: number, signal?: AbortSignal | null): Promise<void> {

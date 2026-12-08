@@ -78,11 +78,10 @@ const AUTH_MARKERS = [
   "unauthorized",
   "accessdenied",
   "workspace",
-  "region",
-  "cn-beijing",
-  "beijing",
-  "华北2",
-  "北京",
+  "region mismatch",
+  "different region",
+  "wrong region",
+  "地域",
   "forbidden",
   "signaturedoesnotmatch",
   "invalidaccesskeyid"
@@ -239,26 +238,36 @@ function classifyDashScopeFailureKind({
   fallbackKind?: AsrFailureKind;
   treat404AsConfig?: boolean;
 }): AsrFailureKind {
-  const combined = [code || "", message || "", rawBody || ""].filter(Boolean).join(" ").toLowerCase();
+  const structured = [code || "", message || ""].filter(Boolean).join(" ").toLowerCase();
+  const combined = [structured, rawBody || ""].filter(Boolean).join(" ").toLowerCase();
   if (combined && includesAnyMarker(combined, QUOTA_MARKERS)) {
     return "asr-quota";
   }
   if (status === 429 || (combined && includesAnyMarker(combined, RATELIMIT_MARKERS))) {
     return "asr-ratelimit";
   }
-  if (status === 401 || status === 403 || (combined && includesAnyMarker(combined, AUTH_MARKERS))) {
+  if (status === 401 || status === 403) {
     return "asr-auth";
   }
   if (status === 402) {
     return "asr-quota";
   }
-  if ((treat404AsConfig && status === 404) || (combined && includesAnyMarker(combined, CONFIG_MARKERS))) {
+  if (status !== undefined && status >= 500) {
+    return "asr-server";
+  }
+  if (status === 404) {
+    return treat404AsConfig ? "no-asr-config" : (fallbackKind ?? "asr-server");
+  }
+  if (structured && includesAnyMarker(structured, AUTH_MARKERS)) {
+    return "asr-auth";
+  }
+  if (combined && includesAnyMarker(combined, CONFIG_MARKERS)) {
     return "no-asr-config";
   }
   if (status === 413 || status === 415 || (combined && includesAnyMarker(combined, MEDIA_MARKERS))) {
     return "asr-media";
   }
-  if ((status !== undefined && status >= 500) || (combined && includesAnyMarker(combined, SERVER_MARKERS))) {
+  if (combined && includesAnyMarker(combined, SERVER_MARKERS)) {
     return "asr-server";
   }
   if (fallbackKind) {
@@ -267,7 +276,7 @@ function classifyDashScopeFailureKind({
   return classifyAsrFailure({
     source: "platform",
     ...(status !== undefined ? { status } : {}),
-    body: combined,
+    body: structured || combined,
     provider
   });
 }

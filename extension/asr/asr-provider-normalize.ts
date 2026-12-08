@@ -1,4 +1,5 @@
 import {
+  ASR_PRESET_CONCURRENCY,
   BAILIAN_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
@@ -89,12 +90,19 @@ export interface AsrProvider {
   language?: string;
 }
 
+function presetConcurrencyById(presetId: string): number | undefined {
+  const value = ASR_PRESET_CONCURRENCY[presetId];
+  return typeof value === "number" && value > 0 ? value : undefined;
+}
+
 export function resolveAsrConcurrency(
   provider: Pick<AsrProvider, "type" | "presetId" | "baseUrl">
 ): number {
-  if (isBailianAsrProvider(provider)) return 3;
-  if (isTencentAsrProvider(provider)) return 2;
-  if (isGroqAsrProvider(provider)) return 2;
+  const byPresetId = presetConcurrencyById(String(provider.presetId || "").trim());
+  if (byPresetId !== undefined) return byPresetId;
+  if (isBailianAsrProvider(provider)) return presetConcurrencyById(BAILIAN_ASR_PRESET_ID) ?? ASR_CONCURRENCY;
+  if (isTencentAsrProvider(provider)) return presetConcurrencyById(TENCENT_ASR_PRESET_ID) ?? ASR_CONCURRENCY;
+  if (isGroqAsrProvider(provider)) return presetConcurrencyById(GROQ_ASR_PRESET_ID) ?? ASR_CONCURRENCY;
   return ASR_CONCURRENCY;
 }
 

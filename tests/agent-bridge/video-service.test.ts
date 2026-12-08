@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { PlayurlRestrictedError } from "../../extension/asr/audio-source.js";
+import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../extension/asr/siliconflow-billing-guard.js";
 import { createAgentBridgeVideoService } from "../../extension/agent-bridge/video-service.js";
+import { invalidate } from "../../extension/core/settings-snapshot.js";
 import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../extension/subtitle/cache.js";
 
 const bvid = "BV1test000000";
@@ -873,5 +875,132 @@ describe("Agent Bridge 视频服务", () => {
       identity: { kind: "asr", providerId: provider.id, model: provider.model, lang: "zh" }
     });
     await expect(loadSubtitleFromCache(cacheKey)).resolves.toBeNull();
+  });
+
+  it("12/14 后硅基流动 XingChenAGI 未确认时，transcribeVideo 与 getSubtitles 均阻止静默扣费并给出清晰指引；确认后放行", async () => {
+    const sfProvider = {
+      id: "asr-sf",
+      presetId: "siliconflow",
+      name: "SiliconFlow 硅基流动",
+      type: "openai-transcriptions" as const,
+      baseUrl: "https://api.siliconflow.cn/v1",
+      model: "XingChenAGI/XingChenASR-V3.2",
+      supportsTimestamps: true,
+      enabled: true
+    };
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(SILICONFLOW_BILLING_CUTOFF_MS + 1000);
+    try {
+      const transcribeSpy = vi.fn(async () => [{ from: 0, to: 4, content: "转写文本" }]);
+      const blockedService = createAgentBridgeVideoService({
+        transport: vi.fn(async (url: string) => (url.includes("view") ? metaPayload() : playerPayload(false))),
+        getAsrRuntime: async () => ({
+          enabled: true,
+          provider: sfProvider,
+          hasApiKey: true,
+          hostPermissionGranted: true,
+          siliconFlowPaidConfirmed: false,
+          language: "auto"
+        }),
+        transcribe: transcribeSpy
+      });
+
+      await expect(blockedService.transcribeVideo({ bvid })).rejects.toThrow(/按量计费.*阿里云百炼.*Groq.*腾讯云/);
+      await expect(blockedService.getSubtitles({ bvid })).rejects.toThrow(/按量计费.*阿里云百炼.*Groq.*腾讯云/);
+      expect(transcribeSpy).not.toHaveBeenCalled();
+
+      const confirmedService = createAgentBridgeVideoService({
+        transport: vi.fn(async (url: string) => (url.includes("view") ? metaPayload() : playerPayload(false))),
+        getAsrRuntime: async () => ({
+          enabled: true,
+          provider: sfProvider,
+          hasApiKey: true,
+          hostPermissionGranted: true,
+          siliconFlowPaidConfirmed: true,
+          language: "auto"
+        }),
+        transcribe: transcribeSpy
+      });
+      const result = await confirmedService.transcribeVideo({ bvid, force: true });
+      expect(result.subtitle.items).toHaveLength(1);
+      expect(transcribeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("defaultAsrRuntime 对阿里云百炼预检全部所需域名（缺 OSS 权限即阻断，全部授权才放行）", async () => {
+    const bailianProvider = {
+      id: "asr-bailian",
+      presetId: "bailian-paraformer",
+      name: "阿里云百炼",
+      type: "dashscope-paraformer" as const,
+      baseUrl: "https://dashscope.aliyuncs.com/api/v1",
+      model: "paraformer-v2",
+      supportsTimestamps: true,
+      enabled: true
+    };
+    const prevChrome = globalThis.chrome;
+    const checkedOrigins: string[] = [];
+    let ossGranted = false;
+    const snapshotKeys = [
+      "asrProviders",
+      "asrProviderKeys",
+      "activeAsrProviderId",
+      "asrAutoFallback",
+      "asrLanguage",
+      "asrSiliconFlowPaidConfirmed"
+    ];
+    invalidate(snapshotKeys);
+    vi.stubGlobal("chrome", {
+      ...prevChrome,
+      storage: {
+        ...prevChrome?.storage,
+        sync: {
+          get: vi.fn(async () => ({
+            asrProviders: [bailianProvider],
+            activeAsrProviderId: "asr-bailian",
+            asrAutoFallback: true,
+            asrLanguage: "auto",
+            asrSiliconFlowPaidConfirmed: false
+          })),
+          set: vi.fn(async () => {})
+        },
+        local: {
+          get: vi.fn(async () => ({
+            asrProviderKeys: { "asr-bailian": "sk-bailian" }
+          })),
+          set: vi.fn(async () => {})
+        }
+      },
+      permissions: {
+        contains: vi.fn(async ({ origins }: { origins?: string[] }) => {
+          const origin = origins?.[0] || "";
+          checkedOrigins.push(origin);
+          if (origin.includes("oss-cn-beijing")) {
+            return ossGranted;
+          }
+          return true;
+        })
+      }
+    });
+    try {
+      const transcribeSpy = vi.fn(async () => [{ from: 0, to: 5, content: "百炼结果" }]);
+      const service = createAgentBridgeVideoService({
+        transport: vi.fn(async (url: string) => (url.includes("view") ? metaPayload() : playerPayload(false))),
+        transcribe: transcribeSpy
+      });
+
+      await expect(service.transcribeVideo({ bvid, force: true })).rejects.toThrow(/尚未获得浏览器域名访问权限/);
+      expect(transcribeSpy).not.toHaveBeenCalled();
+      expect(checkedOrigins.some((o) => o.includes("oss-cn-beijing"))).toBe(true);
+
+      ossGranted = true;
+      const result = await service.transcribeVideo({ bvid, force: true });
+      expect(result.subtitle.items).toHaveLength(1);
+      expect(transcribeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      invalidate(snapshotKeys);
+      vi.stubGlobal("chrome", prevChrome);
+    }
   });
 });

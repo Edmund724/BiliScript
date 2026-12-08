@@ -367,18 +367,18 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   function setStoredActiveId(kind: ActiveRadioFamilyKind, nextId: string): boolean {
     const key = activeSettingsKey(kind);
     const prevId = kind === "live" ? activeLiveId : activeAsrId;
-    const changed = prevId !== nextId;
+    const switchedFromExisting = Boolean(prevId) && prevId !== nextId;
     if (kind === "live") {
       activeLiveId = nextId;
     } else {
       activeAsrId = nextId;
     }
     state.patchSettings(
-      kind === "asr" && changed
+      kind === "asr" && switchedFromExisting
         ? { [key]: nextId, asrSiliconFlowPaidConfirmed: false }
         : { [key]: nextId }
     );
-    return changed;
+    return switchedFromExisting;
   }
 
   function activeSettingsKey(kind: ActiveRadioFamilyKind): "activeLiveProviderId" | "activeAsrProviderId" {
@@ -964,7 +964,6 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
         });
         return;
       }
-      setStoredActiveId("asr", targetId);
       await persistActiveRadioId("asr", targetId, "保存默认平台失败");
       if (disposed) return;
       if (asrNodes) {

@@ -8,6 +8,7 @@ import {
   HOST_PERMISSION_HINT
 } from "../../extension/core/host-permissions.js";
 import { resolveAsrProvider, type AsrRuntimeConfig } from "../../extension/entry/offscreen-asr.js";
+import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../extension/asr/siliconflow-billing-guard.js";
 import {
   installMinimalChromeHost,
   type MinimalChromeHost,
@@ -677,6 +678,134 @@ describe("探针走真链路：本地校验与端口簿记", () => {
     await Promise.resolve();
     expect(port.postMessage).not.toHaveBeenCalled();
   });
+
+  it("百炼多域权限预检：缺 OSS 权限即拒发请求；全域名授权后分发至百炼与腾讯云适配器", async () => {
+    resetOffscreenState();
+    const checkedOrigins: string[] = [];
+    const bailianTask = {
+      presetId: "bailian-paraformer",
+      type: "dashscope-paraformer",
+      baseUrl: "https://dashscope.aliyuncs.com/api/v1",
+      model: "paraformer-v2",
+      apiKey: "sk-bailian",
+      language: "zh"
+    };
+
+    let grantOss = false;
+    const host = installMinimalChromeHost({
+      preserveExisting: true,
+      onConnect: true,
+      replyStyle: "both",
+      replies: {
+        "check-provider-origin": (msg: unknown) => {
+          const origin =
+            typeof msg === "object" && msg !== null && "origin" in msg
+              ? String((msg as { origin?: unknown }).origin || "")
+              : "";
+          checkedOrigins.push(origin);
+          if (origin.includes("oss-cn-beijing")) {
+            return { granted: grantOss };
+          }
+          return { granted: true };
+        },
+        "offscreen-request-close": { ok: true }
+      }
+    });
+    await loadOffscreen();
+    const fetchMock = vi.fn(async (url: unknown) => {
+      const target = String(url);
+      if (target.includes("/uploads")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              policy: "p",
+              signature: "s",
+              upload_dir: "dir",
+              upload_host: "https://dashscope-file-mgr.oss-cn-beijing.aliyuncs.com",
+              oss_access_key_id: "ak",
+              x_oss_object_acl: "private",
+              x_oss_forbid_overwrite: "true"
+            }
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (target.includes("dashscope-file-mgr.oss-cn-beijing.aliyuncs.com")) {
+        return new Response(null, { status: 204 });
+      }
+      if (target.includes("/services/audio/asr/transcription")) {
+        return new Response(JSON.stringify({ output: { task_id: "t-1" } }), {
+          status: 200,
+          headers: { "content-type": "application/json" }
+        });
+      }
+      if (target.includes("/tasks/t-1")) {
+        return new Response(
+          JSON.stringify({
+            output: {
+              task_id: "t-1",
+              task_status: "SUCCEEDED",
+              results: [
+                {
+                  subtask_status: "SUCCEEDED",
+                  transcription_url: "https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/res.json"
+                }
+              ]
+            }
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (target.includes("dashscope-result-bj.oss-cn-beijing.aliyuncs.com")) {
+        return new Response(JSON.stringify({ transcripts: [{ text: "ok", sentences: [] }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" }
+        });
+      }
+      if (target.includes("asr.tencentcloudapi.com")) {
+        return new Response(
+          JSON.stringify({ Response: { RequestId: "r-1", Data: { TaskId: 42, Status: 2, Result: "ok", ResultDetail: [] } } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const blocked = connectAsrPort(host);
+    blocked.taskListener({ action: "asr-probe", task: bailianTask });
+    await vi.waitFor(() => expect(blocked.port.postMessage).toHaveBeenCalled());
+    expect(blocked.port.postMessage.mock.calls[0][0]).toMatchObject({
+      type: "probe-result",
+      ok: false,
+      kind: "no-asr-config"
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(checkedOrigins.some((o) => o.includes("oss-cn-beijing"))).toBe(true);
+
+    grantOss = true;
+    const bailianOk = connectAsrPort(host);
+    bailianOk.taskListener({ action: "asr-probe", task: bailianTask });
+    await vi.waitFor(() => expect(bailianOk.port.postMessage).toHaveBeenCalled());
+    expect(bailianOk.port.postMessage.mock.calls[0][0]).toEqual({ type: "probe-result", ok: true });
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("dashscope.aliyuncs.com"))).toBe(true);
+
+    const tencentOk = connectAsrPort(host);
+    tencentOk.taskListener({
+      action: "asr-probe",
+      task: {
+        presetId: "tencent-asr",
+        type: "tencent-asr",
+        baseUrl: "https://asr.tencentcloudapi.com",
+        model: "16k_zh",
+        apiKey: JSON.stringify({ secretId: "sid", secretKey: "skey" }),
+        language: "zh"
+      }
+    });
+    await vi.waitFor(() => expect(tencentOk.port.postMessage).toHaveBeenCalled());
+    expect(tencentOk.port.postMessage.mock.calls[0][0]).toEqual({ type: "probe-result", ok: true });
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("asr.tencentcloudapi.com"))).toBe(true);
+  });
 });
 
 describe("resolveAsrProvider 结构化 skip 原因", () => {
@@ -720,6 +849,52 @@ describe("resolveAsrProvider 结构化 skip 原因", () => {
       apiKey: "sk-test",
       language: "auto"
     });
+  });
+
+  it("12/14 后硅基流动 XingChenAGI 未确认时同时阻断 auto 与 manual；已确认与 SenseVoiceSmall 豁免放行", () => {
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(SILICONFLOW_BILLING_CUTOFF_MS + 1000);
+    try {
+      const sfConfig: AsrRuntimeConfig = {
+        ...RUNTIME_CONFIG_BASE,
+        providers: [
+          {
+            id: "p_sf",
+            type: "openai-transcriptions",
+            name: "硅基流动",
+            presetId: "siliconflow",
+            baseUrl: ASR_BASE_URL,
+            model: "XingChenAGI/XingChenASR-V3.2",
+            supportsTimestamps: true,
+            enabled: true
+          }
+        ],
+        activeAsrProviderId: "p_sf",
+        asrSiliconFlowPaidConfirmed: false
+      };
+
+      expect(() => resolveAsrProvider(sfConfig)).toThrowError(
+        expect.objectContaining({ code: "asr-skip", reason: "asr-siliconflow-paid-blocked" })
+      );
+      expect(() => resolveAsrProvider(sfConfig, { manual: true })).toThrowError(
+        expect.objectContaining({ code: "asr-skip", reason: "asr-siliconflow-paid-blocked" })
+      );
+      expect(
+        resolveAsrProvider({ ...sfConfig, asrSiliconFlowPaidConfirmed: true }, { manual: true }).id
+      ).toBe("p_sf");
+
+      const senseVoiceConfig: AsrRuntimeConfig = {
+        ...sfConfig,
+        providers: [
+          {
+            ...sfConfig.providers![0],
+            model: "FunAudioLLM/SenseVoiceSmall"
+          }
+        ]
+      };
+      expect(resolveAsrProvider(senseVoiceConfig).model).toBe("FunAudioLLM/SenseVoiceSmall");
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });
 
@@ -945,6 +1120,99 @@ describe("YouTube 推流解码模式（sourceMode=stream）与手动触发（tri
     const doneMsg = port.postMessage.mock.calls.find(([m]) => m?.type === "done")![0];
     expect(doneMsg.totalChunks).toBe(1);
     expect(doneMsg.failedChunks).toBe(0);
+  });
+
+  it("asr-decode 端口断开与致命失败时均中止传入适配器的 AbortSignal", async () => {
+    await loadOffscreen();
+    ctx.swapHost({
+      replies: {
+        "get-asr-runtime-config": { ...RUNTIME_CONFIG_RESPONSE, asrAutoFallback: false },
+        "check-provider-origin": { granted: true },
+        "offscreen-request-close": { ok: true }
+      }
+    });
+
+    const mono = () => {
+      const data = new Float32Array(16_000 * 5);
+      for (let i = 0; i < data.length; i += 1) data[i] = Math.sin(i / 50) * 0.4;
+      return data;
+    };
+    class FakeAudioContext {
+      async decodeAudioData() {
+        return { duration: 5, getChannelData: mono };
+      }
+      close() {}
+    }
+    class FakeOfflineAudioContext {
+      destination = {};
+      createBufferSource() {
+        return { buffer: null, connect() {}, start() {} };
+      }
+      async startRendering() {
+        return { getChannelData: mono };
+      }
+    }
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("OfflineAudioContext", FakeOfflineAudioContext);
+
+    let disconnectSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        disconnectSignal = init?.signal ?? undefined;
+        return await new Promise<Response>((_resolve, reject) => {
+          disconnectSignal?.addEventListener("abort", () => {
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+          });
+        });
+      })
+    );
+
+    const { port, emitPortMessage } = connectAsrPort(ctx.getHost());
+    emitPortMessage({
+      action: "asr-decode",
+      task: { sourceMode: "stream", trigger: "manual" }
+    });
+    await vi.waitFor(() =>
+      expect(port.postMessage.mock.calls.some(([m]) => m?.type === "stream-ready")).toBe(true)
+    );
+    const { init, seg } = buildStreamFixtures();
+    emitPortMessage({ action: "asr-stream-init", dataBase64: bytesToBase64(init) });
+    emitPortMessage({ action: "asr-stream-chunk", seq: 1, dataBase64: bytesToBase64(seg) });
+    emitPortMessage({ action: "asr-stream-end" });
+
+    await vi.waitFor(() => expect(disconnectSignal).toBeDefined());
+    expect(disconnectSignal?.aborted).toBe(false);
+    port.disconnect();
+    expect(disconnectSignal?.aborted).toBe(true);
+
+    let fatalSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        fatalSignal = init?.signal ?? undefined;
+        return new Response(JSON.stringify({ code: 30014, message: "Token is invalid." }), {
+          status: 401,
+          headers: { "content-type": "application/json" }
+        });
+      })
+    );
+    const fatalConn = connectAsrPort(ctx.getHost());
+    fatalConn.emitPortMessage({
+      action: "asr-decode",
+      task: { sourceMode: "stream", trigger: "manual" }
+    });
+    await vi.waitFor(() =>
+      expect(fatalConn.port.postMessage.mock.calls.some(([m]) => m?.type === "stream-ready")).toBe(true)
+    );
+    fatalConn.emitPortMessage({ action: "asr-stream-init", dataBase64: bytesToBase64(init) });
+    fatalConn.emitPortMessage({ action: "asr-stream-chunk", seq: 1, dataBase64: bytesToBase64(seg) });
+    fatalConn.emitPortMessage({ action: "asr-stream-end" });
+
+    await vi.waitFor(() =>
+      expect(fatalConn.port.postMessage.mock.calls.some(([m]) => m?.type === "done")).toBe(true)
+    );
+    expect(fatalSignal?.aborted).toBe(true);
   });
 
   it("agent-bridge-offscreen-asr 透传 PGC/PUGV 参数并在试看受限时返回结构化 reason", async () => {

@@ -7,7 +7,10 @@ import {
 import { SMART_SEARCH_ACTIVE_ID } from "../core/search-mode.js";
 import { validateAiProviders } from "../core/validators.js";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
-import { resolveProviderPermissionOrigins } from "./provider-permission-origins.js";
+import {
+  resolveProviderPermissionOrigins,
+  type ProviderPermissionOriginContext
+} from "./provider-permission-origins.js";
 import {
   SILICONFLOW_PAID_BADGE_LABEL,
   isSiliconFlowAsrProvider
@@ -48,7 +51,11 @@ export interface FamilyEditorDeclaration {
   modelSource: "catalog" | "input" | "none";
   usesProtocol: boolean;
   supportsPlatformTest: boolean;
-  resolvePermissionOrigins: (baseUrl: string, model?: string) => string[];
+  resolvePermissionOrigins: (
+    baseUrl: string,
+    model?: string,
+    context?: ProviderPermissionOriginContext
+  ) => string[];
   serializeUpsert: (fields: EditorUpsertFields) => { upsert: ProviderRowItem; validationError?: string };
 }
 
@@ -129,7 +136,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     title: "选用该平台自动生成字幕",
     settingsKey: "activeAsrProviderId",
     buildSaveSettings: (providerId, prevActiveId) =>
-      providerId !== prevActiveId
+      Boolean(prevActiveId) && providerId !== prevActiveId
         ? { activeAsrProviderId: providerId, asrSiliconFlowPaidConfirmed: false }
         : { activeAsrProviderId: providerId }
   },
@@ -146,7 +153,8 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     modelSource: "input",
     usesProtocol: false,
     supportsPlatformTest: true,
-    resolvePermissionOrigins: (baseUrl) => resolveProviderPermissionOrigins("asr", baseUrl),
+    resolvePermissionOrigins: (baseUrl, model, context) =>
+      resolveProviderPermissionOrigins("asr", baseUrl, model, context),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model }) => {
       const isDeepSeek = isDeepSeekAsrPreset(preset);
       return {
@@ -255,7 +263,8 @@ const LIVE_FAMILY: FamilyRowDeclaration = {
     modelSource: "input",
     usesProtocol: false,
     supportsPlatformTest: true,
-    resolvePermissionOrigins: (baseUrl, model) => resolveProviderPermissionOrigins("live", baseUrl, model),
+    resolvePermissionOrigins: (baseUrl, model, context) =>
+      resolveProviderPermissionOrigins("live", baseUrl, model, context),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model, liveGeminiNativeSearch, voiceId }) => {
       const gemini = isGeminiLivePreset(preset);
       const trimmedVoiceId = String(voiceId || "").trim();

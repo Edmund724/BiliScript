@@ -200,7 +200,7 @@ describe("provider-editor：新增保存链（拍板 Q2/Q4）", () => {
     ).toBe(true);
     expect(sent).toContainEqual({
       type: "save-settings",
-      settings: { activeAsrProviderId: "asr_new1", asrSiliconFlowPaidConfirmed: false }
+      settings: { activeAsrProviderId: "asr_new1" }
     });
   });
 
@@ -1055,7 +1055,11 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     });
     expect(order).toEqual(["permission", "probe"]);
     const granted = sent.find((message) => message.type === "request-provider-origins");
-    expect(granted?.baseUrls).toEqual(["https://asr.example.com/v1"]);
+    expect(granted?.baseUrls).toEqual([
+      "https://asr.example.com/v1",
+      "https://*.oss-cn-beijing.aliyuncs.com/*",
+      "https://*.oss-cn-wulanchabu.aliyuncs.com/*"
+    ]);
   });
 
   it("ASR 平台级测试：权限被拒 → 状态行报可操作提示，不发探针、不卡 busy", async () => {
@@ -1708,7 +1712,7 @@ describe("ASR 平台选用状态自动维护", () => {
     expect(radios[1].checked).toBe(false);
     expect(sent).toContainEqual({
       type: "save-settings",
-      settings: { activeAsrProviderId: "asr_1", asrSiliconFlowPaidConfirmed: false }
+      settings: { activeAsrProviderId: "asr_1" }
     });
   });
 
@@ -1734,5 +1738,25 @@ describe("ASR 平台选用状态自动维护", () => {
       type: "save-settings",
       settings: { activeAsrProviderId: "asr_2", asrSiliconFlowPaidConfirmed: false }
     });
+  });
+
+  it("阿里云百炼配自定义反代地址时，保存与测试权限预检均补齐 OSS 上传与结果域名", async () => {
+    const { sent, host } = await mountPanel();
+    const { dialog } = await openEditor(host, "#addAsrProviderBtn");
+
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://proxy.example.com/dashscope");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-bailian-proxy");
+    fireClick(dialog.querySelector(".provider-editor-save"));
+
+    await waitForFast(() => {
+      expect(sent.some((m) => m.type === "asr-providers-save")).toBe(true);
+    });
+
+    const originReq = sent.find((m) => m.type === "request-provider-origins");
+    expect(originReq?.baseUrls).toEqual([
+      "https://proxy.example.com/dashscope",
+      "https://*.oss-cn-beijing.aliyuncs.com/*",
+      "https://*.oss-cn-wulanchabu.aliyuncs.com/*"
+    ]);
   });
 });

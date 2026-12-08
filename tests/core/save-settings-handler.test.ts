@@ -76,6 +76,38 @@ describe("createSaveSettingsHandler（save-settings 编排）", () => {
     expect(response).toEqual({ ok: false, error: "storage quota" });
     expect(onSearchOptOut).not.toHaveBeenCalled();
   });
+
+  it("首次落盘默认 activeAsrProviderId（空串→平台）不清除 asrSiliconFlowPaidConfirmed，切走再切回则重置", async () => {
+    const saveSettingsWithInvalidate = vi.fn(async () => {});
+    let currentActiveId = "";
+    const handler = createSaveSettingsHandler({
+      saveSettingsWithInvalidate,
+      getSettingsSnapshot: async () => ({
+        webSearchEnabled: false,
+        activeAsrProviderId: currentActiveId,
+        asrSiliconFlowPaidConfirmed: true
+      })
+    });
+
+    await callSave(handler, { type: "save-settings", settings: { activeAsrProviderId: "sf_1" } });
+    expect(saveSettingsWithInvalidate).toHaveBeenNthCalledWith(1, {
+      activeAsrProviderId: "sf_1"
+    });
+
+    currentActiveId = "sf_1";
+    await callSave(handler, { type: "save-settings", settings: { activeAsrProviderId: "bailian_1" } });
+    expect(saveSettingsWithInvalidate).toHaveBeenNthCalledWith(2, {
+      activeAsrProviderId: "bailian_1",
+      asrSiliconFlowPaidConfirmed: false
+    });
+
+    currentActiveId = "bailian_1";
+    await callSave(handler, { type: "save-settings", settings: { activeAsrProviderId: "sf_1" } });
+    expect(saveSettingsWithInvalidate).toHaveBeenNthCalledWith(3, {
+      activeAsrProviderId: "sf_1",
+      asrSiliconFlowPaidConfirmed: false
+    });
+  });
 });
 
 describe("createSearchOptOutHook（撤回钩子）", () => {
