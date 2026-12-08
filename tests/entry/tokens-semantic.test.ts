@@ -102,7 +102,10 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(block).toContain("--biliscript-reader-faint: var(--biliscript-primitive-color-dark-gray-500)");
       expect(block).toContain("--biliscript-reader-accent: var(--biliscript-primitive-color-blue-400)");
       expect(block).toContain("--biliscript-reader-accent-ink: var(--biliscript-primitive-color-dark-gray-950)");
+      expect(block).toContain("--biliscript-reader-time-color: var(--biliscript-primitive-color-blue-400)");
+      expect(block).toContain("--biliscript-reader-time-bg: rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.16)");
       expect(block).toContain("--biliscript-reader-pill-bg: var(--biliscript-primitive-color-dark-gray-800)");
+      expect(block).toContain("--biliscript-reader-success: var(--biliscript-primitive-color-green-400)");
       expect(block).toContain("--biliscript-reader-danger: var(--biliscript-primitive-color-red-400)");
     });
 
@@ -121,6 +124,8 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(block).toContain("--biliscript-reader-accent-ink: var(--biliscript-primitive-color-white)");
       expect(block).toContain("--biliscript-reader-pill-bg: var(--biliscript-primitive-color-paper-200)");
       expect(block).toContain("--biliscript-reader-time-color: var(--biliscript-primitive-color-terracotta-600)");
+      expect(block).toContain("--biliscript-reader-success: var(--biliscript-primitive-color-sage-600)");
+      expect(block).toContain("--biliscript-reader-glass-filter: none");
       expect(block).toContain("--biliscript-reader-mist-line: var(--biliscript-primitive-color-paper-250)");
     });
 
@@ -137,18 +142,23 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(block).toContain("--biliscript-reader-faint: var(--biliscript-primitive-color-charcoal-500)");
       expect(block).toContain("--biliscript-reader-accent: var(--biliscript-primitive-color-terracotta-400)");
       expect(block).toContain("--biliscript-reader-accent-ink: var(--biliscript-primitive-color-charcoal-950)");
+      expect(block).toContain("--biliscript-reader-time-color: var(--biliscript-primitive-color-terracotta-400)");
+      expect(block).toContain("--biliscript-reader-time-bg: rgba(var(--biliscript-primitive-color-terracotta-400-rgb), 0.16)");
       expect(block).toContain("--biliscript-reader-pill-bg: var(--biliscript-primitive-color-charcoal-800)");
+      expect(block).toContain("--biliscript-reader-success: var(--biliscript-primitive-color-sage-400)");
+      expect(block).toContain("--biliscript-reader-glass-filter: none");
       expect(block).toContain("--biliscript-reader-mist-line: var(--biliscript-primitive-color-charcoal-750)");
       expect(block).toContain("--biliscript-reader-on-fill: var(--biliscript-primitive-color-charcoal-950)");
     });
 
-    it("Editorial 浅/深色令牌块保持纯平基线（mist-blobs/mist-filter/card-highlight 均为 none，且无 gradient/blur）", () => {
+    it("Editorial 浅/深色令牌块保持纯平基线（mist-blobs/mist-filter/glass-filter/card-highlight 均为 none，且无 gradient/blur）", () => {
       const findEditorialFlatnessViolations = (
         blocks: Array<{ name: string; css: string }>
       ): string[] => {
         const requiredNoneTokens = [
           "--biliscript-reader-mist-blobs",
           "--biliscript-reader-mist-filter",
+          "--biliscript-reader-glass-filter",
           "--biliscript-reader-card-highlight"
         ];
         const violations: string[] = [];
@@ -170,7 +180,7 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       };
 
       const errorMessage =
-        "Editorial palette token blocks must stay flat (no gradient, blur(), mist blobs/filter, or card highlight).";
+        "Editorial palette token blocks must stay flat (no gradient, blur(), mist blobs/filter, glass filter, or card highlight).";
       expect(
         findEditorialFlatnessViolations([
           { name: "Editorial Light", css: EDITORIAL_LIGHT() },
@@ -186,16 +196,26 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
             css:
               "--biliscript-reader-mist-blobs: radial-gradient(circle, #000, transparent);\n" +
               "--biliscript-reader-mist-filter: blur(12px);\n" +
+              "--biliscript-reader-glass-filter: blur(20px);\n" +
               "--biliscript-reader-card-highlight: inset 0 1px 0 #fff;"
           }
         ])
       ).toEqual([
         "Synthetic Violating Editorial: 缺少 --biliscript-reader-mist-blobs: none;",
         "Synthetic Violating Editorial: 缺少 --biliscript-reader-mist-filter: none;",
+        "Synthetic Violating Editorial: 缺少 --biliscript-reader-glass-filter: none;",
         "Synthetic Violating Editorial: 缺少 --biliscript-reader-card-highlight: none;",
         "Synthetic Violating Editorial: 不得声明 gradient",
         "Synthetic Violating Editorial: 不得声明 blur()"
       ]);
+    });
+
+    it("reader-gate.css 毛玻璃全部受令牌控制，且移除浅色时间特判、顶栏手动浏览伪元素与概览彩虹胶囊覆写", () => {
+      const gateCss = readStyleFile(GATE_CSS);
+      expect(gateCss).not.toMatch(/(?:-webkit-)?backdrop-filter\s*:\s*blur\(/);
+      expect(gateCss).not.toContain('content: "手动浏览中"');
+      expect(gateCss).not.toContain('@scope (#biliscript-reading-view:not([data-theme="dark"]))');
+      expect(gateCss).not.toContain(".biliscript-reading-ov-badge");
     });
   });
 
@@ -306,6 +326,10 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
           surfaces: ["--biliscript-primitive-color-gray-50", "--biliscript-primitive-color-gray-100", "--biliscript-primitive-color-gray-200"],
           texts: ["--biliscript-primitive-color-gray-950", "--biliscript-primitive-color-gray-600", "--biliscript-primitive-color-gray-500"],
           accent: "--biliscript-primitive-color-blue-500",
+          time: "--biliscript-primitive-color-blue-600",
+          success: "--biliscript-primitive-color-green-500",
+          danger: "--biliscript-primitive-color-red-500",
+          warning: "--biliscript-primitive-color-amber-600",
           onFill: "--biliscript-primitive-color-white",
           minAccentContrast: 4.5
         },
@@ -314,6 +338,10 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
           surfaces: ["--biliscript-primitive-color-dark-gray-950", "--biliscript-primitive-color-dark-gray-900", "--biliscript-primitive-color-dark-gray-800"],
           texts: ["--biliscript-primitive-color-dark-gray-100", "--biliscript-primitive-color-dark-gray-400", "--biliscript-primitive-color-dark-gray-500"],
           accent: "--biliscript-primitive-color-blue-400",
+          time: "--biliscript-primitive-color-blue-400",
+          success: "--biliscript-primitive-color-green-400",
+          danger: "--biliscript-primitive-color-red-400",
+          warning: "--biliscript-primitive-color-amber-500",
           onFill: "--biliscript-primitive-color-dark-gray-950",
           minAccentContrast: 4.5
         },
@@ -322,6 +350,10 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
           surfaces: ["--biliscript-primitive-color-paper-50", "--biliscript-primitive-color-paper-100", "--biliscript-primitive-color-paper-200"],
           texts: ["--biliscript-primitive-color-paper-950", "--biliscript-primitive-color-paper-600", "--biliscript-primitive-color-paper-500"],
           accent: "--biliscript-primitive-color-terracotta-500",
+          time: "--biliscript-primitive-color-terracotta-600",
+          success: "--biliscript-primitive-color-sage-600",
+          danger: "--biliscript-primitive-color-red-500",
+          warning: "--biliscript-primitive-color-amber-600",
           onFill: "--biliscript-primitive-color-white",
           minAccentContrast: 4.5
         },
@@ -330,6 +362,10 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
           surfaces: ["--biliscript-primitive-color-charcoal-950", "--biliscript-primitive-color-charcoal-900", "--biliscript-primitive-color-charcoal-800"],
           texts: ["--biliscript-primitive-color-charcoal-100", "--biliscript-primitive-color-charcoal-400", "--biliscript-primitive-color-charcoal-500"],
           accent: "--biliscript-primitive-color-terracotta-400",
+          time: "--biliscript-primitive-color-terracotta-400",
+          success: "--biliscript-primitive-color-sage-400",
+          danger: "--biliscript-primitive-color-red-400",
+          warning: "--biliscript-primitive-color-amber-500",
           onFill: "--biliscript-primitive-color-charcoal-950",
           minAccentContrast: 4.5
         }
@@ -341,6 +377,14 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
             expect(
               contrastRatio(lum(text), lum(bg)),
               `${s.name}: ${text} on ${bg} 必须 ≥ 4.5:1`
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+        for (const semantic of [s.time, s.success, s.danger, s.warning]) {
+          for (const bg of s.surfaces.slice(0, 2)) {
+            expect(
+              contrastRatio(lum(semantic), lum(bg)),
+              `${s.name}: ${semantic} on ${bg} 必须 ≥ 4.5:1`
             ).toBeGreaterThanOrEqual(4.5);
           }
         }

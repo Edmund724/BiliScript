@@ -195,16 +195,6 @@ html[data-biliscript-panel-resizing="1"] * {
   user-select: none !important;
 }
 
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-reader-follow="manual"] .biliscript-reading-header-copy::after {
-  content: "手动浏览中";
-  grid-column: 1 / -1;
-  justify-self: start;
-  font-size: var(--biliscript-font-size-sm);
-  font-family: var(--biliscript-reader-font-sans);
-  font-weight: 500;
-  color: var(--biliscript-reader-faint);
-}
-
 html[data-biliscript-reader-mode="1"],
 body[data-biliscript-reader-mode="1"],
 :root[data-biliscript-onboarding="1"],
@@ -566,6 +556,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"
   --biliscript-reader-mist-blobs: none;
   --biliscript-reader-mist-line: var(--biliscript-primitive-color-paper-250);
   --biliscript-reader-mist-filter: none;
+  --biliscript-reader-glass-filter: none;
   --pill-track-bg: var(--biliscript-reader-pill-bg);
   --pill-track-border: var(--biliscript-reader-border);
   --pill-indicator-glass-bg: var(--biliscript-reader-surface);
@@ -611,6 +602,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   --biliscript-reader-mist-blobs: none;
   --biliscript-reader-mist-line: var(--biliscript-primitive-color-charcoal-750);
   --biliscript-reader-mist-filter: none;
+  --biliscript-reader-glass-filter: none;
   --pill-track-bg: var(--biliscript-reader-surface-2);
   --pill-track-border: var(--biliscript-reader-border);
   --pill-indicator-glass-bg: var(--biliscript-reader-pill-bg);
@@ -714,8 +706,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     background: var(--pill-indicator-glass-bg, var(--pill-indicator-bg, var(--biliscript-reader-card)));
     border: 1px solid var(--pill-indicator-border, transparent);
     box-shadow: var(--pill-indicator-shadow);
-    -webkit-backdrop-filter: blur(12px) saturate(1.35);
-    backdrop-filter: blur(12px) saturate(1.35);
+    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(12px) saturate(1.35));
+    backdrop-filter: var(--biliscript-reader-glass-filter, blur(12px) saturate(1.35));
     pointer-events: none;
     z-index: 1;
     transform-origin: center center;
@@ -1033,15 +1025,13 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .provider-editor-foot {
     border: none;
   }
-}
 
-@scope (#biliscript-reading-view:not([data-theme="dark"])) {
-  :scope#biliscript-reading-view .biliscript-reading-time {
+  .biliscript-reading-time {
     color: var(--biliscript-reader-time-color);
     background: var(--biliscript-reader-time-bg);
   }
 
-  :scope#biliscript-reading-view .biliscript-reading-item:hover .biliscript-reading-time {
+  .biliscript-reading-item:not(.is-active):hover .biliscript-reading-time {
     color: var(--biliscript-reader-time-color);
   }
 }
@@ -1297,12 +1287,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     stroke: none;
   }
 
-  :scope#biliscript-reading-view .biliscript-reading-ov-badge {
-    background: var(--biliscript-gemini-gradient-soft);
-    color: var(--biliscript-reader-accent);
-    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.75);
-  }
-
   :scope#biliscript-reading-view .chat-thinking-ultra-gradient {
     background: linear-gradient(90deg, var(--biliscript-primitive-color-gemini-blue-light) 0%, var(--biliscript-primitive-color-gemini-purple-light) 36%, var(--biliscript-primitive-color-gemini-coral-light) 100%);
   }
@@ -1376,10 +1360,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     fill: url(#biliscript-hero-g-dark);
   }
 
-  :scope#biliscript-reading-view .biliscript-reading-ov-badge {
-    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.14);
-  }
-
   :scope#biliscript-reading-view .chat-thinking-ultra-gradient {
     background: linear-gradient(90deg, var(--biliscript-primitive-color-gemini-blue-dark) 0%, var(--biliscript-primitive-color-gemini-purple-dark) 36%, var(--biliscript-primitive-color-gemini-coral-dark) 100%);
   }
@@ -1413,8 +1393,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     background: var(--pill-indicator-glass-bg, var(--biliscript-reader-card));
     border: 1px solid var(--pill-indicator-border, var(--biliscript-reader-border));
     box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 
   :scope#biliscript-reading-view .biliscript-seg-glass {
@@ -1467,8 +1445,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .biliscript-reading-chat-more-menu {
     border: 1px solid var(--biliscript-reader-border);
     box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 
   :scope#biliscript-reading-view .provider-editor-dialog {
@@ -1552,7 +1528,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   :scope#biliscript-reading-view .biliscript-reading-search-count,
-  :scope#biliscript-reading-view .biliscript-reading-ov-badge,
   :scope#biliscript-reading-view .chat-thinking-row-value,
   :scope#biliscript-reading-view .biliscript-reading-settings-host .biliscript-slider-badge,
   :scope#biliscript-reading-view .biliscript-reading-settings-host .provider-row-badge {
@@ -1652,11 +1627,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   box-shadow: var(--biliscript-reader-card-highlight);
 }
 
-#biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-seg-indicator {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
 #biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-seg-glass {
   display: none;
 }
@@ -1738,11 +1708,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
   #biliscript-reading-view#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-item.is-active {
     box-shadow: var(--biliscript-reader-card-highlight);
-  }
-
-  #biliscript-reading-view .biliscript-seg-indicator {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 
   #biliscript-reading-view .biliscript-seg-glass {

@@ -131,8 +131,8 @@
   --biliscript-primitive-color-terracotta-600-rgb: 140, 61, 35;
   --biliscript-primitive-color-terracotta-400: oklch(0.705 0.122 38);
   --biliscript-primitive-color-terracotta-400-rgb: 224, 131, 103;
-  --biliscript-primitive-color-sage-600: oklch(0.555 0.055 150);
-  --biliscript-primitive-color-sage-600-rgb: 94, 126, 99;
+  --biliscript-primitive-color-sage-600: oklch(0.495 0.055 150);
+  --biliscript-primitive-color-sage-600-rgb: 75, 107, 81;
   --biliscript-primitive-color-sage-400: oklch(0.715 0.055 150);
   --biliscript-primitive-color-sage-400-rgb: 143, 174, 148;
 
@@ -154,18 +154,18 @@
   --biliscript-primitive-color-charcoal-950-rgb: 23, 20, 18;
   --biliscript-primitive-color-charcoal-hover-rgb: 255, 246, 236;
 
-  --biliscript-primitive-color-green-500: oklch(0.540 0.135 148);
-  --biliscript-primitive-color-green-500-rgb: 39, 131, 62;
+  --biliscript-primitive-color-green-500: oklch(0.495 0.130 148);
+  --biliscript-primitive-color-green-500-rgb: 26, 117, 51;
   --biliscript-primitive-color-green-400: oklch(0.720 0.140 148);
   --biliscript-primitive-color-green-400-rgb: 96, 188, 113;
   --biliscript-primitive-color-red-500: oklch(0.525 0.185 27);
   --biliscript-primitive-color-red-500-rgb: 190, 42, 39;
   --biliscript-primitive-color-red-400: oklch(0.680 0.175 24);
   --biliscript-primitive-color-red-400-rgb: 241, 100, 97;
-  --biliscript-primitive-color-amber-500: oklch(0.765 0.165 72);
-  --biliscript-primitive-color-amber-500-rgb: 245, 160, 20;
-  --biliscript-primitive-color-amber-600: oklch(0.695 0.135 80);
-  --biliscript-primitive-color-amber-600-rgb: 204, 150, 38;
+  --biliscript-primitive-color-amber-500: oklch(0.765 0.155 72);
+  --biliscript-primitive-color-amber-500-rgb: 238, 160, 35;
+  --biliscript-primitive-color-amber-600: oklch(0.528 0.110 68);
+  --biliscript-primitive-color-amber-600-rgb: 148, 93, 16;
   --biliscript-primitive-color-mask-rgb: 20, 16, 12;
 
   --biliscript-primitive-color-rose-500: oklch(0.605 0.185 8);
