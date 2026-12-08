@@ -21,7 +21,7 @@ export const SPLIT_SITE_ATTR = "data-biliscript-split-site";
 export const SPLIT_PAGE_TIER_ATTR = "data-biliscript-split-page-tier";
 export const SPLIT_VIEW_ATTR = "data-biliscript-script-split";
 export const SPLIT_WIDTH_VAR = "--biliscript-split-width";
-export const SPLIT_PAGE_WIDTH_VAR = "--biliscript-split-page-width";
+export const SPLIT_SCROLLBAR_WIDTH_VAR = "--biliscript-split-scrollbar-width";
 
 export type SplitLayoutSite = "bilibili" | "youtube";
 export type SplitPageTier = "compact" | "tight" | "narrow";
@@ -173,6 +173,15 @@ function resolveSplitPageWidth(root: HTMLElement, splitWidth: number): number | 
   return null;
 }
 
+function resolveSplitScrollbarWidth(root: HTMLElement): number {
+  const win = root.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : null);
+  if (!win || root.clientWidth <= 0) {
+    return 0;
+  }
+  const diff = win.innerWidth - root.clientWidth;
+  return Number.isFinite(diff) && diff > 0 ? Math.round(diff) : 0;
+}
+
 function syncSplitPageTierAttr(root: HTMLElement, pageWidth: number | null): boolean {
   const nextTier = pageWidth === null ? null : resolveSplitPageTier(pageWidth);
   const prevTier = root.getAttribute(SPLIT_PAGE_TIER_ATTR);
@@ -200,12 +209,8 @@ export function syncSplitPageWidthPreview(
   }
   const rounded = Math.max(0, Math.round(width));
   root.style.setProperty(SPLIT_WIDTH_VAR, `${rounded}px`);
+  root.style.setProperty(SPLIT_SCROLLBAR_WIDTH_VAR, `${resolveSplitScrollbarWidth(root)}px`);
   const pageWidth = resolveSplitPageWidth(root, rounded);
-  if (pageWidth !== null) {
-    root.style.setProperty(SPLIT_PAGE_WIDTH_VAR, `${pageWidth}px`);
-  } else {
-    root.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
-  }
   syncSplitPageTierAttr(root, pageWidth);
 }
 
@@ -222,12 +227,12 @@ export function applySplitLayout(
   }
   const rounded = Math.max(SPLIT_PANEL_MIN_WIDTH, Math.round(width));
   const widthCss = `${rounded}px`;
+  const scrollbarWidthCss = `${resolveSplitScrollbarWidth(root)}px`;
   const pageWidth = resolveSplitPageWidth(root, rounded);
-  const pageWidthCss = pageWidth === null ? "" : `${pageWidth}px`;
   const wasActive = root.getAttribute(SPLIT_ROOT_ATTR) === "1";
   const prevSite = root.getAttribute(SPLIT_SITE_ATTR);
   const prevWidth = root.style.getPropertyValue(SPLIT_WIDTH_VAR);
-  const prevPageWidth = root.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR);
+  const prevScrollbarWidth = root.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR);
   const prevViewAttr = readingView.getAttribute(SPLIT_VIEW_ATTR);
 
   if (!wasActive) {
@@ -239,12 +244,8 @@ export function applySplitLayout(
   if (prevWidth !== widthCss) {
     root.style.setProperty(SPLIT_WIDTH_VAR, widthCss);
   }
-  if (pageWidthCss) {
-    if (prevPageWidth !== pageWidthCss) {
-      root.style.setProperty(SPLIT_PAGE_WIDTH_VAR, pageWidthCss);
-    }
-  } else if (prevPageWidth) {
-    root.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
+  if (prevScrollbarWidth !== scrollbarWidthCss) {
+    root.style.setProperty(SPLIT_SCROLLBAR_WIDTH_VAR, scrollbarWidthCss);
   }
   const tierChanged = syncSplitPageTierAttr(root, pageWidth);
   if (prevViewAttr !== "1") {
@@ -258,7 +259,7 @@ export function applySplitLayout(
     !wasActive ||
     prevSite !== site ||
     prevWidth !== widthCss ||
-    prevPageWidth !== pageWidthCss ||
+    prevScrollbarWidth !== scrollbarWidthCss ||
     tierChanged ||
     prevViewAttr !== "1"
   );
@@ -277,7 +278,7 @@ export function releaseSplitPageSqueeze(
   root.removeAttribute(SPLIT_SITE_ATTR);
   root.removeAttribute(SPLIT_PAGE_TIER_ATTR);
   root.style.removeProperty(SPLIT_WIDTH_VAR);
-  root.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
+  root.style.removeProperty(SPLIT_SCROLLBAR_WIDTH_VAR);
   if (wasActive && options.notifyResize !== false) {
     dispatchSplitLayoutResize();
   }

@@ -131,6 +131,9 @@ const BILI_FULLSCREEN_OBSERVED_ATTRS = ["data-screen", "class"];
 
 let hostScope: DisposableContext | null = null;
 let resizeObserver: ResizeObserver | null = null;
+let rootResizeObserver: ResizeObserver | null = null;
+let lastObservedViewportWidth = 0;
+let lastObservedInnerWidth = 0;
 let observedAnchor: Element | null = null;
 let observedYoutubePlayer: Element | null = null;
 let observedYoutubeFlexy: Element | null = null;
@@ -344,6 +347,9 @@ export function closeScriptHost(): void {
   hostScope?.dispose();
   hostScope = null;
   resizeObserver = null;
+  rootResizeObserver = null;
+  lastObservedViewportWidth = 0;
+  lastObservedInnerWidth = 0;
   observedAnchor = null;
   observedYoutubePlayer = null;
   observedYoutubeFlexy = null;
@@ -462,6 +468,28 @@ function bindScriptHostListeners(scope: DisposableContext): void {
     if (youtubeSite) {
       syncYoutubePlayerObservation(findYoutubePlayerHost(document));
     }
+    if (document.documentElement) {
+      lastObservedViewportWidth = getViewportRightBound();
+      lastObservedInnerWidth = typeof window !== "undefined" ? window.innerWidth : 0;
+      const rootObserver = new ResizeObserver(() => {
+        if (rootResizeObserver !== rootObserver) {
+          return;
+        }
+        const nextClientWidth = getViewportRightBound();
+        const nextInnerWidth = typeof window !== "undefined" ? window.innerWidth : 0;
+        if (
+          nextClientWidth !== lastObservedViewportWidth ||
+          nextInnerWidth !== lastObservedInnerWidth
+        ) {
+          lastObservedViewportWidth = nextClientWidth;
+          lastObservedInnerWidth = nextInnerWidth;
+          scheduleScriptLayout();
+        }
+      });
+      rootResizeObserver = rootObserver;
+      scope.track(rootObserver);
+      rootObserver.observe(document.documentElement);
+    }
   }
   if (youtubeSite) {
     bindYoutubeWatchFlexyObserver(scope);
@@ -471,6 +499,9 @@ function bindScriptHostListeners(scope: DisposableContext): void {
   scope.addListener(document, "fullscreenchange", onFullscreenChange);
   scope.addListener(document, "webkitfullscreenchange", onFullscreenChange);
   scope.addListener(window, "resize", requestScriptLayout);
+  if (typeof window !== "undefined" && window.visualViewport) {
+    scope.addListener(window.visualViewport, "resize", requestScriptLayout);
+  }
   scope.addListener(window, "scroll", onScriptScroll, { passive: true });
   scope.addListener(document, "scrollend", endScriptScroll);
 }
@@ -645,6 +676,8 @@ function applyScriptRect(
   if (!readingView || readingView.classList.contains("closing")) {
     return;
   }
+  lastObservedViewportWidth = getViewportRightBound();
+  lastObservedInnerWidth = typeof window !== "undefined" ? window.innerWidth : 0;
 
   const youtubeSite = isYoutubeSite();
   if (youtubeSite) {

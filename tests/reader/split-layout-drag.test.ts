@@ -8,9 +8,9 @@ import {
 } from "../../extension/core/validators.js";
 import {
   SPLIT_PAGE_TIER_ATTR,
-  SPLIT_PAGE_WIDTH_VAR,
   SPLIT_PANEL_MIN_WIDTH,
   SPLIT_ROOT_ATTR,
+  SPLIT_SCROLLBAR_WIDTH_VAR,
   SPLIT_SITE_ATTR,
   SPLIT_VIEW_ATTR,
   SPLIT_WIDTH_VAR,
@@ -102,7 +102,7 @@ beforeEach(() => {
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
   document.documentElement.removeAttribute(SPLIT_PAGE_TIER_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
-  document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
+  document.documentElement.style.removeProperty(SPLIT_SCROLLBAR_WIDTH_VAR);
   Object.defineProperty(document, "fullscreenElement", {
     value: null,
     configurable: true
@@ -117,7 +117,7 @@ afterEach(() => {
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
   document.documentElement.removeAttribute(SPLIT_PAGE_TIER_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
-  document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
+  document.documentElement.style.removeProperty(SPLIT_SCROLLBAR_WIDTH_VAR);
   vi.restoreAllMocks();
 });
 
@@ -132,11 +132,11 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
     document.documentElement.setAttribute(SPLIT_ROOT_ATTR, "1");
     syncSplitPageWidthPreview(272);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("272px");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1648px");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
 
     syncSplitPageWidthPreview(-20);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("0px");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1920px");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
   });
 
   it("正常拖拽通过 rAF 实时同步面板与网页挤压宽度，拖拽中不触发 resize，松手后仅派发一次 resize 并持久化", async () => {
@@ -163,7 +163,7 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
       height: "100vh"
     });
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("420px");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1500px");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
     expect(resizeSpy).toHaveBeenCalledTimes(1);
     resizeSpy.mockClear();
 
@@ -176,7 +176,7 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
     rafQueue.shift()?.(16);
     expect(vars(readingView())).toMatchObject({ left: "1300px", width: "620px" });
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("620px");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1300px");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
     expect(resizeSpy).not.toHaveBeenCalled();
     expect(sendMessage).not.toHaveBeenCalled();
 
@@ -184,7 +184,7 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
     rafQueue.shift()?.(32);
     expect(vars(readingView())).toMatchObject({ left: "1580px", width: "340px" });
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("340px");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1580px");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
     expect(resizeSpy).not.toHaveBeenCalled();
 
     window.dispatchEvent(makePointerEvent("pointerup", { clientX: 1580, pointerId: 1 }));
@@ -328,9 +328,7 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
       expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe(
         `${300 - shiftMid}px`
       );
-      expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe(
-        `${1920 - (300 - shiftMid)}px`
-      );
+      expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
       expect(resizeSpy).not.toHaveBeenCalled();
 
       window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1750, pointerId: 7 }));
@@ -356,7 +354,7 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
       expect(readingView().style.getPropertyValue("--biliscript-script-drag-shift")).toBe("");
       expect(readingView().getAttribute("data-biliscript-script-drag-close-armed")).toBe(null);
       expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("300px");
-      expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1620px");
+      expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
       expect(resizeSpy).toHaveBeenCalledTimes(1);
       expect(sendMessage).toHaveBeenCalledWith(
         {
@@ -400,7 +398,7 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
       expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
       expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
       expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("");
-      expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("");
+      expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("");
       expect(resizeSpy).not.toHaveBeenCalled();
 
       window.dispatchEvent(makePointerEvent("pointerup", { clientX: 1765, pointerId: 8 }));
@@ -461,7 +459,7 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
 
       window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1400, pointerId: 9 }));
       expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("520px");
-      expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1400px");
+      expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
       expect(resizeSpy).not.toHaveBeenCalled();
 
       window.dispatchEvent(makePointerEvent("pointerup", { clientX: 1400, pointerId: 9 }));

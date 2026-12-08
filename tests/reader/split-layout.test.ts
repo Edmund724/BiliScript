@@ -9,9 +9,9 @@ import {
 } from "../../extension/core/settings-store.js";
 import {
   SPLIT_PAGE_TIER_ATTR,
-  SPLIT_PAGE_WIDTH_VAR,
   SPLIT_PANEL_DEFAULT_WIDTH,
   SPLIT_ROOT_ATTR,
+  SPLIT_SCROLLBAR_WIDTH_VAR,
   SPLIT_SITE_ATTR,
   SPLIT_VIEW_ATTR,
   SPLIT_VIEWPORT_MIN_WIDTH,
@@ -124,7 +124,8 @@ beforeEach(() => {
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
   document.documentElement.removeAttribute(SPLIT_PAGE_TIER_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
-  document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
+  document.documentElement.style.removeProperty(SPLIT_SCROLLBAR_WIDTH_VAR);
+  document.documentElement.style.removeProperty("--biliscript-split-page-width");
   document.body.className = "";
   Object.defineProperty(document, "fullscreenElement", {
     value: null,
@@ -140,7 +141,8 @@ afterEach(() => {
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
   document.documentElement.removeAttribute(SPLIT_PAGE_TIER_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
-  document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
+  document.documentElement.style.removeProperty(SPLIT_SCROLLBAR_WIDTH_VAR);
+  document.documentElement.style.removeProperty("--biliscript-split-page-width");
   document.body.className = "";
   Object.defineProperty(document, "fullscreenElement", {
     value: null,
@@ -231,13 +233,15 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe("bilibili");
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("420px");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1500px");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
+    expect(document.documentElement.style.getPropertyValue("--biliscript-split-page-width")).toBe("");
     expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBeNull();
     expect(resizeSpy).toHaveBeenCalledTimes(1);
 
     syncSplitPageWidthPreview(500);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("500px");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1420px");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
+    expect(document.documentElement.style.getPropertyValue("--biliscript-split-page-width")).toBe("");
     expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBeNull();
     expect(resizeSpy).toHaveBeenCalledTimes(1);
 
@@ -261,7 +265,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe(null);
     expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe(null);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("");
     expect(vars(readingView()).left).toBe("1520px");
     expect(resizeSpy).toHaveBeenCalledTimes(2);
     window.removeEventListener("resize", resizeSpy);
@@ -413,7 +417,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     scriptHost.closeScriptHost();
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("");
     expect(viewNode.getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
     expect(resizeSpy).toHaveBeenCalledTimes(4);
 
@@ -469,6 +473,10 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     );
     expect(css).toContain("border-left: 1px solid var(--biliscript-reader-border");
     expect(css).toContain("box-shadow: none;");
+    expect(css).toContain("left: auto;");
+    expect(css).toContain("right: 0;");
+    expect(css).toContain("--biliscript-split-scrollbar-width");
+    expect(css).toContain("--biliscript-split-effective-width");
     expect(css).toContain("--biliscript-split-page-width");
     expect(css).toContain('html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]');
     expect(css).toContain(".bili-header__bar");
@@ -500,5 +508,94 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(querySpy).not.toHaveBeenCalled();
+  });
+
+  it("documentElement 宽度变化通过 ResizeObserver 立即重算分栏与滚动条变量，纯高度变化不触发多余重排", async () => {
+    const observers: Array<{ callback: ResizeObserverCallback; observed: Element[] }> = [];
+    class FakeResizeObserver {
+      readonly callback: ResizeObserverCallback;
+      readonly observed: Element[] = [];
+      constructor(cb: ResizeObserverCallback) {
+        this.callback = cb;
+        observers.push(this);
+      }
+      observe(el: Element): void {
+        this.observed.push(el);
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+
+    await loadModules("https://www.bilibili.com/video/BV1xx411c7mD/");
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true, writable: true });
+    Object.defineProperty(document.documentElement, "clientWidth", { value: 1585, configurable: true });
+    coreState.state.patchSettings({ readerSplitLayout: true });
+
+    scriptHost.openScriptHost();
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("15px");
+    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe("tight");
+
+    const rootObserver = observers.find((item) => item.observed.includes(document.documentElement));
+    expect(rootObserver).toBeTruthy();
+
+    rafSpy.mockClear();
+    rootObserver!.callback([], {} as ResizeObserver);
+    expect(rafSpy).not.toHaveBeenCalled();
+
+    Object.defineProperty(window, "innerWidth", { value: 1380, configurable: true, writable: true });
+    Object.defineProperty(document.documentElement, "clientWidth", { value: 1365, configurable: true });
+    rootObserver!.callback([], {} as ResizeObserver);
+
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    expect(vars(readingView())).toEqual({
+      left: "945px",
+      top: "0px",
+      width: "420px",
+      height: "100vh"
+    });
+    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe("narrow");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("15px");
+
+    Object.defineProperty(window, "innerWidth", { value: 1365, configurable: true, writable: true });
+    rootObserver!.callback([], {} as ResizeObserver);
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("visualViewport resize 事件同样触发分栏重排", async () => {
+    const vvTarget = new EventTarget();
+    const origVisualViewport = window.visualViewport;
+    Object.defineProperty(window, "visualViewport", {
+      value: vvTarget,
+      configurable: true
+    });
+    try {
+      await loadModules("https://www.bilibili.com/video/BV1xx411c7mD/");
+      runRafSynchronously();
+      coreState.state.patchSettings({ readerSplitLayout: true });
+
+      scriptHost.openScriptHost();
+      expect(vars(readingView()).left).toBe("1500px");
+
+      setViewport(1200, 900);
+      vvTarget.dispatchEvent(new Event("resize"));
+      expect(vars(readingView())).toEqual({
+        left: "860px",
+        top: "0px",
+        width: "340px",
+        height: "100vh"
+      });
+    } finally {
+      Object.defineProperty(window, "visualViewport", {
+        value: origVisualViewport,
+        configurable: true
+      });
+    }
   });
 });

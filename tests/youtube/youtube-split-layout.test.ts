@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  SPLIT_PAGE_WIDTH_VAR,
   SPLIT_ROOT_ATTR,
+  SPLIT_SCROLLBAR_WIDTH_VAR,
   SPLIT_SITE_ATTR,
   SPLIT_VIEW_ATTR,
   SPLIT_WIDTH_VAR,
@@ -175,7 +175,7 @@ function resetRootSplitState(): void {
   document.documentElement.removeAttribute(SPLIT_ROOT_ATTR);
   document.documentElement.removeAttribute(SPLIT_SITE_ATTR);
   document.documentElement.style.removeProperty(SPLIT_WIDTH_VAR);
-  document.documentElement.style.removeProperty(SPLIT_PAGE_WIDTH_VAR);
+  document.documentElement.style.removeProperty(SPLIT_SCROLLBAR_WIDTH_VAR);
   Object.defineProperty(document, "fullscreenElement", {
     value: null,
     configurable: true
@@ -270,7 +270,8 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe("youtube");
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("420px");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("1500px");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
+    expect(document.documentElement.style.getPropertyValue("--biliscript-split-page-width")).toBe("");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
     expect(readingView().getAttribute("data-biliscript-script-dock")).toBe(null);
     expect(readingView().getAttribute("data-biliscript-youtube-surface")).toBe("watch");
@@ -294,7 +295,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe(null);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
     expect(resizeSpy).toHaveBeenCalledTimes(2);
     window.removeEventListener("resize", resizeSpy);
@@ -350,7 +351,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe(null);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
     expect(resizeSpy).toHaveBeenCalledTimes(2);
 
@@ -394,7 +395,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe(null);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("");
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
     expect(readingView().getAttribute("data-biliscript-youtube-surface")).toBe("shorts");
     expect(resizeSpy).toHaveBeenCalledTimes(0);
@@ -493,7 +494,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);
     expect(document.documentElement.getAttribute(SPLIT_SITE_ATTR)).toBe(null);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("");
-    expect(document.documentElement.style.getPropertyValue(SPLIT_PAGE_WIDTH_VAR)).toBe("");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("");
     expect(viewNode.getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
     expect(resizeSpy).toHaveBeenCalledTimes(4);
 
