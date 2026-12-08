@@ -2059,6 +2059,142 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:no
       margin-right: 6px !important;
     }
   }
+
+  & :is(
+    .video-container-v1,
+    .playlist-container,
+    .main-container,
+    .festival-container,
+    .cheese-body,
+    [class*="home_container"]
+  ) {
+    justify-content: safe center !important;
+  }
+
+  & :is(
+    .main-container,
+    .festival-container,
+    .cheese-body,
+    [class*="home_container"]
+  ) {
+    overflow-x: auto !important;
+  }
+
+  & :is(.video-container-v1, .playlist-container) {
+    width: 100% !important;
+
+    & > :is(.left-container, .playlist-container--left) {
+      flex: 0 1 auto !important;
+      min-width: 0 !important;
+      max-width: 100% !important;
+      box-sizing: border-box !important;
+
+      & :is(#playerWrap, .player-wrap, #bilibili-player):not(
+        :has(.bpx-player-container[data-screen="mini"]),
+        :has(.bpx-player-container[data-screen="wide"]),
+        :has(.bpx-player-container.bpx-state-wide)
+      ) {
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        min-width: 0 !important;
+      }
+
+      & .bpx-player-container:not([data-screen="mini"]):not([data-screen="wide"]):not(.bpx-state-wide) {
+        width: 100% !important;
+        height: auto !important;
+
+        & .bpx-player-primary-area {
+          width: 100% !important;
+          height: auto !important;
+        }
+
+        & .bpx-player-video-area {
+          width: 100% !important;
+          height: auto !important;
+          flex: 0 0 auto !important;
+          aspect-ratio: 16 / 9 !important;
+        }
+      }
+
+      & :is(#bilibili-player, #playerWrap):has(
+        .bpx-player-container[data-screen="wide"],
+        .bpx-player-container.bpx-state-wide
+      ) {
+        max-width: calc(var(--biliscript-split-page-width, 100%) - 20px) !important;
+      }
+
+      & .bpx-player-container:is([data-screen="wide"], .bpx-state-wide) {
+        max-width: 100% !important;
+      }
+    }
+
+    & > :is(.right-container, .playlist-container--right) {
+      flex: 0 0 auto !important;
+      min-width: 0 !important;
+      box-sizing: border-box !important;
+
+      & .right-container-inner {
+        width: 100% !important;
+        min-width: 0 !important;
+        box-sizing: border-box !important;
+      }
+    }
+  }
+
+  &:is(
+    [data-biliscript-split-page-tier="compact"],
+    [data-biliscript-split-page-tier="tight"],
+    [data-biliscript-split-page-tier="narrow"]
+  ) :is(.video-container-v1, .playlist-container) > :is(.right-container, .playlist-container--right) .video-page-card-small .card-box {
+    & .pic-box {
+      width: 141px !important;
+      height: 80px !important;
+
+      & .pic {
+        width: 100% !important;
+        height: 100% !important;
+      }
+    }
+  }
+
+  &[data-biliscript-split-page-tier="compact"] :is(.video-container-v1, .playlist-container) {
+    padding-inline: 12px !important;
+
+    & > :is(.right-container, .playlist-container--right) {
+      width: 350px !important;
+      margin-left: 24px !important;
+    }
+  }
+
+  &[data-biliscript-split-page-tier="tight"] :is(.video-container-v1, .playlist-container) {
+    padding-inline: 12px !important;
+
+    & > :is(.right-container, .playlist-container--right) {
+      width: 320px !important;
+      margin-left: 18px !important;
+    }
+  }
+
+  &[data-biliscript-split-page-tier="narrow"] :is(.video-container-v1, .playlist-container) {
+    padding-inline: 10px !important;
+
+    & > :is(.left-container, .playlist-container--left) .video-toolbar-container {
+      flex-wrap: wrap !important;
+      row-gap: 6px !important;
+      height: auto !important;
+    }
+
+    & > :is(.right-container, .playlist-container--right) {
+      width: 290px !important;
+      margin-left: 14px !important;
+
+      & .video-page-card-small .card-box .pic-box {
+        width: 132px !important;
+        height: 74px !important;
+      }
+    }
+  }
 }
 
 html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:not(
