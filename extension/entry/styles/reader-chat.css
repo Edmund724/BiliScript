@@ -127,7 +127,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 8px 4px 12px;
+    min-height: 36px;
+    padding: 0 4px 0 12px;
     border-bottom: 1px solid var(--biliscript-reader-border);
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-muted);
@@ -144,8 +145,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: 32px;
+    height: 32px;
     padding: 0;
     border: 0;
     border-radius: var(--btn-radius, var(--biliscript-radius-pill));
@@ -166,7 +167,7 @@
 
   .markdown-body .biliscript-md-code-copy:focus-visible {
     outline: 2px solid var(--biliscript-reader-accent);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
 
   .markdown-body .biliscript-md-code-copy.is-copied,
@@ -175,8 +176,8 @@
   }
 
   .markdown-body .biliscript-md-code-copy svg {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.75;
@@ -1619,8 +1620,8 @@
   }
 
   .chat-msg-action-btn svg {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.75;
@@ -1628,24 +1629,9 @@
     stroke-linejoin: round;
   }
 
-  .chat-msg-copy-btn svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  .chat-msg-speak-btn svg {
-    width: 19px;
-    height: 19px;
-  }
-
-  .chat-msg-regenerate-btn svg {
+  .chat-msg-continue-btn svg {
     width: 15px;
     height: 15px;
-  }
-
-  .chat-msg-continue-btn svg {
-    width: 14px;
-    height: 14px;
     fill: currentColor;
     stroke: none;
   }
@@ -1697,16 +1683,19 @@
     font-size: var(--biliscript-font-size-lg);
   }
 
-  .chat-msg-assistant h4 {
-    font-size: calc((var(--biliscript-font-size-md) + var(--biliscript-font-size-lg)) / 2);
+  .chat-msg-assistant h4,
+  .chat-msg-assistant h5,
+  .chat-msg-assistant h6 {
+    font-size: var(--biliscript-font-size-md);
   }
 
-  .chat-msg-assistant h5 {
-    font-size: var(--biliscript-font-size-md);
+  .chat-msg-assistant h5,
+  .chat-msg-assistant h6 {
+    font-weight: 600;
   }
 
   .chat-msg-assistant h6 {
-    font-size: var(--biliscript-font-size-md);
+    color: var(--biliscript-reader-muted);
   }
 
   .chat-msg-assistant ul,
@@ -1727,14 +1716,19 @@
     margin-top: 4px;
   }
 
-  .chat-msg-assistant code {
-    padding: 0 1px;
-    background: transparent;
+  .chat-msg-assistant code:not(pre code) {
+    padding: 1px 5px;
+    background: var(--biliscript-reader-surface-2);
     border: 0;
-    border-radius: 0;
+    border-radius: var(--biliscript-radius-xs);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     color: var(--biliscript-reader-text);
     font-family: var(--biliscript-reader-font-mono);
     font-size: var(--biliscript-font-size-base);
+  }
+
+  .chat-msg-assistant :is(h2, h3, h4, h5, h6) code:not(pre code) {
+    font-size: inherit;
   }
 
   .chat-msg-assistant p > :is(svg, img):not(.chat-msg-copy-btn svg),
@@ -2352,8 +2346,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     padding: 0;
     border: 0;
     border-radius: var(--biliscript-radius-pill);
@@ -2364,8 +2358,8 @@
   }
 
   .chat-tools-btn svg {
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
   }
 
   .chat-file-input {
@@ -2957,7 +2951,7 @@
   .chat-image-strip {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 12px;
   }
 
   .chat-image-item {
@@ -3020,6 +3014,7 @@
     position: absolute;
     top: -8px;
     right: -8px;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -3034,6 +3029,12 @@
     line-height: 1;
     cursor: pointer;
     transition: color 0.15s ease-out, transform 100ms ease-out;
+  }
+
+  .chat-image-remove::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
   }
 
   .chat-image-remove:hover {
@@ -3119,9 +3120,10 @@
 
   .chat-file-chip-remove {
     flex: 0 0 auto;
+    align-self: stretch;
     justify-content: center;
-    width: 28px;
-    height: 32px;
+    width: 32px;
+    min-height: 32px;
     padding: 0;
     border-left: 1px solid var(--biliscript-reader-border);
     color: var(--biliscript-reader-muted);
@@ -3152,15 +3154,15 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 28px;
-    padding: 0 12px;
+    min-height: 32px;
+    padding: 4px 12px;
     border: 0;
     border-radius: var(--chip-radius, var(--biliscript-radius-pill));
     background: transparent;
     color: var(--biliscript-reader-text);
     font: inherit;
     font-size: var(--chip-font-size, var(--biliscript-font-size-sm));
-    line-height: 1;
+    line-height: 1.2;
     cursor: pointer;
     overflow: hidden;
     white-space: nowrap;
@@ -3225,13 +3227,17 @@
   .chat-live-tool-record-details > summary:focus-visible,
   .chat-scroll-bottom:focus-visible,
   .chat-tools-btn:focus-visible,
-  .chat-file-chip-open:focus-visible,
-  .chat-file-chip-remove:focus-visible,
   .chat-image-preview:focus-visible,
   .chat-image-remove:focus-visible,
   .chat-send-btn:focus-visible {
     outline: 2px solid var(--biliscript-reader-accent);
     outline-offset: 2px;
+  }
+
+  .chat-file-chip-open:focus-visible,
+  .chat-file-chip-remove:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: -2px;
   }
 
   .chat-send-btn:disabled {
@@ -4683,6 +4689,42 @@
   .chat-msg-edit-submit-btn:focus-visible {
     outline: 2px solid var(--biliscript-reader-accent);
     outline-offset: 2px;
+  }
+
+  @container (min-width: 680px) {
+    :scope {
+      --biliscript-chat-reading-width: calc(var(--biliscript-font-size-md) * 41);
+    }
+
+    .chat-msg-assistant,
+    .chat-msg-user,
+    .chat-msg-user.is-editing,
+    .chat-msg-error,
+    .chat-context-notice,
+    .chat-search-card,
+    .chat-tool-approval-card {
+      align-self: center;
+      box-sizing: border-box;
+      width: 100%;
+      max-width: var(--biliscript-chat-reading-width);
+    }
+
+    .chat-msg-user-body:not(.chat-msg-edit-bubble) {
+      box-sizing: border-box;
+      max-width: 85%;
+    }
+
+    .chat-suggestions,
+    .chat-footer,
+    .chat-native-video-bar,
+    .chat-asr-notice,
+    .chat-live-status,
+    .biliscript-reading-chat-intent {
+      box-sizing: border-box;
+      width: 100%;
+      max-width: var(--biliscript-chat-reading-width);
+      margin-inline: auto;
+    }
   }
 
   @supports (-moz-appearance: none) {
