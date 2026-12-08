@@ -493,6 +493,11 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(css).toContain("aspect-ratio: 16 / 9 !important;");
     expect(css).toContain(':not([data-screen="mini"]):not([data-screen="wide"]):not(.bpx-state-wide)');
     expect(css).toContain("overflow-x: auto !important;");
+    expect(css).toContain("justify-content: flex-start !important;");
+    expect(css).toContain('html[data-biliscript-bili-wide-dock="1"]');
+    expect(css).toContain("--biliscript-bili-wide-area-width");
+    expect(css).toContain(".bpx-player-control-bottom-right:has(:focus-visible)");
+    expect(css).not.toContain(".bpx-player-control-bottom-right:focus-within");
   });
 
   it("关闭 readerSplitLayout 开关后断开 B 站全屏观察器，后续播放器属性变化不再触发多余重排", async () => {

@@ -1339,3 +1339,99 @@ describe("script-host 左边缘拖拽改宽", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 });
+
+describe("script-host B 站宽屏模式适配与吸顶顶栏避让", () => {
+  it("宽屏下写入左对齐可用宽变量、面板固定避让吸顶顶栏且滚动后顶边不上顶进顶栏", async () => {
+    await loadModules();
+    window.innerWidth = 1536;
+    window.innerHeight = 864;
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1521);
+    mountAnchor(".bili-header__bar", makeRect(0, 0, 1521, 64));
+    const anchor = mountAnchor(".right-container-inner", makeRect(1032, 64, 350, 2000));
+    const { host } = mountPlayerChain(makeRect(139, 168, 1243, 742));
+    host.setAttribute("data-screen", "wide");
+
+    scriptHost.openScriptHost();
+
+    expect(dockMode(readingView())).toBe(null);
+    expect(vars(readingView())).toEqual({
+      left: "1101px",
+      top: "72px",
+      width: "420px",
+      height: "792px"
+    });
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe("1");
+    expect(document.documentElement.style.getPropertyValue(scriptHost.BILI_WIDE_AREA_WIDTH_VAR)).toBe(
+      "1101px"
+    );
+
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(200);
+    anchor.getBoundingClientRect = () => makeRect(741, -136, 350, 2000) as DOMRect;
+    runRafSynchronously();
+    window.dispatchEvent(new Event("scroll"));
+
+    expect(vars(readingView())).toEqual({
+      left: "1101px",
+      top: "72px",
+      width: "420px",
+      height: "792px"
+    });
+    expect(document.documentElement.style.getPropertyValue(scriptHost.BILI_WIDE_AREA_WIDTH_VAR)).toBe(
+      "1101px"
+    );
+  });
+
+  it("宽屏下拖拽调宽实时同步左侧视频宽，收起预览与关闭/退出宽屏立即清理根属性", async () => {
+    await loadModules();
+    runRafSynchronously();
+    window.innerWidth = 1536;
+    window.innerHeight = 864;
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1521);
+    const sendMessage = vi.fn((_msg, cb?: (resp: unknown) => void) => cb?.({ ok: true }));
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+
+    mountAnchor(".bili-header__bar", makeRect(0, 0, 1521, 64));
+    mountAnchor(".right-container-inner", makeRect(1032, 64, 350, 2000));
+    const { host } = mountPlayerChain(makeRect(139, 168, 1243, 742));
+    host.setAttribute("data-screen", "wide");
+    const handle = mountResizeHandle();
+    readingView().classList.add("open");
+
+    scriptHost.openScriptHost();
+    expect(document.documentElement.style.getPropertyValue(scriptHost.BILI_WIDE_AREA_WIDTH_VAR)).toBe(
+      "1101px"
+    );
+
+    handle.dispatchEvent(makePointerEvent("pointerdown", { clientX: 1101, pointerId: 21 }));
+    window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1001, pointerId: 21 }));
+    expect(vars(readingView())).toMatchObject({ left: "1001px", width: "520px", top: "72px" });
+    expect(document.documentElement.style.getPropertyValue(scriptHost.BILI_WIDE_AREA_WIDTH_VAR)).toBe(
+      "1001px"
+    );
+
+    window.dispatchEvent(makePointerEvent("pointermove", { clientX: 1420, pointerId: 21 }));
+    expect(readingView().getAttribute("data-biliscript-script-drag-collapsing")).toBe("1");
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe(null);
+
+    window.dispatchEvent(makePointerEvent("pointercancel", { clientX: 1420, pointerId: 21 }));
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe("1");
+    expect(document.documentElement.style.getPropertyValue(scriptHost.BILI_WIDE_AREA_WIDTH_VAR)).toBe(
+      "1101px"
+    );
+
+    host.setAttribute("data-screen", "normal");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe(null);
+    expect(document.documentElement.style.getPropertyValue(scriptHost.BILI_WIDE_AREA_WIDTH_VAR)).toBe("");
+
+    host.setAttribute("data-screen", "wide");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe("1");
+
+    scriptHost.closeScriptHost();
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe(null);
+    expect(document.documentElement.style.getPropertyValue(scriptHost.BILI_WIDE_AREA_WIDTH_VAR)).toBe("");
+  });
+});

@@ -113,6 +113,8 @@ function canPinInViewport(viewportWidth = window.innerWidth): boolean {
 const SCRIPT_VAR_PREFIX = "--biliscript-script-";
 const SCRIPT_VARS = ["left", "top", "width", "height"] as const;
 export const SCRIPT_DOCK_ATTR = "data-biliscript-script-dock";
+export const BILI_WIDE_DOCK_ROOT_ATTR = "data-biliscript-bili-wide-dock";
+export const BILI_WIDE_AREA_WIDTH_VAR = "--biliscript-bili-wide-area-width";
 const YOUTUBE_SURFACE_ATTR = "data-biliscript-youtube-surface";
 const SCROLLING_ATTR = "data-biliscript-script-scrolling";
 
@@ -127,7 +129,7 @@ const YOUTUBE_FLEXY_OBSERVED_ATTRS = [
   "style"
 ];
 
-const BILI_FULLSCREEN_OBSERVED_ATTRS = ["data-screen", "class"];
+const BILI_PLAYER_OBSERVED_ATTRS = ["data-screen", "class"];
 
 let hostScope: DisposableContext | null = null;
 let resizeObserver: ResizeObserver | null = null;
@@ -139,15 +141,65 @@ let observedYoutubePlayer: Element | null = null;
 let observedYoutubeFlexy: Element | null = null;
 let youtubeFlexyObserver: MutationObserver | null = null;
 let observedBiliPlayer: Element | null = null;
-let biliFullscreenObserver: MutationObserver | null = null;
+let biliPlayerObserver: MutationObserver | null = null;
+let biliObserverTracksFullscreen = false;
 let lastBiliFullscreenState = false;
+let lastBiliWideState = false;
 let layoutRafId = 0;
 let scrollIdleTimer = 0;
 let lastSnapshot: { mode: ScriptDockMode; values: string[] } | null = null;
 let splitDragPreview: PanelResizePreviewState | null = null;
 let splitPendingDragClose = false;
+let wideDragCollapsed = false;
 
 let anchorWaitTimer = 0;
+
+function getBiliPlayerElement(): Element | null {
+  if (observedBiliPlayer?.isConnected) {
+    return observedBiliPlayer;
+  }
+  return document.getElementsByClassName("bpx-player-container")[0] ?? null;
+}
+
+function isBiliPlayerElementWide(player: Element | null): boolean {
+  if (!player) {
+    return false;
+  }
+  return player.getAttribute("data-screen") === "wide" || player.classList.contains("bpx-state-wide");
+}
+
+function isBiliWidescreenMode(): boolean {
+  if (isYoutubeSite()) {
+    return false;
+  }
+  return isBiliPlayerElementWide(getBiliPlayerElement());
+}
+
+export function clearBiliWideDockLayout(
+  doc: Document | undefined = typeof document !== "undefined" ? document : undefined
+): void {
+  const root = doc?.documentElement;
+  if (!root) {
+    return;
+  }
+  root.removeAttribute(BILI_WIDE_DOCK_ROOT_ATTR);
+  root.style.removeProperty(BILI_WIDE_AREA_WIDTH_VAR);
+}
+
+function syncBiliWideDockLayout(areaWidth: number, doc: Document = document): void {
+  const root = doc.documentElement;
+  if (!root || !Number.isFinite(areaWidth) || areaWidth <= 0) {
+    clearBiliWideDockLayout(doc);
+    return;
+  }
+  if (root.getAttribute(BILI_WIDE_DOCK_ROOT_ATTR) !== "1") {
+    root.setAttribute(BILI_WIDE_DOCK_ROOT_ATTR, "1");
+  }
+  const nextCss = `${Math.round(areaWidth)}px`;
+  if (root.style.getPropertyValue(BILI_WIDE_AREA_WIDTH_VAR) !== nextCss) {
+    root.style.setProperty(BILI_WIDE_AREA_WIDTH_VAR, nextCss);
+  }
+}
 
 function resolveCurrentSplitLayout(
   readingView: HTMLElement | null = document.getElementById(ids.readingView),
@@ -271,6 +323,15 @@ export function openScriptHost(): void {
           splitDragPreview = null;
           clearSplitLayout(document.getElementById(ids.readingView));
         }
+        if (isBiliWidescreenMode()) {
+          wideDragCollapsed = preview.collapsed;
+          if (preview.collapsed) {
+            clearBiliWideDockLayout(document);
+          } else {
+            const visibleWidth = Math.max(0, preview.width - preview.shiftPx);
+            syncBiliWideDockLayout(Math.max(0, getViewportRightBound() - visibleWidth), document);
+          }
+        }
         return;
       }
       const readingView = document.getElementById(ids.readingView);
@@ -290,7 +351,11 @@ export function openScriptHost(): void {
     onSessionEnd: (kind, moved) => {
       const wasSplitDrag = splitDragPreview !== null;
       splitDragPreview = null;
+      wideDragCollapsed = false;
       if (!wasSplitDrag) {
+        if (kind === "close") {
+          clearBiliWideDockLayout(document);
+        }
         return;
       }
       if (kind === "close") {
@@ -354,15 +419,17 @@ export function closeScriptHost(): void {
   observedYoutubePlayer = null;
   observedYoutubeFlexy = null;
   youtubeFlexyObserver = null;
-  disconnectBiliFullscreenObserver();
+  disconnectBiliPlayerObserver();
   layoutRafId = 0;
   scrollIdleTimer = 0;
   endScriptScroll();
   lastSnapshot = null;
   splitDragPreview = null;
   splitPendingDragClose = false;
+  wideDragCollapsed = false;
   const readingView = activeById(ids.readingView) ?? getOpenerDocument().getElementById(ids.readingView);
   clearSplitLayout(readingView, { doc: getOpenerDocument() });
+  clearBiliWideDockLayout(getOpenerDocument());
   if (!readingView) {
     return;
   }
@@ -400,48 +467,71 @@ function bindYoutubeWatchFlexyObserver(scope: DisposableContext): void {
   });
 }
 
-function disconnectBiliFullscreenObserver(): void {
-  biliFullscreenObserver?.disconnect();
-  biliFullscreenObserver = null;
+function disconnectBiliPlayerObserver(): void {
+  biliPlayerObserver?.disconnect();
+  biliPlayerObserver = null;
   observedBiliPlayer = null;
+  biliObserverTracksFullscreen = false;
   lastBiliFullscreenState = false;
+  lastBiliWideState = false;
 }
 
-function bindBiliFullscreenObserver(scope: DisposableContext): void {
+function bindBiliPlayerObserver(scope: DisposableContext, trackFullscreen: boolean): void {
   if (typeof MutationObserver === "undefined" || isYoutubeSite()) {
     return;
   }
-  if (biliFullscreenObserver && observedBiliPlayer?.isConnected) {
+  if (
+    biliPlayerObserver &&
+    biliObserverTracksFullscreen === trackFullscreen &&
+    observedBiliPlayer?.isConnected
+  ) {
     return;
   }
-  const player = document.querySelector(BILI_HOST_SELECTORS.playerBpxContainer);
-  if (biliFullscreenObserver && player === observedBiliPlayer) {
+  const player = getBiliPlayerElement();
+  if (
+    biliPlayerObserver &&
+    biliObserverTracksFullscreen === trackFullscreen &&
+    player === observedBiliPlayer
+  ) {
     return;
   }
-  lastBiliFullscreenState = isPlayerFullscreen();
-  if (!biliFullscreenObserver) {
-    biliFullscreenObserver = new MutationObserver(() => {
-      const next = isPlayerFullscreen();
-      if (next !== lastBiliFullscreenState) {
-        lastBiliFullscreenState = next;
+  biliObserverTracksFullscreen = trackFullscreen;
+  lastBiliFullscreenState = trackFullscreen ? isPlayerFullscreen() : false;
+  lastBiliWideState = isBiliPlayerElementWide(player);
+  if (!biliPlayerObserver) {
+    biliPlayerObserver = new MutationObserver(() => {
+      let changed = false;
+      if (biliObserverTracksFullscreen) {
+        const nextFullscreen = isPlayerFullscreen();
+        if (nextFullscreen !== lastBiliFullscreenState) {
+          lastBiliFullscreenState = nextFullscreen;
+          changed = true;
+        }
+      }
+      const nextWide = isBiliPlayerElementWide(observedBiliPlayer);
+      if (nextWide !== lastBiliWideState) {
+        lastBiliWideState = nextWide;
+        changed = true;
+      }
+      if (changed) {
         applyScriptRect();
       }
     });
-    scope.track(biliFullscreenObserver);
+    scope.track(biliPlayerObserver);
   } else {
-    biliFullscreenObserver.disconnect();
+    biliPlayerObserver.disconnect();
   }
-  if (document.body) {
-    biliFullscreenObserver.observe(document.body, {
+  if (trackFullscreen && document.body) {
+    biliPlayerObserver.observe(document.body, {
       attributes: true,
       attributeFilter: ["class"]
     });
   }
   observedBiliPlayer = player;
   if (player) {
-    biliFullscreenObserver.observe(player, {
+    biliPlayerObserver.observe(player, {
       attributes: true,
-      attributeFilter: BILI_FULLSCREEN_OBSERVED_ATTRS
+      attributeFilter: BILI_PLAYER_OBSERVED_ATTRS
     });
   }
 }
@@ -493,8 +583,8 @@ function bindScriptHostListeners(scope: DisposableContext): void {
   }
   if (youtubeSite) {
     bindYoutubeWatchFlexyObserver(scope);
-  } else if (state.settings?.readerSplitLayout === true) {
-    bindBiliFullscreenObserver(scope);
+  } else {
+    bindBiliPlayerObserver(scope, state.settings?.readerSplitLayout === true);
   }
   scope.addListener(document, "fullscreenchange", onFullscreenChange);
   scope.addListener(document, "webkitfullscreenchange", onFullscreenChange);
@@ -584,8 +674,8 @@ function checkReanchor(): void {
   }
   if (isYoutubeSite()) {
     bindYoutubeWatchFlexyObserver(hostScope);
-  } else if (state.settings?.readerSplitLayout === true) {
-    bindBiliFullscreenObserver(hostScope);
+  } else {
+    bindBiliPlayerObserver(hostScope, state.settings?.readerSplitLayout === true);
   }
   scheduleScriptLayout(findScriptAnchor() ?? undefined);
 }
@@ -697,19 +787,51 @@ function applyScriptRect(
 
   const split = resolveCurrentSplitLayout(readingView);
   if (split.active && split.site) {
+    clearBiliWideDockLayout(document);
     if (observedAnchor) {
       observeScriptAnchor(null);
     }
     if (hostScope && !hostScope.isDisposed() && split.site === "bilibili") {
-      bindBiliFullscreenObserver(hostScope);
+      bindBiliPlayerObserver(hostScope, true);
     }
     applySplitRect(readingView, split.width, split.site, options.notifySplitResize);
     return;
   }
-  if (state.settings?.readerSplitLayout !== true) {
-    disconnectBiliFullscreenObserver();
+  if (!youtubeSite && hostScope && !hostScope.isDisposed()) {
+    bindBiliPlayerObserver(hostScope, state.settings?.readerSplitLayout === true);
   }
   clearSplitLayout(readingView);
+
+  if (!youtubeSite && isBiliWidescreenMode()) {
+    if (observedAnchor) {
+      observeScriptAnchor(null);
+    }
+    if (canPinInViewport()) {
+      const rect = resolveBiliWidePinnedRect();
+      applyDockedRect(readingView, rect, "pinned");
+      if (wideDragCollapsed) {
+        clearBiliWideDockLayout(document);
+      } else {
+        syncBiliWideDockLayout(rect.left, document);
+      }
+      return;
+    }
+    const belowRect = resolveBelowPlayerRect(false);
+    if (belowRect) {
+      clearBiliWideDockLayout(document);
+      applyDockedRect(readingView, belowRect, "below");
+      return;
+    }
+    const drawerRect = resolveNarrowDrawerRect(false);
+    applyDockedRect(readingView, drawerRect, "drawer");
+    if (wideDragCollapsed) {
+      clearBiliWideDockLayout(document);
+    } else {
+      syncBiliWideDockLayout(drawerRect.left, document);
+    }
+    return;
+  }
+  clearBiliWideDockLayout(document);
 
   const found = finding ?? findScriptAnchor();
   const anchor = found?.anchor ?? null;
@@ -832,11 +954,36 @@ function resolveDefaultAnchorLeft(
   return left;
 }
 
+function getDefaultBiliWidePanelWidth(right = getViewportRightBound()): number {
+  return Math.min(SPLIT_PANEL_DEFAULT_WIDTH, getMaxPinnedPanelWidth(right));
+}
+
+function resolveBiliWidePinnedRect(): { left: number; top: number; width: number; height: number } {
+  const right = getViewportRightBound();
+  const custom = getCustomPanelWidth();
+  const width =
+    custom == null
+      ? getDefaultBiliWidePanelWidth(right)
+      : Math.min(custom, getMaxPinnedPanelWidth(right));
+  const headerBottom = findVisibleTopHeaderBottom(false);
+  const rawTop = headerBottom === null ? 0 : headerBottom + DRAWER_HEADER_GAP;
+  const top = clampTopIntoViewport(rawTop);
+  return {
+    left: Math.max(0, right - width),
+    top,
+    width,
+    height: Math.max(PINNED_MIN_HEIGHT, window.innerHeight - top)
+  };
+}
+
 function getDefaultPinnedPanelWidth(): number | null {
   if (!canPinInViewport()) {
     return null;
   }
   const right = getViewportRightBound();
+  if (isBiliWidescreenMode()) {
+    return getDefaultBiliWidePanelWidth(right);
+  }
   const found = findScriptAnchor();
   if (found?.rect) {
     const left = resolveDefaultAnchorLeft(found.rect, right, () =>
