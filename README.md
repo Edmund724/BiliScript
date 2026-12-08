@@ -15,7 +15,7 @@
 
 ## 核心能力
 
-- **字幕、双语翻译与播放器增强**：逐句时间戳跳播（支持跳转后自动播放开关）、划词区间复读与 `Alt+L` 当前句复读、自动跟随滚动与回位胶囊、搜索与导出（Markdown / SRT / WebVTT / TXT），支持 B 站与 YouTube 字幕采集、B 站增强播放器字幕面板与增强倍速面板（最高 8x 且跨标签页记忆）、播放器双语字幕叠层与 Chromium 原生视频画中画双语字幕动态轨道跟随；支持内置免 Key `Index-Translate`、Chrome 浏览器内置本地翻译、硅基流动（默认复用 ASR Key）与自定义 AI 平台流式翻译，以及阿里云百炼 / Groq（需国外网络）/ 腾讯云 ASR / 硅基流动（按量计费）/ DeepSeek / 本地 Whisper 双站无字幕语音转写与边转边看流式预览（转写中即可高亮跟随、跳转、划词解释与搜索）。
+- **字幕、双语翻译与播放器增强**：逐句时间戳跳播（支持跳转后自动播放开关）、划词区间复读与 `Alt+L` 当前句复读、自动跟随滚动与回位胶囊、搜索与导出（Markdown / SRT / WebVTT / TXT），支持 B 站与 YouTube 字幕采集、B 站增强播放器字幕面板与增强倍速面板（最高 8x 且跨标签页记忆）、播放器双语字幕叠层与 Chromium 原生视频画中画双语字幕动态轨道跟随；支持内置免 Key `Index-Translate`、Chrome 浏览器内置本地翻译、硅基流动（默认复用 ASR Key）与自定义 AI 平台流式翻译，以及阿里云百炼 / Groq（需国外网络）/ 腾讯云 ASR / OpenRouter（需国外网络 · 免费模型）/ 硅基流动（按量计费）/ DeepSeek / 本地 Whisper 双站无字幕语音转写与边转边看流式预览（转写中即可高亮跟随、跳转、划词解释与搜索）。
 - **章节概览、金句与视频笔记**：支持视频简介时间轴零 Token 章节骨架、AI 概览总开关、自动/按需手动生成与模块筛选（长视频状态卡接力与章节索引固化），可选将评论区与 B 站弹幕纳入总结与时间戳笔记，YouTube 公开视频接入 Google Gemini 官方接口时可直接原生看视频生成概览；精选金句支持一键复制或导出高清分享图；内置站点感知视频笔记生成、全 Tab 常驻的笔记草稿抽屉（支持对话中增量整理沉淀）与模板化导出（支持关键帧抽帧 WebP 内嵌与可选 `downloads` 子目录自动落盘），以及命令面板与全量快捷键自定义。
 - **多模态 AI 对话与交互图解**：支持 YouTube 公开视频 Gemini 原生看视频对话（报错可一键改用字幕重试）、长视频多步工具推理与区间逐字稿精读、多视频页并发总结、`@` 跨视频引用与记忆检索、`/` 技能指令与自定义模板、上文原气泡编辑重发、划词悬浮胶囊解释（支持未授权就地一键授权自动重试）、粘贴图片、上传本地纯文本附件与多时间点清晰度档位截帧；支持 `/generative_ui` 交互图解、静态 SVG 与三类视频原生交互微件（看点连播单 / 时间戳自测卡 / Anki 抽认卡），以及对话中控制播放器（含 AB 循环复读）、结合 B 站弹幕与评论区问答、检索 B 站稍后再看与收藏夹/合集、受控打开 B 站/YouTube 视频（支持同页无刷新跳播）、关联外链深读、外部 MCP 工具接入与内联审批确认；内置思考强度调节、按轮次折叠思维链、证据溯源时间戳、四家官方原生联网搜索优先（默认开启，免 Key 第三方搜索兜底）及语音朗读。
 - **独立阅读窗口、页面适配与配置迁移**：支持将文摘面板弹出为**置顶画中画**或**普通窗口**（保留视频跳转与在途流式对话），支持拖动左边缘调整面板宽度与吸附复位；覆盖 B 站常规视频页、番剧、课堂、`/list/*` 与 `/medialist/play/*` 播单页、`/festival/*` 活动专题页及 YouTube 视频、Shorts 与直播回放页；内置纯本地 `.json` 配置备份与迁移（默认脱敏分享，可选含密钥迁移与新域名一键授权）。
@@ -57,7 +57,7 @@
 如需使用 AI 总结、多轮对话或无字幕语音转写，可通过首次安装引导页（内置 ModelScope / DeepSeek 图文教程与阿里云百炼 / Groq 申请指南），或打开任意 B 站 / YouTube 视频页右侧文摘面板，点击右上角齿轮进入「设置」：
 
 1. **总结与对话（纯免费可选）**：内置预设已将免费平台置顶，可直接选用 [ModelScope](https://modelscope.cn/)（每日签到免费积分，创建 `ms-` Token）、[SenseNova 商汤](https://platform.sensenova.cn/console/keys)、[AMD Radeon Cloud](https://developer.amd.com.cn/radeon/tokenfactory) 或 [Intern 书生·端砚](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0)（科研模型 TokenPlan 免费额度），亦支持任意 OpenAI / Anthropic / Gemini 协议平台。
-2. **无字幕转写（免费可选）**：默认推荐 [阿里云百炼](https://bailian.console.aliyun.com/?tab=model#/api-key)（国内直连，每月 10h 免费，请使用华北2北京地域 Key 并开启「免费额度用完即停」）、[Groq](https://console.groq.com/keys)（需国外网络，每日 8h 免费）或 [腾讯云 ASR](https://console.cloud.tencent.com/cam/capi)（国内直连，每月 10h 免费），亦支持硅基流动（`XingChenAGI/*` 已按量计费）、复用官方 DeepSeek AI Key 或接入本地 Whisper。
+2. **无字幕转写（免费可选）**：默认推荐 [阿里云百炼](https://bailian.console.aliyun.com/?tab=model#/api-key)（国内直连，每月 10h 免费，请使用华北2北京地域 Key 并开启「免费额度用完即停」）、[Groq](https://console.groq.com/keys)（需国外网络，每日 8h 免费）、[腾讯云 ASR](https://console.cloud.tencent.com/cam/capi)（国内直连，每月 10h 免费）或 [OpenRouter](https://openrouter.ai/keys)（需国外网络，免费模型 `fish-audio/transcribe-2-pro:free`），亦支持硅基流动（`XingChenAGI/*` 已按量计费）、复用官方 DeepSeek AI Key 或接入本地 Whisper。
 3. **宿主机接入本地 Agent（可选）**：详见 [本地 Agent 桥接指南](docs/agent-bridge.md)
    - **DeepSeek Harness（DSH 原生插件，免装 CLI）**：在 DSH「插件 → 添加插件」中填入 GitHub 安装地址 `github:Edmund724/BiliScript#path:/packages/dsh-plugin`（或下载仓库内 `packages/dsh-plugin` 目录本地安装），按提示输入 4 位配对码即可。
    - **其他编程 Agent（Skill + CLI）或 MCP 桌面客户端**：执行一键安装（需 Node.js 22.20+）：

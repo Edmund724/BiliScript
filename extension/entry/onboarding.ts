@@ -10,6 +10,7 @@ import {
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
+  OPENROUTER_ASR_PRESET_ID,
   PRESETS,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_FREE_ENGINES,
@@ -103,6 +104,7 @@ const SUGGESTED_ASR_MODELS: Readonly<Record<string, readonly string[]>> = {
   [BAILIAN_ASR_PRESET_ID]: ["paraformer-v2"],
   [GROQ_ASR_PRESET_ID]: ["whisper-large-v3-turbo", "whisper-large-v3"],
   [TENCENT_ASR_PRESET_ID]: [...TENCENT_ASR_FREE_ENGINES],
+  [OPENROUTER_ASR_PRESET_ID]: ["fish-audio/transcribe-2-pro:free"],
   [SILICONFLOW_ASR_PRESET_ID]: [
     "XingChenAGI/XingChenASR-V3.2",
     "XingChenAGI/XingChenASR-Diarize-V3.0",
@@ -388,6 +390,7 @@ function formatAsrPresetOptionLabel(preset: AsrProviderPreset): string {
   if (preset.id === BAILIAN_ASR_PRESET_ID) return "阿里云百炼（推荐 · 国内直连 · 每月 10h 免费）";
   if (preset.id === GROQ_ASR_PRESET_ID) return "Groq（推荐 · 需国外网络 · 每日 8h 免费）";
   if (preset.id === TENCENT_ASR_PRESET_ID) return "腾讯云 ASR（国内直连 · 每月 10h 免费）";
+  if (preset.id === OPENROUTER_ASR_PRESET_ID) return "OpenRouter（需国外网络 · 免费模型）";
   if (preset.id === SILICONFLOW_ASR_PRESET_ID) return "SiliconFlow 硅基流动（按量计费）";
   if (preset.id === DEEPSEEK_ASR_PRESET_ID) return "DeepSeek（按秒计费，无时间戳，复用左侧 Key）";
   return preset.name;

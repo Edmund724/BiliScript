@@ -6,6 +6,8 @@ import {
   GROQ_ASR_PRESET_ID,
   INTERN_API_KEY_URL,
   MODELSCOPE_API_KEY_URL,
+  OPENROUTER_API_KEY_URL,
+  OPENROUTER_ASR_PRESET_ID,
   SILICONFLOW_API_KEY_URL,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_API_KEY_URL,
@@ -116,6 +118,12 @@ export const ASR_PRESET_CREDENTIAL_META: Readonly<Record<string, PresetCredentia
     label: "获取腾讯云 API 密钥 ↗",
     placeholder: "填写腾讯云 SecretKey",
     inputLabel: "腾讯云 SecretKey"
+  },
+  [OPENROUTER_ASR_PRESET_ID]: {
+    href: OPENROUTER_API_KEY_URL,
+    label: "获取 OpenRouter Key ↗",
+    placeholder: "sk-or-v1-...",
+    inputLabel: "OpenRouter API Key"
   }
 };
 

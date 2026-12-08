@@ -1,3 +1,5 @@
+import { OPENROUTER_ASR_PRESET_ID } from "../../core/presets.js";
+import { bytesToBase64 } from "../../shared/bytes.js";
 import { isGroqAsrProvider } from "../asr-provider-normalize.js";
 import type { AsrProvider } from "../asr-provider-store.js";
 import { classifyAsrFailure } from "../failure-kind.js";
@@ -52,6 +54,27 @@ const URL_PARSE_ERROR_MARKERS = [
   "failed to parse url"
 ];
 
+function readProviderHostname(baseUrl: unknown): string {
+  if (typeof baseUrl !== "string") return "";
+  const trimmed = baseUrl.trim();
+  if (!trimmed) return "";
+  try {
+    return new URL(trimmed).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+export function isOpenRouterAsrProvider(
+  provider: { presetId?: unknown; baseUrl?: unknown } | null | undefined
+): boolean {
+  if (provider?.presetId === OPENROUTER_ASR_PRESET_ID) {
+    return true;
+  }
+  const hostname = readProviderHostname(provider?.baseUrl);
+  return hostname === "openrouter.ai" || hostname.endsWith(".openrouter.ai");
+}
+
 function makeTranscriptionError(
   message: string,
   { status, detail, kind }: { status?: number; detail: string; kind: AsrFailureKind }
@@ -93,6 +116,10 @@ function formatFetchFailureDetail(
     const suffix = rawDetail ? `：${rawDetail.slice(0, 160)}` : "";
     return `Groq 需国外网络环境，当前无法连接${suffix}`;
   }
+  if (kind === "asr-network" && isOpenRouterAsrProvider(provider)) {
+    const suffix = rawDetail ? `：${rawDetail.slice(0, 160)}` : "";
+    return `OpenRouter 需国外网络环境，当前无法连接${suffix}`;
+  }
   return rawDetail.slice(0, 200);
 }
 
@@ -133,6 +160,34 @@ export function buildTranscriptionForm(
     form.append("language", language);
   }
   return form;
+}
+
+export interface OpenRouterTranscriptionPayload {
+  model: string;
+  input_audio: {
+    data: string;
+    format: "wav";
+  };
+  response_format?: string;
+  language?: "zh" | "en";
+}
+
+export async function buildOpenRouterTranscriptionPayload(
+  wavBlob: Blob,
+  provider: AsrProvider,
+  responseFormat?: string
+): Promise<OpenRouterTranscriptionPayload> {
+  const audioBase64 = bytesToBase64(new Uint8Array(await wavBlob.arrayBuffer()));
+  const language = normalizeTranscriptionLanguage(provider?.language);
+  return {
+    model: provider?.model || "",
+    input_audio: {
+      data: audioBase64,
+      format: "wav"
+    },
+    ...(responseFormat ? { response_format: responseFormat } : {}),
+    ...(language ? { language } : {})
+  };
 }
 
 function normalizeSegments(segments: unknown): TranscriptSegment[] | undefined {
@@ -179,7 +234,7 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
   wavBlob: Blob;
   provider: AsrProvider;
   signal?: AbortSignal | null;
-  responseFormat: string;
+  responseFormat?: string;
 }): Promise<PostTranscriptionResult> {
   const baseUrl = String(provider?.baseUrl || "").trim().replace(/\/+$/, "");
   if (!baseUrl) {
@@ -188,11 +243,20 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
       kind: classifyPlatformFailure(provider, undefined, "平台 baseUrl 未配置")
     });
   }
-  const form = buildTranscriptionForm(wavBlob, provider, responseFormat);
+  const openRouterMode = isOpenRouterAsrProvider(provider);
   const headers: Record<string, string> = {};
   const apiKey = String(provider?.apiKey || "").trim();
   if (apiKey) {
     headers["Authorization"] = `Bearer ${apiKey}`;
+  }
+  let body: BodyInit;
+  if (openRouterMode) {
+    headers["Content-Type"] = "application/json";
+    headers["Accept"] = "application/json";
+    const payload = await buildOpenRouterTranscriptionPayload(wavBlob, provider, responseFormat);
+    body = JSON.stringify(payload);
+  } else {
+    body = buildTranscriptionForm(wavBlob, provider, responseFormat || "verbose_json");
   }
 
   let response: Response;
@@ -200,7 +264,7 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
     response = await fetch(buildTranscriptionUrl(baseUrl), {
       method: "POST",
       headers,
-      body: form,
+      body,
       ...(signal !== undefined ? { signal } : {})
     });
   } catch (error) {
@@ -281,7 +345,7 @@ export async function transcribe({ wavBlob, provider, signal, onProgress }: Tran
     wavBlob,
     provider,
     ...(signal !== undefined ? { signal } : {}),
-    responseFormat: "json"
+    ...(isOpenRouterAsrProvider(provider) ? {} : { responseFormat: "json" })
   });
   if (second.status === 0) {
     onProgress?.();

@@ -62,6 +62,7 @@
 - **阿里云百炼（默认推荐 · 国内直连）**：前往 [阿里云百炼 API-KEY 页](https://bailian.console.aliyun.com/?tab=model#/api-key) 创建**华北2（北京）地域**通用 API Key，享每月 10 小时免费额度（`paraformer-v2`）。请在百炼控制台主动开启默认关闭的 **「免费额度用完即停」** 开关，避免超额扣费。
 - **Groq（推荐 · 需国外网络）**：前往 [Groq Console](https://console.groq.com/keys) 创建 `gsk_` API Key，需国外网络环境，享每日 8 小时免费额度 / 20 RPM，支持 `whisper-large-v3-turbo` 与 `whisper-large-v3`。
 - **腾讯云 ASR（国内直连）**：前往 [腾讯云 API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建 `SecretId` / `SecretKey`，享每月 10 小时免费通用引擎（`16k_zh` / `16k_zh-PY` / `16k_en`），无需自备 COS。
+- **OpenRouter（需国外网络 · 免费模型）**：前往 [OpenRouter Keys](https://openrouter.ai/keys) 创建 `sk-or-v1-` API Key，需国外网络环境，内置 `fish-audio/transcribe-2-pro:free` 免费语音转写模型（免费层级受平台限流约束）。
 
 此外仍支持硅基流动（`XingChenAGI/*` 系列模型已转为按量计费）、复用官方 DeepSeek AI Key 或接入本地兼容 Whisper 接口的服务（状态含义同上方兼容性状态词表）：
 
@@ -70,6 +71,7 @@
 | **阿里云百炼** `paraformer-v2` | `verified` | 每月 10h 免费 | **默认推荐**，国内直连，带句级时间戳（3 并发）；需北京地域 Key 并建议开启「用完即停」 |
 | **Groq** `whisper-large-v3-turbo` / `whisper-large-v3` | `verified` | 每日 8h 免费 | **推荐（需国外网络）**，带句级时间戳，20 RPM / 2 并发 |
 | **腾讯云 ASR** `16k_zh` / `16k_zh-PY` / `16k_en` | `verified` | 每月 10h 免费 | 国内直连，带句级时间戳（2 并发），`SecretId` + `SecretKey` 鉴权，无需自备 COS |
+| **OpenRouter** `fish-audio/transcribe-2-pro:free` | `compatible` | 免费模型（受平台限流） | 需国外网络，走 OpenRouter JSON `input_audio` 转写协议（2 并发） |
 | 硅基流动 `XingChenAGI/XingChenASR-V3.2` 等 `XingChenAGI/*` | `verified` | 按量计费（¥0.000168/秒） | 已转为按量计费，带句级时间戳（历史 60 分钟基准约 68–169 秒） |
 | 硅基流动 `FunAudioLLM/SenseVoiceSmall` | `limited` | 以平台当前定价为准 | 无句级时间戳，仅按分片粗定位 |
 | 硅基流动 `Qwen/Qwen3-ASR-1.7B` | `compatible` | 按量计费 | 收费模型（见 [硅基流动定价](https://siliconflow.cn/pricing)） |
@@ -136,7 +138,7 @@ B 站音轨 CDN 依赖本地运营商 Local DNS 进行机房调度与防盗链�
 
 ### ModelScope 提示积分不足或语音转写失败怎么办？
 
-ModelScope 请先前往官网完成当日签到领取免费积分；语音转写失败请查看面板报错提示（已区分 Key 无效、额度不足、限流、防盗链或网络异常），在对应平台核对地域、网络或额度设置，或切换至阿里云百炼（国内直连，每月 10h 免费）、Groq（需国外网络，每日 8h 免费）或腾讯云 ASR（国内直连，每月 10h 免费）。硅基流动 `XingChenAGI/*` 系列模型已转为按量计费，如需避免扣费请在设置中切换其他免费额度平台。
+ModelScope 请先前往官网完成当日签到领取免费积分；语音转写失败请查看面板报错提示（已区分 Key 无效、额度不足、限流、防盗链或网络异常），在对应平台核对地域、网络或额度设置，或切换至阿里云百炼（国内直连，每月 10h 免费）、Groq（需国外网络，每日 8h 免费）、腾讯云 ASR（国内直连，每月 10h 免费）或 OpenRouter（需国外网络，免费模型 `fish-audio/transcribe-2-pro:free`）。硅基流动 `XingChenAGI/*` 系列模型已转为按量计费，如需避免扣费请在设置中切换其他免费额度平台。
 
 ### 联网搜索没生效怎么排查？
 

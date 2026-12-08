@@ -39,6 +39,9 @@ export const TENCENT_ASR_PRESET_ID = "tencent-asr" as const;
 export const TENCENT_ASR_BASE_URL = "https://asr.tencentcloudapi.com" as const;
 export const TENCENT_API_KEY_URL = "https://console.cloud.tencent.com/cam/capi" as const;
 export const TENCENT_ASR_FREE_ENGINES = ["16k_zh", "16k_zh-PY", "16k_en"] as const;
+export const OPENROUTER_ASR_PRESET_ID = "openrouter-asr" as const;
+export const OPENROUTER_ASR_BASE_URL = "https://openrouter.ai/api/v1" as const;
+export const OPENROUTER_API_KEY_URL = "https://openrouter.ai/keys" as const;
 
 export const BAILIAN_ASR_CONCURRENCY = 3 as const;
 export const GROQ_ASR_CONCURRENCY = 2 as const;
@@ -89,6 +92,18 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     concurrency: TENCENT_ASR_CONCURRENCY,
     credentialMode: "tencent-secret-pair",
     note: "国内直连，每月 10 小时免费通用引擎（16k_zh / 16k_zh-PY / 16k_en），无需自备 COS。"
+  },
+  {
+    id: OPENROUTER_ASR_PRESET_ID,
+    name: "OpenRouter（需国外网络 · 免费模型）",
+    type: "openai-transcriptions",
+    baseUrl: OPENROUTER_ASR_BASE_URL,
+    model: "fish-audio/transcribe-2-pro:free",
+    supportsTimestamps: true,
+    requiresKey: true,
+    concurrency: 2,
+    credentialMode: "api-key",
+    note: "内置 fish-audio/transcribe-2-pro:free 免费语音转写模型，需国外网络环境，免费层级受平台限流约束。"
   },
   {
     id: SILICONFLOW_ASR_PRESET_ID,

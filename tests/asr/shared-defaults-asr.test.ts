@@ -7,6 +7,8 @@ import {
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_BASE_URL,
   GROQ_ASR_PRESET_ID,
+  OPENROUTER_ASR_BASE_URL,
+  OPENROUTER_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_BASE_URL,
   TENCENT_ASR_PRESET_ID,
@@ -187,6 +189,13 @@ describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、
     expect(
       resolveAsrConcurrency({
         type: "openai-transcriptions",
+        presetId: OPENROUTER_ASR_PRESET_ID,
+        baseUrl: OPENROUTER_ASR_BASE_URL
+      })
+    ).toBe(2);
+    expect(
+      resolveAsrConcurrency({
+        type: "openai-transcriptions",
         presetId: SILICONFLOW_ASR_PRESET_ID,
         baseUrl: "https://api.siliconflow.cn/v1"
       })
@@ -251,11 +260,12 @@ describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、
 });
 
 describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约 (#134)", () => {
-  it("预设严格按百炼 -> Groq -> 腾讯云 -> 硅基流动 -> DeepSeek -> 本地 Whisper -> 自定义排序且默认百炼", () => {
+  it("预设严格按百炼 -> Groq -> 腾讯云 -> OpenRouter -> 硅基流动 -> DeepSeek -> 本地 Whisper -> 自定义排序且默认百炼", () => {
     expect(ASR_PROVIDER_PRESETS.map((preset) => preset.id)).toEqual([
       BAILIAN_ASR_PRESET_ID,
       GROQ_ASR_PRESET_ID,
       TENCENT_ASR_PRESET_ID,
+      OPENROUTER_ASR_PRESET_ID,
       SILICONFLOW_ASR_PRESET_ID,
       DEEPSEEK_ASR_PRESET_ID,
       "local-whisper",
@@ -266,8 +276,9 @@ describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约 (#134)", () => {
     const bailian = ASR_PROVIDER_PRESETS[0]!;
     const groq = ASR_PROVIDER_PRESETS[1]!;
     const tencent = ASR_PROVIDER_PRESETS[2]!;
-    const siliconflow = ASR_PROVIDER_PRESETS[3]!;
-    const deepseek = ASR_PROVIDER_PRESETS[4]!;
+    const openrouter = ASR_PROVIDER_PRESETS[3]!;
+    const siliconflow = ASR_PROVIDER_PRESETS[4]!;
+    const deepseek = ASR_PROVIDER_PRESETS[5]!;
 
     expect(bailian.name).toContain("推荐");
     expect(bailian.name).toContain("国内直连");
@@ -278,6 +289,10 @@ describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约 (#134)", () => {
 
     expect(tencent.name).toContain("国内直连");
     expect(tencent.name).toContain("每月 10h 免费");
+
+    expect(openrouter.name).toContain("需国外网络");
+    expect(openrouter.name).toContain("免费模型");
+    expect(openrouter.model).toBe("fish-audio/transcribe-2-pro:free");
 
     expect(siliconflow.name).toContain("按量计费");
     expect(siliconflow.name).not.toContain("免费");

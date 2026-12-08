@@ -102,7 +102,7 @@ const CONFIG_MODEL_MARKERS = ["model does not exist", "20012", "模型不存在"
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
 
-const RATELIMIT_HOST_MARKERS = ["siliconflow", "deepseek", "groq", "dashscope", "tencentcloudapi"];
+const RATELIMIT_HOST_MARKERS = ["siliconflow", "deepseek", "groq", "dashscope", "tencentcloudapi", "openrouter"];
 
 function normalizeBody(body: unknown): string {
   return typeof body === "string" ? body.toLowerCase() : "";

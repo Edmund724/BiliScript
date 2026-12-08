@@ -8,6 +8,8 @@ import {
   BAILIAN_EXTRA_PERMISSION_ORIGINS,
   GROQ_API_KEY_URL,
   GROQ_ASR_PRESET_ID,
+  OPENROUTER_API_KEY_URL,
+  OPENROUTER_ASR_PRESET_ID,
   PRESETS,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_PRESET_ID
@@ -271,6 +273,12 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(tencentOptionText).toContain("国内直连");
     expect(tencentOptionText).toContain("每月 10h 免费");
 
+    const openrouterOptionText = Array.from(asrPreset.options).find(
+      (o) => o.value === OPENROUTER_ASR_PRESET_ID
+    )?.textContent;
+    expect(openrouterOptionText).toContain("需国外网络");
+    expect(openrouterOptionText).toContain("免费模型");
+
     const siliconflowOptionText = Array.from(asrPreset.options).find(
       (o) => o.value === SILICONFLOW_ASR_PRESET_ID
     )?.textContent;
@@ -313,6 +321,14 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(asrKeyLabel.textContent).toBe("Groq API Key");
     expect(asrCredLink.hidden).toBe(false);
     expect(asrCredLink.getAttribute("href")).toBe(GROQ_API_KEY_URL);
+
+    asrPreset.value = OPENROUTER_ASR_PRESET_ID;
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrKeyLabel.textContent).toBe("OpenRouter API Key");
+    expect(asrKeyInput.placeholder).toBe("sk-or-v1-...");
+    expect(asrCredLink.hidden).toBe(false);
+    expect(asrCredLink.getAttribute("href")).toBe(OPENROUTER_API_KEY_URL);
+    expect((document.getElementById("asrModelInput") as HTMLInputElement).value).toBe("fish-audio/transcribe-2-pro:free");
 
     asrPreset.value = SILICONFLOW_ASR_PRESET_ID;
     asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
