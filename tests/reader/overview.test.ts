@@ -388,21 +388,22 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
     await run;
   });
 
-  it("AI 分章（稿件章节为空）章节标头带「AI 生成」标注；自带章节不标", async () => {
+  it("AI 分章不标装饰胶囊，原生章节显示克制的次级来源元信息", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
     await reader.triggerReaderOverviewGeneration();
-    const sectionHead = overviewBody().querySelector(".biliscript-reading-ov-h")?.parentElement?.textContent || "";
-    expect(overviewText()).toContain("AI 生成");
-    expect(sectionHead).toBeDefined();
+    expect(overviewText()).not.toContain("AI 生成");
+    expect(overviewText()).not.toContain("AI 精选");
+    expect(overviewBody().querySelector(".biliscript-reading-ov-badge")).toBeNull();
 
     seedClip({ chapters: [{ title: "自带章节", from: 0 }] });
     runOverviewMock.mockClear();
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
     await reader.triggerReaderOverviewGeneration();
     expect(runOverviewMock).toHaveBeenCalledTimes(1);
-    const headings = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-h")).map((node) => node.textContent || "");
-    expect(headings.some((heading) => heading.includes("章节") && !heading.includes("AI 生成"))).toBe(true);
+    const chapterMeta = overviewBody().querySelector('[data-overview-chapter-source="native"]');
+    expect(chapterMeta?.classList.contains("biliscript-reading-ov-meta")).toBe(true);
+    expect(chapterMeta?.textContent).toBe("视频分段");
   });
 
   it("partial：失败区间标记条 + 重试失败区间按钮（forceRefresh 重跑）", async () => {
@@ -541,14 +542,15 @@ describe("章节与金句分区渲染（自带章节 / AI 分章 / 无章节）"
     expect(text.indexOf("章一里的原话金句")).toBeLessThan(text.indexOf("章二里的原话金句"));
   });
 
-  it("AI 分章视频：章节与金句同样分区，章节标头带「AI 生成」", async () => {
+  it("AI 分章视频：章节与金句同样分区且不渲染装饰胶囊", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue(GROUPED_ANALYSIS);
 
     await reader.triggerReaderOverviewGeneration();
 
     assertSectionsSplit();
-    expect(overviewText()).toContain("AI 生成");
+    expect(overviewText()).not.toContain("AI 生成");
+    expect(overviewText()).not.toContain("AI 精选");
   });
 
   it("orphan 金句（早于第一章）：按 from 平铺进金句 section，不丢弃", async () => {
@@ -569,7 +571,7 @@ describe("章节与金句分区渲染（自带章节 / AI 分章 / 无章节）"
     expect(quotes.map((node) => node.dataset.seconds)).toEqual(["30", "150"]);
   });
 
-  it("无章节视频：维持平铺——章节空态 + 独立金句 section（AI 精选）", async () => {
+  it("无章节视频：维持平铺——章节空态 + 独立金句 section（无装饰胶囊）", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue({
       chapters: [],
@@ -582,8 +584,9 @@ describe("章节与金句分区渲染（自带章节 / AI 分章 / 无章节）"
     await reader.triggerReaderOverviewGeneration();
 
     expect(overviewText()).toContain("没有可用的章节");
-    const headings = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-h")).map((node) => node.textContent || "");
-    expect(headings.some((heading) => heading.includes("金句") && heading.includes("AI 精选"))).toBe(true);
+    const headings = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-h")).map((node) => node.textContent?.trim() || "");
+    expect(headings).toContain("金句");
+    expect(overviewText()).not.toContain("AI 精选");
     const quotes = Array.from(overviewBody().querySelectorAll<HTMLElement>(".biliscript-reading-ov-quote"));
     expect(quotes.map((node) => node.dataset.seconds)).toEqual(["125", "200"]);
   });
@@ -848,12 +851,12 @@ describe("概览 tab 切换接线（ui-renderer → ensureReaderOverviewTab）",
     await vi.waitFor(() => expect(overviewText()).toContain("开场"));
   });
 
-  it("简介出现时间轴目录后旧产物退场：分章来源从 AI 自由分章变时间轴，重新生成且不再标「AI 生成」", async () => {
+  it("简介出现时间轴目录后旧产物退场：分章来源从 AI 自由分章变时间轴，重新生成并标注「简介时间轴」", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
     await reader.triggerReaderOverviewGeneration();
     expect(overviewText()).toContain("开场");
-    expect(overviewText()).toContain("AI 生成");
+    expect(overviewBody().querySelector("[data-overview-chapter-source]")).toBeNull();
 
     state.clip.description = "视频简介\n00:00 评论区开场\n01:40 评论区正题\n02:30 评论区总结";
     state.clip.chapters = [
@@ -871,7 +874,8 @@ describe("概览 tab 切换接线（ui-renderer → ensureReaderOverviewTab）",
     reader.ensureReaderOverviewTab();
     await vi.waitFor(() => expect(runOverviewMock).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(overviewText()).toContain("开场"));
-    expect(overviewText()).not.toContain("AI 生成");
+    const chapterMeta = overviewBody().querySelector('[data-overview-chapter-source="description"]');
+    expect(chapterMeta?.textContent).toBe("简介时间轴");
   });
 });
 

@@ -177,6 +177,8 @@ const SETTINGS_SCHEMA_SPECS = {
   customPanelWidthEnabled: [normalizeCustomPanelWidthEnabled],
   customPanelWidth: [normalizeCustomPanelWidth],
   readerSplitLayout: [normalizeReaderSplitLayout, true],
+  showReaderThemeButton: [booleanField(true), true],
+  showReaderDetachButton: [booleanField(true), true],
   detachedWindowMode: [normalizeDetachedWindowMode, true],
   autoOpenReader: [normalizeAutoOpenReader, true],
   timestampSeekAutoPlay: [booleanField(true), true],

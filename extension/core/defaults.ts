@@ -82,6 +82,8 @@ export interface KnownSettings {
   customPanelWidthEnabled: boolean;
   customPanelWidth: number;
   readerSplitLayout: boolean;
+  showReaderThemeButton: boolean;
+  showReaderDetachButton: boolean;
   detachedWindowMode: DetachedWindowMode;
   autoOpenReader: boolean;
   timestampSeekAutoPlay: boolean;
@@ -174,6 +176,8 @@ export const DEFAULT_SETTINGS: Settings = {
   customPanelWidthEnabled: false,
   customPanelWidth: 540,
   readerSplitLayout: false,
+  showReaderThemeButton: true,
+  showReaderDetachButton: true,
   detachedWindowMode: "pip",
   autoOpenReader: false,
   timestampSeekAutoPlay: true,

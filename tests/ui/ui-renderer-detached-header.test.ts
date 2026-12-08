@@ -46,6 +46,7 @@ vi.mock("../../extension/reader/reader-bus.js", async (importOriginal) => {
 });
 
 import { state, transitionReaderShell } from "../../extension/core/state.js";
+import { applyReadingViewPresentation } from "../../extension/reader/presentation.js";
 import { ids } from "../../extension/reader/state.js";
 import { isReaderDetached, resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
 import {
@@ -95,6 +96,47 @@ describe("ui-renderer 顶栏按钮与 Active Host 监听重绑", () => {
     expect(buttons[0].hidden).toBe(true);
     expect(buttons.slice(1).every((b) => !b.hidden)).toBe(true);
     expect(document.getElementById(DETACHED_NOTICE_ID)?.hidden).toBe(true);
+  });
+
+  it("关闭 showReaderThemeButton / showReaderDetachButton 后右上角隐藏对应按钮，独立弹窗态仍保留归位入口", () => {
+    const detachBtn = document.getElementById(DETACH_BTN_ID) as HTMLButtonElement;
+    const themeBtn = document.getElementById(ids.readingThemeSelect) as HTMLButtonElement;
+    expect(detachBtn.hidden).toBe(false);
+    expect(themeBtn.hidden).toBe(false);
+
+    state.setSettings({
+      ...state.settings,
+      showReaderThemeButton: false,
+      showReaderDetachButton: false
+    });
+    applyReadingViewPresentation();
+    expect(themeBtn.hidden).toBe(true);
+    expect(detachBtn.hidden).toBe(true);
+
+    ensureUiReady({ forceRecreate: true });
+    expect((document.getElementById(ids.readingThemeSelect) as HTMLButtonElement).hidden).toBe(true);
+    expect((document.getElementById(DETACH_BTN_ID) as HTMLButtonElement).hidden).toBe(true);
+
+    const childWin = new StubWin();
+    childWin.document.body.appendChild(
+      childWin.document.adoptNode(document.getElementById(ids.readingView)!)
+    );
+    state.reader.setDetachedMode("popup");
+    setActiveReaderHost(childWin.document, childWin as unknown as Window);
+
+    const movedDetachBtn = childWin.document.getElementById(DETACH_BTN_ID) as HTMLButtonElement;
+    const movedThemeBtn = childWin.document.getElementById(ids.readingThemeSelect) as HTMLButtonElement;
+    expect(movedDetachBtn.hidden).toBe(false);
+    expect(movedThemeBtn.hidden).toBe(true);
+
+    state.setSettings({
+      ...state.settings,
+      showReaderThemeButton: true,
+      showReaderDetachButton: true
+    });
+    applyReadingViewPresentation();
+    expect(movedThemeBtn.hidden).toBe(false);
+    expect(movedDetachBtn.hidden).toBe(false);
   });
 
   it("refreshDetachButton 与点击分发根据独立窗口状态及模式切换显隐", async () => {

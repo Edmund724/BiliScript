@@ -559,31 +559,38 @@ function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): string {
   );
   const summary = String(analysis.summary || "").trim();
   const showSummary = sections.summary || Boolean(summary);
-  const nativeMediaBadge =
+  const nativeMediaMeta =
     analysis.source === "native-media"
-      ? '<span class="biliscript-reading-ov-badge" data-overview-source="native-media">原生音画</span>'
+      ? '<span class="biliscript-reading-ov-meta" data-overview-source="native-media">原生音画</span>'
       : "";
   const summarySection = showSummary
     ? `
     <section class="biliscript-reading-ov-section">
-      ${nativeMediaBadge ? `<div class="biliscript-reading-ov-h">概览${nativeMediaBadge}</div>` : ""}
+      ${nativeMediaMeta ? `<div class="biliscript-reading-ov-h">概览${nativeMediaMeta}</div>` : ""}
       <p class="biliscript-reading-ov-summary${summary ? "" : " is-empty"}">${escapeHtml(summary || "简介暂未生成")}</p>
     </section>
   `
-    : nativeMediaBadge
+    : nativeMediaMeta
       ? `
     <section class="biliscript-reading-ov-section">
-      <div class="biliscript-reading-ov-h">概览${nativeMediaBadge}</div>
+      <div class="biliscript-reading-ov-h">概览${nativeMediaMeta}</div>
     </section>
   `
       : "";
-  const chapterBadge = sections.chapters && snapshot.aiChapters ? '<span class="biliscript-reading-ov-badge">AI 生成</span>' : "";
+  const nativeChapters = normalizeChapters(state.clip.chapters);
+  const nativeChapterSource =
+    !snapshot.aiChapters && nativeChapters.length > 0
+      ? normalizeChapterSource(nativeChapters[0]?.source)
+      : null;
+  const chapterMeta = nativeChapterSource
+    ? `<span class="biliscript-reading-ov-meta" data-overview-chapter-source="${nativeChapterSource}">${nativeChapterSource === "description" ? "简介时间轴" : "视频分段"}</span>`
+    : "";
   const showQuotes = sections.quotes || quotes.length > 0;
   const quotesEmptyNote = quotes.length === 0 ? '<div class="biliscript-reading-ov-empty">没有可用的金句。</div>' : "";
   const quotesSection = showQuotes
     ? `
     <section class="biliscript-reading-ov-section">
-      <div class="biliscript-reading-ov-h">金句<span class="biliscript-reading-ov-badge">AI 精选</span></div>
+      <div class="biliscript-reading-ov-h">金句</div>
       ${quotesEmptyNote}${quotes.map((item) => quoteCardHtml(item, withHours)).join("")}
     </section>
   `
@@ -635,7 +642,7 @@ function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): string {
         : "";
       chaptersSection = `
     <section class="biliscript-reading-ov-section">
-      <div class="biliscript-reading-ov-h">章节${chapterBadge}</div>
+      <div class="biliscript-reading-ov-h">章节${chapterMeta}</div>
       ${missingStrip}${chapterBlocks}
     </section>
   `;

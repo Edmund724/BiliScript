@@ -23,7 +23,11 @@ import {
 export { applyPrePaintReaderTheme };
 import { ids } from "./state.js";
 import { applyDetachedHostDocumentAttrs } from "./detached-window.js";
-import { refreshThemeButton, themeButtonView } from "../ui/theme-button.js";
+import {
+  refreshThemeButton,
+  syncReaderHeaderActionButtons,
+  themeButtonView
+} from "../ui/theme-button.js";
 import { syncNoteExportIconButton } from "../ui/note-export-visual.js";
 import { hydrateMermaid } from "../ui/lazy-mermaid.js";
 import { syncMountedWidgetThemes } from "../ui/lazy-widget.js";
@@ -170,6 +174,10 @@ function syncDetachedThemeButton(): void {
   button.setAttribute("aria-label", `主题：${view.title}`);
 }
 
+export function applyReaderHeaderButtonsVisibility(): void {
+  syncReaderHeaderActionButtons();
+}
+
 export function applyReadingViewPresentation() {
   const openerDoc = getOpenerDocument();
   const activeDoc = getActiveReaderDocument();
@@ -209,6 +217,7 @@ export function applyReadingViewPresentation() {
   if (activeDoc !== openerDoc) {
     syncDetachedThemeButton();
   }
+  syncReaderHeaderActionButtons();
   if (readingView) {
     hydrateMermaid(readingView, { force: true });
     syncMountedWidgetThemes(readingView);

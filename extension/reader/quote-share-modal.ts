@@ -276,7 +276,12 @@ function updatePresetSelectionInDom(presetId: string): void {
   if (card) {
     card.dataset.preset = presetId;
   }
-  const buttons = state.host.querySelectorAll<HTMLElement>("[data-preset]");
+  const matched = QUOTE_CARD_PRESETS.find((preset) => preset.id === presetId);
+  const currentLabel = state.host.querySelector<HTMLElement>(".biliscript-quote-preset-current");
+  if (currentLabel && matched) {
+    currentLabel.textContent = matched.name;
+  }
+  const buttons = state.host.querySelectorAll<HTMLElement>(".biliscript-quote-preset-btn[data-preset]");
   buttons.forEach((btn) => {
     const isActive = btn.dataset.preset === presetId;
     btn.classList.toggle("is-active", isActive);
@@ -296,7 +301,7 @@ function updatePatternSelectionInDom(patternId: QuotePatternId): void {
   if (patternEl) {
     patternEl.innerHTML = getQuoteSharePatternSvg(patternId);
   }
-  const buttons = state.host.querySelectorAll<HTMLElement>("[data-pattern]");
+  const buttons = state.host.querySelectorAll<HTMLElement>(".biliscript-quote-pattern-btn[data-pattern]");
   buttons.forEach((btn) => {
     const isActive = btn.dataset.pattern === patternId;
     btn.classList.toggle("is-active", isActive);
@@ -588,11 +593,70 @@ function isQuotePatternId(value: string | undefined): value is QuotePatternId {
   return typeof value === "string" && QUOTE_CARD_PATTERNS.some((item) => item.id === value);
 }
 
+function setupToolbarKeyboardFallback(host: HTMLElement): void {
+  const win = resolveNodeWindow(host);
+  if ("focusGroup" in host) {
+    return;
+  }
+  const toolbars = host.querySelectorAll<HTMLElement>('[role="toolbar"]');
+  toolbars.forEach((bar) => {
+    const items = Array.from(bar.querySelectorAll<HTMLButtonElement>("button"));
+    if (items.length === 0) {
+      return;
+    }
+    const activeIndex = Math.max(
+      0,
+      items.findIndex((item) => item.getAttribute("aria-pressed") === "true")
+    );
+    items.forEach((item, index) => {
+      item.tabIndex = index === activeIndex ? 0 : -1;
+    });
+    bar.addEventListener("focusin", (event) => {
+      const target = isElementNode(event.target) ? event.target.closest<HTMLButtonElement>("button") : null;
+      if (!target || !items.includes(target)) {
+        return;
+      }
+      items.forEach((item) => {
+        item.tabIndex = item === target ? 0 : -1;
+      });
+    });
+    bar.addEventListener("keydown", (event) => {
+      const target = isElementNode(event.target) ? event.target.closest<HTMLButtonElement>("button") : null;
+      if (!target) {
+        return;
+      }
+      const currentIndex = items.indexOf(target);
+      if (currentIndex < 0) {
+        return;
+      }
+      const rtl = win.getComputedStyle(bar).direction === "rtl";
+      let nextIndex: number | null = null;
+      if (event.key === "ArrowRight") {
+        nextIndex = (currentIndex + (rtl ? -1 : 1) + items.length) % items.length;
+      } else if (event.key === "ArrowLeft") {
+        nextIndex = (currentIndex + (rtl ? 1 : -1) + items.length) % items.length;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = items.length - 1;
+      }
+      if (nextIndex === null) {
+        return;
+      }
+      event.preventDefault();
+      items[nextIndex]?.focus();
+    });
+  });
+}
+
 function bindModalEvents(host: HTMLElement): void {
+  setupToolbarKeyboardFallback(host);
   host.addEventListener("click", async (event) => {
     event.stopPropagation();
     const target = isElementNode(event.target)
-      ? event.target.closest<HTMLElement>("[data-action], [data-preset], [data-pattern]")
+      ? event.target.closest<HTMLElement>(
+          "[data-action], .biliscript-quote-preset-btn[data-preset], .biliscript-quote-pattern-btn[data-pattern]"
+        )
       : null;
     if (!target) {
       return;
@@ -774,13 +838,14 @@ async function handleDownloadImageAction(btn: HTMLButtonElement): Promise<void> 
 
 function buildModalHtml(): string {
   const noiseUrl = getQuoteShareNoiseDataUrl();
+  const activePresetObj =
+    QUOTE_CARD_PRESETS.find((preset) => preset.id === state.activePreset) ?? QUOTE_CARD_PRESETS[0];
 
   const presetsHtml = QUOTE_CARD_PRESETS.map((preset) => {
     const isActive = preset.id === state.activePreset;
     return `
-      <button type="button" class="biliscript-quote-preset-btn${isActive ? " is-active" : ""}" data-preset="${preset.id}" aria-pressed="${isActive ? "true" : "false"}" title="${escapeHtml(preset.name)}">
+      <button type="button" class="biliscript-quote-preset-btn${isActive ? " is-active" : ""}" data-preset="${preset.id}" aria-label="${escapeHtml(preset.name)}" aria-pressed="${isActive ? "true" : "false"}" title="${escapeHtml(preset.name)}">
         <span class="biliscript-quote-preset-dot" style="background: ${preset.dotColor};" aria-hidden="true"></span>
-        <span>${escapeHtml(preset.name)}</span>
       </button>
     `;
   }).join("");
@@ -803,12 +868,6 @@ function buildModalHtml(): string {
           ${READING_CLOSE_ICON}
         </button>
       </header>
-      <div class="biliscript-quote-share-presets" role="toolbar" aria-label="渐变配色切换">
-        ${presetsHtml}
-      </div>
-      <div class="biliscript-quote-share-patterns" role="toolbar" aria-label="几何纹样切换">
-        ${patternsHtml}
-      </div>
       <div class="biliscript-quote-share-preview">
         <div class="biliscript-quote-card-sheet">
           <div class="biliscript-quote-card biliscript-quote-share-card" data-preset="${state.activePreset}" data-pattern="${state.activePattern}">
@@ -831,6 +890,17 @@ function buildModalHtml(): string {
             <span class="biliscript-quote-card-motif-bar is-lead"></span>
             <span class="biliscript-quote-card-motif-bar is-track"></span>
           </span>
+        </div>
+      </div>
+      <div class="biliscript-quote-share-controls">
+        <div class="biliscript-quote-share-presets-row">
+          <div class="biliscript-quote-share-presets" role="toolbar" focusgroup="toolbar wrap" aria-label="渐变配色切换">
+            ${presetsHtml}
+          </div>
+          <span class="biliscript-quote-preset-current" aria-live="polite">${escapeHtml(activePresetObj.name)}</span>
+        </div>
+        <div class="biliscript-quote-share-patterns" role="toolbar" focusgroup="toolbar wrap" aria-label="几何纹样切换">
+          ${patternsHtml}
         </div>
       </div>
       <footer class="biliscript-quote-share-actions">

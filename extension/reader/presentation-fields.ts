@@ -144,6 +144,8 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "chatInputGlow",
   "reduceTransparency",
   "readerSplitLayout",
+  "showReaderThemeButton",
+  "showReaderDetachButton",
   "detachedWindowMode",
   "timestampSeekAutoPlay",
   "summaryIncludeComments",

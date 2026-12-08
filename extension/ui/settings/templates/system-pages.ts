@@ -52,6 +52,22 @@ export function buildSystemPagesHtml(): string {
             </label>
           </div>
 
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">右上角显示主题切换按钮</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.showReaderThemeButton}" type="checkbox" class="biliscript-toggle-input" aria-label="右上角显示主题切换按钮" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">右上角显示弹出独立窗口按钮</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.showReaderDetachButton}" type="checkbox" class="biliscript-toggle-input" aria-label="右上角显示弹出独立窗口按钮" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+
           <div id="${ids.readerFontSizeScaleContainer}" class="biliscript-set-row biliscript-slider-row">
             <label class="biliscript-set-label" for="${ids.readerFontSizeScale}">文摘面板字体大小</label>
             <div class="biliscript-slider-control">

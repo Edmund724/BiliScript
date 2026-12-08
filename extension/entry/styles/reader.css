@@ -535,7 +535,6 @@
 
   .biliscript-reading-item:not(.is-active) .biliscript-reading-time {
     background: transparent;
-    padding: 0;
     color: var(--biliscript-reader-muted);
   }
 
@@ -544,9 +543,7 @@
   }
 
   .biliscript-reading-item.is-active {
-    display: inline-grid;
-    width: auto;
-    max-width: 100%;
+    width: 100%;
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: var(--biliscript-reader-card);
@@ -741,9 +738,10 @@
   }
 
   .biliscript-reading-search-clear {
+    position: relative;
     flex: 0 0 auto;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -759,11 +757,17 @@
     transition: background 150ms ease-out, color 150ms ease-out;
   }
 
+  .biliscript-reading-search-clear::after,
+  .biliscript-reading-search-nav::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
+
   .biliscript-reading-search-clear:hover,
   .biliscript-reading-search-clear:focus-visible {
     background: var(--biliscript-reader-fill-hover);
     color: var(--biliscript-reader-text);
-    outline: none;
   }
 
   .biliscript-reading-search-count {
@@ -774,6 +778,7 @@
   }
 
   .biliscript-reading-search-nav {
+    position: relative;
     flex: 0 0 auto;
     width: 24px;
     height: 24px;
@@ -795,10 +800,6 @@
   .biliscript-reading-search-nav:focus-visible:not(:disabled) {
     background: var(--biliscript-reader-fill-hover);
     color: var(--biliscript-reader-text);
-  }
-
-  .biliscript-reading-search-nav:focus-visible {
-    outline: none;
   }
 
   .biliscript-reading-search-nav:disabled {
@@ -1186,7 +1187,7 @@
     background: var(--biliscript-reader-accent-soft);
     color: var(--biliscript-reader-muted);
     font-size: var(--biliscript-font-size-base);
-    font-style: italic;
+    font-style: normal;
     line-height: 1.6;
     word-break: break-word;
   }
@@ -2298,7 +2299,7 @@
 
   .biliscript-reading-ov-h {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 8px;
     font-size: var(--biliscript-font-size-md);
     font-family: var(--biliscript-reader-font-sans);
@@ -2308,15 +2309,13 @@
     margin-bottom: 8px;
   }
 
-  .biliscript-reading-ov-badge {
-    font-size: var(--chip-font-size, var(--biliscript-font-size-base));
+  .biliscript-reading-ov-meta {
+    margin-left: auto;
+    font-size: var(--biliscript-font-size-sm);
     font-family: var(--biliscript-reader-font-sans);
-    font-weight: 600;
+    font-weight: 400;
     letter-spacing: 0;
-    color: var(--biliscript-reader-accent);
-    background: var(--biliscript-reader-accent-soft);
-    border-radius: var(--chip-radius, var(--biliscript-radius-pill));
-    padding: 1px 8px;
+    color: var(--biliscript-reader-faint);
   }
 
   .biliscript-reading-ov-summary {
@@ -2520,13 +2519,28 @@
   .biliscript-reading-ov-quote-actions {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .biliscript-reading-ov-quote-actions {
+      opacity: 0.25;
+      transition: opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .biliscript-reading-ov-quote:hover .biliscript-reading-ov-quote-actions,
+    .biliscript-reading-ov-quote:focus-within .biliscript-reading-ov-quote-actions,
+    .biliscript-reading-ov-quote-actions:has(.is-copied, .is-copy-failed) {
+      opacity: 1;
+    }
   }
 
   .biliscript-reading-ov-quote-copy,
   .biliscript-reading-ov-quote-share {
-    width: 28px;
-    height: 28px;
+    min-inline-size: 32px;
+    min-block-size: 32px;
+    width: 32px;
+    height: 32px;
     border: 0;
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
@@ -2546,6 +2560,8 @@
     color: var(--biliscript-reader-accent);
   }
 
+  .biliscript-reading-search-clear:focus-visible,
+  .biliscript-reading-search-nav:focus-visible,
   .biliscript-reading-mini-btn:focus-visible,
   .biliscript-reading-follow-btn:focus-visible,
   .biliscript-reading-note-badge:focus-visible,
@@ -2915,6 +2931,10 @@
       scrollbar-width: thin;
       scrollbar-color: var(--biliscript-reader-faint) transparent;
     }
+
+    .biliscript-quote-share-patterns {
+      scrollbar-width: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -2946,7 +2966,8 @@
     }
 
     .biliscript-reading-tabs > .biliscript-seg-indicator,
-    .biliscript-reading-follow-btn {
+    .biliscript-reading-follow-btn,
+    .biliscript-reading-ov-quote-actions {
       transition: none;
     }
 
@@ -3102,8 +3123,10 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
+    min-inline-size: 32px;
+    min-block-size: 32px;
+    width: 32px;
+    height: 32px;
     border: none;
     border-radius: var(--biliscript-radius-pill);
     background: transparent;
@@ -3325,6 +3348,10 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
   height: 0;
 }
 
+.biliscript-quote-share-host .biliscript-quote-share-patterns::-webkit-scrollbar {
+  display: none;
+}
+
 @scope (.biliscript-quote-share-host) {
   :scope {
     position: absolute;
@@ -3387,7 +3414,7 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 16px;
+    margin-bottom: 12px;
   }
 
   .biliscript-quote-share-title {
@@ -3430,67 +3457,110 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
     flex: 0 0 auto;
   }
 
-  .biliscript-quote-share-presets {
+  .biliscript-quote-share-controls {
     width: 100%;
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .biliscript-quote-share-presets-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
-    margin-bottom: 8px;
-    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .biliscript-quote-share-presets {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
   }
 
   .biliscript-quote-preset-btn {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px 8px;
-    border-radius: var(--biliscript-radius-md);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    justify-content: center;
+    min-inline-size: 32px;
+    min-block-size: 32px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: var(--biliscript-radius-circle);
     border: 0;
-    background: var(--biliscript-reader-surface-2, rgba(var(--biliscript-primitive-color-white-rgb), 0.04));
-    color: var(--biliscript-reader-muted, var(--biliscript-primitive-color-dark-gray-400));
-    font-size: var(--biliscript-font-size-sm);
+    background: transparent;
     cursor: pointer;
-    transition: background 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out, transform 100ms ease-out;
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
     user-select: none;
   }
 
-  .biliscript-quote-preset-btn:hover,
-  .biliscript-quote-preset-btn:focus-visible {
-    background: var(--biliscript-reader-fill-hover, rgba(var(--biliscript-primitive-color-white-rgb), 0.08));
-    color: var(--biliscript-reader-text, var(--biliscript-primitive-color-white));
-  }
-
   .biliscript-quote-preset-dot {
-    width: 10px;
-    height: 10px;
+    width: 24px;
+    height: 24px;
     border-radius: var(--biliscript-radius-circle);
     flex-shrink: 0;
-    box-shadow: 0 0 2px rgba(var(--biliscript-primitive-color-black-rgb), 0.3);
+    box-shadow: inset 0 0 0 1px rgba(var(--biliscript-primitive-color-black-rgb), 0.14);
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @media (hover: hover) {
+    .biliscript-quote-preset-btn:hover .biliscript-quote-preset-dot {
+      transform: scale(1.08);
+    }
+  }
+
+  .biliscript-quote-preset-btn[aria-pressed="true"] .biliscript-quote-preset-dot,
+  .biliscript-quote-preset-btn.is-active .biliscript-quote-preset-dot {
+    box-shadow:
+      inset 0 0 0 1px rgba(var(--biliscript-primitive-color-black-rgb), 0.12),
+      0 0 0 2px var(--biliscript-reader-surface, var(--biliscript-primitive-color-white)),
+      0 0 0 4px var(--biliscript-reader-accent);
+  }
+
+  .biliscript-quote-preset-current {
+    margin-left: auto;
+    font-size: var(--biliscript-font-size-sm);
+    font-family: var(--biliscript-reader-font-sans);
+    font-weight: 500;
+    color: var(--biliscript-reader-muted, var(--biliscript-primitive-color-dark-gray-400));
+    white-space: nowrap;
   }
 
   .biliscript-quote-share-patterns {
     width: 100%;
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 16px;
-    justify-content: center;
+    align-items: stretch;
+    gap: 2px;
+    padding: 4px;
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--pill-track-bg, var(--biliscript-reader-surface-2, rgba(var(--biliscript-primitive-color-white-rgb), 0.04)));
+    border: 1px solid var(--pill-track-border, var(--biliscript-reader-border, transparent));
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
   }
 
   .biliscript-quote-pattern-btn {
+    flex: 1 0 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 4px 12px;
+    min-block-size: 32px;
+    padding: 0 4px;
     border-radius: var(--biliscript-radius-md);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-    border: 0;
-    background: var(--biliscript-reader-surface-2, rgba(var(--biliscript-primitive-color-white-rgb), 0.04));
-    color: var(--biliscript-reader-muted, var(--biliscript-primitive-color-dark-gray-400));
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--pill-text, var(--biliscript-reader-muted, var(--biliscript-primitive-color-dark-gray-400)));
     font-size: var(--biliscript-font-size-sm);
+    font-family: var(--biliscript-reader-font-sans);
+    white-space: nowrap;
+    scroll-snap-align: center;
     cursor: pointer;
-    transition: background 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out, transform 100ms ease-out;
+    transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 100ms ease-out;
     user-select: none;
   }
 
@@ -3499,18 +3569,35 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
     transform: scale(var(--biliscript-reader-press-scale, 0.97));
   }
 
-  .biliscript-quote-pattern-btn:hover,
-  .biliscript-quote-pattern-btn:focus-visible {
-    background: var(--biliscript-reader-fill-hover, rgba(var(--biliscript-primitive-color-white-rgb), 0.08));
-    color: var(--biliscript-reader-text, var(--biliscript-primitive-color-white));
+  @media (hover: hover) {
+    .biliscript-quote-pattern-btn:hover {
+      background: var(--biliscript-reader-fill-hover, rgba(var(--biliscript-primitive-color-white-rgb), 0.08));
+      color: var(--pill-active-text, var(--biliscript-reader-text, var(--biliscript-primitive-color-white)));
+    }
   }
 
-  .biliscript-quote-preset-btn.is-active,
+  .biliscript-quote-pattern-btn[aria-pressed="true"],
   .biliscript-quote-pattern-btn.is-active {
-    background: var(--biliscript-reader-accent-soft);
-    color: var(--biliscript-reader-accent);
+    background: var(--biliscript-reader-card);
+    border-color: var(--biliscript-reader-border);
+    color: var(--pill-active-text, var(--biliscript-reader-text));
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
+    box-shadow: var(--pill-indicator-shadow, 0 1px 2px rgba(var(--biliscript-primitive-color-black-rgb), 0.08));
+  }
+
+  @media (forced-colors: active) {
+    .biliscript-quote-preset-btn[aria-pressed="true"] .biliscript-quote-preset-dot,
+    .biliscript-quote-preset-btn.is-active .biliscript-quote-preset-dot {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+
+    .biliscript-quote-pattern-btn[aria-pressed="true"],
+    .biliscript-quote-pattern-btn.is-active {
+      border-color: Highlight;
+      color: Highlight;
+    }
   }
 
   .biliscript-quote-share-preview {
@@ -3518,7 +3605,7 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 4px 0 12px;
+    padding: 0 0 16px;
     container-type: inline-size;
   }
 
@@ -3880,6 +3967,7 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
     :scope,
     .biliscript-quote-share-close,
     .biliscript-quote-preset-btn,
+    .biliscript-quote-preset-dot,
     .biliscript-quote-pattern-btn,
     .biliscript-quote-action-btn,
     .biliscript-quote-card-blobs,
@@ -3890,6 +3978,7 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
 
     .biliscript-quote-share-close:active,
     .biliscript-quote-preset-btn:active,
+    .biliscript-quote-preset-btn:hover .biliscript-quote-preset-dot,
     .biliscript-quote-pattern-btn:active {
       transform: none !important;
     }

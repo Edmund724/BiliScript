@@ -2,6 +2,7 @@ export const ids = {
   root: "biliscript-root",
   readingView: "biliscript-reading-view",
   readingCloseBtn: "biliscript-reading-close-btn",
+  readingDetachBtn: "biliscript-reading-detach-btn",
   readingThemeSelect: "biliscript-reading-theme-select",
   readingSettingsBtn: "biliscript-reading-settings-btn",
   readingSettingsBackBtn: "biliscript-reading-settings-back-btn",

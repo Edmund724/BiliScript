@@ -1,6 +1,6 @@
 import { state } from "../core/state.js";
 import { ids } from "../reader/state.js";
-import { activeById } from "../shared/active-host.js";
+import { activeById, isReaderDetached } from "../shared/active-host.js";
 import { READING_HEADER_ICONS } from "./reading-header-icons.js";
 
 const THEME_TITLES = {
@@ -25,11 +25,26 @@ export function themeButtonView(theme: string, mode?: string): { icon: string; t
 
 let lastApplied: string | null = null;
 
+export function syncReaderHeaderActionButtons(): void {
+  const themeBtn = activeById(ids.readingThemeSelect);
+  if (themeBtn) {
+    themeBtn.hidden = state.settings?.showReaderThemeButton === false;
+  }
+  const detachBtn = activeById(ids.readingDetachBtn, "button");
+  if (detachBtn) {
+    const detached = isReaderDetached();
+    const detachedMode = detached ? state.reader.readingDetachedMode : null;
+    const showInHeader = state.settings?.showReaderDetachButton !== false;
+    detachBtn.hidden = detached ? detachedMode === "pip" : !showInHeader;
+  }
+}
+
 export function refreshThemeButton(): void {
   const button = activeById(ids.readingThemeSelect);
   if (!button) {
     return;
   }
+  button.hidden = state.settings?.showReaderThemeButton === false;
   const theme = state.reader.readingTheme;
   const mode = state.reader.readingThemeMode;
   const key = `${mode}:${theme}`;

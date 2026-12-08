@@ -26,6 +26,7 @@ import {
 } from "../../reader/chat-display-settings.js";
 import {
   applyChatInputGlow,
+  applyReaderHeaderButtonsVisibility,
   applyReadingViewPresentation,
   applyReadingViewTypography,
   applyReduceTransparency
@@ -632,6 +633,24 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
       if (state.reader.readingViewOpen) {
         withReader("split layout change", (reader) => reader.relayoutScriptHost());
       }
+    }
+  },
+  {
+    kind: "toggle",
+    key: "showReaderThemeButton",
+    getElement: (el) => el.showReaderThemeButton,
+    watchSync: true,
+    onApply: () => {
+      applyReaderHeaderButtonsVisibility();
+    }
+  },
+  {
+    kind: "toggle",
+    key: "showReaderDetachButton",
+    getElement: (el) => el.showReaderDetachButton,
+    watchSync: true,
+    onApply: () => {
+      applyReaderHeaderButtonsVisibility();
     }
   },
   {

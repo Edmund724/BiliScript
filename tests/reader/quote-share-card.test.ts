@@ -58,7 +58,10 @@ describe("quote-share-modal 模态弹窗与卡片渲染", () => {
     presetButtons.forEach((btn) => {
       const dot = btn.querySelector<HTMLElement>(".biliscript-quote-preset-dot");
       expect(dot?.style.background).toContain("linear-gradient");
+      expect(btn.getAttribute("aria-label")).toBeTruthy();
+      expect(btn.textContent?.trim()).toBe("");
     });
+    expect(document.querySelector(".biliscript-quote-preset-current")?.textContent).toBe("雾蓝·深海");
 
     const patternButtons = Array.from(
       document.querySelectorAll<HTMLElement>(".biliscript-quote-pattern-btn[data-pattern]")
@@ -112,7 +115,7 @@ describe("quote-share-modal 模态弹窗与卡片渲染", () => {
     expect(patternEl).not.toBeNull();
     expect(patternEl?.innerHTML).toBe("");
 
-    const activePatternBtn = host?.querySelector<HTMLButtonElement>("[data-pattern='none']");
+    const activePatternBtn = host?.querySelector<HTMLButtonElement>("button[data-pattern='none']");
     expect(activePatternBtn?.classList.contains("is-active")).toBe(true);
     expect(activePatternBtn?.getAttribute("aria-pressed")).toBe("true");
   });
@@ -197,6 +200,28 @@ describe("quote-share-modal 模态弹窗与卡片渲染", () => {
     const seaBtn = host?.querySelector<HTMLButtonElement>("[data-preset='mist-deep-sea']");
     expect(seaBtn?.classList.contains("is-active")).toBe(false);
     expect(seaBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(host?.querySelector(".biliscript-quote-preset-current")?.textContent).toBe("紫粉·橙金");
+  });
+
+  it("色板与纹样工具栏支持方向键与 Home/End 漫游焦点", () => {
+    openQuoteShareModal({ content: "工具栏键盘导航测试" });
+
+    const host = document.querySelector(".biliscript-quote-share-host")!;
+    const presetButtons = Array.from(host.querySelectorAll<HTMLButtonElement>(".biliscript-quote-preset-btn"));
+    const activePresetIdx = presetButtons.findIndex((btn) => btn.dataset.preset === "mist-deep-sea");
+    expect(presetButtons[activePresetIdx]?.tabIndex).toBe(0);
+    expect(presetButtons[0]?.tabIndex).toBe(-1);
+
+    presetButtons[activePresetIdx]?.focus();
+    presetButtons[activePresetIdx]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(document.activeElement).toBe(presetButtons[activePresetIdx + 1]);
+    expect(presetButtons[activePresetIdx + 1]?.tabIndex).toBe(0);
+
+    presetButtons[activePresetIdx + 1]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    expect(document.activeElement).toBe(presetButtons[0]);
+
+    presetButtons[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    expect(document.activeElement).toBe(presetButtons[presetButtons.length - 1]);
   });
 
   it("当 Canvas 2D 上下文正常时生成灰度像素 PNG 噪点，不可用时安全降级为 SVG 噪点", () => {

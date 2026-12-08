@@ -46,7 +46,7 @@ import { buildExplainPopHtml, buildExplainCardHostHtml, bindReadingExplainEvents
 import { buildOverviewExportButtonHtml, buildOverviewTabBodyHtml, bindReadingOverviewEvents } from "../reader/overview-ui.js";
 import { attachSegmentedControl, type SegmentedControlHandle } from "./segmented-control.js";
 
-export const DETACH_BTN_ID = "biliscript-reading-detach-btn";
+export const DETACH_BTN_ID = ids.readingDetachBtn;
 export const DETACHED_NOTICE_ID = "biliscript-reading-detached-notice";
 
 function buildChatMoreSliderRowHtml(
@@ -78,6 +78,8 @@ function buildChatMoreSliderRowHtml(
 
 export function buildUiHtml(): string {
   const themeView = themeButtonView(state.reader.readingTheme, state.reader.readingThemeMode);
+  const detachHiddenAttr = state.settings?.showReaderDetachButton === false ? " hidden" : "";
+  const themeHiddenAttr = state.settings?.showReaderThemeButton === false ? " hidden" : "";
   return `
     <section id="${ids.readingView}" hidden aria-hidden="true" data-biliscript-reader-ready="0" aria-busy="true">
       <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" aria-label="文摘面板">
@@ -90,10 +92,10 @@ export function buildUiHtml(): string {
                   ${renderUiIcon("notebookPen")}
                   <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" aria-hidden="true" hidden></span>
                 </button>
-                <button id="${DETACH_BTN_ID}" type="button" class="biliscript-reading-icon-btn" title="弹出独立窗口" aria-label="弹出独立窗口" aria-pressed="false">
+                <button id="${DETACH_BTN_ID}" type="button" class="biliscript-reading-icon-btn" title="弹出独立窗口" aria-label="弹出独立窗口" aria-pressed="false"${detachHiddenAttr}>
                   ${READING_HEADER_ICONS.detach}
                 </button>
-                <button id="${ids.readingThemeSelect}" type="button" class="biliscript-reading-icon-btn" title="主题：${themeView.title}" aria-label="主题：${themeView.title}">
+                <button id="${ids.readingThemeSelect}" type="button" class="biliscript-reading-icon-btn" title="主题：${themeView.title}" aria-label="主题：${themeView.title}"${themeHiddenAttr}>
                   ${themeView.icon}
                 </button>
                 <button id="${ids.readingSettingsBtn}" type="button" class="biliscript-reading-icon-btn" title="设置" aria-label="设置" aria-pressed="false">
@@ -205,7 +207,8 @@ export function refreshDetachButton(
     button.title = label;
     button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", detached ? "true" : "false");
-    button.hidden = detached && detachedMode === "pip";
+    const showInHeader = state.settings?.showReaderDetachButton !== false;
+    button.hidden = detached ? detachedMode === "pip" : !showInHeader;
   }
   if (closeBtn) {
     closeBtn.hidden = detached;

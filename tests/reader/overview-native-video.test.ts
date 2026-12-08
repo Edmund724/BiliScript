@@ -362,7 +362,7 @@ describe("overview coordinator and UI native video integration", () => {
     expect(bodyText).toContain("Token 消耗较高");
     expect(bodyText).toContain("仅公开视频可用");
     const badge = document.querySelector('[data-overview-source="native-media"]');
-    expect(badge?.classList.contains("biliscript-reading-ov-badge")).toBe(true);
+    expect(badge?.classList.contains("biliscript-reading-ov-meta")).toBe(true);
     expect(badge?.textContent).toBe("原生音画");
   });
 
