@@ -34,11 +34,15 @@ function expectedOfficialHttpsOriginsFromPresets(): string[] {
   }
   for (const preset of ASR_PROVIDER_PRESETS) {
     if (preset.id === "custom") continue;
-    urls.push(preset.baseUrl);
+    urls.push(preset.baseUrl, ...(preset.extraPermissionOrigins ?? []));
   }
   const patterns = new Set<string>();
   for (const raw of urls) {
     if (!raw) continue;
+    if (/^https:\/\/\*\.[^/\s?#]+\/\*$/i.test(raw)) {
+      patterns.add(raw.toLowerCase());
+      continue;
+    }
     const parsed = new URL(raw);
     if (parsed.protocol === "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
       patterns.add(`${parsed.protocol}//${parsed.hostname}/*`);
@@ -48,21 +52,25 @@ function expectedOfficialHttpsOriginsFromPresets(): string[] {
 }
 
 describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
-  it("实时同步 core/presets.ts 的官方 HTTPS 预设并与既有 13 域合并为 25 个常驻域", () => {
+  it("实时同步 core/presets.ts 的官方 HTTPS 预设与附加子域权限并与既有 13 域合并为 29 个常驻域", () => {
     const derived = deriveFirefoxManifest(chromiumManifest, {
       presets: PRESETS,
       asrPresets: ASR_PROVIDER_PRESETS,
     });
 
     const expectedPresetOrigins = expectedOfficialHttpsOriginsFromPresets();
-    expect(expectedPresetOrigins).toHaveLength(15);
+    expect(expectedPresetOrigins).toHaveLength(19);
     for (const origin of expectedPresetOrigins) {
       expect(derived.host_permissions).toContain(origin);
     }
 
     expect(derived.host_permissions).toContain("https://www.youtube.com/*");
-    expect(derived.host_permissions).toHaveLength(25);
-    expect(new Set(derived.host_permissions).size).toBe(25);
+    expect(derived.host_permissions).toContain("https://api.groq.com/*");
+    expect(derived.host_permissions).toContain("https://asr.tencentcloudapi.com/*");
+    expect(derived.host_permissions).toContain("https://*.oss-cn-beijing.aliyuncs.com/*");
+    expect(derived.host_permissions).toContain("https://*.oss-cn-wulanchabu.aliyuncs.com/*");
+    expect(derived.host_permissions).toHaveLength(29);
+    expect(new Set(derived.host_permissions).size).toBe(29);
     expect(new Set(derived.host_permissions)).toEqual(
       new Set(
         [...chromiumManifest.host_permissions, ...expectedPresetOrigins].filter(

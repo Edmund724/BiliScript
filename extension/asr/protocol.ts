@@ -1,4 +1,31 @@
+import type { AsrProvider } from "./asr-provider-normalize.js";
 import type { AsrFailureKind } from "./failure-kind.js";
+
+export interface AsrTranscribeArgs {
+  wavBlob: Blob;
+  startSec?: number;
+  durationSec?: number;
+  provider: AsrProvider & { apiKey: string; language?: string };
+  signal?: AbortSignal | null;
+  onProgress?: () => void;
+}
+
+export type AsrTranscriptionError = Error & {
+  status?: number;
+  detail?: string;
+  kind?: AsrFailureKind;
+};
+
+export function makeAsrTranscriptionError(
+  message: string,
+  { status, detail, kind }: { status?: number; detail?: string; kind: AsrFailureKind }
+): AsrTranscriptionError {
+  return Object.assign(new Error(message), {
+    ...(status !== undefined ? { status } : {}),
+    ...(detail !== undefined ? { detail } : {}),
+    kind
+  });
+}
 
 export type AsrDecodePort = Pick<
   chrome.runtime.Port,
@@ -306,6 +333,7 @@ export const ASR_PROBE_ACTION = "asr-probe" as const;
 export const ASR_MSG_PROBE_RESULT = "probe-result" as const;
 
 export type AsrProbeTask = {
+  presetId?: string;
   type?: string;
   baseUrl?: string;
   model?: string;

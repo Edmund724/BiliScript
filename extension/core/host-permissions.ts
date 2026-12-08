@@ -167,14 +167,59 @@ export function extractOriginFromBaseUrl(baseUrl: unknown): string | null {
   }
 }
 
+const WILDCARD_SUBDOMAIN_PATTERN = /^(https?):\/\/\*\.([^/\s?#]+)(?:\/.*)?$/i;
+const VALID_DOMAIN_LABEL_PATTERN = /^[a-z0-9-]+$/i;
+
+function parseWildcardSubdomainPattern(text: string): string | null {
+  const match = WILDCARD_SUBDOMAIN_PATTERN.exec(text);
+  const rawProtocol = match?.[1];
+  const rawHost = match?.[2];
+  if (!rawProtocol || !rawHost) return null;
+  const protocol = `${rawProtocol.toLowerCase()}:`;
+  if (rawHost.includes("*") || rawHost.includes("@")) {
+    return null;
+  }
+  try {
+    const parsed = new URL(`${protocol}//wildcard.${rawHost}`);
+    if (!parsed.hostname.startsWith("wildcard.")) {
+      return null;
+    }
+    const suffix = parsed.hostname.slice("wildcard.".length);
+    const labels = suffix.split(".");
+    const lastLabel = labels[labels.length - 1] ?? "";
+    if (
+      labels.length < 2 ||
+      labels.some(
+        (label) =>
+          !label ||
+          !VALID_DOMAIN_LABEL_PATTERN.test(label) ||
+          label.startsWith("-") ||
+          label.endsWith("-")
+      )
+    ) {
+      return null;
+    }
+    if (/^\d+$/.test(lastLabel)) {
+      return null;
+    }
+    return `${protocol}//*.${suffix}/*`;
+  } catch {
+    return null;
+  }
+}
+
 export function toPermissionMatchPattern(input: unknown): string | null {
   const text = String(input || "").trim();
   if (!text) return null;
+  if (/^https?:\/\/\*\./i.test(text)) {
+    return parseWildcardSubdomainPattern(text);
+  }
   try {
     const url = new URL(text);
     if (
       (url.protocol !== "http:" && url.protocol !== "https:" && url.protocol !== "ws:" && url.protocol !== "wss:") ||
-      !url.hostname
+      !url.hostname ||
+      url.hostname.includes("*")
     ) {
       return null;
     }

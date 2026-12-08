@@ -20,6 +20,22 @@ export interface AsrFailureInput {
   status?: number | null;
   body?: string | null;
   provider?: AsrFailureProviderLike | null;
+  kind?: AsrFailureKind | null;
+}
+
+const VALID_FAILURE_KINDS: ReadonlySet<string> = new Set<AsrFailureKind>([
+  "no-asr-config",
+  "asr-auth",
+  "asr-quota",
+  "asr-ratelimit",
+  "asr-network",
+  "asr-media",
+  "asr-server",
+  "asr-unknown"
+]);
+
+function isExplicitFailureKind(value: unknown): value is AsrFailureKind {
+  return typeof value === "string" && VALID_FAILURE_KINDS.has(value);
 }
 
 const NETWORK_KEYWORDS = [
@@ -48,9 +64,33 @@ const CONFIG_KEYWORDS = [
   "模型没下载"
 ];
 
-const QUOTA_KEYWORDS = ["insufficient_quota", "insufficient quota", "quota exceeded", "billing", "余额", "额度"];
+const AUTH_KEYWORDS = ["authfailure", "invalidapikey", "invalid api key"];
 
-const RATELIMIT_KEYWORDS = ["rate_limit_exceeded", "rate limit", "too many requests", "限流", "频率"];
+const QUOTA_KEYWORDS = [
+  "insufficient_quota",
+  "insufficient quota",
+  "quota exceeded",
+  "billing",
+  "余额",
+  "额度",
+  "userhasnofreeamount",
+  "arrearage",
+  "freequota",
+  "allocationquota",
+  "欠费",
+  "免费额度"
+];
+
+const RATELIMIT_KEYWORDS = [
+  "rate_limit_exceeded",
+  "rate limit",
+  "too many requests",
+  "限流",
+  "频率",
+  "throttl",
+  "limitexceeded",
+  "requestlimitexceeded"
+];
 
 const MEDIA_KEYWORDS = ["格式", "format", "unsupported media", "仅支持"];
 
@@ -58,7 +98,7 @@ const CONFIG_MODEL_MARKERS = ["model does not exist", "20012", "模型不存在"
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
 
-const RATELIMIT_HOST_MARKERS = ["siliconflow", "deepseek"];
+const RATELIMIT_HOST_MARKERS = ["siliconflow", "deepseek", "groq", "dashscope", "tencentcloudapi"];
 
 function normalizeBody(body: unknown): string {
   return typeof body === "string" ? body.toLowerCase() : "";
@@ -100,6 +140,9 @@ function classifyWithoutStatus(haystack: string, source: AsrFailureSource): AsrF
       }
       if (includesAny(haystack, CONFIG_KEYWORDS)) {
         return "no-asr-config";
+      }
+      if (includesAny(haystack, AUTH_KEYWORDS)) {
+        return "asr-auth";
       }
       if (includesAny(haystack, QUOTA_KEYWORDS)) {
         return "asr-quota";
@@ -143,6 +186,9 @@ function classify400(haystack: string): AsrFailureKind {
 }
 
 export function classifyAsrFailure(input: AsrFailureInput): AsrFailureKind {
+  if (isExplicitFailureKind(input?.kind)) {
+    return input.kind;
+  }
   const source: AsrFailureSource = input?.source === "media" ? "media" : "platform";
   const rawStatus = Number(input?.status);
   const haystack = normalizeBody(input?.body);
@@ -166,6 +212,8 @@ export function classifyAsrFailure(input: AsrFailureInput): AsrFailureKind {
   }
 
   switch (status) {
+    case 200:
+      return classifyWithoutStatus(haystack, "platform");
     case 401:
       return "asr-auth";
     case 402:

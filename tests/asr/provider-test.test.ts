@@ -116,6 +116,7 @@ describe("testAsrConnection 委派：草稿入参原样交给 offscreen 真链�
     });
     expect(resp.ok).toBe(true);
     expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenCalledWith({
+      presetId: "custom",
       type: "openai-transcriptions",
       baseUrl: "https://api.siliconflow.cn/v1",
       model: "XingChenAGI/XingChenASR-V3.2",
@@ -134,6 +135,7 @@ describe("testAsrConnection 委派：草稿入参原样交给 offscreen 真链�
     });
     expect(resp).toEqual({ ok: true });
     expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenCalledWith({
+      presetId: "custom",
       type: "openai-transcriptions",
       baseUrl: "http://127.0.0.1:8080/v1",
       model: "whisper-1",
@@ -202,10 +204,36 @@ describe("testAsrConnection 委派：草稿入参原样交给 offscreen 真链�
     });
     expect(resp).toEqual({ ok: true });
     expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenCalledWith({
+      presetId: "deepseek-asr",
       type: "deepseek-asr",
       baseUrl: "https://api.deepseek.com/v1",
       model: "",
       apiKey: "sk-ds-shared",
+      language: "auto"
+    });
+  });
+
+  it("腾讯云 ASR：局部修改单个凭证字段时与已存 SecretId/SecretKey 合并后探针", async () => {
+    localStorage.asrProviderKeys = {
+      asr_tx: JSON.stringify({ secretId: "old-id", secretKey: "old-key" })
+    };
+    const { testAsrConnection } = await loadModule();
+    const resp = await testAsrConnection({
+      id: "asr_tx",
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "16k_zh",
+      secretId: "new-id",
+      secretKey: ""
+    });
+    expect(resp).toEqual({ ok: true });
+    expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenCalledWith({
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "16k_zh",
+      apiKey: JSON.stringify({ secretId: "new-id", secretKey: "old-key" }),
       language: "auto"
     });
   });

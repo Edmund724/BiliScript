@@ -1,6 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { normalizeAsrLanguage } from "../../extension/core/presets.js";
-import { normalizeAsrProvider, normalizeAsrProviderFields } from "../../extension/asr/asr-provider-normalize.js";
+import {
+  BAILIAN_ASR_BASE_URL,
+  BAILIAN_ASR_PRESET_ID,
+  BAILIAN_EXTRA_PERMISSION_ORIGINS,
+  GROQ_ASR_BASE_URL,
+  GROQ_ASR_PRESET_ID,
+  SILICONFLOW_ASR_PRESET_ID,
+  TENCENT_ASR_BASE_URL,
+  TENCENT_ASR_PRESET_ID,
+  normalizeAsrLanguage
+} from "../../extension/core/presets.js";
+import {
+  normalizeAsrProvider,
+  normalizeAsrProviderFields,
+  resolveAsrConcurrency
+} from "../../extension/asr/asr-provider-normalize.js";
+import { resolveAsrPermissionOrigins } from "../../extension/asr/asr-origins.js";
+import {
+  decodeTencentCredentials,
+  encodeTencentCredentials,
+  hasValidTencentCredentials,
+  mergeTencentCredentials
+} from "../../extension/asr/tencent-credentials.js";
+import {
+  SILICONFLOW_BILLING_CUTOFF_MS,
+  getSiliconFlowBillingPhase,
+  isSiliconFlowXingChenBillingTarget,
+  shouldBlockSiliconFlowAutoFallback
+} from "../../extension/asr/siliconflow-billing-guard.js";
 import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
 
 describe("normalizeAsrProvider", () => {
@@ -118,5 +145,103 @@ describe("normalizeAsrProvider", () => {
 describe("DEFAULT_SETTINGS ASR 默认项", () => {
   it("asrProviders 不再是设置默认项（provider 列表归 provider-store）", () => {
     expect(DEFAULT_SETTINGS).not.toHaveProperty("asrProviders");
+    expect(DEFAULT_SETTINGS.asrSiliconFlowPreBillingDismissed).toBe(false);
+    expect(DEFAULT_SETTINGS.asrSiliconFlowPaidConfirmed).toBe(false);
+  });
+});
+
+describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、硅基计费护栏）", () => {
+  it("resolveAsrConcurrency 按平台与 host 分档限流", () => {
+    expect(
+      resolveAsrConcurrency({
+        type: "dashscope-paraformer",
+        presetId: BAILIAN_ASR_PRESET_ID,
+        baseUrl: BAILIAN_ASR_BASE_URL
+      })
+    ).toBe(3);
+    expect(
+      resolveAsrConcurrency({
+        type: "openai-transcriptions",
+        presetId: GROQ_ASR_PRESET_ID,
+        baseUrl: GROQ_ASR_BASE_URL
+      })
+    ).toBe(2);
+    expect(
+      resolveAsrConcurrency({
+        type: "openai-transcriptions",
+        presetId: "custom",
+        baseUrl: "https://api.groq.com/openai/v1"
+      })
+    ).toBe(2);
+    expect(
+      resolveAsrConcurrency({
+        type: "tencent-asr",
+        presetId: TENCENT_ASR_PRESET_ID,
+        baseUrl: TENCENT_ASR_BASE_URL
+      })
+    ).toBe(2);
+    expect(
+      resolveAsrConcurrency({
+        type: "openai-transcriptions",
+        presetId: SILICONFLOW_ASR_PRESET_ID,
+        baseUrl: "https://api.siliconflow.cn/v1"
+      })
+    ).toBe(10);
+  });
+
+  it("resolveAsrPermissionOrigins 为百炼附加临时 OSS 域，其他平台仅返回 baseUrl", () => {
+    expect(
+      resolveAsrPermissionOrigins({
+        baseUrl: BAILIAN_ASR_BASE_URL,
+        presetId: BAILIAN_ASR_PRESET_ID
+      })
+    ).toEqual([BAILIAN_ASR_BASE_URL, ...BAILIAN_EXTRA_PERMISSION_ORIGINS]);
+    expect(resolveAsrPermissionOrigins({ baseUrl: "https://dashscope.aliyuncs.com/api/v1" })).toEqual([
+      "https://dashscope.aliyuncs.com/api/v1",
+      ...BAILIAN_EXTRA_PERMISSION_ORIGINS
+    ]);
+    expect(resolveAsrPermissionOrigins({ baseUrl: GROQ_ASR_BASE_URL, presetId: GROQ_ASR_PRESET_ID })).toEqual([
+      GROQ_ASR_BASE_URL
+    ]);
+  });
+
+  it("tencent-credentials 编解码与局部更新合并往返一致", () => {
+    const encoded = encodeTencentCredentials({ secretId: " AKID1 ", secretKey: " SK1 " });
+    expect(decodeTencentCredentials(encoded)).toEqual({ secretId: "AKID1", secretKey: "SK1" });
+    expect(hasValidTencentCredentials(encoded)).toBe(true);
+    expect(hasValidTencentCredentials(encodeTencentCredentials({ secretId: "AKID1", secretKey: "" }))).toBe(false);
+    expect(mergeTencentCredentials({ secretId: "AKID2", secretKey: "" }, encoded)).toBe(
+      JSON.stringify({ secretId: "AKID2", secretKey: "SK1" })
+    );
+    expect(mergeTencentCredentials(JSON.stringify({ secretId: "", secretKey: "SK2" }), encoded)).toBe(
+      JSON.stringify({ secretId: "AKID1", secretKey: "SK2" })
+    );
+  });
+
+  it("siliconflow-billing-guard 仅命中 4 个星辰模型且豁免 SenseVoiceSmall", () => {
+    const xingchen = {
+      presetId: SILICONFLOW_ASR_PRESET_ID,
+      baseUrl: "https://api.siliconflow.cn/v1",
+      model: "XingChenAGI/XingChenASR-V3.2"
+    };
+    const senseVoice = {
+      presetId: SILICONFLOW_ASR_PRESET_ID,
+      baseUrl: "https://api.siliconflow.cn/v1",
+      model: "FunAudioLLM/SenseVoiceSmall"
+    };
+    expect(isSiliconFlowXingChenBillingTarget(xingchen)).toBe(true);
+    expect(isSiliconFlowXingChenBillingTarget(senseVoice)).toBe(false);
+    expect(getSiliconFlowBillingPhase(SILICONFLOW_BILLING_CUTOFF_MS - 1)).toBe("pre-billing");
+    expect(getSiliconFlowBillingPhase(SILICONFLOW_BILLING_CUTOFF_MS)).toBe("post-billing");
+    expect(shouldBlockSiliconFlowAutoFallback(xingchen, {}, SILICONFLOW_BILLING_CUTOFF_MS - 1)).toBe(false);
+    expect(shouldBlockSiliconFlowAutoFallback(xingchen, {}, SILICONFLOW_BILLING_CUTOFF_MS)).toBe(true);
+    expect(
+      shouldBlockSiliconFlowAutoFallback(
+        xingchen,
+        { asrSiliconFlowPaidConfirmed: true },
+        SILICONFLOW_BILLING_CUTOFF_MS
+      )
+    ).toBe(false);
+    expect(shouldBlockSiliconFlowAutoFallback(senseVoice, {}, SILICONFLOW_BILLING_CUTOFF_MS)).toBe(false);
   });
 });

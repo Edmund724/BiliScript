@@ -3,6 +3,7 @@ import { normalizeAsrProviderFields } from "./asr-provider-normalize.js";
 import { getMergedSettings } from "../core/settings-store.js";
 import { asrProviderStore } from "./asr-provider-store.js";
 import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
+import { mergeTencentCredentials } from "./tencent-credentials.js";
 
 export type { AsrProbeResult };
 
@@ -32,7 +33,36 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
       rawObj && "apiKey" in rawObj && typeof rawObj.apiKey === "string" ? rawObj.apiKey : undefined;
     const rawId =
       rawObj && "id" in rawObj && typeof rawObj.id === "string" ? rawObj.id.trim() : "";
-    apiKey = await asrProviderStore.resolveDraftApiKey(rawApiKey, rawId);
+    if (normalized.type === "tencent-asr") {
+      const rawSecretId =
+        rawObj && "secretId" in rawObj && typeof rawObj.secretId === "string"
+          ? rawObj.secretId
+          : undefined;
+      const rawSecretKey =
+        rawObj && "secretKey" in rawObj && typeof rawObj.secretKey === "string"
+          ? rawObj.secretKey
+          : undefined;
+      let savedRaw = "";
+      if (rawId) {
+        try {
+          savedRaw = await asrProviderStore.getKey(rawId);
+        } catch {
+          savedRaw = "";
+        }
+      }
+      apiKey =
+        rawSecretId !== undefined || rawSecretKey !== undefined
+          ? mergeTencentCredentials(
+              {
+                ...(rawSecretId !== undefined ? { secretId: rawSecretId } : {}),
+                ...(rawSecretKey !== undefined ? { secretKey: rawSecretKey } : {})
+              },
+              savedRaw
+            )
+          : mergeTencentCredentials(rawApiKey, savedRaw);
+    } else {
+      apiKey = await asrProviderStore.resolveDraftApiKey(rawApiKey, rawId);
+    }
   }
 
   let language = "";
@@ -43,6 +73,7 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
   }
 
   return probeAsrProviderViaOffscreen({
+    presetId: normalized.presetId,
     type: normalized.type,
     baseUrl: normalized.baseUrl,
     model: normalized.model,

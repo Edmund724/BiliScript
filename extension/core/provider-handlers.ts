@@ -127,6 +127,8 @@ export interface AsrRuntimeConfigSettings {
   activeAsrProviderId?: string;
   asrLanguage?: string;
   asrAutoFallback?: boolean;
+  asrSiliconFlowPreBillingDismissed?: boolean;
+  asrSiliconFlowPaidConfirmed?: boolean;
 }
 
 export interface AsrAiCredentialStoreSnapshot {
@@ -188,7 +190,9 @@ export function createAsrRuntimeConfigHandler({
           activeAsrProviderId: activeId,
           activeKey,
           ...(settings.asrLanguage !== undefined ? { asrLanguage: settings.asrLanguage } : {}),
-          asrAutoFallback: settings.asrAutoFallback === true
+          asrAutoFallback: settings.asrAutoFallback === true,
+          asrSiliconFlowPreBillingDismissed: settings.asrSiliconFlowPreBillingDismissed === true,
+          asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true
         };
       })(),
       sendResponse

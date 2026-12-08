@@ -623,6 +623,8 @@ export type GetAsrRuntimeConfigResponse =
       activeKey: string;
       asrLanguage?: string;
       asrAutoFallback: boolean;
+      asrSiliconFlowPreBillingDismissed?: boolean;
+      asrSiliconFlowPaidConfirmed?: boolean;
     }
   | { ok: false; error?: string };
 

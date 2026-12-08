@@ -5,6 +5,7 @@ import {
 import { SMART_SEARCH_ACTIVE_ID } from "../core/search-mode.js";
 import { validateAiProviders } from "../core/validators.js";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
+import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import { resolveMossLivePermissionOrigins } from "../live/moss-live-protocol.js";
 import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
 import type { ProviderEditorKind } from "./provider-editor.js";
@@ -136,7 +137,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     modelSource: "input",
     usesProtocol: false,
     supportsPlatformTest: true,
-    resolvePermissionOrigins: defaultPermissionOrigins,
+    resolvePermissionOrigins: (baseUrl) => resolveAsrPermissionOrigins({ baseUrl }),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model }) => {
       const isDeepSeek = isDeepSeekAsrPreset(preset);
       return {

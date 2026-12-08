@@ -211,6 +211,12 @@ export function buildChunkPlan(providerType: string): AudioChunkPlan {
   if (providerType === "openai-transcriptions") {
     return { firstChunkSeconds: 15, chunkSeconds: 60 };
   }
+  if (providerType === "dashscope-paraformer") {
+    return { firstChunkSeconds: 15, chunkSeconds: 60 };
+  }
+  if (providerType === "tencent-asr") {
+    return { firstChunkSeconds: 15, chunkSeconds: 60 };
+  }
   if (providerType === "deepseek-asr") {
     return { firstChunkSeconds: 25, chunkSeconds: 25 };
   }

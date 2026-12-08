@@ -21,6 +21,7 @@ export type NoSubtitleReason =
   | "youtube-captions-unavailable"
   | "no-asr-config"
   | "asr-disabled"
+  | "asr-siliconflow-paid-blocked"
   | "asr-auth"
   | "asr-quota"
   | "asr-ratelimit"

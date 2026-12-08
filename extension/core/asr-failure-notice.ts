@@ -105,6 +105,14 @@ const COPY_TABLE: Record<NonNullReason, CopyEntry> = {
     retryOnSend: true,
     isAsrFailureKind: false
   },
+  "asr-siliconflow-paid-blocked": {
+    cause: "当前硅基流动语音转写模型已转为按量计费，已阻止自动转写以避免意外扣费。",
+    remedyText: "请到设置页切换免费语音转写平台，或手动确认后继续使用",
+    remedy: "open-settings",
+    allowDetail: false,
+    retryOnSend: false,
+    isAsrFailureKind: false
+  },
   "asr-auth": {
     cause: "语音识别平台拒绝了本次请求：API Key 无效、已过期，或没有权限。",
     remedyText: "请到设置页检查或更换 API Key",

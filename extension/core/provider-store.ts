@@ -10,6 +10,7 @@ export interface CreateProviderStoreDeps<T extends ProviderBase> {
   listStorageKey: string;
   keysStorageKey: string;
   normalizeProvider: (item: unknown) => T | null;
+  mergeKey?: (incomingKey: string, existingKey: string, provider: T) => string;
 }
 
 export interface ProviderStore<T extends ProviderBase> {
@@ -27,7 +28,8 @@ export interface ProviderStore<T extends ProviderBase> {
 export function createProviderStore<T extends ProviderBase>({
   listStorageKey,
   keysStorageKey,
-  normalizeProvider
+  normalizeProvider,
+  mergeKey
 }: CreateProviderStoreDeps<T>): ProviderStore<T> {
   async function loadKeys(): Promise<ProviderKeys> {
     const localData = await chrome.storage.local.get([keysStorageKey]);
@@ -82,7 +84,12 @@ export function createProviderStore<T extends ProviderBase>({
       const incomingKey =
         raw && typeof raw === "object" && "apiKey" in raw ? String(raw.apiKey || "").trim() : "";
       if (incomingKey) {
-        keys[normalized.id] = incomingKey;
+        const merged = mergeKey
+          ? mergeKey(incomingKey, String(keys[normalized.id] || ""), normalized).trim()
+          : incomingKey;
+        if (merged) {
+          keys[normalized.id] = merged;
+        }
       }
     }
     await Promise.all([

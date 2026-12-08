@@ -1,9 +1,15 @@
 import {
+  BAILIAN_API_KEY_URL,
+  BAILIAN_ASR_PRESET_ID,
   DEEPSEEK_API_KEY_URL,
+  GROQ_API_KEY_URL,
+  GROQ_ASR_PRESET_ID,
   INTERN_API_KEY_URL,
   MODELSCOPE_API_KEY_URL,
   SILICONFLOW_API_KEY_URL,
-  SILICONFLOW_ASR_PRESET_ID
+  SILICONFLOW_ASR_PRESET_ID,
+  TENCENT_API_KEY_URL,
+  TENCENT_ASR_PRESET_ID
 } from "../core/presets.js";
 
 export interface PresetCredentialMeta {
@@ -92,6 +98,24 @@ export const ASR_PRESET_CREDENTIAL_META: Readonly<Record<string, PresetCredentia
     label: "获取硅基流动 Key ↗",
     placeholder: "sk-...",
     inputLabel: "硅基流动 API Key"
+  },
+  [BAILIAN_ASR_PRESET_ID]: {
+    href: BAILIAN_API_KEY_URL,
+    label: "获取阿里云百炼 Key（北京地域 · 建议开启用完即停）↗",
+    placeholder: "sk-...（华北2北京地域通用 API Key）",
+    inputLabel: "阿里云百炼 API Key"
+  },
+  [GROQ_ASR_PRESET_ID]: {
+    href: GROQ_API_KEY_URL,
+    label: "获取 Groq Key（需国外网络）↗",
+    placeholder: "gsk_...（需国外网络环境）",
+    inputLabel: "Groq API Key"
+  },
+  [TENCENT_ASR_PRESET_ID]: {
+    href: TENCENT_API_KEY_URL,
+    label: "获取腾讯云 API 密钥 ↗",
+    placeholder: "填写腾讯云 SecretKey",
+    inputLabel: "腾讯云 SecretKey"
   }
 };
 

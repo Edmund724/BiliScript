@@ -27,13 +27,19 @@ import type {
   AsrProbeTask,
   AsrProbeOutcome,
   AsrErrorMessage,
-  AsrFailureSummary
+  AsrFailureSummary,
+  AsrTranscribeArgs,
+  TranscriptionResult
 } from "../asr/protocol.js";
 import { buildChunkPlan, encodeWav, streamWavChunks } from "../asr/chunker.js";
 import { classifyAsrFailure } from "../asr/failure-kind.js";
 import { createTranscriptionEngine } from "../asr/engine.js";
 import { transcribe as transcribeOpenAi } from "../asr/adapters/openai-transcriptions.js";
 import { transcribe as transcribeDeepSeek } from "../asr/adapters/deepseek-asr.js";
+import { transcribeDashScopeParaformer } from "../asr/adapters/dashscope-paraformer.js";
+import { transcribeTencentAsr } from "../asr/adapters/tencent-asr.js";
+import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
+import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
 import { createFmp4AdtsStream } from "../asr/adts.js";
 import {
   checkHostPermissionFromOffscreen,
@@ -42,7 +48,6 @@ import {
   HOST_PERMISSION_HINT,
   type HostPermissionResult
 } from "../core/host-permissions.js";
-import { ASR_CONCURRENCY } from "../shared/offscreen-constants.js";
 import { base64ToBytes } from "../shared/bytes.js";
 import { getErrorMessage, isRetryableNetworkError, withTimeout } from "../shared/error-helpers.js";
 import { consumeRuntimeLastError, safePostMessage } from "../shared/messaging.js";
@@ -52,7 +57,9 @@ import {
   isAsrProviderType,
   normalizeAsrProvider,
   resolveActiveAsrProviderId,
-  type AsrProvider
+  resolveAsrConcurrency,
+  type AsrProvider,
+  type AsrProviderType
 } from "../asr/asr-provider-normalize.js";
 
 const ASR_ABORT_SENTINEL = Object.freeze({ asrAborted: true });
@@ -79,13 +86,17 @@ function summarizeFailure(error: unknown, provider: AsrProvider | null): AsrFail
   return summary;
 }
 
-const ASR_ADAPTERS = {
-  "openai-transcriptions": { adapter: transcribeOpenAi, concurrency: ASR_CONCURRENCY },
-  "deepseek-asr": { adapter: transcribeDeepSeek, concurrency: ASR_CONCURRENCY }
+type AsrAdapterFn = (args: AsrTranscribeArgs) => Promise<TranscriptionResult>;
+
+const ASR_ADAPTERS: Record<AsrProviderType, AsrAdapterFn> = {
+  "openai-transcriptions": transcribeOpenAi,
+  "deepseek-asr": transcribeDeepSeek,
+  "dashscope-paraformer": transcribeDashScopeParaformer,
+  "tencent-asr": transcribeTencentAsr
 };
 
-function getAsrAdapter(type: string) {
-  if (type === "openai-transcriptions" || type === "deepseek-asr") {
+function getAsrAdapter(type: string): AsrAdapterFn | undefined {
+  if (isAsrProviderType(type)) {
     return ASR_ADAPTERS[type];
   }
   return undefined;
@@ -97,6 +108,8 @@ export interface AsrRuntimeConfig {
   providers?: AsrProvider[];
   activeKey?: string;
   asrLanguage?: string;
+  asrSiliconFlowPreBillingDismissed?: boolean;
+  asrSiliconFlowPaidConfirmed?: boolean;
 }
 
 function parseAsrRuntimeConfigResponse(
@@ -120,7 +133,13 @@ function parseAsrRuntimeConfigResponse(
         : {}),
       ...(providers ? { providers } : {}),
       ...(typeof raw.activeKey === "string" ? { activeKey: raw.activeKey } : {}),
-      ...(typeof raw.asrLanguage === "string" ? { asrLanguage: raw.asrLanguage } : {})
+      ...(typeof raw.asrLanguage === "string" ? { asrLanguage: raw.asrLanguage } : {}),
+      ...(typeof raw.asrSiliconFlowPreBillingDismissed === "boolean"
+        ? { asrSiliconFlowPreBillingDismissed: raw.asrSiliconFlowPreBillingDismissed }
+        : {}),
+      ...(typeof raw.asrSiliconFlowPaidConfirmed === "boolean"
+        ? { asrSiliconFlowPaidConfirmed: raw.asrSiliconFlowPaidConfirmed }
+        : {})
     }
   };
 }
@@ -155,7 +174,7 @@ export function makeAsrSkipError(cause: unknown, reason = ""): Error & { code: s
 export function resolveAsrProvider(
   config: AsrRuntimeConfig,
   options: { manual?: boolean } = {}
-): AsrProvider {
+): AsrProvider & { apiKey: string } {
   if (!options.manual && config.asrAutoFallback === false) {
     throw makeAsrSkipError("ASR 自动回退未开启", "asr-disabled");
   }
@@ -165,8 +184,17 @@ export function resolveAsrProvider(
   if (!activeProvider) {
     throw makeAsrSkipError("没有激活的语音识别平台", "no-asr-config");
   }
-  const provider = { ...activeProvider, apiKey: String(config.activeKey || "") };
-  provider.language = config.asrLanguage || "auto";
+  const provider: AsrProvider & { apiKey: string } = {
+    ...activeProvider,
+    apiKey: String(config.activeKey || ""),
+    language: config.asrLanguage || "auto"
+  };
+  if (!options.manual && shouldBlockSiliconFlowAutoFallback(provider, config)) {
+    throw makeAsrSkipError(
+      "硅基流动语音转写模型已转为按量计费，已阻止自动转写",
+      "asr-siliconflow-paid-blocked"
+    );
+  }
   return provider;
 }
 
@@ -192,6 +220,7 @@ function buildSilentProbeWavBlob(): Blob {
 function parseAsrProbeTask(raw: unknown): AsrProbeTask {
   if (!isRecord(raw)) return {};
   return {
+    ...(typeof raw.presetId === "string" ? { presetId: raw.presetId } : {}),
     ...(typeof raw.type === "string" ? { type: raw.type } : {}),
     ...(typeof raw.baseUrl === "string" ? { baseUrl: raw.baseUrl } : {}),
     ...(typeof raw.model === "string" ? { model: raw.model } : {}),
@@ -244,6 +273,20 @@ function resolveAsrPermissionFailure(
   };
 }
 
+async function checkAsrProviderPermissions(provider: AsrProvider): Promise<HostPermissionResult> {
+  const origins = resolveAsrPermissionOrigins(provider);
+  if (origins.length === 0) {
+    return { granted: false, status: "invalid-origin" };
+  }
+  for (const origin of origins) {
+    const permission = await checkHostPermissionFromOffscreen(origin);
+    if (!permission.granted) {
+      return permission;
+    }
+  }
+  return { granted: true, status: "granted" };
+}
+
 export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandlerDeps) {
   return async function handleAsrProbeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
     const task = parseAsrProbeTask(rawTask);
@@ -257,7 +300,7 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
         reply({ ok: false, error: "暂不支持的平台类型：" + type });
         return;
       }
-      const adapterEntry = ASR_ADAPTERS[type];
+      const adapter = ASR_ADAPTERS[type];
       const baseUrl = String(task.baseUrl || "").trim();
       if (!baseUrl) {
         reply({ ok: false, error: "请填写 baseUrl" });
@@ -268,9 +311,10 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
         reply({ ok: false, error: "请填写模型名" });
         return;
       }
-      const provider: AsrProvider = {
+      const rawPresetId = String(task.presetId || "").trim();
+      const provider: AsrProvider & { apiKey: string } = {
         id: ASR_PROBE_PROVIDER_ID,
-        presetId: type === "deepseek-asr" ? "deepseek-asr" : "probe",
+        presetId: rawPresetId || (type === "deepseek-asr" ? "deepseek-asr" : "probe"),
         name: "probe",
         type,
         baseUrl,
@@ -280,13 +324,13 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
         apiKey: String(task.apiKey || "").trim(),
         language: String(task.language || "auto")
       };
-      const probePermission = await checkHostPermissionFromOffscreen(provider.baseUrl);
+      const probePermission = await checkAsrProviderPermissions(provider);
       if (!probePermission.granted) {
         const failure = resolveAsrPermissionFailure(probePermission, provider);
         reply({ ok: false, error: failure.message, kind: failure.kind });
         return;
       }
-      await adapterEntry.adapter({ wavBlob: buildSilentProbeWavBlob(), provider });
+      await adapter({ wavBlob: buildSilentProbeWavBlob(), provider });
       reply({ ok: true });
     } catch (error) {
       const errObj = isRecord(error) ? error : null;
@@ -324,7 +368,7 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
         throw new Error("asr-decode 任务参数不完整");
       }
 
-      let provider: AsrProvider;
+      let provider: AsrProvider & { apiKey: string };
       try {
         provider = resolveAsrProvider(await requestAsrRuntimeConfig(), { manual });
         providerRef = provider;
@@ -338,14 +382,14 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
         throw makeAsrSkipError(error);
       }
 
-      const decodePermission = await checkHostPermissionFromOffscreen(provider.baseUrl);
+      const decodePermission = await checkAsrProviderPermissions(provider);
       if (!decodePermission.granted) {
         const failure = resolveAsrPermissionFailure(decodePermission, provider);
         throw Object.assign(new Error(failure.message), { kind: failure.kind });
       }
 
-      const adapterEntry = getAsrAdapter(provider.type);
-      if (!adapterEntry) {
+      const adapter = getAsrAdapter(provider.type);
+      if (!adapter) {
         throw new Error("暂不支持的平台类型：" + provider.type);
       }
       const chunkPlan = buildChunkPlan(provider.type);
@@ -353,7 +397,7 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
       const engine = createTranscriptionEngine({
         transcribe: async (chunk, { onProgress }) => {
           try {
-            return await adapterEntry.adapter({
+            return await adapter({
               wavBlob: chunk.wavBlob,
               startSec: chunk.startSec,
               durationSec: chunk.durationSec,
@@ -369,7 +413,7 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
           }
         },
         isAborted: () => aborted || abortState.fatal,
-        concurrency: adapterEntry.concurrency,
+        concurrency: resolveAsrConcurrency(provider),
         onChunkResult: (chunk, result) => {
           const { durationSec, ...adapterResult } = result;
           port.postMessage({

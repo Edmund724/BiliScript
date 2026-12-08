@@ -1,5 +1,7 @@
 import type { AiProtocol } from "../ai/protocol-adapter.js";
 
+export type AsrCredentialMode = "api-key" | "tencent-secret-pair" | "ai-reference";
+
 export interface AsrProviderPreset {
   id: string;
   name: string;
@@ -10,6 +12,10 @@ export interface AsrProviderPreset {
   note?: string;
   language?: string;
   requiresKey?: boolean;
+  extraPermissionOrigins?: readonly string[];
+  concurrency?: number;
+  credentialMode?: AsrCredentialMode;
+  modelOptions?: readonly string[];
 }
 
 export const SILICONFLOW_ASR_PRESET_ID = "siliconflow-sensevoice" as const;
@@ -19,6 +25,20 @@ export const INTERN_API_KEY_URL = "https://discovery.intern-ai.org.cn/token-plan
 export const DEEPSEEK_API_KEY_URL = "https://platform.deepseek.com/api_keys" as const;
 export const DEEPSEEK_ASR_PRESET_ID = "deepseek-asr" as const;
 export const DEEPSEEK_ASR_BASE_URL = "https://api.deepseek.com/v1" as const;
+export const BAILIAN_ASR_PRESET_ID = "bailian-paraformer" as const;
+export const BAILIAN_ASR_BASE_URL = "https://dashscope.aliyuncs.com" as const;
+export const BAILIAN_API_KEY_URL = "https://bailian.console.aliyun.com/?tab=model#/api-key" as const;
+export const BAILIAN_EXTRA_PERMISSION_ORIGINS = [
+  "https://*.oss-cn-beijing.aliyuncs.com/*",
+  "https://*.oss-cn-wulanchabu.aliyuncs.com/*"
+] as const;
+export const GROQ_ASR_PRESET_ID = "groq-whisper" as const;
+export const GROQ_ASR_BASE_URL = "https://api.groq.com/openai/v1" as const;
+export const GROQ_API_KEY_URL = "https://console.groq.com/keys" as const;
+export const TENCENT_ASR_PRESET_ID = "tencent-asr" as const;
+export const TENCENT_ASR_BASE_URL = "https://asr.tencentcloudapi.com" as const;
+export const TENCENT_API_KEY_URL = "https://console.cloud.tencent.com/cam/capi" as const;
+export const TENCENT_ASR_FREE_ENGINES = ["16k_zh", "16k_zh-PY", "16k_en"] as const;
 
 export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
   {
@@ -38,6 +58,7 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     model: "",
     supportsTimestamps: false,
     requiresKey: false,
+    credentialMode: "ai-reference",
     note: "复用 AI 平台官方 DeepSeek Key，按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
   },
   {
@@ -49,6 +70,45 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     supportsTimestamps: true,
     requiresKey: false,
     note: "本地部署，音频不上传任何外部服务。model 可按本地部署情况修改。"
+  },
+  {
+    id: BAILIAN_ASR_PRESET_ID,
+    name: "阿里云百炼（推荐 · 国内直连 · 每月 10h 免费）",
+    type: "dashscope-paraformer",
+    baseUrl: BAILIAN_ASR_BASE_URL,
+    model: "paraformer-v2",
+    supportsTimestamps: true,
+    requiresKey: true,
+    concurrency: 3,
+    credentialMode: "api-key",
+    extraPermissionOrigins: BAILIAN_EXTRA_PERMISSION_ORIGINS,
+    note: "国内直连，每月 10 小时免费额度。请使用华北2（北京）地域通用 API Key，并建议在控制台开启默认关闭的「免费额度用完即停」开关。"
+  },
+  {
+    id: GROQ_ASR_PRESET_ID,
+    name: "Groq（推荐 · 需国外网络 · 每日 8h 免费）",
+    type: "openai-transcriptions",
+    baseUrl: GROQ_ASR_BASE_URL,
+    model: "whisper-large-v3-turbo",
+    modelOptions: ["whisper-large-v3-turbo", "whisper-large-v3"],
+    supportsTimestamps: true,
+    requiresKey: true,
+    concurrency: 2,
+    credentialMode: "api-key",
+    note: "需国外网络环境，每日免费 8 小时 / 20 RPM，支持 whisper-large-v3-turbo 与 whisper-large-v3。"
+  },
+  {
+    id: TENCENT_ASR_PRESET_ID,
+    name: "腾讯云 ASR（国内直连 · 每月 10h 免费）",
+    type: "tencent-asr",
+    baseUrl: TENCENT_ASR_BASE_URL,
+    model: "16k_zh",
+    modelOptions: TENCENT_ASR_FREE_ENGINES,
+    supportsTimestamps: true,
+    requiresKey: true,
+    concurrency: 2,
+    credentialMode: "tencent-secret-pair",
+    note: "国内直连，每月 10 小时免费通用引擎（16k_zh / 16k_zh-PY / 16k_en），无需自备 COS。"
   },
   {
     id: "custom",

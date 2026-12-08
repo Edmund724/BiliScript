@@ -273,6 +273,7 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
 }
 
 export interface AsrProbeInput {
+  presetId?: string;
   type: string;
   baseUrl: string;
   model: string;

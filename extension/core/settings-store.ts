@@ -162,6 +162,8 @@ const SETTINGS_SCHEMA_SPECS = {
   liveInterpretFadeTransition: [normalizeLiveInterpretFadeTransition],
   asrAutoFallback: [booleanField(true)],
   asrLanguage: [normalizeAsrLanguage],
+  asrSiliconFlowPreBillingDismissed: [boolFalse],
+  asrSiliconFlowPaidConfirmed: [boolFalse],
   activeSearchProviderId: [trimId],
   webSearchEnabled: [normalizeWebSearchEnabled],
   webSearchMaxToolCalls: [normalizeWebSearchMaxToolCalls],

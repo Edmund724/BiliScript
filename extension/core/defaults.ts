@@ -67,6 +67,8 @@ export interface KnownSettings {
   liveInterpretFadeTransition: boolean;
   asrAutoFallback: boolean;
   asrLanguage: string;
+  asrSiliconFlowPreBillingDismissed: boolean;
+  asrSiliconFlowPaidConfirmed: boolean;
   activeSearchProviderId: string;
   webSearchEnabled: boolean;
   webSearchMaxToolCalls: number;
@@ -161,6 +163,8 @@ export const DEFAULT_SETTINGS: Settings = {
   liveInterpretFadeTransition: false,
   asrAutoFallback: true,
   asrLanguage: "auto",
+  asrSiliconFlowPreBillingDismissed: false,
+  asrSiliconFlowPaidConfirmed: false,
   activeSearchProviderId: "",
   webSearchEnabled: true,
   webSearchMaxToolCalls: 5,

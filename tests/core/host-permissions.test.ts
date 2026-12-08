@@ -71,6 +71,26 @@ describe("toPermissionMatchPattern", () => {
     expect(toPermissionMatchPattern(" https://api.openai.com/v1 ")).toBe("https://api.openai.com/*");
   });
 
+  it("接受显式安全的通配子域模式并拒绝过宽或非法通配符", () => {
+    expect(toPermissionMatchPattern("https://*.oss-cn-beijing.aliyuncs.com/*")).toBe(
+      "https://*.oss-cn-beijing.aliyuncs.com/*"
+    );
+    expect(toPermissionMatchPattern("https://*.oss-cn-wulanchabu.aliyuncs.com/*")).toBe(
+      "https://*.oss-cn-wulanchabu.aliyuncs.com/*"
+    );
+    expect(toPermissionMatchPattern("http://*.example.com:8080/path")).toBe("http://*.example.com/*");
+    expect(toPermissionMatchPattern("https://*.example.com")).toBe("https://*.example.com/*");
+
+    expect(toPermissionMatchPattern("https://*/*")).toBeNull();
+    expect(toPermissionMatchPattern("https://*.com/*")).toBeNull();
+    expect(toPermissionMatchPattern("https://*.*/*")).toBeNull();
+    expect(toPermissionMatchPattern("https://*..example.com/*")).toBeNull();
+    expect(toPermissionMatchPattern("https://foo.*.example.com/*")).toBeNull();
+    expect(toPermissionMatchPattern("ws://*.example.com/*")).toBeNull();
+    expect(toPermissionMatchPattern("https://user:pass@*.example.com/*")).toBeNull();
+    expect(toPermissionMatchPattern("https://*.127.0.0.1/*")).toBeNull();
+  });
+
   it("非法/边界输入返回 null", () => {
     expect(toPermissionMatchPattern("")).toBeNull();
     expect(toPermissionMatchPattern("   ")).toBeNull();

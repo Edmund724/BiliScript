@@ -1,12 +1,40 @@
-import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID, normalizeBaseUrl } from "../core/presets.js";
+import {
+  BAILIAN_ASR_PRESET_ID,
+  DEEPSEEK_ASR_BASE_URL,
+  DEEPSEEK_ASR_PRESET_ID,
+  GROQ_ASR_PRESET_ID,
+  TENCENT_ASR_PRESET_ID,
+  normalizeBaseUrl
+} from "../core/presets.js";
+import { ASR_CONCURRENCY } from "../shared/offscreen-constants.js";
 
 export const ASR_PROVIDER_KEYS_STORAGE = "asrProviderKeys";
 export const ASR_PROVIDERS_STORAGE = "asrProviders";
 
-export type AsrProviderType = "openai-transcriptions" | "deepseek-asr";
+export type AsrProviderType =
+  | "openai-transcriptions"
+  | "deepseek-asr"
+  | "dashscope-paraformer"
+  | "tencent-asr";
 
 export function isAsrProviderType(value: unknown): value is AsrProviderType {
-  return value === "openai-transcriptions" || value === "deepseek-asr";
+  return (
+    value === "openai-transcriptions" ||
+    value === "deepseek-asr" ||
+    value === "dashscope-paraformer" ||
+    value === "tencent-asr"
+  );
+}
+
+function readProviderHostname(baseUrl: unknown): string {
+  if (typeof baseUrl !== "string") return "";
+  const trimmed = baseUrl.trim();
+  if (!trimmed) return "";
+  try {
+    return new URL(trimmed).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
 }
 
 export function isDeepSeekAsrProvider(
@@ -16,6 +44,35 @@ export function isDeepSeekAsrProvider(
     provider?.type === "deepseek-asr" ||
     provider?.presetId === DEEPSEEK_ASR_PRESET_ID ||
     provider?.id === DEEPSEEK_ASR_PRESET_ID
+  );
+}
+
+export function isBailianAsrProvider(
+  provider: { type?: unknown; presetId?: unknown; baseUrl?: unknown } | null | undefined
+): boolean {
+  return (
+    provider?.type === "dashscope-paraformer" ||
+    provider?.presetId === BAILIAN_ASR_PRESET_ID ||
+    readProviderHostname(provider?.baseUrl) === "dashscope.aliyuncs.com"
+  );
+}
+
+export function isGroqAsrProvider(
+  provider: { type?: unknown; presetId?: unknown; baseUrl?: unknown } | null | undefined
+): boolean {
+  return (
+    provider?.presetId === GROQ_ASR_PRESET_ID ||
+    readProviderHostname(provider?.baseUrl) === "api.groq.com"
+  );
+}
+
+export function isTencentAsrProvider(
+  provider: { type?: unknown; presetId?: unknown; baseUrl?: unknown } | null | undefined
+): boolean {
+  return (
+    provider?.type === "tencent-asr" ||
+    provider?.presetId === TENCENT_ASR_PRESET_ID ||
+    readProviderHostname(provider?.baseUrl) === "asr.tencentcloudapi.com"
   );
 }
 
@@ -32,13 +89,58 @@ export interface AsrProvider {
   language?: string;
 }
 
+export function resolveAsrConcurrency(
+  provider: Pick<AsrProvider, "type" | "presetId" | "baseUrl">
+): number {
+  if (isBailianAsrProvider(provider)) return 3;
+  if (isTencentAsrProvider(provider)) return 2;
+  if (isGroqAsrProvider(provider)) return 2;
+  return ASR_CONCURRENCY;
+}
+
 export type NormalizedAsrProviderFields = Omit<AsrProvider, "id" | "apiKey" | "language">;
+
+function defaultAsrPresetIdForType(type: AsrProviderType): string {
+  switch (type) {
+    case "deepseek-asr":
+      return DEEPSEEK_ASR_PRESET_ID;
+    case "dashscope-paraformer":
+      return BAILIAN_ASR_PRESET_ID;
+    case "tencent-asr":
+      return TENCENT_ASR_PRESET_ID;
+    case "openai-transcriptions":
+      return "custom";
+    default: {
+      const _exhaustive: never = type;
+      return _exhaustive;
+    }
+  }
+}
+
+function defaultAsrNameForType(type: AsrProviderType): string {
+  switch (type) {
+    case "deepseek-asr":
+      return "DeepSeek";
+    case "dashscope-paraformer":
+      return "阿里云百炼";
+    case "tencent-asr":
+      return "腾讯云 ASR";
+    case "openai-transcriptions":
+      return "自定义";
+    default: {
+      const _exhaustive: never = type;
+      return _exhaustive;
+    }
+  }
+}
 
 export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProviderFields | null {
   if (!item || typeof item !== "object") return null;
   const type = "type" in item ? String(item.type || "").trim() : "";
   if (!isAsrProviderType(type)) return null;
   const isDeepSeek = type === "deepseek-asr";
+  const defaultPresetId = defaultAsrPresetIdForType(type);
+  const defaultName = defaultAsrNameForType(type);
   const rawPresetId = "presetId" in item ? item.presetId : undefined;
   const rawName = "name" in item ? item.name : undefined;
   const rawBaseUrl = "baseUrl" in item ? item.baseUrl : undefined;
@@ -46,8 +148,8 @@ export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProvider
   const rawSupportsTimestamps = "supportsTimestamps" in item ? item.supportsTimestamps : undefined;
   const rawEnabled = "enabled" in item ? item.enabled : undefined;
   return {
-    presetId: String(rawPresetId || (isDeepSeek ? DEEPSEEK_ASR_PRESET_ID : "custom")).trim(),
-    name: String(rawName || (isDeepSeek ? "DeepSeek" : "自定义")).trim() || (isDeepSeek ? "DeepSeek" : "自定义"),
+    presetId: String(rawPresetId || defaultPresetId).trim() || defaultPresetId,
+    name: String(rawName || defaultName).trim() || defaultName,
     type,
     baseUrl: isDeepSeek ? DEEPSEEK_ASR_BASE_URL : normalizeBaseUrl(rawBaseUrl),
     model: isDeepSeek ? "" : String(rawModel || "").trim(),

@@ -20,13 +20,35 @@ const FIREFOX_GECKO_SETTINGS = Object.freeze({
 function toOfficialHttpsHostPattern(rawUrl) {
   const trimmed = typeof rawUrl === "string" ? rawUrl.trim() : "";
   if (!trimmed) return null;
+  const wildcardMatch = /^https:\/\/\*\.([^/\s?#]+)(?:\/.*)?$/i.exec(trimmed);
+  if (wildcardMatch) {
+    const rawHost = wildcardMatch[1];
+    if (!rawHost || rawHost.includes("*") || rawHost.includes("@")) return null;
+    let parsedWildcard;
+    try {
+      parsedWildcard = new URL(`https://wildcard.${rawHost}`);
+    } catch {
+      return null;
+    }
+    if (!parsedWildcard.hostname.startsWith("wildcard.")) return null;
+    const suffix = parsedWildcard.hostname.slice("wildcard.".length);
+    const labels = suffix.split(".");
+    if (
+      labels.length < 2 ||
+      labels.some((label) => !label || !/^[a-z0-9-]+$/i.test(label) || label.startsWith("-") || label.endsWith("-")) ||
+      /^\d+$/.test(labels[labels.length - 1])
+    ) {
+      return null;
+    }
+    return `https://*.${suffix}/*`;
+  }
   let parsed;
   try {
     parsed = new URL(trimmed);
   } catch {
     return null;
   }
-  if (parsed.protocol !== "https:" || !parsed.hostname) return null;
+  if (parsed.protocol !== "https:" || !parsed.hostname || parsed.hostname.includes("*")) return null;
   if (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") return null;
   return `${parsed.protocol}//${parsed.hostname}/*`;
 }
@@ -45,8 +67,14 @@ function extractOfficialHttpsHostPermissions(presets, asrPresets) {
 
   for (const preset of asrPresets ?? []) {
     if (!preset || preset.id === "custom") continue;
-    const pattern = toOfficialHttpsHostPattern(preset.baseUrl);
-    if (pattern) collected.add(pattern);
+    const candidates = [
+      preset.baseUrl,
+      ...(Array.isArray(preset.extraPermissionOrigins) ? preset.extraPermissionOrigins : []),
+    ];
+    for (const url of candidates) {
+      const pattern = toOfficialHttpsHostPattern(url);
+      if (pattern) collected.add(pattern);
+    }
   }
 
   return [...collected];
