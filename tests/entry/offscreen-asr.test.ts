@@ -1215,6 +1215,95 @@ describe("YouTube 推流解码模式（sourceMode=stream）与手动触发（tri
     expect(fatalSignal?.aborted).toBe(true);
   });
 
+  it("并发双片：分片 A 触发致命错并中止 signal 后，在途分片 B 的 AbortError 不得覆盖原始 failedKind", async () => {
+    await loadOffscreen();
+    ctx.swapHost({
+      replies: {
+        "get-asr-runtime-config": { ...RUNTIME_CONFIG_RESPONSE, asrAutoFallback: false },
+        "check-provider-origin": { granted: true },
+        "offscreen-request-close": { ok: true }
+      }
+    });
+
+    const monoLong = () => {
+      const data = new Float32Array(16_000 * 80);
+      for (let i = 0; i < data.length; i += 1) data[i] = Math.sin(i / 50) * 0.4;
+      return data;
+    };
+    class FakeAudioContext {
+      async decodeAudioData() {
+        return { duration: 80, getChannelData: monoLong };
+      }
+      close() {}
+    }
+    class FakeOfflineAudioContext {
+      destination = {};
+      createBufferSource() {
+        return { buffer: null, connect() {}, start() {} };
+      }
+      async startRendering() {
+        return { getChannelData: monoLong };
+      }
+    }
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("OfflineAudioContext", FakeOfflineAudioContext);
+
+    let callIndex = 0;
+    let resolveChunk1Gate: (() => void) | null = null;
+    const chunk1Gate = new Promise<void>((resolve) => {
+      resolveChunk1Gate = resolve;
+    });
+    let chunk2Aborted = false;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        callIndex += 1;
+        if (callIndex === 1) {
+          await chunk1Gate;
+          return new Response(JSON.stringify({ error: { message: "Insufficient Balance" } }), {
+            status: 402,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        resolveChunk1Gate?.();
+        return await new Promise<Response>((_resolve, reject) => {
+          const onAbort = () => {
+            chunk2Aborted = true;
+            reject(Object.assign(new Error("The operation was aborted."), { name: "AbortError" }));
+          };
+          if (init?.signal?.aborted) {
+            onAbort();
+            return;
+          }
+          init?.signal?.addEventListener("abort", onAbort, { once: true });
+        });
+      })
+    );
+
+    const { port, emitPortMessage } = connectAsrPort(ctx.getHost());
+    emitPortMessage({
+      action: "asr-decode",
+      task: { sourceMode: "stream", trigger: "manual" }
+    });
+    await vi.waitFor(() =>
+      expect(port.postMessage.mock.calls.some(([m]) => m?.type === "stream-ready")).toBe(true)
+    );
+    const { init, seg } = buildStreamFixtures();
+    emitPortMessage({ action: "asr-stream-init", dataBase64: bytesToBase64(init) });
+    emitPortMessage({ action: "asr-stream-chunk", seq: 1, dataBase64: bytesToBase64(seg) });
+    emitPortMessage({ action: "asr-stream-end" });
+
+    await vi.waitFor(() =>
+      expect(port.postMessage.mock.calls.some(([m]) => m?.type === "done")).toBe(true)
+    );
+    expect(callIndex).toBeGreaterThanOrEqual(2);
+    expect(chunk2Aborted).toBe(true);
+    const doneMsg = port.postMessage.mock.calls.find(([m]) => m?.type === "done")![0];
+    expect(doneMsg.failedKind).toBe("asr-quota");
+    expect(doneMsg.failedStatus).toBe(402);
+  });
+
   it("agent-bridge-offscreen-asr 透传 PGC/PUGV 参数并在试看受限时返回结构化 reason", async () => {
     const messageListeners: Array<
       (

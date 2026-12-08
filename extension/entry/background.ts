@@ -798,6 +798,12 @@ if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "fi
   attachLiveRoomPermissionListeners(() => {
     void agentBridge.sync();
   });
+} else {
+  const onPermissionsChanged = () => {
+    void agentBridge.sync();
+  };
+  chrome.permissions?.onAdded?.addListener?.(onPermissionsChanged);
+  chrome.permissions?.onRemoved?.addListener?.(onPermissionsChanged);
 }
 chrome.runtime.onStartup.addListener(() => {
   void ytTempTab.reapZombieTabs();

@@ -430,7 +430,7 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
               onProgress
             });
           } catch (error) {
-            if (!aborted && !isRetryableNetworkError(error)) {
+            if (!aborted && !abortState.fatal && !isRetryableNetworkError(error)) {
               abortState.fatal = true;
               abortState.failure = summarizeFailure(error, provider);
               abortController.abort();
