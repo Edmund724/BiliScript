@@ -1,5 +1,6 @@
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
+import { encodeTencentCredentials } from "../asr/tencent-credentials.js";
 import { DEEPSEEK_ASR_BASE_URL } from "../core/presets.js";
 import { listLiveModels, testLiveConnection } from "../live/live-provider-probe.js";
 import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
@@ -7,6 +8,7 @@ import { readErrorMessage } from "../shared/error-helpers.js";
 import { isDeepSeekAsrPreset } from "./ai-credential-link.js";
 import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
 import type { ModelPickerFetchResult } from "./model-picker.js";
+import { isTencentAsrPreset, normalizeTencentFreeEngine } from "./provider-editor-projection.js";
 import type { ProviderEditorKind, ProviderEditorSession } from "./provider-editor-session.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
 
@@ -35,9 +37,10 @@ export const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbe
   asr: {
     preflightOrigin: true,
     fetchModels: listAsrModels,
-    probePlatform: ({ id, name, type, baseUrl, model, apiKey }) =>
+    probePlatform: ({ id, presetId, name, type, baseUrl, model, apiKey }) =>
       testAsrConnection({
         id,
+        presetId,
         name,
         type: type || "openai-transcriptions",
         baseUrl,
@@ -165,8 +168,13 @@ export async function testSessionPlatform(session: ProviderEditorSession): Promi
   if (!family.editor.supportsPlatformTest || !probeIo) return;
   const preset = family.resolvePreset(session.presets, session.draft.presetId);
   const isDeepSeekAsr = session.kind === "asr" && isDeepSeekAsrPreset(preset);
+  const isTencentAsr = session.kind === "asr" && isTencentAsrPreset(preset);
   const baseUrl = isDeepSeekAsr ? DEEPSEEK_ASR_BASE_URL : session.draft.baseUrl.trim();
-  const model = isDeepSeekAsr ? "" : session.draft.model.trim();
+  const model = isDeepSeekAsr
+    ? ""
+    : isTencentAsr
+      ? normalizeTencentFreeEngine(session.draft.model)
+      : session.draft.model.trim();
   if (!baseUrl) {
     session.showStatus("请填写 API 地址", true);
     return;
@@ -175,10 +183,30 @@ export async function testSessionPlatform(session: ProviderEditorSession): Promi
     session.showStatus("请填写模型名", true);
     return;
   }
-  const apiKey = session.draft.apiKey.trim();
+  const secretId = String(session.draft.secretId || "").trim();
+  const secretKey = String(session.draft.secretKey || "").trim();
+  const apiKey = isTencentAsr
+    ? encodeTencentCredentials({ secretId, secretKey })
+    : session.draft.apiKey.trim();
   const reconfirm = session.resolveKeyReconfirm();
   const requiresKey = family.editor.isKeyRequired(preset);
-  if (!apiKey && reconfirm.required) {
+  if (isTencentAsr) {
+    if ((!secretId || !secretKey) && reconfirm.required) {
+      session.showReconfirmStatus();
+      return;
+    }
+    if (requiresKey && !reconfirm.effectiveHasSavedKey && (!secretId || !secretKey)) {
+      session.showStatus(
+        !secretId && !secretKey
+          ? "请填写腾讯云 SecretId 和 SecretKey"
+          : !secretId
+            ? "请填写腾讯云 SecretId"
+            : "请填写腾讯云 SecretKey",
+        true
+      );
+      return;
+    }
+  } else if (!apiKey && reconfirm.required) {
     session.showReconfirmStatus();
     return;
   }

@@ -27,7 +27,9 @@ import {
 } from "./provider-editor-model-rows.js";
 import {
   DRAFT_INPUT_FIELDS,
+  isTencentAsrPreset,
   normalizeProtocolValue,
+  normalizeTencentFreeEngine,
   presetBaseUrlForProtocol,
   presetProtocol,
   projectionBlocks
@@ -77,6 +79,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
   const item = session.options.item || null;
   const blocks = projectionBlocks(session.draft, session.projectionContext());
   const isAi = session.kind === "ai";
+  const isAsr = session.kind === "asr";
   const isSearch = session.kind === "search";
   const title = editorTitle(session.kind, Boolean(item?.id));
   const linkedCredential = session.currentLinkedCredential();
@@ -96,6 +99,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
           ${blocks.name}
           ${blocks.baseUrl}
           ${blocks.apiKey}
+          ${isAsr ? `\n          ${blocks.tencentSecretId}\n          ${blocks.tencentSecretKey}` : ""}
           ${isAi
             ? `
         ${linkedCredentialHtml(linkedCredential)}
@@ -122,6 +126,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
         </div>`
               : `
         ${blocks.model}
+        ${isAsr ? `\n        ${blocks.tencentEngine}` : ""}
         ${blocks.voice}
         ${blocks.liveGeminiNativeSearch}
         ${linkedCredentialHtml(linkedCredential)}
@@ -287,7 +292,10 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
             current.baseUrl = next.baseUrl || "";
           }
           if (family.editor.modelSource === "input") {
-            current.model = next.model || "";
+            current.model =
+              session.kind === "asr" && isTencentAsrPreset(next)
+                ? normalizeTencentFreeEngine(next.model || "")
+                : next.model || "";
           }
           const currentName = current.name.trim();
           if (!currentName || (previous && currentName === previous.name)) {
@@ -295,6 +303,8 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           }
           if (next.requiresKey === false) {
             current.apiKey = "";
+            current.secretId = "";
+            current.secretKey = "";
           }
         }
       },
@@ -363,19 +373,44 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     });
   }
 
+  const tencentEngineSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-tencent-engine");
+  if (tencentEngineSelect) {
+    initCustomSelect(tencentEngineSelect, "custom-select-wrapper provider-editor-tencent-engine-wrapper");
+    tencentEngineSelect.addEventListener("change", () => {
+      session.applyDraft(
+        (draft) => {
+          draft.model = normalizeTencentFreeEngine(tencentEngineSelect.value);
+        },
+        {
+          revalidate: "model",
+          clearStatusWhenIdle: true
+        }
+      );
+    });
+  }
+
   for (const field of DRAFT_INPUT_FIELDS) {
     const input = dialog.querySelector<HTMLInputElement>(field.selector);
+    const isCredentialInput = field.key === "apiKey" || field.key === "secretId" || field.key === "secretKey";
+    const revalidateField =
+      field.key === "secretId"
+        ? "tencentSecretId"
+        : field.key === "secretKey"
+          ? "tencentSecretKey"
+          : field.key !== "name"
+            ? field.key
+            : null;
     input?.addEventListener("input", () => {
       session.applyDraft(
         (draft) => {
           draft[field.key] = input.value;
         },
         {
-          project: field.key === "baseUrl" || field.key === "apiKey",
+          project: field.key === "baseUrl" || isCredentialInput,
           linkedCredential: field.key === "baseUrl",
           catalogMeta: field.key === "baseUrl",
-          revalidate: field.key !== "name" ? field.key : null,
-          reconfirm: field.key === "baseUrl" || field.key === "apiKey",
+          revalidate: revalidateField,
+          reconfirm: field.key === "baseUrl" || isCredentialInput,
           resetModelTests: session.kind === "ai" && (field.key === "baseUrl" || field.key === "apiKey")
         }
       );
@@ -489,7 +524,12 @@ function mountSession(
   }
   const dialog = session.getDialog();
   if (dialog && session.options.initialFocusField === "apiKey") {
-    dialog.querySelector<HTMLElement>(".provider-editor-apikey")?.focus({ preventScroll: true });
+    const activePreset = family.resolvePreset(session.presets, session.draft.presetId);
+    const focusSelector =
+      session.kind === "asr" && isTencentAsrPreset(activePreset)
+        ? ".provider-editor-tencent-secret-id"
+        : ".provider-editor-apikey";
+    dialog.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
   } else if (dialog && session.options.initialFocusField === "models") {
     dialog
       .querySelector<HTMLElement>(

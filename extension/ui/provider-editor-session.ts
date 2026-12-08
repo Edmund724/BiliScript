@@ -1,6 +1,7 @@
 import { escapeHtml } from "../shared/string-utils.js";
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
+import { encodeTencentCredentials } from "../asr/tencent-credentials.js";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
 import { listLiveVoices } from "../live/live-provider-probe.js";
 import type { LiveVoice } from "../live/live-provider-store.js";
@@ -11,8 +12,10 @@ import {
   applyFieldProjection,
   focusEditorField,
   isMossLivePreset,
+  isTencentAsrPreset,
   issueForEditorField,
   normalizeProtocolValue,
+  normalizeTencentFreeEngine,
   presetBaseUrlForProtocol,
   presetProtocol,
   renderEditorFieldIssues,
@@ -40,6 +43,8 @@ export interface EditorDraft {
   name: string;
   baseUrl: string;
   apiKey: string;
+  secretId?: string;
+  secretKey?: string;
   protocol: AiProtocol | "";
   models: string[];
   model: string;
@@ -142,7 +147,10 @@ const BUSY_CONTROL_SELECTOR = [
   ".provider-editor-name",
   ".provider-editor-baseurl",
   ".provider-editor-apikey",
+  ".provider-editor-tencent-secret-id",
+  ".provider-editor-tencent-secret-key",
   ".provider-editor-model",
+  ".provider-editor-tencent-engine",
   ".provider-editor-model-id",
   ".provider-editor-voice",
   ".provider-editor-gemini-search"
@@ -158,6 +166,8 @@ export function draftsEqual(a: EditorDraftView, b: EditorDraftView): boolean {
     a.name === b.name &&
     a.baseUrl === b.baseUrl &&
     a.apiKey === b.apiKey &&
+    String(a.secretId || "") === String(b.secretId || "") &&
+    String(a.secretKey || "") === String(b.secretKey || "") &&
     a.protocol === b.protocol &&
     a.model === b.model &&
     a.models.length === b.models.length &&
@@ -189,14 +199,18 @@ export function buildInitialDraft(options: ProviderEditorOpenOptions): EditorDra
   const protocol = normalizeProtocolValue(item ? item.protocol : presetProtocol(preset));
   const presetName = preset?.name || "";
   const rawName = String(item?.name || "");
+  const isTencentAsr = options.kind === "asr" && isTencentAsrPreset(preset);
+  const rawModel = isAi ? "" : String(item?.model ?? preset?.model ?? "");
   return {
     presetId,
     name: isAi ? (rawName && rawName !== presetName ? rawName : "") : rawName || presetName,
     baseUrl: String(item?.baseUrl ?? (isAi ? presetBaseUrlForProtocol(preset, protocol) : preset?.baseUrl) ?? ""),
     apiKey: "",
+    secretId: "",
+    secretKey: "",
     protocol: isAi ? protocol : "",
     models: isAi && Array.isArray(item?.models) ? item.models.map(String) : [],
-    model: isAi ? "" : String(item?.model ?? preset?.model ?? ""),
+    model: isTencentAsr ? normalizeTencentFreeEngine(rawModel) : rawModel,
     liveGeminiNativeSearch: options.kind === "live" ? item?.liveGeminiNativeSearch === true : false,
     voiceId: options.kind === "live" ? String(item?.voiceId || "") : ""
   };
@@ -427,11 +441,15 @@ export class ProviderEditorSession {
     const family = PROVIDER_FAMILY_ROWS[this.kind];
     const preset = family.resolvePreset(this.presets, this.draft.presetId);
     const keyRequired = family.editor.isKeyRequired(preset);
+    const isTencentAsr = this.kind === "asr" && isTencentAsrPreset(preset);
+    const hasFreshCredential = isTencentAsr
+      ? Boolean(String(this.draft.secretId || "").trim() && String(this.draft.secretKey || "").trim())
+      : Boolean(this.draft.apiKey.trim());
     let changed = false;
     if (
       this.hasSavedKey &&
       this.editingId &&
-      !this.draft.apiKey.trim() &&
+      !hasFreshCredential &&
       !usesAiCredentialReference(this.kind, this.draft.presetId)
     ) {
       const presetChanged = Boolean(this.openPresetId && this.draft.presetId !== this.openPresetId);
@@ -622,15 +640,25 @@ export class ProviderEditorSession {
     const family = PROVIDER_FAMILY_ROWS[this.kind];
     const preset = family.resolvePreset(this.presets, this.draft.presetId);
     const reconfirm = this.resolveKeyReconfirm();
+    const isTencentAsr = this.kind === "asr" && isTencentAsrPreset(preset);
+    const apiKey = isTencentAsr
+      ? encodeTencentCredentials({
+          secretId: String(this.draft.secretId || "").trim(),
+          secretKey: String(this.draft.secretKey || "").trim()
+        })
+      : this.draft.apiKey.trim();
+    const model = isTencentAsr
+      ? normalizeTencentFreeEngine(this.draft.model)
+      : this.draft.model.trim();
     return family.editor.serializeUpsert({
       id: this.editingId,
       preset,
       name: this.draft.name.trim() || preset?.name || "自定义",
       baseUrl: this.draft.baseUrl.trim().replace(/\/+$/, ""),
-      apiKey: this.draft.apiKey.trim(),
+      apiKey,
       hasSavedKey: reconfirm.effectiveHasSavedKey,
       models: normalizeDraftModels(this.draft.models),
-      model: this.draft.model.trim(),
+      model,
       liveGeminiNativeSearch: this.draft.liveGeminiNativeSearch === true,
       voiceId: String(this.draft.voiceId || "").trim(),
       protocol: normalizeProtocolValue(this.draft.protocol)

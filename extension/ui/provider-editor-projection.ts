@@ -2,6 +2,8 @@ import { escapeHtml } from "../shared/string-utils.js";
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import {
   DEEPSEEK_ASR_BASE_URL,
+  TENCENT_ASR_FREE_ENGINES,
+  TENCENT_ASR_PRESET_ID,
   presetBaseUrlForProtocol
 } from "../core/presets.js";
 import { resolvePresetCredentialMeta } from "./preset-credentials.js";
@@ -36,6 +38,29 @@ export function isMossLivePreset(preset: { id?: string; type?: string } | null |
   return preset?.type === "moss-live" || preset?.id === "moss-live";
 }
 
+export function isTencentAsrPreset(preset: ProviderRowPreset | null | undefined): boolean {
+  if (!preset) return false;
+  if (preset.type === "tencent-asr" || preset.id === TENCENT_ASR_PRESET_ID) {
+    return true;
+  }
+  return "credentialMode" in preset && preset.credentialMode === "tencent-secret-pair";
+}
+
+export function normalizeTencentFreeEngine(model: string | null | undefined): string {
+  const trimmed = String(model || "").trim();
+  return TENCENT_ASR_FREE_ENGINES.some((engine) => engine === trimmed)
+    ? trimmed
+    : TENCENT_ASR_FREE_ENGINES[0];
+}
+
+const TENCENT_ENGINE_LABELS: Record<(typeof TENCENT_ASR_FREE_ENGINES)[number], string> = {
+  "16k_zh": "16k_zh（中英粤普通话 · 默认）",
+  "16k_zh-PY": "16k_zh-PY（中英混合）",
+  "16k_en": "16k_en（英语）"
+};
+
+const TENCENT_SAVED_KEY_PLACEHOLDER = "已保存（留空保持不变）";
+
 export interface ProjectionContext {
   kind: ProviderEditorKind;
   presets: readonly ProviderRowPreset[];
@@ -62,14 +87,17 @@ export type ProjectionFieldKey =
   | "name"
   | "baseUrl"
   | "apiKey"
+  | "tencentSecretId"
+  | "tencentSecretKey"
   | "model"
+  | "tencentEngine"
   | "voice"
   | "protocolNotes"
   | "presetNote"
   | "catalogEmpty"
   | "liveGeminiNativeSearch";
 
-export type DraftInputKey = "name" | "baseUrl" | "apiKey" | "model";
+export type DraftInputKey = "name" | "baseUrl" | "apiKey" | "secretId" | "secretKey" | "model";
 
 interface ProjectionScope {
   ctx: ProjectionContext;
@@ -111,6 +139,14 @@ function fieldBlock(
 
 function inputValue(projection: FieldProjection): string {
   return escapeHtml(projection.value ?? "");
+}
+
+function tencentEngineOptionsHtml(selected: string): string {
+  const current = normalizeTencentFreeEngine(selected);
+  return TENCENT_ASR_FREE_ENGINES.map(
+    (engine) =>
+      `<option value="${escapeHtml(engine)}" ${engine === current ? "selected" : ""}>${escapeHtml(TENCENT_ENGINE_LABELS[engine])}</option>`
+  ).join("");
 }
 
 function voiceOptionsHtml(scope: ProjectionScope, selected: string): string {
@@ -229,6 +265,9 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       if (usesAiCredentialReference(scope.ctx.kind, scope.preset?.id)) {
         return { hidden: true, required: false, linkHidden: true };
       }
+      if (scope.ctx.kind === "asr" && isTencentAsrPreset(scope.preset)) {
+        return { hidden: true, required: false, linkHidden: true };
+      }
       const keyRequired = scope.family.isKeyRequired(scope.preset);
       const placeholder =
         scope.ctx.reconfirmKey && keyRequired
@@ -270,12 +309,101 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
     }
   },
 
+  tencentSecretId: {
+    input: { draftKey: "secretId", selector: ".provider-editor-tencent-secret-id" },
+    project: (scope, draft) => {
+      if (scope.ctx.kind !== "asr" || !isTencentAsrPreset(scope.preset)) {
+        return { hidden: true, required: false, linkHidden: true };
+      }
+      const keyRequired = scope.family.isKeyRequired(scope.preset);
+      const placeholder =
+        scope.ctx.reconfirmKey && keyRequired
+          ? KEY_RECONFIRM_MESSAGE
+          : scope.ctx.hasSavedKey
+            ? TENCENT_SAVED_KEY_PLACEHOLDER
+            : "填写腾讯云 SecretId";
+      const credentialLink = resolveApiKeyCredentialLink(scope);
+      return {
+        hidden: false,
+        value: String(draft.secretId || ""),
+        placeholder,
+        required: keyRequired && !scope.ctx.hasSavedKey,
+        linkHidden: !credentialLink,
+        ...(credentialLink ? { linkHref: credentialLink.href, linkLabel: credentialLink.label } : {})
+      };
+    },
+    html: (projection) =>
+      `<div class="provider-editor-field provider-editor-field-tencent-secret-id"${projection.hidden ? " hidden" : ""}>
+          <div class="provider-editor-label-row">
+            <label class="provider-editor-label" for="provider-editor-tencent-secret-id">SecretId</label>
+            <a class="provider-editor-helper-link provider-editor-tencent-key-link" href="${escapeHtml(projection.linkHref ?? "")}" target="_blank" rel="noopener noreferrer"${projection.linkHidden !== false ? " hidden" : ""}>${escapeHtml(projection.linkLabel ?? "")}</a>
+          </div>
+          <input class="provider-editor-tencent-secret-id" id="provider-editor-tencent-secret-id" type="text" placeholder="${escapeHtml(projection.placeholder ?? "")}" value="${inputValue(projection)}" autocomplete="off" ${projection.required ? "required" : ""} />
+          <p class="provider-editor-field-error" id="provider-editor-error-tencent-secret-id" hidden></p>
+        </div>`,
+    apply: (dialog, projection) => {
+      const input = dialog.querySelector<HTMLInputElement>(".provider-editor-tencent-secret-id");
+      if (!input) return;
+      const field = input.closest<HTMLElement>(".provider-editor-field");
+      if (field) field.hidden = projection.hidden === true;
+      const link = dialog.querySelector<HTMLAnchorElement>(".provider-editor-tencent-key-link");
+      if (link) {
+        link.hidden = projection.linkHidden !== false;
+        if (projection.linkHref) link.setAttribute("href", projection.linkHref);
+        if (projection.linkLabel) link.textContent = projection.linkLabel;
+      }
+      input.placeholder = projection.placeholder ?? "";
+      input.required = projection.required === true;
+      if (projection.value !== undefined && input.value !== projection.value) input.value = projection.value;
+    }
+  },
+
+  tencentSecretKey: {
+    input: { draftKey: "secretKey", selector: ".provider-editor-tencent-secret-key" },
+    project: (scope, draft) => {
+      if (scope.ctx.kind !== "asr" || !isTencentAsrPreset(scope.preset)) {
+        return { hidden: true, required: false };
+      }
+      const keyRequired = scope.family.isKeyRequired(scope.preset);
+      const placeholder =
+        scope.ctx.reconfirmKey && keyRequired
+          ? KEY_RECONFIRM_MESSAGE
+          : scope.ctx.hasSavedKey
+            ? TENCENT_SAVED_KEY_PLACEHOLDER
+            : "填写腾讯云 SecretKey";
+      return {
+        hidden: false,
+        value: String(draft.secretKey || ""),
+        placeholder,
+        required: keyRequired && !scope.ctx.hasSavedKey
+      };
+    },
+    html: (projection) =>
+      `<div class="provider-editor-field provider-editor-field-tencent-secret-key"${projection.hidden ? " hidden" : ""}>
+          <label class="provider-editor-label" for="provider-editor-tencent-secret-key">SecretKey</label>
+          <input class="provider-editor-tencent-secret-key" id="provider-editor-tencent-secret-key" type="password" placeholder="${escapeHtml(projection.placeholder ?? "")}" value="${inputValue(projection)}" autocomplete="off" ${projection.required ? "required" : ""} />
+          <p class="provider-editor-field-error" id="provider-editor-error-tencent-secret-key" hidden></p>
+        </div>`,
+    apply: (dialog, projection) => {
+      const input = dialog.querySelector<HTMLInputElement>(".provider-editor-tencent-secret-key");
+      if (!input) return;
+      const field = input.closest<HTMLElement>(".provider-editor-field");
+      if (field) field.hidden = projection.hidden === true;
+      input.placeholder = projection.placeholder ?? "";
+      input.required = projection.required === true;
+      if (projection.value !== undefined && input.value !== projection.value) input.value = projection.value;
+    }
+  },
+
   model: {
     input: { draftKey: "model", selector: ".provider-editor-model" },
     project: (scope, draft) => {
       if (scope.family.modelSource !== "input") return {};
       if (scope.ctx.kind === "asr" && isDeepSeekAsrPreset(scope.preset)) {
         return { value: "", hidden: true, required: false };
+      }
+      if (scope.ctx.kind === "asr" && isTencentAsrPreset(scope.preset)) {
+        return { value: normalizeTencentFreeEngine(draft.model), hidden: true, required: false };
       }
       return { value: draft.model, hidden: false, required: true };
     },
@@ -297,6 +425,28 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       if (field) field.hidden = projection.hidden === true;
       input.value = projection.value ?? "";
       input.required = projection.required === true;
+    }
+  },
+
+  tencentEngine: {
+    project: (scope, draft) => {
+      if (scope.ctx.kind !== "asr" || !isTencentAsrPreset(scope.preset)) {
+        return { hidden: true };
+      }
+      return { hidden: false, value: normalizeTencentFreeEngine(draft.model) };
+    },
+    html: (projection) =>
+      `<div class="provider-editor-field provider-editor-field-tencent-engine"${projection.hidden ? " hidden" : ""}>
+          <label class="provider-editor-label" for="provider-editor-tencent-engine">识别引擎（免费通用）</label>
+          <select class="provider-editor-tencent-engine" id="provider-editor-tencent-engine">${tencentEngineOptionsHtml(projection.value ?? TENCENT_ASR_FREE_ENGINES[0])}</select>
+        </div>`,
+    apply: (dialog, projection) => {
+      const field = dialog.querySelector<HTMLElement>(".provider-editor-field-tencent-engine");
+      if (field) field.hidden = projection.hidden === true;
+      const select = dialog.querySelector<HTMLSelectElement>(".provider-editor-tencent-engine");
+      if (select && projection.value !== undefined) {
+        setCustomSelectValue(select, normalizeTencentFreeEngine(projection.value));
+      }
     }
   },
 
@@ -434,7 +584,13 @@ export const DRAFT_INPUT_FIELDS: readonly { key: DraftInputKey; selector: string
   Object.values(FIELDS) as FieldSpec[]
 ).flatMap((spec) => (spec.input ? [{ key: spec.input.draftKey, selector: spec.input.selector }] : []));
 
-export type EditorFieldKey = "baseUrl" | "apiKey" | "model" | "models";
+export type EditorFieldKey =
+  | "baseUrl"
+  | "apiKey"
+  | "tencentSecretId"
+  | "tencentSecretKey"
+  | "model"
+  | "models";
 
 export interface EditorFieldIssue {
   field: EditorFieldKey;
@@ -444,11 +600,26 @@ export interface EditorFieldIssue {
 const VALIDATION_FIELD_DOM: Record<EditorFieldKey, { control: string; error: string }> = {
   baseUrl: { control: ".provider-editor-baseurl", error: "provider-editor-error-baseurl" },
   apiKey: { control: ".provider-editor-apikey", error: "provider-editor-error-apikey" },
+  tencentSecretId: {
+    control: ".provider-editor-tencent-secret-id",
+    error: "provider-editor-error-tencent-secret-id"
+  },
+  tencentSecretKey: {
+    control: ".provider-editor-tencent-secret-key",
+    error: "provider-editor-error-tencent-secret-key"
+  },
   model: { control: ".provider-editor-model", error: "provider-editor-error-model" },
   models: { control: '[data-provider-editor-action="add-model"]', error: "provider-editor-error-models" }
 };
 
-export const VALIDATION_FIELD_ORDER: readonly EditorFieldKey[] = ["baseUrl", "apiKey", "model", "models"];
+export const VALIDATION_FIELD_ORDER: readonly EditorFieldKey[] = [
+  "baseUrl",
+  "apiKey",
+  "tencentSecretId",
+  "tencentSecretKey",
+  "model",
+  "models"
+];
 const HTTP_URL_RE = /^https?:\/\/.+/i;
 
 export interface EditorValidationOptions {
@@ -500,6 +671,28 @@ export function issueForEditorField({
       }
       const name = draft.name.trim() || preset?.name || "自定义";
       return { field, message: `平台「${name}」需要填写 API Key` };
+    }
+    return null;
+  }
+  if (field === "tencentSecretId") {
+    const projection = projectEditorFields(draft, ctx).tencentSecretId;
+    if (projection.hidden) return null;
+    if (projection.required && !String(draft.secretId || "").trim()) {
+      if (options.reconfirmRequired) {
+        return { field, message: KEY_RECONFIRM_MESSAGE };
+      }
+      return { field, message: "请填写腾讯云 SecretId" };
+    }
+    return null;
+  }
+  if (field === "tencentSecretKey") {
+    const projection = projectEditorFields(draft, ctx).tencentSecretKey;
+    if (projection.hidden) return null;
+    if (projection.required && !String(draft.secretKey || "").trim()) {
+      if (options.reconfirmRequired) {
+        return { field, message: KEY_RECONFIRM_MESSAGE };
+      }
+      return { field, message: "请填写腾讯云 SecretKey" };
     }
     return null;
   }
