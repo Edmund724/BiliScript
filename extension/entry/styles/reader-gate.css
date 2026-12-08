@@ -1994,7 +1994,7 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="bilibili"]:no
 
     & .left-entry {
       margin-right: 0 !important;
-      font-size: 13px !important;
+      font-size: calc(var(--biliscript-font-size-base, 14px) - 1px) !important;
     }
 
     & .left-entry.is-zh .left-entry__item {

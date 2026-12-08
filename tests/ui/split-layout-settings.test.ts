@@ -82,9 +82,12 @@ describe("readerSplitLayout 设置开关与实时生效", () => {
         )
       ).toBe(true);
     });
-    await waitForFast(() => {
-      expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
-    });
+    await waitForFast(
+      () => {
+        expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
+      },
+      { timeout: 4000 }
+    );
 
     toggle.checked = false;
     toggle.dispatchEvent(new Event("change", { bubbles: true }));

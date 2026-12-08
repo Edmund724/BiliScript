@@ -200,7 +200,7 @@ describe("provider-editor：新增保存链（拍板 Q2/Q4）", () => {
     ).toBe(true);
     expect(sent).toContainEqual({
       type: "save-settings",
-      settings: { activeAsrProviderId: "asr_new1" }
+      settings: { activeAsrProviderId: "asr_new1", asrSiliconFlowPaidConfirmed: false }
     });
   });
 
@@ -1708,7 +1708,7 @@ describe("ASR 平台选用状态自动维护", () => {
     expect(radios[1].checked).toBe(false);
     expect(sent).toContainEqual({
       type: "save-settings",
-      settings: { activeAsrProviderId: "asr_1" }
+      settings: { activeAsrProviderId: "asr_1", asrSiliconFlowPaidConfirmed: false }
     });
   });
 
@@ -1732,7 +1732,7 @@ describe("ASR 平台选用状态自动维护", () => {
     expect(remainingRadio.checked).toBe(true);
     expect(sent).toContainEqual({
       type: "save-settings",
-      settings: { activeAsrProviderId: "asr_2" }
+      settings: { activeAsrProviderId: "asr_2", asrSiliconFlowPaidConfirmed: false }
     });
   });
 });

@@ -1,6 +1,7 @@
 import { getAiCredentialStatusText, queryAiCredentialKey } from "../core/ai-credential-reference.js";
+import { normalizeAsrLanguage } from "../core/presets.js";
+import { withTimeout } from "../shared/error-helpers.js";
 import { normalizeAsrProviderFields } from "./asr-provider-normalize.js";
-import { getMergedSettings } from "../core/settings-store.js";
 import { asrProviderStore } from "./asr-provider-store.js";
 import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
 import { mergeTencentCredentials } from "./tencent-credentials.js";
@@ -67,8 +68,12 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
 
   let language = "";
   try {
-    const settings = await getMergedSettings();
-    language = typeof settings?.asrLanguage === "string" ? settings.asrLanguage : "";
+    const syncSettings = await withTimeout(
+      chrome.storage.sync.get({ asrLanguage: "auto" }),
+      5000,
+      new Error("storage timeout")
+    ).catch((): Record<string, unknown> => ({}));
+    language = normalizeAsrLanguage(syncSettings?.asrLanguage);
   } catch {
   }
 

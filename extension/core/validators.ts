@@ -37,6 +37,11 @@ import {
   type LiveInterpretTargetLang
 } from "../subtitle/interpret-subtitle-values.js";
 import type { ShortcutBindings } from "../shared/shortcuts.js";
+export {
+  normalizeReaderPalette,
+  normalizeReaderTheme,
+  type ReaderThemeMode
+} from "../shared/host-theme.js";
 
 export function normalizeShortcuts(value: unknown): Partial<ShortcutBindings> {
   const out: Record<string, string> = {};
@@ -77,19 +82,6 @@ export function clampedIntField({ min, max, fallback }: ClampedIntFieldOptions):
     }
     return Math.min(max, Math.max(min, Math.round(parsed)));
   };
-}
-
-export type ReaderThemeMode = "bilibili" | "system" | "light" | "dark";
-
-export function normalizeReaderTheme(value: unknown): ReaderThemeMode {
-  if (value === "dark" || value === "light" || value === "system" || value === "bilibili") {
-    return value;
-  }
-  return "bilibili";
-}
-
-export function normalizeReaderPalette(value: unknown): string {
-  return value === "editorial" ? value : "flyme";
 }
 
 const BOOL_FALSE = booleanField(false);

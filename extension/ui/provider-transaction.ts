@@ -1,6 +1,6 @@
 import { permissionRevokeErrorMessage, revokeOrphanOriginViaBackground } from "../core/host-permissions.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
-import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
+import { resolveProviderPermissionOrigins } from "./provider-permission-origins.js";
 import type { ProviderEditorKind } from "./provider-editor.js";
 import type { ProviderRowItem } from "./provider-row.js";
 
@@ -90,7 +90,7 @@ export function createProviderTransactions(deps: ProviderTransactionsDeps): Prov
       const rawUrl = String(upsert.baseUrl);
       const model = typeof upsert.model === "string" ? upsert.model : undefined;
       const permission = await deps.requestOrigins(
-        PROVIDER_FAMILY_ROWS[kind].editor.resolvePermissionOrigins(rawUrl, model)
+        resolveProviderPermissionOrigins(kind, rawUrl, model)
       );
       if (!permission.ok) {
         return {

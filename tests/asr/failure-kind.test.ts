@@ -270,6 +270,8 @@ describe("判定次序 0d：无有效状态码时的关键词表", () => {
       "request timeout",
       "connect timed out",
       "connect ECONNREFUSED 127.0.0.1:8000",
+      "read ECONNRESET",
+      "ERR_CONNECTION_CLOSED",
       "getaddrinfo ENOTFOUND api.example.com",
       "无法连接到平台",
       "连接被拒绝",
@@ -315,6 +317,8 @@ describe("判定次序 0d：无有效状态码时的关键词表", () => {
       "rate_limit_exceeded",
       "Rate limit reached for requests",
       "Too Many Requests",
+      "Rate limit reached: tokens per minute exceeded",
+      "Audio seconds per hour limit reached",
       "请求被限流",
       "请求频率过高"
     ]) {

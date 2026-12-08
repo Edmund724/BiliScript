@@ -290,7 +290,17 @@ async function checkAsrProviderPermissions(provider: AsrProvider): Promise<HostP
 export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandlerDeps) {
   return async function handleAsrProbeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
     const task = parseAsrProbeTask(rawTask);
+    const abortController = new AbortController();
+    let disconnected = false;
+    const onDisconnect = () => {
+      consumeRuntimeLastError();
+      disconnected = true;
+      abortController.abort();
+      onTaskTerminal(port);
+    };
+    port.onDisconnect.addListener(onDisconnect);
     const reply = (payload: AsrProbeOutcome): void => {
+      if (disconnected) return;
       safePostMessage(port, { type: ASR_MSG_PROBE_RESULT, ...payload });
       onTaskTerminal(port);
     };
@@ -325,14 +335,20 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
         language: String(task.language || "auto")
       };
       const probePermission = await checkAsrProviderPermissions(provider);
+      if (disconnected) return;
       if (!probePermission.granted) {
         const failure = resolveAsrPermissionFailure(probePermission, provider);
         reply({ ok: false, error: failure.message, kind: failure.kind });
         return;
       }
-      await adapter({ wavBlob: buildSilentProbeWavBlob(), provider });
+      await adapter({
+        wavBlob: buildSilentProbeWavBlob(),
+        provider,
+        signal: abortController.signal
+      });
       reply({ ok: true });
     } catch (error) {
+      if (disconnected) return;
       const errObj = isRecord(error) ? error : null;
       const status = errObj ? Number(errObj.status) : NaN;
       reply({
@@ -341,6 +357,11 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
         ...(errObj && isAsrFailureKind(errObj.kind) ? { kind: errObj.kind } : {}),
         ...(Number.isFinite(status) ? { status } : {})
       });
+    } finally {
+      try {
+        port.onDisconnect.removeListener(onDisconnect);
+      } catch {
+      }
     }
   };
 }

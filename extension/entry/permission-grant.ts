@@ -10,9 +10,10 @@ import {
   type OptionalApiPermission,
   type PermissionGrantParams
 } from "../core/host-permissions.js";
-import { normalizeReaderPalette, normalizeReaderTheme } from "../core/validators.js";
 import { isHtmlButton } from "../shared/cross-doc.js";
 import {
+  normalizeReaderPalette,
+  normalizeReaderTheme,
   resolveEffectiveTheme,
   resolveReaderThemeMode,
   writeThemeSnapshot

@@ -56,6 +56,7 @@ function connectAsrPort(host: MinimalChromeHost) {
   const listener = host.onConnectListeners.at(-1)!;
   expect(listener, "offscreen.js 应已在模块加载时注册 onConnect 监听").toBeTruthy();
   const listeners = new Set<(message: unknown) => void>();
+  const disconnectListeners = new Set<() => void>();
   const port = {
     name: "asr-decode",
     postMessage: vi.fn(),
@@ -63,8 +64,15 @@ function connectAsrPort(host: MinimalChromeHost) {
       addListener: (fn: (message: unknown) => void) => listeners.add(fn),
       removeListener: (fn: (message: unknown) => void) => listeners.delete(fn)
     },
-    onDisconnect: { addListener: vi.fn(), removeListener: vi.fn() },
-    disconnect: vi.fn()
+    onDisconnect: {
+      addListener: vi.fn((fn: () => void) => disconnectListeners.add(fn)),
+      removeListener: vi.fn((fn: () => void) => disconnectListeners.delete(fn))
+    },
+    disconnect: vi.fn(() => {
+      for (const fn of [...disconnectListeners]) {
+        fn();
+      }
+    })
   };
   listener(port as unknown as chrome.runtime.Port);
   const emitPortMessage = (msg: unknown) => {
@@ -487,6 +495,7 @@ function createProbeContext() {
   }
 
   return {
+    host,
     fetchMock,
     requests,
     messages,
@@ -642,6 +651,31 @@ describe("探针走真链路：本地校验与端口簿记", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("探针端口断开时立即中止传入适配器的 signal，且不再回发 probe-result", async () => {
+    await loadOffscreen();
+    let capturedSignal: AbortSignal | undefined;
+    probe.fetchMock.mockImplementationOnce(async (_url: unknown, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return await new Promise<never>((_resolve, reject) => {
+        capturedSignal?.addEventListener("abort", () => {
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+        });
+      });
+    });
+
+    const { port, taskListener } = connectAsrPort(probe.host);
+    taskListener({ action: "asr-probe", task: PROBE_TASK });
+
+    await vi.waitFor(() => expect(capturedSignal).toBeDefined());
+    expect(capturedSignal?.aborted).toBe(false);
+
+    port.disconnect();
+    expect(capturedSignal?.aborted).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(port.postMessage).not.toHaveBeenCalled();
   });
 });
 

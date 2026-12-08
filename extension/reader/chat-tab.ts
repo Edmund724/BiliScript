@@ -99,7 +99,7 @@ import {
 } from "../live/live-companion-session.js";
 import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
-import { encodeBase64Bytes } from "../live/moss-live-protocol.js";
+import { bytesToBase64 } from "../shared/bytes.js";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { VideoFrameCaptureRequest } from "../ai/types.js";
 import { seekReadingTarget } from "./sync.js";
@@ -747,7 +747,7 @@ const chatDomain = createChatTabDomain({
         ...(detail !== undefined ? { detail } : {})
       });
       return {
-        image: { mime: "image/jpeg", data: encodeBase64Bytes(frame.jpegBytes) },
+        image: { mime: "image/jpeg", data: bytesToBase64(frame.jpegBytes) },
         currentTime: frame.currentTime,
         detail: frame.detail,
         sourceResolution: frame.sourceResolution,
@@ -773,7 +773,7 @@ const chatDomain = createChatTabDomain({
       signal !== undefined ? { signal } : {}
     );
     return frames.map((frame) => ({
-      image: { mime: "image/jpeg", data: encodeBase64Bytes(frame.jpegBytes) },
+      image: { mime: "image/jpeg", data: bytesToBase64(frame.jpegBytes) },
       currentTime: frame.currentTime,
       ...(frame.targetTime !== undefined ? { targetTime: frame.targetTime } : {}),
       ...(frame.anchorTime !== undefined ? { anchorTime: frame.anchorTime } : {}),

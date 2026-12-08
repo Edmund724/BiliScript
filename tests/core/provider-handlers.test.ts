@@ -196,7 +196,9 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler）", () => {
       activeAsrProviderId: "p1",
       activeKey: "sk-local",
       asrLanguage: "auto",
-      asrAutoFallback: true
+      asrAutoFallback: true,
+      asrSiliconFlowPreBillingDismissed: false,
+      asrSiliconFlowPaidConfirmed: false
     });
     expect(deps.loadProviders).toHaveBeenCalledTimes(1);
     expect(deps.getAsrProviderKey).toHaveBeenCalledTimes(1);
@@ -222,7 +224,9 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler）", () => {
       activeAsrProviderId: "",
       activeKey: "",
       asrLanguage: "zh",
-      asrAutoFallback: false
+      asrAutoFallback: false,
+      asrSiliconFlowPreBillingDismissed: false,
+      asrSiliconFlowPaidConfirmed: false
     });
     expect(deps.getAsrProviderKey).not.toHaveBeenCalled();
   });
@@ -285,7 +289,9 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler）", () => {
       activeAsrProviderId: "asr_ds",
       activeKey: "sk-ds-official",
       asrLanguage: "auto",
-      asrAutoFallback: true
+      asrAutoFallback: true,
+      asrSiliconFlowPreBillingDismissed: false,
+      asrSiliconFlowPaidConfirmed: false
     });
     expect(deps.getAsrProviderKey).not.toHaveBeenCalled();
   });

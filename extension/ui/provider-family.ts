@@ -7,12 +7,11 @@ import {
 import { SMART_SEARCH_ACTIVE_ID } from "../core/search-mode.js";
 import { validateAiProviders } from "../core/validators.js";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
-import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
+import { resolveProviderPermissionOrigins } from "./provider-permission-origins.js";
 import {
   SILICONFLOW_PAID_BADGE_LABEL,
   isSiliconFlowAsrProvider
 } from "../asr/siliconflow-billing-guard.js";
-import { resolveMossLivePermissionOrigins } from "../live/moss-live-protocol.js";
 import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
 import type { ProviderEditorKind } from "./provider-editor.js";
 import {
@@ -57,10 +56,6 @@ function presetKeyRequired(preset: ProviderRowPreset | null): boolean {
   return preset?.requiresKey !== false;
 }
 
-function defaultPermissionOrigins(baseUrl: string): string[] {
-  return [baseUrl];
-}
-
 interface FamilyRowDeclaration {
   rowClass: string;
   editClass: string;
@@ -96,7 +91,7 @@ const AI_FAMILY: FamilyRowDeclaration = {
     modelSource: "catalog",
     usesProtocol: true,
     supportsPlatformTest: false,
-    resolvePermissionOrigins: defaultPermissionOrigins,
+    resolvePermissionOrigins: (baseUrl) => resolveProviderPermissionOrigins("ai", baseUrl),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, models, protocol }) => {
       const upsert: ProviderRowItem = {
         id,
@@ -151,7 +146,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     modelSource: "input",
     usesProtocol: false,
     supportsPlatformTest: true,
-    resolvePermissionOrigins: (baseUrl) => resolveAsrPermissionOrigins({ baseUrl }),
+    resolvePermissionOrigins: (baseUrl) => resolveProviderPermissionOrigins("asr", baseUrl),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model }) => {
       const isDeepSeek = isDeepSeekAsrPreset(preset);
       return {
@@ -218,7 +213,7 @@ const SEARCH_FAMILY: FamilyRowDeclaration = {
     modelSource: "none",
     usesProtocol: false,
     supportsPlatformTest: true,
-    resolvePermissionOrigins: defaultPermissionOrigins,
+    resolvePermissionOrigins: (baseUrl) => resolveProviderPermissionOrigins("search", baseUrl),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey }) => ({
       upsert: {
         id,
@@ -260,7 +255,7 @@ const LIVE_FAMILY: FamilyRowDeclaration = {
     modelSource: "input",
     usesProtocol: false,
     supportsPlatformTest: true,
-    resolvePermissionOrigins: resolveMossLivePermissionOrigins,
+    resolvePermissionOrigins: (baseUrl, model) => resolveProviderPermissionOrigins("live", baseUrl, model),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model, liveGeminiNativeSearch, voiceId }) => {
       const gemini = isGeminiLivePreset(preset);
       const trimmedVoiceId = String(voiceId || "").trim();

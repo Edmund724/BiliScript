@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installMinimalChromeHost, type MinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import type { createAsrDecodeHandler } from "../../extension/entry/offscreen-asr.js";
-import type { captureAgentBridgeFrames } from "../../extension/agent-bridge/frame.js";
+import type { captureAgentBridgeFrames } from "../../extension/agent-bridge/offscreen-frame.js";
 import { DEFAULT_ASR_IDLE_GRACE_MS } from "../../extension/entry/offscreen-lifecycle.js";
 
 const { createAsrDecodeHandlerMock, captureAgentBridgeFramesMock } = vi.hoisted(() => ({
@@ -14,7 +14,7 @@ vi.mock("../../extension/entry/offscreen-asr.js", () => ({
   createAsrDecodeHandler: createAsrDecodeHandlerMock
 }));
 
-vi.mock("../../extension/agent-bridge/frame.js", () => ({
+vi.mock("../../extension/agent-bridge/offscreen-frame.js", () => ({
   captureAgentBridgeFrames: captureAgentBridgeFramesMock
 }));
 
