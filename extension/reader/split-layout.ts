@@ -1,5 +1,6 @@
 import { isPlayerFullscreen } from "../bilibili/fullscreen.js";
 import { isSupportedBilibiliPage } from "../bilibili/video-id-shared.js";
+import { CUSTOM_PANEL_WIDTH_STORAGE_MIN } from "../core/validators.js";
 import { detectSiteFromUrl } from "../shared/site.js";
 import {
   isYoutubeSplitFullscreen,
@@ -7,7 +8,7 @@ import {
 } from "../youtube/split-layout.js";
 
 export const SPLIT_PANEL_DEFAULT_WIDTH = 420;
-export const SPLIT_PANEL_MIN_WIDTH = 300;
+export const SPLIT_PANEL_MIN_WIDTH = CUSTOM_PANEL_WIDTH_STORAGE_MIN;
 export const SPLIT_PANEL_MAX_WIDTH = 900;
 export const SPLIT_PAGE_MIN_WIDTH = 860;
 export const SPLIT_VIEWPORT_MIN_WIDTH = SPLIT_PAGE_MIN_WIDTH + SPLIT_PANEL_MIN_WIDTH;
@@ -156,10 +157,10 @@ export function syncSplitPageWidthPreview(
   doc: Document | undefined = defaultDocument()
 ): void {
   const root = doc?.documentElement;
-  if (!root || root.getAttribute(SPLIT_ROOT_ATTR) !== "1") {
+  if (!root || root.getAttribute(SPLIT_ROOT_ATTR) !== "1" || !Number.isFinite(width)) {
     return;
   }
-  const rounded = Math.max(SPLIT_PANEL_MIN_WIDTH, Math.round(width));
+  const rounded = Math.max(0, Math.round(width));
   root.style.setProperty(SPLIT_WIDTH_VAR, `${rounded}px`);
   const pageWidthCss = resolveSplitPageWidthCss(root, rounded);
   if (pageWidthCss) {

@@ -381,13 +381,14 @@ export const normalizeChatParagraphSpacing = clampedIntField({
   fallback: DEFAULT_SETTINGS.chatParagraphSpacing
 });
 
+export const CUSTOM_PANEL_WIDTH_STORAGE_MIN = 300;
 export const CUSTOM_PANEL_WIDTH_MIN = 400;
 export const CUSTOM_PANEL_WIDTH_MAX = 960;
 
 export const normalizeCustomPanelWidthEnabled = BOOL_FALSE;
 
 export const normalizeCustomPanelWidth = clampedIntField({
-  min: CUSTOM_PANEL_WIDTH_MIN,
+  min: CUSTOM_PANEL_WIDTH_STORAGE_MIN,
   max: CUSTOM_PANEL_WIDTH_MAX,
   fallback: DEFAULT_SETTINGS.customPanelWidth
 });

@@ -30,10 +30,21 @@ const PANEL_DRAG_DAMPED_MAX_SHIFT_PX = 28;
 const PANEL_DRAG_DAMPED_MIN_OPACITY = 0.72;
 const PANEL_DRAG_ARMED_RATIO = 0.65;
 
+export interface PanelResizePreviewState {
+  width: number;
+  shiftPx: number;
+  collapsed: boolean;
+}
+
+export type PanelResizeSessionEndKind = "commit" | "close" | "cancel";
+
 export interface PanelResizeBindingDeps {
+  getMinWidth?: () => number;
   getMaxWidth: () => number;
   getSnapWidth?: () => number | null;
   applyLayout: () => void;
+  onPreview?: (preview: PanelResizePreviewState) => void;
+  onSessionEnd?: (kind: PanelResizeSessionEndKind, moved: boolean) => void;
   onDragClose?: () => void;
 }
 
@@ -53,6 +64,7 @@ interface ActiveResizeSession {
   readingView: HTMLElement;
   startX: number;
   startWidth: number;
+  minWidth: number;
   snapWidth: number | null;
   prevEnabled: boolean;
   prevWidth: number;
@@ -156,9 +168,17 @@ export function bindPanelResizeHandle(
     }
   };
 
-  const clampWidth = (raw: number): number => {
-    const maxWidth = Math.max(CUSTOM_PANEL_WIDTH_MIN, deps.getMaxWidth());
-    return Math.max(CUSTOM_PANEL_WIDTH_MIN, Math.min(maxWidth, Math.round(raw)));
+  const resolveMinWidth = (): number => {
+    const raw = deps.getMinWidth?.();
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+      return Math.max(PANEL_DRAG_CLOSE_THRESHOLD_PX + 1, Math.round(raw));
+    }
+    return CUSTOM_PANEL_WIDTH_MIN;
+  };
+
+  const clampWidth = (raw: number, minWidth: number): number => {
+    const maxWidth = Math.max(minWidth, deps.getMaxWidth());
+    return Math.max(minWidth, Math.min(maxWidth, Math.round(raw)));
   };
 
   const applyWidthSettings = (active: ActiveResizeSession, target: ResizeTarget): void => {
@@ -203,6 +223,11 @@ export function bindPanelResizeHandle(
       active.dampedContentOpacity = 1;
       active.closeArmed = true;
       active.moved = true;
+      deps.onPreview?.({
+        width: active.currentWidth,
+        shiftPx: 0,
+        collapsed: true
+      });
       return;
     }
 
@@ -254,6 +279,11 @@ export function bindPanelResizeHandle(
     active.dampedContentOpacity = opacity;
     active.closeArmed = armed;
     active.moved = true;
+    deps.onPreview?.({
+      width: active.currentWidth,
+      shiftPx,
+      collapsed: false
+    });
   };
 
   const flushPendingPreview = (active: ActiveResizeSession): void => {
@@ -338,6 +368,7 @@ export function bindPanelResizeHandle(
         });
       };
       pendingCloseRestore = restorePrevSettings;
+      deps.onSessionEnd?.("close", active.moved);
       const elapsedMs = active.collapsedAt > 0 ? Date.now() - active.collapsedAt : PANEL_DRAG_CLOSE_DURATION_MS;
       const remainingMs = prefersActiveReducedMotion(active.readingView)
         ? 0
@@ -365,6 +396,7 @@ export function bindPanelResizeHandle(
     }
 
     if (!active.moved) {
+      deps.onSessionEnd?.(commit ? "commit" : "cancel", false);
       return;
     }
 
@@ -384,6 +416,7 @@ export function bindPanelResizeHandle(
       }).catch((error) => {
         logWarn("[BILISCRIPT] failed to save resized panel width", error);
       });
+      deps.onSessionEnd?.("commit", true);
       return;
     }
 
@@ -391,6 +424,7 @@ export function bindPanelResizeHandle(
       customPanelWidthEnabled: active.prevEnabled,
       customPanelWidth: active.prevWidth
     });
+    deps.onSessionEnd?.("cancel", true);
     deps.applyLayout();
   };
 
@@ -415,6 +449,7 @@ export function bindPanelResizeHandle(
     clearPostDragReopenTimer(readingView);
 
     const startWidth = resolveStartWidth(readingView);
+    const minWidth = resolveMinWidth();
     const snapWidth = deps.getSnapWidth?.() ?? null;
     const prevEnabled = state.settings?.customPanelWidthEnabled === true;
     const prevWidth = Number.isFinite(state.settings?.customPanelWidth)
@@ -427,6 +462,7 @@ export function bindPanelResizeHandle(
       readingView,
       startX: event.clientX,
       startWidth,
+      minWidth,
       snapWidth,
       prevEnabled,
       prevWidth,
@@ -456,17 +492,18 @@ export function bindPanelResizeHandle(
 
   const computeTarget = (active: ActiveResizeSession, rawWidth: number): ResizeTarget => {
     const isCollapsed = active.pendingTarget ? active.pendingTarget.collapsed : active.collapsedPreview;
+    const minWidth = active.minWidth;
 
     const snapWidth = active.snapWidth;
     if (isCollapsed) {
       if (rawWidth >= PANEL_DRAG_REOPEN_THRESHOLD_PX) {
         const snapped =
-          rawWidth >= CUSTOM_PANEL_WIDTH_MIN &&
+          rawWidth >= minWidth &&
           snapWidth !== null &&
           Math.abs(rawWidth - snapWidth) <= PANEL_RESIZE_SNAP_THRESHOLD_PX;
         return {
           snapped,
-          width: snapped && snapWidth !== null ? snapWidth : clampWidth(rawWidth),
+          width: snapped && snapWidth !== null ? snapWidth : clampWidth(rawWidth, minWidth),
           collapsed: false,
           reopenTriggered: true,
           dampedShiftPx: 0,
@@ -476,7 +513,7 @@ export function bindPanelResizeHandle(
       }
       return {
         snapped: false,
-        width: CUSTOM_PANEL_WIDTH_MIN,
+        width: minWidth,
         collapsed: true,
         reopenTriggered: false,
         dampedShiftPx: 0,
@@ -488,7 +525,7 @@ export function bindPanelResizeHandle(
     if (rawWidth <= PANEL_DRAG_CLOSE_THRESHOLD_PX) {
       return {
         snapped: false,
-        width: CUSTOM_PANEL_WIDTH_MIN,
+        width: minWidth,
         collapsed: true,
         reopenTriggered: false,
         dampedShiftPx: 0,
@@ -497,14 +534,14 @@ export function bindPanelResizeHandle(
       };
     }
 
-    if (rawWidth < CUSTOM_PANEL_WIDTH_MIN) {
-      const span = Math.max(1, CUSTOM_PANEL_WIDTH_MIN - PANEL_DRAG_CLOSE_THRESHOLD_PX);
-      const ratio = Math.min(1, Math.max(0, (CUSTOM_PANEL_WIDTH_MIN - rawWidth) / span));
+    if (rawWidth < minWidth) {
+      const span = Math.max(1, minWidth - PANEL_DRAG_CLOSE_THRESHOLD_PX);
+      const ratio = Math.min(1, Math.max(0, (minWidth - rawWidth) / span));
       const dampedShiftPx = Math.round(Math.pow(ratio, 1.15) * PANEL_DRAG_DAMPED_MAX_SHIFT_PX);
       const dampedContentOpacity = Number((1 - ratio * (1 - PANEL_DRAG_DAMPED_MIN_OPACITY)).toFixed(3));
       return {
         snapped: false,
-        width: CUSTOM_PANEL_WIDTH_MIN,
+        width: minWidth,
         collapsed: false,
         reopenTriggered: false,
         dampedShiftPx,
@@ -518,7 +555,7 @@ export function bindPanelResizeHandle(
       Math.abs(rawWidth - snapWidth) <= PANEL_RESIZE_SNAP_THRESHOLD_PX;
     return {
       snapped,
-      width: snapped && snapWidth !== null ? snapWidth : clampWidth(rawWidth),
+      width: snapped && snapWidth !== null ? snapWidth : clampWidth(rawWidth, minWidth),
       collapsed: false,
       reopenTriggered: false,
       dampedShiftPx: 0,

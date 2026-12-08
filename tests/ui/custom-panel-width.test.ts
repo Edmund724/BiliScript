@@ -31,7 +31,9 @@ describe("自定义文摘面板宽度与自动展开配置", () => {
       expect(normalizeCustomPanelWidth(520)).toBe(520);
       expect(normalizeCustomPanelWidth(450)).toBe(450);
       expect(normalizeCustomPanelWidth("420")).toBe(420);
-      expect(normalizeCustomPanelWidth(200)).toBe(400);
+      expect(normalizeCustomPanelWidth(350)).toBe(350);
+      expect(normalizeCustomPanelWidth(300)).toBe(300);
+      expect(normalizeCustomPanelWidth(200)).toBe(300);
       expect(normalizeCustomPanelWidth(800)).toBe(800);
       expect(normalizeCustomPanelWidth(1200)).toBe(960);
       expect(normalizeCustomPanelWidth("invalid")).toBe(540);
@@ -146,6 +148,44 @@ describe("自定义文摘面板宽度与自动展开配置", () => {
       relayoutScriptHost();
       expect(view.style.getPropertyValue("--biliscript-script-width")).toBe("960px");
       expect(view.style.getPropertyValue("--biliscript-script-left")).toBe("960px");
+
+      closeScriptHost();
+      vi.restoreAllMocks();
+    });
+
+    it("贴栏模式读到 300-399 存储宽度时按 400 渲染且不改写已保存值", async () => {
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+        cb(0);
+        return 0;
+      });
+      window.innerWidth = 1920;
+      document.body.innerHTML = `
+        <div id="biliscript-reading-view"></div>
+        <div class="right-container-inner"></div>
+      `;
+      const view = document.getElementById("biliscript-reading-view")!;
+      const anchor = document.querySelector(".right-container-inner") as HTMLElement;
+      anchor.getBoundingClientRect = () => ({
+        x: 1420,
+        y: 80,
+        left: 1420,
+        top: 80,
+        right: 1770,
+        bottom: 2080,
+        width: 350,
+        height: 2000,
+        toJSON: () => ({})
+      } as DOMRect);
+
+      const { state: activeState } = await import("../../extension/core/state.js");
+      const { openScriptHost, closeScriptHost } = await import("../../extension/reader/script-host.js");
+      activeState.patchSettings({ customPanelWidthEnabled: true, customPanelWidth: 350 });
+      openScriptHost();
+
+      expect(view.style.getPropertyValue("--biliscript-script-width")).toBe("400px");
+      expect(view.style.getPropertyValue("--biliscript-script-left")).toBe("1520px");
+      expect(activeState.settings.customPanelWidth).toBe(350);
+      expect(activeState.settings.customPanelWidthEnabled).toBe(true);
 
       closeScriptHost();
       vi.restoreAllMocks();
