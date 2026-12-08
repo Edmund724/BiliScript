@@ -6,10 +6,14 @@ import {
 import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
 import {
   ASR_PROVIDER_PRESETS,
+  BAILIAN_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
+  GROQ_ASR_PRESET_ID,
   PRESETS,
   SILICONFLOW_ASR_PRESET_ID,
+  TENCENT_ASR_FREE_ENGINES,
+  TENCENT_ASR_PRESET_ID,
   normalizeBaseUrl,
   presetBaseUrlForProtocol,
   type AiProviderPreset,
@@ -29,9 +33,11 @@ import { hasHostPermissionViaBackground, requestProviderOriginsViaBackground } f
 import { PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { testAiProviderConnection } from "../ai/provider-test.js";
+import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
+import { encodeTencentCredentials } from "../asr/tencent-credentials.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -69,7 +75,7 @@ const ONBOARDING_MODEL_COMBOBOX_CLASSES: ModelComboboxClasses = {
 };
 
 const DEFAULT_AI_PRESET_ID = "modelscope";
-const DEFAULT_ASR_PRESET_ID = SILICONFLOW_ASR_PRESET_ID;
+const DEFAULT_ASR_PRESET_ID = BAILIAN_ASR_PRESET_ID;
 
 const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
   modelscope: [
@@ -94,6 +100,9 @@ const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
 };
 
 const SUGGESTED_ASR_MODELS: Readonly<Record<string, readonly string[]>> = {
+  [BAILIAN_ASR_PRESET_ID]: ["paraformer-v2"],
+  [GROQ_ASR_PRESET_ID]: ["whisper-large-v3-turbo", "whisper-large-v3"],
+  [TENCENT_ASR_PRESET_ID]: [...TENCENT_ASR_FREE_ENGINES],
   [SILICONFLOW_ASR_PRESET_ID]: [
     "XingChenAGI/XingChenASR-V3.2",
     "XingChenAGI/XingChenASR-Diarize-V3.0",
@@ -128,7 +137,7 @@ function detectKeyMismatchWarning(
   if (kind === "ai") {
     if (presetId === "modelscope" && /^sk-/i.test(key)) {
       return {
-        message: "检测到 sk- 开头（常见于 DeepSeek 或硅基流动），ModelScope 需填写 ms- 开头的 Key。",
+        message: "检测到 sk- 开头（常见于 DeepSeek 或阿里云百炼），ModelScope 需填写 ms- 开头的 Key。",
         switchPresetId: "deepseek",
         switchLabel: "切到 DeepSeek"
       };
@@ -155,7 +164,38 @@ function detectKeyMismatchWarning(
     return null;
   }
 
+  if (presetId === BAILIAN_ASR_PRESET_ID) {
+    if (/^gsk_/i.test(key)) {
+      return {
+        message: "检测到 gsk_ 开头（像是 Groq Key），是否要切换到 Groq？",
+        switchPresetId: GROQ_ASR_PRESET_ID,
+        switchLabel: "切到 Groq"
+      };
+    }
+    if (/^ms[-_]/i.test(key)) {
+      return {
+        message: "检测到 ms- 开头（像是 ModelScope Key），此处需填写阿里云百炼 API Key。"
+      };
+    }
+    if (/^AIza/.test(key)) {
+      return {
+        message: "检测到 AIza 开头（像是 Gemini Key），此处需填写阿里云百炼 API Key。"
+      };
+    }
+  }
+  if (presetId === GROQ_ASR_PRESET_ID) {
+    if (/^(?:sk-|ms[-_]|AIza)/i.test(key)) {
+      return {
+        message: "Groq API Key 通常以 gsk_ 开头，请确认是否选错平台。"
+      };
+    }
+  }
   if (presetId === SILICONFLOW_ASR_PRESET_ID) {
+    if (/^gsk_/i.test(key)) {
+      return {
+        message: "检测到 gsk_ 开头（像是 Groq Key），此处需填写硅基流动 API Key。"
+      };
+    }
     if (/^ms[-_]/i.test(key)) {
       return {
         message: "检测到 ms- 开头（像是 ModelScope Key），此处需填写硅基流动 API Key。"
@@ -345,9 +385,16 @@ function formatAiPresetOptionLabel(preset: AiProviderPreset): string {
 }
 
 function formatAsrPresetOptionLabel(preset: AsrProviderPreset): string {
-  if (preset.id === SILICONFLOW_ASR_PRESET_ID) return `${preset.name}（推荐，部分 ASR 模型免费）`;
-  if (preset.id === DEEPSEEK_ASR_PRESET_ID) return `${preset.name}（按秒计费，复用左侧 Key）`;
+  if (preset.id === BAILIAN_ASR_PRESET_ID) return "阿里云百炼（推荐 · 国内直连 · 每月 10h 免费）";
+  if (preset.id === GROQ_ASR_PRESET_ID) return "Groq（推荐 · 需国外网络 · 每日 8h 免费）";
+  if (preset.id === TENCENT_ASR_PRESET_ID) return "腾讯云 ASR（国内直连 · 每月 10h 免费）";
+  if (preset.id === SILICONFLOW_ASR_PRESET_ID) return "SiliconFlow 硅基流动（按量计费）";
+  if (preset.id === DEEPSEEK_ASR_PRESET_ID) return "DeepSeek（按秒计费，无时间戳，复用左侧 Key）";
   return preset.name;
+}
+
+function isTencentAsrPreset(preset: AsrProviderPreset | null | undefined): boolean {
+  return preset?.credentialMode === "tencent-secret-pair" || preset?.type === "tencent-asr";
 }
 
 function formatAsrKeyLabel(preset: AsrProviderPreset): string {
@@ -434,6 +481,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const asrBaseUrlHint = byId("asrBaseUrlHint");
   const asrBaseUrlError = byId("asrBaseUrlError");
   const asrApiKeyLabel = byId("asrApiKeyLabel");
+  const asrSecretIdGroup = byId("asrSecretIdGroup");
+  const asrSecretIdInput = byId("asrSecretIdInput", "input");
+  const asrSecretIdError = byId("asrSecretIdError");
   const asrApiKeyInput = byId("asrApiKeyInput", "input");
   const asrApiKeyWarning = byId("asrApiKeyWarning");
   const asrApiKeyError = byId("asrApiKeyError");
@@ -626,7 +676,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   function hasUnsavedDraft(): boolean {
     const aiKey = String(aiApiKeyInput?.value || "").trim();
     const asrKey = String(asrApiKeyInput?.value || "").trim();
-    return Boolean(aiKey || asrKey);
+    const asrSecretId = String(asrSecretIdInput?.value || "").trim();
+    return Boolean(aiKey || asrKey || asrSecretId);
   }
 
   function clearAiRecoveryUi(): void {
@@ -665,7 +716,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (retryBtn) retryBtn.hidden = false;
   }
 
-  async function syncPermissionHint(kind: "ai" | "asr", baseUrl: string): Promise<void> {
+  async function syncPermissionHint(
+    kind: "ai" | "asr",
+    baseUrl: string,
+    asrPreset?: AsrProviderPreset
+  ): Promise<void> {
     const hintEl = kind === "ai" ? aiPermissionHint : asrPermissionHint;
     if (!hintEl) return;
     const seq = kind === "ai" ? ++aiPermissionHintSeq : ++asrPermissionHintSeq;
@@ -676,7 +731,17 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       hintEl.textContent = "";
       return;
     }
-    const granted = await hasHostPermissionViaBackground(normalized).catch(() => true);
+    const origins =
+      kind === "asr"
+        ? resolveAsrPermissionOrigins({
+            baseUrl: normalized,
+            ...(asrPreset ? { presetId: asrPreset.id, type: asrPreset.type } : {})
+          })
+        : [normalized];
+    const checks = await Promise.all(
+      origins.map((origin) => hasHostPermissionViaBackground(origin).catch(() => true))
+    );
+    const granted = checks.every(Boolean);
     if (disposed) return;
     if ((kind === "ai" && seq !== aiPermissionHintSeq) || (kind === "asr" && seq !== asrPermissionHintSeq)) {
       return;
@@ -735,7 +800,29 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   function syncAsrKeyWarning(): void {
     const presetId = asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID;
     const warning = detectKeyMismatchWarning("asr", presetId, asrApiKeyInput?.value || "");
-    renderInlineWarning(doc, asrApiKeyWarning, warning?.message ?? null);
+    const switchPresetId = warning?.switchPresetId;
+    const switchLabel = warning?.switchLabel;
+    renderInlineWarning(
+      doc,
+      asrApiKeyWarning,
+      warning?.message ?? null,
+      switchPresetId && switchLabel
+        ? {
+            label: switchLabel,
+            onClick: () => {
+              const preservedKey = asrApiKeyInput?.value || "";
+              if (asrPresetSelect) {
+                setCustomSelectValue(asrPresetSelect, switchPresetId);
+                asrPresetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+                if (asrApiKeyInput) {
+                  asrApiKeyInput.value = preservedKey;
+                  syncAsrKeyWarning();
+                }
+              }
+            }
+          }
+        : undefined
+    );
   }
 
   function syncAiBaseUrlHint(): void {
@@ -950,7 +1037,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const apiKey = String(asrApiKeyInput?.value || "").trim();
     const hasCredential = preset.requiresKey === false || Boolean(apiKey) || canReuseSavedAsrKey();
 
-    if (!hasCredential || !isValidHttpUrl(baseUrl)) {
+    if (preset.type !== "openai-transcriptions" || !hasCredential || !isValidHttpUrl(baseUrl)) {
       asrModelCombobox.open();
       return;
     }
@@ -961,7 +1048,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       return;
     }
 
-    const permissionUrls = baseUrl ? [baseUrl] : [];
+    const permissionUrls = resolveAsrPermissionOrigins({
+      baseUrl,
+      presetId: preset.id,
+      type: preset.type
+    });
     const permissionPromise =
       permissionUrls.length > 0 ? requestProviderOriginsViaBackground(permissionUrls) : null;
 
@@ -978,7 +1069,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             showPermissionDenied("asr", permissionUrls, perm.error, () => openAsrModelDropdown());
             return;
           }
-          void syncPermissionHint("asr", baseUrl);
+          void syncPermissionHint("asr", baseUrl, preset);
           return runAsrLiveFetch();
         })
       : runAsrLiveFetch();
@@ -1103,6 +1194,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   ): void {
     const preset = resolveAsrPreset(presetId);
     const usesLinkedAiKey = usesAiCredentialReference("asr", preset.id);
+    const isTencent = isTencentAsrPreset(preset);
     if (options.updateFields) {
       if (asrBaseUrlInput) asrBaseUrlInput.value = preset.baseUrl;
       if (asrModelInput) asrModelInput.value = preset.model;
@@ -1112,6 +1204,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (!usesLinkedAiKey && options.updateAdvancedOpen !== false) {
         asrAdvancedDetails.open = preset.id === "custom" || preset.id === "local-whisper";
       }
+    }
+    if (asrSecretIdGroup) {
+      asrSecretIdGroup.hidden = usesLinkedAiKey || !isTencent;
+    }
+    if (asrSecretIdInput) {
+      asrSecretIdInput.placeholder = editingAsrHasSavedKey ? "已保存（留空沿用）" : "填写腾讯云 SecretId";
     }
     const apiKeyGroup = asrApiKeyInput?.closest<HTMLElement>(".field-group");
     if (apiKeyGroup) apiKeyGroup.hidden = usesLinkedAiKey;
@@ -1158,7 +1256,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     syncAsrAdvancedSummary();
     syncAsrKeyWarning();
     syncAsrBaseUrlHint();
-    void syncPermissionHint("asr", usesLinkedAiKey ? DEEPSEEK_ASR_BASE_URL : asrBaseUrlInput?.value || "");
+    void syncPermissionHint(
+      "asr",
+      usesLinkedAiKey ? DEEPSEEK_ASR_BASE_URL : asrBaseUrlInput?.value || "",
+      preset
+    );
   }
 
   function renderReadiness(settings: Settings, aiList: ProviderListEntry[], asrList: AsrProviderListEntry[]): void {
@@ -1399,6 +1501,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         event.preventDefault();
         if (aiApiKeyInput?.value.trim()) {
           aiApiKeyInput.focus();
+        } else if (asrSecretIdInput?.value.trim()) {
+          asrSecretIdInput.focus();
         } else if (asrApiKeyInput?.value.trim()) {
           asrApiKeyInput.focus();
         }
@@ -1790,8 +1894,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       syncAsrBaseUrlHint();
       void syncPermissionHint(
         "asr",
-        usesAiCredentialReference("asr", presetId) ? DEEPSEEK_ASR_BASE_URL : matched.baseUrl
+        usesAiCredentialReference("asr", presetId) ? DEEPSEEK_ASR_BASE_URL : matched.baseUrl,
+        resolveAsrPreset(presetId)
       );
+    }
+    if (asrSecretIdInput) {
+      asrSecretIdInput.value = "";
+      setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
     }
     if (asrApiKeyInput) {
       asrApiKeyInput.value = "";
@@ -1816,6 +1925,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     clearAsrRecoveryUi();
     setFieldIssue(asrModelInput, asrModelError, null);
     syncAsrAdvancedSummary();
+  }, { signal });
+
+  asrSecretIdInput?.addEventListener("input", () => {
+    fetchedAsrModelsKey = "";
+    clearAsrRecoveryUi();
+    setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
   }, { signal });
 
   asrApiKeyInput?.addEventListener("input", () => {
@@ -1876,7 +1991,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }
     const baseUrl = normalizeBaseUrl(asrBaseUrlInput?.value);
     const model = String(asrModelInput?.value || "").trim();
-    const apiKey = String(asrApiKeyInput?.value || "").trim();
+    const rawSecretId = String(asrSecretIdInput?.value || "").trim();
+    const rawApiKey = String(asrApiKeyInput?.value || "").trim();
+    const isTencent = isTencentAsrPreset(preset);
+    const apiKey = isTencent
+      ? encodeTencentCredentials({ secretId: rawSecretId, secretKey: rawApiKey })
+      : rawApiKey;
     let firstInvalid: HTMLInputElement | null = null;
 
     if (asrBaseUrlInput) {
@@ -1897,12 +2017,34 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         setFieldIssue(asrModelInput, asrModelError, null);
       }
     }
-    if (asrApiKeyInput) {
-      if (preset.requiresKey !== false && !apiKey && !editingAsrHasSavedKey) {
-        setFieldIssue(asrApiKeyInput, asrApiKeyError, `平台「${preset.name}」需要填写 API Key`);
-        firstInvalid ??= asrApiKeyInput;
-      } else {
-        setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
+    if (isTencent) {
+      if (asrSecretIdInput) {
+        if (!rawSecretId && !editingAsrHasSavedKey) {
+          setFieldIssue(asrSecretIdInput, asrSecretIdError, "请填写腾讯云 SecretId");
+          firstInvalid ??= asrSecretIdInput;
+        } else {
+          setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
+        }
+      }
+      if (asrApiKeyInput) {
+        if (!rawApiKey && !editingAsrHasSavedKey) {
+          setFieldIssue(asrApiKeyInput, asrApiKeyError, "请填写腾讯云 SecretKey");
+          firstInvalid ??= asrApiKeyInput;
+        } else {
+          setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
+        }
+      }
+    } else {
+      if (asrSecretIdInput) {
+        setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
+      }
+      if (asrApiKeyInput) {
+        if (preset.requiresKey !== false && !rawApiKey && !editingAsrHasSavedKey) {
+          setFieldIssue(asrApiKeyInput, asrApiKeyError, `平台「${preset.name}」需要填写 API Key`);
+          firstInvalid ??= asrApiKeyInput;
+        } else {
+          setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
+        }
       }
     }
     if (firstInvalid) {
@@ -1918,11 +2060,14 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     clearAsrRecoveryUi();
     let savedName = draft.preset.name;
     let savedModel = draft.model;
+    const asrPermissionOrigins = resolveAsrPermissionOrigins({
+      baseUrl: draft.baseUrl,
+      presetId: draft.preset.id,
+      type: draft.preset.type
+    });
     const permissionUrls = draft.needsLinkedAiSave?.baseUrl
-      ? [...new Set([draft.needsLinkedAiSave.baseUrl, draft.baseUrl].filter(Boolean))]
-      : draft.baseUrl
-        ? [draft.baseUrl]
-        : [];
+      ? [...new Set([draft.needsLinkedAiSave.baseUrl, ...asrPermissionOrigins].filter(Boolean))]
+      : asrPermissionOrigins;
 
     runGestureFormAction({
       kind: "asr",
@@ -1948,6 +2093,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         if (!skipVerify) {
           const probeRes = await testAsrConnection({
             id: editingAsrId || undefined,
+            presetId: draft.preset.id,
             type: draft.preset.type,
             baseUrl: draft.baseUrl,
             model: draft.model,
@@ -2010,6 +2156,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         editingAsrId = providerId;
         editingAsrHasSavedKey = Boolean(asrProviders.find((p) => p.id === providerId)?.hasSavedKey);
         const currentAsrMeta = resolvePresetCredentialMeta("asr", draft.preset.id);
+        if (asrSecretIdInput) {
+          asrSecretIdInput.value = "";
+          asrSecretIdInput.placeholder = editingAsrHasSavedKey ? "已保存（留空沿用）" : "填写腾讯云 SecretId";
+        }
         if (asrApiKeyInput) {
           asrApiKeyInput.value = "";
           asrApiKeyInput.placeholder = editingAsrHasSavedKey
@@ -2021,7 +2171,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         syncAsrKeyWarning();
         renderReadiness(currentSettings, aiProviders, asrProviders);
         syncAiDeepSeekAsrShortcut();
-        void syncPermissionHint("asr", draft.baseUrl);
+        void syncPermissionHint("asr", draft.baseUrl, draft.preset);
         const label = savedModel ? `${savedName}（${savedModel}）` : savedName;
         setStatusLine(
           asrStatus,

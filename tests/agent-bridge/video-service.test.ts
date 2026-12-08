@@ -587,6 +587,31 @@ describe("Agent Bridge 视频服务", () => {
     expect("apiKey" in diag).toBe(false);
 
     await expect(missingKeyService.transcribeVideo({ bvid })).rejects.toThrow("缺少 API Key");
+
+    const noProviderService = createAgentBridgeVideoService({
+      transport: vi.fn(async (url: string) => {
+        if (url.includes("x/web-interface/view")) return metaPayload();
+        if (url.includes("x/tag/archive/tags")) return { code: 0, data: [] };
+        throw new Error(`unexpected ${url}`);
+      }),
+      getAsrRuntime: vi.fn(async () => ({
+        enabled: true,
+        provider: null,
+        providerCount: 0,
+        hasApiKey: false,
+        language: "zh"
+      })),
+      transcribe: vi.fn()
+    });
+
+    const noProviderDiag = await noProviderService.getAsrDiagnostics();
+    expect(noProviderDiag.issue).toBe("no-provider");
+    expect(noProviderDiag.hint).toContain("阿里云百炼");
+    expect(noProviderDiag.hint).toContain("Groq");
+    expect(noProviderDiag.hint).toContain("腾讯云");
+    expect(noProviderDiag.hint).not.toContain("硅基流动");
+
+    await expect(noProviderService.transcribeVideo({ bvid })).rejects.toThrow("阿里云百炼");
   });
 
   it("支持番剧、课堂、av 号与带单集参数的 medialist 无头拉取字幕、热评与规范化回显", async () => {

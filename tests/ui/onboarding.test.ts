@@ -1,8 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PRESETS } from "../../extension/core/presets.js";
+import {
+  BAILIAN_API_KEY_URL,
+  BAILIAN_ASR_BASE_URL,
+  BAILIAN_ASR_PRESET_ID,
+  BAILIAN_EXTRA_PERMISSION_ORIGINS,
+  GROQ_API_KEY_URL,
+  GROQ_ASR_PRESET_ID,
+  PRESETS,
+  SILICONFLOW_ASR_PRESET_ID,
+  TENCENT_ASR_PRESET_ID
+} from "../../extension/core/presets.js";
 import { AI_PRESET_CREDENTIAL_META } from "../../extension/ui/preset-credentials.js";
+import { KEY_GUIDE_PROVIDERS, resolveKeyGuideId } from "../../extension/ui/onboarding-key-guide.js";
 import { ASR_MSG_PROBE_RESULT, ASR_PROBE_ACTION } from "../../extension/asr/protocol.js";
 import { mountOnboardingPage } from "../../extension/entry/onboarding.js";
 import { resetUiState, waitForFast } from "../helpers/reset-ui-state.js";
@@ -233,21 +244,38 @@ describe("onboarding.html 与引导页配置读写同步", () => {
       "https://api-inference.modelscope.cn/v1"
     );
     expect((document.getElementById("aiAdvancedDetails") as HTMLDetailsElement).open).toBe(false);
-    expect(asrPreset.value).toBe("siliconflow-sensevoice");
+    expect(asrPreset.value).toBe(BAILIAN_ASR_PRESET_ID);
+    expect((document.getElementById("asrBaseUrlInput") as HTMLInputElement).value).toBe(BAILIAN_ASR_BASE_URL);
+    expect((document.getElementById("asrModelInput") as HTMLInputElement).value).toBe("paraformer-v2");
     expect((document.getElementById("asrAdvancedDetails") as HTMLDetailsElement).hidden).toBe(false);
     expect(document.getElementById("aiFetchModelsBtn")).toBeNull();
     expect(document.getElementById("aiTestBtn")).toBeNull();
     expect(document.getElementById("asrTestBtn")).toBeNull();
+    expect(ONBOARDING_HTML).not.toContain("硅基流动");
+    expect(ONBOARDING_HTML).not.toContain("siliconflow");
 
     const modelscopeOptionText = Array.from(aiPreset.options).find((o) => o.value === "modelscope")?.textContent;
     expect(modelscopeOptionText).toContain("免费");
     expect(modelscopeOptionText).toContain("推荐");
 
+    const bailianOptionText = Array.from(asrPreset.options).find((o) => o.value === BAILIAN_ASR_PRESET_ID)?.textContent;
+    expect(bailianOptionText).toContain("推荐");
+    expect(bailianOptionText).toContain("国内直连");
+    expect(bailianOptionText).toContain("每月 10h 免费");
+
+    const groqOptionText = Array.from(asrPreset.options).find((o) => o.value === GROQ_ASR_PRESET_ID)?.textContent;
+    expect(groqOptionText).toContain("需国外网络");
+    expect(groqOptionText).toContain("每日 8h 免费");
+
+    const tencentOptionText = Array.from(asrPreset.options).find((o) => o.value === TENCENT_ASR_PRESET_ID)?.textContent;
+    expect(tencentOptionText).toContain("国内直连");
+    expect(tencentOptionText).toContain("每月 10h 免费");
+
     const siliconflowOptionText = Array.from(asrPreset.options).find(
-      (o) => o.value === "siliconflow-sensevoice"
+      (o) => o.value === SILICONFLOW_ASR_PRESET_ID
     )?.textContent;
-    expect(siliconflowOptionText).toContain("部分 ASR 模型免费");
-    expect(siliconflowOptionText).toContain("推荐");
+    expect(siliconflowOptionText).toContain("按量计费");
+    expect(siliconflowOptionText).not.toContain("免费");
 
     expect(document.getElementById("onboardingHeroTitle")?.textContent).toContain("YouTube");
     expect(document.getElementById("onboardingTryTitle")?.textContent).toContain("YouTube");
@@ -274,7 +302,19 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     const asrCredLink = document.getElementById("asrCredentialLink") as HTMLAnchorElement;
     const asrAdvanced = document.getElementById("asrAdvancedDetails") as HTMLDetailsElement;
 
-    asrPreset.value = "siliconflow-sensevoice";
+    expect(asrKeyLabel.textContent).toBe("阿里云百炼 API Key");
+    expect(asrCredLink.hidden).toBe(false);
+    expect(asrCredLink.getAttribute("href")).toBe(BAILIAN_API_KEY_URL);
+    expect(asrAdvanced.hidden).toBe(false);
+    expect(asrAdvanced.open).toBe(false);
+
+    asrPreset.value = GROQ_ASR_PRESET_ID;
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrKeyLabel.textContent).toBe("Groq API Key");
+    expect(asrCredLink.hidden).toBe(false);
+    expect(asrCredLink.getAttribute("href")).toBe(GROQ_API_KEY_URL);
+
+    asrPreset.value = SILICONFLOW_ASR_PRESET_ID;
     asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
     expect(asrKeyLabel.textContent).toBe("硅基流动 API Key");
     expect(asrCredLink.hidden).toBe(false);
@@ -707,9 +747,20 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     ctrl.dispose();
   });
 
-  it("DeepSeek / ModelScope / 硅基流动按所选平台显示申请教程入口并联动弹窗 Tab", async () => {
+  it("ModelScope / 阿里云百炼 / Groq / DeepSeek 按所选平台显示申请教程入口并彻底移除硅基流动教程 Tab", async () => {
     installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);
+
+    expect(KEY_GUIDE_PROVIDERS.map((provider) => provider.id)).toEqual([
+      "modelscope",
+      "bailian",
+      "groq",
+      "deepseek"
+    ]);
+    expect(resolveKeyGuideId(SILICONFLOW_ASR_PRESET_ID)).toBeNull();
+    expect(resolveKeyGuideId("siliconflow")).toBeNull();
+    expect(resolveKeyGuideId(BAILIAN_ASR_PRESET_ID)).toBe("bailian");
+    expect(resolveKeyGuideId(GROQ_ASR_PRESET_ID)).toBe("groq");
 
     const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
     const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
@@ -720,6 +771,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
 
     expect(aiGuideBtn.hidden).toBe(false);
     expect(asrGuideBtn.hidden).toBe(false);
+    expect(dialog.querySelector('.key-guide-tab[data-guide-provider="siliconflow"]')).toBeNull();
 
     aiPreset.value = "openrouter";
     aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
@@ -747,17 +799,88 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     closeBtn.click();
     expect(dialog.hasAttribute("open")).toBe(false);
 
-    asrPreset.value = "siliconflow-sensevoice";
-    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(asrGuideBtn.hidden).toBe(false);
-
     asrGuideBtn.click();
     expect(dialog.hasAttribute("open")).toBe(true);
     expect(
-      dialog.querySelector('.key-guide-tab[data-guide-provider="siliconflow"]')?.getAttribute("aria-selected")
+      dialog.querySelector('.key-guide-tab[data-guide-provider="bailian"]')?.getAttribute("aria-selected")
     ).toBe("true");
-
+    expect(dialog.querySelectorAll(".key-guide-img")).toHaveLength(0);
+    expect(dialog.querySelector<HTMLAnchorElement>(".key-guide-open-link")?.href).toBe(BAILIAN_API_KEY_URL);
+    expect(dialog.querySelector("#keyGuideBody")?.textContent).toContain("华北2（北京）");
+    expect(dialog.querySelector("#keyGuideBody")?.textContent).toContain("免费额度用完即停");
     closeBtn.click();
+
+    asrPreset.value = GROQ_ASR_PRESET_ID;
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrGuideBtn.hidden).toBe(false);
+    asrGuideBtn.click();
+    expect(
+      dialog.querySelector('.key-guide-tab[data-guide-provider="groq"]')?.getAttribute("aria-selected")
+    ).toBe("true");
+    expect(dialog.querySelectorAll(".key-guide-img")).toHaveLength(0);
+    expect(dialog.querySelector<HTMLAnchorElement>(".key-guide-open-link")?.href).toBe(GROQ_API_KEY_URL);
+    expect(dialog.querySelector("#keyGuideBody")?.textContent).toContain("国外网络");
+    expect(dialog.querySelector("#keyGuideBody")?.textContent).toContain("每日 8 小时");
+    closeBtn.click();
+
+    asrPreset.value = SILICONFLOW_ASR_PRESET_ID;
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrGuideBtn.hidden).toBe(true);
+
+    ctrl.dispose();
+  });
+
+  it("引导页保存百炼一次性申请 API 与临时 OSS 域名权限，选腾讯云时支持 SecretId + SecretKey 双凭据编码保存", async () => {
+    const store = installOnboardingRuntimeMock();
+    const ctrl = await mountOnboardingPage(document);
+
+    const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
+    const asrKey = document.getElementById("asrApiKeyInput") as HTMLInputElement;
+    const asrSecretIdGroup = document.getElementById("asrSecretIdGroup") as HTMLElement;
+    const asrSecretIdInput = document.getElementById("asrSecretIdInput") as HTMLInputElement;
+    const asrForm = document.getElementById("onboardingAsrForm") as HTMLFormElement;
+
+    expect(asrPreset.value).toBe(BAILIAN_ASR_PRESET_ID);
+    expect(asrSecretIdGroup.hidden).toBe(true);
+
+    asrKey.value = "sk-bailian-test-key";
+    asrForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+
+    await waitForFast(() => {
+      expect(store.getAsrProviders()).toHaveLength(1);
+    });
+    expect(store.requestFn).toHaveBeenCalled();
+    const firstOriginsCall = store.requestFn.mock.calls[0]?.[0]?.origins ?? [];
+    expect(firstOriginsCall).toContain("https://dashscope.aliyuncs.com/*");
+    for (const extraOrigin of BAILIAN_EXTRA_PERMISSION_ORIGINS) {
+      expect(firstOriginsCall).toContain(extraOrigin);
+    }
+    expect(store.asrProbeTasks[0]).toMatchObject({
+      presetId: BAILIAN_ASR_PRESET_ID,
+      type: "dashscope-paraformer",
+      model: "paraformer-v2"
+    });
+
+    asrPreset.value = TENCENT_ASR_PRESET_ID;
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrSecretIdGroup.hidden).toBe(false);
+
+    asrForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    expect(asrSecretIdInput.getAttribute("aria-invalid")).toBe("true");
+    expect(asrKey.getAttribute("aria-invalid")).toBe("true");
+
+    asrSecretIdInput.value = "AKID-onboarding-1";
+    asrKey.value = "SK-onboarding-2";
+    asrForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+
+    await waitForFast(() => {
+      expect(store.getAsrProviders().some((p) => p.presetId === TENCENT_ASR_PRESET_ID)).toBe(true);
+    });
+    const tencentSaved = store.getAsrProviders().find((p) => p.presetId === TENCENT_ASR_PRESET_ID)!;
+    expect(store.getAsrKeys()[String(tencentSaved.id)]).toBe(
+      JSON.stringify({ secretId: "AKID-onboarding-1", secretKey: "SK-onboarding-2" })
+    );
+
     ctrl.dispose();
   });
 

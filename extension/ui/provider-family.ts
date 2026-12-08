@@ -1,4 +1,5 @@
 import {
+  BAILIAN_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEFAULT_SEARCH_PROVIDER_PRESET,
   SILICONFLOW_ASR_PRESET_ID
@@ -139,7 +140,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
   },
   editor: {
     title: "语音转写平台",
-    defaultPresetId: (presets) => presets.find((p) => p.id === "siliconflow-sensevoice")?.id || "siliconflow-sensevoice",
+    defaultPresetId: (presets) => presets.find((p) => p.id === BAILIAN_ASR_PRESET_ID)?.id || BAILIAN_ASR_PRESET_ID,
     apiKeyPlaceholder: (_preset, hasSavedKey) => (hasSavedKey ? "已保存" : "API Key"),
     isKeyRequired: presetKeyRequired,
     accessBadge: (preset, _hasSavedKey, item) =>

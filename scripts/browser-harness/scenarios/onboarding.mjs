@@ -228,9 +228,10 @@ try {
 
   check(
     "onboarding-initial-defaults",
-    initialHydration?.aiPreset === "deepseek" &&
-      initialHydration?.aiBaseUrl === "https://api.deepseek.com/anthropic" &&
-      initialHydration?.asrPreset === "deepseek-asr",
+    initialHydration?.aiPreset === "modelscope" &&
+      initialHydration?.aiBaseUrl === "https://api-inference.modelscope.cn/v1" &&
+      initialHydration?.asrPreset === "bailian-paraformer" &&
+      initialHydration?.asrModel === "paraformer-v2",
     initialHydration
   );
 
@@ -282,7 +283,7 @@ try {
     const asrDirectBtnHidden = getComputedStyle(document.getElementById("asrSaveDirectBtn")).display === "none";
     const asrWrapper = document.getElementById("asrPresetSelect").closest(".custom-select-wrapper");
     asrWrapper?.querySelector(".custom-select-trigger")?.click();
-    asrWrapper?.querySelector('.custom-select-option[data-value="siliconflow-sensevoice"]')?.click();
+    asrWrapper?.querySelector('.custom-select-option[data-value="bailian-paraformer"]')?.click();
     return {
       initialAsrKeyHidden,
       aiDirectBtnHidden,
@@ -295,13 +296,13 @@ try {
   })()`);
   check(
     "onboarding-search-card-removed-and-asr-key-link",
-    onboardingChecks?.initialAsrKeyHidden === true &&
+    onboardingChecks?.initialAsrKeyHidden === false &&
       onboardingChecks?.aiDirectBtnHidden === true &&
       onboardingChecks?.asrDirectBtnHidden === true &&
       onboardingChecks?.hasWebSearchToggle === false &&
       onboardingChecks?.hasAsrWebsiteLink === false &&
-      onboardingChecks?.asrCredentialHref === "https://cloud.siliconflow.cn/me/account/ak" &&
-      onboardingChecks?.asrKeyLabel === "硅基流动 API Key",
+      onboardingChecks?.asrCredentialHref === "https://bailian.console.aliyun.com/?tab=model#/api-key" &&
+      onboardingChecks?.asrKeyLabel === "阿里云百炼 API Key",
     onboardingChecks
   );
 

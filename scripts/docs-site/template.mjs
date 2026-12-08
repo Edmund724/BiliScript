@@ -445,7 +445,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
         <article class="workflow-row">
           <div class="workflow-copy">
             <h3 class="workflow-title">字幕精读、免 Key 双语翻译与流式转写</h3>
-            <p class="workflow-text">逐句时间轴跳播、划词区间复读、关键词搜索与多格式导出（Markdown / SRT / WebVTT / TXT）。内置免 Key <code>Index-Translate</code> 与 Chrome 本地翻译，支持播放器双语叠层及画中画同步跟随；遇到无字幕视频，自动走硅基流动免费 ASR、DeepSeek 或本地 Whisper 边转边看。</p>
+            <p class="workflow-text">逐句时间轴跳播、划词区间复读、关键词搜索与多格式导出（Markdown / SRT / WebVTT / TXT）。内置免 Key <code>Index-Translate</code> 与 Chrome 本地翻译，支持播放器双语叠层及画中画同步跟随；遇到无字幕视频，自动走阿里云百炼、Groq（需国外网络）、腾讯云 ASR、DeepSeek 或本地 Whisper 边转边看。</p>
             <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}#语音识别无字幕视频转写">查看翻译与 ASR 配置 ${ICONS.arrowRight}</a>
           </div>
           <div class="workflow-media">
@@ -526,7 +526,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
         <li class="step-item">
           <span class="step-index" aria-hidden="true">2</span>
           <h3 class="step-title">开箱即用，按需填入免费 Key</h3>
-          <p class="step-body">内置 <code>Index-Translate</code> 双语字幕翻译与联网搜索无需任何配置。如需 AI 章节总结、多轮问答或无字幕转写，可在首次安装引导页或面板设置中选用 <a href="https://modelscope.cn/" target="_blank" rel="noopener noreferrer">ModelScope</a>、商汤、AMD、书生·端砚或 <a href="https://siliconflow.cn/" target="_blank" rel="noopener noreferrer">硅基流动</a> 等免费平台，亦支持任意 OpenAI / Anthropic / Gemini 接口。</p>
+          <p class="step-body">内置 <code>Index-Translate</code> 双语字幕翻译与联网搜索无需任何配置。如需 AI 章节总结、多轮问答或无字幕转写，可在首次安装引导页或面板设置中选用 <a href="https://modelscope.cn/" target="_blank" rel="noopener noreferrer">ModelScope</a>、商汤、AMD、书生·端砚，或阿里云百炼、Groq（需国外网络）、腾讯云 ASR 等免费额度平台，亦支持任意 OpenAI / Anthropic / Gemini 接口。</p>
         </li>
 
         <li class="step-item">

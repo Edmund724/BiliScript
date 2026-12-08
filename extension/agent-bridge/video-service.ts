@@ -451,7 +451,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     if (!runtime.provider) {
       throw new Error(
         manual
-          ? `未配置可用的语音识别平台。${ASR_SETTINGS_UI}中添加并选中平台（如硅基流动），填写 API Key 并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内${ASR_KEY_SCOPE_SUFFIX}`
+          ? `未配置可用的语音识别平台。${ASR_SETTINGS_UI}中添加并选中平台（如阿里云百炼、Groq［需国外网络］或腾讯云 ASR），填写凭据并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内${ASR_KEY_SCOPE_SUFFIX}`
           : `该视频没有可用字幕，且未配置可用的语音识别平台。${ASR_SETTINGS_UI}中配置并选中平台后重试。`
       );
     }
@@ -636,7 +636,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           providerCount,
           hasApiKey: false,
           issue: "no-provider",
-          hint: `未在浏览器扩展中配置或激活语音识别平台。${ASR_SETTINGS_UI}添加平台（如硅基流动）、填写 API Key、点击「测试」并保存（ASR Key 需填在扩展内${ASR_KEY_SCOPE_SUFFIX}`
+          hint: `未在浏览器扩展中配置或激活语音识别平台。${ASR_SETTINGS_UI}添加平台（如阿里云百炼、Groq［需国外网络］或腾讯云 ASR）、填写凭据、点击「测试」并保存（ASR Key 需填在扩展内${ASR_KEY_SCOPE_SUFFIX}`
         };
       }
       const hasApiKey =

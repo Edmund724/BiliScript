@@ -313,7 +313,7 @@
                 <h3 id="asrCardTitle" class="card-title">无字幕语音转写（ASR）</h3>
                 <span id="asrReadyBadge" class="status-pill" data-ready="false">未配置</span>
               </div>
-              <p class="card-subtitle">视频缺少字幕时自动语音转写；默认硅基流动免费模型，也可复用 DeepSeek Key 或接本地 Whisper。</p>
+              <p class="card-subtitle">视频缺少字幕时自动语音转写；默认推荐阿里云百炼（国内直连，每月 10h 免费），亦支持 Groq（需国外网络）、腾讯云 ASR、DeepSeek 或本地 Whisper。</p>
 
               <div class="field-group">
                 <label for="asrPresetSelect">转写平台</label>
@@ -321,9 +321,25 @@
               </div>
               <p id="asrLinkedHint" class="cta-note" hidden></p>
 
+              <div id="asrSecretIdGroup" class="field-group" hidden>
+                <label id="asrSecretIdLabel" for="asrSecretIdInput">腾讯云 SecretId</label>
+                <input
+                  id="asrSecretIdInput"
+                  name="asrSecretId"
+                  type="text"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  placeholder="填写腾讯云 SecretId"
+                  data-error="asrSecretIdError"
+                />
+                <span id="asrSecretIdError" class="field-error" hidden></span>
+              </div>
+
               <div class="field-group">
                 <div class="label-row">
-                  <label id="asrApiKeyLabel" for="asrApiKeyInput">API Key</label>
+                  <label id="asrApiKeyLabel" for="asrApiKeyInput">阿里云百炼 API Key</label>
                   <div class="label-row-actions">
                     <button
                       id="asrKeyGuideBtn"
@@ -335,11 +351,11 @@
                     <a
                       id="asrCredentialLink"
                       class="helper-link"
-                      href="https://cloud.siliconflow.cn/me/account/ak"
+                      href="https://bailian.console.aliyun.com/?tab=model#/api-key"
                       target="_blank"
                       rel="noopener noreferrer"
                       hidden
-                    >获取硅基流动 Key ↗</a>
+                    >获取阿里云百炼 Key（北京地域 · 建议开启用完即停）↗</a>
                   </div>
                 </div>
                 <div class="input-with-toggle">

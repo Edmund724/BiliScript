@@ -164,7 +164,7 @@ describe("provider-editor：新增保存链（拍板 Q2/Q4）", () => {
   });
 
   it("ASR 新增：type/presetId 落入报文，保存后重渲", async () => {
-    const savedList = [{ id: "asr_new1", presetId: "siliconflow-sensevoice", name: "SiliconFlow 硅基流动", type: "openai-transcriptions", baseUrl: "https://asr.example.com/v1", model: "whisper-1", supportsTimestamps: true, enabled: true, hasSavedKey: true }];
+    const savedList = [{ id: "asr_new1", presetId: "bailian-paraformer", name: "阿里云百炼（推荐 · 国内直连 · 每月 10h 免费）", type: "dashscope-paraformer", baseUrl: "https://asr.example.com/v1", model: "whisper-1", supportsTimestamps: true, enabled: true, hasSavedKey: true }];
     const { sent, host } = await mountPanel({
       "asr-providers-save": () => ({ ok: true, providers: savedList })
     });
@@ -185,9 +185,9 @@ describe("provider-editor：新增保存链（拍板 Q2/Q4）", () => {
 
     const saveMessage = sent.find((message) => message.type === "asr-providers-save")!;
     expect(saveMessage.providers?.[0]).toMatchObject({
-      presetId: "siliconflow-sensevoice",
-      type: "openai-transcriptions",
-      name: "SiliconFlow 硅基流动",
+      presetId: "bailian-paraformer",
+      type: "dashscope-paraformer",
+      name: "阿里云百炼（推荐 · 国内直连 · 每月 10h 免费）",
       baseUrl: "https://asr.example.com/v1",
       model: "whisper-1"
     });

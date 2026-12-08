@@ -42,36 +42,6 @@ export const TENCENT_ASR_FREE_ENGINES = ["16k_zh", "16k_zh-PY", "16k_en"] as con
 
 export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
   {
-    id: SILICONFLOW_ASR_PRESET_ID,
-    name: "SiliconFlow 硅基流动",
-    type: "openai-transcriptions",
-    baseUrl: "https://api.siliconflow.cn/v1",
-    model: "XingChenAGI/XingChenASR-V3.2",
-    supportsTimestamps: true,
-    note: "推荐免费模型 XingChenAGI/XingChenASR-V3.2，需先填写硅基流动 API Key，点右侧箭头可拉取可选模型。英文视频请在插件页顶部切换为 English 后刷新。"
-  },
-  {
-    id: DEEPSEEK_ASR_PRESET_ID,
-    name: "DeepSeek",
-    type: "deepseek-asr",
-    baseUrl: DEEPSEEK_ASR_BASE_URL,
-    model: "",
-    supportsTimestamps: false,
-    requiresKey: false,
-    credentialMode: "ai-reference",
-    note: "复用 AI 平台官方 DeepSeek Key，按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
-  },
-  {
-    id: "local-whisper",
-    name: "本地 Whisper 服务",
-    type: "openai-transcriptions",
-    baseUrl: "http://localhost:8000/v1",
-    model: "whisper-large-v3",
-    supportsTimestamps: true,
-    requiresKey: false,
-    note: "本地部署，音频不上传任何外部服务。model 可按本地部署情况修改。"
-  },
-  {
     id: BAILIAN_ASR_PRESET_ID,
     name: "阿里云百炼（推荐 · 国内直连 · 每月 10h 免费）",
     type: "dashscope-paraformer",
@@ -109,6 +79,36 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     concurrency: 2,
     credentialMode: "tencent-secret-pair",
     note: "国内直连，每月 10 小时免费通用引擎（16k_zh / 16k_zh-PY / 16k_en），无需自备 COS。"
+  },
+  {
+    id: SILICONFLOW_ASR_PRESET_ID,
+    name: "SiliconFlow 硅基流动（按量计费）",
+    type: "openai-transcriptions",
+    baseUrl: "https://api.siliconflow.cn/v1",
+    model: "XingChenAGI/XingChenASR-V3.2",
+    supportsTimestamps: true,
+    note: "XingChenAGI/* 系列语音转写模型已按量计费（¥0.000168/秒），需先填写硅基流动 API Key，点右侧箭头可拉取可选模型。英文视频请在插件页顶部切换为 English 后刷新。"
+  },
+  {
+    id: DEEPSEEK_ASR_PRESET_ID,
+    name: "DeepSeek（无时间戳）",
+    type: "deepseek-asr",
+    baseUrl: DEEPSEEK_ASR_BASE_URL,
+    model: "",
+    supportsTimestamps: false,
+    requiresKey: false,
+    credentialMode: "ai-reference",
+    note: "复用 AI 平台官方 DeepSeek Key，按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
+  },
+  {
+    id: "local-whisper",
+    name: "本地 Whisper 服务",
+    type: "openai-transcriptions",
+    baseUrl: "http://localhost:8000/v1",
+    model: "whisper-large-v3",
+    supportsTimestamps: true,
+    requiresKey: false,
+    note: "本地部署，音频不上传任何外部服务。model 可按本地部署情况修改。"
   },
   {
     id: "custom",

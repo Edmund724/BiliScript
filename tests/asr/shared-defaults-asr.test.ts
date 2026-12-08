@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  ASR_PROVIDER_PRESETS,
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,
   BAILIAN_EXTRA_PERMISSION_ORIGINS,
+  DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_BASE_URL,
   GROQ_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID,
@@ -10,6 +12,8 @@ import {
   TENCENT_ASR_PRESET_ID,
   normalizeAsrLanguage
 } from "../../extension/core/presets.js";
+import { SILICONFLOW_TRANSLATE_MODEL_OPTIONS } from "../../extension/ai/subtitle-translate-config.js";
+import { PROVIDER_FAMILY_ROWS } from "../../extension/ui/provider-family.js";
 import {
   normalizeAsrProvider,
   normalizeAsrProviderFields,
@@ -243,5 +247,55 @@ describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、
       )
     ).toBe(false);
     expect(shouldBlockSiliconFlowAutoFallback(senseVoice, {}, SILICONFLOW_BILLING_CUTOFF_MS)).toBe(false);
+  });
+});
+
+describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约 (#134)", () => {
+  it("预设严格按百炼 -> Groq -> 腾讯云 -> 硅基流动 -> DeepSeek -> 本地 Whisper -> 自定义排序且默认百炼", () => {
+    expect(ASR_PROVIDER_PRESETS.map((preset) => preset.id)).toEqual([
+      BAILIAN_ASR_PRESET_ID,
+      GROQ_ASR_PRESET_ID,
+      TENCENT_ASR_PRESET_ID,
+      SILICONFLOW_ASR_PRESET_ID,
+      DEEPSEEK_ASR_PRESET_ID,
+      "local-whisper",
+      "custom"
+    ]);
+    expect(PROVIDER_FAMILY_ROWS.asr.editor.defaultPresetId(ASR_PROVIDER_PRESETS)).toBe(BAILIAN_ASR_PRESET_ID);
+
+    const bailian = ASR_PROVIDER_PRESETS[0]!;
+    const groq = ASR_PROVIDER_PRESETS[1]!;
+    const tencent = ASR_PROVIDER_PRESETS[2]!;
+    const siliconflow = ASR_PROVIDER_PRESETS[3]!;
+    const deepseek = ASR_PROVIDER_PRESETS[4]!;
+
+    expect(bailian.name).toContain("推荐");
+    expect(bailian.name).toContain("国内直连");
+    expect(bailian.name).toContain("每月 10h 免费");
+
+    expect(groq.name).toContain("需国外网络");
+    expect(groq.name).toContain("每日 8h 免费");
+
+    expect(tencent.name).toContain("国内直连");
+    expect(tencent.name).toContain("每月 10h 免费");
+
+    expect(siliconflow.name).toContain("按量计费");
+    expect(siliconflow.name).not.toContain("免费");
+    expect(siliconflow.note).toContain("XingChenAGI/*");
+    expect(siliconflow.note).toContain("按量计费");
+    expect(siliconflow.note).not.toContain("免费");
+
+    expect(deepseek.name).toContain("无时间戳");
+  });
+
+  it("翻译侧硅基流动 tencent/Hunyuan-MT-7B（免费）保持原样未受影响", () => {
+    expect(SILICONFLOW_TRANSLATE_MODEL_OPTIONS).toContainEqual(
+      expect.objectContaining({
+        id: "tencent/Hunyuan-MT-7B",
+        label: "tencent/Hunyuan-MT-7B（免费）",
+        available: true,
+        isDefault: true
+      })
+    );
   });
 });

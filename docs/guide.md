@@ -57,17 +57,24 @@
 
 ## 语音识别（无字幕视频转写）
 
-前往 [硅基流动官网](https://siliconflow.cn/) 创建 API Key 并填入语音识别设置，或复用已配置的官方 DeepSeek AI Key 一键启用 DeepSeek 语音转写，亦可接入本地兼容 Whisper 接口的服务。以下为 60 分钟音频（5 分钟/片、10 并发）下的硅基流动模型实测对比及其他预设说明（状态含义同上方兼容性状态词表）：
+无字幕语音转写优先推荐以下带免费额度的内置预设：
 
-| 模型名称 | 状态 | 计费 | 时间戳与特性 | 60 分钟音频实测耗时 |
-| :--- | :--- | :--- | :--- | :--- |
-| **`XingChenAGI/XingChenASR-V3.2`** | `verified` | 免费 | **首选推荐**，带句级时间戳 | 约 68 秒（RTF 0.019） |
-| `XingChenAGI/XingChenASR-Diarize-V3.0` | `verified` | 免费 | 带句级时间戳与说话人区分 | 约 108 秒 |
-| `XingChenAGI/XingChenASR-V3.2-Ultra` | `verified` | 免费 | 带句级时间戳 | 约 169 秒 |
-| `FunAudioLLM/SenseVoiceSmall` | `limited` | 免费 | 无句级时间戳，仅按 5 分钟分片粗定位 | — |
-| `Qwen/Qwen3-ASR-1.7B` | `compatible` | 按量计费 | 收费模型（见 [硅基流动定价](https://siliconflow.cn/pricing)），未做 60 分钟基准 | — |
-| DeepSeek 语音转写（`deepseek-asr`） | `compatible` | 按秒计费（$0.116/小时） | 复用 AI 平台官方 DeepSeek Key，自动识别语言，时间轴按分段估算 | — |
-| 本地 Whisper 服务（`openai-transcriptions`） | `experimental` | 本地免费 | 免 Key 本地部署，时间戳与速度取决于本地模型与服务端实现 | — |
+- **阿里云百炼（默认推荐 · 国内直连）**：前往 [阿里云百炼 API-KEY 页](https://bailian.console.aliyun.com/?tab=model#/api-key) 创建**华北2（北京）地域**通用 API Key，享每月 10 小时免费额度（`paraformer-v2`）。请在百炼控制台主动开启默认关闭的 **「免费额度用完即停」** 开关，避免超额扣费。
+- **Groq（推荐 · 需国外网络）**：前往 [Groq Console](https://console.groq.com/keys) 创建 `gsk_` API Key，需国外网络环境，享每日 8 小时免费额度 / 20 RPM，支持 `whisper-large-v3-turbo` 与 `whisper-large-v3`。
+- **腾讯云 ASR（国内直连）**：前往 [腾讯云 API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建 `SecretId` / `SecretKey`，享每月 10 小时免费通用引擎（`16k_zh` / `16k_zh-PY` / `16k_en`），无需自备 COS。
+
+此外仍支持硅基流动（`XingChenAGI/*` 系列模型已转为按量计费）、复用官方 DeepSeek AI Key 或接入本地兼容 Whisper 接口的服务（状态含义同上方兼容性状态词表）：
+
+| 平台 / 模型 | 状态 | 计费 / 额度 | 时间戳与特性 |
+| :--- | :--- | :--- | :--- |
+| **阿里云百炼** `paraformer-v2` | `verified` | 每月 10h 免费 | **默认推荐**，国内直连，带句级时间戳（3 并发）；需北京地域 Key 并建议开启「用完即停」 |
+| **Groq** `whisper-large-v3-turbo` / `whisper-large-v3` | `verified` | 每日 8h 免费 | **推荐（需国外网络）**，带句级时间戳，20 RPM / 2 并发 |
+| **腾讯云 ASR** `16k_zh` / `16k_zh-PY` / `16k_en` | `verified` | 每月 10h 免费 | 国内直连，带句级时间戳（2 并发），`SecretId` + `SecretKey` 鉴权，无需自备 COS |
+| 硅基流动 `XingChenAGI/XingChenASR-V3.2` 等 `XingChenAGI/*` | `verified` | 按量计费（¥0.000168/秒） | 已转为按量计费，带句级时间戳（历史 60 分钟基准约 68–169 秒） |
+| 硅基流动 `FunAudioLLM/SenseVoiceSmall` | `limited` | 以平台当前定价为准 | 无句级时间戳，仅按分片粗定位 |
+| 硅基流动 `Qwen/Qwen3-ASR-1.7B` | `compatible` | 按量计费 | 收费模型（见 [硅基流动定价](https://siliconflow.cn/pricing)） |
+| DeepSeek 语音转写（`deepseek-asr`） | `compatible` | 按秒计费（$0.116/小时） | 复用 AI 平台官方 DeepSeek Key，自动识别语言，无原生时间戳（按分段估算） |
+| 本地 Whisper 服务（`openai-transcriptions`） | `experimental` | 本地免费 | 免 Key 本地部署，时间戳与速度取决于本地模型与服务端实现 |
 
 ## 联网搜索（原生优先 + 免 Key 兜底）
 
@@ -127,9 +134,9 @@ B 站音轨 CDN 依赖本地运营商 Local DNS 进行机房调度与防盗链�
 1. **推荐解法（无 DNS 泄漏）**：在代理软件的 DNS 设置中，将 **Direct Nameserver（直连 DNS）** 设为 `system`（或路由器 IP `192.168.1.1`），让国内直连流媒体走本地解析；
 2. **快捷解法**：开启代理软件的「追加系统 DNS」，或在转写期间临时暂停系统代理。
 
-### ModelScope 提示积分不足或硅基流动转写失败怎么办？
+### ModelScope 提示积分不足或语音转写失败怎么办？
 
-ModelScope 请先前往官网完成当日签到领取免费积分；硅基流动转写失败请查看面板报错提示（已区分 Key 无效、额度不足、防盗链或网络异常），在对应平台补齐额度或切换至上表中的免费模型。
+ModelScope 请先前往官网完成当日签到领取免费积分；语音转写失败请查看面板报错提示（已区分 Key 无效、额度不足、限流、防盗链或网络异常），在对应平台核对地域、网络或额度设置，或切换至阿里云百炼（国内直连，每月 10h 免费）、Groq（需国外网络，每日 8h 免费）或腾讯云 ASR（国内直连，每月 10h 免费）。硅基流动 `XingChenAGI/*` 系列模型已转为按量计费，如需避免扣费请在设置中切换其他免费额度平台。
 
 ### 联网搜索没生效怎么排查？
 

@@ -115,8 +115,8 @@ describe("Modal 保存：三族序列化走族声明（替源码切片断言）"
         setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-model")!, "whisper-1");
       },
       expected: {
-        presetId: "siliconflow-sensevoice",
-        type: "openai-transcriptions",
+        presetId: "bailian-paraformer",
+        type: "dashscope-paraformer",
         baseUrl: "https://asr.example.com/v1",
         model: "whisper-1"
       },

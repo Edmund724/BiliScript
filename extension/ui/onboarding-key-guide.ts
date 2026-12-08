@@ -1,13 +1,15 @@
 import {
+  BAILIAN_API_KEY_URL,
+  BAILIAN_ASR_PRESET_ID,
   DEEPSEEK_API_KEY_URL,
   DEEPSEEK_ASR_PRESET_ID,
-  MODELSCOPE_API_KEY_URL,
-  SILICONFLOW_API_KEY_URL,
-  SILICONFLOW_ASR_PRESET_ID
+  GROQ_API_KEY_URL,
+  GROQ_ASR_PRESET_ID,
+  MODELSCOPE_API_KEY_URL
 } from "../core/presets.js";
 import { BILISCRIPT_FONT_SANS } from "../shared/font-tokens.js";
 
-export type KeyGuideProviderId = "deepseek" | "modelscope" | "siliconflow";
+export type KeyGuideProviderId = "deepseek" | "modelscope" | "bailian" | "groq";
 
 interface BoxAnnotation {
   x: number;
@@ -34,7 +36,7 @@ interface BadgeAnnotation {
   text: string;
 }
 
-interface KeyGuideStep {
+interface KeyGuideVisualStep {
   title: string;
   imageSrc: string;
   imageAlt: string;
@@ -45,6 +47,17 @@ interface KeyGuideStep {
   cursors: readonly CursorAnnotation[];
   badges?: readonly BadgeAnnotation[];
   note?: string;
+}
+
+interface KeyGuideTextStep {
+  title: string;
+  note?: string;
+}
+
+type KeyGuideStep = KeyGuideVisualStep | KeyGuideTextStep;
+
+function isVisualGuideStep(step: KeyGuideStep): step is KeyGuideVisualStep {
+  return "imageSrc" in step && typeof step.imageSrc === "string" && step.imageSrc.length > 0;
 }
 
 export interface KeyGuideProviderSpec {
@@ -95,29 +108,44 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
     ]
   },
   {
-    id: "siliconflow",
-    tabLabel: "硅基流动",
-    summary: "填写 sk- 开头的 API 密钥，用于无字幕视频的免费/高速语音转写。",
-    portalLabel: "前往硅基流动 API 密钥页 ↗",
-    portalUrl: SILICONFLOW_API_KEY_URL,
+    id: "bailian",
+    tabLabel: "阿里云百炼",
+    summary: "国内直连，每月 10 小时免费语音转写额度（paraformer-v2）。请使用华北2（北京）地域通用 API Key，并务必开启「免费额度用完即停」开关。",
+    portalLabel: "前往阿里云百炼 API-KEY 页 ↗",
+    portalUrl: BAILIAN_API_KEY_URL,
     steps: [
       {
-        title: "在左侧「账户管理」点击「API 密钥」，再点上方「新建 API 密钥」（描述随便填，如 biliscript）",
-        imageSrc: "./assets/onboarding/siliconflow-keys.webp",
-        imageAlt: "硅基流动控制台页面，依次高亮左侧 API 密钥与上方新建 API 密钥按钮",
-        width: 629,
-        height: 553,
-        boxes: [
-          { x: 8, y: 508, w: 192, h: 38, rx: 8 },
-          { x: 224, y: 67, w: 156, h: 40, rx: 10 }
-        ],
-        arrows: [{ from: [204, 496], ctrl: [212, 290], to: [244, 111] }],
-        cursors: [{ x: 356, y: 96 }],
-        badges: [
-          { x: 196, y: 510, text: "1" },
-          { x: 378, y: 69, text: "2" }
-        ],
-        note: "新建密钥仅在创建成功时展示一次明文，请及时复制保存。"
+        title: "登录阿里云百炼控制台，确认当前地域已切换为「华北2（北京）」",
+        note: "BiliScript 默认请求北京地域接口（dashscope.aliyuncs.com），新加坡等其他地域创建的 Key 无法混用。"
+      },
+      {
+        title: "进入「API-KEY」页面，点击「创建 API-KEY」并复制 sk- 开头的通用密钥",
+        note: "创建完成后请立即复制密钥，粘贴回本页「阿里云百炼 API Key」输入框即可。"
+      },
+      {
+        title: "在控制台计费或模型推理设置中开启「免费额度用完即停」开关",
+        note: "阿里云百炼的「免费额度用完即停」默认处于关闭状态；开启后免费额度耗尽会自动停用，避免超额产生按量计费。"
+      }
+    ]
+  },
+  {
+    id: "groq",
+    tabLabel: "Groq（需国外网络）",
+    summary: "需国外网络环境，提供每日 8 小时免费语音转写额度（20 RPM），支持 whisper-large-v3-turbo 与 whisper-large-v3。",
+    portalLabel: "前往 Groq Console API Keys ↗",
+    portalUrl: GROQ_API_KEY_URL,
+    steps: [
+      {
+        title: "在国外网络环境下打开 Groq Console 并注册或登录账号",
+        note: "Groq 接口（api.groq.com）需要国外网络环境才可稳定访问；若希望国内直连，请优先选用阿里云百炼或腾讯云 ASR。"
+      },
+      {
+        title: "在左侧进入「API Keys」，点击「Create API Key」创建并复制 gsk_ 开头的密钥",
+        note: "API Key 仅在创建弹窗中展示一次明文，请及时复制保存并粘贴到本页输入框。"
+      },
+      {
+        title: "保存并验证连接，默认使用 whisper-large-v3-turbo 享每日 8 小时免费额度",
+        note: "扩展已将 Groq 并发限制为 2 路以适配 20 RPM 限流；如需更高精度可在高级参数中切换为 whisper-large-v3。"
       }
     ]
   },
@@ -182,8 +210,11 @@ export function resolveKeyGuideId(presetId: string | null | undefined): KeyGuide
   if (normalized === "modelscope") {
     return "modelscope";
   }
-  if (normalized === "siliconflow" || normalized === SILICONFLOW_ASR_PRESET_ID) {
-    return "siliconflow";
+  if (normalized === "bailian" || normalized === BAILIAN_ASR_PRESET_ID) {
+    return "bailian";
+  }
+  if (normalized === "groq" || normalized === GROQ_ASR_PRESET_ID) {
+    return "groq";
   }
   return null;
 }
@@ -199,7 +230,7 @@ function svgEl<K extends keyof SVGElementTagNameMap>(
   return el;
 }
 
-function buildAnnotationSvg(step: KeyGuideStep): SVGSVGElement {
+function buildAnnotationSvg(step: KeyGuideVisualStep): SVGSVGElement {
   const svg = svgEl("svg", {
     class: "key-guide-overlay",
     viewBox: `0 0 ${step.width} ${step.height}`,
@@ -413,23 +444,25 @@ export function createKeyGuideController(
       head.append(badge, title);
       item.appendChild(head);
 
-      const figure = document.createElement("figure");
-      figure.className = "key-guide-figure";
+      if (isVisualGuideStep(step)) {
+        const figure = document.createElement("figure");
+        figure.className = "key-guide-figure";
 
-      const stage = document.createElement("div");
-      stage.className = "key-guide-stage";
+        const stage = document.createElement("div");
+        stage.className = "key-guide-stage";
 
-      const img = document.createElement("img");
-      img.className = "key-guide-img";
-      img.src = step.imageSrc;
-      img.alt = step.imageAlt;
-      img.width = step.width;
-      img.height = step.height;
-      img.loading = "lazy";
+        const img = document.createElement("img");
+        img.className = "key-guide-img";
+        img.src = step.imageSrc;
+        img.alt = step.imageAlt;
+        img.width = step.width;
+        img.height = step.height;
+        img.loading = "lazy";
 
-      stage.append(img, buildAnnotationSvg(step));
-      figure.appendChild(stage);
-      item.appendChild(figure);
+        stage.append(img, buildAnnotationSvg(step));
+        figure.appendChild(stage);
+        item.appendChild(figure);
+      }
 
       if (step.note) {
         const note = document.createElement("p");
