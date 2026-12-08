@@ -185,7 +185,8 @@ describe("侧边分栏设置与宽度夹紧纯逻辑", () => {
     ["https://www.bilibili.com/cheese/play/ep654321", "bilibili"],
     ["https://live.bilibili.com/12345", null],
     ["https://www.bilibili.com/", null],
-    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", null],
+    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "youtube"],
+    ["https://www.youtube.com/live/dQw4w9WgXcQ", "youtube"],
     ["https://www.youtube.com/shorts/dQw4w9WgXcQ", null]
   ])("站点分栏范围判定：%s -> %s", (url, expected) => {
     expect(resolveSplitLayoutSite(url)).toBe(expected);
