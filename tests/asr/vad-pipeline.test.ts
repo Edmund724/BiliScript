@@ -354,4 +354,32 @@ describe("streamAsrAudioChunks vad：能量阈值 VAD 切片与段边界无关�
     await expectSameChunks(streamed, whole);
     expect(streamed[1].startSec).toBeGreaterThan(streamed[0].startSec + streamed[0].durationSec);
   });
+
+  it("adaptive-vad 首片软切落在非 512 对齐切点后切换 VAD，后续语音段精确对齐切点偏移且不重复包含首片重叠区", async () => {
+    const speech1 = makeSpeechTone(14, 0.25, 300);
+    const valley = new Float32Array(Math.round(0.4 * RATE));
+    const speechMid = makeSpeechTone(3, 0.25, 300);
+    const silenceGap = new Float32Array(Math.round(4.0 * RATE));
+    const speech2 = makeSpeechTone(9, 0.25, 360);
+    const fullPcm = concatPcm([speech1, valley, speechMid, silenceGap, speech2]);
+
+    const { chunks, result } = await collect(splitBySamples(fullPcm, 11000), {
+      mode: "adaptive-vad",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      onFirstChunkProbe: async () => true
+    });
+
+    expect(result.vadBackend).toBe("energy");
+    expect(chunks.length).toBeGreaterThanOrEqual(2);
+    expect(chunks[0].index).toBe(0);
+    expect(chunks[0].startSec).toBe(0);
+    const cutSample = Math.round(chunks[0].durationSec * RATE);
+    expect(cutSample % 512).not.toBe(0);
+    expect(chunks[1].index).toBe(1);
+    expect(chunks[1].startSec).toBeGreaterThanOrEqual(chunks[0].durationSec - 1e-6);
+    const last = chunks[chunks.length - 1];
+    expect(last.startSec).toBeGreaterThan(20.5);
+    expect(last.startSec).toBeLessThan(22.5);
+    expect(last.startSec + last.durationSec).toBeCloseTo(30.4, 0);
+  });
 });

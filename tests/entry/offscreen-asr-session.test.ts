@@ -1,0 +1,828 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createAsrDecodeSession,
+  createAsrProbeSession,
+  resolveAsrProvider,
+  type AsrAdapterFn,
+  type AsrProbeSessionPorts,
+  type AsrRuntimeConfig,
+  type AsrSessionPorts
+} from "../../extension/entry/offscreen-asr-session.js";
+import {
+  ASR_PENDING_CHUNKS_LIMIT_MESSAGE,
+  type AsrDecodePort,
+  type TranscriptionResult
+} from "../../extension/asr/protocol.js";
+import {
+  HOST_INVALID_ORIGIN_HINT,
+  HOST_IPC_ERROR_HINT,
+  HOST_PERMISSION_HINT,
+  type HostPermissionResult
+} from "../../extension/core/host-permissions.js";
+import { formatAsrFailureDetail } from "../../extension/core/asr-failure-notice.js";
+import {
+  SILICONFLOW_ASR_PRESET_ID,
+  SILICONFLOW_SENSEVOICE_MODEL_ID,
+  TENCENT_ASR_AUTO_ENGINE,
+  VAD_TIMESTAMP_HINT_LABEL
+} from "../../extension/core/presets.js";
+import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../extension/asr/siliconflow-billing-guard.js";
+import type { SileroVadRunner } from "../../extension/asr/silero-vad.js";
+import type { OfflineAsrEngine } from "../../extension/asr/offline-asr-engine.js";
+import type { OffscreenOfflineAsrRuntime } from "../../extension/asr/offscreen-offline-asr-runtime.js";
+
+const ASR_BASE_URL = "https://api.siliconflow.cn/v1";
+const SAMPLE_RATE = 16000;
+
+const RUNTIME_CONFIG_BASE: AsrRuntimeConfig = {
+  asrAutoFallback: true,
+  activeAsrProviderId: "p1",
+  providers: [
+    {
+      id: "p1",
+      type: "openai-transcriptions",
+      name: "硅基流动",
+      presetId: "preset-siliconflow",
+      baseUrl: ASR_BASE_URL,
+      model: "FunASR-Nano-2512",
+      supportsTimestamps: true,
+      enabled: true
+    }
+  ],
+  activeKey: "sk-test",
+  asrLanguage: "auto"
+};
+
+function makeSpeechPcm(durationSec: number, amplitude = 0.25): Float32Array {
+  const len = Math.round(durationSec * SAMPLE_RATE);
+  const pcm = new Float32Array(len);
+  for (let i = 0; i < len; i += 1) {
+    const t = i / SAMPLE_RATE;
+    const env = 0.55 + 0.45 * Math.sin(2 * Math.PI * 3.5 * t);
+    pcm[i] = amplitude * env * Math.sin(2 * Math.PI * 300 * t);
+  }
+  return pcm;
+}
+
+function createMemoryPort() {
+  const posted: Array<Record<string, unknown>> = [];
+  const messageListeners = new Set<(msg: unknown) => void>();
+  const disconnectListeners = new Set<() => void>();
+  const port: AsrDecodePort = {
+    postMessage: vi.fn((msg: unknown) => {
+      posted.push(msg as Record<string, unknown>);
+    }),
+    onMessage: {
+      addListener: (fn: (msg: unknown) => void) => messageListeners.add(fn),
+      removeListener: (fn: (msg: unknown) => void) => messageListeners.delete(fn)
+    },
+    onDisconnect: {
+      addListener: (fn: () => void) => disconnectListeners.add(fn),
+      removeListener: (fn: () => void) => disconnectListeners.delete(fn)
+    }
+  };
+  return {
+    port,
+    posted,
+    disconnect: () => {
+      for (const fn of [...disconnectListeners]) {
+        fn();
+      }
+    }
+  };
+}
+
+function makeSegmentSource(
+  segments: Uint8Array[]
+): AsyncIterableIterator<{ segment: Uint8Array }> {
+  async function* gen() {
+    for (const segment of segments) {
+      yield { segment };
+    }
+  }
+  return gen();
+}
+
+function createDecodeFixture(overrides: Partial<AsrSessionPorts> & { pcmSegments?: Float32Array[] } = {}) {
+  const { pcmSegments = [makeSpeechPcm(60), makeSpeechPcm(60)], ...portOverrides } = overrides;
+  const onTaskTerminal = vi.fn();
+  const decoderClose = vi.fn();
+  const openAudioSource = vi.fn(() =>
+    makeSegmentSource(pcmSegments.map((_, index) => new Uint8Array([index])))
+  );
+  const createAudioDecoder = vi.fn(() => ({
+    decode: async (bytes: Uint8Array) => pcmSegments[bytes[0] ?? 0] ?? makeSpeechPcm(10),
+    close: decoderClose
+  }));
+  const defaultAdapter: AsrAdapterFn = vi.fn(async () => ({
+    text: "默认识别文本",
+    segments: [{ start: 0, end: 2, text: "默认识别文本" }]
+  }));
+  const ports: AsrSessionPorts = {
+    onTaskTerminal,
+    loadRuntimeConfig: async () => RUNTIME_CONFIG_BASE,
+    checkPermissions: async () => ({ granted: true, status: "granted" }),
+    resolveAdapter: () => defaultAdapter,
+    openAudioSource,
+    createAudioDecoder,
+    ...portOverrides
+  };
+  const handler = createAsrDecodeSession(ports);
+  return { handler, ports, onTaskTerminal, openAudioSource, createAudioDecoder, decoderClose, defaultAdapter };
+}
+
+function createProbeFixture(overrides: Partial<AsrProbeSessionPorts> = {}) {
+  const onTaskTerminal = vi.fn();
+  const adapterCalls: Array<{ type: string; isolatedProbe?: boolean; args: Parameters<AsrAdapterFn>[0] }> = [];
+  const defaultAdapter: AsrAdapterFn = vi.fn(async () => ({ text: "" }));
+  const ports: AsrProbeSessionPorts = {
+    onTaskTerminal,
+    checkPermissions: async () => ({ granted: true, status: "granted" }),
+    resolveAdapter: (type, options) => async (args) => {
+      adapterCalls.push({ type, ...(options?.isolatedProbe !== undefined ? { isolatedProbe: options.isolatedProbe } : {}), args });
+      return defaultAdapter(args);
+    },
+    ...overrides
+  };
+  const handler = createAsrProbeSession(ports);
+  return { handler, ports, onTaskTerminal, adapterCalls, defaultAdapter };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("resolveAsrProvider 配置解析与结构化 skip 原因", () => {
+  it("关闭自动回退时抛 asr-disabled，manual=true 绕过门禁", () => {
+    expect(() => resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, asrAutoFallback: false })).toThrowError(
+      expect.objectContaining({
+        code: "asr-skip",
+        reason: "asr-disabled",
+        message: "ASR 自动回退未开启"
+      })
+    );
+    const { asrAutoFallback: _omitted, ...withoutFlag } = RUNTIME_CONFIG_BASE;
+    expect(() => resolveAsrProvider(withoutFlag)).toThrowError(
+      expect.objectContaining({ code: "asr-skip", reason: "asr-disabled" })
+    );
+    expect(resolveAsrProvider(withoutFlag, { manual: true }).id).toBe("p1");
+  });
+
+  it("平台列表为空抛 no-asr-config；activeAsrProviderId 为空或悬空回退首项；配置齐全附 Key 与语言", () => {
+    expect(() =>
+      resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, providers: [], activeAsrProviderId: "" })
+    ).toThrowError(
+      expect.objectContaining({
+        code: "asr-skip",
+        reason: "no-asr-config",
+        message: "没有激活的语音识别平台"
+      })
+    );
+
+    expect(resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, activeAsrProviderId: "" })).toMatchObject({
+      id: "p1",
+      apiKey: "sk-test"
+    });
+    expect(resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, activeAsrProviderId: "ghost" })).toMatchObject({
+      id: "p1",
+      apiKey: "sk-test"
+    });
+    expect(resolveAsrProvider(RUNTIME_CONFIG_BASE)).toMatchObject({
+      id: "p1",
+      type: "openai-transcriptions",
+      apiKey: "sk-test",
+      language: "auto"
+    });
+  });
+
+  it("12/14 后硅基流动 XingChenAGI 未确认时同时阻断 auto 与 manual；已确认与 SenseVoiceSmall 放行", () => {
+    vi.spyOn(Date, "now").mockReturnValue(SILICONFLOW_BILLING_CUTOFF_MS + 1000);
+    const sfConfig: AsrRuntimeConfig = {
+      ...RUNTIME_CONFIG_BASE,
+      providers: [
+        {
+          id: "p_sf",
+          type: "openai-transcriptions",
+          name: "硅基流动",
+          presetId: SILICONFLOW_ASR_PRESET_ID,
+          baseUrl: ASR_BASE_URL,
+          model: "XingChenAGI/XingChenASR-V3.2",
+          supportsTimestamps: true,
+          enabled: true
+        }
+      ],
+      activeAsrProviderId: "p_sf",
+      asrSiliconFlowPaidConfirmed: false
+    };
+
+    expect(() => resolveAsrProvider(sfConfig)).toThrowError(
+      expect.objectContaining({ code: "asr-skip", reason: "asr-siliconflow-paid-blocked" })
+    );
+    expect(() => resolveAsrProvider(sfConfig, { manual: true })).toThrowError(
+      expect.objectContaining({ code: "asr-skip", reason: "asr-siliconflow-paid-blocked" })
+    );
+    expect(
+      resolveAsrProvider({ ...sfConfig, asrSiliconFlowPaidConfirmed: true }, { manual: true }).id
+    ).toBe("p_sf");
+
+    const senseVoiceConfig: AsrRuntimeConfig = {
+      ...sfConfig,
+      providers: [{ ...sfConfig.providers![0], model: SILICONFLOW_SENSEVOICE_MODEL_ID }]
+    };
+    expect(resolveAsrProvider(senseVoiceConfig).model).toBe(SILICONFLOW_SENSEVOICE_MODEL_ID);
+  });
+});
+
+describe("createAsrDecodeSession：致命中止、可重试失败、并发抢占与端口断开", () => {
+  it("首片确定性失败（含数字串 401）即中止后续切片与 signal，终态 DONE 带 asr-auth 且不被内存上限覆盖", async () => {
+    for (const status of [401, "401"] as const) {
+      const calls: number[] = [];
+      let capturedSignal: AbortSignal | null | undefined;
+      const { handler, decoderClose, onTaskTerminal } = createDecodeFixture({
+        resolveAdapter: () => async (args) => {
+          calls.push(calls.length + 1);
+          capturedSignal = args.signal;
+          throw Object.assign(new Error("platform rejected with 401"), {
+            status,
+            kind: "asr-auth",
+            detail: "platform rejected with 401"
+          });
+        }
+      });
+
+      const { port, posted } = createMemoryPort();
+      await handler({ audioUrl: "https://cdn.example/audio.m4s" }, port);
+
+      const done = posted.find((m) => m.type === "done");
+      expect(done).toMatchObject({
+        type: "done",
+        totalChunks: 0,
+        failedChunks: 1,
+        failedKind: "asr-auth",
+        failedStatus: 401
+      });
+      expect(String(done?.failedDetail)).toContain("platform rejected with 401");
+      expect(JSON.stringify(done)).not.toContain(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
+      expect(
+        formatAsrFailureDetail({
+          status: Number(done?.failedStatus),
+          detail: String(done?.failedDetail)
+        })
+      ).toContain("HTTP 401");
+      expect(calls).toEqual([1]);
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(decoderClose).toHaveBeenCalledTimes(1);
+      expect(onTaskTerminal).toHaveBeenCalledWith(port);
+    }
+  });
+
+  it("可重试失败（500）不中止整轮：继续上传所有分片并在 DONE 汇总 failedKind/failedStatus/failedRanges", async () => {
+    let calls = 0;
+    const { handler } = createDecodeFixture({
+      resolveAdapter: () => async () => {
+        calls += 1;
+        throw Object.assign(new Error("HTTP 500: temporary upstream failure"), {
+          status: 500,
+          kind: "asr-server"
+        });
+      }
+    });
+
+    const { port, posted } = createMemoryPort();
+    await handler({ audioUrl: "https://cdn.example/audio.m4s" }, port);
+
+    const done = posted.find((m) => m.type === "done");
+    expect(done).toMatchObject({
+      type: "done",
+      totalChunks: 3,
+      failedChunks: 3,
+      failedKind: "asr-server",
+      failedStatus: 500
+    });
+    expect(Array.isArray(done?.failedRanges) && (done.failedRanges as string[]).length).toBe(3);
+    expect(calls).toBeGreaterThan(3);
+  });
+
+  it("并发双片：分片 A 触发 402 致命错并中止 signal 后，在途分片 B 的 AbortError 不覆盖原始 failedKind", async () => {
+    let callIndex = 0;
+    let releaseChunk0: (() => void) | null = null;
+    const chunk0Gate = new Promise<void>((resolve) => {
+      releaseChunk0 = resolve;
+    });
+    let chunk1Aborted = false;
+
+    const { handler } = createDecodeFixture({
+      pcmSegments: [makeSpeechPcm(80)],
+      resolveAdapter: () => async ({ signal }) => {
+        callIndex += 1;
+        if (callIndex === 1) {
+          await chunk0Gate;
+          throw Object.assign(new Error("Insufficient Balance"), {
+            status: 402,
+            kind: "asr-quota"
+          });
+        }
+        releaseChunk0?.();
+        return await new Promise<TranscriptionResult>((_resolve, reject) => {
+          const onAbort = () => {
+            chunk1Aborted = true;
+            reject(Object.assign(new Error("The operation was aborted."), { name: "AbortError" }));
+          };
+          if (signal?.aborted) {
+            onAbort();
+            return;
+          }
+          signal?.addEventListener("abort", onAbort, { once: true });
+        });
+      }
+    });
+
+    const { port, posted } = createMemoryPort();
+    await handler({ sourceMode: "stream", trigger: "manual" }, port);
+
+    expect(callIndex).toBeGreaterThanOrEqual(2);
+    expect(chunk1Aborted).toBe(true);
+    expect(posted.find((m) => m.type === "done")).toMatchObject({
+      type: "done",
+      failedKind: "asr-quota",
+      failedStatus: 402
+    });
+  });
+
+  it("端口断开时立即中止传入适配器的 AbortSignal 并回调 onTaskTerminal，不再推送终态消息", async () => {
+    let capturedSignal: AbortSignal | null | undefined;
+    const { handler, onTaskTerminal } = createDecodeFixture({
+      pcmSegments: [makeSpeechPcm(5)],
+      resolveAdapter: () => async ({ signal }) => {
+        capturedSignal = signal;
+        return await new Promise<TranscriptionResult>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+          });
+        });
+      }
+    });
+
+    const { port, posted, disconnect } = createMemoryPort();
+    const runPromise = handler({ sourceMode: "stream", trigger: "manual" }, port);
+    await vi.waitFor(() => expect(capturedSignal).toBeDefined());
+    expect(capturedSignal?.aborted).toBe(false);
+
+    disconnect();
+    await runPromise;
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(posted.some((m) => m.type === "done" || m.type === "error")).toBe(false);
+    expect(onTaskTerminal).toHaveBeenCalledWith(port);
+  });
+});
+
+describe("createAsrDecodeSession：前置校验、权限预检、配置跳过与透传", () => {
+  it("配置跳过带结构化 reason，配置加载异常不带 reason/kind，manual 绕过自动开关", async () => {
+    const emptyFixture = createDecodeFixture({
+      loadRuntimeConfig: async () => ({ asrAutoFallback: true, providers: [] })
+    });
+    const p1 = createMemoryPort();
+    await emptyFixture.handler({ audioUrl: "https://cdn.example/a.m4s" }, p1.port);
+    expect(p1.posted).toEqual([
+      {
+        type: "error",
+        error: "没有激活的语音识别平台",
+        code: "asr-skip",
+        reason: "no-asr-config"
+      }
+    ]);
+
+    const disabledFixture = createDecodeFixture({
+      loadRuntimeConfig: async () => ({ providers: [] })
+    });
+    const pAuto = createMemoryPort();
+    await disabledFixture.handler({ audioUrl: "https://cdn.example/a.m4s" }, pAuto.port);
+    expect(pAuto.posted[0]).toMatchObject({
+      type: "error",
+      code: "asr-skip",
+      reason: "asr-disabled"
+    });
+    const pManual = createMemoryPort();
+    await disabledFixture.handler({ audioUrl: "https://cdn.example/a.m4s", trigger: "manual" }, pManual.port);
+    expect(pManual.posted[0]).toMatchObject({
+      type: "error",
+      code: "asr-skip",
+      reason: "no-asr-config"
+    });
+
+    const brokenFixture = createDecodeFixture({
+      loadRuntimeConfig: async () => {
+        throw new Error("Extension context invalidated");
+      }
+    });
+    const pBroken = createMemoryPort();
+    await brokenFixture.handler({ audioUrl: "https://cdn.example/a.m4s" }, pBroken.port);
+    expect(pBroken.posted[0]).toMatchObject({ type: "error", code: "asr-skip" });
+    expect(pBroken.posted[0].reason).toBeUndefined();
+    expect(pBroken.posted[0].kind).toBeUndefined();
+  });
+
+  it("权限预检失败（denied / ipc-error / invalid-origin）阻断下载并返回对应 kind；媒体流异常归类 asr-media", async () => {
+    const cases: Array<{ permission: HostPermissionResult; error: string; kind: string }> = [
+      { permission: { granted: false, status: "denied" }, error: HOST_PERMISSION_HINT, kind: "no-asr-config" },
+      { permission: { granted: false, status: "ipc-error" }, error: HOST_IPC_ERROR_HINT, kind: "asr-unknown" },
+      { permission: { granted: false, status: "invalid-origin" }, error: HOST_INVALID_ORIGIN_HINT, kind: "no-asr-config" }
+    ];
+    for (const c of cases) {
+      const { handler, openAudioSource } = createDecodeFixture({
+        checkPermissions: async () => c.permission
+      });
+      const { port, posted } = createMemoryPort();
+      await handler({ audioUrl: "https://cdn.example/a.m4s" }, port);
+      expect(posted).toEqual([{ type: "error", error: c.error, kind: c.kind }]);
+      expect(openAudioSource).not.toHaveBeenCalled();
+    }
+
+    const mediaFail = createDecodeFixture({
+      openAudioSource: () => ({
+        [Symbol.asyncIterator]() {
+          return this;
+        },
+        async next() {
+          throw new Error("音频下载失败（x: HTTP 500）");
+        }
+      })
+    });
+    const pMedia = createMemoryPort();
+    await mediaFail.handler({ audioUrl: "https://cdn.example/a.m4s" }, pMedia.port);
+    expect(pMedia.posted).toEqual([
+      { type: "error", error: "音频下载失败（x: HTTP 500）", kind: "asr-media" }
+    ]);
+  });
+
+  it("透传 videoMeta 至云端适配器，且离线模式跳过 WAV 编码直传 pcm16k", async () => {
+    let seenMeta: unknown;
+    const cloud = createDecodeFixture({
+      pcmSegments: [makeSpeechPcm(4)],
+      resolveAdapter: () => async (args) => {
+        seenMeta = args.videoMeta;
+        return { text: "ok", segments: [{ start: 0, end: 1, text: "ok" }] };
+      }
+    });
+    const pCloud = createMemoryPort();
+    await cloud.handler(
+      {
+        audioUrl: "https://cdn.example/a.m4s",
+        videoMeta: { title: "测试标题", description: "测试简介" }
+      },
+      pCloud.port
+    );
+    expect(seenMeta).toEqual({ title: "测试标题", description: "测试简介" });
+    expect(pCloud.posted.find((m) => m.type === "done")).toMatchObject({ totalChunks: 1, failedChunks: 0 });
+
+    const seenPcmLens: number[] = [];
+    const warmUp = vi.fn(async () => {});
+    const fakeEngine: OfflineAsrEngine = {
+      id: "sensevoice-small-int8",
+      modelId: "sensevoice-small-int8",
+      sampleRate: SAMPLE_RATE,
+      isModelInstalled: vi.fn(async () => true),
+      warmUp,
+      transcribeChunk: vi.fn(async (pcm: Float32Array) => {
+        seenPcmLens.push(pcm.length);
+        return {
+          text: "本地识别",
+          segments: [{ from: 0, to: 1, content: "本地识别" }],
+          backend: "wasm" as const,
+          durationSec: pcm.length / SAMPLE_RATE
+        };
+      }),
+      selfTest: vi.fn(async () => ({ ok: true as const, backend: "wasm" as const, elapsedMs: 10, threads: 1 })),
+      getActiveBackend: () => "wasm",
+      getLastBackend: () => "wasm",
+      release: vi.fn(async () => {})
+    };
+    const fakeOfflineRuntime: OffscreenOfflineAsrRuntime = {
+      modelRuntime: {} as OffscreenOfflineAsrRuntime["modelRuntime"],
+      engineRegistry: {} as OffscreenOfflineAsrRuntime["engineRegistry"],
+      resolveEngine: () => fakeEngine,
+      notifyBackendUsed: vi.fn()
+    };
+    const offline = createDecodeFixture({
+      pcmSegments: [makeSpeechPcm(12)],
+      loadRuntimeConfig: async () => ({
+        asrAutoFallback: true,
+        activeAsrProviderId: "p_off",
+        providers: [
+          {
+            id: "p_off",
+            presetId: "builtin-offline",
+            name: "离线",
+            type: "builtin-offline",
+            baseUrl: "",
+            model: "sensevoice-small-int8",
+            supportsTimestamps: true,
+            enabled: true
+          }
+        ]
+      }),
+      loadOfflineRuntime: async () => fakeOfflineRuntime
+    });
+    const pOff = createMemoryPort();
+    await offline.handler({ audioUrl: "https://cdn.example/a.m4s" }, pOff.port);
+    expect(warmUp).toHaveBeenCalledTimes(1);
+    expect(seenPcmLens.length).toBeGreaterThanOrEqual(2);
+    expect(seenPcmLens.every((n) => n > 0)).toBe(true);
+    expect(pOff.posted.find((m) => m.type === "done")).toMatchObject({ failedChunks: 0 });
+  });
+});
+
+describe("createAsrDecodeSession：直走 VAD、自适应切换、纯静音完结与 Silero 降级", () => {
+  it("已知无时间戳平台直走 VAD，纯文本结果合成 [0, durationSec] 伪轨并携带 VAD 提示", async () => {
+    const scorerSpy = vi.fn(async () => 0.92);
+    const runner: SileroVadRunner = {
+      createScorer: vi.fn(async () => ({
+        kind: "silero" as const,
+        scoreFrame: scorerSpy,
+        reset: () => {},
+        dispose: () => {}
+      })),
+      release: vi.fn(async () => {})
+    };
+    const { handler } = createDecodeFixture({
+      pcmSegments: [makeSpeechPcm(10)],
+      loadRuntimeConfig: async () => ({
+        asrAutoFallback: true,
+        activeAsrProviderId: "sf_free",
+        activeKey: "sk-sf",
+        providers: [
+          {
+            id: "sf_free",
+            presetId: SILICONFLOW_ASR_PRESET_ID,
+            name: "SiliconFlow",
+            type: "openai-transcriptions",
+            baseUrl: ASR_BASE_URL,
+            model: SILICONFLOW_SENSEVOICE_MODEL_ID,
+            supportsTimestamps: false,
+            enabled: true
+          }
+        ]
+      }),
+      resolveAdapter: () => async () => ({ text: "纯文本识别结果" }),
+      loadSileroVadRunner: async () => runner
+    });
+
+    const { port, posted } = createMemoryPort();
+    await handler({ audioUrl: "https://cdn.example/speech.m4s", trigger: "manual" }, port);
+
+    expect(runner.createScorer).toHaveBeenCalledTimes(1);
+    expect(scorerSpy).toHaveBeenCalled();
+    expect(
+      posted.filter((m) => m.type === "progress").some((m) => String(m.text).includes(VAD_TIMESTAMP_HINT_LABEL))
+    ).toBe(true);
+    const chunkMsg = posted.find((m) => m.type === "chunk-result") as {
+      durationSec: number;
+      result: TranscriptionResult;
+    };
+    expect(chunkMsg.result.segments).toEqual([
+      { start: 0, end: chunkMsg.durationSec, text: "纯文本识别结果" }
+    ]);
+    expect(posted.find((m) => m.type === "done")).toMatchObject({ failedChunks: 0 });
+  });
+
+  it("自定义云端端点首片探测无时间戳时，第 2 片起切入 VAD 并合成伪轨", async () => {
+    let calls = 0;
+    const { handler } = createDecodeFixture({
+      pcmSegments: [makeSpeechPcm(45)],
+      loadRuntimeConfig: async () => ({
+        asrAutoFallback: true,
+        activeAsrProviderId: "custom_plain",
+        activeKey: "sk-custom",
+        providers: [
+          {
+            id: "custom_plain",
+            presetId: "custom",
+            name: "自定义纯文本",
+            type: "openai-transcriptions",
+            baseUrl: "https://custom-asr.example.com/v1",
+            model: "custom-plain-asr",
+            supportsTimestamps: true,
+            enabled: true
+          }
+        ]
+      }),
+      resolveAdapter: () => async () => {
+        calls += 1;
+        return { text: `纯文本片-${calls}` };
+      }
+    });
+
+    const { port, posted } = createMemoryPort();
+    await handler({ audioUrl: "https://cdn.example/long.m4s", trigger: "manual" }, port);
+
+    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(
+      posted.filter((m) => m.type === "progress").some((m) => String(m.text).includes(`已切换 ${VAD_TIMESTAMP_HINT_LABEL}`))
+    ).toBe(true);
+    const results = posted.filter((m) => m.type === "chunk-result") as Array<{
+      index: number;
+      durationSec: number;
+      result: TranscriptionResult;
+    }>;
+    expect(results.length).toBeGreaterThanOrEqual(2);
+    expect(results[0].result.segments).toBeUndefined();
+    expect(results[1].durationSec).toBeLessThanOrEqual(25);
+    expect(results[1].result.segments).toHaveLength(1);
+  });
+
+  it("纯静音音频在 Silero 初始化失败后自动降级能量阈值 VAD，零片完结为 DONE 且不调用云端适配器", async () => {
+    const adapterSpy = vi.fn<AsrAdapterFn>(async () => ({ text: "should-not-call" }));
+    const brokenRunner: SileroVadRunner = {
+      createScorer: vi.fn(async () => {
+        throw new Error("ort wasm init failed");
+      }),
+      release: vi.fn(async () => {})
+    };
+    const { handler } = createDecodeFixture({
+      pcmSegments: [new Float32Array(SAMPLE_RATE * 6)],
+      loadRuntimeConfig: async () => ({
+        asrAutoFallback: true,
+        activeAsrProviderId: "sf_free",
+        activeKey: "sk-sf",
+        providers: [
+          {
+            id: "sf_free",
+            presetId: SILICONFLOW_ASR_PRESET_ID,
+            name: "SiliconFlow",
+            type: "openai-transcriptions",
+            baseUrl: ASR_BASE_URL,
+            model: SILICONFLOW_SENSEVOICE_MODEL_ID,
+            supportsTimestamps: false,
+            enabled: true
+          }
+        ]
+      }),
+      resolveAdapter: () => adapterSpy,
+      loadSileroVadRunner: async () => brokenRunner
+    });
+
+    const { port, posted } = createMemoryPort();
+    await handler({ audioUrl: "https://cdn.example/silent.m4s", trigger: "manual" }, port);
+
+    expect(brokenRunner.createScorer).toHaveBeenCalledTimes(1);
+    expect(adapterSpy).not.toHaveBeenCalled();
+    expect(posted.some((m) => m.type === "error")).toBe(false);
+    expect(posted.find((m) => m.type === "done")).toMatchObject({
+      type: "done",
+      totalChunks: 0,
+      failedChunks: 0
+    });
+  });
+});
+
+describe("createAsrProbeSession：本地校验、权限预检、隔离配额、错误透传、离线自检与端口断开", () => {
+  const PROBE_TASK = {
+    type: "openai-transcriptions",
+    baseUrl: ASR_BASE_URL,
+    model: "XingChenAGI/XingChenASR-V3.2",
+    apiKey: "sk-draft",
+    language: "auto"
+  };
+
+  it("校验缺失 baseUrl / model 与不支持类型，不触发权限预检和适配器；腾讯云自动回填 auto 模型", async () => {
+    const checkPermissions = vi.fn(async (): Promise<HostPermissionResult> => ({ granted: true, status: "granted" }));
+    const { handler, adapterCalls } = createProbeFixture({ checkPermissions });
+
+    const pNoUrl = createMemoryPort();
+    await handler({ ...PROBE_TASK, baseUrl: "" }, pNoUrl.port);
+    expect(pNoUrl.posted).toEqual([{ type: "probe-result", ok: false, error: "请填写 baseUrl" }]);
+
+    const pNoModel = createMemoryPort();
+    await handler({ ...PROBE_TASK, model: "" }, pNoModel.port);
+    expect(pNoModel.posted).toEqual([{ type: "probe-result", ok: false, error: "请填写模型名" }]);
+
+    const pBadType = createMemoryPort();
+    await handler({ ...PROBE_TASK, type: "whisper-cli" }, pBadType.port);
+    expect(pBadType.posted).toEqual([
+      { type: "probe-result", ok: false, error: "暂不支持的平台类型：whisper-cli" }
+    ]);
+    expect(checkPermissions).not.toHaveBeenCalled();
+    expect(adapterCalls).toHaveLength(0);
+
+    const pTencent = createMemoryPort();
+    await handler(
+      {
+        type: "tencent-asr",
+        baseUrl: "https://asr.tencentcloudapi.com",
+        model: "",
+        apiKey: "cred",
+        language: "zh"
+      },
+      pTencent.port
+    );
+    expect(pTencent.posted).toEqual([{ type: "probe-result", ok: true }]);
+    expect(adapterCalls[0]).toMatchObject({
+      type: "tencent-asr",
+      isolatedProbe: true,
+      args: { provider: { model: TENCENT_ASR_AUTO_ENGINE, language: "zh" } }
+    });
+    expect(adapterCalls[0].args.wavBlob.size).toBeGreaterThan(44);
+  });
+
+  it("权限预检失败（denied / ipc-error）拒发探针；适配器错误透传 kind 与 status", async () => {
+    const denied = createProbeFixture({
+      checkPermissions: async () => ({ granted: false, status: "denied" })
+    });
+    const pDenied = createMemoryPort();
+    await denied.handler(PROBE_TASK, pDenied.port);
+    expect(pDenied.posted).toEqual([
+      { type: "probe-result", ok: false, error: HOST_PERMISSION_HINT, kind: "no-asr-config" }
+    ]);
+    expect(denied.adapterCalls).toHaveLength(0);
+
+    const ipcErr = createProbeFixture({
+      checkPermissions: async () => ({ granted: false, status: "ipc-error" })
+    });
+    const pIpc = createMemoryPort();
+    await ipcErr.handler(PROBE_TASK, pIpc.port);
+    expect(pIpc.posted).toEqual([
+      { type: "probe-result", ok: false, error: HOST_IPC_ERROR_HINT, kind: "asr-unknown" }
+    ]);
+
+    const authErr = createProbeFixture({
+      resolveAdapter: () => async () => {
+        throw Object.assign(new Error("HTTP 401: Token is invalid."), {
+          kind: "asr-auth",
+          status: 401
+        });
+      }
+    });
+    const pAuth = createMemoryPort();
+    await authErr.handler(PROBE_TASK, pAuth.port);
+    expect(pAuth.posted).toEqual([
+      {
+        type: "probe-result",
+        ok: false,
+        error: "HTTP 401: Token is invalid.",
+        kind: "asr-auth",
+        status: 401
+      }
+    ]);
+  });
+
+  it("端口断开时立即中止传入适配器的 signal 且不再回发 probe-result", async () => {
+    let capturedSignal: AbortSignal | null | undefined;
+    const { handler, onTaskTerminal } = createProbeFixture({
+      resolveAdapter: () => async ({ signal }) => {
+        capturedSignal = signal;
+        return await new Promise<TranscriptionResult>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+          });
+        });
+      }
+    });
+
+    const { port, posted, disconnect } = createMemoryPort();
+    const runPromise = handler(PROBE_TASK, port);
+    await vi.waitFor(() => expect(capturedSignal).toBeDefined());
+    expect(capturedSignal?.aborted).toBe(false);
+
+    disconnect();
+    await runPromise;
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(posted).toHaveLength(0);
+    expect(onTaskTerminal).toHaveBeenCalledWith(port);
+  });
+
+  it("内置离线探针执行自检并回显 WASM 线程模式与通知后端", async () => {
+    const notifyBackendUsed = vi.fn();
+    const fakeRuntime: OffscreenOfflineAsrRuntime = {
+      modelRuntime: {} as OffscreenOfflineAsrRuntime["modelRuntime"],
+      engineRegistry: {} as OffscreenOfflineAsrRuntime["engineRegistry"],
+      resolveEngine: () => ({
+        id: "sensevoice-small-int8",
+        modelId: "sensevoice-small-int8",
+        sampleRate: SAMPLE_RATE,
+        isModelInstalled: async () => true,
+        transcribeChunk: async () => ({ text: "", segments: [], backend: "wasm", durationSec: 0 }),
+        selfTest: async () => ({ ok: true, backend: "wasm", elapsedMs: 20, threads: 4 }),
+        getActiveBackend: () => "wasm",
+        getLastBackend: () => "wasm",
+        release: async () => {}
+      }),
+      notifyBackendUsed
+    };
+    const { handler } = createProbeFixture({ loadOfflineRuntime: async () => fakeRuntime });
+    const { port, posted } = createMemoryPort();
+    await handler({ type: "builtin-offline", model: "sensevoice-small-int8", language: "zh" }, port);
+
+    expect(notifyBackendUsed).toHaveBeenCalledWith("sensevoice-small-int8", "wasm");
+    expect(posted).toEqual([
+      {
+        type: "probe-result",
+        ok: true,
+        backend: "wasm",
+        message: "本地自检通过（后端：WASM 多线程 · 4 线程）"
+      }
+    ]);
+  });
+});
