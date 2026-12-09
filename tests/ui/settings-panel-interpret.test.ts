@@ -105,7 +105,11 @@ describe("设置面板字幕翻译", () => {
     const collapsible = textarea.closest<HTMLElement>('[data-settings-collapsible="subtitle-glossary"]');
     expect(collapsible).toBeTruthy();
     expect(host.querySelector("#subtitleTranslateGlossaryToggle")?.getAttribute("aria-expanded")).toBe("false");
-    expect(host.querySelector<HTMLElement>("#subtitleTranslateGlossaryBody")?.hidden).toBe(true);
+    const glossaryBody = host.querySelector<HTMLElement>("#subtitleTranslateGlossaryBody");
+    expect(glossaryBody?.hasAttribute("inert")).toBe(true);
+    expect(glossaryBody?.inert).toBe(true);
+    expect(glossaryBody?.getAttribute("aria-hidden")).toBe("true");
+    expect(glossaryBody?.dataset.collapsibleState).toBe("collapsed");
     expect(host.querySelector("#subtitleTranslateGlossaryStatus")?.textContent).toBe("已设 2 条");
     expect(host.querySelector("#subtitleSettingsSummary")?.textContent).not.toContain("术语");
 

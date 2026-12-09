@@ -1,7 +1,12 @@
 import { DEFAULT_AI_SYSTEM_PROMPT } from "../../core/default-prompts.js";
 import { isDefaultNoteTemplate } from "../../notes/template-defaults.js";
 import { onReaderSettingsClosed } from "../../reader/settings-mode.js";
+import { safeRemoveListener } from "../../shared/cross-doc.js";
 import { parseSubtitleGlossary } from "../../shared/subtitle-glossary.js";
+import {
+  createCollapsibleController,
+  type CollapsibleController
+} from "../collapsible-motion.js";
 import type { SettingsElements } from "./elements.js";
 
 export type SettingsCollapsibleId =
@@ -28,6 +33,7 @@ interface CollapsibleBinding {
   readonly trigger: HTMLButtonElement;
   readonly statusEl: HTMLElement;
   readonly body: HTMLElement;
+  readonly controller: CollapsibleController;
   readonly computeStatus: () => SettingsCollapsibleStatus;
 }
 
@@ -62,6 +68,29 @@ export function deriveNoteExportTemplateStatus(value: string): SettingsCollapsib
   };
 }
 
+function createBinding(
+  id: SettingsCollapsibleId,
+  trigger: HTMLButtonElement,
+  statusEl: HTMLElement,
+  body: HTMLElement,
+  computeStatus: () => SettingsCollapsibleStatus
+): CollapsibleBinding {
+  const controller = createCollapsibleController({
+    container: trigger.closest<HTMLElement>("[data-settings-collapsible]"),
+    trigger,
+    body,
+    initialExpanded: false
+  });
+  return {
+    id,
+    trigger,
+    statusEl,
+    body,
+    controller,
+    computeStatus
+  };
+}
+
 export function bindSettingsCollapsibles(
   elements: Pick<
     SettingsElements,
@@ -79,65 +108,53 @@ export function bindSettingsCollapsibles(
     | "noteExportTemplateBody"
   >
 ): SettingsCollapsiblesController {
-  const expandedIds = new Set<SettingsCollapsibleId>();
   const bindings: readonly CollapsibleBinding[] = [
-    {
-      id: "system-prompt",
-      trigger: elements.aiSystemPromptToggle,
-      statusEl: elements.aiSystemPromptStatus,
-      body: elements.aiSystemPromptBody,
-      computeStatus: () => deriveSystemPromptStatus(elements.aiSystemPrompt.value)
-    },
-    {
-      id: "subtitle-glossary",
-      trigger: elements.subtitleTranslateGlossaryToggle,
-      statusEl: elements.subtitleTranslateGlossaryStatus,
-      body: elements.subtitleTranslateGlossaryBody,
-      computeStatus: () => deriveSubtitleGlossaryStatus(elements.subtitleTranslateGlossary.value)
-    },
-    {
-      id: "note-export-template",
-      trigger: elements.noteExportTemplateToggle,
-      statusEl: elements.noteExportTemplateStatus,
-      body: elements.noteExportTemplateBody,
-      computeStatus: () => deriveNoteExportTemplateStatus(elements.noteExportTemplate.value)
-    }
+    createBinding(
+      "system-prompt",
+      elements.aiSystemPromptToggle,
+      elements.aiSystemPromptStatus,
+      elements.aiSystemPromptBody,
+      () => deriveSystemPromptStatus(elements.aiSystemPrompt.value)
+    ),
+    createBinding(
+      "subtitle-glossary",
+      elements.subtitleTranslateGlossaryToggle,
+      elements.subtitleTranslateGlossaryStatus,
+      elements.subtitleTranslateGlossaryBody,
+      () => deriveSubtitleGlossaryStatus(elements.subtitleTranslateGlossary.value)
+    ),
+    createBinding(
+      "note-export-template",
+      elements.noteExportTemplateToggle,
+      elements.noteExportTemplateStatus,
+      elements.noteExportTemplateBody,
+      () => deriveNoteExportTemplateStatus(elements.noteExportTemplate.value)
+    )
   ];
 
   const byId = new Map<SettingsCollapsibleId, CollapsibleBinding>(
     bindings.map((binding) => [binding.id, binding])
   );
 
-  function applyExpanded(binding: CollapsibleBinding, expanded: boolean): void {
-    binding.trigger.setAttribute("aria-expanded", expanded ? "true" : "false");
-    binding.body.hidden = !expanded;
-    const card = binding.trigger.closest<HTMLElement>("[data-settings-collapsible]");
-    if (card) {
-      card.dataset.expanded = expanded ? "true" : "false";
-    }
+  function isExpanded(id: SettingsCollapsibleId): boolean {
+    return byId.get(id)?.controller.isExpanded() ?? false;
   }
 
   function setExpanded(id: SettingsCollapsibleId, expanded: boolean): void {
     const binding = byId.get(id);
     if (!binding) return;
-    if (expanded) {
-      expandedIds.add(id);
-    } else {
-      expandedIds.delete(id);
-    }
-    applyExpanded(binding, expanded);
+    binding.controller.setExpanded(expanded);
   }
 
   function toggle(id: SettingsCollapsibleId): boolean {
-    const next = !expandedIds.has(id);
-    setExpanded(id, next);
-    return next;
+    const binding = byId.get(id);
+    if (!binding) return false;
+    return binding.controller.toggle();
   }
 
   function collapseAll(): void {
-    expandedIds.clear();
     for (const binding of bindings) {
-      applyExpanded(binding, false);
+      binding.controller.setExpanded(false, { immediate: true });
     }
   }
 
@@ -151,7 +168,6 @@ export function bindSettingsCollapsibles(
 
   const listeners: Array<{ trigger: HTMLButtonElement; onClick: () => void }> = [];
   for (const binding of bindings) {
-    applyExpanded(binding, false);
     const onClick = () => {
       toggle(binding.id);
     };
@@ -165,7 +181,7 @@ export function bindSettingsCollapsibles(
   });
 
   return {
-    isExpanded: (id) => expandedIds.has(id),
+    isExpanded,
     setExpanded,
     toggle,
     collapseAll,
@@ -173,10 +189,12 @@ export function bindSettingsCollapsibles(
     dispose(): void {
       unsubscribeClosed();
       for (const { trigger, onClick } of listeners) {
-        trigger.removeEventListener("click", onClick);
+        safeRemoveListener(trigger, "click", onClick);
       }
       listeners.length = 0;
-      expandedIds.clear();
+      for (const binding of bindings) {
+        binding.controller.destroy();
+      }
     }
   };
 }

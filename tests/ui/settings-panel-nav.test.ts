@@ -654,21 +654,33 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     const tplReset = host.querySelector<HTMLButtonElement>("#noteExportResetTemplateBtn")!;
 
     expect(sysToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(sysBody.hidden).toBe(true);
+    expect(sysBody.hasAttribute("inert")).toBe(true);
+    expect(sysBody.inert).toBe(true);
+    expect(sysBody.getAttribute("aria-hidden")).toBe("true");
+    expect(sysBody.dataset.collapsibleState).toBe("collapsed");
     expect(sysStatus.textContent).toBe("已修改");
 
     expect(glossaryToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(glossaryBody.hidden).toBe(true);
+    expect(glossaryBody.hasAttribute("inert")).toBe(true);
+    expect(glossaryBody.inert).toBe(true);
+    expect(glossaryBody.getAttribute("aria-hidden")).toBe("true");
+    expect(glossaryBody.dataset.collapsibleState).toBe("collapsed");
     expect(glossaryStatus.textContent).toBe("已设 2 条");
 
     expect(tplToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(tplBody.hidden).toBe(true);
+    expect(tplBody.hasAttribute("inert")).toBe(true);
+    expect(tplBody.inert).toBe(true);
+    expect(tplBody.getAttribute("aria-hidden")).toBe("true");
+    expect(tplBody.dataset.collapsibleState).toBe("collapsed");
     expect(tplStatus.textContent).toBe("已修改");
 
     host.querySelector<HTMLButtonElement>("#openAiPromptBtn")!.click();
     sysToggle.click();
     expect(sysToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(sysBody.hidden).toBe(false);
+    expect(sysBody.hasAttribute("inert")).toBe(false);
+    expect(sysBody.inert).toBe(false);
+    expect(sysBody.getAttribute("aria-hidden")).toBeNull();
+    expect(sysBody.dataset.expanded).toBe("true");
 
     sysReset.click();
     expect(sysStatus.textContent).toBe("默认");
@@ -677,7 +689,10 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     host.querySelector<HTMLButtonElement>("#openSubtitleSettingsBtn")!.click();
     glossaryToggle.click();
     expect(glossaryToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(glossaryBody.hidden).toBe(false);
+    expect(glossaryBody.hasAttribute("inert")).toBe(false);
+    expect(glossaryBody.inert).toBe(false);
+    expect(glossaryBody.getAttribute("aria-hidden")).toBeNull();
+    expect(glossaryBody.dataset.expanded).toBe("true");
 
     glossaryInput.value = "";
     glossaryInput.dispatchEvent(new Event("input", { bubbles: true }));
@@ -687,22 +702,32 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     host.querySelector<HTMLButtonElement>("#openNotesSettingsBtn")!.click();
     tplToggle.click();
     expect(tplToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(tplBody.hidden).toBe(false);
+    expect(tplBody.hasAttribute("inert")).toBe(false);
+    expect(tplBody.inert).toBe(false);
+    expect(tplBody.getAttribute("aria-hidden")).toBeNull();
+    expect(tplBody.dataset.expanded).toBe("true");
     tplReset.click();
     expect(tplStatus.textContent).toBe("默认");
 
     host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!.click();
     host.querySelector<HTMLButtonElement>("#openAiPromptBtn")!.click();
     expect(sysToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(sysBody.hidden).toBe(false);
+    expect(sysBody.hasAttribute("inert")).toBe(false);
+    expect(sysBody.dataset.expanded).toBe("true");
 
     closeReaderSettingsMode();
     expect(sysToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(sysBody.hidden).toBe(true);
+    expect(sysBody.hasAttribute("inert")).toBe(true);
+    expect(sysBody.inert).toBe(true);
+    expect(sysBody.dataset.collapsibleState).toBe("collapsed");
     expect(glossaryToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(glossaryBody.hidden).toBe(true);
+    expect(glossaryBody.hasAttribute("inert")).toBe(true);
+    expect(glossaryBody.inert).toBe(true);
+    expect(glossaryBody.dataset.collapsibleState).toBe("collapsed");
     expect(tplToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(tplBody.hidden).toBe(true);
+    expect(tplBody.hasAttribute("inert")).toBe(true);
+    expect(tplBody.inert).toBe(true);
+    expect(tplBody.dataset.collapsibleState).toBe("collapsed");
   });
 
   it("两项合并入口摘要输出窄栏精炼短状态词并随存储变更热刷新，不拼接冗长平台名", async () => {
