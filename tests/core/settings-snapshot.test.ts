@@ -14,6 +14,7 @@ import {
 } from "../../extension/search/search-provider-store.js";
 import { SEARCH_HEALTH_KEY } from "../../extension/search/search-health.js";
 import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../../extension/live/live-provider-store.js";
+import { TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE } from "../../extension/asr/tencent-flash-quota.js";
 
 const AI_PROVIDER = {
   id: "openai",
@@ -253,7 +254,8 @@ type SnapshotDomainName =
   | "search"
   | "live"
   | "searchOrder"
-  | "searchHealth";
+  | "searchHealth"
+  | "tencentFlashQuota";
 
 const DOMAIN_PROBE_ORDER: readonly SnapshotDomainName[] = [
   "settings",
@@ -262,7 +264,8 @@ const DOMAIN_PROBE_ORDER: readonly SnapshotDomainName[] = [
   "search",
   "live",
   "searchHealth",
-  "searchOrder"
+  "searchOrder",
+  "tencentFlashQuota"
 ];
 
 const FAMILY_LIST_STORAGE: Record<string, string> = {
@@ -294,6 +297,7 @@ function allDomainFixtures() {
       [SEARCH_PROVIDER_KEYS_STORAGE]: { tavily: "sk-search" },
       [LIVE_PROVIDER_KEYS_STORAGE]: { "moss-live": "sk-live" },
       [SEARCH_HEALTH_KEY]: {},
+      [TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE]: "2026-12",
       offlineAsrForceWasm: true
     }
   };
@@ -307,12 +311,14 @@ async function warmAllDomains(snapshot: SnapshotModule): Promise<void> {
   await snapshot.getProviderStore("live");
   await snapshot.getSearchProviderOrder();
   await snapshot.getSearchHealth();
+  await snapshot.getTencentFlashExhaustedMonthSnapshot();
 }
 
 async function readDomain(snapshot: SnapshotModule, domain: SnapshotDomainName): Promise<void> {
   if (domain === "settings") await snapshot.getSettingsSnapshot();
   else if (domain === "searchOrder") await snapshot.getSearchProviderOrder();
   else if (domain === "searchHealth") await snapshot.getSearchHealth();
+  else if (domain === "tencentFlashQuota") await snapshot.getTencentFlashExhaustedMonthSnapshot();
   else await snapshot.getProviderStore(domain);
 }
 
@@ -339,6 +345,8 @@ async function domainWasInvalidated(snapshot: SnapshotModule, domain: SnapshotDo
       return readKeysInclude(syncArgs, SEARCH_PROVIDER_ORDER_STORAGE);
     case "searchHealth":
       return localArgs.some((arg) => typeof arg === "string");
+    case "tencentFlashQuota":
+      return readKeysInclude(localArgs, TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE);
     default:
       return (
         readKeysInclude(syncArgs, FAMILY_LIST_STORAGE[domain]) ||
@@ -520,7 +528,8 @@ describe("键 → 域单源：SNAPSHOT_STORAGE_KEYS（invalidate 判据与 onCha
       { key: LIVE_PROVIDERS_STORAGE, area: "sync", domain: "live" },
       { key: LIVE_PROVIDER_KEYS_STORAGE, area: "local", domain: "live" },
       { key: SEARCH_PROVIDER_ORDER_STORAGE, area: "sync", domain: "searchOrder" },
-      { key: SEARCH_HEALTH_KEY, area: "local", domain: "searchHealth" }
+      { key: SEARCH_HEALTH_KEY, area: "local", domain: "searchHealth" },
+      { key: TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE, area: "local", domain: "tencentFlashQuota" }
     ];
     const fingerprint = (rows: ReadonlyArray<{ key: string; area: string; domain: string }>) =>
       rows.map((row) => `${row.key}|${row.area}|${row.domain}`).sort();
