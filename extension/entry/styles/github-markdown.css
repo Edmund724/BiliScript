@@ -273,6 +273,11 @@
   border-bottom: 1px solid color-mix(in srgb, var(--fgColor-default) 12%, transparent);
 }
 
+.markdown-body table :is(tbody, tfoot):last-child > tr:last-child,
+.markdown-body table > tr:last-child {
+  border-bottom: 0;
+}
+
 .markdown-body code {
   padding: .2em .4em;
   margin: 0;
