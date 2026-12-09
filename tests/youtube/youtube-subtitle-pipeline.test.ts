@@ -1238,7 +1238,7 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     expect(state.clip.cid).toBe(YOUTUBE_UNIT_CID);
   });
 
-  it("无轨道进入 ASR 回退判定（未配置报 no-asr-config）；双路抓取失败映射 youtube-captions-unavailable 且不自动回退 ASR", async () => {
+  it("无轨道默认不自动回退 ASR（报 asr-disabled），开启开关后未配置报 no-asr-config；双路抓取失败映射 youtube-captions-unavailable 且不自动回退 ASR", async () => {
     setLocationUrl("https://www.youtube.com/watch?v=ytDemo01234");
     setYoutubeMainWorldReaderForTests(async () =>
       buildSnapshotFromFixtures({ captionTracks: [] })
@@ -1247,8 +1247,32 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     await fetcher.refreshClip();
 
     expect(state.clip.subtitleFetchState).toBe("empty");
-    expect(state.clip.noSubtitleReason).toBe("no-asr-config");
-    expect(getReadingSubtitlePlaceholderText()).toContain("语音识别平台不可用");
+    expect(state.clip.noSubtitleReason).toBe("asr-disabled");
+
+    const origSendMessage = chrome.runtime.sendMessage;
+    (chrome.runtime as unknown as { sendMessage: typeof origSendMessage }).sendMessage = vi.fn(
+      (msg: unknown, cb?: (resp: unknown) => void) => {
+        if (msg && typeof msg === "object" && (msg as { type?: string }).type === "get-settings") {
+          const reply = { ok: true, settings: { ...DEFAULT_SETTINGS, asrAutoFallback: true } };
+          if (typeof cb === "function") {
+            cb(reply);
+            return;
+          }
+          return Promise.resolve(reply);
+        }
+        return origSendMessage(msg as never, cb as never);
+      }
+    ) as unknown as typeof origSendMessage;
+
+    try {
+      await fetcher.refreshClip();
+
+      expect(state.clip.subtitleFetchState).toBe("empty");
+      expect(state.clip.noSubtitleReason).toBe("no-asr-config");
+      expect(getReadingSubtitlePlaceholderText()).toContain("语音识别平台不可用");
+    } finally {
+      (chrome.runtime as unknown as { sendMessage: typeof origSendMessage }).sendMessage = origSendMessage;
+    }
 
     setYoutubeMainWorldReaderForTests(async () =>
       buildSnapshotFromFixtures({

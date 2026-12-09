@@ -217,7 +217,9 @@ describe("设置项即时保存与生效", () => {
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
       addListenerCalls.push(fn);
     });
-    installMessageBus();
+    installMessageBus({
+      "get-settings": () => ({ ok: true, settings: { ...DEFAULT_SETTINGS, asrAutoFallback: true } })
+    });
     const host = await mountPanel();
 
     const asrToggle = host.querySelector<HTMLInputElement>("#asrAutoFallback")!;

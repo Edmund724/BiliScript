@@ -921,7 +921,7 @@ describe("探针走真链路：本地校验与端口簿记", () => {
 });
 
 describe("resolveAsrProvider 结构化 skip 原因", () => {
-  it("快照关闭（asrAutoFallback === false）：asr-skip 且 reason=asr-disabled", () => {
+  it("快照关闭（asrAutoFallback === false 或缺席）：asr-skip 且 reason=asr-disabled", () => {
     expect(() => resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, asrAutoFallback: false })).toThrowError(
       expect.objectContaining({
         code: "asr-skip",
@@ -929,6 +929,15 @@ describe("resolveAsrProvider 结构化 skip 原因", () => {
         message: "ASR 自动回退未开启"
       })
     );
+    const { asrAutoFallback: _omitted, ...withoutFlag } = RUNTIME_CONFIG_BASE;
+    expect(() => resolveAsrProvider(withoutFlag)).toThrowError(
+      expect.objectContaining({
+        code: "asr-skip",
+        reason: "asr-disabled",
+        message: "ASR 自动回退未开启"
+      })
+    );
+    expect(resolveAsrProvider(withoutFlag, { manual: true }).id).toBe("p1");
   });
 
   it("平台列表为空：asr-skip 且 reason=no-asr-config", () => {
@@ -1050,7 +1059,7 @@ describe("handleAsrDecodeTask 错误消息携带 reason（port 透传契约）",
     await loadOffscreen();
     ctx.swapHost({
       replies: {
-        "get-asr-runtime-config": { ok: true },
+        "get-asr-runtime-config": { ok: true, asrAutoFallback: true },
         "offscreen-request-close": { ok: true }
       }
     });
@@ -1060,6 +1069,35 @@ describe("handleAsrDecodeTask 错误消息携带 reason（port 透传契约）",
 
     await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledTimes(1));
     expect(port.postMessage.mock.calls[0][0]).toEqual({
+      type: "error",
+      error: "没有激活的语音识别平台",
+      code: "asr-skip",
+      reason: "no-asr-config"
+    });
+  });
+
+  it("未显式开启 asrAutoFallback 时：非手动任务报 asr-disabled，手动触发绕过自动开关检查", async () => {
+    await loadOffscreen();
+    ctx.swapHost({
+      replies: {
+        "get-asr-runtime-config": { ok: true },
+        "offscreen-request-close": { ok: true }
+      }
+    });
+    const autoConn = connectAsrPort(ctx.getHost());
+    autoConn.taskListener({ action: "asr-decode", task: { audioUrl: "https://x/a.m4s" } });
+    await vi.waitFor(() => expect(autoConn.port.postMessage).toHaveBeenCalledTimes(1));
+    expect(autoConn.port.postMessage.mock.calls[0][0]).toEqual({
+      type: "error",
+      error: "ASR 自动回退未开启",
+      code: "asr-skip",
+      reason: "asr-disabled"
+    });
+
+    const manualConn = connectAsrPort(ctx.getHost());
+    manualConn.taskListener({ action: "asr-decode", task: { audioUrl: "https://x/a.m4s", trigger: "manual" } });
+    await vi.waitFor(() => expect(manualConn.port.postMessage).toHaveBeenCalledTimes(1));
+    expect(manualConn.port.postMessage.mock.calls[0][0]).toEqual({
       type: "error",
       error: "没有激活的语音识别平台",
       code: "asr-skip",

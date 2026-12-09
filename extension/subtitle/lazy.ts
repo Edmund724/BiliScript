@@ -9,7 +9,7 @@ import type { LoadSubtitleArgs } from "./fetcher.js";
 export type { LoadSubtitleArgs };
 
 export interface SummarizeChain {
-  refreshClip(options?: { forceRefresh?: boolean }): Promise<void>;
+  refreshClip(options?: { forceRefresh?: boolean; manualAsr?: boolean }): Promise<void>;
   loadSubtitle(args: LoadSubtitleArgs): Promise<void>;
   loadAsrSubtitle(options?: {
     runId?: number;

@@ -39,7 +39,7 @@ function installOnboardingRuntimeMock(initial: {
     readerTheme: "light",
     readerThemeUserSet: false,
     readerPalette: "flyme",
-    asrAutoFallback: true,
+    asrAutoFallback: false,
     webSearchEnabled: true,
     defaultModel: "",
     defaultAiModel: "",
@@ -984,5 +984,62 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(store.getSettings().readerPalette).toBe("flyme");
 
     ctrl.dispose();
+  });
+
+  it("无字幕自动语音转写开关默认关闭，未勾选时保存转写平台不自动打开，存量 true 保持开启", async () => {
+    const rawToggle = document.getElementById("asrAutoFallbackToggle") as HTMLInputElement;
+    expect(rawToggle.hasAttribute("checked")).toBe(false);
+    expect(rawToggle.checked).toBe(false);
+    const asrSubtitle = document.querySelector("#onboardingAsrForm .card-subtitle")?.textContent ?? "";
+    expect(asrSubtitle).toContain("默认按需手动转写");
+    expect(asrSubtitle).toContain("自动转写");
+
+    const store = installOnboardingRuntimeMock({ settings: { asrAutoFallback: undefined } });
+    const ctrl = await mountOnboardingPage(document);
+    const toggle = document.getElementById("asrAutoFallbackToggle") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+
+    const asrKey = document.getElementById("asrApiKeyInput") as HTMLInputElement;
+    const asrForm = document.getElementById("onboardingAsrForm") as HTMLFormElement;
+    asrKey.value = "sk-bailian-default-off";
+    asrForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    await waitForFast(() => {
+      expect(store.getAsrProviders()).toHaveLength(1);
+    });
+    expect(store.getSettings().asrAutoFallback).toBe(false);
+    expect(toggle.checked).toBe(false);
+    ctrl.dispose();
+
+    loadOnboardingDom();
+    const deepseekStore = installOnboardingRuntimeMock({ settings: { asrAutoFallback: undefined } });
+    const deepseekCtrl = await mountOnboardingPage(document);
+    const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
+    const aiKey = document.getElementById("aiApiKeyInput") as HTMLInputElement;
+    const dsBtn = document.getElementById("aiDeepSeekAsrBtn") as HTMLButtonElement;
+    aiPreset.value = "deepseek";
+    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    aiKey.value = "sk-ds-default-off";
+    aiKey.dispatchEvent(new Event("input", { bubbles: true }));
+    dsBtn.click();
+    await waitForFast(() => {
+      expect(deepseekStore.getAsrProviders()).toHaveLength(1);
+    });
+    expect(deepseekStore.getSettings().asrAutoFallback).toBe(false);
+    deepseekCtrl.dispose();
+
+    loadOnboardingDom();
+    const legacyStore = installOnboardingRuntimeMock({ settings: { asrAutoFallback: true } });
+    const legacyCtrl = await mountOnboardingPage(document);
+    const legacyToggle = document.getElementById("asrAutoFallbackToggle") as HTMLInputElement;
+    expect(legacyToggle.checked).toBe(true);
+    (document.getElementById("asrApiKeyInput") as HTMLInputElement).value = "sk-bailian-legacy-on";
+    (document.getElementById("onboardingAsrForm") as HTMLFormElement).dispatchEvent(
+      new Event("submit", { cancelable: true, bubbles: true })
+    );
+    await waitForFast(() => {
+      expect(legacyStore.getAsrProviders()).toHaveLength(1);
+    });
+    expect(legacyStore.getSettings().asrAutoFallback).toBe(true);
+    legacyCtrl.dispose();
   });
 });

@@ -139,8 +139,8 @@ describe("resolveAsrSetupPlan：配置类 ASR 阻塞的三态解析", () => {
   });
 });
 
-describe("resolveAsrSetupState：自动转写关闭时保留完整平台阻塞信息", () => {
-  it("开关关闭 + 无 ASR 平台 → kind 仍为 disabled，同时暴露 no-provider 与 blockedByBoth=true", async () => {
+describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就绪且关闭开关时返回 disabled", () => {
+  it("开关关闭 + 无 ASR 平台 → kind 直接为 no-provider（不强制先开自动开关），同时暴露 blockedByBoth=true", async () => {
     const { resolveAsrSetupState } = await import("../../extension/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
@@ -149,7 +149,7 @@ describe("resolveAsrSetupState：自动转写关闭时保留完整平台阻塞�
         providers: []
       })
     ).toEqual({
-      kind: "disabled",
+      kind: "no-provider",
       providerId: "",
       asrAutoFallback: false,
       providerStatus: "no-provider",
@@ -159,7 +159,7 @@ describe("resolveAsrSetupState：自动转写关闭时保留完整平台阻塞�
     });
   });
 
-  it("开关关闭 + 激活平台缺 Key → 暴露 missing-key、targetProviderId 与 blockedByBoth=true", async () => {
+  it("开关关闭 + 激活平台缺 Key → kind 直接为 missing-key 且带 providerId，同时暴露 blockedByBoth=true", async () => {
     const { resolveAsrSetupState } = await import("../../extension/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
@@ -168,8 +168,8 @@ describe("resolveAsrSetupState：自动转写关闭时保留完整平台阻塞�
         providers: [MISSING_KEY_PROVIDER]
       })
     ).toEqual({
-      kind: "disabled",
-      providerId: "",
+      kind: "missing-key",
+      providerId: "asr-1",
       asrAutoFallback: false,
       providerStatus: "missing-key",
       targetProviderId: "asr-1",
@@ -178,7 +178,7 @@ describe("resolveAsrSetupState：自动转写关闭时保留完整平台阻塞�
     });
   });
 
-  it("开关关闭 + 平台与 Key 均就绪 → needsProviderSetup=false, blockedByBoth=false", async () => {
+  it("开关关闭 + 平台与 Key 均就绪 → kind 为 disabled、needsProviderSetup=false, blockedByBoth=false", async () => {
     const { resolveAsrSetupState } = await import("../../extension/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
@@ -294,10 +294,11 @@ describe("openReaderAsrSetup：自动转写关闭 → 启用路径", () => {
     expect(leaf.peekAsrSetupResumeToken()).not.toBeNull();
   });
 
-  it("开关关闭 + 无 ASR 平台：开启开关后不退出设置，直接顺滑进入新增 ASR 编辑器（一次闭环）", async () => {
+  it("开关关闭 + 无 ASR 平台：直接进入新增 ASR 编辑器，保存后不强制开启自动转写并按手动转写续跑", async () => {
     let settings = { asrAutoFallback: false, activeAsrProviderId: "" };
     let providers: Array<Record<string, unknown>> = [];
-    const { panel, leaf, core, host, refresh } = await mountPanel({
+    const savedSettingsPayloads: Array<Record<string, unknown>> = [];
+    const { panel, leaf, core, refresh } = await mountPanel({
       "asr-providers-list": () => ({ ok: true, providers }),
       "asr-providers-save": (msg) => {
         providers = Array.isArray(msg.providers) ? msg.providers : [];
@@ -305,27 +306,19 @@ describe("openReaderAsrSetup：自动转写关闭 → 启用路径", () => {
       },
       "get-settings": () => ({ ok: true, settings }),
       "save-settings": (msg) => {
-        settings = { ...settings, ...(msg.settings as Record<string, unknown>) } as typeof settings;
+        const patch = (msg.settings as Record<string, unknown>) || {};
+        savedSettingsPayloads.push(patch);
+        settings = { ...settings, ...patch } as typeof settings;
         return { ok: true };
       }
     });
 
     await panel.openReaderAsrSetup();
-    expect(document.querySelector(".provider-editor-dialog")).toBeNull();
-    const toggle = host.querySelector<HTMLInputElement>("#asrAutoFallback")!;
-    expect(document.activeElement).toBe(toggle);
-    expect(host.querySelector("#biliscriptSettingsStatus")?.textContent).toContain("随后补充语音转写平台配置");
-
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event("change", { bubbles: true }));
-
-    await vi.waitFor(() => {
-      expect(document.querySelector(".provider-editor-dialog")).not.toBeNull();
-    });
+    const dialog = document.querySelector<HTMLElement>(".provider-editor-dialog")!;
+    expect(dialog).not.toBeNull();
     expect(refresh).not.toHaveBeenCalled();
     expect(core.state.reader.readingSettingsExpanded).toBe(true);
-    expect(leaf.peekAsrSetupResumeToken()).toMatchObject({ kind: "no-provider" });
-    const dialog = document.querySelector<HTMLElement>(".provider-editor-dialog")!;
+    expect(leaf.peekAsrSetupResumeToken()).toMatchObject({ kind: "no-provider", manualAsr: true });
     expect(dialog.querySelector(".provider-editor-title")?.textContent).toBe("添加语音转写平台");
     expect(dialog.querySelector(".provider-editor-save")?.textContent).toBe("保存并继续");
     expect(dialog.querySelector<HTMLElement>(".provider-editor-context-banner")?.textContent).toBe(
@@ -337,31 +330,31 @@ describe("openReaderAsrSetup：自动转写关闭 → 启用路径", () => {
     await vi.waitFor(() => {
       expect(refresh).toHaveBeenCalledTimes(1);
     });
+    expect(refresh).toHaveBeenCalledWith({ manualAsr: true });
+    expect(settings.asrAutoFallback).toBe(false);
+    expect(savedSettingsPayloads.some((patch) => patch.asrAutoFallback === true)).toBe(false);
     expect(leaf.peekAsrSetupResumeToken()).toBeNull();
     expect(core.state.reader.readingSettingsExpanded).toBe(false);
   });
 
-  it("开关关闭 + 激活平台缺 Key：开启开关后顺滑进入编辑 ASR 并聚焦 Key，保存即完成续跑", async () => {
+  it("开关关闭 + 激活平台缺 Key：直接进入编辑 ASR 并聚焦 Key，保存后不强制开启自动转写并按手动转写续跑", async () => {
     let settings = { asrAutoFallback: false, activeAsrProviderId: "asr-1" };
-    const { panel, leaf, core, host, refresh } = await mountPanel({
+    const savedSettingsPayloads: Array<Record<string, unknown>> = [];
+    const { panel, leaf, core, refresh } = await mountPanel({
       "asr-providers-list": () => ({ ok: true, providers: [MISSING_KEY_PROVIDER] }),
       "get-settings": () => ({ ok: true, settings }),
       "save-settings": (msg) => {
-        settings = { ...settings, ...(msg.settings as Record<string, unknown>) } as typeof settings;
+        const patch = (msg.settings as Record<string, unknown>) || {};
+        savedSettingsPayloads.push(patch);
+        settings = { ...settings, ...patch } as typeof settings;
         return { ok: true };
       }
     });
 
     await panel.openReaderAsrSetup();
-    const toggle = host.querySelector<HTMLInputElement>("#asrAutoFallback")!;
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event("change", { bubbles: true }));
-
-    await vi.waitFor(() => {
-      expect(document.querySelector(".provider-editor-dialog")).not.toBeNull();
-    });
-    expect(leaf.peekAsrSetupResumeToken()).toMatchObject({ kind: "missing-key" });
     const dialog = document.querySelector<HTMLElement>(".provider-editor-dialog")!;
+    expect(dialog).not.toBeNull();
+    expect(leaf.peekAsrSetupResumeToken()).toMatchObject({ kind: "missing-key", manualAsr: true });
     expect(dialog.querySelector(".provider-editor-title")?.textContent).toBe("编辑语音转写平台");
     const keyInput = dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!;
     expect(document.activeElement).toBe(keyInput);
@@ -374,6 +367,38 @@ describe("openReaderAsrSetup：自动转写关闭 → 启用路径", () => {
     await vi.waitFor(() => {
       expect(refresh).toHaveBeenCalledTimes(1);
     });
+    expect(refresh).toHaveBeenCalledWith({ manualAsr: true });
+    expect(settings.asrAutoFallback).toBe(false);
+    expect(savedSettingsPayloads.some((patch) => patch.asrAutoFallback === true)).toBe(false);
+    expect(core.state.reader.readingSettingsExpanded).toBe(false);
+  });
+
+  it("开关关闭 + 已有平台但因 asr-auth 鉴权失败：直接打开编辑框聚焦 Key，保存后按手动转写续跑且不开启自动转写", async () => {
+    let settings = { asrAutoFallback: false, activeAsrProviderId: "asr-1" };
+    const { panel, leaf, core, refresh } = await mountPanel({
+      "asr-providers-list": () => ({ ok: true, providers: [ASR_PROVIDER] }),
+      "get-settings": () => ({ ok: true, settings }),
+      "save-settings": (msg) => {
+        settings = { ...settings, ...(msg.settings as Record<string, unknown>) } as typeof settings;
+        return { ok: true };
+      }
+    });
+    core.clipState.setNoSubtitleReason("asr-auth");
+
+    await panel.openReaderAsrSetup();
+    const dialog = document.querySelector<HTMLElement>(".provider-editor-dialog")!;
+    expect(dialog).not.toBeNull();
+    expect(leaf.peekAsrSetupResumeToken()).toMatchObject({ kind: "provider-config", manualAsr: true });
+    const keyInput = dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!;
+    expect(document.activeElement).toBe(keyInput);
+
+    setFieldValue(keyInput, "sk-asr-renewed");
+    fireClick(dialog.querySelector(".provider-editor-save"));
+    await vi.waitFor(() => {
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+    expect(refresh).toHaveBeenCalledWith({ manualAsr: true });
+    expect(settings.asrAutoFallback).toBe(false);
     expect(core.state.reader.readingSettingsExpanded).toBe(false);
   });
 });

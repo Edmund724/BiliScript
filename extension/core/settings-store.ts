@@ -160,7 +160,7 @@ const SETTINGS_SCHEMA_SPECS = {
   liveInterpretPositionPreset: [normalizeLiveInterpretPositionPreset],
   liveInterpretProportionalScale: [normalizeLiveInterpretProportionalScale],
   liveInterpretFadeTransition: [normalizeLiveInterpretFadeTransition],
-  asrAutoFallback: [booleanField(true)],
+  asrAutoFallback: [boolFalse],
   asrLanguage: [normalizeAsrLanguage],
   asrSiliconFlowPreBillingDismissed: [boolFalse],
   asrSiliconFlowPaidConfirmed: [boolFalse],

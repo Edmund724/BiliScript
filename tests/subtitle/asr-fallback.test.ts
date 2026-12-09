@@ -142,6 +142,17 @@ describe("maybeRunAsrFallback skip 闸门", () => {
     expect(clipState.noSubtitleReason).toBe("asr-disabled");
   });
 
+  it("开关关闭但 manual=true（配置回流继续手动转写）：绕过自动开关门禁并按 trigger=manual 执行转写", async () => {
+    state.settings.asrAutoFallback = false;
+    deps.runAsrPipeline.mockResolvedValue(TRANSCRIBED_BODY);
+
+    const result = await fallback.maybeRunAsrFallback({ runId: RUN_ID, manual: true });
+
+    expect(result).toBe("done");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+    expect(deps.runAsrPipeline).toHaveBeenCalledWith(expect.objectContaining({ trigger: "manual" }));
+  });
+
   it("无可用平台（loadProviders 为空）：返回 skip", async () => {
     state.settings.activeAsrProviderId = "";
     deps.loadProviders.mockResolvedValue([]);

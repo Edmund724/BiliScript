@@ -161,7 +161,7 @@ export const DEFAULT_SETTINGS: Settings = {
   liveInterpretPositionPreset: "bottom-center",
   liveInterpretProportionalScale: true,
   liveInterpretFadeTransition: false,
-  asrAutoFallback: true,
+  asrAutoFallback: false,
   asrLanguage: "auto",
   asrSiliconFlowPreBillingDismissed: false,
   asrSiliconFlowPaidConfirmed: false,

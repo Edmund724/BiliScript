@@ -68,8 +68,12 @@ export function resolveAsrSetupState(input: AsrSetupInput): AsrSetupState {
   const asrAutoFallback = input.asrAutoFallback === true;
   const { providerStatus, targetProviderId } = resolveAsrProviderState(input);
   const needsProviderSetup = providerStatus === "no-provider" || providerStatus === "missing-key";
-  const kind: AsrSetupKind = asrAutoFallback ? providerStatus : "disabled";
-  const providerId = asrAutoFallback ? targetProviderId : "";
+  const kind: AsrSetupKind = needsProviderSetup
+    ? providerStatus
+    : asrAutoFallback
+      ? "provider-config"
+      : "disabled";
+  const providerId = kind === "disabled" ? "" : targetProviderId;
   return {
     kind,
     providerId,

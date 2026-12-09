@@ -33,7 +33,7 @@ export type UiCommandDispatchArgs =
 export type UiCommandName = UiCommandArgs[0];
 export type UiCommandHandler = (...args: UiCommandDispatchArgs) => void;
 
-type SubtitleRefreshHandler = (options?: { forceRefresh?: boolean }) => unknown;
+type SubtitleRefreshHandler = (options?: { forceRefresh?: boolean; manualAsr?: boolean }) => unknown;
 type SettingsPersistHandler = () => void;
 type TabIntentHandler = (tab: ReaderScriptTab) => void;
 type ChatTabOutsideClickHandler = (event: MouseEvent) => void;
@@ -246,7 +246,7 @@ export function subscribeSubtitleRefresh(handler: SubtitleRefreshHandler) {
   };
 }
 
-export function requestSubtitleRefresh(options?: { forceRefresh?: boolean }): Promise<unknown> {
+export function requestSubtitleRefresh(options?: { forceRefresh?: boolean; manualAsr?: boolean }): Promise<unknown> {
   const handler = resolveSeamHandler("subtitleRefresh");
   if (!handler) {
     return Promise.resolve(undefined);

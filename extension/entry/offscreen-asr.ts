@@ -210,7 +210,7 @@ export function resolveAsrProvider(
   config: AsrRuntimeConfig,
   options: { manual?: boolean } = {}
 ): AsrProvider & { apiKey: string } {
-  if (!options.manual && config.asrAutoFallback === false) {
+  if (!options.manual && config.asrAutoFallback !== true) {
     throw makeAsrSkipError("ASR 自动回退未开启", "asr-disabled");
   }
   const providers = config.providers || [];

@@ -3,6 +3,7 @@ import { isSiliconFlowXingChenBillingTarget } from "../../asr/siliconflow-billin
 import { requestOptionalPermissionViaBackground } from "../../core/host-permissions.js";
 import type { OverviewSetupErrorClass } from "../../core/overview-setup-error.js";
 import { getSettings } from "../../core/runtime.js";
+import { state } from "../../core/state.js";
 import { requestSubtitleRefresh } from "../../reader/reader-bus.js";
 import { closeReaderSettingsMode, openReaderSettingsMode } from "../../reader/settings-mode.js";
 import {
@@ -122,7 +123,8 @@ export function resumeAsrSubtitleFetchAfterSetup(): boolean {
   if (token.videoKey !== currentPageVideoKey()) {
     return false;
   }
-  void kickSubtitleFetch(() => requestSubtitleRefresh(), {
+  const refreshOptions = token.manualAsr ? { manualAsr: true } : undefined;
+  void kickSubtitleFetch(() => requestSubtitleRefresh(refreshOptions), {
     skipIfInHandOrInFlight: true,
     awaitRefresh: false,
     onChainLoadFailed: (error) => logWarn("[BILISCRIPT] asr setup resume (summarize chain load) failed", { error }),
@@ -276,34 +278,51 @@ async function openReaderAsrSetup(deps: SetupFlowDeps): Promise<void> {
     providers
   });
   deps.openView("voice-search-live", { segment: "asr" });
-  setAsrSetupResumeToken({ videoKey: currentPageVideoKey(), kind: setupState.kind });
-  if (!setupState.asrAutoFallback) {
-    setStatus(
-      elements,
-      setupState.blockedByBoth
-        ? "请先开启「无字幕时自动生成字幕」，随后补充语音转写平台配置"
-        : "请先开启「无字幕时自动生成字幕」以自动转写视频语音"
-    );
-    elements.asrAutoFallback.focus();
-    return;
-  }
   const activeProvider =
     providers.find((provider) => String(provider?.id || "").trim() === setupState.targetProviderId) ?? null;
-  if (setupState.kind === "provider-config" && isSiliconFlowXingChenBillingTarget(activeProvider)) {
+  if (!setupState.needsProviderSetup && isSiliconFlowXingChenBillingTarget(activeProvider)) {
+    setAsrSetupResumeToken({
+      videoKey: currentPageVideoKey(),
+      kind: "provider-config",
+      ...(!setupState.asrAutoFallback ? { manualAsr: true } : {})
+    });
     setStatus(elements, "请切换或添加免费语音转写平台");
     elements.addAsrProviderBtn.focus();
     return;
   }
+  const isProviderFailureReason =
+    state.clip.noSubtitleReason === "asr-auth" || state.clip.noSubtitleReason === "no-asr-config";
+  const editProviderDespiteAutoDisabled =
+    setupState.kind === "disabled" && isProviderFailureReason && Boolean(setupState.targetProviderId);
+  const effectiveKind = editProviderDespiteAutoDisabled ? "provider-config" : setupState.kind;
+  const effectiveProviderId = editProviderDespiteAutoDisabled
+    ? setupState.targetProviderId
+    : setupState.providerId;
+  const resumeManualAsr = !setupState.asrAutoFallback && effectiveKind !== "disabled";
+  setAsrSetupResumeToken({
+    videoKey: currentPageVideoKey(),
+    kind: effectiveKind,
+    ...(resumeManualAsr ? { manualAsr: true } : {})
+  });
+  if (effectiveKind === "disabled") {
+    setStatus(elements, "请先开启「无字幕时自动生成字幕」以自动转写视频语音");
+    elements.asrAutoFallback.focus();
+    return;
+  }
   const banner =
-    setupState.kind === "no-provider"
+    effectiveKind === "no-provider"
       ? "保存可用语音转写平台后将自动返回继续"
-      : setupState.kind === "missing-key"
+      : effectiveKind === "missing-key"
         ? "请补充语音转写 API Key 后保存继续"
-        : "确认语音转写平台配置后保存继续";
-  const isMissingKey = setupState.kind === "missing-key";
+        : state.clip.noSubtitleReason === "asr-auth"
+          ? "请检查或更换语音转写 API Key 后保存继续"
+          : "确认语音转写平台配置后保存继续";
+  const focusApiKey =
+    effectiveKind === "missing-key" ||
+    (editProviderDespiteAutoDisabled && state.clip.noSubtitleReason === "asr-auth");
   await providerHost?.openEditor({
     kind: "asr",
-    providerId: setupState.providerId,
+    providerId: effectiveProviderId,
     setupSession: {
       onAfterSave: () => {
         resumeAsrSubtitleFetchAfterSetup();
@@ -312,7 +331,7 @@ async function openReaderAsrSetup(deps: SetupFlowDeps): Promise<void> {
       onSessionEnd: () => invalidateReaderSetupFlows("asr")
     },
     setupContextBanner: banner,
-    ...(isMissingKey ? { initialFocusField: "apiKey" as const } : {})
+    ...(focusApiKey ? { initialFocusField: "apiKey" as const } : {})
   });
 }
 

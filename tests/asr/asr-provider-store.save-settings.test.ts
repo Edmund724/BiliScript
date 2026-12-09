@@ -72,11 +72,13 @@ describe("saveSettings ASR 默认项部分保存", () => {
     expect(payload).not.toHaveProperty("defaultModel");
   });
 
-  it("asrAutoFallback 仅显式 false 关闭，非布尔值归一化为 true", async () => {
+  it("asrAutoFallback 仅显式 true 开启，非布尔值归一化为 false", async () => {
     const { saveSettings } = await loadModule();
     await saveSettings({ asrAutoFallback: "no" });
-    expect(extractSetPayload().asrAutoFallback).toBe(true);
+    expect(extractSetPayload().asrAutoFallback).toBe(false);
     await saveSettings({ asrAutoFallback: 0 });
+    expect(syncSetMock).toHaveBeenLastCalledWith({ asrAutoFallback: false });
+    await saveSettings({ asrAutoFallback: true });
     expect(syncSetMock).toHaveBeenLastCalledWith({ asrAutoFallback: true });
   });
 
@@ -102,8 +104,25 @@ describe("getMergedSettings ASR 默认项", () => {
     const s = await getMergedSettings();
     expect(s).not.toHaveProperty("asrProviders");
     expect(s.activeAsrProviderId).toBe("");
-    expect(s.asrAutoFallback).toBe(true);
+    expect(s.asrAutoFallback).toBe(false);
     expect(s.asrLanguage).toBe("auto");
+  });
+
+  it("已显式保存 asrAutoFallback: true 的存量存储升级后保留开启状态，不强制迁移关闭", async () => {
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      storage: {
+        ...globalThis.chrome.storage,
+        sync: {
+          ...globalThis.chrome.storage.sync,
+          get: vi.fn(async (defaults) => ({ ...defaults, asrAutoFallback: true }))
+        }
+      }
+    });
+    const { getMergedSettings } = await loadModule();
+    const s = await getMergedSettings();
+    expect(s.asrAutoFallback).toBe(true);
+    expect(syncSetMock).not.toHaveBeenCalled();
   });
 
   it("存储遗留的 asrProviders 不进设置快照，ASR 标量照常归一化", async () => {

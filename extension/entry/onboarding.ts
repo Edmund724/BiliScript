@@ -1419,7 +1419,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }
 
     if (asrAutoFallbackToggle) {
-      asrAutoFallbackToggle.checked = currentSettings.asrAutoFallback !== false;
+      asrAutoFallbackToggle.checked = currentSettings.asrAutoFallback === true;
       syncToggleSwitch(asrAutoFallbackToggle);
     }
   }
@@ -1861,7 +1861,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       providerId = saveRes.providerId;
       asrProviders = (saveRes.providers ?? []) as AsrProviderListEntry[];
     }
-    const asrAutoFallback = asrAutoFallbackToggle ? asrAutoFallbackToggle.checked : true;
+    const asrAutoFallback = asrAutoFallbackToggle ? asrAutoFallbackToggle.checked : false;
     await sendRuntimeMessage({
       type: "save-settings",
       settings: { activeAsrProviderId: providerId, asrAutoFallback }
@@ -2256,7 +2256,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           return;
         }
         const providerId = saveRes.providerId;
-        const asrAutoFallback = asrAutoFallbackToggle ? asrAutoFallbackToggle.checked : true;
+        const asrAutoFallback = asrAutoFallbackToggle ? asrAutoFallbackToggle.checked : false;
         await sendRuntimeMessage({
           type: "save-settings",
           settings: { activeAsrProviderId: providerId, asrAutoFallback }

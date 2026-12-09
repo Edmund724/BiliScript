@@ -153,7 +153,7 @@ export interface LoadAsrTrackOptions {
 }
 
 export interface AsrFallback {
-  maybeRunAsrFallback: (args: { runId: number }) => Promise<AsrFallbackOutcome>;
+  maybeRunAsrFallback: (args: { runId: number; manual?: boolean }) => Promise<AsrFallbackOutcome>;
   loadAsrTrack: (args: LoadAsrTrackOptions) => Promise<AsrFallbackOutcome>;
   awaitActiveAsrTranscribe: (args: { runId: number; bvid: string; cid: string }) => Promise<void>;
   hasActiveAsrTranscribe: (args: { bvid: string; cid: string }) => boolean;
@@ -545,7 +545,13 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           return "ready";
         };
 
-  async function maybeRunAsrFallback({ runId }: { runId: number }): Promise<AsrFallbackOutcome> {
+  async function maybeRunAsrFallback({
+    runId,
+    manual = false
+  }: {
+    runId: number;
+    manual?: boolean;
+  }): Promise<AsrFallbackOutcome> {
     let bvid = "";
     let cid = "";
     let isStale: () => boolean = () => false;
@@ -553,7 +559,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       ensureRunActive(runId, state.clip.fetchRunId);
 
       const settings = state.settings || (await getSettings());
-      const enabled = settings.asrAutoFallback === true;
+      const enabled = manual || settings.asrAutoFallback === true;
       if (!enabled) {
         setNoSubtitleReasonWithDetail("asr-disabled", "");
         return "skip";
@@ -624,7 +630,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         expectedDurationSec: state.clip.videoDuration,
         isPreviewHint: state.clip.isPreview,
         site,
-        trigger: "auto",
+        trigger: manual ? "manual" : "auto",
         ...(videoMeta !== undefined ? { videoMeta } : {}),
         videoKey,
         cacheKey,
@@ -632,7 +638,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         sourceLabel,
         ...(target.runtime.activeProvider.type ? { providerType: target.runtime.activeProvider.type } : {}),
         isStale,
-        statusMessage: "无字幕轨，正在使用语音转写生成字幕…",
+        statusMessage: manual ? "正在使用语音转写生成字幕…" : "无字幕轨，正在使用语音转写生成字幕…",
         recordNoSubtitleReason: true
       });
     } catch (error) {

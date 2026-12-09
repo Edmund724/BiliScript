@@ -18,6 +18,7 @@ export interface BeginReaderAiSetupFlowOptions {
 export interface AsrSetupResumeToken {
   videoKey: string;
   kind: AsrSetupKind;
+  manualAsr?: boolean;
 }
 
 interface AiScopeState {

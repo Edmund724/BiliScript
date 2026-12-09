@@ -400,7 +400,22 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
 
   it("外部深链（ASR、快捷键、外部连接、连接地址）直达目标并沿访问栈逐层回退恢复焦点", async () => {
     const host = await mountPanel({
-      "get-settings": () => ({ ok: true, settings: { asrAutoFallback: false } })
+      "get-settings": () => ({ ok: true, settings: { asrAutoFallback: false, activeAsrProviderId: "asr-1" } }),
+      "asr-providers-list": () => ({
+        ok: true,
+        providers: [
+          {
+            id: "asr-1",
+            presetId: "bailian-paraformer",
+            name: "阿里云百炼",
+            type: "dashscope-paraformer",
+            baseUrl: "https://dashscope.aliyuncs.com/api/v1",
+            model: "paraformer-v2",
+            enabled: true,
+            hasSavedKey: true
+          }
+        ]
+      })
     });
     const { openReaderSettingsMode, stepBackReaderSettings } = await import("../../extension/reader/settings-mode.js");
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;

@@ -155,8 +155,9 @@ describe("normalizeAsrProvider", () => {
 });
 
 describe("DEFAULT_SETTINGS ASR 默认项", () => {
-  it("asrProviders 不再是设置默认项（provider 列表归 provider-store）", () => {
+  it("asrProviders 不再是设置默认项（provider 列表归 provider-store），asrAutoFallback 默认关闭", () => {
     expect(DEFAULT_SETTINGS).not.toHaveProperty("asrProviders");
+    expect(DEFAULT_SETTINGS.asrAutoFallback).toBe(false);
     expect(DEFAULT_SETTINGS.asrSiliconFlowPreBillingDismissed).toBe(false);
     expect(DEFAULT_SETTINGS.asrSiliconFlowPaidConfirmed).toBe(false);
   });
