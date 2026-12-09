@@ -1,23 +1,16 @@
 import { escapeHtml } from "../shared/string-utils.js";
-import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import {
-  BUILTIN_OFFLINE_ASR_MODEL_ID,
-  DEEPSEEK_ASR_BASE_URL,
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_BADGE_LABEL,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_AUTO_ENGINE,
-  TENCENT_ASR_FREE_ENGINES,
-  TENCENT_ASR_PRESET_ID,
   TENCENT_ASR_UI_ENGINES,
   presetBaseUrlForProtocol,
   resolveAsrPresetModelAnnotation,
   type TencentAsrEngineSetting
 } from "../core/presets.js";
-import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { resolvePresetCredentialMeta } from "./preset-credentials.js";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
-import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
 import { buildModelPickerField } from "./model-picker.js";
 import { rebuildCustomSelectOptions, setCustomSelectValue } from "./custom-select.js";
 import {
@@ -25,6 +18,11 @@ import {
   type FamilyEditorDeclaration,
   type ProviderEditorKind
 } from "./provider-family.js";
+import {
+  normalizeTencentFreeEngine,
+  resolveProviderPresetPolicy,
+  type ProviderPresetPolicy
+} from "./provider-preset-policy.js";
 import type { ProviderRowPreset } from "./provider-row.js";
 import type { LiveVoice } from "../live/live-provider-store.js";
 
@@ -61,27 +59,6 @@ export function protocolNotes(protocol: unknown): string {
   const unsupported = resolveAdapter(protocol).capabilities.unsupported;
   const text = Object.values(unsupported).join("；");
   return text ? `该协议限制：${text}` : "";
-}
-
-export function isMossLivePreset(preset: { id?: string; type?: string } | null | undefined): boolean {
-  return preset?.type === "moss-live" || preset?.id === "moss-live";
-}
-
-export function isTencentAsrPreset(preset: ProviderRowPreset | null | undefined): boolean {
-  if (!preset) return false;
-  if (preset.type === "tencent-asr" || preset.id === TENCENT_ASR_PRESET_ID) {
-    return true;
-  }
-  return "credentialMode" in preset && preset.credentialMode === "tencent-secret-pair";
-}
-
-export function normalizeTencentFreeEngine(model: string | null | undefined): TencentAsrEngineSetting {
-  const trimmed = String(model || "").trim();
-  if (trimmed === TENCENT_ASR_AUTO_ENGINE) {
-    return TENCENT_ASR_AUTO_ENGINE;
-  }
-  const matched = TENCENT_ASR_FREE_ENGINES.find((engine) => engine === trimmed);
-  return matched ?? TENCENT_ASR_AUTO_ENGINE;
 }
 
 const TENCENT_ENGINE_LABELS: Record<TencentAsrEngineSetting, string> = {
@@ -154,6 +131,7 @@ interface ProjectionScope {
   ctx: ProjectionContext;
   family: FamilyEditorDeclaration;
   preset: ProviderRowPreset | null;
+  policy: ProviderPresetPolicy;
 }
 
 interface FieldSpec {
@@ -171,7 +149,13 @@ function resolveApiKeyCredentialLink(scope: ProjectionScope): { href: string; la
 
 function scopeOf(draft: EditorDraftView, ctx: ProjectionContext): ProjectionScope {
   const family = PROVIDER_FAMILY_ROWS[ctx.kind];
-  return { ctx, family: family.editor, preset: family.resolvePreset(ctx.presets, draft.presetId) };
+  const preset = family.resolvePreset(ctx.presets, draft.presetId);
+  return {
+    ctx,
+    family: family.editor,
+    preset,
+    policy: resolveProviderPresetPolicy(ctx.kind, preset)
+  };
 }
 
 function fieldBlock(
@@ -294,15 +278,8 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
   baseUrl: {
     input: { draftKey: "baseUrl", selector: ".provider-editor-baseurl" },
     project: (scope, draft) => {
-      if (scope.ctx.kind === "asr" && isDeepSeekAsrPreset(scope.preset)) {
-        return { value: DEEPSEEK_ASR_BASE_URL, hidden: true, required: false };
-      }
-      if (
-        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        scope.ctx.kind === "asr" &&
-        isBuiltinOfflineAsrProvider(scope.preset)
-      ) {
-        return { value: "", hidden: true, required: false };
+      if (scope.policy.fixedBaseUrl !== null) {
+        return { value: scope.policy.fixedBaseUrl, hidden: true, required: false };
       }
       return { value: draft.baseUrl, hidden: false, required: true };
     },
@@ -328,17 +305,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
   apiKey: {
     input: { draftKey: "apiKey", selector: ".provider-editor-apikey" },
     project: (scope, draft) => {
-      if (usesAiCredentialReference(scope.ctx.kind, scope.preset?.id)) {
-        return { hidden: true, required: false, linkHidden: true };
-      }
-      if (scope.ctx.kind === "asr" && isTencentAsrPreset(scope.preset)) {
-        return { hidden: true, required: false, linkHidden: true };
-      }
-      if (
-        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        scope.ctx.kind === "asr" &&
-        isBuiltinOfflineAsrProvider(scope.preset)
-      ) {
+      if (scope.policy.credentialMode !== "api-key") {
         return { hidden: true, required: false, linkHidden: true };
       }
       const keyRequired = scope.family.isKeyRequired(scope.preset);
@@ -385,7 +352,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
   tencentSecretId: {
     input: { draftKey: "secretId", selector: ".provider-editor-tencent-secret-id" },
     project: (scope, draft) => {
-      if (scope.ctx.kind !== "asr" || !isTencentAsrPreset(scope.preset)) {
+      if (scope.policy.credentialMode !== "tencent-secret-pair") {
         return { hidden: true, required: false, linkHidden: true };
       }
       const keyRequired = scope.family.isKeyRequired(scope.preset);
@@ -434,7 +401,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
   tencentSecretKey: {
     input: { draftKey: "secretKey", selector: ".provider-editor-tencent-secret-key" },
     project: (scope, draft) => {
-      if (scope.ctx.kind !== "asr" || !isTencentAsrPreset(scope.preset)) {
+      if (scope.policy.credentialMode !== "tencent-secret-pair") {
         return { hidden: true, required: false };
       }
       const keyRequired = scope.family.isKeyRequired(scope.preset);
@@ -471,7 +438,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
   tencentAppId: {
     input: { draftKey: "appId", selector: ".provider-editor-tencent-app-id" },
     project: (scope, draft) => {
-      if (scope.ctx.kind !== "asr" || !isTencentAsrPreset(scope.preset)) {
+      if (scope.policy.credentialMode !== "tencent-secret-pair") {
         return { hidden: true, required: false };
       }
       return {
@@ -501,18 +468,14 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
     input: { draftKey: "model", selector: ".provider-editor-model" },
     project: (scope, draft) => {
       if (scope.family.modelSource !== "input") return {};
-      if (scope.ctx.kind === "asr" && isDeepSeekAsrPreset(scope.preset)) {
+      if (scope.policy.modelMode === "hidden") {
         return { value: "", hidden: true, required: false };
       }
-      if (scope.ctx.kind === "asr" && isTencentAsrPreset(scope.preset)) {
-        return { value: normalizeTencentFreeEngine(draft.model), hidden: true, required: false };
+      if (scope.policy.modelMode === "tencent-engine") {
+        return { value: scope.policy.normalizeModel(draft.model), hidden: true, required: false };
       }
-      if (
-        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        scope.ctx.kind === "asr" &&
-        isBuiltinOfflineAsrProvider(scope.preset)
-      ) {
-        return { value: draft.model.trim() || scope.preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID, hidden: false, required: true };
+      if (scope.policy.modelMode === "readonly-offline") {
+        return { value: scope.policy.normalizeModel(draft.model, { trim: true }), hidden: false, required: true };
       }
       return { value: draft.model, hidden: false, required: true };
     },
@@ -532,12 +495,10 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       if (!input) return;
       const field = input.closest<HTMLElement>(".provider-editor-field");
       if (field) field.hidden = projection.hidden === true;
-      if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-        const isBuiltinOffline = scope.ctx.kind === "asr" && isBuiltinOfflineAsrProvider(scope.preset);
-        input.readOnly = isBuiltinOffline;
-        const toggle = field?.querySelector<HTMLElement>(".ai-provider-model-toggle");
-        if (toggle) toggle.hidden = isBuiltinOffline;
-      }
+      const isBuiltinOffline = scope.policy.modelMode === "readonly-offline";
+      input.readOnly = isBuiltinOffline;
+      const toggle = field?.querySelector<HTMLElement>(".ai-provider-model-toggle");
+      if (toggle) toggle.hidden = isBuiltinOffline;
       const nextValue = projection.value ?? "";
       if (input.value !== nextValue) {
         input.value = nextValue;
@@ -548,10 +509,10 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
 
   tencentEngine: {
     project: (scope, draft) => {
-      if (scope.ctx.kind !== "asr" || !isTencentAsrPreset(scope.preset)) {
+      if (scope.policy.modelMode !== "tencent-engine") {
         return { hidden: true };
       }
-      return { hidden: false, value: normalizeTencentFreeEngine(draft.model) };
+      return { hidden: false, value: scope.policy.normalizeModel(draft.model) };
     },
     html: (projection) =>
       `<div class="provider-editor-field provider-editor-field-tencent-engine"${projection.hidden ? " hidden" : ""}>
@@ -609,11 +570,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
         const text = baseNote ? `${baseNote} ${hint}` : hint;
         return { hidden: false, text };
       }
-      if (
-        !isDeepSeekAsrPreset(scope.preset) &&
-        !(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-          isBuiltinOfflineAsrProvider(scope.preset))
-      ) {
+      if (!scope.policy.showPresetNote) {
         return { hidden: true, text: "" };
       }
       const text = String(scope.preset?.note || "").trim();
@@ -631,7 +588,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
 
   voice: {
     project: (scope, draft) => {
-      if (scope.ctx.kind !== "live" || !isMossLivePreset(scope.preset)) return { hidden: true };
+      if (scope.policy.liveFeatures !== "moss-voice") return { hidden: true };
       return { hidden: false, value: String(draft.voiceId || "") };
     },
     html: (projection, scope) =>
@@ -665,7 +622,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
 
   liveGeminiNativeSearch: {
     project: (scope, draft) => {
-      const isGeminiLive = scope.ctx.kind === "live" && isGeminiLivePreset(scope.preset);
+      const isGeminiLive = scope.policy.liveFeatures === "gemini-native-search";
       return {
         hidden: !isGeminiLive,
         checked: isGeminiLive && draft.liveGeminiNativeSearch === true

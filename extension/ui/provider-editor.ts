@@ -1,5 +1,3 @@
-import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
-import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import { resolveAsrPresetModelAnnotation } from "../core/presets.js";
 import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
@@ -16,9 +14,7 @@ import { FetchModelsController } from "./provider-editor-fetch-dialog.js";
 import { modelRowHtml } from "./provider-editor-model-rows.js";
 import {
   DRAFT_INPUT_FIELDS,
-  isTencentAsrPreset,
   normalizeProtocolValue,
-  normalizeTencentFreeEngine,
   presetBaseUrlForProtocol,
   presetProtocol,
   projectionBlocks
@@ -37,6 +33,10 @@ import {
   type ProviderEditorSave
 } from "./provider-editor-session.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
+import {
+  normalizeTencentFreeEngine,
+  resolveProviderPresetPolicy
+} from "./provider-preset-policy.js";
 import { initToggleSwitch } from "./toggle-switch.js";
 import { resolveTriggerElement } from "./trigger-motion.js";
 
@@ -196,21 +196,17 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
             current.name = "";
           }
         } else {
+          const nextPolicy = resolveProviderPresetPolicy(session.kind, next);
           if (
             !currentBaseUrl ||
-            usesAiCredentialReference(session.kind, next.id) ||
-            (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-              session.kind === "asr" &&
-              isBuiltinOfflineAsrProvider(next)) ||
+            nextPolicy.credentialMode === "ai-reference" ||
+            nextPolicy.fixedBaseUrl !== null ||
             (previous && currentBaseUrl === String(previous.baseUrl || ""))
           ) {
             current.baseUrl = next.baseUrl || "";
           }
           if (family.editor.modelSource === "input") {
-            current.model =
-              session.kind === "asr" && isTencentAsrPreset(next)
-                ? normalizeTencentFreeEngine(next.model || "")
-                : next.model || "";
+            current.model = nextPolicy.normalizeModel(next.model || "");
           }
           const currentName = current.name.trim();
           if (!currentName || (previous && currentName === previous.name)) {
@@ -444,8 +440,9 @@ function mountSession(
   const dialog = session.getDialog();
   if (dialog && session.options.initialFocusField === "apiKey") {
     const activePreset = family.resolvePreset(session.presets, session.draft.presetId);
+    const activePolicy = resolveProviderPresetPolicy(session.kind, activePreset);
     const focusSelector =
-      session.kind === "asr" && isTencentAsrPreset(activePreset)
+      activePolicy.credentialMode === "tencent-secret-pair"
         ? ".provider-editor-tencent-secret-id"
         : ".provider-editor-apikey";
     dialog.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });

@@ -1,8 +1,6 @@
 import {
   BAILIAN_ASR_PRESET_ID,
-  BUILTIN_OFFLINE_ASR_MODEL_ID,
   BUILTIN_OFFLINE_ASR_PRESET_ID,
-  DEEPSEEK_ASR_BASE_URL,
   DEFAULT_SEARCH_PROVIDER_PRESET,
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_BADGE_LABEL
@@ -12,14 +10,11 @@ import { SMART_SEARCH_ACTIVE_ID } from "../core/search-mode.js";
 import { validateAiProviders } from "../core/validators.js";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
 import {
-  resolveProviderPermissionOrigins,
-  type ProviderPermissionOriginContext
-} from "./provider-permission-origins.js";
-import {
   SILICONFLOW_PAID_BADGE_LABEL,
   isSiliconFlowAsrProvider
 } from "../asr/siliconflow-billing-guard.js";
 import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
+import { resolveProviderPresetPolicy, type ProviderEditorKind } from "./provider-preset-policy.js";
 import {
   buildActiveRadioTail,
   createProviderRow,
@@ -31,7 +26,7 @@ import {
   type ProviderRowVirtualRow
 } from "./provider-row.js";
 
-export type ProviderEditorKind = "ai" | "asr" | "search" | "live";
+export type { ProviderEditorKind };
 
 export interface EditorUpsertFields {
   id: string;
@@ -56,11 +51,6 @@ export interface FamilyEditorDeclaration {
   modelSource: "catalog" | "input" | "none";
   usesProtocol: boolean;
   supportsPlatformTest: boolean;
-  resolvePermissionOrigins: (
-    baseUrl: string,
-    model?: string,
-    context?: ProviderPermissionOriginContext
-  ) => string[];
   serializeUpsert: (fields: EditorUpsertFields) => { upsert: ProviderRowItem; validationError?: string };
 }
 
@@ -103,7 +93,6 @@ const AI_FAMILY: FamilyRowDeclaration = {
     modelSource: "catalog",
     usesProtocol: true,
     supportsPlatformTest: false,
-    resolvePermissionOrigins: (baseUrl) => resolveProviderPermissionOrigins("ai", baseUrl),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, models, protocol }) => {
       const upsert: ProviderRowItem = {
         id,
@@ -162,13 +151,9 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     modelSource: "input",
     usesProtocol: false,
     supportsPlatformTest: true,
-    resolvePermissionOrigins: (baseUrl, model, context) =>
-      resolveProviderPermissionOrigins("asr", baseUrl, model, context),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model }) => {
-      if (
-        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        (preset?.type === "builtin-offline" || preset?.id === BUILTIN_OFFLINE_ASR_PRESET_ID)
-      ) {
+      const policy = resolveProviderPresetPolicy("asr", preset);
+      if (policy.isBuiltinOffline) {
         return {
           upsert: {
             id,
@@ -176,16 +161,16 @@ const ASR_FAMILY: FamilyRowDeclaration = {
             name: name || preset?.name || "浏览器内置离线（SenseVoice · 免 Key）",
             type: "builtin-offline",
             baseUrl: "",
-            model: model || preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID,
+            model: policy.normalizeModel(model, { trim: true }),
             supportsTimestamps: true,
             apiKey: "",
             hasSavedKey: false
           }
         };
       }
-      const isDeepSeek = isDeepSeekAsrPreset(preset);
+      const isLinkedCredential = policy.credentialMode === "ai-reference";
       const resolvedType = preset?.type || "openai-transcriptions";
-      const resolvedModel = isDeepSeek ? "" : model;
+      const resolvedModel = policy.modelMode === "hidden" ? "" : model;
       const knownTimestampless = isKnownTimestamplessAsrModel({
         type: resolvedType,
         presetId: preset?.id || "custom",
@@ -197,12 +182,12 @@ const ASR_FAMILY: FamilyRowDeclaration = {
           presetId: preset?.id || "custom",
           name: name || preset?.name || "自定义",
           type: resolvedType,
-          baseUrl: isDeepSeek ? DEEPSEEK_ASR_BASE_URL : baseUrl,
+          baseUrl: policy.fixedBaseUrl ?? baseUrl,
           model: resolvedModel,
           supportsTimestamps: knownTimestampless
             ? false
             : preset?.supportsTimestamps !== false,
-          apiKey: isDeepSeek ? "" : apiKey,
+          apiKey: isLinkedCredential ? "" : apiKey,
           hasSavedKey
         }
       };
@@ -255,7 +240,6 @@ const SEARCH_FAMILY: FamilyRowDeclaration = {
     modelSource: "none",
     usesProtocol: false,
     supportsPlatformTest: true,
-    resolvePermissionOrigins: (baseUrl) => resolveProviderPermissionOrigins("search", baseUrl),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey }) => ({
       upsert: {
         id,
@@ -297,10 +281,8 @@ const LIVE_FAMILY: FamilyRowDeclaration = {
     modelSource: "input",
     usesProtocol: false,
     supportsPlatformTest: true,
-    resolvePermissionOrigins: (baseUrl, model, context) =>
-      resolveProviderPermissionOrigins("live", baseUrl, model, context),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model, liveGeminiNativeSearch, voiceId }) => {
-      const gemini = isGeminiLivePreset(preset);
+      const gemini = resolveProviderPresetPolicy("live", preset).liveFeatures === "gemini-native-search";
       const trimmedVoiceId = String(voiceId || "").trim();
       return {
         upsert: {

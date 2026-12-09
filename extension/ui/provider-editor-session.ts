@@ -1,15 +1,11 @@
 import { testAiProviderConnection } from "../ai/provider-test.js";
-import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
-import { encodeTencentCredentialsDraft } from "../asr/tencent-credentials.js";
-import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import {
   HOST_INVALID_ORIGIN_HINT,
   requestProviderOriginsViaBackground,
   toPermissionMatchPattern
 } from "../core/host-permissions.js";
-import { BUILTIN_OFFLINE_ASR_MODEL_ID, DEEPSEEK_ASR_BASE_URL } from "../core/presets.js";
 import { listLiveModels, listLiveVoices, testLiveConnection } from "../live/live-provider-probe.js";
 import type { LiveVoice } from "../live/live-provider-store.js";
 import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
@@ -18,7 +14,6 @@ import { isHtmlElement } from "../shared/cross-doc.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import { escapeHtml } from "../shared/string-utils.js";
-import { isDeepSeekAsrPreset } from "./ai-credential-link.js";
 import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
 import type { PanelModalShell } from "./focus-scope.js";
 import { loadModelCatalog, loadedModelCatalog } from "./lazy-model-catalog.js";
@@ -41,11 +36,8 @@ import {
   applyFieldIssueDom,
   applyFieldProjection,
   focusEditorField,
-  isMossLivePreset,
-  isTencentAsrPreset,
   issueForEditorField,
   normalizeProtocolValue,
-  normalizeTencentFreeEngine,
   presetBaseUrlForProtocol,
   presetProtocol,
   renderEditorFieldIssues,
@@ -57,6 +49,11 @@ import {
   type ProjectionContext
 } from "./provider-editor-projection.js";
 import { PROVIDER_FAMILY_ROWS, type ProviderEditorKind } from "./provider-family.js";
+import {
+  packProviderCredentialDraft,
+  resolveProviderPermissionOrigins,
+  resolveProviderPresetPolicy
+} from "./provider-preset-policy.js";
 import type { ProviderRowItem, ProviderRowPreset } from "./provider-row.js";
 
 export type { EditorDraft, EditorDraftView, EditorFieldIssue, EditorFieldKey, ProviderEditorKind };
@@ -277,7 +274,7 @@ export function buildInitialDraft(options: ProviderEditorOpenOptions): EditorDra
   const protocol = normalizeProtocolValue(item ? item.protocol : presetProtocol(preset));
   const presetName = preset?.name || "";
   const rawName = String(item?.name || "");
-  const isTencentAsr = options.kind === "asr" && isTencentAsrPreset(preset);
+  const policy = resolveProviderPresetPolicy(options.kind, preset);
   const rawModel = isAi ? "" : String(item?.model ?? preset?.model ?? "");
   return {
     presetId,
@@ -286,10 +283,10 @@ export function buildInitialDraft(options: ProviderEditorOpenOptions): EditorDra
     apiKey: "",
     secretId: "",
     secretKey: "",
-    appId: isTencentAsr ? String(item?.tencentAppId || "").trim() : "",
+    appId: policy.credentialMode === "tencent-secret-pair" ? String(item?.tencentAppId || "").trim() : "",
     protocol: isAi ? protocol : "",
     models: isAi && Array.isArray(item?.models) ? item.models.map(String) : [],
-    model: isTencentAsr ? normalizeTencentFreeEngine(rawModel) : rawModel,
+    model: isAi ? "" : policy.normalizeModel(rawModel),
     liveGeminiNativeSearch: options.kind === "live" ? item?.liveGeminiNativeSearch === true : false,
     voiceId: options.kind === "live" ? String(item?.voiceId || "") : ""
   };
@@ -489,17 +486,18 @@ export class ProviderEditorSession {
   resolveKeyReconfirm(): KeyReconfirmState {
     const family = PROVIDER_FAMILY_ROWS[this.kind];
     const preset = family.resolvePreset(this.presets, this.draftState.presetId);
+    const policy = resolveProviderPresetPolicy(this.kind, preset ?? { id: this.draftState.presetId });
     const keyRequired = family.editor.isKeyRequired(preset);
-    const isTencentAsr = this.kind === "asr" && isTencentAsrPreset(preset);
-    const hasFreshCredential = isTencentAsr
-      ? Boolean(String(this.draftState.secretId || "").trim() && String(this.draftState.secretKey || "").trim())
-      : Boolean(this.draftState.apiKey.trim());
+    const hasFreshCredential =
+      policy.credentialMode === "tencent-secret-pair"
+        ? Boolean(String(this.draftState.secretId || "").trim() && String(this.draftState.secretKey || "").trim())
+        : Boolean(this.draftState.apiKey.trim());
     let changed = false;
     if (
       this.hasSavedKey &&
       this.editingId &&
       !hasFreshCredential &&
-      !usesAiCredentialReference(this.kind, this.draftState.presetId)
+      policy.credentialMode !== "ai-reference"
     ) {
       const presetChanged = Boolean(this.openPresetId && this.draftState.presetId !== this.openPresetId);
       let openOrigin = "";
@@ -618,7 +616,7 @@ export class ProviderEditorSession {
   primeVoices(): void {
     if (this.kind !== "live" || this.voicesLoaded) return;
     const preset = PROVIDER_FAMILY_ROWS.live.resolvePreset(this.presets, this.draftState.presetId);
-    if (!isMossLivePreset(preset)) return;
+    if (resolveProviderPresetPolicy("live", preset).liveFeatures !== "moss-voice") return;
     const baseUrl = this.draftState.baseUrl.trim();
     const apiKey = this.draftState.apiKey.trim();
     const reconfirm = this.resolveKeyReconfirm();
@@ -713,12 +711,9 @@ export class ProviderEditorSession {
     }
     const family = PROVIDER_FAMILY_ROWS[this.kind];
     const preset = family.resolvePreset(this.presets, this.draftState.presetId);
-    if (
-      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-      this.kind === "asr" &&
-      isBuiltinOfflineAsrProvider(preset)
-    ) {
-      return Promise.resolve({ ok: true, models: [preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID] });
+    const policy = resolveProviderPresetPolicy(this.kind, preset);
+    if (policy.isBuiltinOffline) {
+      return Promise.resolve({ ok: true, models: [policy.normalizeModel(preset?.model, { trim: true })] });
     }
     const reconfirm = this.resolveKeyReconfirm();
     return fetchModels({
@@ -807,14 +802,9 @@ export class ProviderEditorSession {
     const probeIo = PLATFORM_PROBE_IO[this.kind];
     if (!family.editor.supportsPlatformTest || !probeIo) return;
     const preset = family.resolvePreset(this.presets, this.draftState.presetId);
-    const isDeepSeekAsr = this.kind === "asr" && isDeepSeekAsrPreset(preset);
-    const isTencentAsr = this.kind === "asr" && isTencentAsrPreset(preset);
-    if (
-      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-      this.kind === "asr" &&
-      isBuiltinOfflineAsrProvider(preset)
-    ) {
-      const offlineModel = this.draftState.model.trim() || preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID;
+    const policy = resolveProviderPresetPolicy(this.kind, preset);
+    if (policy.isBuiltinOffline) {
+      const offlineModel = policy.normalizeModel(this.draftState.model, { trim: true });
       await this.runBusyAction(
         "test",
         "正在测试...",
@@ -848,28 +838,22 @@ export class ProviderEditorSession {
       );
       return;
     }
-    const baseUrl = isDeepSeekAsr ? DEEPSEEK_ASR_BASE_URL : this.draftState.baseUrl.trim();
-    const model = isDeepSeekAsr
-      ? ""
-      : isTencentAsr
-        ? normalizeTencentFreeEngine(this.draftState.model)
-        : this.draftState.model.trim();
+    const baseUrl = policy.fixedBaseUrl ?? this.draftState.baseUrl.trim();
+    const model = policy.normalizeModel(this.draftState.model, { trim: true });
     if (!baseUrl) {
       this.showStatus("请填写 API 地址", true);
       return;
     }
-    if (family.editor.modelSource === "input" && !isDeepSeekAsr && !model) {
+    if (family.editor.modelSource === "input" && policy.modelMode !== "hidden" && !model) {
       this.showStatus("请填写模型名", true);
       return;
     }
     const secretId = String(this.draftState.secretId || "").trim();
     const secretKey = String(this.draftState.secretKey || "").trim();
-    const apiKey = isTencentAsr
-      ? this.collectTencentCredentialPayload()
-      : this.draftState.apiKey.trim();
+    const apiKey = packProviderCredentialDraft(policy, this.draftState, this.baselineDraft.appId);
     const reconfirm = this.resolveKeyReconfirm();
     const requiresKey = family.editor.isKeyRequired(preset);
-    if (isTencentAsr) {
+    if (policy.credentialMode === "tencent-secret-pair") {
       if ((!secretId || !secretKey) && reconfirm.required) {
         this.showReconfirmStatus();
         return;
@@ -906,7 +890,9 @@ export class ProviderEditorSession {
       {
         ...(probeIo.preflightOrigin
           ? {
-              preflightOrigins: family.editor.resolvePermissionOrigins(baseUrl, model, {
+              preflightOrigins: resolveProviderPermissionOrigins(this.kind, {
+                baseUrl,
+                model,
                 ...(this.draftState.presetId ? { presetId: this.draftState.presetId } : {}),
                 ...(preset?.type ? { type: preset.type } : {})
               }),
@@ -1258,33 +1244,13 @@ export class ProviderEditorSession {
     }
   }
 
-  private collectTencentCredentialPayload(): string {
-    const secretId = String(this.draftState.secretId || "").trim();
-    const secretKey = String(this.draftState.secretKey || "").trim();
-    const appId = String(this.draftState.appId || "").trim();
-    const baselineAppId = String(this.baselineDraft.appId || "").trim();
-    const appIdChanged = appId !== baselineAppId;
-    if (!secretId && !secretKey && !appIdChanged) {
-      return "";
-    }
-    return encodeTencentCredentialsDraft({
-      secretId,
-      secretKey,
-      ...(appId || appIdChanged ? { appId } : {})
-    });
-  }
-
   private collectUpsert(): { upsert: ProviderRowItem; validationError?: string } {
     const family = PROVIDER_FAMILY_ROWS[this.kind];
     const preset = family.resolvePreset(this.presets, this.draftState.presetId);
+    const policy = resolveProviderPresetPolicy(this.kind, preset);
     const reconfirm = this.resolveKeyReconfirm();
-    const isTencentAsr = this.kind === "asr" && isTencentAsrPreset(preset);
-    const apiKey = isTencentAsr
-      ? this.collectTencentCredentialPayload()
-      : this.draftState.apiKey.trim();
-    const model = isTencentAsr
-      ? normalizeTencentFreeEngine(this.draftState.model)
-      : this.draftState.model.trim();
+    const apiKey = packProviderCredentialDraft(policy, this.draftState, this.baselineDraft.appId);
+    const model = policy.normalizeModel(this.draftState.model, { trim: true });
     return family.editor.serializeUpsert({
       id: this.editingId,
       preset,

@@ -7,7 +7,7 @@ import {
   TENCENT_ASR_PRESET_ID,
   TENCENT_ASR_UI_ENGINES
 } from "../../extension/core/presets.js";
-import { normalizeTencentFreeEngine } from "../../extension/ui/provider-editor-projection.js";
+import { normalizeTencentFreeEngine } from "../../extension/ui/provider-preset-policy.js";
 import {
   decodeTencentCredentials,
   encodeTencentCredentials

@@ -1,13 +1,11 @@
 import {
   getAiCredentialStatusText,
-  resolveAiCredentialReference,
-  usesAiCredentialReference
+  resolveAiCredentialReference
 } from "../core/ai-credential-reference.js";
 import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
 import {
   ASR_PROVIDER_PRESETS,
   BAILIAN_ASR_PRESET_ID,
-  BUILTIN_OFFLINE_ASR_MODEL_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
@@ -36,7 +34,6 @@ import { hasHostPermissionViaBackground, requestProviderOriginsViaBackground } f
 import { PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { testAiProviderConnection } from "../ai/provider-test.js";
-import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import {
   isBuiltinOfflineAsrProvider,
   normalizeAsrProvider,
@@ -44,7 +41,6 @@ import {
 } from "../asr/asr-provider-normalize.js";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
-import { encodeTencentCredentialsDraft } from "../asr/tencent-credentials.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isFirefoxRuntime, supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -65,6 +61,11 @@ import {
   isDeepSeekAsrActive,
   isOfficialDeepSeekAiDraft
 } from "../ui/ai-credential-link.js";
+import {
+  packProviderCredentialDraft,
+  resolveProviderPermissionOrigins,
+  resolveProviderPresetPolicy
+} from "../ui/provider-preset-policy.js";
 import { createProviderTransactions } from "../ui/provider-transaction.js";
 import type { ProviderRowItem } from "../ui/provider-row.js";
 import { initToggleSwitch, syncToggleSwitch } from "../ui/toggle-switch.js";
@@ -406,10 +407,6 @@ function formatAsrPresetOptionLabel(preset: AsrProviderPreset): string {
   if (preset.id === SILICONFLOW_ASR_PRESET_ID) return "SiliconFlow 硅基流动（按量计费）";
   if (preset.id === DEEPSEEK_ASR_PRESET_ID) return "DeepSeek（按秒计费，无时间戳，复用左侧 Key）";
   return preset.name;
-}
-
-function isTencentAsrPreset(preset: AsrProviderPreset | null | undefined): boolean {
-  return preset?.credentialMode === "tencent-secret-pair" || preset?.type === "tencent-asr";
 }
 
 function formatAsrKeyLabel(preset: AsrProviderPreset): string {
@@ -759,14 +756,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       return;
     }
     const includeTencentFlash = Boolean(String(asrAppIdInput?.value || "").trim());
-    const origins =
-      kind === "asr"
-        ? resolveAsrPermissionOrigins({
-            baseUrl: normalized,
-            ...(asrPreset ? { presetId: asrPreset.id, type: asrPreset.type } : {}),
-            includeTencentFlash
-          })
-        : [normalized];
+    const origins = resolveProviderPermissionOrigins(kind, {
+      baseUrl: normalized,
+      ...(asrPreset ? { presetId: asrPreset.id, type: asrPreset.type } : {}),
+      ...(kind === "asr" ? { includeTencentFlash } : {})
+    });
     const checks = await Promise.all(
       origins.map((origin) => hasHostPermissionViaBackground(origin).catch(() => true))
     );
@@ -1077,7 +1071,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       return;
     }
 
-    const permissionUrls = resolveAsrPermissionOrigins({
+    const permissionUrls = resolveProviderPermissionOrigins("asr", {
       baseUrl,
       presetId: preset.id,
       type: preset.type
@@ -1222,16 +1216,14 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     options: { updateFields?: boolean; updateAdvancedOpen?: boolean } = {}
   ): void {
     const preset = resolveAsrPreset(presetId);
-    const usesLinkedAiKey = usesAiCredentialReference("asr", preset.id);
-    const isTencent = isTencentAsrPreset(preset);
+    const policy = resolveProviderPresetPolicy("asr", preset);
+    const usesLinkedAiKey = policy.credentialMode === "ai-reference";
+    const isTencent = policy.credentialMode === "tencent-secret-pair";
     if (options.updateFields) {
       if (asrBaseUrlInput) asrBaseUrlInput.value = preset.baseUrl;
       if (asrModelInput) asrModelInput.value = preset.model;
     }
-    if (
-      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-      isBuiltinOfflineAsrProvider(preset)
-    ) {
+    if (policy.isBuiltinOffline) {
       if (asrAdvancedDetails) asrAdvancedDetails.hidden = true;
       if (asrSecretIdGroup) asrSecretIdGroup.hidden = true;
       if (asrAppIdGroup) asrAppIdGroup.hidden = true;
@@ -1337,7 +1329,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const asrPreset = activeAsr ? resolveAsrPreset(activeAsr.presetId) : null;
     const asrReady = Boolean(
       activeAsr &&
-        (usesAiCredentialReference("asr", activeAsr.presetId)
+        (resolveProviderPresetPolicy("asr", { id: activeAsr.presetId, type: activeAsr.type }).credentialMode ===
+        "ai-reference"
           ? resolveAiCredentialReference("deepseek-asr", aiList).status === "ok"
           : asrPreset?.requiresKey === false || activeAsr.hasSavedKey)
     );
@@ -1972,10 +1965,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       populateAsrModelSuggestions(presetId, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
       syncAsrAdvancedSummary();
       syncAsrBaseUrlHint();
+      const matchedPreset = resolveAsrPreset(presetId);
+      const matchedPolicy = resolveProviderPresetPolicy("asr", matchedPreset);
       void syncPermissionHint(
         "asr",
-        usesAiCredentialReference("asr", presetId) ? DEEPSEEK_ASR_BASE_URL : matched.baseUrl,
-        resolveAsrPreset(presetId)
+        matchedPolicy.fixedBaseUrl ?? matched.baseUrl,
+        matchedPreset
       );
     }
     if (asrSecretIdInput) {
@@ -2038,17 +2033,15 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
   function validateAsrDraft(): AsrDraft {
     const preset = resolveAsrPreset(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
-    if (
-      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-      isBuiltinOfflineAsrProvider(preset)
-    ) {
+    const policy = resolveProviderPresetPolicy("asr", preset);
+    if (policy.isBuiltinOffline) {
       if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
       if (asrModelInput) setFieldIssue(asrModelInput, asrModelError, null);
       if (asrSecretIdInput) setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
       if (asrApiKeyInput) setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
-      return { ok: true, preset, baseUrl: "", model: preset.model || BUILTIN_OFFLINE_ASR_MODEL_ID, apiKey: "" };
+      return { ok: true, preset, baseUrl: "", model: policy.normalizeModel(preset.model, { trim: true }), apiKey: "" };
     }
-    if (usesAiCredentialReference("asr", preset.id)) {
+    if (policy.credentialMode === "ai-reference") {
       if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
       if (asrModelInput) setFieldIssue(asrModelInput, asrModelError, null);
       if (asrApiKeyInput) setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
@@ -2091,18 +2084,17 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const rawSecretId = String(asrSecretIdInput?.value || "").trim();
     const rawApiKey = String(asrApiKeyInput?.value || "").trim();
     const rawAppId = String(asrAppIdInput?.value || "").trim();
-    const appIdChanged = rawAppId !== editingAsrSavedAppId;
-    const isTencent = isTencentAsrPreset(preset);
-    const hasTencentDraft = Boolean(rawSecretId || rawApiKey || appIdChanged);
-    const apiKey = isTencent
-      ? hasTencentDraft
-        ? encodeTencentCredentialsDraft({
-            secretId: rawSecretId,
-            secretKey: rawApiKey,
-            ...(rawAppId || appIdChanged ? { appId: rawAppId } : {})
-          })
-        : ""
-      : rawApiKey;
+    const isTencent = policy.credentialMode === "tencent-secret-pair";
+    const apiKey = packProviderCredentialDraft(
+      policy,
+      {
+        apiKey: rawApiKey,
+        secretId: rawSecretId,
+        secretKey: rawApiKey,
+        appId: rawAppId
+      },
+      editingAsrSavedAppId
+    );
     let firstInvalid: HTMLInputElement | null = null;
 
     if (asrBaseUrlInput) {
@@ -2166,7 +2158,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     clearAsrRecoveryUi();
     let savedName = draft.preset.name;
     let savedModel = draft.model;
-    const asrPermissionOrigins = resolveAsrPermissionOrigins({
+    const draftPolicy = resolveProviderPresetPolicy("asr", draft.preset);
+    const asrPermissionOrigins = resolveProviderPermissionOrigins("asr", {
       baseUrl: draft.baseUrl,
       presetId: draft.preset.id,
       type: draft.preset.type
@@ -2196,11 +2189,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             return;
           }
         }
-        if (
-          !skipVerify &&
-          !(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-            isBuiltinOfflineAsrProvider(draft.preset))
-        ) {
+        if (!skipVerify && !draftPolicy.isBuiltinOffline) {
           const probeRes = await testAsrConnection({
             id: editingAsrId || undefined,
             presetId: draft.preset.id,
@@ -2266,7 +2255,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         editingAsrId = providerId;
         const savedProvider = asrProviders.find((p) => p.id === providerId);
         editingAsrHasSavedKey = Boolean(savedProvider?.hasSavedKey);
-        editingAsrSavedAppId = isTencentAsrPreset(draft.preset)
+        editingAsrSavedAppId = draftPolicy.credentialMode === "tencent-secret-pair"
           ? String(savedProvider?.tencentAppId ?? draft.appId ?? "").trim()
           : "";
         const currentAsrMeta = resolvePresetCredentialMeta("asr", draft.preset.id);
@@ -2292,8 +2281,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         const label = savedModel ? `${savedName}（${savedModel}）` : savedName;
         setStatusLine(
           asrStatus,
-          !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-            isBuiltinOfflineAsrProvider(draft.preset)
+          draftPolicy.isBuiltinOffline
             ? `已保存 ${label}（首次转写时按提示下载约 230 MB 模型）`
             : skipVerify
               ? `已保存 ${label}`
