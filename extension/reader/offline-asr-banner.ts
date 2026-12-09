@@ -7,6 +7,7 @@ import {
 import {
   OFFLINE_ASR_MODEL_PORT_NAME,
   isOfflineAsrModelPortEvent,
+  isOfflineModelStatusSnapshot,
   resolveOfflineModelId,
   type OfflineAsrModelMessage,
   type OfflineAsrModelResponse,
@@ -405,9 +406,9 @@ function startDownloadFromSource(sourceId: OfflineModelSourceId): void {
         sourceId,
         allowFallback: true
       });
-      if (!res?.ok) {
+      if (!res?.ok || !isOfflineModelStatusSnapshot(res.status)) {
         stateRef.autoStartOnReady = false;
-        stateRef.localError = res?.error || "启动离线模型下载失败";
+        stateRef.localError = (!res?.ok ? res?.error : undefined) || "启动离线模型下载失败";
         return;
       }
       stateRef.snapshot = res.status;
@@ -453,11 +454,11 @@ function cancelDownload(): void {
         modelId: stateRef.spec.id
       });
       disconnectProgressPort();
-      if (res?.ok) {
+      if (res?.ok && isOfflineModelStatusSnapshot(res.status)) {
         stateRef.snapshot = res.status;
       } else {
         stateRef.snapshot = defaultSnapshot(stateRef.spec);
-        stateRef.localError = res?.error || "取消下载失败";
+        stateRef.localError = (!res?.ok ? res?.error : undefined) || "取消下载失败";
       }
     } catch (error) {
       disconnectProgressPort();
@@ -566,7 +567,7 @@ export async function syncOfflineAsrBanner(
     if (seq !== stateRef.syncSeq) {
       return false;
     }
-    if (res?.ok) {
+    if (res?.ok && isOfflineModelStatusSnapshot(res.status)) {
       stateRef.snapshot = res.status;
       if (res.status.phase !== "not-installed") {
         stateRef.selectedSource = res.status.sourceId;

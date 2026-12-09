@@ -21,6 +21,7 @@ import {
   getProviderStore as getProviderStoreSnapshot,
   getSearchProviderOrder,
   getSearchHealth,
+  getOfflineAsrForceWasmSnapshot,
   invalidatingWrite,
   writeSnapshotKeys,
   PROVIDER_FAMILY_STORAGE_KEYS
@@ -96,6 +97,7 @@ import { attachChatSpeechPort } from "../chat/chat-speech-bg.js";
 import { handleAsrDecodePrepare, handleAsrDecodeCleanup, handleOffscreenRequestClose } from "../asr/offscreen-bridge.bg.js";
 import { ASR_TASK_PREPARE, ASR_TASK_CLEANUP } from "../asr/protocol.js";
 import {
+  OFFLINE_ASR_FORCE_WASM_STORAGE_KEY,
   OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
   isOfflineAsrModelResponse
 } from "../asr/offline-model-protocol.js";
@@ -538,16 +540,7 @@ const handleGetAsrRuntimeConfig = createAsrRuntimeConfigHandler({
   ...(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
     ? {}
     : {
-        getOfflineAsrForceWasm: async () => {
-          try {
-            const data = await chrome.storage.local.get({
-              offlineAsrForceWasm: false
-            });
-            return Boolean(data.offlineAsrForceWasm);
-          } catch {
-            return false;
-          }
-        }
+        getOfflineAsrForceWasm: getOfflineAsrForceWasmSnapshot
       })
 });
 
@@ -639,16 +632,9 @@ function handleOfflineAsrModel(
         let forceWasm: boolean;
         if (message.op === "set-force-wasm") {
           forceWasm = Boolean(message.forceWasm);
-          await chrome.storage.local.set({ offlineAsrForceWasm: forceWasm });
+          await writeSnapshotKeys({ [OFFLINE_ASR_FORCE_WASM_STORAGE_KEY]: forceWasm });
         } else {
-          try {
-            const stored = await chrome.storage.local.get({
-              offlineAsrForceWasm: false
-            });
-            forceWasm = Boolean(stored.offlineAsrForceWasm);
-          } catch {
-            forceWasm = false;
-          }
+          forceWasm = await getOfflineAsrForceWasmSnapshot();
         }
         await ensureOffscreenDocument();
         const raw: unknown = await chrome.runtime.sendMessage({

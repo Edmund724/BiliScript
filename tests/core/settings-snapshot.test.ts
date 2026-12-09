@@ -7,6 +7,7 @@ import {
   AI_PROVIDER_MODELS_LOCAL_KEY
 } from "../../extension/core/ai-provider-store.js";
 import { ASR_PROVIDER_KEYS_STORAGE, ASR_PROVIDERS_STORAGE } from "../../extension/asr/asr-provider-store.js";
+import { OFFLINE_ASR_FORCE_WASM_STORAGE_KEY } from "../../extension/asr/offline-model-protocol.js";
 import {
   SEARCH_PROVIDER_KEYS_STORAGE,
   SEARCH_PROVIDERS_STORAGE,
@@ -421,7 +422,15 @@ describe("order 快照位：searchProviderOrder（spec §12.3 / §12.5 第 9 行
 });
 
 type SnapshotModule = typeof import("../../extension/core/settings-snapshot.js");
-type SnapshotDomainName = "settings" | "ai" | "asr" | "search" | "live" | "searchOrder" | "searchHealth";
+type SnapshotDomainName =
+  | "settings"
+  | "ai"
+  | "asr"
+  | "search"
+  | "live"
+  | "searchOrder"
+  | "searchHealth"
+  | "offlineAsr";
 
 const DOMAIN_PROBE_ORDER: readonly SnapshotDomainName[] = [
   "settings",
@@ -430,7 +439,8 @@ const DOMAIN_PROBE_ORDER: readonly SnapshotDomainName[] = [
   "search",
   "live",
   "searchHealth",
-  "searchOrder"
+  "searchOrder",
+  "offlineAsr"
 ];
 
 const FAMILY_LIST_STORAGE: Record<string, string> = {
@@ -461,7 +471,8 @@ function allDomainFixtures() {
       [ASR_PROVIDER_KEYS_STORAGE]: { whisper: "sk-asr" },
       [SEARCH_PROVIDER_KEYS_STORAGE]: { tavily: "sk-search" },
       [LIVE_PROVIDER_KEYS_STORAGE]: { "moss-live": "sk-live" },
-      [SEARCH_HEALTH_KEY]: {}
+      [SEARCH_HEALTH_KEY]: {},
+      [OFFLINE_ASR_FORCE_WASM_STORAGE_KEY]: false
     }
   };
 }
@@ -474,12 +485,14 @@ async function warmAllDomains(snapshot: SnapshotModule): Promise<void> {
   await snapshot.getProviderStore("live");
   await snapshot.getSearchProviderOrder();
   await snapshot.getSearchHealth();
+  await snapshot.getOfflineAsrForceWasmSnapshot();
 }
 
 async function readDomain(snapshot: SnapshotModule, domain: SnapshotDomainName): Promise<void> {
   if (domain === "settings") await snapshot.getSettingsSnapshot();
   else if (domain === "searchOrder") await snapshot.getSearchProviderOrder();
   else if (domain === "searchHealth") await snapshot.getSearchHealth();
+  else if (domain === "offlineAsr") await snapshot.getOfflineAsrForceWasmSnapshot();
   else await snapshot.getProviderStore(domain);
 }
 
@@ -506,6 +519,8 @@ async function domainWasInvalidated(snapshot: SnapshotModule, domain: SnapshotDo
       return readKeysInclude(syncArgs, SEARCH_PROVIDER_ORDER_STORAGE);
     case "searchHealth":
       return localArgs.some((arg) => typeof arg === "string");
+    case "offlineAsr":
+      return readKeysInclude(localArgs, OFFLINE_ASR_FORCE_WASM_STORAGE_KEY);
     default:
       return (
         readKeysInclude(syncArgs, FAMILY_LIST_STORAGE[domain]) ||
@@ -687,7 +702,8 @@ describe("键 → 域单源：SNAPSHOT_STORAGE_KEYS（invalidate 判据与 onCha
       { key: LIVE_PROVIDERS_STORAGE, area: "sync", domain: "live" },
       { key: LIVE_PROVIDER_KEYS_STORAGE, area: "local", domain: "live" },
       { key: SEARCH_PROVIDER_ORDER_STORAGE, area: "sync", domain: "searchOrder" },
-      { key: SEARCH_HEALTH_KEY, area: "local", domain: "searchHealth" }
+      { key: SEARCH_HEALTH_KEY, area: "local", domain: "searchHealth" },
+      { key: OFFLINE_ASR_FORCE_WASM_STORAGE_KEY, area: "local", domain: "offlineAsr" }
     ];
     const fingerprint = (rows: ReadonlyArray<{ key: string; area: string; domain: string }>) =>
       rows.map((row) => `${row.key}|${row.area}|${row.domain}`).sort();

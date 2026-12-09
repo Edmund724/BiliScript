@@ -2,6 +2,7 @@ import { requestProviderOriginsViaBackground } from "../core/host-permissions.js
 import {
   OFFLINE_ASR_MODEL_PORT_NAME,
   isOfflineAsrModelPortEvent,
+  isOfflineModelStatusSnapshot,
   type OfflineAsrBackend,
   type OfflineAsrModelMessage,
   type OfflineAsrModelResponse,
@@ -349,8 +350,8 @@ export function mountOfflineAsrModelPanel(
         allowFallback: true
       });
       if (disposed) return;
-      if (!res?.ok) {
-        localError = res?.error || "启动离线模型下载失败";
+      if (!res?.ok || !isOfflineModelStatusSnapshot(res.status)) {
+        localError = (!res?.ok ? res?.error : undefined) || "启动离线模型下载失败";
         options.onStatus?.(localError, true);
         return;
       }
@@ -376,12 +377,12 @@ export function mountOfflineAsrModelPanel(
         ...extra
       });
       if (disposed) return;
-      if (res?.ok) {
+      if (res?.ok && isOfflineModelStatusSnapshot(res.status)) {
         snapshot = res.status;
         if (op !== "set-force-wasm") disconnectPort();
         options.onStatus?.(okText);
       } else {
-        localError = res?.error || errText;
+        localError = (!res?.ok ? res?.error : undefined) || errText;
         options.onStatus?.(localError, true);
       }
     }, errText);
@@ -393,7 +394,7 @@ export function mountOfflineAsrModelPanel(
     try {
       const res = await sendModelOp({ type: "offline-asr-model", op: "status", modelId: spec.id });
       if (disposed || seq !== refreshSeq) return;
-      if (res?.ok) {
+      if (res?.ok && isOfflineModelStatusSnapshot(res.status)) {
         snapshot = res.status;
         if (snapshot.phase !== "not-installed") selectedSource = snapshot.sourceId;
         if (snapshot.phase === "downloading" || snapshot.phase === "verifying") {

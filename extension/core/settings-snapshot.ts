@@ -9,6 +9,7 @@ import {
   type AiProvider
 } from "./ai-provider-store.js";
 import { asrProviderStore, ASR_PROVIDERS_STORAGE, ASR_PROVIDER_KEYS_STORAGE, type AsrProvider } from "../asr/asr-provider-store.js";
+import { OFFLINE_ASR_FORCE_WASM_STORAGE_KEY } from "../asr/offline-model-protocol.js";
 import { searchProviderStore, SEARCH_PROVIDER_ORDER_STORAGE, SEARCH_PROVIDERS_STORAGE, SEARCH_PROVIDER_KEYS_STORAGE } from "../search/search-provider-store.js";
 import { liveProviderStore, LIVE_PROVIDERS_STORAGE, LIVE_PROVIDER_KEYS_STORAGE, type LiveProvider } from "../live/live-provider-store.js";
 import type { SearchProvider } from "../search/search-provider-normalize.js";
@@ -63,7 +64,7 @@ export const PROVIDER_FAMILY_STORAGE_KEYS: Record<ProviderFamily, readonly strin
 
 const SETTINGS_DOMAIN_KEYS: ReadonlySet<string> = new Set(Object.keys(DEFAULT_SETTINGS));
 
-export type SnapshotDomain = ProviderFamily | "settings" | "searchOrder" | "searchHealth";
+export type SnapshotDomain = ProviderFamily | "settings" | "searchOrder" | "searchHealth" | "offlineAsr";
 
 export interface SnapshotStorageKey {
   key: string;
@@ -85,7 +86,10 @@ export const SNAPSHOT_STORAGE_KEYS: readonly SnapshotStorageKey[] = Object.freez
     ]
   ),
   { key: SEARCH_PROVIDER_ORDER_STORAGE, area: "sync", domain: "searchOrder" },
-  { key: SEARCH_HEALTH_KEY, area: "local", domain: "searchHealth" }
+  { key: SEARCH_HEALTH_KEY, area: "local", domain: "searchHealth" },
+  ...(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? []
+    : [{ key: OFFLINE_ASR_FORCE_WASM_STORAGE_KEY, area: "local" as const, domain: "offlineAsr" as const }])
 ]);
 
 const SNAPSHOT_DOMAIN_BY_KEY: ReadonlyMap<string, SnapshotDomain> = new Map(
@@ -137,6 +141,7 @@ const familyCacheSlots: { [F in ProviderFamily]: FamilyCacheSlot<ProviderFamilyM
 };
 let searchOrderCache: Promise<Record<string, unknown> | undefined> | null = null;
 let searchHealthCache: Promise<SearchHealthMap> | null = null;
+let offlineAsrForceWasmCache: Promise<boolean> | null = null;
 
 export function getSettingsSnapshot(): Promise<Settings> {
   settingsCache ??= getMergedSettings();
@@ -180,6 +185,24 @@ export async function getSearchHealth(): Promise<SearchHealthMap> {
   }
 }
 
+export async function getOfflineAsrForceWasmSnapshot(): Promise<boolean> {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return false;
+  }
+  try {
+    offlineAsrForceWasmCache ??= withTimeout(
+      chrome.storage.local
+        .get([OFFLINE_ASR_FORCE_WASM_STORAGE_KEY])
+        .then((data) => Boolean(data?.[OFFLINE_ASR_FORCE_WASM_STORAGE_KEY])),
+      5000,
+      new Error("storage timeout")
+    ).catch(() => false);
+    return await offlineAsrForceWasmCache;
+  } catch {
+    return false;
+  }
+}
+
 export function invalidate(storageKeys: readonly string[]): void {
   for (const key of storageKeys) {
     const domain = SNAPSHOT_DOMAIN_BY_KEY.get(key);
@@ -189,6 +212,10 @@ export function invalidate(storageKeys: readonly string[]): void {
       searchOrderCache = null;
     } else if (domain === "searchHealth") {
       searchHealthCache = null;
+    } else if (domain === "offlineAsr") {
+      if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+        offlineAsrForceWasmCache = null;
+      }
     } else if (domain) {
       familyCacheSlots[domain].invalidate();
     }

@@ -1,6 +1,10 @@
 import { errorText } from "./provider-http-shared.js";
 import { resolveAiCredentialKey } from "./ai-credential-reference.js";
-import { isDeepSeekAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
+import {
+  isBuiltinOfflineAsrProvider,
+  isDeepSeekAsrProvider,
+  resolveActiveAsrProviderId
+} from "../asr/asr-provider-normalize.js";
 import { resolveCatalogModel } from "../shared/selected-provider.js";
 import type {
   AsrProviderListEntry,
@@ -191,6 +195,8 @@ export function createAsrRuntimeConfigHandler(deps: AsrRuntimeConfigHandlerDeps)
           asrSiliconFlowPreBillingDismissed: settings.asrSiliconFlowPreBillingDismissed === true,
           asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true,
           ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+          activeProvider &&
+          isBuiltinOfflineAsrProvider(activeProvider) &&
           deps.getOfflineAsrForceWasm
             ? { offlineAsrForceWasm: await deps.getOfflineAsrForceWasm().catch(() => false) }
             : {})

@@ -14,9 +14,10 @@ import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
 import type { ChatMcpSelection } from "../chat/mcp-prefs.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
 import type {
-  OfflineAsrModelMessage,
-  OfflineAsrModelResponse
+  OfflineModelOp,
+  OfflineModelStatusSnapshot
 } from "../asr/offline-model-protocol.js";
+import type { OfflineModelSourceId } from "../asr/offline-model-registry.js";
 import type { SearchProvider } from "../search/search-provider-normalize.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import type { SearchCacheEntryView } from "../search/search-cache.js";
@@ -631,6 +632,17 @@ export type GetAsrRuntimeConfigResponse =
       asrSiliconFlowPaidConfirmed?: boolean;
       offlineAsrForceWasm?: boolean;
     }
+  | { ok: false; error?: string };
+export type OfflineAsrModelMessage = {
+  type: "offline-asr-model";
+  op: OfflineModelOp;
+  modelId?: string;
+  sourceId?: OfflineModelSourceId;
+  allowFallback?: boolean;
+  forceWasm?: boolean;
+};
+export type OfflineAsrModelResponse =
+  | { ok: true; status: OfflineModelStatusSnapshot }
   | { ok: false; error?: string };
 
 export type SearchProvidersListMessage = { type: "search-providers-list" };
