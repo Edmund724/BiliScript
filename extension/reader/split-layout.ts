@@ -6,15 +6,19 @@ import {
   isYoutubeSplitFullscreen,
   isYoutubeSplitLayoutEligible
 } from "../youtube/split-layout.js";
+import type {
+  PanelResizePreviewState,
+  PanelResizeSessionEndKind
+} from "./panel-resize.js";
 
 export const SPLIT_PANEL_DEFAULT_WIDTH = 420;
-export const SPLIT_PANEL_MIN_WIDTH = CUSTOM_PANEL_WIDTH_STORAGE_MIN;
-export const SPLIT_PANEL_MAX_WIDTH = 900;
-export const SPLIT_PAGE_MIN_WIDTH = 860;
-export const SPLIT_VIEWPORT_MIN_WIDTH = SPLIT_PAGE_MIN_WIDTH + SPLIT_PANEL_MIN_WIDTH;
-export const SPLIT_PAGE_COMPACT_MAX_WIDTH = 1366;
-export const SPLIT_PAGE_TIGHT_MAX_WIDTH = 1279;
-export const SPLIT_PAGE_NARROW_MAX_WIDTH = 1059;
+const SPLIT_PANEL_MIN_WIDTH = CUSTOM_PANEL_WIDTH_STORAGE_MIN;
+const SPLIT_PANEL_MAX_WIDTH = 900;
+const SPLIT_PAGE_MIN_WIDTH = 860;
+const SPLIT_VIEWPORT_MIN_WIDTH = SPLIT_PAGE_MIN_WIDTH + SPLIT_PANEL_MIN_WIDTH;
+const SPLIT_PAGE_COMPACT_MAX_WIDTH = 1366;
+const SPLIT_PAGE_TIGHT_MAX_WIDTH = 1279;
+const SPLIT_PAGE_NARROW_MAX_WIDTH = 1059;
 
 export const SPLIT_ROOT_ATTR = "data-biliscript-split-layout";
 export const SPLIT_SITE_ATTR = "data-biliscript-split-site";
@@ -24,7 +28,7 @@ export const SPLIT_WIDTH_VAR = "--biliscript-split-width";
 export const SPLIT_SCROLLBAR_WIDTH_VAR = "--biliscript-split-scrollbar-width";
 
 export type SplitLayoutSite = "bilibili" | "youtube";
-export type SplitPageTier = "compact" | "tight" | "narrow";
+type SplitPageTier = "compact" | "tight" | "narrow";
 
 export interface SplitLayoutWidthSettings {
   customPanelWidthEnabled?: boolean;
@@ -37,7 +41,7 @@ export interface SplitLayoutEvaluationContext {
   url: string;
   detached: boolean;
   open: boolean;
-  doc?: Document;
+  doc?: Document | undefined;
 }
 
 export interface SplitLayoutResolution {
@@ -48,8 +52,38 @@ export interface SplitLayoutResolution {
 }
 
 export interface SplitLayoutApplyOptions {
-  notifyResize?: boolean;
-  doc?: Document;
+  notifyResize?: boolean | undefined;
+  doc?: Document | undefined;
+}
+
+export interface SplitLayoutResizeConstraints {
+  minWidth: number;
+  maxWidth: number;
+  snapWidth: number | null;
+}
+
+export interface SplitLayoutController {
+  sync(
+    ctx: SplitLayoutEvaluationContext,
+    settings: SplitLayoutWidthSettings | null | undefined,
+    readingView: HTMLElement | null,
+    options?: SplitLayoutApplyOptions
+  ): SplitLayoutResolution;
+  getResizeConstraints(ctx: SplitLayoutEvaluationContext): SplitLayoutResizeConstraints | null;
+  previewDrag(
+    ctx: SplitLayoutEvaluationContext,
+    settings: SplitLayoutWidthSettings | null | undefined,
+    readingView: HTMLElement | null,
+    preview: PanelResizePreviewState
+  ): boolean;
+  endDrag(
+    ctx: SplitLayoutEvaluationContext,
+    settings: SplitLayoutWidthSettings | null | undefined,
+    readingView: HTMLElement | null,
+    kind: PanelResizeSessionEndKind,
+    moved: boolean
+  ): boolean;
+  clear(readingView?: HTMLElement | null, options?: SplitLayoutApplyOptions): boolean;
 }
 
 let dispatchingSyntheticResize = false;
@@ -62,14 +96,14 @@ function defaultHref(): string {
   return typeof location !== "undefined" ? location.href : "";
 }
 
-export function resolveSplitLayoutSite(url: string = defaultHref()): SplitLayoutSite | null {
+function resolveSplitLayoutSite(url: string = defaultHref()): SplitLayoutSite | null {
   if (detectSiteFromUrl(url) === "youtube") {
     return isYoutubeSplitLayoutEligible(url) ? "youtube" : null;
   }
   return isSupportedBilibiliPage(url) ? "bilibili" : null;
 }
 
-export function isSplitLayoutFullscreen(
+function isSplitLayoutFullscreen(
   site: SplitLayoutSite,
   doc: Document | undefined = defaultDocument()
 ): boolean {
@@ -85,17 +119,17 @@ export function isSplitLayoutFullscreen(
   return isPlayerFullscreen();
 }
 
-export function getSplitPanelMaxWidth(viewportWidth: number): number {
+function getSplitPanelMaxWidth(viewportWidth: number): number {
   const available = Math.round(viewportWidth - SPLIT_PAGE_MIN_WIDTH);
   return Math.max(SPLIT_PANEL_MIN_WIDTH, Math.min(SPLIT_PANEL_MAX_WIDTH, available));
 }
 
-export function clampSplitPanelWidth(rawWidth: number, viewportWidth: number): number {
+function clampSplitPanelWidth(rawWidth: number, viewportWidth: number): number {
   const maxWidth = getSplitPanelMaxWidth(viewportWidth);
   return Math.max(SPLIT_PANEL_MIN_WIDTH, Math.min(maxWidth, Math.round(rawWidth)));
 }
 
-export function resolveSplitPanelWidth(
+function resolveSplitPanelWidth(
   viewportWidth: number,
   settings?: SplitLayoutWidthSettings | null
 ): number {
@@ -108,16 +142,17 @@ export function resolveSplitPanelWidth(
   return clampSplitPanelWidth(desired, viewportWidth);
 }
 
-export function evaluateSplitLayout(
+function evaluateSplitLayout(
   ctx: SplitLayoutEvaluationContext,
-  settings?: SplitLayoutWidthSettings | null
+  settings?: SplitLayoutWidthSettings | null,
+  docOverride?: Document
 ): SplitLayoutResolution {
   const maxWidth = getSplitPanelMaxWidth(ctx.viewportWidth);
   if (!ctx.enabled || !ctx.open || ctx.detached || ctx.viewportWidth < SPLIT_VIEWPORT_MIN_WIDTH) {
     return { active: false, site: null, width: 0, maxWidth };
   }
   const site = resolveSplitLayoutSite(ctx.url);
-  if (!site || isSplitLayoutFullscreen(site, ctx.doc ?? defaultDocument())) {
+  if (!site || isSplitLayoutFullscreen(site, docOverride ?? ctx.doc ?? defaultDocument())) {
     return { active: false, site: null, width: 0, maxWidth };
   }
   return {
@@ -128,27 +163,24 @@ export function evaluateSplitLayout(
   };
 }
 
-export function isSplitLayoutApplied(doc: Document | undefined = defaultDocument()): boolean {
-  return doc?.documentElement?.getAttribute(SPLIT_ROOT_ATTR) === "1";
-}
-
 export function isSyntheticSplitResize(): boolean {
   return dispatchingSyntheticResize;
 }
 
-export function dispatchSplitLayoutResize(): void {
-  if (typeof window === "undefined" || dispatchingSyntheticResize) {
+function dispatchSplitLayoutResize(doc?: Document): void {
+  const win = doc?.defaultView ?? (typeof window !== "undefined" ? window : null);
+  if (!win || dispatchingSyntheticResize) {
     return;
   }
   dispatchingSyntheticResize = true;
   try {
-    window.dispatchEvent(new Event("resize"));
+    win.dispatchEvent(new Event("resize"));
   } finally {
     dispatchingSyntheticResize = false;
   }
 }
 
-export function resolveSplitPageTier(pageWidth: number): SplitPageTier | null {
+function resolveSplitPageTier(pageWidth: number): SplitPageTier | null {
   if (!Number.isFinite(pageWidth) || pageWidth <= 0) {
     return null;
   }
@@ -182,90 +214,61 @@ function resolveSplitScrollbarWidth(root: HTMLElement): number {
   return Number.isFinite(diff) && diff > 0 ? Math.round(diff) : 0;
 }
 
-function syncSplitPageTierAttr(root: HTMLElement, pageWidth: number | null): boolean {
+function syncSplitPageTierAttr(root: HTMLElement, pageWidth: number | null): void {
   const nextTier = pageWidth === null ? null : resolveSplitPageTier(pageWidth);
   const prevTier = root.getAttribute(SPLIT_PAGE_TIER_ATTR);
   if (nextTier) {
     if (prevTier !== nextTier) {
       root.setAttribute(SPLIT_PAGE_TIER_ATTR, nextTier);
-      return true;
     }
-    return false;
+    return;
   }
   if (prevTier !== null) {
     root.removeAttribute(SPLIT_PAGE_TIER_ATTR);
-    return true;
   }
-  return false;
 }
 
-export function syncSplitPageWidthPreview(
-  width: number,
-  doc: Document | undefined = defaultDocument()
-): void {
-  const root = doc?.documentElement;
-  if (!root || root.getAttribute(SPLIT_ROOT_ATTR) !== "1" || !Number.isFinite(width)) {
-    return;
-  }
-  const rounded = Math.max(0, Math.round(width));
-  root.style.setProperty(SPLIT_WIDTH_VAR, `${rounded}px`);
-  root.style.setProperty(SPLIT_SCROLLBAR_WIDTH_VAR, `${resolveSplitScrollbarWidth(root)}px`);
-  const pageWidth = resolveSplitPageWidth(root, rounded);
-  syncSplitPageTierAttr(root, pageWidth);
-}
-
-export function applySplitLayout(
+function applySplitDom(
   readingView: HTMLElement,
   width: number,
   site: SplitLayoutSite,
-  options: SplitLayoutApplyOptions = {}
-): boolean {
+  options: SplitLayoutApplyOptions & { allowSubMinWidth?: boolean } = {}
+): void {
   const doc = options.doc ?? readingView.ownerDocument ?? defaultDocument();
   const root = doc?.documentElement;
-  if (!root) {
-    return false;
+  if (!root || !Number.isFinite(width)) {
+    return;
   }
-  const rounded = Math.max(SPLIT_PANEL_MIN_WIDTH, Math.round(width));
+  const minWidth = options.allowSubMinWidth ? 0 : SPLIT_PANEL_MIN_WIDTH;
+  const rounded = Math.max(minWidth, Math.round(width));
   const widthCss = `${rounded}px`;
   const scrollbarWidthCss = `${resolveSplitScrollbarWidth(root)}px`;
   const pageWidth = resolveSplitPageWidth(root, rounded);
   const wasActive = root.getAttribute(SPLIT_ROOT_ATTR) === "1";
-  const prevSite = root.getAttribute(SPLIT_SITE_ATTR);
-  const prevWidth = root.style.getPropertyValue(SPLIT_WIDTH_VAR);
-  const prevScrollbarWidth = root.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR);
-  const prevViewAttr = readingView.getAttribute(SPLIT_VIEW_ATTR);
 
   if (!wasActive) {
     root.setAttribute(SPLIT_ROOT_ATTR, "1");
   }
-  if (prevSite !== site) {
+  if (root.getAttribute(SPLIT_SITE_ATTR) !== site) {
     root.setAttribute(SPLIT_SITE_ATTR, site);
   }
-  if (prevWidth !== widthCss) {
+  if (root.style.getPropertyValue(SPLIT_WIDTH_VAR) !== widthCss) {
     root.style.setProperty(SPLIT_WIDTH_VAR, widthCss);
   }
-  if (prevScrollbarWidth !== scrollbarWidthCss) {
+  if (root.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR) !== scrollbarWidthCss) {
     root.style.setProperty(SPLIT_SCROLLBAR_WIDTH_VAR, scrollbarWidthCss);
   }
-  const tierChanged = syncSplitPageTierAttr(root, pageWidth);
-  if (prevViewAttr !== "1") {
+  syncSplitPageTierAttr(root, pageWidth);
+  if (readingView.getAttribute(SPLIT_VIEW_ATTR) !== "1") {
     readingView.setAttribute(SPLIT_VIEW_ATTR, "1");
   }
 
   if (!wasActive && options.notifyResize !== false) {
-    dispatchSplitLayoutResize();
+    dispatchSplitLayoutResize(doc);
   }
-  return (
-    !wasActive ||
-    prevSite !== site ||
-    prevWidth !== widthCss ||
-    prevScrollbarWidth !== scrollbarWidthCss ||
-    tierChanged ||
-    prevViewAttr !== "1"
-  );
 }
 
-export function releaseSplitPageSqueeze(
+function releasePageSqueeze(
   doc: Document | undefined = defaultDocument(),
   options: SplitLayoutApplyOptions = {}
 ): boolean {
@@ -280,16 +283,130 @@ export function releaseSplitPageSqueeze(
   root.style.removeProperty(SPLIT_WIDTH_VAR);
   root.style.removeProperty(SPLIT_SCROLLBAR_WIDTH_VAR);
   if (wasActive && options.notifyResize !== false) {
-    dispatchSplitLayoutResize();
+    dispatchSplitLayoutResize(doc);
   }
   return wasActive;
 }
 
-export function clearSplitLayout(
-  readingView?: HTMLElement | null,
-  options: SplitLayoutApplyOptions = {}
-): boolean {
-  readingView?.removeAttribute(SPLIT_VIEW_ATTR);
-  const doc = options.doc ?? readingView?.ownerDocument ?? defaultDocument();
-  return releaseSplitPageSqueeze(doc, options);
+export function createSplitLayoutController(): SplitLayoutController {
+  let dragPreview: PanelResizePreviewState | null = null;
+  let pendingDragClose = false;
+
+  const clear = (
+    readingView?: HTMLElement | null,
+    options: SplitLayoutApplyOptions = {}
+  ): boolean => {
+    dragPreview = null;
+    pendingDragClose = false;
+    readingView?.removeAttribute(SPLIT_VIEW_ATTR);
+    const doc = options.doc ?? readingView?.ownerDocument ?? defaultDocument();
+    return releasePageSqueeze(doc, options);
+  };
+
+  return {
+    sync(ctx, settings, readingView, options = {}) {
+      const doc = options.doc ?? ctx.doc ?? readingView?.ownerDocument ?? defaultDocument();
+      const resolution = evaluateSplitLayout(ctx, settings, doc);
+      if (!resolution.active || !resolution.site) {
+        clear(readingView, { ...options, doc });
+        return resolution;
+      }
+      if (!readingView) {
+        return resolution;
+      }
+      if (pendingDragClose || dragPreview?.collapsed) {
+        if (readingView.getAttribute(SPLIT_VIEW_ATTR) !== "1") {
+          readingView.setAttribute(SPLIT_VIEW_ATTR, "1");
+        }
+        return resolution;
+      }
+      if (dragPreview) {
+        const previewWidth = Math.max(0, resolution.width - dragPreview.shiftPx);
+        applySplitDom(readingView, previewWidth, resolution.site, {
+          ...options,
+          doc,
+          notifyResize: false,
+          allowSubMinWidth: true
+        });
+        return resolution;
+      }
+      applySplitDom(readingView, resolution.width, resolution.site, {
+        ...options,
+        doc
+      });
+      return resolution;
+    },
+
+    getResizeConstraints(ctx) {
+      const resolution = evaluateSplitLayout(ctx);
+      if (!resolution.active) {
+        return null;
+      }
+      return {
+        minWidth: SPLIT_PANEL_MIN_WIDTH,
+        maxWidth: resolution.maxWidth,
+        snapWidth:
+          SPLIT_PANEL_DEFAULT_WIDTH <= resolution.maxWidth ? SPLIT_PANEL_DEFAULT_WIDTH : null
+      };
+    },
+
+    previewDrag(ctx, settings, readingView, preview) {
+      const doc = ctx.doc ?? readingView?.ownerDocument ?? defaultDocument();
+      const resolution = evaluateSplitLayout(ctx, settings, doc);
+      if (!resolution.active || !resolution.site) {
+        if (dragPreview) {
+          clear(readingView, { doc });
+        }
+        return false;
+      }
+      if (!readingView) {
+        return false;
+      }
+      dragPreview = preview;
+      if (preview.collapsed) {
+        releasePageSqueeze(doc, { notifyResize: false });
+        return true;
+      }
+      const effectiveWidth = preview.width - preview.shiftPx;
+      applySplitDom(readingView, effectiveWidth, resolution.site, {
+        doc,
+        notifyResize: false,
+        allowSubMinWidth: true
+      });
+      return true;
+    },
+
+    endDrag(ctx, settings, readingView, kind, moved) {
+      const wasSplitDrag = dragPreview !== null;
+      dragPreview = null;
+      if (!wasSplitDrag) {
+        return false;
+      }
+      const doc = ctx.doc ?? readingView?.ownerDocument ?? defaultDocument();
+      if (kind === "close") {
+        pendingDragClose = true;
+        releasePageSqueeze(doc, { notifyResize: false });
+        if (moved) {
+          dispatchSplitLayoutResize(doc);
+        }
+        return true;
+      }
+      if (!moved) {
+        return true;
+      }
+      const resolution = evaluateSplitLayout(ctx, settings, doc);
+      if (readingView && resolution.active && resolution.site) {
+        applySplitDom(readingView, resolution.width, resolution.site, {
+          doc,
+          notifyResize: false
+        });
+      } else {
+        clear(readingView, { doc, notifyResize: false });
+      }
+      dispatchSplitLayoutResize(doc);
+      return true;
+    },
+
+    clear
+  };
 }

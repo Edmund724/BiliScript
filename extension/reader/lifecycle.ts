@@ -36,13 +36,12 @@ import { clearSubtitleNotice, showSubtitleNotice } from "./subtitle-notice.js";
 
 import { getReaderActiveScriptTab, ids, persistReaderReloadRestoreState } from "./state.js";
 import {
-  clearBiliWideDockLayout,
+  beginClosingScriptHost,
   closeScriptHost,
   openScriptHost,
   relayoutScriptHost,
   waitForScriptAnchor
 } from "./script-host.js";
-import { releaseSplitPageSqueeze } from "./split-layout.js";
 
 import { loadReaderScriptTab } from "./script-tab-persistence.js";
 import { activateScriptTab } from "./script-tab-activation.js";
@@ -681,8 +680,7 @@ export function beginClosingReadingView(
   readingView.classList.remove("open");
   readingView.classList.add("closing");
   readingView.setAttribute("aria-hidden", "true");
-  releaseSplitPageSqueeze(getOpenerDocument());
-  clearBiliWideDockLayout(getOpenerDocument());
+  beginClosingScriptHost(getOpenerDocument());
   if (isReaderChatTabLoaded()) {
     void closeChatSessionQuietly();
   }

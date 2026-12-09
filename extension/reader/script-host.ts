@@ -21,24 +21,13 @@ import { logWarn } from "../shared/logging.js";
 import { ensureReaderShell } from "./lazy-shell.js";
 import {
   bindPanelResizeHandle,
-  clearPanelResizeVisualState,
-  type PanelResizePreviewState
+  clearPanelResizeVisualState
 } from "./panel-resize.js";
 import {
   SPLIT_PANEL_DEFAULT_WIDTH,
-  SPLIT_PANEL_MIN_WIDTH,
-  SPLIT_VIEW_ATTR,
-  applySplitLayout,
-  clearSplitLayout,
-  dispatchSplitLayoutResize,
-  evaluateSplitLayout,
-  getSplitPanelMaxWidth,
-  isSplitLayoutApplied,
+  createSplitLayoutController,
   isSyntheticSplitResize,
-  releaseSplitPageSqueeze,
-  syncSplitPageWidthPreview,
-  type SplitLayoutResolution,
-  type SplitLayoutSite
+  type SplitLayoutEvaluationContext
 } from "./split-layout.js";
 import { ids } from "./state.js";
 
@@ -148,8 +137,7 @@ let lastBiliWideState = false;
 let layoutRafId = 0;
 let scrollIdleTimer = 0;
 let lastSnapshot: { mode: ScriptDockMode; values: string[] } | null = null;
-let splitDragPreview: PanelResizePreviewState | null = null;
-let splitPendingDragClose = false;
+const splitLayout = createSplitLayoutController();
 let wideDragCollapsed = false;
 
 let anchorWaitTimer = 0;
@@ -175,7 +163,7 @@ function isBiliWidescreenMode(): boolean {
   return isBiliPlayerElementWide(getBiliPlayerElement());
 }
 
-export function clearBiliWideDockLayout(
+function clearBiliWideDockLayout(
   doc: Document | undefined = typeof document !== "undefined" ? document : undefined
 ): void {
   const root = doc?.documentElement;
@@ -184,6 +172,13 @@ export function clearBiliWideDockLayout(
   }
   root.removeAttribute(BILI_WIDE_DOCK_ROOT_ATTR);
   root.style.removeProperty(BILI_WIDE_AREA_WIDTH_VAR);
+}
+
+export function beginClosingScriptHost(
+  doc: Document | undefined = getOpenerDocument()
+): void {
+  splitLayout.clear(null, { doc });
+  clearBiliWideDockLayout(doc);
 }
 
 function syncBiliWideDockLayout(areaWidth: number, doc: Document = document): void {
@@ -201,24 +196,21 @@ function syncBiliWideDockLayout(areaWidth: number, doc: Document = document): vo
   }
 }
 
-function resolveCurrentSplitLayout(
+function buildSplitLayoutContext(
   readingView: HTMLElement | null = document.getElementById(ids.readingView),
   openOverride?: boolean
-): SplitLayoutResolution {
+): SplitLayoutEvaluationContext {
   const open =
     openOverride ??
     Boolean(readingView && !readingView.classList.contains("closing") && hostScope && !hostScope.isDisposed());
-  return evaluateSplitLayout(
-    {
-      enabled: state.settings?.readerSplitLayout === true,
-      viewportWidth: getViewportRightBound(),
-      url: typeof location !== "undefined" ? location.href : "",
-      detached: isReaderDetached(),
-      open,
-      doc: document
-    },
-    state.settings
-  );
+  return {
+    enabled: state.settings?.readerSplitLayout === true,
+    viewportWidth: getViewportRightBound(),
+    url: typeof location !== "undefined" ? location.href : "",
+    detached: isReaderDetached(),
+    open,
+    doc: document
+  };
 }
 
 export function hasScriptAnchor(): boolean {
@@ -235,7 +227,7 @@ export function waitForScriptAnchor(timeoutMs = 2000): Promise<boolean> {
   if (typeof window === "undefined" || !canPinInViewport()) {
     return Promise.resolve(true);
   }
-  if (resolveCurrentSplitLayout(null, true).active) {
+  if (splitLayout.getResizeConstraints(buildSplitLayoutContext(null, true))) {
     return Promise.resolve(true);
   }
   if (isYoutubeSite()) {
@@ -288,8 +280,9 @@ export function openScriptHost(): void {
   bindScriptHostListeners(scope);
   bindPanelResizeHandle(scope, {
     getMinWidth: () => {
-      if (resolveCurrentSplitLayout().active) {
-        return SPLIT_PANEL_MIN_WIDTH;
+      const splitConstraints = splitLayout.getResizeConstraints(buildSplitLayoutContext());
+      if (splitConstraints) {
+        return splitConstraints.minWidth;
       }
       if (document.getElementById(ids.readingView)?.getAttribute(SCRIPT_DOCK_ATTR) === "drawer") {
         return CUSTOM_PANEL_WIDTH_STORAGE_MIN;
@@ -297,8 +290,9 @@ export function openScriptHost(): void {
       return CUSTOM_PANEL_WIDTH_MIN;
     },
     getMaxWidth: () => {
-      if (resolveCurrentSplitLayout().active) {
-        return getSplitPanelMaxWidth(getViewportRightBound());
+      const splitConstraints = splitLayout.getResizeConstraints(buildSplitLayoutContext());
+      if (splitConstraints) {
+        return splitConstraints.maxWidth;
       }
       if (document.getElementById(ids.readingView)?.getAttribute(SCRIPT_DOCK_ATTR) === "drawer") {
         return getMaxNarrowDrawerWidth();
@@ -306,9 +300,9 @@ export function openScriptHost(): void {
       return getMaxPinnedPanelWidth();
     },
     getSnapWidth: () => {
-      if (resolveCurrentSplitLayout().active) {
-        const maxWidth = getSplitPanelMaxWidth(getViewportRightBound());
-        return SPLIT_PANEL_DEFAULT_WIDTH <= maxWidth ? SPLIT_PANEL_DEFAULT_WIDTH : null;
+      const splitConstraints = splitLayout.getResizeConstraints(buildSplitLayoutContext());
+      if (splitConstraints) {
+        return splitConstraints.snapWidth;
       }
       if (document.getElementById(ids.readingView)?.getAttribute(SCRIPT_DOCK_ATTR) === "drawer") {
         return getDefaultNarrowDrawerWidth();
@@ -317,79 +311,46 @@ export function openScriptHost(): void {
     },
     applyLayout: () => applyScriptRect(),
     onPreview: (preview) => {
-      const split = resolveCurrentSplitLayout();
-      if (!split.active || !split.site) {
-        if (splitDragPreview) {
-          splitDragPreview = null;
-          clearSplitLayout(document.getElementById(ids.readingView));
-        }
-        if (isBiliWidescreenMode()) {
-          wideDragCollapsed = preview.collapsed;
-          if (preview.collapsed) {
-            clearBiliWideDockLayout(document);
-          } else {
-            const visibleWidth = Math.max(0, preview.width - preview.shiftPx);
-            syncBiliWideDockLayout(Math.max(0, getViewportRightBound() - visibleWidth), document);
-          }
-        }
-        return;
-      }
       const readingView = document.getElementById(ids.readingView);
-      if (!readingView) {
+      if (
+        splitLayout.previewDrag(
+          buildSplitLayoutContext(readingView),
+          state.settings,
+          readingView,
+          preview
+        )
+      ) {
         return;
       }
-      splitDragPreview = preview;
-      if (preview.collapsed) {
-        releaseSplitPageSqueeze(document, { notifyResize: false });
-        return;
+      if (isBiliWidescreenMode()) {
+        wideDragCollapsed = preview.collapsed;
+        if (preview.collapsed) {
+          clearBiliWideDockLayout(document);
+        } else {
+          const visibleWidth = Math.max(0, preview.width - preview.shiftPx);
+          syncBiliWideDockLayout(Math.max(0, getViewportRightBound() - visibleWidth), document);
+        }
       }
-      if (!isSplitLayoutApplied(document)) {
-        applySplitLayout(readingView, preview.width, split.site, { notifyResize: false });
-      }
-      syncSplitPageWidthPreview(Math.max(0, preview.width - preview.shiftPx), document);
     },
     onSessionEnd: (kind, moved) => {
-      const wasSplitDrag = splitDragPreview !== null;
-      splitDragPreview = null;
       wideDragCollapsed = false;
-      if (!wasSplitDrag) {
-        if (kind === "close") {
-          clearBiliWideDockLayout(document);
-        }
-        return;
-      }
-      if (kind === "close") {
-        splitPendingDragClose = true;
-        releaseSplitPageSqueeze(document, { notifyResize: false });
-        if (moved) {
-          dispatchSplitLayoutResize();
-        }
-        return;
-      }
-      if (!moved) {
-        return;
-      }
-      if (kind === "cancel") {
-        const readingView = document.getElementById(ids.readingView);
-        const split = resolveCurrentSplitLayout(readingView);
-        if (readingView && split.active && split.site) {
-          applySplitLayout(readingView, split.width, split.site, { notifyResize: false });
-        }
-        dispatchSplitLayoutResize();
-        return;
-      }
       const readingView = document.getElementById(ids.readingView);
-      const split = resolveCurrentSplitLayout(readingView);
-      if (readingView && split.active && split.site) {
-        applySplitLayout(readingView, split.width, split.site, { notifyResize: false });
+      const handledBySplit = splitLayout.endDrag(
+        buildSplitLayoutContext(readingView),
+        state.settings,
+        readingView,
+        kind,
+        moved
+      );
+      if (!handledBySplit && kind === "close") {
+        clearBiliWideDockLayout(document);
       }
-      dispatchSplitLayoutResize();
     },
     onDragClose: () => {
       void ensureReaderShell()
         .then((shell) => shell.exitReaderShell({ skipTransition: true }))
         .catch((error) => {
-          splitPendingDragClose = false;
+          splitLayout.clear(null, { doc: document, notifyResize: false });
           logWarn("[BILISCRIPT] drag close reading view failed", error);
         });
     }
@@ -424,11 +385,9 @@ export function closeScriptHost(): void {
   scrollIdleTimer = 0;
   endScriptScroll();
   lastSnapshot = null;
-  splitDragPreview = null;
-  splitPendingDragClose = false;
   wideDragCollapsed = false;
   const readingView = activeById(ids.readingView) ?? getOpenerDocument().getElementById(ids.readingView);
-  clearSplitLayout(readingView, { doc: getOpenerDocument() });
+  splitLayout.clear(readingView, { doc: getOpenerDocument() });
   clearBiliWideDockLayout(getOpenerDocument());
   if (!readingView) {
     return;
@@ -755,10 +714,7 @@ function observeScriptAnchor(anchor: Element | null): void {
   }
 }
 
-function applyScriptRect(
-  finding?: AnchorFinding,
-  options: { notifySplitResize?: boolean } = {}
-): void {
+function applyScriptRect(finding?: AnchorFinding): void {
   if (isReaderDetached()) {
     return;
   }
@@ -785,7 +741,7 @@ function applyScriptRect(
     }
   }
 
-  const split = resolveCurrentSplitLayout(readingView);
+  const split = splitLayout.sync(buildSplitLayoutContext(readingView), state.settings, readingView);
   if (split.active && split.site) {
     clearBiliWideDockLayout(document);
     if (observedAnchor) {
@@ -794,13 +750,12 @@ function applyScriptRect(
     if (hostScope && !hostScope.isDisposed() && split.site === "bilibili") {
       bindBiliPlayerObserver(hostScope, true);
     }
-    applySplitRect(readingView, split.width, split.site, options.notifySplitResize);
+    applySplitPanelRect(readingView, split.width);
     return;
   }
   if (!youtubeSite && hostScope && !hostScope.isDisposed()) {
     bindBiliPlayerObserver(hostScope, state.settings?.readerSplitLayout === true);
   }
-  clearSplitLayout(readingView);
 
   if (!youtubeSite && isBiliWidescreenMode()) {
     if (observedAnchor) {
@@ -1116,12 +1071,7 @@ function getPlayerRect(): DOMRect | null {
   return rect;
 }
 
-function applySplitRect(
-  readingView: HTMLElement,
-  width: number,
-  site: SplitLayoutSite,
-  notifyResize?: boolean
-): void {
+function applySplitPanelRect(readingView: HTMLElement, width: number): void {
   const right = getViewportRightBound();
   const roundedWidth = Math.round(width);
   const left = Math.max(0, Math.round(right - roundedWidth));
@@ -1139,23 +1089,6 @@ function applySplitRect(
       }
     });
   }
-  if (splitPendingDragClose || splitDragPreview?.collapsed) {
-    if (readingView.getAttribute(SPLIT_VIEW_ATTR) !== "1") {
-      readingView.setAttribute(SPLIT_VIEW_ATTR, "1");
-    }
-    return;
-  }
-  if (splitDragPreview) {
-    applySplitLayout(readingView, roundedWidth, site, { notifyResize: false });
-    syncSplitPageWidthPreview(Math.max(0, roundedWidth - splitDragPreview.shiftPx), document);
-    return;
-  }
-  applySplitLayout(
-    readingView,
-    roundedWidth,
-    site,
-    notifyResize === undefined ? undefined : { notifyResize }
-  );
 }
 
 function applyDockedRect(

@@ -8,13 +8,12 @@ import {
 } from "../../extension/core/validators.js";
 import {
   SPLIT_PAGE_TIER_ATTR,
-  SPLIT_PANEL_MIN_WIDTH,
   SPLIT_ROOT_ATTR,
   SPLIT_SCROLLBAR_WIDTH_VAR,
   SPLIT_SITE_ATTR,
   SPLIT_VIEW_ATTR,
   SPLIT_WIDTH_VAR,
-  syncSplitPageWidthPreview
+  createSplitLayoutController
 } from "../../extension/reader/split-layout.js";
 import { resetModuleState, setLocationUrl } from "../setup.js";
 
@@ -122,19 +121,30 @@ afterEach(() => {
 });
 
 describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126)", () => {
-  it("SPLIT_PANEL_MIN_WIDTH 复用存储下限 300，syncSplitPageWidthPreview 允许 0..299 阻尼挤压宽度", () => {
+  it("分栏最小宽度复用存储下限 300，previewDrag 允许 0..299 阻尼挤压宽度并下限钳至 0px", () => {
     expect(CUSTOM_PANEL_WIDTH_STORAGE_MIN).toBe(300);
     expect(CUSTOM_PANEL_WIDTH_MIN).toBe(400);
-    expect(SPLIT_PANEL_MIN_WIDTH).toBe(CUSTOM_PANEL_WIDTH_STORAGE_MIN);
     expect(normalizeCustomPanelWidth(300)).toBe(300);
     expect(normalizeCustomPanelWidth(340)).toBe(340);
 
-    document.documentElement.setAttribute(SPLIT_ROOT_ATTR, "1");
-    syncSplitPageWidthPreview(272);
+    const controller = createSplitLayoutController();
+    const ctx = {
+      enabled: true,
+      viewportWidth: 1920,
+      url: BILI_VIDEO_URL,
+      detached: false,
+      open: true,
+      doc: document
+    };
+    expect(controller.getResizeConstraints(ctx)?.minWidth).toBe(CUSTOM_PANEL_WIDTH_STORAGE_MIN);
+
+    const view = readingView();
+    controller.sync(ctx, null, view, { notifyResize: false });
+    expect(controller.previewDrag(ctx, null, view, { width: 300, shiftPx: 28, collapsed: false })).toBe(true);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("272px");
     expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
 
-    syncSplitPageWidthPreview(-20);
+    expect(controller.previewDrag(ctx, null, view, { width: 10, shiftPx: 30, collapsed: false })).toBe(true);
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("0px");
     expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
   });

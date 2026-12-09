@@ -14,14 +14,10 @@ import {
   SPLIT_SCROLLBAR_WIDTH_VAR,
   SPLIT_SITE_ATTR,
   SPLIT_VIEW_ATTR,
-  SPLIT_VIEWPORT_MIN_WIDTH,
   SPLIT_WIDTH_VAR,
-  clampSplitPanelWidth,
-  getSplitPanelMaxWidth,
-  resolveSplitLayoutSite,
-  resolveSplitPageTier,
-  resolveSplitPanelWidth,
-  syncSplitPageWidthPreview
+  createSplitLayoutController,
+  isSyntheticSplitResize,
+  type SplitLayoutEvaluationContext
 } from "../../extension/reader/split-layout.js";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
@@ -151,7 +147,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("侧边分栏设置与宽度夹紧纯逻辑", () => {
+function makeSplitContext(
+  overrides: Partial<SplitLayoutEvaluationContext> = {}
+): SplitLayoutEvaluationContext {
+  return {
+    enabled: true,
+    viewportWidth: 1920,
+    url: "https://www.bilibili.com/video/BV1xx411c7mD/",
+    detached: false,
+    open: true,
+    doc: document,
+    ...overrides
+  };
+}
+
+describe("侧边分栏设置与 SplitLayoutController 接口行为", () => {
   it("readerSplitLayout 默认关闭、支持规范化且包含在偏好重置补丁中", () => {
     expect(DEFAULT_SETTINGS.readerSplitLayout).toBe(false);
     expect(normalizeSettings({ readerSplitLayout: true }).readerSplitLayout).toBe(true);
@@ -160,37 +170,105 @@ describe("侧边分栏设置与宽度夹紧纯逻辑", () => {
     expect(buildDefaultPreferencePatch().readerSplitLayout).toBe(false);
   });
 
-  it("宽度夹紧保障网页 >= 860px、面板落在 [300, min(900, vw - 860)] 且不改写用户偏好", () => {
-    expect(SPLIT_VIEWPORT_MIN_WIDTH).toBe(1160);
-    expect(SPLIT_PANEL_DEFAULT_WIDTH).toBe(420);
-    expect(getSplitPanelMaxWidth(1920)).toBe(900);
-    expect(getSplitPanelMaxWidth(1440)).toBe(580);
-    expect(getSplitPanelMaxWidth(1160)).toBe(300);
+  it("sync 与 getResizeConstraints 保障网页 >= 860px、面板落在 [300, min(900, vw - 860)] 且不改写用户偏好", () => {
+    const controller = createSplitLayoutController();
+    const view = readingView();
 
-    expect(resolveSplitPanelWidth(1920, { customPanelWidthEnabled: false, customPanelWidth: 760 })).toBe(420);
-    expect(resolveSplitPanelWidth(1200, { customPanelWidthEnabled: false, customPanelWidth: 540 })).toBe(340);
-    expect(resolveSplitPanelWidth(1160, { customPanelWidthEnabled: false, customPanelWidth: 540 })).toBe(300);
+    expect(SPLIT_PANEL_DEFAULT_WIDTH).toBe(420);
+    expect(controller.getResizeConstraints(makeSplitContext({ viewportWidth: 1159 }))).toBeNull();
+    expect(controller.sync(makeSplitContext({ viewportWidth: 1159 }), null, view)).toEqual({
+      active: false,
+      site: null,
+      width: 0,
+      maxWidth: 300
+    });
+
+    expect(controller.getResizeConstraints(makeSplitContext({ viewportWidth: 1160 }))).toEqual({
+      minWidth: 300,
+      maxWidth: 300,
+      snapWidth: null
+    });
+    expect(
+      controller.sync(
+        makeSplitContext({ viewportWidth: 1160 }),
+        { customPanelWidthEnabled: false, customPanelWidth: 540 },
+        view
+      )
+    ).toEqual({ active: true, site: "bilibili", width: 300, maxWidth: 300 });
+
+    expect(controller.getResizeConstraints(makeSplitContext({ viewportWidth: 1200 }))).toEqual({
+      minWidth: 300,
+      maxWidth: 340,
+      snapWidth: null
+    });
+    expect(
+      controller.sync(
+        makeSplitContext({ viewportWidth: 1200 }),
+        { customPanelWidthEnabled: false, customPanelWidth: 540 },
+        view
+      )
+    ).toEqual({ active: true, site: "bilibili", width: 340, maxWidth: 340 });
 
     const saved = { customPanelWidthEnabled: true, customPanelWidth: 820 };
-    expect(resolveSplitPanelWidth(1440, saved)).toBe(580);
+    expect(controller.getResizeConstraints(makeSplitContext({ viewportWidth: 1440 }))).toEqual({
+      minWidth: 300,
+      maxWidth: 580,
+      snapWidth: 420
+    });
+    expect(controller.sync(makeSplitContext({ viewportWidth: 1440 }), saved, view)).toEqual({
+      active: true,
+      site: "bilibili",
+      width: 580,
+      maxWidth: 580
+    });
     expect(saved.customPanelWidth).toBe(820);
 
     const wideSaved = { customPanelWidthEnabled: true, customPanelWidth: 960 };
-    expect(resolveSplitPanelWidth(1920, wideSaved)).toBe(900);
+    expect(controller.getResizeConstraints(makeSplitContext({ viewportWidth: 1920 }))).toEqual({
+      minWidth: 300,
+      maxWidth: 900,
+      snapWidth: 420
+    });
+    expect(
+      controller.sync(
+        makeSplitContext({ viewportWidth: 1920 }),
+        { customPanelWidthEnabled: false, customPanelWidth: 760 },
+        view
+      )
+    ).toEqual({ active: true, site: "bilibili", width: 420, maxWidth: 900 });
+    expect(controller.sync(makeSplitContext({ viewportWidth: 1920 }), wideSaved, view)).toEqual({
+      active: true,
+      site: "bilibili",
+      width: 900,
+      maxWidth: 900
+    });
     expect(wideSaved.customPanelWidth).toBe(960);
-
-    expect(clampSplitPanelWidth(200, 1920)).toBe(300);
+    expect(
+      controller.sync(
+        makeSplitContext({ viewportWidth: 1920 }),
+        { customPanelWidthEnabled: true, customPanelWidth: 200 },
+        view
+      )
+    ).toEqual({ active: true, site: "bilibili", width: 300, maxWidth: 900 });
   });
 
-  it("resolveSplitPageTier 按剩余页宽分档并在宽屏返回 null", () => {
-    expect(resolveSplitPageTier(1367)).toBeNull();
-    expect(resolveSplitPageTier(1366)).toBe("compact");
-    expect(resolveSplitPageTier(1280)).toBe("compact");
-    expect(resolveSplitPageTier(1279)).toBe("tight");
-    expect(resolveSplitPageTier(1060)).toBe("tight");
-    expect(resolveSplitPageTier(1059)).toBe("narrow");
-    expect(resolveSplitPageTier(860)).toBe("narrow");
-    expect(resolveSplitPageTier(0)).toBeNull();
+  it.each([
+    [1787, 420, null],
+    [1786, 420, "compact"],
+    [1700, 420, "compact"],
+    [1699, 420, "tight"],
+    [1480, 420, "tight"],
+    [1479, 420, "narrow"],
+    [1280, 420, "narrow"]
+  ])("sync 按剩余页宽写入页面分档属性：vw=%i panel=%i -> tier=%s", (viewportWidth, panelWidth, expectedTier) => {
+    setViewport(viewportWidth, 1080);
+    const controller = createSplitLayoutController();
+    controller.sync(
+      makeSplitContext({ viewportWidth }),
+      { customPanelWidthEnabled: true, customPanelWidth: panelWidth },
+      readingView()
+    );
+    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe(expectedTier);
   });
 
   it.each([
@@ -206,7 +284,103 @@ describe("侧边分栏设置与宽度夹紧纯逻辑", () => {
     ["https://www.youtube.com/live/dQw4w9WgXcQ", "youtube"],
     ["https://www.youtube.com/shorts/dQw4w9WgXcQ", null]
   ])("站点分栏范围判定：%s -> %s", (url, expected) => {
-    expect(resolveSplitLayoutSite(url)).toBe(expected);
+    const controller = createSplitLayoutController();
+    const res = controller.sync(makeSplitContext({ url }), null, readingView(), { notifyResize: false });
+    expect(res.site).toBe(expected);
+    expect(res.active).toBe(expected !== null);
+  });
+
+  it("控制器生命周期：激活/撤除单次派发合成 resize、previewDrag 实时阻尼与收起态隔离、endDrag 与 clear 闭环", () => {
+    const controller = createSplitLayoutController();
+    const view = readingView();
+    const ctx = makeSplitContext({ viewportWidth: 1920 });
+    const settings = { customPanelWidthEnabled: true, customPanelWidth: 500 };
+
+    const syntheticStates: boolean[] = [];
+    const onResize = () => {
+      syntheticStates.push(isSyntheticSplitResize());
+    };
+    window.addEventListener("resize", onResize);
+
+    controller.sync(ctx, settings, view);
+    expect(syntheticStates).toEqual([true]);
+    expect(isSyntheticSplitResize()).toBe(false);
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("500px");
+    expect(view.getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
+
+    expect(controller.previewDrag(ctx, settings, view, { width: 300, shiftPx: 28, collapsed: false })).toBe(true);
+    expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("272px");
+    expect(syntheticStates).toHaveLength(1);
+
+    expect(controller.previewDrag(ctx, settings, view, { width: 300, shiftPx: 0, collapsed: true })).toBe(true);
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBeNull();
+    expect(view.getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
+    expect(syntheticStates).toHaveLength(1);
+
+    controller.sync(ctx, settings, view);
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBeNull();
+    expect(syntheticStates).toHaveLength(1);
+
+    expect(controller.endDrag(ctx, settings, view, "close", true)).toBe(true);
+    expect(syntheticStates).toEqual([true, true]);
+
+    controller.sync(ctx, settings, view);
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBeNull();
+    expect(view.getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
+
+    expect(controller.clear(view, { doc: document })).toBe(false);
+    expect(view.getAttribute(SPLIT_VIEW_ATTR)).toBeNull();
+    expect(syntheticStates).toHaveLength(2);
+
+    controller.sync(ctx, settings, view);
+    expect(syntheticStates).toHaveLength(3);
+    expect(controller.clear(null, { doc: document })).toBe(true);
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBeNull();
+    expect(view.getAttribute(SPLIT_VIEW_ATTR)).toBe("1");
+    expect(syntheticStates).toHaveLength(4);
+
+    expect(controller.endDrag(ctx, settings, view, "commit", true)).toBe(false);
+    expect(controller.previewDrag(makeSplitContext({ enabled: false }), settings, view, { width: 420, shiftPx: 0, collapsed: false })).toBe(false);
+
+    window.removeEventListener("resize", onResize);
+  });
+
+  it("控制器拖拽提交、取消恢复与拖拽中分栏失活清理均保持单次 resize 节律", () => {
+    const controller = createSplitLayoutController();
+    const view = readingView();
+    const ctx = makeSplitContext({ viewportWidth: 1920 });
+    const settings = { customPanelWidthEnabled: true, customPanelWidth: 520 };
+
+    const resizeSpy = vi.fn();
+    window.addEventListener("resize", resizeSpy);
+
+    controller.sync(ctx, settings, view);
+    expect(resizeSpy).toHaveBeenCalledTimes(1);
+
+    expect(controller.previewDrag(ctx, settings, view, { width: 300, shiftPx: 20, collapsed: false })).toBe(true);
+    expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("280px");
+    expect(resizeSpy).toHaveBeenCalledTimes(1);
+
+    expect(controller.endDrag(ctx, { customPanelWidthEnabled: true, customPanelWidth: 300 }, view, "commit", true)).toBe(true);
+    expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("300px");
+    expect(resizeSpy).toHaveBeenCalledTimes(2);
+
+    expect(controller.previewDrag(ctx, settings, view, { width: 300, shiftPx: 0, collapsed: true })).toBe(true);
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBeNull();
+    expect(controller.endDrag(ctx, settings, view, "cancel", true)).toBe(true);
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe("1");
+    expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("520px");
+    expect(resizeSpy).toHaveBeenCalledTimes(3);
+
+    expect(controller.previewDrag(ctx, settings, view, { width: 600, shiftPx: 0, collapsed: false })).toBe(true);
+    expect(controller.previewDrag(makeSplitContext({ viewportWidth: 1100 }), settings, view, { width: 600, shiftPx: 0, collapsed: false })).toBe(false);
+    expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBeNull();
+    expect(view.getAttribute(SPLIT_VIEW_ATTR)).toBeNull();
+    expect(resizeSpy).toHaveBeenCalledTimes(4);
+    expect(controller.endDrag(ctx, settings, view, "commit", true)).toBe(false);
+
+    window.removeEventListener("resize", resizeSpy);
   });
 });
 
@@ -238,26 +412,28 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBeNull();
     expect(resizeSpy).toHaveBeenCalledTimes(1);
 
-    syncSplitPageWidthPreview(500);
+    coreState.state.patchSettings({ customPanelWidthEnabled: true, customPanelWidth: 500 });
+    scriptHost.relayoutScriptHost();
     expect(document.documentElement.style.getPropertyValue(SPLIT_WIDTH_VAR)).toBe("500px");
     expect(document.documentElement.style.getPropertyValue(SPLIT_SCROLLBAR_WIDTH_VAR)).toBe("0px");
     expect(document.documentElement.style.getPropertyValue("--biliscript-split-page-width")).toBe("");
     expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBeNull();
     expect(resizeSpy).toHaveBeenCalledTimes(1);
 
-    syncSplitPageWidthPreview(600);
+    coreState.state.patchSettings({ customPanelWidth: 600 });
+    scriptHost.relayoutScriptHost();
     expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe("compact");
 
-    syncSplitPageWidthPreview(700);
+    coreState.state.patchSettings({ customPanelWidth: 700 });
+    scriptHost.relayoutScriptHost();
     expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe("tight");
 
-    syncSplitPageWidthPreview(900);
-    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe("narrow");
-
+    coreState.state.patchSettings({ customPanelWidth: 900 });
     scriptHost.relayoutScriptHost();
+    expect(document.documentElement.getAttribute(SPLIT_PAGE_TIER_ATTR)).toBe("narrow");
     expect(resizeSpy).toHaveBeenCalledTimes(1);
 
-    coreState.state.patchSettings({ readerSplitLayout: false });
+    coreState.state.patchSettings({ customPanelWidthEnabled: false, readerSplitLayout: false });
     scriptHost.relayoutScriptHost();
 
     expect(readingView().getAttribute(SPLIT_VIEW_ATTR)).toBe(null);
