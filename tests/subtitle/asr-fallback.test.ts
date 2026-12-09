@@ -1206,5 +1206,18 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
     const localDone = await fallback.loadAsrTrack({ runId: RUN_ID, allowTranscribe: true });
     expect(localDone).toBe("done");
     expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+
+    deps.runAsrPipeline.mockClear();
+    deps.loadProviders.mockResolvedValue([missingKeyCloudProvider]);
+    state.patchSettings({ asrAutoFallback: false, activeAsrProviderId: "p-groq-nokey" });
+    await saveSubtitleToCache(
+      asrCacheKey({ providerId: "p-groq-nokey", model: "whisper-large-v3-turbo", lang: "auto" }),
+      TRANSCRIBED_BODY
+    );
+    const cachedFallbackDone = await fallback.maybeRunAsrFallback({ runId: RUN_ID, manual: true });
+    expect(cachedFallbackDone).toBe("done");
+    const cachedTrackDone = await fallback.loadAsrTrack({ runId: RUN_ID, allowTranscribe: true });
+    expect(cachedTrackDone).toBe("done");
+    expect(deps.runAsrPipeline).not.toHaveBeenCalled();
   });
 });

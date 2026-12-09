@@ -597,12 +597,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
       });
       ensureRunActive(runId, state.clip.fetchRunId);
-      if (
-        !target.runtime.activeProvider ||
-        isActiveAsrProviderMissingRequiredKey(target) ||
-        !target.identity ||
-        !target.cacheKey
-      ) {
+      if (!target.runtime.activeProvider || !target.identity || !target.cacheKey) {
         setNoSubtitleReasonWithDetail("no-asr-config", "");
         return "skip";
       }
@@ -612,6 +607,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       ensureRunActive(runId, state.clip.fetchRunId);
       if (await tryAcceptCachedAsr({ runId, cacheKey, body: cachedBody, sourceLabel })) {
         return "done";
+      }
+
+      if (isActiveAsrProviderMissingRequiredKey(target)) {
+        setNoSubtitleReasonWithDetail("no-asr-config", "");
+        return "skip";
       }
 
       if (shouldBlockSiliconFlowAutoFallback(target.runtime.activeProvider, settings, now())) {
