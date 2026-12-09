@@ -382,6 +382,8 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
 
   let boundWindow = options.window ?? null;
   let boundElement = options.element ?? null;
+  let onUpdate: ((value: number, velocity: number) => void) | null = options.onUpdate;
+  let onComplete: ((value: number) => void) | null = options.onComplete ?? null;
   let springConfig = resolveSpringConfig(options.spring);
   let value = options.initial ?? 0;
   let target = options.target ?? value;
@@ -429,9 +431,9 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
     value = nextValue;
     target = nextValue;
     velocity = 0;
-    options.onUpdate(value, 0);
+    onUpdate?.(value, 0);
     if (notifyComplete && !destroyed) {
-      options.onComplete?.(value);
+      onComplete?.(value);
     }
   }
 
@@ -466,14 +468,14 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
       if (isSettled()) {
         value = target;
         velocity = 0;
-        options.onUpdate(value, 0);
+        onUpdate?.(value, 0);
         if (!destroyed && token === runToken) {
-          options.onComplete?.(value);
+          onComplete?.(value);
         }
         return;
       }
 
-      options.onUpdate(value, velocity);
+      onUpdate?.(value, velocity);
       if (!destroyed && token === runToken && rafId === null) {
         scheduleNextFrame(token);
       }
@@ -543,6 +545,8 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
       cancel();
       boundWindow = null;
       boundElement = null;
+      onUpdate = null;
+      onComplete = null;
     }
   };
 }
