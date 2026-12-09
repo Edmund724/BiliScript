@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { WavChunk } from "../../extension/asr/chunker.js";
+import type { WavChunk } from "../../extension/asr/vad-pipeline.js";
 import type { AsrChunkRecord, OffscreenChunkHost } from "../../extension/asr/offscreen-bridge.page.js";
 
 const ASR_FIXTURE_DIR = join(process.cwd(), "tests", "asr", "fixtures");
@@ -181,6 +181,7 @@ function firstByteDifference(a: Uint8Array, b: Uint8Array): number {
 
 let adts: typeof import("../../extension/asr/adts.js");
 let chunker: typeof import("../../extension/asr/chunker.js");
+let vadPipeline: typeof import("../../extension/asr/vad-pipeline.js");
 let pipeline: typeof import("../../extension/asr/pipeline.js");
 let contentTransport: typeof import("../../extension/bilibili/content-transport.js");
 
@@ -193,6 +194,7 @@ beforeEach(async () => {
   resetModuleState();
   adts = await import("../../extension/asr/adts.js");
   chunker = await import("../../extension/asr/chunker.js");
+  vadPipeline = await import("../../extension/asr/vad-pipeline.js");
   pipeline = await import("../../extension/asr/pipeline.js");
   contentTransport = await import("../../extension/bilibili/content-transport.js");
 });
@@ -298,9 +300,9 @@ async function buildChainLayout(chunkSeconds = WALKTHROUGH_CHUNK_SECONDS): Promi
   });
 
   const chunks: ChainLayout["chunks"] = [];
-  await chunker.streamWavChunks(segments, {
-    chunkSeconds,
-    sampleRate,
+  await vadPipeline.streamAsrAudioChunks(segments, {
+    mode: "fixed",
+    plan: { chunkSeconds },
     decodeSegment: async () => {
       const view = segmentViews[segmentIndex];
       segmentIndex += 1;
@@ -320,6 +322,16 @@ async function buildChainLayout(chunkSeconds = WALKTHROUGH_CHUNK_SECONDS): Promi
     }
   });
 
+  const wholeChunks: WavChunk[] = [];
+  await vadPipeline.streamAsrAudioChunks([pcm], {
+    mode: "fixed",
+    plan: { chunkSeconds },
+    decodeSegment: async () => pcm,
+    onChunk: (chunk: WavChunk) => {
+      wholeChunks.push(chunk);
+    }
+  });
+
   return {
     asc,
     segments,
@@ -331,7 +343,7 @@ async function buildChainLayout(chunkSeconds = WALKTHROUGH_CHUNK_SECONDS): Promi
     decodedDurationSec: decodedSamples / sampleRate,
     sampleRate,
     chunks,
-    wholeChunks: chunker.buildWavChunks(chunker.makeDecodedBuffer(pcm, { sampleRate }), { chunkSeconds }),
+    wholeChunks,
     pcm
   };
 }

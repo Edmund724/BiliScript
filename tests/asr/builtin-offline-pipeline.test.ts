@@ -7,7 +7,7 @@ import {
   normalizeAsrProviderFields,
   resolveAsrConcurrency
 } from "../../extension/asr/asr-provider-normalize.js";
-import { buildChunkPlan, streamWavChunks } from "../../extension/asr/chunker.js";
+import { buildChunkPlan } from "../../extension/asr/chunker.js";
 import { createOfflineAsrEngineRegistry, type OfflineAsrEngine } from "../../extension/asr/offline-asr-engine.js";
 import { mergeChunkResults } from "../../extension/asr/pipeline.js";
 import { createOffscreenOfflineAsrRuntime } from "../../extension/asr/offscreen-offline-asr-runtime.js";
@@ -68,27 +68,6 @@ describe("builtin-offline 归一化、10/15s 短分片串行切片与离屏生�
 
     const plan = buildChunkPlan("builtin-offline");
     expect(plan).toEqual({ firstChunkSeconds: 10, chunkSeconds: 15 });
-
-    const wave = new Float32Array(16000 * 80);
-    for (let i = 0; i < wave.length; i += 1) {
-      wave[i] = 0.25 * Math.sin(i / 40);
-    }
-    const emitted: Array<{ startSec: number; durationSec: number; pcmLen: number }> = [];
-    await streamWavChunks([wave], {
-      chunkSeconds: plan.chunkSeconds,
-      firstChunkSeconds: plan.firstChunkSeconds,
-      skipWavEncode: true,
-      decodeSegment: async (seg) => seg as Float32Array,
-      onChunk: (chunk) => {
-        emitted.push({
-          startSec: chunk.startSec,
-          durationSec: chunk.durationSec,
-          pcmLen: chunk.pcm16k?.length ?? 0
-        });
-      }
-    });
-    expect(emitted.length).toBeGreaterThanOrEqual(2);
-    expect(emitted.every((c) => c.pcmLen > 0)).toBe(true);
   });
 
   it("离屏离线 ASR 会话缓存期间暂缓 4 秒回收，3 分钟释放后再恢复正常离屏回收", async () => {

@@ -34,7 +34,7 @@ import {
 } from "../../extension/asr/protocol.js";
 import {
   isTimestamplessTextResult,
-  streamAdaptiveCloudChunks
+  streamAsrAudioChunks
 } from "../../extension/asr/vad-pipeline.js";
 import { VAD_SAMPLE_RATE } from "../../extension/asr/vad-segmenter.js";
 import { mergeChunkResults } from "../../extension/asr/pipeline.js";
@@ -322,9 +322,9 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
       return isTimestamplessTextResult(firstResult);
     });
 
-    const res = await streamAdaptiveCloudChunks(segments, {
-      firstChunkSeconds: 15,
-      chunkSeconds: 60,
+    const res = await streamAsrAudioChunks(segments, {
+      mode: "adaptive-vad",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
       decodeSegment: async (seg) => seg as Float32Array,
       onChunk: (chunk) => {
         emitted.push({
@@ -338,7 +338,7 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
     });
 
     expect(probeCalled).toHaveBeenCalledTimes(1);
-    expect(res.vadActivated).toBe(true);
+    expect(res.vadBackend).toBe("energy");
     expect(emitted.length).toBeGreaterThanOrEqual(2);
     expect(emitted[0]?.index).toBe(0);
     expect(emitted[0]?.startSec).toBe(0);
@@ -371,9 +371,9 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
     const audio2 = makeSpeechPcm(20);
     const emitted: Array<{ index: number; startSec: number; durationSec: number }> = [];
 
-    const res = await streamAdaptiveCloudChunks([audio1, audio2], {
-      firstChunkSeconds: 15,
-      chunkSeconds: 20,
+    const res = await streamAsrAudioChunks([audio1, audio2], {
+      mode: "adaptive-vad",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 20 },
       decodeSegment: async (seg) => seg as Float32Array,
       onChunk: (chunk) => {
         emitted.push({
@@ -390,7 +390,7 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
         })
     });
 
-    expect(res.vadActivated).toBe(false);
+    expect(res.vadBackend).toBeNull();
     expect(emitted.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -664,7 +664,7 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
     expect(summary.failedChunks).toBe(0);
   });
 
-  it("streamAdaptiveCloudChunks 异常提前退出时关闭上游异步迭代器不泄漏监听", async () => {
+  it("adaptive-vad 异常提前退出时关闭上游异步迭代器不泄漏监听", async () => {
     let returned = false;
     let yielded = 0;
     const asyncSegments: AsyncIterable<Float32Array> = {
@@ -683,9 +683,9 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
     };
 
     await expect(
-      streamAdaptiveCloudChunks(asyncSegments, {
-        firstChunkSeconds: 15,
-        chunkSeconds: 60,
+      streamAsrAudioChunks(asyncSegments, {
+        mode: "adaptive-vad",
+        plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
         decodeSegment: async (seg) => seg as Float32Array,
         onChunk: () => true,
         onFirstChunkProbe: async () => {

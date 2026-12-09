@@ -932,7 +932,7 @@ describe("工单 01：synthesizeChunk 与多分片合并排序", () => {
 
 describe("重叠区去重与跨分片未闭合尾句缝合", () => {
   it("全程满幅正弦波触发 1.5s 微重叠时，pipeline 正确去重并平滑取中间时间点衔接", async () => {
-    const { streamWavChunks } = await import("../../extension/asr/chunker.js");
+    const { streamAsrAudioChunks } = await import("../../extension/asr/vad-pipeline.js");
     const { mergeChunkResults } = await import("../../extension/asr/pipeline.js");
 
     const rate = 16000;
@@ -943,9 +943,9 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
     }
 
     const emitted: Array<{ index: number; startSec: number; durationSec: number; overlapLeadSec: number }> = [];
-    await streamWavChunks([sine], {
-      chunkSeconds: 60,
-      sampleRate: rate,
+    await streamAsrAudioChunks([sine], {
+      mode: "fixed",
+      plan: { chunkSeconds: 60 },
       decodeSegment: async (seg) => {
         if (seg instanceof Float32Array) {
           return seg;
