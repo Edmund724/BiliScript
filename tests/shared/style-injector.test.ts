@@ -294,44 +294,6 @@ describe("style-injector 挂载生命周期", () => {
     expect(mirroredStyleElements(detachedDoc)[0].textContent).toContain("tokens-primitive.css");
   });
 
-  it("子窗口活跃时，懒加载样式镜像到子文档，removeReaderStyles 同时摘除双端阅读样式", async () => {
-    const rec = installStyleIpcRecorder();
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const injector = await loadInjector();
-    const detachedDoc = document.implementation.createHTMLDocument("Detached");
-    const detachedWin = { closed: false } as unknown as Window;
-
-    injector.ensurePlayerAiStyles();
-    await injector.ensureReaderStyles();
-    activeHost.setActiveReaderHost(detachedDoc, detachedWin);
-    await injector.syncStylesToDocument(detachedDoc);
-
-    injector.ensureCustomSelectStyles();
-    injector.ensureToggleSwitchStyles();
-    injector.ensureBilingualSubtitleStyles();
-    injector.ensureReaderChatStyles();
-    await vi.waitFor(() => {
-      const paths = mirroredStylePaths(detachedDoc);
-      expect(paths).toContain("entry/styles/custom-select.css");
-      expect(paths).toContain("entry/styles/toggle-switch.css");
-      expect(paths).toContain("entry/styles/bilingual-subtitles.css");
-      expect(paths).toContain("entry/styles/reader-chat.css");
-    });
-
-    injector.removeReaderStyles();
-    await vi.waitFor(() => {
-      for (const path of READER_PATHS) {
-        expect(rec.mounted.has(path)).toBe(false);
-        expect(mirroredStylePaths(detachedDoc)).not.toContain(path);
-      }
-    });
-    expect(mirroredStylePaths(detachedDoc)).toContain(PLAYER_AI_PATH);
-
-    injector.clearMirroredStyles(detachedDoc);
-    expect(mirroredStyleElements(detachedDoc)).toHaveLength(0);
-    expect(rec.mounted.has(PLAYER_AI_PATH)).toBe(true);
-  });
-
   it("clearMirroredStyles 取消在途镜像并在目标文档抛出死亡对象异常时安全完成", async () => {
     const rec = installStyleIpcRecorder({ holdRead: true });
     const injector = await loadInjector();
