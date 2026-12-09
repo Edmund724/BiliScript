@@ -17,6 +17,8 @@ const CARD_LONG_TEXT_CHARS = 40;
 const TABLE_CELL_LABEL_WIDE_CLASS = "biliscript-md-table-cell-label-wide";
 const CELL_WIDE_TEXT_CHARS = 16;
 const CELL_WIDE_LABEL_UNITS = 5.5;
+const TABLE_COL_MAX_WIDTH_VAR = "--biliscript-table-col-max-width";
+const TABLE_COL_MIN_WRAP_EM = 18;
 const EXPAND_ICON = renderUiIcon("expand");
 const CLOSE_ICON = renderUiIcon("close");
 let activeDialog: HTMLDialogElement | null = null;
@@ -71,26 +73,86 @@ function estimateTextUnits(text: string): number {
   return units;
 }
 
+function dialogBaseColumnCapEm(columnCount: number): number {
+  if (columnCount >= 4) {
+    return 24;
+  }
+  if (columnCount === 3) {
+    return 28;
+  }
+  return 34;
+}
+
+function median(sorted: number[]): number {
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return sorted[mid] ?? 0;
+  }
+  return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+function computeOutlierColumnCapEm(units: number[], baseCapEm: number): number | null {
+  if (units.length < 2) {
+    return null;
+  }
+  const sorted = [...units].sort((a, b) => a - b);
+  const maxUnits = sorted[sorted.length - 1] ?? 0;
+  if (maxUnits <= baseCapEm) {
+    return null;
+  }
+  const typicalUnits = median(sorted);
+  if (typicalUnits > baseCapEm * 0.85 || typicalUnits > maxUnits * 0.65) {
+    return null;
+  }
+  const wrapLines = Math.ceil(maxUnits / baseCapEm);
+  const balancedEm = Math.ceil(maxUnits / wrapLines) + 2;
+  const typicalEm = Math.ceil(typicalUnits) + 2;
+  const targetEm = Math.min(baseCapEm, Math.max(TABLE_COL_MIN_WRAP_EM, balancedEm, typicalEm));
+  return targetEm < baseCapEm - 1 ? targetEm : null;
+}
+
 function syncTable(table: HTMLTableElement, shell: HTMLElement): void {
   shell.classList.toggle(TABLE_CARDS_CLASS, shouldUseCards(table));
-  const headers = Array.from(table.tHead?.rows[0]?.cells || []).map((cell) => cell.textContent?.trim() || "");
-  for (const tbody of Array.from(table.tBodies)) {
-    for (const row of Array.from(tbody.rows)) {
-      Array.from(row.cells).forEach((cell, index) => {
-        let label = Array.from(cell.children).find((child) => child.classList.contains(TABLE_CELL_LABEL_CLASS));
-        if (!label) {
-          label = cell.ownerDocument.createElement("span");
-          label.className = TABLE_CELL_LABEL_CLASS;
-          cell.insertBefore(label, cell.firstChild);
-        }
-        const labelText = headers[index] || `第 ${index + 1} 列`;
-        label.textContent = labelText;
-        const isWide =
-          cellContentText(cell).length >= CELL_WIDE_TEXT_CHARS ||
-          estimateTextUnits(labelText) > CELL_WIDE_LABEL_UNITS;
-        label.classList.toggle(TABLE_CELL_LABEL_WIDE_CLASS, isWide);
-      });
-    }
+  const headerCells = Array.from(table.tHead?.rows[0]?.cells || []);
+  const headers = headerCells.map((cell) => cell.textContent?.trim() || "");
+  const columnCount = headers.length;
+  const columnUnits: number[][] = Array.from({ length: columnCount }, () => []);
+  const bodyRows = Array.from(table.tBodies).flatMap((tbody) => Array.from(tbody.rows));
+
+  for (const row of bodyRows) {
+    Array.from(row.cells).forEach((cell, index) => {
+      let label = Array.from(cell.children).find((child) => child.classList.contains(TABLE_CELL_LABEL_CLASS));
+      if (!label) {
+        label = cell.ownerDocument.createElement("span");
+        label.className = TABLE_CELL_LABEL_CLASS;
+        cell.insertBefore(label, cell.firstChild);
+      }
+      const labelText = headers[index] || `第 ${index + 1} 列`;
+      label.textContent = labelText;
+      const contentText = cellContentText(cell);
+      const isWide =
+        contentText.length >= CELL_WIDE_TEXT_CHARS ||
+        estimateTextUnits(labelText) > CELL_WIDE_LABEL_UNITS;
+      label.classList.toggle(TABLE_CELL_LABEL_WIDE_CLASS, isWide);
+      const colUnits = columnUnits[index];
+      if (colUnits) {
+        colUnits.push(estimateTextUnits(contentText));
+      }
+    });
+  }
+
+  const baseCapEm = dialogBaseColumnCapEm(columnCount);
+  const columnCaps = columnUnits.map((units) => computeOutlierColumnCapEm(units, baseCapEm));
+  const allRows = [...(table.tHead ? Array.from(table.tHead.rows) : []), ...bodyRows];
+  for (const row of allRows) {
+    Array.from(row.cells).forEach((cell, index) => {
+      const capEm = columnCaps[index] ?? null;
+      if (capEm !== null) {
+        cell.style.setProperty(TABLE_COL_MAX_WIDTH_VAR, `${capEm}em`);
+      } else {
+        cell.style.removeProperty(TABLE_COL_MAX_WIDTH_VAR);
+      }
+    });
   }
 }
 

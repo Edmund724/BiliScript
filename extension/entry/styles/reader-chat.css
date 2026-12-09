@@ -238,10 +238,11 @@
   }
 
   .markdown-body .biliscript-md-table-scroll > table :is(th, td) {
-    max-width: 22em;
+    max-width: min(var(--biliscript-table-cell-max-width, 22em), var(--biliscript-table-col-max-width, 999em));
     vertical-align: middle;
     word-break: normal;
     overflow-wrap: normal;
+    text-wrap: pretty;
   }
 
   .markdown-body .biliscript-md-table-scroll > table :is(th, td) :is(a, code) {
@@ -357,8 +358,16 @@
     overflow: auto;
   }
 
-  .biliscript-md-table-dialog-body.markdown-body .biliscript-md-table-scroll > table :is(th, td) {
-    max-width: 36em;
+  .biliscript-md-table-dialog-body.markdown-body .biliscript-md-table-scroll > table {
+    --biliscript-table-cell-max-width: 34em;
+  }
+
+  .biliscript-md-table-dialog-body.markdown-body .biliscript-md-table-scroll > table:has(tr > :nth-child(3)) {
+    --biliscript-table-cell-max-width: 28em;
+  }
+
+  .biliscript-md-table-dialog-body.markdown-body .biliscript-md-table-scroll > table:has(tr > :nth-child(4)) {
+    --biliscript-table-cell-max-width: 24em;
   }
 
   @container (width < 640px) {

@@ -115,6 +115,45 @@ describe("Markdown 长文本表格卡片布局", () => {
 
     expect(root.querySelectorAll(".biliscript-md-table-cards")).toHaveLength(0);
   });
+
+  it("仅个别行超长且其余行较短的列设置提前换行宽度上限，流式变长后自动撤销", () => {
+    const root = document.createElement("div");
+    const cursor = createMarkdownCommitCursor();
+    const md = [
+      "| 派系 | 状态 | 代表 |",
+      "| --- | --- | --- |",
+      "| 视频生成 | 像素/视频帧 | Sora（自称「世界模拟器」，参考文献引用了 2018 那篇论文，UP 主形容为「稍稍擦个边」） |",
+      "| 互动视频生成 | 像素 + 动作 | 谷歌 Genie 系列（1 到 4） |",
+      "| 三维几何 | 高斯点云/网格 | 李飞飞 Marble 与 Atlas |",
+      "| 潜空间 | 一个很长的向量 | 杨立昆 JEPA 与 LeWorldModel |"
+    ].join("\n");
+    cursor.commit(renderMarkdown(md), root);
+    enhanceMarkdownTables(root);
+
+    const headerCells = root.querySelectorAll<HTMLTableCellElement>("thead th");
+    expect(headerCells[0]?.style.getPropertyValue("--biliscript-table-col-max-width")).toBe("");
+    expect(headerCells[1]?.style.getPropertyValue("--biliscript-table-col-max-width")).toBe("");
+    const cap = headerCells[2]?.style.getPropertyValue("--biliscript-table-col-max-width");
+    expect(cap).toMatch(/^\d+em$/);
+    expect(Number.parseInt(cap, 10)).toBeLessThan(28);
+
+    const longCell = "这段说明在流式续接后每一行都很长，用来验证整列普遍超长时不再额外收紧宽度。";
+    cursor.commit(
+      renderMarkdown(
+        [
+          "| 派系 | 状态 | 代表 |",
+          "| --- | --- | --- |",
+          `| 扩展1 | 状态1 | ${longCell} |`,
+          `| 扩展2 | 状态2 | ${longCell} |`,
+          `| 扩展3 | 状态3 | ${longCell} |`
+        ].join("\n")
+      ),
+      root
+    );
+    enhanceMarkdownTables(root);
+
+    expect(headerCells[2]?.style.getPropertyValue("--biliscript-table-col-max-width")).toBe("");
+  });
 });
 
 describe("Markdown 表格展开视图", () => {
