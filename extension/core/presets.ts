@@ -145,7 +145,7 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     requiresKey: true,
     concurrency: OPENROUTER_ASR_CONCURRENCY,
     credentialMode: "api-key",
-    note: "内置 fish-audio/transcribe-2-pro:free 免费语音转写模型，需国外网络环境，免费层级受平台限流约束。"
+    note: "内置 fish-audio/transcribe-2-pro:free 免费语音转写模型，需国外网络环境，受平台限流约束；OpenRouter 音频接口预检要求账户余额与 Key 额度至少 $0.50（免费模型本身不扣费）。"
   },
   {
     id: SILICONFLOW_ASR_PRESET_ID,

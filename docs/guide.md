@@ -63,7 +63,7 @@
 - **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位，仅 Chrome / Edge）**：无需注册账号、无需 API Key，也不需要自建后端进程。首次转写前按需下载约 230 MB 的量化模型（`sensevoice-small-int8`，优先走 ModelScope 国内直连源，支持切换 HuggingFace 备用源）并缓存于浏览器本地；优先使用 GPU 加速，不可用时自动回落 CPU，并在空闲 3 分钟后自动释放内存；支持中/粤/英/日/韩与句级时间戳，永久离线免费。**仅限 Chromium 浏览器（Chrome / Edge）**，桌面端 Firefox 隐藏该预设，请继续使用云端平台或自建服务。
 - **Groq（推荐 · 需国外网络）**：前往 [Groq Console](https://console.groq.com/keys) 创建 `gsk_` API Key，需国外网络环境，享每日 8 小时免费额度 / 20 RPM，支持 `whisper-large-v3-turbo` 与 `whisper-large-v3`。
 - **腾讯云 ASR（国内直连）**：前往 [腾讯云 API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建 `SecretId` / `SecretKey`，享每月 10 小时免费通用引擎（`16k_zh` / `16k_zh-PY` / `16k_en`），无需自备 COS。
-- **OpenRouter（需国外网络 · 免费模型）**：前往 [OpenRouter Keys](https://openrouter.ai/keys) 创建 `sk-or-v1-` API Key，需国外网络环境，内置 `fish-audio/transcribe-2-pro:free` 免费语音转写模型（免费层级受平台限流约束）。
+- **OpenRouter（需国外网络 · 免费模型）**：前往 [OpenRouter Keys](https://openrouter.ai/keys) 创建 `sk-or-v1-` API Key，需国外网络环境，内置 `fish-audio/transcribe-2-pro:free` 免费语音转写模型（受平台限流约束；OpenRouter 音频接口预检要求账户余额与 Key 额度至少 $0.50，免费模型本身不扣费）。
 
 **选型建议**：
 - **追求速度与低本地占用**：优先选云端免费平台——国内网络首选 **阿里云百炼** 或 **腾讯云 ASR**（均每月 10h 免费），具备国外网络环境且高频转写长视频首选 **Groq**（每日 8h 免费）。
@@ -77,7 +77,7 @@
 | **浏览器内置离线** `sensevoice-small-int8` | `verified` | 永久离线免费（免 Key） | **仅 Chrome / Edge**；首次按需下载约 230 MB，GPU 优先自动回落 CPU，空闲 3 分钟释放内存，支持中/粤/英/日/韩与句级时间戳 |
 | **Groq** `whisper-large-v3-turbo` / `whisper-large-v3` | `verified` | 每日 8h 免费 | **推荐（需国外网络）**，带句级时间戳，20 RPM |
 | **腾讯云 ASR** `16k_zh` / `16k_zh-PY` / `16k_en` | `verified` | 每月 10h 免费 | 国内直连，带句级时间戳，`SecretId` + `SecretKey` 鉴权，无需自备 COS |
-| **OpenRouter** `fish-audio/transcribe-2-pro:free` | `compatible` | 免费模型（受平台限流） | 需国外网络，免费音频转写 |
+| **OpenRouter** `fish-audio/transcribe-2-pro:free` | `compatible` | 免费模型（需 ≥ $0.50 余额预检，不扣费） | 需国外网络，受平台限流约束；账户余额与 Key 额度均需 ≥ $0.50 |
 | 硅基流动 `XingChenAGI/XingChenASR-V3.2` 等 `XingChenAGI/*` | `verified` | 按量计费（¥0.000168/秒） | 已转为按量计费，带句级时间戳 |
 | 硅基流动 `FunAudioLLM/SenseVoiceSmall` | `limited` | 以平台当前定价为准 | 无句级时间戳，仅按分片粗定位 |
 | 硅基流动 `Qwen/Qwen3-ASR-1.7B` | `compatible` | 按量计费 | 收费模型（见 [硅基流动定价](https://siliconflow.cn/pricing)） |
@@ -144,7 +144,7 @@ B 站音轨 CDN 依赖本地运营商 Local DNS 进行机房调度与防盗链�
 
 ### ModelScope 提示积分不足或语音转写失败怎么办？
 
-ModelScope 请先前往官网完成当日签到领取免费积分；语音转写失败请查看面板报错提示（已区分 Key 无效、额度不足、限流、防盗链或网络异常），在对应平台核对地域、网络或额度设置，或切换至阿里云百炼（国内直连，每月 10h 免费）、Groq（需国外网络，每日 8h 免费）、腾讯云 ASR（国内直连，每月 10h 免费）或 OpenRouter（需国外网络，免费模型 `fish-audio/transcribe-2-pro:free`）。硅基流动 `XingChenAGI/*` 系列模型已转为按量计费，如需避免扣费请在设置中切换其他免费额度平台。
+ModelScope 请先前往官网完成当日签到领取免费积分；语音转写失败请查看面板报错提示（已区分 Key 无效、额度不足、限流、防盗链或网络异常），在对应平台核对地域、网络或额度设置，或切换至阿里云百炼（国内直连，每月 10h 免费）、Groq（需国外网络，每日 8h 免费）、腾讯云 ASR（国内直连，每月 10h 免费）或 OpenRouter（需国外网络，免费模型 `fish-audio/transcribe-2-pro:free`，音频接口预检需账户余额与 Key 额度 ≥ $0.50）。硅基流动 `XingChenAGI/*` 系列模型已转为按量计费，如需避免扣费请在设置中切换其他免费额度平台。
 
 ### 联网搜索没生效怎么排查？
 

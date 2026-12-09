@@ -11,6 +11,7 @@ import {
 } from "../../extension/asr/asr-provider-normalize.js";
 import { encodeWav } from "../../extension/asr/chunker.js";
 import { classifyAsrFailure } from "../../extension/asr/failure-kind.js";
+import { formatAsrFailureDetail } from "../../extension/core/asr-failure-notice.js";
 import {
   ASR_PROVIDER_PRESETS,
   GROQ_ASR_BASE_URL,
@@ -110,6 +111,7 @@ describe("OpenRouter ASR 预设元数据、排序、凭证与权限契约", () =
     });
     expect(preset?.note).toContain("fish-audio/transcribe-2-pro:free");
     expect(preset?.note).toContain("需国外网络");
+    expect(preset?.note).toContain("$0.50");
 
     const cred = ASR_PRESET_CREDENTIAL_META[OPENROUTER_ASR_PRESET_ID];
     expect(cred).toBeDefined();
@@ -400,5 +402,75 @@ describe("OpenRouter 错误分类（429 限流 / 401·403 鉴权 / 国外网络�
     expect(props.kind).toBe("asr-network");
     expect(String(props.detail || "")).toContain("OpenRouter 需国外网络环境");
     expect(String(props.detail || "")).toContain("Failed to fetch");
+  });
+
+  it("HTTP 402 音频余额预检失败归类为 asr-quota，返回完整中文提示且不被 80 字详情截断", async () => {
+    const body = JSON.stringify({
+      error: {
+        message:
+          "This request requires at least $0.50 in balance for audio. To increase, visit https://openrouter.ai/workspaces/default/keys/test-hash"
+      }
+    });
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(body, { status: 402 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    let caught: unknown = null;
+    try {
+      await transcribeOpenAi({
+        wavBlob: new Blob([new Uint8Array(8)]),
+        provider: OPENROUTER_PROVIDER
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    const props = readErrorProps(caught);
+    expect(props).toMatchObject({
+      status: 402,
+      kind: "asr-quota"
+    });
+    expect(String(props.message || "")).toContain("HTTP 402");
+    expect(String(props.message || "")).toContain("$0.50");
+    expect(String(props.message || "")).toContain("免费模型不扣费");
+    expect(String(props.message || "")).not.toContain("test-hash");
+    expect(formatAsrFailureDetail({ status: 402, detail: String(props.detail || "") })).toContain("调高 Key 限额");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("HTTP 402 通用余额不足报文同样返回 OpenRouter 中文提示，非 OpenRouter 平台保持原始报文", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('{"error":{"message":"Insufficient credits"}}', { status: 402 }))
+      .mockResolvedValueOnce(new Response('{"error":{"message":"Insufficient credits"}}', { status: 402 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    let openRouterErr: unknown = null;
+    try {
+      await transcribeOpenAi({
+        wavBlob: new Blob([new Uint8Array(8)]),
+        provider: OPENROUTER_PROVIDER
+      });
+    } catch (error) {
+      openRouterErr = error;
+    }
+    const openRouterProps = readErrorProps(openRouterErr);
+    expect(openRouterProps).toMatchObject({ status: 402, kind: "asr-quota" });
+    expect(String(openRouterProps.message || "")).toContain("OpenRouter 余额或 Key 额度不足");
+
+    let groqErr: unknown = null;
+    try {
+      await transcribeOpenAi({
+        wavBlob: new Blob([new Uint8Array(8)]),
+        provider: GROQ_PROVIDER
+      });
+    } catch (error) {
+      groqErr = error;
+    }
+    const groqProps = readErrorProps(groqErr);
+    expect(groqProps).toMatchObject({
+      status: 402,
+      kind: "asr-quota",
+      detail: '{"error":{"message":"Insufficient credits"}}'
+    });
   });
 });

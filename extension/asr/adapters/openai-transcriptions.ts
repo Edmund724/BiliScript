@@ -129,6 +129,48 @@ function formatFetchFailureDetail(
   return rawDetail.slice(0, 200);
 }
 
+const OPENROUTER_AUDIO_BALANCE_RE = /at\s+least\s+(\$\d+(?:\.\d+)?)\s+in\s+balance\s+for\s+audio/i;
+
+function extractOpenRouterErrorMessage(raw: string): string {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null && "error" in parsed) {
+      const err = parsed.error;
+      if (typeof err === "object" && err !== null && "message" in err && typeof err.message === "string") {
+        return err.message;
+      }
+      if (typeof err === "string") {
+        return err;
+      }
+    }
+  } catch {
+  }
+  return raw;
+}
+
+function formatHttpFailure(
+  provider: AsrProvider,
+  status: number,
+  raw: string,
+  fallbackDetail: string
+): { message: string; detail: string } {
+  if (status === 402 && isOpenRouterAsrProvider(provider)) {
+    const rawMessage = extractOpenRouterErrorMessage(raw || fallbackDetail);
+    const match = OPENROUTER_AUDIO_BALANCE_RE.exec(rawMessage);
+    const detail = match
+      ? `OpenRouter 音频接口需余额及 Key 额度 ≥ ${match[1]}（免费模型不扣费），请检查余额或调高 Key 限额`
+      : "OpenRouter 余额或 Key 额度不足（音频接口通常需 ≥ $0.50），请检查余额或 Key 限额";
+    return {
+      message: `HTTP 402：${detail}`,
+      detail
+    };
+  }
+  return {
+    message: `HTTP ${status}${fallbackDetail ? `: ${fallbackDetail}` : ""}`,
+    detail: fallbackDetail
+  };
+}
+
 function logPlatformFailure(status: number, raw: string): void {
   logWarn("[BILISCRIPT] asr platform rejected transcription request", { status, body: raw });
 }
@@ -348,9 +390,10 @@ export async function transcribe({ wavBlob, provider, signal, onProgress }: Tran
   }
 
   if (first.status > 0 && first.status !== 400 && first.status !== 422) {
-    throw makeTranscriptionError(`HTTP ${first.status}${first.detail ? `: ${first.detail}` : ""}`, {
+    const formatted = formatHttpFailure(provider, first.status, first.raw, first.detail);
+    throw makeTranscriptionError(formatted.message, {
       status: first.status,
-      detail: first.detail,
+      detail: formatted.detail,
       ...(first.retryAfterMs !== undefined ? { retryAfterMs: first.retryAfterMs } : {}),
       kind: classifyPlatformFailure(provider, first.status, first.raw)
     });
@@ -371,15 +414,16 @@ export async function transcribe({ wavBlob, provider, signal, onProgress }: Tran
     };
   }
 
-  const err = makeTranscriptionError(
-    second.status > 0 ? `HTTP ${second.status}${second.detail ? `: ${second.detail}` : ""}` : (second.detail || "转写请求失败"),
-    {
-      status: second.status,
-      detail: second.detail,
-      ...(second.retryAfterMs !== undefined ? { retryAfterMs: second.retryAfterMs } : {}),
-      kind: classifyPlatformFailure(provider, second.status, second.raw || second.detail)
-    }
-  );
+  const secondFormatted =
+    second.status > 0
+      ? formatHttpFailure(provider, second.status, second.raw, second.detail)
+      : { message: second.detail || "转写请求失败", detail: second.detail };
+  const err = makeTranscriptionError(secondFormatted.message, {
+    status: second.status,
+    detail: secondFormatted.detail,
+    ...(second.retryAfterMs !== undefined ? { retryAfterMs: second.retryAfterMs } : {}),
+    kind: classifyPlatformFailure(provider, second.status, second.raw || second.detail)
+  });
   if (second.status > 0) {
     logPlatformFailure(second.status, second.raw);
   }
