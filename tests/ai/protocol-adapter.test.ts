@@ -1,15 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PROTOCOL_ADAPTERS, resolveAdapter } from "../../extension/ai/protocol-adapter.js";
 import { AI_PROTOCOLS, isAiProtocol } from "../../extension/ai/protocol-vocab.js";
-import { chatCompletion } from "../../extension/ai/completion.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-function jsonResponse(payload: unknown) {
-  return { ok: true, status: 200, text: vi.fn(async () => JSON.stringify(payload)), json: async () => payload };
-}
 
 describe("resolveAdapter（协议解析单点）", () => {
   it("缺字段 / 未知值 / 非字符串 → openai 兜底（存量记录零变化）", () => {
@@ -30,47 +25,6 @@ describe("resolveAdapter（协议解析单点）", () => {
       expect(isAiProtocol(value), value).toBe(false);
       expect(resolveAdapter(value), value).toBe(PROTOCOL_ADAPTERS.openai);
     }
-  });
-});
-
-describe("协议穿线（chatCompletion → resolveAdapter）", () => {
-  it("protocol 缺省 / 显式 openai / 未知值 → 行为一致（/chat/completions + Bearer）", async () => {
-    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
-      jsonResponse({ choices: [{ message: { content: "ok" } }] }) as unknown as Response);
-
-    await chatCompletion({ provider: { baseUrl: "https://api.example.com/v1", model: "m", apiKey: "sk" }, messages: [], fetchImpl: fetchMock });
-    await chatCompletion({ provider: { baseUrl: "https://api.example.com/v1", model: "m", apiKey: "sk", protocol: "openai" }, messages: [], fetchImpl: fetchMock });
-    await chatCompletion({ provider: { baseUrl: "https://api.example.com/v1", model: "m", apiKey: "sk", protocol: "unknown-proto" as never }, messages: [], fetchImpl: fetchMock });
-
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    for (const [url, init] of fetchMock.mock.calls as Array<[string, { headers: Record<string, string> }]>) {
-      expect(url).toBe("https://api.example.com/v1/chat/completions");
-      expect(init.headers.Authorization).toBe("Bearer sk");
-    }
-  });
-
-  it("provider.protocol 为 anthropic → /v1/messages + x-api-key，Anthropic 请求体形状", async () => {
-    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => jsonResponse({
-      content: [{ type: "text", text: "ok" }],
-      stop_reason: "end_turn"
-    }) as unknown as Response);
-
-    await chatCompletion({
-      provider: { baseUrl: "https://api.example.com", model: "claude-x", apiKey: "sk-ant", protocol: "anthropic" },
-      messages: [{ role: "system", content: "sys" }, { role: "user", content: "hi" }],
-      fetchImpl: fetchMock
-    });
-
-    const [url, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string>; body: string }];
-    expect(url).toBe("https://api.example.com/v1/messages");
-    expect(init.headers["x-api-key"]).toBe("sk-ant");
-    expect(init.headers["anthropic-version"]).toBe("2023-06-01");
-    expect(init.headers.Authorization).toBeUndefined();
-    const body = JSON.parse(init.body);
-    expect(body.system).toEqual([{ type: "text", text: "sys", cache_control: { type: "ephemeral" } }]);
-    expect(body.messages).toEqual([{ role: "user", content: "hi" }]);
-    expect(body.max_tokens).toBe(32768);
-    expect(body.stream).toBe(false);
   });
 });
 

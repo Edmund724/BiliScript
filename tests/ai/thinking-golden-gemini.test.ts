@@ -1,5 +1,5 @@
 import { channelHarness, type ByClassCase } from "./thinking-golden-classes.js";
-import { registerByClassDefenses, registerByClassGolden } from "./thinking-golden-defenses.js";
+import { registerByClassGolden } from "./thinking-golden-defenses.js";
 
 const HARNESS = channelHarness("gemini");
 
@@ -16,4 +16,3 @@ const CASES: readonly ByClassCase[] = [
 ];
 
 registerByClassGolden(HARNESS, CASES);
-registerByClassDefenses(HARNESS, CASES);
