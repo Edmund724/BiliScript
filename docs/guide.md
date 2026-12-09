@@ -40,7 +40,7 @@
 | :--- | :--- | :--- | :--- |
 | **ModelScope（免费）** | `limited` | **OpenAI** / Anthropic | 每日签到免费积分；内置目录模型以纯文本为主（不支持视觉），无原生联网且受每日积分上限约束 |
 | **SenseNova 商汤（免费）** | `limited` | **OpenAI** / Anthropic | 免费通道；无原生联网，模型范围与限流受平台策略约束 |
-| **AMD Radeon Cloud（免费）** | `limited` | **OpenAI** / Anthropic | 免费算力通道；Anthropic 通道仅支持 `output_config.effort`，无原生联网且可用模型与限流随平台波动 |
+| **AMD Radeon Cloud（免费）** | `limited` | **OpenAI** / Anthropic | 免费算力通道；Anthropic 通道支持思考强度参数，无原生联网且可用模型与限流随平台波动 |
 | **Intern 书生·端砚（免费）** | `limited` | **OpenAI** / Anthropic | 上海人工智能实验室 [TokenPlan](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0) 免费科研模型通道（支持 `Sage-A1.5`、`Sage-S2.1-Flash`、`intern-s2` 等）；无原生联网，可用模型与限流受平台策略约束 |
 | **DeepSeek** | `verified` | **Anthropic** / OpenAI | 支持思考强度调节与官方端点原生联网搜索；纯文本模型不支持图片输入（以目录「图片」徽标为准） |
 | **Google Gemini** | `verified` | **Gemini 原生** / OpenAI | 支持思考档位、视觉输入、原生 Google 搜索、YouTube 公开视频原生看视频（仅官方端点，不支持 Vertex AI）与 Gemini Live 凭据复用 |
@@ -51,7 +51,7 @@
 | **Mimo** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关，未做全量质量基准 |
 | **Opencode Go** | `compatible` | **OpenAI** / Anthropic | 已适配会话头与目录，能力随上游路由模型而异 |
 | **OpenRouter** | `compatible` | **OpenAI** / Anthropic | 多厂商聚合网关；思考参数、视觉与工具调用稳定性取决于上游路由模型 |
-| **阶跃星辰（Stepfun）** | `compatible` | **OpenAI** / Anthropic | 已适配 Anthropic `output_config.effort` 思考参数，未做全量质量基准 |
+| **阶跃星辰（Stepfun）** | `compatible` | **OpenAI** / Anthropic | 已适配 Anthropic 思考强度参数，未做全量质量基准 |
 | **llama.cpp（本地）** | `experimental` | **OpenAI** / Anthropic | 本地免 Key 部署；无内置上游目录元数据，工具调用、视觉与思考参数高度依赖本地模型与 llama.cpp 版本 |
 | **自定义端点** | `experimental` | OpenAI / Anthropic / Gemini 原生 | 直连兼容端点；无内置目录元数据（仅已知官方域名可识别原生能力），流式工具调用与视觉行为以服务端为准 |
 
@@ -60,7 +60,7 @@
 无字幕语音转写优先推荐以下免 Key 或带免费额度的内置预设：
 
 - **阿里云百炼（默认推荐 · 国内直连）**：前往 [阿里云百炼 API-KEY 页](https://bailian.console.aliyun.com/?tab=model#/api-key) 创建**华北2（北京）地域**通用 API Key，享每月 10 小时免费额度（`paraformer-v2`）。请在百炼控制台主动开启默认关闭的 **「免费额度用完即停」** 开关，避免超额扣费。
-- **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位，仅 Chrome / Edge）**：无需注册账号、无需 API Key，也不需要像「本地 Whisper 服务」那样自行部署后端进程。首次转写前按需下载约 230 MB 的量化模型（`sensevoice-small-int8`，优先走 ModelScope 国内直连源，支持切换 HuggingFace 备用源）并保存于浏览器本地 OPFS；推理优先使用 WebGPU，不可用时自动降级 WASM（CPU），并在空闲 3 分钟后自动释放内存；支持中/粤/英/日/韩与句级时间戳，永久离线免费。**仅限 Chromium 浏览器（Chrome / Edge）**，桌面端 Firefox 隐藏该预设，请继续使用云端平台或自建服务。
+- **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位，仅 Chrome / Edge）**：无需注册账号、无需 API Key，也不需要自建后端进程。首次转写前按需下载约 230 MB 的量化模型（`sensevoice-small-int8`，优先走 ModelScope 国内直连源，支持切换 HuggingFace 备用源）并缓存于浏览器本地；优先使用 GPU 加速，不可用时自动回落 CPU，并在空闲 3 分钟后自动释放内存；支持中/粤/英/日/韩与句级时间戳，永久离线免费。**仅限 Chromium 浏览器（Chrome / Edge）**，桌面端 Firefox 隐藏该预设，请继续使用云端平台或自建服务。
 - **Groq（推荐 · 需国外网络）**：前往 [Groq Console](https://console.groq.com/keys) 创建 `gsk_` API Key，需国外网络环境，享每日 8 小时免费额度 / 20 RPM，支持 `whisper-large-v3-turbo` 与 `whisper-large-v3`。
 - **腾讯云 ASR（国内直连）**：前往 [腾讯云 API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建 `SecretId` / `SecretKey`，享每月 10 小时免费通用引擎（`16k_zh` / `16k_zh-PY` / `16k_en`），无需自备 COS。
 - **OpenRouter（需国外网络 · 免费模型）**：前往 [OpenRouter Keys](https://openrouter.ai/keys) 创建 `sk-or-v1-` API Key，需国外网络环境，内置 `fish-audio/transcribe-2-pro:free` 免费语音转写模型（免费层级受平台限流约束）。
@@ -74,15 +74,15 @@
 | 平台 / 模型 | 状态 | 计费 / 额度 | 时间戳与特性 |
 | :--- | :--- | :--- | :--- |
 | **阿里云百炼** `paraformer-v2` | `verified` | 每月 10h 免费 | **默认推荐**，国内直连，带句级时间戳（3 并发）；需北京地域 Key 并建议开启「用完即停」 |
-| **浏览器内置离线** `sensevoice-small-int8` | `verified` | 永久离线免费（免 Key） | **仅 Chrome / Edge**；首次按需下载约 230 MB（ModelScope 主源 / HuggingFace 备用源），WebGPU 优先自动降级 WASM，空闲 3 分钟释放内存，支持中/粤/英/日/韩与句级时间戳（1 并发串行），无需自建后端 |
-| **Groq** `whisper-large-v3-turbo` / `whisper-large-v3` | `verified` | 每日 8h 免费 | **推荐（需国外网络）**，带句级时间戳，20 RPM / 2 并发 |
-| **腾讯云 ASR** `16k_zh` / `16k_zh-PY` / `16k_en` | `verified` | 每月 10h 免费 | 国内直连，带句级时间戳（2 并发），`SecretId` + `SecretKey` 鉴权，无需自备 COS |
-| **OpenRouter** `fish-audio/transcribe-2-pro:free` | `compatible` | 免费模型（受平台限流） | 需国外网络，走 OpenRouter JSON `input_audio` 转写协议（2 并发） |
-| 硅基流动 `XingChenAGI/XingChenASR-V3.2` 等 `XingChenAGI/*` | `verified` | 按量计费（¥0.000168/秒） | 已转为按量计费，带句级时间戳（历史 60 分钟基准约 68–169 秒） |
+| **浏览器内置离线** `sensevoice-small-int8` | `verified` | 永久离线免费（免 Key） | **仅 Chrome / Edge**；首次按需下载约 230 MB，GPU 优先自动回落 CPU，空闲 3 分钟释放内存，支持中/粤/英/日/韩与句级时间戳 |
+| **Groq** `whisper-large-v3-turbo` / `whisper-large-v3` | `verified` | 每日 8h 免费 | **推荐（需国外网络）**，带句级时间戳，20 RPM |
+| **腾讯云 ASR** `16k_zh` / `16k_zh-PY` / `16k_en` | `verified` | 每月 10h 免费 | 国内直连，带句级时间戳，`SecretId` + `SecretKey` 鉴权，无需自备 COS |
+| **OpenRouter** `fish-audio/transcribe-2-pro:free` | `compatible` | 免费模型（受平台限流） | 需国外网络，免费音频转写 |
+| 硅基流动 `XingChenAGI/XingChenASR-V3.2` 等 `XingChenAGI/*` | `verified` | 按量计费（¥0.000168/秒） | 已转为按量计费，带句级时间戳 |
 | 硅基流动 `FunAudioLLM/SenseVoiceSmall` | `limited` | 以平台当前定价为准 | 无句级时间戳，仅按分片粗定位 |
 | 硅基流动 `Qwen/Qwen3-ASR-1.7B` | `compatible` | 按量计费 | 收费模型（见 [硅基流动定价](https://siliconflow.cn/pricing)） |
-| DeepSeek 语音转写（`deepseek-asr`） | `compatible` | 按秒计费（$0.116/小时） | 复用 AI 平台官方 DeepSeek Key，自动识别语言，无原生时间戳（按分段估算） |
-| 本地 Whisper 服务（`openai-transcriptions`） | `experimental` | 本地免费 | 免 Key 本地部署，时间戳与速度取决于本地模型与服务端实现 |
+| DeepSeek 语音转写 | `compatible` | 按秒计费（$0.116/小时） | 复用 AI 平台官方 DeepSeek Key，自动识别语言，无原生时间戳（按分段估算） |
+| 本地 Whisper 服务 | `experimental` | 本地免费 | 免 Key 本地部署，时间戳与速度取决于本地模型与服务端实现 |
 
 ## 联网搜索（原生优先 + 免 Key 兜底）
 
@@ -115,7 +115,7 @@
 - **默认脱敏分享**：不勾选「包含 API Key 密钥」时，导出的 `biliscript-config-YYYY-MM-DD.json` 会将所有平台的 API Key 置为空字符串，适合公开分享工作流。
 - **本人跨浏览器迁移**：勾选「包含 API Key 密钥」后，导出的文件会标记为 `biliscript-config-with-keys-YYYY-MM-DD.json` 并保留明文密钥，请妥善保管，切勿发至公开群聊或代码仓库。
 - **双模式导入与新域名一键授权**：导入时默认采用「合并配置（推荐）」，自动保留本机已配平台的非空 API Key 与独有平台，同名 `/` 技能更新、新技能追加；也可切换「完全覆盖」用于整机还原。若导入了当前浏览器尚未授权的自定义接口域名，导入成功后点击「一键授权新域名」即可批量完成授权。
-- **安全边界**：备份包不包含单视频历史/字幕缓存、本地 Agent 桥接配对令牌及宿主机外部 MCP 服务器命令与环境变量。
+- **不包含的内容**：视频历史/字幕缓存、本地 Agent 桥接配对令牌及宿主机外部 MCP 配置均不会写入备份包。
 
 ## 常见问题（FAQ）
 
@@ -134,7 +134,7 @@
 
 支持 **Chrome / Edge 120 及以上** 与 **桌面端 Firefox 153 及以上**（不支持移动端 Firefox）。
 
-Firefox 版支持核心文摘阅读、双轨翻译、概览、AI 对话、语音朗读（基于浏览器 Web Speech API）、金句导出、本地 Agent 桥接与无字幕语音转写；实时音画伴看与原生视频画中画（Video PiP）双语字幕动态轨道跟随目前仅在 Chrome / Edge 等 Chromium 浏览器提供（桌面端 Firefox 因内核特权层画中画不触发标准 W3C 画中画事件，为避免主播放器画面残留系统原生字幕重影，静默跳过该能力）。
+Firefox 版支持核心文摘阅读、双轨翻译、概览、AI 对话、语音朗读、金句导出、本地 Agent 桥接与无字幕语音转写；实时音画伴看与原生视频画中画（Video PiP）双语字幕动态跟随目前仅在 Chrome / Edge 等 Chromium 浏览器提供。
 
 ### 开启代理软件时，语音转写提示「音轨下载或解码失败」怎么办？
 
