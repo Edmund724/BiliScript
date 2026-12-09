@@ -25,7 +25,7 @@ export interface TriggerExitOptions {
 }
 
 export const TRIGGER_ENTER_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
-export const TRIGGER_EXIT_EASING = "cubic-bezier(0.4, 0, 1, 1)";
+export const TRIGGER_EXIT_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 export const TRIGGER_ENTER_DURATION_MS = 180;
 export const TRIGGER_EXIT_DURATION_MS = 130;
 

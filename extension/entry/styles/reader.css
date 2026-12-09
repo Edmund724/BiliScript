@@ -57,7 +57,7 @@
 #biliscript-reading-view.closing {
   translate: calc(100% + 24px) 0;
   pointer-events: none;
-  transition: translate 260ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: translate 200ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 #biliscript-reading-view.closing > .biliscript-reading-script-panel {

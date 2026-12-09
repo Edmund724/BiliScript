@@ -90,7 +90,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-dock="below"].closing {
   translate: 0 calc(100% + 24px);
   pointer-events: none;
-  transition: translate 260ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: translate 200ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @starting-style {
