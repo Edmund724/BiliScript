@@ -167,6 +167,12 @@ export function mountOfflineAsrModelPanel(
   progressRow.hidden = true;
   progressRow.append(progressMeta, progressTrack);
 
+  const noticeText = mk("span", "biliscript-set-row-sub offline-asr-ok");
+  noticeText.setAttribute("role", "status");
+  const noticeRow = mk("div", "biliscript-set-row biliscript-set-row-stack");
+  noticeRow.hidden = true;
+  noticeRow.appendChild(noticeText);
+
   const errorText = mk("span", "biliscript-set-row-sub offline-asr-err");
   errorText.setAttribute("role", "alert");
   const errorRow = mk("div", "biliscript-set-row biliscript-set-row-stack");
@@ -181,7 +187,7 @@ export function mountOfflineAsrModelPanel(
   const actionRow = mk("div", "biliscript-set-row offline-asr-act");
   actionRow.append(primaryBtn, secondaryBtn);
 
-  card.append(statusRow, backendRow, forceWasmRow, sourceRow, progressRow, errorRow, actionRow);
+  card.append(statusRow, backendRow, forceWasmRow, sourceRow, progressRow, noticeRow, errorRow, actionRow);
 
   if (options.insertBefore && options.insertBefore.parentNode === options.container) {
     options.container.insertBefore(section, options.insertBefore);
@@ -193,6 +199,7 @@ export function mountOfflineAsrModelPanel(
   let busyOp: "download" | "cancel" | "delete" | "set-force-wasm" | "probe" | null = null;
   let selectedSource: OfflineModelSourceId = spec.defaultSource;
   let snapshot: OfflineModelStatusSnapshot = defaultSnapshot(spec);
+  let localNotice = "";
   let localError = "";
   let progressPort: chrome.runtime.Port | null = null;
   let refreshSeq = 0;
@@ -310,6 +317,9 @@ export function mountOfflineAsrModelPanel(
 
     errorText.textContent = effectiveError;
     errorRow.hidden = !effectiveError;
+    const effectiveNotice = effectiveError ? "" : localNotice;
+    noticeText.textContent = effectiveNotice;
+    noticeRow.hidden = !effectiveNotice;
     secondaryBtn.hidden = true;
     secondaryBtn.disabled = busy;
     primaryBtn.disabled = busy;
@@ -380,6 +390,7 @@ export function mountOfflineAsrModelPanel(
   ): Promise<void> {
     if (disposed || busyOp !== null) return;
     busyOp = op;
+    localNotice = "";
     localError = "";
     render();
     try {
@@ -478,7 +489,8 @@ export function mountOfflineAsrModelPanel(
         options.onStatus?.(localError, true);
         return;
       }
-      options.onStatus?.(res.message || "离线模型运行检测通过");
+      localNotice = res.message || "离线模型运行检测通过";
+      options.onStatus?.(localNotice);
     }, "离线模型运行检测失败");
   }
 

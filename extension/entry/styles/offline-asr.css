@@ -29,6 +29,10 @@
     transition: width 160ms ease-out;
   }
 
+  .offline-asr-ok {
+    color: var(--biliscript-reader-success);
+  }
+
   .offline-asr-err {
     color: var(--biliscript-reader-danger);
   }
