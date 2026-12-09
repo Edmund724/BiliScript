@@ -46,7 +46,7 @@ import {
   startReadingSubtitleAppendTask
 } from "./batched-render.js";
 import { beginReaderAsrSetupFlow } from "./setup-resume.js";
-import { syncOfflineAsrBanner } from "./offline-asr-banner.js";
+import { bindOfflineAsrBannerBus, syncOfflineAsrBanner } from "./offline-asr-banner.js";
 import { persistSiliconFlowPreBillingDismissed } from "./siliconflow-billing-ui.js";
 import { ids } from "./state.js";
 import {
@@ -372,6 +372,7 @@ function canOfferManualAsrTrigger(reason: NoSubtitleReason): boolean {
     return false;
   }
   return (
+    reason === null ||
     reason === "youtube-no-subtitles" ||
     reason === "youtube-captions-unavailable" ||
     reason === "asr-disabled" ||
@@ -1018,6 +1019,9 @@ export function bindTranscribeStatusBus(): void {
     return;
   }
   bannerStatusBound = true;
+  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+    bindOfflineAsrBannerBus();
+  }
   subscribeSubtitleStatusPhase(() => {
     if (state.reader.readingViewOpen) {
       syncTranscribeStatus();

@@ -4,6 +4,7 @@ import { withTimeout } from "../shared/error-helpers.js";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { normalizeAsrProviderFields } from "./asr-provider-normalize.js";
 import { asrProviderStore } from "./asr-provider-store.js";
+import { OFFLINE_ASR_FORCE_WASM_STORAGE_KEY } from "./offline-model-protocol.js";
 import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
 import { mergeTencentCredentials } from "./tencent-credentials.js";
 
@@ -31,13 +32,13 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
           new Error("storage timeout")
         ).catch((): Record<string, unknown> => ({})),
         withTimeout(
-          chrome.storage.local.get({ offlineAsrForceWasm: false }),
+          chrome.storage.local.get({ [OFFLINE_ASR_FORCE_WASM_STORAGE_KEY]: false }),
           5000,
           new Error("storage timeout")
         ).catch((): Record<string, unknown> => ({}))
       ]);
       language = normalizeAsrLanguage(syncSettings?.asrLanguage);
-      forceWasm = Boolean(localSettings?.offlineAsrForceWasm);
+      forceWasm = Boolean(localSettings?.[OFFLINE_ASR_FORCE_WASM_STORAGE_KEY]);
     } catch {
     }
     return probeAsrProviderViaOffscreen({

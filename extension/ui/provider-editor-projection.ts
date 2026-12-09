@@ -1,6 +1,7 @@
 import { escapeHtml } from "../shared/string-utils.js";
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import {
+  BUILTIN_OFFLINE_ASR_MODEL_ID,
   DEEPSEEK_ASR_BASE_URL,
   TENCENT_ASR_FREE_ENGINES,
   TENCENT_ASR_PRESET_ID,
@@ -425,7 +426,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
         scope.ctx.kind === "asr" &&
         isBuiltinOfflineAsrProvider(scope.preset)
       ) {
-        return { value: draft.model.trim() || scope.preset?.model || "sensevoice-small-int8", hidden: false, required: true };
+        return { value: draft.model.trim() || scope.preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID, hidden: false, required: true };
       }
       return { value: draft.model, hidden: false, required: true };
     },

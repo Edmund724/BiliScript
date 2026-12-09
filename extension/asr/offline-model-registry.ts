@@ -1,4 +1,6 @@
-export const SENSEVOICE_SMALL_INT8_MODEL_ID = "sensevoice-small-int8" as const;
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "../core/presets.js";
+
+export const SENSEVOICE_SMALL_INT8_MODEL_ID = BUILTIN_OFFLINE_ASR_MODEL_ID;
 
 export type OfflineModelSourceId = "modelscope" | "huggingface";
 

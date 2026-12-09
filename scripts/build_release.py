@@ -14,7 +14,8 @@ BUILD_AMO_PATH = ROOT / "BUILD_AMO.md"
 PACKAGE_NAME = "BiliScript"
 FIREFOX_GECKO_ID = "biliscript@edmund724.github.io"
 
-MAX_CHROMIUM_ZIP_BYTES = 1_670_000
+MAX_CHROMIUM_ZIP_BYTES = 10_500_000
+MAX_CHROMIUM_CORE_ZIP_BYTES = 1_700_000
 MAX_FIREFOX_ZIP_BYTES = 1_550_000
 
 SOURCE_INCLUDED_ROOT_FILES = {
@@ -190,6 +191,23 @@ def assert_zip_budget(zip_path: Path, max_bytes: int, label: str):
             f"{label} ZIP size guard failed: {zip_size} bytes exceeds budget {max_bytes} bytes"
         )
 
+def sum_chromium_core_zip_bytes(zip_path: Path) -> int:
+    with zipfile.ZipFile(zip_path, "r") as archive:
+        return sum(
+            info.compress_size
+            for info in archive.infolist()
+            if not info.filename.startswith("entry/ort/")
+        )
+
+def assert_chromium_core_zip_budget(zip_path: Path, max_bytes: int) -> int:
+    core_bytes = sum_chromium_core_zip_bytes(zip_path)
+    if core_bytes > max_bytes:
+        raise SystemExit(
+            f"Chromium core ZIP size guard failed (excluding entry/ort/): "
+            f"{core_bytes} bytes exceeds budget {max_bytes} bytes"
+        )
+    return core_bytes
+
 def main():
     manifest = load_manifest()
     version = str(manifest.get("version") or "").strip()
@@ -212,6 +230,9 @@ def main():
         "chromium",
     )
     assert_zip_budget(chromium_zip, MAX_CHROMIUM_ZIP_BYTES, "Chromium")
+    chromium_core_bytes = assert_chromium_core_zip_budget(
+        chromium_zip, MAX_CHROMIUM_CORE_ZIP_BYTES
+    )
 
     print("Building dist-firefox/ (Firefox target) ...", flush=True)
     run_build("firefox")
@@ -227,7 +248,10 @@ def main():
     source_zip, source_count = build_source_zip(version)
 
     print(f"Built release packages for v{version}:")
-    print(f"- Chromium: {chromium_zip} ({chromium_zip.stat().st_size} bytes)")
+    print(
+        f"- Chromium: {chromium_zip} ({chromium_zip.stat().st_size} bytes, "
+        f"core {chromium_core_bytes} bytes)"
+    )
     print(f"- Firefox:  {firefox_zip} ({firefox_zip.stat().st_size} bytes)")
     print(f"- Source:   {source_zip} ({source_zip.stat().st_size} bytes, {source_count} files)")
 

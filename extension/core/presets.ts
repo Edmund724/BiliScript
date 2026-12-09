@@ -27,6 +27,7 @@ export const DEEPSEEK_ASR_PRESET_ID = "deepseek-asr" as const;
 export const DEEPSEEK_ASR_BASE_URL = "https://api.deepseek.com/v1" as const;
 export const BAILIAN_ASR_PRESET_ID = "bailian-paraformer" as const;
 export const BUILTIN_OFFLINE_ASR_PRESET_ID = "builtin-offline-sensevoice" as const;
+export const BUILTIN_OFFLINE_ASR_MODEL_ID = "sensevoice-small-int8" as const;
 export const BAILIAN_ASR_BASE_URL = "https://dashscope.aliyuncs.com" as const;
 export const BAILIAN_API_KEY_URL = "https://bailian.console.aliyun.com/?tab=model#/api-key" as const;
 export const BAILIAN_EXTRA_PERMISSION_ORIGINS = [
@@ -87,7 +88,7 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
           name: "浏览器内置离线（SenseVoice · 免 Key）",
           type: "builtin-offline",
           baseUrl: "",
-          model: "sensevoice-small-int8",
+          model: BUILTIN_OFFLINE_ASR_MODEL_ID,
           supportsTimestamps: true,
           requiresKey: false,
           concurrency: 1,

@@ -29,7 +29,9 @@ import {
   configureCommitUi
 } from "../../extension/subtitle/commit.js";
 import { subscribeReaderPresenter } from "../../extension/reader/reader-bus.js";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID, BUILTIN_OFFLINE_ASR_PRESET_ID } from "../../extension/core/presets.js";
 import { getAsrFailureNotice } from "../../extension/core/asr-failure-notice.js";
+import { registerDebugGate } from "../../extension/shared/logging.js";
 
 const BVID = "BV1test000000";
 const CID = "101";
@@ -1059,5 +1061,65 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
     expect(state.clip.subtitleBody).toEqual([]);
     const cached = await loadSubtitleFromCache(asrCacheKey());
     expect(Array.isArray(cached) && cached.length > 0).toBe(true);
+  });
+
+  it("内置离线 ASR 模型状态查询出现 IPC 异常或返回 ok:false 时不误判为 asr-offline-model-required", async () => {
+    const offlineProvider = {
+      id: "asr-offline-1",
+      presetId: BUILTIN_OFFLINE_ASR_PRESET_ID,
+      type: "builtin-offline",
+      name: "浏览器内置离线",
+      baseUrl: "",
+      model: BUILTIN_OFFLINE_ASR_MODEL_ID,
+      supportsTimestamps: true
+    };
+    state.settings = {
+      ...state.settings,
+      asrAutoFallback: true,
+      activeAsrProviderId: "asr-offline-1"
+    };
+
+    registerDebugGate(() => true);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const sendMessageMock = vi.fn((_msg: unknown, cb?: (resp: unknown) => void) => {
+        cb?.({ ok: false, error: "offscreen IPC failed" });
+      });
+      (chrome.runtime as unknown as { sendMessage: unknown }).sendMessage = sendMessageMock;
+
+      const { queryOfflineModelStatus: _omitQueryOfflineModelStatus, ...ipcFailDeps } = buildDeps({
+        loadProviders: vi.fn<DepsFns["loadProviders"]>(async () => [offlineProvider])
+      });
+      const ipcFailFallback = createAsrFallback(ipcFailDeps);
+
+      const autoOutcome = await ipcFailFallback.maybeRunAsrFallback({ runId: RUN_ID });
+      expect(autoOutcome).toBe("error");
+      expect(ipcFailDeps.runAsrPipeline).not.toHaveBeenCalled();
+      expect(ipcFailDeps.commitNoSubtitle).not.toHaveBeenCalled();
+      expect(clipState.noSubtitleReason).not.toBe("asr-offline-model-required");
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[BILISCRIPT] offline ASR model status check failed",
+        expect.objectContaining({ modelId: BUILTIN_OFFLINE_ASR_MODEL_ID })
+      );
+
+      const throwingDeps = buildDeps({
+        loadProviders: vi.fn<DepsFns["loadProviders"]>(async () => [offlineProvider]),
+        queryOfflineModelStatus: vi.fn<DepsFns["queryOfflineModelStatus"]>(async () => {
+          throw new Error("port disconnected");
+        })
+      });
+      const throwingFallback = createAsrFallback(throwingDeps);
+
+      const manualOutcome = await throwingFallback.loadAsrTrack({
+        runId: RUN_ID,
+        allowTranscribe: true
+      });
+      expect(manualOutcome).toBe("error");
+      expect(throwingDeps.runAsrPipeline).not.toHaveBeenCalled();
+      expect(throwingDeps.commitNoSubtitle).not.toHaveBeenCalled();
+      expect(clipState.noSubtitleReason).not.toBe("asr-offline-model-required");
+    } finally {
+      registerDebugGate(() => false);
+    }
   });
 });

@@ -21,12 +21,18 @@ export interface HostUrlChangeEvent {
   url: string;
 }
 
+export interface OfflineAsrStatusChangedEvent {
+  readonly modelId?: string;
+  readonly source?: "probe" | "panel" | "banner";
+}
+
 export interface ContentEventMap {
   "subtitle:status-phase": string;
   "reader:closed": void;
   "host:url-change": HostUrlChangeEvent;
   "clip:switch-start": ClipSwitchStartEvent;
   "clip:switch-settled": ClipSwitchSettledEvent;
+  "offline-asr:status-changed": OfflineAsrStatusChangedEvent;
 }
 
 interface ContentEventBusSlot {

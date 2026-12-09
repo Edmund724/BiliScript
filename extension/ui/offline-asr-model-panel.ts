@@ -17,8 +17,10 @@ import {
   type OfflineModelSourceId,
   type OfflineModelSpec
 } from "../asr/offline-model-registry.js";
+import { contentEventBus } from "../shared/content-event-bus.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
+import { ensureOfflineAsrStyles } from "../shared/style-injector.js";
 
 export interface OfflineAsrModelPanelOptions {
   readonly container: HTMLElement;
@@ -37,9 +39,6 @@ export interface OfflineAsrModelPanelController {
   refresh(): Promise<void>;
   dispose(): void;
 }
-
-const OFFLINE_ASR_STYLE_ID = "biliscript-offline-asr-model-styles" as const;
-const OFFLINE_ASR_STYLE_TEXT = `@scope (#biliscript-reading-view){.offline-asr-status,.offline-asr-meta{font-variant-numeric:tabular-nums}.offline-asr-meta{display:flex;justify-content:space-between;font-size:var(--biliscript-font-size-sm);color:var(--biliscript-reader-muted)}.offline-asr-bar,.offline-asr-fill{border-radius:var(--biliscript-radius-pill)}.offline-asr-bar{height:6px;background:var(--biliscript-reader-surface-3);overflow:hidden}.offline-asr-fill{width:0;height:100%;background:var(--biliscript-reader-accent);transition:width 160ms ease-out}.offline-asr-err{color:var(--biliscript-reader-danger)}.offline-asr-act{justify-content:flex-end;flex-wrap:wrap}.offline-asr-act [data-tone="danger"]{background:var(--biliscript-reader-danger-soft);color:var(--biliscript-reader-danger)}@media (prefers-reduced-motion:reduce){.offline-asr-fill{transition:none}}}`;
 
 function formatMb(bytes: number): string {
   return `${(Math.max(0, bytes) / (1024 * 1024)).toFixed(1)} MB`;
@@ -103,11 +102,7 @@ export function mountOfflineAsrModelPanel(
     return node;
   };
 
-  if (!doc.getElementById(OFFLINE_ASR_STYLE_ID)) {
-    const styleEl = mk("style", "", OFFLINE_ASR_STYLE_TEXT);
-    styleEl.id = OFFLINE_ASR_STYLE_ID;
-    (doc.head ?? doc.documentElement).appendChild(styleEl);
-  }
+  ensureOfflineAsrStyles();
 
   const section = mk("section", "biliscript-set-group");
   section.dataset.settingsSection = "offline-asr-model";
@@ -201,6 +196,56 @@ export function mountOfflineAsrModelPanel(
     }
   }
 
+  function emitStatusChanged(): void {
+    contentEventBus.emit("offline-asr:status-changed", {
+      modelId: spec.id,
+      source: "panel"
+    });
+  }
+
+  async function recoverAfterPortDisconnect(): Promise<void> {
+    const seq = ++refreshSeq;
+    try {
+      const res = await sendModelOp({ type: "offline-asr-model", op: "status", modelId: spec.id });
+      if (disposed || seq !== refreshSeq) return;
+      if (res?.ok && isOfflineModelStatusSnapshot(res.status)) {
+        snapshot = res.status;
+        if (snapshot.phase !== "not-installed") selectedSource = snapshot.sourceId;
+        busy = false;
+        if (snapshot.phase === "downloading" || snapshot.phase === "verifying") {
+          ensureProgressPort();
+          render();
+          return;
+        }
+        if (snapshot.phase === "ready") {
+          localError = "";
+          options.onStatus?.("离线语音模型已下载就绪");
+          emitStatusChanged();
+        } else {
+          localError =
+            snapshot.phase === "error"
+              ? snapshot.error || "下载连接已中断，请重试"
+              : "下载连接已中断，请重试";
+          options.onStatus?.(localError, true);
+        }
+        render();
+        return;
+      }
+    } catch {
+      if (disposed || seq !== refreshSeq) return;
+    }
+    busy = false;
+    snapshot = {
+      ...defaultSnapshot(spec),
+      sourceId: selectedSource,
+      phase: "error",
+      error: "下载连接已中断，请重试"
+    };
+    localError = "下载连接已中断，请重试";
+    options.onStatus?.(localError, true);
+    render();
+  }
+
   function ensureProgressPort(): void {
     if (disposed || progressPort) return;
     const port = connectProgressPort();
@@ -216,6 +261,7 @@ export function mountOfflineAsrModelPanel(
       if (snapshot.phase === "ready") {
         options.onStatus?.("离线语音模型已下载就绪");
         disconnectPort();
+        emitStatusChanged();
       } else if (snapshot.phase === "error") {
         if (snapshot.error) options.onStatus?.(snapshot.error, true);
         disconnectPort();
@@ -225,7 +271,11 @@ export function mountOfflineAsrModelPanel(
     });
     port.onDisconnect.addListener(() => {
       consumeRuntimeLastError();
-      if (progressPort === port) progressPort = null;
+      if (progressPort !== port) return;
+      progressPort = null;
+      if (disposed) return;
+      if (snapshot.phase !== "downloading" && snapshot.phase !== "verifying") return;
+      void recoverAfterPortDisconnect();
     });
   }
 
@@ -360,6 +410,7 @@ export function mountOfflineAsrModelPanel(
       if (snapshot.phase === "downloading" || snapshot.phase === "verifying") {
         ensureProgressPort();
       }
+      emitStatusChanged();
     }, "启动离线模型下载失败");
   }
 
@@ -381,6 +432,7 @@ export function mountOfflineAsrModelPanel(
         snapshot = res.status;
         if (op !== "set-force-wasm") disconnectPort();
         options.onStatus?.(okText);
+        emitStatusChanged();
       } else {
         localError = (!res?.ok ? res?.error : undefined) || errText;
         options.onStatus?.(localError, true);
@@ -441,6 +493,13 @@ export function mountOfflineAsrModelPanel(
     if (alt) void startDownloadFromSource(alt);
   });
 
+  const unsubStatusChanged = contentEventBus.on("offline-asr:status-changed", (event) => {
+    if (disposed) return;
+    if (event?.source === "panel") return;
+    if (event?.modelId && event.modelId !== spec.id) return;
+    void refresh();
+  });
+
   render();
 
   return {
@@ -449,6 +508,7 @@ export function mountOfflineAsrModelPanel(
     dispose() {
       disposed = true;
       refreshSeq += 1;
+      unsubStatusChanged();
       disconnectPort();
       section.remove();
     }

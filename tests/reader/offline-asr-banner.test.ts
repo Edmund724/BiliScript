@@ -16,6 +16,8 @@ import type {
 } from "../../extension/asr/offline-model-protocol.js";
 import { createAsrFallback } from "../../extension/asr/fallback.js";
 import { clipState, state } from "../../extension/core/state.js";
+import { contentEventBus } from "../../extension/shared/content-event-bus.js";
+import { projectSubtitleList } from "../../extension/reader/transcribe-banner.js";
 import { ids } from "../../extension/reader/state.js";
 import {
   READING_OFFLINE_ASR_BANNER_ID,
@@ -611,5 +613,117 @@ describe("视频页一键下载转写横幅全交互流程", () => {
     await flushMicrotasks();
 
     expect(startTranscribe).not.toHaveBeenCalled();
+  });
+
+  it("verifying 阶段进度端口意外断开后重查状态并恢复可重试，绝不卡死在禁用按钮", async () => {
+    mountBannerHost();
+    const fakePort = createFakePort();
+    let statusPhase: "not-installed" | "error" = "not-installed";
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      if (msg.op === "status") {
+        return statusPhase === "not-installed"
+          ? { ok: true, status: makeSnapshot({ phase: "not-installed" }) }
+          : { ok: false, error: "offscreen unavailable" };
+      }
+      if (msg.op === "download") {
+        return {
+          ok: true,
+          status: makeSnapshot({
+            phase: "downloading",
+            progress: 0.4
+          })
+        };
+      }
+      return { ok: true, status: makeSnapshot() };
+    });
+    const startTranscribe = vi.fn(async () => {});
+
+    await syncOfflineAsrBanner(
+      makeBannerDeps({
+        sendModelOp,
+        connectProgressPort: () => fakePort.port,
+        startTranscribe
+      })
+    );
+
+    const banner = document.getElementById(READING_OFFLINE_ASR_BANNER_ID);
+    fireClick(banner?.querySelector('[data-offline-asr-action="download"]') ?? null);
+    await flushMicrotasks();
+
+    fakePort.emitMessage({
+      type: "status",
+      status: makeSnapshot({
+        phase: "verifying",
+        downloadedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+        progress: 1
+      })
+    });
+    expect(banner?.dataset.phase).toBe("verifying");
+    expect(banner?.querySelector<HTMLButtonElement>("button")?.disabled).toBe(true);
+
+    statusPhase = "error";
+    fakePort.emitDisconnect();
+    await vi.waitFor(() => {
+      expect(banner?.dataset.phase).toBe("error");
+    });
+
+    const retryBtn = banner?.querySelector<HTMLButtonElement>('[data-offline-asr-action="retry"]');
+    expect(retryBtn).not.toBeNull();
+    expect(retryBtn?.disabled).toBe(false);
+    expect(banner?.querySelector('[role="alert"]')?.textContent).toContain("下载连接已中断");
+    expect(startTranscribe).not.toHaveBeenCalled();
+
+    fireClick(retryBtn ?? null);
+    await flushMicrotasks();
+    expect(sendModelOp).toHaveBeenLastCalledWith(expect.objectContaining({ op: "download" }));
+  });
+
+  it("在设置页下完模型后通过事件重同步隐藏横幅、清除过期 asr-offline-model-required 并恢复常规语音转写入口", async () => {
+    mountBannerHost();
+    let modelPhase: "not-installed" | "ready" = "not-installed";
+    const sendModelOp = vi.fn(async (): Promise<OfflineAsrModelResponse> => ({
+      ok: true,
+      status: makeSnapshot({
+        phase: modelPhase,
+        installedBytes: modelPhase === "ready" ? SENSEVOICE_SMALL_INT8_SPEC.totalBytes : 0
+      })
+    }));
+    const notifyHostRefresh = vi.fn(() => {
+      projectSubtitleList();
+    });
+
+    projectSubtitleList();
+    await flushMicrotasks();
+    clipState.setNoSubtitleReason("asr-offline-model-required");
+
+    await syncOfflineAsrBanner(
+      makeBannerDeps({
+        sendModelOp,
+        notifyHostRefresh
+      })
+    );
+
+    const banner = document.getElementById(READING_OFFLINE_ASR_BANNER_ID);
+    const listEl = document.getElementById(ids.readingSubtitleList);
+    expect(banner?.hidden).toBe(false);
+    expect(clipState.noSubtitleReason).toBe("asr-offline-model-required");
+    expect(listEl?.textContent).toContain("可在上方横幅点击");
+    expect(listEl?.querySelector('[data-subtitle-action="manual-asr"]')).toBeNull();
+
+    modelPhase = "ready";
+    contentEventBus.emit("offline-asr:status-changed", {
+      modelId: SENSEVOICE_SMALL_INT8_MODEL_ID,
+      source: "panel"
+    });
+
+    await vi.waitFor(() => {
+      expect(notifyHostRefresh).toHaveBeenCalledTimes(1);
+    });
+    expect(clipState.noSubtitleReason).toBeNull();
+    expect(banner?.hidden).toBe(true);
+    expect(listEl?.textContent).not.toContain("可在上方横幅点击");
+    const manualAsrBtn = listEl?.querySelector<HTMLButtonElement>('[data-subtitle-action="manual-asr"]');
+    expect(manualAsrBtn).not.toBeNull();
+    expect(manualAsrBtn?.textContent).toBe("使用语音转写");
   });
 });

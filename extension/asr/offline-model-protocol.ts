@@ -1,6 +1,11 @@
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "../core/presets.js";
+import type {
+  OfflineAsrModelMessage,
+  OfflineAsrModelResponse
+} from "../shared/messaging-protocol.js";
 import type { OfflineModelSourceId } from "./offline-model-registry.js";
 
-const DEFAULT_OFFLINE_MODEL_ID = "sensevoice-small-int8" as const;
+export type { OfflineAsrModelMessage, OfflineAsrModelResponse };
 
 export const OFFLINE_ASR_MODEL_PORT_NAME = "offline-asr-model-progress" as const;
 export const OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE = "offscreen-offline-asr-model" as const;
@@ -33,19 +38,6 @@ export interface OfflineModelStatusSnapshot {
   readonly activeBackend?: OfflineAsrBackend | null;
   readonly forceWasm?: boolean;
 }
-
-export interface OfflineAsrModelMessage {
-  readonly type: "offline-asr-model";
-  readonly op: OfflineModelOp;
-  readonly modelId?: string;
-  readonly sourceId?: OfflineModelSourceId;
-  readonly allowFallback?: boolean;
-  readonly forceWasm?: boolean;
-}
-
-export type OfflineAsrModelResponse =
-  | { readonly ok: true; readonly status: OfflineModelStatusSnapshot }
-  | { readonly ok: false; readonly error?: string };
 
 export interface OffscreenOfflineAsrModelMessage {
   readonly type: typeof OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE;
@@ -128,5 +120,5 @@ export function isOfflineAsrModelResponse(v: unknown): v is OfflineAsrModelRespo
 }
 
 export function resolveOfflineModelId(modelId?: string): string {
-  return (typeof modelId === "string" ? modelId.trim() : "") || DEFAULT_OFFLINE_MODEL_ID;
+  return (typeof modelId === "string" ? modelId.trim() : "") || BUILTIN_OFFLINE_ASR_MODEL_ID;
 }

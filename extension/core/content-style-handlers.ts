@@ -22,7 +22,10 @@ export const ALLOWED_CONTENT_STYLE_PATHS = [
   "entry/styles/bilingual-subtitles.css",
   "entry/styles/github-markdown.css",
   "entry/styles/github-markdown-theme.css",
-  "entry/styles/reader-chat.css"
+  "entry/styles/reader-chat.css",
+  ...(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? ([] as const)
+    : (["entry/styles/offline-asr.css"] as const))
 ] as const;
 
 export type AllowedContentStylePath = (typeof ALLOWED_CONTENT_STYLE_PATHS)[number];

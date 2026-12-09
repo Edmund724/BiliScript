@@ -1,0 +1,79 @@
+@scope (#biliscript-reading-view) {
+  .offline-asr-status,
+  .offline-asr-meta {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .offline-asr-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+  }
+
+  .offline-asr-bar,
+  .offline-asr-fill {
+    border-radius: var(--biliscript-radius-pill);
+  }
+
+  .offline-asr-bar {
+    height: var(--biliscript-space-xs);
+    background: var(--biliscript-reader-surface-3);
+    overflow: hidden;
+  }
+
+  .offline-asr-fill {
+    width: 0;
+    height: 100%;
+    background: var(--biliscript-reader-accent);
+    transition: width 160ms ease-out;
+  }
+
+  .offline-asr-err {
+    color: var(--biliscript-reader-danger);
+  }
+
+  .offline-asr-act {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .offline-asr-act [data-tone="danger"] {
+    background: var(--biliscript-reader-danger-soft);
+    color: var(--biliscript-reader-danger);
+  }
+
+  .biliscript-reading-offline-asr-banner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--biliscript-space-sm);
+  }
+
+  .biliscript-reading-offline-asr-banner .biliscript-reading-asr-title {
+    margin-bottom: 0;
+  }
+
+  .biliscript-reading-offline-asr-banner .biliscript-reading-asr-foot {
+    margin-top: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .biliscript-reading-offline-asr-error {
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-danger);
+    overflow-wrap: anywhere;
+  }
+
+  .biliscript-reading-offline-asr-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--biliscript-space-sm);
+    flex-wrap: wrap;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .offline-asr-fill {
+      transition: none;
+    }
+  }
+}

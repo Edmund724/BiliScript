@@ -549,6 +549,16 @@ export function ensureReaderChatStyles(): void {
   void mountStyles(READER_CHAT_STYLE_PATHS);
 }
 
+const OFFLINE_ASR_STYLE_PATH = "entry/styles/offline-asr.css";
+
+export function ensureOfflineAsrStyles(): void {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return;
+  }
+  ensureMirrorRuntime();
+  void mountStyles([OFFLINE_ASR_STYLE_PATH]);
+}
+
 export function syncStylesToDocument(targetDoc: Document): Promise<void> {
   if (!targetDoc || targetDoc === getOpenerDocument()) {
     return Promise.resolve();

@@ -9,6 +9,7 @@ import type {
   OfflineAsrModelResponse,
   OfflineModelStatusSnapshot
 } from "../../extension/asr/offline-model-protocol.js";
+import { contentEventBus } from "../../extension/shared/content-event-bus.js";
 import { mountOfflineAsrModelPanel } from "../../extension/ui/offline-asr-model-panel.js";
 
 function makeSnapshot(overrides: Partial<OfflineModelStatusSnapshot> = {}): OfflineModelStatusSnapshot {
@@ -49,6 +50,9 @@ function createFakePort() {
     disconnect,
     emit(status: OfflineModelStatusSnapshot) {
       messageListeners.forEach((fn) => fn({ type: "status", status }));
+    },
+    emitDisconnect() {
+      disconnectListeners.forEach((fn) => fn());
     }
   };
 }
@@ -267,6 +271,136 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     await controller.refresh();
     expect(backendBadge.textContent).toBe("WASM (CPU)");
     expect(backendBadge.dataset.backend).toBe("wasm");
+
+    controller.dispose();
+  });
+
+  it("收到测试探活事件后自动刷新运行后端，且 dispose 后解绑监听", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let currentBackend: "webgpu" | "wasm" | null = null;
+    const sendModelOp = vi.fn(async (): Promise<OfflineAsrModelResponse> => ({
+      ok: true,
+      status: makeSnapshot({
+        phase: "ready",
+        installedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+        activeBackend: currentBackend
+      })
+    }));
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      sendModelOp,
+      connectProgressPort: () => null
+    });
+
+    const backendBadge = controller.element.querySelector<HTMLElement>(".offline-asr-backend")!;
+    expect(backendBadge.textContent).toBe("待运行检测");
+
+    currentBackend = "webgpu";
+    contentEventBus.emit("offline-asr:status-changed", {
+      modelId: SENSEVOICE_SMALL_INT8_MODEL_ID,
+      source: "probe"
+    });
+    await vi.waitFor(() => {
+      expect(backendBadge.textContent).toBe("WebGPU");
+    });
+    expect(backendBadge.dataset.backend).toBe("webgpu");
+
+    const callsBeforeDispose = sendModelOp.mock.calls.length;
+    controller.dispose();
+    contentEventBus.emit("offline-asr:status-changed", {
+      modelId: SENSEVOICE_SMALL_INT8_MODEL_ID,
+      source: "probe"
+    });
+    await Promise.resolve();
+    expect(sendModelOp).toHaveBeenCalledTimes(callsBeforeDispose);
+  });
+
+  it("verifying 阶段进度端口意外断开后重查状态并恢复可重试，绝不永久禁用按钮", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const fakePort = createFakePort();
+    const requestOrigins = vi.fn(async () => ({ ok: true }));
+    const onStatus = vi.fn();
+    let statusAfterDisconnect: OfflineAsrModelResponse = {
+      ok: true,
+      status: makeSnapshot({ phase: "not-installed" })
+    };
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      if (msg.op === "download") {
+        return {
+          ok: true,
+          status: makeSnapshot({
+            phase: "downloading",
+            downloadedBytes: 10 * 1024 * 1024,
+            progress: 0.1
+          })
+        };
+      }
+      if (msg.op === "status") {
+        return statusAfterDisconnect;
+      }
+      return { ok: true, status: makeSnapshot() };
+    });
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      onStatus,
+      requestOrigins,
+      sendModelOp,
+      connectProgressPort: () => fakePort.port
+    });
+
+    const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
+    const statusBadge = controller.element.querySelector<HTMLElement>(".offline-asr-status")!;
+    const errorNode = controller.element.querySelector<HTMLElement>(".offline-asr-err")!;
+
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(statusBadge.textContent).toBe("下载中");
+    });
+
+    fakePort.emit(
+      makeSnapshot({
+        phase: "verifying",
+        downloadedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+        progress: 1
+      })
+    );
+    expect(statusBadge.textContent).toBe("校验中");
+    expect(primaryBtn.disabled).toBe(true);
+
+    fakePort.emitDisconnect();
+    await vi.waitFor(() => {
+      expect(primaryBtn.disabled).toBe(false);
+    });
+    expect(statusBadge.textContent).toContain("未下载");
+    expect(primaryBtn.textContent).toBe("下载模型");
+    expect(errorNode.textContent).toContain("下载连接已中断");
+    expect(onStatus).toHaveBeenCalledWith("下载连接已中断，请重试", true);
+
+    statusAfterDisconnect = { ok: false, error: "offscreen restarted" };
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(statusBadge.textContent).toBe("下载中");
+    });
+    fakePort.emit(
+      makeSnapshot({
+        phase: "verifying",
+        downloadedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+        progress: 1
+      })
+    );
+    expect(primaryBtn.disabled).toBe(true);
+
+    fakePort.emitDisconnect();
+    await vi.waitFor(() => {
+      expect(primaryBtn.disabled).toBe(false);
+    });
+    expect(statusBadge.textContent).toBe("下载失败");
+    expect(primaryBtn.textContent).toBe("重试下载");
+    expect(errorNode.textContent).toContain("下载连接已中断");
 
     controller.dispose();
   });

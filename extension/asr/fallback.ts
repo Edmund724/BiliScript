@@ -28,10 +28,14 @@ import {
 } from "../subtitle/selection.js";
 import { validateSubtitleByDuration } from "../subtitle/duration-validation.js";
 import { buildAsrSubtitleLabel } from "../subtitle/labels.js";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "../core/presets.js";
 import { sleep } from "../shared/utils.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isBuiltinOfflineAsrProvider } from "./asr-provider-normalize.js";
-import type { OfflineModelStatusSnapshot } from "./offline-model-protocol.js";
+import {
+  isOfflineModelStatusSnapshot,
+  type OfflineModelStatusSnapshot
+} from "./offline-model-protocol.js";
 
 const ASR_RUN_RETRIES = 1;
 const ASR_RETRY_DELAY_MS = 2000;
@@ -481,6 +485,63 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     return "error";
   }
 
+  const ensureOfflineModelReadyOrSkip =
+    typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+      ? null
+      : async ({
+          runId,
+          bvid,
+          cid,
+          activeProvider
+        }: {
+          runId: number;
+          bvid: string;
+          cid: string;
+          activeProvider: AsrProviderMeta;
+        }): Promise<"ready" | "skip" | "error"> => {
+          if (!isBuiltinOfflineAsrProvider(activeProvider)) {
+            return "ready";
+          }
+          const modelId = String(activeProvider.model || "").trim() || BUILTIN_OFFLINE_ASR_MODEL_ID;
+          let status: OfflineModelStatusSnapshot | null = null;
+          let ipcError = "";
+          try {
+            if (queryOfflineModelStatus) {
+              const queried = await queryOfflineModelStatus(modelId);
+              if (isOfflineModelStatusSnapshot(queried)) {
+                status = queried;
+              } else {
+                ipcError = "offline model status unavailable";
+              }
+            } else {
+              const resp = await sendRuntimeMessage({ type: "offline-asr-model", op: "status", modelId });
+              if (resp?.ok && isOfflineModelStatusSnapshot(resp.status)) {
+                status = resp.status;
+              } else {
+                ipcError = (!resp?.ok ? resp?.error : undefined) || "offline model status unavailable";
+              }
+            }
+          } catch (error) {
+            ipcError = getErrorMessage(error);
+          }
+          ensureRunActive(runId, state.clip.fetchRunId);
+          if (!status) {
+            logWarn("[BILISCRIPT] offline ASR model status check failed", {
+              bvid,
+              cid,
+              modelId,
+              error: ipcError
+            });
+            return "error";
+          }
+          if (status.phase !== "ready") {
+            setNoSubtitleReasonWithDetail("asr-offline-model-required", "");
+            await commitNoSubtitle({ noSubtitleReason: "asr-offline-model-required" });
+            return "skip";
+          }
+          return "ready";
+        };
+
   async function maybeRunAsrFallback({ runId }: { runId: number }): Promise<AsrFallbackOutcome> {
     let bvid = "";
     let cid = "";
@@ -532,25 +593,16 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
 
       if (
         !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        isBuiltinOfflineAsrProvider(target.runtime.activeProvider)
+        ensureOfflineModelReadyOrSkip
       ) {
-        const modelId = String(target.runtime.activeProvider.model || "").trim() || "sensevoice-small-int8";
-        let ready = false;
-        try {
-          if (queryOfflineModelStatus) {
-            ready = (await queryOfflineModelStatus(modelId))?.phase === "ready";
-          } else {
-            const resp = await sendRuntimeMessage({ type: "offline-asr-model", op: "status", modelId });
-            ready = Boolean(resp?.ok && resp.status?.phase === "ready");
-          }
-        } catch {
-          ready = false;
-        }
-        ensureRunActive(runId, state.clip.fetchRunId);
-        if (!ready) {
-          setNoSubtitleReasonWithDetail("asr-offline-model-required", "");
-          await commitNoSubtitle({ noSubtitleReason: "asr-offline-model-required" });
-          return "skip";
+        const offlineReady = await ensureOfflineModelReadyOrSkip({
+          runId,
+          bvid,
+          cid,
+          activeProvider: target.runtime.activeProvider
+        });
+        if (offlineReady !== "ready") {
+          return offlineReady;
         }
       }
 
@@ -667,25 +719,16 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
 
       if (
         !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        isBuiltinOfflineAsrProvider(activeProvider)
+        ensureOfflineModelReadyOrSkip
       ) {
-        const modelId = String(activeProvider.model || "").trim() || "sensevoice-small-int8";
-        let ready = false;
-        try {
-          if (queryOfflineModelStatus) {
-            ready = (await queryOfflineModelStatus(modelId))?.phase === "ready";
-          } else {
-            const resp = await sendRuntimeMessage({ type: "offline-asr-model", op: "status", modelId });
-            ready = Boolean(resp?.ok && resp.status?.phase === "ready");
-          }
-        } catch {
-          ready = false;
-        }
-        ensureRunActive(runId, state.clip.fetchRunId);
-        if (!ready) {
-          setNoSubtitleReasonWithDetail("asr-offline-model-required", "");
-          await commitNoSubtitle({ noSubtitleReason: "asr-offline-model-required" });
-          return "skip";
+        const offlineReady = await ensureOfflineModelReadyOrSkip({
+          runId,
+          bvid,
+          cid,
+          activeProvider
+        });
+        if (offlineReady !== "ready") {
+          return offlineReady;
         }
       }
 

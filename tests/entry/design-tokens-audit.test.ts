@@ -74,6 +74,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       "player-ai.css",
       "playback-rate.css",
       "interpret-subtitles.css",
+      "offline-asr.css",
       "onboarding.css",
       "permission-grant.css"
     ];
@@ -519,6 +520,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
         "extension/entry/styles/playback-rate.css",
         "extension/entry/styles/bilingual-subtitles.css",
         "extension/entry/styles/interpret-subtitles.css",
+        "extension/entry/styles/offline-asr.css",
         "extension/entry/styles/custom-select.css",
         "extension/entry/styles/toggle-switch.css",
         "extension/entry/styles/github-markdown-theme.css"

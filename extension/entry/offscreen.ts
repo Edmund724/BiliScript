@@ -1,6 +1,6 @@
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { logWarn, registerDebugGate } from "../shared/logging.js";
-import { safePostMessage, sendRuntimeMessage } from "../shared/messaging.js";
+import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessage } from "../shared/messaging.js";
 import { createOffscreenLifetime, type OffscreenCloseRequest } from "./offscreen-lifecycle.js";
 import { ASR_DECODE_PORT_NAME, ASR_DECODE_ACTION, ASR_PROBE_ACTION, ASR_MSG_ERROR, ASR_MSG_PROBE_RESULT } from "../asr/protocol.js";
 import { createSubtitleBodySlot } from "./offscreen-subtitle-slot.js";
@@ -385,13 +385,27 @@ chrome.runtime.onConnect.addListener((port) => {
     port.name === OFFLINE_ASR_MODEL_PORT_NAME &&
     offlineAsrRuntimeLoader
   ) {
+    let disconnected = false;
+    port.onDisconnect.addListener(() => {
+      consumeRuntimeLastError();
+      disconnected = true;
+    });
     const loader = offlineAsrRuntimeLoader;
     void loader
       .load()
       .then((runtime) => {
+        if (disconnected) return;
         runtime.modelRuntime.attachProgressPort(port);
       })
-      .catch(() => {});
+      .catch((error) => {
+        logWarn("[BILISCRIPT] offscreen offline ASR progress port attach failed", {
+          error: getErrorMessage(error)
+        });
+        try {
+          port.disconnect();
+        } catch {
+        }
+      });
     return;
   }
 

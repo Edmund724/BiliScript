@@ -1,5 +1,6 @@
 import {
   BAILIAN_ASR_PRESET_ID,
+  BUILTIN_OFFLINE_ASR_MODEL_ID,
   BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEFAULT_SEARCH_PROVIDER_PRESET,
@@ -168,7 +169,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
             name: name || preset?.name || "浏览器内置离线（SenseVoice · 免 Key）",
             type: "builtin-offline",
             baseUrl: "",
-            model: model || preset?.model || "sensevoice-small-int8",
+            model: model || preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID,
             supportsTimestamps: true,
             apiKey: "",
             hasSavedKey: false

@@ -263,22 +263,41 @@ const videoPipSubtitleTrackFirefoxStubSource = path.join(
   "live",
   "video-pip-subtitle-track-firefox-stub.ts"
 );
+const firefoxOfflineAsrStubSources = new Set([
+  path.join(extensionRoot, "reader", "offline-asr-banner.ts"),
+  path.join(extensionRoot, "ui", "offline-asr-model-panel.ts"),
+  path.join(extensionRoot, "asr", "offline-model-registry.ts"),
+  path.join(extensionRoot, "asr", "offline-model-protocol.ts"),
+]);
 const firefoxLiveCompanionStubPlugin = {
   name: "firefox-live-companion-stub",
   setup(buildApi) {
-    buildApi.onResolve({ filter: /live-companion-session|video-pip-subtitle-track/ }, (args) => {
-      const resolved = path.resolve(args.resolveDir, args.path);
-      const candidates = [resolved];
-      if (resolved.endsWith(".js")) candidates.push(resolved.slice(0, -3) + ".ts");
-      else if (!resolved.endsWith(".ts")) candidates.push(resolved + ".ts");
-      if (candidates.includes(liveCompanionSessionSource)) {
-        return { path: liveCompanionFirefoxStubSource };
+    buildApi.onResolve(
+      { filter: /live-companion-session|video-pip-subtitle-track|offline-asr-banner|offline-asr-model-panel|offline-model-registry|offline-model-protocol/ },
+      (args) => {
+        const resolved = path.resolve(args.resolveDir, args.path);
+        const candidates = [resolved];
+        if (resolved.endsWith(".js")) candidates.push(resolved.slice(0, -3) + ".ts");
+        else if (!resolved.endsWith(".ts")) candidates.push(resolved + ".ts");
+        if (candidates.includes(liveCompanionSessionSource)) {
+          return { path: liveCompanionFirefoxStubSource };
+        }
+        if (candidates.includes(videoPipSubtitleTrackSource)) {
+          return { path: videoPipSubtitleTrackFirefoxStubSource };
+        }
+        const matchedOffline = candidates.find((candidate) =>
+          firefoxOfflineAsrStubSources.has(candidate)
+        );
+        if (matchedOffline) {
+          return { path: matchedOffline, namespace: "firefox-offline-asr-noop", sideEffects: false };
+        }
+        return undefined;
       }
-      if (candidates.includes(videoPipSubtitleTrackSource)) {
-        return { path: videoPipSubtitleTrackFirefoxStubSource };
-      }
-      return undefined;
-    });
+    );
+    buildApi.onLoad({ filter: /.*/, namespace: "firefox-offline-asr-noop" }, () => ({
+      contents: "module.exports = {};",
+      loader: "js",
+    }));
   },
 };
 

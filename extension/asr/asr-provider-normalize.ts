@@ -1,6 +1,7 @@
 import {
   ASR_PRESET_CONCURRENCY,
   BAILIAN_ASR_PRESET_ID,
+  BUILTIN_OFFLINE_ASR_MODEL_ID,
   BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
@@ -179,7 +180,7 @@ export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProvider
       name: String(rawName || "浏览器内置离线").trim() || "浏览器内置离线",
       type,
       baseUrl: "",
-      model: String(rawModel || "sensevoice-small-int8").trim() || "sensevoice-small-int8",
+      model: String(rawModel || BUILTIN_OFFLINE_ASR_MODEL_ID).trim() || BUILTIN_OFFLINE_ASR_MODEL_ID,
       supportsTimestamps: true,
       enabled: rawEnabled !== false
     };

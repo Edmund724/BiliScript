@@ -1,4 +1,5 @@
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "../core/presets.js";
 import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
@@ -459,7 +460,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           session.kind === "asr" &&
           isBuiltinOfflineAsrProvider(preset)
         ) {
-          return Promise.resolve({ ok: true, models: [preset?.model || "sensevoice-small-int8"] });
+          return Promise.resolve({ ok: true, models: [preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID] });
         }
         const reconfirm = session.resolveKeyReconfirm();
         return fetchModels({

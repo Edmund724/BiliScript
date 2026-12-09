@@ -26,22 +26,22 @@ import type { Settings } from "../core/defaults.js";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import { getSettings } from "../core/runtime.js";
-import { state, type NoSubtitleReason, type SubtitleFetchState } from "../core/state.js";
+import { clipState, state, type NoSubtitleReason, type SubtitleFetchState } from "../core/state.js";
 import { activeById } from "../shared/active-host.js";
+import { contentEventBus } from "../shared/content-event-bus.js";
 import { isElementNode, resolveCreationDocument } from "../shared/cross-doc.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { getSiteCapabilities } from "../shared/site.js";
 import { escapeHtml } from "../shared/string-utils.js";
+import { ensureOfflineAsrStyles } from "../shared/style-injector.js";
 import { getReadingSubtitleItems } from "../subtitle/core.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
+import { notifyReaderPresenter } from "./reader-bus.js";
 import { ids } from "./state.js";
 
 export const READING_OFFLINE_ASR_BANNER_ID = "biliscript-reading-offline-asr-banner";
-
-const OFFLINE_ASR_BANNER_STYLE_ID = "biliscript-reading-offline-asr-banner-styles";
-const OFFLINE_ASR_BANNER_STYLE_TEXT = `@scope (#biliscript-reading-view){.biliscript-reading-offline-asr-banner{display:flex;flex-direction:column;gap:8px}.biliscript-reading-offline-asr-banner .biliscript-reading-asr-title{margin-bottom:0}.biliscript-reading-offline-asr-banner .biliscript-reading-asr-foot{margin-top:0;font-variant-numeric:tabular-nums}.biliscript-reading-offline-asr-error{font-size:var(--biliscript-font-size-sm);color:var(--biliscript-reader-danger);overflow-wrap:anywhere}.biliscript-reading-offline-asr-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}}`;
 
 export interface SyncOfflineAsrBannerDeps {
   resolveRuntime?: (deps?: ResolveActiveAsrRuntimeDeps) => Promise<ActiveAsrRuntimeState>;
@@ -58,6 +58,8 @@ export interface SyncOfflineAsrBannerDeps {
   hasSubtitles?: () => boolean;
   getSubtitleFetchState?: () => SubtitleFetchState;
   getNoSubtitleReason?: () => NoSubtitleReason;
+  clearOfflineModelRequiredReason?: () => void;
+  notifyHostRefresh?: () => void;
   supportsAsr?: () => boolean;
 }
 
@@ -76,6 +78,8 @@ interface ResolvedBannerDeps {
   hasSubtitles: () => boolean;
   getSubtitleFetchState: () => SubtitleFetchState;
   getNoSubtitleReason: () => NoSubtitleReason;
+  clearOfflineModelRequiredReason: () => void;
+  notifyHostRefresh: () => void;
   supportsAsr: () => boolean;
 }
 
@@ -153,6 +157,7 @@ function createInitialState(): OfflineBannerControllerState {
 
 let bannerState: OfflineBannerControllerState | null = null;
 let boundBannerNodes: WeakSet<HTMLElement> | null = null;
+let unsubscribeStatusChanged: (() => void) | null = null;
 
 function getBannerState(): OfflineBannerControllerState {
   if (!bannerState) {
@@ -182,6 +187,19 @@ function resolveDeps(overrides: SyncOfflineAsrBannerDeps = {}): ResolvedBannerDe
     hasSubtitles: overrides.hasSubtitles ?? (() => getReadingSubtitleItems().length > 0),
     getSubtitleFetchState: overrides.getSubtitleFetchState ?? (() => state.clip.subtitleFetchState),
     getNoSubtitleReason: overrides.getNoSubtitleReason ?? (() => state.clip.noSubtitleReason),
+    clearOfflineModelRequiredReason:
+      overrides.clearOfflineModelRequiredReason ??
+      (() => {
+        if (clipState.noSubtitleReason === "asr-offline-model-required") {
+          clipState.setNoSubtitleReason(null);
+          clipState.setNoSubtitleDetail("");
+        }
+      }),
+    notifyHostRefresh:
+      overrides.notifyHostRefresh ??
+      (() => {
+        notifyReaderPresenter({ kind: "rerender" });
+      }),
     supportsAsr: overrides.supportsAsr ?? (() => getSiteCapabilities(state.clip.site).supportsAsr)
   };
 }
@@ -195,18 +213,59 @@ function formatSpeed(bps: number): string {
   return bps >= 1024 * 1024 ? `${(bps / (1024 * 1024)).toFixed(1)} MB/s` : `${Math.round(bps / 1024)} KB/s`;
 }
 
-function ensureBannerStyles(doc: Document): void {
-  if (doc.getElementById(OFFLINE_ASR_BANNER_STYLE_ID)) return;
-  const styleEl = doc.createElement("style");
-  styleEl.id = OFFLINE_ASR_BANNER_STYLE_ID;
-  styleEl.textContent = OFFLINE_ASR_BANNER_STYLE_TEXT;
-  (doc.head ?? doc.documentElement)?.appendChild(styleEl);
+function emitBannerStatusChanged(modelId: string): void {
+  contentEventBus.emit("offline-asr:status-changed", {
+    modelId,
+    source: "banner"
+  });
+}
+
+function clearStaleOfflineModelRequiredReason(deps: ResolvedBannerDeps): void {
+  if (deps.getNoSubtitleReason() !== "asr-offline-model-required") {
+    return;
+  }
+  deps.clearOfflineModelRequiredReason();
+  deps.notifyHostRefresh();
+}
+
+export function bindOfflineAsrBannerBus(): void {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return;
+  }
+  if (unsubscribeStatusChanged) {
+    return;
+  }
+  unsubscribeStatusChanged = contentEventBus.on("offline-asr:status-changed", (event) => {
+    if (event?.source === "banner") {
+      return;
+    }
+    const deps = bannerState?.deps;
+    if (deps) {
+      if (
+        deps.supportsAsr() &&
+        !deps.isTranscribing() &&
+        !deps.hasSubtitles() &&
+        deps.getSubtitleFetchState() === "empty"
+      ) {
+        void syncOfflineAsrBanner(deps);
+      }
+      return;
+    }
+    if (
+      state.reader.readingViewOpen &&
+      state.clip.subtitleFetchState === "empty" &&
+      getReadingSubtitleItems().length === 0 &&
+      !isReaderTranscribing()
+    ) {
+      void syncOfflineAsrBanner();
+    }
+  });
 }
 
 function ensureReadingOfflineAsrBanner(): HTMLElement | null {
   const existing = activeById(READING_OFFLINE_ASR_BANNER_ID);
   if (existing) {
-    ensureBannerStyles(resolveCreationDocument(existing));
+    ensureOfflineAsrStyles();
     bindBannerEvents(existing);
     return existing;
   }
@@ -215,7 +274,7 @@ function ensureReadingOfflineAsrBanner(): HTMLElement | null {
     return null;
   }
   const doc = resolveCreationDocument(tabBody);
-  ensureBannerStyles(doc);
+  ensureOfflineAsrStyles();
   const aside = doc.createElement("aside");
   aside.id = READING_OFFLINE_ASR_BANNER_ID;
   aside.className = "biliscript-reading-asr-banner biliscript-reading-offline-asr-banner";
@@ -254,6 +313,7 @@ function handleDownloadReady(): void {
   const stateRef = getBannerState();
   disconnectProgressPort();
   hideBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
+  emitBannerStatusChanged(stateRef.spec.id);
   const deps = stateRef.deps;
   const shouldStart =
     stateRef.autoStartOnReady &&
@@ -267,7 +327,68 @@ function handleDownloadReady(): void {
   stateRef.busy = false;
   if (shouldStart && deps !== null) {
     void Promise.resolve(deps.startTranscribe({ runId: stateRef.targetRunId })).catch(() => {});
+    return;
   }
+  if (deps !== null) {
+    clearStaleOfflineModelRequiredReason(deps);
+  }
+}
+
+async function recoverBannerAfterPortDisconnect(
+  stateRef: OfflineBannerControllerState
+): Promise<void> {
+  const deps = stateRef.deps;
+  const seq = ++stateRef.syncSeq;
+  if (deps) {
+    try {
+      const res = await deps.sendModelOp({
+        type: "offline-asr-model",
+        op: "status",
+        modelId: stateRef.spec.id
+      });
+      if (bannerState !== stateRef || seq !== stateRef.syncSeq) {
+        return;
+      }
+      if (res?.ok && isOfflineModelStatusSnapshot(res.status)) {
+        stateRef.snapshot = res.status;
+        if (res.status.phase !== "not-installed") {
+          stateRef.selectedSource = res.status.sourceId;
+        }
+        if (res.status.phase === "ready") {
+          handleDownloadReady();
+          return;
+        }
+        if (res.status.phase === "downloading" || res.status.phase === "verifying") {
+          stateRef.busy = false;
+          ensureProgressPort();
+          renderBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
+          return;
+        }
+        stateRef.busy = false;
+        stateRef.autoStartOnReady = false;
+        stateRef.localError =
+          res.status.phase === "error"
+            ? res.status.error || "下载连接已中断，请重试"
+            : "下载连接已中断，请重试";
+        renderBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
+        return;
+      }
+    } catch {
+      if (bannerState !== stateRef || seq !== stateRef.syncSeq) {
+        return;
+      }
+    }
+  }
+  stateRef.busy = false;
+  stateRef.autoStartOnReady = false;
+  stateRef.snapshot = {
+    ...defaultSnapshot(stateRef.spec),
+    sourceId: stateRef.selectedSource,
+    phase: "error",
+    error: "下载连接已中断，请重试"
+  };
+  stateRef.localError = "下载连接已中断，请重试";
+  renderBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
 }
 
 function ensureProgressPort(): void {
@@ -299,13 +420,12 @@ function ensureProgressPort(): void {
   port.onDisconnect.addListener(() => {
     consumeRuntimeLastError();
     const current = getBannerState();
-    if (current.port === port) {
-      current.port = null;
-      if (current.snapshot.phase === "downloading" || current.snapshot.phase === "verifying") {
-        current.busy = false;
-        renderBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
-      }
+    if (current.port !== port) return;
+    current.port = null;
+    if (current.snapshot.phase !== "downloading" && current.snapshot.phase !== "verifying") {
+      return;
     }
+    void recoverBannerAfterPortDisconnect(current);
   });
 }
 
@@ -419,11 +539,13 @@ function startDownloadFromSource(sourceId: OfflineModelSourceId): void {
       }
       if (res.status.phase === "downloading" || res.status.phase === "verifying") {
         ensureProgressPort();
+        emitBannerStatusChanged(spec.id);
         return;
       }
       if (res.status.phase === "error") {
         stateRef.autoStartOnReady = false;
       }
+      emitBannerStatusChanged(spec.id);
     } catch (error) {
       stateRef.autoStartOnReady = false;
       stateRef.localError = readErrorMessage(error, "启动离线模型下载失败");
@@ -456,6 +578,7 @@ function cancelDownload(): void {
       disconnectProgressPort();
       if (res?.ok && isOfflineModelStatusSnapshot(res.status)) {
         stateRef.snapshot = res.status;
+        emitBannerStatusChanged(stateRef.spec.id);
       } else {
         stateRef.snapshot = defaultSnapshot(stateRef.spec);
         stateRef.localError = (!res?.ok ? res?.error : undefined) || "取消下载失败";
@@ -514,6 +637,7 @@ export async function syncOfflineAsrBanner(
   if (!supportsBuiltinOfflineAsr()) {
     return false;
   }
+  bindOfflineAsrBannerBus();
   const stateRef = getBannerState();
   const deps = resolveDeps(depsInput);
   stateRef.deps = deps;
@@ -550,6 +674,7 @@ export async function syncOfflineAsrBanner(
   if (!isBuiltinOfflineAsrProvider(runtime.activeProvider)) {
     hideBanner(banner);
     disconnectProgressPort();
+    clearStaleOfflineModelRequiredReason(deps);
     return false;
   }
 
@@ -575,6 +700,7 @@ export async function syncOfflineAsrBanner(
       if (res.status.phase === "ready") {
         hideBanner(banner);
         disconnectProgressPort();
+        clearStaleOfflineModelRequiredReason(deps);
         return false;
       }
     } else if (reason === "asr-offline-model-required") {
@@ -620,6 +746,8 @@ export async function syncOfflineAsrBanner(
 }
 
 export function resetOfflineAsrBannerState(): void {
+  unsubscribeStatusChanged?.();
+  unsubscribeStatusChanged = null;
   disconnectProgressPort();
   hideBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
   bannerState = null;

@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
 import {
   ASR_PROVIDER_PRESETS,
   BAILIAN_ASR_PRESET_ID,
+  BUILTIN_OFFLINE_ASR_MODEL_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
@@ -1751,11 +1752,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       permissionUrls: draft.baseUrl ? [draft.baseUrl] : [],
       onRetryPermission: () => submitAiForm(skipVerify),
       run: async () => {
-        if (
-          !skipVerify &&
-          !(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-            isBuiltinOfflineAsrProvider(draft.preset))
-        ) {
+        if (!skipVerify) {
           const testRes = await testAiProviderConnection({
             ...(editingAiId ? { providerId: editingAiId } : {}),
             baseUrl: draft.baseUrl,
@@ -2007,7 +2004,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrModelInput) setFieldIssue(asrModelInput, asrModelError, null);
       if (asrSecretIdInput) setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
       if (asrApiKeyInput) setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
-      return { ok: true, preset, baseUrl: "", model: preset.model || "sensevoice-small-int8", apiKey: "" };
+      return { ok: true, preset, baseUrl: "", model: preset.model || BUILTIN_OFFLINE_ASR_MODEL_ID, apiKey: "" };
     }
     if (usesAiCredentialReference("asr", preset.id)) {
       if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);

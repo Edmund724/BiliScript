@@ -33,6 +33,7 @@ const stylesDir = path.join(extensionRoot, "entry/styles");
 const cssEntries = fs
   .readdirSync(stylesDir)
   .filter((name) => name.endsWith(".css"))
+  .filter((name) => !(targetPlatform === "firefox" && name === "offline-asr.css"))
   .sort()
   .map((name) => `entry/styles/${name}`);
 
