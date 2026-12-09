@@ -527,7 +527,21 @@ const handleGetAsrRuntimeConfig = createAsrRuntimeConfigHandler({
     const { keys } = await getProviderStoreSnapshot("asr");
     return String(keys[providerId] || "").trim();
   },
-  getAiStore: () => getProviderStoreSnapshot("ai")
+  getAiStore: () => getProviderStoreSnapshot("ai"),
+  ...(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? {}
+    : {
+        getOfflineAsrForceWasm: async () => {
+          try {
+            const data = await chrome.storage.local.get({
+              offlineAsrForceWasm: false
+            });
+            return Boolean(data.offlineAsrForceWasm);
+          } catch {
+            return false;
+          }
+        }
+      })
 });
 
 const resolveVideoCacheMaxBytes = async (): Promise<number> => {
@@ -615,10 +629,25 @@ function handleOfflineAsrModel(
   } else {
     withOkResponse(
       (async () => {
+        let forceWasm: boolean;
+        if (message.op === "set-force-wasm") {
+          forceWasm = Boolean(message.forceWasm);
+          await chrome.storage.local.set({ offlineAsrForceWasm: forceWasm });
+        } else {
+          try {
+            const stored = await chrome.storage.local.get({
+              offlineAsrForceWasm: false
+            });
+            forceWasm = Boolean(stored.offlineAsrForceWasm);
+          } catch {
+            forceWasm = false;
+          }
+        }
         await ensureOffscreenDocument();
         const raw: unknown = await chrome.runtime.sendMessage({
           type: OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
           op: message.op,
+          forceWasm,
           ...(message.modelId !== undefined ? { modelId: message.modelId } : {}),
           ...(message.sourceId !== undefined ? { sourceId: message.sourceId } : {}),
           ...(message.allowFallback !== undefined ? { allowFallback: message.allowFallback } : {})

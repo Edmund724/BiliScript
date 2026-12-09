@@ -3,6 +3,7 @@ import type { AsrFailureKind } from "./failure-kind.js";
 
 export interface AsrTranscribeArgs {
   wavBlob: Blob;
+  pcm16k?: Float32Array;
   startSec?: number;
   durationSec?: number;
   provider: AsrProvider & { apiKey: string; language?: string };
@@ -339,10 +340,15 @@ export type AsrProbeTask = {
   model?: string;
   apiKey?: string;
   language?: string;
+  forceWasm?: boolean;
 };
 
 export type AsrProbeOutcome =
-  | { ok: true }
+  | {
+      ok: true;
+      message?: string;
+      backend?: "webgpu" | "wasm";
+    }
   | {
       ok: false;
       error?: string;

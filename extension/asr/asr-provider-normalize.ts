@@ -12,19 +12,23 @@ import { ASR_CONCURRENCY } from "../shared/offscreen-constants.js";
 
 export const ASR_PROVIDER_KEYS_STORAGE = "asrProviderKeys";
 export const ASR_PROVIDERS_STORAGE = "asrProviders";
+export const BUILTIN_OFFLINE_ASR_PRESET_ID = "builtin-offline-sensevoice" as const;
 
 export type AsrProviderType =
   | "openai-transcriptions"
   | "deepseek-asr"
   | "dashscope-paraformer"
-  | "tencent-asr";
+  | "tencent-asr"
+  | "builtin-offline";
 
 export function isAsrProviderType(value: unknown): value is AsrProviderType {
   return (
     value === "openai-transcriptions" ||
     value === "deepseek-asr" ||
     value === "dashscope-paraformer" ||
-    value === "tencent-asr"
+    value === "tencent-asr" ||
+    (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      value === "builtin-offline")
   );
 }
 
@@ -86,6 +90,19 @@ export function isOpenRouterAsrProvider(
   return host === "openrouter.ai" || host.endsWith(".openrouter.ai");
 }
 
+export function isBuiltinOfflineAsrProvider(
+  provider: { type?: unknown; presetId?: unknown; id?: unknown } | null | undefined
+): boolean {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return false;
+  }
+  return (
+    provider?.type === "builtin-offline" ||
+    provider?.presetId === BUILTIN_OFFLINE_ASR_PRESET_ID ||
+    provider?.id === BUILTIN_OFFLINE_ASR_PRESET_ID
+  );
+}
+
 export interface AsrProvider {
   id: string;
   presetId: string;
@@ -107,6 +124,12 @@ function presetConcurrencyById(presetId: string): number | undefined {
 export function resolveAsrConcurrency(
   provider: Pick<AsrProvider, "type" | "presetId" | "baseUrl">
 ): number {
+  if (
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    isBuiltinOfflineAsrProvider(provider)
+  ) {
+    return 1;
+  }
   const byPresetId = presetConcurrencyById(String(provider.presetId || "").trim());
   if (byPresetId !== undefined) return byPresetId;
   if (isBailianAsrProvider(provider)) return presetConcurrencyById(BAILIAN_ASR_PRESET_ID) ?? ASR_CONCURRENCY;
@@ -120,53 +143,49 @@ export function resolveAsrConcurrency(
 
 export type NormalizedAsrProviderFields = Omit<AsrProvider, "id" | "apiKey" | "language">;
 
-function defaultAsrPresetIdForType(type: AsrProviderType): string {
-  switch (type) {
-    case "deepseek-asr":
-      return DEEPSEEK_ASR_PRESET_ID;
-    case "dashscope-paraformer":
-      return BAILIAN_ASR_PRESET_ID;
-    case "tencent-asr":
-      return TENCENT_ASR_PRESET_ID;
-    case "openai-transcriptions":
-      return "custom";
-    default: {
-      const _exhaustive: never = type;
-      return _exhaustive;
-    }
-  }
-}
+type CloudAsrProviderType = Exclude<AsrProviderType, "builtin-offline">;
 
-function defaultAsrNameForType(type: AsrProviderType): string {
-  switch (type) {
-    case "deepseek-asr":
-      return "DeepSeek";
-    case "dashscope-paraformer":
-      return "阿里云百炼";
-    case "tencent-asr":
-      return "腾讯云 ASR";
-    case "openai-transcriptions":
-      return "自定义";
-    default: {
-      const _exhaustive: never = type;
-      return _exhaustive;
-    }
-  }
-}
+const DEFAULT_ASR_PRESET_ID: Record<CloudAsrProviderType, string> = {
+  "deepseek-asr": DEEPSEEK_ASR_PRESET_ID,
+  "dashscope-paraformer": BAILIAN_ASR_PRESET_ID,
+  "tencent-asr": TENCENT_ASR_PRESET_ID,
+  "openai-transcriptions": "custom"
+};
+
+const DEFAULT_ASR_NAME: Record<CloudAsrProviderType, string> = {
+  "deepseek-asr": "DeepSeek",
+  "dashscope-paraformer": "阿里云百炼",
+  "tencent-asr": "腾讯云 ASR",
+  "openai-transcriptions": "自定义"
+};
 
 export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProviderFields | null {
   if (!item || typeof item !== "object") return null;
   const type = "type" in item ? String(item.type || "").trim() : "";
   if (!isAsrProviderType(type)) return null;
-  const isDeepSeek = type === "deepseek-asr";
-  const defaultPresetId = defaultAsrPresetIdForType(type);
-  const defaultName = defaultAsrNameForType(type);
   const rawPresetId = "presetId" in item ? item.presetId : undefined;
   const rawName = "name" in item ? item.name : undefined;
   const rawBaseUrl = "baseUrl" in item ? item.baseUrl : undefined;
   const rawModel = "model" in item ? item.model : undefined;
   const rawSupportsTimestamps = "supportsTimestamps" in item ? item.supportsTimestamps : undefined;
   const rawEnabled = "enabled" in item ? item.enabled : undefined;
+  if (type === "builtin-offline") {
+    if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+      return null;
+    }
+    return {
+      presetId: String(rawPresetId || BUILTIN_OFFLINE_ASR_PRESET_ID).trim() || BUILTIN_OFFLINE_ASR_PRESET_ID,
+      name: String(rawName || "浏览器内置离线").trim() || "浏览器内置离线",
+      type,
+      baseUrl: "",
+      model: String(rawModel || "sensevoice-small-int8").trim() || "sensevoice-small-int8",
+      supportsTimestamps: true,
+      enabled: rawEnabled !== false
+    };
+  }
+  const isDeepSeek = type === "deepseek-asr";
+  const defaultPresetId = DEFAULT_ASR_PRESET_ID[type];
+  const defaultName = DEFAULT_ASR_NAME[type];
   return {
     presetId: String(rawPresetId || defaultPresetId).trim() || defaultPresetId,
     name: String(rawName || defaultName).trim() || defaultName,

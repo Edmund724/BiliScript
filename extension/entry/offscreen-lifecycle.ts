@@ -36,6 +36,7 @@ export interface OffscreenLifetime {
   trackMediaPort(port: LifetimePort): void;
   trackAsrPort(port: LifetimePort): void;
   noteAsrTerminal(port: LifetimePort): void;
+  setIdleHold(active: boolean): void;
   withTask<T>(run: () => Promise<T>, options?: OffscreenTaskOptions): Promise<T>;
   notifyAllBilibiliTabsClosed(): void;
   dispose(): void;
@@ -70,12 +71,18 @@ export function createOffscreenLifetime({
   let activeTasks = 0;
   let usedAsr = false;
   let usedMedia = false;
+  let idleHold = false;
   let hasObservedActivity = false;
   let closeTimer: ReturnType<typeof setTimeout> | null = null;
   let tabCheckTimer: ReturnType<typeof setTimeout> | null = null;
 
   function isIdle(): boolean {
-    return activeAsrPorts.size === 0 && shouldCloseAfterAsrTask(activePorts.size, activeTasks);
+    return (
+      ((typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") ||
+        !idleHold) &&
+      activeAsrPorts.size === 0 &&
+      shouldCloseAfterAsrTask(activePorts.size, activeTasks)
+    );
   }
 
   function clearTimers(): void {
@@ -170,6 +177,22 @@ export function createOffscreenLifetime({
       usedAsr = true;
       activeAsrPorts.delete(port);
       scheduleIdleReclaim();
+    },
+    setIdleHold(active) {
+      if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+        return;
+      }
+      const next = Boolean(active);
+      if (idleHold === next) {
+        return;
+      }
+      idleHold = next;
+      if (next) {
+        hasObservedActivity = true;
+        clearTimers();
+      } else {
+        scheduleIdleReclaim();
+      }
     },
     async withTask<T>(run: () => Promise<T>, options?: OffscreenTaskOptions): Promise<T> {
       hasObservedActivity = true;

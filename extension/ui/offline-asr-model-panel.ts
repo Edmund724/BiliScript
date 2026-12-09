@@ -2,6 +2,7 @@ import { requestProviderOriginsViaBackground } from "../core/host-permissions.js
 import {
   OFFLINE_ASR_MODEL_PORT_NAME,
   isOfflineAsrModelPortEvent,
+  type OfflineAsrBackend,
   type OfflineAsrModelMessage,
   type OfflineAsrModelResponse,
   type OfflineModelStatusSnapshot
@@ -39,37 +40,27 @@ export interface OfflineAsrModelPanelController {
 const OFFLINE_ASR_STYLE_ID = "biliscript-offline-asr-model-styles" as const;
 const OFFLINE_ASR_STYLE_TEXT = `@scope (#biliscript-reading-view){.offline-asr-status,.offline-asr-meta{font-variant-numeric:tabular-nums}.offline-asr-meta{display:flex;justify-content:space-between;font-size:var(--biliscript-font-size-sm);color:var(--biliscript-reader-muted)}.offline-asr-bar,.offline-asr-fill{border-radius:var(--biliscript-radius-pill)}.offline-asr-bar{height:6px;background:var(--biliscript-reader-surface-3);overflow:hidden}.offline-asr-fill{width:0;height:100%;background:var(--biliscript-reader-accent);transition:width 160ms ease-out}.offline-asr-err{color:var(--biliscript-reader-danger)}.offline-asr-act{justify-content:flex-end;flex-wrap:wrap}.offline-asr-act [data-tone="danger"]{background:var(--biliscript-reader-danger-soft);color:var(--biliscript-reader-danger)}@media (prefers-reduced-motion:reduce){.offline-asr-fill{transition:none}}}`;
 
-function ensureOfflineAsrPanelStyle(doc: Document): void {
-  if (doc.getElementById(OFFLINE_ASR_STYLE_ID)) return;
-  const styleEl = doc.createElement("style");
-  styleEl.id = OFFLINE_ASR_STYLE_ID;
-  styleEl.textContent = OFFLINE_ASR_STYLE_TEXT;
-  (doc.head ?? doc.documentElement).appendChild(styleEl);
+function formatMb(bytes: number): string {
+  return `${(Math.max(0, bytes) / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatMegabytes(bytes: number): string {
-  const mb = Math.max(0, bytes) / (1024 * 1024);
-  return mb >= 100 ? `${mb.toFixed(1)} MB` : `${mb.toFixed(1)} MB`;
+function formatSpeed(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) return "";
+  return bps >= 1024 * 1024 ? `${(bps / (1024 * 1024)).toFixed(1)} MB/s` : `${Math.round(bps / 1024)} KB/s`;
 }
 
-function formatSpeed(bytesPerSec: number): string {
-  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return "";
-  const mbPerSec = bytesPerSec / (1024 * 1024);
-  if (mbPerSec >= 1) {
-    return `${mbPerSec.toFixed(1)} MB/s`;
-  }
-  const kbPerSec = bytesPerSec / 1024;
-  return `${Math.round(kbPerSec)} KB/s`;
+function formatBackend(backend: OfflineAsrBackend | null | undefined): string {
+  return backend === "webgpu" ? "WebGPU" : backend === "wasm" ? "WASM (CPU)" : "待运行检测";
 }
 
 function defaultConnectProgressPort(): chrome.runtime.Port | null {
   try {
-    if (typeof chrome !== "undefined" && typeof chrome.runtime?.connect === "function") {
-      return chrome.runtime.connect({ name: OFFLINE_ASR_MODEL_PORT_NAME });
-    }
+    return typeof chrome !== "undefined" && typeof chrome.runtime?.connect === "function"
+      ? chrome.runtime.connect({ name: OFFLINE_ASR_MODEL_PORT_NAME })
+      : null;
   } catch {
+    return null;
   }
-  return null;
 }
 
 function defaultSnapshot(spec: OfflineModelSpec): OfflineModelStatusSnapshot {
@@ -82,7 +73,9 @@ function defaultSnapshot(spec: OfflineModelSpec): OfflineModelStatusSnapshot {
     downloadedBytes: 0,
     currentFile: "",
     progress: 0,
-    speedBytesPerSec: 0
+    speedBytesPerSec: 0,
+    activeBackend: null,
+    forceWasm: false
   };
 }
 
@@ -96,96 +89,91 @@ export function mountOfflineAsrModelPanel(
     throw new Error("未找到内置离线语音模型配置");
   }
   const spec: OfflineModelSpec = maybeSpec;
-
   const requestOrigins = options.requestOrigins ?? requestProviderOriginsViaBackground;
   const sendModelOp =
     options.sendModelOp ?? ((message: OfflineAsrModelMessage) => sendRuntimeMessage(message));
   const connectProgressPort = options.connectProgressPort ?? defaultConnectProgressPort;
 
   const doc = options.container.ownerDocument;
-  ensureOfflineAsrPanelStyle(doc);
-  const section = doc.createElement("section");
-  section.className = "biliscript-set-group";
+  const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] => {
+    const node = doc.createElement(tag);
+    if (cls) node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  };
+
+  if (!doc.getElementById(OFFLINE_ASR_STYLE_ID)) {
+    const styleEl = mk("style", "", OFFLINE_ASR_STYLE_TEXT);
+    styleEl.id = OFFLINE_ASR_STYLE_ID;
+    (doc.head ?? doc.documentElement).appendChild(styleEl);
+  }
+
+  const section = mk("section", "biliscript-set-group");
   section.dataset.settingsSection = "offline-asr-model";
   section.style.contain = "layout style";
+  const card = mk("div", "biliscript-set-card");
+  section.append(mk("div", "biliscript-set-h", "离线语音模型"), card);
 
-  const heading = doc.createElement("div");
-  heading.className = "biliscript-set-h";
-  heading.textContent = "离线语音模型";
-  section.appendChild(heading);
+  const statusBadge = mk("span", "biliscript-entry-summary-text offline-asr-status");
+  const statusRow = mk("div", "biliscript-set-row");
+  statusRow.append(mk("span", "biliscript-set-label", spec.name), statusBadge);
 
-  const card = doc.createElement("div");
-  card.className = "biliscript-set-card";
-  section.appendChild(card);
+  const backendValue = mk("span", "biliscript-entry-summary-text offline-asr-backend");
+  const backendRow = mk("div", "biliscript-set-row");
+  backendRow.append(mk("span", "biliscript-set-label", "运行后端"), backendValue);
 
-  const statusRow = doc.createElement("div");
-  statusRow.className = "biliscript-set-row";
-  const modelLabel = doc.createElement("span");
-  modelLabel.className = "biliscript-set-label";
-  modelLabel.textContent = spec.name;
-  const statusBadge = doc.createElement("span");
-  statusBadge.className = "biliscript-entry-summary-text offline-asr-status";
-  statusRow.append(modelLabel, statusBadge);
-  card.appendChild(statusRow);
+  const forceWasmInput = mk("input", "biliscript-toggle-input offline-asr-force-wasm");
+  forceWasmInput.type = "checkbox";
+  forceWasmInput.setAttribute("aria-label", "强制使用 WASM（CPU）");
+  const forceWasmTrack = mk("span", "biliscript-toggle-track");
+  forceWasmTrack.setAttribute("aria-hidden", "true");
+  forceWasmTrack.appendChild(mk("span", "biliscript-toggle-thumb"));
+  const forceWasmSwitch = mk("label", "biliscript-toggle-switch");
+  forceWasmSwitch.append(forceWasmInput, forceWasmTrack);
+  const forceWasmRow = mk("div", "biliscript-set-check biliscript-toggle-row");
+  forceWasmRow.append(mk("span", "biliscript-toggle-text", "强制使用 WASM（CPU）"), forceWasmSwitch);
 
-  const sourceRow = doc.createElement("div");
-  sourceRow.className = "biliscript-set-row";
-  const sourceLabel = doc.createElement("span");
-  sourceLabel.className = "biliscript-set-label";
-  sourceLabel.textContent = "下载源";
-  const sourceSelect = doc.createElement("select");
-  sourceSelect.className = "biliscript-set-select";
+  const sourceSelect = mk("select", "biliscript-set-select");
   sourceSelect.setAttribute("aria-label", "离线模型下载源");
   for (const sourceId of spec.fallbackOrder) {
-    const opt = doc.createElement("option");
+    const opt = mk("option", "", spec.sources[sourceId].label);
     opt.value = sourceId;
-    opt.textContent = spec.sources[sourceId].label;
     sourceSelect.appendChild(opt);
   }
   sourceSelect.value = spec.defaultSource;
-  sourceRow.append(sourceLabel, sourceSelect);
-  card.appendChild(sourceRow);
+  const sourceRow = mk("div", "biliscript-set-row");
+  sourceRow.append(mk("span", "biliscript-set-label", "下载源"), sourceSelect);
 
-  const progressRow = doc.createElement("div");
-  progressRow.className = "biliscript-set-row biliscript-set-row-stack";
-  progressRow.hidden = true;
-  const progressMeta = doc.createElement("div");
-  progressMeta.className = "offline-asr-meta";
-  const progressLabel = doc.createElement("span");
-  const progressPercent = doc.createElement("span");
+  const progressLabel = mk("span");
+  const progressPercent = mk("span");
+  const progressMeta = mk("div", "offline-asr-meta");
   progressMeta.append(progressLabel, progressPercent);
-  const progressTrack = doc.createElement("div");
-  progressTrack.className = "offline-asr-bar";
+  const progressFill = mk("div", "offline-asr-fill");
+  const progressTrack = mk("div", "offline-asr-bar");
   progressTrack.setAttribute("role", "progressbar");
   progressTrack.setAttribute("aria-valuemin", "0");
   progressTrack.setAttribute("aria-valuemax", "100");
   progressTrack.setAttribute("aria-valuenow", "0");
-  const progressFill = doc.createElement("div");
-  progressFill.className = "offline-asr-fill";
   progressTrack.appendChild(progressFill);
+  const progressRow = mk("div", "biliscript-set-row biliscript-set-row-stack");
+  progressRow.hidden = true;
   progressRow.append(progressMeta, progressTrack);
-  card.appendChild(progressRow);
 
-  const errorRow = doc.createElement("div");
-  errorRow.className = "biliscript-set-row biliscript-set-row-stack";
-  errorRow.hidden = true;
-  const errorText = doc.createElement("span");
-  errorText.className = "biliscript-set-row-sub offline-asr-err";
+  const errorText = mk("span", "biliscript-set-row-sub offline-asr-err");
   errorText.setAttribute("role", "alert");
+  const errorRow = mk("div", "biliscript-set-row biliscript-set-row-stack");
+  errorRow.hidden = true;
   errorRow.appendChild(errorText);
-  card.appendChild(errorRow);
 
-  const actionRow = doc.createElement("div");
-  actionRow.className = "biliscript-set-row offline-asr-act";
-  const primaryBtn = doc.createElement("button");
+  const primaryBtn = mk("button", "add-property-btn");
   primaryBtn.type = "button";
-  primaryBtn.className = "add-property-btn";
-  const secondaryBtn = doc.createElement("button");
+  const secondaryBtn = mk("button", "add-property-btn");
   secondaryBtn.type = "button";
-  secondaryBtn.className = "add-property-btn";
   secondaryBtn.hidden = true;
+  const actionRow = mk("div", "biliscript-set-row offline-asr-act");
   actionRow.append(primaryBtn, secondaryBtn);
-  card.appendChild(actionRow);
+
+  card.append(statusRow, backendRow, forceWasmRow, sourceRow, progressRow, errorRow, actionRow);
 
   if (options.insertBefore && options.insertBefore.parentNode === options.container) {
     options.container.insertBefore(section, options.insertBefore);
@@ -202,12 +190,13 @@ export function mountOfflineAsrModelPanel(
   let refreshSeq = 0;
 
   function disconnectPort(): void {
-    if (!progressPort) return;
     const port = progressPort;
     progressPort = null;
-    try {
-      port.disconnect();
-    } catch {
+    if (port) {
+      try {
+        port.disconnect();
+      } catch {
+      }
     }
   }
 
@@ -217,8 +206,7 @@ export function mountOfflineAsrModelPanel(
     if (!port) return;
     progressPort = port;
     port.onMessage.addListener((rawMessage: unknown) => {
-      if (disposed || progressPort !== port) return;
-      if (!isOfflineAsrModelPortEvent(rawMessage)) return;
+      if (disposed || progressPort !== port || !isOfflineAsrModelPortEvent(rawMessage)) return;
       if (rawMessage.status.modelId !== spec.id) return;
       localError = "";
       snapshot = rawMessage.status;
@@ -228,9 +216,7 @@ export function mountOfflineAsrModelPanel(
         options.onStatus?.("离线语音模型已下载就绪");
         disconnectPort();
       } else if (snapshot.phase === "error") {
-        if (snapshot.error) {
-          options.onStatus?.(snapshot.error, true);
-        }
+        if (snapshot.error) options.onStatus?.(snapshot.error, true);
         disconnectPort();
       } else if (snapshot.phase === "not-installed") {
         disconnectPort();
@@ -238,9 +224,7 @@ export function mountOfflineAsrModelPanel(
     });
     port.onDisconnect.addListener(() => {
       consumeRuntimeLastError();
-      if (progressPort === port) {
-        progressPort = null;
-      }
+      if (progressPort === port) progressPort = null;
     });
   }
 
@@ -249,6 +233,10 @@ export function mountOfflineAsrModelPanel(
     const phase = snapshot.phase;
     const effectiveError = localError || (phase === "error" ? snapshot.error ?? "下载失败" : "");
     statusBadge.dataset.phase = phase;
+    backendValue.textContent = formatBackend(snapshot.activeBackend);
+    backendValue.dataset.backend = snapshot.activeBackend ?? "pending";
+    forceWasmInput.checked = Boolean(snapshot.forceWasm);
+    forceWasmInput.disabled = busy;
     sourceSelect.value = selectedSource;
 
     const percent = Math.round(Math.max(0, Math.min(1, snapshot.progress)) * 100);
@@ -258,34 +246,31 @@ export function mountOfflineAsrModelPanel(
 
     errorText.textContent = effectiveError;
     errorRow.hidden = !effectiveError;
-
     secondaryBtn.hidden = true;
     secondaryBtn.disabled = busy;
     primaryBtn.disabled = busy;
     delete primaryBtn.dataset.tone;
 
     switch (phase) {
-      case "not-installed": {
-        const approxMb = Math.round(spec.totalBytes / (1024 * 1024));
-        statusBadge.textContent = `未下载（约 ${approxMb} MB）`;
+      case "not-installed":
+        statusBadge.textContent = `未下载（约 ${Math.round(spec.totalBytes / (1024 * 1024))} MB）`;
         sourceRow.hidden = false;
         sourceSelect.disabled = busy;
         progressRow.hidden = true;
         primaryBtn.textContent = busy ? "请求权限…" : "下载模型";
         break;
-      }
       case "downloading": {
         statusBadge.textContent = "下载中";
         sourceRow.hidden = false;
         sourceSelect.disabled = true;
         progressRow.hidden = false;
         const speedText = formatSpeed(snapshot.speedBytesPerSec);
-        const bytesText = `${formatMegabytes(snapshot.downloadedBytes)} / ${formatMegabytes(snapshot.totalBytes)}`;
+        const bytesText = `${formatMb(snapshot.downloadedBytes)} / ${formatMb(snapshot.totalBytes)}`;
         progressLabel.textContent = speedText ? `${bytesText} · ${speedText}` : bytesText;
         primaryBtn.textContent = busy ? "取消中…" : "取消下载";
         break;
       }
-      case "verifying": {
+      case "verifying":
         statusBadge.textContent = "校验中";
         sourceRow.hidden = false;
         sourceSelect.disabled = true;
@@ -294,26 +279,24 @@ export function mountOfflineAsrModelPanel(
         primaryBtn.textContent = "校验中…";
         primaryBtn.disabled = true;
         break;
-      }
-      case "ready": {
-        statusBadge.textContent = `已就绪 · ${formatMegabytes(snapshot.installedBytes || spec.totalBytes)}`;
+      case "ready":
+        statusBadge.textContent = `已就绪 · ${formatMb(snapshot.installedBytes || spec.totalBytes)}`;
         sourceRow.hidden = true;
         sourceSelect.disabled = false;
         progressRow.hidden = true;
         primaryBtn.textContent = busy ? "删除中…" : "删除本地模型";
         primaryBtn.dataset.tone = "danger";
         break;
-      }
       case "error": {
         statusBadge.textContent = "下载失败";
         sourceRow.hidden = false;
         sourceSelect.disabled = busy;
         progressRow.hidden = true;
         primaryBtn.textContent = busy ? "重试中…" : "重试下载";
-        const alternateSource = getAlternateOfflineModelSource(spec, selectedSource);
-        if (alternateSource) {
+        const alt = getAlternateOfflineModelSource(spec, selectedSource);
+        if (alt) {
           secondaryBtn.hidden = false;
-          secondaryBtn.textContent = `切换至 ${spec.sources[alternateSource].label}`;
+          secondaryBtn.textContent = `切换至 ${spec.sources[alt].label}`;
         }
         break;
       }
@@ -324,22 +307,41 @@ export function mountOfflineAsrModelPanel(
     }
   }
 
-  async function startDownloadFromSource(sourceId: OfflineModelSourceId): Promise<void> {
+  async function runOp(
+    action: () => Promise<void>,
+    fallbackError: string
+  ): Promise<void> {
     if (disposed || busy) return;
-    selectedSource = sourceId;
-    localError = "";
     busy = true;
+    localError = "";
     render();
     try {
-      const origins = [...getOfflineModelSourcePermissionOrigins(spec, sourceId)];
-      const permissionResult = await requestOrigins(origins);
+      await action();
+    } catch (error) {
+      if (!disposed) {
+        localError = readErrorMessage(error, fallbackError);
+        options.onStatus?.(localError, true);
+      }
+    } finally {
+      if (!disposed) {
+        busy = false;
+        render();
+      }
+    }
+  }
+
+  function startDownloadFromSource(sourceId: OfflineModelSourceId): Promise<void> {
+    selectedSource = sourceId;
+    return runOp(async () => {
+      const perm = await requestOrigins([...getOfflineModelSourcePermissionOrigins(spec, sourceId)]);
       if (disposed) return;
-      if (!permissionResult.ok) {
-        localError = permissionResult.error || "未授予模型下载域名权限，已中止下载";
+      if (!perm.ok) {
+        localError = perm.error || "未授予模型下载域名权限，已中止下载";
+        render();
         options.onStatus?.(localError, true);
         return;
       }
-      const response = await sendModelOp({
+      const res = await sendModelOp({
         type: "offline-asr-model",
         op: "download",
         modelId: spec.id,
@@ -347,110 +349,53 @@ export function mountOfflineAsrModelPanel(
         allowFallback: true
       });
       if (disposed) return;
-      if (!response?.ok) {
-        localError = response?.error || "启动离线模型下载失败";
+      if (!res?.ok) {
+        localError = res?.error || "启动离线模型下载失败";
         options.onStatus?.(localError, true);
         return;
       }
-      snapshot = response.status;
+      snapshot = res.status;
       selectedSource = snapshot.sourceId;
       if (snapshot.phase === "downloading" || snapshot.phase === "verifying") {
         ensureProgressPort();
       }
-    } catch (error) {
-      if (!disposed) {
-        localError = readErrorMessage(error, "启动离线模型下载失败");
-        options.onStatus?.(localError, true);
-      }
-    } finally {
-      if (!disposed) {
-        busy = false;
-        render();
-      }
-    }
+    }, "启动离线模型下载失败");
   }
 
-  async function cancelDownload(): Promise<void> {
-    if (disposed || busy) return;
-    busy = true;
-    render();
-    try {
-      const response = await sendModelOp({
+  function sendSimpleOp(
+    op: "cancel" | "delete" | "set-force-wasm",
+    okText: string,
+    errText: string,
+    extra: Partial<OfflineAsrModelMessage> = {}
+  ): Promise<void> {
+    return runOp(async () => {
+      const res = await sendModelOp({
         type: "offline-asr-model",
-        op: "cancel",
-        modelId: spec.id
+        op,
+        modelId: spec.id,
+        ...extra
       });
       if (disposed) return;
-      if (response?.ok) {
-        localError = "";
-        snapshot = response.status;
-        disconnectPort();
-        options.onStatus?.("已取消离线模型下载");
+      if (res?.ok) {
+        snapshot = res.status;
+        if (op !== "set-force-wasm") disconnectPort();
+        options.onStatus?.(okText);
       } else {
-        localError = response?.error || "取消下载失败";
+        localError = res?.error || errText;
         options.onStatus?.(localError, true);
       }
-    } catch (error) {
-      if (!disposed) {
-        localError = readErrorMessage(error, "取消下载失败");
-        options.onStatus?.(localError, true);
-      }
-    } finally {
-      if (!disposed) {
-        busy = false;
-        render();
-      }
-    }
-  }
-
-  async function deleteLocalModel(): Promise<void> {
-    if (disposed || busy) return;
-    busy = true;
-    render();
-    try {
-      const response = await sendModelOp({
-        type: "offline-asr-model",
-        op: "delete",
-        modelId: spec.id
-      });
-      if (disposed) return;
-      if (response?.ok) {
-        localError = "";
-        snapshot = response.status;
-        disconnectPort();
-        options.onStatus?.("已删除本地离线语音模型");
-      } else {
-        localError = response?.error || "删除本地模型失败";
-        options.onStatus?.(localError, true);
-      }
-    } catch (error) {
-      if (!disposed) {
-        localError = readErrorMessage(error, "删除本地模型失败");
-        options.onStatus?.(localError, true);
-      }
-    } finally {
-      if (!disposed) {
-        busy = false;
-        render();
-      }
-    }
+    }, errText);
   }
 
   async function refresh(): Promise<void> {
     if (disposed) return;
     const seq = ++refreshSeq;
     try {
-      const response = await sendModelOp({
-        type: "offline-asr-model",
-        op: "status",
-        modelId: spec.id
-      });
+      const res = await sendModelOp({ type: "offline-asr-model", op: "status", modelId: spec.id });
       if (disposed || seq !== refreshSeq) return;
-      if (response?.ok) {
-        snapshot = response.status;
-        if (snapshot.phase !== "not-installed") {
-          selectedSource = snapshot.sourceId;
-        }
+      if (res?.ok) {
+        snapshot = res.status;
+        if (snapshot.phase !== "not-installed") selectedSource = snapshot.sourceId;
         if (snapshot.phase === "downloading" || snapshot.phase === "verifying") {
           ensureProgressPort();
         } else {
@@ -459,9 +404,7 @@ export function mountOfflineAsrModelPanel(
       }
     } catch {
     }
-    if (!disposed && seq === refreshSeq) {
-      render();
-    }
+    if (!disposed && seq === refreshSeq) render();
   }
 
   sourceSelect.addEventListener("change", () => {
@@ -472,21 +415,29 @@ export function mountOfflineAsrModelPanel(
     }
   });
 
+  forceWasmInput.addEventListener("change", () => {
+    const next = forceWasmInput.checked;
+    void sendSimpleOp(
+      "set-force-wasm",
+      next ? "已切换为强制 WASM（CPU）后端" : "已恢复自动优先 WebGPU 后端",
+      "更新推理后端设置失败",
+      { forceWasm: next }
+    );
+  });
+
   primaryBtn.addEventListener("click", () => {
     if (snapshot.phase === "downloading") {
-      void cancelDownload();
+      void sendSimpleOp("cancel", "已取消离线模型下载", "取消下载失败");
     } else if (snapshot.phase === "ready") {
-      void deleteLocalModel();
+      void sendSimpleOp("delete", "已删除本地离线语音模型", "删除本地模型失败");
     } else if (snapshot.phase === "not-installed" || snapshot.phase === "error") {
       void startDownloadFromSource(selectedSource);
     }
   });
 
   secondaryBtn.addEventListener("click", () => {
-    const alternate = getAlternateOfflineModelSource(spec, selectedSource);
-    if (alternate) {
-      void startDownloadFromSource(alternate);
-    }
+    const alt = getAlternateOfflineModelSource(spec, selectedSource);
+    if (alt) void startDownloadFromSource(alt);
   });
 
   render();

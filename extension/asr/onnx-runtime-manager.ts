@@ -7,6 +7,7 @@ export type OnnxBackendPreference = "auto" | "wasm";
 
 export const DEFAULT_ONNX_IDLE_TIMEOUT_MS = 180_000;
 export const ORT_WASM_DIR_PATH = "entry/ort/" as const;
+export const ORT_WEBGPU_BUNDLE_PATH = "entry/ort/ort.webgpu.bundle.min.mjs" as const;
 
 export type OnnxTensorType = Tensor.Type;
 export type OnnxTensorData = Tensor.DataType;
@@ -69,6 +70,8 @@ export interface OnnxRuntimeManagerDeps {
   readonly defaultIdleTimeoutMs?: number;
   readonly setTimer?: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>;
   readonly clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
+  readonly onActiveSessionsChanged?: (hasActiveSessions: boolean) => void;
+  readonly onSessionDisposed?: (modelId: string, backend: OnnxBackend) => void;
 }
 
 export interface OnnxRuntimeManager {
@@ -80,6 +83,7 @@ export interface OnnxRuntimeManager {
   ): Promise<Tensor>;
   getSessionBackend(modelId: string): OnnxBackend | null;
   hasActiveSession(modelId: string): boolean;
+  hasAnyActiveSession(): boolean;
   releaseSession(modelId: string): Promise<void>;
   releaseAll(): Promise<void>;
 }
@@ -96,30 +100,47 @@ interface ManagedSessionEntry {
   disposePromise: Promise<void> | null;
 }
 
+function defaultGetOrtUrl(relPath: string): string {
+  return typeof chrome !== "undefined" && typeof chrome.runtime?.getURL === "function"
+    ? chrome.runtime.getURL(relPath)
+    : relPath;
+}
+
 function defaultGetWasmPaths(): string {
-  if (typeof chrome !== "undefined" && typeof chrome.runtime?.getURL === "function") {
-    return chrome.runtime.getURL(ORT_WASM_DIR_PATH);
-  }
-  return ORT_WASM_DIR_PATH;
+  return defaultGetOrtUrl(ORT_WASM_DIR_PATH);
 }
 
 function defaultHasWebGpu(): boolean {
-  if (typeof navigator === "undefined") {
-    return false;
-  }
-  return "gpu" in navigator && Boolean(navigator.gpu);
+  return typeof navigator !== "undefined" && "gpu" in navigator && Boolean(navigator.gpu);
 }
 
 function defaultIsCrossOriginIsolated(): boolean {
   return typeof globalThis !== "undefined" && globalThis.crossOriginIsolated === true;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object";
+}
+
+function isOnnxRuntimeModuleLike(value: unknown): value is OnnxRuntimeModuleLike {
+  return (
+    isRecord(value) &&
+    isRecord(value.env) &&
+    isRecord(value.env.wasm) &&
+    isRecord(value.InferenceSession) &&
+    typeof value.InferenceSession.create === "function" &&
+    typeof value.Tensor === "function"
+  );
+}
+
 async function defaultOrtLoader(): Promise<OnnxRuntimeModuleLike> {
   if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
     throw new Error("当前浏览器不支持内置离线语音运行时");
   }
-  const ort = await import("onnxruntime-web/webgpu");
-  return ort;
+  const loaded: unknown = await import(defaultGetOrtUrl(ORT_WEBGPU_BUNDLE_PATH));
+  if (isOnnxRuntimeModuleLike(loaded)) return loaded;
+  if (isRecord(loaded) && isOnnxRuntimeModuleLike(loaded.default)) return loaded.default;
+  throw new Error("ONNX Runtime 模块格式异常");
 }
 
 function normalizeIdleTimeoutMs(value: number | undefined, fallback: number): number {
@@ -147,10 +168,34 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
   );
   const setTimer = deps.setTimer ?? ((cb, ms) => setTimeout(cb, ms));
   const clearTimer = deps.clearTimer ?? ((timer) => clearTimeout(timer));
+  const onActiveSessionsChanged = deps.onActiveSessionsChanged;
+  const onSessionDisposed = deps.onSessionDisposed;
 
   let ortPromise: Promise<OnnxRuntimeModuleLike> | null = null;
   const sessions = new Map<string, ManagedSessionEntry>();
   const pendingCreates = new Map<string, Promise<ManagedSessionEntry>>();
+  let lastReportedHasActive = false;
+
+  function computeHasAnyActiveSession(): boolean {
+    for (const entry of sessions.values()) {
+      if (!entry.disposed && !entry.pendingDispose) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function syncActiveSessionsState(): void {
+    const hasActive = computeHasAnyActiveSession();
+    if (hasActive === lastReportedHasActive) {
+      return;
+    }
+    lastReportedHasActive = hasActive;
+    try {
+      onActiveSessionsChanged?.(hasActive);
+    } catch {
+    }
+  }
 
   async function loadConfiguredOrt(): Promise<OnnxRuntimeModuleLike> {
     if (!ortPromise) {
@@ -186,6 +231,11 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
     entry.pendingDispose = false;
     if (sessions.get(entry.modelId) === entry) {
       sessions.delete(entry.modelId);
+    }
+    syncActiveSessionsState();
+    try {
+      onSessionDisposed?.(entry.modelId, entry.backend);
+    } catch {
     }
     entry.disposePromise = Promise.resolve(entry.session.release()).catch((error) => {
       logWarn("[BILISCRIPT] ONNX session release failed", {
@@ -223,6 +273,7 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
       if (sessions.get(entry.modelId) === entry) {
         sessions.delete(entry.modelId);
       }
+      syncActiveSessionsState();
       return;
     }
     await disposeEntryNow(entry);
@@ -353,6 +404,7 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
       };
       sessions.set(config.modelId, entry);
       scheduleIdleTimer(entry);
+      syncActiveSessionsState();
       return entry;
     })();
 
@@ -392,6 +444,10 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
     hasActiveSession(modelId: string): boolean {
       const entry = sessions.get(modelId);
       return Boolean(entry && !entry.disposed && !entry.pendingDispose);
+    },
+
+    hasAnyActiveSession(): boolean {
+      return computeHasAnyActiveSession();
     },
 
     async releaseSession(modelId: string): Promise<void> {

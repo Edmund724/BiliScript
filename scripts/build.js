@@ -52,6 +52,7 @@ const copyDirs = ["icons", "assets", "entry/chunks", "_locales"];
 const BACKGROUND_JS_MAX_KB = 360;
 const ORT_DIST_DIR = path.join(root, "node_modules", "onnxruntime-web", "dist");
 const ORT_WASM_ASSETS = [
+  "ort.webgpu.bundle.min.mjs",
   "ort-wasm-simd-threaded.asyncify.wasm",
   "ort-wasm-simd-threaded.asyncify.mjs",
 ];
@@ -482,6 +483,11 @@ const BACKGROUND_FORBIDDEN_STATIC_SOURCES = [
   /(^|\/)asr\/pipeline\.ts$/,
   /(^|\/)onnxruntime-web(\/|$)/,
   /(^|\/)asr\/onnx-runtime-manager\.ts$/,
+  /(^|\/)asr\/offline-asr-engine\.ts$/,
+  /(^|\/)asr\/sensevoice-frontend\.ts$/,
+  /(^|\/)asr\/sensevoice-decoder\.ts$/,
+  /(^|\/)asr\/sensevoice-engine\.ts$/,
+  /(^|\/)asr\/offscreen-offline-asr-runtime\.ts$/,
   /(^|\/)asr\/offline-model-downloader\.ts$/,
   /(^|\/)asr\/offline-model-store\.ts$/,
   /(^|\/)asr\/sha256-stream\.ts$/,

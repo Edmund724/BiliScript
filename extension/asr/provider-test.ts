@@ -1,6 +1,7 @@
 import { getAiCredentialStatusText, queryAiCredentialKey } from "../core/ai-credential-reference.js";
 import { normalizeAsrLanguage } from "../core/presets.js";
 import { withTimeout } from "../shared/error-helpers.js";
+import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { normalizeAsrProviderFields } from "./asr-provider-normalize.js";
 import { asrProviderStore } from "./asr-provider-store.js";
 import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
@@ -12,6 +13,41 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
   const normalized = normalizeAsrProviderFields(provider);
   if (!normalized) {
     return { ok: false, error: "平台配置不完整或 type 非法" };
+  }
+  if (
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    normalized.type === "builtin-offline"
+  ) {
+    if (!supportsBuiltinOfflineAsr()) {
+      return { ok: false, error: "当前浏览器不支持内置离线语音模型" };
+    }
+    let language = "auto";
+    let forceWasm = false;
+    try {
+      const [syncSettings, localSettings] = await Promise.all([
+        withTimeout(
+          chrome.storage.sync.get({ asrLanguage: "auto" }),
+          5000,
+          new Error("storage timeout")
+        ).catch((): Record<string, unknown> => ({})),
+        withTimeout(
+          chrome.storage.local.get({ offlineAsrForceWasm: false }),
+          5000,
+          new Error("storage timeout")
+        ).catch((): Record<string, unknown> => ({}))
+      ]);
+      language = normalizeAsrLanguage(syncSettings?.asrLanguage);
+      forceWasm = Boolean(localSettings?.offlineAsrForceWasm);
+    } catch {
+    }
+    return probeAsrProviderViaOffscreen({
+      presetId: normalized.presetId,
+      type: normalized.type,
+      baseUrl: "",
+      model: normalized.model,
+      language,
+      forceWasm
+    });
   }
   if (!normalized.baseUrl) {
     return { ok: false, error: "请填写 baseUrl" };

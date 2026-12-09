@@ -21,6 +21,7 @@ export interface TranscribeChunk {
   durationSec: number;
   overlapLeadSec?: number;
   wavBlob: Blob;
+  pcm16k?: Float32Array;
 }
 
 export type TranscribeFn = (

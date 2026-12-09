@@ -197,15 +197,15 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
   }
   if (
     !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    offlineModelLoader &&
+    offlineAsrRuntimeLoader &&
     isOffscreenOfflineAsrModelMessage(rawMessage)
   ) {
     const message = rawMessage;
-    const loader = offlineModelLoader;
+    const loader = offlineAsrRuntimeLoader;
     void lifetime.withTask(async () => {
       try {
         const runtime = await loader.load();
-        sendResponse(await runtime.handleMessage(message));
+        sendResponse(await runtime.modelRuntime.handleMessage(message));
       } catch (error) {
         sendResponse({ ok: false, error: getErrorMessage(error) });
       }
@@ -247,7 +247,15 @@ const lifetime = createOffscreenLifetime({
 
 const asrHandlerLoader = createLazyLoader(async () => {
   const { createAsrDecodeHandler, createAsrProbeHandler } = await import("./offscreen-asr.js");
-  const deps = { onTaskTerminal: lifetime.noteAsrTerminal };
+  const offlineLoader =
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    offlineAsrRuntimeLoader
+      ? offlineAsrRuntimeLoader
+      : null;
+  const deps = {
+    onTaskTerminal: lifetime.noteAsrTerminal,
+    ...(offlineLoader ? { loadOfflineRuntime: () => offlineLoader.load() } : {})
+  };
   return {
     decode: createAsrDecodeHandler(deps),
     probe: createAsrProbeHandler(deps)
@@ -270,13 +278,16 @@ const geminiLiveLoader =
         return OffscreenGeminiLiveClient;
       });
 
-const offlineModelLoader =
+const offlineAsrRuntimeLoader =
   typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
     ? null
     : createLazyLoader(async () => {
-        const { createOffscreenOfflineModelRuntime } = await import("../asr/offscreen-offline-model.js");
-        return createOffscreenOfflineModelRuntime({
-          withTask: (run, options) => lifetime.withTask(run, options)
+        const { createOffscreenOfflineAsrRuntime } = await import(
+          "../asr/offscreen-offline-asr-runtime.js"
+        );
+        return createOffscreenOfflineAsrRuntime({
+          withTask: (run, options) => lifetime.withTask(run, options),
+          onIdleHoldChanged: (active) => lifetime.setIdleHold(active)
         });
       });
 
@@ -372,13 +383,13 @@ chrome.runtime.onConnect.addListener((port) => {
     !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
     port &&
     port.name === OFFLINE_ASR_MODEL_PORT_NAME &&
-    offlineModelLoader
+    offlineAsrRuntimeLoader
   ) {
-    const loader = offlineModelLoader;
+    const loader = offlineAsrRuntimeLoader;
     void loader
       .load()
       .then((runtime) => {
-        runtime.attachProgressPort(port);
+        runtime.modelRuntime.attachProgressPort(port);
       })
       .catch(() => {});
     return;

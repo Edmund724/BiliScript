@@ -24,6 +24,7 @@ export interface ChunkSpec {
 
 export interface WavChunk extends ChunkSpec {
   wavBlob: Blob;
+  pcm16k?: Float32Array;
 }
 
 export const SOFT_CUT_LOOKBACK_SEC = 8;
@@ -220,6 +221,12 @@ export function buildChunkPlan(providerType: string): AudioChunkPlan {
   if (providerType === "deepseek-asr") {
     return { firstChunkSeconds: 25, chunkSeconds: 25 };
   }
+  if (
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    providerType === "builtin-offline"
+  ) {
+    return { firstChunkSeconds: 30, chunkSeconds: 45 };
+  }
   return { firstChunkSeconds: 0, chunkSeconds: 0 };
 }
 
@@ -268,14 +275,18 @@ class PcmSoftCutCursor {
   private readonly firstTargetSamples: number;
   private readonly regularTargetSamples: number;
   private readonly splitEnabled: boolean;
+  private readonly skipWavEncode: boolean;
   private cursorSamples = 0;
   private pendingOverlapSamples = 0;
   private emittedCount = 0;
 
-  constructor(plan: AudioChunkPlanInput, sampleRate: number) {
+  constructor(plan: AudioChunkPlanInput, sampleRate: number, skipWavEncode = false) {
     const resolved = resolveChunkPlan(plan);
     this.sampleRate = sampleRate;
     this.splitEnabled = resolved.chunkSeconds > 0;
+    this.skipWavEncode =
+      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      skipWavEncode;
     this.regularTargetSamples = this.splitEnabled ? Math.round(resolved.chunkSeconds * sampleRate) : 0;
     this.firstTargetSamples = this.splitEnabled ? Math.round(resolved.firstChunkSeconds * sampleRate) : 0;
   }
@@ -329,6 +340,21 @@ class PcmSoftCutCursor {
   private buildChunk(pcm: Float32Array, durationSamples: number, overlapSamples: number): WavChunk {
     const index = this.emittedCount;
     this.emittedCount += 1;
+    if (
+      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      this.skipWavEncode
+    ) {
+      const pcm16k =
+        pcm.byteOffset === 0 && pcm.byteLength === pcm.buffer.byteLength ? pcm : pcm.slice();
+      return {
+        index,
+        startSec: this.cursorSamples / this.sampleRate,
+        durationSec: durationSamples / this.sampleRate,
+        overlapLeadSec: overlapSamples / this.sampleRate,
+        wavBlob: new Blob([], { type: "audio/wav" }),
+        pcm16k
+      };
+    }
     return {
       index,
       startSec: this.cursorSamples / this.sampleRate,
@@ -365,6 +391,7 @@ export interface StreamWavChunksOptions {
   chunkSeconds: number;
   firstChunkSeconds?: number;
   sampleRate?: number;
+  skipWavEncode?: boolean;
   decodeSegment: (segment: unknown) => Promise<Float32Array>;
   onChunk: (chunk: WavChunk) => boolean | void | Promise<boolean | void>;
   decodeRetries?: number;
@@ -381,7 +408,9 @@ export interface StreamWavChunksResult {
 
 export async function streamWavChunks(
   segments: Iterable<unknown> | AsyncIterable<unknown>,
-  {
+  options: StreamWavChunksOptions
+): Promise<StreamWavChunksResult> {
+  const {
     chunkSeconds,
     firstChunkSeconds,
     sampleRate = 16000,
@@ -390,11 +419,12 @@ export async function streamWavChunks(
     decodeRetries = 0,
     skipFailedSegments = false,
     isAbortError
-  }: StreamWavChunksOptions
-): Promise<StreamWavChunksResult> {
+  } = options;
   const cursor = new PcmSoftCutCursor(
     firstChunkSeconds !== undefined ? { chunkSeconds, firstChunkSeconds } : { chunkSeconds },
-    sampleRate
+    sampleRate,
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      Boolean(options.skipWavEncode)
   );
 
   const parts: Array<Float32Array | null> = [];

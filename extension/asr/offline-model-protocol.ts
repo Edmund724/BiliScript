@@ -2,12 +2,11 @@ import type { OfflineModelSourceId } from "./offline-model-registry.js";
 
 const DEFAULT_OFFLINE_MODEL_ID = "sensevoice-small-int8" as const;
 
-function isSourceId(value: unknown): value is OfflineModelSourceId {
-  return value === "modelscope" || value === "huggingface";
-}
-
 export const OFFLINE_ASR_MODEL_PORT_NAME = "offline-asr-model-progress" as const;
 export const OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE = "offscreen-offline-asr-model" as const;
+export const OFFLINE_ASR_FORCE_WASM_STORAGE_KEY = "offlineAsrForceWasm" as const;
+
+export type OfflineAsrBackend = "webgpu" | "wasm";
 
 export type OfflineModelPhase =
   | "not-installed"
@@ -16,7 +15,7 @@ export type OfflineModelPhase =
   | "ready"
   | "error";
 
-export type OfflineModelOp = "status" | "download" | "cancel" | "delete";
+export type OfflineModelOp = "status" | "download" | "cancel" | "delete" | "set-force-wasm";
 
 export interface OfflineModelStatusSnapshot {
   readonly modelId: string;
@@ -31,6 +30,8 @@ export interface OfflineModelStatusSnapshot {
   readonly error?: string;
   readonly fallbackUsed?: boolean;
   readonly installedAt?: number;
+  readonly activeBackend?: OfflineAsrBackend | null;
+  readonly forceWasm?: boolean;
 }
 
 export interface OfflineAsrModelMessage {
@@ -39,6 +40,7 @@ export interface OfflineAsrModelMessage {
   readonly modelId?: string;
   readonly sourceId?: OfflineModelSourceId;
   readonly allowFallback?: boolean;
+  readonly forceWasm?: boolean;
 }
 
 export type OfflineAsrModelResponse =
@@ -51,6 +53,7 @@ export interface OffscreenOfflineAsrModelMessage {
   readonly modelId?: string;
   readonly sourceId?: OfflineModelSourceId;
   readonly allowFallback?: boolean;
+  readonly forceWasm?: boolean;
 }
 
 export interface OfflineAsrModelPortEvent {
@@ -58,66 +61,72 @@ export interface OfflineAsrModelPortEvent {
   readonly status: OfflineModelStatusSnapshot;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
-export function isOfflineModelPhase(value: unknown): value is OfflineModelPhase {
+function isSourceId(v: unknown): v is OfflineModelSourceId {
+  return v === "modelscope" || v === "huggingface";
+}
+
+function isFiniteNum(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+export function isOfflineModelPhase(v: unknown): v is OfflineModelPhase {
+  return v === "not-installed" || v === "downloading" || v === "verifying" || v === "ready" || v === "error";
+}
+
+export function isOfflineAsrBackend(v: unknown): v is OfflineAsrBackend {
+  return v === "webgpu" || v === "wasm";
+}
+
+export function isOfflineModelOp(v: unknown): v is OfflineModelOp {
+  return v === "status" || v === "download" || v === "cancel" || v === "delete" || v === "set-force-wasm";
+}
+
+export function isOfflineModelStatusSnapshot(v: unknown): v is OfflineModelStatusSnapshot {
   return (
-    value === "not-installed" ||
-    value === "downloading" ||
-    value === "verifying" ||
-    value === "ready" ||
-    value === "error"
+    isRecord(v) &&
+    typeof v.modelId === "string" &&
+    v.modelId.length > 0 &&
+    isOfflineModelPhase(v.phase) &&
+    isSourceId(v.sourceId) &&
+    isFiniteNum(v.installedBytes) &&
+    isFiniteNum(v.totalBytes) &&
+    isFiniteNum(v.downloadedBytes) &&
+    typeof v.currentFile === "string" &&
+    isFiniteNum(v.progress) &&
+    isFiniteNum(v.speedBytesPerSec) &&
+    (v.error === undefined || typeof v.error === "string") &&
+    (v.fallbackUsed === undefined || typeof v.fallbackUsed === "boolean") &&
+    (v.installedAt === undefined || typeof v.installedAt === "number") &&
+    (v.activeBackend === undefined || v.activeBackend === null || isOfflineAsrBackend(v.activeBackend)) &&
+    (v.forceWasm === undefined || typeof v.forceWasm === "boolean")
   );
 }
 
-export function isOfflineModelOp(value: unknown): value is OfflineModelOp {
-  return value === "status" || value === "download" || value === "cancel" || value === "delete";
+export function isOffscreenOfflineAsrModelMessage(v: unknown): v is OffscreenOfflineAsrModelMessage {
+  return (
+    isRecord(v) &&
+    v.type === OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE &&
+    isOfflineModelOp(v.op) &&
+    (v.modelId === undefined || typeof v.modelId === "string") &&
+    (v.sourceId === undefined || isSourceId(v.sourceId)) &&
+    (v.allowFallback === undefined || typeof v.allowFallback === "boolean") &&
+    (v.forceWasm === undefined || typeof v.forceWasm === "boolean")
+  );
 }
 
-export function isOfflineModelStatusSnapshot(value: unknown): value is OfflineModelStatusSnapshot {
-  if (!isRecord(value)) return false;
-  if (typeof value.modelId !== "string" || !value.modelId) return false;
-  if (!isOfflineModelPhase(value.phase)) return false;
-  if (!isSourceId(value.sourceId)) return false;
-  if (typeof value.installedBytes !== "number" || !Number.isFinite(value.installedBytes)) return false;
-  if (typeof value.totalBytes !== "number" || !Number.isFinite(value.totalBytes)) return false;
-  if (typeof value.downloadedBytes !== "number" || !Number.isFinite(value.downloadedBytes)) return false;
-  if (typeof value.currentFile !== "string") return false;
-  if (typeof value.progress !== "number" || !Number.isFinite(value.progress)) return false;
-  if (typeof value.speedBytesPerSec !== "number" || !Number.isFinite(value.speedBytesPerSec)) return false;
-  if (value.error !== undefined && typeof value.error !== "string") return false;
-  if (value.fallbackUsed !== undefined && typeof value.fallbackUsed !== "boolean") return false;
-  if (value.installedAt !== undefined && typeof value.installedAt !== "number") return false;
-  return true;
+export function isOfflineAsrModelPortEvent(v: unknown): v is OfflineAsrModelPortEvent {
+  return isRecord(v) && v.type === "status" && isOfflineModelStatusSnapshot(v.status);
 }
 
-export function isOffscreenOfflineAsrModelMessage(
-  value: unknown
-): value is OffscreenOfflineAsrModelMessage {
-  if (!isRecord(value)) return false;
-  if (value.type !== OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE) return false;
-  if (!isOfflineModelOp(value.op)) return false;
-  if (value.modelId !== undefined && typeof value.modelId !== "string") return false;
-  if (value.sourceId !== undefined && !isSourceId(value.sourceId)) return false;
-  if (value.allowFallback !== undefined && typeof value.allowFallback !== "boolean") return false;
-  return true;
-}
-
-export function isOfflineAsrModelPortEvent(value: unknown): value is OfflineAsrModelPortEvent {
-  return isRecord(value) && value.type === "status" && isOfflineModelStatusSnapshot(value.status);
-}
-
-export function isOfflineAsrModelResponse(value: unknown): value is OfflineAsrModelResponse {
-  if (!isRecord(value) || typeof value.ok !== "boolean") return false;
-  if (value.ok) {
-    return isOfflineModelStatusSnapshot(value.status);
-  }
-  return value.error === undefined || typeof value.error === "string";
+export function isOfflineAsrModelResponse(v: unknown): v is OfflineAsrModelResponse {
+  if (!isRecord(v) || typeof v.ok !== "boolean") return false;
+  return v.ok ? isOfflineModelStatusSnapshot(v.status) : v.error === undefined || typeof v.error === "string";
 }
 
 export function resolveOfflineModelId(modelId?: string): string {
-  const trimmed = typeof modelId === "string" ? modelId.trim() : "";
-  return trimmed || DEFAULT_OFFLINE_MODEL_ID;
+  return (typeof modelId === "string" ? modelId.trim() : "") || DEFAULT_OFFLINE_MODEL_ID;
 }

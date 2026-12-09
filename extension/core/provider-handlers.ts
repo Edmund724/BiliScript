@@ -154,14 +154,11 @@ export interface AsrRuntimeConfigHandlerDeps {
   loadProviders: () => Promise<AsrProviderListEntry[]>;
   getAsrProviderKey: (providerId: string) => Promise<string>;
   getAiStore?: () => Promise<AsrAiCredentialStoreSnapshot>;
+  getOfflineAsrForceWasm?: () => Promise<boolean>;
 }
 
-export function createAsrRuntimeConfigHandler({
-  getMergedSettings,
-  loadProviders,
-  getAsrProviderKey,
-  getAiStore
-}: AsrRuntimeConfigHandlerDeps) {
+export function createAsrRuntimeConfigHandler(deps: AsrRuntimeConfigHandlerDeps) {
+  const { getMergedSettings, loadProviders, getAsrProviderKey, getAiStore } = deps;
   return function handleGetAsrRuntimeConfig(
     _message: unknown,
     _sender: unknown,
@@ -192,7 +189,11 @@ export function createAsrRuntimeConfigHandler({
           ...(settings.asrLanguage !== undefined ? { asrLanguage: settings.asrLanguage } : {}),
           asrAutoFallback: settings.asrAutoFallback === true,
           asrSiliconFlowPreBillingDismissed: settings.asrSiliconFlowPreBillingDismissed === true,
-          asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true
+          asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true,
+          ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+          deps.getOfflineAsrForceWasm
+            ? { offlineAsrForceWasm: await deps.getOfflineAsrForceWasm().catch(() => false) }
+            : {})
         };
       })(),
       sendResponse

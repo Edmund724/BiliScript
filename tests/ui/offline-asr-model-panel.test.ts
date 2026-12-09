@@ -212,4 +212,62 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
 
     controller.dispose();
   });
+
+  it("展示实际运行后端并在切换强制 WASM 开关时发送 set-force-wasm 消息", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const sentOps: OfflineAsrModelMessage[] = [];
+    const onStatus = vi.fn();
+    let currentForceWasm = false;
+    let currentBackend: "webgpu" | "wasm" | null = "webgpu";
+
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      sentOps.push(msg);
+      if (msg.op === "set-force-wasm") {
+        currentForceWasm = Boolean(msg.forceWasm);
+        currentBackend = null;
+      }
+      return {
+        ok: true,
+        status: makeSnapshot({
+          phase: "ready",
+          installedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+          activeBackend: currentBackend,
+          forceWasm: currentForceWasm
+        })
+      };
+    });
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      onStatus,
+      sendModelOp,
+      connectProgressPort: () => null
+    });
+
+    const backendBadge = controller.element.querySelector<HTMLElement>(".offline-asr-backend")!;
+    const forceToggle = controller.element.querySelector<HTMLInputElement>(".offline-asr-force-wasm")!;
+    expect(backendBadge.textContent).toBe("待运行检测");
+    expect(forceToggle.checked).toBe(false);
+
+    await controller.refresh();
+    expect(backendBadge.textContent).toBe("WebGPU");
+    expect(backendBadge.dataset.backend).toBe("webgpu");
+
+    forceToggle.checked = true;
+    forceToggle.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => {
+      expect(backendBadge.textContent).toBe("待运行检测");
+    });
+    expect(sentOps.some((m) => m.op === "set-force-wasm" && m.forceWasm === true)).toBe(true);
+    expect(forceToggle.checked).toBe(true);
+    expect(onStatus).toHaveBeenCalledWith("已切换为强制 WASM（CPU）后端");
+
+    currentBackend = "wasm";
+    await controller.refresh();
+    expect(backendBadge.textContent).toBe("WASM (CPU)");
+    expect(backendBadge.dataset.backend).toBe("wasm");
+
+    controller.dispose();
+  });
 });

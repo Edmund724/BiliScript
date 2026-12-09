@@ -629,6 +629,7 @@ export type GetAsrRuntimeConfigResponse =
       asrAutoFallback: boolean;
       asrSiliconFlowPreBillingDismissed?: boolean;
       asrSiliconFlowPaidConfirmed?: boolean;
+      offlineAsrForceWasm?: boolean;
     }
   | { ok: false; error?: string };
 

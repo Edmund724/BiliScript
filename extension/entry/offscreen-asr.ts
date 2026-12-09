@@ -61,6 +61,8 @@ import {
   type AsrProvider,
   type AsrProviderType
 } from "../asr/asr-provider-normalize.js";
+import type { OfflineAsrEngine } from "../asr/offline-asr-engine.js";
+import type { OffscreenOfflineAsrRuntime } from "../asr/offscreen-offline-asr-runtime.js";
 
 const ASR_ABORT_SENTINEL = Object.freeze({ asrAborted: true });
 const HEAD_PROBE_TIMEOUT_MS = 5000;
@@ -88,7 +90,9 @@ function summarizeFailure(error: unknown, provider: AsrProvider | null): AsrFail
 
 type AsrAdapterFn = (args: AsrTranscribeArgs) => Promise<TranscriptionResult>;
 
-const ASR_ADAPTERS: Record<AsrProviderType, AsrAdapterFn> = {
+type CloudAsrProviderType = Exclude<AsrProviderType, "builtin-offline">;
+
+const ASR_ADAPTERS: Record<CloudAsrProviderType, AsrAdapterFn> = {
   "openai-transcriptions": transcribeOpenAi,
   "deepseek-asr": transcribeDeepSeek,
   "dashscope-paraformer": transcribeDashScopeParaformer,
@@ -96,7 +100,7 @@ const ASR_ADAPTERS: Record<AsrProviderType, AsrAdapterFn> = {
 };
 
 function getAsrAdapter(type: string): AsrAdapterFn | undefined {
-  if (isAsrProviderType(type)) {
+  if (isAsrProviderType(type) && type !== "builtin-offline") {
     return ASR_ADAPTERS[type];
   }
   return undefined;
@@ -110,6 +114,7 @@ export interface AsrRuntimeConfig {
   asrLanguage?: string;
   asrSiliconFlowPreBillingDismissed?: boolean;
   asrSiliconFlowPaidConfirmed?: boolean;
+  offlineAsrForceWasm?: boolean;
 }
 
 function parseAsrRuntimeConfigResponse(
@@ -139,6 +144,10 @@ function parseAsrRuntimeConfigResponse(
         : {}),
       ...(typeof raw.asrSiliconFlowPaidConfirmed === "boolean"
         ? { asrSiliconFlowPaidConfirmed: raw.asrSiliconFlowPaidConfirmed }
+        : {}),
+      ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      typeof raw.offlineAsrForceWasm === "boolean"
+        ? { offlineAsrForceWasm: raw.offlineAsrForceWasm }
         : {})
     }
   };
@@ -209,9 +218,16 @@ export type { AsrDecodePort };
 
 export interface CreateAsrDecodeHandlerDeps {
   onTaskTerminal: (port: AsrDecodePort) => void;
+  loadOfflineRuntime?: () => Promise<OffscreenOfflineAsrRuntime>;
 }
 
 const ASR_PROBE_PROVIDER_ID = "__asr-probe__";
+
+function formatOfflineSelfTestMessage(backend: "webgpu" | "wasm"): string {
+  return backend === "webgpu"
+    ? "本地自检通过（后端：WebGPU）"
+    : "本地自检通过（后端：WASM CPU）";
+}
 
 function buildSilentProbeWavBlob(): Blob {
   return encodeWav(new Float32Array(16000), 16000);
@@ -225,7 +241,11 @@ function parseAsrProbeTask(raw: unknown): AsrProbeTask {
     ...(typeof raw.baseUrl === "string" ? { baseUrl: raw.baseUrl } : {}),
     ...(typeof raw.model === "string" ? { model: raw.model } : {}),
     ...(typeof raw.apiKey === "string" ? { apiKey: raw.apiKey } : {}),
-    ...(typeof raw.language === "string" ? { language: raw.language } : {})
+    ...(typeof raw.language === "string" ? { language: raw.language } : {}),
+    ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    typeof raw.forceWasm === "boolean"
+      ? { forceWasm: raw.forceWasm }
+      : {})
   };
 }
 
@@ -287,7 +307,10 @@ async function checkAsrProviderPermissions(provider: AsrProvider): Promise<HostP
   return { granted: true, status: "granted" };
 }
 
-export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandlerDeps) {
+export function createAsrProbeHandler({
+  onTaskTerminal,
+  loadOfflineRuntime
+}: CreateAsrDecodeHandlerDeps) {
   return async function handleAsrProbeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
     const task = parseAsrProbeTask(rawTask);
     const abortController = new AbortController();
@@ -306,7 +329,42 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
     };
     try {
       const type = String(task.type || "").trim();
-      if (!isAsrProviderType(type)) {
+      if (
+        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+        type === "builtin-offline"
+      ) {
+        if (!loadOfflineRuntime) {
+          reply({ ok: false, error: "当前浏览器不支持内置离线语音模型" });
+          return;
+        }
+        const runtime = await loadOfflineRuntime();
+        if (disconnected) return;
+        const modelId = String(task.model || "").trim() || undefined;
+        if (task.forceWasm !== undefined) {
+          await runtime.syncForceWasm(task.forceWasm, modelId);
+        }
+        const offlineEngine = runtime.resolveEngine(modelId);
+        if (!offlineEngine) {
+          reply({ ok: false, error: "未找到可用的离线语音引擎" });
+          return;
+        }
+        const selfTestResult = await offlineEngine.selfTest({
+          language: String(task.language || "auto"),
+          ...(task.forceWasm !== undefined
+            ? { preferredBackend: task.forceWasm ? ("wasm" as const) : ("auto" as const) }
+            : {}),
+          signal: abortController.signal
+        });
+        if (disconnected) return;
+        runtime.notifyBackendUsed(offlineEngine.modelId, selfTestResult.backend);
+        reply({
+          ok: true,
+          backend: selfTestResult.backend,
+          message: formatOfflineSelfTestMessage(selfTestResult.backend)
+        });
+        return;
+      }
+      if (!isAsrProviderType(type) || type === "builtin-offline") {
         reply({ ok: false, error: "暂不支持的平台类型：" + type });
         return;
       }
@@ -366,7 +424,10 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
   };
 }
 
-export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandlerDeps) {
+export function createAsrDecodeHandler({
+  onTaskTerminal,
+  loadOfflineRuntime
+}: CreateAsrDecodeHandlerDeps) {
   return async function handleAsrDecodeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
     const task = parseAsrTask(rawTask);
     let aborted = false;
@@ -392,9 +453,11 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
         throw new Error("asr-decode 任务参数不完整");
       }
 
+      let runtimeConfig: AsrRuntimeConfig;
       let provider: AsrProvider & { apiKey: string };
       try {
-        provider = resolveAsrProvider(await requestAsrRuntimeConfig(), { manual });
+        runtimeConfig = await requestAsrRuntimeConfig();
+        provider = resolveAsrProvider(runtimeConfig, { manual });
         providerRef = provider;
       } catch (error) {
         if (isRecord(error) && error.code === "asr-skip") {
@@ -406,21 +469,79 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
         throw makeAsrSkipError(error);
       }
 
-      const decodePermission = await checkAsrProviderPermissions(provider);
-      if (!decodePermission.granted) {
-        const failure = resolveAsrPermissionFailure(decodePermission, provider);
-        throw Object.assign(new Error(failure.message), { kind: failure.kind });
-      }
+      let offlineEngine: OfflineAsrEngine | null = null;
+      let adapter: AsrAdapterFn | undefined;
 
-      const adapter = getAsrAdapter(provider.type);
-      if (!adapter) {
-        throw new Error("暂不支持的平台类型：" + provider.type);
+      if (
+        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+        provider.type === "builtin-offline"
+      ) {
+        if (!loadOfflineRuntime) {
+          throw new Error("当前浏览器不支持内置离线语音转写");
+        }
+        const runtime = await loadOfflineRuntime();
+        if (runtimeConfig.offlineAsrForceWasm !== undefined) {
+          await runtime.syncForceWasm(runtimeConfig.offlineAsrForceWasm, provider.model);
+        }
+        offlineEngine = runtime.resolveEngine(provider.model);
+        if (!offlineEngine) {
+          throw new Error("未找到可用的离线语音引擎");
+        }
+        const installed = await offlineEngine.isModelInstalled();
+        if (!installed) {
+          throw Object.assign(new Error("离线语音模型尚未下载，请先在设置页下载模型"), {
+            kind: "no-asr-config"
+          });
+        }
+      } else {
+        const decodePermission = await checkAsrProviderPermissions(provider);
+        if (!decodePermission.granted) {
+          const failure = resolveAsrPermissionFailure(decodePermission, provider);
+          throw Object.assign(new Error(failure.message), { kind: failure.kind });
+        }
+
+        adapter = getAsrAdapter(provider.type);
+        if (!adapter) {
+          throw new Error("暂不支持的平台类型：" + provider.type);
+        }
       }
       const chunkPlan = buildChunkPlan(provider.type);
 
       const engine = createTranscriptionEngine({
         transcribe: async (chunk, { onProgress }) => {
           try {
+            if (
+              !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+              offlineEngine
+            ) {
+              onProgress();
+              if (!chunk.pcm16k) {
+                throw new Error("离线音频分片数据缺失");
+              }
+              const offlineResult = await offlineEngine.transcribeChunk(chunk.pcm16k, {
+                ...(provider.language ? { language: provider.language } : {}),
+                chunkOffsetSec: 0,
+                ...(runtimeConfig.offlineAsrForceWasm !== undefined
+                  ? {
+                      preferredBackend: runtimeConfig.offlineAsrForceWasm
+                        ? ("wasm" as const)
+                        : ("auto" as const)
+                    }
+                  : {}),
+                signal: abortController.signal
+              });
+              return {
+                text: offlineResult.text,
+                segments: offlineResult.segments.map((seg) => ({
+                  start: seg.from,
+                  end: seg.to,
+                  text: seg.content
+                }))
+              };
+            }
+            if (!adapter) {
+              throw new Error("暂不支持的平台类型：" + provider.type);
+            }
             return await adapter({
               wavBlob: chunk.wavBlob,
               startSec: chunk.startSec,
@@ -440,6 +561,10 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
         },
         isAborted: () => aborted || abortState.fatal,
         concurrency: resolveAsrConcurrency(provider),
+        ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+        offlineEngine
+          ? { retries: 0 }
+          : {}),
         onChunkResult: (chunk, result) => {
           const { durationSec, ...adapterResult } = result;
           port.postMessage({
@@ -490,6 +615,10 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
         const stream = await streamWavChunks(segmentSource(), {
           chunkSeconds: chunkPlan.chunkSeconds,
           firstChunkSeconds: chunkPlan.firstChunkSeconds,
+          ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+          offlineEngine
+            ? { skipWavEncode: true }
+            : {}),
           decodeSegment: (seg) => {
             stop();
             if (!(seg instanceof Uint8Array)) {

@@ -28,7 +28,9 @@ import type { AsrTriggerMode, AsrProbeResultMessage } from "./protocol.js";
 export type { AsrChunkResult } from "./protocol.js";
 export type { AsrChunkQueuedMeta, AsrChunkRecord, AsrChunkStreamEvent } from "./port-session.js";
 
-export type AsrProbeResult = { ok: true } | { ok: false; error: string };
+export type AsrProbeResult =
+  | { ok: true; message?: string; backend?: "webgpu" | "wasm" }
+  | { ok: false; error: string };
 
 export type PushedAudioSegment =
   | { kind: "init"; bytes: Uint8Array }
@@ -84,7 +86,16 @@ function parseAsrProbeResultMessage(raw: unknown): AsrProbeResultMessage | null 
     return null;
   }
   if (raw.ok) {
-    return { type: ASR_MSG_PROBE_RESULT, ok: true };
+    if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+      return { type: ASR_MSG_PROBE_RESULT, ok: true };
+    }
+    const backend = raw.backend === "webgpu" || raw.backend === "wasm" ? raw.backend : undefined;
+    return {
+      type: ASR_MSG_PROBE_RESULT,
+      ok: true,
+      ...(typeof raw.message === "string" && raw.message ? { message: raw.message } : {}),
+      ...(backend !== undefined ? { backend } : {})
+    };
   }
   const status = Number(raw.status);
   return {
@@ -279,6 +290,7 @@ export interface AsrProbeInput {
   model: string;
   apiKey?: string;
   language?: string;
+  forceWasm?: boolean;
 }
 
 const PROBE_DISCONNECTED_MESSAGE = "探针通道已断开（转写服务未就绪或已回收），请重试";
@@ -322,7 +334,19 @@ function waitProbeResult(
       const msg = parseAsrProbeResultMessage(rawMsg);
       if (!msg) return;
       settled = true;
-      resolve(msg.ok ? { ok: true } : { ok: false, error: msg.error || "转写请求失败" });
+      if (msg.ok) {
+        if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+          resolve({ ok: true });
+        } else {
+          resolve({
+            ok: true,
+            ...(msg.message !== undefined ? { message: msg.message } : {}),
+            ...(msg.backend !== undefined ? { backend: msg.backend } : {})
+          });
+        }
+      } else {
+        resolve({ ok: false, error: msg.error || "转写请求失败" });
+      }
     });
     port.onDisconnect.addListener(() => {
       consumeRuntimeLastError();
