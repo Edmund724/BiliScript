@@ -83,6 +83,7 @@ import type { OffscreenOfflineAsrRuntime } from "../asr/offscreen-offline-asr-ru
 const ASR_ABORT_SENTINEL = Object.freeze({ asrAborted: true });
 const HEAD_PROBE_TIMEOUT_MS = 5000;
 const MAX_DOWNLOAD_FAILURE_REASONS = 4;
+const VAD_MAX_QUEUED_CHUNKS = 16;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -757,6 +758,26 @@ export function createAsrDecodeHandler({
           return accepted;
         };
 
+        const enqueueVadChunk = async (chunk: {
+          index: number;
+          startSec: number;
+          durationSec: number;
+          overlapLeadSec?: number;
+          wavBlob: Blob;
+          pcm16k?: Float32Array;
+        }): Promise<boolean> => {
+          stop();
+          const hasSlot = await engine.waitForQueueSlot({
+            maxQueued: VAD_MAX_QUEUED_CHUNKS,
+            signal: abortController.signal
+          });
+          stop();
+          if (!hasSlot) {
+            return false;
+          }
+          return enqueueChunk(chunk);
+        };
+
         let totalSlicedChunks = 0;
         if (directVadMode) {
           safePostMessage(port, {
@@ -766,7 +787,7 @@ export function createAsrDecodeHandler({
           const vadStream = await streamVadWavChunks(segmentSource(), {
             createScorer: createVadScorer,
             decodeSegment: decodeSeg,
-            onChunk: enqueueChunk,
+            onChunk: enqueueVadChunk,
             decodeRetries: 1,
             skipFailedSegments: true,
             isAbortError: (error) => error === ASR_ABORT_SENTINEL
@@ -780,7 +801,7 @@ export function createAsrDecodeHandler({
             firstChunkSeconds: chunkPlan.firstChunkSeconds,
             createScorer: createVadScorer,
             decodeSegment: decodeSeg,
-            onChunk: enqueueChunk,
+            onChunk: (chunk) => (vadModeActive ? enqueueVadChunk(chunk) : enqueueChunk(chunk)),
             onFirstChunkProbe: async () => {
               const firstResult = await awaitChunk0Probe();
               if (aborted || abortState.fatal) {

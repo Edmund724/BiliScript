@@ -1,5 +1,5 @@
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
-import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "../core/presets.js";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID, resolveAsrPresetModelAnnotation } from "../core/presets.js";
 import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
@@ -485,15 +485,8 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
       hasSavedKey: () => session.resolveKeyReconfirm().effectiveHasSavedKey,
       formatOptionLabel: (modelId) => {
         const preset = family.resolvePreset(session.presets, session.draft.presetId);
-        const annotations = preset?.modelAnnotations;
-        if (!annotations) return modelId;
-        const lower = modelId.trim().toLowerCase();
-        for (const [key, meta] of Object.entries(annotations)) {
-          if (key.toLowerCase() === lower && meta.label) {
-            return `${modelId}（${meta.label}）`;
-          }
-        }
-        return modelId;
+        const annotation = resolveAsrPresetModelAnnotation(preset, modelId);
+        return annotation?.label ? `${modelId}（${annotation.label}）` : modelId;
       }
     });
   }

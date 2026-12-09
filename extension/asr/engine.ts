@@ -90,8 +90,14 @@ export interface TranscriptionEngineSummary {
   aborted: boolean;
 }
 
+export interface QueueSlotOptions {
+  maxQueued?: number;
+  signal?: AbortSignal | null;
+}
+
 export interface TranscriptionEngine {
   push(chunk: TranscribeChunk): boolean;
+  waitForQueueSlot(options?: QueueSlotOptions): Promise<boolean>;
   close(): Promise<TranscriptionEngineSummary>;
   setAdaptiveMode(patch: AdaptiveEnginePatch): void;
   getActiveConcurrency(): number;
@@ -182,6 +188,23 @@ export function createTranscriptionEngine({
   let rateLimitCooldownUntilMs = 0;
   let pacingScheduled = false;
   let pacingFloorMs = 0;
+  const capacityWaiters = new Set<{ maxQueued: number; settle: (available: boolean) => void }>();
+
+  function notifyCapacityWaiters(): void {
+    if (capacityWaiters.size === 0) {
+      return;
+    }
+    const stopped = closed || aborted();
+    for (const waiter of [...capacityWaiters]) {
+      if (stopped) {
+        capacityWaiters.delete(waiter);
+        waiter.settle(false);
+      } else if (queue.length < waiter.maxQueued) {
+        capacityWaiters.delete(waiter);
+        waiter.settle(true);
+      }
+    }
+  }
 
   function buildSummary(): TranscriptionEngineSummary {
     return {
@@ -226,6 +249,7 @@ export function createTranscriptionEngine({
       if (aborted()) {
         droppedByAbort += queue.length;
         queue.length = 0;
+        notifyCapacityWaiters();
         break;
       }
       const gateUntil = Math.max(pacingNotBeforeMs, rateLimitCooldownUntilMs);
@@ -238,6 +262,7 @@ export function createTranscriptionEngine({
       if (!chunk) {
         break;
       }
+      notifyCapacityWaiters();
       if (activeIntervalMs > 0) {
         pacingNotBeforeMs = currentMs + activeIntervalMs;
       }
@@ -373,11 +398,56 @@ export function createTranscriptionEngine({
     return true;
   }
 
+  function waitForQueueSlot(options: QueueSlotOptions = {}): Promise<boolean> {
+    if (closed || aborted() || options.signal?.aborted) {
+      return Promise.resolve(false);
+    }
+    const rawLimit = typeof options.maxQueued === "number" && options.maxQueued > 0
+      ? Math.floor(options.maxQueued)
+      : maxPending;
+    const effectiveLimit = Math.max(1, Math.min(maxPending, rawLimit));
+    if (queue.length < effectiveLimit) {
+      return Promise.resolve(true);
+    }
+    return new Promise<boolean>((resolve) => {
+      const signal = options.signal ?? null;
+      let done = false;
+      const cleanup = () => {
+        if (signal) {
+          signal.removeEventListener("abort", onAbort);
+        }
+      };
+      const finish = (available: boolean) => {
+        if (done) {
+          return;
+        }
+        done = true;
+        capacityWaiters.delete(waiter);
+        cleanup();
+        resolve(available);
+      };
+      const waiter = { maxQueued: effectiveLimit, settle: finish };
+      const onAbort = () => {
+        finish(false);
+      };
+      capacityWaiters.add(waiter);
+      if (signal) {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      if (closed || aborted() || signal?.aborted) {
+        finish(false);
+      } else if (queue.length < effectiveLimit) {
+        finish(true);
+      }
+    });
+  }
+
   function close(): Promise<TranscriptionEngineSummary> {
     if (closePromise) {
       return closePromise;
     }
     closed = true;
+    notifyCapacityWaiters();
     closePromise = new Promise((resolve) => {
       closeResolve = resolve;
       drain();
@@ -406,5 +476,5 @@ export function createTranscriptionEngine({
     return activeLimit;
   }
 
-  return { push, close, setAdaptiveMode, getActiveConcurrency };
+  return { push, waitForQueueSlot, close, setAdaptiveMode, getActiveConcurrency };
 }

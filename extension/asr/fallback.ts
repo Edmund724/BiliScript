@@ -364,7 +364,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       return "done";
     }
 
-    return finishAsrFallback({ runId, body, sourceLabel });
+    return finishAsrFallback({ runId, body, sourceLabel, outcome });
   }
 
   async function tryAcceptCachedAsr({
@@ -794,12 +794,22 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         broadcastSubtitleStatus("asr-done");
         return;
       }
-      await finishAsrFallback({ runId, body: sharedBody, sourceLabel: active.sourceLabel });
+      await finishAsrFallback({ runId, body: sharedBody, sourceLabel: active.sourceLabel, outcome: shared.outcome });
     } catch {
     }
   }
 
-  async function finishAsrFallback({ runId, body, sourceLabel }: { runId: number; body: SubtitleItem[]; sourceLabel: string }): Promise<"done"> {
+  async function finishAsrFallback({
+    runId,
+    body,
+    sourceLabel,
+    outcome
+  }: {
+    runId: number;
+    body: SubtitleItem[];
+    sourceLabel: string;
+    outcome?: AsrAttemptOutcome;
+  }): Promise<"done"> {
     ensureRunActive(runId, state.clip.fetchRunId);
     seedAsrPseudoTrack(sourceLabel);
     await acceptSubtitle({
@@ -808,7 +818,14 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       selectedSubtitleUrl: "",
       selectedSubtitleLang: sourceLabel
     });
-    setStatus(`语音识别完成，已生成 ${body.length} 条字幕。`);
+    const failedRanges = outcome ? readAsrFailureSummary(outcome)?.failedRanges : undefined;
+    if (failedRanges && failedRanges.length > 0) {
+      const shown = failedRanges.slice(0, 3).join("、");
+      const more = failedRanges.length > 3 ? ` 等 ${failedRanges.length} 段` : "";
+      setStatus(`语音识别完成，已生成 ${body.length} 条字幕（跳过失败区间：${shown}${more}）。`);
+    } else {
+      setStatus(`语音识别完成，已生成 ${body.length} 条字幕。`);
+    }
     broadcastSubtitleStatus("asr-done");
     return "done";
   }

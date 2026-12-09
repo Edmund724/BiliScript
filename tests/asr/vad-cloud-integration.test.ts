@@ -41,6 +41,7 @@ import { mergeChunkResults } from "../../extension/asr/pipeline.js";
 import { PROVIDER_FAMILY_ROWS } from "../../extension/ui/provider-family.js";
 import { SILICONFLOW_PAID_BADGE_LABEL } from "../../extension/asr/siliconflow-billing-guard.js";
 import { createAsrDecodeHandler } from "../../extension/entry/offscreen-asr.js";
+import { transcribe as transcribeOpenAi } from "../../extension/asr/adapters/openai-transcriptions.js";
 import type { SileroVadRunner } from "../../extension/asr/silero-vad.js";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { readFileSync } from "node:fs";
@@ -122,6 +123,15 @@ describe("无时间戳云端 ASR 预设标注与归一化（#141）", () => {
         supportsTimestamps: true
       })
     ).toBe(false);
+    expect(
+      shouldProbeCloudTimestamps({
+        type: "openai-transcriptions",
+        presetId: SILICONFLOW_ASR_PRESET_ID,
+        baseUrl: "https://api.siliconflow.cn/v1",
+        model: "SomeVendor/PlainTextAudioModel",
+        supportsTimestamps: true
+      })
+    ).toBe(true);
     expect(
       shouldProbeCloudTimestamps({
         type: "openai-transcriptions",
@@ -619,5 +629,189 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
     expect(secondChunk.durationSec).toBeLessThanOrEqual(25);
     expect(secondChunk.result.segments).toHaveLength(1);
     expect(secondChunk.result.segments?.[0]?.text).toContain("自定义纯文本片段-");
+  });
+
+  it("长视频背压：120 片连续 VAD 切片经 waitForQueueSlot 节流不撞队列上限", async () => {
+    const engine = createTranscriptionEngine({
+      concurrency: 2,
+      maxPendingChunks: 4,
+      transcribe: async (chunk) => {
+        await Promise.resolve();
+        return { text: `seg-${chunk.index}` };
+      }
+    });
+
+    for (let i = 0; i < 120; i += 1) {
+      const ok = await engine.waitForQueueSlot({ maxQueued: 4 });
+      expect(ok).toBe(true);
+      expect(engine.push(makeChunk(i, i * 10, 10))).toBe(true);
+    }
+
+    const summary = await engine.close();
+    expect(summary.acceptedChunks).toBe(120);
+    expect(summary.completedChunks).toBe(120);
+    expect(summary.failedChunks).toBe(0);
+  });
+
+  it("streamAdaptiveCloudChunks 异常提前退出时关闭上游异步迭代器不泄漏监听", async () => {
+    let returned = false;
+    let yielded = 0;
+    const asyncSegments: AsyncIterable<Float32Array> = {
+      [Symbol.asyncIterator]() {
+        return {
+          async next() {
+            yielded += 1;
+            return { value: makeSpeechPcm(10), done: false };
+          },
+          async return() {
+            returned = true;
+            return { value: undefined, done: true };
+          }
+        };
+      }
+    };
+
+    await expect(
+      streamAdaptiveCloudChunks(asyncSegments, {
+        firstChunkSeconds: 15,
+        chunkSeconds: 60,
+        decodeSegment: async (seg) => seg as Float32Array,
+        onChunk: () => true,
+        onFirstChunkProbe: async () => {
+          throw new Error("probe boom");
+        }
+      })
+    ).rejects.toThrow("probe boom");
+
+    expect(yielded).toBeGreaterThanOrEqual(2);
+    expect(returned).toBe(true);
+  });
+
+  it("OpenAI transcriptions 适配器解析 HTTP 429 Retry-After 秒数与日期响应头", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ error: { message: "rate limited" } }), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": "3" }
+        })
+      )
+    );
+
+    await expect(
+      transcribeOpenAi({
+        wavBlob: new Blob(["wav"], { type: "audio/wav" }),
+        provider: {
+          id: "p1",
+          presetId: SILICONFLOW_ASR_PRESET_ID,
+          name: "SiliconFlow",
+          type: "openai-transcriptions",
+          baseUrl: "https://api.siliconflow.cn/v1",
+          model: SILICONFLOW_SENSEVOICE_MODEL_ID,
+          supportsTimestamps: false,
+          enabled: true,
+          apiKey: "sk-test"
+        }
+      })
+    ).rejects.toMatchObject({
+      status: 429,
+      kind: "asr-ratelimit",
+      retryAfterMs: 3000
+    });
+  });
+
+  it("offscreen-asr 纯静音 VAD 完结返回 asr-empty 且 Silero 初始化失败自动降级能量阈值 VAD", async () => {
+    const fmp4Sample = new Uint8Array(readFileSync(resolve(ROOT, "tests/asr/fixtures/fmp4-audio-sample.bin")));
+    const silentPcm = new Float32Array(VAD_SAMPLE_RATE * 6);
+
+    class FakeAudioContext {
+      async decodeAudioData() {
+        return { duration: silentPcm.length / VAD_SAMPLE_RATE };
+      }
+      close() {}
+    }
+
+    class FakeOfflineAudioContext {
+      destination = {};
+      createBufferSource() {
+        return { buffer: null, connect: () => {}, start: () => {} };
+      }
+      async startRendering() {
+        return { getChannelData: () => silentPcm };
+      }
+    }
+
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("OfflineAudioContext", FakeOfflineAudioContext);
+
+    const asrFetchSpy = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "HEAD") {
+          return new Response(null, { status: 200, headers: { "Content-Length": String(fmp4Sample.byteLength) } });
+        }
+        if (String(url).includes("audio.bilivideo.com")) {
+          return new Response(fmp4Sample, { status: 200 });
+        }
+        asrFetchSpy(url);
+        return new Response(JSON.stringify({ text: "should-not-call" }), { status: 200 });
+      })
+    );
+
+    installMinimalChromeHost({
+      replies: {
+        "get-asr-runtime-config": {
+          ok: true,
+          asrAutoFallback: true,
+          activeAsrProviderId: "asr_sf_free",
+          activeKey: "sk-sf",
+          providers: [
+            {
+              id: "asr_sf_free",
+              presetId: SILICONFLOW_ASR_PRESET_ID,
+              name: "SiliconFlow",
+              type: "openai-transcriptions",
+              baseUrl: "https://api.siliconflow.cn/v1",
+              model: SILICONFLOW_SENSEVOICE_MODEL_ID,
+              supportsTimestamps: false,
+              enabled: true
+            }
+          ]
+        }
+      }
+    });
+
+    const brokenRunner: SileroVadRunner = {
+      createScorer: vi.fn(async () => {
+        throw new Error("ort wasm init failed");
+      }),
+      release: vi.fn(async () => {})
+    };
+
+    const handler = createAsrDecodeHandler({
+      onTaskTerminal: vi.fn(),
+      loadSileroVadRunner: async () => brokenRunner
+    });
+
+    const port = createFakeAsrPort();
+    await handler(
+      {
+        sourceMode: "url",
+        trigger: "manual",
+        audioUrl: "https://audio.bilivideo.com/silent.m4s"
+      },
+      port
+    );
+
+    expect(brokenRunner.createScorer).toHaveBeenCalledTimes(1);
+    expect(asrFetchSpy).not.toHaveBeenCalled();
+    expect(port.posted.some((msg) => msg.type === "error")).toBe(false);
+    const doneMsg = port.posted.find((msg) => msg.type === "done");
+    expect(doneMsg).toMatchObject({
+      type: "done",
+      totalChunks: 0,
+      failedChunks: 0
+    });
   });
 });

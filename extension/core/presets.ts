@@ -310,3 +310,19 @@ export function normalizeAsrLanguage(value: unknown): "auto" | "zh" | "en" {
   const lang = String(value || "").trim().toLowerCase();
   return lang === "zh" || lang === "en" ? lang : "auto";
 }
+
+export function resolveAsrPresetModelAnnotation(
+  preset: { modelAnnotations?: Readonly<Record<string, AsrPresetModelAnnotation>> } | null | undefined,
+  modelId: unknown
+): AsrPresetModelAnnotation | null {
+  const annotations = preset?.modelAnnotations;
+  if (!annotations) return null;
+  const target = typeof modelId === "string" ? modelId.trim().toLowerCase() : "";
+  if (!target) return null;
+  for (const [key, meta] of Object.entries(annotations)) {
+    if (key.toLowerCase() === target) {
+      return meta;
+    }
+  }
+  return null;
+}

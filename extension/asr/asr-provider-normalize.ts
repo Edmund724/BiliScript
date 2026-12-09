@@ -7,11 +7,14 @@ import {
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
   OPENROUTER_ASR_PRESET_ID,
-  SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_PRESET_ID,
   normalizeBaseUrl
 } from "../core/presets.js";
+import {
+  isSiliconFlowAsrProvider,
+  isSiliconFlowXingChenBillingTarget
+} from "./siliconflow-billing-guard.js";
 import { ASR_CONCURRENCY } from "../shared/offscreen-constants.js";
 
 export const ASR_PROVIDER_KEYS_STORAGE = "asrProviderKeys";
@@ -150,13 +153,15 @@ export function shouldProbeCloudTimestamps(
   ) {
     return false;
   }
-  const host = readProviderHostname(provider.baseUrl);
-  if (
-    provider.presetId === SILICONFLOW_ASR_PRESET_ID ||
-    provider.presetId === "preset-siliconflow" ||
-    host === "api.siliconflow.cn"
-  ) {
-    return false;
+  if (isSiliconFlowAsrProvider(provider)) {
+    if (isSiliconFlowXingChenBillingTarget(provider)) {
+      return false;
+    }
+    const model = typeof provider.model === "string" ? provider.model.trim().toLowerCase() : "";
+    if (model.startsWith("funasr-nano") || model.startsWith("xingchenagi/")) {
+      return false;
+    }
+    return true;
   }
   return true;
 }

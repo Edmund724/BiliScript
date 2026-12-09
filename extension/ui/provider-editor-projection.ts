@@ -8,7 +8,8 @@ import {
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_FREE_ENGINES,
   TENCENT_ASR_PRESET_ID,
-  presetBaseUrlForProtocol
+  presetBaseUrlForProtocol,
+  resolveAsrPresetModelAnnotation
 } from "../core/presets.js";
 import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { resolvePresetCredentialMeta } from "./preset-credentials.js";
@@ -507,14 +508,9 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
         return { hidden: true, text: "" };
       }
       if (scope.preset?.id === SILICONFLOW_ASR_PRESET_ID) {
-        const currentModel = draft.model.trim().toLowerCase();
-        const annotations = scope.preset.modelAnnotations;
-        if (annotations) {
-          for (const [modelId, meta] of Object.entries(annotations)) {
-            if (modelId.toLowerCase() === currentModel && meta.note) {
-              return { hidden: false, text: meta.note };
-            }
-          }
+        const annotation = resolveAsrPresetModelAnnotation(scope.preset, draft.model);
+        if (annotation?.note) {
+          return { hidden: false, text: annotation.note };
         }
         const baseNote = String(scope.preset.note || "").trim();
         const hint = `免费模型可选 ${SILICONFLOW_SENSEVOICE_MODEL_ID}（${SILICONFLOW_SENSEVOICE_BADGE_LABEL}）。`;

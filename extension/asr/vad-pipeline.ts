@@ -226,6 +226,37 @@ export async function slicePcmWithVad(
   return { segments, chunks, vadBackend: scorer.kind };
 }
 
+async function decodeSegmentWithRetry(params: {
+  segment: unknown;
+  segmentIndex: number;
+  decodeSegment: (segment: unknown) => Promise<Float32Array>;
+  decodeRetries: number;
+  skipFailedSegments: boolean;
+  isAbortError?: (error: unknown) => boolean;
+  logLabel: string;
+}): Promise<{ mono: Float32Array | null; skipped: boolean }> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= params.decodeRetries; attempt += 1) {
+    try {
+      return { mono: await params.decodeSegment(params.segment), skipped: false };
+    } catch (error) {
+      if (typeof params.isAbortError === "function" && params.isAbortError(error)) {
+        throw error;
+      }
+      lastError = error;
+    }
+  }
+  if (!params.skipFailedSegments) {
+    throw lastError;
+  }
+  logWarn(params.logLabel, {
+    segmentIndex: params.segmentIndex,
+    attempts: params.decodeRetries + 1,
+    error: getErrorMessage(lastError)
+  });
+  return { mono: null, skipped: true };
+}
+
 export async function streamVadWavChunks(
   segments: Iterable<unknown> | AsyncIterable<unknown>,
   options: StreamVadWavChunksOptions
@@ -308,33 +339,6 @@ export async function streamVadWavChunks(
     }
   };
 
-  const decodeWithDowngrade = async (
-    segment: unknown,
-    segmentIndex: number
-  ): Promise<Float32Array | null> => {
-    let lastError: unknown = null;
-    for (let attempt = 0; attempt <= decodeRetries; attempt += 1) {
-      try {
-        return await options.decodeSegment(segment);
-      } catch (error) {
-        if (typeof options.isAbortError === "function" && options.isAbortError(error)) {
-          throw error;
-        }
-        lastError = error;
-      }
-    }
-    if (!skipFailedSegments) {
-      throw lastError;
-    }
-    skippedSegments += 1;
-    logWarn("[BILISCRIPT] asr vad segment decode failed, skipping", {
-      segmentIndex,
-      attempts: decodeRetries + 1,
-      error: getErrorMessage(lastError)
-    });
-    return null;
-  };
-
   try {
     if (options.preloadedPcm) {
       for (const mono of options.preloadedPcm) {
@@ -344,12 +348,24 @@ export async function streamVadWavChunks(
 
     let segmentIndex = 0;
     for await (const segment of segments) {
-      const mono = await decodeWithDowngrade(segment, segmentIndex);
+      const decoded = await decodeSegmentWithRetry({
+        segment,
+        segmentIndex,
+        decodeSegment: options.decodeSegment,
+        decodeRetries,
+        skipFailedSegments,
+        ...(options.isAbortError ? { isAbortError: options.isAbortError } : {}),
+        logLabel: "[BILISCRIPT] asr vad segment decode failed, skipping"
+      });
       segmentIndex += 1;
-      if (!mono) {
+      if (decoded.skipped) {
+        skippedSegments += 1;
         continue;
       }
-      await ingestMono(mono);
+      if (!decoded.mono) {
+        continue;
+      }
+      await ingestMono(decoded.mono);
     }
 
     const remainder = pcmBuffer.end - scoredUpToSample;
@@ -456,30 +472,7 @@ export async function streamAdaptiveCloudChunks(
   let skippedSegments = 0;
   let segmentIndex = 0;
   let streamExhausted = false;
-
-  const decodeOne = async (segment: unknown): Promise<Float32Array | null> => {
-    let lastError: unknown = null;
-    for (let attempt = 0; attempt <= decodeRetries; attempt += 1) {
-      try {
-        return await options.decodeSegment(segment);
-      } catch (error) {
-        if (typeof options.isAbortError === "function" && options.isAbortError(error)) {
-          throw error;
-        }
-        lastError = error;
-      }
-    }
-    if (!skipFailedSegments) {
-      throw lastError;
-    }
-    skippedSegments += 1;
-    logWarn("[BILISCRIPT] asr segment decode failed, skipping", {
-      segmentIndex,
-      attempts: decodeRetries + 1,
-      error: getErrorMessage(lastError)
-    });
-    return null;
-  };
+  let iteratorHandedOff = false;
 
   const pullNextDecoded = async (): Promise<boolean> => {
     while (!streamExhausted) {
@@ -488,8 +481,21 @@ export async function streamAdaptiveCloudChunks(
         streamExhausted = true;
         return false;
       }
-      const mono = await decodeOne(next.value);
+      const decoded = await decodeSegmentWithRetry({
+        segment: next.value,
+        segmentIndex,
+        decodeSegment: options.decodeSegment,
+        decodeRetries,
+        skipFailedSegments,
+        ...(options.isAbortError ? { isAbortError: options.isAbortError } : {}),
+        logLabel: "[BILISCRIPT] asr segment decode failed, skipping"
+      });
       segmentIndex += 1;
+      if (decoded.skipped) {
+        skippedSegments += 1;
+        continue;
+      }
+      const mono = decoded.mono;
       if (!mono || mono.length === 0) {
         continue;
       }
@@ -505,155 +511,165 @@ export async function streamAdaptiveCloudChunks(
     return false;
   };
 
-  while (!streamExhausted && pcmBuffer.end - pcmBuffer.start <= firstTargetSamples) {
-    await pullNextDecoded();
-  }
-
-  const availableForFirst = pcmBuffer.end - pcmBuffer.start;
-  if (!(availableForFirst > 0)) {
-    return {
-      totalChunks: 0,
-      totalDurationSec: 0,
-      peak,
-      skippedSegments,
-      vadActivated: false
-    };
-  }
-
-  let emittedChunks = 0;
-  let cursorSamples = 0;
-  let pendingOverlapSamples = 0;
-  let firstChunkCutEndSamples = 0;
-
-  if (availableForFirst > firstTargetSamples) {
-    const windowBuf = pcmBuffer.slice(pcmBuffer.start, pcmBuffer.start + firstTargetSamples);
-    const { cutSamples, nextOverlapSamples } = decideAudioChunkCut(windowBuf, sampleRate);
-    const part = cutSamples === windowBuf.length ? windowBuf : windowBuf.subarray(0, cutSamples);
-    const chunk0: WavChunk = {
-      index: 0,
-      startSec: 0,
-      durationSec: cutSamples / sampleRate,
-      overlapLeadSec: 0,
-      wavBlob: encodeWav(part, sampleRate)
-    };
-    emittedChunks = 1;
-    const accepted = await options.onChunk(chunk0);
-    if (accepted === false) {
-      throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
+  try {
+    while (!streamExhausted && pcmBuffer.end - pcmBuffer.start <= firstTargetSamples) {
+      await pullNextDecoded();
     }
-    firstChunkCutEndSamples = cutSamples;
-    const advanceSamples = Math.max(1, cutSamples - nextOverlapSamples);
-    cursorSamples = advanceSamples;
-    pendingOverlapSamples = nextOverlapSamples;
-    pcmBuffer.dropBefore(advanceSamples);
 
-    const switchToVad = await options.onFirstChunkProbe(chunk0);
-    if (switchToVad) {
-      const remainderStart = Math.min(pcmBuffer.end, firstChunkCutEndSamples);
-      const remainingPcm =
-        pcmBuffer.end > remainderStart ? [pcmBuffer.slice(remainderStart, pcmBuffer.end)] : [];
-      const remainingSegments: AsyncIterable<unknown> = {
-        [Symbol.asyncIterator]() {
-          return iterator;
-        }
-      };
-      const vadRes = await streamVadWavChunks(remainingSegments, {
-        sampleRate,
-        ...(options.vadOptions ? { vadOptions: options.vadOptions } : {}),
-        ...(options.energyOptions ? { energyOptions: options.energyOptions } : {}),
-        ...(options.createScorer ? { createScorer: options.createScorer } : {}),
-        initialOffsetSamples: firstChunkCutEndSamples,
-        initialChunkIndex: 1,
-        preloadedPcm: remainingPcm,
-        decodeSegment: options.decodeSegment,
-        onChunk: options.onChunk,
-        decodeRetries,
-        skipFailedSegments,
-        ...(options.isAbortError ? { isAbortError: options.isAbortError } : {})
-      });
+    const availableForFirst = pcmBuffer.end - pcmBuffer.start;
+    if (!(availableForFirst > 0)) {
       return {
-        totalChunks: emittedChunks + vadRes.totalChunks,
-        totalDurationSec: firstChunkCutEndSamples / sampleRate + vadRes.totalDurationSec,
-        peak: Math.max(peak, vadRes.peak),
-        skippedSegments: skippedSegments + vadRes.skippedSegments,
-        vadActivated: true,
-        vadBackend: vadRes.vadBackend
+        totalChunks: 0,
+        totalDurationSec: 0,
+        peak,
+        skippedSegments,
+        vadActivated: false
       };
     }
-  } else {
-    const tailBuf = pcmBuffer.slice(pcmBuffer.start, pcmBuffer.end);
-    const chunk0: WavChunk = {
-      index: 0,
-      startSec: 0,
-      durationSec: tailBuf.length / sampleRate,
-      overlapLeadSec: 0,
-      wavBlob: encodeWav(tailBuf, sampleRate)
-    };
-    emittedChunks = 1;
-    const accepted = await options.onChunk(chunk0);
-    if (accepted === false) {
-      throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
-    }
-    return {
-      totalChunks: 1,
-      totalDurationSec: tailBuf.length / sampleRate,
-      peak,
-      skippedSegments,
-      vadActivated: false
-    };
-  }
 
-  while (true) {
-    while (pcmBuffer.end - pcmBuffer.start > regularTargetSamples) {
-      const windowBuf = pcmBuffer.slice(pcmBuffer.start, pcmBuffer.start + regularTargetSamples);
+    let emittedChunks = 0;
+    let cursorSamples = 0;
+    let pendingOverlapSamples = 0;
+    let firstChunkCutEndSamples = 0;
+
+    if (availableForFirst > firstTargetSamples) {
+      const windowBuf = pcmBuffer.slice(pcmBuffer.start, pcmBuffer.start + firstTargetSamples);
       const { cutSamples, nextOverlapSamples } = decideAudioChunkCut(windowBuf, sampleRate);
       const part = cutSamples === windowBuf.length ? windowBuf : windowBuf.subarray(0, cutSamples);
+      const chunk0: WavChunk = {
+        index: 0,
+        startSec: 0,
+        durationSec: cutSamples / sampleRate,
+        overlapLeadSec: 0,
+        wavBlob: encodeWav(part, sampleRate)
+      };
+      emittedChunks = 1;
+      const accepted = await options.onChunk(chunk0);
+      if (accepted === false) {
+        throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
+      }
+      firstChunkCutEndSamples = cutSamples;
+      const advanceSamples = Math.max(1, cutSamples - nextOverlapSamples);
+      cursorSamples = advanceSamples;
+      pendingOverlapSamples = nextOverlapSamples;
+      pcmBuffer.dropBefore(advanceSamples);
+
+      const switchToVad = await options.onFirstChunkProbe(chunk0);
+      if (switchToVad) {
+        const remainderStart = Math.min(pcmBuffer.end, firstChunkCutEndSamples);
+        const remainingPcm =
+          pcmBuffer.end > remainderStart ? [pcmBuffer.slice(remainderStart, pcmBuffer.end)] : [];
+        const remainingSegments: AsyncIterable<unknown> = {
+          [Symbol.asyncIterator]() {
+            return iterator;
+          }
+        };
+        iteratorHandedOff = true;
+        const vadRes = await streamVadWavChunks(remainingSegments, {
+          sampleRate,
+          ...(options.vadOptions ? { vadOptions: options.vadOptions } : {}),
+          ...(options.energyOptions ? { energyOptions: options.energyOptions } : {}),
+          ...(options.createScorer ? { createScorer: options.createScorer } : {}),
+          initialOffsetSamples: firstChunkCutEndSamples,
+          initialChunkIndex: 1,
+          preloadedPcm: remainingPcm,
+          decodeSegment: options.decodeSegment,
+          onChunk: options.onChunk,
+          decodeRetries,
+          skipFailedSegments,
+          ...(options.isAbortError ? { isAbortError: options.isAbortError } : {})
+        });
+        return {
+          totalChunks: emittedChunks + vadRes.totalChunks,
+          totalDurationSec: firstChunkCutEndSamples / sampleRate + vadRes.totalDurationSec,
+          peak: Math.max(peak, vadRes.peak),
+          skippedSegments: skippedSegments + vadRes.skippedSegments,
+          vadActivated: true,
+          vadBackend: vadRes.vadBackend
+        };
+      }
+    } else {
+      const tailBuf = pcmBuffer.slice(pcmBuffer.start, pcmBuffer.end);
+      const chunk0: WavChunk = {
+        index: 0,
+        startSec: 0,
+        durationSec: tailBuf.length / sampleRate,
+        overlapLeadSec: 0,
+        wavBlob: encodeWav(tailBuf, sampleRate)
+      };
+      emittedChunks = 1;
+      const accepted = await options.onChunk(chunk0);
+      if (accepted === false) {
+        throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
+      }
+      return {
+        totalChunks: 1,
+        totalDurationSec: tailBuf.length / sampleRate,
+        peak,
+        skippedSegments,
+        vadActivated: false
+      };
+    }
+
+    while (true) {
+      while (pcmBuffer.end - pcmBuffer.start > regularTargetSamples) {
+        const windowBuf = pcmBuffer.slice(pcmBuffer.start, pcmBuffer.start + regularTargetSamples);
+        const { cutSamples, nextOverlapSamples } = decideAudioChunkCut(windowBuf, sampleRate);
+        const part = cutSamples === windowBuf.length ? windowBuf : windowBuf.subarray(0, cutSamples);
+        const chunk: WavChunk = {
+          index: emittedChunks,
+          startSec: cursorSamples / sampleRate,
+          durationSec: cutSamples / sampleRate,
+          overlapLeadSec: pendingOverlapSamples / sampleRate,
+          wavBlob: encodeWav(part, sampleRate)
+        };
+        emittedChunks += 1;
+        const advanceSamples = Math.max(1, cutSamples - nextOverlapSamples);
+        cursorSamples += advanceSamples;
+        pendingOverlapSamples = nextOverlapSamples;
+        pcmBuffer.dropBefore(pcmBuffer.start + advanceSamples);
+        const accepted = await options.onChunk(chunk);
+        if (accepted === false) {
+          throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
+        }
+      }
+      if (streamExhausted) {
+        break;
+      }
+      await pullNextDecoded();
+    }
+
+    const tailLen = pcmBuffer.end - pcmBuffer.start;
+    if (tailLen > pendingOverlapSamples) {
+      const tailBuf = pcmBuffer.slice(pcmBuffer.start, pcmBuffer.end);
       const chunk: WavChunk = {
         index: emittedChunks,
         startSec: cursorSamples / sampleRate,
-        durationSec: cutSamples / sampleRate,
+        durationSec: tailBuf.length / sampleRate,
         overlapLeadSec: pendingOverlapSamples / sampleRate,
-        wavBlob: encodeWav(part, sampleRate)
+        wavBlob: encodeWav(tailBuf, sampleRate)
       };
       emittedChunks += 1;
-      const advanceSamples = Math.max(1, cutSamples - nextOverlapSamples);
-      cursorSamples += advanceSamples;
-      pendingOverlapSamples = nextOverlapSamples;
-      pcmBuffer.dropBefore(pcmBuffer.start + advanceSamples);
+      cursorSamples += tailBuf.length;
       const accepted = await options.onChunk(chunk);
       if (accepted === false) {
         throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
       }
     }
-    if (streamExhausted) {
-      break;
-    }
-    await pullNextDecoded();
-  }
 
-  const tailLen = pcmBuffer.end - pcmBuffer.start;
-  if (tailLen > pendingOverlapSamples) {
-    const tailBuf = pcmBuffer.slice(pcmBuffer.start, pcmBuffer.end);
-    const chunk: WavChunk = {
-      index: emittedChunks,
-      startSec: cursorSamples / sampleRate,
-      durationSec: tailBuf.length / sampleRate,
-      overlapLeadSec: pendingOverlapSamples / sampleRate,
-      wavBlob: encodeWav(tailBuf, sampleRate)
+    return {
+      totalChunks: emittedChunks,
+      totalDurationSec: pcmBuffer.end / sampleRate,
+      peak,
+      skippedSegments,
+      vadActivated: false
     };
-    emittedChunks += 1;
-    cursorSamples += tailBuf.length;
-    const accepted = await options.onChunk(chunk);
-    if (accepted === false) {
-      throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
+  } finally {
+    if (!iteratorHandedOff && !streamExhausted) {
+      try {
+        await iterator.return?.();
+      } catch {
+      }
     }
   }
-
-  return {
-    totalChunks: emittedChunks,
-    totalDurationSec: pcmBuffer.end / sampleRate,
-    peak,
-    skippedSegments,
-    vadActivated: false
-  };
 }

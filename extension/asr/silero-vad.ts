@@ -103,7 +103,6 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
   const loadModelBytes = deps.loadModelBytes ?? (() => defaultLoadSileroVadModelBytes(getModelUrl));
   const idleTimeoutMs = deps.idleTimeoutMs ?? DEFAULT_ONNX_IDLE_TIMEOUT_MS;
 
-  let cachedModelBytes: Uint8Array | null = null;
   let serialChain: Promise<unknown> = Promise.resolve();
 
   function runSerial<T>(task: () => Promise<T>): Promise<T> {
@@ -119,15 +118,25 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
     if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
       throw new Error("当前浏览器不支持 Silero VAD ONNX 运行时");
     }
-    if (!runtimeManager.hasActiveSession(SILERO_VAD_MODEL_ID) && !cachedModelBytes) {
-      cachedModelBytes = await loadModelBytes();
-    }
+    const modelSource = runtimeManager.hasActiveSession(SILERO_VAD_MODEL_ID)
+      ? new Uint8Array(0)
+      : await loadModelBytes();
     return runtimeManager.acquireSession({
       modelId: SILERO_VAD_MODEL_ID,
-      modelSource: cachedModelBytes ?? (await loadModelBytes()),
+      modelSource,
       preferredBackend: "wasm",
       idleTimeoutMs
     });
+  }
+
+  function resolveSessionBindings(handle: OnnxSessionHandle) {
+    return {
+      inputName: handle.inputNames.includes("input") ? "input" : (handle.inputNames[0] ?? "input"),
+      stateName: handle.inputNames.includes("state") ? "state" : (handle.inputNames[1] ?? "state"),
+      srName: handle.inputNames.includes("sr") ? "sr" : (handle.inputNames[2] ?? "sr"),
+      outputName: handle.outputNames.includes("output") ? "output" : (handle.outputNames[0] ?? "output"),
+      nextStateName: handle.outputNames.includes("stateN") ? "stateN" : (handle.outputNames[1] ?? "stateN")
+    };
   }
 
   return {
@@ -136,7 +145,7 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
       if (signal?.aborted) {
         throw makeAbortError();
       }
-      const session = await ensureSession();
+      let session = await ensureSession();
       if (signal?.aborted) {
         throw makeAbortError();
       }
@@ -144,11 +153,7 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
       const context = new Float32Array(SILERO_VAD_CONTEXT_SAMPLES);
       const stateData = new Float32Array(SILERO_VAD_STATE_SIZE);
       const srData = BigInt64Array.from([BigInt(VAD_SAMPLE_RATE)]);
-      const inputName = session.inputNames.includes("input") ? "input" : (session.inputNames[0] ?? "input");
-      const stateName = session.inputNames.includes("state") ? "state" : (session.inputNames[1] ?? "state");
-      const srName = session.inputNames.includes("sr") ? "sr" : (session.inputNames[2] ?? "sr");
-      const outputName = session.outputNames.includes("output") ? "output" : (session.outputNames[0] ?? "output");
-      const nextStateName = session.outputNames.includes("stateN") ? "stateN" : (session.outputNames[1] ?? "stateN");
+      let bindings = resolveSessionBindings(session);
 
       return {
         kind: "silero",
@@ -173,23 +178,24 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
             if (signal?.aborted) {
               throw makeAbortError();
             }
-            const activeSession = runtimeManager.hasActiveSession(SILERO_VAD_MODEL_ID)
-              ? session
-              : await ensureSession();
+            if (!runtimeManager.hasActiveSession(SILERO_VAD_MODEL_ID)) {
+              session = await ensureSession();
+              bindings = resolveSessionBindings(session);
+            }
             const feeds: OnnxFeeds = {
-              [inputName]: await runtimeManager.createTensor("float32", combined, [1, SILERO_VAD_INPUT_SAMPLES]),
-              [stateName]: await runtimeManager.createTensor(
+              [bindings.inputName]: await runtimeManager.createTensor("float32", combined, [1, SILERO_VAD_INPUT_SAMPLES]),
+              [bindings.stateName]: await runtimeManager.createTensor(
                 "float32",
                 new Float32Array(stateData),
                 [...SILERO_VAD_STATE_DIMS]
               ),
-              [srName]: await runtimeManager.createTensor("int64", srData, [1])
+              [bindings.srName]: await runtimeManager.createTensor("int64", srData, [1])
             };
             let outputs: OnnxOutputs = {};
             try {
-              outputs = await activeSession.run(feeds);
-              const prob = readProbability(outputs[outputName]);
-              copyStateTensor(outputs[nextStateName], stateData);
+              outputs = await session.run(feeds);
+              const prob = readProbability(outputs[bindings.outputName]);
+              copyStateTensor(outputs[bindings.nextStateName], stateData);
               return prob;
             } finally {
               disposeTensorMap(feeds);
@@ -211,7 +217,6 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
     },
 
     async release(): Promise<void> {
-      cachedModelBytes = null;
       await runtimeManager.releaseSession(SILERO_VAD_MODEL_ID);
     }
   };
