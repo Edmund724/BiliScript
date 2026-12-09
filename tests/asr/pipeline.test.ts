@@ -57,12 +57,12 @@ function readHeader(headers: HeadersInit | undefined, name: string): string | nu
 }
 
 const OPENAI_PROVIDER: AsrProvider = {
-  id: "siliconflow-sensevoice",
+  id: "siliconflow-xingchen",
   presetId: "custom",
   name: "SiliconFlow 硅基流动",
   type: "openai-transcriptions",
   baseUrl: "https://api.siliconflow.cn/v1",
-  model: "FunAudioLLM/SenseVoiceSmall",
+  model: "XingChenAGI/XingChenASR-V3.2",
   supportsTimestamps: true,
   enabled: true,
   apiKey: "sk-test"
@@ -255,6 +255,44 @@ describe("openai-transcriptions 适配器", () => {
 
     expect(result).toEqual({ text: "降级文本" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("已知无时间戳模型（SenseVoiceSmall / supportsTimestamps=false）直接发送 response_format=json，跳过 verbose_json 试探", async () => {
+    const formats: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.body instanceof FormData) {
+        formats.push(String(init.body.get("response_format")));
+      }
+      return makeJsonResponse({ text: "纯文本结果" });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+
+    const byKnownModel = await adapter.transcribe({
+      wavBlob: new Blob([new Uint8Array(8)]),
+      startSec: 0,
+      durationSec: 12,
+      provider: {
+        ...OPENAI_PROVIDER,
+        model: "FunAudioLLM/SenseVoiceSmall",
+        supportsTimestamps: true
+      }
+    });
+    const byFlag = await adapter.transcribe({
+      wavBlob: new Blob([new Uint8Array(8)]),
+      startSec: 0,
+      durationSec: 12,
+      provider: {
+        ...OPENAI_PROVIDER,
+        model: "custom-plain-model",
+        supportsTimestamps: false
+      }
+    });
+
+    expect(byKnownModel).toEqual({ text: "纯文本结果" });
+    expect(byFlag).toEqual({ text: "纯文本结果" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(formats).toEqual(["json", "json"]);
   });
 
   it("verbose_json 500：直接抛 HTTP 错误且只 fetch 1 次（非 2xx 不再降级第二次 POST）", async () => {

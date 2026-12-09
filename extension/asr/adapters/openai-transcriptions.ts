@@ -1,5 +1,9 @@
 import { bytesToBase64 } from "../../shared/bytes.js";
-import { isGroqAsrProvider, isOpenRouterAsrProvider } from "../asr-provider-normalize.js";
+import {
+  isGroqAsrProvider,
+  isKnownTimestamplessAsrModel,
+  isOpenRouterAsrProvider
+} from "../asr-provider-normalize.js";
 import type { AsrProvider } from "../asr-provider-store.js";
 import { classifyAsrFailure } from "../failure-kind.js";
 import type { AsrFailureKind } from "../failure-kind.js";
@@ -374,29 +378,33 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
 }
 
 export async function transcribe({ wavBlob, provider, signal, onProgress }: TranscribeArgs): Promise<TranscriptionResult> {
-  const first = await postTranscription({
-    wavBlob,
-    provider,
-    ...(signal !== undefined ? { signal } : {}),
-    responseFormat: "verbose_json"
-  });
-  if (first.status === 0) {
-    onProgress?.();
-    return {
-      text: first.text,
-      ...(first.segments ? { segments: first.segments } : {}),
-      ...(first.words ? { words: first.words } : {})
-    };
-  }
-
-  if (first.status > 0 && first.status !== 400 && first.status !== 422) {
-    const formatted = formatHttpFailure(provider, first.status, first.raw, first.detail);
-    throw makeTranscriptionError(formatted.message, {
-      status: first.status,
-      detail: formatted.detail,
-      ...(first.retryAfterMs !== undefined ? { retryAfterMs: first.retryAfterMs } : {}),
-      kind: classifyPlatformFailure(provider, first.status, first.raw)
+  const skipVerboseJson =
+    provider.supportsTimestamps === false || isKnownTimestamplessAsrModel(provider);
+  if (!skipVerboseJson) {
+    const first = await postTranscription({
+      wavBlob,
+      provider,
+      ...(signal !== undefined ? { signal } : {}),
+      responseFormat: "verbose_json"
     });
+    if (first.status === 0) {
+      onProgress?.();
+      return {
+        text: first.text,
+        ...(first.segments ? { segments: first.segments } : {}),
+        ...(first.words ? { words: first.words } : {})
+      };
+    }
+
+    if (first.status > 0 && first.status !== 400 && first.status !== 422) {
+      const formatted = formatHttpFailure(provider, first.status, first.raw, first.detail);
+      throw makeTranscriptionError(formatted.message, {
+        status: first.status,
+        detail: formatted.detail,
+        ...(first.retryAfterMs !== undefined ? { retryAfterMs: first.retryAfterMs } : {}),
+        kind: classifyPlatformFailure(provider, first.status, first.raw)
+      });
+    }
   }
 
   const second = await postTranscription({

@@ -204,7 +204,7 @@ describe("无时间戳云端 ASR 预设标注与归一化（#141）", () => {
 });
 
 describe("VAD 云端并发节流、429 指数退避动态降级 1 并发串行与片级失败区间（#141）", () => {
-  it("默认 2 并发带节流，遇 429 自动指数退避并永久降级 1 并发串行，单片失败跳过不中断其余片", async () => {
+  it("默认 8 并发带轻微错峰，遇 429 自动指数退避并永久降级 1 并发串行，单片失败跳过不中断其余片", async () => {
     let clockMs = 1000;
     const sleeps: number[] = [];
     const downgradeEvents: Array<{ concurrency: number; backoffMs: number; attempt: number }> = [];
@@ -269,7 +269,9 @@ describe("VAD 云端并发节流、429 指数退避动态降级 1 并发串行�
 
     expect(isRateLimitError({ status: 429 })).toBe(true);
     expect(isRateLimitError({ kind: "asr-ratelimit" })).toBe(true);
-    expect(peakBefore429).toBeLessThanOrEqual(2);
+    expect(VAD_CLOUD_CONCURRENCY).toBe(8);
+    expect(VAD_CLOUD_REQUEST_INTERVAL_MS).toBe(50);
+    expect(peakBefore429).toBeLessThanOrEqual(VAD_CLOUD_CONCURRENCY);
     expect(engine.getActiveConcurrency()).toBe(1);
     expect(peakAfter429).toBe(1);
     expect(downgradeEvents.map((e) => e.backoffMs)).toEqual([1000, 2000, 4000]);
@@ -488,6 +490,15 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
 
     expect(fakeRunner.createScorer).toHaveBeenCalledTimes(1);
     expect(scorerSpy).toHaveBeenCalled();
+
+    const transcriptionCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes("/audio/transcriptions")
+    );
+    expect(transcriptionCalls.length).toBeGreaterThanOrEqual(1);
+    for (const [, init] of transcriptionCalls) {
+      expect(init?.body).toBeInstanceOf(FormData);
+      expect((init?.body as FormData).get("response_format")).toBe("json");
+    }
 
     const progressTexts = port.posted
       .filter((msg) => msg.type === "progress")

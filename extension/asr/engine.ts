@@ -11,8 +11,8 @@ import {
 
 export const DEFAULT_RETRIES = 2;
 export const DEFAULT_RETRY_DELAY_MS = 500;
-export const VAD_CLOUD_CONCURRENCY = 2;
-export const VAD_CLOUD_REQUEST_INTERVAL_MS = 250;
+export const VAD_CLOUD_CONCURRENCY = 8;
+export const VAD_CLOUD_REQUEST_INTERVAL_MS = 50;
 export const VAD_CLOUD_RETRIES = 3;
 export const RATE_LIMIT_INITIAL_BACKOFF_MS = 1000;
 export const RATE_LIMIT_MAX_BACKOFF_MS = 16000;
