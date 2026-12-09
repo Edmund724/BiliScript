@@ -41,7 +41,9 @@ export const BAILIAN_ASR_PRESET_ID = "bailian-paraformer" as const;
 export const BUILTIN_OFFLINE_ASR_PRESET_ID = "builtin-offline-sensevoice" as const;
 export const BUILTIN_OFFLINE_ASR_MODEL_ID = "sensevoice-small-int8" as const;
 export const BAILIAN_ASR_BASE_URL = "https://dashscope.aliyuncs.com" as const;
-export const BAILIAN_API_KEY_URL = "https://bailian.console.aliyun.com/?tab=model#/api-key" as const;
+export const BAILIAN_API_KEY_URL = "https://bailian.console.aliyun.com/cn-beijing/settings/api-key" as const;
+export const BAILIAN_FREE_QUOTA_URL =
+  "https://bailian.console.aliyun.com/cn-beijing/costing-balance/free-quota?model=paraformer" as const;
 export const BAILIAN_EXTRA_PERMISSION_ORIGINS = [
   "https://*.oss-cn-beijing.aliyuncs.com/*",
   "https://*.oss-cn-wulanchabu.aliyuncs.com/*"

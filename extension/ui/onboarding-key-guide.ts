@@ -1,6 +1,7 @@
 import {
   BAILIAN_API_KEY_URL,
   BAILIAN_ASR_PRESET_ID,
+  BAILIAN_FREE_QUOTA_URL,
   DEEPSEEK_API_KEY_URL,
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_API_KEY_URL,
@@ -36,6 +37,11 @@ interface BadgeAnnotation {
   text: string;
 }
 
+interface StepActionLink {
+  label: string;
+  url: string;
+}
+
 interface KeyGuideVisualStep {
   title: string;
   imageSrc: string;
@@ -47,11 +53,13 @@ interface KeyGuideVisualStep {
   cursors: readonly CursorAnnotation[];
   badges?: readonly BadgeAnnotation[];
   note?: string;
+  link?: StepActionLink;
 }
 
 interface KeyGuideTextStep {
   title: string;
   note?: string;
+  link?: StepActionLink;
 }
 
 type KeyGuideStep = KeyGuideVisualStep | KeyGuideTextStep;
@@ -115,16 +123,44 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
     portalUrl: BAILIAN_API_KEY_URL,
     steps: [
       {
-        title: "登录阿里云百炼控制台，确认当前地域已切换为「华北2（北京）」",
-        note: "BiliScript 默认请求北京地域接口（dashscope.aliyuncs.com），新加坡等其他地域创建的 Key 无法混用。"
+        title: "确认顶栏地域为「华北2（北京）」，点击「创建API-KEY」并立即复制 sk- 密钥",
+        imageSrc: "./assets/onboarding/bailian-api-key.webp",
+        imageAlt: "阿里云百炼 API Key 页面，依次高亮顶栏华北2（北京）地域与按量付费区的创建API-KEY按钮",
+        width: 798,
+        height: 593,
+        boxes: [
+          { x: 450, y: 15, w: 138, h: 34, rx: 10 },
+          { x: 646, y: 332, w: 115, h: 41, rx: 20 }
+        ],
+        arrows: [{ from: [540, 54], ctrl: [665, 160], to: [698, 324] }],
+        cursors: [{ x: 734, y: 356 }],
+        badges: [
+          { x: 588, y: 18, text: "1" },
+          { x: 760, y: 334, text: "2" }
+        ],
+        note: "BiliScript 默认请求北京地域接口（dashscope.aliyuncs.com），新加坡等其他地域创建的 Key 无法混用；密钥仅在创建后显示一次，复制后粘贴回本页输入框。"
       },
       {
-        title: "进入「API-KEY」页面，点击「创建 API-KEY」并复制 sk- 开头的通用密钥",
-        note: "创建完成后请立即复制密钥，粘贴回本页「阿里云百炼 API Key」输入框即可。"
-      },
-      {
-        title: "在控制台计费或模型推理设置中开启「免费额度用完即停」开关",
-        note: "阿里云百炼的「免费额度用完即停」默认处于关闭状态；开启后免费额度耗尽会自动停用，避免超额产生按量计费。"
+        title: "打开免费额度页（已筛选 paraformer），开启 paraformer-v2 右侧的「用完即停」开关",
+        link: {
+          label: "前往免费额度页（paraformer）↗",
+          url: BAILIAN_FREE_QUOTA_URL
+        },
+        imageSrc: "./assets/onboarding/bailian-free-quota.webp",
+        imageAlt: "阿里云百炼免费额度页面，高亮 paraformer-v2 模型行与右侧用完即停开关",
+        width: 1024,
+        height: 350,
+        boxes: [
+          { x: 150, y: 310, w: 80, h: 26, rx: 8 },
+          { x: 902, y: 308, w: 42, h: 30, rx: 14 }
+        ],
+        arrows: [{ from: [840, 246], ctrl: [868, 286], to: [896, 316] }],
+        cursors: [{ x: 928, y: 326 }],
+        badges: [
+          { x: 230, y: 310, text: "1" },
+          { x: 944, y: 308, text: "2" }
+        ],
+        note: "阿里云百炼的「免费额度用完即停」默认处于关闭状态；开启后每月 10 小时免费额度耗尽会自动停用，避免超额产生按量计费。"
       }
     ]
   },
@@ -442,6 +478,15 @@ export function createKeyGuideController(
       title.textContent = step.title;
 
       head.append(badge, title);
+      if (step.link) {
+        const stepLink = document.createElement("a");
+        stepLink.className = "key-guide-step-link";
+        stepLink.href = step.link.url;
+        stepLink.target = "_blank";
+        stepLink.rel = "noopener noreferrer";
+        stepLink.textContent = step.link.label;
+        head.appendChild(stepLink);
+      }
       item.appendChild(head);
 
       if (isVisualGuideStep(step)) {

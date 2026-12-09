@@ -301,7 +301,7 @@ try {
       onboardingChecks?.asrDirectBtnHidden === true &&
       onboardingChecks?.hasWebSearchToggle === false &&
       onboardingChecks?.hasAsrWebsiteLink === false &&
-      onboardingChecks?.asrCredentialHref === "https://bailian.console.aliyun.com/?tab=model#/api-key" &&
+      onboardingChecks?.asrCredentialHref === "https://bailian.console.aliyun.com/cn-beijing/settings/api-key" &&
       onboardingChecks?.asrKeyLabel === "阿里云百炼 API Key",
     onboardingChecks
   );

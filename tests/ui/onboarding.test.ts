@@ -6,6 +6,7 @@ import {
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,
   BAILIAN_EXTRA_PERMISSION_ORIGINS,
+  BAILIAN_FREE_QUOTA_URL,
   GROQ_API_KEY_URL,
   GROQ_ASR_PRESET_ID,
   OPENROUTER_API_KEY_URL,
@@ -820,8 +821,10 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(
       dialog.querySelector('.key-guide-tab[data-guide-provider="bailian"]')?.getAttribute("aria-selected")
     ).toBe("true");
-    expect(dialog.querySelectorAll(".key-guide-img")).toHaveLength(0);
+    expect(dialog.querySelectorAll(".key-guide-img")).toHaveLength(2);
+    expect(dialog.querySelectorAll(".key-guide-overlay")).toHaveLength(2);
     expect(dialog.querySelector<HTMLAnchorElement>(".key-guide-open-link")?.href).toBe(BAILIAN_API_KEY_URL);
+    expect(dialog.querySelector<HTMLAnchorElement>(".key-guide-step-link")?.href).toBe(BAILIAN_FREE_QUOTA_URL);
     expect(dialog.querySelector("#keyGuideBody")?.textContent).toContain("华北2（北京）");
     expect(dialog.querySelector("#keyGuideBody")?.textContent).toContain("免费额度用完即停");
     closeBtn.click();
