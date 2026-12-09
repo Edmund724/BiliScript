@@ -14,7 +14,7 @@ import {
 } from "../../extension/core/presets.js";
 import { createAsrNotConfiguredError } from "../../extension/core/asr-failure-notice.js";
 import { clipState, state } from "../../extension/core/state.js";
-import { requestReaderManualAsr } from "../../extension/reader/siliconflow-billing-ui.js";
+import { requestReaderManualAsr } from "../../extension/reader/manual-asr-trigger.js";
 import { ids } from "../../extension/reader/state.js";
 import { makeStaleRunError } from "../../extension/shared/error-helpers.js";
 import { publishSubtitleStatusPhase } from "../../extension/shared/subtitle-status-bus.js";

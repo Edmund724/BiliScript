@@ -36,7 +36,7 @@ import { isReaderTranscribing } from "./transcribe-banner.js";
 import { jumpReadingTarget, syncReadingOverviewActiveChapter } from "./sync.js";
 import { withReader } from "../ui/reader-gate.js";
 import { openQuoteShareModal } from "./quote-share-modal.js";
-import { requestReaderManualAsr } from "./siliconflow-billing-ui.js";
+import { requestReaderManualAsr } from "./manual-asr-trigger.js";
 import type { AnalysisChapter, AnalysisQuote, OverviewAnalysis } from "../ai/analysis.js";
 import {
   NATIVE_VIDEO_ACTIVE_NOTICE,

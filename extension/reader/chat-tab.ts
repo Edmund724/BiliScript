@@ -47,7 +47,7 @@ import { subscribeQuickPromptsChange } from "../chat/quick-prompt-cache.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
 import { isReaderTranscribing } from "./transcribe-banner.js";
-import { requestReaderManualAsr } from "./siliconflow-billing-ui.js";
+import { requestReaderManualAsr } from "./manual-asr-trigger.js";
 import { createExplainIntentController } from "./explain-intent.js";
 import { createReaderChatLists } from "./chat-lists.js";
 import { createReaderChatFeedback } from "./chat-notices.js";

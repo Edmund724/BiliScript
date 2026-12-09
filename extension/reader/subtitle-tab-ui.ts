@@ -70,7 +70,7 @@ import {
   type SecondaryEnsureOutcome
 } from "./secondary-subtitle.js";
 import { beginReaderAsrSetupFlow } from "./setup-resume.js";
-import { requestReaderManualAsr } from "./siliconflow-billing-ui.js";
+import { requestReaderManualAsr } from "./manual-asr-trigger.js";
 import { playTrackSwitchAnimation } from "./track-switch-animation.js";
 import {
   READING_ASR_BILLING_WARNING_ID,
