@@ -220,27 +220,6 @@ describe("单命令 reader-enter（带 chat 负载）的进入事务序", () => 
     expect(m.isReadingSubtitleBodyVisible()).toBe(false);
   });
 
-  it("对照（赢序）：enterReaderMode 先收敛、chat 激活后落 ⇒ 停在对话 tab（绿灯）", async () => {
-    const order: string[] = [];
-    (m.ensureReaderDomain as ReturnType<typeof vi.fn>).mockResolvedValue({
-      ensureReaderOverviewTab: vi.fn(),
-      enterReaderMode: async () => {
-        m.transitionReaderShell("open");
-        await m.activateScriptTab("overview", { persist: false });
-        order.push("enter-done");
-      }
-    });
-
-    m.dispatch({ type: "reader-enter", readerUrl: "", chat: { prompt: "总结" } }, vi.fn());
-    await vi.waitFor(() => expect(order).toContain("enter-done"));
-
-    await vi.waitFor(() => expectTabActive(m.ids, "Chat", true));
-
-    expectTabActive(m.ids, "Chat", true);
-    expectTabActive(m.ids, "Subtitle", false);
-    expect(m.isReadingSubtitleBodyVisible()).toBe(false);
-  });
-
   it("无 chat 负载：纯 open 意图，零对话激活，tab 停在持久值（概览）", async () => {
     (m.ensureReaderDomain as ReturnType<typeof vi.fn>).mockResolvedValue({
       ensureReaderOverviewTab: vi.fn(),

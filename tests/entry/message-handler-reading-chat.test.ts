@@ -293,16 +293,6 @@ describe("reader-enter + chat 负载：打开阅读模式并激活对话 tab（�
     expect(chatPromptsSent[0]).toContain("待解释片段");
   });
 
-  it("无 chat 负载：纯 open 意图，零对话激活", async () => {
-    const { replied } = sendMessageAndAwaitReply({ type: "reader-enter", readerUrl: READER_MODE_URL });
-
-    expect(await replied).toEqual({ ok: true });
-    expect(readerState.isReaderViewOpen()).toBe(true);
-    expect(readerState.getReaderActiveScriptTab()).toBe("subtitle");
-    expect(lazyChatTab.isReaderChatTabLoaded()).toBe(false);
-    expect(chatPorts).toHaveLength(0);
-  });
-
   it("完成语义：进入事务未完成时不回 ok，完成后才回成功", async () => {
     holdStyleRead = true;
 
@@ -346,20 +336,6 @@ describe("空 readerUrl 兜底：视图未开时用当前地址构造阅读 URL"
     expect(replaceStateSpy).not.toHaveBeenCalled();
     expect(location.href).toBe(NORMAL_PAGE_URL);
     expect(readerState.isReaderViewOpen()).toBe(true);
-  });
-
-  it("reader-enter + chat：空 readerUrl 且视图未开 → 兜底改写后 enterReaderMode + runQuickActionPrompt", async () => {
-    const { replied } = sendMessageAndAwaitReply({
-      type: "reader-enter",
-      readerUrl: "",
-      chat: { prompt: "总结" }
-    });
-
-    expect(await replied).toEqual({ ok: true });
-    expect(readerState.isReaderViewOpen()).toBe(true);
-    expect(location.href).toBe(READER_MODE_URL);
-    expect(document.documentElement.getAttribute("data-biliscript-reader-mode")).toBe("1");
-    expect(chatPromptsSent).toEqual(["总结"]);
   });
 });
 

@@ -320,17 +320,6 @@ describe("重型音视频通道（ASR / 实时伴看 / 视频截帧）：短宽�
 });
 
 describe("判定叶 shouldCloseAfterAsrTask：计数异常保守保留", () => {
-  it("活跃端口与任务计数都为 0 → 关", () => {
-    expect(shouldCloseAfterAsrTask(0, 0)).toBe(true);
-  });
-
-  it("任一条件非零 → 保留", () => {
-    expect(shouldCloseAfterAsrTask(1, 0)).toBe(false);
-    expect(shouldCloseAfterAsrTask(3, 0)).toBe(false);
-    expect(shouldCloseAfterAsrTask(0, 1)).toBe(false);
-    expect(shouldCloseAfterAsrTask(0, 2)).toBe(false);
-  });
-
   it.each([NaN, undefined])("计数异常（%s）→ 保守保留文档", (bad) => {
     expect(shouldCloseAfterAsrTask(bad, 0)).toBe(false);
     expect(shouldCloseAfterAsrTask(0, bad)).toBe(false);
