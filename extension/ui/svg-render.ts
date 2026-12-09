@@ -986,7 +986,7 @@ function closeSvgDialog(
   animateTriggerExit({
     target: dialog,
     ...(trigger !== undefined ? { trigger } : {}),
-    fallbackOrigin: "bottom right",
+    fallbackOrigin: "top right",
     toScale: 0.94,
     durationMs: 140,
     onFinish: () => {
@@ -1105,7 +1105,7 @@ function openSvgDialog(block: Element, trigger?: HTMLElement): void {
   animateTriggerEnter({
     target: dialog,
     ...(trigger !== undefined ? { trigger } : {}),
-    fallbackOrigin: "bottom right",
+    fallbackOrigin: "top right",
     fromScale: 0.93,
     durationMs: 190
   });

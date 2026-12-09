@@ -324,7 +324,7 @@ describe("一键复制、朗读过滤与独立窗口跨文档行为", () => {
     const expandBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-expand")!;
 
     expect(block.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
-    expect(block.lastElementChild).toBe(tools);
+    expect(block.firstElementChild).toBe(tools);
     expect(stage.contains(tools)).toBe(false);
     expect(expandBtn.getAttribute("aria-label")).toBe("展开矢量图");
 

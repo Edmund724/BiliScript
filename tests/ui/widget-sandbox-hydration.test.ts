@@ -637,7 +637,7 @@ describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放�
 
     const copyBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-copy")!;
     expect(block.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
-    expect(block.lastElementChild?.classList.contains("biliscript-md-graphic-tools")).toBe(true);
+    expect(block.firstElementChild?.classList.contains("biliscript-md-graphic-tools")).toBe(true);
 
     copyBtn.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${widgetSource}\n`));

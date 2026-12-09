@@ -51,7 +51,7 @@ export function ensureGraphicCardToolbar(
     if (options.onExpand) {
       existing.appendChild(createExpandButton(doc, expandLabel, options.onExpand));
     }
-    block.appendChild(existing);
+    block.prepend(existing);
     return existing;
   }
 
@@ -83,6 +83,6 @@ export function ensureGraphicCardToolbar(
   if (options.onExpand) {
     tools.append(createExpandButton(doc, expandLabel, options.onExpand));
   }
-  block.appendChild(tools);
+  block.prepend(tools);
   return tools;
 }
