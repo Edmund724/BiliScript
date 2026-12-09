@@ -24,7 +24,7 @@ const HISTORY_LINK_ARROW_ICON = renderUiIcon("arrowUpRight", {
   size: 11,
   strokeWidth: 2
 });
-const HISTORY_REMOVE_ICON = renderUiIcon("trash", { size: 14 });
+const HISTORY_REMOVE_ICON = renderUiIcon("trash", { size: 15 });
 
 export interface CreateReaderChatListsDeps {
   historyList: HTMLElement;

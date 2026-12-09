@@ -3766,10 +3766,10 @@
 
   .chat-history-item {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 24px;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
     align-items: center;
-    padding-right: 12px;
+    padding-right: 8px;
     border-radius: var(--biliscript-radius-sm);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     max-width: 100%;
@@ -3934,8 +3934,8 @@
   }
 
   .chat-history-remove {
-    width: 24px;
-    height: 24px;
+    width: 32px;
+    height: 32px;
     padding: 0;
     border: 0;
     border-radius: var(--btn-radius, var(--biliscript-radius-panel));
@@ -3948,6 +3948,13 @@
     font-size: var(--btn-font-size, var(--biliscript-font-size-base));
     cursor: pointer;
     transition: background 150ms ease-out, color 150ms ease-out, transform 100ms ease-out;
+  }
+
+  @media (pointer: coarse) {
+    .chat-history-remove {
+      width: 44px;
+      height: 44px;
+    }
   }
 
   .chat-history-remove svg {
