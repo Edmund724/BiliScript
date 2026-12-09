@@ -9,9 +9,8 @@ export type { OfflineAsrModelMessage, OfflineAsrModelResponse };
 
 export const OFFLINE_ASR_MODEL_PORT_NAME = "offline-asr-model-progress" as const;
 export const OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE = "offscreen-offline-asr-model" as const;
-export const OFFLINE_ASR_FORCE_WASM_STORAGE_KEY = "offlineAsrForceWasm" as const;
 
-export type OfflineAsrBackend = "webgpu" | "wasm";
+export type OfflineAsrBackend = "wasm";
 
 export type OfflineModelPhase =
   | "not-installed"
@@ -20,7 +19,7 @@ export type OfflineModelPhase =
   | "ready"
   | "error";
 
-export type OfflineModelOp = "status" | "download" | "cancel" | "delete" | "set-force-wasm";
+export type OfflineModelOp = "status" | "download" | "cancel" | "delete";
 
 export interface OfflineModelStatusSnapshot {
   readonly modelId: string;
@@ -36,7 +35,8 @@ export interface OfflineModelStatusSnapshot {
   readonly fallbackUsed?: boolean;
   readonly installedAt?: number;
   readonly activeBackend?: OfflineAsrBackend | null;
-  readonly forceWasm?: boolean;
+  readonly wasmThreads?: number;
+  readonly crossOriginIsolated?: boolean;
 }
 
 export interface OffscreenOfflineAsrModelMessage {
@@ -45,7 +45,6 @@ export interface OffscreenOfflineAsrModelMessage {
   readonly modelId?: string;
   readonly sourceId?: OfflineModelSourceId;
   readonly allowFallback?: boolean;
-  readonly forceWasm?: boolean;
 }
 
 export interface OfflineAsrModelPortEvent {
@@ -70,11 +69,11 @@ export function isOfflineModelPhase(v: unknown): v is OfflineModelPhase {
 }
 
 export function isOfflineAsrBackend(v: unknown): v is OfflineAsrBackend {
-  return v === "webgpu" || v === "wasm";
+  return v === "wasm";
 }
 
 export function isOfflineModelOp(v: unknown): v is OfflineModelOp {
-  return v === "status" || v === "download" || v === "cancel" || v === "delete" || v === "set-force-wasm";
+  return v === "status" || v === "download" || v === "cancel" || v === "delete";
 }
 
 export function isOfflineModelStatusSnapshot(v: unknown): v is OfflineModelStatusSnapshot {
@@ -94,7 +93,8 @@ export function isOfflineModelStatusSnapshot(v: unknown): v is OfflineModelStatu
     (v.fallbackUsed === undefined || typeof v.fallbackUsed === "boolean") &&
     (v.installedAt === undefined || typeof v.installedAt === "number") &&
     (v.activeBackend === undefined || v.activeBackend === null || isOfflineAsrBackend(v.activeBackend)) &&
-    (v.forceWasm === undefined || typeof v.forceWasm === "boolean")
+    (v.wasmThreads === undefined || (isFiniteNum(v.wasmThreads) && v.wasmThreads >= 1)) &&
+    (v.crossOriginIsolated === undefined || typeof v.crossOriginIsolated === "boolean")
   );
 }
 
@@ -105,8 +105,7 @@ export function isOffscreenOfflineAsrModelMessage(v: unknown): v is OffscreenOff
     isOfflineModelOp(v.op) &&
     (v.modelId === undefined || typeof v.modelId === "string") &&
     (v.sourceId === undefined || isSourceId(v.sourceId)) &&
-    (v.allowFallback === undefined || typeof v.allowFallback === "boolean") &&
-    (v.forceWasm === undefined || typeof v.forceWasm === "boolean")
+    (v.allowFallback === undefined || typeof v.allowFallback === "boolean")
   );
 }
 

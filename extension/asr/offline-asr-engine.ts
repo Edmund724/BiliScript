@@ -1,4 +1,4 @@
-import type { OnnxBackend, OnnxBackendPreference } from "./onnx-runtime-manager.js";
+import type { OnnxBackend, OnnxWasmRuntimeInfo } from "./onnx-runtime-manager.js";
 
 export interface OfflineAsrSegment {
   readonly from: number;
@@ -9,7 +9,6 @@ export interface OfflineAsrSegment {
 export interface OfflineAsrTranscribeOptions {
   readonly language?: string;
   readonly chunkOffsetSec?: number;
-  readonly preferredBackend?: OnnxBackendPreference;
   readonly signal?: AbortSignal;
 }
 
@@ -22,13 +21,13 @@ export interface OfflineAsrTranscribeResult {
 
 export interface OfflineAsrSelfTestOptions {
   readonly language?: string;
-  readonly preferredBackend?: OnnxBackendPreference;
   readonly signal?: AbortSignal;
 }
 
 export interface OfflineAsrSelfTestResult {
   readonly ok: true;
   readonly backend: OnnxBackend;
+  readonly threads?: number;
   readonly elapsedMs: number;
 }
 
@@ -37,6 +36,7 @@ export interface OfflineAsrEngine {
   readonly modelId: string;
   readonly sampleRate: number;
   isModelInstalled(): Promise<boolean>;
+  warmUp?(options?: { signal?: AbortSignal }): Promise<void>;
   transcribeChunk(
     pcm16k: Float32Array,
     options?: OfflineAsrTranscribeOptions
@@ -44,6 +44,7 @@ export interface OfflineAsrEngine {
   selfTest(options?: OfflineAsrSelfTestOptions): Promise<OfflineAsrSelfTestResult>;
   getActiveBackend(): OnnxBackend | null;
   getLastBackend(): OnnxBackend | null;
+  getRuntimeInfo?(): OnnxWasmRuntimeInfo;
   resetObservedBackend?(): void;
   release(): Promise<void>;
 }

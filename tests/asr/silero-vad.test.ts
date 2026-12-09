@@ -95,7 +95,6 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
 
     const runtimeManager = createOnnxRuntimeManager({
       ortLoader: async () => ort,
-      hasWebGpu: () => true,
       isCrossOriginIsolated: () => false
     });
     const loadModelBytes = vi.fn(async () => new Uint8Array([1, 2, 3, 4]));
@@ -177,7 +176,6 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
 
     const runtimeManager = createOnnxRuntimeManager({
       ortLoader: async () => ort,
-      hasWebGpu: () => false,
       isCrossOriginIsolated: () => false
     });
     const loadModelBytes = vi.fn(async () => new Uint8Array([9, 8, 7, 6]));
@@ -206,13 +204,12 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
     expect(modelBytes.byteLength).toBeLessThan(3_000_000);
 
     const ortDir = resolve(ROOT, "node_modules/onnxruntime-web/dist");
-    const ortUrl = toFileUrl(resolve(ortDir, "ort.bundle.min.mjs"));
+    const ortUrl = toFileUrl(resolve(ortDir, "ort.wasm.bundle.min.mjs"));
     const wasmDirUrl = `${toFileUrl(ortDir)}/`;
 
     const runtimeManager = createOnnxRuntimeManager({
       ortLoader: async () => (await import(ortUrl)) as unknown as OnnxRuntimeModuleLike,
       getWasmPaths: () => wasmDirUrl,
-      hasWebGpu: () => false,
       isCrossOriginIsolated: () => false
     });
     const runner = createSileroVadRunner({
@@ -266,12 +263,12 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
         "entry/background.js",
         "entry/ort/silero_vad.onnx",
         "assets/custom.onnx",
-        "entry/ort/ort-wasm-simd-threaded.asyncify.wasm"
+        "entry/ort/ort-wasm-simd-threaded.wasm"
       ])
     ).toEqual([
       "entry/ort/silero_vad.onnx",
       "assets/custom.onnx",
-      "entry/ort/ort-wasm-simd-threaded.asyncify.wasm"
+      "entry/ort/ort-wasm-simd-threaded.wasm"
     ]);
   });
 });

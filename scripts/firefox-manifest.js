@@ -111,6 +111,8 @@ function deriveFirefoxManifest(chromiumManifest, { presets, asrPresets } = {}) {
 
   delete derived.minimum_chrome_version;
   delete derived.sandbox;
+  delete derived.cross_origin_opener_policy;
+  delete derived.cross_origin_embedder_policy;
 
   derived.permissions = (derived.permissions ?? []).filter(
     (perm) => !FIREFOX_REMOVED_PERMISSIONS.has(perm)

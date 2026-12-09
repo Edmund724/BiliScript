@@ -2,10 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InferenceSession, Tensor } from "onnxruntime-web";
 import {
+  MAX_ONNX_WASM_THREADS,
   createOnnxRuntimeManager,
   isOnnxRuntimeModuleLike,
+  resolveOnnxWasmThreads,
   type OnnxInferenceSessionLike,
-  type OnnxRuntimeEnvWasmLike,
   type OnnxRuntimeModuleLike
 } from "../../extension/asr/onnx-runtime-manager.js";
 
@@ -25,7 +26,6 @@ function createFakeTensor(type: Tensor.Type, data: Tensor.DataType, dims?: reado
 }
 
 function createFakeOrt(options: {
-  failWebGpu?: boolean;
   onCreate?: (
     ep: string,
     source: Uint8Array | ArrayBuffer | string,
@@ -52,9 +52,6 @@ function createFakeOrt(options: {
         const firstEp = sessionOptions?.executionProviders?.[0];
         const ep = typeof firstEp === "string" ? firstEp : (firstEp?.name ?? "wasm");
         options.onCreate?.(ep, source, sessionOptions);
-        if (ep === "webgpu" && options.failWebGpu) {
-          throw new Error("WebGPU adapter unavailable");
-        }
         const release = vi.fn(async () => {
           releasedSessions.push({ ep });
         });
@@ -97,8 +94,8 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
     const manager = createOnnxRuntimeManager({
       ortLoader: async () => fake.ort,
       getWasmPaths: () => "chrome-extension://ext-id/entry/ort/",
-      hasWebGpu: () => false,
-      isCrossOriginIsolated: () => false
+      isCrossOriginIsolated: () => false,
+      getHardwareConcurrency: () => 16
     });
 
     const handle = await manager.acquireSession({
@@ -111,54 +108,50 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
     expect(fake.env.wasm.proxy).toBe(false);
     expect(fake.env.wasm.numThreads).toBe(1);
     expect(capturedOptions[0]?.logSeverityLevel).toBe(3);
+    expect(capturedOptions[0]?.executionProviders).toEqual(["wasm"]);
     expect(handle.backend).toBe("wasm");
+    expect(handle.threads).toBe(1);
+    expect(manager.getWasmRuntimeInfo()).toEqual({
+      backend: "wasm",
+      threads: 1,
+      crossOriginIsolated: false
+    });
     expect(handle.inputNames).toEqual(["speech", "speech_lengths"]);
     expect(handle.outputNames).toEqual(["ctc_logits"]);
   });
 
-  it("auto 模式优先 WebGPU，WebGPU 建会话失败时静默降级至 WASM；preferredBackend=wasm 直走 WASM", async () => {
+  it("crossOriginIsolated 为 true 时启用多线程 WASM（上限 8 线程）并固定走 wasm EP", async () => {
+    expect(resolveOnnxWasmThreads(false, 16)).toBe(1);
+    expect(resolveOnnxWasmThreads(true, 16)).toBe(MAX_ONNX_WASM_THREADS);
+    expect(resolveOnnxWasmThreads(true, 4)).toBe(4);
+    expect(resolveOnnxWasmThreads(true, 1)).toBe(1);
+    expect(resolveOnnxWasmThreads(true, 0)).toBe(4);
+
     const attempted: string[] = [];
-    const fakeFailGpu = createFakeOrt({
-      failWebGpu: true,
+    const fake = createFakeOrt({
       onCreate: (ep) => attempted.push(ep)
     });
-    const managerFallback = createOnnxRuntimeManager({
-      ortLoader: async () => fakeFailGpu.ort,
-      hasWebGpu: () => true
+    const manager = createOnnxRuntimeManager({
+      ortLoader: async () => fake.ort,
+      isCrossOriginIsolated: () => true,
+      getHardwareConcurrency: () => 16
     });
 
-    const handleFallback = await managerFallback.acquireSession({
+    const handle = await manager.acquireSession({
       modelId: "sensevoice-small-int8",
       modelSource: new ArrayBuffer(8)
     });
-    expect(attempted).toEqual(["webgpu", "wasm"]);
-    expect(handleFallback.backend).toBe("wasm");
-    expect(managerFallback.getSessionBackend("sensevoice-small-int8")).toBe("wasm");
-
-    const attemptedWasmOnly: string[] = [];
-    const fakeGpuReady = createFakeOrt({
-      failWebGpu: false,
-      onCreate: (ep) => attemptedWasmOnly.push(ep)
+    expect(attempted).toEqual(["wasm"]);
+    expect(fake.env.wasm.proxy).toBe(false);
+    expect(fake.env.wasm.numThreads).toBe(8);
+    expect(handle.backend).toBe("wasm");
+    expect(handle.threads).toBe(8);
+    expect(manager.getSessionBackend("sensevoice-small-int8")).toBe("wasm");
+    expect(manager.getWasmRuntimeInfo()).toEqual({
+      backend: "wasm",
+      threads: 8,
+      crossOriginIsolated: true
     });
-    const managerGpu = createOnnxRuntimeManager({
-      ortLoader: async () => fakeGpuReady.ort,
-      hasWebGpu: () => true
-    });
-
-    const hGpu = await managerGpu.acquireSession({
-      modelId: "model-a",
-      modelSource: new Uint8Array([9])
-    });
-    expect(hGpu.backend).toBe("webgpu");
-
-    const hWasm = await managerGpu.acquireSession({
-      modelId: "model-a",
-      modelSource: new Uint8Array([9]),
-      preferredBackend: "wasm"
-    });
-    expect(hWasm.backend).toBe("wasm");
-    expect(attemptedWasmOnly).toEqual(["webgpu", "wasm"]);
-    expect(fakeGpuReady.releasedSessions).toEqual([{ ep: "webgpu" }]);
   });
 
   it("同模型并发 acquireSession 去重复用同一会话，且空闲超时后自动释放", async () => {
@@ -166,7 +159,8 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
     const fake = createFakeOrt();
     const manager = createOnnxRuntimeManager({
       ortLoader: async () => fake.ort,
-      hasWebGpu: () => true,
+      isCrossOriginIsolated: () => true,
+      getHardwareConcurrency: () => 8,
       defaultIdleTimeoutMs: 180_000
     });
 
@@ -176,8 +170,8 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
     ]);
 
     expect(fake.createdSessions).toHaveLength(1);
-    expect(h1.backend).toBe("webgpu");
-    expect(h2.backend).toBe("webgpu");
+    expect(h1.backend).toBe("wasm");
+    expect(h2.backend).toBe("wasm");
     expect(manager.hasActiveSession("silero-vad")).toBe(true);
 
     await vi.advanceTimersByTimeAsync(179_999);
@@ -200,7 +194,7 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
     });
     const manager = createOnnxRuntimeManager({
       ortLoader: async () => fake.ort,
-      hasWebGpu: () => false,
+      isCrossOriginIsolated: () => false,
       defaultIdleTimeoutMs: 1_000
     });
 
@@ -231,7 +225,7 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
     const fake = createFakeOrt();
     const manager = createOnnxRuntimeManager({
       ortLoader: async () => fake.ort,
-      hasWebGpu: () => false,
+      isCrossOriginIsolated: () => false,
       defaultIdleTimeoutMs: 0
     });
 
@@ -246,9 +240,9 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
     expect(fake.releasedSessions).toHaveLength(2);
   });
 
-  it("真实 onnxruntime-web ESM 产物（InferenceSession 为 class/function）通过 isOnnxRuntimeModuleLike 校验", async () => {
+  it("真实 onnxruntime-web 纯 WASM ESM 产物（InferenceSession 为 class/function）通过 isOnnxRuntimeModuleLike 校验", async () => {
     const bundleUrl = new URL(
-      "../../node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs",
+      "../../node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs",
       import.meta.url
     ).href;
     const ortModule: Record<string, unknown> = await import(bundleUrl);

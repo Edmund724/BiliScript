@@ -29,7 +29,6 @@ export interface OffscreenOfflineAsrRuntime {
   readonly modelRuntime: OffscreenOfflineModelRuntime;
   readonly engineRegistry: OfflineAsrEngineRegistry;
   resolveEngine(modelId?: string): OfflineAsrEngine | null;
-  syncForceWasm(forceWasm: boolean, modelId?: string): Promise<void>;
   notifyBackendUsed(modelId: string, backend: OnnxBackend): void;
 }
 
@@ -37,7 +36,6 @@ export function createOffscreenOfflineAsrRuntime(
   deps: OffscreenOfflineAsrRuntimeDeps
 ): OffscreenOfflineAsrRuntime {
   const store = deps.store ?? createOfflineModelStore();
-  let forceWasm = false;
   let modelRuntimeRef: OffscreenOfflineModelRuntime | null = null;
 
   const runtimeManager =
@@ -53,26 +51,12 @@ export function createOffscreenOfflineAsrRuntime(
     store,
     runtimeManager,
     idleTimeoutMs: deps.idleTimeoutMs ?? DEFAULT_ONNX_IDLE_TIMEOUT_MS,
-    getPreferredBackend: () => (forceWasm ? "wasm" : "auto"),
     onBackendUsed: () => {
       void modelRuntimeRef?.notifyStatusUpdated(SENSEVOICE_SMALL_INT8_MODEL_ID);
     }
   });
 
   const engineRegistry = createOfflineAsrEngineRegistry([senseVoiceEngine]);
-
-  async function releaseIfBackendMismatches(modelId: string, nextForceWasm: boolean): Promise<void> {
-    const engine = engineRegistry.getByModelId(modelId) ?? engineRegistry.get(SENSEVOICE_SMALL_INT8_MODEL_ID);
-    if (!engine) {
-      return;
-    }
-    const active = engine.getActiveBackend();
-    const shouldRelease = nextForceWasm ? active !== null && active !== "wasm" : active === "wasm";
-    engine.resetObservedBackend?.();
-    if (shouldRelease) {
-      await engine.release();
-    }
-  }
 
   const modelRuntime = createOffscreenOfflineModelRuntime({
     withTask: deps.withTask,
@@ -82,16 +66,16 @@ export function createOffscreenOfflineAsrRuntime(
       if (!engine) return null;
       return engine.getActiveBackend() ?? engine.getLastBackend();
     },
+    getRuntimeInfo: (modelId) => {
+      const engine = engineRegistry.getByModelId(modelId);
+      return engine?.getRuntimeInfo?.() ?? runtimeManager.getWasmRuntimeInfo();
+    },
     onDeleteModel: async (modelId) => {
       const engine = engineRegistry.getByModelId(modelId);
       if (engine) {
         engine.resetObservedBackend?.();
         await engine.release();
       }
-    },
-    onForceWasmChanged: async (modelId, nextForceWasm) => {
-      forceWasm = nextForceWasm;
-      await releaseIfBackendMismatches(modelId, nextForceWasm);
     }
   });
 
@@ -104,17 +88,6 @@ export function createOffscreenOfflineAsrRuntime(
     resolveEngine(modelId?: string): OfflineAsrEngine | null {
       const targetId = (modelId ?? "").trim() || SENSEVOICE_SMALL_INT8_MODEL_ID;
       return engineRegistry.getByModelId(targetId) ?? engineRegistry.get(SENSEVOICE_SMALL_INT8_MODEL_ID);
-    },
-
-    async syncForceWasm(nextForceWasm: boolean, modelId?: string): Promise<void> {
-      const normalized = Boolean(nextForceWasm);
-      if (forceWasm === normalized) {
-        return;
-      }
-      forceWasm = normalized;
-      modelRuntime.setForceWasmState(normalized);
-      await releaseIfBackendMismatches(modelId ?? SENSEVOICE_SMALL_INT8_MODEL_ID, normalized);
-      await modelRuntime.notifyStatusUpdated(modelId ?? SENSEVOICE_SMALL_INT8_MODEL_ID);
     },
 
     notifyBackendUsed(modelId: string, _backend: OnnxBackend): void {

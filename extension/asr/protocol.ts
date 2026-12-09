@@ -396,14 +396,13 @@ export type AsrProbeTask = {
   model?: string;
   apiKey?: string;
   language?: string;
-  forceWasm?: boolean;
 };
 
 export type AsrProbeOutcome =
   | {
       ok: true;
       message?: string;
-      backend?: "webgpu" | "wasm";
+      backend?: "wasm";
     }
   | {
       ok: false;

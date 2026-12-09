@@ -139,7 +139,6 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
     const handle = await runtimeManager.acquireSession({
       modelId: SILERO_VAD_MODEL_ID,
       modelSource,
-      preferredBackend: "wasm",
       idleTimeoutMs
     });
     currentSession = handle;

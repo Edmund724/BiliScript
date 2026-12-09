@@ -29,7 +29,7 @@ export type { AsrChunkResult } from "./protocol.js";
 export type { AsrChunkQueuedMeta, AsrChunkRecord, AsrChunkStreamEvent } from "./port-session.js";
 
 export type AsrProbeResult =
-  | { ok: true; message?: string; backend?: "webgpu" | "wasm" }
+  | { ok: true; message?: string; backend?: "wasm" }
   | { ok: false; error: string };
 
 export type PushedAudioSegment =
@@ -89,7 +89,7 @@ function parseAsrProbeResultMessage(raw: unknown): AsrProbeResultMessage | null 
     if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
       return { type: ASR_MSG_PROBE_RESULT, ok: true };
     }
-    const backend = raw.backend === "webgpu" || raw.backend === "wasm" ? raw.backend : undefined;
+    const backend = raw.backend === "wasm" ? raw.backend : undefined;
     return {
       type: ASR_MSG_PROBE_RESULT,
       ok: true,
@@ -290,7 +290,6 @@ export interface AsrProbeInput {
   model: string;
   apiKey?: string;
   language?: string;
-  forceWasm?: boolean;
 }
 
 const PROBE_DISCONNECTED_MESSAGE = "探针通道已断开（转写服务未就绪或已回收），请重试";

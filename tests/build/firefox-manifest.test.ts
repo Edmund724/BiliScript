@@ -208,6 +208,14 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.content_security_policy.extension_pages).toBe("script-src 'self'");
     expect(derived.content_security_policy.extension_pages).not.toContain("wasm-unsafe-eval");
     expect(derived.content_security_policy.extension_pages).not.toContain("upgrade-insecure-requests");
+    expect(
+      (chromiumManifest as { cross_origin_opener_policy?: { value?: string } }).cross_origin_opener_policy
+    ).toEqual({ value: "same-origin" });
+    expect(
+      (chromiumManifest as { cross_origin_embedder_policy?: { value?: string } }).cross_origin_embedder_policy
+    ).toEqual({ value: "credentialless" });
+    expect("cross_origin_opener_policy" in derived).toBe(false);
+    expect("cross_origin_embedder_policy" in derived).toBe(false);
     expect(derived.host_permissions).not.toContain("https://www.modelscope.cn/*");
     expect(derived.host_permissions).not.toContain("https://huggingface.co/*");
   });

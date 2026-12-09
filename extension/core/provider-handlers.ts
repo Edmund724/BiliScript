@@ -1,7 +1,6 @@
 import { errorText } from "./provider-http-shared.js";
 import { resolveAiCredentialKey } from "./ai-credential-reference.js";
 import {
-  isBuiltinOfflineAsrProvider,
   isDeepSeekAsrProvider,
   resolveActiveAsrProviderId
 } from "../asr/asr-provider-normalize.js";
@@ -158,7 +157,6 @@ export interface AsrRuntimeConfigHandlerDeps {
   loadProviders: () => Promise<AsrProviderListEntry[]>;
   getAsrProviderKey: (providerId: string) => Promise<string>;
   getAiStore?: () => Promise<AsrAiCredentialStoreSnapshot>;
-  getOfflineAsrForceWasm?: () => Promise<boolean>;
 }
 
 export function createAsrRuntimeConfigHandler(deps: AsrRuntimeConfigHandlerDeps) {
@@ -193,13 +191,7 @@ export function createAsrRuntimeConfigHandler(deps: AsrRuntimeConfigHandlerDeps)
           ...(settings.asrLanguage !== undefined ? { asrLanguage: settings.asrLanguage } : {}),
           asrAutoFallback: settings.asrAutoFallback === true,
           asrSiliconFlowPreBillingDismissed: settings.asrSiliconFlowPreBillingDismissed === true,
-          asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true,
-          ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-          activeProvider &&
-          isBuiltinOfflineAsrProvider(activeProvider) &&
-          deps.getOfflineAsrForceWasm
-            ? { offlineAsrForceWasm: await deps.getOfflineAsrForceWasm().catch(() => false) }
-            : {})
+          asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true
         };
       })(),
       sendResponse

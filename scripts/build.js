@@ -53,13 +53,13 @@ const copyDirs = ["icons", "assets", "entry/chunks", "_locales"];
 const BACKGROUND_JS_MAX_KB = 360;
 const ORT_DIST_DIR = path.join(root, "node_modules", "onnxruntime-web", "dist");
 const ORT_WASM_ASSETS = [
-  "ort.webgpu.bundle.min.mjs",
-  "ort-wasm-simd-threaded.asyncify.wasm",
-  "ort-wasm-simd-threaded.asyncify.mjs",
+  "ort.wasm.bundle.min.mjs",
+  "ort-wasm-simd-threaded.wasm",
+  "ort-wasm-simd-threaded.mjs",
 ];
 const SILERO_VAD_MODEL_FILENAME = "silero_vad.onnx";
 const SILERO_VAD_MODEL_SRC = path.join(root, "vendor", SILERO_VAD_MODEL_FILENAME);
-const ORT_WASM_MAX_BYTES = 32000000;
+const ORT_WASM_MAX_BYTES = 18000000;
 
 const localImportGuard = createLocalImportGuard(extensionRoot);
 

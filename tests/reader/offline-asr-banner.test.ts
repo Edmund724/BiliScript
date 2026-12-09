@@ -108,7 +108,6 @@ function makeSnapshot(overrides: Partial<OfflineModelStatusSnapshot> = {}): Offl
     progress: 0,
     speedBytesPerSec: 0,
     activeBackend: null,
-    forceWasm: false,
     ...overrides
   };
 }

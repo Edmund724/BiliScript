@@ -225,7 +225,7 @@ export function buildChunkPlan(providerType: string): AudioChunkPlan {
     !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
     providerType === "builtin-offline"
   ) {
-    return { firstChunkSeconds: 30, chunkSeconds: 45 };
+    return { firstChunkSeconds: 10, chunkSeconds: 15 };
   }
   return { firstChunkSeconds: 0, chunkSeconds: 0 };
 }

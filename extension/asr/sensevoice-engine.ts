@@ -1,5 +1,3 @@
-import { getErrorMessage } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
 import type {
   OfflineAsrEngine,
   OfflineAsrSelfTestOptions,
@@ -17,12 +15,12 @@ import {
   DEFAULT_ONNX_IDLE_TIMEOUT_MS,
   createOnnxRuntimeManager,
   type OnnxBackend,
-  type OnnxBackendPreference,
   type OnnxFeeds,
   type OnnxOutputs,
   type OnnxRuntimeManager,
   type OnnxSessionHandle,
-  type OnnxTensorLike
+  type OnnxTensorLike,
+  type OnnxWasmRuntimeInfo
 } from "./onnx-runtime-manager.js";
 import { decodeSenseVoiceCtc, parseSenseVoiceTokens } from "./sensevoice-decoder.js";
 import {
@@ -60,7 +58,6 @@ export interface SenseVoiceEngineDeps {
   readonly store?: OfflineModelStore;
   readonly runtimeManager?: OnnxRuntimeManager;
   readonly idleTimeoutMs?: number;
-  readonly getPreferredBackend?: () => OnnxBackendPreference | Promise<OnnxBackendPreference>;
   readonly onBackendUsed?: (backend: OnnxBackend) => void;
   readonly now?: () => number;
 }
@@ -117,7 +114,7 @@ function readFirstInt(tensor: OnnxTensorLike | undefined): number | undefined {
   return undefined;
 }
 
-function readLogitsTensor(outputs: OnnxOutputs): {
+function readLogitsView(outputs: OnnxOutputs): {
   logits: Float32Array;
   logitsLength: number;
   vocabSize: number;
@@ -136,7 +133,7 @@ function readLogitsTensor(outputs: OnnxOutputs): {
   const raw = tensor.data;
   const logits =
     raw instanceof Float32Array
-      ? new Float32Array(raw)
+      ? raw
       : raw instanceof Float64Array
         ? Float32Array.from(raw)
         : Array.isArray(raw)
@@ -159,13 +156,13 @@ export function createSenseVoiceEngine(deps: SenseVoiceEngineDeps = {}): Offline
   const store = deps.store ?? createOfflineModelStore();
   const runtimeManager = deps.runtimeManager ?? createOnnxRuntimeManager();
   const idleTimeoutMs = deps.idleTimeoutMs ?? DEFAULT_ONNX_IDLE_TIMEOUT_MS;
-  const getPreferredBackend = deps.getPreferredBackend ?? (() => "auto" as const);
   const onBackendUsed = deps.onBackendUsed;
   const now = deps.now ?? Date.now;
 
   let cachedArtifacts: { tokens: readonly string[]; cmvn: SenseVoiceCmvn } | null = null;
+  let pendingArtifacts: Promise<{ tokens: readonly string[]; cmvn: SenseVoiceCmvn }> | null = null;
+  let pendingModelBytes: Promise<Uint8Array> | null = null;
   let lastBackend: OnnxBackend | null = null;
-  let webgpuRuntimeFailed = false;
 
   async function isModelInstalled(): Promise<boolean> {
     return (await store.getStatus(spec)).installed;
@@ -179,50 +176,72 @@ export function createSenseVoiceEngine(deps: SenseVoiceEngineDeps = {}): Offline
 
   async function ensureArtifacts(missingMessage: string): Promise<{ tokens: readonly string[]; cmvn: SenseVoiceCmvn }> {
     if (cachedArtifacts) return cachedArtifacts;
-    await ensureInstalled(missingMessage);
-    const [tokensText, mvnText] = await Promise.all([
-      store.readFileText(spec.id, SENSEVOICE_TOKENS_FILE),
-      store.readFileText(spec.id, SENSEVOICE_CMVN_FILE)
-    ]);
-    cachedArtifacts = {
-      tokens: parseSenseVoiceTokens(tokensText),
-      cmvn: parseSenseVoiceAmMvn(mvnText)
-    };
-    return cachedArtifacts;
+    if (pendingArtifacts) return pendingArtifacts;
+    const loadTask = (async () => {
+      await ensureInstalled(missingMessage);
+      const [tokensText, mvnText] = await Promise.all([
+        store.readFileText(spec.id, SENSEVOICE_TOKENS_FILE),
+        store.readFileText(spec.id, SENSEVOICE_CMVN_FILE)
+      ]);
+      const loaded = {
+        tokens: parseSenseVoiceTokens(tokensText),
+        cmvn: parseSenseVoiceAmMvn(mvnText)
+      };
+      cachedArtifacts = loaded;
+      return loaded;
+    })();
+    pendingArtifacts = loadTask;
+    try {
+      return await loadTask;
+    } finally {
+      if (pendingArtifacts === loadTask) {
+        pendingArtifacts = null;
+      }
+    }
   }
 
-  async function acquireSession(
-    preferredBackend: OnnxBackendPreference,
-    missingMessage: string
-  ): Promise<OnnxSessionHandle> {
-    const effective: OnnxBackendPreference =
-      preferredBackend === "wasm" || webgpuRuntimeFailed ? "wasm" : "auto";
-    if (
-      runtimeManager.hasActiveSession(spec.id) &&
-      (effective === "auto" || runtimeManager.getSessionBackend(spec.id) === "wasm")
-    ) {
+  async function readModelBytesOnce(missingMessage: string): Promise<Uint8Array> {
+    if (pendingModelBytes) {
+      return pendingModelBytes;
+    }
+    const readTask = (async () => {
+      await ensureInstalled(missingMessage);
+      return store.readFileBytes(spec.id, SENSEVOICE_MODEL_FILE);
+    })();
+    pendingModelBytes = readTask;
+    try {
+      return await readTask;
+    } finally {
+      if (pendingModelBytes === readTask) {
+        pendingModelBytes = null;
+      }
+    }
+  }
+
+  async function acquireSession(missingMessage: string): Promise<OnnxSessionHandle> {
+    if (runtimeManager.hasActiveSession(spec.id)) {
       return runtimeManager.acquireSession({
         modelId: spec.id,
         modelSource: new Uint8Array(0),
-        preferredBackend: effective,
         idleTimeoutMs
       });
     }
-    await ensureInstalled(missingMessage);
-    const modelSource = await store.readFileBytes(spec.id, SENSEVOICE_MODEL_FILE);
+    const modelSource = await readModelBytesOnce(missingMessage);
     return runtimeManager.acquireSession({
       modelId: spec.id,
       modelSource,
-      preferredBackend: effective,
       idleTimeoutMs
     });
   }
 
-  async function runSession(
+  async function runSessionAndDecode(
     session: OnnxSessionHandle,
     data: Float32Array,
     numFrames: number,
-    languageId: number
+    languageId: number,
+    tokens: readonly string[],
+    chunkOffsetSec: number,
+    chunkDurationSec: number
   ) {
     const [speech, speechLengths, language, textnorm] = await Promise.all([
       runtimeManager.createTensor("float32", data, [1, numFrames, SENSEVOICE_FEATURE_DIM]),
@@ -234,7 +253,13 @@ export function createSenseVoiceEngine(deps: SenseVoiceEngineDeps = {}): Offline
     let outputs: OnnxOutputs | null = null;
     try {
       outputs = await session.run(feeds);
-      return readLogitsTensor(outputs);
+      const rawOutput = readLogitsView(outputs);
+      return decodeSenseVoiceCtc({
+        ...rawOutput,
+        tokens,
+        chunkOffsetSec,
+        chunkDurationSec
+      });
     } finally {
       disposeMap(feeds);
       if (outputs) disposeMap(outputs);
@@ -253,7 +278,6 @@ export function createSenseVoiceEngine(deps: SenseVoiceEngineDeps = {}): Offline
     checkAbort();
 
     const durationSec = pcm16k.length / SENSEVOICE_SAMPLE_RATE;
-    const preferred = options.preferredBackend ?? (await getPreferredBackend());
     const artifacts = await ensureArtifacts(missingMessage);
     checkAbort();
 
@@ -268,26 +292,25 @@ export function createSenseVoiceEngine(deps: SenseVoiceEngineDeps = {}): Offline
     }
 
     const languageId = resolveSenseVoiceLanguageId(options.language);
-    let session = await acquireSession(preferred, missingMessage);
+    const session = await acquireSession(missingMessage);
     checkAbort();
 
-    let rawOutput;
+    let decoded;
     try {
-      rawOutput = await runSession(session, features.data, features.numFrames, languageId);
+      decoded = await runSessionAndDecode(
+        session,
+        features.data,
+        features.numFrames,
+        languageId,
+        artifacts.tokens,
+        options.chunkOffsetSec ?? 0,
+        durationSec
+      );
     } catch (error) {
       if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
         throw makeAbortError();
       }
-      if (session.backend !== "webgpu") throw error;
-      logWarn("[BILISCRIPT] SenseVoice WebGPU inference failed, retrying with WASM", {
-        error: getErrorMessage(error)
-      });
-      webgpuRuntimeFailed = true;
-      await runtimeManager.releaseSession(spec.id);
-      checkAbort();
-      session = await acquireSession("wasm", missingMessage);
-      checkAbort();
-      rawOutput = await runSession(session, features.data, features.numFrames, languageId);
+      throw error;
     }
     checkAbort();
 
@@ -297,12 +320,6 @@ export function createSenseVoiceEngine(deps: SenseVoiceEngineDeps = {}): Offline
     } catch {
     }
 
-    const decoded = decodeSenseVoiceCtc({
-      ...rawOutput,
-      tokens: artifacts.tokens,
-      chunkOffsetSec: options.chunkOffsetSec ?? 0,
-      chunkDurationSec: durationSec
-    });
     return {
       segments: decoded.segments,
       text: decoded.text,
@@ -316,6 +333,22 @@ export function createSenseVoiceEngine(deps: SenseVoiceEngineDeps = {}): Offline
     modelId: spec.id,
     sampleRate: SENSEVOICE_SAMPLE_RATE,
     isModelInstalled,
+
+    async warmUp(options: { signal?: AbortSignal } = {}): Promise<void> {
+      if (options.signal?.aborted) {
+        return;
+      }
+      if (!(await isModelInstalled())) {
+        return;
+      }
+      if (options.signal?.aborted) {
+        return;
+      }
+      await Promise.all([
+        ensureArtifacts(OFFLINE_MODEL_NOT_INSTALLED_TRANSCRIBE_ERROR),
+        acquireSession(OFFLINE_MODEL_NOT_INSTALLED_TRANSCRIBE_ERROR)
+      ]);
+    },
 
     transcribeChunk(
       pcm16k: Float32Array,
@@ -331,12 +364,17 @@ export function createSenseVoiceEngine(deps: SenseVoiceEngineDeps = {}): Offline
         createSenseVoiceSelfTestPcm(SENSEVOICE_SAMPLE_RATE),
         {
           language: options.language ?? "auto",
-          ...(options.preferredBackend !== undefined ? { preferredBackend: options.preferredBackend } : {}),
           ...(options.signal !== undefined ? { signal: options.signal } : {})
         },
         OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR
       );
-      return { ok: true, backend: res.backend, elapsedMs: Math.max(0, now() - startedAt) };
+      const runtimeInfo = runtimeManager.getWasmRuntimeInfo();
+      return {
+        ok: true,
+        backend: res.backend,
+        threads: runtimeInfo.threads,
+        elapsedMs: Math.max(0, now() - startedAt)
+      };
     },
 
     getActiveBackend(): OnnxBackend | null {
@@ -347,14 +385,18 @@ export function createSenseVoiceEngine(deps: SenseVoiceEngineDeps = {}): Offline
       return lastBackend;
     },
 
+    getRuntimeInfo(): OnnxWasmRuntimeInfo {
+      return runtimeManager.getWasmRuntimeInfo();
+    },
+
     resetObservedBackend(): void {
       lastBackend = null;
-      webgpuRuntimeFailed = false;
     },
 
     async release(): Promise<void> {
       cachedArtifacts = null;
-      webgpuRuntimeFailed = false;
+      pendingArtifacts = null;
+      pendingModelBytes = null;
       await runtimeManager.releaseSession(spec.id);
     }
   };

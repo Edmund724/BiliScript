@@ -4,7 +4,6 @@ import {
   OFFLINE_ASR_MODEL_PORT_NAME,
   isOfflineAsrModelPortEvent,
   isOfflineModelStatusSnapshot,
-  type OfflineAsrBackend,
   type OfflineAsrModelMessage,
   type OfflineAsrModelResponse,
   type OfflineModelStatusSnapshot
@@ -23,7 +22,6 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
 import { ensureOfflineAsrStyles } from "../shared/style-injector.js";
-import { initToggleSwitch, syncToggleSwitch } from "./toggle-switch.js";
 
 export interface OfflineAsrModelPanelOptions {
   readonly container: HTMLElement;
@@ -53,8 +51,14 @@ function formatSpeed(bps: number): string {
   return bps >= 1024 * 1024 ? `${(bps / (1024 * 1024)).toFixed(1)} MB/s` : `${Math.round(bps / 1024)} KB/s`;
 }
 
-function formatBackend(backend: OfflineAsrBackend | null | undefined): string {
-  return backend === "webgpu" ? "WebGPU" : backend === "wasm" ? "WASM (CPU)" : "待运行检测";
+function formatBackend(snapshot: OfflineModelStatusSnapshot): string {
+  if (typeof snapshot.wasmThreads === "number" && snapshot.wasmThreads > 1) {
+    return `WASM 多线程 (CPU · ${snapshot.wasmThreads} 线程)`;
+  }
+  if (snapshot.wasmThreads === 1) {
+    return "WASM 单线程 (CPU)";
+  }
+  return snapshot.activeBackend === "wasm" ? "WASM (CPU)" : "待运行检测";
 }
 
 function defaultConnectProgressPort(): chrome.runtime.Port | null {
@@ -78,8 +82,7 @@ function defaultSnapshot(spec: OfflineModelSpec): OfflineModelStatusSnapshot {
     currentFile: "",
     progress: 0,
     speedBytesPerSec: 0,
-    activeBackend: null,
-    forceWasm: false
+    activeBackend: null
   };
 }
 
@@ -131,18 +134,6 @@ export function mountOfflineAsrModelPanel(
   const backendRow = mk("div", "biliscript-set-row");
   backendRow.append(mk("span", "biliscript-set-label", "运行后端"), backendValue);
 
-  const forceWasmInput = mk("input", "biliscript-toggle-input offline-asr-force-wasm");
-  forceWasmInput.type = "checkbox";
-  forceWasmInput.setAttribute("aria-label", "强制使用 WASM（CPU）");
-  const forceWasmTrack = mk("span", "biliscript-toggle-track");
-  forceWasmTrack.setAttribute("aria-hidden", "true");
-  forceWasmTrack.appendChild(mk("span", "biliscript-toggle-thumb"));
-  const forceWasmSwitch = mk("label", "biliscript-toggle-switch");
-  forceWasmSwitch.append(forceWasmInput, forceWasmTrack);
-  initToggleSwitch(forceWasmInput);
-  const forceWasmRow = mk("div", "biliscript-set-check biliscript-toggle-row");
-  forceWasmRow.append(mk("span", "biliscript-toggle-text", "强制使用 WASM（CPU）"), forceWasmSwitch);
-
   const sourceSelect = mk("select", "biliscript-set-select");
   sourceSelect.setAttribute("aria-label", "离线模型下载源");
   for (const sourceId of spec.fallbackOrder) {
@@ -187,7 +178,7 @@ export function mountOfflineAsrModelPanel(
   const actionRow = mk("div", "biliscript-set-row offline-asr-act");
   actionRow.append(noticeText, primaryBtn, secondaryBtn);
 
-  card.append(statusRow, backendRow, forceWasmRow, sourceRow, progressRow, errorRow, actionRow);
+  card.append(statusRow, backendRow, sourceRow, progressRow, errorRow, actionRow);
 
   if (options.insertBefore && options.insertBefore.parentNode === options.container) {
     options.container.insertBefore(section, options.insertBefore);
@@ -196,7 +187,7 @@ export function mountOfflineAsrModelPanel(
   }
 
   let disposed = false;
-  let busyOp: "download" | "cancel" | "delete" | "set-force-wasm" | "probe" | null = null;
+  let busyOp: "download" | "cancel" | "delete" | "probe" | null = null;
   let selectedSource: OfflineModelSourceId = spec.defaultSource;
   let snapshot: OfflineModelStatusSnapshot = defaultSnapshot(spec);
   let localNotice = "";
@@ -304,11 +295,9 @@ export function mountOfflineAsrModelPanel(
     const phase = snapshot.phase;
     const effectiveError = localError || (phase === "error" ? snapshot.error ?? "下载失败" : "");
     statusBadge.dataset.phase = phase;
-    backendValue.textContent = formatBackend(snapshot.activeBackend);
-    backendValue.dataset.backend = snapshot.activeBackend ?? "pending";
-    forceWasmInput.checked = Boolean(snapshot.forceWasm);
-    syncToggleSwitch(forceWasmInput);
-    forceWasmInput.disabled = busy;
+    backendValue.textContent = formatBackend(snapshot);
+    backendValue.dataset.backend =
+      snapshot.activeBackend ?? (typeof snapshot.wasmThreads === "number" ? "wasm" : "pending");
     sourceSelect.value = selectedSource;
 
     const percent = Math.round(Math.max(0, Math.min(1, snapshot.progress)) * 100);
@@ -443,7 +432,7 @@ export function mountOfflineAsrModelPanel(
   }
 
   function sendSimpleOp(
-    op: "cancel" | "delete" | "set-force-wasm",
+    op: "cancel" | "delete",
     okText: string,
     errText: string,
     extra: Partial<OfflineAsrModelMessage> = {}
@@ -458,7 +447,7 @@ export function mountOfflineAsrModelPanel(
       if (disposed) return;
       if (res?.ok && isOfflineModelStatusSnapshot(res.status)) {
         snapshot = res.status;
-        if (op !== "set-force-wasm") disconnectPort();
+        disconnectPort();
         options.onStatus?.(okText);
         emitStatusChanged();
       } else {
@@ -521,16 +510,6 @@ export function mountOfflineAsrModelPanel(
       localError = "";
       render();
     }
-  });
-
-  forceWasmInput.addEventListener("change", () => {
-    const next = forceWasmInput.checked;
-    void sendSimpleOp(
-      "set-force-wasm",
-      next ? "已切换为强制 WASM（CPU）后端" : "已恢复自动优先 WebGPU 后端",
-      "更新推理后端设置失败",
-      { forceWasm: next }
-    );
   });
 
   primaryBtn.addEventListener("click", () => {

@@ -132,8 +132,7 @@ function defaultSnapshot(spec: OfflineModelSpec): OfflineModelStatusSnapshot {
     currentFile: "",
     progress: 0,
     speedBytesPerSec: 0,
-    activeBackend: null,
-    forceWasm: false
+    activeBackend: null
   };
 }
 

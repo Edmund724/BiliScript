@@ -217,30 +217,22 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     controller.dispose();
   });
 
-  it("展示实际运行后端并在切换强制 WASM 开关时发送 set-force-wasm 消息", async () => {
+  it("展示实际 WASM 线程运行态且不渲染已废弃的强制 WASM 开关", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
-    const sentOps: OfflineAsrModelMessage[] = [];
     const onStatus = vi.fn();
-    let currentForceWasm = false;
-    let currentBackend: "webgpu" | "wasm" | null = "webgpu";
+    let currentThreads: number | undefined = 8;
+    let currentBackend: "wasm" | null = "wasm";
 
-    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
-      sentOps.push(msg);
-      if (msg.op === "set-force-wasm") {
-        currentForceWasm = Boolean(msg.forceWasm);
-        currentBackend = null;
-      }
-      return {
-        ok: true,
-        status: makeSnapshot({
-          phase: "ready",
-          installedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
-          activeBackend: currentBackend,
-          forceWasm: currentForceWasm
-        })
-      };
-    });
+    const sendModelOp = vi.fn(async (): Promise<OfflineAsrModelResponse> => ({
+      ok: true,
+      status: makeSnapshot({
+        phase: "ready",
+        installedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+        activeBackend: currentBackend,
+        ...(currentThreads !== undefined ? { wasmThreads: currentThreads } : {})
+      })
+    }));
 
     const controller = mountOfflineAsrModelPanel({
       container,
@@ -250,33 +242,18 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     });
 
     const backendBadge = controller.element.querySelector<HTMLElement>(".offline-asr-backend")!;
-    const forceToggle = controller.element.querySelector<HTMLInputElement>(".offline-asr-force-wasm")!;
-    const forceThumb = controller.element.querySelector<HTMLElement>(".offline-asr-force-wasm ~ .biliscript-toggle-track .biliscript-toggle-thumb")!;
+    expect(controller.element.querySelector(".offline-asr-force-wasm")).toBeNull();
     expect(backendBadge.textContent).toBe("待运行检测");
-    expect(forceToggle.checked).toBe(false);
-    expect(forceToggle.dataset.toggleSwitchInitialized).toBe("1");
-    expect(forceThumb.style.transform).toBe("none");
 
     await controller.refresh();
-    expect(backendBadge.textContent).toBe("WebGPU");
-    expect(backendBadge.dataset.backend).toBe("webgpu");
-
-    forceToggle.checked = true;
-    forceToggle.dispatchEvent(new Event("change"));
-    await vi.waitFor(() => {
-      expect(backendBadge.textContent).toBe("待运行检测");
-    });
-    expect(sentOps.some((m) => m.op === "set-force-wasm" && m.forceWasm === true)).toBe(true);
-    expect(forceToggle.checked).toBe(true);
-    expect(onStatus).toHaveBeenCalledWith("已切换为强制 WASM（CPU）后端");
-
-    currentBackend = "wasm";
-    await controller.refresh();
-    expect(backendBadge.textContent).toBe("WASM (CPU)");
+    expect(backendBadge.textContent).toBe("WASM 多线程 (CPU · 8 线程)");
     expect(backendBadge.dataset.backend).toBe("wasm");
-    await vi.waitFor(() => {
-      expect(forceThumb.style.transform).toBe("translateX(16px)");
-    });
+
+    currentThreads = 1;
+    currentBackend = null;
+    await controller.refresh();
+    expect(backendBadge.textContent).toBe("WASM 单线程 (CPU)");
+    expect(backendBadge.dataset.backend).toBe("wasm");
 
     controller.dispose();
   });
@@ -284,13 +261,15 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
   it("收到测试探活事件后自动刷新运行后端，且 dispose 后解绑监听", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
-    let currentBackend: "webgpu" | "wasm" | null = null;
+    let currentThreads: number | undefined;
+    let currentBackend: "wasm" | null = null;
     const sendModelOp = vi.fn(async (): Promise<OfflineAsrModelResponse> => ({
       ok: true,
       status: makeSnapshot({
         phase: "ready",
         installedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
-        activeBackend: currentBackend
+        activeBackend: currentBackend,
+        ...(currentThreads !== undefined ? { wasmThreads: currentThreads } : {})
       })
     }));
 
@@ -303,15 +282,16 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     const backendBadge = controller.element.querySelector<HTMLElement>(".offline-asr-backend")!;
     expect(backendBadge.textContent).toBe("待运行检测");
 
-    currentBackend = "webgpu";
+    currentBackend = "wasm";
+    currentThreads = 8;
     contentEventBus.emit("offline-asr:status-changed", {
       modelId: SENSEVOICE_SMALL_INT8_MODEL_ID,
       source: "probe"
     });
     await vi.waitFor(() => {
-      expect(backendBadge.textContent).toBe("WebGPU");
+      expect(backendBadge.textContent).toBe("WASM 多线程 (CPU · 8 线程)");
     });
-    expect(backendBadge.dataset.backend).toBe("webgpu");
+    expect(backendBadge.dataset.backend).toBe("wasm");
 
     const callsBeforeDispose = sendModelOp.mock.calls.length;
     controller.dispose();
@@ -414,21 +394,24 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
   it("已就绪状态展示检测运行按钮，检测后刷新运行后端并在失败时展示错误", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
-    let currentBackend: "webgpu" | "wasm" | null = null;
+    let currentBackend: "wasm" | null = null;
+    let currentThreads: number | undefined;
     const onStatus = vi.fn();
     const sendModelOp = vi.fn(async (): Promise<OfflineAsrModelResponse> => ({
       ok: true,
       status: makeSnapshot({
         phase: "ready",
         installedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
-        activeBackend: currentBackend
+        activeBackend: currentBackend,
+        ...(currentThreads !== undefined ? { wasmThreads: currentThreads } : {})
       })
     }));
     const probeModel = vi
       .fn()
       .mockImplementationOnce(async () => {
-        currentBackend = "webgpu";
-        return { ok: true, message: "离线模型就绪（WebGPU）" };
+        currentBackend = "wasm";
+        currentThreads = 8;
+        return { ok: true, message: "本地自检通过（后端：WASM 多线程 · 8 线程）" };
       })
       .mockImplementationOnce(async () => ({
         ok: false,
@@ -458,11 +441,11 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
 
     secondaryBtn.click();
     await vi.waitFor(() => {
-      expect(backendBadge.textContent).toBe("WebGPU");
+      expect(backendBadge.textContent).toBe("WASM 多线程 (CPU · 8 线程)");
     });
     expect(probeModel).toHaveBeenCalledWith(SENSEVOICE_SMALL_INT8_MODEL_ID);
-    expect(onStatus).toHaveBeenCalledWith("离线模型就绪（WebGPU）");
-    expect(noticeNode.textContent).toBe("离线模型就绪（WebGPU）");
+    expect(onStatus).toHaveBeenCalledWith("本地自检通过（后端：WASM 多线程 · 8 线程）");
+    expect(noticeNode.textContent).toBe("本地自检通过（后端：WASM 多线程 · 8 线程）");
     expect(noticeNode.hidden).toBe(false);
     expect(noticeNode.parentElement?.classList.contains("offline-asr-act")).toBe(true);
     expect(errorNode.textContent).toBe("");

@@ -276,16 +276,24 @@ describe("Firefox 无 WASM/ORT 产物守卫与 SW 离线 ASR 禁区（scripts/bu
       findFirefoxWasmViolations([
         "manifest.json",
         "entry/ort",
-        "entry/ort/ort-wasm-simd-threaded.asyncify.wasm",
-        "entry/ort/ort-wasm-simd-threaded.asyncify.mjs",
+        "entry/ort/ort-wasm-simd-threaded.wasm",
+        "entry/ort/ort-wasm-simd-threaded.mjs",
         "assets/foo.wasm"
       ])
     ).toEqual([
       "entry/ort",
-      "entry/ort/ort-wasm-simd-threaded.asyncify.wasm",
-      "entry/ort/ort-wasm-simd-threaded.asyncify.mjs",
+      "entry/ort/ort-wasm-simd-threaded.wasm",
+      "entry/ort/ort-wasm-simd-threaded.mjs",
       "assets/foo.wasm"
     ]);
+
+    const ortAssets = mod.ORT_WASM_ASSETS;
+    expect(ortAssets).toEqual([
+      "ort.wasm.bundle.min.mjs",
+      "ort-wasm-simd-threaded.wasm",
+      "ort-wasm-simd-threaded.mjs"
+    ]);
+    expect(mod.ORT_WASM_MAX_BYTES).toBeLessThanOrEqual(18000000);
 
     const buildJs = readFileSync(resolve(ROOT, "scripts/build.js"), "utf8");
     expect(buildJs).toContain("assertFirefoxNoWasmAssets()");

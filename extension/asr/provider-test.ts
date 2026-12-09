@@ -4,7 +4,6 @@ import { withTimeout } from "../shared/error-helpers.js";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { normalizeAsrProviderFields } from "./asr-provider-normalize.js";
 import { asrProviderStore } from "./asr-provider-store.js";
-import { OFFLINE_ASR_FORCE_WASM_STORAGE_KEY } from "./offline-model-protocol.js";
 import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
 import { mergeTencentCredentials } from "./tencent-credentials.js";
 
@@ -23,22 +22,13 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
       return { ok: false, error: "当前浏览器不支持内置离线语音模型" };
     }
     let language = "auto";
-    let forceWasm = false;
     try {
-      const [syncSettings, localSettings] = await Promise.all([
-        withTimeout(
-          chrome.storage.sync.get({ asrLanguage: "auto" }),
-          5000,
-          new Error("storage timeout")
-        ).catch((): Record<string, unknown> => ({})),
-        withTimeout(
-          chrome.storage.local.get({ [OFFLINE_ASR_FORCE_WASM_STORAGE_KEY]: false }),
-          5000,
-          new Error("storage timeout")
-        ).catch((): Record<string, unknown> => ({}))
-      ]);
+      const syncSettings = await withTimeout(
+        chrome.storage.sync.get({ asrLanguage: "auto" }),
+        5000,
+        new Error("storage timeout")
+      ).catch((): Record<string, unknown> => ({}));
       language = normalizeAsrLanguage(syncSettings?.asrLanguage);
-      forceWasm = Boolean(localSettings?.[OFFLINE_ASR_FORCE_WASM_STORAGE_KEY]);
     } catch {
     }
     return probeAsrProviderViaOffscreen({
@@ -46,8 +36,7 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
       type: normalized.type,
       baseUrl: "",
       model: normalized.model,
-      language,
-      forceWasm
+      language
     });
   }
   if (!normalized.baseUrl) {

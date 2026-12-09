@@ -42,14 +42,14 @@ function createFakeAsrPort() {
   };
 }
 
-describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期协同", () => {
+describe("builtin-offline 归一化、10/15s 短分片串行切片与离屏生命周期协同", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it("normalize 与 buildChunkPlan / resolveAsrConcurrency 返回 30-60s 短片和 1 并发", async () => {
+  it("normalize 与 buildChunkPlan / resolveAsrConcurrency 返回 10/15s 短片和 1 并发", async () => {
     expect(isAsrProviderType("builtin-offline")).toBe(true);
     expect(isBuiltinOfflineAsrProvider({ type: "builtin-offline" })).toBe(true);
     expect(isBuiltinOfflineAsrProvider({ presetId: BUILTIN_OFFLINE_ASR_PRESET_ID })).toBe(true);
@@ -67,10 +67,7 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
     });
 
     const plan = buildChunkPlan("builtin-offline");
-    expect(plan.firstChunkSeconds).toBeGreaterThanOrEqual(30);
-    expect(plan.firstChunkSeconds).toBeLessThanOrEqual(60);
-    expect(plan.chunkSeconds).toBeGreaterThanOrEqual(30);
-    expect(plan.chunkSeconds).toBeLessThanOrEqual(60);
+    expect(plan).toEqual({ firstChunkSeconds: 10, chunkSeconds: 15 });
 
     const wave = new Float32Array(16000 * 80);
     for (let i = 0; i < wave.length; i += 1) {
@@ -118,7 +115,7 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
 
     const manager = createOnnxRuntimeManager({
       ortLoader: async () => fakeOrt,
-      hasWebGpu: () => false,
+      isCrossOriginIsolated: () => false,
       defaultIdleTimeoutMs: DEFAULT_ONNX_IDLE_TIMEOUT_MS,
       onActiveSessionsChanged: (active) => lifetime.setIdleHold(active)
     });
@@ -140,10 +137,9 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
     lifetime.dispose();
   });
 
-  it("offscreen-asr 探针：模型未下载返回明确提示且不下载；已下载执行 1 秒自检回显 WebGPU/WASM 后端", async () => {
+  it("offscreen-asr 探针：模型未下载返回明确提示且不下载；已下载执行 1 秒自检回显 WASM 线程模式", async () => {
     let installed = false;
-    let activeBackend: "webgpu" | "wasm" = "webgpu";
-    const syncedForceWasm: boolean[] = [];
+    let currentThreads = 8;
 
     const fakeEngine: OfflineAsrEngine = {
       id: "sensevoice-small-int8",
@@ -151,17 +147,21 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
       sampleRate: 16000,
       isModelInstalled: vi.fn(async () => installed),
       transcribeChunk: vi.fn(),
-      selfTest: vi.fn(async (opts) => {
+      selfTest: vi.fn(async () => {
         if (!installed) {
           throw Object.assign(new Error(OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR), {
             kind: "no-asr-config"
           });
         }
-        const backend: "webgpu" | "wasm" = opts?.preferredBackend === "wasm" ? "wasm" : activeBackend;
-        return { ok: true as const, backend, elapsedMs: 12 };
+        return { ok: true as const, backend: "wasm" as const, threads: currentThreads, elapsedMs: 12 };
       }),
-      getActiveBackend: () => (installed ? activeBackend : null),
-      getLastBackend: () => (installed ? activeBackend : null),
+      getActiveBackend: () => (installed ? "wasm" : null),
+      getLastBackend: () => (installed ? "wasm" : null),
+      getRuntimeInfo: () => ({
+        backend: "wasm",
+        threads: currentThreads,
+        crossOriginIsolated: currentThreads > 1
+      }),
       release: vi.fn(async () => {})
     };
 
@@ -169,9 +169,6 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
       modelRuntime: {} as never,
       engineRegistry: createOfflineAsrEngineRegistry([fakeEngine]),
       resolveEngine: () => fakeEngine,
-      syncForceWasm: vi.fn(async (flag: boolean) => {
-        syncedForceWasm.push(flag);
-      }),
       notifyBackendUsed: vi.fn()
     };
 
@@ -192,32 +189,32 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
     installed = true;
     const p2 = createFakeAsrPort();
     await probe(
-      { type: "builtin-offline", model: "sensevoice-small-int8", language: "zh", forceWasm: false },
+      { type: "builtin-offline", model: "sensevoice-small-int8", language: "zh" },
       p2
     );
     expect(p2.posted[0]).toEqual({
       type: "probe-result",
       ok: true,
-      backend: "webgpu",
-      message: "本地自检通过（后端：WebGPU）"
+      backend: "wasm",
+      message: "本地自检通过（后端：WASM 多线程 · 8 线程）"
     });
-    expect(fakeRuntime.notifyBackendUsed).toHaveBeenCalledWith("sensevoice-small-int8", "webgpu");
+    expect(fakeRuntime.notifyBackendUsed).toHaveBeenCalledWith("sensevoice-small-int8", "wasm");
 
+    currentThreads = 1;
     const p3 = createFakeAsrPort();
     await probe(
-      { type: "builtin-offline", model: "sensevoice-small-int8", language: "zh", forceWasm: true },
+      { type: "builtin-offline", model: "sensevoice-small-int8", language: "zh" },
       p3
     );
     expect(p3.posted[0]).toEqual({
       type: "probe-result",
       ok: true,
       backend: "wasm",
-      message: "本地自检通过（后端：WASM CPU）"
+      message: "本地自检通过（后端：WASM 单线程）"
     });
-    expect(syncedForceWasm).toEqual([false, true]);
   });
 
-  it("testAsrConnection 针对 builtin-offline 跳过 baseUrl/Key 校验，透传 forceWasm 并回显自检后端", async () => {
+  it("testAsrConnection 针对 builtin-offline 跳过 baseUrl/Key 校验并回显自检结果", async () => {
     setupEnvironment();
     clearSharedSlots();
     const postedTasks: unknown[] = [];
@@ -234,7 +231,7 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
                 type: "probe-result",
                 ok: true,
                 backend: "wasm",
-                message: "本地自检通过（后端：WASM CPU）"
+                message: "本地自检通过（后端：WASM 多线程 · 8 线程）"
               })
             );
           });
@@ -259,9 +256,6 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
       storage: {
         sync: {
           get: vi.fn(async () => ({ asrLanguage: "zh" }))
-        },
-        local: {
-          get: vi.fn(async () => ({ offlineAsrForceWasm: true }))
         }
       }
     });
@@ -276,7 +270,7 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
     expect(result).toEqual({
       ok: true,
       backend: "wasm",
-      message: "本地自检通过（后端：WASM CPU）"
+      message: "本地自检通过（后端：WASM 多线程 · 8 线程）"
     });
     expect(postedTasks).toEqual([
       {
@@ -286,14 +280,13 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
           type: "builtin-offline",
           baseUrl: "",
           model: "sensevoice-small-int8",
-          language: "zh",
-          forceWasm: true
+          language: "zh"
         }
       }
     ]);
   });
 
-  it("切换强制 WASM 时立即释放不匹配的 WebGPU 会话", async () => {
+  it("离屏离线模型状态快照透出 WASM 线程数与跨源隔离态，删除模型时释放会话", async () => {
     const released: string[] = [];
     const fakeOrt: OnnxRuntimeModuleLike = {
       env: { wasm: {} },
@@ -314,7 +307,8 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
     };
     const runtimeManager = createOnnxRuntimeManager({
       ortLoader: async () => fakeOrt,
-      hasWebGpu: () => true
+      isCrossOriginIsolated: () => true,
+      getHardwareConcurrency: () => 16
     });
     const fakeStore = {
       getStatus: vi.fn(async (spec) => ({
@@ -342,27 +336,33 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
 
     await runtimeManager.acquireSession({
       modelId: "sensevoice-small-int8",
-      modelSource: new Uint8Array([1]),
-      preferredBackend: "auto"
+      modelSource: new Uint8Array([1])
     });
-    expect(runtimeManager.getSessionBackend("sensevoice-small-int8")).toBe("webgpu");
+    expect(runtimeManager.getSessionBackend("sensevoice-small-int8")).toBe("wasm");
 
-    const resp = await runtime.modelRuntime.handleMessage({
+    const statusResp = await runtime.modelRuntime.handleMessage({
       type: "offscreen-offline-asr-model",
-      op: "set-force-wasm",
-      modelId: "sensevoice-small-int8",
-      forceWasm: true
+      op: "status",
+      modelId: "sensevoice-small-int8"
     });
-    expect(resp.ok).toBe(true);
-    if (resp.ok) {
-      expect(resp.status.forceWasm).toBe(true);
-      expect(resp.status.activeBackend).toBeNull();
+    expect(statusResp.ok).toBe(true);
+    if (statusResp.ok) {
+      expect(statusResp.status.activeBackend).toBe("wasm");
+      expect(statusResp.status.wasmThreads).toBe(8);
+      expect(statusResp.status.crossOriginIsolated).toBe(true);
     }
-    expect(released).toEqual(["webgpu"]);
+
+    const delResp = await runtime.modelRuntime.handleMessage({
+      type: "offscreen-offline-asr-model",
+      op: "delete",
+      modelId: "sensevoice-small-int8"
+    });
+    expect(delResp.ok).toBe(true);
+    expect(released).toEqual(["wasm"]);
     expect(runtimeManager.hasActiveSession("sensevoice-small-int8")).toBe(false);
   });
 
-  it("offscreen-asr 解码管线：builtin-offline 串行推理多片并产出合并后准确时间戳", async () => {
+  it("offscreen-asr 解码管线：builtin-offline 异步预热并串行推理短分片，产出合并后准确时间戳", async () => {
     setupEnvironment();
     clearSharedSlots();
     installMinimalChromeHost({
@@ -385,8 +385,7 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
             }
           ],
           activeKey: "",
-          asrLanguage: "zh",
-          offlineAsrForceWasm: false
+          asrLanguage: "zh"
         })
       }
     });
@@ -394,12 +393,14 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
     let activeInFlight = 0;
     let maxInFlight = 0;
     let callCount = 0;
+    const warmUpSpy = vi.fn(async () => {});
 
     const fakeEngine: OfflineAsrEngine = {
       id: "sensevoice-small-int8",
       modelId: "sensevoice-small-int8",
       sampleRate: 16000,
       isModelInstalled: vi.fn(async () => true),
+      warmUp: warmUpSpy,
       transcribeChunk: vi.fn(async (pcm16k) => {
         activeInFlight += 1;
         maxInFlight = Math.max(maxInFlight, activeInFlight);
@@ -407,15 +408,15 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
         await new Promise((r) => setTimeout(r, 10));
         activeInFlight -= 1;
         return {
-          backend: "webgpu" as const,
+          backend: "wasm" as const,
           durationSec: pcm16k.length / 16000,
           text: `第${idx + 1}片。`,
           segments: [{ from: 0.5, to: 2.0, content: `第${idx + 1}片。` }]
         };
       }),
       selfTest: vi.fn(),
-      getActiveBackend: () => "webgpu",
-      getLastBackend: () => "webgpu",
+      getActiveBackend: () => "wasm",
+      getLastBackend: () => "wasm",
       release: vi.fn(async () => {})
     };
 
@@ -423,7 +424,6 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
       modelRuntime: {} as never,
       engineRegistry: createOfflineAsrEngineRegistry([fakeEngine]),
       resolveEngine: () => fakeEngine,
-      syncForceWasm: vi.fn(async () => {}),
       notifyBackendUsed: vi.fn()
     };
 
@@ -509,9 +509,10 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
 
     const chunkResults = port.posted.filter((m) => m.type === "chunk-result");
     const done = port.posted.find((m) => m.type === "done");
+    expect(warmUpSpy).toHaveBeenCalledTimes(1);
     expect(done).toMatchObject({ type: "done", failedChunks: 0 });
     expect(maxInFlight).toBe(1);
-    expect(chunkResults.length).toBeGreaterThanOrEqual(2);
+    expect(chunkResults.length).toBeGreaterThanOrEqual(3);
 
     const merged = mergeChunkResults(
       chunkResults.map((m) => ({
@@ -522,9 +523,9 @@ describe("builtin-offline 归一化、30-60s 串行切片与离屏生命周期�
         result: m.result as never
       }))
     );
-    expect(merged.length).toBeGreaterThanOrEqual(2);
+    expect(merged.length).toBeGreaterThanOrEqual(3);
     expect(merged[0]?.content).toBe("第1片。");
     expect(merged[0]?.from).toBeCloseTo(0.5, 2);
-    expect((merged[1]?.from ?? 0)).toBeGreaterThan(25);
+    expect((merged[1]?.from ?? 0)).toBeGreaterThan(8);
   });
 });

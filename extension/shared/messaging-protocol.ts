@@ -630,7 +630,6 @@ export type GetAsrRuntimeConfigResponse =
       asrAutoFallback: boolean;
       asrSiliconFlowPreBillingDismissed?: boolean;
       asrSiliconFlowPaidConfirmed?: boolean;
-      offlineAsrForceWasm?: boolean;
     }
   | { ok: false; error?: string };
 export type OfflineAsrModelMessage = {
@@ -639,7 +638,6 @@ export type OfflineAsrModelMessage = {
   modelId?: string;
   sourceId?: OfflineModelSourceId;
   allowFallback?: boolean;
-  forceWasm?: boolean;
 };
 export type OfflineAsrModelResponse =
   | { ok: true; status: OfflineModelStatusSnapshot }

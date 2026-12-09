@@ -2,12 +2,18 @@ import type { InferenceSession, Tensor } from "onnxruntime-web";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 
-export type OnnxBackend = "webgpu" | "wasm";
-export type OnnxBackendPreference = "auto" | "wasm";
+export type OnnxBackend = "wasm";
 
 export const DEFAULT_ONNX_IDLE_TIMEOUT_MS = 180_000;
+export const MAX_ONNX_WASM_THREADS = 8 as const;
 export const ORT_WASM_DIR_PATH = "entry/ort/" as const;
-export const ORT_WEBGPU_BUNDLE_PATH = "entry/ort/ort.webgpu.bundle.min.mjs" as const;
+export const ORT_WASM_BUNDLE_PATH = "entry/ort/ort.wasm.bundle.min.mjs" as const;
+
+export interface OnnxWasmRuntimeInfo {
+  readonly backend: OnnxBackend;
+  readonly threads: number;
+  readonly crossOriginIsolated: boolean;
+}
 
 export type OnnxTensorType = Tensor.Type;
 export type OnnxTensorData = Tensor.DataType;
@@ -54,7 +60,6 @@ export interface OnnxRuntimeModuleLike {
 export interface OnnxSessionConfig {
   readonly modelId: string;
   readonly modelSource: Uint8Array | ArrayBuffer | string;
-  readonly preferredBackend?: OnnxBackendPreference;
   readonly idleTimeoutMs?: number;
   readonly sessionOptions?: Readonly<InferenceSession.SessionOptions>;
 }
@@ -62,6 +67,7 @@ export interface OnnxSessionConfig {
 export interface OnnxSessionHandle {
   readonly modelId: string;
   readonly backend: OnnxBackend;
+  readonly threads: number;
   readonly inputNames: readonly string[];
   readonly outputNames: readonly string[];
   run(feeds: OnnxFeeds): Promise<OnnxOutputs>;
@@ -71,8 +77,8 @@ export interface OnnxSessionHandle {
 export interface OnnxRuntimeManagerDeps {
   readonly ortLoader?: () => Promise<OnnxRuntimeModuleLike>;
   readonly getWasmPaths?: () => string;
-  readonly hasWebGpu?: () => boolean;
   readonly isCrossOriginIsolated?: () => boolean;
+  readonly getHardwareConcurrency?: () => number;
   readonly defaultIdleTimeoutMs?: number;
   readonly setTimer?: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>;
   readonly clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
@@ -87,6 +93,7 @@ export interface OnnxRuntimeManager {
     data: Tensor.DataTypeMap[T],
     dims?: readonly number[]
   ): Promise<Tensor>;
+  getWasmRuntimeInfo(): OnnxWasmRuntimeInfo;
   getSessionBackend(modelId: string): OnnxBackend | null;
   hasActiveSession(modelId: string): boolean;
   hasAnyActiveSession(): boolean;
@@ -116,12 +123,28 @@ function defaultGetWasmPaths(): string {
   return defaultGetOrtUrl(ORT_WASM_DIR_PATH);
 }
 
-function defaultHasWebGpu(): boolean {
-  return typeof navigator !== "undefined" && "gpu" in navigator && Boolean(navigator.gpu);
-}
-
 function defaultIsCrossOriginIsolated(): boolean {
   return typeof globalThis !== "undefined" && globalThis.crossOriginIsolated === true;
+}
+
+function defaultGetHardwareConcurrency(): number {
+  return typeof navigator !== "undefined" && typeof navigator.hardwareConcurrency === "number"
+    ? navigator.hardwareConcurrency
+    : 4;
+}
+
+export function resolveOnnxWasmThreads(
+  crossOriginIsolated: boolean,
+  hardwareConcurrency?: number
+): number {
+  if (!crossOriginIsolated) {
+    return 1;
+  }
+  const raw =
+    typeof hardwareConcurrency === "number" && Number.isFinite(hardwareConcurrency) && hardwareConcurrency > 0
+      ? hardwareConcurrency
+      : 4;
+  return Math.min(Math.max(1, Math.floor(raw)), MAX_ONNX_WASM_THREADS);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -147,7 +170,7 @@ async function defaultOrtLoader(): Promise<OnnxRuntimeModuleLike> {
   if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
     throw new Error("当前浏览器不支持内置离线语音运行时");
   }
-  const loaded: unknown = await import(defaultGetOrtUrl(ORT_WEBGPU_BUNDLE_PATH));
+  const loaded: unknown = await import(defaultGetOrtUrl(ORT_WASM_BUNDLE_PATH));
   if (isOnnxRuntimeModuleLike(loaded)) return loaded;
   if (isRecord(loaded) && isOnnxRuntimeModuleLike(loaded.default)) return loaded.default;
   throw new Error("ONNX Runtime 模块格式异常");
@@ -170,8 +193,8 @@ function toSessionSource(source: Uint8Array | ArrayBuffer | string): Uint8Array 
 export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): OnnxRuntimeManager {
   const ortLoader = deps.ortLoader ?? defaultOrtLoader;
   const getWasmPaths = deps.getWasmPaths ?? defaultGetWasmPaths;
-  const hasWebGpu = deps.hasWebGpu ?? defaultHasWebGpu;
   const isCrossOriginIsolated = deps.isCrossOriginIsolated ?? defaultIsCrossOriginIsolated;
+  const getHardwareConcurrency = deps.getHardwareConcurrency ?? defaultGetHardwareConcurrency;
   const defaultIdleTimeoutMs = normalizeIdleTimeoutMs(
     deps.defaultIdleTimeoutMs,
     DEFAULT_ONNX_IDLE_TIMEOUT_MS
@@ -185,6 +208,16 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
   const sessions = new Map<string, ManagedSessionEntry>();
   const pendingCreates = new Map<string, Promise<ManagedSessionEntry>>();
   let lastReportedHasActive = false;
+
+  function resolveWasmRuntimeInfo(): OnnxWasmRuntimeInfo {
+    const isolated = isCrossOriginIsolated();
+    const threads = resolveOnnxWasmThreads(isolated, getHardwareConcurrency());
+    return {
+      backend: "wasm",
+      threads,
+      crossOriginIsolated: isolated
+    };
+  }
 
   function computeHasAnyActiveSession(): boolean {
     for (const entry of sessions.values()) {
@@ -211,12 +244,11 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
     if (!ortPromise) {
       ortPromise = (async () => {
         const ort = await ortLoader();
+        const runtimeInfo = resolveWasmRuntimeInfo();
         ort.env.logLevel = DEFAULT_ONNX_LOG_LEVEL;
         ort.env.wasm.wasmPaths = getWasmPaths();
         ort.env.wasm.proxy = false;
-        if (!isCrossOriginIsolated()) {
-          ort.env.wasm.numThreads = 1;
-        }
+        ort.env.wasm.numThreads = runtimeInfo.threads;
         return ort;
       })().catch((error) => {
         ortPromise = null;
@@ -290,31 +322,15 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
     await disposeEntryNow(entry);
   }
 
-  async function createSessionWithFallback(
+  async function createWasmSession(
     ort: OnnxRuntimeModuleLike,
     config: OnnxSessionConfig
   ): Promise<{ backend: OnnxBackend; session: OnnxInferenceSessionLike }> {
-    const preference: OnnxBackendPreference = config.preferredBackend ?? "auto";
     const source = toSessionSource(config.modelSource);
     const baseOptions: InferenceSession.SessionOptions = {
       logSeverityLevel: DEFAULT_ONNX_LOG_SEVERITY_LEVEL,
       ...(config.sessionOptions ?? {})
     };
-
-    if (preference === "auto" && hasWebGpu()) {
-      try {
-        const webgpuSession = await ort.InferenceSession.create(source, {
-          ...baseOptions,
-          executionProviders: ["webgpu"]
-        });
-        return { backend: "webgpu", session: webgpuSession };
-      } catch (error) {
-        logWarn("[BILISCRIPT] ONNX WebGPU session init failed, falling back to WASM", {
-          modelId: config.modelId,
-          error: getErrorMessage(error)
-        });
-      }
-    }
 
     const wasmSession = await ort.InferenceSession.create(source, {
       ...baseOptions,
@@ -324,9 +340,11 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
   }
 
   function createHandle(entry: ManagedSessionEntry): OnnxSessionHandle {
+    const { threads } = resolveWasmRuntimeInfo();
     return {
       modelId: entry.modelId,
       backend: entry.backend,
+      threads,
       inputNames: entry.session.inputNames,
       outputNames: entry.session.outputNames,
       async run(feeds: OnnxFeeds): Promise<OnnxOutputs> {
@@ -362,26 +380,16 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
     };
   }
 
-  function isReusableForPreference(
-    entry: ManagedSessionEntry,
-    preference: OnnxBackendPreference
-  ): boolean {
-    if (entry.disposed || entry.pendingDispose) {
-      return false;
-    }
-    if (preference === "wasm") {
-      return entry.backend === "wasm";
-    }
-    return true;
+  function isReusableEntry(entry: ManagedSessionEntry): boolean {
+    return !entry.disposed && !entry.pendingDispose;
   }
 
   async function acquireEntry(config: OnnxSessionConfig): Promise<ManagedSessionEntry> {
-    const preference: OnnxBackendPreference = config.preferredBackend ?? "auto";
     const idleTimeoutMs = normalizeIdleTimeoutMs(config.idleTimeoutMs, defaultIdleTimeoutMs);
 
     const existing = sessions.get(config.modelId);
     if (existing) {
-      if (isReusableForPreference(existing, preference)) {
+      if (isReusableEntry(existing)) {
         existing.idleTimeoutMs = idleTimeoutMs;
         scheduleIdleTimer(existing);
         return existing;
@@ -392,7 +400,7 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
     const pending = pendingCreates.get(config.modelId);
     if (pending) {
       const awaited = await pending;
-      if (isReusableForPreference(awaited, preference)) {
+      if (isReusableEntry(awaited)) {
         awaited.idleTimeoutMs = idleTimeoutMs;
         scheduleIdleTimer(awaited);
         return awaited;
@@ -402,7 +410,7 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
 
     const createTask = (async (): Promise<ManagedSessionEntry> => {
       const ort = await loadConfiguredOrt();
-      const { backend, session } = await createSessionWithFallback(ort, config);
+      const { backend, session } = await createWasmSession(ort, config);
       const entry: ManagedSessionEntry = {
         modelId: config.modelId,
         backend,
@@ -443,6 +451,10 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
     ): Promise<Tensor> {
       const ort = await loadConfiguredOrt();
       return dims !== undefined ? new ort.Tensor(type, data, dims) : new ort.Tensor(type, data);
+    },
+
+    getWasmRuntimeInfo(): OnnxWasmRuntimeInfo {
+      return resolveWasmRuntimeInfo();
     },
 
     getSessionBackend(modelId: string): OnnxBackend | null {

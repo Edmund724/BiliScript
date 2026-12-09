@@ -21,7 +21,6 @@ import {
   getProviderStore as getProviderStoreSnapshot,
   getSearchProviderOrder,
   getSearchHealth,
-  getOfflineAsrForceWasmSnapshot,
   invalidatingWrite,
   writeSnapshotKeys,
   PROVIDER_FAMILY_STORAGE_KEYS
@@ -102,7 +101,6 @@ import { attachChatSpeechPort } from "../chat/chat-speech-bg.js";
 import { handleAsrDecodePrepare, handleAsrDecodeCleanup, handleOffscreenRequestClose } from "../asr/offscreen-bridge.bg.js";
 import { ASR_TASK_PREPARE, ASR_TASK_CLEANUP } from "../asr/protocol.js";
 import {
-  OFFLINE_ASR_FORCE_WASM_STORAGE_KEY,
   OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
   isOfflineAsrModelResponse
 } from "../asr/offline-model-protocol.js";
@@ -557,12 +555,7 @@ const handleGetAsrRuntimeConfig = createAsrRuntimeConfigHandler({
     const { keys } = await getProviderStoreSnapshot("asr");
     return String(keys[providerId] || "").trim();
   },
-  getAiStore: () => getProviderStoreSnapshot("ai"),
-  ...(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-    ? {}
-    : {
-        getOfflineAsrForceWasm: getOfflineAsrForceWasmSnapshot
-      })
+  getAiStore: () => getProviderStoreSnapshot("ai")
 });
 
 const resolveVideoCacheMaxBytes = async (): Promise<number> => {
@@ -650,18 +643,10 @@ function handleOfflineAsrModel(
   } else {
     withOkResponse(
       (async () => {
-        let forceWasm: boolean;
-        if (message.op === "set-force-wasm") {
-          forceWasm = Boolean(message.forceWasm);
-          await writeSnapshotKeys({ [OFFLINE_ASR_FORCE_WASM_STORAGE_KEY]: forceWasm });
-        } else {
-          forceWasm = await getOfflineAsrForceWasmSnapshot();
-        }
         await ensureOffscreenDocument();
         const raw: unknown = await chrome.runtime.sendMessage({
           type: OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
           op: message.op,
-          forceWasm,
           ...(message.modelId !== undefined ? { modelId: message.modelId } : {}),
           ...(message.sourceId !== undefined ? { sourceId: message.sourceId } : {}),
           ...(message.allowFallback !== undefined ? { allowFallback: message.allowFallback } : {})
