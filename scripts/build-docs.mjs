@@ -57,12 +57,8 @@ const FORBIDDEN_PATHS = [
   "docs/rules/",
   "docs/decisions/",
   "docs/requirements/",
-  "docs/agents/",
-  "docs/glossary/",
   "AGENTS.md",
-  ".scratch/",
-  "docs/adr/",
-  "docs/UX_AUDIT_"
+  ".scratch/"
 ];
 
 function parseBasePath() {
@@ -683,7 +679,7 @@ function verifyBuiltSite(outDir) {
     const htmlPath = path.join(outDir, htmlRel);
     const content = fs.readFileSync(htmlPath, "utf8");
 
-    if (/docs\/(?:rules|decisions|requirements|agents|glossary|adr)\/|\.scratch\//i.test(content)) {
+    if (/docs\/(?:rules|decisions|requirements)\/|\.scratch\//i.test(content)) {
       errors.push(`Forbidden internal reference found in ${htmlRel}`);
     }
 

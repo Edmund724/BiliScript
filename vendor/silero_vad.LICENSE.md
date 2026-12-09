@@ -5,7 +5,6 @@
 - **Version / Tag**: `v5.1.2` (`src/silero_vad/data/silero_vad.onnx`)
 - **Size**: `2,327,524` bytes
 - **SHA-256**: `2623A2953F6FF3D2C1E61740C6CDB7168133479B267DFEF114A4A3CC5BDD788F`
-- **Packaging Boundary**: Copied to `dist/entry/ort/silero_vad.onnx` on Chromium builds only (`scripts/build.js`); excluded from Firefox builds and AMO Source archives per `docs/adr/0009-firefox-desktop-compatibility.md`.
 
 ## License (MIT)
 
