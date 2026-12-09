@@ -1187,7 +1187,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .biliscript-reading-explain-card-dialog,
   :scope#biliscript-reading-view .confirm-dialog,
   :scope#biliscript-reading-view .agent-bridge-install-dialog,
-  :scope#biliscript-reading-view .biliscript-md-table-dialog {
+  :scope#biliscript-reading-view .biliscript-md-table-dialog,
+  :scope#biliscript-reading-view .biliscript-md-svg-dialog {
     border-color: transparent;
     background: var(--biliscript-reader-popover-bg);
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
@@ -1391,6 +1392,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .agent-bridge-install-dialog,
   :scope#biliscript-reading-view .agent-bridge-install-copy,
   :scope#biliscript-reading-view .biliscript-md-table-dialog,
+  :scope#biliscript-reading-view .biliscript-md-svg-dialog,
   :scope#biliscript-reading-view .chat-search-card,
   :scope#biliscript-reading-view .chat-chip,
   :scope#biliscript-reading-view .biliscript-agent-bridge-connect,
@@ -1517,7 +1519,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .biliscript-reading-explain-card-dialog,
   :scope#biliscript-reading-view .confirm-dialog,
   :scope#biliscript-reading-view .agent-bridge-install-dialog,
-  :scope#biliscript-reading-view .biliscript-md-table-dialog {
+  :scope#biliscript-reading-view .biliscript-md-table-dialog,
+  :scope#biliscript-reading-view .biliscript-md-svg-dialog {
     background: var(--biliscript-surface-elevated);
     border: 1px solid var(--biliscript-surface-border);
     box-shadow: var(--select-dropdown-shadow);
@@ -1700,6 +1703,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .confirm-dialog,
   :scope#biliscript-reading-view .agent-bridge-install-dialog,
   :scope#biliscript-reading-view .biliscript-md-table-dialog,
+  :scope#biliscript-reading-view .biliscript-md-svg-dialog,
   :scope#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-follow-btn,
   :scope#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-explain-btn,
   :scope#biliscript-reading-view:not([data-palette="editorial"]) .chat-scroll-bottom,
@@ -1723,6 +1727,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   #biliscript-reading-view .provider-editor-dialog,
   #biliscript-reading-view .confirm-dialog,
   #biliscript-reading-view .agent-bridge-install-dialog,
+  #biliscript-reading-view .biliscript-md-table-dialog,
+  #biliscript-reading-view .biliscript-md-svg-dialog,
   #biliscript-reading-view .biliscript-reading-tab[aria-selected="true"],
   #biliscript-reading-view .biliscript-settings-segment-btn[aria-selected="true"],
   #biliscript-reading-view .agent-bridge-install-tab[aria-selected="true"] {

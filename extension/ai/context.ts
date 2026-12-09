@@ -59,7 +59,8 @@ export { getDefaultAiSystemPrompt };
 export const STATIC_SVG_GUIDANCE_PROMPT = [
   "# 矢量图绘制规范",
   "- 仅当几何关系、架构分层、光路/受力解剖或静态函数草图用文字或 Mermaid 难以清晰表达时，使用 `svg` 代码块输出自包含静态矢量图。",
-  "- `<svg>` 必须声明标准 `viewBox`（推荐宽度 320–640、宽高比紧凑），严禁包含 `<script>`、`<foreignObject>`、`<image>`、外链资源或 `on*` 事件属性。",
+  "- 面向 360–420px 窄栏阅读：`viewBox` 推荐宽度 `320–460`（优先纵向或紧凑 2 列排版，避免 4 列以上宽横条导致整体缩小看不清）；主节点文字 `font-size` ≥ `13`，次级标注 ≥ `12`（若结构确实超过 460 宽，须按比例增大字号确保缩至 360px 宽时仍清晰可读）。",
+  "- `viewBox` 须紧贴图形内容边界（四边仅留 `10–16` 安全边距），禁止大片空白留白，也不要额外绘制铺满画布的外层卡片背景或边框（宿主已提供卡片容器）；严禁包含 `<script>`、`<foreignObject>`、`<image>`、外链资源或 `on*` 事件属性。",
   "- 优先使用 `currentColor` 与面板语义变量（`var(--foreground)`、`var(--muted-foreground)`、`var(--primary)`、`var(--border)`、`var(--card)`、`var(--chart-1)`–`var(--chart-6)`）以兼容深浅色主题，避免高饱和纯色与深浅色不可读的低对比度配色。"
 ].join("\n");
 

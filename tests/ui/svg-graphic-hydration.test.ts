@@ -288,6 +288,7 @@ describe("SVG 1.1 白名单清洗、多图 ID 与 CSSOM 样式前缀隔离", () 
     expect(blocks[0]!.querySelector(`${SVG_SOURCE_SELECTOR} code`)?.textContent).toContain("<rect width=\"50\"");
     expect(blocks[0]!.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
     expect(blocks[0]!.querySelector<HTMLButtonElement>(".biliscript-md-graphic-copy")).not.toBeNull();
+    expect(blocks[0]!.querySelector<HTMLButtonElement>(".biliscript-md-graphic-expand")).toBeNull();
 
     expect(blocks[1]!.getAttribute(SVG_BLOCK_ATTR)).toBe("error");
     expect(blocks[1]!.querySelector(".biliscript-md-svg-stage")).toBeNull();
@@ -302,7 +303,7 @@ describe("SVG 1.1 白名单清洗、多图 ID 与 CSSOM 样式前缀隔离", () 
 });
 
 describe("一键复制、朗读过滤与独立窗口跨文档行为", () => {
-  it("卡片底部仅保留统一复制图标按钮，朗读提取自动跳过图形外壳与源码", async () => {
+  it("工具栏位于图形阶段外侧并提供复制与展开按钮，朗读提取自动跳过图形外壳与源码", async () => {
     vi.stubGlobal("IntersectionObserver", undefined);
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", {
@@ -317,10 +318,15 @@ describe("一键复制、朗读过滤与独立窗口跨文档行为", () => {
     hydrateMarkdownContent(root);
 
     const block = root.querySelector(".biliscript-md-svg")!;
+    const stage = block.querySelector(".biliscript-md-svg-stage")!;
+    const tools = block.querySelector(".biliscript-md-graphic-tools")!;
     const copyBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-copy")!;
+    const expandBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-expand")!;
 
     expect(block.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
-    expect(block.lastElementChild?.classList.contains("biliscript-md-graphic-tools")).toBe(true);
+    expect(block.lastElementChild).toBe(tools);
+    expect(stage.contains(tools)).toBe(false);
+    expect(expandBtn.getAttribute("aria-label")).toBe("展开矢量图");
 
     copyBtn.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${svgSource}\n`));
@@ -329,7 +335,120 @@ describe("一键复制、朗读过滤与独立窗口跨文档行为", () => {
     expect(spoken).toContain("前文说明");
     expect(spoken).toContain("后文总结");
     expect(spoken).not.toContain("viewBox");
+    expect(spoken).not.toContain("展开矢量图");
     expect(spoken).not.toContain("代码块，已跳过");
+  });
+
+  it("挂载后按内容包围盒自动裁切多余 viewBox 留白并同步数值宽高，且不越过原 viewBox 裁切边界", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const origGetBBox = (SVGElement.prototype as unknown as { getBBox?: () => DOMRect }).getBBox;
+    const bboxes = [
+      { x: 40, y: 70, width: 560, height: 150 } as DOMRect,
+      { x: -20, y: 10, width: 440, height: 160 } as DOMRect,
+      { x: 6, y: 6, width: 188, height: 88 } as DOMRect
+    ];
+    let callIdx = 0;
+    Object.defineProperty(SVGElement.prototype, "getBBox", {
+      configurable: true,
+      value: vi.fn(() => bboxes[callIdx++] ?? { x: 0, y: 0, width: 0, height: 0 })
+    });
+
+    try {
+      const root = document.createElement("div");
+      root.innerHTML = renderMarkdown([
+        "```svg",
+        "<svg viewBox=\"0 0 640 300\" width=\"640\" height=\"300\"><rect x=\"40\" y=\"70\" width=\"560\" height=\"150\"/></svg>",
+        "```",
+        "",
+        "```svg",
+        "<svg viewBox=\"0 0 400 240\"><rect x=\"-20\" y=\"10\" width=\"440\" height=\"160\"/></svg>",
+        "```",
+        "",
+        "```svg",
+        "<svg viewBox=\"0 0 200 100\"><rect x=\"6\" y=\"6\" width=\"188\" height=\"88\"/></svg>",
+        "```"
+      ].join("\n"));
+      document.body.appendChild(root);
+      hydrateMarkdownContent(root);
+
+      const svgs = Array.from(root.querySelectorAll(".biliscript-md-svg-stage svg"));
+      expect(svgs).toHaveLength(3);
+
+      expect(svgs[0]!.getAttribute("viewBox")).toBe("26 56 588 178");
+      expect(svgs[0]!.getAttribute("width")).toBe("588");
+      expect(svgs[0]!.getAttribute("height")).toBe("178");
+
+      expect(svgs[1]!.getAttribute("viewBox")).toBe("0 0 400 181");
+
+      expect(svgs[2]!.getAttribute("viewBox")).toBe("0 0 200 100");
+    } finally {
+      if (origGetBBox) {
+        Object.defineProperty(SVGElement.prototype, "getBBox", {
+          configurable: true,
+          value: origGetBBox
+        });
+      } else {
+        Reflect.deleteProperty(SVGElement.prototype, "getBBox");
+      }
+    }
+  });
+
+  it("点击展开按钮以原生模态弹层放大查看，独立重映射内部 ID 且关闭后归还焦点", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const showModal = vi.fn();
+    const close = vi.fn(function (this: HTMLDialogElement) {
+      this.dispatchEvent(new Event("close"));
+    });
+    HTMLDialogElement.prototype.showModal = showModal;
+    HTMLDialogElement.prototype.close = close;
+
+    try {
+      const view = document.createElement("div");
+      view.id = "biliscript-reading-view";
+      const root = document.createElement("div");
+      view.appendChild(root);
+      document.body.appendChild(view);
+
+      const diagram = [
+        "<svg viewBox=\"0 0 640 300\" width=\"640\" height=\"300\">",
+        "  <defs><marker id=\"arrow\" markerWidth=\"6\" markerHeight=\"6\" refX=\"3\" refY=\"3\"><path d=\"M0,0 L6,3 L0,6 Z\"/></marker></defs>",
+        "  <line x1=\"10\" y1=\"20\" x2=\"120\" y2=\"20\" marker-end=\"url(#arrow)\"/>",
+        "</svg>"
+      ].join("\n");
+      root.innerHTML = renderMarkdown(`\`\`\`svg\n${diagram}\n\`\`\``);
+      hydrateMarkdownContent(root);
+
+      const inlineSvg = root.querySelector<SVGSVGElement>(".biliscript-md-svg-stage svg")!;
+      inlineSvg.setAttribute("viewBox", "16 12 120 24");
+      const expandBtn = root.querySelector<HTMLButtonElement>(".biliscript-md-graphic-expand")!;
+      const focusSpy = vi.spyOn(expandBtn, "focus");
+
+      expandBtn.click();
+
+      const dialog = view.querySelector<HTMLDialogElement>("dialog.biliscript-md-svg-dialog");
+      expect(dialog).not.toBeNull();
+      expect(dialog?.getAttribute("closedby")).toBe("any");
+      expect(dialog?.getAttribute("aria-labelledby")).toBeTruthy();
+      expect(showModal).toHaveBeenCalledOnce();
+
+      const dialogSvg = dialog?.querySelector<SVGSVGElement>(".biliscript-md-svg-dialog-stage svg");
+      expect(dialogSvg).not.toBeNull();
+      expect(dialogSvg?.getAttribute("id")).not.toBe(inlineSvg.getAttribute("id"));
+      expect(dialogSvg?.querySelector("marker")?.getAttribute("id")).not.toBe(
+        inlineSvg.querySelector("marker")?.getAttribute("id")
+      );
+      expect(dialogSvg?.getAttribute("viewBox")).toBe("16 12 120 24");
+      expect(dialogSvg?.getAttribute("width")).toBeNull();
+      expect(dialogSvg?.getAttribute("height")).toBeNull();
+
+      dialog?.querySelector<HTMLButtonElement>(".biliscript-md-svg-dialog-close")!.click();
+      expect(close).toHaveBeenCalledOnce();
+      expect(view.querySelector("dialog.biliscript-md-svg-dialog")).toBeNull();
+      expect(focusSpy).toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+      Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+    }
   });
 
   it("独立窗口跨 Realm 下使用目标文档创建 SVG 与工具栏，宿主归位时断开观察器防泄漏", async () => {
@@ -435,6 +554,8 @@ describe("历史无状态回放与静态矢量图系统提示词 KV 缓存锁", 
     const sys2 = String(turn2[0]?.content ?? "");
     expect(sys1).toContain(STATIC_SVG_GUIDANCE_PROMPT);
     expect(sys1).toContain("viewBox");
+    expect(sys1).toContain("320–460");
+    expect(sys1).toContain("font-size");
     expect(sys1).toContain("var(--foreground)");
     expect(sys1).not.toContain("B 站");
     expect(sys1).not.toContain("UP 主");
