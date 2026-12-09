@@ -250,7 +250,7 @@ export type FetchJsonResponse =
   | { ok: false; error?: string };
 
 export type ProviderListEntry = AiProvider & { hasSavedKey: boolean };
-export type AsrProviderListEntry = AsrProvider & { hasSavedKey: boolean };
+export type AsrProviderListEntry = AsrProvider & { hasSavedKey: boolean; tencentAppId?: string };
 export type SearchProviderListEntry = SearchProvider & { hasSavedKey: boolean };
 
 export type AiProvidersListMessage = { type: "ai-providers-list" };

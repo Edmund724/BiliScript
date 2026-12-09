@@ -1,7 +1,7 @@
 import { escapeHtml } from "../shared/string-utils.js";
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
-import { encodeTencentCredentials } from "../asr/tencent-credentials.js";
+import { encodeTencentCredentialsDraft } from "../asr/tencent-credentials.js";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
 import { listLiveVoices } from "../live/live-provider-probe.js";
 import type { LiveVoice } from "../live/live-provider-store.js";
@@ -45,6 +45,7 @@ export interface EditorDraft {
   apiKey: string;
   secretId?: string;
   secretKey?: string;
+  appId?: string;
   protocol: AiProtocol | "";
   models: string[];
   model: string;
@@ -149,6 +150,7 @@ const BUSY_CONTROL_SELECTOR = [
   ".provider-editor-apikey",
   ".provider-editor-tencent-secret-id",
   ".provider-editor-tencent-secret-key",
+  ".provider-editor-tencent-app-id",
   ".provider-editor-model",
   ".provider-editor-tencent-engine",
   ".provider-editor-model-id",
@@ -168,6 +170,7 @@ export function draftsEqual(a: EditorDraftView, b: EditorDraftView): boolean {
     a.apiKey === b.apiKey &&
     String(a.secretId || "") === String(b.secretId || "") &&
     String(a.secretKey || "") === String(b.secretKey || "") &&
+    String(a.appId || "") === String(b.appId || "") &&
     a.protocol === b.protocol &&
     a.model === b.model &&
     a.models.length === b.models.length &&
@@ -208,6 +211,7 @@ export function buildInitialDraft(options: ProviderEditorOpenOptions): EditorDra
     apiKey: "",
     secretId: "",
     secretKey: "",
+    appId: isTencentAsr ? String(item?.tencentAppId || "").trim() : "",
     protocol: isAi ? protocol : "",
     models: isAi && Array.isArray(item?.models) ? item.models.map(String) : [],
     model: isTencentAsr ? normalizeTencentFreeEngine(rawModel) : rawModel,
@@ -636,16 +640,29 @@ export class ProviderEditorSession {
     }
   }
 
+  collectTencentCredentialPayload(): string {
+    const secretId = String(this.draft.secretId || "").trim();
+    const secretKey = String(this.draft.secretKey || "").trim();
+    const appId = String(this.draft.appId || "").trim();
+    const baselineAppId = String(this.baselineDraft.appId || "").trim();
+    const appIdChanged = appId !== baselineAppId;
+    if (!secretId && !secretKey && !appIdChanged) {
+      return "";
+    }
+    return encodeTencentCredentialsDraft({
+      secretId,
+      secretKey,
+      ...(appId || appIdChanged ? { appId } : {})
+    });
+  }
+
   collectUpsert(): { upsert: ProviderRowItem; validationError?: string } {
     const family = PROVIDER_FAMILY_ROWS[this.kind];
     const preset = family.resolvePreset(this.presets, this.draft.presetId);
     const reconfirm = this.resolveKeyReconfirm();
     const isTencentAsr = this.kind === "asr" && isTencentAsrPreset(preset);
     const apiKey = isTencentAsr
-      ? encodeTencentCredentials({
-          secretId: String(this.draft.secretId || "").trim(),
-          secretKey: String(this.draft.secretKey || "").trim()
-        })
+      ? this.collectTencentCredentialPayload()
       : this.draft.apiKey.trim();
     const model = isTencentAsr
       ? normalizeTencentFreeEngine(this.draft.model)

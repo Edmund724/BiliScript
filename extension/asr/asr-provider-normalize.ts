@@ -83,10 +83,12 @@ export function isGroqAsrProvider(
 export function isTencentAsrProvider(
   provider: { type?: unknown; presetId?: unknown; baseUrl?: unknown } | null | undefined
 ): boolean {
+  const host = readProviderHostname(provider?.baseUrl);
   return (
     provider?.type === "tencent-asr" ||
     provider?.presetId === TENCENT_ASR_PRESET_ID ||
-    readProviderHostname(provider?.baseUrl) === "asr.tencentcloudapi.com"
+    host === "asr.tencentcloudapi.com" ||
+    host === "asr.cloud.tencent.com"
   );
 }
 

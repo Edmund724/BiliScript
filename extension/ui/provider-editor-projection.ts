@@ -89,6 +89,7 @@ const TENCENT_ENGINE_LABELS: Record<TencentAsrEngineSetting, string> = {
 };
 
 const TENCENT_SAVED_KEY_PLACEHOLDER = "已保存（留空保持不变）";
+const TENCENT_APP_ID_PLACEHOLDER = "填写 APPID（通常为 125/13 开头），非账号 ID（UIN）";
 
 export interface ProjectionContext {
   kind: ProviderEditorKind;
@@ -118,6 +119,7 @@ export type ProjectionFieldKey =
   | "apiKey"
   | "tencentSecretId"
   | "tencentSecretKey"
+  | "tencentAppId"
   | "model"
   | "tencentEngine"
   | "voice"
@@ -126,7 +128,7 @@ export type ProjectionFieldKey =
   | "catalogEmpty"
   | "liveGeminiNativeSearch";
 
-export type DraftInputKey = "name" | "baseUrl" | "apiKey" | "secretId" | "secretKey" | "model";
+export type DraftInputKey = "name" | "baseUrl" | "apiKey" | "secretId" | "secretKey" | "appId" | "model";
 
 interface ProjectionScope {
   ctx: ProjectionContext;
@@ -442,6 +444,35 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       if (field) field.hidden = projection.hidden === true;
       input.placeholder = projection.placeholder ?? "";
       input.required = projection.required === true;
+      if (projection.value !== undefined && input.value !== projection.value) input.value = projection.value;
+    }
+  },
+
+  tencentAppId: {
+    input: { draftKey: "appId", selector: ".provider-editor-tencent-app-id" },
+    project: (scope, draft) => {
+      if (scope.ctx.kind !== "asr" || !isTencentAsrPreset(scope.preset)) {
+        return { hidden: true, required: false };
+      }
+      return {
+        hidden: false,
+        value: String(draft.appId || ""),
+        placeholder: TENCENT_APP_ID_PLACEHOLDER,
+        required: false
+      };
+    },
+    html: (projection) =>
+      `<div class="provider-editor-field provider-editor-field-tencent-app-id"${projection.hidden ? " hidden" : ""}>
+          <label class="provider-editor-label" for="provider-editor-tencent-app-id">AppID（可选，用于开启极速版 5h/月免费额度）</label>
+          <input class="provider-editor-tencent-app-id" id="provider-editor-tencent-app-id" type="text" placeholder="${escapeHtml(projection.placeholder ?? "")}" value="${inputValue(projection)}" autocomplete="off" />
+        </div>`,
+    apply: (dialog, projection) => {
+      const input = dialog.querySelector<HTMLInputElement>(".provider-editor-tencent-app-id");
+      if (!input) return;
+      const field = input.closest<HTMLElement>(".provider-editor-field");
+      if (field) field.hidden = projection.hidden === true;
+      input.placeholder = projection.placeholder ?? "";
+      input.required = false;
       if (projection.value !== undefined && input.value !== projection.value) input.value = projection.value;
     }
   },

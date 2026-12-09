@@ -382,6 +382,20 @@
                 <span id="asrApiKeyError" class="field-error" hidden></span>
               </div>
 
+              <div id="asrAppIdGroup" class="field-group" hidden>
+                <label id="asrAppIdLabel" for="asrAppIdInput">AppID（可选，用于开启极速版 5h/月免费额度）</label>
+                <input
+                  id="asrAppIdInput"
+                  name="asrAppId"
+                  type="text"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  placeholder="填写 APPID（通常为 125/13 开头），非账号 ID（UIN）"
+                />
+              </div>
+
               <details id="asrAdvancedDetails" class="advanced-details">
                 <summary class="advanced-summary">
                   <span class="advanced-summary-title">转写模型与 API 地址（预设已自动填好）</span>

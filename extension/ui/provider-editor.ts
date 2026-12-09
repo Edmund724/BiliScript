@@ -101,7 +101,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
           ${blocks.name}
           ${blocks.baseUrl}
           ${blocks.apiKey}
-          ${isAsr ? `\n          ${blocks.tencentSecretId}\n          ${blocks.tencentSecretKey}` : ""}
+          ${isAsr ? `\n          ${blocks.tencentSecretId}\n          ${blocks.tencentSecretKey}\n          ${blocks.tencentAppId}` : ""}
           ${isAi
             ? `
         ${linkedCredentialHtml(linkedCredential)}
@@ -310,6 +310,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
             current.apiKey = "";
             current.secretId = "";
             current.secretKey = "";
+            current.appId = "";
           }
         }
       },
@@ -402,7 +403,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
         ? "tencentSecretId"
         : field.key === "secretKey"
           ? "tencentSecretKey"
-          : field.key !== "name"
+          : field.key !== "name" && field.key !== "appId"
             ? field.key
             : null;
     input?.addEventListener("input", () => {

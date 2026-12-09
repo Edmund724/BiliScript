@@ -22,6 +22,7 @@ import { synthesizeChunk } from "../../extension/asr/pipeline.js";
 import {
   decodeTencentCredentials,
   encodeTencentCredentials,
+  encodeTencentCredentialsDraft,
   hasValidTencentCredentials,
   mergeTencentCredentials
 } from "../../extension/asr/tencent-credentials.js";
@@ -825,6 +826,40 @@ describe("腾讯云分片计划与 5MB Base64 预算 + 双凭证编解码", () =
       decodeTencentCredentials(mergeTencentCredentials({ secretId: "", secretKey: "key-2" }, encoded))
     ).toEqual({ secretId: "id-1", secretKey: "key-2" });
     expect(decodeTencentCredentials(mergeTencentCredentials("", encoded))).toEqual({
+      secretId: "id-1",
+      secretKey: "key-1"
+    });
+
+    const withAppId = encodeTencentCredentials({
+      secretId: " id-1 ",
+      secretKey: " key-1 ",
+      appId: " 1251234567 "
+    });
+    expect(decodeTencentCredentials(withAppId)).toEqual({
+      secretId: "id-1",
+      secretKey: "key-1",
+      appId: "1251234567"
+    });
+    expect(
+      decodeTencentCredentials(
+        mergeTencentCredentials(
+          encodeTencentCredentialsDraft({ secretId: "", secretKey: "", appId: "1309876543" }),
+          encoded
+        )
+      )
+    ).toEqual({
+      secretId: "id-1",
+      secretKey: "key-1",
+      appId: "1309876543"
+    });
+    expect(
+      decodeTencentCredentials(
+        mergeTencentCredentials(
+          encodeTencentCredentialsDraft({ secretId: "", secretKey: "", appId: "" }),
+          withAppId
+        )
+      )
+    ).toEqual({
       secretId: "id-1",
       secretKey: "key-1"
     });

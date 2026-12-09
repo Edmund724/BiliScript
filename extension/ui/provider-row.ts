@@ -21,6 +21,7 @@ export interface ProviderRowItem {
   enabled?: boolean;
   apiKey?: string;
   hasSavedKey?: boolean;
+  tencentAppId?: string;
   statusNote?: string;
   credentialStatus?: AiCredentialStatus;
   credentialSource?: string;

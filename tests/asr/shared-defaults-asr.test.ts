@@ -12,7 +12,9 @@ import {
   OPENROUTER_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_BASE_URL,
+  TENCENT_ASR_FLASH_BASE_URL,
   TENCENT_ASR_PRESET_ID,
+  TENCENT_EXTRA_PERMISSION_ORIGINS,
   normalizeAsrLanguage
 } from "../../extension/core/presets.js";
 import { SILICONFLOW_TRANSLATE_MODEL_OPTIONS } from "../../extension/ai/subtitle-translate-config.js";
@@ -25,8 +27,10 @@ import {
 import { resolveAsrPermissionOrigins } from "../../extension/asr/asr-origins.js";
 import { resolveAsrSetupState } from "../../extension/asr/asr-setup.js";
 import {
+  areTencentCredentialsEqual,
   decodeTencentCredentials,
   encodeTencentCredentials,
+  encodeTencentCredentialsDraft,
   hasValidTencentCredentials,
   mergeTencentCredentials
 } from "../../extension/asr/tencent-credentials.js";
@@ -204,7 +208,7 @@ describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、
     ).toBe(10);
   });
 
-  it("resolveAsrPermissionOrigins 为百炼附加临时 OSS 域，其他平台仅返回 baseUrl", () => {
+  it("resolveAsrPermissionOrigins 为百炼附加临时 OSS 域、为腾讯云附加极速版域，其他平台仅返回 baseUrl", () => {
     expect(
       resolveAsrPermissionOrigins({
         baseUrl: BAILIAN_ASR_BASE_URL,
@@ -215,12 +219,27 @@ describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、
       "https://dashscope.aliyuncs.com/api/v1",
       ...BAILIAN_EXTRA_PERMISSION_ORIGINS
     ]);
+    expect(
+      resolveAsrPermissionOrigins({
+        baseUrl: TENCENT_ASR_BASE_URL,
+        presetId: TENCENT_ASR_PRESET_ID,
+        type: "tencent-asr"
+      })
+    ).toEqual([TENCENT_ASR_BASE_URL, ...TENCENT_EXTRA_PERMISSION_ORIGINS]);
+    expect(resolveAsrPermissionOrigins({ baseUrl: TENCENT_ASR_BASE_URL })).toEqual([
+      TENCENT_ASR_BASE_URL,
+      ...TENCENT_EXTRA_PERMISSION_ORIGINS
+    ]);
+    expect(resolveAsrPermissionOrigins({ baseUrl: TENCENT_ASR_FLASH_BASE_URL })).toEqual([
+      TENCENT_ASR_FLASH_BASE_URL,
+      ...TENCENT_EXTRA_PERMISSION_ORIGINS
+    ]);
     expect(resolveAsrPermissionOrigins({ baseUrl: GROQ_ASR_BASE_URL, presetId: GROQ_ASR_PRESET_ID })).toEqual([
       GROQ_ASR_BASE_URL
     ]);
   });
 
-  it("tencent-credentials 编解码与局部更新合并往返一致", () => {
+  it("tencent-credentials 编解码、可选 appId 归一化、局部更新与显式清空往返一致", () => {
     const encoded = encodeTencentCredentials({ secretId: " AKID1 ", secretKey: " SK1 " });
     expect(decodeTencentCredentials(encoded)).toEqual({ secretId: "AKID1", secretKey: "SK1" });
     expect(hasValidTencentCredentials(encoded)).toBe(true);
@@ -231,6 +250,49 @@ describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、
     expect(mergeTencentCredentials(JSON.stringify({ secretId: "", secretKey: "SK2" }), encoded)).toBe(
       JSON.stringify({ secretId: "AKID1", secretKey: "SK2" })
     );
+
+    const encodedWithAppId = encodeTencentCredentials({
+      secretId: " AKID1 ",
+      secretKey: " SK1 ",
+      appId: " 1250000001 "
+    });
+    expect(encodedWithAppId).toBe(
+      JSON.stringify({ secretId: "AKID1", secretKey: "SK1", appId: "1250000001" })
+    );
+    expect(decodeTencentCredentials(encodedWithAppId)).toEqual({
+      secretId: "AKID1",
+      secretKey: "SK1",
+      appId: "1250000001"
+    });
+    expect(
+      encodeTencentCredentials({ secretId: "AKID1", secretKey: "SK1", appId: "   " })
+    ).toBe(JSON.stringify({ secretId: "AKID1", secretKey: "SK1" }));
+    expect(
+      decodeTencentCredentials(
+        mergeTencentCredentials({ secretId: "AKID2", secretKey: "" }, encodedWithAppId)
+      )
+    ).toEqual({ secretId: "AKID2", secretKey: "SK1", appId: "1250000001" });
+    expect(
+      decodeTencentCredentials(
+        mergeTencentCredentials({ appId: " 1300000002 " }, encodedWithAppId)
+      )
+    ).toEqual({ secretId: "AKID1", secretKey: "SK1", appId: "1300000002" });
+    expect(
+      mergeTencentCredentials({ appId: "" }, encodedWithAppId)
+    ).toBe(JSON.stringify({ secretId: "AKID1", secretKey: "SK1" }));
+    expect(
+      mergeTencentCredentials(
+        encodeTencentCredentialsDraft({ secretId: "", secretKey: "", appId: "" }),
+        encodedWithAppId
+      )
+    ).toBe(JSON.stringify({ secretId: "AKID1", secretKey: "SK1" }));
+    expect(areTencentCredentialsEqual(encoded, encodedWithAppId)).toBe(false);
+    expect(
+      areTencentCredentialsEqual(
+        encodedWithAppId,
+        JSON.stringify({ secretId: " AKID1", secretKey: "SK1 ", appId: " 1250000001 " })
+      )
+    ).toBe(true);
   });
 
   it("siliconflow-billing-guard 仅命中 4 个星辰模型且豁免 SenseVoiceSmall", () => {

@@ -69,6 +69,10 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
         rawObj && "secretKey" in rawObj && typeof rawObj.secretKey === "string"
           ? rawObj.secretKey
           : undefined;
+      const rawAppId =
+        rawObj && "appId" in rawObj && (typeof rawObj.appId === "string" || rawObj.appId === null)
+          ? rawObj.appId
+          : undefined;
       let savedRaw = "";
       if (rawId) {
         try {
@@ -78,11 +82,12 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
         }
       }
       apiKey =
-        rawSecretId !== undefined || rawSecretKey !== undefined
+        rawSecretId !== undefined || rawSecretKey !== undefined || rawAppId !== undefined
           ? mergeTencentCredentials(
               {
                 ...(rawSecretId !== undefined ? { secretId: rawSecretId } : {}),
-                ...(rawSecretKey !== undefined ? { secretKey: rawSecretKey } : {})
+                ...(rawSecretKey !== undefined ? { secretKey: rawSecretKey } : {}),
+                ...(rawAppId !== undefined ? { appId: rawAppId } : {})
               },
               savedRaw
             )

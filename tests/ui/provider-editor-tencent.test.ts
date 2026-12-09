@@ -88,8 +88,11 @@ describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
     const modelField = dialog.querySelector<HTMLInputElement>(".provider-editor-model")!.closest<HTMLElement>(".provider-editor-field")!;
     const secretIdInput = dialog.querySelector<HTMLInputElement>(".provider-editor-tencent-secret-id")!;
     const secretKeyInput = dialog.querySelector<HTMLInputElement>(".provider-editor-tencent-secret-key")!;
+    const appIdInput = dialog.querySelector<HTMLInputElement>(".provider-editor-tencent-app-id");
     const secretIdField = secretIdInput.closest<HTMLElement>(".provider-editor-field")!;
     const secretKeyField = secretKeyInput.closest<HTMLElement>(".provider-editor-field")!;
+    const appIdField = appIdInput?.closest<HTMLElement>(".provider-editor-field");
+    const appIdLabel = appIdField?.querySelector<HTMLLabelElement>("label");
     const keyLink = dialog.querySelector<HTMLAnchorElement>(".provider-editor-tencent-key-link")!;
     const engineSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-tencent-engine")!;
     const engineField = engineSelect.closest<HTMLElement>(".provider-editor-field")!;
@@ -98,10 +101,17 @@ describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
     expect(modelField.hidden).toBe(true);
     expect(secretIdField.hidden).toBe(false);
     expect(secretKeyField.hidden).toBe(false);
+    expect(appIdField?.hidden).toBe(false);
     expect(secretIdInput.type).toBe("text");
     expect(secretKeyInput.type).toBe("password");
+    expect(appIdInput?.type).toBe("text");
     expect(secretIdInput.required).toBe(true);
     expect(secretKeyInput.required).toBe(true);
+    expect(appIdInput?.required).toBe(false);
+    expect(appIdLabel?.textContent).toContain("可选");
+    expect(appIdLabel?.textContent).toContain("极速版 5h/月");
+    expect(appIdInput?.placeholder).toContain("125");
+    expect(appIdInput?.placeholder).toContain("UIN");
     expect(keyLink.hidden).toBe(false);
     expect(keyLink.getAttribute("href")).toBe(TENCENT_API_KEY_URL);
     expect(engineField.hidden).toBe(false);
@@ -325,6 +335,120 @@ describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
     });
   });
 
+  it("可选 AppID 支持新增、仅存本地存储回显、单字段局部更新与显式清空且不进入同步存储", async () => {
+    const syncStore: Record<string, unknown> = {};
+    const localStore: Record<string, unknown> = {
+      asrProviderKeys: {
+        asr_tx_2: encodeTencentCredentials({ secretId: "OLD_ID", secretKey: "OLD_KEY" })
+      }
+    };
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      storage: {
+        ...globalThis.chrome.storage,
+        sync: {
+          ...globalThis.chrome.storage.sync,
+          get: vi.fn(async (keys: string | string[]) => {
+            const list = Array.isArray(keys) ? keys : [keys];
+            return Object.fromEntries(list.map((k) => [k, syncStore[k]]));
+          }),
+          set: vi.fn(async (obj: Record<string, unknown>) => {
+            Object.assign(syncStore, obj);
+          })
+        },
+        local: {
+          ...globalThis.chrome.storage.local,
+          get: vi.fn(async (keys: string | string[]) => {
+            const list = Array.isArray(keys) ? keys : [keys];
+            return Object.fromEntries(list.map((k) => [k, localStore[k]]));
+          }),
+          set: vi.fn(async (obj: Record<string, unknown>) => {
+            Object.assign(localStore, obj);
+          })
+        }
+      }
+    });
+
+    const onSave = vi.fn<ProviderEditorSave>(async (_kind, upsert) => {
+      await asrProviderStore.saveProviders([upsert]);
+      return { ok: true };
+    });
+
+    const baseItem: ProviderRowItem = {
+      id: "asr_tx_2",
+      presetId: TENCENT_ASR_PRESET_ID,
+      name: "腾讯云 ASR",
+      type: "tencent-asr",
+      baseUrl: TENCENT_ASR_BASE_URL,
+      model: "auto",
+      hasSavedKey: true
+    };
+
+    openProviderEditor({
+      kind: "asr",
+      item: baseItem,
+      presets: ASR_PROVIDER_PRESETS,
+      onSave
+    });
+
+    let dialog = document.querySelector<HTMLElement>(".provider-editor-dialog");
+    let appIdInput = dialog?.querySelector<HTMLInputElement>(".provider-editor-tencent-app-id");
+    expect(appIdInput?.value).toBe("");
+    if (appIdInput) setFieldValue(appIdInput, " 1250000001 ");
+    fireClick(dialog?.querySelector(".provider-editor-save") ?? null);
+    await flushMicrotasks();
+
+    expect(decodeTencentCredentials(await asrProviderStore.getKey("asr_tx_2"))).toEqual({
+      secretId: "OLD_ID",
+      secretKey: "OLD_KEY",
+      appId: "1250000001"
+    });
+    expect(JSON.stringify(syncStore.asrProviders)).not.toContain("1250000001");
+    const loadedAfterAdd = await asrProviderStore.loadProviders();
+    expect(loadedAfterAdd[0]?.tencentAppId).toBe("1250000001");
+
+    openProviderEditor({
+      kind: "asr",
+      item: loadedAfterAdd[0] ?? baseItem,
+      presets: ASR_PROVIDER_PRESETS,
+      onSave
+    });
+    dialog = document.querySelector<HTMLElement>(".provider-editor-dialog");
+    appIdInput = dialog?.querySelector<HTMLInputElement>(".provider-editor-tencent-app-id");
+    const secretIdInput = dialog?.querySelector<HTMLInputElement>(".provider-editor-tencent-secret-id");
+    expect(appIdInput?.value).toBe("1250000001");
+    if (secretIdInput) setFieldValue(secretIdInput, "NEW_ID");
+    fireClick(dialog?.querySelector(".provider-editor-save") ?? null);
+    await flushMicrotasks();
+
+    expect(decodeTencentCredentials(await asrProviderStore.getKey("asr_tx_2"))).toEqual({
+      secretId: "NEW_ID",
+      secretKey: "OLD_KEY",
+      appId: "1250000001"
+    });
+
+    const loadedBeforeClear = await asrProviderStore.loadProviders();
+    openProviderEditor({
+      kind: "asr",
+      item: loadedBeforeClear[0] ?? baseItem,
+      presets: ASR_PROVIDER_PRESETS,
+      onSave
+    });
+    dialog = document.querySelector<HTMLElement>(".provider-editor-dialog");
+    appIdInput = dialog?.querySelector<HTMLInputElement>(".provider-editor-tencent-app-id");
+    expect(appIdInput?.value).toBe("1250000001");
+    if (appIdInput) setFieldValue(appIdInput, "   ");
+    fireClick(dialog?.querySelector(".provider-editor-save") ?? null);
+    await flushMicrotasks();
+
+    expect(decodeTencentCredentials(await asrProviderStore.getKey("asr_tx_2"))).toEqual({
+      secretId: "NEW_ID",
+      secretKey: "OLD_KEY"
+    });
+    const loadedAfterClear = await asrProviderStore.loadProviders();
+    expect(loadedAfterClear[0]?.tencentAppId).toBeUndefined();
+  });
+
   it("已保存腾讯云平台切换地址到不同 origin 时要求重新确认双凭证且禁止复用旧 ID", async () => {
     const onSave = vi.fn<ProviderEditorSave>(async () => ({ ok: true }));
     openProviderEditor({
@@ -381,6 +505,7 @@ describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
     expect(asrDialog.querySelector<HTMLInputElement>(".provider-editor-model")!.closest<HTMLElement>(".provider-editor-field")!.hidden).toBe(false);
     expect(asrDialog.querySelector<HTMLElement>(".provider-editor-field-tencent-secret-id")!.hidden).toBe(true);
     expect(asrDialog.querySelector<HTMLElement>(".provider-editor-field-tencent-secret-key")!.hidden).toBe(true);
+    expect(asrDialog.querySelector<HTMLElement>(".provider-editor-field-tencent-app-id")?.hidden).toBe(true);
     expect(asrDialog.querySelector<HTMLElement>(".provider-editor-field-tencent-engine")!.hidden).toBe(true);
 
     closeProviderEditor(true);
@@ -393,6 +518,7 @@ describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
     const aiDialog = document.querySelector<HTMLElement>(".provider-editor-dialog")!;
     expect(aiDialog.querySelector(".provider-editor-tencent-secret-id")).toBeNull();
     expect(aiDialog.querySelector(".provider-editor-tencent-secret-key")).toBeNull();
+    expect(aiDialog.querySelector(".provider-editor-tencent-app-id")).toBeNull();
     expect(aiDialog.querySelector(".provider-editor-tencent-engine")).toBeNull();
     expect(aiDialog.querySelector<HTMLInputElement>(".provider-editor-apikey")).toBeTruthy();
   });

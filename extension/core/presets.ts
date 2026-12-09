@@ -53,6 +53,10 @@ export const GROQ_ASR_BASE_URL = "https://api.groq.com/openai/v1" as const;
 export const GROQ_API_KEY_URL = "https://console.groq.com/keys" as const;
 export const TENCENT_ASR_PRESET_ID = "tencent-asr" as const;
 export const TENCENT_ASR_BASE_URL = "https://asr.tencentcloudapi.com" as const;
+export const TENCENT_ASR_FLASH_BASE_URL = "https://asr.cloud.tencent.com" as const;
+export const TENCENT_EXTRA_PERMISSION_ORIGINS = [
+  "https://asr.cloud.tencent.com/*"
+] as const;
 export const TENCENT_API_KEY_URL = "https://console.cloud.tencent.com/cam/capi" as const;
 export const TENCENT_ASR_GUIDE_URL = "https://edmund724.github.io/BiliScript/docs/tencent-asr.html" as const;
 export const TENCENT_ASR_AUTO_ENGINE = "auto" as const;
@@ -167,6 +171,7 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     requiresKey: true,
     concurrency: TENCENT_ASR_CONCURRENCY,
     credentialMode: "tencent-secret-pair",
+    extraPermissionOrigins: TENCENT_EXTRA_PERMISSION_ORIGINS,
     note: "国内直连，每月 10 小时免费通用引擎（支持中/英/日/韩/粤等 20 种 16k 通用语种），无需自备 COS。"
   },
   {

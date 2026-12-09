@@ -857,10 +857,13 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     const asrKey = document.getElementById("asrApiKeyInput") as HTMLInputElement;
     const asrSecretIdGroup = document.getElementById("asrSecretIdGroup") as HTMLElement;
     const asrSecretIdInput = document.getElementById("asrSecretIdInput") as HTMLInputElement;
+    const asrAppIdGroup = document.getElementById("asrAppIdGroup");
+    const asrAppIdInput = document.getElementById("asrAppIdInput");
     const asrForm = document.getElementById("onboardingAsrForm") as HTMLFormElement;
 
     expect(asrPreset.value).toBe(BAILIAN_ASR_PRESET_ID);
     expect(asrSecretIdGroup.hidden).toBe(true);
+    expect(asrAppIdGroup?.hidden).toBe(true);
 
     asrKey.value = "sk-bailian-test-key";
     asrForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
@@ -883,10 +886,12 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     asrPreset.value = TENCENT_ASR_PRESET_ID;
     asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
     expect(asrSecretIdGroup.hidden).toBe(false);
+    expect(asrAppIdGroup?.hidden).toBe(false);
 
     asrForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
     expect(asrSecretIdInput.getAttribute("aria-invalid")).toBe("true");
     expect(asrKey.getAttribute("aria-invalid")).toBe("true");
+    expect(asrAppIdInput?.getAttribute("aria-invalid")).toBeNull();
 
     asrSecretIdInput.value = "AKID-onboarding-1";
     asrKey.value = "SK-onboarding-2";
@@ -895,11 +900,26 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     await waitForFast(() => {
       expect(store.getAsrProviders().some((p) => p.presetId === TENCENT_ASR_PRESET_ID)).toBe(true);
     });
-    const tencentSaved = store.getAsrProviders().find((p) => p.presetId === TENCENT_ASR_PRESET_ID)!;
-    expect(tencentSaved.model).toBe("auto");
-    expect(store.getAsrKeys()[String(tencentSaved.id)]).toBe(
+    const tencentSaved = store.getAsrProviders().find((p) => p.presetId === TENCENT_ASR_PRESET_ID);
+    expect(tencentSaved?.model).toBe("auto");
+    expect(store.getAsrKeys()[String(tencentSaved?.id)]).toBe(
       JSON.stringify({ secretId: "AKID-onboarding-1", secretKey: "SK-onboarding-2" })
     );
+    const tencentOriginsCall = store.requestFn.mock.calls.at(-1)?.[0]?.origins ?? [];
+    expect(tencentOriginsCall).toContain("https://asr.tencentcloudapi.com/*");
+    expect(tencentOriginsCall).toContain("https://asr.cloud.tencent.com/*");
+
+    if (asrAppIdInput instanceof HTMLInputElement) {
+      asrSecretIdInput.value = "AKID-onboarding-1";
+      asrKey.value = "SK-onboarding-2";
+      asrAppIdInput.value = " 1250000009 ";
+      asrForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+      await waitForFast(() => {
+        expect(store.getAsrKeys()[String(tencentSaved?.id)]).toBe(
+          JSON.stringify({ secretId: "AKID-onboarding-1", secretKey: "SK-onboarding-2", appId: "1250000009" })
+        );
+      });
+    }
 
     ctrl.dispose();
   });

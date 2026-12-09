@@ -1,7 +1,6 @@
 import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
-import { encodeTencentCredentials } from "../asr/tencent-credentials.js";
 import { BUILTIN_OFFLINE_ASR_MODEL_ID, DEEPSEEK_ASR_BASE_URL } from "../core/presets.js";
 import { listLiveModels, testLiveConnection } from "../live/live-provider-probe.js";
 import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
@@ -232,7 +231,7 @@ export async function testSessionPlatform(session: ProviderEditorSession): Promi
   const secretId = String(session.draft.secretId || "").trim();
   const secretKey = String(session.draft.secretKey || "").trim();
   const apiKey = isTencentAsr
-    ? encodeTencentCredentials({ secretId, secretKey })
+    ? session.collectTencentCredentialPayload()
     : session.draft.apiKey.trim();
   const reconfirm = session.resolveKeyReconfirm();
   const requiresKey = family.editor.isKeyRequired(preset);

@@ -236,6 +236,23 @@ describe("testAsrConnection 委派：草稿入参原样交给 offscreen 真链�
       apiKey: JSON.stringify({ secretId: "new-id", secretKey: "old-key" }),
       language: "auto"
     });
+
+    await testAsrConnection({
+      id: "asr_tx",
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "16k_zh",
+      appId: " 1250000001 "
+    });
+    expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenLastCalledWith({
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "16k_zh",
+      apiKey: JSON.stringify({ secretId: "old-id", secretKey: "old-key", appId: "1250000001" }),
+      language: "auto"
+    });
   });
 
   it("腾讯云 ASR：model 为 auto 或留空时归一化为 auto 并放行连接测试", async () => {

@@ -44,7 +44,7 @@ import {
 } from "../asr/asr-provider-normalize.js";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
-import { encodeTencentCredentials } from "../asr/tencent-credentials.js";
+import { encodeTencentCredentialsDraft } from "../asr/tencent-credentials.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isFirefoxRuntime, supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -499,6 +499,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const asrSecretIdGroup = byId("asrSecretIdGroup");
   const asrSecretIdInput = byId("asrSecretIdInput", "input");
   const asrSecretIdError = byId("asrSecretIdError");
+  const asrAppIdGroup = byId("asrAppIdGroup");
+  const asrAppIdInput = byId("asrAppIdInput", "input");
   const asrApiKeyInput = byId("asrApiKeyInput", "input");
   const asrApiKeyWarning = byId("asrApiKeyWarning");
   const asrApiKeyError = byId("asrApiKeyError");
@@ -564,6 +566,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   let editingAiHasSavedKey = false;
   let editingAsrId = "";
   let editingAsrHasSavedKey = false;
+  let editingAsrSavedAppId = "";
   let aiBaseUrlEdited = false;
   let aiModelEdited = false;
   let liveModelFetchSeq = 0;
@@ -698,7 +701,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const aiKey = String(aiApiKeyInput?.value || "").trim();
     const asrKey = String(asrApiKeyInput?.value || "").trim();
     const asrSecretId = String(asrSecretIdInput?.value || "").trim();
-    return Boolean(aiKey || asrKey || asrSecretId);
+    const asrAppIdChanged =
+      Boolean(asrAppIdGroup && !asrAppIdGroup.hidden) &&
+      String(asrAppIdInput?.value || "").trim() !== editingAsrSavedAppId;
+    return Boolean(aiKey || asrKey || asrSecretId || asrAppIdChanged);
   }
 
   function clearAiRecoveryUi(): void {
@@ -1226,6 +1232,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     ) {
       if (asrAdvancedDetails) asrAdvancedDetails.hidden = true;
       if (asrSecretIdGroup) asrSecretIdGroup.hidden = true;
+      if (asrAppIdGroup) asrAppIdGroup.hidden = true;
       const apiKeyGroup = asrApiKeyInput?.closest<HTMLElement>(".field-group");
       if (apiKeyGroup) apiKeyGroup.hidden = true;
       if (asrLinkedHint) {
@@ -1247,6 +1254,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }
     if (asrSecretIdGroup) {
       asrSecretIdGroup.hidden = usesLinkedAiKey || !isTencent;
+    }
+    if (asrAppIdGroup) {
+      asrAppIdGroup.hidden = usesLinkedAiKey || !isTencent;
     }
     if (asrSecretIdInput) {
       asrSecretIdInput.placeholder = editingAsrHasSavedKey ? "已保存（留空沿用）" : "填写腾讯云 SecretId";
@@ -1381,6 +1391,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (preferredAsr) {
       editingAsrId = String(preferredAsr.id || "");
       editingAsrHasSavedKey = Boolean(preferredAsr.hasSavedKey);
+      editingAsrSavedAppId = String(preferredAsr.tencentAppId || "").trim();
       fetchedAsrModelsKey = "";
       const presetId = String(preferredAsr.presetId || DEFAULT_ASR_PRESET_ID);
       if (asrPresetSelect) {
@@ -1394,10 +1405,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       }
       if (asrBaseUrlInput) asrBaseUrlInput.value = String(preferredAsr.baseUrl || "");
       if (asrModelInput) asrModelInput.value = String(preferredAsr.model || resolveAsrPreset(presetId).model);
+      if (asrAppIdInput) asrAppIdInput.value = editingAsrSavedAppId;
       syncAsrPresetMetadata(asrPresetSelect?.value || presetId, { updateFields: false });
     } else {
       editingAsrId = "";
       editingAsrHasSavedKey = false;
+      editingAsrSavedAppId = "";
+      if (asrAppIdInput) asrAppIdInput.value = "";
       if (asrPresetSelect) setCustomSelectValue(asrPresetSelect, DEFAULT_ASR_PRESET_ID);
       syncAsrPresetMetadata(DEFAULT_ASR_PRESET_ID, { updateFields: true });
     }
@@ -1556,6 +1570,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           asrSecretIdInput.focus();
         } else if (asrApiKeyInput?.value.trim()) {
           asrApiKeyInput.focus();
+        } else if (
+          asrAppIdInput &&
+          asrAppIdGroup &&
+          !asrAppIdGroup.hidden &&
+          String(asrAppIdInput.value || "").trim() !== editingAsrSavedAppId
+        ) {
+          asrAppIdInput.focus();
         }
       }
     }, { signal });
@@ -1846,6 +1867,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     currentSettings = { ...currentSettings, activeAsrProviderId: providerId, asrAutoFallback };
     editingAsrId = providerId;
     editingAsrHasSavedKey = Boolean(asrProviders.find((p) => p.id === providerId)?.hasSavedKey);
+    editingAsrSavedAppId = "";
+    if (asrAppIdInput) asrAppIdInput.value = "";
     if (asrPresetSelect) {
       setCustomSelectValue(asrPresetSelect, DEEPSEEK_ASR_PRESET_ID);
       syncAsrPresetMetadata(DEEPSEEK_ASR_PRESET_ID, { updateFields: true });
@@ -1934,6 +1957,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const matched = asrProviders.find((p) => p.presetId === presetId);
     editingAsrId = matched?.id ?? "";
     editingAsrHasSavedKey = Boolean(matched?.hasSavedKey);
+    editingAsrSavedAppId = String(matched?.tencentAppId || "").trim();
     fetchedAsrModelsKey = "";
     clearAsrRecoveryUi();
     syncAsrPresetMetadata(presetId, { updateFields: true });
@@ -1952,6 +1976,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (asrSecretIdInput) {
       asrSecretIdInput.value = "";
       setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
+    }
+    if (asrAppIdInput) {
+      asrAppIdInput.value = editingAsrSavedAppId;
     }
     if (asrApiKeyInput) {
       asrApiKeyInput.value = "";
@@ -1991,12 +2018,17 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     syncAsrKeyWarning();
   }, { signal });
 
+  asrAppIdInput?.addEventListener("input", () => {
+    clearAsrRecoveryUi();
+  }, { signal });
+
   interface AsrDraft {
     ok: boolean;
     preset: AsrProviderPreset;
     baseUrl: string;
     model: string;
     apiKey: string;
+    appId?: string;
     needsLinkedAiSave?: AiDraft;
   }
 
@@ -2054,9 +2086,18 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const model = String(asrModelInput?.value || "").trim();
     const rawSecretId = String(asrSecretIdInput?.value || "").trim();
     const rawApiKey = String(asrApiKeyInput?.value || "").trim();
+    const rawAppId = String(asrAppIdInput?.value || "").trim();
+    const appIdChanged = rawAppId !== editingAsrSavedAppId;
     const isTencent = isTencentAsrPreset(preset);
+    const hasTencentDraft = Boolean(rawSecretId || rawApiKey || appIdChanged);
     const apiKey = isTencent
-      ? encodeTencentCredentials({ secretId: rawSecretId, secretKey: rawApiKey })
+      ? hasTencentDraft
+        ? encodeTencentCredentialsDraft({
+            secretId: rawSecretId,
+            secretKey: rawApiKey,
+            ...(rawAppId || appIdChanged ? { appId: rawAppId } : {})
+          })
+        : ""
       : rawApiKey;
     let firstInvalid: HTMLInputElement | null = null;
 
@@ -2110,9 +2151,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }
     if (firstInvalid) {
       firstInvalid.focus();
-      return { ok: false, preset, baseUrl, model, apiKey };
+      return { ok: false, preset, baseUrl, model, apiKey, ...(isTencent ? { appId: rawAppId } : {}) };
     }
-    return { ok: true, preset, baseUrl, model, apiKey };
+    return { ok: true, preset, baseUrl, model, apiKey, ...(isTencent ? { appId: rawAppId } : {}) };
   }
 
   function submitAsrForm(skipVerify: boolean): void {
@@ -2219,11 +2260,18 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         asrProviders = (saveRes.providers ?? []) as AsrProviderListEntry[];
         currentSettings = { ...currentSettings, activeAsrProviderId: providerId, asrAutoFallback };
         editingAsrId = providerId;
-        editingAsrHasSavedKey = Boolean(asrProviders.find((p) => p.id === providerId)?.hasSavedKey);
+        const savedProvider = asrProviders.find((p) => p.id === providerId);
+        editingAsrHasSavedKey = Boolean(savedProvider?.hasSavedKey);
+        editingAsrSavedAppId = isTencentAsrPreset(draft.preset)
+          ? String(savedProvider?.tencentAppId ?? draft.appId ?? "").trim()
+          : "";
         const currentAsrMeta = resolvePresetCredentialMeta("asr", draft.preset.id);
         if (asrSecretIdInput) {
           asrSecretIdInput.value = "";
           asrSecretIdInput.placeholder = editingAsrHasSavedKey ? "已保存（留空沿用）" : "填写腾讯云 SecretId";
+        }
+        if (asrAppIdInput) {
+          asrAppIdInput.value = editingAsrSavedAppId;
         }
         if (asrApiKeyInput) {
           asrApiKeyInput.value = "";
