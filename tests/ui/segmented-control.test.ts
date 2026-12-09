@@ -528,4 +528,215 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       globalThis.ResizeObserver = origResizeObserver;
     }
   });
+
+  it("点击切换具备克制速度形变、WebGL 轻量液态折射与快速连点惯性折返手感", () => {
+    const raf = createFakeRaf();
+    const { tablist, buttons } = mountFixture({ palette: "flyme", theme: "light" });
+    let activeIndex = 0;
+
+    const readTransform = (el: HTMLElement): { left: number; scaleX: number; scaleY: number } => {
+      const m = el.style.transform.match(
+        /translate3d\((-?[0-9.]+)px,\s*0,\s*0\)\s*scaleX\(([0-9.]+)\)\s*scaleY\(([0-9.]+)\)/
+      );
+      return {
+        left: Number(m?.[1]),
+        scaleX: Number(m?.[2]),
+        scaleY: Number(m?.[3])
+      };
+    };
+
+    const handle = attachSegmentedControl({
+      tablist,
+      getTabs: () => buttons,
+      getActiveIndex: () => activeIndex,
+      onSelect: (idx) => {
+        activeIndex = idx;
+      }
+    });
+
+    try {
+      const indicator = tablist.querySelector<HTMLElement>(":scope > .biliscript-seg-indicator")!;
+
+      activeIndex = 2;
+      handle.sync({ animate: true });
+
+      raf.step(16);
+      raf.step(16);
+      const mid = readTransform(indicator);
+      expect(mid.left).toBeGreaterThan(25);
+      expect(mid.scaleX).toBeGreaterThan(1.005);
+      expect(mid.scaleX).toBeLessThan(1.09);
+      expect(mid.scaleY).toBeLessThan(0.999);
+      expect(mid.scaleY).toBeGreaterThan(0.975);
+
+      activeIndex = 0;
+      handle.sync({ animate: true });
+
+      raf.step(16);
+      const reversedFirst = readTransform(indicator);
+      expect(reversedFirst.left).toBeGreaterThan(mid.left);
+
+      const remaining = raf.drain(120, 16);
+      expect(remaining).toBeGreaterThan(2);
+      expect(remaining).toBeLessThan(40);
+      expect(raf.pendingCount()).toBe(0);
+
+      const settled = readTransform(indicator);
+      expect(settled.left).toBeCloseTo(4, 1);
+      expect(settled.scaleX).toBeCloseTo(1, 3);
+      expect(settled.scaleY).toBeCloseTo(1, 3);
+    } finally {
+      handle.destroy();
+      raf.restore();
+    }
+  });
+
+  it("WebGL 点击切换传递约拖拽 35%–40% 强度的液态折射速度并在落定后归零", () => {
+    const raf = createFakeRaf();
+    const uVelValues: number[] = [];
+    const uVelLoc = { name: "u_vel" };
+    const fakeGl = {
+      VERTEX_SHADER: 0x8b31,
+      FRAGMENT_SHADER: 0x8b30,
+      COMPILE_STATUS: 0x8b81,
+      LINK_STATUS: 0x8b82,
+      DEPTH_TEST: 0x0b71,
+      BLEND: 0x0be2,
+      TEXTURE0: 0x84c0,
+      TEXTURE_2D: 0x0de1,
+      UNPACK_FLIP_Y_WEBGL: 0x9240,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      CLAMP_TO_EDGE: 0x812f,
+      LINEAR: 0x2601,
+      RGBA: 0x1908,
+      UNSIGNED_BYTE: 0x1401,
+      COLOR_BUFFER_BIT: 0x4000,
+      TRIANGLES: 0x0004,
+      createShader: vi.fn(() => ({})),
+      shaderSource: vi.fn(),
+      compileShader: vi.fn(),
+      getShaderParameter: vi.fn(() => true),
+      deleteShader: vi.fn(),
+      createProgram: vi.fn(() => ({})),
+      attachShader: vi.fn(),
+      linkProgram: vi.fn(),
+      getProgramParameter: vi.fn(() => true),
+      deleteProgram: vi.fn(),
+      createVertexArray: vi.fn(() => ({})),
+      deleteVertexArray: vi.fn(),
+      getUniformLocation: vi.fn((_prog: unknown, name: string) => (name === "u_vel" ? uVelLoc : {})),
+      disable: vi.fn(),
+      createTexture: vi.fn(() => ({})),
+      deleteTexture: vi.fn(),
+      bindTexture: vi.fn(),
+      pixelStorei: vi.fn(),
+      texParameteri: vi.fn(),
+      texImage2D: vi.fn(),
+      viewport: vi.fn(),
+      clearColor: vi.fn(),
+      clear: vi.fn(),
+      useProgram: vi.fn(),
+      bindVertexArray: vi.fn(),
+      activeTexture: vi.fn(),
+      uniform1i: vi.fn(),
+      uniform1f: vi.fn((loc: unknown, val: number) => {
+        if (loc === uVelLoc) {
+          uVelValues.push(val);
+        }
+      }),
+      uniform2f: vi.fn(),
+      drawArrays: vi.fn(),
+      getExtension: vi.fn(() => null)
+    };
+    const fake2d = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      arcTo: vi.fn(),
+      closePath: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      fillText: vi.fn(),
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "center",
+      textBaseline: "middle"
+    };
+    const getContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockImplementation(((type: string) => {
+        if (type === "webgl2") return fakeGl;
+        if (type === "2d") return fake2d;
+        return null;
+      }) as unknown as HTMLCanvasElement["getContext"]);
+
+    const { tablist, buttons } = mountFixture({ palette: "flyme", theme: "light" });
+    let activeIndex = 0;
+
+    const handle = attachSegmentedControl({
+      tablist,
+      getTabs: () => buttons,
+      getActiveIndex: () => activeIndex,
+      onSelect: (idx) => {
+        activeIndex = idx;
+      }
+    });
+
+    try {
+      uVelValues.length = 0;
+      activeIndex = 2;
+      handle.sync({ animate: true });
+      raf.drain(120, 16);
+
+      const peakAbsVel = Math.max(...uVelValues.map((v) => Math.abs(v)));
+      expect(peakAbsVel).toBeGreaterThan(0.15);
+      expect(peakAbsVel).toBeLessThanOrEqual(0.4);
+      expect(uVelValues[uVelValues.length - 1]).toBe(0);
+    } finally {
+      handle.destroy();
+      getContextSpy.mockRestore();
+      raf.restore();
+    }
+  });
+
+  it("减少动态模式下点击切换瞬时定位、无缩放形变且销毁完整清理动画与监听", () => {
+    mockMatchMedia({ "(prefers-reduced-motion: reduce)": true });
+    const raf = createFakeRaf();
+    const { tablist, buttons } = mountFixture();
+    let activeIndex = 0;
+    const onSelect = vi.fn((idx: number) => {
+      activeIndex = idx;
+    });
+
+    const handle = attachSegmentedControl({
+      tablist,
+      getTabs: () => buttons,
+      getActiveIndex: () => activeIndex,
+      onSelect
+    });
+
+    try {
+      const indicator = tablist.querySelector<HTMLElement>(":scope > .biliscript-seg-indicator")!;
+      activeIndex = 2;
+      handle.sync({ animate: true });
+      expect(raf.pendingCount()).toBe(0);
+      expect(indicator.style.transform).toContain("scaleX(1.0000) scaleY(1.0000)");
+      expect(tablist.getAttribute("data-active-index")).toBe("2");
+
+      handle.destroy();
+      tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+      expect(onSelect).not.toHaveBeenCalled();
+    } finally {
+      handle.destroy();
+      raf.restore();
+    }
+  });
 });

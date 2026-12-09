@@ -5,6 +5,16 @@ import {
   type SegmentedGlassScene,
   type SegmentedGlassTabSpec
 } from "./segmented-glass-gl.js";
+import {
+  isForcedColors,
+  prefersReducedMotion,
+  prefersReducedTransparency,
+  resolveMotionPalette,
+  SPRING_PRESETS,
+  springFromResponse,
+  stepSpringAnalytical,
+  type ResolvedSpringConfig
+} from "./spring-motion.js";
 
 export type SegmentedSelectSource = "click" | "drag" | "keyboard";
 
@@ -47,10 +57,9 @@ interface VelocitySample {
 }
 
 const DRAG_THRESHOLD_PX = 6;
-const CLICK_DURATION_SEC = 0.24;
-const CLICK_DAMPING_RATIO = 1.0;
-const DRAG_DAMPING_RATIO = 0.82;
-const SPRING_RESPONSE_SEC = 0.27;
+const CLICK_SPRING: ResolvedSpringConfig = SPRING_PRESETS.crisp;
+const DRAG_SPRING: ResolvedSpringConfig = springFromResponse(0.27, 0.82);
+const CLICK_MOTION_SCALE = 0.38;
 const FIRST_FRAME_MAX_DT = 1 / 60;
 const PROJECTION_DECEL = 0.992;
 const POSITION_EPSILON = 0.45;
@@ -64,58 +73,6 @@ const attachedControls = new WeakMap<HTMLElement, SegmentedControlHandle>();
 
 function clamp(value: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, value));
-}
-
-function evaluateClickEase(progress: number): number {
-  if (progress <= 0) return 0;
-  if (progress >= 1) return 1;
-  let u = progress;
-  for (let i = 0; i < 6; i += 1) {
-    const x = ((1.96 * u - 1.92) * u + 0.96) * u - progress;
-    const dx = (5.88 * u - 3.84) * u + 0.96;
-    u = clamp(u - x / dx, 0, 1);
-  }
-  return ((0.16 * u - 1.32) * u + 2.16) * u;
-}
-
-function stepSpring(
-  disp: number,
-  vel: number,
-  omega: number,
-  dampingRatio: number,
-  dt: number
-): { disp: number; vel: number } {
-  const zeta = Math.max(0.01, dampingRatio);
-  if (Math.abs(zeta - 1) <= 1e-4) {
-    const decay = Math.exp(-omega * dt);
-    const b = vel + omega * disp;
-    return {
-      disp: decay * (disp + b * dt),
-      vel: decay * (vel - omega * b * dt)
-    };
-  }
-  if (zeta < 1) {
-    const omegaD = omega * Math.sqrt(1 - zeta * zeta);
-    const decay = Math.exp(-zeta * omega * dt);
-    const cos = Math.cos(omegaD * dt);
-    const sin = Math.sin(omegaD * dt);
-    const b = (vel + zeta * omega * disp) / omegaD;
-    return {
-      disp: decay * (disp * cos + b * sin),
-      vel: decay * ((b * omegaD - disp * zeta * omega) * cos - (disp * omegaD + b * zeta * omega) * sin)
-    };
-  }
-  const gamma = omega * Math.sqrt(zeta * zeta - 1);
-  const r1 = -zeta * omega + gamma;
-  const r2 = -zeta * omega - gamma;
-  const c1 = (vel - r2 * disp) / (r1 - r2);
-  const c2 = disp - c1;
-  const e1 = Math.exp(r1 * dt);
-  const e2 = Math.exp(r2 * dt);
-  return {
-    disp: c1 * e1 + c2 * e2,
-    vel: c1 * r1 * e1 + c2 * r2 * e2
-  };
 }
 
 function hasSameMetricsLayout(prev: SlotMetrics | null, next: SlotMetrics): boolean {
@@ -151,12 +108,18 @@ function projectMomentum(velocityPxPerSec: number, decelerationRate = PROJECTION
   return ((velocityPxPerSec / 1000) * decelerationRate) / (1 - decelerationRate);
 }
 
-function matchMediaSafe(win: Window, query: string): boolean {
-  try {
-    return Boolean(win.matchMedia?.(query)?.matches);
-  } catch {
-    return false;
-  }
+function resolvePaletteAndTheme(tablist: HTMLElement): { palette: string; dark: boolean } {
+  const doc = resolveNodeDocument(tablist);
+  const scopeRoot =
+    tablist.closest<HTMLElement>("[data-palette], [data-theme]") ??
+    doc.getElementById("biliscript-reading-view") ??
+    doc.documentElement;
+  const palette = resolveMotionPalette(tablist);
+  const theme =
+    scopeRoot?.getAttribute("data-theme") ??
+    scopeRoot?.getAttribute("data-biliscript-reader-theme") ??
+    "light";
+  return { palette, dark: theme === "dark" };
 }
 
 function isOpaqueCssColor(color: string | null | undefined): boolean {
@@ -167,22 +130,6 @@ function isOpaqueCssColor(color: string | null | undefined): boolean {
   const rgbaMatch = trimmed.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\s*\)$/);
   if (rgbaMatch && Number(rgbaMatch[1]) < 0.75) return false;
   return true;
-}
-
-function resolvePaletteAndTheme(tablist: HTMLElement): { palette: string; dark: boolean } {
-  const scopeRoot =
-    tablist.closest<HTMLElement>("[data-palette], [data-theme]") ??
-    tablist.ownerDocument.getElementById("biliscript-reading-view") ??
-    tablist.ownerDocument.documentElement;
-  const palette =
-    scopeRoot?.getAttribute("data-palette") ??
-    scopeRoot?.getAttribute("data-biliscript-reader-palette") ??
-    "flyme";
-  const theme =
-    scopeRoot?.getAttribute("data-theme") ??
-    scopeRoot?.getAttribute("data-biliscript-reader-theme") ??
-    "light";
-  return { palette, dark: theme === "dark" };
 }
 
 function resolveBackdropColor(tablist: HTMLElement, win: Window, dark: boolean): string {
@@ -209,14 +156,15 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   attachedControls.get(tablist)?.destroy();
 
-  const doc = resolveNodeDocument(tablist);
-  const win = resolveNodeWindow(tablist);
+  const getDoc = (): Document => resolveNodeDocument(tablist);
+  const getWin = (): Window => resolveNodeWindow(tablist);
+  const initialDoc = getDoc();
 
   tablist.setAttribute("data-segmented-control", "1");
 
   let indicator = tablist.querySelector<HTMLElement>(":scope > .biliscript-seg-indicator");
   if (!indicator) {
-    indicator = doc.createElement("span");
+    indicator = initialDoc.createElement("span");
     indicator.className = "biliscript-seg-indicator";
     indicator.setAttribute("aria-hidden", "true");
     tablist.prepend(indicator);
@@ -230,6 +178,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   let destroyed = false;
   let rafId: number | null = null;
+  let rafWin: Window | null = null;
   let lastFrameTime = 0;
   let firstLoopFrame = false;
   let initializedPosition = false;
@@ -243,12 +192,8 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   let targetX = 0;
   let targetW = 0;
   let dragTargetX = 0;
-  let activeDamping = CLICK_DAMPING_RATIO;
+  let activeSpring: ResolvedSpringConfig = CLICK_SPRING;
   let motionMode: "click" | "drag" = "click";
-  let clickTweenActive = false;
-  let clickStartX = 0;
-  let clickStartW = 0;
-  let clickElapsedSec = 0;
 
   let press = 0;
   let pressTarget = 0;
@@ -262,44 +207,37 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   let velocitySamples: VelocitySample[] = [];
   let previewIndex: number | null = null;
 
-  function prefersReducedMotion(): boolean {
-    return matchMediaSafe(win, "(prefers-reduced-motion: reduce)");
-  }
-
-  function prefersReducedTransparency(): boolean {
-    if (matchMediaSafe(win, "(prefers-reduced-transparency: reduce)")) return true;
-    const scope =
-      tablist.closest<HTMLElement>("[data-biliscript-reduce-transparency]") ??
-      doc.getElementById("biliscript-reading-view");
-    return scope?.getAttribute("data-biliscript-reduce-transparency") === "1";
-  }
-
-  function isForcedColors(): boolean {
-    return matchMediaSafe(win, "(forced-colors: active)");
+  function isReducedMotion(): boolean {
+    return prefersReducedMotion(tablist);
   }
 
   function canUseWebGL(): boolean {
     if (destroyed || glDisabled) return false;
-    if (prefersReducedMotion() || prefersReducedTransparency() || isForcedColors()) return false;
-    const { palette } = resolvePaletteAndTheme(tablist);
-    if (palette === "editorial") return false;
+    if (isReducedMotion() || prefersReducedTransparency(tablist) || isForcedColors(tablist)) return false;
+    if (resolveMotionPalette(tablist) === "editorial") return false;
     return Boolean(metrics && metrics.trackWidth > 0 && metrics.trackHeight > 0);
   }
 
   function ensureGlRenderer(): SegmentedGlassRenderer | null {
     if (!canUseWebGL()) return null;
+    const currentDoc = getDoc();
+    const currentWin = getWin();
+    if (canvas && canvas.ownerDocument !== currentDoc) {
+      releaseGlRenderer();
+      glSceneDirty = true;
+    }
     if (glRenderer?.supported) return glRenderer;
     if (glRenderer) {
       glRenderer.destroy();
       glRenderer = null;
     }
     if (!canvas) {
-      canvas = doc.createElement("canvas");
+      canvas = currentDoc.createElement("canvas");
       canvas.className = "biliscript-seg-glass";
       canvas.setAttribute("aria-hidden", "true");
       tablist.appendChild(canvas);
     }
-    const created = createSegmentedGlassRenderer(canvas, win, {
+    const created = createSegmentedGlassRenderer(canvas, currentWin, {
       onContextLost: () => {
         glDisabled = true;
         setGlActive(false);
@@ -421,8 +359,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   }
 
   function buildGlScene(m: SlotMetrics): SegmentedGlassScene {
+    const currentWin = getWin();
     const { dark } = resolvePaletteAndTheme(tablist);
-    const trackStyle = win.getComputedStyle(tablist);
+    const trackStyle = currentWin.getComputedStyle(tablist);
     const activeTab = m.tabs[resolveClampedActiveIndex(m.tabs.length)] ?? m.tabs[0];
     if (!activeTab) {
       return {
@@ -437,13 +376,13 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         textColor: dark ? "rgb(234, 236, 239)" : "rgb(11, 12, 16)",
         trackFill: dark ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.045)",
         trackStroke: dark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.07)",
-        backdropColor: resolveBackdropColor(tablist, win, dark),
+        backdropColor: resolveBackdropColor(tablist, currentWin, dark),
         tabs: []
       };
     }
-    const tabStyle = win.getComputedStyle(activeTab);
+    const tabStyle = currentWin.getComputedStyle(activeTab);
     const readingRoot = tablist.closest<HTMLElement>("#biliscript-reading-view");
-    const rootColor = readingRoot ? win.getComputedStyle(readingRoot).color : "";
+    const rootColor = readingRoot ? currentWin.getComputedStyle(readingRoot).color : "";
 
     const fontWeight = tabStyle.fontWeight || "600";
     const fontSize = tabStyle.fontSize || "14px";
@@ -491,7 +430,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       textColor,
       trackFill,
       trackStroke,
-      backdropColor: resolveBackdropColor(tablist, win, dark),
+      backdropColor: resolveBackdropColor(tablist, currentWin, dark),
       tabs: tabsSpec
     };
   }
@@ -499,10 +438,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   function applyVisualFrame(m: SlotMetrics): void {
     const vNorm = clamp(renderVelNorm, -1, 1);
     const absV = Math.abs(vNorm);
-    const reduced = prefersReducedMotion();
-    const isDragMotion = motionMode === "drag";
-    const stretchX = reduced ? 1 : 1 + (isDragMotion ? 0.20 * absV : 0) + 0.025 * press;
-    const stretchY = reduced ? 1 : 1 - (isDragMotion ? 0.05 * absV : 0) - 0.03 * press;
+    const reduced = isReducedMotion();
+    const stretchX = reduced ? 1 : 1 + 0.20 * absV + 0.025 * press;
+    const stretchY = reduced ? 1 : 1 - 0.05 * absV - 0.03 * press;
 
     if (canUseWebGL()) {
       const renderer = ensureGlRenderer();
@@ -523,7 +461,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
             centerY: m.slotCenterYs[0] ?? m.trackHeight * 0.5,
             halfWidth: Math.max(4, baseHalfW * stretchX),
             halfHeight: Math.max(4, baseHalfH * stretchY),
-            velocityNorm: isDragMotion ? vNorm : 0,
+            velocityNorm: reduced ? 0 : vNorm,
             pressAmount: press
           });
           if (ok) {
@@ -544,11 +482,14 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   function stopLoop(): void {
     if (rafId !== null) {
+      const id = rafId;
+      const activeWin = rafWin;
+      rafId = null;
+      rafWin = null;
       try {
-        win.cancelAnimationFrame(rafId);
+        activeWin?.cancelAnimationFrame(id);
       } catch {
       }
-      rafId = null;
     }
     lastFrameTime = 0;
     firstLoopFrame = false;
@@ -556,13 +497,19 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   function startLoop(): void {
     if (destroyed || rafId !== null) return;
-    lastFrameTime = win.performance?.now() ?? Date.now();
+    const currentWin = getWin();
+    if (!currentWin || currentWin.closed || typeof currentWin.requestAnimationFrame !== "function") {
+      return;
+    }
+    lastFrameTime = currentWin.performance?.now() ?? Date.now();
     firstLoopFrame = true;
-    rafId = win.requestAnimationFrame(step);
+    rafWin = currentWin;
+    rafId = currentWin.requestAnimationFrame(step);
   }
 
   function step(now: number): void {
     rafId = null;
+    rafWin = null;
     if (destroyed) return;
 
     const rawDt = (now - lastFrameTime) * 0.001;
@@ -579,6 +526,17 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
     metrics = m;
 
+    if (isReducedMotion()) {
+      currentX = targetX;
+      currentW = targetW;
+      velocityX = 0;
+      renderVelNorm = 0;
+      press = 0;
+      pressTarget = 0;
+      applyVisualFrame(m);
+      return;
+    }
+
     const pressRate = 1 - Math.exp(-20 * dt);
     press += (pressTarget - press) * pressRate;
     if (Math.abs(press - pressTarget) < 0.002) {
@@ -586,33 +544,13 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
 
     if (!dragging) {
-      if (clickTweenActive) {
-        clickElapsedSec += dt;
-        const progress = clamp(clickElapsedSec / CLICK_DURATION_SEC, 0, 1);
-        const eased = evaluateClickEase(progress);
-        const prevX = currentX;
-        currentX = clickStartX + (targetX - clickStartX) * eased;
-        currentW = clickStartW + (targetW - clickStartW) * eased;
-        if (progress >= 1) {
-          clickTweenActive = false;
-          currentX = targetX;
-          currentW = targetW;
-          velocityX = 0;
-          renderVelNorm = 0;
-        } else {
-          velocityX = (currentX - prevX) / Math.max(dt, 0.004);
-        }
-      } else {
-        const omega = (Math.PI * 2) / SPRING_RESPONSE_SEC;
-        const next = stepSpring(currentX - targetX, velocityX, omega, activeDamping, dt);
-        currentX = targetX + next.disp;
-        velocityX = next.vel;
+      const next = stepSpringAnalytical(currentX - targetX, velocityX, activeSpring, dt);
+      currentX = targetX + next.displacement;
+      velocityX = next.velocity;
 
-        const widthLerp = 1 - Math.exp(-18 * dt);
-        currentW += (targetW - currentW) * widthLerp;
-      }
+      const widthLerp = 1 - Math.exp(-18 * dt);
+      currentW += (targetW - currentW) * widthLerp;
     } else {
-      clickTweenActive = false;
       const prevX = currentX;
       const follow = 1 - Math.exp(-22 * dt);
       currentX += (dragTargetX - currentX) * follow;
@@ -631,19 +569,18 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
     dragMovedSinceLastFrame = false;
 
-    const targetVelNorm = motionMode === "drag"
-      ? clamp(velocityX / Math.max(m.trackWidth * 2.1, 320), -1, 1)
-      : 0;
-    const velLerp = 1 - Math.exp(-24 * dt);
+    const motionGain = motionMode === "drag" ? 1 : CLICK_MOTION_SCALE;
+    const targetVelNorm = clamp(velocityX / Math.max(m.trackWidth * 2.1, 320), -1, 1) * motionGain;
+    const velLerp = 1 - Math.exp(-36 * dt);
     renderVelNorm += (targetVelNorm - renderVelNorm) * velLerp;
-    if (Math.abs(renderVelNorm) < 0.004 && Math.abs(targetVelNorm) < 0.004) {
+    if (Math.abs(renderVelNorm) < 0.006 && Math.abs(targetVelNorm) < 0.006) {
       renderVelNorm = 0;
     }
 
-    const posDone = !dragging && !clickTweenActive && Math.abs(targetX - currentX) < POSITION_EPSILON;
+    const posDone = !dragging && Math.abs(targetX - currentX) < POSITION_EPSILON;
     const dragFollowDone = dragging && Math.abs(dragTargetX - currentX) < POSITION_EPSILON;
-    const velDone = !clickTweenActive && Math.abs(velocityX) < VELOCITY_EPSILON && Math.abs(renderVelNorm) < 0.005;
-    const widthDone = !clickTweenActive && Math.abs(targetW - currentW) < 0.25;
+    const velDone = Math.abs(velocityX) < VELOCITY_EPSILON && Math.abs(renderVelNorm) < 0.012;
+    const widthDone = Math.abs(targetW - currentW) < 0.25;
     const pressSettled = Math.abs(press - pressTarget) < PRESS_EPSILON;
     const pressDone = !pointerDown && pressSettled && press < PRESS_EPSILON;
 
@@ -663,7 +600,12 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       return;
     }
 
-    rafId = win.requestAnimationFrame(step);
+    const nextWin = getWin();
+    if (!nextWin || nextWin.closed || typeof nextWin.requestAnimationFrame !== "function") {
+      return;
+    }
+    rafWin = nextWin;
+    rafId = nextWin.requestAnimationFrame(step);
   }
 
   function snapToActive(animate: boolean): void {
@@ -698,12 +640,11 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const shouldAnimate =
       animate &&
       initializedPosition &&
-      !prefersReducedMotion() &&
+      !isReducedMotion() &&
       (Math.abs(nextX - currentX) > POSITION_EPSILON || Math.abs(nextW - currentW) > 0.5 || Math.abs(velocityX) > VELOCITY_EPSILON);
 
     if (!shouldAnimate) {
       stopLoop();
-      clickTweenActive = false;
       currentX = nextX;
       currentW = nextW;
       dragTargetX = nextX;
@@ -712,6 +653,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       press = 0;
       pressTarget = 0;
       motionMode = "click";
+      activeSpring = CLICK_SPRING;
       initializedPosition = true;
       applyVisualFrame(m);
       return;
@@ -719,13 +661,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     initializedPosition = true;
     motionMode = "click";
-    activeDamping = CLICK_DAMPING_RATIO;
-    clickTweenActive = true;
-    clickStartX = currentX;
-    clickStartW = currentW;
-    clickElapsedSec = 0;
-    velocityX = 0;
-    renderVelNorm = 0;
+    activeSpring = CLICK_SPRING;
     startLoop();
   }
 
@@ -798,7 +734,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     grabOffsetX = onPill ? localX - currentX : 0;
     dragTargetX = currentX;
 
-    if (onPill && !prefersReducedMotion()) {
+    if (onPill && !isReducedMotion()) {
       pressTarget = 1;
       startLoop();
     }
@@ -814,7 +750,6 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     if (!dragging) {
       if (Math.abs(deltaX) < DRAG_THRESHOLD_PX) return;
       dragging = true;
-      clickTweenActive = false;
       motionMode = "drag";
       pressTarget = 1;
       tablist.setAttribute("data-seg-dragging", "1");
@@ -846,7 +781,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       nextX = maxCenter + rubberband(rawCenterX - maxCenter, lastWidth * 0.65);
     }
 
-    const now = win.performance?.now() ?? Date.now();
+    const now = getWin().performance?.now() ?? Date.now();
     dragTargetX = nextX;
     dragMovedSinceLastFrame = true;
     pushVelocitySample(nextX, now);
@@ -858,7 +793,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
     setPreviewIndex(nearest);
 
-    if (prefersReducedMotion()) {
+    if (isReducedMotion()) {
       currentX = nextX;
       if (nearestWidth !== undefined) {
         currentW = nearestWidth;
@@ -889,13 +824,13 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     const m = metrics ?? measure();
     if (!wasDragging || !m || m.tabs.length === 0) {
-      if (!prefersReducedMotion() && m && press > PRESS_EPSILON) {
+      if (!isReducedMotion() && m && press > PRESS_EPSILON) {
         startLoop();
       }
       return;
     }
 
-    const now = win.performance?.now() ?? Date.now();
+    const now = getWin().performance?.now() ?? Date.now();
     suppressClickUntil = now + 260;
 
     const releaseVx = cancelled ? 0 : computeReleaseVelocity();
@@ -919,14 +854,13 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const nextWidth = m.slotWidths[nextIndex];
     if (nextCenter === undefined || nextWidth === undefined) return;
 
-    clickTweenActive = false;
     motionMode = "drag";
-    activeDamping = DRAG_DAMPING_RATIO;
+    activeSpring = DRAG_SPRING;
     velocityX = releaseVx;
     targetX = nextCenter;
     targetW = nextWidth;
 
-    if (prefersReducedMotion()) {
+    if (isReducedMotion()) {
       currentX = targetX;
       currentW = targetW;
       velocityX = 0;
@@ -947,7 +881,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   }
 
   function handleClickCapture(event: MouseEvent): void {
-    const now = win.performance?.now() ?? Date.now();
+    const now = getWin().performance?.now() ?? Date.now();
     if (now < suppressClickUntil) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -995,7 +929,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   function handleTrackResize(): void {
     if (destroyed || dragging) return;
-    const isAnimating = clickTweenActive || rafId !== null;
+    const isAnimating = rafId !== null;
     if (!isAnimating) {
       snapToActive(false);
       return;
@@ -1028,8 +962,6 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       const ratio = m.trackWidth / prevMetrics.trackWidth;
       currentX *= ratio;
       currentW *= ratio;
-      clickStartX *= ratio;
-      clickStartW *= ratio;
       velocityX *= ratio;
     }
     targetX = nextX;
@@ -1048,8 +980,8 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   let themeObserver: MutationObserver | null = null;
   const themeRoot =
     tablist.closest<HTMLElement>("[data-palette], [data-theme]") ??
-    doc.getElementById("biliscript-reading-view") ??
-    doc.documentElement;
+    initialDoc.getElementById("biliscript-reading-view") ??
+    initialDoc.documentElement;
   if (themeRoot && typeof MutationObserver === "function") {
     const observer = new MutationObserver(() => {
       if (destroyed) return;
@@ -1058,17 +990,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         releaseGlRenderer();
       }
       if (!dragging) {
-        if (doc.fonts?.ready) {
-    void doc.fonts.ready.then(() => {
-      if (destroyed) return;
-      glSceneDirty = true;
-      if (!dragging && metrics) {
-        applyVisualFrame(metrics);
-      }
-    });
-  }
-
-  snapToActive(false);
+        snapToActive(false);
       }
     });
     observer.observe(themeRoot, {
@@ -1085,8 +1007,8 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     themeObserver = observer;
   }
 
-  if (doc.fonts?.ready) {
-    void doc.fonts.ready.then(() => {
+  if (initialDoc.fonts?.ready) {
+    void initialDoc.fonts.ready.then(() => {
       if (destroyed) return;
       glSceneDirty = true;
       if (!dragging && metrics) {

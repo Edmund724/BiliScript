@@ -193,4 +193,21 @@
   --biliscript-primitive-color-annotate-yellow: oklch(0.795 0.184 86.05);
   --biliscript-primitive-color-annotate-green: oklch(0.723 0.219 149.58);
   --biliscript-primitive-color-annotate-blue: oklch(0.623 0.214 259.82);
+
+  --biliscript-primitive-ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
+  --biliscript-primitive-ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --biliscript-primitive-ease-bounce: cubic-bezier(0.3, 1.2, 0.4, 1);
+  --biliscript-primitive-ease-spring-crisp: linear(0, 0.0688, 0.2105, 0.3661, 0.5088, 0.6289, 0.7248, 0.7989, 0.8547, 0.896, 0.9261, 0.9479, 0.9634, 0.9745, 0.9822, 0.9877, 0.9915, 0.9942, 0.996, 0.9973, 0.9981, 0.9987, 0.9991, 0.9994, 1);
+  --biliscript-primitive-ease-spring-gentle: linear(0, 0.0616, 0.1912, 0.3374, 0.4751, 0.594, 0.6916, 0.7689, 0.8288, 0.8743, 0.9084, 0.9337, 0.9523, 0.9658, 0.9756, 0.9826, 0.9877, 0.9913, 0.9939, 0.9957, 0.997, 0.9979, 0.9985, 0.999, 1);
+  --biliscript-primitive-ease-spring-bouncy: linear(0, 0.0836, 0.266, 0.473, 0.6618, 0.8124, 0.9201, 0.989, 1.027, 1.0429, 1.0449, 1.0391, 1.0302, 1.0209, 1.0129, 1.0067, 1.0024, 0.9998, 0.9984, 0.998, 0.998, 0.9984, 0.9988, 0.9992, 1);
+
+  --biliscript-primitive-duration-fast: 150ms;
+  --biliscript-primitive-duration-base: 250ms;
+  --biliscript-primitive-duration-spring-crisp: 320ms;
+  --biliscript-primitive-duration-spring-gentle: 480ms;
+  --biliscript-primitive-duration-spring-bouncy: 480ms;
+
+  --biliscript-primitive-blur-none: 0px;
+  --biliscript-primitive-blur-transient-sm: 2px;
+  --biliscript-primitive-blur-transient-md: 4px;
 }

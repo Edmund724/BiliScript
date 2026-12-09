@@ -156,7 +156,7 @@ const GLASS_LENS_FS = `#version 300 es
     // True optical convex rim refraction + subtle interior magnification
     // Clamp vertical rim pull strictly outside the centered glyph band so tall CJK text never folds into top/bottom reflections
     float rimProfile = pow(edgeT, 2.05);
-    float horizDisp = 26.0 * u_scale;
+    float horizDisp = (26.0 + speedAmt * 6.0) * u_scale;
     float vertClear = max(0.0, r - u_glyphHalfH - 3.5 * u_dpr);
     float vertMaxDisp = max(0.0, vertClear / 1.12 - r * 0.075);
     float vertDisp = min(horizDisp, vertMaxDisp);
