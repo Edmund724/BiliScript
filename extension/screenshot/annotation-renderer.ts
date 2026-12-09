@@ -1,11 +1,16 @@
+import { BILISCRIPT_FONT_SANS } from "../shared/font-tokens.js";
 import {
+  TEXT_FONT_SIZE,
+  TEXT_FONT_WEIGHT,
+  TEXT_LINE_HEIGHT_RATIO,
   resolveAnnotationStrokeColor,
   type AnnotationItem,
   type AnnotationRenderTransform,
   type ArrowAnnotation,
   type EllipseAnnotation,
   type PenAnnotation,
-  type RectAnnotation
+  type RectAnnotation,
+  type TextAnnotation
 } from "./annotation-types.js";
 import { renderMosaicAnnotation, type MosaicColorSampler } from "./mosaic.js";
 import type { Point } from "./types.js";
@@ -59,8 +64,8 @@ export function isMeaningfulAnnotation(item: AnnotationItem): boolean {
       return item.points.length >= 2;
     case "mosaic":
       return item.cells.length > 0;
-    case "custom":
-      return true;
+    case "text":
+      return item.text.trim().length > 0;
     default: {
       const exhaustive: never = item;
       return exhaustive;
@@ -201,6 +206,36 @@ function renderPenAnnotation(
   ctx.stroke();
 }
 
+function renderTextAnnotation(
+  ctx: CanvasRenderingContext2D,
+  item: TextAnnotation,
+  transform: AnnotationRenderTransform
+): void {
+  const lines = item.text.split("\n");
+  const scale = (transform.scaleX + transform.scaleY) / 2;
+  const scaledFontSize = Math.max(1, TEXT_FONT_SIZE * scale);
+  const scaledLineHeight = Math.max(1, TEXT_FONT_SIZE * TEXT_LINE_HEIGHT_RATIO * scale);
+  const halfLeading = (scaledLineHeight - scaledFontSize) / 2;
+  const baseX = toCanvasX(item.position.x, transform);
+  const baseY = toCanvasY(item.position.y, transform);
+
+  ctx.font = `${TEXT_FONT_WEIGHT} ${scaledFontSize}px ${BILISCRIPT_FONT_SANS}`;
+  ctx.fillStyle = resolveAnnotationStrokeColor(item.color);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
+  ctx.shadowBlur = Math.max(1, 2 * scale);
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = Math.max(0.5, 1 * scale);
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line) {
+      ctx.fillText(line, baseX, baseY + i * scaledLineHeight + halfLeading);
+    }
+  }
+}
+
 export function renderAnnotationItem(
   ctx: CanvasRenderingContext2D,
   item: AnnotationItem,
@@ -225,8 +260,8 @@ export function renderAnnotationItem(
       case "mosaic":
         renderMosaicAnnotation(ctx, item, transform, mosaicSampler);
         break;
-      case "custom":
-        item.render(ctx, transform);
+      case "text":
+        renderTextAnnotation(ctx, item, transform);
         break;
       default: {
         const exhaustive: never = item;

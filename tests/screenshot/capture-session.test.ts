@@ -387,23 +387,20 @@ describe("openScreenshotOverlay", () => {
     expect(await pending).toEqual({ kind: "cancel", reason: "user" });
   });
 
-  it("drags selection, resizes via handle, invokes extension slot and composite hook, and exports cropped PNG", async () => {
+  it("drags selection, resizes via handle, and exports the cropped PNG with the annotation toolbar mounted", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 720 });
     const drawImageSpy = vi.fn();
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
       () =>
         ({
-          drawImage: drawImageSpy
+          drawImage: drawImageSpy,
+          clearRect: vi.fn()
         }) as unknown as CanvasRenderingContext2D
     );
     const toBlobSpy = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb) => {
       cb(new Blob(["cropped-png"], { type: "image/png" }));
     });
-
-    const compositeSpy = vi.fn();
-    const disposeSpy = vi.fn();
-    const selectionChanges: Array<unknown> = [];
 
     try {
       const pending = openScreenshotOverlay({
@@ -411,19 +408,7 @@ describe("openScreenshotOverlay", () => {
         win: window,
         image: createFakeImage(2560, 1440),
         theme: "light",
-        palette: "flyme",
-        extension: {
-          mount: ({ toolsSlot, doc }) => {
-            const btn = doc.createElement("button");
-            btn.textContent = "tool";
-            toolsSlot.appendChild(btn);
-          },
-          onSelectionChange: (rect) => {
-            selectionChanges.push(rect);
-          },
-          compositeToCanvas: compositeSpy,
-          dispose: disposeSpy
-        }
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -456,15 +441,8 @@ describe("openScreenshotOverlay", () => {
         expect(result.rect).toEqual({ x: 100, y: 100, width: 250, height: 200 });
         expect(result.blob.type).toBe("image/png");
       }
-      expect(compositeSpy).toHaveBeenCalledTimes(1);
-      expect(compositeSpy.mock.calls[0]?.[0].cropRect).toEqual({
-        x: 200,
-        y: 200,
-        width: 500,
-        height: 400
-      });
-      expect(selectionChanges.length).toBeGreaterThan(0);
-      expect(disposeSpy).toHaveBeenCalledTimes(1);
+      expect(drawImageSpy).toHaveBeenLastCalledWith(expect.anything(), 200, 200, 500, 400, 0, 0, 500, 400);
+      expect(document.querySelector(".biliscript-screenshot-overlay")).toBeNull();
     } finally {
       getContextSpy.mockRestore();
       toBlobSpy.mockRestore();

@@ -264,3 +264,19 @@ export function computeCropSourceRect(
 export function formatSelectionDimensions(rect: Rect): string {
   return `${Math.max(1, Math.round(rect.width))} × ${Math.max(1, Math.round(rect.height))}`;
 }
+
+export function clampPointToViewport(point: Point, viewport: ViewportSize): Point {
+  return {
+    x: Math.min(Math.max(0, point.x), Math.max(1, viewport.width)),
+    y: Math.min(Math.max(0, point.y), Math.max(1, viewport.height))
+  };
+}
+
+export function isPointInsideRect(point: Point, rect: Rect): boolean {
+  return (
+    point.x >= rect.x &&
+    point.x <= rect.x + rect.width &&
+    point.y >= rect.y &&
+    point.y <= rect.y + rect.height
+  );
+}

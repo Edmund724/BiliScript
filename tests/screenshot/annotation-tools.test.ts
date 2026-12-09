@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createScreenshotAnnotationExtension } from "../../extension/screenshot/annotations.js";
-import type { ScreenshotAnnotationSubTool } from "../../extension/screenshot/annotation-types.js";
 import { openScreenshotOverlay } from "../../extension/screenshot/overlay.js";
 
 interface RecordedCanvasCall {
@@ -192,8 +190,8 @@ afterEach(() => {
   document.body.style.overflow = "";
 });
 
-describe("createScreenshotAnnotationExtension", () => {
-  it("renders annotation tools in exact order with extra-tools slot, default red color, and disabled undo", async () => {
+describe("openScreenshotOverlay annotation tools", () => {
+  it("renders annotation tools in exact order with text tool in extra-tools slot, default red color, and disabled undo", async () => {
     setupViewport();
     const mocks = installCanvasMocks();
     try {
@@ -202,8 +200,7 @@ describe("createScreenshotAnnotationExtension", () => {
         win: window,
         image: createFakeImage(),
         theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension()
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -211,10 +208,10 @@ describe("createScreenshotAnnotationExtension", () => {
 
       const toolsSlot = overlay.querySelector<HTMLElement>('[data-screenshot-slot="tools"]')!;
       const toolBtns = [...toolsSlot.querySelectorAll<HTMLButtonElement>(".biliscript-screenshot-tool-btn")];
-      expect(toolBtns.map((b) => b.dataset.tool)).toEqual(["rect", "ellipse", "arrow", "pen", "mosaic"]);
+      expect(toolBtns.map((b) => b.dataset.tool)).toEqual(["rect", "ellipse", "arrow", "pen", "mosaic", "text"]);
 
       const extraSlot = toolsSlot.querySelector<HTMLElement>('[data-screenshot-slot="extra-tools"]')!;
-      expect(extraSlot.hidden).toBe(true);
+      expect(extraSlot.hidden).toBe(false);
 
       const mosaicBtn = toolsSlot.querySelector<HTMLButtonElement>('[data-tool="mosaic"]')!;
       const colorWrap = toolsSlot.querySelector<HTMLElement>(".biliscript-screenshot-color-wrap")!;
@@ -245,8 +242,7 @@ describe("createScreenshotAnnotationExtension", () => {
         win: window,
         image: createFakeImage(),
         theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension()
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -297,8 +293,7 @@ describe("createScreenshotAnnotationExtension", () => {
         win: window,
         image: createFakeImage(2560, 1440),
         theme: "dark",
-        palette: "editorial",
-        extension: createScreenshotAnnotationExtension()
+        palette: "editorial"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -357,8 +352,7 @@ describe("createScreenshotAnnotationExtension", () => {
         win: window,
         image: createFakeImage(1280, 720),
         theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension()
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -440,8 +434,7 @@ describe("createScreenshotAnnotationExtension", () => {
         win: window,
         image: createFakeImage(1280, 720),
         theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension()
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -490,8 +483,7 @@ describe("createScreenshotAnnotationExtension", () => {
         win: window,
         image: createFakeImage(1280, 720),
         theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension()
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -558,79 +550,6 @@ describe("createScreenshotAnnotationExtension", () => {
 
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true }));
       await pending;
-    } finally {
-      mocks.restore();
-    }
-  });
-
-  it("mounts sub-tools into extra-tools slot and shares active tool, color, undo stack, and export pipeline", async () => {
-    setupViewport(1280, 720, 1);
-    const mocks = installCanvasMocks();
-    const observedColors: string[] = [];
-    const observedTools: Array<string | null> = [];
-    const customRenderSpy = vi.fn();
-
-    let commitCustom: (() => void) | null = null;
-    const fakeTextTool: ScreenshotAnnotationSubTool = {
-      id: "text",
-      mount: (host) => {
-        const btn = host.doc.createElement("button");
-        btn.type = "button";
-        btn.dataset.tool = "text";
-        btn.addEventListener("click", () => {
-          host.setActiveToolId(host.getActiveToolId() === "text" ? null : "text");
-        });
-        host.extraToolsSlot.appendChild(btn);
-        commitCustom = () => {
-          host.pushAnnotation({
-            kind: "custom",
-            render: customRenderSpy
-          });
-        };
-      },
-      onActiveToolChange: (id) => observedTools.push(id),
-      onColorChange: (color) => observedColors.push(color)
-    };
-
-    try {
-      const pending = openScreenshotOverlay({
-        doc: document,
-        win: window,
-        image: createFakeImage(1280, 720),
-        theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension({ subTools: [fakeTextTool] })
-      });
-
-      const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
-      dragSelection(overlay, 100, 100, 400, 350);
-
-      const extraSlot = overlay.querySelector<HTMLElement>('[data-screenshot-slot="extra-tools"]')!;
-      const textBtn = extraSlot.querySelector<HTMLButtonElement>('[data-tool="text"]')!;
-      const rectBtn = overlay.querySelector<HTMLButtonElement>('[data-tool="rect"]')!;
-      const colorTrigger = overlay.querySelector<HTMLButtonElement>(".biliscript-screenshot-color-trigger")!;
-      const blueOption = overlay.querySelector<HTMLButtonElement>('.biliscript-screenshot-color-option[data-color="blue"]')!;
-      const undoBtn = overlay.querySelector<HTMLButtonElement>(".biliscript-screenshot-undo-btn")!;
-
-      expect(extraSlot.hidden).toBe(false);
-      textBtn.click();
-      expect(overlay.dataset.annotationTool).toBe("text");
-
-      rectBtn.click();
-      expect(observedTools).toEqual(["text", "rect"]);
-
-      colorTrigger.click();
-      blueOption.click();
-      expect(observedColors).toEqual(["blue"]);
-
-      commitCustom!();
-      expect(undoBtn.disabled).toBe(false);
-
-      const confirmBtn = overlay.querySelector<HTMLButtonElement>(".biliscript-screenshot-confirm-btn")!;
-      confirmBtn.click();
-      await pending;
-
-      expect(customRenderSpy).toHaveBeenCalled();
     } finally {
       mocks.restore();
     }

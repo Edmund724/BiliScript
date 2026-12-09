@@ -9,7 +9,6 @@ import type { CaptureVisibleTabResponse } from "../shared/messaging-protocol.js"
 import { ensureScreenshotOverlayStyles } from "../shared/style-injector.js";
 import { openScreenshotOverlay } from "./overlay.js";
 import type {
-  ScreenshotOverlayExtension,
   ScreenshotOverlayHandle,
   ScreenshotOverlayOptions,
   ScreenshotOverlayResult,
@@ -28,7 +27,6 @@ export interface ScreenshotCaptureSessionDeps {
   focusInput: () => void;
   getTheme: () => ScreenshotTheme;
   getPalette: () => ScreenshotPalette;
-  createExtension?: () => ScreenshotOverlayExtension | undefined;
   isDetached?: () => boolean;
   getOpenerDocument?: () => Document;
   getOpenerWindow?: () => Window;
@@ -169,14 +167,12 @@ export function createScreenshotCaptureSession(
       if (cancelled) {
         return;
       }
-      const extension = deps.createExtension?.();
       const result = await openOverlayFn({
         doc: openerDoc,
         win: openerWin,
         image,
         theme: deps.getTheme(),
         palette: deps.getPalette(),
-        ...(extension ? { extension } : {}),
         onMount: (handle) => {
           activeOverlayHandle = handle;
           if (cancelled) {

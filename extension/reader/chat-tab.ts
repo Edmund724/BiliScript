@@ -88,9 +88,7 @@ import { CHAT_MCP_PREFS_STORAGE_KEY } from "../chat/mcp-prefs.js";
 import { createReaderChatComposer } from "./chat-tab-composer.js";
 import { createScrollFollowController } from "./chat-scroll-follow.js";
 import { createImageSupportGate } from "../chat/image-support.js";
-import { createScreenshotAnnotationExtension } from "../screenshot/annotations.js";
 import { createScreenshotCaptureSession } from "../screenshot/capture-session.js";
-import { createScreenshotTextSubTool } from "../screenshot/text-tool.js";
 
 import { requestSubtitleRefresh, subscribeReaderPresenter, setChatTabOutsideClickHandler } from "./reader-bus.js";
 import { activateScriptTab, consumeNoteDraftReturnTab } from "./script-tab-activation.js";
@@ -601,11 +599,7 @@ const screenshotSession = createScreenshotCaptureSession({
   onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs),
   focusInput: () => els.input.focus({ preventScroll: true }),
   getTheme: () => (state.reader.readingTheme === "dark" ? "dark" : "light"),
-  getPalette: () => (state.reader.readingPalette === "editorial" ? "editorial" : "flyme"),
-  createExtension: () =>
-    createScreenshotAnnotationExtension({
-      subTools: [createScreenshotTextSubTool()]
-    })
+  getPalette: () => (state.reader.readingPalette === "editorial" ? "editorial" : "flyme")
 });
 
 const { controller: playerController } = ensureReaderPlayerSession();

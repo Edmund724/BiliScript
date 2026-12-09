@@ -1,4 +1,4 @@
-import type { Point, Rect, ViewportSize } from "./types.js";
+import type { Point } from "./types.js";
 
 export const ANNOTATION_COLORS = ["red", "yellow", "green", "blue"] as const;
 
@@ -46,9 +46,16 @@ export const ANNOTATION_DRAW_TOOLS = ["rect", "ellipse", "arrow", "pen", "mosaic
 
 export type AnnotationDrawToolId = (typeof ANNOTATION_DRAW_TOOLS)[number];
 
+export const TEXT_TOOL_ID = "text";
+
+export type AnnotationToolId = AnnotationDrawToolId | typeof TEXT_TOOL_ID;
+
 export const DEFAULT_ANNOTATION_STROKE_WIDTH = 3;
 export const DEFAULT_MOSAIC_BLOCK_SIZE = 12;
 export const DEFAULT_MOSAIC_BRUSH_RADIUS = 12;
+export const TEXT_FONT_SIZE = 18;
+export const TEXT_LINE_HEIGHT_RATIO = 1.4;
+export const TEXT_FONT_WEIGHT = 600;
 
 export interface AnnotationRenderTransform {
   originX: number;
@@ -99,9 +106,11 @@ export interface MosaicAnnotation {
   cells: readonly MosaicCell[];
 }
 
-export interface CustomAnnotation {
-  kind: "custom";
-  render: (ctx: CanvasRenderingContext2D, transform: AnnotationRenderTransform) => void;
+export interface TextAnnotation {
+  kind: "text";
+  color: AnnotationColorId;
+  position: Point;
+  text: string;
 }
 
 export type AnnotationItem =
@@ -110,53 +119,7 @@ export type AnnotationItem =
   | ArrowAnnotation
   | PenAnnotation
   | MosaicAnnotation
-  | CustomAnnotation;
-
-export interface ScreenshotAnnotationSubToolHost {
-  doc: Document;
-  win: Window;
-  overlayRoot: HTMLElement;
-  annotationStage: HTMLElement;
-  extraToolsSlot: HTMLElement;
-  getSelection: () => Rect | null;
-  getViewport: () => ViewportSize;
-  getActiveToolId: () => string | null;
-  setActiveToolId: (toolId: string | null) => void;
-  getColor: () => AnnotationColorId;
-  getStrokeColor: (color?: AnnotationColorId) => string;
-  pushAnnotation: (item: AnnotationItem) => void;
-  requestRedraw: () => void;
-  requestLayoutSync: () => void;
-}
-
-export interface ScreenshotAnnotationSubTool {
-  readonly id: string;
-  mount: (host: ScreenshotAnnotationSubToolHost) => void;
-  onActiveToolChange?: (activeToolId: string | null) => void;
-  onColorChange?: (color: AnnotationColorId) => void;
-  onSelectionChange?: (selection: Rect | null) => void;
-  handleKeyDown?: (event: KeyboardEvent) => boolean;
-  onBeforeConfirm?: () => void;
-  dispose?: () => void;
-}
-
-export interface ScreenshotAnnotationExtensionOptions {
-  subTools?: readonly ScreenshotAnnotationSubTool[];
-}
-
-export function isAnnotationColorId(value: unknown): value is AnnotationColorId {
-  return value === "red" || value === "yellow" || value === "green" || value === "blue";
-}
-
-export function isAnnotationDrawToolId(value: unknown): value is AnnotationDrawToolId {
-  return (
-    value === "rect" ||
-    value === "ellipse" ||
-    value === "arrow" ||
-    value === "pen" ||
-    value === "mosaic"
-  );
-}
+  | TextAnnotation;
 
 export function resolveAnnotationStrokeColor(color: AnnotationColorId): string {
   return ANNOTATION_STROKE_BY_COLOR[color];

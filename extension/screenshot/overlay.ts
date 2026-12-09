@@ -1,5 +1,6 @@
 import { isElementNode } from "../shared/cross-doc.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import { createAnnotationLayer } from "./annotation-layer.js";
 import {
   MIN_SELECTION_SIZE,
   computeCropSourceRect,
@@ -11,6 +12,7 @@ import {
   normalizeDragRect,
   resizeSelectionRect
 } from "./geometry.js";
+import { TEXT_EDITOR_CLASS, isOverlayTextEntryFocused } from "./text-editor.js";
 import {
   RESIZE_HANDLES,
   isResizeHandle,
@@ -61,7 +63,7 @@ function setBoxStyle(el: HTMLElement, left: number, top: number, width: number, 
 }
 
 export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promise<ScreenshotOverlayResult> {
-  const { doc, win, image, theme, palette, extension, onMount } = options;
+  const { doc, win, image, theme, palette, onMount } = options;
 
   return new Promise((resolve) => {
     let settled = false;
@@ -233,7 +235,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
     function updateSelection(next: Rect | null): void {
       selection = next;
       syncVisualLayout();
-      extension?.onSelectionChange?.(next);
+      layer.handleSelectionChange(next);
     }
 
     function cleanup(): void {
@@ -253,10 +255,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       selectionBox.removeEventListener("dblclick", onSelectionDoubleClick);
       cancelBtn.removeEventListener("click", onCancelClick);
       confirmBtn.removeEventListener("click", onConfirmClick);
-      try {
-        extension?.dispose?.();
-      } catch {
-      }
+      layer.dispose();
       if (htmlEl) {
         htmlEl.style.overflow = prevHtmlOverflow;
       }
@@ -306,14 +305,12 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
           exportCanvas.width,
           exportCanvas.height
         );
-        extension?.compositeToCanvas?.({
+        layer.compositeOnto(
           ctx,
-          selection: lockedSelection,
-          viewport: vp,
-          cropRect,
-          scaleX: exportCanvas.width / lockedSelection.width,
-          scaleY: exportCanvas.height / lockedSelection.height
-        });
+          lockedSelection,
+          exportCanvas.width / lockedSelection.width,
+          exportCanvas.height / lockedSelection.height
+        );
         const blob = await exportCanvasToPngBlob(exportCanvas);
         finish({ kind: "confirm", blob, rect: lockedSelection });
       } catch {
@@ -329,6 +326,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
     }
 
     function onRootPointerDown(event: PointerEvent): void {
+      layer.handlePointerDown(event);
       if (settled || confirming || event.button !== 0) {
         return;
       }
@@ -336,7 +334,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       if (target?.closest(".biliscript-screenshot-toolbar")) {
         return;
       }
-      if (target?.closest(".biliscript-screenshot-text-editor")) {
+      if (target?.closest(`.${TEXT_EDITOR_CLASS}`)) {
         return;
       }
       if (event.defaultPrevented) {
@@ -358,7 +356,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
         }
       }
       if (target?.closest(".biliscript-screenshot-selection") && selection) {
-        if (extension?.isPointerLockedToAnnotation?.()) {
+        if (layer.isToolActive()) {
           return;
         }
         event.preventDefault();
@@ -370,7 +368,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
         syncVisualLayout();
         return;
       }
-      if (extension?.isPointerLockedToAnnotation?.() && target?.closest(".biliscript-screenshot-annotation-stage")) {
+      if (layer.isToolActive() && target?.closest(".biliscript-screenshot-annotation-stage")) {
         return;
       }
       event.preventDefault();
@@ -384,6 +382,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
     }
 
     function onPointerMove(event: PointerEvent): void {
+      layer.handlePointerMove(event);
       if (settled || !drag) {
         return;
       }
@@ -423,6 +422,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
     }
 
     function onPointerUp(): void {
+      layer.handlePointerUp();
       if (settled || !drag) {
         return;
       }
@@ -438,7 +438,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
     }
 
     function onSelectionDoubleClick(event: MouseEvent): void {
-      if (settled || confirming || extension?.isPointerLockedToAnnotation?.()) {
+      if (settled || confirming || layer.isToolActive()) {
         return;
       }
       const target = isElementNode(event.target) ? event.target : null;
@@ -462,28 +462,11 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       void confirmSelection();
     }
 
-    function isOverlayTextInputTarget(event: KeyboardEvent): boolean {
-      const active = doc.activeElement;
-      if (
-        active &&
-        root.contains(active) &&
-        (active.tagName === "TEXTAREA" || active.tagName === "INPUT")
-      ) {
-        return true;
-      }
-      const target = isElementNode(event.target) ? event.target : null;
-      return Boolean(
-        target &&
-          root.contains(target) &&
-          (target.tagName === "TEXTAREA" || target.tagName === "INPUT")
-      );
-    }
-
     function onWindowKeyDown(event: KeyboardEvent): void {
       if (settled) {
         return;
       }
-      if (extension?.handleKeyDown?.(event)) {
+      if (layer.handleKeyDown(event)) {
         event.stopImmediatePropagation();
         return;
       }
@@ -502,7 +485,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       if (settled) {
         return;
       }
-      if (isOverlayTextInputTarget(event)) {
+      if (isOverlayTextEntryFocused(root, doc, event.target)) {
         event.stopImmediatePropagation();
         return;
       }
@@ -532,16 +515,15 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       htmlEl.appendChild(root);
     }
 
-    extension?.mount({
+    const layer = createAnnotationLayer({
       doc,
       win,
+      image,
       overlayRoot: root,
       annotationStage,
       toolsSlot,
       getSelection: () => selection,
-      getViewport: () => readViewportSize(win, doc),
-      getSourceImage: () => image,
-      requestLayoutSync: syncVisualLayout
+      getViewport: () => readViewportSize(win, doc)
     });
 
     root.addEventListener("pointerdown", onRootPointerDown);

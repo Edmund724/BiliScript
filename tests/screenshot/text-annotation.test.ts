@@ -2,9 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createScreenshotAnnotationExtension } from "../../extension/screenshot/annotations.js";
 import { openScreenshotOverlay } from "../../extension/screenshot/overlay.js";
-import { createScreenshotTextSubTool } from "../../extension/screenshot/text-tool.js";
 
 interface RecordedCanvasCall {
   op: string;
@@ -215,7 +213,7 @@ afterEach(() => {
   document.body.style.overflow = "";
 });
 
-describe("createScreenshotTextSubTool", () => {
+describe("openScreenshotOverlay text annotation", () => {
   it("renders T button between mosaic and color picker and toggles mutually exclusively with draw tools", async () => {
     setupViewport();
     const mocks = installCanvasMocks();
@@ -225,10 +223,7 @@ describe("createScreenshotTextSubTool", () => {
         win: window,
         image: createFakeImage(),
         theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension({
-          subTools: [createScreenshotTextSubTool()]
-        })
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -290,10 +285,7 @@ describe("createScreenshotTextSubTool", () => {
         win: window,
         image: createFakeImage(1280, 720),
         theme: "dark",
-        palette: "editorial",
-        extension: createScreenshotAnnotationExtension({
-          subTools: [createScreenshotTextSubTool()]
-        })
+        palette: "editorial"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -383,10 +375,7 @@ describe("createScreenshotTextSubTool", () => {
         win: window,
         image: createFakeImage(1280, 720),
         theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension({
-          subTools: [createScreenshotTextSubTool()]
-        })
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -481,10 +470,7 @@ describe("createScreenshotTextSubTool", () => {
         win: window,
         image: createFakeImage(2560, 1440),
         theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension({
-          subTools: [createScreenshotTextSubTool()]
-        })
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -565,10 +551,7 @@ describe("createScreenshotTextSubTool", () => {
         win: window,
         image: createFakeImage(1280, 720),
         theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension({
-          subTools: [createScreenshotTextSubTool()]
-        })
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -636,10 +619,7 @@ describe("createScreenshotTextSubTool", () => {
         win: window,
         image: createFakeImage(1280, 720),
         theme: "light",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension({
-          subTools: [createScreenshotTextSubTool()]
-        })
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
@@ -719,7 +699,7 @@ describe("createScreenshotTextSubTool", () => {
     }
   });
 
-  it("auto-commits pending non-empty text via onBeforeConfirm when clicking confirm button directly", async () => {
+  it("auto-commits pending non-empty text when clicking confirm button directly", async () => {
     setupViewport(1280, 720, 1);
     const mocks = installCanvasMocks();
     try {
@@ -728,10 +708,7 @@ describe("createScreenshotTextSubTool", () => {
         win: window,
         image: createFakeImage(2560, 1440),
         theme: "dark",
-        palette: "flyme",
-        extension: createScreenshotAnnotationExtension({
-          subTools: [createScreenshotTextSubTool()]
-        })
+        palette: "flyme"
       });
 
       const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
