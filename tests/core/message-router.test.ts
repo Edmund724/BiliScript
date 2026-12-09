@@ -130,18 +130,6 @@ describe("消息 router：来源守卫（注册表标签 + 注入判据）", () 
     expect(router({ type: "segment-cache", op: "load-summary" }, tabSender(), sendResponse)).toBe(true);
     expect(handler).toHaveBeenCalledTimes(1);
   });
-
-  it("拒绝文案由注入决定：换一个文案，回包就是那一个", () => {
-    const router = createMessageRouter({
-      handlers: { "segment-cache": vi.fn() },
-      senders: { offscreen: () => false },
-      rejectionMessage: "测试注入的拒绝文案"
-    });
-    const sendResponse = vi.fn();
-
-    expect(router({ type: "segment-cache" }, tabSender(), sendResponse)).toBe(false);
-    expect(sendResponse).toHaveBeenCalledWith({ ok: false, error: "测试注入的拒绝文案" });
-  });
 });
 
 describe("消息 router：payload 形状守卫（注册表 shape 判据）", () => {

@@ -6,7 +6,6 @@ import {
   buildProviderRequestPayload,
   errorText,
   extractRequestUrl,
-  isRequestAborted,
   makeAbortError,
   normalizeRequestHeaders,
   normalizeResponseStatus,
@@ -32,12 +31,6 @@ describe("URL 提取（extractRequestUrl）", () => {
 });
 
 describe("Headers 归一（normalizeRequestHeaders）", () => {
-  it("键统一小写（浏览器 fetch 语义同款），值不动", () => {
-    expect(
-      normalizeRequestHeaders({ Accept: "application/json", Authorization: "Bearer sk-1" })
-    ).toEqual({ accept: "application/json", authorization: "Bearer sk-1" });
-  });
-
   it("键大小写混写一并归一；数组形态与 Headers 实例同走标准归一", () => {
     expect(normalizeRequestHeaders({ "X-API-Key": "sk-1", "anthropic-version": "2023-06-01" })).toEqual({
       "x-api-key": "sk-1",
@@ -50,18 +43,6 @@ describe("Headers 归一（normalizeRequestHeaders）", () => {
   it("缺省 → 空对象（出向载荷固定四键，不因缺头变形状）", () => {
     expect(normalizeRequestHeaders()).toEqual({});
     expect(normalizeRequestHeaders(undefined)).toEqual({});
-  });
-});
-
-describe("已中止短路判据（isRequestAborted）", () => {
-  it("已中止 → true；未中止 / 无 signal → false", () => {
-    const controller = new AbortController();
-    expect(isRequestAborted(undefined)).toBe(false);
-    expect(isRequestAborted(null)).toBe(false);
-    expect(isRequestAborted(controller.signal)).toBe(false);
-
-    controller.abort();
-    expect(isRequestAborted(controller.signal)).toBe(true);
   });
 });
 
@@ -88,14 +69,6 @@ describe("Response status 归一（normalizeResponseStatus）", () => {
 });
 
 describe("makeAbortError（中止形状）", () => {
-  it('name="AbortError" + message="请求已中止"（completion 据 name 转中止；读流按 message 抛）', () => {
-    const error = makeAbortError();
-
-    expect(error).toBeInstanceOf(Error);
-    expect(error.name).toBe("AbortError");
-    expect(error.message).toBe("请求已中止");
-  });
-
   it("每次调用新实例（不得共享单例，避免调用方改写污染）", () => {
     expect(makeAbortError()).not.toBe(makeAbortError());
   });

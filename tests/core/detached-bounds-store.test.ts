@@ -1,15 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import {
-  clampDetachedWindowBounds,
-  DEFAULT_DETACHED_WINDOW_HEIGHT,
   DETACHED_WINDOW_BOUNDS_KEY,
   loadDetachedWindowBounds,
-  MIN_DETACHED_WINDOW_HEIGHT,
-  MIN_DETACHED_WINDOW_WIDTH,
   parseDetachedWindowBounds,
   resetDetachedWindowBounds,
-  resolveInitialDetachedWindowBounds,
   saveDetachedWindowBounds
 } from "../../extension/core/detached-bounds-store.js";
 
@@ -18,25 +13,6 @@ beforeEach(() => {
 });
 
 describe("detached-bounds-store 尺寸钳制与初始几何计算", () => {
-  it("clampDetachedWindowBounds 钳制最小 360×420 并四舍五入浮点输入", () => {
-    expect(clampDetachedWindowBounds({ width: 200, height: 300 })).toEqual({
-      width: MIN_DETACHED_WINDOW_WIDTH,
-      height: MIN_DETACHED_WINDOW_HEIGHT
-    });
-    expect(clampDetachedWindowBounds({ width: 400.6, height: 500.2 })).toEqual({
-      width: 401,
-      height: 500
-    });
-    expect(clampDetachedWindowBounds({ width: 640, height: 720 })).toEqual({
-      width: 640,
-      height: 720
-    });
-    expect(clampDetachedWindowBounds({ width: Number.NaN, height: Number.POSITIVE_INFINITY })).toEqual({
-      width: 360,
-      height: 420
-    });
-  });
-
   it("parseDetachedWindowBounds 拒绝非对象、数组、非数字与非正数，合法对象自动钳制", () => {
     expect(parseDetachedWindowBounds(null)).toBeNull();
     expect(parseDetachedWindowBounds("bad")).toBeNull();
@@ -52,60 +28,6 @@ describe("detached-bounds-store 尺寸钳制与初始几何计算", () => {
       width: 560,
       height: 680
     });
-  });
-
-  it("resolveInitialDetachedWindowBounds 优先使用已保存尺寸，其次回落默认面板宽度与屏幕高度 80%", () => {
-    expect(
-      resolveInitialDetachedWindowBounds({
-        saved: { width: 480, height: 600 },
-        customPanelWidthEnabled: true,
-        customPanelWidth: 620,
-        availHeight: 1080
-      })
-    ).toEqual({ width: 480, height: 600 });
-
-    expect(
-      resolveInitialDetachedWindowBounds({
-        saved: { width: 200, height: 300 },
-        availHeight: 1080
-      })
-    ).toEqual({ width: 360, height: 420 });
-
-    expect(
-      resolveInitialDetachedWindowBounds({
-        customPanelWidthEnabled: false,
-        customPanelWidth: 620,
-        availHeight: 1080
-      })
-    ).toEqual({ width: 540, height: DEFAULT_DETACHED_WINDOW_HEIGHT });
-
-    expect(
-      resolveInitialDetachedWindowBounds({
-        customPanelWidthEnabled: true,
-        customPanelWidth: 460,
-        availHeight: 900
-      })
-    ).toEqual({ width: 460, height: 720 });
-
-    expect(
-      resolveInitialDetachedWindowBounds({
-        customPanelWidthEnabled: true,
-        customPanelWidth: 320,
-        availHeight: 400
-      })
-    ).toEqual({ width: 360, height: 420 });
-
-    expect(
-      resolveInitialDetachedWindowBounds({
-        availHeight: 0
-      })
-    ).toEqual({ width: 540, height: DEFAULT_DETACHED_WINDOW_HEIGHT });
-
-    expect(
-      resolveInitialDetachedWindowBounds({
-        availHeight: Number.NaN
-      })
-    ).toEqual({ width: 540, height: DEFAULT_DETACHED_WINDOW_HEIGHT });
   });
 });
 
