@@ -23,7 +23,7 @@
 - **议题跟踪与分诊标签**：[docs/rules/issues.md](docs/rules/issues.md)
 - **界面与交互设计规范**：[docs/rules/ui-design.md](docs/rules/ui-design.md)
 - **架构决策与审查红线**：[docs/decisions/](docs/decisions/)
-- **领域术语**：[GLOSSARY.md](GLOSSARY.md)
+- **产品需求与领域术语**：[docs/requirements/](docs/requirements/)
 
 ## 界面精简原则
 
