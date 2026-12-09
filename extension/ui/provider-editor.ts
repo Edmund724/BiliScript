@@ -1,9 +1,8 @@
+import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
-import { BUILTIN_OFFLINE_ASR_MODEL_ID, resolveAsrPresetModelAnnotation } from "../core/presets.js";
+import { resolveAsrPresetModelAnnotation } from "../core/presets.js";
 import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
 import { escapeHtml } from "../shared/string-utils.js";
 
 import { ids } from "../reader/state.js";
@@ -13,20 +12,8 @@ import { isConfirmDialogOpen } from "./confirm-dialog.js";
 import { initCustomSelect } from "./custom-select.js";
 import { mountPanelModalShell } from "./focus-scope.js";
 import { wireModelPicker } from "./model-picker.js";
-import {
-  PLATFORM_PROBE_IO,
-  deleteSessionProvider,
-  saveSession,
-  testSessionPlatform
-} from "./provider-editor-actions.js";
 import { FetchModelsController } from "./provider-editor-fetch-dialog.js";
-import {
-  modelRowHtml,
-  primeModelCatalogMeta,
-  resetModelRowTestState,
-  runModelTest
-} from "./provider-editor-model-rows.js";
-import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
+import { modelRowHtml } from "./provider-editor-model-rows.js";
 import {
   DRAFT_INPUT_FIELDS,
   isTencentAsrPreset,
@@ -91,7 +78,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
     <section class="provider-editor-dialog" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}" tabindex="-1">
       <header class="provider-editor-head">
         <span class="provider-editor-title">${escapeHtml(title)}</span>
-        ${item?.id && session.onDelete ? `<button type="button" class="provider-editor-delete" data-provider-editor-action="delete" title="删除该平台">删除</button>` : ""}
+        ${session.canDelete ? `<button type="button" class="provider-editor-delete" data-provider-editor-action="delete" title="删除该平台">删除</button>` : ""}
       </header>
       <form class="provider-editor-form" novalidate>
         <div class="provider-editor-body">
@@ -147,83 +134,6 @@ function buildDialogHtml(session: ProviderEditorSession): string {
   `;
 }
 
-function runLinkedCredentialAction(session: ProviderEditorSession): void {
-  if (!session.isOpen() || session.linkedCredentialInFlight || session.isActionBusy()) {
-    return;
-  }
-  const onAction = session.currentLinkedCredential()?.onAction;
-  if (!onAction) {
-    return;
-  }
-  const dialog = session.getDialog();
-  const capturedButtons = dialog
-    ? Array.from(dialog.querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn"))
-    : [];
-  const setActionButtonsDisabled = (disabled: boolean): void => {
-    const buttons = new Set<HTMLButtonElement>(capturedButtons);
-    session
-      .getDialog()
-      ?.querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn")
-      .forEach((btn) => buttons.add(btn));
-    for (const btn of buttons) {
-      if (btn.isConnected) {
-        btn.disabled = disabled;
-      }
-    }
-  };
-  const finish = (): void => {
-    session.linkedCredentialInFlight = false;
-    if (session.isOpen() && !session.isActionBusy()) {
-      setActionButtonsDisabled(false);
-    }
-  };
-  const handleError = (error: unknown): void => {
-    logWarn("[BILISCRIPT] linked credential action failed", error);
-    if (session.isOpen()) {
-      session.showStatus(readErrorMessage(error, "打开关联凭据设置失败"), true);
-    }
-  };
-  const ctx: LinkedCredentialActionContext = {
-    stashDraft: () => {
-      if (!session.isOpen() || session.kind === "ai") return null;
-      return session.stashDraft(session.kind);
-    },
-    refreshLinkedCredential: (status) => {
-      if (!session.isOpen()) return;
-      session.syncLinkedCredentialDom();
-      if (status) {
-        session.showStatus(status.message, status.isError === true);
-      } else {
-        session.clearStatus();
-      }
-    }
-  };
-
-  session.linkedCredentialInFlight = true;
-  setActionButtonsDisabled(true);
-  let result: Promise<void> | void;
-  try {
-    result = onAction(ctx);
-  } catch (error) {
-    handleError(error);
-    finish();
-    return;
-  }
-  if (result && (typeof result === "object" || typeof result === "function") && "then" in result && typeof result.then === "function") {
-    void Promise.resolve(result).then(
-      () => {
-        finish();
-      },
-      (error) => {
-        handleError(error);
-        finish();
-      }
-    );
-    return;
-  }
-  finish();
-}
-
 function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsController): void {
   const dialog = session.getDialog();
   if (!dialog) return;
@@ -237,11 +147,11 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     if (action === "close") session.requestClose(false);
     else if (action === "save") {
       event.preventDefault();
-      void saveSession(session);
-    } else if (action === "test") void testSessionPlatform(session);
-    else if (action === "delete") void deleteSessionProvider(session);
+      void session.save();
+    } else if (action === "test") void session.testPlatform();
+    else if (action === "delete") void session.deleteProvider();
     else if (action === "linked-credential") {
-      runLinkedCredentialAction(session);
+      session.runLinkedCredentialAction();
     } else if (action === "add-model") {
       session.appendModels([""]);
     } else if (action === "remove-model") {
@@ -249,7 +159,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     } else if (action === "test-model") {
       const button = target.closest<HTMLButtonElement>(".provider-editor-model-test");
       if (button?.disabled) return;
-      void runModelTest(session, target.closest<HTMLElement>(".provider-editor-model-row"));
+      void session.runModelTest(target.closest<HTMLElement>(".provider-editor-model-row"));
     } else if (action === "fetch-models" || action === "retry-fetch") {
       void fetchDialog.open();
     } else if (action === "close-fetch") {
@@ -261,7 +171,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
 
   dialog.querySelector<HTMLFormElement>(".provider-editor-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    void saveSession(session);
+    void session.save();
   });
 
   const presetSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-preset");
@@ -445,35 +355,23 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
       }
     );
     if (row) {
-      resetModelRowTestState(session, row);
+      session.resetModelRowTestState(row);
     }
   });
 
-  const fetchModels = PLATFORM_PROBE_IO[session.kind]?.fetchModels;
-  if (family.editor.modelSource === "input" && fetchModels) {
+  if (family.editor.modelSource === "input" && session.hasInputModelFetcher()) {
     wireModelPicker(dialog, {
       inputClass: "provider-editor-model",
       baseUrlClass: "provider-editor-baseurl",
       apiKeyClass: "provider-editor-apikey",
       statusClass: "provider-editor-status",
       showStatus: (_node, text, isError) => session.showStatus(text, isError),
-      fetchModels: ({ baseUrl, apiKey, providerId }) => {
-        const preset = family.resolvePreset(session.presets, session.draft.presetId);
-        if (
-          !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-          session.kind === "asr" &&
-          isBuiltinOfflineAsrProvider(preset)
-        ) {
-          return Promise.resolve({ ok: true, models: [preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID] });
-        }
-        const reconfirm = session.resolveKeyReconfirm();
-        return fetchModels({
+      fetchModels: ({ baseUrl, apiKey, providerId }) =>
+        session.fetchInputModels({
           baseUrl,
-          apiKey,
-          providerId: reconfirm.changed ? "" : providerId || session.editingId,
-          ...(preset?.type !== undefined ? { type: preset.type } : {})
-        });
-      },
+          ...(apiKey !== undefined ? { apiKey } : {}),
+          ...(providerId !== undefined ? { providerId } : {})
+        }),
       isKeyRequired: () => {
         const preset = family.resolvePreset(session.presets, session.draft.presetId);
         if (preset?.requiresKey === false) return false;
@@ -541,7 +439,7 @@ function mountSession(
   session.primeVoices();
 
   if (family.editor.modelSource === "catalog") {
-    primeModelCatalogMeta(session);
+    session.primeModelCatalogMeta();
   }
   const dialog = session.getDialog();
   if (dialog && session.options.initialFocusField === "apiKey") {

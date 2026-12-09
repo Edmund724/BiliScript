@@ -20,7 +20,6 @@ import {
   isSiliconFlowAsrProvider
 } from "../asr/siliconflow-billing-guard.js";
 import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
-import type { ProviderEditorKind } from "./provider-editor.js";
 import {
   buildActiveRadioTail,
   createProviderRow,
@@ -31,6 +30,8 @@ import {
   type ProviderRowPreset,
   type ProviderRowVirtualRow
 } from "./provider-row.js";
+
+export type ProviderEditorKind = "ai" | "asr" | "search" | "live";
 
 export interface EditorUpsertFields {
   id: string;

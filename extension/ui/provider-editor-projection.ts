@@ -20,10 +20,30 @@ import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } 
 import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
 import { buildModelPickerField } from "./model-picker.js";
 import { rebuildCustomSelectOptions, setCustomSelectValue } from "./custom-select.js";
-import { PROVIDER_FAMILY_ROWS, type FamilyEditorDeclaration } from "./provider-family.js";
-import type { EditorDraftView, ProviderEditorKind } from "./provider-editor-session.js";
+import {
+  PROVIDER_FAMILY_ROWS,
+  type FamilyEditorDeclaration,
+  type ProviderEditorKind
+} from "./provider-family.js";
 import type { ProviderRowPreset } from "./provider-row.js";
 import type { LiveVoice } from "../live/live-provider-store.js";
+
+export interface EditorDraft {
+  presetId: string;
+  name: string;
+  baseUrl: string;
+  apiKey: string;
+  secretId?: string;
+  secretKey?: string;
+  appId?: string;
+  protocol: AiProtocol | "";
+  models: string[];
+  model: string;
+  liveGeminiNativeSearch?: boolean;
+  voiceId?: string;
+}
+
+export type EditorDraftView = Readonly<Omit<EditorDraft, "models">> & { readonly models: readonly string[] };
 
 export { presetBaseUrlForProtocol };
 

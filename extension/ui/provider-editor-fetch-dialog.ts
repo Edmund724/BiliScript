@@ -4,7 +4,6 @@ import { escapeHtml } from "../shared/string-utils.js";
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { isConfirmDialogOpen } from "./confirm-dialog.js";
 import { createFocusScope, type FocusScope } from "./focus-scope.js";
-import { refreshModelCatalogMeta, showCatalogError } from "./provider-editor-model-rows.js";
 import { normalizeDraftModels, type ProviderEditorSession } from "./provider-editor-session.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
 import { animateTriggerEnter, animateTriggerExit, cancelTriggerExit } from "./trigger-motion.js";
@@ -70,7 +69,7 @@ export class FetchModelsController {
     const apiKey = this.session.draft.apiKey.trim();
     const family = PROVIDER_FAMILY_ROWS[this.session.kind];
     const preset = family.resolvePreset(this.session.presets, this.session.draft.presetId);
-    showCatalogError(this.session, "");
+    this.session.showCatalogError("");
     const providerId = this.session.resolveKeyReconfirm().remoteProviderId;
     const target = resolveAiModelListTarget({
       baseUrl,
@@ -360,7 +359,7 @@ export class FetchModelsController {
           })
           .join("")
       : `<li class="provider-editor-fetch-message">无匹配模型</li>`;
-    refreshModelCatalogMeta(this.session);
+    this.session.refreshModelCatalogMeta();
     this.syncSelectionState();
   }
 

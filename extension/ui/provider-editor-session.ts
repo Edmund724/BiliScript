@@ -1,11 +1,41 @@
-import { escapeHtml } from "../shared/string-utils.js";
-import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
-import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
+import { testAiProviderConnection } from "../ai/provider-test.js";
+import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
+import { listAsrModels } from "../asr/provider-models.js";
+import { testAsrConnection } from "../asr/provider-test.js";
 import { encodeTencentCredentialsDraft } from "../asr/tencent-credentials.js";
-import type { AiProtocol } from "../ai/protocol-vocab.js";
-import { listLiveVoices } from "../live/live-provider-probe.js";
+import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
+import {
+  HOST_INVALID_ORIGIN_HINT,
+  requestProviderOriginsViaBackground,
+  toPermissionMatchPattern
+} from "../core/host-permissions.js";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID, DEEPSEEK_ASR_BASE_URL } from "../core/presets.js";
+import { listLiveModels, listLiveVoices, testLiveConnection } from "../live/live-provider-probe.js";
 import type { LiveVoice } from "../live/live-provider-store.js";
-import { confirmDialog } from "./confirm-dialog.js";
+import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
+import { contentEventBus } from "../shared/content-event-bus.js";
+import { isHtmlElement } from "../shared/cross-doc.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
+import { logWarn } from "../shared/logging.js";
+import { escapeHtml } from "../shared/string-utils.js";
+import { isDeepSeekAsrPreset } from "./ai-credential-link.js";
+import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
+import type { PanelModalShell } from "./focus-scope.js";
+import { loadModelCatalog, loadedModelCatalog } from "./lazy-model-catalog.js";
+import type { ModelPickerFetchResult } from "./model-picker.js";
+import {
+  applyModelRowTestErrorDom,
+  applyModelRowTestLoadingDom,
+  applyModelRowTestOkDom,
+  formatModelTestError,
+  isModelRowTestable,
+  modelRowHtml,
+  refreshModelCatalogMetaDom,
+  resetAllModelRowResultDoms,
+  resetModelRowResultDom,
+  resolveRowModelId,
+  syncModelRowTestButtonDom
+} from "./provider-editor-model-rows.js";
 import {
   KEY_RECONFIRM_MESSAGE,
   applyFieldIssueDom,
@@ -20,40 +50,16 @@ import {
   presetProtocol,
   renderEditorFieldIssues,
   validateEditorFields,
+  type EditorDraft,
+  type EditorDraftView,
   type EditorFieldIssue,
   type EditorFieldKey,
   type ProjectionContext
 } from "./provider-editor-projection.js";
-import {
-  modelRowHtml,
-  onModelRowRemoved,
-  refreshModelCatalogMeta,
-  resetAllModelRowTestStates,
-  showCatalogError,
-  syncModelTestButtonsDisabled
-} from "./provider-editor-model-rows.js";
-import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
-import type { PanelModalShell } from "./focus-scope.js";
+import { PROVIDER_FAMILY_ROWS, type ProviderEditorKind } from "./provider-family.js";
 import type { ProviderRowItem, ProviderRowPreset } from "./provider-row.js";
 
-export type ProviderEditorKind = "ai" | "asr" | "search" | "live";
-
-export interface EditorDraft {
-  presetId: string;
-  name: string;
-  baseUrl: string;
-  apiKey: string;
-  secretId?: string;
-  secretKey?: string;
-  appId?: string;
-  protocol: AiProtocol | "";
-  models: string[];
-  model: string;
-  liveGeminiNativeSearch?: boolean;
-  voiceId?: string;
-}
-
-export type EditorDraftView = Readonly<Omit<EditorDraft, "models">> & { readonly models: readonly string[] };
+export type { EditorDraft, EditorDraftView, EditorFieldIssue, EditorFieldKey, ProviderEditorKind };
 
 export type ProviderEditorSaveResult =
   | { ok: true }
@@ -112,8 +118,6 @@ export interface ProviderEditorDraftStash {
   baseline: EditorDraft;
 }
 
-export type { EditorFieldIssue, EditorFieldKey };
-
 export interface DraftChangeSyncOptions {
   project?: boolean;
   linkedCredential?: boolean;
@@ -131,6 +135,77 @@ export interface KeyReconfirmState {
   effectiveHasSavedKey: boolean;
   remoteProviderId: string;
 }
+
+type BusyActionKind = "save" | "delete" | "test";
+
+interface PlatformProbeIo {
+  readonly preflightOrigin: boolean;
+  readonly fetchModels?: (params: {
+    baseUrl: string;
+    apiKey?: string;
+    providerId?: string;
+    type?: string;
+  }) => Promise<ModelPickerFetchResult | null>;
+  readonly probePlatform: (params: {
+    id: string;
+    presetId: string;
+    name: string;
+    type: string;
+    baseUrl: string;
+    model: string;
+    apiKey?: string;
+    requiresKey: boolean;
+  }) => Promise<{ ok?: boolean; message?: string; error?: string }>;
+  readonly formatFailure: (error?: string) => string;
+}
+
+const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = {
+  asr: {
+    preflightOrigin: true,
+    fetchModels: listAsrModels,
+    probePlatform: ({ id, presetId, name, type, baseUrl, model, apiKey }) =>
+      testAsrConnection({
+        id,
+        presetId,
+        name,
+        type: type || "openai-transcriptions",
+        baseUrl,
+        model,
+        ...(apiKey ? { apiKey } : {})
+      }),
+    formatFailure: (error) => `失败：${error || "未知错误"}`
+  },
+  live: {
+    preflightOrigin: true,
+    fetchModels: listLiveModels,
+    probePlatform: ({ id, presetId, name, type, baseUrl, model, apiKey }) =>
+      testLiveConnection({
+        id,
+        presetId,
+        name,
+        type: type || "moss-live",
+        baseUrl,
+        model,
+        ...(apiKey ? { apiKey } : {})
+      }),
+    formatFailure: (error) => `失败：${error || "未知错误"}`
+  },
+  search: {
+    preflightOrigin: true,
+    probePlatform: ({ id, presetId, type, baseUrl, apiKey, requiresKey }) => {
+      const parsedType = parseSearchProviderType(type);
+      return testSearchConnection({
+        id,
+        presetId,
+        ...(parsedType !== undefined ? { type: parsedType } : {}),
+        baseUrl,
+        ...(apiKey !== undefined ? { apiKey } : {}),
+        requiresKey
+      });
+    },
+    formatFailure: (error) => error || "连接失败：未知错误"
+  }
+};
 
 const BUSY_CONTROL_SELECTOR = [
   ".provider-editor-test",
@@ -232,31 +307,30 @@ export function linkedCredentialInnerHtml(linkedCredential: LinkedCredentialActi
 export class ProviderEditorSession {
   readonly kind: ProviderEditorKind;
   readonly presets: readonly ProviderRowPreset[];
-  readonly onSave: ProviderEditorSave;
-  readonly onDelete: ProviderEditorDelete | null;
-  readonly editingId: string;
-  readonly openBaseUrl: string;
-  readonly openPresetId: string;
-  readonly hasSavedKey: boolean;
-  readonly firstSetup: boolean;
-  readonly onAfterSave: (() => void) | null;
-  readonly onSessionEnd: (() => void) | null;
-  readonly linkedCredential: LinkedCredentialAction | null;
-  readonly resolveLinkedCredential: ((draft: EditorDraftView) => LinkedCredentialAction | null) | null;
   readonly setupContextBanner: string | null;
-  readonly baselineDraft: EditorDraft;
-  readonly draft: EditorDraft;
   readonly options: ProviderEditorOpenOptions;
 
-  saveInFlight = false;
-  deleteInFlight = false;
-  testInFlight = false;
-  linkedCredentialInFlight = false;
-
+  private readonly onSave: ProviderEditorSave;
+  private readonly onDelete: ProviderEditorDelete | null;
+  private readonly editingId: string;
+  private readonly openBaseUrl: string;
+  private readonly openPresetId: string;
+  private readonly hasSavedKey: boolean;
+  private readonly firstSetup: boolean;
+  private readonly onAfterSave: (() => void) | null;
+  private readonly onSessionEnd: (() => void) | null;
+  private readonly linkedCredential: LinkedCredentialAction | null;
+  private readonly resolveLinkedCredential: ((draft: EditorDraftView) => LinkedCredentialAction | null) | null;
+  private readonly baselineDraft: EditorDraft;
+  private readonly draftState: EditorDraft;
   private readonly onDisposeSelf: () => void;
   private readonly cleanups: Array<() => void> = [];
+
   private shell: PanelModalShell | null = null;
   private closed = false;
+  private activeAction: BusyActionKind | null = null;
+  private linkedCredentialInFlight = false;
+  private catalogErrorOwner: HTMLElement | null = null;
   private voices: LiveVoice[] = [];
   private voicesLoaded = false;
   private validationAttempted = false;
@@ -275,8 +349,8 @@ export class ProviderEditorSession {
     this.onDelete = options.onDelete || null;
     this.editingId = String(options.item?.id || "");
     this.openBaseUrl = String(options.item?.baseUrl || "");
-    this.draft = options.initialDraft ? cloneDraft(options.initialDraft) : buildInitialDraft(options);
-    this.openPresetId = String(options.item?.presetId || this.draft.presetId || "");
+    this.draftState = options.initialDraft ? cloneDraft(options.initialDraft) : buildInitialDraft(options);
+    this.openPresetId = String(options.item?.presetId || this.draftState.presetId || "");
     this.hasSavedKey = Boolean(options.item?.hasSavedKey);
     this.firstSetup = options.firstSetup === true;
     this.onAfterSave = options.onAfterSave ?? null;
@@ -284,7 +358,15 @@ export class ProviderEditorSession {
     this.linkedCredential = options.linkedCredential ?? null;
     this.resolveLinkedCredential = options.resolveLinkedCredential ?? null;
     this.setupContextBanner = options.setupContextBanner?.trim() || null;
-    this.baselineDraft = cloneDraft(options.baselineDraft ?? this.draft);
+    this.baselineDraft = cloneDraft(options.baselineDraft ?? this.draftState);
+  }
+
+  get draft(): EditorDraftView {
+    return this.draftState;
+  }
+
+  get canDelete(): boolean {
+    return Boolean(this.editingId && this.onDelete);
   }
 
   isMounted(): boolean {
@@ -310,25 +392,8 @@ export class ProviderEditorSession {
     return !this.closed;
   }
 
-  isActionBusy(): boolean {
-    return this.saveInFlight || this.deleteInFlight || this.testInFlight;
-  }
-
-  isDirty(): boolean {
-    return !this.closed && !draftsEqual(this.draft, this.baselineDraft);
-  }
-
   getDialog(): HTMLElement | null {
     return this.shell?.dialog ?? this.shell?.host.querySelector<HTMLElement>(".provider-editor-dialog") ?? null;
-  }
-
-  stashDraft(kind: "live" | "search" | "asr"): ProviderEditorDraftStash | null {
-    if (this.closed || this.kind !== kind) return null;
-    return {
-      editingId: this.editingId,
-      draft: cloneDraft(this.draft),
-      baseline: cloneDraft(this.baselineDraft)
-    };
   }
 
   requestClose(force: boolean): void {
@@ -351,10 +416,9 @@ export class ProviderEditorSession {
         } catch {}
       }
     } finally {
-      this.saveInFlight = false;
-      this.deleteInFlight = false;
-      this.testInFlight = false;
+      this.activeAction = null;
       this.linkedCredentialInFlight = false;
+      this.catalogErrorOwner = null;
       this.validationStatusActive = false;
       this.reconfirmStatusActive = false;
       this.resetValidation();
@@ -368,25 +432,6 @@ export class ProviderEditorSession {
         } catch {}
       }
     }
-  }
-
-  async runIfCurrent<T>(
-    work: () => Promise<T> | T,
-    branches: { ok: (value: T) => void; fail?: (error: unknown) => void },
-    alive?: () => boolean
-  ): Promise<void> {
-    const isAlive = (): boolean => !this.closed && (alive ? alive() : true);
-    let value: T;
-    try {
-      value = await work();
-    } catch (error) {
-      if (!isAlive()) return;
-      if (!branches.fail) throw error;
-      branches.fail(error);
-      return;
-    }
-    if (!isAlive()) return;
-    branches.ok(value);
   }
 
   runWithOriginPreflight<T>(
@@ -443,27 +488,27 @@ export class ProviderEditorSession {
 
   resolveKeyReconfirm(): KeyReconfirmState {
     const family = PROVIDER_FAMILY_ROWS[this.kind];
-    const preset = family.resolvePreset(this.presets, this.draft.presetId);
+    const preset = family.resolvePreset(this.presets, this.draftState.presetId);
     const keyRequired = family.editor.isKeyRequired(preset);
     const isTencentAsr = this.kind === "asr" && isTencentAsrPreset(preset);
     const hasFreshCredential = isTencentAsr
-      ? Boolean(String(this.draft.secretId || "").trim() && String(this.draft.secretKey || "").trim())
-      : Boolean(this.draft.apiKey.trim());
+      ? Boolean(String(this.draftState.secretId || "").trim() && String(this.draftState.secretKey || "").trim())
+      : Boolean(this.draftState.apiKey.trim());
     let changed = false;
     if (
       this.hasSavedKey &&
       this.editingId &&
       !hasFreshCredential &&
-      !usesAiCredentialReference(this.kind, this.draft.presetId)
+      !usesAiCredentialReference(this.kind, this.draftState.presetId)
     ) {
-      const presetChanged = Boolean(this.openPresetId && this.draft.presetId !== this.openPresetId);
+      const presetChanged = Boolean(this.openPresetId && this.draftState.presetId !== this.openPresetId);
       let openOrigin = "";
       let currentOrigin = "";
       try {
         openOrigin = this.openBaseUrl ? new URL(this.openBaseUrl).origin : "";
       } catch {}
       try {
-        currentOrigin = this.draft.baseUrl.trim() ? new URL(this.draft.baseUrl.trim()).origin : "";
+        currentOrigin = this.draftState.baseUrl.trim() ? new URL(this.draftState.baseUrl.trim()).origin : "";
       } catch {}
       const originChanged = Boolean(openOrigin && currentOrigin && currentOrigin !== openOrigin);
       changed = presetChanged || originChanged;
@@ -490,14 +535,14 @@ export class ProviderEditorSession {
   renderProjection(): void {
     const dialog = this.getDialog();
     if (!dialog) return;
-    applyFieldProjection(dialog, this.draft, this.projectionContext());
+    applyFieldProjection(dialog, this.draftState, this.projectionContext());
     if (this.kind === "ai") {
-      syncModelTestButtonsDisabled(this);
+      this.syncModelTestButtonsDisabled();
     }
   }
 
   applyDraft(mutate: (draft: EditorDraft) => void, sync?: DraftChangeSyncOptions): void {
-    mutate(this.draft);
+    mutate(this.draftState);
     if (sync) {
       this.syncAfterDraftChange(sync);
     }
@@ -505,7 +550,7 @@ export class ProviderEditorSession {
 
   appendModels(values: readonly string[], options?: { clearCatalogError?: boolean }): void {
     if (options?.clearCatalogError) {
-      showCatalogError(this, "");
+      this.showCatalogError("");
     }
     if (values.length === 0) {
       this.syncAfterDraftChange({ revalidate: "models" });
@@ -513,7 +558,7 @@ export class ProviderEditorSession {
     }
     const list = this.getDialog()?.querySelector<HTMLElement>(".provider-editor-model-list");
     if (!list) return;
-    this.draft.models.push(...values);
+    this.draftState.models.push(...values);
     list.insertAdjacentHTML("beforeend", values.map((value) => modelRowHtml(value)).join(""));
     this.syncAfterDraftChange({
       project: true,
@@ -523,12 +568,14 @@ export class ProviderEditorSession {
   }
 
   removeModelRow(row: HTMLElement | null): void {
-    onModelRowRemoved(this, row);
+    if (row && this.kind === "ai") {
+      this.clearOwnedCatalogError(row);
+    }
     const list = row?.closest<HTMLElement>(".provider-editor-model-list");
     if (row && list) {
       const index = Array.from(list.children).indexOf(row);
       if (index >= 0) {
-        this.draft.models.splice(index, 1);
+        this.draftState.models.splice(index, 1);
       }
     }
     row?.remove();
@@ -538,33 +585,21 @@ export class ProviderEditorSession {
     });
   }
 
-  validateForSave(): EditorFieldIssue[] {
-    this.validationAttempted = true;
-    const issues = this.validateFields();
-    this.renderFieldIssues(issues);
-    const firstIssue = issues[0];
-    if (firstIssue) {
-      this.showValidationStatus(firstIssue.message);
-      this.focusField(firstIssue.field);
-    }
-    return issues;
-  }
-
   validateBeforeFetchModels(): boolean {
     this.validationAttempted = true;
     const issues = this.revalidateFields(["baseUrl", "apiKey"]);
     const firstIssue = issues[0];
     if (firstIssue) {
       const missingBoth =
-        !this.draft.baseUrl.trim() &&
-        !this.draft.apiKey.trim() &&
+        !this.draftState.baseUrl.trim() &&
+        !this.draftState.apiKey.trim() &&
         issues.some((issue) => issue.field === "baseUrl") &&
         issues.some((issue) => issue.field === "apiKey");
-      showCatalogError(this, missingBoth ? "请先填写 API 地址和 Key" : firstIssue.message);
+      this.showCatalogError(missingBoth ? "请先填写 API 地址和 Key" : firstIssue.message);
       this.focusField(firstIssue.field);
       return false;
     }
-    showCatalogError(this, "");
+    this.showCatalogError("");
     return true;
   }
 
@@ -575,17 +610,17 @@ export class ProviderEditorSession {
 
   currentLinkedCredential(): LinkedCredentialAction | null {
     if (this.resolveLinkedCredential) {
-      return this.resolveLinkedCredential(this.draft);
+      return this.resolveLinkedCredential(this.draftState);
     }
     return this.linkedCredential;
   }
 
   primeVoices(): void {
     if (this.kind !== "live" || this.voicesLoaded) return;
-    const preset = PROVIDER_FAMILY_ROWS.live.resolvePreset(this.presets, this.draft.presetId);
+    const preset = PROVIDER_FAMILY_ROWS.live.resolvePreset(this.presets, this.draftState.presetId);
     if (!isMossLivePreset(preset)) return;
-    const baseUrl = this.draft.baseUrl.trim();
-    const apiKey = this.draft.apiKey.trim();
+    const baseUrl = this.draftState.baseUrl.trim();
+    const apiKey = this.draftState.apiKey.trim();
     const reconfirm = this.resolveKeyReconfirm();
     if (!baseUrl || (!apiKey && !reconfirm.effectiveHasSavedKey)) return;
     void this.runIfCurrent(
@@ -614,11 +649,6 @@ export class ProviderEditorSession {
     statusNode.dataset.error = isError ? "true" : "false";
   }
 
-  showReconfirmStatus(): void {
-    this.showStatus(KEY_RECONFIRM_MESSAGE, true);
-    this.reconfirmStatusActive = true;
-  }
-
   clearStatus(): void {
     this.validationStatusActive = false;
     this.reconfirmStatusActive = false;
@@ -629,21 +659,609 @@ export class ProviderEditorSession {
     statusNode.dataset.error = "false";
   }
 
-  setBusy(isBusy: boolean): void {
+  showCatalogError(message: string): void {
+    this.catalogErrorOwner = null;
+    const error = this.getDialog()?.querySelector<HTMLElement>(".provider-editor-catalog-error");
+    if (!error) return;
+    error.hidden = !message;
+    error.textContent = message;
+  }
+
+  refreshModelCatalogMeta(): void {
+    refreshModelCatalogMetaDom(this.host, this.getDialog(), {
+      presetId: this.draftState.presetId,
+      baseUrl: this.draftState.baseUrl,
+      models: this.draftState.models
+    });
+  }
+
+  primeModelCatalogMeta(): void {
+    if (loadedModelCatalog()) {
+      this.refreshModelCatalogMeta();
+      return;
+    }
+    void this.runIfCurrent(
+      () => loadModelCatalog(),
+      {
+        ok: () => {
+          this.refreshModelCatalogMeta();
+        },
+        fail: () => {}
+      }
+    );
+  }
+
+  resetModelRowTestState(row: HTMLElement): void {
+    if (this.kind !== "ai") return;
+    resetModelRowResultDom(row);
+    this.clearOwnedCatalogError(row);
+    this.syncModelRowTestButtonDisabled(row);
+  }
+
+  hasInputModelFetcher(): boolean {
+    return Boolean(PLATFORM_PROBE_IO[this.kind]?.fetchModels);
+  }
+
+  fetchInputModels(params: {
+    baseUrl: string;
+    apiKey?: string;
+    providerId?: string;
+  }): Promise<ModelPickerFetchResult | null> {
+    const fetchModels = PLATFORM_PROBE_IO[this.kind]?.fetchModels;
+    if (!fetchModels) {
+      return Promise.resolve(null);
+    }
+    const family = PROVIDER_FAMILY_ROWS[this.kind];
+    const preset = family.resolvePreset(this.presets, this.draftState.presetId);
+    if (
+      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      this.kind === "asr" &&
+      isBuiltinOfflineAsrProvider(preset)
+    ) {
+      return Promise.resolve({ ok: true, models: [preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID] });
+    }
+    const reconfirm = this.resolveKeyReconfirm();
+    return fetchModels({
+      baseUrl: params.baseUrl,
+      ...(params.apiKey !== undefined ? { apiKey: params.apiKey } : {}),
+      providerId: reconfirm.changed ? "" : params.providerId || this.editingId,
+      ...(preset?.type !== undefined ? { type: preset.type } : {})
+    });
+  }
+
+  async save(): Promise<void> {
+    if (this.isActionBusy() || isConfirmDialogOpen()) return;
+    if (this.validateForSave().length > 0) return;
+    const { upsert, validationError } = this.collectUpsert();
+    if (validationError) {
+      this.showStatus(validationError, true);
+      return;
+    }
+    await this.runBusyAction(
+      "save",
+      "正在保存...",
+      () => this.onSave(this.kind, upsert),
+      {
+        keepBusyOnOk: (result) => result.ok,
+        ok: (result) => {
+          if (result.ok) {
+            if (this.onAfterSave) {
+              try {
+                this.onAfterSave();
+              } catch {}
+            }
+            this.dispose();
+            return;
+          }
+          this.showStatus(
+            result.permissionDenied
+              ? `未保存：${result.error || "未取得该平台域名权限，保存已中止"}。请重新授权后重试`
+              : result.error || "保存失败",
+            true
+          );
+        },
+        fail: (error) => {
+          this.showStatus(`保存失败：${readErrorMessage(error, "未知错误")}`, true);
+        }
+      }
+    );
+  }
+
+  async deleteProvider(): Promise<void> {
+    if (this.isActionBusy() || isConfirmDialogOpen()) return;
+    const onDelete = this.onDelete;
+    if (!this.editingId || !onDelete) return;
+    const confirmed = await confirmDialog({
+      title: "删除平台",
+      message: "确定要删除这个平台吗？删除后需要重新配置。",
+      confirmText: "删除",
+      danger: true,
+      ...(this.host.parentElement ? { mountHost: this.host.parentElement } : {})
+    });
+    if (!confirmed || !this.isOpen() || this.isActionBusy()) {
+      return;
+    }
+    await this.runBusyAction(
+      "delete",
+      "正在删除...",
+      () => onDelete(this.kind, { id: this.editingId, baseUrl: this.openBaseUrl }),
+      {
+        keepBusyOnOk: (result) => result.ok,
+        ok: (result) => {
+          if (result.ok) {
+            this.dispose();
+            return;
+          }
+          this.showStatus(result.error || "删除失败", true);
+        },
+        fail: (error) => {
+          this.showStatus(`删除失败：${readErrorMessage(error, "未知错误")}`, true);
+        }
+      }
+    );
+  }
+
+  async testPlatform(): Promise<void> {
+    if (this.isActionBusy() || isConfirmDialogOpen()) return;
+    const family = PROVIDER_FAMILY_ROWS[this.kind];
+    const probeIo = PLATFORM_PROBE_IO[this.kind];
+    if (!family.editor.supportsPlatformTest || !probeIo) return;
+    const preset = family.resolvePreset(this.presets, this.draftState.presetId);
+    const isDeepSeekAsr = this.kind === "asr" && isDeepSeekAsrPreset(preset);
+    const isTencentAsr = this.kind === "asr" && isTencentAsrPreset(preset);
+    if (
+      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      this.kind === "asr" &&
+      isBuiltinOfflineAsrProvider(preset)
+    ) {
+      const offlineModel = this.draftState.model.trim() || preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID;
+      await this.runBusyAction(
+        "test",
+        "正在测试...",
+        () =>
+          probeIo.probePlatform({
+            id: this.editingId,
+            presetId: this.draftState.presetId,
+            name: this.draftState.name.trim() || preset?.name || "浏览器内置离线",
+            type: "builtin-offline",
+            baseUrl: "",
+            model: offlineModel,
+            requiresKey: false
+          }),
+        {
+          ok: (resp) => {
+            contentEventBus.emit("offline-asr:status-changed", {
+              modelId: offlineModel,
+              source: "probe"
+            });
+            if (!resp?.ok) {
+              this.showStatus(probeIo.formatFailure(resp?.error), true);
+              return;
+            }
+            this.showStatus(resp.message || "连接成功");
+          },
+          fail: (error) => {
+            const errMsg = readErrorMessage(error, "");
+            this.showStatus(probeIo.formatFailure(errMsg || undefined), true);
+          }
+        }
+      );
+      return;
+    }
+    const baseUrl = isDeepSeekAsr ? DEEPSEEK_ASR_BASE_URL : this.draftState.baseUrl.trim();
+    const model = isDeepSeekAsr
+      ? ""
+      : isTencentAsr
+        ? normalizeTencentFreeEngine(this.draftState.model)
+        : this.draftState.model.trim();
+    if (!baseUrl) {
+      this.showStatus("请填写 API 地址", true);
+      return;
+    }
+    if (family.editor.modelSource === "input" && !isDeepSeekAsr && !model) {
+      this.showStatus("请填写模型名", true);
+      return;
+    }
+    const secretId = String(this.draftState.secretId || "").trim();
+    const secretKey = String(this.draftState.secretKey || "").trim();
+    const apiKey = isTencentAsr
+      ? this.collectTencentCredentialPayload()
+      : this.draftState.apiKey.trim();
+    const reconfirm = this.resolveKeyReconfirm();
+    const requiresKey = family.editor.isKeyRequired(preset);
+    if (isTencentAsr) {
+      if ((!secretId || !secretKey) && reconfirm.required) {
+        this.showReconfirmStatus();
+        return;
+      }
+      if (requiresKey && !reconfirm.effectiveHasSavedKey && (!secretId || !secretKey)) {
+        this.showStatus(
+          !secretId && !secretKey
+            ? "请填写腾讯云 SecretId 和 SecretKey"
+            : !secretId
+              ? "请填写腾讯云 SecretId"
+              : "请填写腾讯云 SecretKey",
+          true
+        );
+        return;
+      }
+    } else if (!apiKey && reconfirm.required) {
+      this.showReconfirmStatus();
+      return;
+    }
+    const probeParams = {
+      id: reconfirm.remoteProviderId,
+      presetId: this.draftState.presetId,
+      name: this.draftState.name.trim() || preset?.name || "自定义",
+      type: preset?.type || "",
+      baseUrl,
+      model,
+      ...(apiKey ? { apiKey } : {}),
+      requiresKey
+    };
+    await this.runBusyAction(
+      "test",
+      "正在测试...",
+      () => probeIo.probePlatform(probeParams),
+      {
+        ...(probeIo.preflightOrigin
+          ? {
+              preflightOrigins: family.editor.resolvePermissionOrigins(baseUrl, model, {
+                ...(this.draftState.presetId ? { presetId: this.draftState.presetId } : {}),
+                ...(preset?.type ? { type: preset.type } : {})
+              }),
+              denied: (error) => {
+                this.showStatus(
+                  `未测试：${error || "未取得该平台域名权限，无法测试连接"}。请重新授权后重试`,
+                  true
+                );
+              }
+            }
+          : {}),
+        ok: (resp) => {
+          if (!resp?.ok) {
+            this.showStatus(probeIo.formatFailure(resp?.error), true);
+            return;
+          }
+          this.showStatus(resp.message || "连接成功");
+        },
+        fail: (error) => {
+          const errMsg = readErrorMessage(error, "");
+          this.showStatus(probeIo.formatFailure(errMsg || undefined), true);
+        }
+      }
+    );
+  }
+
+  runLinkedCredentialAction(): void {
+    if (!this.isOpen() || this.linkedCredentialInFlight || this.isActionBusy()) {
+      return;
+    }
+    const onAction = this.currentLinkedCredential()?.onAction;
+    if (!onAction) {
+      return;
+    }
+    const dialog = this.getDialog();
+    const capturedButtons = dialog
+      ? Array.from(dialog.querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn"))
+      : [];
+    const setActionButtonsDisabled = (disabled: boolean): void => {
+      const buttons = new Set<HTMLButtonElement>(capturedButtons);
+      this.getDialog()
+        ?.querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn")
+        .forEach((btn) => buttons.add(btn));
+      for (const btn of buttons) {
+        if (btn.isConnected) {
+          btn.disabled = disabled;
+        }
+      }
+    };
+    const finish = (): void => {
+      this.linkedCredentialInFlight = false;
+      if (this.isOpen() && !this.isActionBusy()) {
+        setActionButtonsDisabled(false);
+      }
+    };
+    const handleError = (error: unknown): void => {
+      logWarn("[BILISCRIPT] linked credential action failed", error);
+      if (this.isOpen()) {
+        this.showStatus(readErrorMessage(error, "打开关联凭据设置失败"), true);
+      }
+    };
+    const ctx: LinkedCredentialActionContext = {
+      stashDraft: () => {
+        if (!this.isOpen() || this.kind === "ai") return null;
+        return this.stashDraft(this.kind);
+      },
+      refreshLinkedCredential: (status) => {
+        if (!this.isOpen()) return;
+        this.syncLinkedCredentialDom();
+        if (status) {
+          this.showStatus(status.message, status.isError === true);
+        } else {
+          this.clearStatus();
+        }
+      }
+    };
+
+    this.linkedCredentialInFlight = true;
+    setActionButtonsDisabled(true);
+    let result: Promise<void> | void;
+    try {
+      result = onAction(ctx);
+    } catch (error) {
+      handleError(error);
+      finish();
+      return;
+    }
+    if (
+      result &&
+      (typeof result === "object" || typeof result === "function") &&
+      "then" in result &&
+      typeof result.then === "function"
+    ) {
+      void Promise.resolve(result).then(
+        () => {
+          finish();
+        },
+        (error) => {
+          handleError(error);
+          finish();
+        }
+      );
+      return;
+    }
+    finish();
+  }
+
+  runModelTest(row: HTMLElement | null): Promise<void> {
+    if (!row || this.kind !== "ai" || this.isActionBusy()) return Promise.resolve();
+    const dirtyDraft = this.isDirty();
+    const list = row.closest<HTMLElement>(".provider-editor-model-list");
+    const index = list ? Array.from(list.children).indexOf(row) : -1;
+    const model = String(this.draftState.models[index] ?? "").trim();
+    const baseUrl = this.draftState.baseUrl.trim();
+    const fail = (titleText: string, catalogText = titleText): void => {
+      applyModelRowTestErrorDom(row, titleText);
+      this.showModelTestCatalogError(row, catalogText);
+    };
+    if (!model) {
+      fail("请先填写模型 ID");
+      this.syncModelRowTestButtonDisabled(row, model);
+      return Promise.resolve();
+    }
+    if (!baseUrl) {
+      fail("请先填写 API 地址");
+      this.syncModelRowTestButtonDisabled(row, model);
+      return Promise.resolve();
+    }
+    if (!toPermissionMatchPattern(baseUrl)) {
+      fail(HOST_INVALID_ORIGIN_HINT, HOST_INVALID_ORIGIN_HINT);
+      this.syncModelRowTestButtonDisabled(row, model);
+      return Promise.resolve();
+    }
+    const protocol = this.draftState.protocol;
+    const presetId = this.draftState.presetId;
+    const apiKey = this.draftState.apiKey.trim();
+    const family = PROVIDER_FAMILY_ROWS.ai;
+    const preset = family.resolvePreset(this.presets, presetId);
+    const keyRequired = family.editor.isKeyRequired(preset);
+    const reconfirm = this.resolveKeyReconfirm();
+    if (!apiKey && reconfirm.required) {
+      fail(KEY_RECONFIRM_MESSAGE);
+      this.syncModelRowTestButtonDisabled(row, model);
+      return Promise.resolve();
+    }
+    if (keyRequired && !apiKey && !reconfirm.effectiveHasSavedKey) {
+      fail("请先填写 API Key");
+      this.syncModelRowTestButtonDisabled(row, model);
+      return Promise.resolve();
+    }
+    this.clearOwnedCatalogError(row);
+    const token = applyModelRowTestLoadingDom(row);
+    let probeStartedAt = 0;
+    return this.runWithOriginPreflight(
+      [baseUrl],
+      () => {
+        probeStartedAt = Date.now();
+        return testAiProviderConnection({
+          providerId: reconfirm.remoteProviderId,
+          baseUrl,
+          apiKey,
+          model,
+          protocol,
+          presetId
+        });
+      },
+      {
+        alive: () => row.isConnected,
+        workAlive: () => Number(row.dataset.testToken) === token,
+        denied: (error) => {
+          const detail = formatModelTestError(error, "未取得该平台域名权限，无法测试连接");
+          fail(detail, detail);
+          this.syncModelRowTestButtonDisabled(row);
+        },
+        ok: (resp) => {
+          const elapsedMs = Math.max(0, Math.round(Date.now() - probeStartedAt));
+          if (resp?.ok) {
+            applyModelRowTestOkDom(row, elapsedMs, dirtyDraft);
+            this.clearOwnedCatalogError(row);
+          } else {
+            const detail = formatModelTestError(resp?.error, "未知错误");
+            fail(`失败：${detail}`, `${model}：${detail}`);
+          }
+          this.syncModelRowTestButtonDisabled(row);
+        },
+        fail: (error) => {
+          const detail = formatModelTestError(error, "未知错误");
+          fail(`失败：${detail}`, `${model}：${detail}`);
+          this.syncModelRowTestButtonDisabled(row);
+        }
+      }
+    );
+  }
+
+  private isActionBusy(): boolean {
+    return this.activeAction !== null;
+  }
+
+  private isDirty(): boolean {
+    return !this.closed && !draftsEqual(this.draftState, this.baselineDraft);
+  }
+
+  private stashDraft(kind: "live" | "search" | "asr"): ProviderEditorDraftStash | null {
+    if (this.closed || this.kind !== kind) return null;
+    return {
+      editingId: this.editingId,
+      draft: cloneDraft(this.draftState),
+      baseline: cloneDraft(this.baselineDraft)
+    };
+  }
+
+  private async runIfCurrent<T>(
+    work: () => Promise<T> | T,
+    branches: { ok: (value: T) => void; fail?: (error: unknown) => void },
+    alive?: () => boolean
+  ): Promise<void> {
+    const isAlive = (): boolean => !this.closed && (alive ? alive() : true);
+    let value: T;
+    try {
+      value = await work();
+    } catch (error) {
+      if (!isAlive()) return;
+      if (!branches.fail) throw error;
+      branches.fail(error);
+      return;
+    }
+    if (!isAlive()) return;
+    branches.ok(value);
+  }
+
+  private runBusyAction<T>(
+    action: BusyActionKind,
+    statusText: string,
+    work: () => Promise<T> | T,
+    handlers: {
+      preflightOrigins?: readonly string[];
+      ok: (value: T) => void;
+      fail: (error: unknown) => void;
+      denied?: (error: string) => void;
+      keepBusyOnOk?: (value: T) => boolean;
+    }
+  ): Promise<void> {
+    this.activeAction = action;
+    this.setBusy(true);
+    this.showStatus(statusText);
+    const release = (): void => {
+      if (this.activeAction === action) {
+        this.activeAction = null;
+      }
+      if (!this.closed) {
+        this.setBusy(false);
+      }
+    };
+    const onOk = (value: T): void => {
+      if (!handlers.keepBusyOnOk?.(value)) {
+        release();
+      }
+      handlers.ok(value);
+    };
+    const onFail = (error: unknown): void => {
+      release();
+      handlers.fail(error);
+    };
+    if (handlers.preflightOrigins) {
+      return this.runWithOriginPreflight(handlers.preflightOrigins, work, {
+        denied: (error) => {
+          release();
+          handlers.denied?.(error);
+        },
+        ok: onOk,
+        fail: onFail
+      });
+    }
+    return this.runIfCurrent(work, { ok: onOk, fail: onFail });
+  }
+
+  private showModelTestCatalogError(row: HTMLElement, message: string): void {
+    this.showCatalogError(message);
+    if (message) {
+      this.catalogErrorOwner = row;
+    }
+  }
+
+  private clearOwnedCatalogError(row: HTMLElement): void {
+    if (this.catalogErrorOwner === row) {
+      this.showCatalogError("");
+    }
+  }
+
+  private syncModelRowTestButtonDisabled(row: HTMLElement, modelId?: string): void {
+    if (this.kind !== "ai") return;
+    const resolvedModelId = resolveRowModelId(this.draftState.models, row, modelId);
+    const testable = isModelRowTestable({
+      kind: this.kind,
+      draft: this.draftState,
+      presets: this.presets,
+      effectiveHasSavedKey: this.resolveKeyReconfirm().effectiveHasSavedKey,
+      modelId: resolvedModelId
+    });
+    syncModelRowTestButtonDom(row, {
+      actionBusy: this.isActionBusy(),
+      testable
+    });
+  }
+
+  private syncModelTestButtonsDisabled(): void {
+    if (this.kind !== "ai") return;
+    const list = this.getDialog()?.querySelector<HTMLElement>(".provider-editor-model-list");
+    if (!list) return;
+    Array.from(list.children).forEach((child, index) => {
+      if (isHtmlElement(child) && child.classList.contains("provider-editor-model-row")) {
+        this.syncModelRowTestButtonDisabled(child, String(this.draftState.models[index] ?? ""));
+      }
+    });
+  }
+
+  private resetAllModelRowTestStates(): void {
+    if (this.kind !== "ai") return;
+    resetAllModelRowResultDoms(this.getDialog());
+    this.showCatalogError("");
+    this.syncModelTestButtonsDisabled();
+  }
+
+  private validateForSave(): EditorFieldIssue[] {
+    this.validationAttempted = true;
+    const issues = this.validateFields();
+    this.renderFieldIssues(issues);
+    const firstIssue = issues[0];
+    if (firstIssue) {
+      this.showValidationStatus(firstIssue.message);
+      this.focusField(firstIssue.field);
+    }
+    return issues;
+  }
+
+  private showReconfirmStatus(): void {
+    this.showStatus(KEY_RECONFIRM_MESSAGE, true);
+    this.reconfirmStatusActive = true;
+  }
+
+  private setBusy(isBusy: boolean): void {
     this.getDialog()
       ?.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(BUSY_CONTROL_SELECTOR)
       .forEach((control) => {
         control.disabled = isBusy;
       });
     if (!isBusy && this.kind === "ai") {
-      syncModelTestButtonsDisabled(this);
+      this.syncModelTestButtonsDisabled();
     }
   }
 
-  collectTencentCredentialPayload(): string {
-    const secretId = String(this.draft.secretId || "").trim();
-    const secretKey = String(this.draft.secretKey || "").trim();
-    const appId = String(this.draft.appId || "").trim();
+  private collectTencentCredentialPayload(): string {
+    const secretId = String(this.draftState.secretId || "").trim();
+    const secretKey = String(this.draftState.secretKey || "").trim();
+    const appId = String(this.draftState.appId || "").trim();
     const baselineAppId = String(this.baselineDraft.appId || "").trim();
     const appIdChanged = appId !== baselineAppId;
     if (!secretId && !secretKey && !appIdChanged) {
@@ -656,29 +1274,29 @@ export class ProviderEditorSession {
     });
   }
 
-  collectUpsert(): { upsert: ProviderRowItem; validationError?: string } {
+  private collectUpsert(): { upsert: ProviderRowItem; validationError?: string } {
     const family = PROVIDER_FAMILY_ROWS[this.kind];
-    const preset = family.resolvePreset(this.presets, this.draft.presetId);
+    const preset = family.resolvePreset(this.presets, this.draftState.presetId);
     const reconfirm = this.resolveKeyReconfirm();
     const isTencentAsr = this.kind === "asr" && isTencentAsrPreset(preset);
     const apiKey = isTencentAsr
       ? this.collectTencentCredentialPayload()
-      : this.draft.apiKey.trim();
+      : this.draftState.apiKey.trim();
     const model = isTencentAsr
-      ? normalizeTencentFreeEngine(this.draft.model)
-      : this.draft.model.trim();
+      ? normalizeTencentFreeEngine(this.draftState.model)
+      : this.draftState.model.trim();
     return family.editor.serializeUpsert({
       id: this.editingId,
       preset,
-      name: this.draft.name.trim() || preset?.name || "自定义",
-      baseUrl: this.draft.baseUrl.trim().replace(/\/+$/, ""),
+      name: this.draftState.name.trim() || preset?.name || "自定义",
+      baseUrl: this.draftState.baseUrl.trim().replace(/\/+$/, ""),
       apiKey,
       hasSavedKey: reconfirm.effectiveHasSavedKey,
-      models: normalizeDraftModels(this.draft.models),
+      models: normalizeDraftModels(this.draftState.models),
       model,
-      liveGeminiNativeSearch: this.draft.liveGeminiNativeSearch === true,
-      voiceId: String(this.draft.voiceId || "").trim(),
-      protocol: normalizeProtocolValue(this.draft.protocol)
+      liveGeminiNativeSearch: this.draftState.liveGeminiNativeSearch === true,
+      voiceId: String(this.draftState.voiceId || "").trim(),
+      protocol: normalizeProtocolValue(this.draftState.protocol)
     });
   }
 
@@ -698,11 +1316,11 @@ export class ProviderEditorSession {
   private syncAfterDraftChange(options: DraftChangeSyncOptions): void {
     if (options.project) this.renderProjection();
     if (options.linkedCredential) this.syncLinkedCredentialDom();
-    if (options.catalogMeta) refreshModelCatalogMeta(this);
+    if (options.catalogMeta) this.refreshModelCatalogMeta();
     if (options.resetModelTests && this.kind === "ai") {
-      resetAllModelRowTestStates(this);
+      this.resetAllModelRowTestStates();
     } else if (this.kind === "ai" && !options.project) {
-      syncModelTestButtonsDisabled(this);
+      this.syncModelTestButtonsDisabled();
     }
     if (options.revalidate === "all") {
       if (this.validationAttempted) {
@@ -722,7 +1340,7 @@ export class ProviderEditorSession {
     if (options.voices) this.primeVoices();
   }
 
-  syncLinkedCredentialDom(): void {
+  private syncLinkedCredentialDom(): void {
     const container = this.getDialog()?.querySelector<HTMLElement>(".provider-editor-linked-credential");
     if (!container) return;
     const linked = this.currentLinkedCredential();
@@ -785,7 +1403,7 @@ export class ProviderEditorSession {
 
   private validateFields(fields?: readonly EditorFieldKey[]): EditorFieldIssue[] {
     return validateEditorFields({
-      draft: this.draft,
+      draft: this.draftState,
       ctx: this.projectionContext(),
       options: this.validationOptions(),
       ...(fields !== undefined ? { fields } : {})
@@ -806,7 +1424,7 @@ export class ProviderEditorSession {
       field,
       issueForEditorField({
         field,
-        draft: this.draft,
+        draft: this.draftState,
         ctx: this.projectionContext(),
         options: this.validationOptions()
       })

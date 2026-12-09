@@ -607,17 +607,20 @@ describe("静态零先行 await 手势守卫（单模型行测试）", () => {
       "click 监听到 runModelTest 调用之间不得存在 async/await"
     ).toEqual([]);
 
-    const rowsSrc = readSource("../../extension/ui/provider-editor-model-rows.ts");
-    const fnStart = rowsSrc.indexOf("export function runModelTest(");
-    const preflightCall = rowsSrc.indexOf("session.runWithOriginPreflight(", fnStart);
-    expect(fnStart, "runModelTest 应为同步函数（非 async）").toBeGreaterThan(-1);
+    const sessionSrc = readSource("../../extension/ui/provider-editor-session.ts");
+    const fnStart = sessionSrc.indexOf("runModelTest(row: HTMLElement | null): Promise<void>");
+    const preflightCall = sessionSrc.indexOf("this.runWithOriginPreflight(", fnStart);
+    expect(fnStart, "runModelTest 应为同步方法（非 async）").toBeGreaterThan(-1);
+    expect(
+      sessionSrc.slice(Math.max(0, fnStart - 12), fnStart),
+      "runModelTest 必须为同步方法（非 async）"
+    ).not.toMatch(/\basync\b/);
     expect(preflightCall).toBeGreaterThan(fnStart);
     expect(
-      rowsSrc.slice(fnStart, preflightCall).match(/\bawait\b/g) || [],
+      sessionSrc.slice(fnStart, preflightCall).match(/\bawait\b/g) || [],
       "runModelTest 调用 runWithOriginPreflight 之前不得有 await"
     ).toEqual([]);
 
-    const sessionSrc = readSource("../../extension/ui/provider-editor-session.ts");
     const preflightStart = sessionSrc.indexOf("runWithOriginPreflight<T>(");
     const reqCall = sessionSrc.indexOf("requestProviderOriginsViaBackground(", preflightStart);
     expect(preflightStart).toBeGreaterThan(-1);
