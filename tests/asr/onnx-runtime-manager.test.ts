@@ -26,12 +26,16 @@ function createFakeTensor(type: Tensor.Type, data: Tensor.DataType, dims?: reado
 
 function createFakeOrt(options: {
   failWebGpu?: boolean;
-  onCreate?: (ep: string, source: Uint8Array | ArrayBuffer | string) => void;
+  onCreate?: (
+    ep: string,
+    source: Uint8Array | ArrayBuffer | string,
+    sessionOptions?: InferenceSession.SessionOptions
+  ) => void;
   runImpl?: (feeds: InferenceSession.FeedsType) => Promise<InferenceSession.ReturnType>;
 } = {}) {
   const releasedSessions: Array<{ ep: string }> = [];
   const createdSessions: Array<{ ep: string; release: ReturnType<typeof vi.fn> }> = [];
-  const env: { wasm: OnnxRuntimeEnvWasmLike } = {
+  const env: OnnxRuntimeModuleLike["env"] = {
     wasm: {}
   };
 
@@ -47,7 +51,7 @@ function createFakeOrt(options: {
       create: vi.fn(async (source, sessionOptions) => {
         const firstEp = sessionOptions?.executionProviders?.[0];
         const ep = typeof firstEp === "string" ? firstEp : (firstEp?.name ?? "wasm");
-        options.onCreate?.(ep, source);
+        options.onCreate?.(ep, source, sessionOptions);
         if (ep === "webgpu" && options.failWebGpu) {
           throw new Error("WebGPU adapter unavailable");
         }
@@ -83,8 +87,13 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
     vi.restoreAllMocks();
   });
 
-  it("按扩展路径配置 wasmPaths、proxy=false，非 crossOriginIsolated 时固定 numThreads=1", async () => {
-    const fake = createFakeOrt();
+  it("按扩展路径配置 wasmPaths、proxy=false，非 crossOriginIsolated 时固定 numThreads=1，并静默 warning 级日志", async () => {
+    const capturedOptions: Array<InferenceSession.SessionOptions | undefined> = [];
+    const fake = createFakeOrt({
+      onCreate: (_ep, _source, sessionOptions) => {
+        capturedOptions.push(sessionOptions);
+      }
+    });
     const manager = createOnnxRuntimeManager({
       ortLoader: async () => fake.ort,
       getWasmPaths: () => "chrome-extension://ext-id/entry/ort/",
@@ -97,9 +106,11 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
       modelSource: new Uint8Array([1, 2, 3])
     });
 
+    expect(fake.env.logLevel).toBe("error");
     expect(fake.env.wasm.wasmPaths).toBe("chrome-extension://ext-id/entry/ort/");
     expect(fake.env.wasm.proxy).toBe(false);
     expect(fake.env.wasm.numThreads).toBe(1);
+    expect(capturedOptions[0]?.logSeverityLevel).toBe(3);
     expect(handle.backend).toBe("wasm");
     expect(handle.inputNames).toEqual(["speech", "speech_lengths"]);
     expect(handle.outputNames).toEqual(["ctc_logits"]);

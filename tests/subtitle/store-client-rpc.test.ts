@@ -2,11 +2,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { SubtitleBodyItem } from "../../extension/ai/types.js";
+import { loadAiArtifactsBatch } from "../../extension/subtitle/ai-artifact-cache.js";
 import {
   clearVideoCache,
   loadRawSubtitleTrack,
   saveRawSubtitleTrack
 } from "../../extension/subtitle/cache.js";
+import {
+  getRegisteredDefaultDirectSubtitleStore,
+  registerDefaultDirectSubtitleStore,
+  type SubtitleIdbStore
+} from "../../extension/subtitle/idb-leaf.js";
 import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
 import {
   resolveActiveSubtitleStore,
@@ -424,5 +430,50 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
       summaryAnchor: anchor
     });
     expect(patchMissing).toEqual({ updated: false });
+  });
+
+  it("内容脚本扩展上下文失效且无直连 IDB 时不再抛 Direct subtitle IDB store is unavailable", async () => {
+    const prevDirectStore = getRegisteredDefaultDirectSubtitleStore();
+    const runtime = globalThis.chrome.runtime as unknown as { sendMessage?: unknown };
+    const prevSendMessage = runtime.sendMessage;
+    vi.stubGlobal("__BILISCRIPT_TARGET__", "chrome");
+    registerDefaultDirectSubtitleStore(null as unknown as SubtitleIdbStore);
+    runtime.sendMessage = undefined;
+
+    try {
+      expect(shouldRouteViaBackground()).toBe(false);
+      const store = resolveActiveSubtitleStore();
+      await expect(store.getPageRecord(BVID, CID)).rejects.toThrow("Extension context invalidated");
+      await expect(
+        store.putRawTrack({
+          bvid: BVID,
+          cid: CID,
+          trackKey: TRACK_KEY,
+          items: READONLY_RAW_ITEMS
+        })
+      ).resolves.toMatchObject({
+        ok: false,
+        error: expect.objectContaining({ message: "Extension context invalidated." })
+      });
+      await expect(
+        loadRawSubtitleTrack({ bvid: BVID, cid: CID, trackKey: TRACK_KEY })
+      ).resolves.toBeNull();
+      await expect(
+        loadAiArtifactsBatch([
+          {
+            key: AI_KEY,
+            family: AI_FAMILY,
+            payloadField: "summary",
+            validate: (v): v is { text: string } => typeof v === "object" && v !== null
+          }
+        ])
+      ).resolves.toEqual([null]);
+    } finally {
+      runtime.sendMessage = prevSendMessage;
+      if (prevDirectStore) {
+        registerDefaultDirectSubtitleStore(prevDirectStore);
+      }
+      vi.unstubAllGlobals();
+    }
   });
 });

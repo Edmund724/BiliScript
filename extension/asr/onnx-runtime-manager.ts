@@ -28,9 +28,15 @@ export interface OnnxRuntimeEnvWasmLike {
   numThreads?: number;
 }
 
+export type OnnxLogLevel = "verbose" | "info" | "warning" | "error" | "fatal";
+
+export const DEFAULT_ONNX_LOG_LEVEL: OnnxLogLevel = "error";
+export const DEFAULT_ONNX_LOG_SEVERITY_LEVEL = 3 as const;
+
 export interface OnnxRuntimeModuleLike {
   readonly env: {
     readonly wasm: OnnxRuntimeEnvWasmLike;
+    logLevel?: OnnxLogLevel;
   };
   readonly InferenceSession: {
     create(
@@ -205,6 +211,7 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
     if (!ortPromise) {
       ortPromise = (async () => {
         const ort = await ortLoader();
+        ort.env.logLevel = DEFAULT_ONNX_LOG_LEVEL;
         ort.env.wasm.wasmPaths = getWasmPaths();
         ort.env.wasm.proxy = false;
         if (!isCrossOriginIsolated()) {
@@ -289,9 +296,10 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
   ): Promise<{ backend: OnnxBackend; session: OnnxInferenceSessionLike }> {
     const preference: OnnxBackendPreference = config.preferredBackend ?? "auto";
     const source = toSessionSource(config.modelSource);
-    const baseOptions: InferenceSession.SessionOptions = config.sessionOptions
-      ? { ...config.sessionOptions }
-      : {};
+    const baseOptions: InferenceSession.SessionOptions = {
+      logSeverityLevel: DEFAULT_ONNX_LOG_SEVERITY_LEVEL,
+      ...(config.sessionOptions ?? {})
+    };
 
     if (preference === "auto" && hasWebGpu()) {
       try {

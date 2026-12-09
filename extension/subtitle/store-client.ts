@@ -39,13 +39,26 @@ export {
   setSubtitleCacheWriteInterceptorForTests
 };
 
+function isHttpPageContext(): boolean {
+  if (typeof window === "undefined") return false;
+  const protocol = String(window.location?.protocol || "").toLowerCase();
+  return protocol === "http:" || protocol === "https:";
+}
+
+function isInvalidatedContentScriptContext(): boolean {
+  return (
+    isHttpPageContext() &&
+    !getSubtitleStoreOverrideForTests() &&
+    !getDirectSubtitleStoreIfAvailable() &&
+    typeof __BILISCRIPT_TARGET__ !== "undefined" &&
+    !shouldRouteViaBackground()
+  );
+}
+
 export function shouldRouteViaBackground(): boolean {
   if (getSubtitleStoreOverrideForTests()) return false;
   if (typeof chrome === "undefined" || typeof chrome.runtime?.sendMessage !== "function") return false;
-  if (typeof window === "undefined") return false;
-  const protocol = String(window.location?.protocol || "").toLowerCase();
-  if (protocol === "chrome-extension:" || protocol === "moz-extension:") return false;
-  return protocol === "http:" || protocol === "https:";
+  return isHttpPageContext();
 }
 
 type SubtitleCacheHandledResponse<K extends SubtitleCacheOp> =
@@ -74,6 +87,9 @@ async function resolveFallbackSubtitleStore(): Promise<SubtitleIdbStore | null> 
 }
 
 async function requireFallbackSubtitleStore(): Promise<SubtitleIdbStore> {
+  if (isInvalidatedContentScriptContext()) {
+    throw new Error("Extension context invalidated.");
+  }
   const store = await resolveFallbackSubtitleStore();
   if (!store) {
     return resolveDirectSubtitleStore();
@@ -85,6 +101,9 @@ async function sendSubtitleStoreRpcDetailed<M extends SubtitleCacheMessage>(
   message: M
 ): Promise<SubtitleRpcOutcome<M["op"]>> {
   if (!shouldRouteViaBackground()) {
+    if (isInvalidatedContentScriptContext()) {
+      return { status: "error", error: new Error("Extension context invalidated.") };
+    }
     return { status: "unhandled" };
   }
   try {
@@ -818,7 +837,7 @@ export function resolveActiveSubtitleStore(): SubtitleIdbStore {
   if (shouldRouteViaBackground()) return rpcSubtitleIdbStore;
   const direct = getDirectSubtitleStoreIfAvailable();
   if (direct) return direct;
-  if (typeof __BILISCRIPT_TARGET__ === "undefined") {
+  if (typeof __BILISCRIPT_TARGET__ === "undefined" || isHttpPageContext()) {
     return rpcSubtitleIdbStore;
   }
   return resolveDirectSubtitleStore();

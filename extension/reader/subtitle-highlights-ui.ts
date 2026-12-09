@@ -198,7 +198,12 @@ export async function refreshSubtitleHighlightsFromStore(): Promise<void> {
     applySubtitleHighlightsToList();
     return;
   }
-  const items = await loadVideoHighlights(videoKey);
+  let items: NoteHighlightItem[];
+  try {
+    items = await loadVideoHighlights(videoKey);
+  } catch {
+    return;
+  }
   if (videoKey !== currentHighlightVideoKey()) {
     return;
   }
