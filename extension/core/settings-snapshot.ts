@@ -9,6 +9,10 @@ import {
   type AiProvider
 } from "./ai-provider-store.js";
 import { asrProviderStore, ASR_PROVIDERS_STORAGE, ASR_PROVIDER_KEYS_STORAGE, type AsrProvider } from "../asr/asr-provider-store.js";
+import {
+  TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
+  readTencentFlashExhaustedMonthFromStorage
+} from "../asr/tencent-flash-quota.js";
 import { searchProviderStore, SEARCH_PROVIDER_ORDER_STORAGE, SEARCH_PROVIDERS_STORAGE, SEARCH_PROVIDER_KEYS_STORAGE } from "../search/search-provider-store.js";
 import { liveProviderStore, LIVE_PROVIDERS_STORAGE, LIVE_PROVIDER_KEYS_STORAGE, type LiveProvider } from "../live/live-provider-store.js";
 import type { SearchProvider } from "../search/search-provider-normalize.js";
@@ -63,7 +67,12 @@ export const PROVIDER_FAMILY_STORAGE_KEYS: Record<ProviderFamily, readonly strin
 
 const SETTINGS_DOMAIN_KEYS: ReadonlySet<string> = new Set(Object.keys(DEFAULT_SETTINGS));
 
-export type SnapshotDomain = ProviderFamily | "settings" | "searchOrder" | "searchHealth";
+export type SnapshotDomain =
+  | ProviderFamily
+  | "settings"
+  | "searchOrder"
+  | "searchHealth"
+  | "tencentFlashQuota";
 
 export interface SnapshotStorageKey {
   key: string;
@@ -85,7 +94,8 @@ export const SNAPSHOT_STORAGE_KEYS: readonly SnapshotStorageKey[] = Object.freez
     ]
   ),
   { key: SEARCH_PROVIDER_ORDER_STORAGE, area: "sync", domain: "searchOrder" },
-  { key: SEARCH_HEALTH_KEY, area: "local", domain: "searchHealth" }
+  { key: SEARCH_HEALTH_KEY, area: "local", domain: "searchHealth" },
+  { key: TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE, area: "local", domain: "tencentFlashQuota" }
 ]);
 
 const SNAPSHOT_DOMAIN_BY_KEY: ReadonlyMap<string, SnapshotDomain> = new Map(
@@ -137,6 +147,7 @@ const familyCacheSlots: { [F in ProviderFamily]: FamilyCacheSlot<ProviderFamilyM
 };
 let searchOrderCache: Promise<Record<string, unknown> | undefined> | null = null;
 let searchHealthCache: Promise<SearchHealthMap> | null = null;
+let tencentFlashQuotaCache: Promise<string> | null = null;
 
 export function getSettingsSnapshot(): Promise<Settings> {
   settingsCache ??= getMergedSettings();
@@ -180,6 +191,19 @@ export async function getSearchHealth(): Promise<SearchHealthMap> {
   }
 }
 
+export async function getTencentFlashExhaustedMonthSnapshot(): Promise<string> {
+  try {
+    tencentFlashQuotaCache ??= withTimeout(
+      readTencentFlashExhaustedMonthFromStorage(),
+      5000,
+      new Error("storage timeout")
+    ).catch(() => "");
+    return await tencentFlashQuotaCache;
+  } catch {
+    return "";
+  }
+}
+
 export function invalidate(storageKeys: readonly string[]): void {
   for (const key of storageKeys) {
     const domain = SNAPSHOT_DOMAIN_BY_KEY.get(key);
@@ -189,6 +213,8 @@ export function invalidate(storageKeys: readonly string[]): void {
       searchOrderCache = null;
     } else if (domain === "searchHealth") {
       searchHealthCache = null;
+    } else if (domain === "tencentFlashQuota") {
+      tencentFlashQuotaCache = null;
     } else if (domain) {
       familyCacheSlots[domain].invalidate();
     }

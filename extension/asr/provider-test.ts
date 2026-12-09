@@ -6,6 +6,7 @@ import { normalizeAsrProviderFields } from "./asr-provider-normalize.js";
 import { asrProviderStore } from "./asr-provider-store.js";
 import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
 import { mergeTencentCredentials } from "./tencent-credentials.js";
+import { clearTencentFlashExhaustedMonth } from "./tencent-flash-quota.js";
 
 export type { AsrProbeResult };
 
@@ -106,6 +107,10 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
     ).catch((): Record<string, unknown> => ({}));
     language = normalizeAsrLanguage(syncSettings?.asrLanguage);
   } catch {
+  }
+
+  if (normalized.type === "tencent-asr") {
+    await clearTencentFlashExhaustedMonth();
   }
 
   return probeAsrProviderViaOffscreen({

@@ -47,7 +47,13 @@ beforeEach(() => {
           }
           return out;
         }),
-        set: vi.fn(async (obj) => { Object.assign(localStorage, obj); })
+        set: vi.fn(async (obj) => { Object.assign(localStorage, obj); }),
+        remove: vi.fn(async (keys) => {
+          const names = Array.isArray(keys) ? keys : [keys];
+          for (const k of names) {
+            delete localStorage[String(k)];
+          }
+        })
       }
     }
   });
@@ -290,6 +296,36 @@ describe("testAsrConnection 委派：草稿入参原样交给 offscreen 真链�
       baseUrl: "https://asr.tencentcloudapi.com",
       model: "auto",
       apiKey: JSON.stringify({ secretId: "id-empty", secretKey: "key-empty" }),
+      language: "auto"
+    });
+  });
+
+  it("腾讯云 ASR 连接测试会先清除极速版按月耗尽缓存，非腾讯云平台不触碰该缓存", async () => {
+    const { TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE } = await import(
+      "../../extension/asr/tencent-flash-quota.js"
+    );
+    localStorage[TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE] = "2026-12";
+    const { testAsrConnection } = await loadModule();
+
+    await testAsrConnection(baseProvider({ apiKey: "sk-1" }));
+    expect(localStorage[TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE]).toBe("2026-12");
+
+    await testAsrConnection({
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "auto",
+      secretId: "id-clear",
+      secretKey: "key-clear",
+      appId: "1250000001"
+    });
+    expect(localStorage[TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE]).toBeUndefined();
+    expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenLastCalledWith({
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "auto",
+      apiKey: JSON.stringify({ secretId: "id-clear", secretKey: "key-clear", appId: "1250000001" }),
       language: "auto"
     });
   });

@@ -157,10 +157,17 @@ export interface AsrRuntimeConfigHandlerDeps {
   loadProviders: () => Promise<AsrProviderListEntry[]>;
   getAsrProviderKey: (providerId: string) => Promise<string>;
   getAiStore?: () => Promise<AsrAiCredentialStoreSnapshot>;
+  getTencentFlashExhaustedMonth?: () => Promise<string>;
 }
 
 export function createAsrRuntimeConfigHandler(deps: AsrRuntimeConfigHandlerDeps) {
-  const { getMergedSettings, loadProviders, getAsrProviderKey, getAiStore } = deps;
+  const {
+    getMergedSettings,
+    loadProviders,
+    getAsrProviderKey,
+    getAiStore,
+    getTencentFlashExhaustedMonth
+  } = deps;
   return function handleGetAsrRuntimeConfig(
     _message: unknown,
     _sender: unknown,
@@ -183,6 +190,10 @@ export function createAsrRuntimeConfigHandler(deps: AsrRuntimeConfigHandlerDeps)
         } else if (activeId) {
           activeKey = await getAsrProviderKey(activeId);
         }
+        let tencentFlashExhaustedMonth = "";
+        if (activeProvider?.type === "tencent-asr" && getTencentFlashExhaustedMonth) {
+          tencentFlashExhaustedMonth = await getTencentFlashExhaustedMonth();
+        }
         return {
           ok: true,
           providers,
@@ -191,7 +202,8 @@ export function createAsrRuntimeConfigHandler(deps: AsrRuntimeConfigHandlerDeps)
           ...(settings.asrLanguage !== undefined ? { asrLanguage: settings.asrLanguage } : {}),
           asrAutoFallback: settings.asrAutoFallback === true,
           asrSiliconFlowPreBillingDismissed: settings.asrSiliconFlowPreBillingDismissed === true,
-          asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true
+          asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true,
+          ...(tencentFlashExhaustedMonth ? { tencentFlashExhaustedMonth } : {})
         };
       })(),
       sendResponse

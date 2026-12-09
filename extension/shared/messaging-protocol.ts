@@ -630,8 +630,15 @@ export type GetAsrRuntimeConfigResponse =
       asrAutoFallback: boolean;
       asrSiliconFlowPreBillingDismissed?: boolean;
       asrSiliconFlowPaidConfirmed?: boolean;
+      tencentFlashExhaustedMonth?: string;
     }
   | { ok: false; error?: string };
+export type TencentAsrFlashQuotaMessage = {
+  type: "tencent-asr-flash-quota";
+  op: "set" | "clear";
+  month?: string;
+};
+export type TencentAsrFlashQuotaResponse = { ok: true } | { ok: false; error?: string };
 export type OfflineAsrModelMessage = {
   type: "offline-asr-model";
   op: OfflineModelOp;
@@ -968,6 +975,7 @@ export type BackgroundMessage =
   | AsrProvidersSaveMessage
   | AsrProvidersDeleteMessage
   | GetAsrRuntimeConfigMessage
+  | TencentAsrFlashQuotaMessage
   | OfflineAsrModelMessage
   | SearchProvidersListMessage
   | SearchProvidersSaveMessage
@@ -1448,6 +1456,15 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "async",
     sender: "offscreen"
+  }),
+  "tencent-asr-flash-quota": registerBackgroundMessage<
+    TencentAsrFlashQuotaMessage,
+    TencentAsrFlashQuotaResponse
+  >({
+    reply: "async",
+    shape: (message) =>
+      hasNonEmptyOp(message)
+      && (message.op !== "set" || isNonEmptyStr(message.month))
   }),
   "offline-asr-model": registerBackgroundMessage<
     OfflineAsrModelMessage,

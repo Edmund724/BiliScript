@@ -32,6 +32,7 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "asr-providers-save": "async",
   "asr-providers-delete": "async",
   "get-asr-runtime-config": "async",
+  "tencent-asr-flash-quota": "async",
   "offline-asr-model": "async",
   "search-providers-list": "async",
   "search-providers-save": "async",
@@ -112,6 +113,7 @@ const SHAPE_REGISTERED_TYPES = [
   "segment-cache",
   "subtitle-cache",
   "subtitle-translate-siliconflow-key-save",
+  "tencent-asr-flash-quota",
   "youtube-capture-timedtext-pot"
 ];
 
@@ -250,5 +252,12 @@ describe("SW 消息注册表：payload 最小 schema 判据", () => {
     expect(offloadTask({ type: "offload-task", taskType: "asr-decode-cleanup", ruleId: "bad" })).toBe(false);
     expect(offloadTask({ type: "offload-task", taskType: "unknown-task" })).toBe(false);
     expect(offloadTask({ type: "offload-task" })).toBe(false);
+
+    const tencentQuota = shapeOf("tencent-asr-flash-quota");
+    expect(tencentQuota({ type: "tencent-asr-flash-quota", op: "set", month: "2026-12" })).toBe(true);
+    expect(tencentQuota({ type: "tencent-asr-flash-quota", op: "clear" })).toBe(true);
+    expect(tencentQuota({ type: "tencent-asr-flash-quota", op: "set" })).toBe(false);
+    expect(tencentQuota({ type: "tencent-asr-flash-quota", op: "set", month: "" })).toBe(false);
+    expect(tencentQuota({ type: "tencent-asr-flash-quota" })).toBe(false);
   });
 });

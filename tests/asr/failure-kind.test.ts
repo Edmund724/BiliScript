@@ -112,9 +112,10 @@ describe("host 解析边界（429 分流靠 provider.baseUrl）", () => {
     expect(classifyAsrFailure(platform(429, "", "http://localhost:8000"))).toBe("asr-ratelimit");
   });
 
-  it("host 含 siliconflow 子串（含自建代理域名）→ asr-ratelimit", () => {
+  it("host 含 siliconflow 或腾讯云极速版域名 → asr-ratelimit", () => {
     expect(classifyAsrFailure(platform(429, "", "https://api.siliconflow.cn/v1"))).toBe("asr-ratelimit");
     expect(classifyAsrFailure(platform(429, "", "http://siliconflow.internal:8000/v1"))).toBe("asr-ratelimit");
+    expect(classifyAsrFailure(platform(429, "", "https://asr.cloud.tencent.com"))).toBe("asr-ratelimit");
   });
 
   it("localhost 出现在 path 里不算本地 host", () => {

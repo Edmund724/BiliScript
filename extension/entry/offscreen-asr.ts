@@ -54,6 +54,11 @@ import { transcribe as transcribeOpenAi } from "../asr/adapters/openai-transcrip
 import { transcribe as transcribeDeepSeek } from "../asr/adapters/deepseek-asr.js";
 import { transcribeDashScopeParaformer } from "../asr/adapters/dashscope-paraformer.js";
 import { transcribeTencentAsr } from "../asr/adapters/tencent-asr.js";
+import {
+  clearTencentFlashExhaustedMonth,
+  normalizeTencentFlashExhaustedMonth,
+  setTencentFlashExhaustedMonthMemory
+} from "../asr/tencent-flash-quota.js";
 import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
 import { createFmp4AdtsStream } from "../asr/adts.js";
@@ -133,6 +138,7 @@ export interface AsrRuntimeConfig {
   asrLanguage?: string;
   asrSiliconFlowPreBillingDismissed?: boolean;
   asrSiliconFlowPaidConfirmed?: boolean;
+  tencentFlashExhaustedMonth?: string;
 }
 
 function parseAsrRuntimeConfigResponse(
@@ -147,6 +153,9 @@ function parseAsrRuntimeConfigResponse(
         .map((item) => normalizeAsrProvider(item))
         .filter((item): item is AsrProvider => item !== null)
     : undefined;
+  const tencentFlashExhaustedMonth = normalizeTencentFlashExhaustedMonth(
+    raw.tencentFlashExhaustedMonth
+  );
   return {
     ok: true,
     config: {
@@ -162,7 +171,8 @@ function parseAsrRuntimeConfigResponse(
         : {}),
       ...(typeof raw.asrSiliconFlowPaidConfirmed === "boolean"
         ? { asrSiliconFlowPaidConfirmed: raw.asrSiliconFlowPaidConfirmed }
-        : {})
+        : {}),
+      ...(tencentFlashExhaustedMonth ? { tencentFlashExhaustedMonth } : {})
     }
   };
 }
@@ -410,6 +420,9 @@ export function createAsrProbeHandler({
         reply({ ok: false, error: failure.message, kind: failure.kind });
         return;
       }
+      if (type === "tencent-asr") {
+        await clearTencentFlashExhaustedMonth();
+      }
       await adapter({
         wavBlob: buildSilentProbeWavBlob(),
         provider,
@@ -473,6 +486,9 @@ export function createAsrDecodeHandler({
         runtimeConfig = await requestAsrRuntimeConfig();
         provider = resolveAsrProvider(runtimeConfig, { manual });
         providerRef = provider;
+        if (provider.type === "tencent-asr") {
+          setTencentFlashExhaustedMonthMemory(runtimeConfig.tencentFlashExhaustedMonth ?? "");
+        }
       } catch (error) {
         if (isRecord(error) && error.code === "asr-skip") {
           throw error;

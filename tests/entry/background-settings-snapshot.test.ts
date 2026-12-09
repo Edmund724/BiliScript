@@ -365,6 +365,56 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     expect(after?.providers).toEqual([]);
   });
 
+  it("tencent-asr-flash-quota set/clear 与 asr-providers-save 凭证变更同步刷新 get-asr-runtime-config 快照", async () => {
+    const TENCENT_PROVIDER = {
+      id: "asr_tx",
+      presetId: "tencent-asr",
+      name: "腾讯云 ASR",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "auto",
+      supportsTimestamps: true,
+      enabled: true
+    };
+    const initialCreds = JSON.stringify({
+      secretId: "AKID_1",
+      secretKey: "KEY_1",
+      appId: "1250000001"
+    });
+    stubStorage({
+      syncFixture: { activeAsrProviderId: "asr_tx", asrProviders: [TENCENT_PROVIDER] },
+      localFixture: { asrProviderKeys: { asr_tx: initialCreds } }
+    });
+    const listener = await importBackground();
+
+    const first = await callHandler(listener, { type: "get-asr-runtime-config" });
+    expect(first?.ok).toBe(true);
+    expect(first?.tencentFlashExhaustedMonth).toBeUndefined();
+
+    const setRes = await callHandler(listener, {
+      type: "tencent-asr-flash-quota",
+      op: "set",
+      month: "2026-12"
+    });
+    expect(setRes).toEqual({ ok: true });
+
+    const afterSet = await callHandler(listener, { type: "get-asr-runtime-config" });
+    expect(afterSet?.tencentFlashExhaustedMonth).toBe("2026-12");
+
+    await callHandler(listener, {
+      type: "asr-providers-save",
+      providers: [
+        {
+          ...TENCENT_PROVIDER,
+          apiKey: JSON.stringify({ secretId: "AKID_1", secretKey: "KEY_1", appId: "1300000002" })
+        }
+      ]
+    });
+
+    const afterCredChange = await callHandler(listener, { type: "get-asr-runtime-config" });
+    expect(afterCredChange?.tencentFlashExhaustedMonth).toBeUndefined();
+  });
+
   it("search-providers-delete 后 resolve-search-provider 不再含该记录（清掉热缓存）", async () => {
     stubStorage({
       syncFixture: {

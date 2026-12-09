@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ASR_PROVIDER_PRESETS,
   TENCENT_ASR_AUTO_ENGINE,
@@ -8,15 +8,29 @@ import {
   TENCENT_ASR_UI_ENGINES
 } from "../../extension/core/presets.js";
 import type { AsrProvider } from "../../extension/asr/asr-provider-normalize.js";
+import { asrProviderStore } from "../../extension/asr/asr-provider-store.js";
 import {
   TENCENT_ASR_MAX_BASE64_BYTES,
   TENCENT_ASR_QUOTA_ERROR_MESSAGE,
+  TENCENT_FLASH_APPID_FORMAT_ERROR_MESSAGE,
+  TENCENT_FLASH_AUTH_ERROR_MESSAGE,
   inferTencentEngineFromMetadata,
+  isTencentFlashSupportedEngine,
+  resolveTencentFlashWordInfo,
   resolveTencentFreeEngine,
   resolveTencentResTextFormat,
+  signTencentFlashRequest,
   signTencentTc3Request,
   transcribeTencentAsr
 } from "../../extension/asr/adapters/tencent-asr.js";
+import {
+  TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
+  formatLocalYearMonth,
+  getTencentFlashExhaustedMonthMemory,
+  markTencentFlashExhaustedMonth,
+  readTencentFlashExhaustedMonthFromStorage,
+  resetTencentFlashExhaustedMonthMemory
+} from "../../extension/asr/tencent-flash-quota.js";
 import { buildChunkPlan, encodeWav } from "../../extension/asr/chunker.js";
 import { synthesizeChunk } from "../../extension/asr/pipeline.js";
 import {
@@ -863,5 +877,586 @@ describe("腾讯云分片计划与 5MB Base64 预算 + 双凭证编解码", () =
       secretId: "id-1",
       secretKey: "key-1"
     });
+  });
+});
+
+describe("腾讯云极速版同步直传、HMAC-SHA1 签名、精准回退与按月耗尽缓存 (#150b)", () => {
+  beforeEach(async () => {
+    resetTencentFlashExhaustedMonthMemory();
+    await chrome.storage.local.remove(TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE);
+  });
+
+  function makeFlashProvider(
+    overrides: Partial<AsrProvider & { apiKey: string; language?: string }> = {}
+  ): AsrProvider & { apiKey: string; language?: string } {
+    return makeProvider({
+      apiKey: encodeTencentCredentials({
+        secretId: "AKID_FLASH_ID",
+        secretKey: "SECRET_FLASH_KEY",
+        appId: "1250000001"
+      }),
+      ...overrides
+    });
+  }
+
+  function mockStandardSuccess(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>, text = "标准版结果"): void {
+    fetchMock
+      .mockResolvedValueOnce(makeJsonResponse({ Response: { Data: { TaskId: 8801 } } }))
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          Response: {
+            Data: {
+              Status: 2,
+              Result: `[0:0.000,0:1.500]  ${text}`,
+              ResultDetail: []
+            }
+          }
+        })
+      );
+  }
+
+  it("未填写 AppID 时完全走标准版，零极速版请求", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    mockStandardSuccess(fetchMock, "仅标准版");
+
+    const result = await transcribeTencentAsr(
+      {
+        wavBlob: makeSmallWavBlob(1),
+        durationSec: 2,
+        provider: makeProvider({ model: "16k_zh" })
+      },
+      {
+        fetchImpl: fetchMock,
+        nowSeconds: () => 1700000000,
+        sleep: async () => {}
+      }
+    );
+
+    expect(result.text).toBe("仅标准版");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [url] of fetchMock.mock.calls) {
+      expect(String(url)).toContain("asr.tencentcloudapi.com");
+      expect(String(url)).not.toContain("asr.cloud.tencent.com");
+    }
+  });
+
+  it("极速版 HMAC-SHA1 签名确定性校验：Query 字典序、Authorization 与二进制直传请求头", async () => {
+    const signed = await signTencentFlashRequest({
+      appId: "1250000001",
+      secretId: "AKIDz8krbsJ5yKBZQpn74WFkmLPx3gnPhESA",
+      secretKey: "Gu5t9xGARNpq86cd98joQYCN3Cozk1qA",
+      engineType: "16k_zh",
+      voiceFormat: "wav",
+      timestamp: 1700000000,
+      firstChannelOnly: 1,
+      wordInfo: 2
+    });
+
+    const expectedQuery =
+      "engine_type=16k_zh&first_channel_only=1&secretid=AKIDz8krbsJ5yKBZQpn74WFkmLPx3gnPhESA&timestamp=1700000000&voice_format=wav&word_info=2";
+    const expectedSignSource = `POSTasr.cloud.tencent.com/asr/flash/v1/1250000001?${expectedQuery}`;
+    const expectedAuth = "nMWeaEXhnTPTHpOQopTRnX1sLgw=";
+
+    expect(signed.queryString).toBe(expectedQuery);
+    expect(signed.signSource).toBe(expectedSignSource);
+    expect(signed.authorization).toBe(expectedAuth);
+    expect(signed.requestUrl).toBe(`https://asr.cloud.tencent.com/asr/flash/v1/1250000001?${expectedQuery}`);
+    expect(signed.headers).toEqual({
+      Authorization: expectedAuth,
+      "Content-Type": "application/octet-stream"
+    });
+    expect(signed.queryString).not.toContain("Authorization");
+  });
+
+  it("极速版同步直传解析 flash_result 句词时间戳、时长钳位、分片偏移叠加与 text 回退", async () => {
+    const wavBlob = makeSmallWavBlob(1);
+    const expectedBytes = new Uint8Array(await wavBlob.arrayBuffer());
+    const progressSpy = vi.fn();
+
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      makeJsonResponse({
+        code: 0,
+        message: "",
+        request_id: "flash-req-1",
+        audio_duration: 4200,
+        flash_result: [
+          {
+            channel_id: 0,
+            text: "腾讯云极速版同步直传。",
+            sentence_list: [
+              {
+                text: "腾讯云极速版",
+                start_time: 100,
+                end_time: 1800,
+                speaker_id: 0,
+                word_list: [
+                  { word: "腾讯云", start_time: 100, end_time: 900 },
+                  { word: "极速版", start_time: 900, end_time: 1800 }
+                ]
+              },
+              {
+                text: "同步直传。",
+                start_time: 2000,
+                end_time: 4500,
+                speaker_id: 0,
+                word_list: [
+                  { word: "同步", start_time: 2000, end_time: 2900 },
+                  { word: "直传。", start_time: 2900, end_time: 4500 }
+                ]
+              }
+            ]
+          }
+        ]
+      })
+    );
+
+    const result = await transcribeTencentAsr(
+      {
+        wavBlob,
+        durationSec: 4,
+        provider: makeFlashProvider({ model: "16k_zh" }),
+        onProgress: progressSpy
+      },
+      {
+        fetchImpl: fetchMock,
+        nowSeconds: () => 1700000000
+      }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(progressSpy).toHaveBeenCalled();
+
+    const callUrl = String(fetchMock.mock.calls[0]?.[0] ?? "");
+    const callInit = fetchMock.mock.calls[0]?.[1];
+    expect(callUrl).toContain("https://asr.cloud.tencent.com/asr/flash/v1/1250000001?");
+    expect(callUrl).toContain("engine_type=16k_zh");
+    expect(callUrl).toContain("first_channel_only=1");
+    expect(callUrl).toContain("voice_format=wav");
+    expect(callUrl).toContain("word_info=2");
+    expect(callInit?.method).toBe("POST");
+    const reqHeaders = callInit?.headers;
+    const contentType =
+      reqHeaders && typeof reqHeaders === "object" && "Content-Type" in reqHeaders
+        ? reqHeaders["Content-Type"]
+        : "";
+    const authHeader =
+      reqHeaders && typeof reqHeaders === "object" && "Authorization" in reqHeaders
+        ? reqHeaders.Authorization
+        : "";
+    expect(contentType).toBe("application/octet-stream");
+    expect(String(authHeader).length).toBeGreaterThan(0);
+    expect(callInit?.body).toBeInstanceOf(Uint8Array);
+    expect(callInit?.body).toEqual(expectedBytes);
+
+    expect(result).toEqual({
+      text: "腾讯云极速版同步直传。",
+      segments: [
+        { start: 0.1, end: 1.8, text: "腾讯云极速版" },
+        { start: 2, end: 4, text: "同步直传。" }
+      ],
+      words: [
+        { word: "腾讯云", start: 0.1, end: 0.9 },
+        { word: "极速版", start: 0.9, end: 1.8 },
+        { word: "同步", start: 2, end: 2.9 },
+        { word: "直传。", start: 2.9, end: 4 }
+      ]
+    });
+
+    const shifted = synthesizeChunk({ startSec: 15, durationSec: 4, result });
+    expect(shifted).toEqual([
+      {
+        from: 15.1,
+        to: 16.8,
+        content: "腾讯云极速版",
+        words: [
+          { word: "腾讯云", start: 15.1, end: 15.9 },
+          { word: "极速版", start: 15.9, end: 16.8 }
+        ]
+      },
+      {
+        from: 17,
+        to: 19,
+        content: "同步直传。",
+        words: [
+          { word: "同步", start: 17, end: 17.9 },
+          { word: "直传。", start: 17.9, end: 19 }
+        ]
+      }
+    ]);
+
+    const textOnlyFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      makeJsonResponse({
+        code: 0,
+        message: "",
+        flash_result: [
+          {
+            channel_id: 0,
+            text: "仅纯文本兜底",
+            sentence_list: []
+          }
+        ]
+      })
+    );
+    const fallbackTextResult = await transcribeTencentAsr(
+      {
+        wavBlob,
+        durationSec: 2,
+        provider: makeFlashProvider({ model: "16k_zh" })
+      },
+      {
+        fetchImpl: textOnlyFetch,
+        nowSeconds: () => 1700000000
+      }
+    );
+    expect(fallbackTextResult).toEqual({ text: "仅纯文本兜底" });
+  });
+
+  it("仅标准版支持引擎（16k_zh-TW、16k_zh_medical）有 AppID 仍直走标准版；auto 解析为 16k_ja 等 18 个极速版引擎走极速版", async () => {
+    expect(isTencentFlashSupportedEngine("16k_zh-TW")).toBe(false);
+    expect(isTencentFlashSupportedEngine("16k_zh_medical")).toBe(false);
+    expect(isTencentFlashSupportedEngine("16k_ja")).toBe(true);
+    expect(isTencentFlashSupportedEngine("16k_zh")).toBe(true);
+    expect(resolveTencentFlashWordInfo("16k_zh")).toBe(2);
+    expect(resolveTencentFlashWordInfo("16k_ja")).toBe(0);
+
+    for (const stdOnlyEngine of ["16k_zh-TW", "16k_zh_medical"] as const) {
+      const fetchMock = vi.fn<typeof fetch>();
+      mockStandardSuccess(fetchMock, `std:${stdOnlyEngine}`);
+
+      const result = await transcribeTencentAsr(
+        {
+          wavBlob: makeSmallWavBlob(1),
+          durationSec: 2,
+          provider: makeFlashProvider({ model: stdOnlyEngine })
+        },
+        {
+          fetchImpl: fetchMock,
+          nowSeconds: () => 1700000000,
+          sleep: async () => {}
+        }
+      );
+
+      expect(result.text).toBe(`std:${stdOnlyEngine}`);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(String(fetchMock.mock.calls[0]?.[0])).toContain("asr.tencentcloudapi.com");
+    }
+
+    const jaFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      makeJsonResponse({
+        code: 0,
+        message: "",
+        flash_result: [
+          {
+            channel_id: 0,
+            text: "こんにちは世界",
+            sentence_list: [{ text: "こんにちは世界", start_time: 0, end_time: 1200 }]
+          }
+        ]
+      })
+    );
+
+    const jaResult = await transcribeTencentAsr(
+      {
+        wavBlob: makeSmallWavBlob(1),
+        durationSec: 2,
+        provider: makeFlashProvider({ model: "auto" }),
+        videoMeta: { title: "【歌ってみた】夜に駆ける / YOASOBI" }
+      },
+      {
+        fetchImpl: jaFetch,
+        nowSeconds: () => 1700000000
+      }
+    );
+
+    expect(jaResult).toEqual({
+      text: "こんにちは世界",
+      segments: [{ start: 0, end: 1.2, text: "こんにちは世界" }]
+    });
+    expect(jaFetch).toHaveBeenCalledTimes(1);
+    const jaUrl = String(jaFetch.mock.calls[0]?.[0]);
+    expect(jaUrl).toContain("https://asr.cloud.tencent.com/asr/flash/v1/1250000001?");
+    expect(jaUrl).toContain("engine_type=16k_ja");
+    expect(jaUrl).toContain("word_info=0");
+  });
+
+  it("极速版返回 4004（免费额度耗尽）或 4003（服务未开通）时当前分片无感回退标准版，当月持久化并跨月自动恢复", async () => {
+    const dec15Sec = Math.floor(new Date(2026, 11, 15, 12, 0, 0).getTime() / 1000);
+    const dec31Sec = Math.floor(new Date(2026, 11, 31, 23, 59, 0).getTime() / 1000);
+    const jan01Sec = Math.floor(new Date(2027, 0, 1, 0, 1, 0).getTime() / 1000);
+
+    for (const fallbackCode of [4004, 4003] as const) {
+      resetTencentFlashExhaustedMonthMemory();
+      await chrome.storage.local.remove(TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE);
+
+      const fetchChunk0 = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        makeJsonResponse({
+          code: fallbackCode,
+          message: fallbackCode === 4004 ? "resource package exhausted" : "service not activated"
+        })
+      );
+      mockStandardSuccess(fetchChunk0, `回退成功-${fallbackCode}`);
+
+      const res0 = await transcribeTencentAsr(
+        {
+          wavBlob: makeSmallWavBlob(1),
+          durationSec: 2,
+          provider: makeFlashProvider({ model: "16k_zh" })
+        },
+        {
+          fetchImpl: fetchChunk0,
+          nowSeconds: () => dec15Sec,
+          sleep: async () => {}
+        }
+      );
+
+      expect(res0.text).toBe(`回退成功-${fallbackCode}`);
+      expect(fetchChunk0).toHaveBeenCalledTimes(3);
+      expect(String(fetchChunk0.mock.calls[0]?.[0])).toContain("asr.cloud.tencent.com");
+      expect(String(fetchChunk0.mock.calls[1]?.[0])).toContain("asr.tencentcloudapi.com");
+      expect(getTencentFlashExhaustedMonthMemory()).toBe("2026-12");
+      expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("2026-12");
+
+      const fetchChunk1SameMonth = vi.fn<typeof fetch>();
+      mockStandardSuccess(fetchChunk1SameMonth, "同月后续分片直走标准版");
+
+      const res1 = await transcribeTencentAsr(
+        {
+          wavBlob: makeSmallWavBlob(1),
+          durationSec: 2,
+          provider: makeFlashProvider({ model: "16k_zh" })
+        },
+        {
+          fetchImpl: fetchChunk1SameMonth,
+          nowSeconds: () => dec31Sec,
+          sleep: async () => {}
+        }
+      );
+
+      expect(res1.text).toBe("同月后续分片直走标准版");
+      expect(fetchChunk1SameMonth).toHaveBeenCalledTimes(2);
+      expect(String(fetchChunk1SameMonth.mock.calls[0]?.[0])).toContain("asr.tencentcloudapi.com");
+
+      resetTencentFlashExhaustedMonthMemory();
+      const fetchNewVideoSameMonth = vi.fn<typeof fetch>();
+      mockStandardSuccess(fetchNewVideoSameMonth, "重启后同月新视频直走标准版");
+
+      const res2 = await transcribeTencentAsr(
+        {
+          wavBlob: makeSmallWavBlob(1),
+          durationSec: 2,
+          provider: makeFlashProvider({ model: "16k_zh" })
+        },
+        {
+          fetchImpl: fetchNewVideoSameMonth,
+          nowSeconds: () => dec31Sec,
+          sleep: async () => {}
+        }
+      );
+      expect(res2.text).toBe("重启后同月新视频直走标准版");
+      expect(fetchNewVideoSameMonth).toHaveBeenCalledTimes(2);
+      expect(String(fetchNewVideoSameMonth.mock.calls[0]?.[0])).toContain("asr.tencentcloudapi.com");
+
+      const fetchNextMonth = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        makeJsonResponse({
+          code: 0,
+          message: "",
+          flash_result: [
+            {
+              channel_id: 0,
+              text: "次月恢复极速版",
+              sentence_list: [{ text: "次月恢复极速版", start_time: 0, end_time: 1000 }]
+            }
+          ]
+        })
+      );
+
+      const resNext = await transcribeTencentAsr(
+        {
+          wavBlob: makeSmallWavBlob(1),
+          durationSec: 2,
+          provider: makeFlashProvider({ model: "16k_zh" })
+        },
+        {
+          fetchImpl: fetchNextMonth,
+          nowSeconds: () => jan01Sec,
+          sleep: async () => {}
+        }
+      );
+
+      expect(resNext.text).toBe("次月恢复极速版");
+      expect(fetchNextMonth).toHaveBeenCalledTimes(1);
+      expect(String(fetchNextMonth.mock.calls[0]?.[0])).toContain("asr.cloud.tencent.com");
+    }
+  });
+
+  it("极速版鉴权/AppID 错误（4002 / HTTP 401/403 / 非法 AppID）严禁静默回退且不写耗尽缓存", async () => {
+    const nowSec = Math.floor(new Date(2026, 11, 15, 12, 0, 0).getTime() / 1000);
+
+    const invalidAppIdFetch = vi.fn<typeof fetch>();
+    for (const badAppId of ["uin_abc", "1250000001/evil", "125 000", "abc"]) {
+      await expect(
+        transcribeTencentAsr(
+          {
+            wavBlob: makeSmallWavBlob(1),
+            provider: makeProvider({
+              apiKey: encodeTencentCredentials({
+                secretId: "AKID_TEST",
+                secretKey: "SECRET_TEST",
+                appId: badAppId
+              })
+            })
+          },
+          { fetchImpl: invalidAppIdFetch, nowSeconds: () => nowSec }
+        )
+      ).rejects.toMatchObject({
+        kind: "asr-auth",
+        message: TENCENT_FLASH_APPID_FORMAT_ERROR_MESSAGE
+      });
+    }
+    expect(invalidAppIdFetch).not.toHaveBeenCalled();
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+
+    const code4002Fetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      makeJsonResponse({
+        code: 4002,
+        message: "authentication failed: appid does not match secretid"
+      })
+    );
+    await expect(
+      transcribeTencentAsr(
+        {
+          wavBlob: makeSmallWavBlob(1),
+          provider: makeProvider({
+            apiKey: encodeTencentCredentials({
+              secretId: "AKID_TEST",
+              secretKey: "SECRET_TEST",
+              appId: "100012345678"
+            })
+          })
+        },
+        { fetchImpl: code4002Fetch, nowSeconds: () => nowSec }
+      )
+    ).rejects.toMatchObject({
+      kind: "asr-auth",
+      message: TENCENT_FLASH_AUTH_ERROR_MESSAGE
+    });
+    expect(code4002Fetch).toHaveBeenCalledTimes(1);
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+
+    for (const status of [401, 403] as const) {
+      const httpAuthFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        makeJsonResponse({ code: 4002, message: "Unauthorized" }, status)
+      );
+      await expect(
+        transcribeTencentAsr(
+          {
+            wavBlob: makeSmallWavBlob(1),
+            provider: makeFlashProvider()
+          },
+          { fetchImpl: httpAuthFetch, nowSeconds: () => nowSec }
+        )
+      ).rejects.toMatchObject({
+        kind: "asr-auth",
+        message: TENCENT_FLASH_AUTH_ERROR_MESSAGE
+      });
+      expect(httpAuthFetch).toHaveBeenCalledTimes(1);
+      expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+    }
+  });
+
+  it("极速版并发超限（4006）、解码失败（4007）、5xx 与网络错误均不回退标准版且不写月度耗尽缓存", async () => {
+    const nowSec = Math.floor(new Date(2026, 11, 15, 12, 0, 0).getTime() / 1000);
+
+    const rateFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      makeJsonResponse({ code: 4006, message: "concurrent request limit exceeded" })
+    );
+    await expect(
+      transcribeTencentAsr(
+        { wavBlob: makeSmallWavBlob(1), provider: makeFlashProvider() },
+        { fetchImpl: rateFetch, nowSeconds: () => nowSec }
+      )
+    ).rejects.toMatchObject({ kind: "asr-ratelimit" });
+    expect(rateFetch).toHaveBeenCalledTimes(1);
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+
+    const decodeFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      makeJsonResponse({ code: 4007, message: "audio decode failed" })
+    );
+    await expect(
+      transcribeTencentAsr(
+        { wavBlob: makeSmallWavBlob(1), provider: makeFlashProvider() },
+        { fetchImpl: decodeFetch, nowSeconds: () => nowSec }
+      )
+    ).rejects.toMatchObject({ kind: "asr-media" });
+    expect(decodeFetch).toHaveBeenCalledTimes(1);
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+
+    const serverFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      makeJsonResponse({ code: 5000, message: "internal error" }, 502)
+    );
+    await expect(
+      transcribeTencentAsr(
+        { wavBlob: makeSmallWavBlob(1), provider: makeFlashProvider() },
+        { fetchImpl: serverFetch, nowSeconds: () => nowSec }
+      )
+    ).rejects.toMatchObject({ kind: "asr-server" });
+    expect(serverFetch).toHaveBeenCalledTimes(1);
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+
+    const networkFetch = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(
+      transcribeTencentAsr(
+        { wavBlob: makeSmallWavBlob(1), provider: makeFlashProvider() },
+        { fetchImpl: networkFetch, nowSeconds: () => nowSec }
+      )
+    ).rejects.toMatchObject({ kind: "asr-network" });
+    expect(networkFetch).toHaveBeenCalledTimes(1);
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+  });
+
+  it("asrProviderStore 修改腾讯云凭证或删除腾讯云平台立即清除月度耗尽缓存；仅改模型名不误清", async () => {
+    const initialProvider = {
+      id: "asr_tx_store",
+      presetId: TENCENT_ASR_PRESET_ID,
+      name: "腾讯云 ASR",
+      type: "tencent-asr",
+      baseUrl: TENCENT_ASR_BASE_URL,
+      model: "auto",
+      supportsTimestamps: true,
+      enabled: true,
+      apiKey: encodeTencentCredentials({
+        secretId: "AKID_1",
+        secretKey: "KEY_1",
+        appId: "1250000001"
+      })
+    };
+
+    await asrProviderStore.saveProviders([initialProvider]);
+    const currentMonth = formatLocalYearMonth(new Date(2026, 11, 15).getTime());
+    await markTencentFlashExhaustedMonth(currentMonth);
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("2026-12");
+
+    await asrProviderStore.saveProviders([{ ...initialProvider, model: "16k_ja", apiKey: "" }]);
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("2026-12");
+
+    await asrProviderStore.saveProviders([
+      {
+        ...initialProvider,
+        apiKey: encodeTencentCredentials({
+          secretId: "AKID_1",
+          secretKey: "KEY_1",
+          appId: "1300000002"
+        })
+      }
+    ]);
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+    expect(getTencentFlashExhaustedMonthMemory()).toBe("");
+
+    await markTencentFlashExhaustedMonth(currentMonth);
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("2026-12");
+
+    await asrProviderStore.deleteProvider("asr_tx_store");
+    expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+    expect(getTencentFlashExhaustedMonthMemory()).toBe("");
   });
 });

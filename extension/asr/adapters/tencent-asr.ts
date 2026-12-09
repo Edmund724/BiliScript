@@ -1,4 +1,4 @@
-import { TENCENT_ASR_BASE_URL } from "../../core/presets.js";
+import { TENCENT_ASR_BASE_URL, TENCENT_ASR_FLASH_BASE_URL } from "../../core/presets.js";
 import { bytesToBase64 } from "../../shared/bytes.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 import { logWarn } from "../../shared/logging.js";
@@ -17,6 +17,12 @@ import {
   resolveTencentFreeEngine,
   type TencentFreeEngine
 } from "../tencent-engine-router.js";
+import {
+  defaultTencentFlashQuotaStore,
+  formatLocalYearMonth,
+  isTencentFlashMonthExhausted,
+  type TencentFlashQuotaStore
+} from "../tencent-flash-quota.js";
 
 export {
   inferTencentEngineFromMetadata,
@@ -29,10 +35,16 @@ export const TENCENT_ASR_SERVICE = "asr" as const;
 export const TENCENT_ASR_VERSION = "2019-06-14" as const;
 export const TENCENT_ASR_CONTENT_TYPE = "application/json; charset=utf-8" as const;
 export const TENCENT_ASR_DEFAULT_HOST = "asr.tencentcloudapi.com" as const;
+export const TENCENT_ASR_FLASH_HOST = "asr.cloud.tencent.com" as const;
+export const TENCENT_ASR_FLASH_CONTENT_TYPE = "application/octet-stream" as const;
 export const TENCENT_ASR_MAX_BASE64_BYTES = 5 * 1024 * 1024;
 export const TENCENT_ASR_DEFAULT_POLL_DELAYS_MS: readonly number[] = [500, 800, 1000];
 export const TENCENT_ASR_QUOTA_ERROR_MESSAGE =
   "腾讯云语音识别免费额度已用完，请前往腾讯云控制台查看额度或切换其他免费平台";
+export const TENCENT_FLASH_AUTH_ERROR_MESSAGE =
+  "腾讯云极速版鉴权失败，请核对 APPID（通常为 125/13 开头，非账号 ID/UIN）与 SecretId / SecretKey";
+export const TENCENT_FLASH_APPID_FORMAT_ERROR_MESSAGE =
+  "腾讯云 APPID 格式无效，请填写纯数字 APPID（通常为 125/13 开头，非账号 ID/UIN）";
 
 const TENCENT_ASR_DEFAULT_MAX_POLL_ATTEMPTS = 300;
 const TENCENT_RES_TEXT_FORMAT_2_ENGINES: ReadonlySet<TencentFreeEngine> = new Set<TencentFreeEngine>([
@@ -42,6 +54,11 @@ const TENCENT_RES_TEXT_FORMAT_2_ENGINES: ReadonlySet<TencentFreeEngine> = new Se
   "16k_yue",
   "16k_zh-TW"
 ]);
+const TENCENT_STANDARD_ONLY_ENGINES: ReadonlySet<TencentFreeEngine> = new Set<TencentFreeEngine>([
+  "16k_zh-TW",
+  "16k_zh_medical"
+]);
+const TENCENT_APPID_RE = /^\d+$/;
 const TENCENT_RESULT_LINE_RE =
   /^\[(\d+:\d+(?::\d+)?(?:\.\d+)?)\s*,\s*(\d+:\d+(?::\d+)?(?:\.\d+)?)(?:\s*,\s*[^\]]+)?\]\s*(.*)$/;
 const TENCENT_LINE_TIMESTAMP_PREFIX_RE =
@@ -51,6 +68,11 @@ const TENCENT_QUOTA_ERROR_RE =
 const TENCENT_AUTH_ERROR_RE = /^AuthFailure(?:\.|$)/i;
 const TENCENT_RATELIMIT_ERROR_RE = /^(?:RequestLimitExceeded|LimitExceeded)(?:\.|$)/i;
 const TENCENT_SERVER_ERROR_RE = /^(?:InternalError|FailedOperation\.ServiceIsolate)(?:\.|$)/i;
+const TENCENT_FLASH_AUTH_ERROR_RE =
+  /AuthFailure|Signature|InvalidSecretId|InvalidAppId|\bappid\b|鉴权|签名|密钥/i;
+const TENCENT_FLASH_FALLBACK_QUOTA_RE =
+  /UserHasNoFreeAmount|NoFreeAmount|UserNotRegistered|ServiceNotActivated|ResourceInsufficient|Arrearage|InsufficientBalance|资源包耗尽|免费额度|额度已用完|未开通/i;
+const TENCENT_FLASH_RATELIMIT_ERROR_RE = /RequestLimitExceeded|LimitExceeded|并发|频率|限流/i;
 
 const textEncoder = new TextEncoder();
 
@@ -84,12 +106,38 @@ export interface TencentTc3SignResult {
   headers: TencentTc3Headers;
 }
 
+export interface TencentFlashSignInput {
+  appId: string;
+  secretId: string;
+  secretKey: string;
+  engineType: string;
+  voiceFormat?: string;
+  timestamp: number;
+  firstChannelOnly?: 0 | 1;
+  wordInfo?: 0 | 1 | 2;
+  host?: string;
+}
+
+export interface TencentFlashHeaders {
+  Authorization: string;
+  "Content-Type": string;
+}
+
+export interface TencentFlashSignResult {
+  authorization: string;
+  signSource: string;
+  queryString: string;
+  requestUrl: string;
+  headers: TencentFlashHeaders;
+}
+
 export interface TencentAsrRuntimeOptions {
   fetchImpl?: typeof fetch;
   nowSeconds?: () => number;
   sleep?: (ms: number, signal?: AbortSignal | null) => Promise<void>;
   pollDelaysMs?: readonly number[];
   maxPollAttempts?: number;
+  flashQuotaStore?: TencentFlashQuotaStore;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -98,6 +146,18 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 export function resolveTencentResTextFormat(engine: TencentFreeEngine): 0 | 2 {
   return TENCENT_RES_TEXT_FORMAT_2_ENGINES.has(engine) ? 2 : 0;
+}
+
+export function isTencentFlashSupportedEngine(engine: TencentFreeEngine): boolean {
+  return !TENCENT_STANDARD_ONLY_ENGINES.has(engine);
+}
+
+export function resolveTencentFlashWordInfo(engine: TencentFreeEngine): 0 | 2 {
+  return TENCENT_RES_TEXT_FORMAT_2_ENGINES.has(engine) ? 2 : 0;
+}
+
+export function isValidTencentAppId(appId: string): boolean {
+  return TENCENT_APPID_RE.test(appId.trim());
 }
 
 function createAbortError(): Error {
@@ -142,6 +202,56 @@ async function hmacSha256(keyBytes: ArrayBuffer, message: ArrayBuffer): Promise<
     ["sign"]
   );
   return crypto.subtle.sign("HMAC", cryptoKey, message);
+}
+
+async function hmacSha1(keyBytes: ArrayBuffer, message: ArrayBuffer): Promise<ArrayBuffer> {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    keyBytes,
+    { name: "HMAC", hash: "SHA-1" },
+    false,
+    ["sign"]
+  );
+  return crypto.subtle.sign("HMAC", cryptoKey, message);
+}
+
+export async function signTencentFlashRequest(
+  input: TencentFlashSignInput
+): Promise<TencentFlashSignResult> {
+  const host = String(input.host || TENCENT_ASR_FLASH_HOST).trim().toLowerCase() || TENCENT_ASR_FLASH_HOST;
+  const appId = String(input.appId || "").trim();
+  const voiceFormat = String(input.voiceFormat || "wav").trim() || "wav";
+  const firstChannelOnly = input.firstChannelOnly ?? 1;
+  const wordInfo = input.wordInfo ?? 2;
+  const ts = Math.floor(input.timestamp);
+  const params: Record<string, string> = {
+    engine_type: String(input.engineType || "").trim(),
+    first_channel_only: String(firstChannelOnly),
+    secretid: String(input.secretId || "").trim(),
+    timestamp: String(ts),
+    voice_format: voiceFormat,
+    word_info: String(wordInfo)
+  };
+  const sortedKeys = Object.keys(params).sort();
+  const queryString = sortedKeys.map((key) => `${key}=${params[key] ?? ""}`).join("&");
+  const encodedQueryString = sortedKeys
+    .map((key) => `${key}=${encodeURIComponent(params[key] ?? "")}`)
+    .join("&");
+  const signSource = `POST${host}/asr/flash/v1/${appId}?${queryString}`;
+  const signatureBytes = await hmacSha1(utf8ToBuffer(input.secretKey), utf8ToBuffer(signSource));
+  const authorization = bytesToBase64(new Uint8Array(signatureBytes));
+  const requestUrl = `https://${host}/asr/flash/v1/${appId}?${encodedQueryString}`;
+
+  return {
+    authorization,
+    signSource,
+    queryString,
+    requestUrl,
+    headers: {
+      Authorization: authorization,
+      "Content-Type": TENCENT_ASR_FLASH_CONTENT_TYPE
+    }
+  };
 }
 
 export async function signTencentTc3Request(
@@ -592,24 +702,370 @@ function parseTencentResultDetail(
   };
 }
 
-export async function transcribeTencentAsr(
-  { wavBlob, durationSec, provider, videoMeta, signal, onProgress }: AsrTranscribeArgs,
-  options: TencentAsrRuntimeOptions = {}
-): Promise<TranscriptionResult> {
-  assertNotAborted(signal);
+function parseTencentFlashResult(
+  payload: Record<string, unknown>,
+  durationSec?: number
+): TranscriptionResult {
+  const maxDurationSec =
+    durationSec !== undefined && Number.isFinite(durationSec) && durationSec > 0 ? durationSec : undefined;
+  const rawChannels = Array.isArray(payload.flash_result) ? payload.flash_result : [];
+  const primaryChannel = rawChannels.find(
+    (entry) => isPlainRecord(entry) && Number(entry.channel_id) === 0
+  );
+  const channels = primaryChannel ? [primaryChannel] : rawChannels;
+  const segments: TranscriptSegment[] = [];
+  const words: TranscriptWord[] = [];
+  const fallbackTexts: string[] = [];
 
-  const { secretId, secretKey } = decodeTencentCredentials(provider?.apiKey);
-  if (!secretId || !secretKey) {
-    throw makeAsrTranscriptionError("腾讯云 ASR 缺少 SecretId 或 SecretKey，请在设置中完整填写 API 密钥", {
-      detail: "missing secretId or secretKey",
-      kind: "asr-auth"
+  for (const channel of channels) {
+    if (!isPlainRecord(channel)) continue;
+    if (typeof channel.text === "string" && channel.text.trim()) {
+      fallbackTexts.push(channel.text.trim());
+    }
+    const rawSentences = Array.isArray(channel.sentence_list) ? channel.sentence_list : [];
+    for (const sentence of rawSentences) {
+      if (!isPlainRecord(sentence)) continue;
+      const text = typeof sentence.text === "string" ? sentence.text.trim() : "";
+      const startMs = Number(sentence.start_time);
+      const endMs = Number(sentence.end_time);
+      if (!text || !Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+        continue;
+      }
+      const safeStartMs = Math.max(0, startMs);
+      const safeEndMs = Math.max(safeStartMs, endMs);
+      const segStart = clampSeconds(safeStartMs / 1000, maxDurationSec);
+      const segEnd = Math.max(segStart, clampSeconds(safeEndMs / 1000, maxDurationSec));
+      segments.push({ start: segStart, end: segEnd, text });
+
+      if (Array.isArray(sentence.word_list) && sentence.word_list.length > 0) {
+        const parsedWords: Array<{ word: string; rawStart: number; rawEnd: number }> = [];
+        let minRawStart = Infinity;
+        let maxRawEnd = -Infinity;
+        for (const wordItem of sentence.word_list) {
+          if (!isPlainRecord(wordItem)) continue;
+          const word = typeof wordItem.word === "string" ? wordItem.word.trim() : "";
+          const rawStart = Number(wordItem.start_time);
+          const rawEnd = Number(wordItem.end_time);
+          if (!word || !Number.isFinite(rawStart) || !Number.isFinite(rawEnd)) {
+            continue;
+          }
+          parsedWords.push({ word, rawStart, rawEnd });
+          if (rawStart < minRawStart) minRawStart = rawStart;
+          if (rawEnd > maxRawEnd) maxRawEnd = rawEnd;
+        }
+
+        const sentenceSpanMs = safeEndMs - safeStartMs;
+        const wordsAreRelative =
+          safeStartMs > 0 &&
+          parsedWords.length > 0 &&
+          minRawStart < safeStartMs &&
+          maxRawEnd <= sentenceSpanMs + 200;
+
+        for (const item of parsedWords) {
+          const absStartMs = wordsAreRelative ? safeStartMs + item.rawStart : item.rawStart;
+          const absEndMs = wordsAreRelative ? safeStartMs + item.rawEnd : item.rawEnd;
+          const clampedStartMs = Math.max(safeStartMs, Math.min(safeEndMs, absStartMs));
+          const clampedEndMs = Math.max(clampedStartMs, Math.min(safeEndMs, absEndMs));
+          const wordStart = clampSeconds(clampedStartMs / 1000, maxDurationSec);
+          const wordEnd = Math.max(wordStart, clampSeconds(clampedEndMs / 1000, maxDurationSec));
+          words.push({ word: item.word, start: wordStart, end: wordEnd });
+        }
+      }
+    }
+  }
+
+  if (segments.length > 0) {
+    return {
+      text: joinSegmentTexts(segments),
+      segments,
+      ...(words.length > 0 ? { words } : {})
+    };
+  }
+
+  return {
+    text: fallbackTexts.join(" ").trim()
+  };
+}
+
+type TencentFlashErrorDecision =
+  | { fallbackToStandard: true; detail: string }
+  | { fallbackToStandard: false; message: string; kind: AsrFailureKind; detail: string };
+
+function classifyTencentFlashError(
+  code: number | null,
+  message: string,
+  httpStatus: number,
+  provider: AsrTranscribeArgs["provider"]
+): TencentFlashErrorDecision {
+  const codeText = code !== null ? String(code) : "";
+  const detail = [codeText, message].filter(Boolean).join(": ").slice(0, 200);
+  const combined = [codeText, message].filter(Boolean).join(" ");
+
+  if (
+    httpStatus === 401 ||
+    httpStatus === 403 ||
+    code === 4002 ||
+    TENCENT_FLASH_AUTH_ERROR_RE.test(message)
+  ) {
+    return {
+      fallbackToStandard: false,
+      message: TENCENT_FLASH_AUTH_ERROR_MESSAGE,
+      kind: "asr-auth",
+      detail
+    };
+  }
+
+  if (
+    code === 4004 ||
+    code === 4003 ||
+    TENCENT_FLASH_FALLBACK_QUOTA_RE.test(message)
+  ) {
+    return {
+      fallbackToStandard: true,
+      detail
+    };
+  }
+
+  if (
+    code === 4006 ||
+    httpStatus === 429 ||
+    TENCENT_FLASH_RATELIMIT_ERROR_RE.test(message)
+  ) {
+    return {
+      fallbackToStandard: false,
+      message: message || "腾讯云极速版语音识别并发超限，请稍后重试",
+      kind: "asr-ratelimit",
+      detail
+    };
+  }
+
+  if (code === 4007 || httpStatus === 413 || httpStatus === 415) {
+    return {
+      fallbackToStandard: false,
+      message: message || "腾讯云极速版音频解码失败",
+      kind: "asr-media",
+      detail
+    };
+  }
+
+  if (httpStatus >= 500 || (code !== null && code >= 5000)) {
+    return {
+      fallbackToStandard: false,
+      message: message || "腾讯云语音识别服务暂时不可用",
+      kind: "asr-server",
+      detail
+    };
+  }
+
+  const kind = classifyAsrFailure({
+    source: "platform",
+    status: httpStatus,
+    body: combined,
+    provider: {
+      type: provider?.type,
+      baseUrl: TENCENT_ASR_FLASH_BASE_URL
+    }
+  });
+  return {
+    fallbackToStandard: false,
+    message: message || (codeText ? `腾讯云极速版请求失败（错误码 ${codeText}）` : `HTTP ${httpStatus}`),
+    kind,
+    detail
+  };
+}
+
+function readFlashCode(record: Record<string, unknown>): number | null {
+  if (typeof record.code === "number" && Number.isFinite(record.code)) {
+    return record.code;
+  }
+  if (typeof record.code === "string" && record.code.trim() !== "") {
+    const parsed = Number(record.code);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+type TencentFlashAttemptResult =
+  | { ok: true; result: TranscriptionResult }
+  | { ok: false; fallbackToStandard: true; detail: string };
+
+async function transcribeTencentFlashAsr({
+  rawBytes,
+  durationSec,
+  appId,
+  secretId,
+  secretKey,
+  engineModelType,
+  timestamp,
+  provider,
+  signal,
+  onProgress,
+  fetchImpl
+}: {
+  rawBytes: Uint8Array<ArrayBuffer>;
+  durationSec?: number;
+  appId: string;
+  secretId: string;
+  secretKey: string;
+  engineModelType: TencentFreeEngine;
+  timestamp: number;
+  provider: AsrTranscribeArgs["provider"];
+  signal?: AbortSignal | null;
+  onProgress?: () => void;
+  fetchImpl: typeof fetch;
+}): Promise<TencentFlashAttemptResult> {
+  assertNotAborted(signal);
+  const signed = await signTencentFlashRequest({
+    appId,
+    secretId,
+    secretKey,
+    engineType: engineModelType,
+    voiceFormat: "wav",
+    timestamp,
+    firstChannelOnly: 1,
+    wordInfo: resolveTencentFlashWordInfo(engineModelType)
+  });
+
+  onProgress?.();
+
+  let response: Response;
+  try {
+    response = await fetchImpl(signed.requestUrl, {
+      method: "POST",
+      headers: {
+        Authorization: signed.headers.Authorization,
+        "Content-Type": signed.headers["Content-Type"]
+      },
+      body: rawBytes,
+      ...(signal !== undefined ? { signal } : {})
+    });
+  } catch (error) {
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
+    const detail = getErrorMessage(error, "网络请求失败");
+    throw makeAsrTranscriptionError(`腾讯云极速版 ASR 网络请求失败：${detail}`, {
+      detail,
+      kind: "asr-network"
     });
   }
 
-  const engineModelType = resolveTencentFreeEngine(provider?.model, videoMeta);
-  const { endpointUrl, host } = parseEndpoint(provider?.baseUrl);
+  let rawText = "";
+  try {
+    rawText = await response.text();
+  } catch {
+  }
 
-  const rawBytes = new Uint8Array(await wavBlob.arrayBuffer());
+  let parsed: unknown = null;
+  if (rawText.trim()) {
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!response.ok) {
+    logWarn("[BILISCRIPT] tencent flash asr http error", {
+      status: response.status,
+      body: rawText.slice(0, 200)
+    });
+    if (isPlainRecord(parsed)) {
+      const code = readFlashCode(parsed);
+      const message = typeof parsed.message === "string" ? parsed.message.trim() : "";
+      const decision = classifyTencentFlashError(code, message, response.status, provider);
+      if (decision.fallbackToStandard) {
+        return { ok: false, fallbackToStandard: true, detail: decision.detail };
+      }
+      throw makeAsrTranscriptionError(decision.message, {
+        status: response.status,
+        detail: decision.detail,
+        kind: decision.kind
+      });
+    }
+    const decision = classifyTencentFlashError(null, rawText.slice(0, 200), response.status, provider);
+    if (decision.fallbackToStandard) {
+      return { ok: false, fallbackToStandard: true, detail: decision.detail };
+    }
+    throw makeAsrTranscriptionError(decision.message, {
+      status: response.status,
+      detail: decision.detail || `HTTP ${response.status}`,
+      kind: decision.kind
+    });
+  }
+
+  if (!isPlainRecord(parsed)) {
+    throw makeAsrTranscriptionError("腾讯云极速版语音识别响应格式无效", {
+      status: response.status,
+      detail: rawText.slice(0, 200) || "invalid flash response json",
+      kind: "asr-server"
+    });
+  }
+
+  const code = readFlashCode(parsed);
+  if (code === null) {
+    throw makeAsrTranscriptionError("腾讯云极速版语音识别响应缺少状态码", {
+      status: response.status,
+      detail: rawText.slice(0, 200) || "missing flash response code",
+      kind: "asr-server"
+    });
+  }
+
+  if (code !== 0) {
+    const message = typeof parsed.message === "string" ? parsed.message.trim() : "";
+    logWarn("[BILISCRIPT] tencent flash asr api error", { code, message });
+    const decision = classifyTencentFlashError(code, message, response.status, provider);
+    if (decision.fallbackToStandard) {
+      return { ok: false, fallbackToStandard: true, detail: decision.detail };
+    }
+    throw makeAsrTranscriptionError(decision.message, {
+      status: response.status,
+      detail: decision.detail,
+      kind: decision.kind
+    });
+  }
+
+  onProgress?.();
+  return {
+    ok: true,
+    result: parseTencentFlashResult(parsed, durationSec)
+  };
+}
+
+async function transcribeTencentStandardAsr({
+  rawBytes,
+  durationSec,
+  endpointUrl,
+  host,
+  secretId,
+  secretKey,
+  engineModelType,
+  provider,
+  signal,
+  onProgress,
+  fetchImpl,
+  nowSeconds,
+  sleep,
+  pollDelaysMs,
+  maxPollAttempts
+}: {
+  rawBytes: Uint8Array;
+  durationSec?: number;
+  endpointUrl: string;
+  host: string;
+  secretId: string;
+  secretKey: string;
+  engineModelType: TencentFreeEngine;
+  provider: AsrTranscribeArgs["provider"];
+  signal?: AbortSignal | null;
+  onProgress?: () => void;
+  fetchImpl: typeof fetch;
+  nowSeconds: () => number;
+  sleep: (ms: number, signal?: AbortSignal | null) => Promise<void>;
+  pollDelaysMs: readonly number[];
+  maxPollAttempts: number;
+}): Promise<TranscriptionResult> {
+  assertNotAborted(signal);
   const dataLen = rawBytes.byteLength;
   const estimatedBase64Len = Math.ceil(dataLen / 3) * 4;
   if (estimatedBase64Len > TENCENT_ASR_MAX_BASE64_BYTES) {
@@ -626,18 +1082,6 @@ export async function transcribeTencentAsr(
       kind: "asr-media"
     });
   }
-
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const nowSeconds = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
-  const sleep = options.sleep ?? defaultSleep;
-  const pollDelaysMs =
-    options.pollDelaysMs && options.pollDelaysMs.length > 0
-      ? options.pollDelaysMs
-      : TENCENT_ASR_DEFAULT_POLL_DELAYS_MS;
-  const maxPollAttempts =
-    options.maxPollAttempts && options.maxPollAttempts > 0
-      ? options.maxPollAttempts
-      : TENCENT_ASR_DEFAULT_MAX_POLL_ATTEMPTS;
 
   const createResponse = await callTencentAction({
     action: "CreateRecTask",
@@ -718,5 +1162,94 @@ export async function transcribeTencentAsr(
   throw makeAsrTranscriptionError("腾讯云语音识别任务轮询超时", {
     detail: `TaskId=${taskId}`,
     kind: "asr-network"
+  });
+}
+
+export async function transcribeTencentAsr(
+  { wavBlob, durationSec, provider, videoMeta, signal, onProgress }: AsrTranscribeArgs,
+  options: TencentAsrRuntimeOptions = {}
+): Promise<TranscriptionResult> {
+  assertNotAborted(signal);
+
+  const { secretId, secretKey, appId } = decodeTencentCredentials(provider?.apiKey);
+  if (!secretId || !secretKey) {
+    throw makeAsrTranscriptionError("腾讯云 ASR 缺少 SecretId 或 SecretKey，请在设置中完整填写 API 密钥", {
+      detail: "missing secretId or secretKey",
+      kind: "asr-auth"
+    });
+  }
+
+  const normalizedAppId = (appId ?? "").trim();
+  if (normalizedAppId && !isValidTencentAppId(normalizedAppId)) {
+    throw makeAsrTranscriptionError(TENCENT_FLASH_APPID_FORMAT_ERROR_MESSAGE, {
+      detail: "invalid appId format",
+      kind: "asr-auth"
+    });
+  }
+
+  const engineModelType = resolveTencentFreeEngine(provider?.model, videoMeta);
+  const { endpointUrl, host } = parseEndpoint(provider?.baseUrl);
+
+  const rawBytes = new Uint8Array(await wavBlob.arrayBuffer());
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const nowSeconds = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
+  const sleep = options.sleep ?? defaultSleep;
+  const pollDelaysMs =
+    options.pollDelaysMs && options.pollDelaysMs.length > 0
+      ? options.pollDelaysMs
+      : TENCENT_ASR_DEFAULT_POLL_DELAYS_MS;
+  const maxPollAttempts =
+    options.maxPollAttempts && options.maxPollAttempts > 0
+      ? options.maxPollAttempts
+      : TENCENT_ASR_DEFAULT_MAX_POLL_ATTEMPTS;
+  const flashQuotaStore = options.flashQuotaStore ?? defaultTencentFlashQuotaStore;
+
+  if (normalizedAppId && isTencentFlashSupportedEngine(engineModelType)) {
+    const flashTimestamp = nowSeconds();
+    const nowMs = flashTimestamp * 1000;
+    const exhaustedMonth = await flashQuotaStore.getExhaustedMonth();
+    if (!isTencentFlashMonthExhausted(exhaustedMonth, nowMs)) {
+      const flashAttempt = await transcribeTencentFlashAsr({
+        rawBytes,
+        ...(durationSec !== undefined ? { durationSec } : {}),
+        appId: normalizedAppId,
+        secretId,
+        secretKey,
+        engineModelType,
+        timestamp: flashTimestamp,
+        provider,
+        ...(signal !== undefined ? { signal } : {}),
+        ...(onProgress !== undefined ? { onProgress } : {}),
+        fetchImpl
+      });
+      if (flashAttempt.ok) {
+        return flashAttempt.result;
+      }
+      const currentMonth = formatLocalYearMonth(nowMs);
+      logWarn("[BILISCRIPT] tencent flash asr fallback to standard", {
+        engineModelType,
+        month: currentMonth,
+        detail: flashAttempt.detail
+      });
+      await flashQuotaStore.markExhaustedMonth(currentMonth);
+    }
+  }
+
+  return transcribeTencentStandardAsr({
+    rawBytes,
+    ...(durationSec !== undefined ? { durationSec } : {}),
+    endpointUrl,
+    host,
+    secretId,
+    secretKey,
+    engineModelType,
+    provider,
+    ...(signal !== undefined ? { signal } : {}),
+    ...(onProgress !== undefined ? { onProgress } : {}),
+    fetchImpl,
+    nowSeconds,
+    sleep,
+    pollDelaysMs,
+    maxPollAttempts
   });
 }

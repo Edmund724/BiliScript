@@ -21,6 +21,7 @@ import {
   getProviderStore as getProviderStoreSnapshot,
   getSearchProviderOrder,
   getSearchHealth,
+  getTencentFlashExhaustedMonthSnapshot,
   invalidatingWrite,
   writeSnapshotKeys,
   PROVIDER_FAMILY_STORAGE_KEYS
@@ -50,6 +51,8 @@ import {
   aiProviderStore
 } from "../core/ai-provider-store.js";
 import { asrProviderStore } from "../asr/asr-provider-store.js";
+import { TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE } from "../asr/tencent-flash-quota.js";
+import { createTencentFlashQuotaHandler } from "../asr/tencent-flash-quota-handler.js";
 import { liveProviderStore } from "../live/live-provider-store.js";
 import {
   liveSessionTracker,
@@ -519,18 +522,25 @@ async function withAsrAiCredentialState(
   return enrichAsrProvidersWithAiCredential(providers, aiStore);
 }
 
+const ASR_MUTATION_INVALIDATION_KEYS = [
+  ...PROVIDER_FAMILY_STORAGE_KEYS.asr,
+  TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE
+];
+
 const asrProviderHandlers = createProviderMessageHandlers<AsrProviderListEntry>({
   loadProviders: async () => withAsrAiCredentialState(await asrProviderStore.loadProviders()),
   saveProviders: async (items) =>
     withAsrAiCredentialState(
-      await invalidatingWrite(asrProviderStore.saveProviders, PROVIDER_FAMILY_STORAGE_KEYS.asr)(items)
+      await invalidatingWrite(asrProviderStore.saveProviders, ASR_MUTATION_INVALIDATION_KEYS)(items)
     ),
   deleteProvider: async (providerId) =>
     withAsrAiCredentialState(
-      await invalidatingWrite(asrProviderStore.deleteProvider, PROVIDER_FAMILY_STORAGE_KEYS.asr)(providerId)
+      await invalidatingWrite(asrProviderStore.deleteProvider, ASR_MUTATION_INVALIDATION_KEYS)(providerId)
     ),
   loadKeys: asrProviderStore.loadKeys
 });
+
+const handleTencentAsrFlashQuota = createTencentFlashQuotaHandler();
 
 const searchProviderHandlers = createProviderMessageHandlers<SearchProviderListEntry>({
   loadProviders: searchProviderStore.loadProviders,
@@ -555,7 +565,8 @@ const handleGetAsrRuntimeConfig = createAsrRuntimeConfigHandler({
     const { keys } = await getProviderStoreSnapshot("asr");
     return String(keys[providerId] || "").trim();
   },
-  getAiStore: () => getProviderStoreSnapshot("ai")
+  getAiStore: () => getProviderStoreSnapshot("ai"),
+  getTencentFlashExhaustedMonth: getTencentFlashExhaustedMonthSnapshot
 });
 
 const resolveVideoCacheMaxBytes = async (): Promise<number> => {
@@ -719,6 +730,7 @@ const messageHandlerTable = {
   "asr-providers-save": asrProviderHandlers.save,
   "asr-providers-delete": asrProviderHandlers.remove,
   "get-asr-runtime-config": handleGetAsrRuntimeConfig,
+  "tencent-asr-flash-quota": handleTencentAsrFlashQuota,
   "offline-asr-model": handleOfflineAsrModel,
   "search-providers-list": searchProviderHandlers.list,
   "search-providers-save": searchProviderHandlers.save,
