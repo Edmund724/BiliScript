@@ -87,7 +87,7 @@ describe("EvidenceProvenance 跨站点归一化契约", () => {
     ).toBe("none");
   });
 
-  it("hasReliableSubtitleTimestamps 与 resolveTimestampsReliable 识别退化/缺失/关闭时间戳", () => {
+  it("hasReliableSubtitleTimestamps 与 resolveTimestampsReliable 识别退化/缺失/显式不可靠时间戳", () => {
     expect(hasReliableSubtitleTimestamps([])).toBe(false);
     expect(hasReliableSubtitleTimestamps([{ from: 0, to: 0 }])).toBe(false);
     expect(
@@ -123,9 +123,18 @@ describe("EvidenceProvenance 跨站点归一化契约", () => {
     ).toBe(false);
     expect(
       resolveTimestampsReliable({
-        subtitleSource: "native_cc",
+        subtitleSource: "offscreen_asr",
         items: [{ from: 0, to: 5 }],
-        includeTimestampInBody: false
+        explicitReliable: false
+      })
+    ).toBe(false);
+    expect(
+      resolveTimestampsReliable({
+        subtitleSource: "native_cc",
+        items: [
+          { from: 0, to: 0 },
+          { from: 0, to: 0 }
+        ]
       })
     ).toBe(false);
     expect(
@@ -137,6 +146,34 @@ describe("EvidenceProvenance 跨站点归一化契约", () => {
         ]
       })
     ).toBe(true);
+    expect(
+      resolveStaticEvidenceProvenance({
+        site: "bilibili",
+        selectedSubtitleId: "s1",
+        subtitleBody: [{ from: 0, to: 5 }],
+        ...({ includeTimestampInBody: false } as Record<string, unknown>)
+      }).timestampsReliable
+    ).toBe(true);
+    expect(
+      resolveStaticEvidenceProvenance({
+        site: "bilibili",
+        selectedSubtitleId: "asr",
+        subtitleLang: "自配平台转写（中文）",
+        timestampsReliable: false,
+        subtitleBody: [{ from: 0, to: 5 }]
+      }).timestampsReliable
+    ).toBe(false);
+    expect(
+      resolveStaticEvidenceProvenance({
+        site: "bilibili",
+        selectedSubtitleId: "asr",
+        subtitleLang: "自配平台转写（中文）",
+        subtitleBody: [
+          { from: 0, to: 0 },
+          { from: 0, to: 0 }
+        ]
+      }).timestampsReliable
+    ).toBe(false);
   });
 
   it("normalizeEvidenceCommentsStatus 覆盖全部五态（present / empty / fetch_failed / disabled / unsupported）", () => {

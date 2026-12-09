@@ -56,9 +56,8 @@ export interface SubtitleTimeSummaryLike {
 
 export interface ResolveTimestampsReliableInput {
   subtitleSource: EvidenceSubtitleSource;
-  items?: readonly Pick<SubtitleBodyItem, "from" | "to">[] | null | undefined;
+  items?: readonly { from?: unknown; to?: unknown }[] | null | undefined;
   summary?: SubtitleTimeSummaryLike | null | undefined;
-  includeTimestampInBody?: boolean | undefined;
   explicitReliable?: boolean | undefined;
   fallbackWhenItemsOmitted?: boolean | undefined;
 }
@@ -79,9 +78,8 @@ export interface CreateEvidenceProvenanceInput {
   trackUrl?: unknown;
   language?: unknown;
   hasSubtitles?: boolean | undefined;
-  items?: readonly Pick<SubtitleBodyItem, "from" | "to">[] | null | undefined;
+  items?: readonly { from?: unknown; to?: unknown }[] | null | undefined;
   summary?: SubtitleTimeSummaryLike | null | undefined;
-  includeTimestampInBody?: boolean | undefined;
   timestampsReliable?: boolean | undefined;
   fallbackWhenItemsOmitted?: boolean | undefined;
   tags?: unknown;
@@ -107,7 +105,6 @@ export interface StaticProvenanceContextLike {
   selectedSubtitleUrl?: unknown;
   subtitleLang?: unknown;
   selectedSubtitleLang?: unknown;
-  includeTimestampInBody?: boolean | undefined;
   staticDirectoryMarkdown?: unknown;
   compressedSummaryMarkdown?: unknown;
   hybridRetrievalMarkdown?: unknown;
@@ -153,7 +150,7 @@ export function findSelectedSubtitleTrack<T extends { id?: string; subtitleUrl?:
 }
 
 export function hasReliableSubtitleTimestamps(
-  items: readonly Pick<SubtitleBodyItem, "from" | "to">[] | null | undefined
+  items: readonly { from?: unknown; to?: unknown }[] | null | undefined
 ): boolean {
   if (!Array.isArray(items) || items.length === 0) {
     return false;
@@ -167,8 +164,20 @@ export function hasReliableSubtitleTimestamps(
     if (!item || typeof item !== "object") {
       return false;
     }
-    const from = typeof item.from === "number" ? item.from : Number(item.from);
-    const to = item.to === undefined ? from : typeof item.to === "number" ? item.to : Number(item.to);
+    const from =
+      typeof item.from === "number"
+        ? item.from
+        : item.from === null || item.from === undefined || item.from === ""
+          ? Number.NaN
+          : Number(item.from);
+    const to =
+      item.to === undefined
+        ? from
+        : typeof item.to === "number"
+          ? item.to
+          : item.to === null || item.to === ""
+            ? Number.NaN
+            : Number(item.to);
     if (!Number.isFinite(from) || from < 0 || !Number.isFinite(to) || to < from) {
       return false;
     }
@@ -288,9 +297,6 @@ export function resolveTimestampsReliable(input: ResolveTimestampsReliableInput)
   if (input.subtitleSource === "none") {
     return false;
   }
-  if (input.includeTimestampInBody === false) {
-    return false;
-  }
   if (input.explicitReliable === false) {
     return false;
   }
@@ -340,7 +346,6 @@ export function createEvidenceProvenance(input: CreateEvidenceProvenanceInput): 
     subtitleSource,
     items: input.items,
     summary: input.summary,
-    includeTimestampInBody: input.includeTimestampInBody,
     explicitReliable: input.timestampsReliable,
     fallbackWhenItemsOmitted: input.fallbackWhenItemsOmitted
   });
@@ -402,7 +407,6 @@ export function resolveStaticEvidenceProvenance(
   const timestampsReliable = resolveTimestampsReliable({
     subtitleSource,
     items,
-    includeTimestampInBody: input.includeTimestampInBody,
     explicitReliable: input.timestampsReliable,
     fallbackWhenItemsOmitted: hasSummaryOrHybrid || input.subtitleFetchState === "ready"
   });

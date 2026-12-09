@@ -201,7 +201,6 @@ export interface AiContext {
   selectedSubtitleUrl?: string;
   chapters?: ChapterItem[] | undefined;
   videoDuration?: number;
-  includeTimestampInBody?: boolean;
   subtitleBody?: SubtitleBodyItem[];
   subtitleOptions?: SubtitleOption[];
   hotComments?: HotComment[];

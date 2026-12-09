@@ -279,7 +279,12 @@ describe("设置抽屉模板：笔记导出区块已删除", () => {
     }
     expect(host.textContent).toContain("下载格式");
     expect(host.textContent).toContain("导出文件名包含日期");
-    expect(host.textContent).toContain("在字幕正文中保留时间戳");
+    expect(host.textContent).toContain("导出文本与笔记正文保留时间戳");
+    const tsInput = host.querySelector<HTMLInputElement>("#includeTimestampInBody");
+    const tsRow = tsInput?.closest(".biliscript-toggle-row");
+    expect(tsInput?.getAttribute("aria-label")).toBe("导出文本与笔记正文保留时间戳");
+    expect(tsRow?.getAttribute("title")).toContain("不影响 AI");
+    expect(tsRow?.querySelector(".biliscript-set-hint, .biliscript-set-row-sub")).toBeNull();
   });
 });
 

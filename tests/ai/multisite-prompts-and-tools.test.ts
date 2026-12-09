@@ -330,7 +330,7 @@ describe("默认 AI 系统提示词与对话上下文站点参数化", () => {
         tagsStatus: "fetch_failed",
         selectedSubtitleId: "asr",
         subtitleLang: "自配平台转写（中文）",
-        includeTimestampInBody: false,
+        timestampsReliable: false,
         subtitleBody: [{ from: 0, to: 4, content: "语音转写" }]
       },
       systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
@@ -339,6 +339,45 @@ describe("默认 AI 系统提示词与对话上下文站点参数化", () => {
     expect(asrNoTs[0].content).toContain(
       "证据来源：subtitleSource=offscreen_asr | timestampsReliable=false | tagsStatus=fetch_failed"
     );
+    expect(asrNoTs[0].content).toContain("## 字幕\n\n语音转写");
+    expect(asrNoTs[0].content).not.toContain("`0:00` 语音转写");
+
+    const degenerateTs = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "退化时间轴字幕",
+        selectedSubtitleId: "asr",
+        subtitleLang: "语音转写（中文）",
+        subtitleBody: [
+          { from: 0, to: 0, content: "第一句" },
+          { from: 0, to: 0, content: "第二句" }
+        ]
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "总结"
+    });
+    expect(degenerateTs[0].content).toContain(
+      "证据来源：subtitleSource=offscreen_asr | timestampsReliable=false | tagsStatus=empty"
+    );
+    expect(degenerateTs[0].content).toContain("## 字幕\n\n第一句\n第二句");
+
+    const exportTsOffIgnoredByAi = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "关闭导出时间戳开关",
+        selectedSubtitleId: "s1",
+        chapters: [{ title: "开场", from: 0, to: 60 }],
+        subtitleBody: [{ from: 0, to: 4, content: "带时间轴原话" }],
+        ...({ includeTimestampInBody: false } as Record<string, unknown>)
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "总结"
+    });
+    expect(exportTsOffIgnoredByAi[0].content).toContain(
+      "证据来源：subtitleSource=native_cc | timestampsReliable=true | tagsStatus=empty"
+    );
+    expect(exportTsOffIgnoredByAi[0].content).toContain("- `0:00` 开场");
+    expect(exportTsOffIgnoredByAi[0].content).toContain("`0:00` 带时间轴原话");
 
     const ytCc = buildMessages({
       context: {

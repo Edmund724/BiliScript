@@ -13,16 +13,24 @@ const CHAPTERS = [
 ];
 
 describe("buildSubtitlePrompt", () => {
-  it("无章节：逐行渲染字幕体，默认带时间戳（includeTimestampInBody 缺省 true）", () => {
+  it("无章节：逐行渲染有效时间轴字幕体并保留时间戳", () => {
     expect(buildSubtitlePrompt({ body: BODY })).toBe(
       "## 字幕\n\n`0:00` 第一句\n`0:05` 第二句\n`1:40` 落进第二章节的内容"
     );
   });
 
-  it("includeTimestampInBody=false：只渲染正文，不带时间戳", () => {
-    expect(buildSubtitlePrompt({ body: BODY, includeTimestampInBody: false })).toBe(
+  it("timestampsReliable=false 或底层时间轴退化：仅渲染正文，不伪造时间戳", () => {
+    expect(buildSubtitlePrompt({ body: BODY, timestampsReliable: false })).toBe(
       "## 字幕\n\n第一句\n第二句\n落进第二章节的内容"
     );
+    expect(
+      buildSubtitlePrompt({
+        body: [
+          { from: 0, to: 0, content: "第一句" },
+          { from: 0, to: 0, content: "第二句" }
+        ]
+      })
+    ).toBe("## 字幕\n\n第一句\n第二句");
   });
 
   it("有章节：含「## 章节」分节与章节分桶（### 章节标题 + 时间戳）", () => {

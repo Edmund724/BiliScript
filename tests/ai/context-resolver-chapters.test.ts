@@ -53,6 +53,7 @@ vi.mock("../../extension/subtitle/cache.js", async (importOriginal) => {
   };
 });
 
+import { buildMessages } from "../../extension/ai/context.js";
 import { resolveAiConversationContext } from "../../extension/ai/context-resolver.js";
 import { fetchSubtitleBundle, type Chapter } from "../../extension/bilibili/video-api.js";
 import { bgFetchJson } from "../../extension/bilibili/gateway-core.js";
@@ -83,8 +84,13 @@ describe("resolveAiConversationContext chapters 透传与取体健壮性", () =>
     expect(fetchSubtitleBundle).toHaveBeenCalledTimes(1);
     expect(result.subtitleBody).toEqual([{ from: 0, to: 200, content: "第一句" }]);
     expect(result.videoDuration).toBe(600);
-    expect(result.includeTimestampInBody).toBe(false);
+    expect("includeTimestampInBody" in result).toBe(false);
     expect(saveSubtitleToCache).toHaveBeenCalledWith("subtitle-cache-key", [{ from: 0, to: 200, content: "第一句" }]);
+
+    const messages = buildMessages({ context: result, userPrompt: "请总结" });
+    expect(messages[0]?.content).toContain("timestampsReliable=true");
+    expect(messages[0]?.content).toContain("- `0:00` 开场");
+    expect(messages[0]?.content).toContain("`0:00` 第一句");
   });
 
   it("首选轨时长不匹配时回退次选候选轨", async () => {

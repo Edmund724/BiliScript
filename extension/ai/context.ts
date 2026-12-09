@@ -467,7 +467,7 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
             ...(ctx.subtitleBody !== undefined ? { body: ctx.subtitleBody } : {}),
             ...(ctx.chapters !== undefined ? { chapters: ctx.chapters } : {}),
             ...(ctx.videoDuration !== undefined ? { videoDuration: ctx.videoDuration } : {}),
-            ...(ctx.includeTimestampInBody !== undefined ? { includeTimestampInBody: ctx.includeTimestampInBody } : {})
+            timestampsReliable: staticProvenance.timestampsReliable
           })
         : "";
     if (staticDirectory) {

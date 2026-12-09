@@ -64,7 +64,6 @@ const EXPECTED_PAYLOAD_FIELDS: (keyof ReaderContextPayload)[] = [
   "pageTitle",
   "subtitleBody",
   "videoDuration",
-  "includeTimestampInBody",
   "subtitleFetchState",
   "noSubtitleReason",
   "subtitleLang",
@@ -133,7 +132,6 @@ const EXPECTED_FULL_PAYLOAD: ReaderContextPayload = {
   pageTitle: "第三话",
   subtitleBody: FULL_CLIP.subtitleBody!,
   videoDuration: 754.5,
-  includeTimestampInBody: true,
   subtitleFetchState: "ready",
   noSubtitleReason: null,
   subtitleLang: "zh-CN",
@@ -257,7 +255,6 @@ describe("context-payload 形状快照与签名三分类对账", () => {
       selectedSubtitleId: "s10",
       subtitleOptions: [...full.subtitleOptions, { id: "s7" }],
       chapters: [...full.chapters, { title: "高潮", from: 60, to: 120 }],
-      includeTimestampInBody: false,
       summaryIncludeComments: true,
       summaryIncludeDanmaku: true,
       subtitleLang: "en-US"
@@ -319,7 +316,6 @@ describe("createReaderContextPayload 组装映射", () => {
       pageTitle: "",
       subtitleBody: [],
       videoDuration: 0,
-      includeTimestampInBody: true,
       subtitleFetchState: "idle",
       noSubtitleReason: null,
       subtitleLang: "",
@@ -378,17 +374,19 @@ describe("createReaderContextPayload 组装映射", () => {
     expect(build({ subtitleFetchState: "loading" }).subtitleFetchState).toBe("loading");
   });
 
-  it("includeTimestampInBody 口径：仅显式 false 关闭，缺失按默认 true", () => {
-    const build = (settings: Record<string, unknown> | undefined) =>
-      createReaderContextPayload({
-        clip: {},
-        ...(settings !== undefined ? { settings: settings as Partial<Settings> } : {}),
-        url: "u"
-      });
-    expect(build(undefined).includeTimestampInBody).toBe(true);
-    expect(build({}).includeTimestampInBody).toBe(true);
-    expect(build({ includeTimestampInBody: false }).includeTimestampInBody).toBe(false);
-    expect(build({ includeTimestampInBody: true }).includeTimestampInBody).toBe(true);
-    expect(build({ includeTimestampInBody: 0 }).includeTimestampInBody).toBe(true);
+  it("includeTimestampInBody 为纯导出偏好：切换开关不影响 AI 上下文 payload 与状态签名", () => {
+    const withExportTs = createReaderContextPayload({
+      clip: FULL_CLIP,
+      settings: { includeTimestampInBody: true },
+      url: FULL_URL
+    });
+    const withoutExportTs = createReaderContextPayload({
+      clip: FULL_CLIP,
+      settings: { includeTimestampInBody: false },
+      url: FULL_URL
+    });
+    expect(withoutExportTs).toEqual(withExportTs);
+    expect("includeTimestampInBody" in withoutExportTs).toBe(false);
+    expect(computeContextStateSignature(withoutExportTs)).toBe(computeContextStateSignature(withExportTs));
   });
 });

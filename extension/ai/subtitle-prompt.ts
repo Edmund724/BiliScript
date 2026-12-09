@@ -1,4 +1,5 @@
 import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
+import { hasReliableSubtitleTimestamps } from "../shared/provenance.js";
 import {
   buildSubtitleSectionLines,
   shouldShowHoursInNote,
@@ -24,16 +25,16 @@ interface AiConversationMeta extends NoteRenderMeta {
   videoDuration?: number | unknown;
 }
 
-interface AiConversationSettings {
-  includeTimestampInBody?: boolean;
+interface AiConversationOptions {
+  includeTimestamps?: boolean;
 }
 
 export function buildAiConversationMarkdown(
   meta: AiConversationMeta,
   body: readonly SubtitleBodyItemLike[],
-  settings: AiConversationSettings
+  options: AiConversationOptions = {}
 ): string {
-  const includeTimestampInBody = settings?.includeTimestampInBody !== false;
+  const includeTimestamps = options.includeTimestamps !== false;
   const withHours = shouldShowHoursInNote(meta, body);
   const lines: string[] = [];
   const chapters = Array.isArray(meta?.chapters) ? meta.chapters : [];
@@ -42,12 +43,12 @@ export function buildAiConversationMarkdown(
     chapters.forEach((item: unknown) => {
       const from = Number((item as { from?: unknown }).from) || 0;
       const title = String((item as { title?: unknown }).title || "");
-      const stamp = includeTimestampInBody ? `\`${formatClock(from, { hours: withHours ? "always" : "never" })}\` ` : "";
+      const stamp = includeTimestamps ? `\`${formatClock(from, { hours: withHours ? "always" : "never" })}\` ` : "";
       lines.push(`- ${stamp}${title}`);
     });
     lines.push("");
   }
-  const subtitleLines = buildSubtitleSectionLines(body, chapters, { includeTimestampInBody }, withHours);
+  const subtitleLines = buildSubtitleSectionLines(body, chapters, { includeTimestampInBody: includeTimestamps }, withHours);
   if (subtitleLines.length > 0) {
     lines.push("## 字幕", "", ...subtitleLines);
   }
@@ -58,25 +59,27 @@ interface BuildSubtitlePromptInput {
   body?: readonly SubtitleBodyItemLike[];
   chapters?: unknown[];
   videoDuration?: number | unknown;
-  includeTimestampInBody?: boolean | unknown;
+  timestampsReliable?: boolean;
 }
 
 export function buildSubtitlePrompt({
   body,
   chapters,
   videoDuration,
-  includeTimestampInBody
+  timestampsReliable
 }: BuildSubtitlePromptInput = {}): string {
   const items = Array.isArray(body) ? body : [];
   if (items.length === 0) {
     return "";
   }
+  const includeTimestamps =
+    timestampsReliable !== false && hasReliableSubtitleTimestamps(items);
   return buildAiConversationMarkdown(
     {
       ...(chapters !== undefined ? { chapters } : {}),
       ...(videoDuration !== undefined ? { videoDuration } : {})
     },
     items,
-    { includeTimestampInBody: includeTimestampInBody !== false }
+    { includeTimestamps }
   );
 }

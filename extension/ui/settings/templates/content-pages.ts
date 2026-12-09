@@ -209,10 +209,10 @@ export function buildContentPagesHtml(): string {
             </label>
           </div>
 
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">在字幕正文中保留时间戳</span>
+          <div class="biliscript-set-check biliscript-toggle-row" title="仅影响导出或复制的字幕文本与笔记正文，不影响 AI 对话和总结">
+            <span class="biliscript-toggle-text">导出文本与笔记正文保留时间戳</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.includeTimestampInBody}" type="checkbox" class="biliscript-toggle-input" aria-label="在字幕正文中保留时间戳" />
+              <input id="${ids.includeTimestampInBody}" type="checkbox" class="biliscript-toggle-input" aria-label="导出文本与笔记正文保留时间戳" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>

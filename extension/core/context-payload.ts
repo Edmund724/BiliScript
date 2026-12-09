@@ -35,7 +35,6 @@ export type ReaderContextPayload = {
   pageTitle: string;
   subtitleBody: SubtitleBodyItem[];
   videoDuration: number;
-  includeTimestampInBody: boolean;
   subtitleFetchState: SubtitleFetchState;
   noSubtitleReason: NoSubtitleReason;
   subtitleLang: string;
@@ -71,7 +70,6 @@ export const READER_CONTEXT_PAYLOAD_FIELDS: readonly (keyof ReaderContextPayload
   "pageTitle",
   "subtitleBody",
   "videoDuration",
-  "includeTimestampInBody",
   "subtitleFetchState",
   "noSubtitleReason",
   "subtitleLang",
@@ -122,7 +120,6 @@ export function createReaderContextPayload({
     pageTitle: c.pageTitle || "",
     subtitleBody: body,
     videoDuration: Number(c.videoDuration || 0) || 0,
-    includeTimestampInBody: settings?.includeTimestampInBody !== false,
     subtitleFetchState: c.subtitleFetchState || "idle",
     noSubtitleReason: c.noSubtitleReason || null,
     subtitleLang: c.selectedSubtitleLang || "",
@@ -245,7 +242,6 @@ const SIGNATURE_FIELD_PROJECTIONS: readonly SignatureProjection[] = Object.freez
   ["selectedSubtitleId", (s: ReaderContextSignatureInput) => String(s.selectedSubtitleId || "").trim()],
   ["subtitleOptions", (s: ReaderContextSignatureInput) => (Array.isArray(s.subtitleOptions) ? s.subtitleOptions : []).length],
   ["chapters", (s: ReaderContextSignatureInput) => (Array.isArray(s.chapters) ? s.chapters : []).length],
-  ["includeTimestampInBody", (s: ReaderContextSignatureInput) => (s.includeTimestampInBody !== false ? "1" : "0")],
   ["summaryIncludeComments", (s: ReaderContextSignatureInput) => (s.summaryIncludeComments === true ? "1" : "0")],
   ["summaryIncludeDanmaku", (s: ReaderContextSignatureInput) => (s.summaryIncludeDanmaku === true ? "1" : "0")],
   ["subtitleLang", (s: ReaderContextSignatureInput) => String(s.subtitleLang || "").trim()]
