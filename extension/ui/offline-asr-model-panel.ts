@@ -169,9 +169,7 @@ export function mountOfflineAsrModelPanel(
 
   const noticeText = mk("span", "biliscript-set-row-sub offline-asr-ok");
   noticeText.setAttribute("role", "status");
-  const noticeRow = mk("div", "biliscript-set-row biliscript-set-row-stack");
-  noticeRow.hidden = true;
-  noticeRow.appendChild(noticeText);
+  noticeText.hidden = true;
 
   const errorText = mk("span", "biliscript-set-row-sub offline-asr-err");
   errorText.setAttribute("role", "alert");
@@ -185,9 +183,9 @@ export function mountOfflineAsrModelPanel(
   secondaryBtn.type = "button";
   secondaryBtn.hidden = true;
   const actionRow = mk("div", "biliscript-set-row offline-asr-act");
-  actionRow.append(primaryBtn, secondaryBtn);
+  actionRow.append(noticeText, primaryBtn, secondaryBtn);
 
-  card.append(statusRow, backendRow, forceWasmRow, sourceRow, progressRow, noticeRow, errorRow, actionRow);
+  card.append(statusRow, backendRow, forceWasmRow, sourceRow, progressRow, errorRow, actionRow);
 
   if (options.insertBefore && options.insertBefore.parentNode === options.container) {
     options.container.insertBefore(section, options.insertBefore);
@@ -319,7 +317,7 @@ export function mountOfflineAsrModelPanel(
     errorRow.hidden = !effectiveError;
     const effectiveNotice = effectiveError ? "" : localNotice;
     noticeText.textContent = effectiveNotice;
-    noticeRow.hidden = !effectiveNotice;
+    noticeText.hidden = !effectiveNotice;
     secondaryBtn.hidden = true;
     secondaryBtn.disabled = busy;
     primaryBtn.disabled = busy;

@@ -29,8 +29,14 @@
     transition: width 160ms ease-out;
   }
 
-  .offline-asr-ok {
+  .offline-asr-act .offline-asr-ok {
+    margin-right: auto;
+    min-width: 0;
     color: var(--biliscript-reader-success);
+  }
+
+  .offline-asr-act .offline-asr-ok[hidden] {
+    display: none;
   }
 
   .offline-asr-err {

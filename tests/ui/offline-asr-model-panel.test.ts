@@ -457,7 +457,8 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     expect(probeModel).toHaveBeenCalledWith(SENSEVOICE_SMALL_INT8_MODEL_ID);
     expect(onStatus).toHaveBeenCalledWith("离线模型就绪（WebGPU）");
     expect(noticeNode.textContent).toBe("离线模型就绪（WebGPU）");
-    expect(noticeNode.parentElement?.hidden).toBe(false);
+    expect(noticeNode.hidden).toBe(false);
+    expect(noticeNode.parentElement?.classList.contains("offline-asr-act")).toBe(true);
     expect(errorNode.textContent).toBe("");
 
     secondaryBtn.click();
@@ -465,7 +466,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       expect(errorNode.textContent).toBe("ONNX Runtime 初始化失败");
     });
     expect(noticeNode.textContent).toBe("");
-    expect(noticeNode.parentElement?.hidden).toBe(true);
+    expect(noticeNode.hidden).toBe(true);
     expect(onStatus).toHaveBeenCalledWith("ONNX Runtime 初始化失败", true);
 
     controller.dispose();
