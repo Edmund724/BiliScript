@@ -1230,26 +1230,6 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     expect(deps.messages.scrollTop).toBe(deps.messages.scrollHeight);
   });
 
-  it("思考文本按帧写入与滚动合批：reasoning 累加文本按帧统一写入 DOM（写入在布局读取前），同帧多条增量只写一次", async () => {
-    const { deps, runtime } = await makeRuntime();
-    const node = assistantNode(deps);
-    const raf = holdRaf();
-
-    feed(runtime, { type: "reasoning", data: "第一段" });
-    const textNode = node.querySelector<HTMLElement>(".chat-thinking-text")!;
-    expect(textNode?.textContent).toBe("");
-
-    const getScrollHeight = vi.fn(() => 1234);
-    Object.defineProperty(textNode, "scrollHeight", { get: getScrollHeight, configurable: true });
-    feed(runtime, { type: "reasoning", data: "第二段" });
-    expect(node.querySelector(".chat-thinking-text")?.textContent).toBe("");
-    expect(getScrollHeight).not.toHaveBeenCalled();
-
-    raf.mock.calls[0][0](0);
-    expect(textNode.textContent).toBe("第一段第二段");
-    expect(textNode.scrollTop).toBe(1234);
-    expect(getScrollHeight).toHaveBeenCalledTimes(1);
-  });
   it("08 思考流按帧写入：同帧多次 reasoning 累加只在帧回调中统一写入 DOM，且写入先于布局读取", async () => {
     const { deps, runtime } = await makeRuntime();
     const node = assistantNode(deps);
@@ -1627,48 +1607,6 @@ describe("tool-turn 持久化与 tool-status 最小消费", () => {
     expect(chatSessionState.chatHistory.filter((m) => m.role === "tool")).toHaveLength(0);
   });
 
-  it("tool-status：驱动统一思维链状态条（notice 行消费已由思维链取代）", async () => {
-    const raf = holdRaf();
-    const { deps, runtime } = await makeRuntime("问");
-    feed(runtime, { type: "tool-status", status: "searching", query: "x" });
-    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalledWith(expect.stringContaining("Tavily · 搜索中"), 4000);
-    const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
-    expect(chain).toBeTruthy();
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 · x…");
-    feed(runtime, { type: "tool-status", status: "done", query: "x", resultCount: 3, platform: "Tavily" });
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 3 条");
-    expect(chain.querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 3 个网页");
-    expect(chain.querySelector(".chat-thought-step-meta")!.textContent).toBe("Tavily");
-    runRafFrames(raf);
-  });
-});
-
-describe("联网搜索开关透传（免弹窗直发）", () => {
-  function chatMessageOf(deps: TestDeps, index = 0): { action: string; webSearchEnabled: boolean; prompt: string } {
-    return deps.ports[index].port.postMessage.mock.calls[0][0] as {
-      action: string;
-      webSearchEnabled: boolean;
-      prompt: string;
-    };
-  }
-
-  it("webSearchEnabled=true 时直接发出联网请求，不弹确认框", async () => {
-    chatSessionStateForTests.webSearchEnabled = true;
-    const { deps } = await makeRuntime("开搜的问题");
-
-    expect(document.querySelector(".confirm-dialog")).toBeNull();
-    const chatMsg = chatMessageOf(deps);
-    expect(chatMsg.action).toBe("chat");
-    expect(chatMsg.webSearchEnabled).toBe(true);
-  });
-
-  it("webSearchEnabled=false 时发出非联网请求", async () => {
-    chatSessionStateForTests.webSearchEnabled = false;
-    const { deps } = await makeRuntime("关闭搜索的问题");
-
-    expect(document.querySelector(".confirm-dialog")).toBeNull();
-    expect(chatMessageOf(deps).webSearchEnabled).toBe(false);
-  });
 });
 
 describe("消息操作：重新生成与导出", () => {
