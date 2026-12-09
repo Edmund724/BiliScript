@@ -251,8 +251,11 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
 
     const backendBadge = controller.element.querySelector<HTMLElement>(".offline-asr-backend")!;
     const forceToggle = controller.element.querySelector<HTMLInputElement>(".offline-asr-force-wasm")!;
+    const forceThumb = controller.element.querySelector<HTMLElement>(".offline-asr-force-wasm ~ .biliscript-toggle-track .biliscript-toggle-thumb")!;
     expect(backendBadge.textContent).toBe("待运行检测");
     expect(forceToggle.checked).toBe(false);
+    expect(forceToggle.dataset.toggleSwitchInitialized).toBe("1");
+    expect(forceThumb.style.transform).toBe("none");
 
     await controller.refresh();
     expect(backendBadge.textContent).toBe("WebGPU");
@@ -271,6 +274,9 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     await controller.refresh();
     expect(backendBadge.textContent).toBe("WASM (CPU)");
     expect(backendBadge.dataset.backend).toBe("wasm");
+    await vi.waitFor(() => {
+      expect(forceThumb.style.transform).toBe("translateX(16px)");
+    });
 
     controller.dispose();
   });

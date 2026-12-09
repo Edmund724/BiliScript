@@ -23,6 +23,7 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
 import { ensureOfflineAsrStyles } from "../shared/style-injector.js";
+import { initToggleSwitch, syncToggleSwitch } from "./toggle-switch.js";
 
 export interface OfflineAsrModelPanelOptions {
   readonly container: HTMLElement;
@@ -138,6 +139,7 @@ export function mountOfflineAsrModelPanel(
   forceWasmTrack.appendChild(mk("span", "biliscript-toggle-thumb"));
   const forceWasmSwitch = mk("label", "biliscript-toggle-switch");
   forceWasmSwitch.append(forceWasmInput, forceWasmTrack);
+  initToggleSwitch(forceWasmInput);
   const forceWasmRow = mk("div", "biliscript-set-check biliscript-toggle-row");
   forceWasmRow.append(mk("span", "biliscript-toggle-text", "强制使用 WASM（CPU）"), forceWasmSwitch);
 
@@ -305,6 +307,7 @@ export function mountOfflineAsrModelPanel(
     backendValue.textContent = formatBackend(snapshot.activeBackend);
     backendValue.dataset.backend = snapshot.activeBackend ?? "pending";
     forceWasmInput.checked = Boolean(snapshot.forceWasm);
+    syncToggleSwitch(forceWasmInput);
     forceWasmInput.disabled = busy;
     sourceSelect.value = selectedSource;
 
