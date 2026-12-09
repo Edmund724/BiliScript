@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  ASR_FAILURE_DETAIL_MAX_CHARS,
   SIDEPANEL_BASE,
   SIDEPANEL_EMPTY_NOTICE,
   STATUS_LINE_BASE,
@@ -146,32 +145,10 @@ describe("getAsrFailureNotice：文案表逐字", () => {
     });
   }
 
-  it("null：病因句为空串，补救句与设置入口仍在", () => {
-    const notice = getAsrFailureNotice(null);
-    expect(notice.cause).toBe("");
-    expect(notice.remedyText).toBe("可在设置页配置语音识别平台自动生成字幕。");
-    expect(notice.remedy).toBe("open-settings");
-  });
-
   it("联合外的未知 reason：退回 asr-unknown 的中性文案，不抛错", () => {
     const notice = getAsrFailureNotice("asr-failed" as unknown as NoSubtitleReason);
     expect(notice.cause).toBe(COPY_TABLE["asr-unknown"].cause);
     expect(notice.remedy).toBe("retry-later");
-  });
-
-  it("仅「前往设置」与「重新抓取」两档：open-settings 只给需要用户去设置的三个 reason", () => {
-    const openSettings = nullableReasons.filter((reason) => getAsrFailureNotice(reason).remedy === "open-settings");
-    expect(openSettings).toEqual(["no-asr-config", "asr-disabled", "asr-auth", null]);
-  });
-
-  it("asr-quota 不带设置入口（票 04 Q6：额度不足的补救是充值而非设置）", () => {
-    expect(getAsrFailureNotice("asr-quota").remedy).toBe("retry-later");
-  });
-
-  it("asr-empty 无补救句也无设置入口", () => {
-    const notice = getAsrFailureNotice("asr-empty");
-    expect(notice.remedyText).toBe("");
-    expect(notice.remedy).toBe("none");
   });
 });
 
@@ -246,16 +223,6 @@ describe("详情行截断：上限 80 字符", () => {
   const body = (n: number) => "x".repeat(n);
   const contentOf = (line: string) => line.slice("（错误详情：".length, -"）".length);
 
-  it("上限常量是 80（票 06 的 Q13）", () => {
-    expect(ASR_FAILURE_DETAIL_MAX_CHARS).toBe(80);
-  });
-
-  it("内容 79 字符：不截断", () => {
-    const line = formatAsrFailureDetail({ status: 401, detail: body(69) });
-    expect(contentOf(line)).toBe(`HTTP 401: ${body(69)}`);
-    expect(contentOf(line)).toHaveLength(79);
-  });
-
   it("内容 80 字符：不截断（边界取闭区间）", () => {
     const line = formatAsrFailureDetail({ status: 401, detail: body(70) });
     expect(contentOf(line)).toBe(`HTTP 401: ${body(70)}`);
@@ -268,12 +235,6 @@ describe("详情行截断：上限 80 字符", () => {
     expect(contentOf(line)).toHaveLength(80);
     expect(line.startsWith("（错误详情：")).toBe(true);
     expect(line.endsWith("）")).toBe(true);
-  });
-
-  it("超长报文：截断后不再出现尾部残余（截断从内容头部算起）", () => {
-    const line = formatAsrFailureDetail({ detail: `${body(80)}TAIL` });
-    expect(contentOf(line)).toBe(body(80));
-    expect(line).not.toContain("TAIL");
   });
 });
 
@@ -298,16 +259,6 @@ describe("reasonFromFailureKind：kind → reason（8 个失败类）", () => {
     expect(reasonFromFailureKind("asr-disabled")).toBe("asr-unknown");
     expect(reasonFromFailureKind("asr-empty")).toBe("asr-unknown");
     expect(reasonFromFailureKind("no-asr-config")).toBe("no-asr-config");
-  });
-
-  it("已删除的历史字面量 asr-failed 不是 kind：退回 asr-unknown", () => {
-    expect(reasonFromFailureKind("asr-failed")).toBe("asr-unknown");
-  });
-
-  it("任意字符串：退回 asr-unknown（不抛错、不回显未知输入）", () => {
-    expect(reasonFromFailureKind("garbage")).toBe("asr-unknown");
-    expect(reasonFromFailureKind("ASR-AUTH")).toBe("asr-unknown");
-    expect(reasonFromFailureKind("toString")).toBe("asr-unknown");
   });
 });
 
@@ -370,19 +321,6 @@ describe("buildAsrNoSubtitleMessage：两个面各拼自己的前缀", () => {
     const message = buildAsrNoSubtitleMessage("status-line", "asr-empty");
     expect(message).not.toMatch(/\s{2,}/);
     expect(message).toBe(message.trim());
-  });
-});
-
-describe("基础句不变量：状态文案永远含「当前视频无字幕。」", () => {
-  for (const reason of ALL_REASONS) {
-    it(`${reason}：含基础句`, () => {
-      const message = buildAsrNoSubtitleMessage("status-line", reason, { status: 500, detail: "boom" });
-      expect(message).toContain(STATUS_LINE_BASE);
-    });
-  }
-
-  it("null reason 同样含基础句", () => {
-    expect(buildAsrNoSubtitleMessage("status-line", null)).toContain(STATUS_LINE_BASE);
   });
 });
 

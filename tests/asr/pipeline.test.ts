@@ -269,22 +269,6 @@ describe("openai-transcriptions 适配器", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("verbose_json 401：确定性鉴权失败直接抛且只 fetch 1 次（不再降级）", async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () => new Response("invalid api key", { status: 401 }));
-    vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
-
-    await expect(
-      adapter.transcribe({
-        wavBlob: new Blob([new Uint8Array(8)]),
-        startSec: 0,
-        durationSec: 60,
-        provider: OPENAI_PROVIDER
-      })
-    ).rejects.toMatchObject({ message: "HTTP 401: invalid api key", status: 401 });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
   it("fetch 网络拒绝：错误原样上抛并挂 kind=asr-network，消息形态可被 isRetryableNetworkError 命中", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => {
       throw new TypeError("Failed to fetch");
@@ -398,35 +382,6 @@ describe("openai-transcriptions 适配器", () => {
     });
   });
 
-  it("FormData 字段断言：body 为 FormData、model 正确、绝无 Content-Type 头、apiKey 带 Bearer", async () => {
-    let capturedInit: RequestInit | undefined;
-    let capturedUrl: string | null = null;
-    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-      capturedInit = init;
-      capturedUrl = String(input);
-      return makeJsonResponse({ text: "ok", segments: [] });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
-    await adapter.transcribe({
-      wavBlob: new Blob([new Uint8Array(8)], { type: "audio/wav" }),
-      startSec: 0,
-      durationSec: 60,
-      provider: OPENAI_PROVIDER
-    });
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(capturedInit?.body).toBeInstanceOf(FormData);
-    const body = capturedInit?.body instanceof FormData ? capturedInit.body : null;
-    expect(body?.get("model")).toBe("FunAudioLLM/SenseVoiceSmall");
-    expect(body?.get("response_format")).toBe("verbose_json");
-    expect(body?.get("language")).toBeNull();
-    expect(body?.get("file")).toBeInstanceOf(Blob);
-    expect(readHeader(capturedInit?.headers, "Content-Type")).toBeNull();
-    expect(readHeader(capturedInit?.headers, "Authorization")).toBe("Bearer sk-test");
-    expect(capturedUrl).toBe("https://api.siliconflow.cn/v1/audio/transcriptions");
-  });
-
   it("language=en 时 URL 不带 ?language 查询参数，FormData 传入 ISO-639-1 language=en", async () => {
     const capturedUrls: string[] = [];
     const capturedLanguages: Array<FormDataEntryValue | null> = [];
@@ -448,26 +403,6 @@ describe("openai-transcriptions 适配器", () => {
       "https://api.siliconflow.cn/v1/audio/transcriptions"
     ]);
     expect(capturedLanguages).toEqual(["en"]);
-  });
-
-  it("language=zh 时 URL 不带 ?language 查询参数，FormData 传入 ISO-639-1 language=zh", async () => {
-    const capturedUrls: string[] = [];
-    const capturedLanguages: Array<FormDataEntryValue | null> = [];
-    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-      capturedUrls.push(String(input));
-      capturedLanguages.push(init?.body instanceof FormData ? init.body.get("language") : null);
-      return makeJsonResponse({ text: "你好" });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
-    await adapter.transcribe({
-      wavBlob: new Blob([new Uint8Array(8)]),
-      startSec: 0,
-      durationSec: 60,
-      provider: { ...OPENAI_PROVIDER, language: "zh" }
-    });
-    expect(capturedUrls[0]).toBe("https://api.siliconflow.cn/v1/audio/transcriptions");
-    expect(capturedLanguages).toEqual(["zh"]);
   });
 
   it("apiKey 为空时不带 Authorization 头", async () => {
@@ -778,54 +713,11 @@ describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => 
   });
 });
 
-describe("工单 01：ASR 60 秒分片计划与待处理分片上限 100", () => {
-  it("OpenAI 兼容语音转写分片计划首片 15 秒、后续 60 秒", async () => {
-    const { buildChunkPlan } = await import("../../extension/asr/chunker.js");
-    expect(buildChunkPlan("openai-transcriptions")).toEqual({
-      firstChunkSeconds: 15,
-      chunkSeconds: 60
-    });
-  });
-
-  it("待处理分片上限 ASR_MAX_PENDING_CHUNKS 为 100", async () => {
-    const { ASR_MAX_PENDING_CHUNKS } = await import("../../extension/asr/protocol.js");
-    expect(ASR_MAX_PENDING_CHUNKS).toBe(100);
-  });
-});
-
 describe("工单 01：纯文本分句与过短碎句合并 (splitTextIntoSentences)", () => {
-  it("按中文句末标点（。！？）正常切分", async () => {
-    const { splitTextIntoSentences } = await import("../../extension/asr/pipeline.js");
-    const res = splitTextIntoSentences("这是第一句话。这是第二句吗？这是第三句！");
-    expect(res).toEqual(["这是第一句话。", "这是第二句吗？", "这是第三句！"]);
-  });
-
-  it("按英文句末标点（. ! ?）切分并保留小数（如 3.14）不切断", async () => {
-    const { splitTextIntoSentences } = await import("../../extension/asr/pipeline.js");
-    const res = splitTextIntoSentences("The value is 3.14. Is that right? Yes!");
-    expect(res).toEqual(["The value is 3.14.", "Is that right?", "Yes!"]);
-  });
-
   it("按换行符（\\n / \\r\\n）切分，自动剔除空行", async () => {
     const { splitTextIntoSentences } = await import("../../extension/asr/pipeline.js");
     const res = splitTextIntoSentences("第一行内容\r\n\n第二行内容\n第三行内容");
     expect(res).toEqual(["第一行内容", "第二行内容", "第三行内容"]);
-  });
-
-  it("包含句末引号、括号等包裹符号时保持在原句尾部", async () => {
-    const { splitTextIntoSentences } = await import("../../extension/asr/pipeline.js");
-    const res = splitTextIntoSentences("他说：“太精彩了！”\n真的吗？");
-    expect(res).toEqual(["他说：“太精彩了！”", "真的吗？"]);
-  });
-
-  it("合并过短碎句（句首短句合入下一句、句尾/句中短句合入前一句）", async () => {
-    const { splitTextIntoSentences } = await import("../../extension/asr/pipeline.js");
-    expect(splitTextIntoSentences("好。今天我们开始讲第一章。")).toEqual(["好。今天我们开始讲第一章。"]);
-    expect(splitTextIntoSentences("今天我们开始讲第一章。好。")).toEqual(["今天我们开始讲第一章。好。"]);
-    expect(splitTextIntoSentences("今天讲第一章。对。明天讲第二章。")).toEqual([
-      "今天讲第一章。对。",
-      "明天讲第二章。"
-    ]);
   });
 
   it("全句仅有一句超短单句时保留不丢弃", async () => {

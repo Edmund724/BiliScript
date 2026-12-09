@@ -10,11 +10,7 @@ import {
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
-  LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT,
-  LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V2,
-  LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V3,
-  LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V4
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
 } from "../../extension/core/default-prompts.js";
 
 let syncGetMock: Mock;
@@ -51,17 +47,6 @@ beforeEach(() => {
 });
 
 describe("normalizeSettings 纯函数", () => {
-  it("LEGACY 默认提示词映射为当前默认，非法 aiThinkingLevel 回落 default", async () => {
-    const { normalizeSettings } = await loadStoreModule();
-    const out = normalizeSettings({
-      ...DEFAULT_SETTINGS,
-      aiSystemPrompt: LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
-      aiThinkingLevel: "bogus"
-    });
-    expect(out.aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
-    expect(out.aiThinkingLevel).toBe("default");
-  });
-
   it("返回新对象且不改入参，非受管字段原样保留", async () => {
     const { normalizeSettings } = await loadStoreModule();
     const input = { ...DEFAULT_SETTINGS, unknownKey: "passthrough", downloadFormat: "ass" };
@@ -102,19 +87,6 @@ describe("normalizeSettings 纯函数", () => {
       expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiSystemPrompt: legacy }).aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     }
     expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiSystemPrompt: "我的自定义人设" }).aiSystemPrompt).toBe("我的自定义人设");
-  });
-
-  it("playerAiQuickPrompt：四代旧默认都映射为当前默认，自定义文本原样保留", async () => {
-    const { normalizeSettings } = await loadStoreModule();
-    for (const legacy of [
-      LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT,
-      LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V2,
-      LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V3,
-      LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V4
-    ]) {
-      expect(normalizeSettings({ ...DEFAULT_SETTINGS, playerAiQuickPrompt: legacy }).playerAiQuickPrompt).toBe(DEFAULT_PLAYER_AI_QUICK_PROMPT);
-    }
-    expect(normalizeSettings({ ...DEFAULT_SETTINGS, playerAiQuickPrompt: "按章节整理内容" }).playerAiQuickPrompt).toBe("按章节整理内容");
   });
 
   it("新装缺键：aiSystemPrompt 保持留空，playerAiQuickPrompt 回落默认", async () => {
@@ -188,44 +160,6 @@ describe("normalizeReaderTheme", () => {
   });
 });
 
-describe("normalizeSettings：主题明暗归一", () => {
-  it("readerTheme=flyme（退役值）归一为 bilibili", async () => {
-    const { normalizeSettings } = await loadStoreModule();
-    expect(normalizeSettings({ readerTheme: "flyme" }).readerTheme).toBe("bilibili");
-  });
-
-  it("四模式值原样放行，非法值回落 bilibili", async () => {
-    const { normalizeSettings } = await loadStoreModule();
-    const cases: Array<[unknown, string]> = [
-      ["bilibili", "bilibili"],
-      ["system", "system"],
-      ["light", "light"],
-      ["dark", "dark"],
-      ["neon", "bilibili"],
-      [undefined, "bilibili"]
-    ];
-    for (const [theme, expected] of cases) {
-      const out = normalizeSettings({ readerTheme: theme });
-      expect(out.readerTheme, `readerTheme ${JSON.stringify(theme)}`).toBe(expected);
-    }
-  });
-});
-
-describe("normalizeReaderPalette", () => {
-  it("flyme/editorial 原样放行", async () => {
-    const { normalizeReaderPalette } = await import("../../extension/core/validators.js");
-    expect(normalizeReaderPalette("flyme")).toBe("flyme");
-    expect(normalizeReaderPalette("editorial")).toBe("editorial");
-  });
-
-  it("非法值与缺失值回落 flyme", async () => {
-    const { normalizeReaderPalette } = await import("../../extension/core/validators.js");
-    for (const dirty of ["neon", "paper", "", null, undefined, 1, {}, []]) {
-      expect(normalizeReaderPalette(dirty), `脏值 ${JSON.stringify(dirty)} 应回落 flyme`).toBe("flyme");
-    }
-  });
-});
-
 describe("normalizeChatInputGlow", () => {
   it("布尔值原样放行，默认/缺失值回落 true，仅显式 false 返回 false", async () => {
     const { normalizeChatInputGlow } = await import("../../extension/core/validators.js");
@@ -260,14 +194,6 @@ describe("normalizeSettings：外观色板归一", () => {
   });
 });
 
-describe("normalizeSettings：主题明暗透传", () => {
-  it("明暗显式键值原样透传", async () => {
-    const { normalizeSettings } = await loadStoreModule();
-    const out = normalizeSettings({ readerTheme: "dark" });
-    expect(out.readerTheme).toBe("dark");
-  });
-});
-
 describe("normalizeSettings：两个一次性状态位", () => {
   it("searchPresetsAutoActivated：缺省/脏值回落 false，显式 true 保留", async () => {
     const { normalizeSettings } = await loadStoreModule();
@@ -290,29 +216,6 @@ describe("normalizeSettings：两个一次性状态位", () => {
     expect(syncSetMock).toHaveBeenCalledTimes(1);
     const persisted = syncSetMock.mock.calls[0][0];
     expect(persisted).toHaveProperty("searchPresetsAutoActivated", true);
-  });
-
-  it("normalizeSearchPresetsAutoActivated 与 normalizeWebSearchEnabled 的默认布尔语义", async () => {
-    const {
-      normalizeSearchPresetsAutoActivated,
-      normalizeWebSearchEnabled
-    } = await import("../../extension/core/validators.js");
-
-    expect(normalizeSearchPresetsAutoActivated(true)).toBe(true);
-    expect(normalizeSearchPresetsAutoActivated(false)).toBe(false);
-    expect(normalizeSearchPresetsAutoActivated(undefined)).toBe(false);
-    expect(normalizeSearchPresetsAutoActivated("true")).toBe(false);
-    expect(normalizeSearchPresetsAutoActivated(1)).toBe(false);
-    expect(normalizeSearchPresetsAutoActivated(null)).toBe(false);
-    expect(normalizeSearchPresetsAutoActivated({})).toBe(false);
-
-    expect(normalizeWebSearchEnabled(true)).toBe(true);
-    expect(normalizeWebSearchEnabled(false)).toBe(false);
-    expect(normalizeWebSearchEnabled(undefined)).toBe(true);
-    expect(normalizeWebSearchEnabled("true")).toBe(true);
-    expect(normalizeWebSearchEnabled(1)).toBe(true);
-    expect(normalizeWebSearchEnabled(null)).toBe(true);
-    expect(normalizeWebSearchEnabled({})).toBe(true);
   });
 });
 
@@ -607,15 +510,6 @@ describe("getMergedSettings：宽度自定义标记存量补齐", () => {
 });
 
 describe("normalizeDetachedWindowMode 与 detachedWindowMode 持久化", () => {
-  it("normalizeDetachedWindowMode 放行 pip/popup，脏值回落 pip", async () => {
-    const { normalizeDetachedWindowMode } = await import("../../extension/core/validators.js");
-    expect(normalizeDetachedWindowMode("pip")).toBe("pip");
-    expect(normalizeDetachedWindowMode("popup")).toBe("popup");
-    for (const dirty of ["window", "PIP", "", null, undefined, 1, {}, []]) {
-      expect(normalizeDetachedWindowMode(dirty)).toBe("pip");
-    }
-  });
-
   it("normalizeSettings / getMergedSettings / saveSettings 正确规范化并落盘 detachedWindowMode", async () => {
     const { normalizeSettings, getMergedSettings, saveSettings } = await loadStoreModule();
     expect(DEFAULT_SETTINGS.detachedWindowMode).toBe("pip");

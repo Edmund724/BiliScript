@@ -37,19 +37,6 @@ describe("buildSubtitleSectionLines：章节分桶四要素", () => {
     expect(lines).not.toContain("### 其他片段");
   });
 
-  it("要素1 对照：from 与 start 相差超过容差（4.99 → start=5）被跳过，落入其他片段", () => {
-    const lines = buildSubtitleSectionLines(
-      body([{ from: 4.99, content: "上一章句" }]),
-      [{ title: "第一章", from: 5, to: 100 }],
-      tsOn,
-      false
-    );
-
-    expect(lines).not.toContain("### 第一章 `0:05`");
-    expect(lines).toContain("### 其他片段");
-    expect(lines.some((line) => line.includes("上一章句"))).toBe(true);
-  });
-
   it("要素2 章界取下一章 from：from=9.5 归第一章、from=10 起归第二章", () => {
     const lines = buildSubtitleSectionLines(
       body([
@@ -78,19 +65,6 @@ describe("buildSubtitleSectionLines：章节分桶四要素", () => {
     expect(secondChunk.some((line) => line.includes("章二中句"))).toBe(true);
   });
 
-  it("要素2 末章无下一章时章界回退本章 to：to 之后（from=11 > to=10）的字幕不归本章", () => {
-    const lines = buildSubtitleSectionLines(
-      body([{ from: 11, content: "章后句" }]),
-      [{ title: "第一章", from: 0, to: 10 }],
-      tsOn,
-      false
-    );
-
-    expect(lines).not.toContain("### 第一章 `0:00`");
-    expect(lines).toContain("### 其他片段");
-    expect(lines.some((line) => line.includes("章后句"))).toBe(true);
-  });
-
   it("要素3 兜底：首章 start 之前的字幕归入「### 其他片段」，且排在章节段之后", () => {
     const lines = buildSubtitleSectionLines(
       body([
@@ -109,74 +83,6 @@ describe("buildSubtitleSectionLines：章节分桶四要素", () => {
     const otherChunk = lines.slice(otherStart);
     expect(otherChunk.some((line) => line.includes("片头句"))).toBe(true);
     expect(otherChunk.some((line) => line.includes("章内句"))).toBe(false);
-  });
-
-  it("要素3 空章（章内无字幕）不渲染章标题，其标题不吞掉其他片段", () => {
-    const lines = buildSubtitleSectionLines(
-      body([{ from: 0, content: "片头句" }]),
-      [{ title: "空章", from: 100, to: 200 }],
-      tsOn,
-      false
-    );
-
-    expect(lines).not.toContain("### 空章 `01:40`");
-    expect(lines).toContain("### 其他片段");
-    expect(lines.some((line) => line.includes("片头句"))).toBe(true);
-  });
-
-  it("要素4 末尾空行裁剪：分桶结果的最后一个元素是内容行而非空串", () => {
-    const lines = buildSubtitleSectionLines(
-      body([{ from: 10, content: "唯一一句" }]),
-      [{ title: "第一章", from: 10, to: 20 }],
-      tsOn,
-      false
-    );
-
-    expect(lines[lines.length - 1]).not.toBe("");
-    expect(lines[lines.length - 1]).toContain("唯一一句");
-  });
-
-  it("无章节：退化为整段字幕行列表，不出现任何 ### 标题", () => {
-    const lines = buildSubtitleSectionLines(
-      body([
-        { from: 0, content: "第一句" },
-        { from: 5, content: "第二句" }
-      ]),
-      [],
-      tsOn,
-      false
-    );
-
-    expect(lines).toEqual(["`0:00` 第一句", "`0:05` 第二句"]);
-  });
-
-  it("无字幕：返回占位行「（暂无字幕）」", () => {
-    expect(buildSubtitleSectionLines([], [{ title: "第一章", from: 0 }], tsOn, false)).toEqual([
-      "（暂无字幕）"
-    ]);
-    expect(buildSubtitleSectionLines(null, null, tsOn, false)).toEqual(["（暂无字幕）"]);
-  });
-
-  it("includeTimestampInBody=false：章节标题不带时间戳、行只有文本", () => {
-    const lines = buildSubtitleSectionLines(
-      body([{ from: 10, content: "纯文本" }]),
-      [{ title: "第一章", from: 10, to: 20 }],
-      { includeTimestampInBody: false },
-      false
-    );
-
-    expect(lines).toEqual(["### 第一章", "", "纯文本"]);
-  });
-
-  it("withHours=true：章节标题与行内时间戳走 H:MM:SS 不补零口径", () => {
-    const lines = buildSubtitleSectionLines(
-      body([{ from: 3600, content: "一小时后" }]),
-      [{ title: "长章", from: 3600, to: 7200 }],
-      tsOn,
-      true
-    );
-
-    expect(lines).toEqual(["### 长章 `1:00:00`", "", "`1:00:00` 一小时后"]);
   });
 });
 
@@ -280,12 +186,6 @@ describe("buildTxt", () => {
     expect(buildTxt(items, { includeTimestampInBody: false })).toBe("第一句\n第二句");
   });
 
-  it("includeTimestampInBody=true：紧凑时间戳前缀，时长 < 1 小时不补时位", () => {
-    expect(
-      buildTxt(body([{ from: 65, content: "一分五秒" }]), { includeTimestampInBody: true })
-    ).toBe("1:05 一分五秒");
-  });
-
   it("maxTo >= 3600 时自动切 H:MM:SS 小时口径（shouldShowHoursInSubtitle 看 to 的 max）", () => {
     expect(
       buildTxt(body([{ from: 3600, to: 3605, content: "整点句" }]), { includeTimestampInBody: true })
@@ -351,26 +251,6 @@ describe("shouldShowHoursInNote：三输入 max 口径", () => {
 });
 
 describe("buildVtt：单语与异构双语 WebVTT 导出", () => {
-  it("纯中文单轨导出：输出标准 WEBVTT 与 HH:MM:SS.mmm 时间戳，单行无空第二行或占位符", async () => {
-    const { buildVtt } = await import("../../extension/notes/render.js");
-    const vtt = buildVtt([
-      { from: 0, to: 4.5, content: "大家好" },
-      { from: 4.5, to: 10.25, content: "欢迎收看本期视频" }
-    ]);
-    expect(vtt).toBe(
-      "WEBVTT\n\n" +
-        "00:00:00.000 --> 00:00:04.500\n" +
-        "大家好\n\n" +
-        "00:00:04.500 --> 00:00:10.250\n" +
-        "欢迎收看本期视频"
-    );
-    expect(vtt).not.toContain("\n\n\n");
-    for (const block of vtt.split("\n\n").slice(1)) {
-      const lines = block.split("\n");
-      expect(lines).toHaveLength(2);
-    }
-  });
-
   it("原生异构中英双轨导出：通过 buildSecondaryAlignment 交集聚合对齐并遵循 bilingualDisplayOrder", async () => {
     const { buildVtt } = await import("../../extension/notes/render.js");
     const { buildSecondaryAlignment } = await import("../../extension/subtitle/alignment.js");

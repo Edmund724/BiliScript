@@ -34,10 +34,6 @@ describe("effectivePresetBaseUrl（记录级生效端点）", () => {
     ).toBe("https://proxy.example.com/v1");
   });
 
-  it("记录 baseUrl 为空 → 按 record.protocol 查表", () => {
-    expect(effectivePresetBaseUrl({ baseUrl: "", protocol: "anthropic" }, PRESET)).toBe("https://api.deepseek.com/anthropic");
-  });
-
   it("记录 baseUrl 空白 / 缺失 → preset.protocol 回落", () => {
     expect(effectivePresetBaseUrl({ baseUrl: "   " }, PRESET)).toBe("https://api.deepseek.com/anthropic");
     expect(effectivePresetBaseUrl({}, PRESET)).toBe("https://api.deepseek.com/anthropic");

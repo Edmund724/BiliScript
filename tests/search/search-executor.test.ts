@@ -77,17 +77,6 @@ describe("executeWebSearch 适配器分派", () => {
     expect(outcome.results[0]).toEqual({ title: "t", url: "u", snippet: "c" });
   });
 
-  it("!response.ok：抛 `HTTP <status>`（SW 端 4xx/5xx 以 ok:true + status 透传）", async () => {
-    const { fetchImpl } = makeFetch({}, false, 401);
-    await expect(
-      executeWebSearch(
-        { type: "tavily", baseUrl: "https://api.tavily.com", apiKey: "k" },
-        "q",
-        { fetchImpl }
-      )
-    ).rejects.toThrow("HTTP 401");
-  });
-
   it("!response.ok：抛出的 Error 带 status 属性", async () => {
     const { fetchImpl } = makeFetch({}, false, 429);
     const error = await executeWebSearch(

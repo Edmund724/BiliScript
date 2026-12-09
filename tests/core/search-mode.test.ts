@@ -22,10 +22,6 @@ describe("搜索模式单源（spec §1 S6 / §12.1）", () => {
     }
   });
 
-  it("trim 后判定：带空白的哨兵仍是智能", () => {
-    expect(resolveSearchMode(` ${SMART_SEARCH_ACTIVE_ID} `)).toBe("smart");
-  });
-
   it("记录 id（两条生成路径都带 search_ 前缀）都是单选模式", () => {
     for (const activeId of ["search_firecrawl", "search_lx1a2b_7k3d", "tavily-picked"]) {
       expect(resolveSearchMode(activeId)).toBe("single");

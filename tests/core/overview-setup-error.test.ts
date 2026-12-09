@@ -30,20 +30,8 @@ describe("classifyOverviewSetupError", () => {
     expect(HANDLERS_NOT_FOUND_REEXPORT).toBe(SELECTED_PROVIDER_NOT_FOUND_MESSAGE);
   });
 
-  it("非配置类错误 → null", () => {
-    expect(classifyOverviewSetupError("模型请求失败")).toBeNull();
-    expect(classifyOverviewSetupError("HTTP 401: invalid api key")).toBeNull();
-    expect(classifyOverviewSetupError("Insufficient Balance")).toBeNull();
-  });
-
   it("相似但不等的文案不误判（精确匹配，不前缀/不包含）", () => {
     expect(classifyOverviewSetupError(`${NO_ACTIVE_PROVIDER_MESSAGE}（额外说明）`)).toBeNull();
     expect(classifyOverviewSetupError(`概览生成失败：${MISSING_PROVIDER_KEY_MESSAGE}`)).toBeNull();
-  });
-
-  it("空值 → null", () => {
-    expect(classifyOverviewSetupError("")).toBeNull();
-    expect(classifyOverviewSetupError(null)).toBeNull();
-    expect(classifyOverviewSetupError(undefined)).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
-import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "../core/presets.js";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID, resolveAsrPresetModelAnnotation } from "../core/presets.js";
 import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
@@ -411,7 +411,10 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           draft[field.key] = input.value;
         },
         {
-          project: field.key === "baseUrl" || isCredentialInput,
+          project:
+            field.key === "baseUrl" ||
+            isCredentialInput ||
+            (session.kind === "asr" && field.key === "model"),
           linkedCredential: field.key === "baseUrl",
           catalogMeta: field.key === "baseUrl",
           revalidate: revalidateField,
@@ -479,7 +482,12 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
         } catch {}
         return family.editor.isKeyRequired(preset);
       },
-      hasSavedKey: () => session.resolveKeyReconfirm().effectiveHasSavedKey
+      hasSavedKey: () => session.resolveKeyReconfirm().effectiveHasSavedKey,
+      formatOptionLabel: (modelId) => {
+        const preset = family.resolvePreset(session.presets, session.draft.presetId);
+        const annotation = resolveAsrPresetModelAnnotation(preset, modelId);
+        return annotation?.label ? `${modelId}（${annotation.label}）` : modelId;
+      }
     });
   }
 }

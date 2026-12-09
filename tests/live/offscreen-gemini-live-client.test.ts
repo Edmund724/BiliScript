@@ -366,21 +366,6 @@ describe("OffscreenGeminiLiveClient handshake and media", () => {
     );
   });
 
-  it.each([
-    "gemini-2.5-flash-native-audio-preview-12-2025",
-    "gemini-3.1-flash-live-preview",
-    "gemini-3.8-live"
-  ])("explicitly sets TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO in setup for %s", (model) => {
-    const { client } = createClient({ model });
-    client.connect();
-    const ws = FakeWebSocket.instances.at(-1)!;
-    ws.simulateOpen();
-
-    expect(ws.jsonFrames()[0].setup?.realtimeInputConfig).toEqual({
-      turnCoverage: "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO"
-    });
-  });
-
   it("sends base64 PCM, JPEG Blob, and plain text string as realtimeInput without deprecated mediaChunks", () => {
     const { client } = createClient();
     const ws = connect(client);

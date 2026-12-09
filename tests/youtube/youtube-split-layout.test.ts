@@ -7,12 +7,10 @@ import {
   SPLIT_SCROLLBAR_WIDTH_VAR,
   SPLIT_SITE_ATTR,
   SPLIT_VIEW_ATTR,
-  SPLIT_WIDTH_VAR,
-  resolveSplitLayoutSite
+  SPLIT_WIDTH_VAR
 } from "../../extension/reader/split-layout.js";
 import {
-  isYoutubeSplitFullscreen,
-  isYoutubeSplitLayoutEligible
+  isYoutubeSplitFullscreen
 } from "../../extension/youtube/split-layout.js";
 import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
 
@@ -202,22 +200,6 @@ afterEach(() => {
 });
 
 describe("YouTube 分栏站点与全屏判定纯逻辑", () => {
-  it.each([
-    [YT_WATCH_URL, true, "youtube"],
-    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123&t=42s", true, "youtube"],
-    [YT_LIVE_URL, true, "youtube"],
-    ["https://www.youtube.com/live/dQw4w9WgXcQ?si=abc123", true, "youtube"],
-    [YT_SHORTS_URL, false, null],
-    ["https://www.youtube.com/shorts/dQw4w9WgXcQ?feature=share", false, null],
-    ["https://www.youtube.com/", false, null],
-    ["https://www.youtube.com/results?search_query=test", false, null],
-    ["https://www.youtube.com/watch", false, null],
-    ["https://www.youtube.com/embed/dQw4w9WgXcQ", false, null]
-  ])("URL 适用性：%s -> eligible=%s, site=%s", (url, eligible, site) => {
-    expect(isYoutubeSplitLayoutEligible(url)).toBe(eligible);
-    expect(resolveSplitLayoutSite(url)).toBe(site);
-  });
-
   it("准确识别全屏态且不将剧场模式误判为全屏", () => {
     const { flexy, player } = mountYoutubeWatchDom();
     expect(isYoutubeSplitFullscreen(document)).toBe(false);

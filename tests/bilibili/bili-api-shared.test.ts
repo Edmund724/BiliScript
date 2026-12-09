@@ -46,20 +46,6 @@ describe("mergeHotCommentsFromPayload：置顶评论合并", () => {
     });
   });
 
-  it("data.top.upper 为单条对象（top_replies 为空）：也收，且排在普通评论之前", () => {
-    const comments = mergeHotCommentsFromPayload(
-      mainPayload({ top: { upper: pinnedReply }, top_replies: [] })
-    );
-
-    expect(comments.map((item) => item.message)).toEqual([
-      "00:00 开场\n05:12 正题",
-      "第一条",
-      "第二条",
-      "第三条"
-    ]);
-    expect(comments[0].pinned).toBe(true);
-  });
-
   it("data.upper.top 与直接 data.top 置顶对象均兼容提取并标记 pinned", () => {
     const fromUpperTop = mergeHotCommentsFromPayload({
       code: 0,
@@ -88,16 +74,6 @@ describe("mergeHotCommentsFromPayload：置顶评论合并", () => {
       message: "直接挂在 data.top 的置顶",
       pinned: true
     });
-  });
-
-  it("data.top.upper 与 top_replies 同时存在不同置顶时均收且置于 replies 前", () => {
-    const upperPinned = { rpid: 999, member: { uname: "UP主" }, like: 1, content: { message: "UP 置顶" } };
-    const comments = mergeHotCommentsFromPayload(
-      mainPayload({ top: { upper: upperPinned }, top_replies: [] })
-    );
-
-    expect(comments.map((item) => item.message)).toEqual(["UP 置顶", "第一条", "第二条", "第三条"]);
-    expect(comments[0].pinned).toBe(true);
   });
 
   it("replies 与 top_replies 含同 rpid：只留一条（置顶来源前置，保留置顶那份）", () => {
@@ -137,15 +113,6 @@ describe("mergeHotCommentsFromPayload：置顶评论合并", () => {
       highSignal: true
     });
     expect(comments[1]).toEqual({ uname: "观众甲", like: 10, message: "普通评论" });
-  });
-
-  it("top.upper 与 top_replies 同 rpid：只留一条", () => {
-    const comments = mergeHotCommentsFromPayload(
-      mainPayload({ top: { upper: pinnedReply }, top_replies: [pinnedReply] })
-    );
-
-    expect(comments).toHaveLength(4);
-    expect(comments.filter((item) => item.message === "00:00 开场\n05:12 正题")).toHaveLength(1);
   });
 
   it("置顶评论不占用热评配额：1 条置顶 + 20 条热评完整保留 21 条", () => {

@@ -30,8 +30,29 @@ interface PostTranscriptionResult {
   detail: string;
   raw: string;
   text: string;
+  retryAfterMs?: number;
   segments?: TranscriptSegment[];
   words?: TranscriptWord[];
+}
+
+function parseRetryAfterMs(headerValue: string | null): number | undefined {
+  if (!headerValue) {
+    return undefined;
+  }
+  const trimmed = headerValue.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.round(seconds * 1000);
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    return delta > 0 ? delta : undefined;
+  }
+  return undefined;
 }
 
 const GROQ_RATELIMIT_MARKERS = [
@@ -56,11 +77,17 @@ const URL_PARSE_ERROR_MARKERS = [
 
 function makeTranscriptionError(
   message: string,
-  { status, detail, kind }: { status?: number; detail: string; kind: AsrFailureKind }
+  {
+    status,
+    detail,
+    kind,
+    retryAfterMs
+  }: { status?: number; detail: string; kind: AsrFailureKind; retryAfterMs?: number }
 ): AsrTranscriptionError {
   return makeAsrTranscriptionError(message, {
     ...(status !== undefined ? { status } : {}),
     detail,
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
     kind
   });
 }
@@ -273,8 +300,16 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
     } catch {
     }
     const detail = raw.slice(0, 200);
+    const retryAfterMs =
+      response.status === 429 ? parseRetryAfterMs(response.headers?.get?.("retry-after") ?? null) : undefined;
     logPlatformFailure(response.status, raw);
-    return { status: response.status, detail, raw, text: "" };
+    return {
+      status: response.status,
+      detail,
+      raw,
+      text: "",
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {})
+    };
   }
 
   try {
@@ -316,6 +351,7 @@ export async function transcribe({ wavBlob, provider, signal, onProgress }: Tran
     throw makeTranscriptionError(`HTTP ${first.status}${first.detail ? `: ${first.detail}` : ""}`, {
       status: first.status,
       detail: first.detail,
+      ...(first.retryAfterMs !== undefined ? { retryAfterMs: first.retryAfterMs } : {}),
       kind: classifyPlatformFailure(provider, first.status, first.raw)
     });
   }
@@ -340,6 +376,7 @@ export async function transcribe({ wavBlob, provider, signal, onProgress }: Tran
     {
       status: second.status,
       detail: second.detail,
+      ...(second.retryAfterMs !== undefined ? { retryAfterMs: second.retryAfterMs } : {}),
       kind: classifyPlatformFailure(provider, second.status, second.raw || second.detail)
     }
   );

@@ -17,6 +17,7 @@ import {
   ASR_STREAM_CHUNK_ACTION,
   ASR_STREAM_END_ACTION,
   ASR_STREAM_ERROR_ACTION,
+  formatFailedChunkRanges,
   isAsrFailureKind,
   projectAsrFailureSummary
 } from "../asr/protocol.js";
@@ -33,7 +34,20 @@ import type {
 } from "../asr/protocol.js";
 import { buildChunkPlan, encodeWav, streamWavChunks } from "../asr/chunker.js";
 import { classifyAsrFailure } from "../asr/failure-kind.js";
-import { createTranscriptionEngine } from "../asr/engine.js";
+import {
+  createTranscriptionEngine,
+  VAD_CLOUD_CONCURRENCY,
+  VAD_CLOUD_REQUEST_INTERVAL_MS,
+  VAD_CLOUD_RETRIES
+} from "../asr/engine.js";
+import { createEnergyVadScorer, type VadFrameScorer } from "../asr/energy-vad.js";
+import {
+  isTimestamplessTextResult,
+  streamAdaptiveCloudChunks,
+  streamVadWavChunks
+} from "../asr/vad-pipeline.js";
+import type { SileroVadRunner } from "../asr/silero-vad.js";
+import { VAD_TIMESTAMP_HINT_LABEL } from "../core/presets.js";
 import { transcribe as transcribeOpenAi } from "../asr/adapters/openai-transcriptions.js";
 import { transcribe as transcribeDeepSeek } from "../asr/adapters/deepseek-asr.js";
 import { transcribeDashScopeParaformer } from "../asr/adapters/dashscope-paraformer.js";
@@ -55,9 +69,11 @@ import { logWarn } from "../shared/logging.js";
 import { extractMediaHost } from "../bilibili/media-cdn.js";
 import {
   isAsrProviderType,
+  isKnownTimestamplessAsrModel,
   normalizeAsrProvider,
   resolveActiveAsrProviderId,
   resolveAsrConcurrency,
+  shouldProbeCloudTimestamps,
   type AsrProvider,
   type AsrProviderType
 } from "../asr/asr-provider-normalize.js";
@@ -67,6 +83,7 @@ import type { OffscreenOfflineAsrRuntime } from "../asr/offscreen-offline-asr-ru
 const ASR_ABORT_SENTINEL = Object.freeze({ asrAborted: true });
 const HEAD_PROBE_TIMEOUT_MS = 5000;
 const MAX_DOWNLOAD_FAILURE_REASONS = 4;
+const VAD_MAX_QUEUED_CHUNKS = 16;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -219,6 +236,7 @@ export type { AsrDecodePort };
 export interface CreateAsrDecodeHandlerDeps {
   onTaskTerminal: (port: AsrDecodePort) => void;
   loadOfflineRuntime?: () => Promise<OffscreenOfflineAsrRuntime>;
+  loadSileroVadRunner?: () => Promise<SileroVadRunner>;
 }
 
 const ASR_PROBE_PROVIDER_ID = "__asr-probe__";
@@ -426,7 +444,8 @@ export function createAsrProbeHandler({
 
 export function createAsrDecodeHandler({
   onTaskTerminal,
-  loadOfflineRuntime
+  loadOfflineRuntime,
+  loadSileroVadRunner
 }: CreateAsrDecodeHandlerDeps) {
   return async function handleAsrDecodeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
     const task = parseAsrTask(rawTask);
@@ -438,10 +457,12 @@ export function createAsrDecodeHandler({
     };
     let providerRef: AsrProvider | null = null;
     let skippedSegments = 0;
+    let settleEarlyProbe: (() => void) | null = null;
     const onDisconnect = () => {
       consumeRuntimeLastError();
       aborted = true;
       abortController.abort();
+      settleEarlyProbe?.();
       onTaskTerminal(port);
     };
     port.onDisconnect.addListener(onDisconnect);
@@ -506,6 +527,60 @@ export function createAsrDecodeHandler({
         }
       }
       const chunkPlan = buildChunkPlan(provider.type);
+      const isCloudAsr = !offlineEngine;
+      const directVadMode =
+        isCloudAsr &&
+        (provider.supportsTimestamps === false || isKnownTimestamplessAsrModel(provider));
+      const probeVadMode = isCloudAsr && !directVadMode && shouldProbeCloudTimestamps(provider);
+      let vadModeActive = directVadMode;
+
+      const createVadScorer = async (): Promise<VadFrameScorer> => {
+        if (
+          !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+          loadSileroVadRunner
+        ) {
+          try {
+            const runner = await loadSileroVadRunner();
+            return await runner.createScorer({ signal: abortController.signal });
+          } catch (error) {
+            if (aborted || abortState.fatal || abortController.signal.aborted) {
+              throw error;
+            }
+            logWarn("[BILISCRIPT] Silero VAD init failed, falling back to energy VAD", {
+              error: getErrorMessage(error)
+            });
+          }
+        }
+        return createEnergyVadScorer();
+      };
+
+      let chunk0ProbeResolve: ((result: TranscriptionResult | null) => void) | null = null;
+      let chunk0ProbeSettled = false;
+      let chunk0ProbeResult: TranscriptionResult | null = null;
+      const settleChunk0Probe = (result: TranscriptionResult | null): void => {
+        if (chunk0ProbeSettled) {
+          return;
+        }
+        chunk0ProbeSettled = true;
+        chunk0ProbeResult = result;
+        const resolve = chunk0ProbeResolve;
+        chunk0ProbeResolve = null;
+        resolve?.(result);
+      };
+      settleEarlyProbe = () => settleChunk0Probe(null);
+      const awaitChunk0Probe = (): Promise<TranscriptionResult | null> => {
+        if (chunk0ProbeSettled) {
+          return Promise.resolve(chunk0ProbeResult);
+        }
+        return new Promise<TranscriptionResult | null>((resolve) => {
+          chunk0ProbeResolve = resolve;
+        });
+      };
+
+      const baseConcurrency = resolveAsrConcurrency(provider);
+      const initialConcurrency = directVadMode
+        ? Math.min(baseConcurrency, VAD_CLOUD_CONCURRENCY)
+        : baseConcurrency;
 
       const engine = createTranscriptionEngine({
         transcribe: async (chunk, { onProgress }) => {
@@ -542,7 +617,7 @@ export function createAsrDecodeHandler({
             if (!adapter) {
               throw new Error("暂不支持的平台类型：" + provider.type);
             }
-            return await adapter({
+            const adapterResult = await adapter({
               wavBlob: chunk.wavBlob,
               startSec: chunk.startSec,
               durationSec: chunk.durationSec,
@@ -550,7 +625,14 @@ export function createAsrDecodeHandler({
               signal: abortController.signal,
               onProgress
             });
+            if (chunk.index === 0) {
+              settleChunk0Probe(adapterResult);
+            }
+            return adapterResult;
           } catch (error) {
+            if (chunk.index === 0 && (!isRetryableNetworkError(error) || aborted || abortState.fatal)) {
+              settleChunk0Probe(null);
+            }
             if (!aborted && !abortState.fatal && !isRetryableNetworkError(error)) {
               abortState.fatal = true;
               abortState.failure = summarizeFailure(error, provider);
@@ -560,13 +642,43 @@ export function createAsrDecodeHandler({
           }
         },
         isAborted: () => aborted || abortState.fatal,
-        concurrency: resolveAsrConcurrency(provider),
+        concurrency: initialConcurrency,
+        ...(directVadMode
+          ? {
+              requestIntervalMs: VAD_CLOUD_REQUEST_INTERVAL_MS,
+              adaptiveRateLimit: true,
+              retries: VAD_CLOUD_RETRIES
+            }
+          : {}),
         ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
         offlineEngine
           ? { retries: 0 }
           : {}),
+        onRateLimitDowngrade: () => {
+          safePostMessage(port, {
+            type: ASR_MSG_PROGRESS,
+            text: `触发限流，已降级为串行并退避重试（${VAD_TIMESTAMP_HINT_LABEL}）…`
+          });
+        },
+        onChunkError: (chunk) => {
+          if (chunk.index === 0) {
+            settleChunk0Probe(null);
+          }
+        },
         onChunkResult: (chunk, result) => {
-          const { durationSec, ...adapterResult } = result;
+          const { durationSec, ...rawAdapterResult } = result;
+          const useDirectSegmentSpan = vadModeActive && (directVadMode || chunk.index > 0);
+          const trimmedText = String(rawAdapterResult.text || "").trim();
+          const hasTimestamps =
+            (Array.isArray(rawAdapterResult.segments) && rawAdapterResult.segments.length > 0) ||
+            (Array.isArray(rawAdapterResult.words) && rawAdapterResult.words.length > 0);
+          const adapterResult =
+            useDirectSegmentSpan && trimmedText && !hasTimestamps
+              ? {
+                  ...rawAdapterResult,
+                  segments: [{ start: 0, end: durationSec, text: trimmedText }]
+                }
+              : rawAdapterResult;
           port.postMessage({
             type: ASR_MSG_CHUNK_RESULT,
             index: chunk.index,
@@ -577,7 +689,11 @@ export function createAsrDecodeHandler({
           });
         },
         onProgress: (text) => {
-          safePostMessage(port, { type: ASR_MSG_PROGRESS, text });
+          const decorated =
+            vadModeActive && !text.includes(VAD_TIMESTAMP_HINT_LABEL)
+              ? `${VAD_TIMESTAMP_HINT_LABEL} · ${text}`
+              : text;
+          safePostMessage(port, { type: ASR_MSG_PROGRESS, text: decorated });
         }
       });
 
@@ -601,6 +717,7 @@ export function createAsrDecodeHandler({
         throw new Error("当前环境没有 AudioContext，无法解码");
       }
       const audioCtx = new AudioCtor();
+      let totalDecodedDurationSec = 0;
       try {
         const stop = () => {
           if (aborted || abortState.fatal) throw ASR_ABORT_SENTINEL;
@@ -612,46 +729,134 @@ export function createAsrDecodeHandler({
             yield item.segment;
           }
         }
-        const stream = await streamWavChunks(segmentSource(), {
-          chunkSeconds: chunkPlan.chunkSeconds,
-          firstChunkSeconds: chunkPlan.firstChunkSeconds,
-          ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-          offlineEngine
-            ? { skipWavEncode: true }
-            : {}),
-          decodeSegment: (seg) => {
-            stop();
-            if (!(seg instanceof Uint8Array)) {
-              throw new Error("无法识别的音频数据格式");
-            }
-            return resampleTo16kMono(audioCtx, seg);
-          },
-          onChunk: (chunk) => {
-            stop();
-            const accepted = engine.push(chunk);
-            if (accepted) {
-              safePostMessage(port, {
-                type: ASR_MSG_CHUNK_QUEUED,
-                index: chunk.index,
-                startSec: chunk.startSec,
-                durationSec: chunk.durationSec,
-                overlapLeadSec: chunk.overlapLeadSec ?? 0
+        const decodeSeg = (seg: unknown): Promise<Float32Array> => {
+          stop();
+          if (!(seg instanceof Uint8Array)) {
+            throw new Error("无法识别的音频数据格式");
+          }
+          return resampleTo16kMono(audioCtx, seg);
+        };
+        const enqueueChunk = (chunk: {
+          index: number;
+          startSec: number;
+          durationSec: number;
+          overlapLeadSec?: number;
+          wavBlob: Blob;
+          pcm16k?: Float32Array;
+        }): boolean => {
+          stop();
+          const accepted = engine.push(chunk);
+          if (accepted) {
+            safePostMessage(port, {
+              type: ASR_MSG_CHUNK_QUEUED,
+              index: chunk.index,
+              startSec: chunk.startSec,
+              durationSec: chunk.durationSec,
+              overlapLeadSec: chunk.overlapLeadSec ?? 0
+            });
+          }
+          return accepted;
+        };
+
+        const enqueueVadChunk = async (chunk: {
+          index: number;
+          startSec: number;
+          durationSec: number;
+          overlapLeadSec?: number;
+          wavBlob: Blob;
+          pcm16k?: Float32Array;
+        }): Promise<boolean> => {
+          stop();
+          const hasSlot = await engine.waitForQueueSlot({
+            maxQueued: VAD_MAX_QUEUED_CHUNKS,
+            signal: abortController.signal
+          });
+          stop();
+          if (!hasSlot) {
+            return false;
+          }
+          return enqueueChunk(chunk);
+        };
+
+        let totalSlicedChunks = 0;
+        if (directVadMode) {
+          safePostMessage(port, {
+            type: ASR_MSG_PROGRESS,
+            text: `正在进行语音切片（${VAD_TIMESTAMP_HINT_LABEL}）…`
+          });
+          const vadStream = await streamVadWavChunks(segmentSource(), {
+            createScorer: createVadScorer,
+            decodeSegment: decodeSeg,
+            onChunk: enqueueVadChunk,
+            decodeRetries: 1,
+            skipFailedSegments: true,
+            isAbortError: (error) => error === ASR_ABORT_SENTINEL
+          });
+          skippedSegments = vadStream.skippedSegments;
+          totalSlicedChunks = vadStream.totalChunks;
+          totalDecodedDurationSec = vadStream.totalDurationSec;
+        } else if (probeVadMode && chunkPlan.chunkSeconds > 0) {
+          const adaptiveStream = await streamAdaptiveCloudChunks(segmentSource(), {
+            chunkSeconds: chunkPlan.chunkSeconds,
+            firstChunkSeconds: chunkPlan.firstChunkSeconds,
+            createScorer: createVadScorer,
+            decodeSegment: decodeSeg,
+            onChunk: (chunk) => (vadModeActive ? enqueueVadChunk(chunk) : enqueueChunk(chunk)),
+            onFirstChunkProbe: async () => {
+              const firstResult = await awaitChunk0Probe();
+              if (aborted || abortState.fatal) {
+                return false;
+              }
+              if (!isTimestamplessTextResult(firstResult)) {
+                return false;
+              }
+              vadModeActive = true;
+              engine.setAdaptiveMode({
+                concurrency: Math.min(baseConcurrency, VAD_CLOUD_CONCURRENCY),
+                requestIntervalMs: VAD_CLOUD_REQUEST_INTERVAL_MS,
+                adaptiveRateLimit: true,
+                retries: VAD_CLOUD_RETRIES
               });
-            }
-            return accepted;
-          },
-          decodeRetries: 1,
-          skipFailedSegments: true,
-          isAbortError: (error) => error === ASR_ABORT_SENTINEL
-        });
-        skippedSegments = stream.skippedSegments;
+              safePostMessage(port, {
+                type: ASR_MSG_PROGRESS,
+                text: `已切换 ${VAD_TIMESTAMP_HINT_LABEL}…`
+              });
+              return true;
+            },
+            decodeRetries: 1,
+            skipFailedSegments: true,
+            isAbortError: (error) => error === ASR_ABORT_SENTINEL
+          });
+          skippedSegments = adaptiveStream.skippedSegments;
+          totalSlicedChunks = adaptiveStream.totalChunks;
+          totalDecodedDurationSec = adaptiveStream.totalDurationSec;
+        } else {
+          const stream = await streamWavChunks(segmentSource(), {
+            chunkSeconds: chunkPlan.chunkSeconds,
+            firstChunkSeconds: chunkPlan.firstChunkSeconds,
+            ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+            offlineEngine
+              ? { skipWavEncode: true }
+              : {}),
+            decodeSegment: decodeSeg,
+            onChunk: enqueueChunk,
+            decodeRetries: 1,
+            skipFailedSegments: true,
+            isAbortError: (error) => error === ASR_ABORT_SENTINEL
+          });
+          skippedSegments = stream.skippedSegments;
+          totalSlicedChunks = stream.totalChunks;
+          totalDecodedDurationSec = stream.totalDurationSec;
+        }
+
         if (!aborted && !abortState.fatal) {
           safePostMessage(port, {
             type: ASR_MSG_SLICING_DONE,
-            totalChunks: stream.totalChunks
+            totalChunks: totalSlicedChunks
           });
         }
       } finally {
+        settleChunk0Probe(null);
         audioCtx.close();
       }
       if (aborted) return;
@@ -659,11 +864,27 @@ export function createAsrDecodeHandler({
       const summary = await engine.close();
       if (aborted) return;
       if (!(summary.acceptedChunks > 0)) {
+        if (vadModeActive && totalDecodedDurationSec > 0) {
+          port.postMessage({
+            type: ASR_MSG_DONE,
+            totalChunks: 0,
+            skippedSegments,
+            failedChunks: 0
+          });
+          onTaskTerminal(port);
+          return;
+        }
         throw new Error("音频切片为空，无法转写");
       }
       const failedSummary = summary.representativeFailure
         ? summarizeFailure(summary.representativeFailure.error, provider)
         : null;
+      if (failedSummary && summary.failures.length > 0) {
+        const failedRanges = formatFailedChunkRanges(summary.failures.map((f) => f.chunk));
+        if (failedRanges.length > 0) {
+          failedSummary.failedRanges = failedRanges;
+        }
+      }
       port.postMessage({
         type: ASR_MSG_DONE,
         totalChunks: summary.acceptedChunks,

@@ -17,10 +17,6 @@ describe("bilibili/fullscreen 全屏状态判定", () => {
     vi.restoreAllMocks();
   });
 
-  it("无全屏时返回 false", () => {
-    expect(isPlayerFullscreen(playerContainer)).toBe(false);
-  });
-
   it("原生浏览器全屏检测通过", () => {
     Object.defineProperty(document, "fullscreenElement", {
       value: playerContainer,

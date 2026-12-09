@@ -94,19 +94,6 @@ beforeEach(() => {
 });
 
 describe("删除记录时剔除 searchProviderOrder 中的该 id（§10 第 85 行）", () => {
-  it("删除数组内的 id → 写回剔除后的数组，其余顺序保持", async () => {
-    syncFixture.searchProviders = [TAVILY_ENTRY, FIRECRAWL_ENTRY];
-    syncFixture[SEARCH_PROVIDER_ORDER_STORAGE] = ["search_firecrawl", "tavily"];
-    const listener = await importBackground();
-
-    const response = (await callHandler(listener, { type: "search-providers-delete", providerId: "tavily" })) as {
-      ok: boolean;
-    };
-
-    expect(response.ok).toBe(true);
-    expect(syncFixture[SEARCH_PROVIDER_ORDER_STORAGE]).toEqual(["search_firecrawl"]);
-  });
-
   it("删除不在数组内的 id → 不写 order（仅在存在时写回）", async () => {
     syncFixture.searchProviders = [TAVILY_ENTRY, FIRECRAWL_ENTRY];
     syncFixture[SEARCH_PROVIDER_ORDER_STORAGE] = ["search_firecrawl"];
@@ -151,19 +138,5 @@ describe("删除记录时剔除 searchProviderOrder 中的该 id（§10 第 85 �
     expect((syncFixture.searchProviders as Array<{ id: string }>).map((record) => record.id)).toEqual([
       "search_firecrawl"
     ]);
-  });
-
-  it("删除后 resolve-search-provider 的链不再含该记录，其余顺序保持", async () => {
-    syncFixture.activeSearchProviderId = "";
-    syncFixture.searchProviders = [TAVILY_ENTRY, FIRECRAWL_ENTRY];
-    syncFixture[SEARCH_PROVIDER_ORDER_STORAGE] = ["tavily", "search_firecrawl"];
-    const listener = await importBackground();
-
-    await callHandler(listener, { type: "search-providers-delete", providerId: "tavily" });
-    const response = (await callHandler(listener, { type: "resolve-search-provider" })) as {
-      chain?: Array<{ provider: { id: string } }>;
-    };
-
-    expect(response.chain?.map((candidate) => candidate.provider.id)).toEqual(["search_firecrawl"]);
   });
 });

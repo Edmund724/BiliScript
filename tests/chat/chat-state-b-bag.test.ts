@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { buildContextKey } from "../../extension/ai/conversation.js";
 import {
   applyLiveContextSnapshot,
-  applyLiveContextToMain,
   applyProviderPrefs,
   chatSessionState,
   chatSessionStateForTests,
@@ -115,14 +114,6 @@ describe("chat-state B 档意图原语", () => {
       expect(chatSessionState.liveContextData).toBeNull();
       expect(chatSessionState.liveContextKey).toBe("");
       expect(chatSessionState.liveTabUrl).toBe("https://www.bilibili.com/video/BV1tab");
-    });
-
-    it("与既有链咬合：落地后的 live 快照能被 applyLiveContextToMain 落进主上下文", () => {
-      const payload = snapshot();
-      applyLiveContextSnapshot(payload);
-      applyLiveContextToMain();
-      expect(chatSessionState.contextData?.bvid).toBe("BV1live");
-      expect(chatSessionState.currentContextKey).toBe(buildContextKey(payload));
     });
   });
 

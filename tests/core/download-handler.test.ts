@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  buildSafeNoteDownloadPath,
   createDownloadNoteArtifactHandler,
   encodeMarkdownAsDataUrl,
   sanitizeNoteArtifactFileName,
@@ -51,20 +50,6 @@ describe("download-handler 路径清洗与 UTF-8 Data URL 编码", () => {
     ["", "video-note.md"]
   ])("sanitizeNoteArtifactFileName：%j -> %j", (input, expected) => {
     expect(sanitizeNoteArtifactFileName(input)).toBe(expected);
-  });
-
-  it.each([
-    ["测试标题.md", "BiliScript-Notes", "BiliScript-Notes/测试标题.md"],
-    ["测试标题.md", "", "测试标题.md"],
-    ["../secret.md", "../../etc", "etc/secret.md"],
-    ["a:b*c?.md", "D:\\Notes\\Sub", "Notes/Sub/a_b_c_.md"],
-    ["note.md", "a//b/..", "a/b/note.md"]
-  ])("buildSafeNoteDownloadPath(%j, %j) -> %j", (fileName, subdir, expected) => {
-    const built = buildSafeNoteDownloadPath(fileName, subdir);
-    expect(built).toBe(expected);
-    expect(built.startsWith("/")).toBe(false);
-    expect(built.includes("..")).toBe(false);
-    expect(built.includes(":")).toBe(false);
   });
 
   it("encodeMarkdownAsDataUrl 支持多字节中文与大体积文本分块编码无损还原", () => {

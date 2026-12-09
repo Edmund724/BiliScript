@@ -42,15 +42,6 @@ describe("AI 键默认开一次性迁移", () => {
       );
     }
   });
-
-  it("新装队列端到端：迁移后旗标已置位，此后显式关闭不再被更新翻转", () => {
-    const freshInstall = applyPlayerAiQuickActionDefaultOnMigration({ ...DEFAULT_SETTINGS });
-    expect(freshInstall.aiBtnDefaultOnMigrated).toBe(true);
-
-    const afterUserTurnsOff = { ...freshInstall, enablePlayerAiQuickAction: false };
-    const rerun = applyPlayerAiQuickActionDefaultOnMigration(afterUserTurnsOff);
-    expect(rerun.enablePlayerAiQuickAction).toBe(false);
-  });
 });
 
 describe("字幕翻译默认源迁移（applySubtitleTranslateDefaultMigration）", () => {

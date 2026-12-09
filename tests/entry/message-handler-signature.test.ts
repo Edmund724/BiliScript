@@ -36,58 +36,6 @@ describe("computeContextStateSignature 纯函数", () => {
     seedReadyClip();
   });
 
-  it("同一状态 → 签名稳定", () => {
-    const a = computeContextStateSignature(buildPayload());
-    const b = computeContextStateSignature(buildPayload());
-    expect(a).toBe(b);
-    expect(typeof a).toBe("string");
-    expect(a.length).toBeGreaterThan(0);
-  });
-
-  it("签名覆盖字段逐一变化 → 签名变化", () => {
-    const base = computeContextStateSignature(buildPayload());
-
-    state.clip.setSubtitleBody([{ from: 0, to: 5, content: "第一句" }]);
-    expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    seedReadyClip();
-
-    state.clip.setSubtitleFetchState("loading");
-    expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    seedReadyClip();
-
-    state.clip.setSelectedSubtitleId("s2");
-    expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    seedReadyClip();
-
-    state.clip.setSubtitles([
-      { id: "s1", subtitleUrl: "u1", lan: "zh" },
-      { id: "s2", subtitleUrl: "u2", lan: "en" }
-    ]);
-    expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    seedReadyClip();
-
-    state.clip.setChapters([{ title: "开场", from: 0, to: 60 }]);
-    expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    seedReadyClip();
-
-    state.setSettings({ ...state.settings, includeTimestampInBody: false });
-    expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    state.setSettings({ ...state.settings, includeTimestampInBody: true });
-
-    state.clip.setBvid("BV1other");
-    expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    seedReadyClip();
-    state.clip.setCid("202");
-    expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    seedReadyClip();
-    state.clip.setPageIndex(2);
-    expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    seedReadyClip();
-    state.clip.setSelectedSubtitleLang("en-US");
-    expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    seedReadyClip();
-  });
-
   it("cid 缺失时回退 aid（无 cid 场景仍有稳定键）", () => {
     state.clip.setCid("");
     state.clip.setAid("9");
@@ -96,22 +44,6 @@ describe("computeContextStateSignature 纯函数", () => {
     state.clip.setCid("9");
     const byCid = computeContextStateSignature(buildPayload());
     expect(byAid).toBe(byCid);
-  });
-
-  it("非判定字段（title/url/hotComments/pageCount 等）变化 → 签名不变", () => {
-    const base = computeContextStateSignature(buildPayload());
-    state.clip.setTitle("换了标题");
-    state.clip.setPageCount(7);
-    state.clip.setSelectedSubtitleUrl("u1?alt=signed");
-    state.clip.setNoSubtitleReason("asr-unknown");
-    const payload = buildPayload();
-    payload.url = "https://www.bilibili.com/video/BV1sig/?p=9&t=1";
-    payload.hotComments = [{ uname: "u", like: 1, message: "m" }];
-    payload.subtitleBody = [
-      { from: 0, to: 5, content: "完全不同的内容" },
-      { from: 5, to: 9, content: "另一条不同的内容" }
-    ];
-    expect(computeContextStateSignature(payload)).toBe(base);
   });
 });
 

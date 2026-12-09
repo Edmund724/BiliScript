@@ -1309,6 +1309,10 @@ export async function runAsrPipeline({
     if (Number(failedChunks) > 0) {
       failureParts.push(`${Number(failedChunks)} 片转写失败`);
     }
+    const failureSummary = readAsrFailureSummary(hostResult);
+    if (failureSummary?.failedRanges && failureSummary.failedRanges.length > 0) {
+      failureParts.push(`失败区间[${failureSummary.failedRanges.join("、")}]`);
+    }
     if (Number(skippedSegments) > 0) {
       failureParts.push(`${Number(skippedSegments)} 段解码失败已跳过`);
     }

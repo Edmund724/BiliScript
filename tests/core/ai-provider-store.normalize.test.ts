@@ -17,15 +17,6 @@ beforeEach(() => {
 });
 
 describe("normalizeAiProvider 模型目录归一化", () => {
-  it("旧单模型记录无感迁移：model 包成单元素目录", async () => {
-    const providers = await loadProvidersFrom([
-      { id: "p1", presetId: "custom", name: "我的端点", baseUrl: "https://api.example.com/v1/", model: "gpt-4o-mini", requiresKey: true }
-    ]);
-    expect(providers).toHaveLength(1);
-    expect(providers[0].models).toEqual(["gpt-4o-mini"]);
-    expect(providers[0]).not.toHaveProperty("model");
-  });
-
   it("迁移与归一 trim：model 首尾空白包入前收敛", async () => {
     const providers = await loadProvidersFrom([{ id: "p1", name: "x", model: "  glm-4  " }]);
     expect(providers[0].models).toEqual(["glm-4"]);

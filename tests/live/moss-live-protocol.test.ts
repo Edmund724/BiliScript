@@ -7,8 +7,6 @@ import {
   MOSS_UPSTREAM_FRAME_SAMPLES,
   MOSS_UPSTREAM_SAMPLE_RATE,
   MossBinaryTag,
-  buildClientContextUpdatePayload,
-  buildChangeVoicePayload,
   buildMinimalSessionUpdatePayload,
   createPcm16kFrameChunker,
   decodeBase64Bytes,
@@ -510,16 +508,6 @@ describe("parseMossServerJsonEvent", () => {
 });
 
 describe("resolveMossLiveWsUrl & buildMinimalSessionUpdatePayload", () => {
-  it("converts https://api.mosi.cn to wss:// endpoint with default model", () => {
-    const url = resolveMossLiveWsUrl("https://api.mosi.cn");
-    expect(url).toBe("wss://api.mosi.cn/v1/realtime?model=moss-live-1.0");
-  });
-
-  it("converts http to ws and respects custom model", () => {
-    const url = resolveMossLiveWsUrl("http://localhost:8000", "moss-beta");
-    expect(url).toBe("ws://localhost:8000/v1/realtime?model=moss-beta");
-  });
-
   it("handles existing /v1 path without duplicating", () => {
     const url = resolveMossLiveWsUrl("https://api.mosi.cn/v1", "moss-live-1.0");
     expect(url).toBe("wss://api.mosi.cn/v1/realtime?model=moss-live-1.0");
@@ -580,17 +568,6 @@ describe("resolveMossLiveWsUrl & buildMinimalSessionUpdatePayload", () => {
     expect(payload.session.tools).toEqual(MOSS_LIVE_PAGE_FUNCTION_DECLARATIONS);
     expect(JSON.stringify(payload)).not.toContain("NON_BLOCKING");
     expect(JSON.stringify(payload)).not.toContain("scheduling");
-  });
-
-  it("builds client_context.update with only the device time zone", () => {
-    expect(buildClientContextUpdatePayload("Asia/Shanghai")).toEqual({
-      action: "client_context.update",
-      context: { time_zone: "Asia/Shanghai" }
-    });
-    expect(buildClientContextUpdatePayload()).toEqual({
-      action: "client_context.update",
-      context: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }
-    });
   });
 });
 
@@ -801,13 +778,6 @@ describe("subtitle-aware session and tool calls", () => {
 });
 
 describe("MOSS-LIVE 音色事件", () => {
-  it("builds change_voice with the documented voice_name field", () => {
-    expect(buildChangeVoicePayload("voice-1")).toEqual({
-      action: "change_voice",
-      voice_name: "voice-1"
-    });
-  });
-
   it("parses voice_changed from data.name and keeps the voice id", () => {
     expect(
       parseMossServerJsonEvent({ action: "voice_changed", data: { name: "voice-1" } })

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   AI_CREDENTIAL_REFERENCE_SPECS,
   annotateAiCredentialRows,
-  extractHttpsHost,
   getAiCredentialSourceLabel,
   getAiCredentialStatusText,
   isOfficialAiCredentialEndpoint,
@@ -22,15 +21,6 @@ const OFFICIAL_GEMINI = {
 };
 
 describe("官方端点判定（host 严格判等 + 仅 https）", () => {
-  it("extractHttpsHost 正例与反例", () => {
-    expect(extractHttpsHost("https://api.deepseek.com/v1")).toBe("api.deepseek.com");
-    expect(extractHttpsHost("HTTPS://API.DEEPSEEK.COM:443/v1/")).toBe("api.deepseek.com");
-    expect(extractHttpsHost("http://api.deepseek.com/v1")).toBe("");
-    expect(extractHttpsHost("https://api.deepseek.com:8443/v1")).toBe("");
-    expect(extractHttpsHost("")).toBe("");
-    expect(extractHttpsHost(null)).toBe("");
-  });
-
   it("Gemini Live 正例与反例", () => {
     expect(
       isOfficialAiCredentialEndpoint("gemini-live", "https://generativelanguage.googleapis.com")

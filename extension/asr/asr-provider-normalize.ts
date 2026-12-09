@@ -7,9 +7,14 @@ import {
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
   OPENROUTER_ASR_PRESET_ID,
+  SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_PRESET_ID,
   normalizeBaseUrl
 } from "../core/presets.js";
+import {
+  isSiliconFlowAsrProvider,
+  isSiliconFlowXingChenBillingTarget
+} from "./siliconflow-billing-guard.js";
 import { ASR_CONCURRENCY } from "../shared/offscreen-constants.js";
 
 export const ASR_PROVIDER_KEYS_STORAGE = "asrProviderKeys";
@@ -105,6 +110,62 @@ export function isBuiltinOfflineAsrProvider(
   );
 }
 
+const KNOWN_TIMESTAMPLESS_ASR_MODELS: ReadonlySet<string> = new Set([
+  SILICONFLOW_SENSEVOICE_MODEL_ID.toLowerCase()
+]);
+
+export function isKnownTimestamplessAsrModel(
+  provider: { type?: unknown; presetId?: unknown; model?: unknown } | null | undefined
+): boolean {
+  if (!provider) return false;
+  if (isDeepSeekAsrProvider(provider)) {
+    return true;
+  }
+  const model = typeof provider.model === "string" ? provider.model.trim().toLowerCase() : "";
+  return Boolean(model) && KNOWN_TIMESTAMPLESS_ASR_MODELS.has(model);
+}
+
+export function shouldProbeCloudTimestamps(
+  provider:
+    | {
+        type?: unknown;
+        presetId?: unknown;
+        baseUrl?: unknown;
+        model?: unknown;
+        supportsTimestamps?: unknown;
+      }
+    | null
+    | undefined
+): boolean {
+  if (!provider) return false;
+  if (
+    provider.type === "builtin-offline" ||
+    provider.supportsTimestamps === false ||
+    isKnownTimestamplessAsrModel(provider)
+  ) {
+    return false;
+  }
+  if (
+    isBailianAsrProvider(provider) ||
+    isTencentAsrProvider(provider) ||
+    isGroqAsrProvider(provider) ||
+    isOpenRouterAsrProvider(provider)
+  ) {
+    return false;
+  }
+  if (isSiliconFlowAsrProvider(provider)) {
+    if (isSiliconFlowXingChenBillingTarget(provider)) {
+      return false;
+    }
+    const model = typeof provider.model === "string" ? provider.model.trim().toLowerCase() : "";
+    if (model.startsWith("funasr-nano") || model.startsWith("xingchenagi/")) {
+      return false;
+    }
+    return true;
+  }
+  return true;
+}
+
 export interface AsrProvider {
   id: string;
   presetId: string;
@@ -188,13 +249,19 @@ export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProvider
   const isDeepSeek = type === "deepseek-asr";
   const defaultPresetId = DEFAULT_ASR_PRESET_ID[type];
   const defaultName = DEFAULT_ASR_NAME[type];
+  const normalizedModel = isDeepSeek ? "" : String(rawModel || "").trim();
+  const knownTimestampless = isKnownTimestamplessAsrModel({
+    type,
+    presetId: rawPresetId,
+    model: normalizedModel
+  });
   return {
     presetId: String(rawPresetId || defaultPresetId).trim() || defaultPresetId,
     name: String(rawName || defaultName).trim() || defaultName,
     type,
     baseUrl: isDeepSeek ? DEEPSEEK_ASR_BASE_URL : normalizeBaseUrl(rawBaseUrl),
-    model: isDeepSeek ? "" : String(rawModel || "").trim(),
-    supportsTimestamps: isDeepSeek ? false : rawSupportsTimestamps !== false,
+    model: normalizedModel,
+    supportsTimestamps: knownTimestampless ? false : rawSupportsTimestamps !== false,
     enabled: rawEnabled !== false
   };
 }

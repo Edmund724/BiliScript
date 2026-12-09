@@ -5,7 +5,6 @@ import {
   resetChatSessionStateForTests,
   applyLiveContextToMain,
   rebuildCurrentContextKeyFromContext,
-  setAsrTranscribingActive,
   applyContextToMain,
   applyContextSnapshot,
   pinCurrentContextKey,
@@ -26,15 +25,6 @@ function liveContext(overrides: Partial<AiContext> = {}): AiContext {
 describe("chat-state 意图原语（发送闸/新会话写方归并）", () => {
   beforeEach(() => {
     resetChatSessionStateForTests();
-  });
-
-  describe("setAsrTranscribingActive", () => {
-    it("置 true / false 往返写 asrTranscribingActive", () => {
-      setAsrTranscribingActive(true);
-      expect(chatSessionState.asrTranscribingActive).toBe(true);
-      setAsrTranscribingActive(false);
-      expect(chatSessionState.asrTranscribingActive).toBe(false);
-    });
   });
 
   describe("applyLiveContextToMain", () => {

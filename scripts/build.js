@@ -57,6 +57,8 @@ const ORT_WASM_ASSETS = [
   "ort-wasm-simd-threaded.asyncify.wasm",
   "ort-wasm-simd-threaded.asyncify.mjs",
 ];
+const SILERO_VAD_MODEL_FILENAME = "silero_vad.onnx";
+const SILERO_VAD_MODEL_SRC = path.join(root, "vendor", SILERO_VAD_MODEL_FILENAME);
 const ORT_WASM_MAX_BYTES = 32000000;
 
 const localImportGuard = createLocalImportGuard(extensionRoot);
@@ -121,6 +123,11 @@ function copyOrtWasmAssets() {
     }
     fs.copyFileSync(src, path.join(destDir, filename));
   }
+  if (!fs.existsSync(SILERO_VAD_MODEL_SRC)) {
+    console.error(`build.js: missing Silero VAD ONNX model: ${SILERO_VAD_MODEL_SRC}`);
+    process.exit(1);
+  }
+  fs.copyFileSync(SILERO_VAD_MODEL_SRC, path.join(destDir, SILERO_VAD_MODEL_FILENAME));
 }
 
 function copyStaticAssets() {
@@ -489,6 +496,10 @@ const BACKGROUND_FORBIDDEN_STATIC_SOURCES = [
   /(^|\/)asr\/sensevoice-decoder\.ts$/,
   /(^|\/)asr\/sensevoice-engine\.ts$/,
   /(^|\/)asr\/offscreen-offline-asr-runtime\.ts$/,
+  /(^|\/)asr\/silero-vad\.ts$/,
+  /(^|\/)asr\/vad-pipeline\.ts$/,
+  /(^|\/)asr\/vad-segmenter\.ts$/,
+  /(^|\/)asr\/energy-vad\.ts$/,
   /(^|\/)asr\/offline-model-downloader\.ts$/,
   /(^|\/)asr\/offline-model-store\.ts$/,
   /(^|\/)asr\/sha256-stream\.ts$/,
@@ -551,6 +562,7 @@ function findFirefoxWasmViolations(relativeFiles) {
     if (!normalized) continue;
     if (
       normalized.endsWith(".wasm") ||
+      normalized.endsWith(".onnx") ||
       normalized === "entry/ort" ||
       normalized.startsWith("entry/ort/")
     ) {
@@ -578,7 +590,7 @@ function assertFirefoxNoWasmAssets() {
   const violations = findFirefoxWasmViolations(relativeFiles);
   if (violations.length > 0) {
     console.error(
-      "build.js: dist-firefox/ 不得包含 .wasm 或 entry/ort/ 产物：\n" +
+      "build.js: dist-firefox/ 不得包含 .wasm、.onnx 或 entry/ort/ 产物：\n" +
         violations.map((file) => `  - ${file}`).join("\n")
     );
     process.exit(1);
@@ -753,7 +765,7 @@ function printOffscreenSplitReport(result) {
   return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 5340000 : 5760000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 5380000 : 5810000;
 
 function printDistSummary() {
   const files = [];
@@ -944,5 +956,6 @@ module.exports = {
   findBackgroundDynamicImports,
   findFirefoxWasmViolations,
   ORT_WASM_ASSETS,
+  SILERO_VAD_MODEL_FILENAME,
   ORT_WASM_MAX_BYTES,
 };

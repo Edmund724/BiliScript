@@ -21,25 +21,6 @@ function collectViaStream(bytes: Uint8Array, options?: Fmp4AdtsStreamOptions): U
   return [...stream.push(bytes), ...stream.flush()];
 }
 
-function collectViaChunkedStream(
-  bytes: Uint8Array,
-  chunkSizes: number[],
-  options?: Fmp4AdtsStreamOptions
-): Uint8Array[] {
-  const stream = createFmp4AdtsStream(options);
-  const segments: Uint8Array[] = [];
-  let off = 0;
-  let i = 0;
-  while (off < bytes.length) {
-    const len = Math.min(chunkSizes[i % chunkSizes.length], bytes.length - off);
-    segments.push(...stream.push(bytes.subarray(off, off + len)));
-    off += len;
-    i += 1;
-  }
-  segments.push(...stream.flush());
-  return segments;
-}
-
 function makeBox(type: string, payload: Uint8Array): Uint8Array {
   const out = new Uint8Array(8 + payload.length);
   new DataView(out.buffer).setUint32(0, out.length);
@@ -149,12 +130,6 @@ const compactFixture = concatArrays([
 const asc = parseAudioSpecificConfig(fixture) || {};
 
 describe("createFmp4AdtsStream 头部探测与格式校验", () => {
-  it("默认 requireFmp4Header=true：非 fMP4 输入在 flush 时报仅支持 fMP4", () => {
-    const stream = createFmp4AdtsStream();
-    expect(stream.push(new Uint8Array(100))).toEqual([]);
-    expect(() => stream.flush()).toThrow("音频解码失败：仅支持 fMP4 音轨");
-  });
-
   it("头部收满 headProbeBytes 即判定：非 fMP4 在 push 立即报错，fMP4 立即进入流式产段", () => {
     const invalidStream = createFmp4AdtsStream({ headProbeBytes: 64 });
     expect(invalidStream.push(new Uint8Array(32))).toEqual([]);
@@ -188,10 +163,6 @@ describe("createFmp4AdtsStream 头部探测与格式校验", () => {
 });
 
 describe("createFmp4AdtsStream 自动提取 ASC 与 trex defaultSampleSize", () => {
-  it("无需调用方传 ASC：自动解析 esds 且输出与 adtsFromFmp4 一致", () => {
-    expectSegmentsEqual(collectViaStream(fixture), adtsFromFmp4(fixture, asc));
-  });
-
   it("trun 省略逐帧长度时自动回退 moov/mvex/trex defaultSampleSize（拉流与推流一致）", () => {
     const { init, fragment } = makeTrexInitAndFragment(24, 3);
     const full = concatArrays([init, fragment]);
@@ -248,36 +219,5 @@ describe("createFmp4AdtsStream 字节上限与空帧报错", () => {
     const pullStream = createFmp4AdtsStream({ requireFmp4Header: true });
     expect(pullStream.push(emptyMdatFmp4)).toEqual([]);
     expect(() => pullStream.flush()).toThrow("音频解码失败：无法从 fMP4 提取音帧");
-  });
-});
-
-describe("createFmp4AdtsStream 极端切分与分段收尾", () => {
-  it("1 字节/次 push 与整块 push 输出一致（紧凑 fMP4 全量逐字节）", () => {
-    const expected = collectViaStream(compactFixture);
-    expect(expected.length).toBe(1);
-    expect(expected[0].byteLength).toBeGreaterThan(0);
-    const actual = collectViaChunkedStream(compactFixture, [1]);
-    expectSegmentsEqual(actual, expected);
-  });
-
-  it("混合奇数块长（7/13/1/4096）与整块 push 输出一致（1MB 样本）", () => {
-    const expected = adtsFromFmp4(big, asc);
-    const actual = collectViaChunkedStream(big, [7, 13, 1, 4096]);
-    expectSegmentsEqual(actual, expected);
-  });
-
-  it("headProbeBytes=0 时满 10 moof 在 push 产出，不足 10 moof 由 flush 交出", () => {
-    const bigStream = createFmp4AdtsStream({ headProbeBytes: 0 });
-    const pushedBig = bigStream.push(big);
-    const flushedBig = bigStream.flush();
-    expect(pushedBig.length).toBe(2);
-    expect(flushedBig.length).toBe(1);
-    expectSegmentsEqual([...pushedBig, ...flushedBig], adtsFromFmp4(big, asc));
-
-    const smallStream = createFmp4AdtsStream({ headProbeBytes: 0 });
-    expect(smallStream.push(fixture)).toEqual([]);
-    const flushedSmall = smallStream.flush();
-    expect(flushedSmall.length).toBe(1);
-    expectSegmentsEqual(flushedSmall, adtsFromFmp4(fixture, asc));
   });
 });

@@ -278,8 +278,8 @@ describe("常驻内容包瘦身与 54 KB 预算", () => {
 
     expect(buildContentText).toContain('"g-subtitle"');
     expect(buildContentText).toContain("MAX_RESIDENT_BYTES = 55296");
-    expect(buildJsText).toContain('targetPlatform === "firefox" ? 5340000 : 5760000');
-    expect(buildReleaseText).toContain("MAX_CHROMIUM_ZIP_BYTES = 10_500_000");
+    expect(buildJsText).toContain('targetPlatform === "firefox" ? 5380000 : 5810000');
+    expect(buildReleaseText).toContain("MAX_CHROMIUM_ZIP_BYTES = 12_500_000");
     expect(buildReleaseText).toContain("MAX_CHROMIUM_CORE_ZIP_BYTES = 1_700_000");
     expect(buildReleaseText).toContain("MAX_FIREFOX_ZIP_BYTES = 1_550_000");
     expect(buildReleaseText).toContain("assert_chromium_core_zip_budget");

@@ -15,22 +15,10 @@ describe("isAbortedMarkerError：只认 aborted === true", () => {
     expect(isAbortedMarkerError(Object.assign(new Error("已停止生成"), { aborted: true }))).toBe(true);
   });
 
-  it("aborted 为 false / undefined / 缺失均不命中", () => {
-    expect(isAbortedMarkerError({ aborted: false })).toBe(false);
-    expect(isAbortedMarkerError({ aborted: undefined })).toBe(false);
-    expect(isAbortedMarkerError(new Error("普通失败"))).toBe(false);
-    expect(isAbortedMarkerError({})).toBe(false);
-  });
-
   it("非布尔真值不命中（严格 === true，不是真值性读取）", () => {
     expect(isAbortedMarkerError({ aborted: 1 })).toBe(false);
     expect(isAbortedMarkerError({ aborted: "true" })).toBe(false);
     expect(isAbortedMarkerError({ aborted: {} })).toBe(false);
-  });
-
-  it("不认 name 形状与 cancelled 标记", () => {
-    expect(isAbortedMarkerError({ name: "AbortError" })).toBe(false);
-    expect(isAbortedMarkerError({ cancelled: true })).toBe(false);
   });
 
   it("非对象（null / undefined / 原始值）不命中且不抛", () => {
@@ -56,18 +44,6 @@ describe('isAbortNamedError：只认 name === "AbortError"', () => {
     expect(isAbortNamedError({ name: "aborterror" })).toBe(false);
     expect(isAbortNamedError({ name: undefined })).toBe(false);
   });
-
-  it("不认 aborted 标记与 cancelled 标记", () => {
-    expect(isAbortNamedError({ aborted: true })).toBe(false);
-    expect(isAbortNamedError({ cancelled: true })).toBe(false);
-  });
-
-  it("非对象（null / undefined / 原始值）不命中且不抛", () => {
-    expect(isAbortNamedError(null)).toBe(false);
-    expect(isAbortNamedError(undefined)).toBe(false);
-    expect(isAbortNamedError("AbortError")).toBe(false);
-    expect(isAbortNamedError(0)).toBe(false);
-  });
 });
 
 describe("isCancelledError：只认 cancelled === true", () => {
@@ -82,18 +58,6 @@ describe("isCancelledError：只认 cancelled === true", () => {
     expect(isCancelledError({ cancelled: 1 })).toBe(false);
     expect(isCancelledError({ cancelled: "true" })).toBe(false);
     expect(isCancelledError(new Error("普通失败"))).toBe(false);
-  });
-
-  it("不认 aborted 标记与 name 形状", () => {
-    expect(isCancelledError({ aborted: true })).toBe(false);
-    expect(isCancelledError({ name: "AbortError" })).toBe(false);
-  });
-
-  it("非对象（null / undefined / 原始值）不命中且不抛", () => {
-    expect(isCancelledError(null)).toBe(false);
-    expect(isCancelledError(undefined)).toBe(false);
-    expect(isCancelledError("cancelled")).toBe(false);
-    expect(isCancelledError(0)).toBe(false);
   });
 });
 

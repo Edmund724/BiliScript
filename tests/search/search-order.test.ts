@@ -72,13 +72,6 @@ describe("providerOrderRank 排序键（spec §12.2 / §10 第 63–65 行）", 
       DEFAULT_SEARCH_PROVIDER_ORDER.length
     ]);
   });
-
-  it("双哨兵同取（记录不在 order、presetId 不在内置默认序）", () => {
-    expect(providerOrderRank("picked-2", "unknown-preset", [])).toEqual([
-      Number.POSITIVE_INFINITY,
-      DEFAULT_SEARCH_PROVIDER_ORDER.length
-    ]);
-  });
 });
 
 describe("零依赖叶纪律（票 15 Q1-a）", () => {

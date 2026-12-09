@@ -4,8 +4,10 @@ import {
   BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEFAULT_SEARCH_PROVIDER_PRESET,
-  SILICONFLOW_ASR_PRESET_ID
+  SILICONFLOW_ASR_PRESET_ID,
+  SILICONFLOW_SENSEVOICE_BADGE_LABEL
 } from "../core/presets.js";
+import { isKnownTimestamplessAsrModel } from "../asr/asr-provider-normalize.js";
 import { SMART_SEARCH_ACTIVE_ID } from "../core/search-mode.js";
 import { validateAiProviders } from "../core/validators.js";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
@@ -147,11 +149,15 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     defaultPresetId: (presets) => presets.find((p) => p.id === BAILIAN_ASR_PRESET_ID)?.id || BAILIAN_ASR_PRESET_ID,
     apiKeyPlaceholder: (_preset, hasSavedKey) => (hasSavedKey ? "已保存" : "API Key"),
     isKeyRequired: presetKeyRequired,
-    accessBadge: (preset, _hasSavedKey, item) =>
-      preset?.id === SILICONFLOW_ASR_PRESET_ID ||
-      isSiliconFlowAsrProvider(item ?? (preset ? { presetId: preset.id, baseUrl: preset.baseUrl } : null))
-        ? SILICONFLOW_PAID_BADGE_LABEL
-        : "",
+    accessBadge: (preset, _hasSavedKey, item) => {
+      const target = item ?? (preset ? { presetId: preset.id, baseUrl: preset.baseUrl, model: preset.model } : null);
+      if (preset?.id === SILICONFLOW_ASR_PRESET_ID || isSiliconFlowAsrProvider(target)) {
+        return isKnownTimestamplessAsrModel(target)
+          ? SILICONFLOW_SENSEVOICE_BADGE_LABEL
+          : SILICONFLOW_PAID_BADGE_LABEL;
+      }
+      return "";
+    },
     modelSource: "input",
     usesProtocol: false,
     supportsPlatformTest: true,
@@ -177,15 +183,22 @@ const ASR_FAMILY: FamilyRowDeclaration = {
         };
       }
       const isDeepSeek = isDeepSeekAsrPreset(preset);
+      const resolvedType = preset?.type || "openai-transcriptions";
+      const resolvedModel = isDeepSeek ? "" : model;
+      const knownTimestampless = isKnownTimestamplessAsrModel({
+        type: resolvedType,
+        presetId: preset?.id || "custom",
+        model: resolvedModel
+      });
       return {
         upsert: {
           id,
           presetId: preset?.id || "custom",
           name: name || preset?.name || "自定义",
-          type: preset?.type || "openai-transcriptions",
+          type: resolvedType,
           baseUrl: isDeepSeek ? DEEPSEEK_ASR_BASE_URL : baseUrl,
-          model: isDeepSeek ? "" : model,
-          supportsTimestamps: isDeepSeek
+          model: resolvedModel,
+          supportsTimestamps: knownTimestampless
             ? false
             : preset?.supportsTimestamps !== false,
           apiKey: isDeepSeek ? "" : apiKey,

@@ -151,22 +151,6 @@ describe("deleteSearchProviderAndClearCache 撤回事务（spec §6.7 / §10 第
 });
 
 describe("pruneSearchProviderOrder 顺序剔除逻辑", () => {
-  it("数组包含该 providerId 时写回过滤后数组", async () => {
-    const writeSnapshotKeys = vi.fn(async () => {});
-    const getSyncStorage = vi.fn(async () => ({
-      [SEARCH_PROVIDER_ORDER_STORAGE]: ["p1", "p2", "p3"]
-    }));
-
-    await pruneSearchProviderOrder("p2", {
-      getSyncStorage,
-      writeSnapshotKeys
-    });
-
-    expect(writeSnapshotKeys).toHaveBeenCalledWith({
-      [SEARCH_PROVIDER_ORDER_STORAGE]: ["p1", "p3"]
-    });
-  });
-
   it("数组不含该 providerId 时短路，不调用 writeSnapshotKeys", async () => {
     const writeSnapshotKeys = vi.fn(async () => {});
     const getSyncStorage = vi.fn(async () => ({

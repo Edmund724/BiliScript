@@ -10,6 +10,7 @@ import {
   shouldShowSiliconFlowPreBillingNotice
 } from "../asr/siliconflow-billing-guard.js";
 import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
+import { VAD_TIMESTAMP_HINT_LABEL } from "../core/presets.js";
 import type { Settings } from "../core/defaults.js";
 import { getSettings } from "../core/runtime.js";
 import {
@@ -669,7 +670,13 @@ function updateBannerElements(transcribing: boolean): boolean {
       }
     }
     const progressNode = activeById(ids.readingTranscribeProgress);
-    const text = progress.text ?? (String(state.ui.statusText || "").trim() || "正在转写…");
+    const statusText = String(state.ui.statusText || "").trim();
+    const hasVadHint = statusText.includes(VAD_TIMESTAMP_HINT_LABEL);
+    const text = progress.text
+      ? hasVadHint && !progress.text.includes(VAD_TIMESTAMP_HINT_LABEL)
+        ? `${progress.text} · ${VAD_TIMESTAMP_HINT_LABEL}`
+        : progress.text
+      : statusText || "正在转写…";
     if (progressNode && progressNode.textContent !== text) {
       progressNode.textContent = text;
     }

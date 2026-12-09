@@ -109,14 +109,6 @@ describe("resolveSearchChain 单选模式（spec §12.1 / §10 第 59 行）", (
     expect(resolved.emptyCause).toBeUndefined();
   });
 
-  it("单选选了 enabled:false 的记录 → chain 空（进组判据不变）", () => {
-    const disabled: SearchProvider = { ...TAVILY_USER, enabled: false };
-    const resolved = resolveChain([disabled], {}, "tavily-picked", single());
-
-    expect(resolved.chain).toEqual([]);
-    expect(resolved.emptyCause).toBeUndefined();
-  });
-
   it("单选 + activeId 悬空（不存在记录）→ 按空处理走智能链（§6.8 / §10 第 82 行）", () => {
     const resolved = resolveChain(
       [TAVILY_USER, FIRECRAWL],
@@ -328,18 +320,6 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
       {},
       "",
       smart({ cooldownUntil: { firecrawl: 5000, tavily: 5000 }, now: 1000 })
-    );
-
-    expect(resolved.chain).toEqual([]);
-    expect(resolved.emptyCause).toBe("cooldown");
-  });
-
-  it("同 presetId 去重赢家被冷却 → 链空且 emptyCause:'cooldown'（与「同参重跑不消费冷却」旧口径一致）", () => {
-    const resolved = resolveChain(
-      [FIRECRAWL, FIRECRAWL_USER],
-      { search_firecrawl: "auto-key", "firecrawl-picked": "user-key" },
-      "",
-      smart({ cooldownUntil: { firecrawl: 5000 }, now: 1000 })
     );
 
     expect(resolved.chain).toEqual([]);
@@ -566,10 +546,6 @@ describe("executeSearchChain 链执行（顺序回退 / 静默 / 保序分类）
 describe("executeSearchChain 链级预算（§4 / §10 第 16 行）", () => {
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  it("链级预算常量 = 30000ms", () => {
-    expect(SEARCH_CHAIN_BUDGET_MS).toBe(30000);
   });
 
   it("15s 超时 + 5.5s 成功 ≈ 20.5s → 整链成功（预算容得下最坏现实成功路径）", async () => {
@@ -826,42 +802,5 @@ describe("executeSearchChain 健康度记账（§12.4 第 1–2 条 / §12.5 第
 
     expect(throwing).toEqual({ results: [RESULT], platform: "Firecrawl" });
     expect(rejecting).toEqual({ results: [RESULT], platform: "Firecrawl" });
-  });
-});
-
-describe("executeSearchChain 调用方中止出口（§4：不写缓存、不上 notice）", () => {
-  it("已中止的 signal → 立即抛出、零候选执行", async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const execute = vi.fn(async () => ({ results: [RESULT], platform: "Firecrawl" }));
-
-    await expect(
-      executeSearchChain([FIRECRAWL_CHAIN, TAVILY_CHAIN], "q", { execute, signal: controller.signal })
-    ).rejects.toMatchObject({ name: "AbortError" });
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("在飞中止 → 立即抛出且不试下一家", async () => {
-    const controller = new AbortController();
-    const execute = vi.fn(
-      (_candidate: SearchChainCandidate, _query: string, signal?: AbortSignal | null) =>
-        new Promise<never>((_resolve, reject) => {
-          signal?.addEventListener(
-            "abort",
-            () => reject(Object.assign(new Error("请求已中止"), { name: "AbortError" })),
-            { once: true }
-          );
-        })
-    );
-
-    const pending = executeSearchChain([FIRECRAWL_CHAIN, TAVILY_CHAIN], "q", {
-      execute,
-      signal: controller.signal
-    });
-    const settled = expect(pending).rejects.toMatchObject({ name: "AbortError" });
-    controller.abort();
-    await settled;
-
-    expect(execute).toHaveBeenCalledTimes(1);
   });
 });

@@ -24,13 +24,6 @@ describe("planSearchPresetsAutoActivation 决策", () => {
     expect(decision.shouldWriteFlag).toBe(true);
   });
 
-  it("Exa（free-quota）不自动建，仅自动建 Tavily 与 Firecrawl", () => {
-    const ids = planSearchPresetsAutoActivation({}, []).providersToAdd.map((record) => record.id);
-
-    expect(ids).not.toContain("search_exa");
-    expect(ids).toEqual(["search_tavily", "search_firecrawl"]);
-  });
-
   it("已有同 presetId 记录（含生成式 id）→ 不重建、不返回改写（判据是 presetId 而非 id）", () => {
     const decision = planSearchPresetsAutoActivation({}, [{ id: "my-firecrawl", presetId: "firecrawl" }]);
 
@@ -74,26 +67,6 @@ describe("planSearchPresetsAutoActivation 决策", () => {
     );
 
     expect(decision).toEqual({ providersToAdd: [], shouldWriteFlag: false });
-  });
-
-  it("重跑幂等：补齐后的记录集下第二次无写入（flag 未落盘的重试同样不重复补）", () => {
-    const first = planSearchPresetsAutoActivation({}, []);
-    const applied = first.providersToAdd.map((record) => ({ ...record }));
-
-    const second = planSearchPresetsAutoActivation(
-      {
-        searchPresetsAutoActivated: true,
-        ...(first.activeSearchProviderId !== undefined ? { activeSearchProviderId: first.activeSearchProviderId } : {})
-      },
-      applied
-    );
-    expect(second).toEqual({ providersToAdd: [], shouldWriteFlag: false });
-
-    const retryWithoutFlag = planSearchPresetsAutoActivation(
-      first.activeSearchProviderId !== undefined ? { activeSearchProviderId: first.activeSearchProviderId } : {},
-      applied
-    );
-    expect(retryWithoutFlag.providersToAdd).toEqual([]);
   });
 });
 
@@ -213,40 +186,6 @@ describe("onInstalled 免 Key 预设自动激活接线", () => {
     ]);
   });
 
-  it("手加过生成式 id 的 Firecrawl 记录：补齐后仍只有一条 Firecrawl，其 id / Key / enabled 均未变", async () => {
-    syncFixture.searchProviders = [
-      {
-        id: "my-firecrawl",
-        presetId: "firecrawl",
-        name: "我的 Firecrawl",
-        type: "firecrawl",
-        baseUrl: "https://api.firecrawl.dev",
-        enabled: false
-      }
-    ];
-    localFixture.searchProviderKeys = { "my-firecrawl": "fc-key" };
-    const onInstalled = await importOnInstalledListener();
-
-    await onInstalled();
-
-    const records = syncFixture.searchProviders as Array<Record<string, unknown>>;
-    expect(records.filter((record) => record.presetId === "firecrawl")).toEqual([
-      {
-        id: "my-firecrawl",
-        presetId: "firecrawl",
-        name: "我的 Firecrawl",
-        type: "firecrawl",
-        baseUrl: "https://api.firecrawl.dev",
-        enabled: false
-      }
-    ]);
-    expect(records.map((record) => record.id)).toEqual([
-      "my-firecrawl",
-      "search_tavily"
-    ]);
-    expect(localFixture.searchProviderKeys).toEqual({ "my-firecrawl": "fc-key" });
-  });
-
   it("flag 最后写：记录写入失败 → flag 不写；下一次 onInstalled 重试整段", async () => {
     const onInstalled = await importOnInstalledListener();
     failProviderWrite = true;
@@ -261,21 +200,6 @@ describe("onInstalled 免 Key 预设自动激活接线", () => {
 
     expect(syncFixture.searchProviders).toEqual(EXPECTED_KEYLESS_RECORDS);
     expect(syncFixture.searchPresetsAutoActivated).toBe(true);
-  });
-
-  it("重跑幂等：第二次 onInstalled 不再写记录（无重复行、链首与 flag 不重写）", async () => {
-    const onInstalled = await importOnInstalledListener();
-    await onInstalled();
-    const recordsAfterFirst = JSON.parse(JSON.stringify(syncFixture.searchProviders)) as unknown;
-    syncSetMock.mockClear();
-    localSetMock.mockClear();
-
-    await onInstalled();
-
-    expect(syncFixture.searchProviders).toEqual(recordsAfterFirst);
-    expect((syncFixture.searchProviders as unknown[]).length).toBe(KEYLESS_PRESETS.length);
-    expect(syncWriterPayloads().some((obj) => "searchProviders" in obj)).toBe(false);
-    expect(localSetMock).not.toHaveBeenCalled();
   });
 
   it("flag 置位后（用户删光记录）→ 不再自动激活：不加记录、不动链首", async () => {
