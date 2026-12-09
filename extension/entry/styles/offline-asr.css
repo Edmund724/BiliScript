@@ -33,12 +33,36 @@
     color: var(--biliscript-reader-danger);
   }
 
-  .offline-asr-act {
+  .biliscript-set-card > .biliscript-set-row.offline-asr-act {
     justify-content: flex-end;
+    gap: var(--biliscript-space-sm);
     flex-wrap: wrap;
   }
 
-  .offline-asr-act [data-tone="danger"] {
+  .offline-asr-act .add-property-btn {
+    height: 32px;
+    padding: 0 var(--biliscript-space-md);
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    font-weight: 500;
+  }
+
+  .offline-asr-act .add-property-btn:hover:not(:disabled) {
+    border-color: var(--biliscript-reader-accent);
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-accent);
+  }
+
+  .offline-asr-act .add-property-btn[data-tone="danger"] {
+    border-color: transparent;
+    background: var(--biliscript-reader-danger-soft);
+    color: var(--biliscript-reader-danger);
+  }
+
+  .offline-asr-act .add-property-btn[data-tone="danger"]:hover:not(:disabled) {
+    border-color: var(--biliscript-reader-danger);
     background: var(--biliscript-reader-danger-soft);
     color: var(--biliscript-reader-danger);
   }

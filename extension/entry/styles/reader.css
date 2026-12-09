@@ -875,9 +875,9 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--biliscript-space-sm);
-    padding: var(--biliscript-space-md);
+    padding: var(--biliscript-space-md) var(--biliscript-space-lg);
     margin-bottom: var(--biliscript-space-md);
-    border: 1px solid rgba(var(--biliscript-primitive-color-amber-500-rgb), 0.55);
+    border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: var(--biliscript-reader-highlight);
@@ -914,21 +914,22 @@
   .biliscript-asr-billing-warning-action {
     min-height: 32px;
     padding: var(--biliscript-space-xs) var(--biliscript-space-md);
-    border: 1px solid rgba(var(--biliscript-primitive-color-amber-600-rgb), 0.55);
+    border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--btn-radius, var(--biliscript-radius-pill));
-    background: var(--biliscript-reader-surface);
+    background: var(--biliscript-reader-card);
     color: var(--biliscript-reader-text);
     font-family: var(--biliscript-reader-font-sans);
     font-size: var(--btn-font-size, var(--biliscript-font-size-base));
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.3;
     cursor: pointer;
-    transition: background-color 160ms ease-out, border-color 160ms ease-out, transform 140ms ease-out;
+    transition: background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out, transform 140ms ease-out;
   }
 
   .biliscript-asr-billing-warning-action:hover {
-    background: var(--biliscript-reader-surface-2);
-    border-color: var(--biliscript-primitive-color-amber-500);
+    background: var(--biliscript-reader-accent-soft);
+    border-color: var(--biliscript-reader-accent);
+    color: var(--biliscript-reader-accent);
   }
 
   .biliscript-asr-billing-warning-action:active {
@@ -946,6 +947,7 @@
     flex: 0 0 auto;
     width: 28px;
     height: 28px;
+    margin: -4px -6px 0 0;
     padding: 0;
     border: 0;
     border-radius: var(--biliscript-radius-pill);
