@@ -51,6 +51,7 @@ describe("+ 菜单五段聚合与菜单内视频笔记手风琴", () => {
     const orderedChildren = [...toolsMenu.children];
     expect(orderedChildren.map((el) => el.id || el.className)).toEqual([
       ids.readingChatAttachBtn,
+      ids.readingChatScreenshotBtn,
       ids.readingChatSlashSkillBtn,
       ids.readingChatNoteBar,
       "chat-tools-divider",
