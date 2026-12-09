@@ -1211,7 +1211,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .biliscript-reading-asr-banner,
   :scope#biliscript-reading-view .biliscript-reading-ov-strip,
   :scope#biliscript-reading-view .biliscript-reading-chat-intent,
-  :scope#biliscript-reading-view .chat-context-notice,
+  :scope#biliscript-reading-view .chat-messages > .chat-context-notice,
   :scope#biliscript-reading-view .chat-asr-notice,
   :scope#biliscript-reading-view .chat-msg-error {
     border-color: transparent;
@@ -1362,7 +1362,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .biliscript-asr-billing-warning,
   :scope#biliscript-reading-view .biliscript-reading-asr-banner,
   :scope#biliscript-reading-view .biliscript-reading-ov-strip,
-  :scope#biliscript-reading-view .chat-context-notice,
+  :scope#biliscript-reading-view .chat-messages > .chat-context-notice,
   :scope#biliscript-reading-view .chat-asr-notice,
   :scope#biliscript-reading-view .chat-msg-error,
   :scope#biliscript-reading-view .biliscript-reading-chat-intent {

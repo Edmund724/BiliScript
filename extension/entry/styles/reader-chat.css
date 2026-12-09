@@ -3033,12 +3033,24 @@
   .chat-input-card > .chat-context-notice {
     position: static;
     margin: 0;
+    padding: 0 2px 10px;
+    border: 0;
+    border-bottom: 1px solid var(--biliscript-reader-border);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
     text-align: left;
   }
 
   .chat-input-card > .chat-context-notice.has-action-bar {
-    border-radius: var(--chat-input-inner-radius, max(0px, calc(var(--chat-input-radius, var(--biliscript-radius-panel)) - 11px)));
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    padding: 0 2px 12px;
+    gap: 10px;
+  }
+
+  .chat-input-card > .chat-context-notice.is-success {
+    justify-content: flex-start;
+    border-bottom-color: color-mix(in oklab, var(--biliscript-reader-success) 38%, var(--biliscript-reader-border));
+    background: transparent;
   }
 
   .chat-image-strip {
