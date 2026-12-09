@@ -22,6 +22,8 @@ import {
 } from "../../extension/live/interpret-session-controller.js";
 import type { SubtitleBodyItem } from "../../extension/core/state.js";
 import { runAsrPipeline, type RunAsrPipelineArgs } from "../../extension/asr/pipeline.js";
+import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../extension/asr/siliconflow-billing-guard.js";
+import { resolveAsrProvider } from "../../extension/entry/offscreen-asr.js";
 import type {
   TranslateSubtitleTrackResult,
   translateSubtitleTrack
@@ -1522,6 +1524,332 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
             translationSig: "cc-sig"
           })
         ).resolves.toEqual([{ from: 0, to: 5, content: "原生 CC 译文应保留" }]);
+      } finally {
+        controller.dispose();
+      }
+    });
+  });
+
+  describe("无字幕视频按需手动 ASR 触发（#155）", () => {
+    beforeEach(() => {
+      clipState.setSite("bilibili");
+    });
+
+    function mockSettingsMessage(settings: Record<string, unknown>) {
+      return vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
+        (message: unknown, callback?: (res: unknown) => void) => {
+          const msg = message as { type?: string } | null;
+          if (msg?.type === "get-settings") {
+            callback?.({ ok: true, settings });
+            return undefined;
+          }
+          callback?.({ ok: true });
+          return undefined;
+        }
+      );
+    }
+
+    it("asrAutoFallback=false 时点击单语与双语 AI 字幕均按 trigger=manual 执行 ASR 转写与流式翻译，不报自动回退未开启", async () => {
+      state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: false });
+      clipState.setSubtitleFetchState("empty");
+      clipState.setSubtitleBody([]);
+      clipState.setSubtitles([]);
+      mockSettingsMessage({
+        asrAutoFallback: false,
+        activeAsrProviderId: "mock-asr",
+        asrLanguage: "auto"
+      });
+
+      const observedTriggers: Array<string | undefined> = [];
+      const { controller, setSubtitle, showNotice, cacheStorage } = setupTest({
+        currentTime: 2,
+        runAsr: (args) =>
+          runAsrPipeline({
+            ...args,
+            sourceTransport: vi.fn(async () => ({
+              code: 0,
+              data: {
+                dash: {
+                  audio: [{ baseUrl: "https://cdn.example.com/audio.m4s", backupUrl: [], bandwidth: 64000 }]
+                }
+              }
+            })),
+            chunkHost: async (hostArgs) => {
+              observedTriggers.push(hostArgs.trigger);
+              const resolved = resolveAsrProvider(
+                {
+                  asrAutoFallback: false,
+                  activeAsrProviderId: "mock-asr",
+                  activeKey: "sk-asr-test",
+                  asrLanguage: "auto",
+                  providers: [
+                    {
+                      id: "mock-asr",
+                      presetId: "custom",
+                      name: "Mock ASR",
+                      type: "openai-transcriptions",
+                      baseUrl: "https://asr.example.com/v1",
+                      model: "whisper-1",
+                      supportsTimestamps: true,
+                      enabled: true
+                    }
+                  ]
+                },
+                { manual: hostArgs.trigger === "manual" }
+              );
+              expect(resolved.id).toBe("mock-asr");
+              const rec0 = {
+                index: 0,
+                startSec: 0,
+                durationSec: 15,
+                result: {
+                  text: "Manual trigger chunk",
+                  segments: [{ start: 0, end: 8, text: "Manual trigger chunk" }]
+                }
+              };
+              hostArgs.onStreamEvent?.({ type: "chunk-result", record: rec0 });
+              return { results: [rec0], totalChunks: 1, skippedSegments: 0, failedChunks: 0 };
+            }
+          })
+      });
+
+      try {
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "translation", targetLang: "zh" })
+        ).toBe(true);
+        await vi.waitFor(() =>
+          expect(setSubtitle).toHaveBeenCalledWith(
+            "Manual trigger chunk",
+            "译: Manual trigger chunk",
+            expect.any(Number)
+          )
+        );
+        expect(observedTriggers).toEqual(["manual"]);
+        expect(
+          showNotice.mock.calls.some(([msg]) => String(msg).includes("ASR 自动回退未开启"))
+        ).toBe(false);
+
+        await controller.applyMode("off");
+        cacheStorage.clear();
+        clipState.setSubtitleFetchState("empty");
+        clipState.setSubtitleBody([]);
+        clipState.setSubtitles([]);
+        setSubtitle.mockClear();
+
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "bilingual", targetLang: "ja" })
+        ).toBe(true);
+        await vi.waitFor(() =>
+          expect(setSubtitle).toHaveBeenCalledWith(
+            "Manual trigger chunk",
+            "[ja] Manual trigger chunk",
+            expect.any(Number)
+          )
+        );
+        expect(observedTriggers).toEqual(["manual", "manual"]);
+      } finally {
+        controller.dispose();
+      }
+    });
+
+    it("asrAutoFallback=false 且无字幕视频已有 ASR 缓存时，点击 AI 字幕优先复用缓存直接翻译且不触发 ASR", async () => {
+      vi.spyOn(Date, "now").mockReturnValue(SILICONFLOW_BILLING_CUTOFF_MS + 1000);
+      state.setSettings({
+        ...DEFAULT_SETTINGS,
+        asrAutoFallback: false,
+        asrSiliconFlowPaidConfirmed: false
+      });
+      clipState.setSubtitleFetchState("empty");
+      clipState.setSubtitleBody([]);
+      clipState.setSubtitles([]);
+      mockSettingsMessage({
+        asrAutoFallback: false,
+        activeAsrProviderId: "p-sf",
+        asrLanguage: "auto",
+        asrSiliconFlowPaidConfirmed: false
+      });
+
+      const cachedAsrItems: SubtitleBodyItem[] = [{ from: 0, to: 10, content: "Cached ASR line" }];
+      const expectedKey = getSubtitleCacheKey({
+        site: "bilibili",
+        bvid: "BV1test000000",
+        cid: "123456",
+        identity: {
+          kind: "asr",
+          providerId: "p-sf",
+          model: "XingChenAGI/XingChenASR-V3.2",
+          lang: "auto"
+        }
+      });
+
+      const runAsr = vi.fn(async () => []);
+      const { controller, translateItems, setSubtitle, showNotice } = setupTest({
+        currentTime: 3,
+        loadAsrProviders: vi.fn(async () => [
+          {
+            id: "p-sf",
+            presetId: "siliconflow",
+            name: "硅基流动",
+            type: "openai-transcriptions",
+            baseUrl: "https://api.siliconflow.cn/v1",
+            model: "XingChenAGI/XingChenASR-V3.2",
+            enabled: true,
+            hasSavedKey: true
+          }
+        ]),
+        loadCache: vi.fn(async (key: string) => (key === expectedKey ? cachedAsrItems : null)),
+        runAsr
+      });
+
+      try {
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "translation", targetLang: "zh" })
+        ).toBe(true);
+        expect(runAsr).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(translateItems).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() =>
+          expect(setSubtitle).toHaveBeenCalledWith(
+            "Cached ASR line",
+            "译: Cached ASR line",
+            expect.any(Number)
+          )
+        );
+        expect(
+          showNotice.mock.calls.some(([msg]) => String(msg).includes("按量计费"))
+        ).toBe(false);
+      } finally {
+        controller.dispose();
+      }
+    });
+
+    it("未配置 ASR 平台或未填 API Key 时点击播放器 AI 字幕阻断并提示，不调用 runAsr", async () => {
+      state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: false });
+      clipState.setSubtitleFetchState("empty");
+      clipState.setSubtitleBody([]);
+      clipState.setSubtitles([]);
+
+      const noProviderRunAsr = vi.fn(async () => []);
+      const noProviderCase = setupTest({
+        loadAsrProviders: vi.fn(async () => []),
+        runAsr: noProviderRunAsr
+      });
+      try {
+        expect(
+          await noProviderCase.controller.applyMode({
+            kind: "translate",
+            displayMode: "translation",
+            targetLang: "zh"
+          })
+        ).toBe(false);
+        expect(noProviderRunAsr).not.toHaveBeenCalled();
+        expect(noProviderCase.showNotice).toHaveBeenCalledWith(
+          "未配置语音识别 (ASR) 平台，请先在设置中添加平台并填写 API Key",
+          6000
+        );
+      } finally {
+        noProviderCase.controller.dispose();
+      }
+
+      const missingKeyRunAsr = vi.fn(async () => []);
+      const missingKeyCase = setupTest({
+        loadAsrProviders: vi.fn(async () => [
+          {
+            id: "asr-no-key",
+            name: "No Key ASR",
+            type: "openai-transcriptions",
+            enabled: true,
+            hasSavedKey: false,
+            model: "whisper-1"
+          }
+        ]),
+        runAsr: missingKeyRunAsr
+      });
+      try {
+        expect(
+          await missingKeyCase.controller.applyMode({
+            kind: "translate",
+            displayMode: "bilingual",
+            targetLang: "zh"
+          })
+        ).toBe(false);
+        expect(missingKeyRunAsr).not.toHaveBeenCalled();
+        expect(missingKeyCase.showNotice).toHaveBeenCalledWith(
+          "未配置语音识别 (ASR) 密钥，请先在设置中填写 API Key",
+          6000
+        );
+      } finally {
+        missingKeyCase.controller.dispose();
+      }
+    });
+
+    it("命中硅基流动按量计费拦截时阻断且不触发 ASR；确认按量计费后按 manual 正常放行", async () => {
+      vi.spyOn(Date, "now").mockReturnValue(SILICONFLOW_BILLING_CUTOFF_MS + 1000);
+      state.setSettings({
+        ...DEFAULT_SETTINGS,
+        asrAutoFallback: false,
+        asrSiliconFlowPaidConfirmed: false
+      });
+      clipState.setSubtitleFetchState("empty");
+      clipState.setSubtitleBody([]);
+      clipState.setSubtitles([]);
+
+      const settingsSpy = mockSettingsMessage({
+        asrAutoFallback: false,
+        activeAsrProviderId: "p-sf",
+        asrLanguage: "auto",
+        asrSiliconFlowPaidConfirmed: false
+      });
+
+      const runAsr = vi.fn(async () => []);
+      const { controller, showNotice } = setupTest({
+        loadAsrProviders: vi.fn(async () => [
+          {
+            id: "p-sf",
+            presetId: "siliconflow",
+            name: "硅基流动",
+            type: "openai-transcriptions",
+            baseUrl: "https://api.siliconflow.cn/v1",
+            model: "XingChenAGI/XingChenASR-V3.2",
+            enabled: true,
+            hasSavedKey: true
+          }
+        ]),
+        runAsr
+      });
+
+      try {
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "translation", targetLang: "zh" })
+        ).toBe(false);
+        expect(runAsr).not.toHaveBeenCalled();
+        expect(controller.getSnapshot().state).toBe("idle");
+        expect(showNotice).toHaveBeenCalledWith(
+          "硅基流动语音转写模型已转为按量计费，已阻止转写",
+          6000
+        );
+
+        settingsSpy.mockImplementation((message: unknown, callback?: (res: unknown) => void) => {
+          const msg = message as { type?: string } | null;
+          if (msg?.type === "get-settings") {
+            callback?.({
+              ok: true,
+              settings: {
+                asrAutoFallback: false,
+                activeAsrProviderId: "p-sf",
+                asrLanguage: "auto",
+                asrSiliconFlowPaidConfirmed: true
+              }
+            });
+            return undefined;
+          }
+          callback?.({ ok: true });
+          return undefined;
+        });
+
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "bilingual", targetLang: "zh" })
+        ).toBe(true);
+        expect(runAsr).toHaveBeenCalledWith(expect.objectContaining({ trigger: "manual" }));
       } finally {
         controller.dispose();
       }

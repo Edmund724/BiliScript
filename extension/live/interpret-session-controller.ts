@@ -9,6 +9,7 @@ import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { createDisposableContext } from "../shared/typed-event-bus.js";
 import { getYoutubeTranslationLanguages } from "../subtitle/youtube-tlang.js";
 import { DEFAULT_SETTINGS, type KnownSettings } from "../core/defaults.js";
+import { getSettings } from "../core/runtime.js";
 import { state, clipState, registerSubtitleSessionBoundaryHooks } from "../core/state.js";
 import type { SubtitleBodyItem } from "../core/state.js";
 import { findActiveSubtitleIndex, findActiveSubtitleIndexInItems } from "../subtitle/core.js";
@@ -63,6 +64,7 @@ import {
 } from "../asr/chunker.js";
 import { loadActiveAsrFallback } from "../asr/active-fallback.js";
 import { resolveActiveAsrRuntimeState, type AsrProviderListEntry } from "../asr/asr-setup.js";
+import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "../asr/site-session.js";
 import { buildAsrSubtitleLabel, resolveSubtitleTrackLabel } from "../subtitle/labels.js";
 import type { translateSubtitleTrack } from "../ai/subtitle-translate.js";
@@ -576,7 +578,7 @@ export function createInterpretSessionController(
             error: "未配置语音识别 (ASR) 平台，请先在设置中添加平台并填写 API Key"
           });
         }
-        if (setupState.providerStatus === "missing-key" || !activeAsr.hasSavedKey) {
+        if (setupState.providerStatus === "missing-key") {
           return updateAvailability({
             ok: false,
             error: "未配置语音识别 (ASR) 密钥，请先在设置中填写 API Key"
@@ -1428,11 +1430,15 @@ export function createInterpretSessionController(
       const targetLang = resolveCurrentTargetLang();
       activeSessionTargetLang = targetLang;
 
+      const asrSettings = await getSettings();
+      if (isSessionStale(currentGeneration)) return false;
+
       const asrTarget = await prepareSiteAsrTarget({
         site,
         bvid,
         cid,
         deps: {
+          getSettings: async () => asrSettings,
           ...(loadAsrProviders !== undefined ? { loadProviders: loadAsrProviders } : {}),
           ...(probeYoutubeAudioTrack !== undefined ? { probeYoutubeAudioTrack } : {})
         }
@@ -1502,6 +1508,12 @@ export function createInterpretSessionController(
         return false;
       }
 
+      if (shouldBlockSiliconFlowAutoFallback(asrTarget.runtime.activeProvider, asrSettings)) {
+        showNotice("硅基流动语音转写模型已转为按量计费，已阻止转写", 6000);
+        await stopInternal();
+        return false;
+      }
+
       const runAsr = customRunAsr ?? (await asrPipelineLoader.load()).runAsrPipeline;
       if (isSessionStale(currentGeneration)) return false;
       const probeLoadTranslator = buildLoadTranslator(probeItems);
@@ -1527,6 +1539,7 @@ export function createInterpretSessionController(
         bvid,
         cid,
         site,
+        trigger: "manual",
         ...(videoMeta !== undefined ? { videoMeta } : {}),
         ...(asrSignal !== undefined ? { signal: asrSignal } : {}),
         onStreamEvent: async (event) => {
