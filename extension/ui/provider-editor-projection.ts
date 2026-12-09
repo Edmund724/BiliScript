@@ -89,7 +89,7 @@ const TENCENT_ENGINE_LABELS: Record<TencentAsrEngineSetting, string> = {
 };
 
 const TENCENT_SAVED_KEY_PLACEHOLDER = "已保存（留空保持不变）";
-const TENCENT_APP_ID_PLACEHOLDER = "填写 APPID（通常为 125/13 开头），非账号 ID（UIN）";
+const TENCENT_APP_ID_PLACEHOLDER = "填写账号信息中的纯数字 APPID，非账号 ID（UIN）";
 
 export interface ProjectionContext {
   kind: ProviderEditorKind;

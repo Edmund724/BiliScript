@@ -110,8 +110,9 @@ describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
     expect(appIdInput?.required).toBe(false);
     expect(appIdLabel?.textContent).toContain("可选");
     expect(appIdLabel?.textContent).toContain("极速版 5h/月");
-    expect(appIdInput?.placeholder).toContain("125");
+    expect(appIdInput?.placeholder).toContain("APPID");
     expect(appIdInput?.placeholder).toContain("UIN");
+    expect(appIdInput?.placeholder).not.toContain("125");
     expect(keyLink.hidden).toBe(false);
     expect(keyLink.getAttribute("href")).toBe(TENCENT_API_KEY_URL);
     expect(engineField.hidden).toBe(false);

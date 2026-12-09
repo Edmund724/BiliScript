@@ -47,9 +47,9 @@ export const TENCENT_ASR_DEFAULT_POLL_DELAYS_MS: readonly number[] = [500, 800, 
 export const TENCENT_ASR_QUOTA_ERROR_MESSAGE =
   "腾讯云语音识别免费额度已用完，请前往腾讯云控制台查看额度或切换其他免费平台";
 export const TENCENT_FLASH_AUTH_ERROR_MESSAGE =
-  "腾讯云极速版鉴权失败，请核对 APPID（通常为 125/13 开头，非账号 ID/UIN）与 SecretId / SecretKey";
+  "腾讯云极速版鉴权失败，请核对账号信息中的 APPID（非账号 ID/UIN）与 SecretId / SecretKey";
 export const TENCENT_FLASH_APPID_FORMAT_ERROR_MESSAGE =
-  "腾讯云 APPID 格式无效，请填写纯数字 APPID（通常为 125/13 开头，非账号 ID/UIN）";
+  "腾讯云 APPID 格式无效，请填写账号信息中的纯数字 APPID（非账号 ID/UIN）";
 
 const TENCENT_ASR_DEFAULT_MAX_POLL_ATTEMPTS = 300;
 const TENCENT_RES_TEXT_FORMAT_2_ENGINES: ReadonlySet<TencentFreeEngine> = new Set<TencentFreeEngine>([
