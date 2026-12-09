@@ -117,10 +117,77 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
   const DROPDOWN_EDGE_MARGIN = 14;
   const DROPDOWN_FLIP_THRESHOLD = 220;
   const DROPDOWN_MIN_HEIGHT = 80;
+  const DROPDOWN_OFFSET = 6;
+  const DROPDOWN_VIEWPORT_GUTTER = 8;
+
+  let floatingListenersBound = false;
+  let floatingDoc: Document | null = null;
+  let floatingWin: Window | null = null;
+
+  function detachFloatingListeners(): void {
+    if (!floatingListenersBound) return;
+    safeRemoveListener(floatingDoc, "scroll", onFloatingViewportChange, true);
+    safeRemoveListener(floatingWin, "resize", onFloatingViewportChange);
+    floatingDoc = null;
+    floatingWin = null;
+    floatingListenersBound = false;
+  }
+
+  function onFloatingViewportChange(): void {
+    if (disposed || dropdown.hidden || !dropdown.isConnected) {
+      detachFloatingListeners();
+      return;
+    }
+    syncDropdownPlacement();
+  }
+
+  function attachFloatingListeners(): void {
+    if (floatingListenersBound) return;
+    const doc = resolveNodeDocument(dropdown);
+    const currentWin = resolveNodeWindow(dropdown);
+    doc.addEventListener("scroll", onFloatingViewportChange, { capture: true, passive: true });
+    currentWin?.addEventListener("resize", onFloatingViewportChange, { passive: true });
+    floatingDoc = doc;
+    floatingWin = currentWin;
+    floatingListenersBound = true;
+  }
 
   function clearDropdownPlacement(): void {
+    detachFloatingListeners();
     delete dropdown.dataset.placement;
+    delete dropdown.dataset.floating;
+    dropdown.style.removeProperty("top");
+    dropdown.style.removeProperty("bottom");
+    dropdown.style.removeProperty("left");
+    dropdown.style.removeProperty("width");
     dropdown.style.removeProperty("max-height");
+  }
+
+  function promoteToTopLayer(): boolean {
+    if (typeof dropdown.showPopover !== "function" || !dropdown.isConnected) {
+      return false;
+    }
+    try {
+      if (!dropdown.hasAttribute("popover")) {
+        dropdown.setAttribute("popover", "manual");
+      }
+      dropdown.showPopover();
+      dropdown.dataset.floating = "true";
+      attachFloatingListeners();
+      return true;
+    } catch {
+      delete dropdown.dataset.floating;
+      return false;
+    }
+  }
+
+  function demoteFromTopLayer(): void {
+    if (typeof dropdown.hidePopover === "function") {
+      try {
+        dropdown.hidePopover();
+      } catch {
+      }
+    }
   }
 
   function syncDropdownPlacement(): void {
@@ -128,31 +195,39 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     const anchor = dropdown.closest<HTMLElement>(classes.wrapperSelector) ?? input.parentElement ?? input;
     const anchorRect = anchor.getBoundingClientRect();
     if (anchorRect.width === 0 && anchorRect.height === 0 && anchorRect.top === 0 && anchorRect.bottom === 0) {
-      clearDropdownPlacement();
+      delete dropdown.dataset.placement;
+      dropdown.style.removeProperty("max-height");
       return;
     }
 
     const doc = resolveNodeDocument(dropdown);
-    const viewportHeight = win?.innerHeight || doc.documentElement?.clientHeight || 0;
+    const currentWin = resolveNodeWindow(dropdown);
+    const viewportHeight = currentWin?.innerHeight || doc.documentElement?.clientHeight || 0;
+    const viewportWidth = currentWin?.innerWidth || doc.documentElement?.clientWidth || 0;
+    const isFloating = dropdown.dataset.floating === "true";
+
     let clipTop = 0;
     let clipBottom = viewportHeight;
 
-    let parent = anchor.parentElement;
-    while (parent && parent !== doc.documentElement && parent !== doc.body) {
-      const style = win?.getComputedStyle?.(parent);
-      const overflowY = style?.overflowY || style?.overflow || "";
-      if (/^(auto|scroll|hidden|clip)$/.test(overflowY)) {
-        const rect = parent.getBoundingClientRect();
-        if (rect.height > 0) {
-          clipTop = Math.max(clipTop, rect.top);
-          clipBottom = clipBottom > 0 ? Math.min(clipBottom, rect.bottom) : rect.bottom;
+    if (!isFloating) {
+      let parent = anchor.parentElement;
+      while (parent && parent !== doc.documentElement && parent !== doc.body) {
+        const style = currentWin?.getComputedStyle?.(parent);
+        const overflowY = style?.overflowY || style?.overflow || "";
+        if (/^(auto|scroll|hidden|clip)$/.test(overflowY)) {
+          const rect = parent.getBoundingClientRect();
+          if (rect.height > 0) {
+            clipTop = Math.max(clipTop, rect.top);
+            clipBottom = clipBottom > 0 ? Math.min(clipBottom, rect.bottom) : rect.bottom;
+          }
         }
+        parent = parent.parentElement;
       }
-      parent = parent.parentElement;
     }
 
     if (clipBottom <= clipTop) {
-      clearDropdownPlacement();
+      delete dropdown.dataset.placement;
+      dropdown.style.removeProperty("max-height");
       return;
     }
 
@@ -165,6 +240,23 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     const placement = shouldFlipTop ? "top" : "bottom";
     dropdown.dataset.placement = placement;
 
+    if (isFloating) {
+      const width = Math.max(0, Math.round(anchorRect.width));
+      const maxLeft = viewportWidth > 0
+        ? Math.max(DROPDOWN_VIEWPORT_GUTTER, viewportWidth - width - DROPDOWN_VIEWPORT_GUTTER)
+        : Math.round(anchorRect.left);
+      const left = Math.max(DROPDOWN_VIEWPORT_GUTTER, Math.min(Math.round(anchorRect.left), maxLeft));
+      dropdown.style.left = `${left}px`;
+      dropdown.style.width = `${width}px`;
+      if (placement === "top") {
+        dropdown.style.removeProperty("top");
+        dropdown.style.bottom = `${Math.max(DROPDOWN_VIEWPORT_GUTTER, Math.round(viewportHeight - anchorRect.top + DROPDOWN_OFFSET))}px`;
+      } else {
+        dropdown.style.removeProperty("bottom");
+        dropdown.style.top = `${Math.max(DROPDOWN_VIEWPORT_GUTTER, Math.round(anchorRect.bottom + DROPDOWN_OFFSET))}px`;
+      }
+    }
+
     const available = placement === "top" ? spaceAbove : spaceBelow;
     if (available > 0 && available < DROPDOWN_MAX_HEIGHT) {
       dropdown.style.maxHeight = `${Math.max(DROPDOWN_MIN_HEIGHT, Math.floor(available))}px`;
@@ -175,6 +267,7 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
 
   function close(refocusToggle = false): void {
     const wasOpen = !dropdown.hidden;
+    demoteFromTopLayer();
     dropdown.hidden = true;
     clearDropdownPlacement();
     toggle.setAttribute("aria-expanded", "false");
@@ -304,6 +397,7 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     dropdown.appendChild(li);
     dropdown.hidden = false;
     toggle.setAttribute("aria-expanded", "true");
+    promoteToTopLayer();
     syncDropdownPlacement();
     dismissal.sync();
   }
@@ -313,6 +407,7 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     renderOptions();
     dropdown.hidden = false;
     toggle.setAttribute("aria-expanded", "true");
+    promoteToTopLayer();
     syncDropdownPlacement();
     dismissal.sync();
     focusInitialItem();
@@ -568,8 +663,19 @@ export function wireModelPicker(
 export function closeAllModelDropdowns(): void {
   const doc = getActiveReaderDocument();
   doc.querySelectorAll<HTMLElement>(".ai-provider-model-dropdown").forEach((dropdown) => {
+    if (typeof dropdown.hidePopover === "function") {
+      try {
+        dropdown.hidePopover();
+      } catch {
+      }
+    }
     dropdown.hidden = true;
     delete dropdown.dataset.placement;
+    delete dropdown.dataset.floating;
+    dropdown.style.removeProperty("top");
+    dropdown.style.removeProperty("bottom");
+    dropdown.style.removeProperty("left");
+    dropdown.style.removeProperty("width");
     dropdown.style.removeProperty("max-height");
   });
   doc.querySelectorAll<HTMLElement>(".ai-provider-model-toggle").forEach((toggle) => {

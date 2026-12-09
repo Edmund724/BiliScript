@@ -418,4 +418,71 @@ describe("createModelCombobox：可搜索模型组合框", () => {
 
     combobox.dispose();
   });
+
+  it("支持原生 Popover 顶层浮层时越出滚动容器继续向下展开，仅在视口底部不足时才向上翻转", () => {
+    const scrollHost = document.createElement("div");
+    scrollHost.style.overflowY = "auto";
+    document.body.appendChild(scrollHost);
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "combo-wrapper";
+    wrapper.innerHTML = `
+      <input class="combo-input" type="text" value="whisper-large-v3-turbo" />
+      <button type="button" class="combo-toggle" aria-expanded="false">▼</button>
+      <ul class="combo-dropdown" hidden></ul>
+    `;
+    scrollHost.appendChild(wrapper);
+
+    const input = wrapper.querySelector<HTMLInputElement>(".combo-input")!;
+    const toggle = wrapper.querySelector<HTMLButtonElement>(".combo-toggle")!;
+    const dropdown = wrapper.querySelector<HTMLElement>(".combo-dropdown")!;
+    const showPopover = vi.fn();
+    const hidePopover = vi.fn();
+    Object.defineProperty(dropdown, "showPopover", { configurable: true, value: showPopover });
+    Object.defineProperty(dropdown, "hidePopover", { configurable: true, value: hidePopover });
+
+    vi.spyOn(scrollHost, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 60, 400, 380)
+    );
+    const wrapperRectSpy = vi.spyOn(wrapper, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(16, 350, 368, 32)
+    );
+    Object.defineProperty(dropdown, "scrollHeight", {
+      configurable: true,
+      get: () => 130
+    });
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(768);
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(1280);
+
+    const combobox = createModelCombobox({
+      input,
+      toggle,
+      dropdown,
+      classes: TEST_CLASSES
+    });
+
+    combobox.renderMessage("正在拉取模型列表...", "loading");
+    combobox.setOptions(["whisper-large-v3-turbo", "whisper-large-v3"]);
+
+    expect(dropdown.getAttribute("popover")).toBe("manual");
+    expect(showPopover).toHaveBeenCalledTimes(1);
+    expect(dropdown.dataset.floating).toBe("true");
+    expect(dropdown.dataset.placement).toBe("bottom");
+    expect(dropdown.style.top).toBe("388px");
+    expect(dropdown.style.left).toBe("16px");
+    expect(dropdown.style.width).toBe("368px");
+
+    wrapperRectSpy.mockReturnValue(new DOMRect(16, 700, 368, 32));
+    window.dispatchEvent(new Event("resize"));
+    expect(dropdown.dataset.placement).toBe("top");
+    expect(dropdown.style.bottom).toBe("74px");
+
+    combobox.close();
+    expect(hidePopover).toHaveBeenCalledTimes(1);
+    expect(dropdown.dataset.floating).toBeUndefined();
+    expect(dropdown.style.top).toBe("");
+    expect(dropdown.style.bottom).toBe("");
+
+    combobox.dispose();
+  });
 });
