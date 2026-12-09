@@ -69,6 +69,7 @@ export {
   readConversationById
 } from "./conversation-storage.js";
 export { parseModelOptionValue } from "../shared/selected-provider.js";
+export { isPinnedContextStrict } from "./context-load.js";
 
 export type { ChatTurnKind, CommittedChatTurnInfo };
 
@@ -120,6 +121,8 @@ export interface CreateChatTabDomainDeps {
   subscribeStatusPhase: (listener: (phase: string) => void) => () => void;
   onWaitingChange?: (waiting: boolean) => void;
   onRetrySubtitleReady?: () => boolean | Promise<boolean>;
+  hasPendingAutoResume?: () => boolean;
+  startManualAsr?: () => Promise<void> | void;
   getProviderId: () => string;
   getSelectedModel: () => string;
   getInputImages?: () => ImagePart[];
@@ -185,6 +188,8 @@ export interface ChatTabDomain {
   cancelSubtitleWait: () => void;
   isNoSubtitleBlocked: () => boolean;
   clearNoSubtitleBlock: () => void;
+  syncNoSubtitleNotice: () => void;
+  refreshAsrNotice: () => void;
   stopSpeech: () => void;
   closeImageViewer: (opts?: { restoreFocus?: boolean }) => void;
   setAutoScroll: (autoScroll: boolean) => void;
@@ -238,21 +243,26 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   function renderInitialState(): void {
     if (!chatSessionState.contextData) {
       resetConversationView("当前页面不是支持的视频页，无法读取视频信息。");
+      sendGate.syncNoSubtitleNotice();
       return;
     }
     if (!chatSessionState.providers.length || !deps.view.hasSelectableModels()) {
       resetConversationView(deps.view.getSetupStateHtml());
+      sendGate.syncNoSubtitleNotice();
       return;
     }
     if (chatSessionState.chatHistory.length) {
       replay.render();
+      sendGate.syncNoSubtitleNotice();
       return;
     }
     if (chatSessionState.contextData.isVideoContext === false) {
       resetConversationView(NON_VIDEO_CONTEXT_MESSAGE);
+      sendGate.syncNoSubtitleNotice();
       return;
     }
     resetConversationView("");
+    sendGate.syncNoSubtitleNotice();
   }
 
   function showSetupBlockedState(): void {
@@ -323,6 +333,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       return;
     }
     deps.view.suggestions.refresh();
+    sendGate.syncNoSubtitleNotice();
   }
 
   async function startNewConversation(): Promise<boolean> {
@@ -419,7 +430,10 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       contextLoadRenderSeq += 1;
       renderInitialState();
     },
-    renderSuggestions: deps.view.suggestions.refresh,
+    renderSuggestions: () => {
+      deps.view.suggestions.refresh();
+      sendGate.syncNoSubtitleNotice();
+    },
     showStateMessage: (html) => resetConversationView(html),
     onContextChanged: ({ preserveInput }) => {
       detachForContextReset({ preserveInput });
@@ -443,7 +457,9 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     subscribeStatusPhase: deps.subscribeStatusPhase,
     ...(deps.isNativeVideoActive !== undefined ? { isNativeVideoActive: deps.isNativeVideoActive } : {}),
     ...(deps.onWaitingChange !== undefined ? { onWaitingChange: deps.onWaitingChange } : {}),
-    ...(deps.onRetrySubtitleReady !== undefined ? { onRetrySubtitleReady: deps.onRetrySubtitleReady } : {})
+    ...(deps.onRetrySubtitleReady !== undefined ? { onRetrySubtitleReady: deps.onRetrySubtitleReady } : {}),
+    ...(deps.hasPendingAutoResume !== undefined ? { hasPendingAutoResume: deps.hasPendingAutoResume } : {}),
+    ...(deps.startManualAsr !== undefined ? { startManualAsr: deps.startManualAsr } : {})
   });
   const defaultExecuteNoteTool = createVideoNotesToolExecutor();
   const runtime = createChatRuntime({
@@ -554,6 +570,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     cancelSubtitleWait: sendGate.cancel,
     isNoSubtitleBlocked: sendGate.isNoSubtitleBlocked,
     clearNoSubtitleBlock: sendGate.clearNoSubtitleBlock,
+    syncNoSubtitleNotice: sendGate.syncNoSubtitleNotice,
+    refreshAsrNotice: sendGate.refreshAsrNotice,
     stopSpeech: runtime.stopSpeech,
     closeImageViewer: runtime.closeImageViewer,
     setAutoScroll: runtime.setAutoScroll,

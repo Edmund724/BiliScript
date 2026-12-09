@@ -38,6 +38,7 @@ import {
   chatSessionState,
   createChatTabDomain,
   detachConversationIdentity,
+  isPinnedContextStrict,
   parseModelOptionValue,
   syncSavedConversationsFromStorage,
   type ChatTurnKind
@@ -46,6 +47,9 @@ import { subscribeQuickPromptsChange } from "../chat/quick-prompt-cache.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
 import { isReaderTranscribing } from "./transcribe-banner.js";
+import { confirmSiliconFlowManualTranscribeIfNeeded } from "./siliconflow-billing-ui.js";
+import { ensureSummarizeChain } from "../subtitle/lazy.js";
+import { getErrorMessage, isStaleRunError } from "../shared/error-helpers.js";
 import { createExplainIntentController } from "./explain-intent.js";
 import { createReaderChatLists } from "./chat-lists.js";
 import { createReaderChatFeedback } from "./chat-notices.js";
@@ -482,7 +486,7 @@ const composer = createReaderChatComposer({
   },
   chatRuntime: {
     sendTurn: (text, options) => {
-      pendingQuickActionRetry = null;
+      clearPendingQuickActionRetry();
       setupFlow.clearViewHold();
       return chatDomain.sendTurn(text, options);
     },
@@ -675,6 +679,7 @@ const chatDomain = createChatTabDomain({
     },
     resetScrollFollow: () => scrollFollow.reset(),
     prepareForNewConversation: () => {
+      clearPendingQuickActionRetry();
       setupFlow.invalidate();
       surfaceStack.closeAll("new-chat");
       slashSkillsUi.clearAttachedSkill();
@@ -684,7 +689,7 @@ const chatDomain = createChatTabDomain({
     seekReadingTarget: (seconds) => seekReadingTarget(seconds)
   },
   onConversationChanged: (change) => {
-    pendingQuickActionRetry = null;
+    clearPendingQuickActionRetry();
     if (change.historyCleared) {
       lists.settlePendingDeletion();
     }
@@ -715,17 +720,25 @@ const chatDomain = createChatTabDomain({
   startSubtitleFetch,
   subscribeStatusPhase: subscribeSubtitleStatusPhase,
   onWaitingChange: (waiting) => composer.setSubtitleWaitUi(waiting),
+  hasPendingAutoResume: () => Boolean(pendingQuickActionRetry),
+  startManualAsr,
   onRetrySubtitleReady: async () => {
     const pending = pendingQuickActionRetry;
-    if (
-      !pending ||
-      sessionClosed ||
-      pending.clipSignature !== computeCurrentClipSignature() ||
-      chatDomain.isTurnActive()
-    ) {
+    if (!pending) {
       return false;
     }
-    pendingQuickActionRetry = null;
+    if (
+      sessionClosed ||
+      pending.clipSignature !== computeCurrentClipSignature() ||
+      isPinnedContextStrict(chatSessionState.currentConversationMeta) ||
+      chatDomain.isTurnActive()
+    ) {
+      if (sessionClosed || pending.clipSignature !== computeCurrentClipSignature()) {
+        clearPendingQuickActionRetry();
+      }
+      return false;
+    }
+    clearPendingQuickActionRetry();
     return composer.sendDetachedPrompt(pending.prompt, {
       turnKind: pending.turnKind,
       expectedClipSignature: pending.expectedClipSignature
@@ -991,6 +1004,8 @@ function activateSessionTriggers(): void {
     syncChatNativeVideoUi();
     if (isChatNativeVideoActive()) {
       chatDomain.clearNoSubtitleBlock();
+    } else {
+      chatDomain.syncNoSubtitleNotice();
     }
   }));
   syncChatNativeVideoUi();
@@ -1010,7 +1025,7 @@ function activateSessionTriggers(): void {
     clipSignature = nextSignature;
     activeShortsVideoId = nextShortsVideoId;
     quickActionGeneration += 1;
-    pendingQuickActionRetry = null;
+    clearPendingQuickActionRetry();
     playerController.handleVideoContextChanged(nextSignature);
     setupFlow.invalidate();
     deactivateChatTabOverlays();
@@ -1162,6 +1177,7 @@ function activateSessionTriggers(): void {
 
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
+    clearPendingQuickActionRetry();
     chatDomain.invalidatePermissionRecovery();
     if (boundWin === getOpenerWindow()) {
       disposeReaderPlayerSession("panel-close");
@@ -1331,7 +1347,7 @@ export function closeChatSession(): void {
   liveCredentialReady = false;
   initInFlight = null;
   quickActionGeneration += 1;
-  pendingQuickActionRetry = null;
+  clearPendingQuickActionRetry();
   disposeReaderPlayerSession("panel-close");
   setupFlow.invalidate();
   slashSkillsUi.clearAttachedSkill();
@@ -1354,12 +1370,58 @@ export function closeChatSession(): void {
 
 let quickActionInFlight: Promise<boolean> | null = null;
 let quickActionGeneration = 0;
+let manualAsrInFlight = false;
 let pendingQuickActionRetry: {
   prompt: string;
   clipSignature: string;
   turnKind: ChatTurnKind;
   expectedClipSignature: string;
 } | null = null;
+
+function clearPendingQuickActionRetry(): void {
+  if (!pendingQuickActionRetry) {
+    return;
+  }
+  pendingQuickActionRetry = null;
+  chatDomain.refreshAsrNotice();
+}
+
+async function startManualAsr(): Promise<void> {
+  if (manualAsrInFlight || sessionClosed || isReaderTranscribing()) {
+    return;
+  }
+  manualAsrInFlight = true;
+  const expectedRunId = state.clip.fetchRunId;
+  try {
+    const allowed = await confirmSiliconFlowManualTranscribeIfNeeded();
+    if (!allowed || sessionClosed) {
+      return;
+    }
+    const chain = await ensureSummarizeChain();
+    if (sessionClosed) {
+      return;
+    }
+    await chain.loadAsrSubtitle({
+      runId: expectedRunId,
+      allowTranscribe: true
+    });
+  } catch (error) {
+    if (sessionClosed || isStaleRunError(error)) {
+      return;
+    }
+    const msg = getErrorMessage(error);
+    if (msg.includes("未配置语音转写服务")) {
+      liveBridge.openChatSettings("asr");
+      return;
+    }
+    if (msg) {
+      messagesNotice.show(msg, 4000);
+    }
+    logWarn("[BILISCRIPT] chat manual asr trigger failed", error);
+  } finally {
+    manualAsrInFlight = false;
+  }
+}
 
 export async function runQuickActionPrompt(
   prompt: string,
@@ -1398,6 +1460,7 @@ export async function runQuickActionPrompt(
         turnKind,
         expectedClipSignature
       };
+      chatDomain.refreshAsrNotice();
     }
     return accepted;
   })();

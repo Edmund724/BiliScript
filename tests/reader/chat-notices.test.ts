@@ -225,6 +225,55 @@ describe("messagesNotice / inputNotice / clearAllNotices", () => {
     expect(messages.querySelector(".chat-context-notice")).toBeNull();
     expect(inputCard.querySelector(".chat-context-notice")).toBeNull();
   });
+
+  it("leadingActions 支持渲染 button 动作与自定义设置文案，并暴露 activeTag 与 hasActive", () => {
+    const { feedback, inputCard, deps } = makeHarness();
+    const onManualAsr = vi.fn();
+    const onRetry = vi.fn();
+
+    expect(feedback.inputNotice.hasActive?.()).toBe(false);
+    expect(feedback.inputNotice.getActiveTag?.()).toBeUndefined();
+
+    feedback.inputNotice.show("当前视频没有字幕，无法总结。", 0, {
+      leadingActions: [
+        {
+          label: "使用语音转写",
+          actionId: "manual-asr",
+          kind: "button",
+          primary: true,
+          onClick: onManualAsr
+        }
+      ],
+      action: { label: "重新抓取", actionId: "retry-fetch", onClick: onRetry },
+      openSettingsAction: true,
+      openSettingsLabel: "切换免费平台",
+      settingsTarget: "asr",
+      tag: "no-subtitle"
+    });
+
+    expect(feedback.inputNotice.hasActive?.()).toBe(true);
+    expect(feedback.inputNotice.getActiveTag?.()).toBe("no-subtitle");
+
+    const notice = inputCard.querySelector<HTMLElement>(".chat-context-notice")!;
+    const manualBtn = notice.querySelector<HTMLButtonElement>('button[data-chat-notice-action="manual-asr"]')!;
+    expect(manualBtn).not.toBeNull();
+    expect(manualBtn.textContent).toBe("使用语音转写");
+    expect(manualBtn.classList.contains("is-primary")).toBe(true);
+
+    const links = [...notice.querySelectorAll<HTMLAnchorElement>("a")];
+    expect(links.map((link) => link.textContent)).toEqual(["重新抓取", "切换免费平台"]);
+
+    manualBtn.click();
+    links[0].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    links[1].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(onManualAsr).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(deps.onOpenSettings).toHaveBeenCalledWith("asr");
+
+    feedback.inputNotice.clear("no-subtitle");
+    expect(feedback.inputNotice.hasActive?.()).toBe(false);
+    expect(feedback.inputNotice.getActiveTag?.()).toBeUndefined();
+  });
 });
 
 describe("showConversationContextError / removeCenteredState", () => {

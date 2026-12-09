@@ -261,6 +261,16 @@ export function requiresAsrSetup(reason: NoSubtitleReason): boolean {
   return getAsrFailureNotice(reason).remedy === "open-settings";
 }
 
+export function canOfferManualAsrReason(reason: NoSubtitleReason): boolean {
+  return (
+    reason === null ||
+    reason === "youtube-no-subtitles" ||
+    reason === "youtube-captions-unavailable" ||
+    reason === "asr-disabled" ||
+    reason === "asr-siliconflow-paid-blocked"
+  );
+}
+
 export function canRetryNoSubtitleOnSend(reason: NoSubtitleReason): boolean {
   return Boolean(lookupCopyEntry(reason)?.retryOnSend);
 }

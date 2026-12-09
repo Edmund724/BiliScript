@@ -3,12 +3,17 @@ import { resolveCreationDocument } from "../shared/cross-doc.js";
 export interface ChatNoticeAction {
   label: string;
   onClick: () => void;
+  actionId?: string;
+  kind?: "link" | "button";
+  primary?: boolean;
 }
 
 export interface ChatNoticeOptions {
   openSettingsAction?: boolean;
+  openSettingsLabel?: string;
   spinner?: boolean;
   action?: ChatNoticeAction;
+  leadingActions?: ChatNoticeAction[];
   settingsTarget?: "asr";
   tone?: "default" | "success";
   dismissible?: boolean;
@@ -18,6 +23,8 @@ export interface ChatNoticeOptions {
 export interface ChatNoticeSlot {
   show: (message: string, autoHideMs?: number, options?: ChatNoticeOptions) => void;
   clear: (tag?: string) => void;
+  getActiveTag?: () => string | undefined;
+  hasActive?: () => boolean;
 }
 
 export interface CreateReaderChatFeedbackDeps {
@@ -68,8 +75,10 @@ export function createReaderChatFeedback({
       autoHideMs = 0,
       {
         openSettingsAction = false,
+        openSettingsLabel,
         spinner = false,
         action,
+        leadingActions,
         settingsTarget,
         tone = "default",
         dismissible = false,
@@ -91,21 +100,42 @@ export function createReaderChatFeedback({
         indicator.setAttribute("aria-hidden", "true");
         notice.insertBefore(indicator, notice.firstChild);
       }
-      const actions = [
+      const actions: ChatNoticeAction[] = [
+        ...(Array.isArray(leadingActions) ? leadingActions : []),
         ...(action ? [action] : []),
-        ...(openSettingsAction ? [{ label: "前往设置", onClick: () => onOpenSettings(settingsTarget) }] : [])
+        ...(openSettingsAction
+          ? [
+              {
+                label: openSettingsLabel || "前往设置",
+                actionId: "open-settings",
+                onClick: () => onOpenSettings(settingsTarget)
+              }
+            ]
+          : [])
       ];
       for (const descriptor of actions) {
-        const link = doc.createElement("a");
-        link.href = "#";
-        link.textContent = descriptor.label;
-        link.addEventListener("click", (event) => {
+        let control: HTMLElement;
+        if (descriptor.kind === "button") {
+          const btn = doc.createElement("button");
+          btn.type = "button";
+          btn.className = `biliscript-reading-mini-btn chat-notice-action-btn${descriptor.primary ? " is-primary" : ""}`;
+          control = btn;
+        } else {
+          const link = doc.createElement("a");
+          link.href = "#";
+          control = link;
+        }
+        if (descriptor.actionId) {
+          control.dataset.chatNoticeAction = descriptor.actionId;
+        }
+        control.textContent = descriptor.label;
+        control.addEventListener("click", (event) => {
           event.preventDefault();
           event.stopPropagation();
           descriptor.onClick();
         });
         notice.appendChild(doc.createTextNode(" "));
-        notice.appendChild(link);
+        notice.appendChild(control);
       }
       if (dismissible) {
         const closeBtn = doc.createElement("button");
@@ -132,7 +162,12 @@ export function createReaderChatFeedback({
       }
     }
 
-    return { show, clear };
+    return {
+      show,
+      clear,
+      getActiveTag: () => activeTag,
+      hasActive: () => activeNode !== null && activeNode.isConnected
+    };
   }
 
   const messagesNotice = createSlot(messages, "status");
