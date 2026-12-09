@@ -1,29 +1,30 @@
-## Commands (agents may run these without asking)
+# 协作与工程约束
+
+## 免授权命令
 
 仅用 PATH 上的 `pnpm`（12.x）；禁用 `npm`、`npx` 及 DSH 内置 pnpm 11。一次性 CLI 用 `pnpm dlx <pkg>`（仅非 npx 不可时加 `--force`）。
 
-- 检查与构建：`pnpm install`、`pnpm typecheck`、`pnpm lint:ts`、`pnpm lint:comments`、`pnpm icons:check`、`pnpm catalog:check`、`pnpm build`、`pnpm build:firefox`
+以下命令代理可直接执行，无需逐次请示：
+
+- 检查与构建：`pnpm install`、`pnpm typecheck`、`pnpm lint:ts`、`pnpm lint:comments`、`pnpm icons:check`、`pnpm catalog:check`、`pnpm build`、`pnpm build:firefox`、`pnpm build:agent-bridge`
 - 测试：`pnpm exec vitest run <path>`、`pnpm test:unit`、`pnpm test:e2e`、`pnpm test`、`pnpm test:installer`（Windows 依赖 Git Bash，需在沙箱外跑）
-- 校验：`pnpm harness:browser`、`pnpm smoke:firefox`、`pnpm dlx web-ext lint -s dist-firefox`
+- 校验：`pnpm harness:browser`、`pnpm harness:scenario <name>`、`pnpm smoke:firefox`、`pnpm dlx web-ext lint -s dist-firefox`
 
-## 测试与验证
+## 人工授权门禁
 
-- **验证节奏**：高频迭代用 `pnpm typecheck` + 单文件 `vitest run <path>`（禁用 `vitest related`，模块耦合会拉起近似全量）；里程碑跑 `pnpm test:unit`；合入前跑 `pnpm test` + `pnpm build` + 真机验证。改动 `scripts/install-agent.sh` 或 bridge `status` 输出时，在沙箱外补跑 `pnpm test:installer`。
-- **用例归属**：非 UI/Reader/E2E 单测仅真实依赖 DOM/`window`/`history`/`location` 时在首行加 `// @vitest-environment jsdom`；同模块用例用 `describe` 收拢，组合矩阵放 `tests/e2e/`。
-- **真机边界**：jsdom 测不到的（真实 DOM 几何 / B 站真实接口 / MV3 SW 与 Firefox Event Page 生命周期 / offscreen / CSP）走真机（见 `scripts/browser-harness/README.md`），其余留在 `tests/`。
+- **对外发布**：打版本标签、推送标签、创建 GitHub Release 或向任意浏览器商店提交前，必须先呈现完整发行说明草稿并获显式批准（见 [docs/rules/release.md](docs/rules/release.md)）。
+- **高风险架构变更**：跨模块结构调整、引入新运行依赖、放宽扩展权限或触碰既有架构红线前，须先核对 [docs/decisions/](docs/decisions/) 并提出方案获确认。
 
-## 浏览器兼容
+## 规则与决策索引
 
-桌面端双目标兼容边界与功能门控见 `docs/adr/0009-firefox-desktop-compatibility.md`。
+- **架构不变式**：[docs/rules/architecture.md](docs/rules/architecture.md)
+- **验证、真机与依赖处置**：[docs/rules/verification.md](docs/rules/verification.md)
+- **发布通道与审批门禁**：[docs/rules/release.md](docs/rules/release.md)
+- **议题跟踪与分诊标签**：[docs/rules/issues.md](docs/rules/issues.md)
+- **界面与交互设计规范**：[docs/rules/ui-design.md](docs/rules/ui-design.md)
+- **架构决策与审查红线**：[docs/decisions/](docs/decisions/)
+- **产品需求与领域术语**：[docs/requirements/](docs/requirements/)
 
-## Agent docs
+## 界面精简原则
 
-- **Issue tracker**: GitHub Issues on `Edmund724/BiliScript` via `gh` CLI (`docs/agents/issue-tracker.md`)
-- **Triage labels**: Default five-role vocabulary (`docs/agents/triage-labels.md`)
-- **Domain docs**: Single-context (`docs/agents/domain.md`)
-- **UI design**: 双主题、视觉 token 与交互规范 (`docs/agents/design.md`)
-- **Transitive deps**: 只处理进产物或随产物分发的传递依赖公告；够不着的记理由，不静默 (`docs/agents/transitive-deps.md`)
-
-## 设计与 UI
-
-Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+避免不必要的次要标签与解释性文案，让布局本身说明结构。
