@@ -107,7 +107,14 @@ export function formatMissingSegmentPlaceholder(
   return `[${formatSegmentTimeRange(from, to)} 分段摘要未生成]`;
 }
 
-export function buildSkippedSegmentsNotice(failedSegments: readonly FailedSegmentRecord[]): string {
+export function buildSkippedSegmentsNotice(
+  failedSegments: readonly FailedSegmentRecord[],
+  timestampsReliable = true
+): string {
+  if (!timestampsReliable) {
+    const labels = failedSegments.map((item) => `片段 ${item.segmentIndex}`);
+    return `部分分段摘要未生成，已跳过分段：${labels.join("、")}（重新生成时将自动复用已完成分段并仅补跑缺失片段）`;
+  }
   const ranges = failedSegments.map((item) => formatSegmentTimeRange(item.from, item.to));
   return `部分分段摘要未生成，已跳过字幕时间区间：${ranges.join("、")}（重新生成时将自动复用已完成分段并仅补跑缺失区间）`;
 }
@@ -423,7 +430,7 @@ export async function orchestrateMapReduce({
     }
 
     if (failedSegments.length > 0) {
-      emitNotice(buildSkippedSegmentsNotice(failedSegments));
+      emitNotice(buildSkippedSegmentsNotice(failedSegments, timestampsReliable));
     }
 
     let materialSummaries = orderedSummaries;

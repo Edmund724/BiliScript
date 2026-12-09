@@ -1604,7 +1604,7 @@ export async function resolveLongVideoHybridContext(
 
   const timestampsReliable = resolveStaticEvidenceProvenance({
     ...context,
-    subtitleBody: rawBody
+    subtitleBody: rawBody.length > 0 ? rawBody : l0Lines
   }).timestampsReliable;
   const effectiveDirectory = l1Index ?? (timestampsReliable ? buildLocalFallbackDirectory({ context, lines: l0Lines }) : null);
   const usedLocalFallbackDirectory = !l1Index && effectiveDirectory !== null;
