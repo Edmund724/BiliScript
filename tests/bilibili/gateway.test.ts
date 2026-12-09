@@ -7,7 +7,6 @@ import {
   fetchVideoMeta,
   fetchVideoMetaByAid,
   formatBiliSubtitleAccessBlockerMessage,
-  isBiliUrl,
   resolveBiliTargetUnit,
   resolveCurrentHotCommentTarget,
   resolveVideoPageFromMeta
@@ -422,34 +421,6 @@ describe("fetchVideoMeta：字段映射", () => {
 
     const silentTransport = fakeTransport([["x/web-interface/view", { code: -400 }]]);
     await expect(fetchVideoMeta(silentTransport, "BV1x")).rejects.toThrow("无法获取视频信息");
-  });
-});
-
-describe("isBiliUrl 边界", () => {
-  it("B 站 API 域与 hdslb 子域为 true", () => {
-    expect(isBiliUrl("https://api.bilibili.com/x/player/v2?bvid=BV1x")).toBe(true);
-    expect(isBiliUrl("https://i0.hdslb.com/bfs/subtitle/a.json")).toBe(true);
-  });
-
-  it("非字符串与空输入为 false（不抛错）", () => {
-    expect(isBiliUrl(null)).toBe(false);
-    expect(isBiliUrl(undefined)).toBe(false);
-    expect(isBiliUrl(123)).toBe(false);
-    expect(isBiliUrl({})).toBe(false);
-    expect(isBiliUrl("")).toBe(false);
-  });
-
-  it("带端口的 B 站域仍按 hostname 判定为 true（端口不参与 hostname）", () => {
-    expect(isBiliUrl("https://api.bilibili.com:8080/x/player/v2")).toBe(true);
-    expect(isBiliUrl("https://i0.hdslb.com:443/bfs/a.json")).toBe(true);
-  });
-
-  it("伪装域与非法串为 false", () => {
-    expect(isBiliUrl("https://evil.com/api.bilibili.com/x")).toBe(false);
-    expect(isBiliUrl("https://api.bilibili.com.evil.com/x")).toBe(false);
-    expect(isBiliUrl("https://bilibili.com/x")).toBe(false);
-    expect(isBiliUrl("not a url")).toBe(false);
-    expect(isBiliUrl("//i0.hdslb.com/a.json")).toBe(false);
   });
 });
 

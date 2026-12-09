@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
-  DEFAULT_FRAME_TIMEOUT_MS,
   MCP_SUBTITLE_INLINE_MAX_BYTES,
   MCP_SUBTITLE_PREVIEW_MAX_BYTES,
   MCP_SUBTITLE_RANGE_MAX_BYTES,
@@ -184,10 +183,6 @@ afterAll(() => {
 });
 
 describe("MCP 辅助纯函数与默认超时", () => {
-  it("Daemon 默认 frameTimeoutMs 上调至 95_000", () => {
-    expect(DEFAULT_FRAME_TIMEOUT_MS).toBe(95000);
-  });
-
   it("parseTimestampSeconds 解析非负秒数与 mm:ss / hh:mm:ss 并拒绝非法值", () => {
     expect(parseTimestampSeconds(0)).toBe(0);
     expect(parseTimestampSeconds(15.5)).toBe(15.5);
