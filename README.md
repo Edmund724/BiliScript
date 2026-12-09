@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/images/biliscript-logo.svg" width="72" height="72" alt="BiliScript Logo" />
+  <img src="assets/biliscript-logo.svg" width="72" height="72" alt="BiliScript Logo" />
   <h1>BiliScript · B 站视频文摘</h1>
   <p>在 B 站与 YouTube 视频页提供字幕精读、AI 概览、多模态对话与实时音画伴看的开源浏览器扩展</p>
   <p><strong>全部功能均可纯免费使用</strong>：字幕精读、双语翻译与联网搜索内置免 Key 开箱即用；AI 总结对话与无字幕语音转写均可接入免费 API 平台，无需任何付费订阅。</p>
@@ -10,7 +10,7 @@
     <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%20zip-24292F?logo=github" alt="GitHub Releases 下载 zip" /></a>
   </p>
   <p>🎬 <a href="https://www.bilibili.com/video/BV1zwWh61E8D">在 B 站观看演示视频</a></p>
-  <img src="docs/images/demo-overview.png" width="420" alt="BiliScript 概览标签页：AI 生成的章节分段与重点引用" />
+  <img src="assets/demo-overview.png" width="420" alt="BiliScript 概览标签页：AI 生成的章节分段与重点引用" />
 </div>
 
 ## 核心能力
@@ -24,9 +24,9 @@
 
 | 字幕精读与检索 | 金句分享卡片 |
 | :---: | :---: |
-| ![BiliScript 字幕标签页](docs/images/demo-subtitle.png) | ![BiliScript 金句分享卡片弹窗](docs/images/demo-quote-share.png) |
+| ![BiliScript 字幕标签页](assets/demo-subtitle.png) | ![BiliScript 金句分享卡片弹窗](assets/demo-quote-share.png) |
 | **多轮 AI 对话** | **模型与思考强度调节** |
-| ![BiliScript AI 对话标签页](docs/images/demo-ai-chat.png) | ![BiliScript 模型与思考强度选择弹层](docs/images/demo-model-thinking.png) |
+| ![BiliScript AI 对话标签页](assets/demo-ai-chat.png) | ![BiliScript 模型与思考强度选择弹层](assets/demo-model-thinking.png) |
 
 ## 快速开始
 
@@ -88,7 +88,6 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 | :--- | :--- |
 | [配置与排障指南](docs/guide.md) | 支持平台清单与 ASR 模型对比，联网搜索、实时伴看配置及常见问题（FAQ） |
 | [本地 Agent 桥接指南](docs/agent-bridge.md) | DSH 原生插件、Skill + CLI 与 MCP 桌面客户端三种接入配置、多时间点截帧、多实例路由与卸载清理 |
-| [开发与架构指南](docs/development.md) | 构建与校验命令、`extension/` 模块结构、评测基准与 [ADR 索引](docs/adr/README.md) |
 | [隐私政策](PRIVACY.md) | 扩展权限逐项说明、数据流向与本地存储隔离策略 |
 
 ## 致谢与许可

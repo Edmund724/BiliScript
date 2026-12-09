@@ -641,7 +641,7 @@ function assertBackgroundNoDynamicImport(meta) {
   const violations = findBackgroundDynamicImports(meta, backgroundText);
   if (violations.length > 0) {
     console.error(
-      `build.js: ${distDirName}/entry/background.js 包含动态 import()（Chromium MV3 SW 禁止，见 ADR-0001 / crbug/40760920），请改为静态 import 或下沉至 offscreen/page：\n` +
+      `build.js: ${distDirName}/entry/background.js 包含动态 import()（Chromium MV3 Service Worker 禁止动态导入，见 crbug/40760920），请改为静态 import 或下沉至 offscreen/page：\n` +
         violations.map((v) => `  - ${v.output} (${v.source}: ${v.specifier})`).join("\n")
     );
     process.exit(1);

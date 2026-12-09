@@ -120,7 +120,7 @@ describe("构建图禁区判据（findForbiddenInputs）", () => {
   });
 });
 
-describe("SW 禁止动态 import() 守卫（ADR-0001 / build.js）", () => {
+describe("SW 禁止动态 import() 守卫（build.js）", () => {
   type FindBackgroundDynamicImports = (
     meta: Meta,
     backgroundText?: string
@@ -216,11 +216,11 @@ describe("SW 禁止动态 import() 守卫（ADR-0001 / build.js）", () => {
 
     const buildJs = readFileSync(resolve(ROOT, "scripts/build.js"), "utf8");
     expect(buildJs).toContain("assertBackgroundNoDynamicImport(jsResult.metafile)");
-    expect(buildJs).toContain("ADR-0001");
+    expect(buildJs).toContain("Chromium MV3 Service Worker 禁止动态导入");
   });
 });
 
-describe("Content Script 禁止 new ReadableStream 守卫（ADR-0009 / build-content.js）", () => {
+describe("Content Script 禁止 new ReadableStream 守卫（build-content.js）", () => {
   type FindContentReadableStreamViolations = (
     entries: Array<{ file: string; text: string }>
   ) => string[];
@@ -249,7 +249,7 @@ describe("Content Script 禁止 new ReadableStream 守卫（ADR-0009 / build-con
 
     const buildContentJs = readFileSync(resolve(ROOT, "scripts/build-content.js"), "utf8");
     expect(buildContentJs).toContain("!assertNoContentReadableStream(groupResults)");
-    expect(buildContentJs).toContain("ADR-0009");
+    expect(buildContentJs).toContain("Firefox XrayWrapper 跨 compartment 权限错误");
   });
 });
 

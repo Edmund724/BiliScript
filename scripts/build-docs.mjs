@@ -43,13 +43,6 @@ const PAGES = [
     description: "通过本机 WebSocket 桥接支持 DSH 原生插件、Skill + CLI 与 MCP 客户端读取 B 站与 YouTube 视频字幕、热评与关键帧。"
   },
   {
-    src: "docs/development.md",
-    out: "docs/development.html",
-    topLabel: "开发与架构",
-    navTitle: "开发与架构指南",
-    description: "BiliScript 扩展构建命令、目录结构、评测基准与架构文档索引。"
-  },
-  {
     src: "PRIVACY.md",
     out: "privacy.html",
     topLabel: "隐私政策",
@@ -61,6 +54,9 @@ const PAGES = [
 const ROUTE_BY_SRC = new Map(PAGES.map((p) => [p.src, p.out]));
 
 const FORBIDDEN_PATHS = [
+  "docs/rules/",
+  "docs/decisions/",
+  "docs/requirements/",
   "docs/agents/",
   "docs/glossary/",
   "AGENTS.md",
@@ -145,7 +141,7 @@ function resolveRepoLink(rawUrl, fromSrcRel, referencedAssets, kind) {
     return `${siteUrl(ROUTE_BY_SRC.get(resolved))}${suffix}`;
   }
 
-  if (kind === "img" || resolved.startsWith("docs/images/")) {
+  if (kind === "img" || resolved.startsWith("assets/")) {
     const absAsset = path.join(ROOT, resolved);
     if (!fs.existsSync(absAsset) || fs.statSync(absAsset).isDirectory()) {
       throw new Error(`Missing static image referenced in ${fromSrcRel}: ${rawUrl} -> ${resolved}`);
@@ -687,7 +683,7 @@ function verifyBuiltSite(outDir) {
     const htmlPath = path.join(outDir, htmlRel);
     const content = fs.readFileSync(htmlPath, "utf8");
 
-    if (/docs\/agents\/|docs\/glossary\/|\.scratch\//i.test(content)) {
+    if (/docs\/(?:rules|decisions|requirements|agents|glossary|adr)\/|\.scratch\//i.test(content)) {
       errors.push(`Forbidden internal reference found in ${htmlRel}`);
     }
 

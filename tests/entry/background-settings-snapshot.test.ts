@@ -543,7 +543,7 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
     expect(after?.settings?.searchPresetsAutoActivated).toBe(true);
   });
 
-  it("静态守卫：background.ts 与 core/*-handlers.ts 不得裸调 chrome.storage.(sync|local).(set|remove) 绕过快照失效（ADR-0010）", () => {
+  it("静态守卫：background.ts 与 core/*-handlers.ts 不得裸调 chrome.storage.(sync|local).(set|remove) 绕过快照失效", () => {
     const findDirectStorageMutations = (
       files: Array<{ relPath: string; text: string }>
     ): string[] => {
@@ -579,7 +579,7 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
     }));
 
     const errorMessage =
-      "后台入口/处理器不得直接调用 chrome.storage.(sync|local).(set|remove) 绕过 settings-snapshot 失效（见 ADR-0010），请改用 writeSnapshotKeys 或 invalidatingWrite";
+      "后台入口/处理器不得直接调用 chrome.storage.(sync|local).(set|remove) 绕过 settings-snapshot 失效，请改用 writeSnapshotKeys 或 invalidatingWrite";
     expect(findDirectStorageMutations(scannedFiles), errorMessage).toEqual([]);
 
     expect(

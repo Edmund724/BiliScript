@@ -134,7 +134,7 @@ describe("设置页搜索节文案（spec §6.9）", () => {
     expect(html).toContain("单轮搜索次数上限");
   });
 
-  it("付费开关行（GLOSSARY「付费平台」）：默认关文案 + 开关壳结构在搜索节内", () => {
+  it("付费开关行（付费平台）：默认关文案 + 开关壳结构在搜索节内", () => {
     expect(html).toContain("允许智能搜索使用付费平台");
     expect(html).toContain('id="allowPaidSearchProviders" type="checkbox" class="biliscript-toggle-input"');
   });

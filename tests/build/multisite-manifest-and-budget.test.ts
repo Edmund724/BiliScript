@@ -187,7 +187,7 @@ describe("多站点 Manifest 与多语言文案", () => {
     expect(derived.permissions).not.toContain("downloads");
   });
 
-  it("Chromium 与 Firefox 清单 host_permissions 均不得声明 googlevideo.com（ADR-0013）", () => {
+  it("Chromium 与 Firefox 清单 host_permissions 均不得声明 googlevideo.com", () => {
     const findForbiddenGooglevideoHosts = (hosts: readonly string[] | undefined): string[] =>
       (hosts || []).filter((entry) => /googlevideo\.com/i.test(entry));
 
@@ -196,7 +196,7 @@ describe("多站点 Manifest 与多语言文案", () => {
       asrPresets: ASR_PROVIDER_PRESETS,
     });
     const errorMessage =
-      "manifest host_permissions 不得声明 googlevideo.com（违反 ADR-0013，SABR 须在主世界同源复用 WEB BotGuard 凭证）";
+      "manifest host_permissions 不得声明 googlevideo.com（SABR 须在主世界同源复用 WEB BotGuard 凭证）";
 
     expect(findForbiddenGooglevideoHosts(manifest.host_permissions), errorMessage).toEqual([]);
     expect(findForbiddenGooglevideoHosts(manifest.optional_host_permissions), errorMessage).toEqual([]);
@@ -213,7 +213,7 @@ describe("多站点 Manifest 与多语言文案", () => {
       entries.filter((entry) => /\bignoreGhsas\b/.test(entry.text)).map((entry) => entry.file);
 
     const errorMessage =
-      "ignoreGhsas is disallowed; document unreachable advisories in pnpm-workspace.yaml or docs/agents/transitive-deps.md instead.";
+      "ignoreGhsas is disallowed; document unreachable advisories in pnpm-workspace.yaml or docs/rules/verification.md instead.";
 
     expect(
       findIgnoredGhsaHits([

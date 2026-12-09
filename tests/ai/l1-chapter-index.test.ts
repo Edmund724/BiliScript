@@ -185,7 +185,7 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
     });
   });
 
-  describe("L1 内存缓存与 chrome.storage.local 本机持久化隔离（PRIVACY.md）", () => {
+  describe("L1 内存缓存与 chrome.storage.local 本机持久化隔离", () => {
     it("写入后命中内存缓存免读 storage；清内存后可从 local 恢复，且绝不触碰 sync", async () => {
       const store = createL1IndexCacheStore({ maxMemoryEntries: 2 });
       const record = buildL1VideoIndex({
