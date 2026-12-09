@@ -103,9 +103,11 @@ export function createScreenshotCaptureSession(
   const nowFn = deps.now ?? Date.now;
 
   let active = false;
+  let cancelled = false;
   let activeOverlayHandle: ScreenshotOverlayHandle | null = null;
 
   function cancel(): void {
+    cancelled = true;
     activeOverlayHandle?.cancel("user");
   }
 
@@ -123,6 +125,7 @@ export function createScreenshotCaptureSession(
     }
 
     active = true;
+    cancelled = false;
     const detached = isDetachedFn();
     const openerDoc = getOpenerDocFn();
     const openerWin = getOpenerWinFn();
@@ -140,20 +143,32 @@ export function createScreenshotCaptureSession(
 
     try {
       await ensureStylesFn();
+      if (cancelled) {
+        return;
+      }
 
       if (!detached && readingView) {
         readingView.setAttribute(SCREENSHOT_HIDDEN_ATTR, "1");
         hidReadingView = true;
         await waitTwoFramesFn(openerWin);
+        if (cancelled) {
+          return;
+        }
       }
 
       const captureResp = await captureVisibleTabFn({ activateTab: detached });
+      if (cancelled) {
+        return;
+      }
       if (!captureResp.ok) {
         deps.onNotice(captureResp.error || "截图失败，请稍后重试", 4000);
         return;
       }
 
       const image = await loadImageFn(captureResp.dataUrl, openerDoc);
+      if (cancelled) {
+        return;
+      }
       const extension = deps.createExtension?.();
       const result = await openOverlayFn({
         doc: openerDoc,
@@ -164,8 +179,14 @@ export function createScreenshotCaptureSession(
         ...(extension ? { extension } : {}),
         onMount: (handle) => {
           activeOverlayHandle = handle;
+          if (cancelled) {
+            handle.cancel("user");
+          }
         }
       });
+      if (cancelled) {
+        return;
+      }
 
       switch (result.kind) {
         case "confirm": {
@@ -186,18 +207,22 @@ export function createScreenshotCaptureSession(
         }
       }
     } catch (error) {
-      deps.onNotice(formatSessionError(error), 4000);
+      if (!cancelled) {
+        deps.onNotice(formatSessionError(error), 4000);
+      }
     } finally {
       activeOverlayHandle = null;
       if (hidReadingView && readingView) {
         readingView.removeAttribute(SCREENSHOT_HIDDEN_ATTR);
       }
-      if (detached) {
-        focusDetachedFn();
-      }
-      try {
-        deps.focusInput();
-      } catch {
+      if (!cancelled) {
+        if (detached) {
+          focusDetachedFn();
+        }
+        try {
+          deps.focusInput();
+        } catch {
+        }
       }
       if (wasPlaying && video) {
         try {

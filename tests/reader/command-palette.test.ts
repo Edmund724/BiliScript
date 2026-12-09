@@ -32,13 +32,15 @@ const mockSendRuntime = vi.fn(
 const mockRunVideoNotePrompt = vi.fn(async () => true);
 const mockStartNewChatConversation = vi.fn(async () => {});
 const mockOpenChatHistoryPopover = vi.fn(async () => {});
+const mockStartChatScreenshot = vi.fn(async () => {});
 
 vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
   isReaderChatTabLoaded: () => false,
   ensureReaderChatTab: vi.fn(async () => ({
     runVideoNotePrompt: mockRunVideoNotePrompt,
     startNewChatConversation: mockStartNewChatConversation,
-    openChatHistoryPopover: mockOpenChatHistoryPopover
+    openChatHistoryPopover: mockOpenChatHistoryPopover,
+    startChatScreenshot: mockStartChatScreenshot
   }))
 }));
 
@@ -99,6 +101,7 @@ describe("command-palette 交互与高频动作", () => {
     mockRunVideoNotePrompt.mockClear();
     mockStartNewChatConversation.mockClear();
     mockOpenChatHistoryPopover.mockClear();
+    mockStartChatScreenshot.mockClear();
     document.body.innerHTML = `<section id="${ids.readingView}"></section>`;
     transitionReaderShell("open");
     clipState.setSubtitleBody([
@@ -202,6 +205,32 @@ describe("command-palette 交互与高频动作", () => {
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await vi.waitFor(() => expect(mockOpenChatHistoryPopover).toHaveBeenCalledTimes(1));
     expect(mockActivateTab).toHaveBeenLastCalledWith("chat", { consumeIntent: false });
+  });
+
+  it("命令面板包含「截图提问」命令，执行时立即同步关闭面板（无 110ms 退场延迟）并触发 startChatScreenshot", async () => {
+    const matched = resolveCommandPaletteItems("截图提问");
+    expect(matched.some((item) => item.id === "chat-screenshot-ask")).toBe(true);
+
+    openCommandPalette();
+    const dialog = document.getElementById("biliscript-command-palette") as HTMLDialogElement;
+    const input = dialog.querySelector<HTMLInputElement>(".biliscript-cmd-input")!;
+
+    let dialogOpenAtActivate = true;
+    mockActivateTab.mockImplementationOnce(async () => {
+      dialogOpenAtActivate = dialog.open || dialog.hasAttribute("open");
+    });
+
+    input.value = "截图提问";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    expect(isCommandPaletteOpen()).toBe(false);
+    expect(dialog.open).toBe(false);
+    expect(dialog.hasAttribute("open")).toBe(false);
+
+    await vi.waitFor(() => expect(mockStartChatScreenshot).toHaveBeenCalledTimes(1));
+    expect(dialogOpenAtActivate).toBe(false);
+    expect(mockActivateTab).toHaveBeenCalledWith("chat", { consumeIntent: false });
   });
 
   it("note-download 与 note-obsidian 通过 dispatchNoteExport 携带会话笔记、时间戳深链、关键帧与下载子目录", async () => {

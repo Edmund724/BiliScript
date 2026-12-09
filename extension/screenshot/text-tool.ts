@@ -179,9 +179,6 @@ export function createScreenshotTextSubTool(): ScreenshotAnnotationSubTool {
   function applyEditorColor(editor: ActiveTextEditor, color: AnnotationColorId): void {
     editor.color = color;
     editor.textarea.dataset.color = color;
-    if (host) {
-      editor.textarea.style.color = host.getStrokeColor(color);
-    }
   }
 
   function destroyActiveEditor(): ActiveTextEditor | null {

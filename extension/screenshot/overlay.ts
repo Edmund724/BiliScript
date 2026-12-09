@@ -109,10 +109,12 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
     const selectionBox = doc.createElement("div");
     selectionBox.className = "biliscript-screenshot-selection";
     selectionBox.hidden = true;
+    const handleEls: HTMLElement[] = [];
     for (const handle of RESIZE_HANDLES) {
       const handleEl = doc.createElement("div");
       handleEl.className = `biliscript-screenshot-handle biliscript-screenshot-handle-${handle}`;
       handleEl.dataset.handle = handle;
+      handleEls.push(handleEl);
       selectionBox.appendChild(handleEl);
     }
     root.appendChild(selectionBox);
@@ -245,6 +247,9 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       win.removeEventListener("touchmove", onScrollBlock, true);
       win.removeEventListener("resize", onWindowResize);
       root.removeEventListener("pointerdown", onRootPointerDown);
+      for (const handleEl of handleEls) {
+        handleEl.removeEventListener("mousedown", onHandleMouseDown);
+      }
       selectionBox.removeEventListener("dblclick", onSelectionDoubleClick);
       cancelBtn.removeEventListener("click", onCancelClick);
       confirmBtn.removeEventListener("click", onConfirmClick);
@@ -314,6 +319,13 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       } catch {
         finish({ kind: "cancel", reason: "error" });
       }
+    }
+
+    function onHandleMouseDown(event: MouseEvent): void {
+      if (settled || confirming || event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
     }
 
     function onRootPointerDown(event: PointerEvent): void {
@@ -533,6 +545,9 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
     });
 
     root.addEventListener("pointerdown", onRootPointerDown);
+    for (const handleEl of handleEls) {
+      handleEl.addEventListener("mousedown", onHandleMouseDown);
+    }
     selectionBox.addEventListener("dblclick", onSelectionDoubleClick);
     cancelBtn.addEventListener("click", onCancelClick);
     confirmBtn.addEventListener("click", onConfirmClick);

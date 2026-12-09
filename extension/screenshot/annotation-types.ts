@@ -10,33 +10,35 @@ export interface AnnotationColorSpec {
   readonly id: AnnotationColorId;
   readonly label: string;
   readonly stroke: string;
-  readonly cssVar: string;
 }
+
+const ANNOTATION_STROKE_BY_COLOR: Readonly<Record<AnnotationColorId, string>> = {
+  red: "#ef4444",
+  yellow: "#eab308",
+  green: "#22c55e",
+  blue: "#3b82f6"
+};
 
 export const ANNOTATION_COLOR_SPECS: readonly AnnotationColorSpec[] = [
   {
     id: "red",
     label: "红色",
-    stroke: "#ef4444",
-    cssVar: "--biliscript-primitive-color-annotate-red"
+    stroke: ANNOTATION_STROKE_BY_COLOR.red
   },
   {
     id: "yellow",
     label: "黄色",
-    stroke: "#eab308",
-    cssVar: "--biliscript-primitive-color-annotate-yellow"
+    stroke: ANNOTATION_STROKE_BY_COLOR.yellow
   },
   {
     id: "green",
     label: "绿色",
-    stroke: "#22c55e",
-    cssVar: "--biliscript-primitive-color-annotate-green"
+    stroke: ANNOTATION_STROKE_BY_COLOR.green
   },
   {
     id: "blue",
     label: "蓝色",
-    stroke: "#3b82f6",
-    cssVar: "--biliscript-primitive-color-annotate-blue"
+    stroke: ANNOTATION_STROKE_BY_COLOR.blue
   }
 ] as const;
 
@@ -157,18 +159,5 @@ export function isAnnotationDrawToolId(value: unknown): value is AnnotationDrawT
 }
 
 export function resolveAnnotationStrokeColor(color: AnnotationColorId): string {
-  switch (color) {
-    case "red":
-      return "#ef4444";
-    case "yellow":
-      return "#eab308";
-    case "green":
-      return "#22c55e";
-    case "blue":
-      return "#3b82f6";
-    default: {
-      const exhaustive: never = color;
-      return exhaustive;
-    }
-  }
+  return ANNOTATION_STROKE_BY_COLOR[color];
 }

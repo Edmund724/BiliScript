@@ -466,4 +466,65 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
       expect.any(Function)
     );
   });
+
+  it("授权页支持 <all_urls> 截图按需授权说明、点击允许请求 <all_urls>，取消返回清晰中文错误", async () => {
+    installPermissionGrantDom(PERMISSION_GRANT_HTML);
+    const requestMock = vi.fn(async () => true);
+    const sendMessageMock = vi.fn((_msg: unknown, cb?: (resp: unknown) => void) => {
+      cb?.({ ok: true });
+      return undefined;
+    });
+    vi.stubGlobal("chrome", {
+      permissions: { request: requestMock },
+      runtime: { sendMessage: sendMessageMock, lastError: null }
+    });
+    const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
+
+    const { initPermissionGrantPage } = await import("../../extension/entry/permission-grant.js");
+    const search = `?reqId=req-cap&origins=${encodeURIComponent(JSON.stringify(["<all_urls>"]))}`;
+    initPermissionGrantPage(search);
+
+    expect(document.title).toContain("截图权限授权");
+    expect(document.getElementById("permissionGrantTitle")?.textContent).toContain("截图提问");
+    const reasonText = document.querySelector(".grant-reason")?.textContent || "";
+    expect(reasonText).toContain("截图提问");
+    expect(reasonText).toContain("不会扫描或修改其他网站");
+    const items = [...document.querySelectorAll("#permissionGrantOrigins li")];
+    expect(items).toHaveLength(1);
+    expect(items[0]?.textContent).toContain("<all_urls>");
+
+    const allowBtn = document.getElementById("permissionGrantAllowBtn") as HTMLButtonElement;
+    expect(allowBtn.disabled).toBe(false);
+    expect(allowBtn.textContent).toBe("允许截图");
+    allowBtn.click();
+
+    expect(requestMock).toHaveBeenCalledWith({ origins: ["<all_urls>"] });
+    await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      {
+        type: "permission-grant-result",
+        reqId: "req-cap",
+        ok: true,
+        error: undefined
+      },
+      expect.any(Function)
+    );
+
+    installPermissionGrantDom(PERMISSION_GRANT_HTML);
+    sendMessageMock.mockClear();
+    closeSpy.mockClear();
+    initPermissionGrantPage(`?reqId=req-cap-cancel&origins=${encodeURIComponent(JSON.stringify(["<all_urls>"]))}`);
+    const cancelBtn = document.getElementById("permissionGrantCancelBtn") as HTMLButtonElement;
+    cancelBtn.click();
+    await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      {
+        type: "permission-grant-result",
+        reqId: "req-cap-cancel",
+        ok: false,
+        error: "未授予页面截图权限，已取消截图提问"
+      },
+      expect.any(Function)
+    );
+  });
 });

@@ -64,6 +64,8 @@ export function isHostPermissionGateError(error: unknown): boolean {
 
 export const PERMISSION_GRANT_PAGE_PATH = "entry/permission-grant.html" as const;
 export const PERMISSION_GRANT_KEEPALIVE_PORT_NAME = "permission-grant-keepalive" as const;
+export const ALL_URLS_MATCH_PATTERN = "<all_urls>" as const;
+export const SCREENSHOT_CAPTURE_PERMISSION_DENIED_MESSAGE = "未授予页面截图权限，已取消截图提问";
 
 export type OptionalApiPermission = "downloads";
 export const ALLOWED_OPTIONAL_API_PERMISSIONS: readonly OptionalApiPermission[] = Object.freeze(["downloads"]);
@@ -211,6 +213,9 @@ function parseWildcardSubdomainPattern(text: string): string | null {
 export function toPermissionMatchPattern(input: unknown): string | null {
   const text = String(input || "").trim();
   if (!text) return null;
+  if (text === ALL_URLS_MATCH_PATTERN) {
+    return ALL_URLS_MATCH_PATTERN;
+  }
   if (/^https?:\/\/\*\./i.test(text)) {
     return parseWildcardSubdomainPattern(text);
   }

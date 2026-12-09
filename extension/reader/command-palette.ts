@@ -287,7 +287,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       subtitle: "截取当前页面区域并带入 AI 对话提问",
       keywords: "screenshot capture crop image chat ask 截图 截屏 框选 提问 图片",
       run: async () => {
-        closeCommandPalette({ restoreFocus: false });
+        closeCommandPalette({ restoreFocus: false, immediate: true });
         await activateScriptTab("chat", { consumeIntent: false });
         const chat = await ensureReaderChatTab();
         void chat.startChatScreenshot();

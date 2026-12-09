@@ -1,5 +1,6 @@
 import type { Settings } from "../core/defaults.js";
 import {
+  ALL_URLS_MATCH_PATTERN,
   formatOptionalPermissionRequestError,
   formatPermissionRequestError,
   optionalPermissionDeniedErrorMessage,
@@ -7,6 +8,7 @@ import {
   PERMISSION_GRANT_KEEPALIVE_PORT_NAME,
   PERMISSION_GRANT_PAGE_PATH,
   permissionDeniedErrorMessage,
+  SCREENSHOT_CAPTURE_PERMISSION_DENIED_MESSAGE,
   type OptionalApiPermission,
   type PermissionGrantParams
 } from "../core/host-permissions.js";
@@ -145,6 +147,8 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
   const hasOrigins = origins.length > 0;
   const hasPermissions = permissions.length > 0;
   const isOptionalApiOnly = !hasOrigins && hasPermissions;
+  const isAllUrlsCaptureOnly =
+    origins.length === 1 && origins[0] === ALL_URLS_MATCH_PATTERN && !hasPermissions;
 
   if (isOptionalApiOnly) {
     document.title = "BiliScript｜扩展权限授权";
@@ -155,12 +159,24 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
       reasonEl.textContent = "受浏览器安全限制，该可选权限需在扩展窗口内触发授权。点击「允许授权」后，请在浏览器弹出的提示中确认。";
     }
     allowBtn.textContent = "允许授权";
+  } else if (isAllUrlsCaptureOnly) {
+    document.title = "BiliScript｜截图权限授权";
+    if (titleEl) {
+      titleEl.textContent = "允许「截图提问」截取当前页面画面";
+    }
+    if (reasonEl) {
+      reasonEl.textContent = "用于「截图提问」截取当前视频标签页可视区域画面，仅在主动触发截图时生效，不会扫描或修改其他网站。";
+    }
+    allowBtn.textContent = "允许截图";
   }
 
   originsList.textContent = "";
   for (const origin of origins) {
     const item = document.createElement("li");
-    item.textContent = origin;
+    item.textContent =
+      isAllUrlsCaptureOnly && origin === ALL_URLS_MATCH_PATTERN
+        ? "当前视频标签页可视区域截图权限（<all_urls>）"
+        : origin;
     originsList.appendChild(item);
   }
   for (const permission of permissions) {
@@ -184,6 +200,9 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
   let settled = false;
 
   const resolveDeniedError = (): string => {
+    if (isAllUrlsCaptureOnly) {
+      return SCREENSHOT_CAPTURE_PERMISSION_DENIED_MESSAGE;
+    }
     if (hasOrigins) {
       return permissionDeniedErrorMessage(origins);
     }

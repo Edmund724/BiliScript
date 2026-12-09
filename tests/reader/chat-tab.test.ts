@@ -2574,4 +2574,129 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
 
     chat.closeChatSession();
   });
+
+  it("截图提问点击确认后复用 inputImages 带入预览条、非阻塞提示不支持识图模型，且关闭面板时取消进行中的截屏会话", async () => {
+    const { IMAGE_UNSUPPORTED_NOTICE } = await import("../../extension/chat/image-support.js");
+    providerList = [
+      {
+        id: "p-ds",
+        presetId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        name: "DeepSeek",
+        model: "deepseek-v4-pro",
+        enabled: true
+      }
+    ];
+    seedReadyContext();
+
+    const chromeStub = window.chrome as unknown as {
+      runtime: { sendMessage: Sendstub };
+    };
+    let captureCalls = 0;
+    let releasePendingCapture: ((resp: { ok: true; dataUrl: string }) => void) | null = null;
+    chromeStub.runtime.sendMessage.mockImplementation(
+      (message: { type?: string }, callback?: (resp: unknown) => void) => {
+        const type = String(message?.type || "");
+        if (type === "ai-providers-list") {
+          callback?.({ ok: true, providers: providerList });
+        } else if (type === "get-settings") {
+          callback?.({ ok: true, settings: {} });
+        } else if (type === "subtitle-cache") {
+          callback?.({ handled: false });
+        } else if (type === "capture-visible-tab") {
+          captureCalls += 1;
+          if (captureCalls === 1) {
+            callback?.({ ok: true, dataUrl: "data:image/png;base64,QUFBQQ==" });
+          } else {
+            releasePendingCapture = (resp) => callback?.(resp);
+          }
+        } else {
+          callback?.({ ok: true });
+        }
+        return undefined;
+      }
+    );
+
+    const origCreateElement = document.createElement.bind(document);
+    const createElementSpy = vi.spyOn(document, "createElement").mockImplementation(((
+      tagName: string,
+      options?: ElementCreationOptions
+    ) => {
+      const el = origCreateElement(tagName, options);
+      if (tagName.toLowerCase() === "img") {
+        Object.defineProperty(el, "naturalWidth", { configurable: true, value: 1280 });
+        Object.defineProperty(el, "naturalHeight", { configurable: true, value: 720 });
+        Object.defineProperty(el, "src", {
+          configurable: true,
+          set() {
+            queueMicrotask(() => {
+              (el as HTMLImageElement).onload?.(new Event("load"));
+            });
+          }
+        });
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      () =>
+        ({
+          drawImage: vi.fn(),
+          clearRect: vi.fn(),
+          save: vi.fn(),
+          restore: vi.fn(),
+          measureText: (text: string) => ({ width: text.length * 8 })
+        }) as unknown as CanvasRenderingContext2D
+    );
+    const toBlobSpy = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb) => {
+      cb(new Blob(["shot"], { type: "image/png" }));
+    });
+    const prevInnerWidth = window.innerWidth;
+    const prevInnerHeight = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 720 });
+
+    try {
+      const chat = await lazyChat.ensureReaderChatTab();
+      await chat.ensureChatTabActivated();
+
+      const toolsBtn = document.getElementById(ids.readingChatToolsBtn) as HTMLButtonElement;
+      const screenshotBtn = document.getElementById(ids.readingChatScreenshotBtn) as HTMLButtonElement;
+      expect(screenshotBtn).not.toBeNull();
+
+      toolsBtn.click();
+      screenshotBtn.click();
+
+      await waitFor(() => Boolean(document.querySelector(".biliscript-screenshot-overlay")));
+      const overlay = document.querySelector<HTMLElement>(".biliscript-screenshot-overlay")!;
+      overlay.dispatchEvent(new MouseEvent("pointerdown", { button: 0, clientX: 80, clientY: 80, bubbles: true }));
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 320, clientY: 260, bubbles: true }));
+      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 320, clientY: 260, bubbles: true }));
+
+      const confirmBtn = overlay.querySelector<HTMLButtonElement>(".biliscript-screenshot-confirm-btn")!;
+      confirmBtn.click();
+
+      const imageStrip = document.getElementById(ids.readingChatImageStrip) as HTMLElement;
+      await waitFor(() => !imageStrip.hidden && imageStrip.querySelectorAll(".chat-image-item").length === 1);
+      await waitFor(() =>
+        (document.querySelector(".chat-context-notice")?.textContent || "").includes(IMAGE_UNSUPPORTED_NOTICE)
+      );
+      expect(imageStrip.querySelectorAll(".chat-image-item")).toHaveLength(1);
+
+      const secondStart = chat.startChatScreenshot();
+      await waitFor(() => releasePendingCapture !== null);
+      chat.closeChatSession();
+      releasePendingCapture!({ ok: true, dataUrl: "data:image/png;base64,QkJCQg==" });
+      await secondStart;
+
+      expect(document.querySelector(".biliscript-screenshot-overlay")).toBeNull();
+      expect(document.getElementById(ids.readingView)?.hasAttribute("data-biliscript-screenshot-hidden")).toBe(false);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: prevInnerWidth });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: prevInnerHeight });
+      createElementSpy.mockRestore();
+      getContextSpy.mockRestore();
+      toBlobSpy.mockRestore();
+    }
+  });
 });

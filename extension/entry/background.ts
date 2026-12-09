@@ -80,6 +80,10 @@ import { migrateLegacyLocalStorageToIdb } from "../subtitle/storage-migration.js
 import { isSwKeepalivePort } from "../ai/sw-keepalive.js";
 import { bgFetchJson, isBiliUrl } from "../bilibili/gateway-core.js";
 import { createHostPermissionHandlers } from "../core/host-permission-handlers.js";
+import {
+  ALL_URLS_MATCH_PATTERN,
+  SCREENSHOT_CAPTURE_PERMISSION_DENIED_MESSAGE
+} from "../core/host-permissions.js";
 import { createDownloadNoteArtifactHandler } from "../core/download-handler.js";
 import { createContentStyleHandlers } from "../core/content-style-handlers.js";
 import { createContentChunkHandlers } from "../core/content-chunk-handlers.js";
@@ -354,7 +358,13 @@ const handleCaptureVisibleTab = createScreenshotCaptureHandler({
     typeof chrome.windows?.update === "function"
       ? chrome.windows.update(windowId, props)
       : Promise.resolve(),
-  captureVisibleTab: (windowId, options) => chrome.tabs.captureVisibleTab(windowId, options)
+  captureVisibleTab: (windowId, options) => chrome.tabs.captureVisibleTab(windowId, options),
+  requestCapturePermission: () =>
+    hostPermissionHandlers.requestOriginPermission({
+      origins: [ALL_URLS_MATCH_PATTERN],
+      deniedError: SCREENSHOT_CAPTURE_PERMISSION_DENIED_MESSAGE,
+      timeoutPrefix: "申请页面截图权限失败"
+    })
 });
 
 function handleEnsureOffscreenChat(_message: Msg<"ensure-offscreen-chat">, _sender: MessageSender, sendResponse: Reply<"ensure-offscreen-chat">): void {

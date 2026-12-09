@@ -625,3 +625,73 @@ describe("可选 downloads API 权限查询与跨端申请（Chromium 同步 + F
     expect(h.removeRemovedListener).toHaveBeenCalledWith(listener);
   });
 });
+
+describe("requestOriginPermission（<all_urls> 截图按需授权与弹窗回退）", () => {
+  it("已具备 <all_urls> 时直接返回 alreadyGranted: true，不调 request 也不弹窗", async () => {
+    const h = createHarness({ containsImpl: async () => true });
+    const result = await h.handlers.requestOriginPermission({
+      origins: ["<all_urls>"],
+      deniedError: "未授予页面截图权限，已取消截图提问"
+    });
+    expect(result).toEqual({ ok: true, alreadyGranted: true });
+    expect(h.containsMock).toHaveBeenCalledWith({ origins: ["<all_urls>"] });
+    expect(h.requestMock).not.toHaveBeenCalled();
+    expect(h.createWindowMock).not.toHaveBeenCalled();
+  });
+
+  it("未授权且缺少用户手势时自动降级打开 permission-grant.html 申请 <all_urls>", async () => {
+    const h = createHarness({
+      containsImpl: async () => false,
+      requestImpl: async () => {
+        throw new Error("This function must be called during a user gesture");
+      }
+    });
+
+    const pending = h.handlers.requestOriginPermission({
+      origins: ["<all_urls>"],
+      deniedError: "未授予页面截图权限，已取消截图提问",
+      timeoutPrefix: "申请页面截图权限失败"
+    });
+
+    await vi.waitFor(() => expect(h.createWindowMock).toHaveBeenCalledTimes(1));
+    const createdUrl = String(h.createWindowMock.mock.calls[0][0].url);
+    const parsed = parsePermissionGrantParams(new URL(createdUrl).search);
+    expect(parsed.origins).toEqual(["<all_urls>"]);
+    expect(parsed.reqId).toBeTruthy();
+
+    expect(
+      h.grantResult(
+        { reqId: parsed.reqId, ok: true },
+        { id: RUNTIME_ID, url: `${RUNTIME_BASE}entry/permission-grant.html?reqId=${parsed.reqId}` }
+      )
+    ).toEqual({ ok: true });
+
+    expect(await pending).toEqual({ ok: true, alreadyGranted: false });
+  });
+
+  it("弹窗被用户直接关闭时返回指定 deniedError", async () => {
+    const h = createHarness({
+      containsImpl: async () => false,
+      requestImpl: async () => {
+        throw new Error("permissions.request may only be called from a user input handler");
+      },
+      createWindowImpl: async () => ({ id: 808 })
+    });
+
+    const pending = h.handlers.requestOriginPermission({
+      origins: ["<all_urls>"],
+      deniedError: "未授予页面截图权限，已取消截图提问"
+    });
+
+    await vi.waitFor(() => expect(h.createWindowMock).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(h.addRemovedListener).toHaveBeenCalledTimes(1));
+
+    const listener = h.addRemovedListener.mock.calls[0][0];
+    listener(808);
+
+    expect(await pending).toEqual({
+      ok: false,
+      error: "未授予页面截图权限，已取消截图提问"
+    });
+  });
+});

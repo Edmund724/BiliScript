@@ -81,6 +81,9 @@ describe("toPermissionMatchPattern", () => {
     expect(toPermissionMatchPattern("http://*.example.com:8080/path")).toBe("http://*.example.com/*");
     expect(toPermissionMatchPattern("https://*.example.com")).toBe("https://*.example.com/*");
 
+    expect(toPermissionMatchPattern("<all_urls>")).toBe("<all_urls>");
+    expect(toPermissionMatchPattern("  <all_urls>  ")).toBe("<all_urls>");
+    expect(toPermissionMatchPattern("<all_urls>/*")).toBeNull();
     expect(toPermissionMatchPattern("https://*/*")).toBeNull();
     expect(toPermissionMatchPattern("https://*.com/*")).toBeNull();
     expect(toPermissionMatchPattern("https://*.*/*")).toBeNull();
@@ -124,6 +127,11 @@ describe("collectPermissionMatchPatterns 与授权弹窗编解码", () => {
     expect(parsePermissionGrantParams(`?${query}`)).toEqual({
       reqId: "req-42",
       origins: ["http://localhost/*", "https://api.example.com/*"]
+    });
+    const allUrlsQuery = buildPermissionGrantQuery("req-capture", ["<all_urls>"]);
+    expect(parsePermissionGrantParams(`?${allUrlsQuery}`)).toEqual({
+      reqId: "req-capture",
+      origins: ["<all_urls>"]
     });
     expect(parsePermissionGrantParams("?reqId=bad&origins=not-json")).toEqual({
       reqId: "bad",

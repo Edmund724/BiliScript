@@ -282,6 +282,57 @@ describe("createScreenshotCaptureSession", () => {
     await first;
     expect(session.isActive()).toBe(false);
   });
+
+  it("cancels cleanly while captureVisibleTab is pending without opening an orphan overlay and restores panel and video", async () => {
+    const shell = createReadingShell(document);
+    const { video, pauseSpy, playSpy } = createFakeVideo(false);
+    let releaseCapture: ((resp: { ok: true; dataUrl: string }) => void) | null = null;
+    const loadImage = vi.fn().mockResolvedValue(createFakeImage());
+    const openOverlay = vi.fn().mockResolvedValue({ kind: "cancel", reason: "user" });
+    const onCaptured = vi.fn();
+    const onNotice = vi.fn();
+    const focusInput = vi.fn();
+
+    const session = createScreenshotCaptureSession({
+      isStreaming: () => false,
+      getImageCount: () => 0,
+      onCaptured,
+      onNotice,
+      focusInput,
+      getTheme: () => "light",
+      getPalette: () => "flyme",
+      isDetached: () => false,
+      getOpenerDocument: () => document,
+      getOpenerWindow: () => window,
+      getVideo: () => video,
+      ensureStyles: vi.fn().mockResolvedValue(undefined),
+      waitTwoFrames: vi.fn().mockResolvedValue(undefined),
+      captureVisibleTab: () =>
+        new Promise((resolve) => {
+          releaseCapture = resolve;
+        }),
+      loadImage,
+      openOverlay
+    });
+
+    const pending = session.start();
+    await vi.waitFor(() => expect(releaseCapture).not.toBeNull());
+    expect(shell.getAttribute(SCREENSHOT_HIDDEN_ATTR)).toBe("1");
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+
+    session.cancel();
+    releaseCapture!({ ok: true, dataUrl: "data:image/png;base64,LATE" });
+    await pending;
+
+    expect(loadImage).not.toHaveBeenCalled();
+    expect(openOverlay).not.toHaveBeenCalled();
+    expect(onCaptured).not.toHaveBeenCalled();
+    expect(onNotice).not.toHaveBeenCalled();
+    expect(focusInput).not.toHaveBeenCalled();
+    expect(shell.hasAttribute(SCREENSHOT_HIDDEN_ATTR)).toBe(false);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    expect(session.isActive()).toBe(false);
+  });
 });
 
 describe("openScreenshotOverlay", () => {

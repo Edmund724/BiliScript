@@ -120,6 +120,7 @@ describe("多站点 Manifest 与多语言文案", () => {
     expect(manifest.host_permissions).not.toContain("https://live.bilibili.com/*");
     expect(manifest.host_permissions).not.toContain("ws://127.0.0.1/*");
     expect(manifest.host_permissions).not.toContain("<all_urls>");
+    expect(manifest.optional_host_permissions).toContain("<all_urls>");
     expect(manifest.host_permissions).not.toContain("https://*/*");
     expect(manifest.host_permissions).not.toContain("https://*.youtube.com/*");
 

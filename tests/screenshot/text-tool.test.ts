@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createScreenshotAnnotationExtension } from "../../extension/screenshot/annotations.js";
 import { openScreenshotOverlay } from "../../extension/screenshot/overlay.js";
@@ -328,6 +330,18 @@ describe("createScreenshotTextSubTool", () => {
       expect(Number.parseFloat(editor.style.width)).toBeGreaterThan(initialWidth);
       expect(Number.parseFloat(editor.style.height)).toBeGreaterThan(initialHeight);
 
+      const handleMouseDown = new MouseEvent("mousedown", {
+        button: 0,
+        clientX: 100,
+        clientY: 100,
+        bubbles: true,
+        cancelable: true
+      });
+      nwHandle.dispatchEvent(handleMouseDown);
+      expect(handleMouseDown.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(editor);
+      expect(overlay.querySelector(".biliscript-screenshot-text-editor")).toBe(editor);
+
       dragOnElement(nwHandle, [
         { x: 100, y: 100 },
         { x: 140, y: 130 }
@@ -338,7 +352,21 @@ describe("createScreenshotTextSubTool", () => {
       expect(editor.style.left).toBe(initialLeft);
       expect(editor.style.top).toBe(initialTop);
 
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true }));
+      const outsideMouseDown = new MouseEvent("mousedown", {
+        button: 0,
+        clientX: 20,
+        clientY: 20,
+        bubbles: true,
+        cancelable: true
+      });
+      overlay.dispatchEvent(outsideMouseDown);
+      expect(outsideMouseDown.defaultPrevented).toBe(false);
+      pointerClickAt(overlay, 20, 20);
+      editor.dispatchEvent(new FocusEvent("blur", { relatedTarget: null }));
+      expect(overlay.querySelector(".biliscript-screenshot-text-editor")).toBeNull();
+      expect(selectionBox.style.left).toBe("140px");
+      expect(selectionBox.style.top).toBe("130px");
+
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true }));
       await pending;
     } finally {
@@ -395,24 +423,38 @@ describe("createScreenshotTextSubTool", () => {
       yellowOption.click();
       expect(overlay.querySelector(".biliscript-screenshot-text-editor")).toBe(secondEditor);
       expect(secondEditor.dataset.color).toBe("yellow");
+      expect(secondEditor.style.color).toBe("");
       expect(document.activeElement).toBe(secondEditor);
 
       colorTrigger.click();
       greenOption.click();
       expect(secondEditor.dataset.color).toBe("green");
+      expect(secondEditor.style.color).toBe("");
 
       colorTrigger.click();
       blueOption.click();
       expect(secondEditor.dataset.color).toBe("blue");
+      expect(secondEditor.style.color).toBe("");
 
       colorTrigger.click();
       redOption.click();
       expect(secondEditor.dataset.color).toBe("red");
+      expect(secondEditor.style.color).toBe("");
 
       colorTrigger.click();
       blueOption.click();
       expect(secondEditor.dataset.color).toBe("blue");
+      expect(secondEditor.style.color).toBe("");
       expect(document.activeElement).toBe(secondEditor);
+
+      const overlayCss = readFileSync(
+        resolve(process.cwd(), "extension/entry/styles/screenshot-overlay.css"),
+        "utf8"
+      );
+      for (const colorId of ["red", "yellow", "green", "blue"] as const) {
+        expect(overlayCss).toContain(`.biliscript-screenshot-text-editor[data-color="${colorId}"]`);
+        expect(overlayCss).toContain(`var(--biliscript-primitive-color-annotate-${colorId})`);
+      }
 
       const confirmBtn = overlay.querySelector<HTMLButtonElement>(".biliscript-screenshot-confirm-btn")!;
       confirmBtn.click();

@@ -212,7 +212,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.host_permissions).not.toContain("https://huggingface.co/*");
   });
 
-  it("双端清单仅在 optional_permissions 中声明 downloads，必选 permissions 不混入 downloads", () => {
+  it("双端清单仅在 optional_permissions 中声明 downloads，optional_host_permissions 声明 <all_urls>，常驻权限均不混入", () => {
     const derived = deriveFirefoxManifest(chromiumManifest, {
       presets: PRESETS,
       asrPresets: ASR_PROVIDER_PRESETS,
@@ -222,6 +222,12 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.optional_permissions).toContain("downloads");
     expect(chromiumManifest.permissions).not.toContain("downloads");
     expect(derived.permissions).not.toContain("downloads");
+    expect(
+      (chromiumManifest as { optional_host_permissions?: string[] }).optional_host_permissions
+    ).toContain("<all_urls>");
+    expect(derived.optional_host_permissions).toContain("<all_urls>");
+    expect(chromiumManifest.host_permissions).not.toContain("<all_urls>");
+    expect(derived.host_permissions).not.toContain("<all_urls>");
   });
 });
 

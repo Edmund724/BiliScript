@@ -72,8 +72,19 @@ export interface PermissionGrantKeepalivePort {
   };
 }
 
+export interface RequestOriginPermissionOptions {
+  origins: readonly string[];
+  deniedError?: string;
+  timeoutPrefix?: string;
+}
+
+export type RequestOriginPermissionResult =
+  | { ok: true; alreadyGranted?: boolean }
+  | { ok: false; error?: string };
+
 export interface HostPermissionHandlers {
   requestProviderOrigins: BackgroundMessageHandler<"request-provider-origins">;
+  requestOriginPermission: (options: RequestOriginPermissionOptions) => Promise<RequestOriginPermissionResult>;
   permissionGrantResult: BackgroundMessageHandler<"permission-grant-result">;
   checkProviderOrigin: BackgroundMessageHandler<"check-provider-origin">;
   revokeProviderOrigin: BackgroundMessageHandler<"revoke-provider-origin">;
@@ -330,6 +341,48 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
     return "hold";
   }
 
+  async function requestOriginPermission(
+    options: RequestOriginPermissionOptions
+  ): Promise<RequestOriginPermissionResult> {
+    const origins = collectPermissionMatchPatterns(options.origins);
+    if (origins.length === 0) {
+      return { ok: true, alreadyGranted: true };
+    }
+    const missing = await filterMissingItems("origins", origins);
+    if (missing.length === 0) {
+      return { ok: true, alreadyGranted: true };
+    }
+    const deniedError = options.deniedError ?? permissionDeniedErrorMessage(missing);
+    const timeoutPrefix = options.timeoutPrefix ?? "申请域名权限失败";
+    const permissions = host.permissions;
+    if (!hasPermissionRequest(permissions)) {
+      return { ok: false, error: "当前环境不支持申请权限" };
+    }
+    try {
+      const granted = await permissions.request({ origins: missing });
+      return granted ? { ok: true, alreadyGranted: false } : { ok: false, error: deniedError };
+    } catch (error) {
+      if (!isUserGesturePermissionError(error)) {
+        return { ok: false, error: formatPermissionRequestError(error) };
+      }
+      const windowsApi = host.windows;
+      if (typeof windowsApi?.create !== "function") {
+        return { ok: false, error: formatPermissionRequestError(error) };
+      }
+      const popupResult = await requestPermissionViaPopup(
+        {
+          origins: missing,
+          permissions: [],
+          deniedError,
+          timeoutError: `${timeoutPrefix}：授权超时（${missing.join("、")}）`,
+          formatError: formatPermissionRequestError
+        },
+        windowsApi
+      );
+      return popupResult.ok ? { ok: true, alreadyGranted: false } : popupResult;
+    }
+  }
+
   function handleRequestProviderOrigins(
     message: Msg<"request-provider-origins">,
     _sender: MessageSender,
@@ -487,6 +540,7 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
 
   return {
     requestProviderOrigins: handleRequestProviderOrigins,
+    requestOriginPermission,
     permissionGrantResult: handlePermissionGrantResult,
     checkProviderOrigin: handleCheckProviderOrigin,
     revokeProviderOrigin: handleRevokeProviderOrigin,
