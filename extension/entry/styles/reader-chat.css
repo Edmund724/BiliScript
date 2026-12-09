@@ -239,7 +239,7 @@
 
   .markdown-body .biliscript-md-table-scroll > table :is(th, td) {
     max-width: 22em;
-    vertical-align: top;
+    vertical-align: middle;
     word-break: normal;
     overflow-wrap: normal;
   }
