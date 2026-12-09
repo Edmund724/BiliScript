@@ -857,7 +857,7 @@
   }
 
   .biliscript-reading-mini-btn.is-primary {
-    border-color: var(--btn-tinted-border, color-mix(in oklab, var(--biliscript-reader-accent) 26%, transparent));
+    border-color: transparent;
     background: var(--btn-tinted-bg, color-mix(in oklab, var(--biliscript-reader-accent) 12%, transparent));
     color: var(--btn-tinted-text, var(--biliscript-reader-time-color, var(--biliscript-reader-accent)));
     font-family: var(--biliscript-reader-font-sans);
@@ -865,7 +865,7 @@
   }
 
   .biliscript-reading-mini-btn.is-primary:hover {
-    border-color: var(--btn-tinted-hover-border, color-mix(in oklab, var(--biliscript-reader-accent) 36%, transparent));
+    border-color: transparent;
     background: var(--btn-tinted-hover-bg, color-mix(in oklab, var(--biliscript-reader-accent) 18%, transparent));
     color: var(--btn-tinted-text, var(--biliscript-reader-time-color, var(--biliscript-reader-accent)));
   }
