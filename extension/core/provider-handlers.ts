@@ -217,9 +217,7 @@ export async function resolveAsrRuntimeSnapshot(
   const activeKey = isDeepSeekAsrProvider(activeProvider)
     ? resolveDeepSeekAsrCredential(aiStore)?.key || ""
     : activeAsrProviderId
-      ? String(
-          (await deps.getAsrProviderKey(activeAsrProviderId)) || activeProvider?.apiKey || ""
-        ).trim()
+      ? String((await deps.getAsrProviderKey(activeAsrProviderId)) || "").trim()
       : "";
   const tencentFlashExhaustedMonth =
     activeProvider?.type === "tencent-asr"
