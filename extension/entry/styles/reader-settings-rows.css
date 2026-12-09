@@ -27,6 +27,12 @@
               display 160ms allow-discrete;
 }
 
+#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown[data-placement="top"] {
+  top: auto;
+  bottom: calc(100% + 6px);
+  transform-origin: bottom left;
+}
+
 #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-group:has(.custom-select-dropdown:not([hidden])) {
   position: relative;
   z-index: 1;

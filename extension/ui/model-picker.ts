@@ -113,9 +113,70 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
   }
   dismissal.observeDropdown(dropdown);
 
+  const DROPDOWN_MAX_HEIGHT = 320;
+  const DROPDOWN_EDGE_MARGIN = 14;
+  const DROPDOWN_FLIP_THRESHOLD = 220;
+  const DROPDOWN_MIN_HEIGHT = 80;
+
+  function clearDropdownPlacement(): void {
+    delete dropdown.dataset.placement;
+    dropdown.style.removeProperty("max-height");
+  }
+
+  function syncDropdownPlacement(): void {
+    if (dropdown.hidden) return;
+    const anchor = dropdown.closest<HTMLElement>(classes.wrapperSelector) ?? input.parentElement ?? input;
+    const anchorRect = anchor.getBoundingClientRect();
+    if (anchorRect.width === 0 && anchorRect.height === 0 && anchorRect.top === 0 && anchorRect.bottom === 0) {
+      clearDropdownPlacement();
+      return;
+    }
+
+    const doc = resolveNodeDocument(dropdown);
+    const viewportHeight = win?.innerHeight || doc.documentElement?.clientHeight || 0;
+    let clipTop = 0;
+    let clipBottom = viewportHeight;
+
+    let parent = anchor.parentElement;
+    while (parent && parent !== doc.documentElement && parent !== doc.body) {
+      const style = win?.getComputedStyle?.(parent);
+      const overflowY = style?.overflowY || style?.overflow || "";
+      if (/^(auto|scroll|hidden|clip)$/.test(overflowY)) {
+        const rect = parent.getBoundingClientRect();
+        if (rect.height > 0) {
+          clipTop = Math.max(clipTop, rect.top);
+          clipBottom = clipBottom > 0 ? Math.min(clipBottom, rect.bottom) : rect.bottom;
+        }
+      }
+      parent = parent.parentElement;
+    }
+
+    if (clipBottom <= clipTop) {
+      clearDropdownPlacement();
+      return;
+    }
+
+    const spaceBelow = Math.max(0, clipBottom - anchorRect.bottom - DROPDOWN_EDGE_MARGIN);
+    const spaceAbove = Math.max(0, anchorRect.top - clipTop - DROPDOWN_EDGE_MARGIN);
+    const naturalHeight = Math.min(DROPDOWN_MAX_HEIGHT, Math.max(dropdown.scrollHeight, 0));
+
+    const fitsBelow = naturalHeight > 0 && spaceBelow >= naturalHeight;
+    const shouldFlipTop = !fitsBelow && spaceBelow < DROPDOWN_FLIP_THRESHOLD && spaceAbove > spaceBelow;
+    const placement = shouldFlipTop ? "top" : "bottom";
+    dropdown.dataset.placement = placement;
+
+    const available = placement === "top" ? spaceAbove : spaceBelow;
+    if (available > 0 && available < DROPDOWN_MAX_HEIGHT) {
+      dropdown.style.maxHeight = `${Math.max(DROPDOWN_MIN_HEIGHT, Math.floor(available))}px`;
+    } else {
+      dropdown.style.removeProperty("max-height");
+    }
+  }
+
   function close(refocusToggle = false): void {
     const wasOpen = !dropdown.hidden;
     dropdown.hidden = true;
+    clearDropdownPlacement();
     toggle.setAttribute("aria-expanded", "false");
     dismissal.sync();
     searchableList.reset();
@@ -207,9 +268,9 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
 
   function focusInitialItem(): void {
     if (searchableList.isSearchEnabled()) {
-      searchableList.searchInput.focus();
+      searchableList.searchInput.focus({ preventScroll: true });
     } else if (optionLis.length > 0) {
-      (optionLis.find((o) => o.dataset.selected === "true") ?? optionLis[0])?.focus();
+      (optionLis.find((o) => o.dataset.selected === "true") ?? optionLis[0])?.focus({ preventScroll: true });
     }
   }
 
@@ -218,8 +279,9 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     availableModels = [...models];
     if (!dropdown.hidden) {
       renderOptions();
+      syncDropdownPlacement();
       if (searchableList.isSearchEnabled()) {
-        searchableList.searchInput.focus();
+        searchableList.searchInput.focus({ preventScroll: true });
       }
     }
   }
@@ -242,6 +304,7 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     dropdown.appendChild(li);
     dropdown.hidden = false;
     toggle.setAttribute("aria-expanded", "true");
+    syncDropdownPlacement();
     dismissal.sync();
   }
 
@@ -250,6 +313,7 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     renderOptions();
     dropdown.hidden = false;
     toggle.setAttribute("aria-expanded", "true");
+    syncDropdownPlacement();
     dismissal.sync();
     focusInitialItem();
   }
@@ -505,6 +569,8 @@ export function closeAllModelDropdowns(): void {
   const doc = getActiveReaderDocument();
   doc.querySelectorAll<HTMLElement>(".ai-provider-model-dropdown").forEach((dropdown) => {
     dropdown.hidden = true;
+    delete dropdown.dataset.placement;
+    dropdown.style.removeProperty("max-height");
   });
   doc.querySelectorAll<HTMLElement>(".ai-provider-model-toggle").forEach((toggle) => {
     toggle.setAttribute("aria-expanded", "false");

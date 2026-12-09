@@ -364,4 +364,58 @@ describe("createModelCombobox：可搜索模型组合框", () => {
     toggle.click();
     expect(combobox.isOpen()).toBe(false);
   });
+
+  it("滚动容器底部空间不足时在拉取完成后向上翻转并按可用高度收敛 max-height", () => {
+    const scrollHost = document.createElement("div");
+    scrollHost.style.overflowY = "auto";
+    document.body.appendChild(scrollHost);
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "combo-wrapper";
+    wrapper.innerHTML = `
+      <input class="combo-input" type="text" value="whisper-large-v3-turbo" />
+      <button type="button" class="combo-toggle" aria-expanded="false">▼</button>
+      <ul class="combo-dropdown" hidden></ul>
+    `;
+    scrollHost.appendChild(wrapper);
+
+    const input = wrapper.querySelector<HTMLInputElement>(".combo-input")!;
+    const toggle = wrapper.querySelector<HTMLButtonElement>(".combo-toggle")!;
+    const dropdown = wrapper.querySelector<HTMLElement>(".combo-dropdown")!;
+
+    vi.spyOn(scrollHost, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 60, 400, 380)
+    );
+    const wrapperRectSpy = vi.spyOn(wrapper, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(16, 350, 368, 32)
+    );
+    Object.defineProperty(dropdown, "scrollHeight", {
+      configurable: true,
+      get: () => 360
+    });
+
+    const combobox = createModelCombobox({
+      input,
+      toggle,
+      dropdown,
+      classes: TEST_CLASSES
+    });
+
+    combobox.renderMessage("正在拉取模型列表...", "loading");
+    combobox.setOptions(Array.from({ length: 10 }, (_, i) => `whisper-model-${i + 1}`));
+
+    expect(dropdown.dataset.placement).toBe("top");
+    expect(dropdown.style.maxHeight).toBe("276px");
+
+    combobox.close();
+    expect(dropdown.dataset.placement).toBeUndefined();
+    expect(dropdown.style.maxHeight).toBe("");
+
+    wrapperRectSpy.mockReturnValue(new DOMRect(16, 80, 368, 32));
+    combobox.open();
+    expect(dropdown.dataset.placement).toBe("bottom");
+    expect(dropdown.style.maxHeight).toBe("314px");
+
+    combobox.dispose();
+  });
 });
