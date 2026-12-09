@@ -5,6 +5,7 @@ import {
   isHtmlButton,
   prefersActiveReducedMotion,
   requireActiveById,
+  resolveNodeDocument,
   resolveNodeWindow,
   writeActiveClipboardText,
 } from "../shared/cross-doc.js";
@@ -13,7 +14,6 @@ import { escapeHtml } from "../shared/string-utils.js";
 import {
   canOfferManualAsrReason,
   getAsrFailureNotice,
-  isAsrNotConfiguredError,
   requiresAsrSetup
 } from "../core/asr-failure-notice.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
@@ -35,9 +35,8 @@ import { ids } from "./state.js";
 import { isReaderTranscribing } from "./transcribe-banner.js";
 import { jumpReadingTarget, syncReadingOverviewActiveChapter } from "./sync.js";
 import { withReader } from "../ui/reader-gate.js";
-import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { openQuoteShareModal } from "./quote-share-modal.js";
-import { confirmSiliconFlowManualTranscribeIfNeeded } from "./siliconflow-billing-ui.js";
+import { requestReaderManualAsr } from "./siliconflow-billing-ui.js";
 import type { AnalysisChapter, AnalysisQuote, OverviewAnalysis } from "../ai/analysis.js";
 import {
   NATIVE_VIDEO_ACTIVE_NOTICE,
@@ -754,23 +753,33 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
       return;
     }
     if (action === "manual-asr") {
-      void confirmSiliconFlowManualTranscribeIfNeeded()
-        .then((allowed) => {
-          if (!allowed) {
-            return;
-          }
-          return ensureSummarizeChain().then((chain) =>
-            chain.loadAsrSubtitle({
-              runId: state.clip.fetchRunId,
-              allowTranscribe: true
-            })
-          );
-        })
-        .catch((error: unknown) => {
-          if (isAsrNotConfiguredError(error)) {
-            currentActions?.openTranscribeSettings();
-          }
-        });
+      const button = isHtmlButton(target) ? target : null;
+      if (button?.disabled) {
+        return;
+      }
+      if (button) {
+        button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+      }
+      showOverviewManualAsrError("");
+      const expectedBody = activeById(ids.readingOverviewBody);
+      void requestReaderManualAsr({
+        isStillActive: () => {
+          const currentBody = activeById(ids.readingOverviewBody);
+          return !expectedBody || currentBody === expectedBody;
+        },
+        ...(currentActions?.openTranscribeSettings
+          ? { onNotConfigured: () => currentActions.openTranscribeSettings() }
+          : {}),
+        onError: (message) => {
+          showOverviewManualAsrError(message);
+        }
+      }).finally(() => {
+        if (button && button.isConnected) {
+          button.disabled = false;
+          button.removeAttribute("aria-busy");
+        }
+      });
       return;
     }
     if (action === "open-transcribe-settings") {
@@ -809,6 +818,34 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
     return;
   }
   jumpReadingTarget(seekTarget.dataset.seconds ?? 0);
+}
+
+function showOverviewManualAsrError(message: string): void {
+  const body = activeById(ids.readingOverviewBody);
+  if (!body) {
+    return;
+  }
+  const text = message.trim();
+  const existing = body.querySelector<HTMLElement>("[data-overview-manual-asr-error='1']");
+  if (!text) {
+    existing?.remove();
+    return;
+  }
+  const doc = resolveNodeDocument(body);
+  const strip = existing ?? doc.createElement("div");
+  strip.className = "biliscript-reading-ov-strip is-error";
+  strip.setAttribute("role", "alert");
+  strip.dataset.overviewManualAsrError = "1";
+  let textEl = strip.querySelector<HTMLElement>(".biliscript-reading-ov-strip-text");
+  if (!textEl) {
+    textEl = doc.createElement("span");
+    textEl.className = "biliscript-reading-ov-strip-text";
+    strip.replaceChildren(textEl);
+  }
+  textEl.textContent = text;
+  if (!existing) {
+    body.prepend(strip);
+  }
 }
 
 async function exportOverviewNote(button: HTMLElement): Promise<void> {

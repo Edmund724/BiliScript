@@ -1,21 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
+import { createAsrNotConfiguredError } from "../../extension/core/asr-failure-notice.js";
+import { makeStaleRunError } from "../../extension/shared/error-helpers.js";
 import type { TestState } from "./reader-test-env.js";
 import type { SubtitleTrack } from "../../extension/bilibili/gateway.js";
 
-const lazy = vi.hoisted(() => ({
-  bodies: {} as Record<string, unknown[]>,
-  defaultBody: null as unknown[] | null,
-  asrBody: [{ from: 0, to: 10, content: "语音转写伪轨正文" }] as unknown[],
-  asrError: null as Error | null,
-  asrCalls: [] as Array<{ runId?: number; sourceLabel?: string; allowTranscribe?: boolean }>,
-  secondaryCalls: [] as Array<{ url: string; lang: string; runId: number; id: string }>,
-  translationCalls: [] as Array<{ mode: string; targetLang: string; runId?: number }>
-}));
-
-vi.mock("../../extension/subtitle/lazy.js", () => ({
-  ensureSummarizeChain: vi.fn(async () => ({
+const { lazy, setupResumeMock, defaultSummarizeChain } = vi.hoisted(() => {
+  const lazy = {
+    bodies: {} as Record<string, unknown[]>,
+    defaultBody: null as unknown[] | null,
+    asrBody: [{ from: 0, to: 10, content: "语音转写伪轨正文" }] as unknown[],
+    asrError: null as Error | null,
+    asrCalls: [] as Array<{ runId?: number; sourceLabel?: string; allowTranscribe?: boolean }>,
+    secondaryCalls: [] as Array<{ url: string; lang: string; runId: number; id: string }>,
+    translationCalls: [] as Array<{ mode: string; targetLang: string; runId?: number }>
+  };
+  const setupResumeMock = {
+    beginReaderAsrSetupFlow: vi.fn(async () => {})
+  };
+  const defaultSummarizeChain = async () => ({
     loadSubtitle: async ({
       url,
       lang,
@@ -82,7 +86,20 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
       });
       return { kind: "pending", total: 1, done: 0, failed: 0 };
     }
-  }))
+  });
+  return { lazy, setupResumeMock, defaultSummarizeChain };
+});
+
+vi.mock("../../extension/reader/setup-resume.js", async (importActual) => {
+  const actual = await importActual<typeof import("../../extension/reader/setup-resume.js")>();
+  return {
+    ...actual,
+    beginReaderAsrSetupFlow: setupResumeMock.beginReaderAsrSetupFlow
+  };
+});
+
+vi.mock("../../extension/subtitle/lazy.js", () => ({
+  ensureSummarizeChain: vi.fn(defaultSummarizeChain)
 }));
 
 vi.mock("../../extension/ui/reader-gate.js", () => ({
@@ -194,6 +211,8 @@ beforeEach(async () => {
   lazy.asrCalls = [];
   lazy.secondaryCalls = [];
   lazy.translationCalls = [];
+  setupResumeMock.beginReaderAsrSetupFlow.mockReset();
+  setupResumeMock.beginReaderAsrSetupFlow.mockResolvedValue(undefined);
 
   const stateMod = await import("../../extension/core/state.js");
   state = stateMod.state as TestState;
@@ -204,6 +223,8 @@ beforeEach(async () => {
   await import("../../extension/reader/lifecycle.js");
   readerBus = await import("../../extension/reader/reader-bus.js");
   lazyModule = await import("../../extension/subtitle/lazy.js");
+  vi.mocked(lazyModule.ensureSummarizeChain).mockReset();
+  vi.mocked(lazyModule.ensureSummarizeChain).mockImplementation(defaultSummarizeChain as never);
   readerGate = await import("../../extension/ui/reader-gate.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
@@ -472,6 +493,53 @@ describe("08 选轨控件：装载（只经 chain.loadSubtitle，不直调渲染
     const notice = document.getElementById(ids.readingSubtitleNotice) as HTMLElement;
     expect(notice.hidden).toBe(false);
     expect(notice.textContent).toContain("未配置语音转写服务且无本地缓存");
+  });
+
+  it("切到 ASR 伪轨遇未配置错误：引导语音转写配置、不弹普通报错且选择器收敛回原轨", async () => {
+    lazy.asrError = createAsrNotConfiguredError("未配置语音转写服务且无本地缓存");
+    loadTracks(
+      [
+        { id: "2", lan: "ai-en", lanDoc: "English", subtitleUrl: "https://sub/ai-en.json", source: "player", origin: "bilibili" },
+        { id: "asr", lan: "asr-zh", lanDoc: "自配平台转写（中文）", subtitleUrl: "", source: "asr", origin: "asr" }
+      ],
+      "ai-en"
+    );
+    shell.renderReadingView();
+
+    selectViaList("自配平台转写（中文）");
+
+    await vi.waitFor(() => {
+      expect(setupResumeMock.beginReaderAsrSetupFlow).toHaveBeenCalledTimes(1);
+    });
+    await vi.waitFor(() => {
+      expect(trigger().disabled).toBe(false);
+    });
+    expect(triggerText()).toBe("English");
+    const notice = document.getElementById(ids.readingSubtitleNotice) as HTMLElement;
+    expect(notice.hidden).toBe(true);
+  });
+
+  it("切到 ASR 伪轨遇 stale 错误：静默收敛回原轨且不弹错误提示", async () => {
+    lazy.asrError = makeStaleRunError();
+    loadTracks(
+      [
+        { id: "2", lan: "ai-en", lanDoc: "English", subtitleUrl: "https://sub/ai-en.json", source: "player", origin: "bilibili" },
+        { id: "asr", lan: "asr-zh", lanDoc: "自配平台转写（中文）", subtitleUrl: "", source: "asr", origin: "asr" }
+      ],
+      "ai-en"
+    );
+    shell.renderReadingView();
+
+    selectViaList("自配平台转写（中文）");
+
+    await vi.waitFor(() => {
+      expect(lazy.asrCalls).toHaveLength(1);
+      expect(trigger().disabled).toBe(false);
+    });
+    expect(triggerText()).toBe("English");
+    expect(setupResumeMock.beginReaderAsrSetupFlow).not.toHaveBeenCalled();
+    const notice = document.getElementById(ids.readingSubtitleNotice) as HTMLElement;
+    expect(notice.hidden).toBe(true);
   });
 
   it("混源多语种双语联动：切入 ASR 清原生副轨并预载译文缓存；切回 B 站轨清译文槽并自动恢复原生副轨", async () => {
@@ -895,6 +963,46 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
     rebuild.mockClear();
     statusBus.publishSubtitleStatusPhase("asr-done");
     expect(rebuild).toHaveBeenCalled();
+  });
+});
+
+describe("字幕空态手动转写入口（data-subtitle-action=manual-asr）", () => {
+  it("转写中守卫、stale 静默过滤、未配置跳转与按钮忙碌态恢复均经统一编排生效", async () => {
+    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+    const { projectSubtitleList } = await import("../../extension/reader/transcribe-banner.js");
+
+    state.clip.setSite("bilibili");
+    state.clip.setFetchRunId(5);
+    state.clip.setSubtitles([]);
+    state.clip.setSubtitleBody([]);
+    state.clip.setSubtitleFetchState("empty");
+    state.clip.setNoSubtitleReason("asr-disabled");
+    projectSubtitleList();
+
+    const listEl = document.getElementById(ids.readingSubtitleList) as HTMLElement;
+    const manualBtn = listEl.querySelector<HTMLButtonElement>('[data-subtitle-action="manual-asr"]')!;
+    expect(manualBtn).not.toBeNull();
+
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    manualBtn.click();
+    await vi.waitFor(() => expect(manualBtn.disabled).toBe(false));
+    expect(lazy.asrCalls).toHaveLength(0);
+    statusBus.publishSubtitleStatusPhase("idle");
+
+    lazy.asrError = makeStaleRunError();
+    manualBtn.click();
+    expect(manualBtn.disabled).toBe(true);
+    expect(manualBtn.getAttribute("aria-busy")).toBe("true");
+    await vi.waitFor(() => expect(manualBtn.disabled).toBe(false));
+    expect(lazy.asrCalls).toEqual([{ runId: 5, allowTranscribe: true }]);
+    expect((document.getElementById(ids.readingSubtitleNotice) as HTMLElement).hidden).toBe(true);
+    expect(setupResumeMock.beginReaderAsrSetupFlow).not.toHaveBeenCalled();
+
+    lazy.asrError = createAsrNotConfiguredError("未配置 ASR");
+    manualBtn.click();
+    await vi.waitFor(() => expect(setupResumeMock.beginReaderAsrSetupFlow).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(manualBtn.disabled).toBe(false));
+    expect((document.getElementById(ids.readingSubtitleNotice) as HTMLElement).hidden).toBe(true);
   });
 });
 

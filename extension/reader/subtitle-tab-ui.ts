@@ -19,7 +19,6 @@ import {
   matchShortcutEvent
 } from "../shared/shortcuts.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
-import { isAsrNotConfiguredError } from "../core/asr-failure-notice.js";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { ensureBilingualSubtitleStyles } from "../shared/style-injector.js";
@@ -71,7 +70,7 @@ import {
   type SecondaryEnsureOutcome
 } from "./secondary-subtitle.js";
 import { beginReaderAsrSetupFlow } from "./setup-resume.js";
-import { confirmSiliconFlowManualTranscribeIfNeeded } from "./siliconflow-billing-ui.js";
+import { requestReaderManualAsr } from "./siliconflow-billing-ui.js";
 import { playTrackSwitchAnimation } from "./track-switch-animation.js";
 import {
   READING_ASR_BILLING_WARNING_ID,
@@ -382,35 +381,36 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
     let switched = false;
     void (async () => {
       try {
-        const chain = await ensureSummarizeChain();
         if (target.origin === "asr") {
-          const allowed = await confirmSiliconFlowManualTranscribeIfNeeded();
-          if (!allowed) {
-            return;
-          }
-          await chain.loadAsrSubtitle({
+          const outcome = await requestReaderManualAsr({
             runId: expectedRunId,
             sourceLabel: target.lang,
-            allowTranscribe: true
+            onError: (message) => {
+              onNotice?.(`字幕切换失败：${message}`);
+            }
           });
-        } else if (state.clip.site === "youtube") {
-          await chain.loadSubtitle({
-            url: target.url,
-            lang: target.lang,
-            runId: expectedRunId,
-            subtitleId: target.id,
-            forceRefresh: false,
-            preferTimedtextPot: true
-          });
+          switched = outcome === "started";
         } else {
-          await chain.loadSubtitle({
-            url: target.url,
-            lang: target.lang,
-            runId: expectedRunId,
-            subtitleId: target.id
-          });
+          const chain = await ensureSummarizeChain();
+          if (state.clip.site === "youtube") {
+            await chain.loadSubtitle({
+              url: target.url,
+              lang: target.lang,
+              runId: expectedRunId,
+              subtitleId: target.id,
+              forceRefresh: false,
+              preferTimedtextPot: true
+            });
+          } else {
+            await chain.loadSubtitle({
+              url: target.url,
+              lang: target.lang,
+              runId: expectedRunId,
+              subtitleId: target.id
+            });
+          }
+          switched = true;
         }
-        switched = true;
       } catch (error) {
         onNotice?.(`字幕切换失败：${getErrorMessage(error)}`);
         logWarn("[BILISCRIPT] failed to switch subtitle track", error);
@@ -1190,7 +1190,6 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
   };
 
   let retryFetchInFlight = false;
-  let manualAsrInFlight = false;
   subtitleList.addEventListener("click", (event) => {
     const actionNode = isElementNode(event.target) ? event.target.closest("[data-subtitle-action]") : null;
     if (isHtmlElement(actionNode)) {
@@ -1202,35 +1201,24 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
       if (action === "manual-asr") {
         event.preventDefault();
         event.stopPropagation();
-        if (manualAsrInFlight) {
+        const button = isHtmlButton(actionNode) ? actionNode : null;
+        if (button?.disabled) {
           return;
         }
-        manualAsrInFlight = true;
-        const expectedRunId = state.clip.fetchRunId;
-        void confirmSiliconFlowManualTranscribeIfNeeded()
-          .then((allowed) => {
-            if (!allowed) {
-              return;
-            }
-            return ensureSummarizeChain().then((chain) =>
-              chain.loadAsrSubtitle({
-                runId: expectedRunId,
-                allowTranscribe: true
-              })
-            );
-          })
-          .catch((error) => {
-            if (isAsrNotConfiguredError(error)) {
-              void beginReaderAsrSetupFlow();
-              return;
-            }
-            const msg = getErrorMessage(error);
-            showSubtitleNotice(msg);
-            logWarn("[BILISCRIPT] manual asr trigger failed", error);
-          })
-          .finally(() => {
-            manualAsrInFlight = false;
-          });
+        if (button) {
+          button.disabled = true;
+          button.setAttribute("aria-busy", "true");
+        }
+        void requestReaderManualAsr({
+          onError: (message) => {
+            showSubtitleNotice(message);
+          }
+        }).finally(() => {
+          if (button && button.isConnected) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+          }
+        });
         return;
       }
       if (action === "remove-highlight") {

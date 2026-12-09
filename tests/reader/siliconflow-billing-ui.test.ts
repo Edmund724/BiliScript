@@ -12,9 +12,12 @@ import {
   BAILIAN_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID
 } from "../../extension/core/presets.js";
+import { createAsrNotConfiguredError } from "../../extension/core/asr-failure-notice.js";
 import { clipState, state } from "../../extension/core/state.js";
-import { confirmSiliconFlowManualTranscribeIfNeeded } from "../../extension/reader/siliconflow-billing-ui.js";
+import { requestReaderManualAsr } from "../../extension/reader/siliconflow-billing-ui.js";
 import { ids } from "../../extension/reader/state.js";
+import { makeStaleRunError } from "../../extension/shared/error-helpers.js";
+import { publishSubtitleStatusPhase } from "../../extension/shared/subtitle-status-bus.js";
 import {
   READING_ASR_BILLING_WARNING_ID,
   projectSubtitleList,
@@ -84,6 +87,7 @@ function flushMicrotasks(): Promise<void> {
 
 beforeEach(() => {
   resetModuleState();
+  publishSubtitleStatusPhase("idle");
   setLocationUrl(READER_MODE_URL);
   document.body.innerHTML = "";
   installChromeHost();
@@ -91,24 +95,29 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  publishSubtitleStatusPhase("idle");
   dismissConfirmDialog();
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
 
-describe("手动转写强确认弹窗（confirmSiliconFlowManualTranscribeIfNeeded）", () => {
-  it("12/14 后未确认点击取消：中止转写且零持久化", async () => {
+describe("阅读器手动转写编排（requestReaderManualAsr）", () => {
+  it("12/14 后未确认点击取消：中止转写、零持久化且不调用 loadAsrSubtitle", async () => {
     const saveCalls: unknown[] = [];
+    const loadAsrSubtitle = vi.fn(async () => {});
     vi.spyOn(chrome.runtime, "sendMessage").mockImplementation((msg: unknown, cb?: (resp: unknown) => void) => {
       saveCalls.push(msg);
       cb?.({ ok: true });
       return undefined as never;
     });
 
-    const pending = confirmSiliconFlowManualTranscribeIfNeeded({
-      readSettings: async () => ({ asrSiliconFlowPaidConfirmed: false, asrSiliconFlowPreBillingDismissed: true }),
-      resolveRuntime: async () => makeRuntime(SILICONFLOW_V32),
-      now: () => POST_CUTOFF_MS
+    const pending = requestReaderManualAsr({
+      deps: {
+        readSettings: async () => ({ asrSiliconFlowPaidConfirmed: false, asrSiliconFlowPreBillingDismissed: true }),
+        resolveRuntime: async () => makeRuntime(SILICONFLOW_V32),
+        now: () => POST_CUTOFF_MS,
+        loadAsrSubtitle
+      }
     });
     await flushMicrotasks();
 
@@ -117,56 +126,190 @@ describe("手动转写强确认弹窗（confirmSiliconFlowManualTranscribeIfNeed
     expect(messageEl?.textContent).toContain(SILICONFLOW_BILLING_PRICE_LABEL);
 
     document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")?.click();
-    const allowed = await pending;
+    const outcome = await pending;
 
-    expect(allowed).toBe(false);
+    expect(outcome).toBe("cancelled");
     expect(saveCalls).toHaveLength(0);
+    expect(loadAsrSubtitle).not.toHaveBeenCalled();
     expect(state.settings.asrSiliconFlowPaidConfirmed).toBe(false);
   });
 
-  it("12/14 后未确认点击确认：持久化 asrSiliconFlowPaidConfirmed: true 并放行", async () => {
+  it("12/14 后未确认点击确认：持久化确认态并沿用触发前捕获的 runId 与 sourceLabel 启动转写", async () => {
     const saveCalls: unknown[] = [];
+    const loadAsrSubtitle = vi.fn(async () => {});
+    clipState.setFetchRunId(12);
     vi.spyOn(chrome.runtime, "sendMessage").mockImplementation((msg: unknown, cb?: (resp: unknown) => void) => {
       saveCalls.push(msg);
       cb?.({ ok: true });
       return undefined as never;
     });
 
-    const pending = confirmSiliconFlowManualTranscribeIfNeeded({
-      readSettings: async () => ({ asrSiliconFlowPaidConfirmed: false }),
-      resolveRuntime: async () => makeRuntime(SILICONFLOW_V32),
-      now: () => POST_CUTOFF_MS
+    const pending = requestReaderManualAsr({
+      sourceLabel: "自配平台转写（中文）",
+      deps: {
+        readSettings: async () => ({ asrSiliconFlowPaidConfirmed: false }),
+        resolveRuntime: async () => makeRuntime(SILICONFLOW_V32),
+        now: () => POST_CUTOFF_MS,
+        loadAsrSubtitle
+      }
     });
     await flushMicrotasks();
 
+    clipState.setFetchRunId(13);
     document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")?.click();
-    const allowed = await pending;
+    const outcome = await pending;
 
-    expect(allowed).toBe(true);
+    expect(outcome).toBe("started");
     expect(saveCalls).toEqual([
       { type: "save-settings", settings: { asrSiliconFlowPaidConfirmed: true } }
     ]);
     expect(state.settings.asrSiliconFlowPaidConfirmed).toBe(true);
+    expect(loadAsrSubtitle).toHaveBeenCalledTimes(1);
+    expect(loadAsrSubtitle).toHaveBeenCalledWith({
+      runId: 12,
+      sourceLabel: "自配平台转写（中文）",
+      allowTranscribe: true
+    });
   });
 
-  it("12/14 前或豁免模型 SenseVoiceSmall 不弹窗直接放行", async () => {
+  it("12/14 前或豁免模型 SenseVoiceSmall 不弹窗直接放行并启动转写", async () => {
     const confirmSpy = vi.fn(async () => false);
-    const preAllowed = await confirmSiliconFlowManualTranscribeIfNeeded({
-      readSettings: async () => ({ asrSiliconFlowPaidConfirmed: false }),
-      resolveRuntime: async () => makeRuntime(SILICONFLOW_V32),
-      confirm: confirmSpy,
-      now: () => PRE_CUTOFF_MS
+    const loadAsrSubtitle = vi.fn(async () => {});
+
+    const preOutcome = await requestReaderManualAsr({
+      deps: {
+        readSettings: async () => ({ asrSiliconFlowPaidConfirmed: false }),
+        resolveRuntime: async () => makeRuntime(SILICONFLOW_V32),
+        confirm: confirmSpy,
+        now: () => PRE_CUTOFF_MS,
+        loadAsrSubtitle
+      }
     });
-    const exemptAllowed = await confirmSiliconFlowManualTranscribeIfNeeded({
-      readSettings: async () => ({ asrSiliconFlowPaidConfirmed: false }),
-      resolveRuntime: async () => makeRuntime(SILICONFLOW_SENSEVOICE),
-      confirm: confirmSpy,
-      now: () => POST_CUTOFF_MS
+    const exemptOutcome = await requestReaderManualAsr({
+      deps: {
+        readSettings: async () => ({ asrSiliconFlowPaidConfirmed: false }),
+        resolveRuntime: async () => makeRuntime(SILICONFLOW_SENSEVOICE),
+        confirm: confirmSpy,
+        now: () => POST_CUTOFF_MS,
+        loadAsrSubtitle
+      }
     });
 
-    expect(preAllowed).toBe(true);
-    expect(exemptAllowed).toBe(true);
+    expect(preOutcome).toBe("started");
+    expect(exemptOutcome).toBe("started");
     expect(confirmSpy).not.toHaveBeenCalled();
+    expect(loadAsrSubtitle).toHaveBeenCalledTimes(2);
+  });
+
+  it("防重入与转写中守卫：在飞期间与 asr-transcribing 态均返回 blocked 且不重复启动", async () => {
+    let releaseFirst!: () => void;
+    const loadAsrSubtitle = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        })
+    );
+
+    const first = requestReaderManualAsr({
+      deps: {
+        readSettings: async () => ({ asrSiliconFlowPaidConfirmed: true }),
+        resolveRuntime: async () => makeRuntime(BAILIAN_PROVIDER),
+        loadAsrSubtitle
+      }
+    });
+    const secondOutcome = await requestReaderManualAsr({
+      deps: {
+        readSettings: async () => ({ asrSiliconFlowPaidConfirmed: true }),
+        resolveRuntime: async () => makeRuntime(BAILIAN_PROVIDER),
+        loadAsrSubtitle
+      }
+    });
+
+    expect(secondOutcome).toBe("blocked");
+    await vi.waitFor(() => expect(loadAsrSubtitle).toHaveBeenCalledTimes(1));
+    releaseFirst();
+    await expect(first).resolves.toBe("started");
+
+    clipState.setSubtitleBody([]);
+    publishSubtitleStatusPhase("asr-transcribing");
+    const whileTranscribing = await requestReaderManualAsr({
+      deps: {
+        readSettings: async () => ({ asrSiliconFlowPaidConfirmed: true }),
+        resolveRuntime: async () => makeRuntime(BAILIAN_PROVIDER),
+        loadAsrSubtitle
+      }
+    });
+
+    expect(whileTranscribing).toBe("blocked");
+    expect(loadAsrSubtitle).toHaveBeenCalledTimes(1);
+  });
+
+  it("stale 错误与会话失活静默取消；未配置路由引导；普通错误统一回调 onError", async () => {
+    const onNotConfigured = vi.fn();
+    const onError = vi.fn();
+
+    let active = true;
+    const staleBySession = await requestReaderManualAsr({
+      isStillActive: () => active,
+      onNotConfigured,
+      onError,
+      deps: {
+        readSettings: async () => ({ asrSiliconFlowPaidConfirmed: false }),
+        resolveRuntime: async () => makeRuntime(SILICONFLOW_V32),
+        confirm: async () => {
+          active = false;
+          return true;
+        },
+        persistPaidConfirmed: async () => {},
+        now: () => POST_CUTOFF_MS,
+        loadAsrSubtitle: vi.fn(async () => {})
+      }
+    });
+    expect(staleBySession).toBe("cancelled");
+
+    const staleByError = await requestReaderManualAsr({
+      onNotConfigured,
+      onError,
+      deps: {
+        readSettings: async () => ({}),
+        resolveRuntime: async () => makeRuntime(BAILIAN_PROVIDER),
+        loadAsrSubtitle: async () => {
+          throw makeStaleRunError();
+        }
+      }
+    });
+    expect(staleByError).toBe("cancelled");
+    expect(onNotConfigured).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+
+    const notConfigured = await requestReaderManualAsr({
+      onNotConfigured,
+      onError,
+      deps: {
+        readSettings: async () => ({}),
+        resolveRuntime: async () => makeRuntime(BAILIAN_PROVIDER),
+        loadAsrSubtitle: async () => {
+          throw createAsrNotConfiguredError("未配置语音转写服务");
+        }
+      }
+    });
+    expect(notConfigured).toBe("needs-setup");
+    expect(onNotConfigured).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+
+    const failed = await requestReaderManualAsr({
+      onNotConfigured,
+      onError,
+      deps: {
+        readSettings: async () => ({}),
+        resolveRuntime: async () => makeRuntime(BAILIAN_PROVIDER),
+        loadAsrSubtitle: async () => {
+          throw new Error("音频提取超时");
+        }
+      }
+    });
+    expect(failed).toBe("error");
+    expect(onError).toHaveBeenCalledWith("音频提取超时", expect.any(Error));
   });
 });
 

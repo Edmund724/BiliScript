@@ -47,10 +47,7 @@ import { subscribeQuickPromptsChange } from "../chat/quick-prompt-cache.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
 import { isReaderTranscribing } from "./transcribe-banner.js";
-import { isAsrNotConfiguredError } from "../core/asr-failure-notice.js";
-import { confirmSiliconFlowManualTranscribeIfNeeded } from "./siliconflow-billing-ui.js";
-import { ensureSummarizeChain } from "../subtitle/lazy.js";
-import { getErrorMessage, isStaleRunError } from "../shared/error-helpers.js";
+import { requestReaderManualAsr } from "./siliconflow-billing-ui.js";
 import { createExplainIntentController } from "./explain-intent.js";
 import { createReaderChatLists } from "./chat-lists.js";
 import { createReaderChatFeedback } from "./chat-notices.js";
@@ -1365,7 +1362,6 @@ export function closeChatSession(): void {
 
 let quickActionInFlight: Promise<boolean> | null = null;
 let quickActionGeneration = 0;
-let manualAsrInFlight = false;
 let pendingQuickActionRetry: {
   prompt: string;
   clipSignature: string;
@@ -1382,40 +1378,15 @@ function clearPendingQuickActionRetry(): void {
 }
 
 async function startManualAsr(): Promise<void> {
-  if (manualAsrInFlight || sessionClosed || isReaderTranscribing()) {
-    return;
-  }
-  manualAsrInFlight = true;
-  const expectedRunId = state.clip.fetchRunId;
-  try {
-    const allowed = await confirmSiliconFlowManualTranscribeIfNeeded();
-    if (!allowed || sessionClosed) {
-      return;
-    }
-    const chain = await ensureSummarizeChain();
-    if (sessionClosed) {
-      return;
-    }
-    await chain.loadAsrSubtitle({
-      runId: expectedRunId,
-      allowTranscribe: true
-    });
-  } catch (error) {
-    if (sessionClosed || isStaleRunError(error)) {
-      return;
-    }
-    if (isAsrNotConfiguredError(error)) {
+  await requestReaderManualAsr({
+    isStillActive: () => !sessionClosed,
+    onNotConfigured: () => {
       liveBridge.openChatSettings("asr");
-      return;
+    },
+    onError: (message) => {
+      messagesNotice.show(message, 4000);
     }
-    const msg = getErrorMessage(error);
-    if (msg) {
-      messagesNotice.show(msg, 4000);
-    }
-    logWarn("[BILISCRIPT] chat manual asr trigger failed", error);
-  } finally {
-    manualAsrInFlight = false;
-  }
+  });
 }
 
 export async function runQuickActionPrompt(
