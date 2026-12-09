@@ -167,4 +167,70 @@ describe("listAsrModels", () => {
     expect(resp).toEqual({ ok: false, error: "请先填写 baseUrl" });
     expect(sent).toHaveLength(0);
   });
+
+  it("Groq 返回混排全量模型 → 仅保留活跃的 ASR 模型并过滤 LLM/TTS/停用项", async () => {
+    installProxyBus(() => ({
+      ok: true,
+      status: 200,
+      body: JSON.stringify({
+        data: [
+          { id: "llama-3.3-70b-versatile", active: true },
+          { id: "llama-guard-3-8b", active: true },
+          { id: "playai-tts", active: true },
+          { id: "whisper-large-v3-turbo", active: true },
+          { id: "whisper-large-v3", active: true },
+          { id: "distil-whisper-large-v3-en", active: false }
+        ]
+      })
+    }));
+    const { listAsrModels } = await loadModule();
+
+    const resp = await listAsrModels({
+      baseUrl: "https://api.groq.com/openai/v1",
+      apiKey: "gsk-test"
+    });
+
+    expect(resp).toEqual({
+      ok: true,
+      models: ["whisper-large-v3-turbo", "whisper-large-v3"]
+    });
+  });
+
+  it("OpenRouter / 自定义混排端点 → 过滤非 ASR 模型；无 ASR 命中的已知综合平台返回空", async () => {
+    installProxyBus(() => ({
+      ok: true,
+      status: 200,
+      body: JSON.stringify({
+        data: [
+          { id: "anthropic/claude-sonnet-4" },
+          { id: "fish-audio/transcribe-2-pro:free" },
+          { id: "openai/gpt-4o-mini-tts" },
+          { id: "openai/gpt-4o-transcribe" }
+        ]
+      })
+    }));
+    const { listAsrModels } = await loadModule();
+
+    const mixed = await listAsrModels({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "sk-or-test"
+    });
+    expect(mixed).toEqual({
+      ok: true,
+      models: ["fish-audio/transcribe-2-pro:free", "openai/gpt-4o-transcribe"]
+    });
+
+    installProxyBus(() => ({
+      ok: true,
+      status: 200,
+      body: JSON.stringify({
+        data: [{ id: "llama-3.3-70b-versatile" }, { id: "qwen/qwen3-32b" }]
+      })
+    }));
+    const groqNoAsr = await listAsrModels({
+      baseUrl: "https://api.groq.com/openai/v1",
+      apiKey: "gsk-test"
+    });
+    expect(groqNoAsr).toEqual({ ok: true, models: [] });
+  });
 });
