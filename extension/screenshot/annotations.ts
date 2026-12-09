@@ -273,6 +273,7 @@ export function createScreenshotAnnotationExtension(
     if (activeToolId === nextToolId) {
       return;
     }
+    closeColorPopover(false);
     activeDraft = null;
     activeToolId = nextToolId;
     syncToolButtons();
@@ -553,6 +554,17 @@ export function createScreenshotAnnotationExtension(
 
     colorWrap = doc.createElement("div");
     colorWrap.className = "biliscript-screenshot-color-wrap";
+    const onColorWrapPreserveFocus = (event: MouseEvent): void => {
+      if (event.button === 0) {
+        event.preventDefault();
+      }
+    };
+    colorWrap.addEventListener("mousedown", onColorWrapPreserveFocus);
+    colorWrap.addEventListener("pointerdown", onColorWrapPreserveFocus);
+    cleanups.push(() => {
+      colorWrap?.removeEventListener("mousedown", onColorWrapPreserveFocus);
+      colorWrap?.removeEventListener("pointerdown", onColorWrapPreserveFocus);
+    });
 
     colorTrigger = doc.createElement("button");
     colorTrigger.type = "button";
@@ -691,16 +703,22 @@ export function createScreenshotAnnotationExtension(
   }
 
   function handleKeyDown(event: KeyboardEvent): boolean {
+    if (colorPopoverOpen && event.key === "Escape" && !event.isComposing) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const active = ctx?.doc.activeElement;
+      const editingText = Boolean(
+        active &&
+          ctx?.overlayRoot.contains(active) &&
+          (active.tagName === "TEXTAREA" || active.tagName === "INPUT")
+      );
+      closeColorPopover(!editingText);
+      return true;
+    }
     for (const subTool of subTools) {
       if (subTool.handleKeyDown?.(event)) {
         return true;
       }
-    }
-    if (colorPopoverOpen && event.key === "Escape") {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      closeColorPopover(true);
-      return true;
     }
     if (
       (event.ctrlKey || event.metaKey) &&

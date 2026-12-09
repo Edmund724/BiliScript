@@ -324,6 +324,12 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       if (target?.closest(".biliscript-screenshot-toolbar")) {
         return;
       }
+      if (target?.closest(".biliscript-screenshot-text-editor")) {
+        return;
+      }
+      if (event.defaultPrevented) {
+        return;
+      }
       const handleEl = target?.closest<HTMLElement>("[data-handle]");
       if (handleEl && selection) {
         const handleName = handleEl.dataset.handle;
@@ -444,12 +450,29 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       void confirmSelection();
     }
 
+    function isOverlayTextInputTarget(event: KeyboardEvent): boolean {
+      const active = doc.activeElement;
+      if (
+        active &&
+        root.contains(active) &&
+        (active.tagName === "TEXTAREA" || active.tagName === "INPUT")
+      ) {
+        return true;
+      }
+      const target = isElementNode(event.target) ? event.target : null;
+      return Boolean(
+        target &&
+          root.contains(target) &&
+          (target.tagName === "TEXTAREA" || target.tagName === "INPUT")
+      );
+    }
+
     function onWindowKeyDown(event: KeyboardEvent): void {
       if (settled) {
         return;
       }
       if (extension?.handleKeyDown?.(event)) {
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         return;
       }
       event.preventDefault();
@@ -467,12 +490,9 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       if (settled) {
         return;
       }
-      if (extension?.isPointerLockedToAnnotation?.()) {
-        const active = doc.activeElement;
-        if (active && root.contains(active) && (active.tagName === "TEXTAREA" || active.tagName === "INPUT")) {
-          event.stopPropagation();
-          return;
-        }
+      if (isOverlayTextInputTarget(event)) {
+        event.stopImmediatePropagation();
+        return;
       }
       event.preventDefault();
       event.stopImmediatePropagation();

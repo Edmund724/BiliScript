@@ -52,6 +52,7 @@ const ICON_SOURCE_MAP = {
   annotateEllipse: "circle",
   annotateArrow: "move-up-right",
   annotateMosaic: "grid-3x3",
+  annotateText: "type",
   undo: "undo-2"
 };
 

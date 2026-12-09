@@ -44,6 +44,7 @@ export const UI_ICON_PATHS = {
   annotateEllipse: "<circle cx=\"12\" cy=\"12\" r=\"10\"></circle>",
   annotateArrow: "<path d=\"M13 5H19V11\"></path><path d=\"M19 5L5 19\"></path>",
   annotateMosaic: "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"></rect><path d=\"M3 9h18\"></path><path d=\"M3 15h18\"></path><path d=\"M9 3v18\"></path><path d=\"M15 3v18\"></path>",
+  annotateText: "<path d=\"M12 4v16\"></path><path d=\"M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2\"></path><path d=\"M9 20h6\"></path>",
   undo: "<path d=\"M9 14 4 9l5-5\"></path><path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\"></path>"
 } as const;
 
