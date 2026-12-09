@@ -27,7 +27,14 @@ import {
 import { shouldShowHoursInNote } from "../notes/section-lines.js";
 import { activeById } from "../shared/active-host.js";
 import { formatClock } from "../shared/clock-text.js";
-import { isElementNode, isHtmlElement, requireActiveById, resolveCreationDocument } from "../shared/cross-doc.js";
+import {
+  isElementNode,
+  isHtmlElement,
+  requireActiveById,
+  resolveCreationDocument,
+  scheduleMigratingFrame,
+  type MigratingFrameHandle
+} from "../shared/cross-doc.js";
 import { getSiteCapabilities } from "../shared/site.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { getSubtitleStatusPhase, subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
@@ -94,6 +101,15 @@ export type SubtitleSurfaceMode =
   | "transcribe-search";
 
 const surfaceModes = new WeakMap<HTMLElement, SubtitleSurfaceMode>();
+const stage2RenderedRows = new WeakMap<HTMLElement, Stage2RowSpec[]>();
+let stage2AnchorStabilizeRaf: MigratingFrameHandle | null = null;
+
+function cancelStage2AnchorStabilization(): void {
+  if (stage2AnchorStabilizeRaf) {
+    stage2AnchorStabilizeRaf.cancel();
+    stage2AnchorStabilizeRaf = null;
+  }
+}
 
 const TRANSCRIBE_SKELETON_CLASS = "biliscript-reading-skeleton";
 const TRANSCRIBE_SKELETON_ROW_CLASS = "biliscript-reading-skeleton-row";
@@ -130,6 +146,10 @@ type Stage2TimelineEntry =
   | { kind: "island"; island: ReaderAsrPreviewIsland }
   | { kind: "gap"; chunkIndex: number | null; startSec: number | null };
 
+type Stage2RowSpec =
+  | { kind: "item"; item: ReadingSubtitleItem; key: string; sub: number }
+  | { kind: "gap"; chunkIndex: number | null; startSec: number | null; key: string; sub: number };
+
 type SubtitleScrollAnchorTarget =
   | { kind: "item"; seconds: number }
   | { kind: "skeleton"; chunkIndex: number | null; seconds: number | null };
@@ -140,6 +160,7 @@ interface SubtitleScrollAnchor {
   offsetTop: number;
   center: boolean;
   wasActiveItem: boolean;
+  childIndex: number | null;
 }
 
 function isTranscribeSurfaceMode(mode: SubtitleSurfaceMode | undefined): boolean {
@@ -349,23 +370,71 @@ function buildTranscribeStage2TimelineEntries(
   return entries;
 }
 
-function buildTranscribeStage2CompactSlotHtml(options: {
-  chunkIndex: number | null;
-  startSec: number | null;
-  withHours: boolean;
-  rowIndex: number;
-}): string {
-  const width = STAGE2_COMPACT_BAR_WIDTHS[options.rowIndex % STAGE2_COMPACT_BAR_WIDTHS.length] ?? 72;
-  const barHtml = `<span class="${TRANSCRIBE_SKELETON_BAR_CLASS}" style="width:${width}%"></span>`;
-  const chunkAttr =
-    options.chunkIndex !== null ? ` data-skeleton-chunk-index="${options.chunkIndex}"` : "";
-  if (options.startSec === null) {
+function buildTranscribeStage2CompactSlotHtml(
+  chunkIndex: number | null,
+  startSec: number | null,
+  withHours: boolean,
+  barWidth: number
+): string {
+  const barHtml = `<span class="${TRANSCRIBE_SKELETON_BAR_CLASS}" style="width:${barWidth}%"></span>`;
+  const chunkAttr = chunkIndex !== null ? ` data-skeleton-chunk-index="${chunkIndex}"` : "";
+  if (startSec === null) {
     return `<div class="${TRANSCRIBE_SKELETON_ROW_CLASS} ${TRANSCRIBE_SKELETON_COMPACT_CLASS} ${TRANSCRIBE_SKELETON_TIMELESS_CLASS}" data-skeleton-stage="2"${chunkAttr} aria-hidden="true"><div class="${TRANSCRIBE_SKELETON_LINES_CLASS}">${barHtml}</div></div>`;
   }
-  const hours = options.withHours ? "always" : "never";
-  return `<div class="${TRANSCRIBE_SKELETON_ROW_CLASS} ${TRANSCRIBE_SKELETON_COMPACT_CLASS}" data-skeleton-stage="2"${chunkAttr} data-seconds="${options.startSec}" aria-hidden="true"><span class="${TRANSCRIBE_SKELETON_TIME_CLASS}">${escapeHtml(
-    formatClock(options.startSec, { hours })
+  const hours = withHours ? "always" : "never";
+  return `<div class="${TRANSCRIBE_SKELETON_ROW_CLASS} ${TRANSCRIBE_SKELETON_COMPACT_CLASS}" data-skeleton-stage="2"${chunkAttr} data-seconds="${startSec}" aria-hidden="true"><span class="${TRANSCRIBE_SKELETON_TIME_CLASS}">${escapeHtml(
+    formatClock(startSec, { hours })
   )}</span><div class="${TRANSCRIBE_SKELETON_LINES_CLASS}">${barHtml}</div></div>`;
+}
+
+function buildStage2RowsAndItems(
+  previewSession: ReaderAsrPreviewSession,
+  videoDuration: number,
+  withHours: boolean
+): { rows: Stage2RowSpec[]; items: ReadingSubtitleItem[] } {
+  const entries = buildTranscribeStage2TimelineEntries(previewSession, videoDuration);
+  const items: ReadingSubtitleItem[] = [];
+  const rows: Stage2RowSpec[] = [];
+  const h = withHours ? "1" : "0";
+  let gapRowIndex = 0;
+  for (const entry of entries) {
+    if (entry.kind === "island") {
+      for (let idx = entry.island.itemStartOffset; idx < entry.island.itemEndOffset; idx += 1) {
+        const raw = previewSession.segmentedPreviewItems[idx];
+        const content = String(raw?.content || "").trim();
+        if (!content) {
+          continue;
+        }
+        const from = Number(raw?.from || 0) || 0;
+        const item: ReadingSubtitleItem = {
+          index: idx,
+          from,
+          to: Number(raw?.to || 0) || 0,
+          content
+        };
+        items.push(item);
+        rows.push({ kind: "item", item, key: `i|${h}|${from}|${content}`, sub: idx });
+      }
+    } else {
+      const barWidth =
+        STAGE2_COMPACT_BAR_WIDTHS[gapRowIndex % STAGE2_COMPACT_BAR_WIDTHS.length] ?? 72;
+      rows.push({
+        kind: "gap",
+        chunkIndex: entry.chunkIndex,
+        startSec: entry.startSec,
+        key: `g|${h}|${entry.chunkIndex ?? ""}|${entry.startSec ?? ""}`,
+        sub: barWidth
+      });
+      gapRowIndex += 1;
+    }
+  }
+  return { rows, items };
+}
+
+function buildStage2RowHtml(row: Stage2RowSpec, withHours: boolean): string {
+  return row.kind === "item"
+    ? buildReadingSubtitleItemHtml(row.item, withHours)
+    : buildTranscribeStage2CompactSlotHtml(row.chunkIndex, row.startSec, withHours, row.sub);
 }
 
 function canOfferManualAsrTrigger(reason: NoSubtitleReason): boolean {
@@ -408,8 +477,8 @@ function captureVisibleItemAnchor(
   }
   const children = listEl.children;
   const start = findFirstVisibleChildIndex(children, listRect.top);
-  let fallback: { target: SubtitleScrollAnchorTarget; rect: DOMRect } | null = null;
-  let picked: { target: SubtitleScrollAnchorTarget; rect: DOMRect } | null = null;
+  let fallback: { target: SubtitleScrollAnchorTarget; rect: DOMRect; childIndex: number } | null = null;
+  let picked: { target: SubtitleScrollAnchorTarget; rect: DOMRect; childIndex: number } | null = null;
   for (let i = start; i < children.length; i += 1) {
     const child = children[i];
     if (!isHtmlElement(child)) {
@@ -427,10 +496,10 @@ function captureVisibleItemAnchor(
       break;
     }
     if (rect.top >= listRect.top) {
-      picked = { target, rect };
+      picked = { target, rect, childIndex: i };
       break;
     }
-    fallback ??= { target, rect };
+    fallback ??= { target, rect, childIndex: i };
   }
   const visible = picked ?? fallback;
   if (!visible) {
@@ -441,7 +510,8 @@ function captureVisibleItemAnchor(
     target: visible.target,
     offsetTop: visible.rect.top - listRect.top,
     center: false,
-    wasActiveItem: false
+    wasActiveItem: false,
+    childIndex: visible.childIndex
   };
 }
 
@@ -468,12 +538,14 @@ function captureSubtitleScrollAnchor(
       const activeRect = activeNode.getBoundingClientRect();
       const seconds = Number(activeNode.dataset.seconds);
       if (listRect.height > 0 && activeRect.height > 0 && Number.isFinite(seconds)) {
+        const idx = Array.prototype.indexOf.call(listEl.children, activeNode);
         return {
           mode: "auto",
           target: { kind: "item", seconds },
           offsetTop: activeRect.top - listRect.top,
           center: false,
-          wasActiveItem: true
+          wasActiveItem: true,
+          childIndex: idx >= 0 ? idx : null
         };
       }
     }
@@ -488,7 +560,8 @@ function captureSubtitleScrollAnchor(
       target: { kind: "item", seconds: currentTime },
       offsetTop: 0,
       center: true,
-      wasActiveItem: false
+      wasActiveItem: false,
+      childIndex: null
     };
   }
   return hasRenderedItems && listEl.scrollTop > 0 ? captureVisibleItemAnchor(listEl, "auto") : null;
@@ -548,15 +621,16 @@ function findNearestSubtitleItem(
 function applyScrollAnchorPosition(
   listEl: HTMLElement,
   anchorNode: HTMLElement,
-  anchor: SubtitleScrollAnchor
-): void {
+  anchor: SubtitleScrollAnchor,
+  onBeforeAdjust?: () => void
+): number | null {
   const listRect = listEl.getBoundingClientRect();
   const itemRect = anchorNode.getBoundingClientRect();
   if (!(listRect.height > 0) || !(itemRect.height > 0)) {
-    return;
+    return null;
   }
   if (listEl.scrollHeight <= listEl.clientHeight + 8) {
-    return;
+    return null;
   }
   const desiredOffset = anchor.center
     ? Math.max(0, (listRect.height - itemRect.height) / 2)
@@ -566,19 +640,56 @@ function applyScrollAnchorPosition(
     maxScrollTop,
     Math.max(0, Math.round(listEl.scrollTop + (itemRect.top - listRect.top) - desiredOffset))
   );
-  listEl.scrollTop = targetTop;
+  if (Math.abs(targetTop - listEl.scrollTop) >= 1) {
+    onBeforeAdjust?.();
+    listEl.scrollTop = targetTop;
+  }
+  return listEl.scrollTop;
+}
+
+function scheduleAnchorStabilization(
+  listEl: HTMLElement,
+  anchorNode: HTMLElement,
+  anchor: SubtitleScrollAnchor,
+  expectedScrollTop: number
+): void {
+  cancelStage2AnchorStabilization();
+  let fired = false;
+  const handle = scheduleMigratingFrame(
+    () => {
+      fired = true;
+      stage2AnchorStabilizeRaf = null;
+      if (!listEl.isConnected || !anchorNode.isConnected) {
+        return;
+      }
+      if (Math.abs(listEl.scrollTop - expectedScrollTop) >= 1) {
+        return;
+      }
+      applyScrollAnchorPosition(listEl, anchorNode, anchor, () =>
+        subtitleScrollFollow.guardLayoutReset()
+      );
+    },
+    { targetNode: listEl }
+  );
+  if (!fired) {
+    stage2AnchorStabilizeRaf = handle;
+  }
 }
 
 function restoreSubtitleScrollAnchor(
   listEl: HTMLElement,
   anchor: SubtitleScrollAnchor,
-  anchorItem: ReadingSubtitleItem
+  anchorItem: ReadingSubtitleItem,
+  stabilize = false
 ): void {
   const anchorNode = findSubtitleItem(listEl, anchorItem.index);
   if (!anchorNode) {
     return;
   }
-  applyScrollAnchorPosition(listEl, anchorNode, anchor);
+  const appliedScrollTop = applyScrollAnchorPosition(listEl, anchorNode, anchor);
+  if (stabilize && appliedScrollTop !== null) {
+    scheduleAnchorStabilization(listEl, anchorNode, anchor, appliedScrollTop);
+  }
 }
 
 function restoreStage2ScrollAnchor(
@@ -617,7 +728,10 @@ function restoreStage2ScrollAnchor(
   if (!anchorNode) {
     return;
   }
-  applyScrollAnchorPosition(listEl, anchorNode, anchor);
+  const appliedScrollTop = applyScrollAnchorPosition(listEl, anchorNode, anchor);
+  if (appliedScrollTop !== null) {
+    scheduleAnchorStabilization(listEl, anchorNode, anchor, appliedScrollTop);
+  }
   if (anchor.wasActiveItem && resolvedSubtitleIndex !== null) {
     anchorNode.classList.add("is-active");
     state.reader.setActiveSubtitleIndex(resolvedSubtitleIndex);
@@ -684,14 +798,25 @@ function updateBannerElements(transcribing: boolean): boolean {
   return true;
 }
 
+function resetSubtitleSurface(listEl: HTMLElement, mode: SubtitleSurfaceMode): void {
+  subtitleScrollFollow.guardLayoutReset();
+  clearSubtitleItemIndex(listEl);
+  if (mode !== "transcribe-stage2") {
+    stage2RenderedRows.delete(listEl);
+  }
+  surfaceModes.set(listEl, mode);
+}
+
 export function projectSubtitleList(options?: { searchQuery?: string }): void {
   cancelReadingSubtitleAppend();
+  cancelStage2AnchorStabilization();
   const subtitleItems = getReadingSubtitleItems();
   const previewSession = getActiveAsrPreviewSession();
   const renderableBody = getRenderableSubtitleItems();
   const withHours = shouldShowHoursInNote(state.clip, [...renderableBody]);
 
   const subtitleList = requireActiveById(ids.readingSubtitleList);
+  const prevSurfaceMode = surfaceModes.get(subtitleList);
   const transcribing = subtitleItems.length === 0 && isReaderTranscribing();
   const isStage2Preview =
     transcribing && Boolean(previewSession && previewSession.completedChunkIndices.length > 0);
@@ -699,8 +824,6 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
     subtitleItems.length > 0 || isStage2Preview
       ? captureSubtitleScrollAnchor(subtitleList, isStage2Preview)
       : null;
-  subtitleScrollFollow.guardLayoutReset();
-  clearSubtitleItemIndex(subtitleList);
 
   if (subtitleItems.length === 0) {
     if (transcribing) {
@@ -710,7 +833,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
           : String(activeById(ids.readingSearchInput, "input")?.value || "");
       const searchQuery = rawQuery.trim();
       if (searchQuery) {
-        surfaceModes.set(subtitleList, "transcribe-search");
+        resetSubtitleSurface(subtitleList, "transcribe-search");
         const renderableItems = getRenderableReadingSubtitleItems();
         let matchedHtml = "";
         for (const item of renderableItems) {
@@ -730,48 +853,120 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
         return;
       }
       if (previewSession && previewSession.completedChunkIndices.length > 0) {
-        surfaceModes.set(subtitleList, "transcribe-stage2");
         const videoDuration = Number(state.clip.videoDuration) || 0;
-        const entries = buildTranscribeStage2TimelineEntries(previewSession, videoDuration);
-        const stage2Items: ReadingSubtitleItem[] = [];
-        let stage2Html = "";
-        let gapRowIndex = 0;
-        for (const entry of entries) {
-          if (entry.kind === "island") {
-            for (let idx = entry.island.itemStartOffset; idx < entry.island.itemEndOffset; idx += 1) {
-              const raw = previewSession.segmentedPreviewItems[idx];
-              const content = String(raw?.content || "").trim();
-              if (!content) {
-                continue;
-              }
-              const item: ReadingSubtitleItem = {
-                index: idx,
-                from: Number(raw?.from || 0) || 0,
-                to: Number(raw?.to || 0) || 0,
-                content
-              };
-              stage2Items.push(item);
-              stage2Html += buildReadingSubtitleItemHtml(item, withHours);
+        const { rows: nextRows, items: stage2Items } = buildStage2RowsAndItems(
+          previewSession,
+          videoDuration,
+          withHours
+        );
+        const prevRows =
+          prevSurfaceMode === "transcribe-stage2"
+            ? stage2RenderedRows.get(subtitleList)
+            : undefined;
+        const canPatchInPlace =
+          prevRows !== undefined && prevRows.length === subtitleList.children.length;
+
+        if (canPatchInPlace) {
+          let prefix = 0;
+          while (prefix < prevRows.length && prefix < nextRows.length) {
+            const a = prevRows[prefix];
+            const b = nextRows[prefix];
+            if (!a || !b || a.key !== b.key || a.sub !== b.sub) {
+              break;
             }
-          } else {
-            stage2Html += buildTranscribeStage2CompactSlotHtml({
-              chunkIndex: entry.chunkIndex,
-              startSec: entry.startSec,
-              withHours,
-              rowIndex: gapRowIndex
-            });
-            gapRowIndex += 1;
+            prefix += 1;
           }
+          if (prefix === prevRows.length && prefix === nextRows.length) {
+            return;
+          }
+
+          let suffix = 0;
+          while (
+            prevRows.length - 1 - suffix >= prefix &&
+            nextRows.length - 1 - suffix >= prefix
+          ) {
+            const a = prevRows[prevRows.length - 1 - suffix];
+            const b = nextRows[nextRows.length - 1 - suffix];
+            if (!a || !b || a.key !== b.key) {
+              break;
+            }
+            suffix += 1;
+          }
+
+          const prevEnd = prevRows.length - suffix;
+          const nextEnd = nextRows.length - suffix;
+          const anchorAffected =
+            scrollAnchor !== null &&
+            (scrollAnchor.childIndex === null || prefix <= scrollAnchor.childIndex);
+
+          if (anchorAffected) {
+            subtitleScrollFollow.guardLayoutReset();
+          }
+
+          const insertRef = subtitleList.children[prevEnd] ?? null;
+          for (let i = prevEnd - 1; i >= prefix; i -= 1) {
+            subtitleList.children[i]?.remove();
+          }
+          if (nextEnd > prefix) {
+            let middleHtml = "";
+            for (let i = prefix; i < nextEnd; i += 1) {
+              const row = nextRows[i];
+              if (row) {
+                middleHtml += buildStage2RowHtml(row, withHours);
+              }
+            }
+            const tpl = resolveCreationDocument(subtitleList).createElement("template");
+            tpl.innerHTML = middleHtml;
+            subtitleList.insertBefore(tpl.content, insertRef);
+          }
+
+          for (let k = 0; k < suffix; k += 1) {
+            const a = prevRows[prevEnd + k];
+            const b = nextRows[nextEnd + k];
+            const node = subtitleList.children[nextEnd + k];
+            if (!a || !b || a.sub === b.sub || !isHtmlElement(node)) {
+              continue;
+            }
+            if (b.kind === "item") {
+              const idxStr = String(b.sub);
+              node.dataset.index = idxStr;
+              node.dataset.subtitleIndex = idxStr;
+              if (node.classList.contains("is-active")) {
+                state.reader.setActiveSubtitleIndex(b.sub);
+              }
+            } else {
+              const bar = node.querySelector<HTMLElement>(`.${TRANSCRIBE_SKELETON_BAR_CLASS}`);
+              if (bar) {
+                bar.style.width = `${b.sub}%`;
+              }
+            }
+          }
+
+          clearSubtitleItemIndex(subtitleList);
+          indexSubtitleItems(subtitleList, subtitleList.children);
+          stage2RenderedRows.set(subtitleList, nextRows);
+          if (anchorAffected && scrollAnchor) {
+            restoreStage2ScrollAnchor(subtitleList, scrollAnchor, stage2Items);
+            subtitleScrollFollow.guardLayoutReset();
+          }
+          return;
+        }
+
+        resetSubtitleSurface(subtitleList, "transcribe-stage2");
+        let stage2Html = "";
+        for (const row of nextRows) {
+          stage2Html += buildStage2RowHtml(row, withHours);
         }
         subtitleList.innerHTML = stage2Html;
         indexSubtitleItems(subtitleList, subtitleList.children);
+        stage2RenderedRows.set(subtitleList, nextRows);
         if (scrollAnchor) {
           restoreStage2ScrollAnchor(subtitleList, scrollAnchor, stage2Items);
         }
         subtitleScrollFollow.guardLayoutReset();
         return;
       }
-      surfaceModes.set(subtitleList, "transcribe-stage1");
+      resetSubtitleSurface(subtitleList, "transcribe-stage1");
       subtitleList.innerHTML = buildTranscribeStage1SkeletonHtml({
         videoDuration: Number(state.clip.videoDuration) || 0,
         withHours
@@ -779,7 +974,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
       return;
     }
 
-    surfaceModes.set(subtitleList, "empty");
+    resetSubtitleSurface(subtitleList, "empty");
     const isEmpty = state.clip.subtitleFetchState === "empty";
     const isError = state.clip.subtitleFetchState === "error";
     const detailHtml =
@@ -827,7 +1022,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
     return;
   }
 
-  surfaceModes.set(subtitleList, "regular");
+  resetSubtitleSurface(subtitleList, "regular");
   const anchorSeconds = scrollAnchor ? scrollAnchor.target.seconds : null;
   const anchorPos =
     anchorSeconds !== null ? findClosestSubtitleArrayPos(subtitleItems, anchorSeconds) : -1;
@@ -849,7 +1044,12 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
   void refreshSubtitleHighlightsFromStore();
   const anchorItem = anchorPos >= 0 && anchorPos < firstEnd ? subtitleItems[anchorPos] : undefined;
   if (scrollAnchor && anchorItem) {
-    restoreSubtitleScrollAnchor(subtitleList, scrollAnchor, anchorItem);
+    restoreSubtitleScrollAnchor(
+      subtitleList,
+      scrollAnchor,
+      anchorItem,
+      prevSurfaceMode === "transcribe-stage2"
+    );
   }
   subtitleScrollFollow.guardLayoutReset();
   calibrateReadingSubtitleItemEstimate(subtitleList, {
@@ -1018,10 +1218,12 @@ export function handleAsrPreviewUpdated(onAfterListProjected?: () => void): void
 }
 
 export function clearSubtitleListSurface(listEl: HTMLElement | null): void {
+  cancelStage2AnchorStabilization();
   if (!listEl) {
     return;
   }
   surfaceModes.delete(listEl);
+  stage2RenderedRows.delete(listEl);
   clearSubtitleItemIndex(listEl);
   listEl.textContent = "";
 }

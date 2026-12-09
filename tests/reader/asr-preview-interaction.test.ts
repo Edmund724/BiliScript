@@ -70,13 +70,21 @@ function attachVirtualListLayout(listEl: HTMLElement) {
   listEl.scrollTo = scrollToSpy as unknown as HTMLElement["scrollTo"];
   listEl.getBoundingClientRect = () => makeRect(0, VIEWPORT_HEIGHT);
 
-  const syncChildRects = () => {
+  const computeChildRect = (target: Element): DOMRect => {
     let offsetY = 0;
     for (const child of Array.from(listEl.children)) {
       const h = getRowHeight(child);
-      const itemY = offsetY;
-      (child as HTMLElement).getBoundingClientRect = () => makeRect(itemY - scrollTopValue, h);
+      if (child === target) {
+        return makeRect(offsetY - scrollTopValue, h);
+      }
       offsetY += h;
+    }
+    return makeRect(0, 0);
+  };
+
+  const syncChildRects = () => {
+    for (const child of Array.from(listEl.children)) {
+      (child as HTMLElement).getBoundingClientRect = () => computeChildRect(child);
     }
   };
 
@@ -91,6 +99,12 @@ function attachVirtualListLayout(listEl: HTMLElement) {
       syncChildRects();
     }
   });
+  const origInsertBefore = listEl.insertBefore.bind(listEl);
+  listEl.insertBefore = (<T extends Node>(node: T, child: Node | null): T => {
+    const inserted = origInsertBefore(node, child);
+    syncChildRects();
+    return inserted;
+  }) as typeof listEl.insertBefore;
 
   syncChildRects();
   return { scrollToSpy, syncChildRects };

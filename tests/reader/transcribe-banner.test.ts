@@ -767,4 +767,283 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     expect(shell.getActiveAsrPreviewSession(state)).toBeNull();
     expect(shell.getRenderableSubtitleItems(state)).toEqual([]);
   });
+
+  it("Stage 2 顺序尾分片追加与无变更入队：复用已有 DOM 节点且不改写手动滚动位置", async () => {
+    const { subtitleScrollFollow } = await import("../../extension/reader/subtitle-scroll-follow.js");
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+
+    const ac = new AbortController();
+    const merger = pipelineMod.createProgressiveChunkMerger();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+
+    const chunk0 = {
+      index: 0,
+      startSec: 0,
+      durationSec: 15,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0, end: 5, text: "第一段开场白。" },
+          { start: 6, end: 12, text: "第二句说明背景。" }
+        ]
+      }
+    };
+    const chunk1 = {
+      index: 1,
+      startSec: 15,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0.2, end: 6, text: "第三句展开细节。" },
+          { start: 10, end: 18, text: "第四句继续讨论。" }
+        ]
+      }
+    };
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk0, snapshot: merger.push(chunk0) });
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk1, snapshot: merger.push(chunk1) });
+
+    const list = subtitleList();
+    let currentScrollTop = 100;
+    const scrollTopWrites: number[] = [];
+    const rowHeight = 60;
+    const listHeight = 300;
+    const bindGeometry = () => {
+      Object.defineProperty(list, "clientHeight", { value: listHeight, configurable: true });
+      Object.defineProperty(list, "scrollHeight", {
+        value: Math.max(listHeight, list.children.length * rowHeight),
+        configurable: true
+      });
+      Object.defineProperty(list, "scrollTop", {
+        configurable: true,
+        get: () => currentScrollTop,
+        set: (val: number) => {
+          scrollTopWrites.push(val);
+          currentScrollTop = val;
+        }
+      });
+      list.getBoundingClientRect = () =>
+        ({
+          top: 100,
+          bottom: 100 + listHeight,
+          left: 0,
+          right: 360,
+          width: 360,
+          height: listHeight,
+          x: 0,
+          y: 100,
+          toJSON() {
+            return this;
+          }
+        }) as DOMRect;
+      Array.from(list.children).forEach((child, idx) => {
+        (child as HTMLElement).getBoundingClientRect = () => {
+          const top = 100 + idx * rowHeight - currentScrollTop;
+          return {
+            top,
+            bottom: top + rowHeight,
+            left: 0,
+            right: 340,
+            width: 340,
+            height: rowHeight,
+            x: 0,
+            y: top,
+            toJSON() {
+              return this;
+            }
+          } as DOMRect;
+        };
+      });
+    };
+
+    bindGeometry();
+    subtitleScrollFollow.pauseManual();
+    const anchoredItemBefore = list.querySelector<HTMLElement>('[data-subtitle-index="2"]');
+    expect(anchoredItemBefore).not.toBeNull();
+
+    controller.handleStreamEvent({
+      type: "chunk-queued",
+      chunk: { index: 14, startSec: 795, durationSec: 60 }
+    });
+    const chunk2 = {
+      index: 2,
+      startSec: 75,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: {
+        segments: [{ start: 0.2, end: 5, text: "第五句追加在尾部。" }]
+      }
+    };
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk2, snapshot: merger.push(chunk2) });
+
+    expect(list.querySelector<HTMLElement>('[data-subtitle-index="2"]')).toBe(anchoredItemBefore);
+    expect(scrollTopWrites).toEqual([]);
+    expect(currentScrollTop).toBe(100);
+    expect(subtitleScrollFollow.isManualPaused()).toBe(true);
+  });
+
+  it("Stage 2 视口上方乱序回填：复用下游节点并同步补偿滚动，单帧稳定不抢控用户滚动", async () => {
+    const { subtitleScrollFollow } = await import("../../extension/reader/subtitle-scroll-follow.js");
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+
+    const rafQueue: FrameRequestCallback[] = [];
+    const origRaf = window.requestAnimationFrame;
+    const origCancelRaf = window.cancelAnimationFrame;
+    window.requestAnimationFrame = (cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    };
+    window.cancelAnimationFrame = () => {};
+
+    try {
+      const ac = new AbortController();
+      const merger = pipelineMod.createProgressiveChunkMerger();
+      const controller = previewSessionMod.createAsrPreviewSessionController({
+        runId: 42,
+        clipKey: "bilibili|BV1stage2test|2001",
+        plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+        sourceLabel: "语音转写",
+        signal: ac.signal,
+        isActive: () => true,
+        onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+      });
+
+      const chunk0 = {
+        index: 0,
+        startSec: 0,
+        durationSec: 15,
+        overlapLeadSec: 0,
+        result: { segments: [{ start: 0, end: 5, text: "零片正文。" }] }
+      };
+      const chunk2 = {
+        index: 2,
+        startSec: 75,
+        durationSec: 60,
+        overlapLeadSec: 0,
+        result: { segments: [{ start: 0.1, end: 4, text: "二片锚点正文。" }] }
+      };
+      controller.handleStreamEvent({ type: "chunk-result", record: chunk0, snapshot: merger.push(chunk0) });
+      controller.handleStreamEvent({ type: "chunk-result", record: chunk2, snapshot: merger.push(chunk2) });
+
+      const list = subtitleList();
+      let currentScrollTop = 100;
+      let postFrameLayoutDelta = 0;
+      const rowHeight = 60;
+      const listHeight = 300;
+      const attachGeometry = () => {
+        Object.defineProperty(list, "clientHeight", { value: listHeight, configurable: true });
+        Object.defineProperty(list, "scrollHeight", {
+          value: Math.max(listHeight, list.children.length * rowHeight + 400),
+          configurable: true
+        });
+        Object.defineProperty(list, "scrollTop", {
+          configurable: true,
+          get: () => currentScrollTop,
+          set: (val: number) => {
+            currentScrollTop = val;
+          }
+        });
+        list.getBoundingClientRect = () =>
+          ({
+            top: 100,
+            bottom: 100 + listHeight,
+            left: 0,
+            right: 360,
+            width: 360,
+            height: listHeight,
+            x: 0,
+            y: 100,
+            toJSON() {
+              return this;
+            }
+          }) as DOMRect;
+        Array.from(list.children).forEach((child, idx) => {
+          (child as HTMLElement).getBoundingClientRect = () => {
+            const top = 100 + idx * rowHeight + postFrameLayoutDelta - currentScrollTop;
+            return {
+              top,
+              bottom: top + rowHeight,
+              left: 0,
+              right: 340,
+              width: 340,
+              height: rowHeight,
+              x: 0,
+              y: top,
+              toJSON() {
+                return this;
+              }
+            } as DOMRect;
+          };
+        });
+      };
+
+      attachGeometry();
+      subtitleScrollFollow.pauseManual();
+      const chunk2NodeBefore = Array.from(list.querySelectorAll<HTMLElement>(".biliscript-reading-item")).find(
+        (el) => el.textContent?.includes("二片锚点正文")
+      );
+      expect(chunk2NodeBefore).not.toBeNull();
+      const expectedOffset = chunk2NodeBefore!.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      expect(expectedOffset).toBe(20);
+
+      const origInsertBefore = list.insertBefore.bind(list);
+      vi.spyOn(list, "insertBefore").mockImplementation(<T extends Node>(node: T, ref: Node | null): T => {
+        const res = origInsertBefore(node, ref);
+        attachGeometry();
+        return res;
+      });
+
+      rafQueue.length = 0;
+      const chunk1 = {
+        index: 1,
+        startSec: 15,
+        durationSec: 60,
+        overlapLeadSec: 0,
+        result: {
+          segments: [
+            { start: 0.2, end: 4, text: "一片补齐第一句。" },
+            { start: 6, end: 11, text: "一片补齐第二句。" },
+            { start: 12, end: 18, text: "一片补齐第三句。" }
+          ]
+        }
+      };
+      controller.handleStreamEvent({ type: "chunk-result", record: chunk1, snapshot: merger.push(chunk1) });
+
+      const chunk2NodeAfter = Array.from(list.querySelectorAll<HTMLElement>(".biliscript-reading-item")).find(
+        (el) => el.textContent?.includes("二片锚点正文")
+      );
+      expect(chunk2NodeAfter).toBe(chunk2NodeBefore);
+      expect(chunk2NodeAfter?.dataset.subtitleIndex).toBe("4");
+      expect(chunk2NodeAfter!.getBoundingClientRect().top - list.getBoundingClientRect().top).toBe(20);
+      expect(rafQueue).toHaveLength(1);
+
+      postFrameLayoutDelta = -30;
+      rafQueue.shift()!(0);
+      expect(chunk2NodeAfter!.getBoundingClientRect().top - list.getBoundingClientRect().top).toBe(20);
+      expect(subtitleScrollFollow.isManualPaused()).toBe(true);
+
+      postFrameLayoutDelta = 0;
+      rafQueue.length = 0;
+      const chunk3 = {
+        index: 3,
+        startSec: 135,
+        durationSec: 60,
+        overlapLeadSec: 0,
+        result: { segments: [{ start: 0.2, end: 4, text: "三片尾部句。" }] }
+      };
+      controller.handleStreamEvent({ type: "chunk-result", record: chunk3, snapshot: merger.push(chunk3) });
+      expect(rafQueue).toHaveLength(0);
+    } finally {
+      window.requestAnimationFrame = origRaf;
+      window.cancelAnimationFrame = origCancelRaf;
+    }
+  });
 });
