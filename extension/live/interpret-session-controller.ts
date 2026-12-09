@@ -55,6 +55,7 @@ import {
   type LiveInterpretTargetLang
 } from "./interpret-subtitle-preferences.js";
 import type { RunAsrPipelineArgs } from "../asr/pipeline.js";
+import { normalizeAsrVideoMetadata } from "../asr/protocol.js";
 import {
   buildChunkPlan,
   estimateChunkIndexAtTime,
@@ -1518,10 +1519,15 @@ export function createInterpretSessionController(
       startScheduledTranslation(currentGeneration, session, false);
 
       const asrSignal = acquisitionAbortController?.signal;
+      const videoMeta = normalizeAsrVideoMetadata({
+        title: state.clip.title,
+        description: state.clip.description
+      });
       void runAsr({
         bvid,
         cid,
         site,
+        ...(videoMeta !== undefined ? { videoMeta } : {}),
         ...(asrSignal !== undefined ? { signal: asrSignal } : {}),
         onStreamEvent: async (event) => {
           if (event.type !== "chunk-result") {

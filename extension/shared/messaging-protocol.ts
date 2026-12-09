@@ -1108,6 +1108,10 @@ export type OffscreenAsrPortMessage =
         trigger?: "auto" | "manual";
         audioUrl?: string;
         backupUrls?: string[];
+        videoMeta?: {
+          title?: string;
+          description?: string;
+        };
         [key: string]: unknown;
       };
     }

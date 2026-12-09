@@ -66,6 +66,15 @@ function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridg
   return true;
 }
 
+function isOptionalVideoMeta(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isRecord(value)) return false;
+  return (
+    (value.title === undefined || typeof value.title === "string") &&
+    (value.description === undefined || typeof value.description === "string")
+  );
+}
+
 function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeOffscreenAsrRequest {
   return (
     isRecord(value) &&
@@ -78,7 +87,8 @@ function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeO
     (value.aid === undefined || typeof value.aid === "string") &&
     (value.epId === undefined || typeof value.epId === "string") &&
     (value.expectedDurationSec === undefined || typeof value.expectedDurationSec === "number") &&
-    (value.isPreviewHint === undefined || typeof value.isPreviewHint === "boolean")
+    (value.isPreviewHint === undefined || typeof value.isPreviewHint === "boolean") &&
+    isOptionalVideoMeta(value.videoMeta)
   );
 }
 
@@ -155,7 +165,8 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
               ...(message.expectedDurationSec !== undefined
                 ? { expectedDurationSec: message.expectedDurationSec }
                 : {}),
-              ...(message.isPreviewHint !== undefined ? { isPreviewHint: message.isPreviewHint } : {})
+              ...(message.isPreviewHint !== undefined ? { isPreviewHint: message.isPreviewHint } : {}),
+              ...(message.videoMeta !== undefined ? { videoMeta: message.videoMeta } : {})
             },
             handlers.decode
           );

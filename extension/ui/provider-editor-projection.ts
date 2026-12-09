@@ -6,12 +6,13 @@ import {
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_BADGE_LABEL,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
+  TENCENT_ASR_AUTO_ENGINE,
   TENCENT_ASR_FREE_ENGINES,
   TENCENT_ASR_PRESET_ID,
   TENCENT_ASR_UI_ENGINES,
   presetBaseUrlForProtocol,
   resolveAsrPresetModelAnnotation,
-  type TencentAsrFreeEngine
+  type TencentAsrEngineSetting
 } from "../core/presets.js";
 import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { resolvePresetCredentialMeta } from "./preset-credentials.js";
@@ -54,14 +55,18 @@ export function isTencentAsrPreset(preset: ProviderRowPreset | null | undefined)
   return "credentialMode" in preset && preset.credentialMode === "tencent-secret-pair";
 }
 
-export function normalizeTencentFreeEngine(model: string | null | undefined): TencentAsrFreeEngine {
+export function normalizeTencentFreeEngine(model: string | null | undefined): TencentAsrEngineSetting {
   const trimmed = String(model || "").trim();
+  if (trimmed === TENCENT_ASR_AUTO_ENGINE) {
+    return TENCENT_ASR_AUTO_ENGINE;
+  }
   const matched = TENCENT_ASR_FREE_ENGINES.find((engine) => engine === trimmed);
-  return matched ?? TENCENT_ASR_FREE_ENGINES[0];
+  return matched ?? TENCENT_ASR_AUTO_ENGINE;
 }
 
-const TENCENT_ENGINE_LABELS: Record<TencentAsrFreeEngine, string> = {
-  "16k_zh": "16k_zh（中文普通话 · 默认）",
+const TENCENT_ENGINE_LABELS: Record<TencentAsrEngineSetting, string> = {
+  auto: "auto（自动 · 按视频标题推断 · 默认）",
+  "16k_zh": "16k_zh（中文普通话）",
   "16k_zh-PY": "16k_zh-PY（中英粤混合）",
   "16k_en": "16k_en（英语）",
   "16k_yue": "16k_yue（粤语）",
@@ -165,7 +170,7 @@ function inputValue(projection: FieldProjection): string {
   return escapeHtml(projection.value ?? "");
 }
 
-function tencentEngineOptionValues(current: TencentAsrFreeEngine): readonly TencentAsrFreeEngine[] {
+function tencentEngineOptionValues(current: TencentAsrEngineSetting): readonly TencentAsrEngineSetting[] {
   return TENCENT_ASR_UI_ENGINES.some((engine) => engine === current)
     ? TENCENT_ASR_UI_ENGINES
     : [...TENCENT_ASR_UI_ENGINES, current];
@@ -500,7 +505,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
     html: (projection) =>
       `<div class="provider-editor-field provider-editor-field-tencent-engine"${projection.hidden ? " hidden" : ""}>
           <label class="provider-editor-label" for="provider-editor-tencent-engine">识别引擎（免费通用）</label>
-          <select class="provider-editor-tencent-engine" id="provider-editor-tencent-engine">${tencentEngineOptionsHtml(projection.value ?? TENCENT_ASR_FREE_ENGINES[0])}</select>
+          <select class="provider-editor-tencent-engine" id="provider-editor-tencent-engine">${tencentEngineOptionsHtml(projection.value ?? TENCENT_ASR_AUTO_ENGINE)}</select>
         </div>`,
     apply: (dialog, projection) => {
       const field = dialog.querySelector<HTMLElement>(".provider-editor-field-tencent-engine");

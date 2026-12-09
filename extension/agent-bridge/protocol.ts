@@ -1,3 +1,4 @@
+import type { AsrVideoMetadata } from "../asr/protocol.js";
 import type {
   BiliAccountIdentity,
   CollectionsQueryInput,
@@ -197,6 +198,7 @@ export interface AgentBridgeOffscreenAsrMessage {
   epId?: string;
   expectedDurationSec?: number;
   isPreviewHint?: boolean;
+  videoMeta?: AsrVideoMetadata;
 }
 
 export type AgentBridgeOffscreenAsrResponse =

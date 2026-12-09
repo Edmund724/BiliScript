@@ -55,6 +55,7 @@ export const TENCENT_ASR_PRESET_ID = "tencent-asr" as const;
 export const TENCENT_ASR_BASE_URL = "https://asr.tencentcloudapi.com" as const;
 export const TENCENT_API_KEY_URL = "https://console.cloud.tencent.com/cam/capi" as const;
 export const TENCENT_ASR_GUIDE_URL = "https://edmund724.github.io/BiliScript/docs/tencent-asr.html" as const;
+export const TENCENT_ASR_AUTO_ENGINE = "auto" as const;
 export const TENCENT_ASR_FREE_ENGINES = [
   "16k_zh",
   "16k_zh-PY",
@@ -78,6 +79,7 @@ export const TENCENT_ASR_FREE_ENGINES = [
   "16k_de"
 ] as const;
 export const TENCENT_ASR_UI_ENGINES = [
+  TENCENT_ASR_AUTO_ENGINE,
   "16k_zh",
   "16k_zh-PY",
   "16k_en",
@@ -86,6 +88,7 @@ export const TENCENT_ASR_UI_ENGINES = [
   "16k_yue"
 ] as const;
 export type TencentAsrFreeEngine = (typeof TENCENT_ASR_FREE_ENGINES)[number];
+export type TencentAsrEngineSetting = typeof TENCENT_ASR_AUTO_ENGINE | TencentAsrFreeEngine;
 export const OPENROUTER_ASR_PRESET_ID = "openrouter-asr" as const;
 export const OPENROUTER_ASR_BASE_URL = "https://openrouter.ai/api/v1" as const;
 export const OPENROUTER_API_KEY_URL = "https://openrouter.ai/keys" as const;
@@ -158,7 +161,7 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     name: "腾讯云 ASR（国内直连 · 每月 10h 免费）",
     type: "tencent-asr",
     baseUrl: TENCENT_ASR_BASE_URL,
-    model: "16k_zh",
+    model: TENCENT_ASR_AUTO_ENGINE,
     modelOptions: TENCENT_ASR_UI_ENGINES,
     supportsTimestamps: true,
     requiresKey: true,

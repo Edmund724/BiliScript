@@ -25,6 +25,7 @@ import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import { isDeepSeekAsrProvider } from "../asr/asr-provider-normalize.js";
 import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
+import { normalizeAsrVideoMetadata, type AsrVideoMetadata } from "../asr/protocol.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
 import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
@@ -95,6 +96,7 @@ export interface AgentBridgeTranscribeOptions {
   epId?: string;
   expectedDurationSec?: number;
   isPreviewHint?: boolean;
+  videoMeta?: AsrVideoMetadata;
 }
 
 interface AsrRuntime {
@@ -191,6 +193,7 @@ async function defaultTranscribe(
         ...(options?.epId !== undefined ? { epId: options.epId } : {}),
         ...(options?.expectedDurationSec !== undefined ? { expectedDurationSec: options.expectedDurationSec } : {}),
         ...(options?.isPreviewHint !== undefined ? { isPreviewHint: options.isPreviewHint } : {}),
+        ...(options?.videoMeta !== undefined ? { videoMeta: options.videoMeta } : {}),
         ...(options?.trigger ? { trigger: options.trigger } : {})
       })
     );
@@ -510,6 +513,10 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
 
     let task = activeAsr.get(cacheKey);
     if (!task) {
+      const videoMeta = normalizeAsrVideoMetadata({
+        title: resolved.video.title,
+        description: resolved.video.description
+      });
       task = (async () => {
         const items = normalizeItems(
           await transcribe(bvid, cid, {
@@ -519,7 +526,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
             ...(resolved.video.aid ? { aid: resolved.video.aid } : {}),
             ...(resolved.epId ? { epId: resolved.epId } : {}),
             ...(resolved.video.duration > 0 ? { expectedDurationSec: resolved.video.duration } : {}),
-            ...(resolved.isPreview ? { isPreviewHint: true } : {})
+            ...(resolved.isPreview ? { isPreviewHint: true } : {}),
+            ...(videoMeta !== undefined ? { videoMeta } : {})
           })
         );
         if (!items.length) throw new Error("ASR 转写完成，但未识别到语音内容。");

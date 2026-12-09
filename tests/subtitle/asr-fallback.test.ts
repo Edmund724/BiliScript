@@ -1122,4 +1122,40 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
       registerDebugGate(() => false);
     }
   });
+
+  it("自动回退与手动重新转写均将当前视频标题与简介作为 videoMeta 透传给 runAsrPipeline", async () => {
+    clipState.setTitle("【歌ってみた】夜に駆ける / YOASOBI");
+    clipState.setDescription("公式動画の説明文です");
+    deps.runAsrPipeline.mockResolvedValue(TRANSCRIBED_BODY);
+
+    const autoOutcome = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    expect(autoOutcome).toBe("done");
+    expect(deps.runAsrPipeline).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        trigger: "auto",
+        videoMeta: {
+          title: "【歌ってみた】夜に駆ける / YOASOBI",
+          description: "公式動画の説明文です"
+        }
+      })
+    );
+
+    clipState.setTitle("How to Build a Compiler in TypeScript");
+    clipState.setDescription("Step by step tutorial");
+    const manualOutcome = await fallback.loadAsrTrack({
+      runId: RUN_ID,
+      allowTranscribe: true,
+      force: true
+    });
+    expect(manualOutcome).toBe("done");
+    expect(deps.runAsrPipeline).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        trigger: "manual",
+        videoMeta: {
+          title: "How to Build a Compiler in TypeScript",
+          description: "Step by step tutorial"
+        }
+      })
+    );
+  });
 });

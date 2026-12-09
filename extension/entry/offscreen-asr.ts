@@ -19,6 +19,7 @@ import {
   ASR_STREAM_ERROR_ACTION,
   formatFailedChunkRanges,
   isAsrFailureKind,
+  normalizeAsrVideoMetadata,
   projectAsrFailureSummary
 } from "../asr/protocol.js";
 import type {
@@ -30,6 +31,7 @@ import type {
   AsrErrorMessage,
   AsrFailureSummary,
   AsrTranscribeArgs,
+  AsrVideoMetadata,
   TranscriptionResult
 } from "../asr/protocol.js";
 import { buildChunkPlan, encodeWav, streamWavChunks } from "../asr/chunker.js";
@@ -47,7 +49,7 @@ import {
   streamVadWavChunks
 } from "../asr/vad-pipeline.js";
 import type { SileroVadRunner } from "../asr/silero-vad.js";
-import { VAD_TIMESTAMP_HINT_LABEL } from "../core/presets.js";
+import { TENCENT_ASR_AUTO_ENGINE, VAD_TIMESTAMP_HINT_LABEL } from "../core/presets.js";
 import { transcribe as transcribeOpenAi } from "../asr/adapters/openai-transcriptions.js";
 import { transcribe as transcribeDeepSeek } from "../asr/adapters/deepseek-asr.js";
 import { transcribeDashScopeParaformer } from "../asr/adapters/dashscope-paraformer.js";
@@ -224,6 +226,7 @@ export interface AsrTask {
   trigger?: AsrTriggerMode;
   audioUrl?: string;
   backupUrls?: string[];
+  videoMeta?: AsrVideoMetadata;
 }
 
 export type { AsrDecodePort };
@@ -260,13 +263,15 @@ function parseAsrProbeTask(raw: unknown): AsrProbeTask {
 
 function parseAsrTask(raw: unknown): AsrTask {
   if (!isRecord(raw)) return {};
+  const videoMeta = normalizeAsrVideoMetadata(raw.videoMeta);
   return {
     ...(raw.sourceMode === "stream" || raw.sourceMode === "url" ? { sourceMode: raw.sourceMode } : {}),
     ...(raw.trigger === "auto" || raw.trigger === "manual" ? { trigger: raw.trigger } : {}),
     ...(typeof raw.audioUrl === "string" ? { audioUrl: raw.audioUrl } : {}),
     ...(Array.isArray(raw.backupUrls)
       ? { backupUrls: raw.backupUrls.filter((u): u is string => typeof u === "string") }
-      : {})
+      : {}),
+    ...(videoMeta ? { videoMeta } : {})
   };
 }
 
@@ -378,7 +383,9 @@ export function createAsrProbeHandler({
         reply({ ok: false, error: "请填写 baseUrl" });
         return;
       }
-      const model = String(task.model || "").trim();
+      const model =
+        String(task.model || "").trim() ||
+        (type === "tencent-asr" ? TENCENT_ASR_AUTO_ENGINE : "");
       if (type !== "deepseek-asr" && !model) {
         reply({ ok: false, error: "请填写模型名" });
         return;
@@ -601,6 +608,7 @@ export function createAsrDecodeHandler({
               startSec: chunk.startSec,
               durationSec: chunk.durationSec,
               provider,
+              ...(task.videoMeta ? { videoMeta: task.videoMeta } : {}),
               signal: abortController.signal,
               onProgress
             });

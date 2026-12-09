@@ -1,7 +1,4 @@
-import {
-  TENCENT_ASR_BASE_URL,
-  TENCENT_ASR_FREE_ENGINES
-} from "../../core/presets.js";
+import { TENCENT_ASR_BASE_URL } from "../../core/presets.js";
 import { bytesToBase64 } from "../../shared/bytes.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 import { logWarn } from "../../shared/logging.js";
@@ -14,8 +11,19 @@ import {
   type TranscriptionResult
 } from "../protocol.js";
 import { decodeTencentCredentials } from "../tencent-credentials.js";
+import {
+  inferTencentEngineFromMetadata,
+  isTencentFreeEngine,
+  resolveTencentFreeEngine,
+  type TencentFreeEngine
+} from "../tencent-engine-router.js";
 
-export type TencentFreeEngine = (typeof TENCENT_ASR_FREE_ENGINES)[number];
+export {
+  inferTencentEngineFromMetadata,
+  isTencentFreeEngine,
+  resolveTencentFreeEngine,
+  type TencentFreeEngine
+};
 
 export const TENCENT_ASR_SERVICE = "asr" as const;
 export const TENCENT_ASR_VERSION = "2019-06-14" as const;
@@ -27,7 +35,6 @@ export const TENCENT_ASR_QUOTA_ERROR_MESSAGE =
   "腾讯云语音识别免费额度已用完，请前往腾讯云控制台查看额度或切换其他免费平台";
 
 const TENCENT_ASR_DEFAULT_MAX_POLL_ATTEMPTS = 300;
-const TENCENT_FREE_ENGINE_SET: ReadonlySet<string> = new Set<string>(TENCENT_ASR_FREE_ENGINES);
 const TENCENT_RES_TEXT_FORMAT_2_ENGINES: ReadonlySet<TencentFreeEngine> = new Set<TencentFreeEngine>([
   "16k_zh",
   "16k_zh-PY",
@@ -87,27 +94,6 @@ export interface TencentAsrRuntimeOptions {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function isTencentFreeEngine(value: string): value is TencentFreeEngine {
-  return TENCENT_FREE_ENGINE_SET.has(value);
-}
-
-export function resolveTencentFreeEngine(model: string | null | undefined): TencentFreeEngine {
-  const trimmed = String(model || "").trim();
-  if (!trimmed) {
-    return "16k_zh";
-  }
-  if (isTencentFreeEngine(trimmed)) {
-    return trimmed;
-  }
-  throw makeAsrTranscriptionError(
-    `腾讯云 ASR 仅支持免费通用引擎（16k 通用 20 语种），已拦截非免费引擎：${trimmed}`,
-    {
-      detail: trimmed,
-      kind: "no-asr-config"
-    }
-  );
 }
 
 export function resolveTencentResTextFormat(engine: TencentFreeEngine): 0 | 2 {
@@ -607,7 +593,7 @@ function parseTencentResultDetail(
 }
 
 export async function transcribeTencentAsr(
-  { wavBlob, durationSec, provider, signal, onProgress }: AsrTranscribeArgs,
+  { wavBlob, durationSec, provider, videoMeta, signal, onProgress }: AsrTranscribeArgs,
   options: TencentAsrRuntimeOptions = {}
 ): Promise<TranscriptionResult> {
   assertNotAborted(signal);
@@ -620,7 +606,7 @@ export async function transcribeTencentAsr(
     });
   }
 
-  const engineModelType = resolveTencentFreeEngine(provider?.model);
+  const engineModelType = resolveTencentFreeEngine(provider?.model, videoMeta);
   const { endpointUrl, host } = parseEndpoint(provider?.baseUrl);
 
   const rawBytes = new Uint8Array(await wavBlob.arrayBuffer());

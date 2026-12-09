@@ -320,6 +320,108 @@ describe("票 08 C5：首片确定性失败即中止整轮（真 offscreen 链�
     });
     expect(copy).toContain("HTTP 401");
   }, 30000);
+
+  it("asr-decode 携带 videoMeta 且腾讯云引擎为 auto 时，全链路透传至适配器并按标题脚本选择 16k_ja", async () => {
+    resetOffscreenState();
+    const tencentBodies: unknown[] = [];
+    const tencentHost = installMinimalChromeHost({
+      preserveExisting: true,
+      onConnect: true,
+      replyStyle: "both",
+      replies: {
+        "get-asr-runtime-config": () => ({
+          ok: true,
+          asrAutoFallback: true,
+          activeAsrProviderId: "p_tx_auto",
+          activeKey: JSON.stringify({ secretId: "sid-auto", secretKey: "skey-auto" }),
+          asrLanguage: "auto",
+          providers: [
+            {
+              id: "p_tx_auto",
+              presetId: "tencent-asr",
+              name: "腾讯云 ASR",
+              type: "tencent-asr",
+              baseUrl: "https://asr.tencentcloudapi.com",
+              model: "auto",
+              supportsTimestamps: true,
+              enabled: true
+            }
+          ]
+        }),
+        "check-provider-origin": () => ({ granted: true }),
+        "offscreen-request-close": { ok: true }
+      }
+    });
+    installAudioContextStub();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const target = String(url);
+        if (target.startsWith(AUDIO_URL)) {
+          if (init?.method === "HEAD") {
+            return new Response(null, { status: 200, headers: { "Content-Length": String(AUDIO_FIXTURE.length) } });
+          }
+          return new Response(new Uint8Array(AUDIO_FIXTURE), { status: 200 });
+        }
+        if (target.includes("asr.tencentcloudapi.com")) {
+          const action =
+            init?.headers && typeof init.headers === "object" && "X-TC-Action" in init.headers
+              ? String(Reflect.get(init.headers, "X-TC-Action"))
+              : "";
+          if (action === "CreateRecTask" && typeof init?.body === "string") {
+            tencentBodies.push(JSON.parse(init.body));
+            return new Response(JSON.stringify({ Response: { Data: { TaskId: 9001 } } }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            });
+          }
+          return new Response(
+            JSON.stringify({
+              Response: {
+                Data: {
+                  Status: 2,
+                  Result: "[0:0.000,0:1.500] こんにちは世界",
+                  ResultDetail: null
+                }
+              }
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response("not found", { status: 404 });
+      })
+    );
+
+    await loadOffscreen();
+    const { port, taskListener } = connectAsrPort(tencentHost);
+    taskListener({
+      action: "asr-decode",
+      task: {
+        audioUrl: AUDIO_URL,
+        trigger: "manual",
+        videoMeta: {
+          title: "【歌ってみた】夜に駆ける / YOASOBI",
+          description: "搬运自外网，这是一段很长的中文搬运介绍。"
+        }
+      }
+    });
+
+    await vi.waitFor(
+      () => {
+        const done = port.postMessage.mock.calls
+          .map((call) => call[0])
+          .find((msg) => typeof msg === "object" && msg !== null && Reflect.get(msg, "type") === "done");
+        expect(done).toBeDefined();
+      },
+      { timeout: 15000 }
+    );
+
+    expect(tencentBodies.length).toBeGreaterThan(0);
+    expect(tencentBodies[0]).toMatchObject({
+      EngineModelType: "16k_ja",
+      ResTextFormat: 0
+    });
+  }, 20000);
 });
 
 describe("ASR 转写链 host 权限预检", () => {
@@ -712,7 +814,7 @@ describe("探针走真链路：本地校验与端口簿记", () => {
       }
     });
     await loadOffscreen();
-    const fetchMock = vi.fn(async (url: unknown) => {
+    const fetchMock = vi.fn(async (url: unknown, _init?: RequestInit) => {
       const target = String(url);
       if (target.includes("/uploads")) {
         return new Response(
@@ -797,14 +899,24 @@ describe("探针走真链路：本地校验与端口簿记", () => {
         presetId: "tencent-asr",
         type: "tencent-asr",
         baseUrl: "https://asr.tencentcloudapi.com",
-        model: "16k_zh",
+        model: "auto",
         apiKey: JSON.stringify({ secretId: "sid", secretKey: "skey" }),
         language: "zh"
       }
     });
     await vi.waitFor(() => expect(tencentOk.port.postMessage).toHaveBeenCalled());
     expect(tencentOk.port.postMessage.mock.calls[0][0]).toEqual({ type: "probe-result", ok: true });
-    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("asr.tencentcloudapi.com"))).toBe(true);
+    const tencentProbeCall = fetchMock.mock.calls.find(([u]) => String(u).includes("asr.tencentcloudapi.com"));
+    expect(tencentProbeCall).toBeDefined();
+    const tencentProbeInit = tencentProbeCall?.[1];
+    const tencentProbeBody: unknown =
+      tencentProbeInit && typeof tencentProbeInit === "object" && "body" in tencentProbeInit
+        ? JSON.parse(String(tencentProbeInit.body))
+        : null;
+    expect(tencentProbeBody).toMatchObject({
+      EngineModelType: "16k_zh",
+      ResTextFormat: 2
+    });
   });
 });
 

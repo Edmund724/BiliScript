@@ -75,7 +75,7 @@ afterEach(() => {
 });
 
 describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
-  it("选择腾讯云预设时展示 SecretId / SecretKey 双输入框与精简 6 引擎下拉及修正后中文标签，隐藏单 Key 与自由模型输入", () => {
+  it("选择腾讯云预设时展示 SecretId / SecretKey 双输入框与含 auto 默认项的 7 引擎下拉，隐藏单 Key 与自由模型输入", () => {
     openProviderEditor({
       kind: "asr",
       presetId: TENCENT_ASR_PRESET_ID,
@@ -107,21 +107,25 @@ describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
     expect(engineField.hidden).toBe(false);
     expect(Array.from(engineSelect.options).map((opt) => opt.value)).toEqual([...TENCENT_ASR_UI_ENGINES]);
     expect(Array.from(engineSelect.options).map((opt) => opt.textContent)).toEqual([
-      "16k_zh（中文普通话 · 默认）",
+      "auto（自动 · 按视频标题推断 · 默认）",
+      "16k_zh（中文普通话）",
       "16k_zh-PY（中英粤混合）",
       "16k_en（英语）",
       "16k_ja（日语）",
       "16k_ko（韩语）",
       "16k_yue（粤语）"
     ]);
-    expect(engineSelect.value).toBe("16k_zh");
+    expect(engineSelect.value).toBe("auto");
   });
 
-  it("白名单内非精选引擎在归一化与编辑弹窗中保持兼容不误拒，非免费引擎回退至默认 16k_zh", async () => {
+  it("白名单内非精选引擎在归一化与编辑弹窗中保持兼容不误拒，非免费引擎与空值回退至默认 auto", async () => {
+    expect(normalizeTencentFreeEngine("auto")).toBe("auto");
+    expect(normalizeTencentFreeEngine("")).toBe("auto");
+    expect(normalizeTencentFreeEngine("16k_zh")).toBe("16k_zh");
     expect(normalizeTencentFreeEngine("16k_zh-TW")).toBe("16k_zh-TW");
     expect(normalizeTencentFreeEngine("16k_de")).toBe("16k_de");
-    expect(normalizeTencentFreeEngine("16k_zh_en_2.0")).toBe("16k_zh");
-    expect(normalizeTencentFreeEngine("8k_zh")).toBe("16k_zh");
+    expect(normalizeTencentFreeEngine("16k_zh_en_2.0")).toBe("auto");
+    expect(normalizeTencentFreeEngine("8k_zh")).toBe("auto");
 
     const saved: ProviderRowItem[] = [];
     const onSave = vi.fn<ProviderEditorSave>(async (_kind, upsert) => {

@@ -2,7 +2,7 @@ import type { BiliContentKind } from "../shared/site.js";
 import { runAsrPipeline } from "../asr/pipeline.js";
 import { runAsrPortSession } from "../asr/port-session.js";
 import type { OffscreenChunkHost, OffscreenChunkHostResult } from "../asr/offscreen-bridge.page.js";
-import type { AsrDecodePort } from "../asr/protocol.js";
+import { normalizeAsrVideoMetadata, type AsrDecodePort, type AsrVideoMetadata } from "../asr/protocol.js";
 import type { AgentBridgeSubtitleItem } from "./protocol.js";
 
 export function createLoopbackChunkHost(
@@ -44,13 +44,16 @@ export function createLoopbackChunkHost(
           }
         };
 
+        const videoMeta = normalizeAsrVideoMetadata(args.videoMeta);
+
         void Promise.resolve(
           decode(
             {
               sourceMode: "url",
               audioUrl: String(args.audioUrl || "").trim(),
               backupUrls: Array.isArray(args.backupUrls) ? args.backupUrls : [],
-              ...(args.trigger ? { trigger: args.trigger } : {})
+              ...(args.trigger ? { trigger: args.trigger } : {}),
+              ...(videoMeta ? { videoMeta } : {})
             },
             port
           )
@@ -83,6 +86,7 @@ export interface RunAgentBridgeOffscreenAsrInput {
   epId?: string;
   expectedDurationSec?: number;
   isPreviewHint?: boolean;
+  videoMeta?: AsrVideoMetadata;
 }
 
 export async function runAgentBridgeOffscreenAsr(
@@ -102,6 +106,7 @@ export async function runAgentBridgeOffscreenAsr(
     ...(input.epId !== undefined ? { epId: input.epId } : {}),
     ...(input.expectedDurationSec !== undefined ? { expectedDurationSec: input.expectedDurationSec } : {}),
     ...(input.isPreviewHint !== undefined ? { isPreviewHint: input.isPreviewHint } : {}),
+    ...(input.videoMeta !== undefined ? { videoMeta: input.videoMeta } : {}),
     chunkHost: createLoopbackChunkHost(decode)
   });
   return items.map((item) => ({

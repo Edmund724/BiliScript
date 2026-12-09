@@ -896,6 +896,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
       expect(store.getAsrProviders().some((p) => p.presetId === TENCENT_ASR_PRESET_ID)).toBe(true);
     });
     const tencentSaved = store.getAsrProviders().find((p) => p.presetId === TENCENT_ASR_PRESET_ID)!;
+    expect(tencentSaved.model).toBe("auto");
     expect(store.getAsrKeys()[String(tencentSaved.id)]).toBe(
       JSON.stringify({ secretId: "AKID-onboarding-1", secretKey: "SK-onboarding-2" })
     );

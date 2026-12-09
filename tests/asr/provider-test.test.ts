@@ -238,6 +238,45 @@ describe("testAsrConnection 委派：草稿入参原样交给 offscreen 真链�
     });
   });
 
+  it("腾讯云 ASR：model 为 auto 或留空时归一化为 auto 并放行连接测试", async () => {
+    const { testAsrConnection } = await loadModule();
+    const autoResp = await testAsrConnection({
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "auto",
+      secretId: "id-auto",
+      secretKey: "key-auto"
+    });
+    expect(autoResp).toEqual({ ok: true });
+    expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenLastCalledWith({
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "auto",
+      apiKey: JSON.stringify({ secretId: "id-auto", secretKey: "key-auto" }),
+      language: "auto"
+    });
+
+    const emptyModelResp = await testAsrConnection({
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "",
+      secretId: "id-empty",
+      secretKey: "key-empty"
+    });
+    expect(emptyModelResp).toEqual({ ok: true });
+    expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenLastCalledWith({
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "auto",
+      apiKey: JSON.stringify({ secretId: "id-empty", secretKey: "key-empty" }),
+      language: "auto"
+    });
+  });
+
   it("DeepSeek ASR 缺少官方 AI Key 时直接返回可读状态文案，不连探针端口", async () => {
     vi.stubGlobal("chrome", {
       ...globalThis.chrome,

@@ -13,7 +13,8 @@ import {
   ASR_PROBE_ACTION,
   ASR_MSG_PROBE_RESULT,
   ASR_PROBE_TIMEOUT_MS,
-  isAsrFailureKind
+  isAsrFailureKind,
+  normalizeAsrVideoMetadata
 } from "./protocol.js";
 import { ASR_ABORTED_MESSAGE, runAsrPortSession } from "./port-session.js";
 import type {
@@ -23,7 +24,7 @@ import type {
 } from "./port-session.js";
 import type { AsrFailureKind } from "./failure-kind.js";
 import type { OffloadTaskResponse } from "../shared/messaging-protocol.js";
-import type { AsrTriggerMode, AsrProbeResultMessage } from "./protocol.js";
+import type { AsrTriggerMode, AsrProbeResultMessage, AsrVideoMetadata } from "./protocol.js";
 
 export type { AsrChunkResult } from "./protocol.js";
 export type { AsrChunkQueuedMeta, AsrChunkRecord, AsrChunkStreamEvent } from "./port-session.js";
@@ -42,6 +43,7 @@ export type AudioStreamSource = (ctx: {
 
 interface OffscreenChunkHostBaseArgs {
   trigger?: AsrTriggerMode;
+  videoMeta?: AsrVideoMetadata;
   onProgress?: (message: string) => void;
   onStreamEvent?: (event: AsrChunkStreamEvent) => void;
   signal?: AbortSignal | null;
@@ -203,6 +205,7 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
     args: OffscreenChunkHostArgs
   ): Promise<OffscreenChunkHostResult> {
     const { trigger, onProgress, onStreamEvent, signal } = args;
+    const videoMeta = normalizeAsrVideoMetadata(args.videoMeta);
     if (signal?.aborted) {
       throw new Error(ASR_ABORTED_MESSAGE);
     }
@@ -253,7 +256,8 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
               action: ASR_DECODE_ACTION,
               task: {
                 sourceMode: "stream",
-                ...(trigger ? { trigger } : {})
+                ...(trigger ? { trigger } : {}),
+                ...(videoMeta ? { videoMeta } : {})
               }
             });
           } else {
@@ -262,7 +266,8 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
               task: {
                 audioUrl: String(args.audioUrl || "").trim(),
                 backupUrls: Array.isArray(args.backupUrls) ? args.backupUrls : [],
-                ...(trigger ? { trigger } : {})
+                ...(trigger ? { trigger } : {}),
+                ...(videoMeta ? { videoMeta } : {})
               }
             });
           }

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  ASR_PROVIDER_PRESETS,
+  TENCENT_ASR_AUTO_ENGINE,
   TENCENT_ASR_FREE_ENGINES,
   TENCENT_ASR_BASE_URL,
   TENCENT_ASR_PRESET_ID,
@@ -9,6 +11,8 @@ import type { AsrProvider } from "../../extension/asr/asr-provider-normalize.js"
 import {
   TENCENT_ASR_MAX_BASE64_BYTES,
   TENCENT_ASR_QUOTA_ERROR_MESSAGE,
+  inferTencentEngineFromMetadata,
+  resolveTencentFreeEngine,
   resolveTencentResTextFormat,
   signTencentTc3Request,
   transcribeTencentAsr
@@ -651,6 +655,7 @@ describe("腾讯云分片计划与 5MB Base64 预算 + 双凭证编解码", () =
       "16k_de"
     ]);
     expect(TENCENT_ASR_UI_ENGINES).toEqual([
+      TENCENT_ASR_AUTO_ENGINE,
       "16k_zh",
       "16k_zh-PY",
       "16k_en",
@@ -658,6 +663,152 @@ describe("腾讯云分片计划与 5MB Base64 预算 + 双凭证编解码", () =
       "16k_ko",
       "16k_yue"
     ]);
+    const tencentPreset = ASR_PROVIDER_PRESETS.find((preset) => preset.id === TENCENT_ASR_PRESET_ID);
+    expect(tencentPreset?.model).toBe(TENCENT_ASR_AUTO_ENGINE);
+  });
+
+  it("auto 语种启发式路由：按纯文字脚本区分日/韩/英/中，避免单「の」误判与中文关键词猜测，且标题优先于简介", () => {
+    expect(inferTencentEngineFromMetadata({ title: "【歌ってみた】夜に駆ける / YOASOBI" })).toBe("16k_ja");
+    expect(inferTencentEngineFromMetadata({ title: "日本語の勉強をしよう！初心者向け" })).toBe("16k_ja");
+    expect(inferTencentEngineFromMetadata({ title: "【速報】新幹線の新型車両が登場" })).toBe("16k_ja");
+    expect(inferTencentEngineFromMetadata({ title: "React + TypeScript で作るWebアプリ完全ガイド" })).toBe("16k_ja");
+
+    expect(inferTencentEngineFromMetadata({ title: "某某の日常" })).toBe("16k_zh");
+    expect(inferTencentEngineFromMetadata({ title: "我的のVlog" })).toBe("16k_zh");
+    expect(inferTencentEngineFromMetadata({ title: "关于我の周末旅行の记录" })).toBe("16k_zh");
+    expect(inferTencentEngineFromMetadata({ title: "【深度解析】为什么《推しの子》这部番剧能火遍全网" })).toBe("16k_zh");
+
+    expect(inferTencentEngineFromMetadata({ title: "한국어 공부 브이로그" })).toBe("16k_ko");
+    expect(inferTencentEngineFromMetadata({ title: "[MV] IU(아이유) - 밤편지 (Through the Night)" })).toBe("16k_ko");
+    expect(inferTencentEngineFromMetadata({ title: "如何用韩语说「안녕」以及日常打招呼用语教学" })).toBe("16k_zh");
+
+    expect(inferTencentEngineFromMetadata({ title: "How to Build a Compiler in TypeScript (2025) 🚀" })).toBe("16k_en");
+    expect(inferTencentEngineFromMetadata({ title: "Quantum Mechanics: α-Decay Explained" })).toBe("16k_en");
+    expect(inferTencentEngineFromMetadata({ title: "https://example.com/en/video 2025-01-01" })).toBe("16k_zh");
+
+    expect(inferTencentEngineFromMetadata({ title: "TypeScript 5.8 新特性详解" })).toBe("16k_zh");
+    expect(inferTencentEngineFromMetadata({ title: "【生肉】英语听力精讲：每日10分钟英语口语练习" })).toBe("16k_zh");
+    expect(inferTencentEngineFromMetadata({ title: "【熟肉】日语N1备考与生肉啃读技巧" })).toBe("16k_zh");
+    expect(inferTencentEngineFromMetadata({ title: "Привет мир MV" })).toBe("16k_zh");
+
+    expect(
+      inferTencentEngineFromMetadata({
+        title: "今天聊聊前端框架",
+        description: "In this video we talk about React, Vue, Svelte, and modern web engineering."
+      })
+    ).toBe("16k_zh");
+    expect(
+      inferTencentEngineFromMetadata({
+        title: "【歌ってみた】夜に駆ける",
+        description: "搬运自外网，这是一段很长的中文搬运说明与三连求关注文案。"
+      })
+    ).toBe("16k_ja");
+    expect(
+      inferTencentEngineFromMetadata({
+        title: "Building a Rust Compiler from Scratch",
+        description: "这是一段很长的中文搬运介绍，介绍如何从零构建编译器。"
+      })
+    ).toBe("16k_en");
+
+    expect(
+      inferTencentEngineFromMetadata({
+        title: "2025-03-01 #12 🎬",
+        description: "日本語の解説動画です。ゆっくり見ていってください。"
+      })
+    ).toBe("16k_ja");
+    expect(
+      inferTencentEngineFromMetadata({
+        title: "P1",
+        description: "한국어 브이로그입니다. 오늘 서울에 갔어요."
+      })
+    ).toBe("16k_ko");
+    expect(
+      inferTencentEngineFromMetadata({
+        title: "",
+        description: "Complete Guide to Distributed Consensus Algorithms"
+      })
+    ).toBe("16k_en");
+
+    expect(inferTencentEngineFromMetadata(undefined)).toBe("16k_zh");
+    expect(inferTencentEngineFromMetadata({})).toBe("16k_zh");
+    expect(inferTencentEngineFromMetadata({ title: "2025-01-01 🔥🔥🔥" })).toBe("16k_zh");
+  });
+
+  it("resolveTencentFreeEngine 与 transcribeTencentAsr：auto 按元数据动态选型且无元数据安全落 16k_zh，具体引擎跳过启发式，非免费引擎仍拦截", async () => {
+    expect(resolveTencentFreeEngine("auto", { title: "日本語のテスト動画です" })).toBe("16k_ja");
+    expect(resolveTencentFreeEngine("", { title: "Building a Rust Compiler" })).toBe("16k_en");
+    expect(resolveTencentFreeEngine("auto")).toBe("16k_zh");
+    expect(resolveTencentFreeEngine("16k_en", { title: "日本語のテスト動画です" })).toBe("16k_en");
+    expect(resolveTencentFreeEngine("16k_de", { title: "한국어 브이로그" })).toBe("16k_de");
+    expect(() => resolveTencentFreeEngine("16k_zh_large", { title: "Hello World" })).toThrow("已拦截非免费引擎");
+    expect(() => resolveTencentFreeEngine("8k_zh", { title: "Hello World" })).toThrow("已拦截非免费引擎");
+
+    const cases: Array<{
+      model: string;
+      videoMeta?: { title?: string; description?: string };
+      expectedEngine: string;
+      expectedFormat: 0 | 2;
+    }> = [
+      {
+        model: "auto",
+        videoMeta: { title: "【歌ってみた】夜に駆ける / YOASOBI" },
+        expectedEngine: "16k_ja",
+        expectedFormat: 0
+      },
+      {
+        model: "auto",
+        videoMeta: { title: "How to Build a Compiler in TypeScript" },
+        expectedEngine: "16k_en",
+        expectedFormat: 2
+      },
+      {
+        model: "auto",
+        expectedEngine: "16k_zh",
+        expectedFormat: 2
+      },
+      {
+        model: "16k_zh-PY",
+        videoMeta: { title: "How to Build a Compiler in TypeScript" },
+        expectedEngine: "16k_zh-PY",
+        expectedFormat: 2
+      }
+    ];
+
+    for (const item of cases) {
+      const fetchMock = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(makeJsonResponse({ Response: { Data: { TaskId: 5001 } } }))
+        .mockResolvedValueOnce(
+          makeJsonResponse({
+            Response: {
+              Data: {
+                Status: 2,
+                Result: "[0:0.000,0:1.000] ok",
+                ResultDetail: []
+              }
+            }
+          })
+        );
+
+      await transcribeTencentAsr(
+        {
+          wavBlob: makeSmallWavBlob(1),
+          durationSec: 2,
+          provider: makeProvider({ model: item.model }),
+          ...(item.videoMeta ? { videoMeta: item.videoMeta } : {})
+        },
+        {
+          fetchImpl: fetchMock,
+          nowSeconds: () => 1700000000,
+          sleep: async () => {}
+        }
+      );
+
+      const createBody: unknown = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+      expect(createBody).toMatchObject({
+        EngineModelType: item.expectedEngine,
+        ResTextFormat: item.expectedFormat
+      });
+    }
   });
 
   it("tencent-credentials 支持编码、解码、合法性校验与局部单字段合并", () => {

@@ -8,6 +8,7 @@ import {
   GROQ_ASR_PRESET_ID,
   OPENROUTER_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
+  TENCENT_ASR_AUTO_ENGINE,
   TENCENT_ASR_PRESET_ID,
   normalizeBaseUrl
 } from "../core/presets.js";
@@ -247,9 +248,12 @@ export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProvider
     };
   }
   const isDeepSeek = type === "deepseek-asr";
+  const isTencent = type === "tencent-asr";
   const defaultPresetId = DEFAULT_ASR_PRESET_ID[type];
   const defaultName = DEFAULT_ASR_NAME[type];
-  const normalizedModel = isDeepSeek ? "" : String(rawModel || "").trim();
+  const rawNormalizedModel = isDeepSeek ? "" : String(rawModel || "").trim();
+  const normalizedModel =
+    isTencent && !rawNormalizedModel ? TENCENT_ASR_AUTO_ENGINE : rawNormalizedModel;
   const knownTimestampless = isKnownTimestamplessAsrModel({
     type,
     presetId: rawPresetId,

@@ -10,7 +10,12 @@ import type {
 } from "./offscreen-bridge.page.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import { readAsrFailureSummary, projectAsrFailureSummary } from "./protocol.js";
-import type { AsrAttemptOutcome, AsrTriggerMode, TranscriptWord } from "./protocol.js";
+import type {
+  AsrAttemptOutcome,
+  AsrTriggerMode,
+  AsrVideoMetadata,
+  TranscriptWord
+} from "./protocol.js";
 import type { SubtitleItem } from "./fallback.js";
 import type { BiliContentKind, SiteId } from "../shared/site.js";
 import { isNonSpeechSegment, joinSubtitleText } from "../subtitle/text-classification.js";
@@ -1148,6 +1153,7 @@ export interface RunAsrPipelineArgs {
   onStreamEvent?: (event: AsrChunkStreamEvent) => void;
   site?: SiteId;
   trigger?: AsrTriggerMode;
+  videoMeta?: AsrVideoMetadata;
   streamSource?: AudioStreamSource;
   resolveStreamSource?: SiteAsrStreamSourceResolver;
   chunkHost?: OffscreenChunkHost;
@@ -1188,6 +1194,7 @@ export async function runAsrPipeline({
   isPreviewHint,
   site,
   trigger,
+  videoMeta,
   streamSource,
   resolveStreamSource,
   onProgress,
@@ -1258,6 +1265,7 @@ export async function runAsrPipeline({
       sourceMode: "stream",
       streamSource: effectiveStreamSource,
       ...(trigger !== undefined ? { trigger } : {}),
+      ...(videoMeta !== undefined ? { videoMeta } : {}),
       ...(onProgress !== undefined ? { onProgress } : {}),
       ...(handleStreamEvent !== undefined ? { onStreamEvent: handleStreamEvent } : {}),
       ...(signal !== undefined ? { signal } : {})
@@ -1283,6 +1291,7 @@ export async function runAsrPipeline({
       audioUrl: source.url ?? "",
       backupUrls: source.backupUrls || [],
       ...(trigger !== undefined ? { trigger } : {}),
+      ...(videoMeta !== undefined ? { videoMeta } : {}),
       ...(onProgress !== undefined ? { onProgress } : {}),
       ...(handleStreamEvent !== undefined ? { onStreamEvent: handleStreamEvent } : {}),
       ...(signal !== undefined ? { signal } : {})

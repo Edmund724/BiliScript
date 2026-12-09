@@ -9,8 +9,8 @@ import { notifyReaderPresenter } from "../reader/reader-bus.js";
 import { buildChunkPlan } from "./chunker.js";
 import { createAsrPreviewSessionController } from "./preview-session.js";
 import type { RunAsrPipelineArgs } from "./pipeline.js";
-import { readAsrFailureSummary } from "./protocol.js";
-import type { AsrAttemptOutcome, AsrTriggerMode } from "./protocol.js";
+import { normalizeAsrVideoMetadata, readAsrFailureSummary } from "./protocol.js";
+import type { AsrAttemptOutcome, AsrTriggerMode, AsrVideoMetadata } from "./protocol.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "./site-session.js";
 import { shouldBlockSiliconFlowAutoFallback } from "./siliconflow-billing-guard.js";
 import type { BiliContentKind, SiteId } from "../shared/site.js";
@@ -187,6 +187,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     isPreviewHint,
     site,
     trigger,
+    videoMeta,
     videoKey,
     cacheKey,
     identity,
@@ -206,6 +207,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     isPreviewHint?: boolean;
     site: SiteId;
     trigger: AsrTriggerMode;
+    videoMeta?: AsrVideoMetadata;
     videoKey: string;
     cacheKey: string;
     identity: TrackIdentity;
@@ -280,6 +282,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           ...(isPreviewHint ? { isPreviewHint: true } : {}),
           site,
           trigger,
+          ...(videoMeta !== undefined ? { videoMeta } : {}),
           onProgress,
           onStreamEvent: previewController.handleStreamEvent,
           onEmptyDiagnostic: (diagText) => {
@@ -606,6 +609,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
       }
 
+      const videoMeta = normalizeAsrVideoMetadata({
+        title: state.clip.title,
+        description: state.clip.description
+      });
+
       return await runOrJoinAsrTranscribe({
         runId,
         bvid,
@@ -617,6 +625,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         isPreviewHint: state.clip.isPreview,
         site,
         trigger: "auto",
+        ...(videoMeta !== undefined ? { videoMeta } : {}),
         videoKey,
         cacheKey,
         identity,
@@ -739,6 +748,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         clipState.setAsrPreviewSession(null);
       }
 
+      const videoMeta = normalizeAsrVideoMetadata({
+        title: state.clip.title,
+        description: state.clip.description
+      });
+
       const outcome = await runOrJoinAsrTranscribe({
         runId,
         bvid,
@@ -750,6 +764,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         isPreviewHint: state.clip.isPreview,
         site,
         trigger: "manual",
+        ...(videoMeta !== undefined ? { videoMeta } : {}),
         videoKey,
         cacheKey: preferredCacheKey,
         identity: preferredIdentity,

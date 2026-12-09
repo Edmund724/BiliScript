@@ -547,6 +547,96 @@ describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => 
     });
   });
 
+  it("createOffscreenChunkHost 在 url 与 stream 模式及 loopback 路径下均透传 videoMeta", async () => {
+    const { connections } = installConnectMock();
+    const { createOffscreenChunkHost } = await import("../../extension/asr/offscreen-bridge.page.js");
+    const host = createOffscreenChunkHost();
+
+    const urlPromise = host({
+      sourceMode: "url",
+      audioUrl: "https://x/a.m4s",
+      backupUrls: [],
+      trigger: "manual",
+      videoMeta: { title: "  日本語の解説  ", description: "  詳細説明  " }
+    });
+    await vi.waitFor(() => expect(connections).toHaveLength(1));
+    expect(connections[0]?.posted[0]).toEqual({
+      action: "asr-decode",
+      task: {
+        audioUrl: "https://x/a.m4s",
+        backupUrls: [],
+        trigger: "manual",
+        videoMeta: { title: "日本語の解説", description: "詳細説明" }
+      }
+    });
+    connections[0]?._emit({ type: "done", totalChunks: 1, skippedSegments: 0, failedChunks: 0 });
+    await urlPromise;
+
+    const streamPromise = host({
+      sourceMode: "stream",
+      streamSource: () => ({ async *[Symbol.asyncIterator]() {} }),
+      trigger: "auto",
+      videoMeta: { title: "Building a Compiler in TypeScript", description: "" }
+    });
+    await vi.waitFor(() => expect(connections).toHaveLength(2));
+    expect(connections[1]?.posted[0]).toEqual({
+      action: "asr-decode",
+      task: {
+        sourceMode: "stream",
+        trigger: "auto",
+        videoMeta: { title: "Building a Compiler in TypeScript" }
+      }
+    });
+    connections[1]?._emit({ type: "done", totalChunks: 1, skippedSegments: 0, failedChunks: 0 });
+    await streamPromise;
+
+    const { runAgentBridgeOffscreenAsr } = await import("../../extension/agent-bridge/offscreen-asr.js");
+    installConnectMock((message) =>
+      message?.type === "fetch-json"
+        ? {
+            ok: true,
+            data: {
+              code: 0,
+              data: {
+                dash: {
+                  audio: [{ baseUrl: "https://upos-sz-mirror.bilivideo.com/audio.m4s", bandwidth: 64000 }]
+                }
+              }
+            }
+          }
+        : { ok: true }
+    );
+    const seenTasks: unknown[] = [];
+    await runAgentBridgeOffscreenAsr(
+      {
+        bvid: "BV1meta",
+        cid: "2002",
+        trigger: "manual",
+        videoMeta: { title: "한국어 브이로그", description: "서울 여행" }
+      },
+      async (task, port) => {
+        seenTasks.push(task);
+        port.postMessage({
+          type: "chunk-result",
+          index: 0,
+          startSec: 0,
+          durationSec: 5,
+          result: { text: "안녕하세요" }
+        });
+        port.postMessage({ type: "done", totalChunks: 1, skippedSegments: 0, failedChunks: 0 });
+      }
+    );
+    expect(seenTasks).toEqual([
+      {
+        sourceMode: "url",
+        audioUrl: "https://upos-sz-mirror.bilivideo.com/audio.m4s",
+        backupUrls: [],
+        trigger: "manual",
+        videoMeta: { title: "한국어 브이로그", description: "서울 여행" }
+      }
+    ]);
+  });
+
   it("loopback 适配器拒绝 stream 源并透传 decode 异常", async () => {
     const { createLoopbackChunkHost } = await import("../../extension/agent-bridge/offscreen-asr.js");
     const host = createLoopbackChunkHost(async () => {

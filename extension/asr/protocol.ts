@@ -1,12 +1,33 @@
 import type { AsrProvider } from "./asr-provider-normalize.js";
 import type { AsrFailureKind } from "./failure-kind.js";
 
+export interface AsrVideoMetadata {
+  title?: string;
+  description?: string;
+}
+
+export function normalizeAsrVideoMetadata(raw: unknown): AsrVideoMetadata | undefined {
+  if (!isPlainObject(raw)) {
+    return undefined;
+  }
+  const title = typeof raw.title === "string" ? raw.title.trim() : "";
+  const description = typeof raw.description === "string" ? raw.description.trim() : "";
+  if (!title && !description) {
+    return undefined;
+  }
+  return {
+    ...(title ? { title } : {}),
+    ...(description ? { description } : {})
+  };
+}
+
 export interface AsrTranscribeArgs {
   wavBlob: Blob;
   pcm16k?: Float32Array;
   startSec?: number;
   durationSec?: number;
   provider: AsrProvider & { apiKey: string; language?: string };
+  videoMeta?: AsrVideoMetadata;
   signal?: AbortSignal | null;
   onProgress?: () => void;
 }
