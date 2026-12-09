@@ -19,15 +19,12 @@ import {
   fetchHotCommentsResultJson
 } from "../bilibili/hot-comments.js";
 import { getSettingsSnapshot, getProviderStore } from "../core/settings-snapshot.js";
-import { resolveAiCredentialKey } from "../core/ai-credential-reference.js";
+import { resolveAsrRuntimeSnapshot } from "../core/provider-handlers.js";
 import { hasHostPermission } from "../core/host-permissions.js";
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
-import { isDeepSeekAsrProvider, isTencentAsrProvider } from "../asr/asr-provider-normalize.js";
-import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
-import { decodeTencentCredentials } from "../asr/tencent-credentials.js";
 import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
 import { normalizeAsrVideoMetadata, type AsrVideoMetadata } from "../asr/protocol.js";
-import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
+import type { AsrProvider } from "../asr/asr-provider-store.js";
 import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import {
@@ -212,49 +209,30 @@ async function defaultTranscribe(
 }
 
 async function defaultAsrRuntime(): Promise<AsrRuntime> {
-  const [settings, store] = await Promise.all([
-    getSettingsSnapshot(),
-    getProviderStore("asr")
-  ]);
-  const enabledProviders = store.providers.filter((provider) => provider.enabled !== false);
-  const activeId = resolveActiveAsrProviderId(store.providers, settings.activeAsrProviderId);
-  const provider = enabledProviders.find((item) => item.id === activeId) || null;
-  let savedKey = provider ? String(store.keys?.[provider.id] || "").trim() : "";
-  if (provider && isDeepSeekAsrProvider(provider)) {
-    const aiStore = await getProviderStore("ai");
-    savedKey = resolveAiCredentialKey("deepseek-asr", aiStore.providers, aiStore.keys).key;
-  }
-  const effectiveApiKey = savedKey || String(provider?.apiKey || "").trim();
-  const hasApiKey = Boolean(effectiveApiKey);
-  let hostPermissionGranted: boolean | undefined;
-  const includeTencentFlash =
-    provider && isTencentAsrProvider(provider)
-      ? Boolean(decodeTencentCredentials(effectiveApiKey).appId)
+  const store = getProviderStore("asr");
+  const snapshot = await resolveAsrRuntimeSnapshot({
+    getMergedSettings: getSettingsSnapshot,
+    loadProviders: async () => (await store).providers,
+    getAsrProviderKey: async (providerId) => (await store).keys[providerId] || "",
+    getAiStore: () => getProviderStore("ai")
+  });
+  const provider = snapshot.activeProvider?.enabled !== false ? snapshot.activeProvider : null;
+  const hostPermissionGranted =
+    provider &&
+    snapshot.permissionOrigins.length > 0 &&
+    typeof globalThis.chrome?.permissions?.contains === "function"
+      ? (
+          await Promise.all(snapshot.permissionOrigins.map((origin) => hasHostPermission(origin)))
+        ).every(Boolean)
       : undefined;
-  const permissionOrigins = provider
-    ? resolveAsrPermissionOrigins({
-        baseUrl: provider.baseUrl,
-        presetId: provider.presetId,
-        type: provider.type,
-        ...(includeTencentFlash !== undefined ? { includeTencentFlash } : {})
-      })
-    : [];
-  if (permissionOrigins.length > 0 && typeof chrome !== "undefined" && typeof chrome.permissions?.contains === "function") {
-    try {
-      const checks = await Promise.all(permissionOrigins.map((origin) => hasHostPermission(origin)));
-      hostPermissionGranted = checks.every(Boolean);
-    } catch {
-      hostPermissionGranted = undefined;
-    }
-  }
   return {
-    enabled: settings.asrAutoFallback === true,
+    enabled: snapshot.asrAutoFallback,
     provider,
-    providerCount: enabledProviders.length,
-    hasApiKey,
+    providerCount: snapshot.providers.filter((item) => item.enabled !== false).length,
+    hasApiKey: Boolean(provider && snapshot.activeKey),
     ...(hostPermissionGranted !== undefined ? { hostPermissionGranted } : {}),
-    siliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true,
-    language: String(settings.asrLanguage || "").trim() || "auto"
+    siliconFlowPaidConfirmed: snapshot.asrSiliconFlowPaidConfirmed,
+    language: String(snapshot.asrLanguage || "").trim() || "auto"
   };
 }
 

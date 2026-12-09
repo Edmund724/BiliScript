@@ -4,7 +4,10 @@ import {
   createProviderMessageHandlers,
   createAsrRuntimeConfigHandler,
   createSubtitleTranslateProviderHandler,
-  createSubtitleTranslateSiliconFlowKeyHandlers
+  createSubtitleTranslateSiliconFlowKeyHandlers,
+  resolveAsrProviderPermissionOrigins,
+  resolveAsrRuntimeSnapshot,
+  type AsrRuntimeSnapshotDeps
 } from "../../extension/core/provider-handlers.js";
 
 function makeChannel<T = unknown>() {
@@ -145,7 +148,7 @@ describe("get（读取已存 Key）", () => {
   });
 });
 
-function makeRuntimeDeps(overrides = {}) {
+function makeRuntimeDeps(overrides: Partial<AsrRuntimeSnapshotDeps> = {}) {
   return {
     getMergedSettings: vi.fn(async () => ({
       activeAsrProviderId: " p1 ",
@@ -165,21 +168,20 @@ function makeRuntimeDeps(overrides = {}) {
         hasSavedKey: false
       }
     ]),
-    getAsrProviderKey: vi.fn(async () => "sk-local"),
+    getAsrProviderKey: vi.fn(async () => " sk-local "),
     ...overrides
   };
 }
 
-describe("get-asr-runtime-config（createAsrRuntimeConfigHandler）", () => {
-  it("回包一致快照：providers 无 Key，仅激活平台附 activeKey，返回 void（异步口径归注册表）", async () => {
-    const deps = makeRuntimeDeps();
-    const handler = createAsrRuntimeConfigHandler(deps);
-    const { sendResponse, response } = makeChannel();
+describe("resolveAsrRuntimeSnapshot（后台 ASR 运行时解析）", () => {
+  it("解析激活平台、修剪后的 activeKey 与权限域名，且无 DeepSeek 时不读 AI store", async () => {
+    const getAiStore = vi.fn(async () => ({ providers: [], keys: {} }));
+    const getTencentFlashExhaustedMonth = vi.fn(async () => "2026-12");
+    const deps = makeRuntimeDeps({ getAiStore, getTencentFlashExhaustedMonth });
 
-    expect(handler({}, {}, sendResponse)).toBeUndefined();
-    expect(sendResponse).not.toHaveBeenCalled();
-    expect(await response).toEqual({
-      ok: true,
+    const snapshot = await resolveAsrRuntimeSnapshot(deps);
+
+    expect(snapshot).toEqual({
       providers: [
         {
           id: "p1",
@@ -194,18 +196,31 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler）", () => {
         }
       ],
       activeAsrProviderId: "p1",
+      activeProvider: {
+        id: "p1",
+        presetId: "custom",
+        type: "openai-transcriptions",
+        name: "本地 Whisper",
+        baseUrl: "https://asr.example/v1",
+        model: "whisper-large-v3",
+        supportsTimestamps: true,
+        enabled: true,
+        hasSavedKey: false
+      },
       activeKey: "sk-local",
+      permissionOrigins: ["https://asr.example/v1"],
       asrLanguage: "auto",
       asrAutoFallback: true,
       asrSiliconFlowPreBillingDismissed: false,
       asrSiliconFlowPaidConfirmed: false
     });
-    expect(deps.loadProviders).toHaveBeenCalledTimes(1);
     expect(deps.getAsrProviderKey).toHaveBeenCalledTimes(1);
     expect(deps.getAsrProviderKey).toHaveBeenCalledWith("p1");
+    expect(getAiStore).not.toHaveBeenCalled();
+    expect(getTencentFlashExhaustedMonth).not.toHaveBeenCalled();
   });
 
-  it("无激活平台时不读 Key 存储，activeKey 为空串", async () => {
+  it("无激活平台时不读 Key 存储，返回空 activeKey 与空权限域名", async () => {
     const deps = makeRuntimeDeps({
       getMergedSettings: vi.fn(async () => ({
         activeAsrProviderId: "",
@@ -214,15 +229,15 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler）", () => {
       })),
       loadProviders: vi.fn(async () => [])
     });
-    const handler = createAsrRuntimeConfigHandler(deps);
-    const { sendResponse, response } = makeChannel();
 
-    handler({}, {}, sendResponse);
-    expect(await response).toEqual({
-      ok: true,
+    const snapshot = await resolveAsrRuntimeSnapshot(deps);
+
+    expect(snapshot).toEqual({
       providers: [],
       activeAsrProviderId: "",
+      activeProvider: null,
       activeKey: "",
+      permissionOrigins: [],
       asrLanguage: "zh",
       asrAutoFallback: false,
       asrSiliconFlowPreBillingDismissed: false,
@@ -258,7 +273,7 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler）", () => {
             presetId: "deepseek",
             name: "DeepSeek",
             baseUrl: "https://api.deepseek.com/anthropic",
-            protocol: "anthropic",
+            protocol: "anthropic" as const,
             models: ["deepseek-chat"],
             enabled: true,
             hasSavedKey: true
@@ -267,56 +282,171 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler）", () => {
         keys: { p_ds: "sk-ds-official" }
       }))
     });
-    const handler = createAsrRuntimeConfigHandler(deps);
-    const { sendResponse, response } = makeChannel();
 
-    handler({}, {}, sendResponse);
-    expect(await response).toEqual({
-      ok: true,
-      providers: [
-        {
-          id: "asr_ds",
-          presetId: "deepseek-asr",
-          type: "deepseek-asr",
-          name: "DeepSeek",
-          baseUrl: "https://api.deepseek.com/v1",
-          model: "",
-          supportsTimestamps: false,
-          enabled: true,
-          hasSavedKey: true
-        }
-      ],
+    const snapshot = await resolveAsrRuntimeSnapshot(deps);
+
+    expect(snapshot).toMatchObject({
+      providers: [{ id: "asr_ds", hasSavedKey: true }],
       activeAsrProviderId: "asr_ds",
+      activeProvider: { id: "asr_ds", hasSavedKey: true },
       activeKey: "sk-ds-official",
-      asrLanguage: "auto",
-      asrAutoFallback: true,
-      asrSiliconFlowPreBillingDismissed: false,
-      asrSiliconFlowPaidConfirmed: false
+      permissionOrigins: ["https://api.deepseek.com/v1"]
     });
     expect(deps.getAsrProviderKey).not.toHaveBeenCalled();
   });
 
-  it("列表非空但 activeAsrProviderId 为空或悬空时自动回退到首项并读取对应 Key", async () => {
+  it("列表非空但 activeAsrProviderId 悬空时回退首项并解析对应 Key 与权限域名", async () => {
     const deps = makeRuntimeDeps({
       getMergedSettings: vi.fn(async () => ({
         activeAsrProviderId: "ghost",
-        asrLanguage: "auto",
         asrAutoFallback: true
-      }))
+      })),
+      loadProviders: vi.fn(async () => [
+        {
+          id: "asr-bailian",
+          presetId: "bailian-paraformer",
+          type: "dashscope-paraformer" as const,
+          name: "阿里云百炼",
+          baseUrl: "https://dashscope.aliyuncs.com/api/v1",
+          model: "paraformer-v2",
+          supportsTimestamps: true,
+          enabled: true,
+          hasSavedKey: true
+        }
+      ])
     });
-    const handler = createAsrRuntimeConfigHandler(deps);
-    const { sendResponse, response } = makeChannel();
 
-    handler({}, {}, sendResponse);
-    expect(await response).toMatchObject({
-      ok: true,
-      activeAsrProviderId: "p1",
-      activeKey: "sk-local"
-    });
-    expect(deps.getAsrProviderKey).toHaveBeenCalledWith("p1");
+    const snapshot = await resolveAsrRuntimeSnapshot(deps);
+
+    expect(snapshot.activeAsrProviderId).toBe("asr-bailian");
+    expect(snapshot.activeKey).toBe("sk-local");
+    expect(snapshot.asrLanguage).toBeUndefined();
+    expect(snapshot.permissionOrigins).toContain("https://dashscope.aliyuncs.com/api/v1");
+    expect(snapshot.permissionOrigins.some((origin) => origin.includes("oss-cn-beijing"))).toBe(true);
+    expect(deps.getAsrProviderKey).toHaveBeenCalledWith("asr-bailian");
   });
 
-  it("settings 读取失败回包 { ok: false, error }", async () => {
+  it("腾讯云按 AppID 推导极速版权限域名并按需读取极速版耗尽月份", async () => {
+    const tencentProvider = {
+      id: "asr_tx",
+      presetId: "tencent-asr",
+      type: "tencent-asr" as const,
+      name: "腾讯云 ASR",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "auto",
+      supportsTimestamps: true,
+      enabled: true,
+      hasSavedKey: true
+    };
+    const withoutAppId = await resolveAsrRuntimeSnapshot(
+      makeRuntimeDeps({
+        getMergedSettings: vi.fn(async () => ({ activeAsrProviderId: "asr_tx" })),
+        loadProviders: vi.fn(async () => [tencentProvider]),
+        getAsrProviderKey: vi.fn(async () =>
+          JSON.stringify({ secretId: "AKID", secretKey: "SECRET" })
+        ),
+        getTencentFlashExhaustedMonth: vi.fn(async () => "2026-12")
+      })
+    );
+    expect(withoutAppId.tencentFlashExhaustedMonth).toBe("2026-12");
+    expect(withoutAppId.permissionOrigins).toEqual(["https://asr.tencentcloudapi.com"]);
+
+    const withAppId = await resolveAsrRuntimeSnapshot(
+      makeRuntimeDeps({
+        getMergedSettings: vi.fn(async () => ({ activeAsrProviderId: "asr_tx" })),
+        loadProviders: vi.fn(async () => [tencentProvider]),
+        getAsrProviderKey: vi.fn(async () =>
+          JSON.stringify({ secretId: "AKID", secretKey: "SECRET", appId: "1250000001" })
+        )
+      })
+    );
+    expect(withAppId.permissionOrigins).toContain("https://asr.tencentcloudapi.com");
+    expect(withAppId.permissionOrigins.some((origin) => origin.includes("asr.cloud.tencent.com"))).toBe(
+      true
+    );
+
+    expect(resolveAsrProviderPermissionOrigins(null)).toEqual([]);
+    expect(
+      resolveAsrProviderPermissionOrigins({
+        ...tencentProvider,
+        apiKey: JSON.stringify({ secretId: "AKID", secretKey: "SECRET", appId: "1250000001" })
+      }).some((origin) => origin.includes("asr.cloud.tencent.com"))
+    ).toBe(true);
+  });
+});
+
+describe("get-asr-runtime-config（createAsrRuntimeConfigHandler 协议适配）", () => {
+  it("将快照投影为 GetAsrRuntimeConfigResponse 线协议并按需省略可选字段", async () => {
+    const baseDeps = makeRuntimeDeps({
+      getMergedSettings: vi.fn(async () => ({
+        activeAsrProviderId: "p1",
+        asrAutoFallback: false,
+        asrSiliconFlowPreBillingDismissed: true,
+        asrSiliconFlowPaidConfirmed: true
+      }))
+    });
+    const baseChannel = makeChannel();
+
+    expect(createAsrRuntimeConfigHandler(baseDeps)({}, {}, baseChannel.sendResponse)).toBeUndefined();
+    expect(baseChannel.sendResponse).not.toHaveBeenCalled();
+    expect(await baseChannel.response).toEqual({
+      ok: true,
+      providers: [
+        {
+          id: "p1",
+          presetId: "custom",
+          type: "openai-transcriptions",
+          name: "本地 Whisper",
+          baseUrl: "https://asr.example/v1",
+          model: "whisper-large-v3",
+          supportsTimestamps: true,
+          enabled: true,
+          hasSavedKey: false
+        }
+      ],
+      activeAsrProviderId: "p1",
+      activeKey: "sk-local",
+      asrAutoFallback: false,
+      asrSiliconFlowPreBillingDismissed: true,
+      asrSiliconFlowPaidConfirmed: true
+    });
+
+    const tencentDeps = makeRuntimeDeps({
+      getMergedSettings: vi.fn(async () => ({
+        activeAsrProviderId: "asr_tx",
+        asrLanguage: "zh",
+        asrAutoFallback: true
+      })),
+      loadProviders: vi.fn(async () => [
+        {
+          id: "asr_tx",
+          presetId: "tencent-asr",
+          type: "tencent-asr" as const,
+          name: "腾讯云 ASR",
+          baseUrl: "https://asr.tencentcloudapi.com",
+          model: "auto",
+          supportsTimestamps: true,
+          enabled: true,
+          hasSavedKey: true
+        }
+      ]),
+      getAsrProviderKey: vi.fn(async () =>
+        JSON.stringify({ secretId: "AKID", secretKey: "SECRET", appId: "1250000001" })
+      ),
+      getTencentFlashExhaustedMonth: vi.fn(async () => "2026-12")
+    });
+    const tencentChannel = makeChannel();
+    createAsrRuntimeConfigHandler(tencentDeps)({}, {}, tencentChannel.sendResponse);
+    expect(await tencentChannel.response).toMatchObject({
+      ok: true,
+      activeAsrProviderId: "asr_tx",
+      asrLanguage: "zh",
+      asrAutoFallback: true,
+      tencentFlashExhaustedMonth: "2026-12"
+    });
+  });
+
+  it("快照读取失败回包 { ok: false, error } 且不读 Key 存储", async () => {
     const deps = makeRuntimeDeps({
       getMergedSettings: vi.fn(async () => {
         throw new Error("storage timeout");

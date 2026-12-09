@@ -1,9 +1,13 @@
 import { errorText } from "./provider-http-shared.js";
 import { resolveAiCredentialKey } from "./ai-credential-reference.js";
+import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import {
   isDeepSeekAsrProvider,
-  resolveActiveAsrProviderId
+  isTencentAsrProvider,
+  resolveActiveAsrProviderId,
+  type AsrProvider
 } from "../asr/asr-provider-normalize.js";
+import { decodeTencentCredentials } from "../asr/tencent-credentials.js";
 import { resolveCatalogModel } from "../shared/selected-provider.js";
 import type {
   AsrProviderListEntry,
@@ -139,20 +143,7 @@ export interface AsrAiCredentialStoreSnapshot {
   keys: Record<string, string>;
 }
 
-export function enrichAsrProvidersWithAiCredential(
-  providers: readonly AsrProviderListEntry[],
-  aiStore: AsrAiCredentialStoreSnapshot | null | undefined
-): AsrProviderListEntry[] {
-  if (!aiStore || providers.length === 0 || !providers.some((item) => isDeepSeekAsrProvider(item))) {
-    return providers.slice();
-  }
-  const hasOfficialKey = resolveAiCredentialKey("deepseek-asr", aiStore.providers, aiStore.keys).status === "ok";
-  return providers.map((item) =>
-    isDeepSeekAsrProvider(item) ? { ...item, hasSavedKey: hasOfficialKey } : item
-  );
-}
-
-export interface AsrRuntimeConfigHandlerDeps {
+export interface AsrRuntimeSnapshotDeps {
   getMergedSettings: () => Promise<AsrRuntimeConfigSettings>;
   loadProviders: () => Promise<AsrProviderListEntry[]>;
   getAsrProviderKey: (providerId: string) => Promise<string>;
@@ -160,52 +151,107 @@ export interface AsrRuntimeConfigHandlerDeps {
   getTencentFlashExhaustedMonth?: () => Promise<string>;
 }
 
+export interface ResolvedAsrRuntimeSnapshot {
+  providers: AsrProviderListEntry[];
+  activeAsrProviderId: string;
+  activeProvider: AsrProviderListEntry | null;
+  activeKey: string;
+  permissionOrigins: string[];
+  asrLanguage?: string;
+  asrAutoFallback: boolean;
+  asrSiliconFlowPreBillingDismissed: boolean;
+  asrSiliconFlowPaidConfirmed: boolean;
+  tencentFlashExhaustedMonth?: string;
+}
+
+export type AsrRuntimeConfigHandlerDeps = AsrRuntimeSnapshotDeps;
+
+function resolveDeepSeekAsrCredential(aiStore: AsrAiCredentialStoreSnapshot | null | undefined) {
+  return aiStore ? resolveAiCredentialKey("deepseek-asr", aiStore.providers, aiStore.keys) : null;
+}
+
+export function enrichAsrProvidersWithAiCredential(
+  providers: readonly AsrProviderListEntry[],
+  aiStore: AsrAiCredentialStoreSnapshot | null | undefined
+): AsrProviderListEntry[] {
+  if (!aiStore || providers.length === 0 || !providers.some(isDeepSeekAsrProvider)) {
+    return providers.slice();
+  }
+  const hasOfficialKey = resolveDeepSeekAsrCredential(aiStore)?.status === "ok";
+  return providers.map((item) =>
+    isDeepSeekAsrProvider(item) ? { ...item, hasSavedKey: hasOfficialKey } : item
+  );
+}
+
+export function resolveAsrProviderPermissionOrigins(
+  provider: Pick<AsrProvider, "baseUrl" | "presetId" | "type" | "apiKey"> | null | undefined,
+  apiKey?: string
+): string[] {
+  if (!provider) {
+    return [];
+  }
+  return resolveAsrPermissionOrigins({
+    baseUrl: provider.baseUrl,
+    presetId: provider.presetId,
+    type: provider.type,
+    includeTencentFlash:
+      !isTencentAsrProvider(provider) ||
+      Boolean(decodeTencentCredentials(apiKey ?? provider.apiKey).appId)
+  });
+}
+
+export async function resolveAsrRuntimeSnapshot(
+  deps: AsrRuntimeSnapshotDeps
+): Promise<ResolvedAsrRuntimeSnapshot> {
+  const [settings, rawProviders] = await Promise.all([
+    deps.getMergedSettings(),
+    deps.loadProviders()
+  ]);
+  const aiStore = rawProviders.some(isDeepSeekAsrProvider)
+    ? ((await deps.getAiStore?.()) ?? null)
+    : null;
+  const providers = enrichAsrProvidersWithAiCredential(rawProviders, aiStore);
+  const activeAsrProviderId = resolveActiveAsrProviderId(providers, settings.activeAsrProviderId);
+  const activeProvider =
+    providers.find((item) => String(item.id || "").trim() === activeAsrProviderId) ?? null;
+  const activeKey = isDeepSeekAsrProvider(activeProvider)
+    ? resolveDeepSeekAsrCredential(aiStore)?.key || ""
+    : activeAsrProviderId
+      ? String(
+          (await deps.getAsrProviderKey(activeAsrProviderId)) || activeProvider?.apiKey || ""
+        ).trim()
+      : "";
+  const tencentFlashExhaustedMonth =
+    activeProvider?.type === "tencent-asr"
+      ? ((await deps.getTencentFlashExhaustedMonth?.()) ?? "")
+      : "";
+  return {
+    providers,
+    activeAsrProviderId,
+    activeProvider,
+    activeKey,
+    permissionOrigins: resolveAsrProviderPermissionOrigins(activeProvider, activeKey),
+    ...(settings.asrLanguage !== undefined ? { asrLanguage: settings.asrLanguage } : {}),
+    asrAutoFallback: settings.asrAutoFallback === true,
+    asrSiliconFlowPreBillingDismissed: settings.asrSiliconFlowPreBillingDismissed === true,
+    asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true,
+    ...(tencentFlashExhaustedMonth ? { tencentFlashExhaustedMonth } : {})
+  };
+}
+
 export function createAsrRuntimeConfigHandler(deps: AsrRuntimeConfigHandlerDeps) {
-  const {
-    getMergedSettings,
-    loadProviders,
-    getAsrProviderKey,
-    getAiStore,
-    getTencentFlashExhaustedMonth
-  } = deps;
   return function handleGetAsrRuntimeConfig(
     _message: unknown,
     _sender: unknown,
     sendResponse: (response: GetAsrRuntimeConfigResponse) => void
   ): void {
     withOkResponse(
-      (async () => {
-        const settings = await getMergedSettings();
-        const rawProviders = await loadProviders();
-        const needsAiStore = Boolean(getAiStore && rawProviders.some((item) => isDeepSeekAsrProvider(item)));
-        const aiStore = needsAiStore && getAiStore ? await getAiStore() : null;
-        const providers = enrichAsrProvidersWithAiCredential(rawProviders, aiStore);
-        const activeId = resolveActiveAsrProviderId(providers, settings.activeAsrProviderId);
-        const activeProvider = providers.find((item) => String(item.id || "").trim() === activeId) ?? null;
-        let activeKey = "";
-        if (activeProvider && isDeepSeekAsrProvider(activeProvider)) {
-          activeKey = aiStore
-            ? resolveAiCredentialKey("deepseek-asr", aiStore.providers, aiStore.keys).key
-            : "";
-        } else if (activeId) {
-          activeKey = await getAsrProviderKey(activeId);
-        }
-        let tencentFlashExhaustedMonth = "";
-        if (activeProvider?.type === "tencent-asr" && getTencentFlashExhaustedMonth) {
-          tencentFlashExhaustedMonth = await getTencentFlashExhaustedMonth();
-        }
-        return {
+      resolveAsrRuntimeSnapshot(deps).then(
+        ({ activeProvider: _activeProvider, permissionOrigins: _permissionOrigins, ...config }) => ({
           ok: true,
-          providers,
-          activeAsrProviderId: activeId,
-          activeKey,
-          ...(settings.asrLanguage !== undefined ? { asrLanguage: settings.asrLanguage } : {}),
-          asrAutoFallback: settings.asrAutoFallback === true,
-          asrSiliconFlowPreBillingDismissed: settings.asrSiliconFlowPreBillingDismissed === true,
-          asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true,
-          ...(tencentFlashExhaustedMonth ? { tencentFlashExhaustedMonth } : {})
-        };
-      })(),
+          ...config
+        })
+      ),
       sendResponse
     );
   };
