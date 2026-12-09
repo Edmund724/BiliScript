@@ -4,9 +4,10 @@ import {
   PRESETS,
   TENCENT_API_KEY_URL,
   TENCENT_ASR_BASE_URL,
-  TENCENT_ASR_FREE_ENGINES,
-  TENCENT_ASR_PRESET_ID
+  TENCENT_ASR_PRESET_ID,
+  TENCENT_ASR_UI_ENGINES
 } from "../../extension/core/presets.js";
+import { normalizeTencentFreeEngine } from "../../extension/ui/provider-editor-projection.js";
 import {
   decodeTencentCredentials,
   encodeTencentCredentials
@@ -74,7 +75,7 @@ afterEach(() => {
 });
 
 describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
-  it("选择腾讯云预设时展示 SecretId / SecretKey 双输入框与 3 引擎下拉，隐藏单 Key 与自由模型输入", () => {
+  it("选择腾讯云预设时展示 SecretId / SecretKey 双输入框与精简 6 引擎下拉及修正后中文标签，隐藏单 Key 与自由模型输入", () => {
     openProviderEditor({
       kind: "asr",
       presetId: TENCENT_ASR_PRESET_ID,
@@ -104,8 +105,54 @@ describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
     expect(keyLink.hidden).toBe(false);
     expect(keyLink.getAttribute("href")).toBe(TENCENT_API_KEY_URL);
     expect(engineField.hidden).toBe(false);
-    expect(Array.from(engineSelect.options).map((opt) => opt.value)).toEqual([...TENCENT_ASR_FREE_ENGINES]);
+    expect(Array.from(engineSelect.options).map((opt) => opt.value)).toEqual([...TENCENT_ASR_UI_ENGINES]);
+    expect(Array.from(engineSelect.options).map((opt) => opt.textContent)).toEqual([
+      "16k_zh（中文普通话 · 默认）",
+      "16k_zh-PY（中英粤混合）",
+      "16k_en（英语）",
+      "16k_ja（日语）",
+      "16k_ko（韩语）",
+      "16k_yue（粤语）"
+    ]);
     expect(engineSelect.value).toBe("16k_zh");
+  });
+
+  it("白名单内非精选引擎在归一化与编辑弹窗中保持兼容不误拒，非免费引擎回退至默认 16k_zh", async () => {
+    expect(normalizeTencentFreeEngine("16k_zh-TW")).toBe("16k_zh-TW");
+    expect(normalizeTencentFreeEngine("16k_de")).toBe("16k_de");
+    expect(normalizeTencentFreeEngine("16k_zh_en_2.0")).toBe("16k_zh");
+    expect(normalizeTencentFreeEngine("8k_zh")).toBe("16k_zh");
+
+    const saved: ProviderRowItem[] = [];
+    const onSave = vi.fn<ProviderEditorSave>(async (_kind, upsert) => {
+      saved.push(upsert);
+      return { ok: true };
+    });
+
+    openProviderEditor({
+      kind: "asr",
+      item: {
+        id: "asr_tx_de",
+        presetId: TENCENT_ASR_PRESET_ID,
+        name: "腾讯云 ASR",
+        type: "tencent-asr",
+        baseUrl: TENCENT_ASR_BASE_URL,
+        model: "16k_de",
+        hasSavedKey: true
+      },
+      presets: ASR_PROVIDER_PRESETS,
+      onSave
+    });
+
+    const dialog = document.querySelector<HTMLElement>(".provider-editor-dialog");
+    const engineSelect = dialog?.querySelector<HTMLSelectElement>(".provider-editor-tencent-engine");
+    expect(engineSelect?.value).toBe("16k_de");
+    expect(Array.from(engineSelect?.options ?? []).map((opt) => opt.value)).toContain("16k_de");
+
+    fireClick(dialog?.querySelector(".provider-editor-save") ?? null);
+    await flushMicrotasks();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.model).toBe("16k_de");
   });
 
   it("新增腾讯云平台：缺任意凭证阻断保存；填全后编码 JSON 落盘并支持切换免费引擎与连接测试", async () => {

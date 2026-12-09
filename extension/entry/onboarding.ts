@@ -14,9 +14,9 @@ import {
   OPENROUTER_ASR_PRESET_ID,
   PRESETS,
   SILICONFLOW_ASR_PRESET_ID,
-  TENCENT_ASR_FREE_ENGINES,
   TENCENT_ASR_GUIDE_URL,
   TENCENT_ASR_PRESET_ID,
+  TENCENT_ASR_UI_ENGINES,
   normalizeBaseUrl,
   presetBaseUrlForProtocol,
   type AiProviderPreset,
@@ -109,7 +109,7 @@ const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
 const SUGGESTED_ASR_MODELS: Readonly<Record<string, readonly string[]>> = {
   [BAILIAN_ASR_PRESET_ID]: ["paraformer-v2"],
   [GROQ_ASR_PRESET_ID]: ["whisper-large-v3-turbo", "whisper-large-v3"],
-  [TENCENT_ASR_PRESET_ID]: [...TENCENT_ASR_FREE_ENGINES],
+  [TENCENT_ASR_PRESET_ID]: [...TENCENT_ASR_UI_ENGINES],
   [OPENROUTER_ASR_PRESET_ID]: ["fish-audio/transcribe-2-pro:free"],
   [SILICONFLOW_ASR_PRESET_ID]: [
     "XingChenAGI/XingChenASR-V3.2",

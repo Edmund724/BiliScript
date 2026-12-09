@@ -8,8 +8,10 @@ import {
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_FREE_ENGINES,
   TENCENT_ASR_PRESET_ID,
+  TENCENT_ASR_UI_ENGINES,
   presetBaseUrlForProtocol,
-  resolveAsrPresetModelAnnotation
+  resolveAsrPresetModelAnnotation,
+  type TencentAsrFreeEngine
 } from "../core/presets.js";
 import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { resolvePresetCredentialMeta } from "./preset-credentials.js";
@@ -52,17 +54,33 @@ export function isTencentAsrPreset(preset: ProviderRowPreset | null | undefined)
   return "credentialMode" in preset && preset.credentialMode === "tencent-secret-pair";
 }
 
-export function normalizeTencentFreeEngine(model: string | null | undefined): string {
+export function normalizeTencentFreeEngine(model: string | null | undefined): TencentAsrFreeEngine {
   const trimmed = String(model || "").trim();
-  return TENCENT_ASR_FREE_ENGINES.some((engine) => engine === trimmed)
-    ? trimmed
-    : TENCENT_ASR_FREE_ENGINES[0];
+  const matched = TENCENT_ASR_FREE_ENGINES.find((engine) => engine === trimmed);
+  return matched ?? TENCENT_ASR_FREE_ENGINES[0];
 }
 
-const TENCENT_ENGINE_LABELS: Record<(typeof TENCENT_ASR_FREE_ENGINES)[number], string> = {
-  "16k_zh": "16k_zh（中英粤普通话 · 默认）",
-  "16k_zh-PY": "16k_zh-PY（中英混合）",
-  "16k_en": "16k_en（英语）"
+const TENCENT_ENGINE_LABELS: Record<TencentAsrFreeEngine, string> = {
+  "16k_zh": "16k_zh（中文普通话 · 默认）",
+  "16k_zh-PY": "16k_zh-PY（中英粤混合）",
+  "16k_en": "16k_en（英语）",
+  "16k_yue": "16k_yue（粤语）",
+  "16k_zh-TW": "16k_zh-TW（中文繁体）",
+  "16k_zh_medical": "16k_zh_medical（中文医疗）",
+  "16k_ja": "16k_ja（日语）",
+  "16k_ko": "16k_ko（韩语）",
+  "16k_vi": "16k_vi（越南语）",
+  "16k_ms": "16k_ms（马来语）",
+  "16k_id": "16k_id（印尼语）",
+  "16k_fil": "16k_fil（菲律宾语）",
+  "16k_th": "16k_th（泰语）",
+  "16k_pt": "16k_pt（葡萄牙语）",
+  "16k_tr": "16k_tr（土耳其语）",
+  "16k_ar": "16k_ar（阿拉伯语）",
+  "16k_es": "16k_es（西班牙语）",
+  "16k_hi": "16k_hi（印地语）",
+  "16k_fr": "16k_fr（法语）",
+  "16k_de": "16k_de（德语）"
 };
 
 const TENCENT_SAVED_KEY_PLACEHOLDER = "已保存（留空保持不变）";
@@ -147,12 +165,20 @@ function inputValue(projection: FieldProjection): string {
   return escapeHtml(projection.value ?? "");
 }
 
+function tencentEngineOptionValues(current: TencentAsrFreeEngine): readonly TencentAsrFreeEngine[] {
+  return TENCENT_ASR_UI_ENGINES.some((engine) => engine === current)
+    ? TENCENT_ASR_UI_ENGINES
+    : [...TENCENT_ASR_UI_ENGINES, current];
+}
+
 function tencentEngineOptionsHtml(selected: string): string {
   const current = normalizeTencentFreeEngine(selected);
-  return TENCENT_ASR_FREE_ENGINES.map(
-    (engine) =>
-      `<option value="${escapeHtml(engine)}" ${engine === current ? "selected" : ""}>${escapeHtml(TENCENT_ENGINE_LABELS[engine])}</option>`
-  ).join("");
+  return tencentEngineOptionValues(current)
+    .map(
+      (engine) =>
+        `<option value="${escapeHtml(engine)}" ${engine === current ? "selected" : ""}>${escapeHtml(TENCENT_ENGINE_LABELS[engine])}</option>`
+    )
+    .join("");
 }
 
 function voiceOptionsHtml(scope: ProjectionScope, selected: string): string {
@@ -481,7 +507,17 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       if (field) field.hidden = projection.hidden === true;
       const select = dialog.querySelector<HTMLSelectElement>(".provider-editor-tencent-engine");
       if (select && projection.value !== undefined) {
-        setCustomSelectValue(select, normalizeTencentFreeEngine(projection.value));
+        const current = normalizeTencentFreeEngine(projection.value);
+        const desiredValues = tencentEngineOptionValues(current);
+        const existingValues = Array.from(select.options).map((opt) => opt.value);
+        const optionsChanged =
+          existingValues.length !== desiredValues.length ||
+          existingValues.some((val, index) => val !== desiredValues[index]);
+        if (optionsChanged) {
+          select.innerHTML = tencentEngineOptionsHtml(current);
+          rebuildCustomSelectOptions(select);
+        }
+        setCustomSelectValue(select, current);
       }
     }
   },

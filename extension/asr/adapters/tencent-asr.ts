@@ -28,7 +28,17 @@ export const TENCENT_ASR_QUOTA_ERROR_MESSAGE =
 
 const TENCENT_ASR_DEFAULT_MAX_POLL_ATTEMPTS = 300;
 const TENCENT_FREE_ENGINE_SET: ReadonlySet<string> = new Set<string>(TENCENT_ASR_FREE_ENGINES);
-const TENCENT_LINE_TIMESTAMP_PREFIX_RE = /^\[\d+:\d+(?:\.\d+)?,\d+:\d+(?:\.\d+)?\]\s*/;
+const TENCENT_RES_TEXT_FORMAT_2_ENGINES: ReadonlySet<TencentFreeEngine> = new Set<TencentFreeEngine>([
+  "16k_zh",
+  "16k_zh-PY",
+  "16k_en",
+  "16k_yue",
+  "16k_zh-TW"
+]);
+const TENCENT_RESULT_LINE_RE =
+  /^\[(\d+:\d+(?::\d+)?(?:\.\d+)?)\s*,\s*(\d+:\d+(?::\d+)?(?:\.\d+)?)(?:\s*,\s*[^\]]+)?\]\s*(.*)$/;
+const TENCENT_LINE_TIMESTAMP_PREFIX_RE =
+  /^\[\d+:\d+(?::\d+)?(?:\.\d+)?\s*,\s*\d+:\d+(?::\d+)?(?:\.\d+)?(?:\s*,\s*[^\]]+)?\]\s*/;
 const TENCENT_QUOTA_ERROR_RE =
   /UserHasNoFreeAmount|NoFreeAmount|Arrearage|InsufficientBalance|ResourceInsufficient|欠费|免费额度|余额不足/i;
 const TENCENT_AUTH_ERROR_RE = /^AuthFailure(?:\.|$)/i;
@@ -92,12 +102,16 @@ export function resolveTencentFreeEngine(model: string | null | undefined): Tenc
     return trimmed;
   }
   throw makeAsrTranscriptionError(
-    `腾讯云 ASR 仅支持免费通用引擎（${TENCENT_ASR_FREE_ENGINES.join(" / ")}），已拦截非免费引擎：${trimmed}`,
+    `腾讯云 ASR 仅支持免费通用引擎（16k 通用 20 语种），已拦截非免费引擎：${trimmed}`,
     {
       detail: trimmed,
       kind: "no-asr-config"
     }
   );
+}
+
+export function resolveTencentResTextFormat(engine: TencentFreeEngine): 0 | 2 {
+  return TENCENT_RES_TEXT_FORMAT_2_ENGINES.has(engine) ? 2 : 0;
 }
 
 function createAbortError(): Error {
@@ -415,20 +429,85 @@ function clampSeconds(sec: number, maxDurationSec?: number): number {
   return nonNegative;
 }
 
+function appendJoinedText(base: string, piece: string): string {
+  if (!base) return piece;
+  if (!piece) return base;
+  if (/[A-Za-z0-9]$/.test(base) && /^[A-Za-z0-9]/.test(piece)) {
+    return `${base} ${piece}`;
+  }
+  return `${base}${piece}`;
+}
+
 function joinSegmentTexts(segments: readonly TranscriptSegment[]): string {
   let out = "";
   for (const segment of segments) {
     const piece = segment.text.trim();
     if (!piece) continue;
-    if (!out) {
-      out = piece;
-    } else if (/[A-Za-z0-9]$/.test(out) && /^[A-Za-z0-9]/.test(piece)) {
-      out += ` ${piece}`;
-    } else {
-      out += piece;
-    }
+    out = appendJoinedText(out, piece);
   }
   return out;
+}
+
+function parseTencentTimestampSeconds(raw: string): number | null {
+  const parts = raw.trim().split(":");
+  if (parts.length === 2) {
+    const minutes = Number(parts[0]);
+    const seconds = Number(parts[1]);
+    if (!Number.isFinite(minutes) || !Number.isFinite(seconds) || minutes < 0 || seconds < 0) {
+      return null;
+    }
+    return Math.round((minutes * 60 + seconds) * 1000) / 1000;
+  }
+  if (parts.length === 3) {
+    const hours = Number(parts[0]);
+    const minutes = Number(parts[1]);
+    const seconds = Number(parts[2]);
+    if (
+      !Number.isFinite(hours) ||
+      !Number.isFinite(minutes) ||
+      !Number.isFinite(seconds) ||
+      hours < 0 ||
+      minutes < 0 ||
+      seconds < 0
+    ) {
+      return null;
+    }
+    return Math.round((hours * 3600 + minutes * 60 + seconds) * 1000) / 1000;
+  }
+  return null;
+}
+
+function parseTencentResultLines(
+  rawResult: unknown,
+  maxDurationSec?: number
+): TranscriptSegment[] {
+  if (typeof rawResult !== "string" || !rawResult.trim()) {
+    return [];
+  }
+  const segments: TranscriptSegment[] = [];
+  for (const rawLine of rawResult.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = TENCENT_RESULT_LINE_RE.exec(line);
+    if (!match) {
+      const prev = segments[segments.length - 1];
+      if (prev) {
+        prev.text = appendJoinedText(prev.text, line);
+      }
+      continue;
+    }
+    const startRaw = match[1];
+    const endRaw = match[2];
+    const text = (match[3] ?? "").trim();
+    if (!startRaw || !endRaw || !text) continue;
+    const startSec = parseTencentTimestampSeconds(startRaw);
+    const endSec = parseTencentTimestampSeconds(endRaw);
+    if (startSec === null || endSec === null) continue;
+    const segStart = clampSeconds(startSec, maxDurationSec);
+    const segEnd = Math.max(segStart, clampSeconds(endSec, maxDurationSec));
+    segments.push({ start: segStart, end: segEnd, text });
+  }
+  return segments;
 }
 
 function parsePlainResultFallback(rawResult: unknown): string {
@@ -514,6 +593,14 @@ function parseTencentResultDetail(
     };
   }
 
+  const lineSegments = parseTencentResultLines(data.Result, maxDurationSec);
+  if (lineSegments.length > 0) {
+    return {
+      text: joinSegmentTexts(lineSegments),
+      segments: lineSegments
+    };
+  }
+
   return {
     text: parsePlainResultFallback(data.Result)
   };
@@ -571,7 +658,7 @@ export async function transcribeTencentAsr(
     body: {
       EngineModelType: engineModelType,
       ChannelNum: 1,
-      ResTextFormat: 2,
+      ResTextFormat: resolveTencentResTextFormat(engineModelType),
       SourceType: 1,
       Data: base64Data,
       DataLen: dataLen

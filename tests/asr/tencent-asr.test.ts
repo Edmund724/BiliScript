@@ -2,16 +2,19 @@ import { describe, expect, it, vi } from "vitest";
 import {
   TENCENT_ASR_FREE_ENGINES,
   TENCENT_ASR_BASE_URL,
-  TENCENT_ASR_PRESET_ID
+  TENCENT_ASR_PRESET_ID,
+  TENCENT_ASR_UI_ENGINES
 } from "../../extension/core/presets.js";
 import type { AsrProvider } from "../../extension/asr/asr-provider-normalize.js";
 import {
   TENCENT_ASR_MAX_BASE64_BYTES,
   TENCENT_ASR_QUOTA_ERROR_MESSAGE,
+  resolveTencentResTextFormat,
   signTencentTc3Request,
   transcribeTencentAsr
 } from "../../extension/asr/adapters/tencent-asr.js";
 import { buildChunkPlan, encodeWav } from "../../extension/asr/chunker.js";
+import { synthesizeChunk } from "../../extension/asr/pipeline.js";
 import {
   decodeTencentCredentials,
   encodeTencentCredentials,
@@ -273,8 +276,8 @@ describe("transcribeTencentAsr", () => {
     expect(result).toEqual({ text: "" });
   });
 
-  it("无 ResultDetail 时回退解析 Data.Result 纯文本并剥离腾讯时间前缀", async () => {
-    const fetchMock = vi.fn<typeof fetch>()
+  it("无 ResultDetail 时解析 Data.Result 中的 [start,end] 句级时间轴，纯无时间戳文本才回退纯文本", async () => {
+    const timedFetch = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(makeJsonResponse({ Response: { Data: { TaskId: 1002 } } }))
       .mockResolvedValueOnce(
         makeJsonResponse({
@@ -287,10 +290,124 @@ describe("transcribeTencentAsr", () => {
         })
       );
 
-    const result = await transcribeTencentAsr(
+    const timedResult = await transcribeTencentAsr(
       {
         wavBlob: makeSmallWavBlob(1),
         provider: makeProvider({ model: "16k_en" })
+      },
+      {
+        fetchImpl: timedFetch,
+        nowSeconds: () => 1700000000,
+        sleep: async () => {}
+      }
+    );
+
+    expect(timedResult).toEqual({
+      text: "Hello world from Tencent",
+      segments: [
+        { start: 0, end: 1.2, text: "Hello world" },
+        { start: 1.3, end: 2.4, text: "from Tencent" }
+      ]
+    });
+
+    const plainFetch = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(makeJsonResponse({ Response: { Data: { TaskId: 1003 } } }))
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          Response: {
+            Data: {
+              Status: 2,
+              Result: "No timestamp line one\nNo timestamp line two"
+            }
+          }
+        })
+      );
+
+    const plainResult = await transcribeTencentAsr(
+      {
+        wavBlob: makeSmallWavBlob(1),
+        provider: makeProvider({ model: "16k_ja" })
+      },
+      {
+        fetchImpl: plainFetch,
+        nowSeconds: () => 1700000000,
+        sleep: async () => {}
+      }
+    );
+
+    expect(plainResult).toEqual({
+      text: "No timestamp line one No timestamp line two"
+    });
+  });
+
+  it("支持全部 20 个免费 16k 通用引擎并按引擎动态切换 ResTextFormat (2 vs 0)", async () => {
+    const format2Engines = new Set(["16k_zh", "16k_zh-PY", "16k_en", "16k_yue", "16k_zh-TW"]);
+
+    for (const engine of TENCENT_ASR_FREE_ENGINES) {
+      const expectedFormat = format2Engines.has(engine) ? 2 : 0;
+      expect(resolveTencentResTextFormat(engine)).toBe(expectedFormat);
+
+      const fetchMock = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(makeJsonResponse({ Response: { Data: { TaskId: 2001 } } }))
+        .mockResolvedValueOnce(
+          makeJsonResponse({
+            Response: {
+              Data: {
+                Status: 2,
+                Result: "[0:0.000,0:1.500] sample",
+                ResultDetail: null
+              }
+            }
+          })
+        );
+
+      const result = await transcribeTencentAsr(
+        {
+          wavBlob: makeSmallWavBlob(1),
+          durationSec: 2,
+          provider: makeProvider({ model: engine })
+        },
+        {
+          fetchImpl: fetchMock,
+          nowSeconds: () => 1700000000,
+          sleep: async () => {}
+        }
+      );
+
+      const createBody: unknown = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+      expect(createBody).toMatchObject({
+        EngineModelType: engine,
+        ResTextFormat: expectedFormat
+      });
+      expect(result.segments).toEqual([{ start: 0, end: 1.5, text: "sample" }]);
+    }
+  });
+
+  it("ResTextFormat=0 兼容分秒/时分秒/说话人列/跨行续行与时长钳位，并在分片合成时精准叠加 startSec 偏移", async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(makeJsonResponse({ Response: { Data: { TaskId: 3001 } } }))
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          Response: {
+            Data: {
+              Status: 2,
+              Result: [
+                "[0:0.000,0:3.280]  こんにちは世界",
+                "続きのテキスト",
+                "[0:58.500,1:02.250,0]  跨分钟句子",
+                "[0:01:05.000,0:01:12.500]  带小时时间轴"
+              ].join("\n"),
+              ResultDetail: []
+            }
+          }
+        })
+      );
+
+    const result = await transcribeTencentAsr(
+      {
+        wavBlob: makeSmallWavBlob(1),
+        durationSec: 70,
+        provider: makeProvider({ model: "16k_ja" })
       },
       {
         fetchImpl: fetchMock,
@@ -299,7 +416,30 @@ describe("transcribeTencentAsr", () => {
       }
     );
 
-    expect(result).toEqual({ text: "Hello world from Tencent" });
+    const createBody: unknown = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(createBody).toMatchObject({
+      EngineModelType: "16k_ja",
+      ResTextFormat: 0
+    });
+    expect(result).toEqual({
+      text: "こんにちは世界続きのテキスト跨分钟句子带小时时间轴",
+      segments: [
+        { start: 0, end: 3.28, text: "こんにちは世界続きのテキスト" },
+        { start: 58.5, end: 62.25, text: "跨分钟句子" },
+        { start: 65, end: 70, text: "带小时时间轴" }
+      ]
+    });
+
+    const shifted = synthesizeChunk({
+      startSec: 120,
+      durationSec: 70,
+      result
+    });
+    expect(shifted).toEqual([
+      { from: 120, to: 123.28, content: "こんにちは世界続きのテキスト" },
+      { from: 178.5, to: 182.25, content: "跨分钟句子" },
+      { from: 185, to: 190, content: "带小时时间轴" }
+    ]);
   });
 
   it("轮询过程中收到 AbortSignal 立即中止并不再发请求", async () => {
@@ -330,32 +470,33 @@ describe("transcribeTencentAsr", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("严格校验免费通用引擎白名单：拦截付费大模型引擎且零网络请求", async () => {
+  it("严格校验免费通用引擎白名单：拦截付费大模型引擎与 8k 电话引擎且零网络请求", async () => {
     const fetchMock = vi.fn<typeof fetch>();
+    const blockedModels = [
+      "16k_zh_en_2.0",
+      "16k_zh_en",
+      "16k_multi_lang",
+      "16k_en_large",
+      "16k_zh_large",
+      "8k_zh_large",
+      "16k_zh_dialect",
+      "8k_zh",
+      "8k_en"
+    ];
 
-    await expect(
-      transcribeTencentAsr(
-        {
-          wavBlob: makeSmallWavBlob(1),
-          provider: makeProvider({ model: "16k_zh_large" })
-        },
-        { fetchImpl: fetchMock }
-      )
-    ).rejects.toMatchObject({
-      kind: "no-asr-config"
-    });
-
-    await expect(
-      transcribeTencentAsr(
-        {
-          wavBlob: makeSmallWavBlob(1),
-          provider: makeProvider({ model: "16k_zh_dialect" })
-        },
-        { fetchImpl: fetchMock }
-      )
-    ).rejects.toMatchObject({
-      kind: "no-asr-config"
-    });
+    for (const model of blockedModels) {
+      await expect(
+        transcribeTencentAsr(
+          {
+            wavBlob: makeSmallWavBlob(1),
+            provider: makeProvider({ model })
+          },
+          { fetchImpl: fetchMock }
+        )
+      ).rejects.toMatchObject({
+        kind: "no-asr-config"
+      });
+    }
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -487,7 +628,36 @@ describe("腾讯云分片计划与 5MB Base64 预算 + 双凭证编解码", () =
     const rawLen = (await fullChunkWav.arrayBuffer()).byteLength;
     const base64Len = Math.ceil(rawLen / 3) * 4;
     expect(base64Len).toBeLessThan(TENCENT_ASR_MAX_BASE64_BYTES);
-    expect(TENCENT_ASR_FREE_ENGINES).toEqual(["16k_zh", "16k_zh-PY", "16k_en"]);
+    expect(TENCENT_ASR_FREE_ENGINES).toEqual([
+      "16k_zh",
+      "16k_zh-PY",
+      "16k_en",
+      "16k_yue",
+      "16k_zh-TW",
+      "16k_zh_medical",
+      "16k_ja",
+      "16k_ko",
+      "16k_vi",
+      "16k_ms",
+      "16k_id",
+      "16k_fil",
+      "16k_th",
+      "16k_pt",
+      "16k_tr",
+      "16k_ar",
+      "16k_es",
+      "16k_hi",
+      "16k_fr",
+      "16k_de"
+    ]);
+    expect(TENCENT_ASR_UI_ENGINES).toEqual([
+      "16k_zh",
+      "16k_zh-PY",
+      "16k_en",
+      "16k_ja",
+      "16k_ko",
+      "16k_yue"
+    ]);
   });
 
   it("tencent-credentials 支持编码、解码、合法性校验与局部单字段合并", () => {
