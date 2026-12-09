@@ -404,4 +404,65 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
 
     controller.dispose();
   });
+
+  it("已就绪状态展示检测运行按钮，检测后刷新运行后端并在失败时展示错误", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let currentBackend: "webgpu" | "wasm" | null = null;
+    const onStatus = vi.fn();
+    const sendModelOp = vi.fn(async (): Promise<OfflineAsrModelResponse> => ({
+      ok: true,
+      status: makeSnapshot({
+        phase: "ready",
+        installedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+        activeBackend: currentBackend
+      })
+    }));
+    const probeModel = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        currentBackend = "webgpu";
+        return { ok: true, message: "离线模型就绪（WebGPU）" };
+      })
+      .mockImplementationOnce(async () => ({
+        ok: false,
+        error: "ONNX Runtime 初始化失败"
+      }));
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      onStatus,
+      sendModelOp,
+      probeModel,
+      connectProgressPort: () => null
+    });
+
+    await controller.refresh();
+    const buttons = controller.element.querySelectorAll<HTMLButtonElement>("button.add-property-btn");
+    const primaryBtn = buttons[0]!;
+    const secondaryBtn = buttons[1]!;
+    const backendBadge = controller.element.querySelector<HTMLElement>(".offline-asr-backend")!;
+    const errorNode = controller.element.querySelector<HTMLElement>(".offline-asr-err")!;
+
+    expect(primaryBtn.textContent).toBe("删除本地模型");
+    expect(secondaryBtn.hidden).toBe(false);
+    expect(secondaryBtn.textContent).toBe("检测运行");
+    expect(backendBadge.textContent).toBe("待运行检测");
+
+    secondaryBtn.click();
+    await vi.waitFor(() => {
+      expect(backendBadge.textContent).toBe("WebGPU");
+    });
+    expect(probeModel).toHaveBeenCalledWith(SENSEVOICE_SMALL_INT8_MODEL_ID);
+    expect(onStatus).toHaveBeenCalledWith("离线模型就绪（WebGPU）");
+    expect(errorNode.textContent).toBe("");
+
+    secondaryBtn.click();
+    await vi.waitFor(() => {
+      expect(errorNode.textContent).toBe("ONNX Runtime 初始化失败");
+    });
+    expect(onStatus).toHaveBeenCalledWith("ONNX Runtime 初始化失败", true);
+
+    controller.dispose();
+  });
 });

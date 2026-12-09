@@ -122,12 +122,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
 
-function isOnnxRuntimeModuleLike(value: unknown): value is OnnxRuntimeModuleLike {
+function isObjectOrFunction(value: unknown): value is Record<string, unknown> {
+  return value !== null && (typeof value === "object" || typeof value === "function");
+}
+
+export function isOnnxRuntimeModuleLike(value: unknown): value is OnnxRuntimeModuleLike {
   return (
     isRecord(value) &&
     isRecord(value.env) &&
     isRecord(value.env.wasm) &&
-    isRecord(value.InferenceSession) &&
+    isObjectOrFunction(value.InferenceSession) &&
     typeof value.InferenceSession.create === "function" &&
     typeof value.Tensor === "function"
   );

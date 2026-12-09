@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InferenceSession, Tensor } from "onnxruntime-web";
 import {
   createOnnxRuntimeManager,
+  isOnnxRuntimeModuleLike,
   type OnnxInferenceSessionLike,
   type OnnxRuntimeEnvWasmLike,
   type OnnxRuntimeModuleLike
@@ -232,5 +233,16 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
     expect(manager.hasActiveSession("m1")).toBe(false);
     expect(manager.hasActiveSession("m2")).toBe(false);
     expect(fake.releasedSessions).toHaveLength(2);
+  });
+
+  it("真实 onnxruntime-web ESM 产物（InferenceSession 为 class/function）通过 isOnnxRuntimeModuleLike 校验", async () => {
+    const bundleUrl = new URL(
+      "../../node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs",
+      import.meta.url
+    ).href;
+    const ortModule: Record<string, unknown> = await import(bundleUrl);
+    expect(typeof ortModule.InferenceSession).toBe("function");
+    expect(isOnnxRuntimeModuleLike(ortModule)).toBe(true);
+    expect(isOnnxRuntimeModuleLike(ortModule.default)).toBe(true);
   });
 });

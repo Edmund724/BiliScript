@@ -1,4 +1,5 @@
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
+import { BUILTIN_OFFLINE_ASR_PRESET_ID } from "../core/presets.js";
 import {
   OFFLINE_ASR_MODEL_PORT_NAME,
   isOfflineAsrModelPortEvent,
@@ -17,6 +18,7 @@ import {
   type OfflineModelSourceId,
   type OfflineModelSpec
 } from "../asr/offline-model-registry.js";
+import { testAsrConnection, type AsrProbeResult } from "../asr/provider-test.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
@@ -31,6 +33,7 @@ export interface OfflineAsrModelPanelOptions {
   readonly sendModelOp?: (
     message: OfflineAsrModelMessage
   ) => Promise<OfflineAsrModelResponse | null | undefined>;
+  readonly probeModel?: (modelId: string) => Promise<AsrProbeResult>;
   readonly connectProgressPort?: () => chrome.runtime.Port | null;
 }
 
@@ -92,6 +95,15 @@ export function mountOfflineAsrModelPanel(
   const requestOrigins = options.requestOrigins ?? requestProviderOriginsViaBackground;
   const sendModelOp =
     options.sendModelOp ?? ((message: OfflineAsrModelMessage) => sendRuntimeMessage(message));
+  const probeModel =
+    options.probeModel ??
+    ((modelId: string) =>
+      testAsrConnection({
+        presetId: BUILTIN_OFFLINE_ASR_PRESET_ID,
+        type: "builtin-offline",
+        baseUrl: "",
+        model: modelId
+      }));
   const connectProgressPort = options.connectProgressPort ?? defaultConnectProgressPort;
 
   const doc = options.container.ownerDocument;
@@ -178,7 +190,7 @@ export function mountOfflineAsrModelPanel(
   }
 
   let disposed = false;
-  let busy = false;
+  let busyOp: "download" | "cancel" | "delete" | "set-force-wasm" | "probe" | null = null;
   let selectedSource: OfflineModelSourceId = spec.defaultSource;
   let snapshot: OfflineModelStatusSnapshot = defaultSnapshot(spec);
   let localError = "";
@@ -211,7 +223,7 @@ export function mountOfflineAsrModelPanel(
       if (res?.ok && isOfflineModelStatusSnapshot(res.status)) {
         snapshot = res.status;
         if (snapshot.phase !== "not-installed") selectedSource = snapshot.sourceId;
-        busy = false;
+        busyOp = null;
         if (snapshot.phase === "downloading" || snapshot.phase === "verifying") {
           ensureProgressPort();
           render();
@@ -234,7 +246,7 @@ export function mountOfflineAsrModelPanel(
     } catch {
       if (disposed || seq !== refreshSeq) return;
     }
-    busy = false;
+    busyOp = null;
     snapshot = {
       ...defaultSnapshot(spec),
       sourceId: selectedSource,
@@ -281,6 +293,7 @@ export function mountOfflineAsrModelPanel(
 
   function render(): void {
     if (disposed) return;
+    const busy = busyOp !== null;
     const phase = snapshot.phase;
     const effectiveError = localError || (phase === "error" ? snapshot.error ?? "下载失败" : "");
     statusBadge.dataset.phase = phase;
@@ -335,8 +348,10 @@ export function mountOfflineAsrModelPanel(
         sourceRow.hidden = true;
         sourceSelect.disabled = false;
         progressRow.hidden = true;
-        primaryBtn.textContent = busy ? "删除中…" : "删除本地模型";
+        primaryBtn.textContent = busyOp === "delete" ? "删除中…" : "删除本地模型";
         primaryBtn.dataset.tone = "danger";
+        secondaryBtn.hidden = false;
+        secondaryBtn.textContent = busyOp === "probe" ? "检测中…" : "检测运行";
         break;
       case "error": {
         statusBadge.textContent = "下载失败";
@@ -359,11 +374,12 @@ export function mountOfflineAsrModelPanel(
   }
 
   async function runOp(
+    op: NonNullable<typeof busyOp>,
     action: () => Promise<void>,
     fallbackError: string
   ): Promise<void> {
-    if (disposed || busy) return;
-    busy = true;
+    if (disposed || busyOp !== null) return;
+    busyOp = op;
     localError = "";
     render();
     try {
@@ -375,7 +391,7 @@ export function mountOfflineAsrModelPanel(
       }
     } finally {
       if (!disposed) {
-        busy = false;
+        busyOp = null;
         render();
       }
     }
@@ -383,7 +399,7 @@ export function mountOfflineAsrModelPanel(
 
   function startDownloadFromSource(sourceId: OfflineModelSourceId): Promise<void> {
     selectedSource = sourceId;
-    return runOp(async () => {
+    return runOp("download", async () => {
       const perm = await requestOrigins([...getOfflineModelSourcePermissionOrigins(spec, sourceId)]);
       if (disposed) return;
       if (!perm.ok) {
@@ -420,7 +436,7 @@ export function mountOfflineAsrModelPanel(
     errText: string,
     extra: Partial<OfflineAsrModelMessage> = {}
   ): Promise<void> {
-    return runOp(async () => {
+    return runOp(op, async () => {
       const res = await sendModelOp({
         type: "offline-asr-model",
         op,
@@ -438,6 +454,32 @@ export function mountOfflineAsrModelPanel(
         options.onStatus?.(localError, true);
       }
     }, errText);
+  }
+
+  function runProbe(): Promise<void> {
+    return runOp("probe", async () => {
+      const res = await probeModel(spec.id);
+      if (disposed) return;
+      try {
+        const statusRes = await sendModelOp({
+          type: "offline-asr-model",
+          op: "status",
+          modelId: spec.id
+        });
+        if (!disposed && statusRes?.ok && isOfflineModelStatusSnapshot(statusRes.status)) {
+          snapshot = statusRes.status;
+        }
+      } catch {
+      }
+      if (disposed) return;
+      emitStatusChanged();
+      if (!res?.ok) {
+        localError = res?.error || "离线模型运行检测失败";
+        options.onStatus?.(localError, true);
+        return;
+      }
+      options.onStatus?.(res.message || "离线模型运行检测通过");
+    }, "离线模型运行检测失败");
   }
 
   async function refresh(): Promise<void> {
@@ -489,6 +531,10 @@ export function mountOfflineAsrModelPanel(
   });
 
   secondaryBtn.addEventListener("click", () => {
+    if (snapshot.phase === "ready") {
+      void runProbe();
+      return;
+    }
     const alt = getAlternateOfflineModelSource(spec, selectedSource);
     if (alt) void startDownloadFromSource(alt);
   });
