@@ -5,6 +5,7 @@ on:
     branches:
       - main
     paths:
+      - 'assets/**'
       - 'docs/**'
       - 'README.md'
       - 'PRIVACY.md'

@@ -10,12 +10,12 @@ export const RELEASES_URL = `${REPO_URL}/releases`;
 export const DEMO_VIDEO_URL = "https://www.bilibili.com/video/BV1zwWh61E8D";
 
 export const HOME_REFERENCED_ASSETS = [
-  "docs/images/biliscript-logo.svg",
-  "docs/images/demo-overview.png",
-  "docs/images/demo-subtitle.png",
-  "docs/images/demo-ai-chat.png",
-  "docs/images/demo-quote-share.png",
-  "docs/images/demo-model-thinking.png"
+  "assets/biliscript-logo.svg",
+  "assets/demo-overview.png",
+  "assets/demo-subtitle.png",
+  "assets/demo-ai-chat.png",
+  "assets/demo-quote-share.png",
+  "assets/demo-model-thinking.png"
 ];
 
 export function escapeHtml(text) {
@@ -64,7 +64,7 @@ function renderPaletteSwitch() {
 }
 
 function renderTopHeader({ pages, currentOut, siteUrl, basePath }) {
-  const logoUrl = `${basePath}docs/images/biliscript-logo.svg`;
+  const logoUrl = `${basePath}assets/biliscript-logo.svg`;
   const homeUrl = siteUrl("index.html");
   const navLinks = pages
     .map((p) => {
@@ -138,7 +138,6 @@ function renderFooter({ page, version, siteUrl }) {
       <div class="site-footer-links">
         <a href="${escapeAttr(siteUrl("docs/guide.html"))}">配置与排障</a>
         <a href="${escapeAttr(siteUrl("docs/agent-bridge.html"))}">Agent 桥接</a>
-        <a href="${escapeAttr(siteUrl("docs/development.html"))}">开发与架构</a>
         <a href="${escapeAttr(siteUrl("privacy.html"))}">隐私政策</a>
         ${sourceLink}
       </div>
@@ -400,7 +399,7 @@ function renderInteractiveWorkbench(img) {
 }
 
 export function renderLandingBody({ siteUrl, basePath }) {
-  const img = (name) => `${basePath}docs/images/${name}`;
+  const img = (name) => `${basePath}assets/${name}`;
   const unixCmd = "curl -fsSL https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/install-agent.sh | sh";
   const winCmd = "irm https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/install-agent.ps1 | iex";
   const dshSource = "github:Edmund724/BiliScript#path:/packages/dsh-plugin";
@@ -568,7 +567,6 @@ export function renderLandingBody({ siteUrl, basePath }) {
       <p class="privacy-statement">无后端服务器，不售卖或中转 API Key；所有密钥、缓存与对话记录均仅保存在本机浏览器，请求直连你选定的服务商。</p>
       <div class="privacy-links">
         <a class="text-link" href="${escapeAttr(siteUrl("privacy.html"))}">查看权限与隐私说明 ${ICONS.arrowRight}</a>
-        <a class="text-link" href="${escapeAttr(siteUrl("docs/development.html"))}">阅读开发与架构文档 ${ICONS.arrowRight}</a>
       </div>
     </section>
 
@@ -624,7 +622,7 @@ export function renderPageHtml({
 }) {
   const isHome = page.out === "index.html";
   const fullTitle = isHome ? "BiliScript · B 站与 YouTube 视频文摘" : `${title} · BiliScript 文档`;
-  const logoUrl = `${basePath}docs/images/biliscript-logo.svg`;
+  const logoUrl = `${basePath}assets/biliscript-logo.svg`;
   const cssUrl = `${basePath}assets/docs.css`;
   const jsUrl = `${basePath}assets/docs.js`;
 

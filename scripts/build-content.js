@@ -919,7 +919,7 @@ function assertNoContentReadableStream(groupResults) {
   const violations = findContentReadableStreamViolations(entries);
   if (violations.length > 0) {
     console.error(
-      "Self-check failed: Content Script 产物包含 new ReadableStream(...)（Firefox XrayWrapper 跨 compartment 权限错误，见 ADR-0009），请改用同 realm 纯 JS 队列：\n" +
+      "Self-check failed: Content Script 产物包含 new ReadableStream(...)（Firefox XrayWrapper 跨 compartment 权限错误，Content Script 中构造 ReadableStream 会触发跨区访问异常），请改用同 realm 纯 JS 队列：\n" +
         violations.map((file) => `  - ${file}`).join("\n")
     );
     process.exitCode = 1;

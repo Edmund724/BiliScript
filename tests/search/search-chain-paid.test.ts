@@ -53,7 +53,7 @@ function smartOptions(overrides: Record<string, unknown> = {}) {
   return { mode: "smart" as const, order: [], cooldownUntil: {}, now: 0, ...overrides };
 }
 
-describe("链装配：付费候选过滤（GLOSSARY「付费平台」）", () => {
+describe("链装配：付费候选过滤（付费平台）", () => {
   it("智能链：开关关 → paid 候选跳过（即便有 Key）", () => {
     const resolved = resolveSearchChain({
       providers: [PAID_RECORD, TAVILY_RECORD],
