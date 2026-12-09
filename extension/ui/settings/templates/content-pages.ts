@@ -77,15 +77,28 @@ export function buildContentPagesHtml(): string {
               ${CHEVRON_DOWN_SVG}
             </span>
           </button>
-          <div id="${ids.aiSystemPromptBody}" class="biliscript-collapsible-body" role="region" aria-labelledby="${ids.aiSystemPromptToggle}" hidden>
-            <textarea
-              id="${ids.aiSystemPrompt}"
-              class="biliscript-set-textarea"
-              aria-label="自定义系统提示词"
-              placeholder="例如：回答尽量简洁；优先总结视频观点；必要时引用字幕原话。"
-            ></textarea>
-            <div class="biliscript-collapsible-footer">
-              <button id="${ids.aiSystemPromptResetBtn}" class="add-property-btn" type="button">恢复默认</button>
+          <div
+            id="${ids.aiSystemPromptBody}"
+            class="biliscript-collapsible-body biliscript-collapsible-shell"
+            role="region"
+            aria-labelledby="${ids.aiSystemPromptToggle}"
+            aria-hidden="true"
+            data-expanded="false"
+            data-collapsible-state="collapsed"
+            inert
+          >
+            <div class="biliscript-collapsible-inner">
+              <div class="biliscript-collapsible-content">
+                <textarea
+                  id="${ids.aiSystemPrompt}"
+                  class="biliscript-set-textarea"
+                  aria-label="自定义系统提示词"
+                  placeholder="例如：回答尽量简洁；优先总结视频观点；必要时引用字幕原话。"
+                ></textarea>
+                <div class="biliscript-collapsible-footer">
+                  <button id="${ids.aiSystemPromptResetBtn}" class="add-property-btn" type="button">恢复默认</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -175,15 +188,28 @@ export function buildContentPagesHtml(): string {
               ${CHEVRON_DOWN_SVG}
             </span>
           </button>
-          <div id="${ids.subtitleTranslateGlossaryBody}" class="biliscript-collapsible-body" role="region" aria-labelledby="${ids.subtitleTranslateGlossaryToggle}" hidden>
-            <textarea
-              id="${ids.subtitleTranslateGlossary}"
-              class="biliscript-set-textarea"
-              aria-label="翻译术语表"
-              rows="4"
-              spellcheck="false"
-              placeholder="每行一条：原文 = 译文（译文留空则强制保留原词）&#10;CUDA = CUDA&#10;Warp Scheduler = 线程束调度器&#10;Tensor Core ="
-            ></textarea>
+          <div
+            id="${ids.subtitleTranslateGlossaryBody}"
+            class="biliscript-collapsible-body biliscript-collapsible-shell"
+            role="region"
+            aria-labelledby="${ids.subtitleTranslateGlossaryToggle}"
+            aria-hidden="true"
+            data-expanded="false"
+            data-collapsible-state="collapsed"
+            inert
+          >
+            <div class="biliscript-collapsible-inner">
+              <div class="biliscript-collapsible-content">
+                <textarea
+                  id="${ids.subtitleTranslateGlossary}"
+                  class="biliscript-set-textarea"
+                  aria-label="翻译术语表"
+                  rows="4"
+                  spellcheck="false"
+                  placeholder="每行一条：原文 = 译文（译文留空则强制保留原词）&#10;CUDA = CUDA&#10;Warp Scheduler = 线程束调度器&#10;Tensor Core ="
+                ></textarea>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -319,22 +345,35 @@ export function buildContentPagesHtml(): string {
               ${CHEVRON_DOWN_SVG}
             </span>
           </button>
-          <div id="${ids.noteExportTemplateBody}" class="biliscript-collapsible-body" role="region" aria-labelledby="${ids.noteExportTemplateToggle}" hidden>
-            <textarea
-              id="${ids.noteExportTemplate}"
-              class="biliscript-set-textarea biliscript-note-template-textarea"
-              aria-label="自定义导出模板"
-              rows="8"
-              spellcheck="false"
-              placeholder="${NOTE_TEMPLATE_VARIABLES_HELP}"
-            ></textarea>
-            <div class="biliscript-note-template-vars" aria-label="可用模板变量">
-              ${NOTE_TEMPLATE_VARIABLES_HELP.split(" ")
-                .map((token) => `<code>${token}</code>`)
-                .join(" ")}
-            </div>
-            <div class="biliscript-collapsible-footer">
-              <button id="${ids.noteExportResetTemplateBtn}" class="add-property-btn" type="button">恢复默认模板</button>
+          <div
+            id="${ids.noteExportTemplateBody}"
+            class="biliscript-collapsible-body biliscript-collapsible-shell"
+            role="region"
+            aria-labelledby="${ids.noteExportTemplateToggle}"
+            aria-hidden="true"
+            data-expanded="false"
+            data-collapsible-state="collapsed"
+            inert
+          >
+            <div class="biliscript-collapsible-inner">
+              <div class="biliscript-collapsible-content">
+                <textarea
+                  id="${ids.noteExportTemplate}"
+                  class="biliscript-set-textarea biliscript-note-template-textarea"
+                  aria-label="自定义导出模板"
+                  rows="8"
+                  spellcheck="false"
+                  placeholder="${NOTE_TEMPLATE_VARIABLES_HELP}"
+                ></textarea>
+                <div class="biliscript-note-template-vars" aria-label="可用模板变量">
+                  ${NOTE_TEMPLATE_VARIABLES_HELP.split(" ")
+                    .map((token) => `<code>${token}</code>`)
+                    .join(" ")}
+                </div>
+                <div class="biliscript-collapsible-footer">
+                  <button id="${ids.noteExportResetTemplateBtn}" class="add-property-btn" type="button">恢复默认模板</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
