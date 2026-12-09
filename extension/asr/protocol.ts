@@ -15,15 +15,22 @@ export type AsrTranscriptionError = Error & {
   status?: number;
   detail?: string;
   kind?: AsrFailureKind;
+  retryAfterMs?: number;
 };
 
 export function makeAsrTranscriptionError(
   message: string,
-  { status, detail, kind }: { status?: number; detail?: string; kind: AsrFailureKind }
+  {
+    status,
+    detail,
+    kind,
+    retryAfterMs
+  }: { status?: number; detail?: string; kind: AsrFailureKind; retryAfterMs?: number }
 ): AsrTranscriptionError {
   return Object.assign(new Error(message), {
     ...(status !== undefined ? { status } : {}),
     ...(detail !== undefined ? { detail } : {}),
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
     kind
   });
 }
@@ -128,12 +135,54 @@ export interface AsrFailureSummary {
   kind: AsrFailureKind;
   status?: number | string | null;
   detail?: string | number | null;
+  failedRanges?: string[];
 }
 
 export interface AsrFailureFields {
   failedKind?: AsrFailureKind;
   failedStatus?: number | string | null;
   failedDetail?: string | number | null;
+  failedRanges?: string[];
+}
+
+function formatClockSec(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(totalSec) ? totalSec : 0));
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const mm = String(mins).padStart(2, "0");
+  const ss = String(secs).padStart(2, "0");
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+export function formatAsrTimeRange(startSec: number, durationSec: number): string {
+  const start = Math.max(0, Number.isFinite(startSec) ? startSec : 0);
+  const end = Math.max(start, start + Math.max(0, Number.isFinite(durationSec) ? durationSec : 0));
+  return `${formatClockSec(start)}-${formatClockSec(end)}`;
+}
+
+export function formatFailedChunkRanges(
+  chunks: ReadonlyArray<{ startSec: number; durationSec: number }>,
+  maxItems = 8
+): string[] {
+  const out: string[] = [];
+  for (const chunk of chunks) {
+    if (out.length >= maxItems) {
+      break;
+    }
+    out.push(formatAsrTimeRange(chunk.startSec, chunk.durationSec));
+  }
+  return out;
+}
+
+function parseFailedRanges(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return undefined;
+  }
+  const ranges = raw
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter((item) => item.length > 0);
+  return ranges.length > 0 ? ranges : undefined;
 }
 
 export function readAsrFailureSummary(raw: unknown): AsrFailureSummary | null {
@@ -154,6 +203,10 @@ export function readAsrFailureSummary(raw: unknown): AsrFailureSummary | null {
   if (typeof detail === "string" || typeof detail === "number" || detail === null) {
     summary.detail = detail;
   }
+  const failedRanges = parseFailedRanges(raw.failedRanges);
+  if (failedRanges !== undefined) {
+    summary.failedRanges = failedRanges;
+  }
   return summary;
 }
 
@@ -164,7 +217,10 @@ export function projectAsrFailureSummary(summary: AsrFailureSummary | null | und
   return {
     failedKind: summary.kind,
     ...(summary.status !== undefined ? { failedStatus: summary.status } : {}),
-    ...(summary.detail !== undefined ? { failedDetail: summary.detail } : {})
+    ...(summary.detail !== undefined ? { failedDetail: summary.detail } : {}),
+    ...(summary.failedRanges && summary.failedRanges.length > 0
+      ? { failedRanges: summary.failedRanges }
+      : {})
   };
 }
 

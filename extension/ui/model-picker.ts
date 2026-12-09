@@ -55,6 +55,7 @@ export interface ModelComboboxConfig {
   onInput?: () => void;
   onClose?: () => void;
   onArrowDownOpen?: () => void;
+  formatOptionLabel?: (modelId: string) => string;
   focusInputOnSelect?: boolean;
   signal?: AbortSignal;
 }
@@ -185,7 +186,7 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
       const li = doc.createElement("li");
       li.className = classes.optionClass;
       li.dataset.model = modelId;
-      li.textContent = modelId;
+      li.textContent = config.formatOptionLabel ? config.formatOptionLabel(modelId) : modelId;
       li.setAttribute("role", "option");
       li.tabIndex = -1;
       const selected = modelId === currentModel;
@@ -368,11 +369,22 @@ export interface WireModelPickerOptions {
   fetchModels: (ctx: ModelPickerFetchContext) => Promise<ModelPickerFetchResult | null>;
   isKeyRequired?: () => boolean;
   hasSavedKey?: () => boolean;
+  formatOptionLabel?: (modelId: string) => string;
 }
 
 export function wireModelPicker(
   row: ProviderRowElement,
-  { inputClass, baseUrlClass, apiKeyClass, statusClass, showStatus, fetchModels, isKeyRequired, hasSavedKey }: WireModelPickerOptions
+  {
+    inputClass,
+    baseUrlClass,
+    apiKeyClass,
+    statusClass,
+    showStatus,
+    fetchModels,
+    isKeyRequired,
+    hasSavedKey,
+    formatOptionLabel
+  }: WireModelPickerOptions
 ): void {
   const modelInput = row.querySelector<HTMLInputElement>(`.${inputClass}`);
   const toggle = row.querySelector<HTMLButtonElement>(".ai-provider-model-toggle");
@@ -400,7 +412,8 @@ export function wireModelPicker(
     },
     onInput: cancelInFlight,
     onClose: cancelInFlight,
-    onArrowDownOpen: () => toggle.click()
+    onArrowDownOpen: () => toggle.click(),
+    ...(formatOptionLabel ? { formatOptionLabel } : {})
   });
 
   toggle.addEventListener("click", async (e) => {

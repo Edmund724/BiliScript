@@ -411,7 +411,10 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           draft[field.key] = input.value;
         },
         {
-          project: field.key === "baseUrl" || isCredentialInput,
+          project:
+            field.key === "baseUrl" ||
+            isCredentialInput ||
+            (session.kind === "asr" && field.key === "model"),
           linkedCredential: field.key === "baseUrl",
           catalogMeta: field.key === "baseUrl",
           revalidate: revalidateField,
@@ -479,7 +482,19 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
         } catch {}
         return family.editor.isKeyRequired(preset);
       },
-      hasSavedKey: () => session.resolveKeyReconfirm().effectiveHasSavedKey
+      hasSavedKey: () => session.resolveKeyReconfirm().effectiveHasSavedKey,
+      formatOptionLabel: (modelId) => {
+        const preset = family.resolvePreset(session.presets, session.draft.presetId);
+        const annotations = preset?.modelAnnotations;
+        if (!annotations) return modelId;
+        const lower = modelId.trim().toLowerCase();
+        for (const [key, meta] of Object.entries(annotations)) {
+          if (key.toLowerCase() === lower && meta.label) {
+            return `${modelId}（${meta.label}）`;
+          }
+        }
+        return modelId;
+      }
     });
   }
 }

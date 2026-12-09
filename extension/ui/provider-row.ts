@@ -4,7 +4,7 @@ import { escapeHtml } from "../shared/string-utils.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog } from "./confirm-dialog.js";
 import { renderUiIcon } from "./icon-registry.js";
-import type { SearchProviderAccess } from "../core/presets.js";
+import type { AsrPresetModelAnnotation, SearchProviderAccess } from "../core/presets.js";
 import type { AiCredentialStatus } from "../core/ai-credential-reference.js";
 
 export type ProviderRowElement = HTMLElement;
@@ -39,6 +39,8 @@ export interface ProviderRowPreset {
   requiresKey?: boolean;
   supportsTimestamps?: boolean;
   note?: string;
+  modelOptions?: readonly string[];
+  modelAnnotations?: Readonly<Record<string, AsrPresetModelAnnotation>>;
   access?: SearchProviderAccess;
   protocol?: string;
   protocolBaseUrls?: Record<string, string>;

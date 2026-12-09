@@ -252,9 +252,15 @@ const asrHandlerLoader = createLazyLoader(async () => {
     offlineAsrRuntimeLoader
       ? offlineAsrRuntimeLoader
       : null;
+  const vadLoader =
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    sileroVadRunnerLoader
+      ? sileroVadRunnerLoader
+      : null;
   const deps = {
     onTaskTerminal: lifetime.noteAsrTerminal,
-    ...(offlineLoader ? { loadOfflineRuntime: () => offlineLoader.load() } : {})
+    ...(offlineLoader ? { loadOfflineRuntime: () => offlineLoader.load() } : {}),
+    ...(vadLoader ? { loadSileroVadRunner: () => vadLoader.load() } : {})
   };
   return {
     decode: createAsrDecodeHandler(deps),
@@ -278,16 +284,42 @@ const geminiLiveLoader =
         return OffscreenGeminiLiveClient;
       });
 
+const onnxRuntimeManagerLoader =
+  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? null
+    : createLazyLoader(async () => {
+        const { createOnnxRuntimeManager } = await import("../asr/onnx-runtime-manager.js");
+        return createOnnxRuntimeManager({
+          onActiveSessionsChanged: (active) => lifetime.setIdleHold(active)
+        });
+      });
+
+const sileroVadRunnerLoader =
+  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? null
+    : createLazyLoader(async () => {
+        if (!onnxRuntimeManagerLoader) {
+          throw new Error("当前浏览器不支持 Silero VAD 运行时");
+        }
+        const [{ createSileroVadRunner }, runtimeManager] = await Promise.all([
+          import("../asr/silero-vad.js"),
+          onnxRuntimeManagerLoader.load()
+        ]);
+        return createSileroVadRunner({ runtimeManager });
+      });
+
 const offlineAsrRuntimeLoader =
   typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
     ? null
     : createLazyLoader(async () => {
-        const { createOffscreenOfflineAsrRuntime } = await import(
-          "../asr/offscreen-offline-asr-runtime.js"
-        );
+        const [{ createOffscreenOfflineAsrRuntime }, runtimeManager] = await Promise.all([
+          import("../asr/offscreen-offline-asr-runtime.js"),
+          onnxRuntimeManagerLoader ? onnxRuntimeManagerLoader.load() : Promise.resolve(undefined)
+        ]);
         return createOffscreenOfflineAsrRuntime({
           withTask: (run, options) => lifetime.withTask(run, options),
-          onIdleHoldChanged: (active) => lifetime.setIdleHold(active)
+          onIdleHoldChanged: (active) => lifetime.setIdleHold(active),
+          ...(runtimeManager ? { runtimeManager } : {})
         });
       });
 

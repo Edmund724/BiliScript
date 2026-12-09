@@ -2,6 +2,12 @@ import type { AiProtocol } from "../ai/protocol-adapter.js";
 
 export type AsrCredentialMode = "api-key" | "tencent-secret-pair" | "ai-reference";
 
+export interface AsrPresetModelAnnotation {
+  readonly label?: string;
+  readonly supportsTimestamps?: boolean;
+  readonly note?: string;
+}
+
 export interface AsrProviderPreset {
   id: string;
   name: string;
@@ -16,9 +22,15 @@ export interface AsrProviderPreset {
   concurrency?: number;
   credentialMode?: AsrCredentialMode;
   modelOptions?: readonly string[];
+  modelAnnotations?: Readonly<Record<string, AsrPresetModelAnnotation>>;
 }
 
 export const SILICONFLOW_ASR_PRESET_ID = "siliconflow-sensevoice" as const;
+export const SILICONFLOW_SENSEVOICE_MODEL_ID = "FunAudioLLM/SenseVoiceSmall" as const;
+export const SILICONFLOW_SENSEVOICE_BADGE_LABEL = "免费 · VAD 辅助时间戳" as const;
+export const VAD_TIMESTAMP_HINT_LABEL = "VAD 辅助时间戳" as const;
+export const SILICONFLOW_SENSEVOICE_MODEL_NOTE =
+  "FunAudioLLM/SenseVoiceSmall（免费 · VAD 辅助时间戳）：免费模型，自动通过前端 VAD 切片生成句级时间轴。" as const;
 export const SILICONFLOW_API_KEY_URL = "https://cloud.siliconflow.cn/me/account/ak" as const;
 export const MODELSCOPE_API_KEY_URL = "https://modelscope.cn/my/settings/token" as const;
 export const INTERN_API_KEY_URL = "https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0" as const;
@@ -139,6 +151,14 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     type: "openai-transcriptions",
     baseUrl: "https://api.siliconflow.cn/v1",
     model: "XingChenAGI/XingChenASR-V3.2",
+    modelOptions: ["XingChenAGI/XingChenASR-V3.2", SILICONFLOW_SENSEVOICE_MODEL_ID],
+    modelAnnotations: {
+      [SILICONFLOW_SENSEVOICE_MODEL_ID]: {
+        label: SILICONFLOW_SENSEVOICE_BADGE_LABEL,
+        supportsTimestamps: false,
+        note: SILICONFLOW_SENSEVOICE_MODEL_NOTE
+      }
+    },
     supportsTimestamps: true,
     note: "XingChenAGI/* 系列语音转写模型已按量计费（¥0.000168/秒），需先填写硅基流动 API Key，点右侧箭头可拉取可选模型。英文视频请在插件页顶部切换为 English 后刷新。"
   },

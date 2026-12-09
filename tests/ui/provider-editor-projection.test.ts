@@ -467,4 +467,36 @@ describe("输入回写与联动（真实设置面板路径）", () => {
       protocol: "anthropic"
     });
   });
+
+  it("硅基流动预设在编辑器中标注 FunAudioLLM/SenseVoiceSmall 为「免费 · VAD 辅助时间戳」且保存时落盘 supportsTimestamps: false", async () => {
+    const { sent, host } = await mountPanel();
+    const dialog = await openEditorFromPanel(host, "#addAsrProviderBtn");
+
+    const presetSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-preset")!;
+    const wrapper = presetSelect.closest<HTMLElement>(".custom-select-wrapper")!;
+    wrapper
+      .querySelector<HTMLElement>('.custom-select-option[data-value="siliconflow-sensevoice"]')!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+    const noteNode = dialog.querySelector<HTMLElement>(".provider-editor-preset-note")!;
+    expect(noteNode.hidden).toBe(false);
+    expect(noteNode.textContent).toContain("FunAudioLLM/SenseVoiceSmall");
+    expect(noteNode.textContent).toContain("免费 · VAD 辅助时间戳");
+
+    const modelInput = dialog.querySelector<HTMLInputElement>(".provider-editor-model")!;
+    setFieldValue(modelInput, "FunAudioLLM/SenseVoiceSmall");
+    expect(noteNode.textContent).toContain("VAD 辅助时间戳");
+
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-sf");
+    dialog.querySelector(".provider-editor-save")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await waitForFast(() => {
+      expect(sent.some((message) => message.type === "asr-providers-save")).toBe(true);
+    });
+    const saveMessage = sent.find((message) => message.type === "asr-providers-save")!;
+    expect(saveMessage.providers?.[0]).toMatchObject({
+      presetId: "siliconflow-sensevoice",
+      model: "FunAudioLLM/SenseVoiceSmall",
+      supportsTimestamps: false
+    });
+  });
 });

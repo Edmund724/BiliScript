@@ -3,6 +3,9 @@ import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import {
   BUILTIN_OFFLINE_ASR_MODEL_ID,
   DEEPSEEK_ASR_BASE_URL,
+  SILICONFLOW_ASR_PRESET_ID,
+  SILICONFLOW_SENSEVOICE_BADGE_LABEL,
+  SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_FREE_ENGINES,
   TENCENT_ASR_PRESET_ID,
   presetBaseUrlForProtocol
@@ -452,7 +455,10 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
         const toggle = field?.querySelector<HTMLElement>(".ai-provider-model-toggle");
         if (toggle) toggle.hidden = isBuiltinOffline;
       }
-      input.value = projection.value ?? "";
+      const nextValue = projection.value ?? "";
+      if (input.value !== nextValue) {
+        input.value = nextValue;
+      }
       input.required = projection.required === true;
     }
   },
@@ -496,12 +502,29 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
   },
 
   presetNote: {
-    project: (scope) => {
+    project: (scope, draft) => {
+      if (scope.ctx.kind !== "asr") {
+        return { hidden: true, text: "" };
+      }
+      if (scope.preset?.id === SILICONFLOW_ASR_PRESET_ID) {
+        const currentModel = draft.model.trim().toLowerCase();
+        const annotations = scope.preset.modelAnnotations;
+        if (annotations) {
+          for (const [modelId, meta] of Object.entries(annotations)) {
+            if (modelId.toLowerCase() === currentModel && meta.note) {
+              return { hidden: false, text: meta.note };
+            }
+          }
+        }
+        const baseNote = String(scope.preset.note || "").trim();
+        const hint = `免费模型可选 ${SILICONFLOW_SENSEVOICE_MODEL_ID}（${SILICONFLOW_SENSEVOICE_BADGE_LABEL}）。`;
+        const text = baseNote ? `${baseNote} ${hint}` : hint;
+        return { hidden: false, text };
+      }
       if (
-        scope.ctx.kind !== "asr" ||
-        (!isDeepSeekAsrPreset(scope.preset) &&
-          !(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-            isBuiltinOfflineAsrProvider(scope.preset)))
+        !isDeepSeekAsrPreset(scope.preset) &&
+        !(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+          isBuiltinOfflineAsrProvider(scope.preset))
       ) {
         return { hidden: true, text: "" };
       }
