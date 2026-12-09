@@ -391,11 +391,22 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     mountAnchor(".right-container-inner", makeRect(1520, 80, 360, 2000));
     coreState.state.patchSettings({ readerSplitLayout: true });
 
-    const resizeSpy = vi.fn();
+    const rectAtResize: Array<Record<string, string>> = [];
+    const resizeSpy = vi.fn(() => {
+      rectAtResize.push(vars(readingView()));
+    });
     window.addEventListener("resize", resizeSpy);
 
     scriptHost.openScriptHost();
 
+    expect(rectAtResize).toEqual([
+      {
+        left: "1500px",
+        top: "0px",
+        width: "420px",
+        height: "100vh"
+      }
+    ]);
     expect(vars(readingView())).toEqual({
       left: "1500px",
       top: "0px",

@@ -54,6 +54,7 @@ export interface SplitLayoutResolution {
 export interface SplitLayoutApplyOptions {
   notifyResize?: boolean | undefined;
   doc?: Document | undefined;
+  beforeApply?: ((resolution: SplitLayoutResolution) => void) | undefined;
 }
 
 export interface SplitLayoutResizeConstraints {
@@ -314,6 +315,7 @@ export function createSplitLayoutController(): SplitLayoutController {
       if (!readingView) {
         return resolution;
       }
+      options.beforeApply?.(resolution);
       if (pendingDragClose || dragPreview?.collapsed) {
         if (readingView.getAttribute(SPLIT_VIEW_ATTR) !== "1") {
           readingView.setAttribute(SPLIT_VIEW_ATTR, "1");

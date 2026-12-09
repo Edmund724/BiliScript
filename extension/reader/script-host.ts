@@ -318,7 +318,8 @@ export function openScriptHost(): void {
           state.settings,
           readingView,
           preview
-        )
+        ) ||
+        !readingView
       ) {
         return;
       }
@@ -741,16 +742,19 @@ function applyScriptRect(finding?: AnchorFinding): void {
     }
   }
 
-  const split = splitLayout.sync(buildSplitLayoutContext(readingView), state.settings, readingView);
+  const split = splitLayout.sync(buildSplitLayoutContext(readingView), state.settings, readingView, {
+    beforeApply: (activeSplit) => {
+      clearBiliWideDockLayout(document);
+      if (observedAnchor) {
+        observeScriptAnchor(null);
+      }
+      if (hostScope && !hostScope.isDisposed() && activeSplit.site === "bilibili") {
+        bindBiliPlayerObserver(hostScope, true);
+      }
+      applySplitPanelRect(readingView, activeSplit.width);
+    }
+  });
   if (split.active && split.site) {
-    clearBiliWideDockLayout(document);
-    if (observedAnchor) {
-      observeScriptAnchor(null);
-    }
-    if (hostScope && !hostScope.isDisposed() && split.site === "bilibili") {
-      bindBiliPlayerObserver(hostScope, true);
-    }
-    applySplitPanelRect(readingView, split.width);
     return;
   }
   if (!youtubeSite && hostScope && !hostScope.isDisposed()) {
