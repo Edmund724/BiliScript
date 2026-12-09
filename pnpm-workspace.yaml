@@ -1,5 +1,6 @@
 allowBuilds:
   esbuild: true
+  protobufjs: false
 
 overrides:
   # mermaid@12 新增的 chevrotain@11 把 lodash-es 精确锁在 4.17.23（带两条未修

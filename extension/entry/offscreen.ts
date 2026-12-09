@@ -11,6 +11,10 @@ import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
 import { attachMossLivePort } from "../live/offscreen-moss-port.js";
 import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../core/provider-http-offscreen.js";
 import { isPlayurlRestrictedError } from "../asr/audio-source.js";
+import {
+  OFFLINE_ASR_MODEL_PORT_NAME,
+  isOffscreenOfflineAsrModelMessage
+} from "../asr/offline-model-protocol.js";
 import type { BiliContentKind } from "../shared/site.js";
 import type {
   AgentBridgeOffscreenAsrMessage,
@@ -191,6 +195,23 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
     });
     return true;
   }
+  if (
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    offlineModelLoader &&
+    isOffscreenOfflineAsrModelMessage(rawMessage)
+  ) {
+    const message = rawMessage;
+    const loader = offlineModelLoader;
+    void lifetime.withTask(async () => {
+      try {
+        const runtime = await loader.load();
+        sendResponse(await runtime.handleMessage(message));
+      } catch (error) {
+        sendResponse({ ok: false, error: getErrorMessage(error) });
+      }
+    });
+    return true;
+  }
   return false;
 });
 
@@ -247,6 +268,16 @@ const geminiLiveLoader =
     : createLazyLoader(async () => {
         const { OffscreenGeminiLiveClient } = await import("../live/offscreen-gemini-live-client.js");
         return OffscreenGeminiLiveClient;
+      });
+
+const offlineModelLoader =
+  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? null
+    : createLazyLoader(async () => {
+        const { createOffscreenOfflineModelRuntime } = await import("../asr/offscreen-offline-model.js");
+        return createOffscreenOfflineModelRuntime({
+          withTask: (run, options) => lifetime.withTask(run, options)
+        });
       });
 
 const crossVideoLoader = createLazyLoader(async () => {
@@ -334,6 +365,22 @@ chrome.runtime.onConnect.addListener((port) => {
       },
       postMessage: safePostMessage
     });
+    return;
+  }
+
+  if (
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    port &&
+    port.name === OFFLINE_ASR_MODEL_PORT_NAME &&
+    offlineModelLoader
+  ) {
+    const loader = offlineModelLoader;
+    void loader
+      .load()
+      .then((runtime) => {
+        runtime.attachProgressPort(port);
+      })
+      .catch(() => {});
     return;
   }
 

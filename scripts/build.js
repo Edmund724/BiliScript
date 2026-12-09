@@ -50,6 +50,12 @@ const copyFiles = [
 const copyDirs = ["icons", "assets", "entry/chunks", "_locales"];
 
 const BACKGROUND_JS_MAX_KB = 360;
+const ORT_DIST_DIR = path.join(root, "node_modules", "onnxruntime-web", "dist");
+const ORT_WASM_ASSETS = [
+  "ort-wasm-simd-threaded.asyncify.wasm",
+  "ort-wasm-simd-threaded.asyncify.mjs",
+];
+const ORT_WASM_MAX_BYTES = 32000000;
 
 const localImportGuard = createLocalImportGuard(extensionRoot);
 
@@ -101,6 +107,20 @@ function writeTargetManifest() {
   }
 }
 
+function copyOrtWasmAssets() {
+  if (targetPlatform !== "chromium") return;
+  const destDir = path.join(distDir, "entry", "ort");
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const filename of ORT_WASM_ASSETS) {
+    const src = path.join(ORT_DIST_DIR, filename);
+    if (!fs.existsSync(src)) {
+      console.error(`build.js: missing onnxruntime-web asset: ${src}`);
+      process.exit(1);
+    }
+    fs.copyFileSync(src, path.join(destDir, filename));
+  }
+}
+
 function copyStaticAssets() {
   for (const rel of copyFiles) {
     if (rel === "manifest.json") {
@@ -124,6 +144,7 @@ function copyStaticAssets() {
     }
     copyDirRecursive(src, path.join(distDir, dir));
   }
+  copyOrtWasmAssets();
 }
 
 function copyDirRecursive(src, dest) {
@@ -459,6 +480,11 @@ const BACKGROUND_FORBIDDEN_STATIC_SOURCES = [
   /(^|\/)subtitle\/store-client\.ts$/,
   /(^|\/)subtitle\/selection\.ts$/,
   /(^|\/)asr\/pipeline\.ts$/,
+  /(^|\/)onnxruntime-web(\/|$)/,
+  /(^|\/)asr\/onnx-runtime-manager\.ts$/,
+  /(^|\/)asr\/offline-model-downloader\.ts$/,
+  /(^|\/)asr\/offline-model-store\.ts$/,
+  /(^|\/)asr\/sha256-stream\.ts$/,
   /(^|\/)youtube\//,
   /(^|\/)core\/default-prompts\.ts$/,
   /(^|\/)search\/search-executor\.ts$/,
@@ -507,6 +533,47 @@ function assertFirefoxBackgroundNoOffscreenApi() {
   const backgroundText = fs.readFileSync(path.join(distDir, "entry", "background.js"), "utf8");
   if (/\.offscreen\b/.test(backgroundText)) {
     console.error("build.js: dist-firefox/entry/background.js 仍包含 chrome.offscreen 引用");
+    process.exit(1);
+  }
+}
+
+function findFirefoxWasmViolations(relativeFiles) {
+  const violations = [];
+  for (const rawFile of relativeFiles || []) {
+    const normalized = String(rawFile || "").replace(/\\/g, "/");
+    if (!normalized) continue;
+    if (
+      normalized.endsWith(".wasm") ||
+      normalized === "entry/ort" ||
+      normalized.startsWith("entry/ort/")
+    ) {
+      violations.push(normalized);
+    }
+  }
+  return violations;
+}
+
+function assertFirefoxNoWasmAssets() {
+  if (targetPlatform !== "firefox") return;
+  const relativeFiles = [];
+  (function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const rel = path.relative(distDir, full).split(path.sep).join("/");
+      if (entry.isDirectory()) {
+        if (rel === "entry/ort") relativeFiles.push(rel);
+        walk(full);
+      } else {
+        relativeFiles.push(rel);
+      }
+    }
+  })(distDir);
+  const violations = findFirefoxWasmViolations(relativeFiles);
+  if (violations.length > 0) {
+    console.error(
+      "build.js: dist-firefox/ 不得包含 .wasm 或 entry/ort/ 产物：\n" +
+        violations.map((file) => `  - ${file}`).join("\n")
+    );
     process.exit(1);
   }
 }
@@ -692,14 +759,35 @@ function printDistSummary() {
   })(distDir);
   const total = files.reduce((sum, f) => sum + fs.statSync(f).size, 0);
   const runtimeFiles = files.filter((f) => !f.endsWith(".map"));
-  const runtimeTotal = runtimeFiles.reduce((sum, f) => sum + fs.statSync(f).size, 0);
+  const ortPrefix = `entry${path.sep}ort${path.sep}`;
+  const ortFiles = runtimeFiles.filter((f) => path.relative(distDir, f).startsWith(ortPrefix));
+  const coreRuntimeFiles = runtimeFiles.filter((f) => !path.relative(distDir, f).startsWith(ortPrefix));
+  const ortTotal = ortFiles.reduce((sum, f) => sum + fs.statSync(f).size, 0);
+  const coreRuntimeTotal = coreRuntimeFiles.reduce((sum, f) => sum + fs.statSync(f).size, 0);
+  const runtimeTotal = coreRuntimeTotal + ortTotal;
   console.log(`== dist 总量 ==`);
   console.log(`all files: ${files.length}, total bytes: ${total} B (${(total / 1024).toFixed(1)} KB)`);
+  console.log(
+    `core runtime files (no .map, no entry/ort): ${coreRuntimeFiles.length}, core runtime bytes: ${coreRuntimeTotal} B (${(coreRuntimeTotal / 1024).toFixed(1)} KB)`
+  );
+  if (ortFiles.length > 0) {
+    console.log(
+      `entry/ort assets: ${ortFiles.length}, ort bytes: ${ortTotal} B (${(ortTotal / 1024 / 1024).toFixed(2)} MB, limit ${(ORT_WASM_MAX_BYTES / 1024 / 1024).toFixed(2)} MB)`
+    );
+  }
   console.log(`runtime files (no .map): ${runtimeFiles.length}, runtime bytes: ${runtimeTotal} B (${(runtimeTotal / 1024).toFixed(1)} KB)`);
 
-  if (runtimeTotal > DIST_RUNTIME_MAX_BYTES) {
+  if (coreRuntimeTotal > DIST_RUNTIME_MAX_BYTES) {
     console.error(
-      `build.js: dist 运行时体积超限！当前 ${runtimeTotal} B > 预算上限 ${DIST_RUNTIME_MAX_BYTES} B`
+      `build.js: dist 运行时体积超限！当前 ${coreRuntimeTotal} B > 预算上限 ${DIST_RUNTIME_MAX_BYTES} B`
+    );
+    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+      process.exit(1);
+    }
+  }
+  if (targetPlatform === "chromium" && ortTotal > ORT_WASM_MAX_BYTES) {
+    console.error(
+      `build.js: dist/entry/ort 运行时体积超限！当前 ${ortTotal} B > 预算上限 ${ORT_WASM_MAX_BYTES} B`
     );
     if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
       process.exit(1);
@@ -762,6 +850,7 @@ async function main() {
   assertBackgroundBundleSize();
   assertBackgroundStaticGraphSlim();
   assertFirefoxBackgroundNoOffscreenApi();
+  assertFirefoxNoWasmAssets();
   assertBackgroundNoDynamicImport(jsResult.metafile);
   assertLadderChunkSlim(offscreenResult.metafile);
 
@@ -846,4 +935,7 @@ if (require.main === module) {
 
 module.exports = {
   findBackgroundDynamicImports,
+  findFirefoxWasmViolations,
+  ORT_WASM_ASSETS,
+  ORT_WASM_MAX_BYTES,
 };

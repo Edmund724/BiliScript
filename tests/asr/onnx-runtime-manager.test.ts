@@ -1,0 +1,236 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { InferenceSession, Tensor } from "onnxruntime-web";
+import {
+  createOnnxRuntimeManager,
+  type OnnxInferenceSessionLike,
+  type OnnxRuntimeEnvWasmLike,
+  type OnnxRuntimeModuleLike
+} from "../../extension/asr/onnx-runtime-manager.js";
+
+function createFakeTensor(type: Tensor.Type, data: Tensor.DataType, dims?: readonly number[]): Tensor {
+  return {
+    type,
+    data,
+    dims: dims ?? [data.length],
+    location: "cpu",
+    size: data.length,
+    dispose: vi.fn(),
+    getData: vi.fn(async () => data),
+    reshape: vi.fn(),
+    toDataURL: vi.fn(),
+    toImageData: vi.fn()
+  } as unknown as Tensor;
+}
+
+function createFakeOrt(options: {
+  failWebGpu?: boolean;
+  onCreate?: (ep: string, source: Uint8Array | ArrayBuffer | string) => void;
+  runImpl?: (feeds: InferenceSession.FeedsType) => Promise<InferenceSession.ReturnType>;
+} = {}) {
+  const releasedSessions: Array<{ ep: string }> = [];
+  const createdSessions: Array<{ ep: string; release: ReturnType<typeof vi.fn> }> = [];
+  const env: { wasm: OnnxRuntimeEnvWasmLike } = {
+    wasm: {}
+  };
+
+  class FakeTensor {
+    constructor(type: Tensor.Type, data: Tensor.DataType, dims?: readonly number[]) {
+      return createFakeTensor(type, data, dims);
+    }
+  }
+
+  const ort: OnnxRuntimeModuleLike = {
+    env,
+    InferenceSession: {
+      create: vi.fn(async (source, sessionOptions) => {
+        const firstEp = sessionOptions?.executionProviders?.[0];
+        const ep = typeof firstEp === "string" ? firstEp : (firstEp?.name ?? "wasm");
+        options.onCreate?.(ep, source);
+        if (ep === "webgpu" && options.failWebGpu) {
+          throw new Error("WebGPU adapter unavailable");
+        }
+        const release = vi.fn(async () => {
+          releasedSessions.push({ ep });
+        });
+        createdSessions.push({ ep, release });
+        const session: OnnxInferenceSessionLike = {
+          inputNames: ["speech", "speech_lengths"],
+          outputNames: ["ctc_logits"],
+          run: vi.fn(async (feeds) => {
+            if (options.runImpl) {
+              return options.runImpl(feeds);
+            }
+            return {
+              ctc_logits: createFakeTensor("float32", new Float32Array([1, 2, 3]), [1, 1, 3])
+            };
+          }),
+          release
+        };
+        return session;
+      })
+    },
+    Tensor: FakeTensor as unknown as OnnxRuntimeModuleLike["Tensor"]
+  };
+
+  return { ort, env, createdSessions, releasedSessions };
+}
+
+describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-manager）", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("按扩展路径配置 wasmPaths、proxy=false，非 crossOriginIsolated 时固定 numThreads=1", async () => {
+    const fake = createFakeOrt();
+    const manager = createOnnxRuntimeManager({
+      ortLoader: async () => fake.ort,
+      getWasmPaths: () => "chrome-extension://ext-id/entry/ort/",
+      hasWebGpu: () => false,
+      isCrossOriginIsolated: () => false
+    });
+
+    const handle = await manager.acquireSession({
+      modelId: "sensevoice-small-int8",
+      modelSource: new Uint8Array([1, 2, 3])
+    });
+
+    expect(fake.env.wasm.wasmPaths).toBe("chrome-extension://ext-id/entry/ort/");
+    expect(fake.env.wasm.proxy).toBe(false);
+    expect(fake.env.wasm.numThreads).toBe(1);
+    expect(handle.backend).toBe("wasm");
+    expect(handle.inputNames).toEqual(["speech", "speech_lengths"]);
+    expect(handle.outputNames).toEqual(["ctc_logits"]);
+  });
+
+  it("auto 模式优先 WebGPU，WebGPU 建会话失败时静默降级至 WASM；preferredBackend=wasm 直走 WASM", async () => {
+    const attempted: string[] = [];
+    const fakeFailGpu = createFakeOrt({
+      failWebGpu: true,
+      onCreate: (ep) => attempted.push(ep)
+    });
+    const managerFallback = createOnnxRuntimeManager({
+      ortLoader: async () => fakeFailGpu.ort,
+      hasWebGpu: () => true
+    });
+
+    const handleFallback = await managerFallback.acquireSession({
+      modelId: "sensevoice-small-int8",
+      modelSource: new ArrayBuffer(8)
+    });
+    expect(attempted).toEqual(["webgpu", "wasm"]);
+    expect(handleFallback.backend).toBe("wasm");
+    expect(managerFallback.getSessionBackend("sensevoice-small-int8")).toBe("wasm");
+
+    const attemptedWasmOnly: string[] = [];
+    const fakeGpuReady = createFakeOrt({
+      failWebGpu: false,
+      onCreate: (ep) => attemptedWasmOnly.push(ep)
+    });
+    const managerGpu = createOnnxRuntimeManager({
+      ortLoader: async () => fakeGpuReady.ort,
+      hasWebGpu: () => true
+    });
+
+    const hGpu = await managerGpu.acquireSession({
+      modelId: "model-a",
+      modelSource: new Uint8Array([9])
+    });
+    expect(hGpu.backend).toBe("webgpu");
+
+    const hWasm = await managerGpu.acquireSession({
+      modelId: "model-a",
+      modelSource: new Uint8Array([9]),
+      preferredBackend: "wasm"
+    });
+    expect(hWasm.backend).toBe("wasm");
+    expect(attemptedWasmOnly).toEqual(["webgpu", "wasm"]);
+    expect(fakeGpuReady.releasedSessions).toEqual([{ ep: "webgpu" }]);
+  });
+
+  it("同模型并发 acquireSession 去重复用同一会话，且空闲超时后自动释放", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeOrt();
+    const manager = createOnnxRuntimeManager({
+      ortLoader: async () => fake.ort,
+      hasWebGpu: () => true,
+      defaultIdleTimeoutMs: 180_000
+    });
+
+    const [h1, h2] = await Promise.all([
+      manager.acquireSession({ modelId: "silero-vad", modelSource: new Uint8Array([1]) }),
+      manager.acquireSession({ modelId: "silero-vad", modelSource: new Uint8Array([1]) })
+    ]);
+
+    expect(fake.createdSessions).toHaveLength(1);
+    expect(h1.backend).toBe("webgpu");
+    expect(h2.backend).toBe("webgpu");
+    expect(manager.hasActiveSession("silero-vad")).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(179_999);
+    expect(manager.hasActiveSession("silero-vad")).toBe(true);
+    expect(fake.releasedSessions).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(manager.hasActiveSession("silero-vad")).toBe(false);
+    expect(fake.releasedSessions).toHaveLength(1);
+  });
+
+  it("活跃 run() 期间延迟释放，待调用结束后再真正 release 底层会话", async () => {
+    vi.useFakeTimers();
+    const deferred: { resolve?: (value: InferenceSession.ReturnType) => void } = {};
+    const fake = createFakeOrt({
+      runImpl: () =>
+        new Promise((resolve) => {
+          deferred.resolve = resolve;
+        })
+    });
+    const manager = createOnnxRuntimeManager({
+      ortLoader: async () => fake.ort,
+      hasWebGpu: () => false,
+      defaultIdleTimeoutMs: 1_000
+    });
+
+    const handle = await manager.acquireSession({
+      modelId: "sensevoice-small-int8",
+      modelSource: new Uint8Array([1]),
+      idleTimeoutMs: 1_000
+    });
+    const tensor = await manager.createTensor("float32", new Float32Array([0.5]), [1]);
+    const runPromise = handle.run({ speech: tensor });
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fake.releasedSessions).toHaveLength(0);
+
+    await manager.releaseSession("sensevoice-small-int8");
+    expect(fake.releasedSessions).toHaveLength(0);
+
+    deferred.resolve?.({ ctc_logits: tensor });
+    const outputs = await runPromise;
+    expect(outputs.ctc_logits).toBe(tensor);
+
+    await Promise.resolve();
+    expect(fake.releasedSessions).toHaveLength(1);
+    await expect(handle.run({ speech: tensor })).rejects.toThrow(/已释放/);
+  });
+
+  it("releaseAll 释放所有已缓存会话", async () => {
+    const fake = createFakeOrt();
+    const manager = createOnnxRuntimeManager({
+      ortLoader: async () => fake.ort,
+      hasWebGpu: () => false,
+      defaultIdleTimeoutMs: 0
+    });
+
+    await manager.acquireSession({ modelId: "m1", modelSource: new Uint8Array([1]) });
+    await manager.acquireSession({ modelId: "m2", modelSource: new Uint8Array([2]) });
+    expect(manager.hasActiveSession("m1")).toBe(true);
+    expect(manager.hasActiveSession("m2")).toBe(true);
+
+    await manager.releaseAll();
+    expect(manager.hasActiveSession("m1")).toBe(false);
+    expect(manager.hasActiveSession("m2")).toBe(false);
+    expect(fake.releasedSessions).toHaveLength(2);
+  });
+});

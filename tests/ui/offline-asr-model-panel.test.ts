@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  SENSEVOICE_SMALL_INT8_MODEL_ID,
+  SENSEVOICE_SMALL_INT8_SPEC
+} from "../../extension/asr/offline-model-registry.js";
+import type {
+  OfflineAsrModelMessage,
+  OfflineAsrModelResponse,
+  OfflineModelStatusSnapshot
+} from "../../extension/asr/offline-model-protocol.js";
+import { mountOfflineAsrModelPanel } from "../../extension/ui/offline-asr-model-panel.js";
+
+function makeSnapshot(overrides: Partial<OfflineModelStatusSnapshot> = {}): OfflineModelStatusSnapshot {
+  return {
+    modelId: SENSEVOICE_SMALL_INT8_MODEL_ID,
+    phase: "not-installed",
+    sourceId: "modelscope",
+    installedBytes: 0,
+    totalBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+    downloadedBytes: 0,
+    currentFile: "",
+    progress: 0,
+    speedBytesPerSec: 0,
+    ...overrides
+  };
+}
+
+function createFakePort() {
+  const messageListeners: Array<(msg: unknown) => void> = [];
+  const disconnectListeners: Array<() => void> = [];
+  const disconnect = vi.fn(() => {
+    disconnectListeners.forEach((fn) => fn());
+  });
+  const port = {
+    name: "offline-asr-model-progress",
+    postMessage: vi.fn(),
+    disconnect,
+    onMessage: {
+      addListener: (fn: (msg: unknown) => void) => messageListeners.push(fn)
+    },
+    onDisconnect: {
+      addListener: (fn: () => void) => disconnectListeners.push(fn)
+    }
+  } as unknown as chrome.runtime.Port;
+
+  return {
+    port,
+    disconnect,
+    emit(status: OfflineModelStatusSnapshot) {
+      messageListeners.forEach((fn) => fn({ type: "status", status }));
+    }
+  };
+}
+
+describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    document.head.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+
+  it("点击下载前先按需申请域名权限；权限被拒绝时提示错误且不发起下载请求", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const requestOrigins = vi.fn(async () => ({ ok: false, error: "未授权模型下载域名" }));
+    const sendModelOp = vi.fn(async (): Promise<OfflineAsrModelResponse> => ({
+      ok: true,
+      status: makeSnapshot()
+    }));
+    const onStatus = vi.fn();
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      onStatus,
+      requestOrigins,
+      sendModelOp,
+      connectProgressPort: () => null
+    });
+
+    const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
+    expect(primaryBtn.textContent).toBe("下载模型");
+
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(requestOrigins).toHaveBeenCalledWith([
+        "https://www.modelscope.cn/*",
+        "https://*.modelscope.cn/*"
+      ]);
+    });
+    expect(sendModelOp).not.toHaveBeenCalled();
+    expect(controller.element.querySelector(".offline-asr-err")?.textContent).toBe("未授权模型下载域名");
+    expect(onStatus).toHaveBeenCalledWith("未授权模型下载域名", true);
+
+    controller.dispose();
+  });
+
+  it("完整驱动未下载 -> 下载中进度 -> 校验中 -> 已就绪 -> 删除，以及失败后切换备用源重试", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const fakePort = createFakePort();
+    const requestOrigins = vi.fn(async () => ({ ok: true }));
+    const sentOps: OfflineAsrModelMessage[] = [];
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      sentOps.push(msg);
+      if (msg.op === "download") {
+        return {
+          ok: true,
+          status: makeSnapshot({
+            phase: "downloading",
+            sourceId: msg.sourceId ?? "modelscope",
+            downloadedBytes: 0,
+            progress: 0
+          })
+        };
+      }
+      if (msg.op === "cancel" || msg.op === "delete") {
+        return { ok: true, status: makeSnapshot({ phase: "not-installed" }) };
+      }
+      return { ok: true, status: makeSnapshot({ phase: "not-installed" }) };
+    });
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      requestOrigins,
+      sendModelOp,
+      connectProgressPort: () => fakePort.port
+    });
+
+    const buttons = controller.element.querySelectorAll<HTMLButtonElement>("button.add-property-btn");
+    const primaryBtn = buttons[0]!;
+    const secondaryBtn = buttons[1]!;
+    const statusBadge = controller.element.querySelector<HTMLElement>(".offline-asr-status")!;
+    const progressBar = controller.element.querySelector<HTMLElement>(".offline-asr-bar")!;
+
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(statusBadge.textContent).toBe("下载中");
+    });
+    expect(primaryBtn.textContent).toBe("取消下载");
+
+    fakePort.emit(
+      makeSnapshot({
+        phase: "downloading",
+        downloadedBytes: Math.round(SENSEVOICE_SMALL_INT8_SPEC.totalBytes / 2),
+        progress: 0.5,
+        speedBytesPerSec: 5 * 1024 * 1024
+      })
+    );
+    expect(progressBar.getAttribute("aria-valuenow")).toBe("50");
+    expect(controller.element.querySelector(".offline-asr-meta")?.textContent).toContain("50%");
+    expect(controller.element.querySelector(".offline-asr-meta")?.textContent).toContain("5.0 MB/s");
+
+    fakePort.emit(
+      makeSnapshot({
+        phase: "verifying",
+        downloadedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+        progress: 1
+      })
+    );
+    expect(statusBadge.textContent).toBe("校验中");
+    expect(primaryBtn.disabled).toBe(true);
+
+    fakePort.emit(
+      makeSnapshot({
+        phase: "ready",
+        installedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+        downloadedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+        progress: 1
+      })
+    );
+    expect(statusBadge.textContent).toContain("已就绪");
+    expect(primaryBtn.textContent).toBe("删除本地模型");
+    expect(primaryBtn.dataset.tone).toBe("danger");
+
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(statusBadge.textContent).toContain("未下载");
+    });
+    expect(sentOps.some((m) => m.op === "delete")).toBe(true);
+
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(statusBadge.textContent).toBe("下载中");
+    });
+    fakePort.emit(
+      makeSnapshot({
+        phase: "error",
+        sourceId: "modelscope",
+        error: "网络超时"
+      })
+    );
+    expect(statusBadge.textContent).toBe("下载失败");
+    expect(primaryBtn.textContent).toBe("重试下载");
+    expect(secondaryBtn.hidden).toBe(false);
+    expect(secondaryBtn.textContent).toContain("HuggingFace");
+
+    secondaryBtn.click();
+    await vi.waitFor(() => {
+      expect(requestOrigins).toHaveBeenLastCalledWith([
+        "https://huggingface.co/*",
+        "https://*.hf.co/*",
+        "https://*.huggingface.co/*"
+      ]);
+    });
+    const lastDownload = sentOps[sentOps.length - 1];
+    expect(lastDownload).toMatchObject({
+      type: "offline-asr-model",
+      op: "download",
+      sourceId: "huggingface"
+    });
+
+    controller.dispose();
+  });
+});

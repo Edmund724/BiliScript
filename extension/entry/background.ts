@@ -94,6 +94,11 @@ import {
 import { attachChatSpeechPort } from "../chat/chat-speech-bg.js";
 import { handleAsrDecodePrepare, handleAsrDecodeCleanup, handleOffscreenRequestClose } from "../asr/offscreen-bridge.bg.js";
 import { ASR_TASK_PREPARE, ASR_TASK_CLEANUP } from "../asr/protocol.js";
+import {
+  OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
+  isOfflineAsrModelResponse
+} from "../asr/offline-model-protocol.js";
+import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { createMessageRouter } from "../core/message-router.js";
 import {
   type BackgroundMessage,
@@ -598,6 +603,36 @@ function handleOffscreenRequestCloseMsg(_message: Msg<"offscreen-request-close">
   void handleOffscreenRequestClose(_message, sender, sendResponse);
 }
 
+function handleOfflineAsrModel(
+  message: Msg<"offline-asr-model">,
+  _sender: MessageSender,
+  sendResponse: Reply<"offline-asr-model">
+): void {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    sendResponse({ ok: false, error: "当前浏览器不支持内置离线语音模型" });
+  } else if (!supportsBuiltinOfflineAsr()) {
+    sendResponse({ ok: false, error: "当前浏览器不支持内置离线语音模型" });
+  } else {
+    withOkResponse(
+      (async () => {
+        await ensureOffscreenDocument();
+        const raw: unknown = await chrome.runtime.sendMessage({
+          type: OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
+          op: message.op,
+          ...(message.modelId !== undefined ? { modelId: message.modelId } : {}),
+          ...(message.sourceId !== undefined ? { sourceId: message.sourceId } : {}),
+          ...(message.allowFallback !== undefined ? { allowFallback: message.allowFallback } : {})
+        });
+        if (isOfflineAsrModelResponse(raw)) {
+          return raw;
+        }
+        return { ok: false as const, error: "离线语音模型服务响应异常" };
+      })(),
+      sendResponse
+    );
+  }
+}
+
 function handleGetDebugLogGate(_message: Msg<"get-debug-log-gate">, _sender: MessageSender, sendResponse: Reply<"get-debug-log-gate">): void {
   withOkResponse(
     (async () => {
@@ -656,6 +691,7 @@ const messageHandlerTable = {
   "asr-providers-save": asrProviderHandlers.save,
   "asr-providers-delete": asrProviderHandlers.remove,
   "get-asr-runtime-config": handleGetAsrRuntimeConfig,
+  "offline-asr-model": handleOfflineAsrModel,
   "search-providers-list": searchProviderHandlers.list,
   "search-providers-save": searchProviderHandlers.save,
   "search-providers-delete": searchProviderHandlers.remove,

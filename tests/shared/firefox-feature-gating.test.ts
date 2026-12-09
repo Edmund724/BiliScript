@@ -65,20 +65,24 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.isFirefoxRuntime()).toBe(false);
     expect(caps.supportsTtsSpeech()).toBe(true);
     expect(caps.supportsLiveCompanion()).toBe(true);
+    expect(caps.supportsBuiltinOfflineAsr()).toBe(true);
     expect(caps.getRuntimeCapabilities()).toEqual({
       isFirefox: false,
       supportsTts: true,
-      supportsLiveCompanion: true
+      supportsLiveCompanion: true,
+      supportsBuiltinOfflineAsr: true
     });
 
     stubRuntimeScheme("moz-extension");
     expect(caps.isFirefoxRuntime()).toBe(true);
     expect(caps.supportsTtsSpeech()).toBe(false);
     expect(caps.supportsLiveCompanion()).toBe(false);
+    expect(caps.supportsBuiltinOfflineAsr()).toBe(false);
     expect(caps.getRuntimeCapabilities()).toEqual({
       isFirefox: true,
       supportsTts: false,
-      supportsLiveCompanion: false
+      supportsLiveCompanion: false,
+      supportsBuiltinOfflineAsr: false
     });
 
     vi.stubGlobal("speechSynthesis", {
@@ -88,10 +92,12 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.hasWebSpeechApi()).toBe(true);
     expect(caps.supportsTtsSpeech()).toBe(true);
     expect(caps.supportsLiveCompanion()).toBe(false);
+    expect(caps.supportsBuiltinOfflineAsr()).toBe(false);
     expect(caps.getRuntimeCapabilities()).toEqual({
       isFirefox: true,
       supportsTts: true,
-      supportsLiveCompanion: false
+      supportsLiveCompanion: false,
+      supportsBuiltinOfflineAsr: false
     });
   });
 
@@ -367,6 +373,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     expect(ffSubpage.hidden).toBe(false);
     expect(ffHost.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("语音与联网搜索");
     expect(ffHost.querySelector<HTMLElement>("#voiceSearchLivePanelAsr")?.hidden).toBe(false);
+    expect(ffHost.querySelector('[data-settings-section="offline-asr-model"]')).toBeNull();
     expect(ffLivePanel.hidden).toBe(true);
 
     const chSent: unknown[] = [];
@@ -383,6 +390,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     expect(chSubpage.hidden).toBe(false);
     expect(chLivePanel.hidden).toBe(false);
     expect(chHost.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("语音、搜索与伴看");
+    expect(chHost.querySelector('[data-settings-section="offline-asr-model"]')).not.toBeNull();
   });
 
   it("Firefox 下 content.ts 直播间懒加载分支安全短路，Chromium 正常装载直播伴看", async () => {

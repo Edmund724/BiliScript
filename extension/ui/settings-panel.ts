@@ -49,6 +49,11 @@ import {
   type LiveRoomPermissionSettingsController
 } from "./live-room-permission-settings.js";
 import {
+  mountOfflineAsrModelPanel,
+  type OfflineAsrModelPanelController
+} from "./offline-asr-model-panel.js";
+import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
+import {
   createProviderSettingsHost,
   type ProviderSettingsHost,
   type ProviderSummarySnapshot
@@ -137,6 +142,7 @@ interface MountedSettingsHost {
   agentBridge: AgentBridgeSettingsController | null;
   agentMcp: AgentMcpSettingsController | null;
   liveRoomPermission: LiveRoomPermissionSettingsController | null;
+  offlineAsrModel: OfflineAsrModelPanelController | null;
   dataRetention: DataRetentionSettingsController | null;
   configBackup: ConfigBackupSettingsController | null;
   shortcuts: ShortcutsSettingsController | null;
@@ -182,6 +188,13 @@ const navigator = createSettingsNavigator({
     if (view === "voice-search-live" && context?.segment === "live") {
       void mounted?.liveRoomPermission?.refresh();
     }
+    if (
+      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      view === "voice-search-live" &&
+      (context?.segment === undefined || context.segment === "asr")
+    ) {
+      void mounted?.offlineAsrModel?.refresh();
+    }
     if (view === "agent") {
       void mounted?.agentBridge?.refresh();
       void mounted?.agentMcp?.refresh();
@@ -190,6 +203,12 @@ const navigator = createSettingsNavigator({
   onVoiceSearchLiveSegmentEntered: (segment) => {
     if (segment === "live") {
       void mounted?.liveRoomPermission?.refresh();
+    }
+    if (
+      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      segment === "asr"
+    ) {
+      void mounted?.offlineAsrModel?.refresh();
     }
   },
   openLinkedCredentialEditor: (target) => mounted?.providerHost?.openLinkedCredentialEditor(target)
@@ -333,6 +352,9 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
   if (ctx.capabilities.liveAvailable) {
     void ctx.liveRoomPermission?.refresh();
   }
+  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+    void ctx.offlineAsrModel?.refresh();
+  }
   syncSummaries(ctx);
 
   await Promise.all([
@@ -458,6 +480,8 @@ function teardownMountedHost(): void {
   prev.agentMcp = null;
   prev.liveRoomPermission?.dispose();
   prev.liveRoomPermission = null;
+  prev.offlineAsrModel?.dispose();
+  prev.offlineAsrModel = null;
   prev.dataRetention?.dispose();
   prev.dataRetention = null;
   prev.configBackup?.dispose();
@@ -486,6 +510,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     agentBridge: null,
     agentMcp: null,
     liveRoomPermission: null,
+    offlineAsrModel: null,
     dataRetention: null,
     configBackup: null,
     shortcuts: null,
@@ -564,6 +589,21 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
       elements,
       (text, isError) => setStatus(elements, text, isError)
     );
+  }
+
+  if (
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    capabilities.asrAvailable &&
+    supportsBuiltinOfflineAsr()
+  ) {
+    const asrPrefSection = elements.voiceSearchLivePanelAsr.querySelector(
+      '[data-settings-section="asr-preferences"]'
+    );
+    ctx.offlineAsrModel = mountOfflineAsrModelPanel({
+      container: elements.voiceSearchLivePanelAsr,
+      insertBefore: asrPrefSection,
+      onStatus: (text, isError) => setStatus(elements, text, isError)
+    });
   }
 
   const mountedFamilies: Array<"ai" | "live" | "asr" | "search"> = ["ai"];
@@ -688,6 +728,7 @@ export function renderReaderSettingsPanel(): Promise<void> {
       agentBridge: null,
       agentMcp: null,
       liveRoomPermission: null,
+      offlineAsrModel: null,
       dataRetention: null,
       configBackup: null,
       shortcuts: null,

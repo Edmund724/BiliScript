@@ -159,8 +159,7 @@ function deriveFirefoxManifest(chromiumManifest, { presets, asrPresets } = {}) {
   derived.browser_specific_settings = nextSettings;
 
   derived.content_security_policy = {
-    extension_pages:
-      derived.content_security_policy?.extension_pages ?? FIREFOX_EXTENSION_PAGES_CSP,
+    extension_pages: FIREFOX_EXTENSION_PAGES_CSP,
   };
 
   return derived;

@@ -13,6 +13,10 @@ import type { ChatMsg } from "../ai/ladder.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
 import type { ChatMcpSelection } from "../chat/mcp-prefs.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
+import type {
+  OfflineAsrModelMessage,
+  OfflineAsrModelResponse
+} from "../asr/offline-model-protocol.js";
 import type { SearchProvider } from "../search/search-provider-normalize.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import type { SearchCacheEntryView } from "../search/search-cache.js";
@@ -944,6 +948,7 @@ export type BackgroundMessage =
   | AsrProvidersSaveMessage
   | AsrProvidersDeleteMessage
   | GetAsrRuntimeConfigMessage
+  | OfflineAsrModelMessage
   | SearchProvidersListMessage
   | SearchProvidersSaveMessage
   | SearchProvidersDeleteMessage
@@ -1418,6 +1423,13 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "async",
     sender: "offscreen"
+  }),
+  "offline-asr-model": registerBackgroundMessage<
+    OfflineAsrModelMessage,
+    OfflineAsrModelResponse
+  >({
+    reply: "async",
+    shape: hasNonEmptyOp
   }),
   "search-providers-list": registerBackgroundMessage<
     SearchProvidersListMessage,

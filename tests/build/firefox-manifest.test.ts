@@ -178,7 +178,14 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     });
   });
 
-  it("显式声明 extension_pages CSP 为 script-src 'self'，解除 Firefox MV3 默认 upgrade-insecure-requests", () => {
+  it("显式声明 extension_pages CSP 为 script-src 'self'，绝不透传 Chromium 的 wasm-unsafe-eval 并解除 Firefox MV3 默认 upgrade-insecure-requests", () => {
+    const chromiumCsp = (chromiumManifest as { content_security_policy?: { extension_pages?: string; sandbox?: string } })
+      .content_security_policy;
+    expect(chromiumCsp?.extension_pages).toBe("script-src 'self' 'wasm-unsafe-eval'; object-src 'self'");
+    expect(chromiumCsp?.sandbox).toContain("sandbox allow-scripts");
+    expect(chromiumManifest.host_permissions).not.toContain("https://www.modelscope.cn/*");
+    expect(chromiumManifest.host_permissions).not.toContain("https://huggingface.co/*");
+
     const derived = deriveFirefoxManifest(chromiumManifest, {
       presets: PRESETS,
       asrPresets: ASR_PROVIDER_PRESETS,
@@ -188,7 +195,10 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
       extension_pages: FIREFOX_EXTENSION_PAGES_CSP,
     });
     expect(derived.content_security_policy.extension_pages).toBe("script-src 'self'");
+    expect(derived.content_security_policy.extension_pages).not.toContain("wasm-unsafe-eval");
     expect(derived.content_security_policy.extension_pages).not.toContain("upgrade-insecure-requests");
+    expect(derived.host_permissions).not.toContain("https://www.modelscope.cn/*");
+    expect(derived.host_permissions).not.toContain("https://huggingface.co/*");
   });
 
   it("双端清单仅在 optional_permissions 中声明 downloads，必选 permissions 不混入 downloads", () => {

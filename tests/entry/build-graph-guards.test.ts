@@ -252,3 +252,46 @@ describe("Content Script 禁止 new ReadableStream 守卫（ADR-0009 / build-con
     expect(buildContentJs).toContain("ADR-0009");
   });
 });
+
+describe("Firefox 无 WASM/ORT 产物守卫与 SW 离线 ASR 禁区（scripts/build.js）", () => {
+  type FindFirefoxWasmViolations = (files: string[]) => string[];
+
+  it("findFirefoxWasmViolations 检出 .wasm 与 entry/ort/ 产物，放行常规脚本与样式", async () => {
+    const mod: Record<string, unknown> = await import(toFileUrl("scripts/build.js"));
+    const findFirefoxWasmViolations = resolveExportedFn<FindFirefoxWasmViolations>(
+      mod,
+      "findFirefoxWasmViolations"
+    );
+
+    expect(
+      findFirefoxWasmViolations([
+        "manifest.json",
+        "entry/background.js",
+        "entry/offscreen.js",
+        "entry/styles/reader.css"
+      ])
+    ).toEqual([]);
+
+    expect(
+      findFirefoxWasmViolations([
+        "manifest.json",
+        "entry/ort",
+        "entry/ort/ort-wasm-simd-threaded.asyncify.wasm",
+        "entry/ort/ort-wasm-simd-threaded.asyncify.mjs",
+        "assets/foo.wasm"
+      ])
+    ).toEqual([
+      "entry/ort",
+      "entry/ort/ort-wasm-simd-threaded.asyncify.wasm",
+      "entry/ort/ort-wasm-simd-threaded.asyncify.mjs",
+      "assets/foo.wasm"
+    ]);
+
+    const buildJs = readFileSync(resolve(ROOT, "scripts/build.js"), "utf8");
+    expect(buildJs).toContain("assertFirefoxNoWasmAssets()");
+    expect(buildJs).toContain("onnxruntime-web");
+    expect(buildJs).toContain("onnx-runtime-manager");
+    expect(buildJs).toContain("offline-model-downloader");
+    expect(buildJs).toContain("ORT_WASM_MAX_BYTES");
+  });
+});
