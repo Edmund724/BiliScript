@@ -21,11 +21,11 @@ colors:
 
 ## 1. 正交双轴与全局色彩铁律
 
-- **正交双轴模型**：**明暗模式**（`readerTheme`：`bilibili | system | light | dark`，最终解析为 `light | dark` 并显式声明 `color-scheme`）与**外观色板**（`readerPalette`：`flyme | editorial`）完全正交，组合出四个独立完整的语义象限，切换任一轴不得覆盖另一轴的状态。
+- **正交双轴模型与单一强调色**：**明暗模式**（`readerTheme`：`bilibili | system | light | dark`，最终解析为 `light | dark` 并显式声明 `color-scheme`）与**外观色板**（`readerPalette`：`flyme | editorial`）完全正交，组合出四个独立完整的语义象限，切换任一轴不得覆盖另一轴的状态。每个象限仅使用单一主强调色（`flyme` 蓝 / `editorial` 陶土红），其余彩色仅限成功、警告、危险等语义状态。
 - **OKLCH 单源与 `-rgb` 通道法则**：[tokens-primitive.css](../../../extension/entry/styles/tokens-primitive.css) 以 sRGB 色域内的 `oklch(L C H)` 声明全部色彩原语（零裸 HEX），并成对提供 `*-rgb` 通道变量；[reader-gate.css](../../../extension/entry/styles/reader-gate.css) 及全量业务样式表中的半透明描边、悬停底与阴影必须写为 `rgba(var(--biliscript-primitive-color-*-rgb), <alpha>)`，严禁裸写 `#HEX` 或数值型 `rgba(255, 255, 255, ...)`。
 - **双色板材质分界**：
   - `flyme`（蓝雾玻璃，默认色板）：冷色相（`H ≈ 240–258`），允许顶栏蓝雾背景漫射斑（`--biliscript-reader-mist-blobs` + `blur(24px) saturate(1.2)`）、半透渐变卡片底（`--biliscript-reader-card`）、内折射高光（`--biliscript-reader-card-highlight`）以及对话输入卡片的 Gemini 四色虹彩光晕（`--biliscript-gemini-*`）。
-  - `editorial`（数字刊物）：暖纸/炭墨色相（`H ≈ 58–78`，陶土强调色 `H = 38`，鼠尾草成功色 `H = 150`），执行**纯平零滤镜铁律**——`--biliscript-reader-mist-blobs`、`--biliscript-reader-mist-filter`、`--biliscript-reader-card-highlight` 与 `--pill-indicator-shadow` 必须显式置为 `none`，令牌块与专属规则内严禁出现任何 `gradient(...)` 或 `blur(...)`，并自动关闭输入框外部光晕。
+  - `editorial`（数字刊物）：暖纸/炭墨色相（`H ≈ 58–78`，陶土强调色 `H = 38`，鼠尾草成功色 `H = 150`），执行**纯平零滤镜铁律**——`--biliscript-reader-mist-blobs`、`--biliscript-reader-mist-filter`、`--biliscript-reader-card-highlight` 与 `--pill-indicator-shadow` 必须显式置为 `none`，令牌块与专属规则内严禁出现任何 `gradient(...)` 或 `blur(...)`，并自动关闭输入框外部光晕；AI 活跃态改用强调色描边反馈，仅浮层与下拉弹层保留克制的功能性投影（`--biliscript-reader-shadow` / `--select-dropdown-shadow`）。
 
 ## 2. 四象限表面阶梯与核心语义映射
 

@@ -70,5 +70,5 @@ spacing:
 
 ## 5. 版式与空间验收重点
 
-- **几何与碰撞核验**：在 `1000px` 临界视口、B 站常规/宽屏/网页全屏、YouTube 默认/剧场模式及 `360×420` 最小独立窗口下均无横向溢出、无 `0×0` 被压扁节点，`document.elementFromPoint` 在核心控件中心 100% 命中自身。
+- **几何与碰撞核验**：在 `1000px` 临界视口、窄侧边栏（约 `420px`）、B 站常规/宽屏/网页全屏与顶栏弹层共存、YouTube 默认/剧场模式、`360×420` 最小独立窗口、独立扩展页窄屏（`≤ 860px`）以及 `--biliscript-reader-font-scale` 放大边界下，均无横向溢出、无文字裁切错位、无 `0×0` 被压扁节点，`document.elementFromPoint` 在核心控件中心 100% 命中自身。
 - **关联回归场景**：`pnpm exec vitest run tests/entry/firefox-css-guard.test.ts`；真机场景 `pnpm harness:scenario subtitle-spacing`（活动行时间胶囊与正文间距 `≥ 12px` 且左缘对齐）、`pnpm harness:scenario reading-audio-preferences`（吸顶导航下深链滚动不遮标题）、`pnpm harness:scenario detached-window-leak`（Document PiP 往返 GC 零残留）。
