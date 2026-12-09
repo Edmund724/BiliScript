@@ -561,10 +561,10 @@ export async function streamAdaptiveCloudChunks(
           pcmBuffer.end > remainderStart ? [pcmBuffer.slice(remainderStart, pcmBuffer.end)] : [];
         const remainingSegments: AsyncIterable<unknown> = {
           [Symbol.asyncIterator]() {
+            iteratorHandedOff = true;
             return iterator;
           }
         };
-        iteratorHandedOff = true;
         const vadRes = await streamVadWavChunks(remainingSegments, {
           sampleRate,
           ...(options.vadOptions ? { vadOptions: options.vadOptions } : {}),
