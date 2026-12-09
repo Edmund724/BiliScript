@@ -1,4 +1,9 @@
-import { TENCENT_ASR_BASE_URL, TENCENT_ASR_FLASH_BASE_URL } from "../../core/presets.js";
+import {
+  TENCENT_ASR_BASE_URL,
+  TENCENT_ASR_DEFAULT_HOST,
+  TENCENT_ASR_FLASH_BASE_URL,
+  TENCENT_ASR_FLASH_HOST
+} from "../../core/presets.js";
 import { bytesToBase64 } from "../../shared/bytes.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 import { logWarn } from "../../shared/logging.js";
@@ -25,6 +30,8 @@ import {
 } from "../tencent-flash-quota.js";
 
 export {
+  TENCENT_ASR_DEFAULT_HOST,
+  TENCENT_ASR_FLASH_HOST,
   inferTencentEngineFromMetadata,
   isTencentFreeEngine,
   resolveTencentFreeEngine,
@@ -34,8 +41,6 @@ export {
 export const TENCENT_ASR_SERVICE = "asr" as const;
 export const TENCENT_ASR_VERSION = "2019-06-14" as const;
 export const TENCENT_ASR_CONTENT_TYPE = "application/json; charset=utf-8" as const;
-export const TENCENT_ASR_DEFAULT_HOST = "asr.tencentcloudapi.com" as const;
-export const TENCENT_ASR_FLASH_HOST = "asr.cloud.tencent.com" as const;
 export const TENCENT_ASR_FLASH_CONTENT_TYPE = "application/octet-stream" as const;
 export const TENCENT_ASR_MAX_BASE64_BYTES = 5 * 1024 * 1024;
 export const TENCENT_ASR_DEFAULT_POLL_DELAYS_MS: readonly number[] = [500, 800, 1000];
@@ -69,7 +74,7 @@ const TENCENT_AUTH_ERROR_RE = /^AuthFailure(?:\.|$)/i;
 const TENCENT_RATELIMIT_ERROR_RE = /^(?:RequestLimitExceeded|LimitExceeded)(?:\.|$)/i;
 const TENCENT_SERVER_ERROR_RE = /^(?:InternalError|FailedOperation\.ServiceIsolate)(?:\.|$)/i;
 const TENCENT_FLASH_AUTH_ERROR_RE =
-  /AuthFailure|Signature|InvalidSecretId|InvalidAppId|\bappid\b|鉴权|签名|密钥/i;
+  /AuthFailure|Signature|InvalidSecretId|InvalidAppId|invalid\s+appid|appid\s*(?:invalid|error|mismatch|does\s+not\s+match|not\s+found|非法|错误|无效|不匹配)|鉴权|签名|密钥/i;
 const TENCENT_FLASH_FALLBACK_QUOTA_RE =
   /UserHasNoFreeAmount|NoFreeAmount|UserNotRegistered|ServiceNotActivated|ResourceInsufficient|Arrearage|InsufficientBalance|资源包耗尽|免费额度|额度已用完|未开通/i;
 const TENCENT_FLASH_RATELIMIT_ERROR_RE = /RequestLimitExceeded|LimitExceeded|并发|频率|限流/i;
@@ -801,12 +806,7 @@ function classifyTencentFlashError(
   const detail = [codeText, message].filter(Boolean).join(": ").slice(0, 200);
   const combined = [codeText, message].filter(Boolean).join(" ");
 
-  if (
-    httpStatus === 401 ||
-    httpStatus === 403 ||
-    code === 4002 ||
-    TENCENT_FLASH_AUTH_ERROR_RE.test(message)
-  ) {
+  if (httpStatus === 401 || httpStatus === 403 || code === 4002) {
     return {
       fallbackToStandard: false,
       message: TENCENT_FLASH_AUTH_ERROR_MESSAGE,
@@ -815,22 +815,14 @@ function classifyTencentFlashError(
     };
   }
 
-  if (
-    code === 4004 ||
-    code === 4003 ||
-    TENCENT_FLASH_FALLBACK_QUOTA_RE.test(message)
-  ) {
+  if (code === 4004 || code === 4003) {
     return {
       fallbackToStandard: true,
       detail
     };
   }
 
-  if (
-    code === 4006 ||
-    httpStatus === 429 ||
-    TENCENT_FLASH_RATELIMIT_ERROR_RE.test(message)
-  ) {
+  if (code === 4006 || httpStatus === 429) {
     return {
       fallbackToStandard: false,
       message: message || "腾讯云极速版语音识别并发超限，请稍后重试",
@@ -853,6 +845,31 @@ function classifyTencentFlashError(
       fallbackToStandard: false,
       message: message || "腾讯云语音识别服务暂时不可用",
       kind: "asr-server",
+      detail
+    };
+  }
+
+  if (TENCENT_FLASH_AUTH_ERROR_RE.test(message)) {
+    return {
+      fallbackToStandard: false,
+      message: TENCENT_FLASH_AUTH_ERROR_MESSAGE,
+      kind: "asr-auth",
+      detail
+    };
+  }
+
+  if (TENCENT_FLASH_FALLBACK_QUOTA_RE.test(message)) {
+    return {
+      fallbackToStandard: true,
+      detail
+    };
+  }
+
+  if (TENCENT_FLASH_RATELIMIT_ERROR_RE.test(message)) {
+    return {
+      fallbackToStandard: false,
+      message: message || "腾讯云极速版语音识别并发超限，请稍后重试",
+      kind: "asr-ratelimit",
       detail
     };
   }

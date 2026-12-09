@@ -758,11 +758,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       hintEl.textContent = "";
       return;
     }
+    const includeTencentFlash = Boolean(String(asrAppIdInput?.value || "").trim());
     const origins =
       kind === "asr"
         ? resolveAsrPermissionOrigins({
             baseUrl: normalized,
-            ...(asrPreset ? { presetId: asrPreset.id, type: asrPreset.type } : {})
+            ...(asrPreset ? { presetId: asrPreset.id, type: asrPreset.type } : {}),
+            includeTencentFlash
           })
         : [normalized];
     const checks = await Promise.all(
@@ -1958,6 +1960,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     editingAsrId = matched?.id ?? "";
     editingAsrHasSavedKey = Boolean(matched?.hasSavedKey);
     editingAsrSavedAppId = String(matched?.tencentAppId || "").trim();
+    if (asrAppIdInput) {
+      asrAppIdInput.value = editingAsrSavedAppId;
+    }
     fetchedAsrModelsKey = "";
     clearAsrRecoveryUi();
     syncAsrPresetMetadata(presetId, { updateFields: true });
@@ -1976,9 +1981,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (asrSecretIdInput) {
       asrSecretIdInput.value = "";
       setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
-    }
-    if (asrAppIdInput) {
-      asrAppIdInput.value = editingAsrSavedAppId;
     }
     if (asrApiKeyInput) {
       asrApiKeyInput.value = "";
@@ -2020,6 +2022,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
   asrAppIdInput?.addEventListener("input", () => {
     clearAsrRecoveryUi();
+    const preset = resolveAsrPreset(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
+    void syncPermissionHint("asr", asrBaseUrlInput?.value || "", preset);
   }, { signal });
 
   interface AsrDraft {

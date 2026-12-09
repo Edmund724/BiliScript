@@ -1191,7 +1191,10 @@ describe("腾讯云极速版同步直传、HMAC-SHA1 签名、精准回退与按
       const fetchChunk0 = vi.fn<typeof fetch>().mockResolvedValueOnce(
         makeJsonResponse({
           code: fallbackCode,
-          message: fallbackCode === 4004 ? "resource package exhausted" : "service not activated"
+          message:
+            fallbackCode === 4004
+              ? "AppID 资源包耗尽，请开通后付费或者购买资源包"
+              : "AppID 服务未开通，请前往腾讯云语音识别控制台开通对应服务"
         })
       );
       mockStandardSuccess(fetchChunk0, `回退成功-${fallbackCode}`);
@@ -1342,6 +1345,29 @@ describe("腾讯云极速版同步直传、HMAC-SHA1 签名、精准回退与按
     });
     expect(code4002Fetch).toHaveBeenCalledTimes(1);
     expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+
+    for (const authMessage of ["invalid appid", "appid 不匹配"] as const) {
+      const code4001AuthFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        makeJsonResponse({
+          code: 4001,
+          message: authMessage
+        })
+      );
+      await expect(
+        transcribeTencentAsr(
+          {
+            wavBlob: makeSmallWavBlob(1),
+            provider: makeFlashProvider()
+          },
+          { fetchImpl: code4001AuthFetch, nowSeconds: () => nowSec }
+        )
+      ).rejects.toMatchObject({
+        kind: "asr-auth",
+        message: TENCENT_FLASH_AUTH_ERROR_MESSAGE
+      });
+      expect(code4001AuthFetch).toHaveBeenCalledTimes(1);
+      expect(await readTencentFlashExhaustedMonthFromStorage()).toBe("");
+    }
 
     for (const status of [401, 403] as const) {
       const httpAuthFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(

@@ -1003,4 +1003,86 @@ describe("Agent Bridge 视频服务", () => {
       vi.stubGlobal("chrome", prevChrome);
     }
   });
+
+  it("defaultAsrRuntime 对腾讯云按 AppID 决定是否预检极速版域名（无 AppID 不因缺极速版权限阻断）", async () => {
+    const tencentProvider = {
+      id: "asr-tencent",
+      presetId: "tencent-asr",
+      name: "腾讯云 ASR",
+      type: "tencent-asr" as const,
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "auto",
+      supportsTimestamps: true,
+      enabled: true
+    };
+    const prevChrome = globalThis.chrome;
+    const checkedOrigins: string[] = [];
+    let savedTencentKey = JSON.stringify({ secretId: "AKID_STD", secretKey: "SECRET_STD" });
+    const snapshotKeys = [
+      "asrProviders",
+      "asrProviderKeys",
+      "activeAsrProviderId",
+      "asrAutoFallback",
+      "asrLanguage",
+      "asrSiliconFlowPaidConfirmed"
+    ];
+    invalidate(snapshotKeys);
+    vi.stubGlobal("chrome", {
+      ...prevChrome,
+      storage: {
+        ...prevChrome?.storage,
+        sync: {
+          get: vi.fn(async () => ({
+            asrProviders: [tencentProvider],
+            activeAsrProviderId: "asr-tencent",
+            asrAutoFallback: true,
+            asrLanguage: "auto",
+            asrSiliconFlowPaidConfirmed: false
+          })),
+          set: vi.fn(async () => {})
+        },
+        local: {
+          get: vi.fn(async () => ({
+            asrProviderKeys: { "asr-tencent": savedTencentKey }
+          })),
+          set: vi.fn(async () => {})
+        }
+      },
+      permissions: {
+        contains: vi.fn(async ({ origins }: { origins?: string[] }) => {
+          const origin = origins?.[0] || "";
+          checkedOrigins.push(origin);
+          if (origin.includes("asr.cloud.tencent.com")) {
+            return false;
+          }
+          return true;
+        })
+      }
+    });
+    try {
+      const transcribeSpy = vi.fn(async () => [{ from: 0, to: 5, content: "腾讯云结果" }]);
+      const service = createAgentBridgeVideoService({
+        transport: vi.fn(async (url: string) => (url.includes("view") ? metaPayload() : playerPayload(false))),
+        transcribe: transcribeSpy
+      });
+
+      const okResult = await service.transcribeVideo({ bvid, force: true });
+      expect(okResult.subtitle.items).toHaveLength(1);
+      expect(transcribeSpy).toHaveBeenCalledTimes(1);
+      expect(checkedOrigins.some((o) => o.includes("asr.cloud.tencent.com"))).toBe(false);
+
+      savedTencentKey = JSON.stringify({
+        secretId: "AKID_FLASH",
+        secretKey: "SECRET_FLASH",
+        appId: "1250000099"
+      });
+      invalidate(snapshotKeys);
+      await expect(service.transcribeVideo({ bvid, force: true })).rejects.toThrow(/尚未获得浏览器域名访问权限/);
+      expect(transcribeSpy).toHaveBeenCalledTimes(1);
+      expect(checkedOrigins.some((o) => o.includes("asr.cloud.tencent.com"))).toBe(true);
+    } finally {
+      invalidate(snapshotKeys);
+      vi.stubGlobal("chrome", prevChrome);
+    }
+  });
 });

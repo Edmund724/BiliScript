@@ -1,18 +1,19 @@
 import {
   BAILIAN_ASR_PRESET_ID,
   BAILIAN_EXTRA_PERMISSION_ORIGINS,
+  TENCENT_ASR_DEFAULT_HOST,
+  TENCENT_ASR_FLASH_HOST,
   TENCENT_ASR_PRESET_ID,
   TENCENT_EXTRA_PERMISSION_ORIGINS
 } from "../core/presets.js";
 
 const BAILIAN_API_HOSTNAME = "dashscope.aliyuncs.com";
-const TENCENT_API_HOSTNAME = "asr.tencentcloudapi.com";
-const TENCENT_FLASH_API_HOSTNAME = "asr.cloud.tencent.com";
 
 export interface AsrPermissionOriginInput {
   baseUrl?: string;
   presetId?: string;
   type?: string;
+  includeTencentFlash?: boolean;
 }
 
 function readHostname(rawUrl: string): string {
@@ -34,7 +35,7 @@ function isTencentAsrOriginInput(input: AsrPermissionOriginInput, baseUrl: strin
   if (input.presetId === TENCENT_ASR_PRESET_ID) return true;
   if (input.type === "tencent-asr") return true;
   const hostname = readHostname(baseUrl);
-  return hostname === TENCENT_API_HOSTNAME || hostname === TENCENT_FLASH_API_HOSTNAME;
+  return hostname === TENCENT_ASR_DEFAULT_HOST || hostname === TENCENT_ASR_FLASH_HOST;
 }
 
 export function resolveAsrPermissionOrigins(input: AsrPermissionOriginInput): string[] {
@@ -50,7 +51,9 @@ export function resolveAsrPermissionOrigins(input: AsrPermissionOriginInput): st
       }
     }
   }
-  if (isTencentAsrOriginInput(input, baseUrl)) {
+  const shouldIncludeTencentFlash =
+    input.includeTencentFlash !== false || readHostname(baseUrl) === TENCENT_ASR_FLASH_HOST;
+  if (shouldIncludeTencentFlash && isTencentAsrOriginInput(input, baseUrl)) {
     for (const extraOrigin of TENCENT_EXTRA_PERMISSION_ORIGINS) {
       if (!origins.includes(extraOrigin)) {
         origins.push(extraOrigin);

@@ -9,6 +9,8 @@ import {
   OPENROUTER_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_AUTO_ENGINE,
+  TENCENT_ASR_DEFAULT_HOST,
+  TENCENT_ASR_FLASH_HOST,
   TENCENT_ASR_PRESET_ID,
   normalizeBaseUrl
 } from "../core/presets.js";
@@ -87,8 +89,8 @@ export function isTencentAsrProvider(
   return (
     provider?.type === "tencent-asr" ||
     provider?.presetId === TENCENT_ASR_PRESET_ID ||
-    host === "asr.tencentcloudapi.com" ||
-    host === "asr.cloud.tencent.com"
+    host === TENCENT_ASR_DEFAULT_HOST ||
+    host === TENCENT_ASR_FLASH_HOST
   );
 }
 

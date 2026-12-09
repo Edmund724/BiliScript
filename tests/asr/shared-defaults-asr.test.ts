@@ -226,6 +226,22 @@ describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、
         type: "tencent-asr"
       })
     ).toEqual([TENCENT_ASR_BASE_URL, ...TENCENT_EXTRA_PERMISSION_ORIGINS]);
+    expect(
+      resolveAsrPermissionOrigins({
+        baseUrl: TENCENT_ASR_BASE_URL,
+        presetId: TENCENT_ASR_PRESET_ID,
+        type: "tencent-asr",
+        includeTencentFlash: true
+      })
+    ).toEqual([TENCENT_ASR_BASE_URL, ...TENCENT_EXTRA_PERMISSION_ORIGINS]);
+    expect(
+      resolveAsrPermissionOrigins({
+        baseUrl: TENCENT_ASR_BASE_URL,
+        presetId: TENCENT_ASR_PRESET_ID,
+        type: "tencent-asr",
+        includeTencentFlash: false
+      })
+    ).toEqual([TENCENT_ASR_BASE_URL]);
     expect(resolveAsrPermissionOrigins({ baseUrl: TENCENT_ASR_BASE_URL })).toEqual([
       TENCENT_ASR_BASE_URL,
       ...TENCENT_EXTRA_PERMISSION_ORIGINS
@@ -234,6 +250,12 @@ describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、
       TENCENT_ASR_FLASH_BASE_URL,
       ...TENCENT_EXTRA_PERMISSION_ORIGINS
     ]);
+    expect(
+      resolveAsrPermissionOrigins({
+        baseUrl: TENCENT_ASR_FLASH_BASE_URL,
+        includeTencentFlash: false
+      })
+    ).toEqual([TENCENT_ASR_FLASH_BASE_URL, ...TENCENT_EXTRA_PERMISSION_ORIGINS]);
     expect(resolveAsrPermissionOrigins({ baseUrl: GROQ_ASR_BASE_URL, presetId: GROQ_ASR_PRESET_ID })).toEqual([
       GROQ_ASR_BASE_URL
     ]);

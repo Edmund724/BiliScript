@@ -1660,6 +1660,7 @@ describe("YouTube 推流解码模式（sourceMode=stream）与手动触发（tri
         );
       })
     );
+    const quotaCountBeforeProbes = quotaMessages.length;
     requestUrls.length = 0;
     const badAppIdProbe = connectAsrPort(host);
     badAppIdProbe.taskListener({
@@ -1681,10 +1682,12 @@ describe("YouTube 推流解码模式（sourceMode=stream）与手动触发（tri
       kind: "asr-auth"
     });
     expect(String(badProbeResult?.error ?? "")).toContain("APPID");
-    expect(persistedExhaustedMonth).toBe("");
+    expect(persistedExhaustedMonth).toBe(currentMonth);
+    expect(quotaMessages).toHaveLength(quotaCountBeforeProbes);
     expect(requestUrls.some((u) => u.includes("asr.cloud.tencent.com"))).toBe(true);
     expect(requestUrls.some((u) => u.includes("asr.tencentcloudapi.com"))).toBe(false);
 
+    persistedExhaustedMonth = "";
     requestUrls.length = 0;
     vi.stubGlobal(
       "fetch",
@@ -1692,10 +1695,13 @@ describe("YouTube 推流解码模式（sourceMode=stream）与手动触发（tri
         const target = String(url);
         requestUrls.push(target);
         if (target.includes("asr.cloud.tencent.com")) {
-          return new Response(JSON.stringify({ code: 4004, message: "resource package exhausted" }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          });
+          return new Response(
+            JSON.stringify({ code: 4004, message: "AppID 资源包耗尽，请开通后付费或者购买资源包" }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            }
+          );
         }
         return new Response(
           JSON.stringify({
@@ -1722,8 +1728,175 @@ describe("YouTube 推流解码模式（sourceMode=stream）与手动触发（tri
       type: "probe-result",
       ok: true
     });
-    expect(persistedExhaustedMonth).toBe(currentMonth);
+    expect(persistedExhaustedMonth).toBe("");
+    expect(quotaMessages).toHaveLength(quotaCountBeforeProbes);
     expect(requestUrls.some((u) => u.includes("asr.cloud.tencent.com"))).toBe(true);
     expect(requestUrls.some((u) => u.includes("asr.tencentcloudapi.com"))).toBe(true);
+  });
+
+  it("存量腾讯云仅授权标准版域时：无 AppID 的 probe 与 decode 正常放行，有 AppID 明确报缺权限", async () => {
+    resetOffscreenState();
+    const keyWithoutAppId = JSON.stringify({
+      secretId: "AKID_STD",
+      secretKey: "SECRET_STD"
+    });
+    const keyWithAppId = JSON.stringify({
+      secretId: "AKID_FLASH",
+      secretKey: "SECRET_FLASH",
+      appId: "1250000099"
+    });
+    let activeKey = keyWithoutAppId;
+    const checkedOrigins: string[] = [];
+
+    const host = installMinimalChromeHost({
+      preserveExisting: true,
+      onConnect: true,
+      replyStyle: "both",
+      replies: {
+        "check-provider-origin": (rawMsg: unknown) => {
+          const origin =
+            rawMsg && typeof rawMsg === "object" && "origin" in rawMsg
+              ? String(rawMsg.origin || "")
+              : "";
+          checkedOrigins.push(origin);
+          if (origin.includes("asr.cloud.tencent.com")) {
+            return { granted: false, status: "denied" };
+          }
+          return { granted: true, status: "granted" };
+        },
+        "offscreen-request-close": { ok: true },
+        "get-asr-runtime-config": () => ({
+          ok: true,
+          asrAutoFallback: true,
+          activeAsrProviderId: "asr_tx",
+          providers: [
+            {
+              id: "asr_tx",
+              presetId: "tencent-asr",
+              name: "腾讯云 ASR",
+              type: "tencent-asr",
+              baseUrl: "https://asr.tencentcloudapi.com",
+              model: "16k_zh",
+              supportsTimestamps: true,
+              enabled: true
+            }
+          ],
+          activeKey,
+          asrLanguage: "auto"
+        })
+      }
+    });
+    await loadOffscreen();
+
+    const monoLong = () => {
+      const data = new Float32Array(16_000 * 10);
+      for (let i = 0; i < data.length; i += 1) data[i] = Math.sin(i / 50) * 0.4;
+      return data;
+    };
+    class FakeAudioContext {
+      async decodeAudioData() {
+        return { duration: 10, getChannelData: monoLong };
+      }
+      close() {}
+    }
+    class FakeOfflineAudioContext {
+      destination = {};
+      createBufferSource() {
+        return { buffer: null, connect() {}, start() {} };
+      }
+      async startRendering() {
+        return { getChannelData: monoLong };
+      }
+    }
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("OfflineAudioContext", FakeOfflineAudioContext);
+
+    const fetchMock = vi.fn(async (url: unknown) => {
+      const target = String(url);
+      if (target.includes("asr.tencentcloudapi.com")) {
+        return new Response(
+          JSON.stringify({
+            Response: { Data: { TaskId: 77, Status: 2, Result: "[0:0.000,0:1.000] std ok", ResultDetail: [] } }
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const probeNoAppId = connectAsrPort(host);
+    probeNoAppId.taskListener({
+      action: "asr-probe",
+      task: {
+        presetId: "tencent-asr",
+        type: "tencent-asr",
+        baseUrl: "https://asr.tencentcloudapi.com",
+        model: "auto",
+        apiKey: keyWithoutAppId,
+        language: "zh"
+      }
+    });
+    await vi.waitFor(() => expect(probeNoAppId.port.postMessage).toHaveBeenCalled());
+    expect(probeNoAppId.port.postMessage.mock.calls[0]?.[0]).toEqual({
+      type: "probe-result",
+      ok: true
+    });
+    expect(checkedOrigins.some((o) => o.includes("asr.cloud.tencent.com"))).toBe(false);
+
+    const decodeNoAppId = connectAsrPort(host);
+    decodeNoAppId.emitPortMessage({
+      action: "asr-decode",
+      task: { sourceMode: "stream", trigger: "manual" }
+    });
+    await vi.waitFor(() =>
+      expect(decodeNoAppId.port.postMessage.mock.calls.some(([m]) => m?.type === "stream-ready")).toBe(true)
+    );
+    const { init, seg } = buildStreamFixtures();
+    decodeNoAppId.emitPortMessage({ action: "asr-stream-init", dataBase64: bytesToBase64(init) });
+    decodeNoAppId.emitPortMessage({ action: "asr-stream-chunk", seq: 1, dataBase64: bytesToBase64(seg) });
+    decodeNoAppId.emitPortMessage({ action: "asr-stream-end" });
+    await vi.waitFor(() =>
+      expect(decodeNoAppId.port.postMessage.mock.calls.some(([m]) => m?.type === "done")).toBe(true)
+    );
+    expect(decodeNoAppId.port.postMessage.mock.calls.find(([m]) => m?.type === "done")?.[0]?.failedChunks).toBe(0);
+    expect(checkedOrigins.some((o) => o.includes("asr.cloud.tencent.com"))).toBe(false);
+
+    fetchMock.mockClear();
+    const probeWithAppId = connectAsrPort(host);
+    probeWithAppId.taskListener({
+      action: "asr-probe",
+      task: {
+        presetId: "tencent-asr",
+        type: "tencent-asr",
+        baseUrl: "https://asr.tencentcloudapi.com",
+        model: "auto",
+        apiKey: keyWithAppId,
+        language: "zh"
+      }
+    });
+    await vi.waitFor(() => expect(probeWithAppId.port.postMessage).toHaveBeenCalled());
+    expect(probeWithAppId.port.postMessage.mock.calls[0]?.[0]).toMatchObject({
+      type: "probe-result",
+      ok: false,
+      kind: "no-asr-config"
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    activeKey = keyWithAppId;
+    const decodeWithAppId = connectAsrPort(host);
+    decodeWithAppId.emitPortMessage({
+      action: "asr-decode",
+      task: { sourceMode: "stream", trigger: "manual" }
+    });
+    await vi.waitFor(() =>
+      expect(decodeWithAppId.port.postMessage.mock.calls.some(([m]) => m?.type === "error")).toBe(true)
+    );
+    expect(decodeWithAppId.port.postMessage.mock.calls.find(([m]) => m?.type === "error")?.[0]).toMatchObject({
+      type: "error",
+      kind: "no-asr-config"
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(checkedOrigins.some((o) => o.includes("asr.cloud.tencent.com"))).toBe(true);
   });
 });

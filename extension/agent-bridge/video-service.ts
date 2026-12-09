@@ -22,8 +22,9 @@ import { getSettingsSnapshot, getProviderStore } from "../core/settings-snapshot
 import { resolveAiCredentialKey } from "../core/ai-credential-reference.js";
 import { hasHostPermission } from "../core/host-permissions.js";
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
-import { isDeepSeekAsrProvider } from "../asr/asr-provider-normalize.js";
+import { isDeepSeekAsrProvider, isTencentAsrProvider } from "../asr/asr-provider-normalize.js";
 import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
+import { decodeTencentCredentials } from "../asr/tencent-credentials.js";
 import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
 import { normalizeAsrVideoMetadata, type AsrVideoMetadata } from "../asr/protocol.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
@@ -223,9 +224,21 @@ async function defaultAsrRuntime(): Promise<AsrRuntime> {
     const aiStore = await getProviderStore("ai");
     savedKey = resolveAiCredentialKey("deepseek-asr", aiStore.providers, aiStore.keys).key;
   }
-  const hasApiKey = Boolean(savedKey || String(provider?.apiKey || "").trim());
+  const effectiveApiKey = savedKey || String(provider?.apiKey || "").trim();
+  const hasApiKey = Boolean(effectiveApiKey);
   let hostPermissionGranted: boolean | undefined;
-  const permissionOrigins = provider ? resolveAsrPermissionOrigins(provider) : [];
+  const includeTencentFlash =
+    provider && isTencentAsrProvider(provider)
+      ? Boolean(decodeTencentCredentials(effectiveApiKey).appId)
+      : undefined;
+  const permissionOrigins = provider
+    ? resolveAsrPermissionOrigins({
+        baseUrl: provider.baseUrl,
+        presetId: provider.presetId,
+        type: provider.type,
+        ...(includeTencentFlash !== undefined ? { includeTencentFlash } : {})
+      })
+    : [];
   if (permissionOrigins.length > 0 && typeof chrome !== "undefined" && typeof chrome.permissions?.contains === "function") {
     try {
       const checks = await Promise.all(permissionOrigins.map((origin) => hasHostPermission(origin)));

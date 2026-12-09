@@ -54,10 +54,11 @@ import { transcribe as transcribeOpenAi } from "../asr/adapters/openai-transcrip
 import { transcribe as transcribeDeepSeek } from "../asr/adapters/deepseek-asr.js";
 import { transcribeDashScopeParaformer } from "../asr/adapters/dashscope-paraformer.js";
 import { transcribeTencentAsr } from "../asr/adapters/tencent-asr.js";
+import { decodeTencentCredentials } from "../asr/tencent-credentials.js";
 import {
-  clearTencentFlashExhaustedMonth,
   normalizeTencentFlashExhaustedMonth,
-  setTencentFlashExhaustedMonthMemory
+  setTencentFlashExhaustedMonthMemory,
+  type TencentFlashQuotaStore
 } from "../asr/tencent-flash-quota.js";
 import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
@@ -77,6 +78,7 @@ import { extractMediaHost } from "../bilibili/media-cdn.js";
 import {
   isAsrProviderType,
   isKnownTimestamplessAsrModel,
+  isTencentAsrProvider,
   normalizeAsrProvider,
   resolveActiveAsrProviderId,
   resolveAsrConcurrency,
@@ -317,8 +319,21 @@ function resolveAsrPermissionFailure(
   };
 }
 
+const ISOLATED_PROBE_TENCENT_FLASH_QUOTA_STORE: TencentFlashQuotaStore = {
+  getExhaustedMonth: async () => "",
+  markExhaustedMonth: async () => {}
+};
+
 async function checkAsrProviderPermissions(provider: AsrProvider): Promise<HostPermissionResult> {
-  const origins = resolveAsrPermissionOrigins(provider);
+  const includeTencentFlash = isTencentAsrProvider(provider)
+    ? Boolean(decodeTencentCredentials(provider.apiKey).appId)
+    : undefined;
+  const origins = resolveAsrPermissionOrigins({
+    baseUrl: provider.baseUrl,
+    presetId: provider.presetId,
+    type: provider.type,
+    ...(includeTencentFlash !== undefined ? { includeTencentFlash } : {})
+  });
   if (origins.length === 0) {
     return { granted: false, status: "invalid-origin" };
   }
@@ -421,13 +436,24 @@ export function createAsrProbeHandler({
         return;
       }
       if (type === "tencent-asr") {
-        await clearTencentFlashExhaustedMonth();
+        setTencentFlashExhaustedMonthMemory(null);
+        await transcribeTencentAsr(
+          {
+            wavBlob: buildSilentProbeWavBlob(),
+            provider,
+            signal: abortController.signal
+          },
+          {
+            flashQuotaStore: ISOLATED_PROBE_TENCENT_FLASH_QUOTA_STORE
+          }
+        );
+      } else {
+        await adapter({
+          wavBlob: buildSilentProbeWavBlob(),
+          provider,
+          signal: abortController.signal
+        });
       }
-      await adapter({
-        wavBlob: buildSilentProbeWavBlob(),
-        provider,
-        signal: abortController.signal
-      });
       reply({ ok: true });
     } catch (error) {
       if (disconnected) return;
