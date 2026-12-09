@@ -66,11 +66,224 @@ export function rebuildCustomSelectOptions(select: HTMLSelectElement): void {
   (options.find((option) => option.dataset.value === select.value) ?? options[0])?.focus();
 }
 
+export function resetFloatingDropdownElement(dropdown: HTMLElement): void {
+  if (typeof dropdown.hidePopover === "function") {
+    try {
+      dropdown.hidePopover();
+    } catch {
+    }
+  }
+  delete dropdown.dataset.placement;
+  delete dropdown.dataset.floating;
+  dropdown.style.removeProperty("top");
+  dropdown.style.removeProperty("bottom");
+  dropdown.style.removeProperty("left");
+  dropdown.style.removeProperty("right");
+  dropdown.style.removeProperty("width");
+  dropdown.style.removeProperty("min-width");
+  dropdown.style.removeProperty("max-height");
+}
+
+export interface FloatingDropdownConfig {
+  dropdown: HTMLElement;
+  getAnchor: () => HTMLElement;
+  matchAnchorWidth?: boolean;
+  alignRight?: () => boolean;
+}
+
+export interface FloatingDropdownController {
+  open(): void;
+  reposition(): void;
+  close(): void;
+  dispose(): void;
+}
+
+const FLOATING_DROPDOWN_MAX_HEIGHT = 320;
+const FLOATING_DROPDOWN_EDGE_MARGIN = 14;
+const FLOATING_DROPDOWN_FLIP_THRESHOLD = 220;
+const FLOATING_DROPDOWN_MIN_HEIGHT = 80;
+const FLOATING_DROPDOWN_OFFSET = 6;
+const FLOATING_DROPDOWN_VIEWPORT_GUTTER = 8;
+
+export function createFloatingDropdownPositioner({
+  dropdown,
+  getAnchor,
+  matchAnchorWidth = false,
+  alignRight
+}: FloatingDropdownConfig): FloatingDropdownController {
+  let listenersBound = false;
+  let boundDoc: Document | null = null;
+  let boundWin: Window | null = null;
+  let disposed = false;
+
+  const detachListeners = (): void => {
+    if (!listenersBound) return;
+    safeRemoveListener(boundDoc, "scroll", onViewportChange, true);
+    safeRemoveListener(boundWin, "resize", onViewportChange);
+    boundDoc = null;
+    boundWin = null;
+    listenersBound = false;
+  };
+
+  const onViewportChange = (): void => {
+    if (disposed || dropdown.hidden || !dropdown.isConnected) {
+      detachListeners();
+      return;
+    }
+    reposition();
+  };
+
+  const attachListeners = (): void => {
+    if (listenersBound) return;
+    const doc = resolveNodeDocument(dropdown);
+    const currentWin = resolveNodeWindow(dropdown);
+    doc.addEventListener("scroll", onViewportChange, { capture: true, passive: true });
+    currentWin?.addEventListener("resize", onViewportChange, { passive: true });
+    boundDoc = doc;
+    boundWin = currentWin;
+    listenersBound = true;
+  };
+
+  const promoteToTopLayer = (): boolean => {
+    if (typeof dropdown.showPopover !== "function" || !dropdown.isConnected) {
+      return false;
+    }
+    try {
+      if (!dropdown.hasAttribute("popover")) {
+        dropdown.setAttribute("popover", "manual");
+      }
+      dropdown.showPopover();
+      dropdown.dataset.floating = "true";
+      attachListeners();
+      return true;
+    } catch {
+      delete dropdown.dataset.floating;
+      return false;
+    }
+  };
+
+  const reposition = (): void => {
+    if (disposed || dropdown.hidden) return;
+    const anchor = getAnchor();
+    const anchorRect = anchor.getBoundingClientRect();
+    if (anchorRect.width === 0 && anchorRect.height === 0 && anchorRect.top === 0 && anchorRect.bottom === 0) {
+      delete dropdown.dataset.placement;
+      dropdown.style.removeProperty("max-height");
+      return;
+    }
+
+    const doc = resolveNodeDocument(dropdown);
+    const currentWin = resolveNodeWindow(dropdown);
+    const viewportHeight = currentWin?.innerHeight || doc.documentElement?.clientHeight || 0;
+    const viewportWidth = currentWin?.innerWidth || doc.documentElement?.clientWidth || 0;
+    const isFloating = dropdown.dataset.floating === "true";
+
+    let clipTop = 0;
+    let clipBottom = viewportHeight;
+
+    if (!isFloating) {
+      let parent = anchor.parentElement;
+      while (parent && parent !== doc.documentElement && parent !== doc.body) {
+        const style = currentWin?.getComputedStyle?.(parent);
+        const overflowY = style?.overflowY || style?.overflow || "";
+        if (/^(auto|scroll|hidden|clip)$/.test(overflowY)) {
+          const rect = parent.getBoundingClientRect();
+          if (rect.height > 0) {
+            clipTop = Math.max(clipTop, rect.top);
+            clipBottom = clipBottom > 0 ? Math.min(clipBottom, rect.bottom) : rect.bottom;
+          }
+        }
+        parent = parent.parentElement;
+      }
+    }
+
+    if (clipBottom <= clipTop) {
+      delete dropdown.dataset.placement;
+      dropdown.style.removeProperty("max-height");
+      return;
+    }
+
+    const spaceBelow = Math.max(0, clipBottom - anchorRect.bottom - FLOATING_DROPDOWN_EDGE_MARGIN);
+    const spaceAbove = Math.max(0, anchorRect.top - clipTop - FLOATING_DROPDOWN_EDGE_MARGIN);
+    const naturalHeight = Math.min(FLOATING_DROPDOWN_MAX_HEIGHT, Math.max(dropdown.scrollHeight, 0));
+
+    const fitsBelow = naturalHeight > 0 && spaceBelow >= naturalHeight;
+    const shouldFlipTop = !fitsBelow && spaceBelow < FLOATING_DROPDOWN_FLIP_THRESHOLD && spaceAbove > spaceBelow;
+    const placement = shouldFlipTop ? "top" : "bottom";
+    dropdown.dataset.placement = placement;
+
+    if (isFloating) {
+      const anchorWidth = Math.max(0, Math.round(anchorRect.width));
+      dropdown.style.right = "auto";
+      if (matchAnchorWidth) {
+        dropdown.style.width = `${anchorWidth}px`;
+        dropdown.style.removeProperty("min-width");
+      } else {
+        dropdown.style.removeProperty("width");
+        dropdown.style.minWidth = `${anchorWidth}px`;
+      }
+
+      const measuredWidth = Math.max(
+        anchorWidth,
+        Math.round(dropdown.getBoundingClientRect().width || dropdown.offsetWidth || 0)
+      );
+      const wantsRight = alignRight ? alignRight() : false;
+      const preferredLeft = wantsRight ? anchorRect.right - measuredWidth : anchorRect.left;
+      const maxLeft = viewportWidth > 0
+        ? Math.max(FLOATING_DROPDOWN_VIEWPORT_GUTTER, viewportWidth - measuredWidth - FLOATING_DROPDOWN_VIEWPORT_GUTTER)
+        : Math.round(preferredLeft);
+      const left = Math.max(FLOATING_DROPDOWN_VIEWPORT_GUTTER, Math.min(Math.round(preferredLeft), maxLeft));
+      dropdown.style.left = `${left}px`;
+
+      if (placement === "top") {
+        dropdown.style.removeProperty("top");
+        dropdown.style.bottom = `${Math.max(
+          FLOATING_DROPDOWN_VIEWPORT_GUTTER,
+          Math.round(viewportHeight - anchorRect.top + FLOATING_DROPDOWN_OFFSET)
+        )}px`;
+      } else {
+        dropdown.style.removeProperty("bottom");
+        dropdown.style.top = `${Math.max(
+          FLOATING_DROPDOWN_VIEWPORT_GUTTER,
+          Math.round(anchorRect.bottom + FLOATING_DROPDOWN_OFFSET)
+        )}px`;
+      }
+    }
+
+    const available = placement === "top" ? spaceAbove : spaceBelow;
+    if (available > 0 && available < FLOATING_DROPDOWN_MAX_HEIGHT) {
+      dropdown.style.maxHeight = `${Math.max(FLOATING_DROPDOWN_MIN_HEIGHT, Math.floor(available))}px`;
+    } else {
+      dropdown.style.removeProperty("max-height");
+    }
+  };
+
+  const open = (): void => {
+    if (disposed) return;
+    promoteToTopLayer();
+    reposition();
+  };
+
+  const close = (): void => {
+    detachListeners();
+    resetFloatingDropdownElement(dropdown);
+  };
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    close();
+  };
+
+  return { open, reposition, close, dispose };
+}
+
 export function closeAllCustomSelects(except?: HTMLElement): void {
   getActiveReaderDocument()
     .querySelectorAll<HTMLElement>('.custom-select-dropdown:not([data-inline="true"])')
     .forEach((dropdown) => {
       if (dropdown === except) return;
+      resetFloatingDropdownElement(dropdown);
       dropdown.hidden = true;
       dropdown.closest(".custom-select-wrapper")?.querySelector<HTMLButtonElement>(".custom-select-trigger")?.setAttribute("aria-expanded", "false");
     });
@@ -872,12 +1085,24 @@ export function initCustomSelect(
       ? options.searchable
       : select.options.length >= CUSTOM_SELECT_SEARCH_THRESHOLD;
 
+  const floatingDropdown = inline
+    ? null
+    : createFloatingDropdownPositioner({
+        dropdown,
+        getAnchor: () => wrapper,
+        matchAnchorWidth: false,
+        alignRight: () =>
+          dropdown.querySelector(":scope > .biliscript-bilingual-popover") !== null ||
+          Boolean(wrapper.closest(".biliscript-set-row"))
+      });
+
   const closeList = (refocusTrigger: boolean): void => {
     if (inline) {
       searchableList.reset();
       syncGroupHeaderVisibility();
       return;
     }
+    floatingDropdown?.close();
     dropdown.hidden = true;
     customSelectDismissal.sync();
     setExpanded(false);
@@ -996,14 +1221,15 @@ export function initCustomSelect(
     if (inline || trigger.disabled) return;
     closeAllCustomSelects(dropdown);
     dropdown.hidden = false;
+    floatingDropdown?.open();
     customSelectDismissal.sync();
     setExpanded(true);
     searchableList.reset();
     syncGroupHeaderVisibility();
     if (shouldEnableSearch()) {
-      searchableList.searchInput.focus();
+      searchableList.searchInput.focus({ preventScroll: true });
     } else {
-      (optionNodes.find((o) => o.dataset.selected === "true") || optionNodes[0])?.focus();
+      (optionNodes.find((o) => o.dataset.selected === "true") || optionNodes[0])?.focus({ preventScroll: true });
     }
   };
 

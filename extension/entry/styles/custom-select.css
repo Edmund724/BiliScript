@@ -27,6 +27,18 @@
               display 160ms allow-discrete;
 }
 
+#biliscript-reading-view .custom-select-dropdown[data-floating="true"] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+}
+
+#biliscript-reading-view .custom-select-dropdown[data-placement="top"] {
+  top: auto;
+  bottom: calc(100% + 6px);
+  transform-origin: bottom left;
+}
+
 #biliscript-reading-view .custom-select-dropdown[hidden] {
   display: none;
   opacity: 0;
@@ -159,6 +171,10 @@
   left: auto;
   right: 0;
   transform-origin: top right;
+}
+
+#biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-row .custom-select-dropdown[data-placement="top"] {
+  transform-origin: bottom right;
 }
 
 #biliscript-reading-view .custom-select-trigger {

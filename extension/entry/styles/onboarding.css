@@ -1012,7 +1012,8 @@ body.onboarding-page {
     display 160ms allow-discrete;
 }
 
-.model-picker-dropdown[data-floating="true"] {
+.model-picker-dropdown[data-floating="true"],
+.onboarding-page .custom-select-dropdown[data-floating="true"] {
   position: fixed;
   inset: auto;
   margin: 0;
@@ -1020,7 +1021,8 @@ body.onboarding-page {
   max-width: none;
 }
 
-.model-picker-dropdown[data-placement="top"] {
+.model-picker-dropdown[data-placement="top"],
+.onboarding-page .custom-select-dropdown[data-placement="top"] {
   top: auto;
   bottom: calc(100% + 6px);
   transform-origin: bottom left;

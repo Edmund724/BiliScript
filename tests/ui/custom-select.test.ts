@@ -829,3 +829,51 @@ describe("内嵌模式（initCustomSelect inline: true）", () => {
     expect(innerSelect.value).toBe("ja");
   });
 });
+
+describe("顶层 Popover 浮层定位", () => {
+  it("弹窗滚动容器底部的自定义下拉使用顶层 Popover 越出容器向下展开", () => {
+    const scrollHost = document.createElement("div");
+    scrollHost.style.overflowY = "auto";
+    document.body.appendChild(scrollHost);
+
+    const select = document.createElement("select");
+    select.innerHTML =
+      '<option value="16k_zh" selected>16k_zh（中英粤普通话 · 默认）</option>' +
+      '<option value="16k_zh-PY">16k_zh-PY（中英粤）</option>' +
+      '<option value="16k_en">16k_en（英语）</option>';
+    scrollHost.appendChild(select);
+
+    initCustomSelect(select);
+    const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;
+    const trigger = wrapper.querySelector<HTMLButtonElement>(".custom-select-trigger")!;
+    const dropdown = wrapper.querySelector<HTMLElement>(".custom-select-dropdown")!;
+
+    const showPopover = vi.fn();
+    const hidePopover = vi.fn();
+    Object.defineProperty(dropdown, "showPopover", { configurable: true, value: showPopover });
+    Object.defineProperty(dropdown, "hidePopover", { configurable: true, value: hidePopover });
+
+    vi.spyOn(scrollHost, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 60, 400, 380));
+    vi.spyOn(wrapper, "getBoundingClientRect").mockReturnValue(new DOMRect(16, 390, 368, 32));
+    Object.defineProperty(dropdown, "scrollHeight", { configurable: true, get: () => 136 });
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(768);
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(1280);
+
+    fireClick(trigger);
+
+    expect(dropdown.getAttribute("popover")).toBe("manual");
+    expect(showPopover).toHaveBeenCalledTimes(1);
+    expect(dropdown.dataset.floating).toBe("true");
+    expect(dropdown.dataset.placement).toBe("bottom");
+    expect(dropdown.style.top).toBe("428px");
+    expect(dropdown.style.left).toBe("16px");
+    expect(dropdown.style.right).toBe("auto");
+    expect(dropdown.style.minWidth).toBe("368px");
+
+    customSelectMod.closeAllCustomSelects();
+    expect(hidePopover).toHaveBeenCalledTimes(1);
+    expect(dropdown.hidden).toBe(true);
+    expect(dropdown.dataset.floating).toBeUndefined();
+    expect(dropdown.style.top).toBe("");
+  });
+});
