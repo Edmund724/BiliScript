@@ -9,7 +9,7 @@ import {
   SILICONFLOW_PRE_BILLING_NOTICE_TEXT,
   shouldShowSiliconFlowPreBillingNotice
 } from "../asr/siliconflow-billing-guard.js";
-import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
+import { canOfferManualAsrReason, getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
 import { VAD_TIMESTAMP_HINT_LABEL } from "../core/presets.js";
 import type { Settings } from "../core/defaults.js";
 import { getSettings } from "../core/runtime.js";
@@ -372,13 +372,7 @@ function canOfferManualAsrTrigger(reason: NoSubtitleReason): boolean {
   if (!getSiteCapabilities(state.clip.site).supportsAsr || isReaderTranscribing()) {
     return false;
   }
-  return (
-    reason === null ||
-    reason === "youtube-no-subtitles" ||
-    reason === "youtube-captions-unavailable" ||
-    reason === "asr-disabled" ||
-    reason === "asr-siliconflow-paid-blocked"
-  );
+  return canOfferManualAsrReason(reason);
 }
 
 function parseAnchorTargetFromElement(

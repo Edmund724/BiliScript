@@ -6,10 +6,12 @@ import {
 } from "./chat-state.js";
 import {
   buildAsrNoSubtitleMessage,
+  canOfferManualAsrReason,
   canRetryNoSubtitleOnSend,
   requiresAsrSetup
 } from "../core/asr-failure-notice.js";
 import { buildCanonicalVideoUrl } from "../bilibili/video-id-shared.js";
+import { getSiteCapabilities } from "../shared/site.js";
 import { parseVideoRef } from "../shared/video-ref.js";
 import { isPinnedContextStrict } from "./context-load.js";
 import { isPinnedYoutubeCacheEvicted } from "./conversation-store.js";
@@ -85,6 +87,7 @@ export const YOUTUBE_CACHE_EVICTED_SEND_NOTICE =
   "该 YouTube 视频的本地字幕缓存已清理，当前仅可只读查看历史；请重新打开原 YouTube 视频页重载字幕后再继续提问。";
 
 const SUBTITLE_WAIT_POLL_MS = 4000;
+const NO_SUBTITLE_NOTICE_TAG = "no-subtitle";
 
 export interface StartSubtitleFetchOptions {
   forceRefresh?: boolean;
@@ -97,6 +100,8 @@ export interface CreateSendGateDeps {
   inputNotice: ChatNoticeSlot;
   onWaitingChange?: (waiting: boolean) => void;
   onRetrySubtitleReady?: () => boolean | Promise<boolean>;
+  hasPendingAutoResume?: () => boolean;
+  startManualAsr?: () => Promise<void> | void;
   replayInFlight: () => Promise<void> | null;
   isSessionClosed: () => boolean;
   isReaderTranscribing: () => boolean;
@@ -113,6 +118,7 @@ export interface SendGate {
   ensureContextForSend: () => Promise<GateOutcome>;
   isNoSubtitleBlocked: () => boolean;
   clearNoSubtitleBlock: () => void;
+  syncNoSubtitleNotice: () => void;
   kickSubtitleWait: () => void;
   cancel: () => void;
   bindStatusBus: () => void;
@@ -128,14 +134,19 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
   let noSubtitleBlocked = false;
   let retryGeneration = 0;
   let retryInFlight = false;
+  let externalResumeInFlight = false;
+  let externalResumeGeneration = 0;
   let unsubscribeStatusBus: (() => void) | null = null;
 
   function updateAsrNotice(): void {
     if (!deps.asrNotice) {
       return;
     }
-    deps.asrNotice.hidden = !deps.isReaderTranscribing() && !asrWaitingActive;
-    deps.asrNotice.textContent = asrWaitingActive ? ASR_WAITING_NOTICE : ASR_TRANSCRIBING_NOTICE;
+    const transcribing = deps.isReaderTranscribing() || chatSessionState.asrTranscribingActive;
+    const waitingAutoResume = transcribing && Boolean(deps.hasPendingAutoResume?.());
+    deps.asrNotice.hidden = !transcribing && !asrWaitingActive;
+    deps.asrNotice.textContent =
+      asrWaitingActive || waitingAutoResume ? ASR_WAITING_NOTICE : ASR_TRANSCRIBING_NOTICE;
   }
 
   function showWaitNotice(): void {
@@ -255,6 +266,45 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     waitToken += 1;
   }
 
+  async function handleExternalSubtitleReady(): Promise<void> {
+    if (
+      externalResumeInFlight ||
+      retryInFlight ||
+      activeWaitFinish ||
+      deps.isSessionClosed() ||
+      !deps.hasPendingAutoResume?.() ||
+      !deps.onRetrySubtitleReady
+    ) {
+      return;
+    }
+    const currentGen = externalResumeGeneration;
+    externalResumeInFlight = true;
+    try {
+      const ok = await deps
+        .loadContextState({ forceRefresh: false, silent: true, preserveInput: true })
+        .catch(() => false);
+      if (
+        !ok ||
+        deps.isSessionClosed() ||
+        currentGen !== externalResumeGeneration ||
+        isPinnedContextStrict(chatSessionState.currentConversationMeta) ||
+        !deps.hasPendingAutoResume?.()
+      ) {
+        return;
+      }
+      const snapshot = chatSessionState.liveContextData || chatSessionState.contextData;
+      const readiness = readinessFromSnapshot(snapshot, {
+        asrTranscribingActive: chatSessionState.asrTranscribingActive
+      });
+      if (!readiness?.hasBody) {
+        return;
+      }
+      await Promise.resolve(deps.onRetrySubtitleReady()).catch(() => false);
+    } finally {
+      externalResumeInFlight = false;
+    }
+  }
+
   function bindStatusBus(): void {
     if (unsubscribeStatusBus) {
       return;
@@ -271,9 +321,22 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
           deps.inputNotice.clear();
         }
         kickSubtitleWait();
+        if (!retryInFlight) {
+          void handleExternalSubtitleReady();
+        }
       } else if (phase === "asr-failed") {
         setAsrTranscribingActive(false);
         kickSubtitleWait();
+        if (deps.startManualAsr && !retryInFlight && !activeWaitFinish && !deps.isSessionClosed()) {
+          void deps
+            .loadContextState({ forceRefresh: false, silent: true, preserveInput: true })
+            .then((ok) => {
+              if (ok && !deps.isSessionClosed()) {
+                syncNoSubtitleNotice();
+              }
+            })
+            .catch(() => {});
+        }
       }
       if (phase !== "asr-transcribing") {
         asrWaitingActive = false;
@@ -367,13 +430,90 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     });
   }
 
-  function showNoSubtitleNotice(reason: NoSubtitleReason | undefined): void {
-    const notice = buildNoSubtitleNotice(reason);
+  function canOfferManualAsr(reason: NoSubtitleReason | undefined): boolean {
+    if (!deps.startManualAsr || deps.isReaderTranscribing() || chatSessionState.asrTranscribingActive) {
+      return false;
+    }
+    const site = chatSessionState.contextData?.site ?? deps.clip().site;
+    if (!getSiteCapabilities(site).supportsAsr) {
+      return false;
+    }
+    return canOfferManualAsrReason(reason ?? null);
+  }
+
+  function triggerManualAsr(): void {
+    if (!deps.startManualAsr || deps.isSessionClosed()) {
+      return;
+    }
+    void Promise.resolve(deps.startManualAsr()).catch(() => {});
+  }
+
+  function showNoSubtitleNotice(reason: NoSubtitleReason | undefined, opts?: { passive?: boolean }): void {
+    const resolvedReason = reason ?? null;
+    const notice = buildNoSubtitleNotice(resolvedReason);
+    const isPaidBlocked = resolvedReason === "asr-siliconflow-paid-blocked";
+    const manualAction = canOfferManualAsr(resolvedReason)
+      ? {
+          label: "使用语音转写",
+          actionId: "manual-asr",
+          kind: "button" as const,
+          primary: !isPaidBlocked,
+          onClick: triggerManualAsr
+        }
+      : undefined;
+    if (!opts?.passive) {
+      noSubtitleBlocked = true;
+    }
     deps.inputNotice.show(notice.message, 0, {
-      action: { label: "重新抓取", onClick: retrySubtitleFetch },
+      ...(manualAction ? { leadingActions: [manualAction] } : {}),
+      action: { label: "重新抓取", actionId: "retry-fetch", onClick: retrySubtitleFetch },
       openSettingsAction: notice.openSettings,
-      settingsTarget: "asr"
+      ...(isPaidBlocked ? { openSettingsLabel: "切换免费平台" } : {}),
+      settingsTarget: "asr",
+      tag: NO_SUBTITLE_NOTICE_TAG
     });
+  }
+
+  function syncNoSubtitleNotice(): void {
+    if (deps.isSessionClosed() || retryInFlight || activeWaitFinish) {
+      return;
+    }
+    const isPinned = isPinnedContextStrict(chatSessionState.currentConversationMeta);
+    const snapshot = chatSessionState.contextData;
+    const isVideo = Boolean(snapshot && snapshot.isVideoContext !== false);
+    const currentKey = String(chatSessionState.currentContextKey || "").trim();
+    const liveKey = String(chatSessionState.liveContextKey || "").trim();
+    const sameLiveVideo = !liveKey || !currentKey || currentKey === liveKey;
+    const nativeActive = sameLiveVideo && deps.isNativeVideoActive?.() === true;
+    const readiness = readinessFromSnapshot(snapshot, {
+      asrTranscribingActive: chatSessionState.asrTranscribingActive
+    });
+    const shouldShow =
+      !isPinned &&
+      isVideo &&
+      !nativeActive &&
+      !deps.isReaderTranscribing() &&
+      !chatSessionState.asrTranscribingActive &&
+      isNoSubtitleEmpty(readiness) &&
+      canOfferManualAsr(snapshot?.noSubtitleReason);
+
+    if (shouldShow) {
+      const activeTag = deps.inputNotice.getActiveTag?.();
+      const hasOtherActive = deps.inputNotice.hasActive?.() === true && activeTag !== NO_SUBTITLE_NOTICE_TAG;
+      if (hasOtherActive) {
+        return;
+      }
+      showNoSubtitleNotice(snapshot?.noSubtitleReason, { passive: true });
+      return;
+    }
+    if (readiness?.hasBody || nativeActive || isPinned || !isVideo) {
+      noSubtitleBlocked = false;
+      deps.inputNotice.clear(NO_SUBTITLE_NOTICE_TAG);
+      return;
+    }
+    if (!noSubtitleBlocked) {
+      deps.inputNotice.clear(NO_SUBTITLE_NOTICE_TAG);
+    }
   }
 
   function showRetryFetchFailedNotice(): void {
@@ -464,15 +604,21 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
   }
 
   function clearNoSubtitleBlock(): void {
-    if (!noSubtitleBlocked) {
+    const hadPassive = deps.inputNotice.getActiveTag?.() === NO_SUBTITLE_NOTICE_TAG;
+    if (!noSubtitleBlocked && !hadPassive) {
       return;
     }
     noSubtitleBlocked = false;
-    deps.inputNotice.clear();
+    deps.inputNotice.clear(NO_SUBTITLE_NOTICE_TAG);
   }
 
   async function ensureContextForSend(): Promise<GateOutcome> {
+    const hadNoSubtitleNotice =
+      noSubtitleBlocked || deps.inputNotice.getActiveTag?.() === NO_SUBTITLE_NOTICE_TAG;
     noSubtitleBlocked = false;
+    if (hadNoSubtitleNotice) {
+      deps.inputNotice.clear(NO_SUBTITLE_NOTICE_TAG);
+    }
     if (isPinnedContextStrict(chatSessionState.currentConversationMeta)) {
       await deps.loadContextState({ forceRefresh: false, silent: true, preserveInput: true }).catch(() => null);
       const pinnedKey = String(chatSessionState.currentConversationMeta?.contextKey || "").trim();
@@ -550,11 +696,17 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     ensureContextForSend,
     isNoSubtitleBlocked: () => noSubtitleBlocked,
     clearNoSubtitleBlock,
+    syncNoSubtitleNotice,
     kickSubtitleWait,
     cancel: () => {
       retryGeneration += 1;
       retryInFlight = false;
+      externalResumeGeneration += 1;
+      const hadNoSubtitle = noSubtitleBlocked || deps.inputNotice.getActiveTag?.() === NO_SUBTITLE_NOTICE_TAG;
       noSubtitleBlocked = false;
+      if (hadNoSubtitle) {
+        deps.inputNotice.clear(NO_SUBTITLE_NOTICE_TAG);
+      }
       cancelledWaitGeneration = waitGeneration;
       cancelSubtitleWait();
     },

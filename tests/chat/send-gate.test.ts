@@ -974,4 +974,134 @@ describe("发送闸 createSendGate", () => {
       expect(shownMessage).not.toContain("错误详情");
     });
   });
+
+  describe("AI 对话页手动语音转写入口与自动续发", () => {
+    it.each([
+      ["asr-disabled", true, undefined],
+      ["youtube-no-subtitles", true, undefined],
+      ["youtube-captions-unavailable", true, undefined],
+      ["asr-siliconflow-paid-blocked", false, "切换免费平台"],
+      [null, true, undefined]
+    ] as const)(
+      "支持手动转写的无字幕原因 %s：展示「使用语音转写」按钮并触发 startManualAsr",
+      async (reason, expectedPrimary, expectedSettingsLabel) => {
+        const startManualAsr = vi.fn(async () => {});
+        const emptyClip = clip({ site: "bilibili", subtitleFetchState: "empty", noSubtitleReason: reason });
+        chatSessionStateForTests.contextData = snapshotFromClip(emptyClip);
+        const h = makeHarness({ clip: () => emptyClip, startManualAsr });
+
+        await expect(h.gate.ensureContextForSend()).resolves.toEqual({ pass: false, kind: "no-subtitle" });
+        const options = h.mocks.showInputNotice.mock.calls[0][2] as {
+          leadingActions?: Array<{ label: string; actionId?: string; kind?: string; primary?: boolean; onClick: () => void }>;
+          openSettingsLabel?: string;
+        };
+        expect(options.leadingActions).toHaveLength(1);
+        expect(options.leadingActions?.[0]).toEqual(
+          expect.objectContaining({
+            label: "使用语音转写",
+            actionId: "manual-asr",
+            kind: "button",
+            primary: expectedPrimary
+          })
+        );
+        expect(options.openSettingsLabel).toBe(expectedSettingsLabel);
+        options.leadingActions?.[0]?.onClick();
+        expect(startManualAsr).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it.each(["upower-exclusive", "asr-empty", "asr-quota"] as const)(
+      "不支持手动转写的无字幕原因 %s：不展示「使用语音转写」按钮",
+      async (reason) => {
+        const startManualAsr = vi.fn(async () => {});
+        const emptyClip = clip({ site: "bilibili", subtitleFetchState: "empty", noSubtitleReason: reason });
+        chatSessionStateForTests.contextData = snapshotFromClip(emptyClip);
+        const h = makeHarness({ clip: () => emptyClip, startManualAsr });
+
+        await expect(h.gate.ensureContextForSend()).resolves.toEqual({ pass: false, kind: "no-subtitle" });
+        const options = h.mocks.showInputNotice.mock.calls[0][2] as {
+          leadingActions?: Array<{ label: string }>;
+        };
+        expect(options.leadingActions).toBeUndefined();
+      }
+    );
+
+    it("syncNoSubtitleNotice 在无字幕且支持手动 ASR 时被动展示提示条，且不覆盖其他活跃提示", () => {
+      let activeTag: string | undefined;
+      let active = false;
+      const show = vi.fn((_msg: string, _ms?: number, opts?: { tag?: string }) => {
+        active = true;
+        activeTag = opts?.tag;
+      });
+      const clear = vi.fn((tag?: string) => {
+        if (tag !== undefined && activeTag !== tag) {
+          return;
+        }
+        active = false;
+        activeTag = undefined;
+      });
+      const emptyClip = clip({ site: "bilibili", subtitleFetchState: "empty", noSubtitleReason: "asr-disabled" });
+      chatSessionStateForTests.contextData = snapshotFromClip(emptyClip);
+      const h = makeHarness({
+        clip: () => emptyClip,
+        startManualAsr: vi.fn(),
+        inputNotice: {
+          show,
+          clear,
+          getActiveTag: () => activeTag,
+          hasActive: () => active
+        }
+      });
+
+      h.gate.syncNoSubtitleNotice();
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(activeTag).toBe("no-subtitle");
+
+      show.mockClear();
+      active = true;
+      activeTag = "other-notice";
+      h.gate.syncNoSubtitleNotice();
+      expect(show).not.toHaveBeenCalled();
+
+      activeTag = "no-subtitle";
+      chatSessionStateForTests.contextData = snapshotFromClip(readyClip());
+      h.gate.syncNoSubtitleNotice();
+      expect(clear).toHaveBeenCalledWith("no-subtitle");
+      expect(active).toBe(false);
+    });
+
+    it("有挂起一键总结时：asr-transcribing 展示等待续发文案，asr-done 自动刷新上下文并调用 onRetrySubtitleReady", async () => {
+      const asrNotice = document.createElement("div");
+      asrNotice.hidden = true;
+      let hasPending = true;
+      const onRetrySubtitleReady = vi.fn(async () => {
+        hasPending = false;
+        return true;
+      });
+      const emptyClip = clip({ subtitleFetchState: "empty", noSubtitleReason: "asr-disabled" });
+      chatSessionStateForTests.contextData = snapshotFromClip(emptyClip);
+      const h = makeHarness({
+        asrNotice,
+        clip: () => emptyClip,
+        hasPendingAutoResume: () => hasPending,
+        onRetrySubtitleReady,
+        startManualAsr: vi.fn(),
+        loadContextState: vi.fn(async () => {
+          const ready = snapshotFromClip(readyClip());
+          chatSessionStateForTests.liveContextData = ready;
+          chatSessionStateForTests.contextData = ready;
+          return true;
+        })
+      });
+      h.gate.bindStatusBus();
+
+      h.firePhase("asr-transcribing");
+      expect(asrNotice.hidden).toBe(false);
+      expect(asrNotice.textContent).toBe("当前视频无字幕，正在进行语音转写，完成后自动开始总结…");
+
+      h.firePhase("asr-done");
+      await vi.waitFor(() => expect(onRetrySubtitleReady).toHaveBeenCalledTimes(1));
+      expect(asrNotice.hidden).toBe(true);
+    });
+  });
 });
