@@ -1,3 +1,4 @@
+import { onActiveHostChange } from "../shared/active-host.js";
 import {
   isHtmlElement,
   resolveNodeDocument,
@@ -5,7 +6,6 @@ import {
   safeRemoveListener
 } from "../shared/cross-doc.js";
 import {
-  canUseTransientBlur,
   isPanelResizing,
   prefersReducedMotion
 } from "./spring-motion.js";
@@ -30,7 +30,6 @@ export interface CollapsibleController {
   getPhase: () => CollapsiblePhase;
   setExpanded: (expanded: boolean, options?: CollapsibleSetExpandedOptions) => void;
   toggle: (options?: CollapsibleSetExpandedOptions) => boolean;
-  syncBlurCapability: () => void;
   destroy: () => void;
 }
 
@@ -150,11 +149,6 @@ export function createCollapsibleController(
     body.hidden = false;
   }
 
-  function syncBlurCapability(): void {
-    if (destroyed) return;
-    body.dataset.collapsibleBlur = canUseTransientBlur(body) ? "1" : "0";
-  }
-
   function applyDomState(nextExpanded: boolean, nextPhase: CollapsiblePhase): void {
     const expandedStr = nextExpanded ? "true" : "false";
     if (trigger) {
@@ -208,10 +202,15 @@ export function createCollapsibleController(
       fallbackDurationMs
     );
 
+    const stopHostWatch = onActiveHostChange(() => {
+      settleTransition(epoch, targetExpanded);
+    });
+
     clearPendingWait = () => {
       safeRemoveListener(body, "transitionend", onTransitionDone);
       safeRemoveListener(body, "transitioncancel", onTransitionDone);
       cancelFallback();
+      stopHostWatch();
     };
   }
 
@@ -222,8 +221,6 @@ export function createCollapsibleController(
     if (destroyed) return;
     const immediate = Boolean(setOptions?.immediate);
     const settledPhase: CollapsiblePhase = nextExpanded ? "expanded" : "collapsed";
-
-    syncBlurCapability();
 
     if (nextExpanded === expanded && phase === settledPhase) {
       applyDomState(expanded, phase);
@@ -266,7 +263,6 @@ export function createCollapsibleController(
     destroyed = true;
   }
 
-  syncBlurCapability();
   applyDomState(expanded, phase);
 
   return {
@@ -274,7 +270,6 @@ export function createCollapsibleController(
     getPhase: () => phase,
     setExpanded,
     toggle,
-    syncBlurCapability,
     destroy
   };
 }

@@ -380,6 +380,8 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
   const maxDtSec = Math.max(0.005, options.maxDtSec ?? DEFAULT_MAX_DT_SEC);
   const firstFrameMaxDtSec = Math.max(0.001, options.firstFrameMaxDtSec ?? DEFAULT_FIRST_FRAME_MAX_DT_SEC);
 
+  let boundWindow = options.window ?? null;
+  let boundElement = options.element ?? null;
   let springConfig = resolveSpringConfig(options.spring);
   let value = options.initial ?? 0;
   let target = options.target ?? value;
@@ -392,11 +394,18 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
   let runToken = 0;
 
   function resolveDriverWindow(): Window | null {
-    if (options.window && isLiveWindow(options.window)) {
-      return options.window;
+    if (boundWindow && isLiveWindow(boundWindow)) {
+      return boundWindow;
     }
-    const candidate = resolveNodeWindow(options.element);
+    const candidate = resolveNodeWindow(boundElement);
     return isLiveWindow(candidate) ? candidate : null;
+  }
+
+  function isDriverReducedMotion(): boolean {
+    if (boundWindow && isLiveWindow(boundWindow)) {
+      return matchMediaSafe(boundWindow, "(prefers-reduced-motion: reduce)");
+    }
+    return prefersReducedMotion(boundElement);
   }
 
   function cancel(): void {
@@ -495,7 +504,7 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
       }
       target = nextTarget;
 
-      if (targetOptions?.immediate || prefersReducedMotion(options.element)) {
+      if (targetOptions?.immediate || isDriverReducedMotion()) {
         settleImmediate(target, true);
         return;
       }
@@ -532,6 +541,8 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
       if (destroyed) return;
       destroyed = true;
       cancel();
+      boundWindow = null;
+      boundElement = null;
     }
   };
 }

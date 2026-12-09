@@ -108,18 +108,17 @@ function projectMomentum(velocityPxPerSec: number, decelerationRate = PROJECTION
   return ((velocityPxPerSec / 1000) * decelerationRate) / (1 - decelerationRate);
 }
 
-function resolvePaletteAndTheme(tablist: HTMLElement): { palette: string; dark: boolean } {
+function resolveIsDarkTheme(tablist: HTMLElement): boolean {
   const doc = resolveNodeDocument(tablist);
   const scopeRoot =
     tablist.closest<HTMLElement>("[data-palette], [data-theme]") ??
     doc.getElementById("biliscript-reading-view") ??
     doc.documentElement;
-  const palette = resolveMotionPalette(tablist);
   const theme =
     scopeRoot?.getAttribute("data-theme") ??
     scopeRoot?.getAttribute("data-biliscript-reader-theme") ??
     "light";
-  return { palette, dark: theme === "dark" };
+  return theme === "dark";
 }
 
 function isOpaqueCssColor(color: string | null | undefined): boolean {
@@ -360,7 +359,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   function buildGlScene(m: SlotMetrics): SegmentedGlassScene {
     const currentWin = getWin();
-    const { dark } = resolvePaletteAndTheme(tablist);
+    const dark = resolveIsDarkTheme(tablist);
     const trackStyle = currentWin.getComputedStyle(tablist);
     const activeTab = m.tabs[resolveClampedActiveIndex(m.tabs.length)] ?? m.tabs[0];
     if (!activeTab) {

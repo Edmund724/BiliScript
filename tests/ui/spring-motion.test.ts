@@ -255,6 +255,7 @@ describe("双轨物理弹簧引擎与运动降级辅助（spring-motion）", () 
       });
 
       driver.setTarget(100);
+      expect(childWin.matchMedia).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)");
       expect(childWin.requestAnimationFrame).toHaveBeenCalledTimes(1);
       expect(driver.isRunning()).toBe(true);
 
@@ -271,6 +272,36 @@ describe("双轨物理弹簧引擎与运动降级辅助（spring-motion）", () 
 
       driver.setTarget(200);
       expect(driver.isRunning()).toBe(false);
+    });
+
+    it("仅传显式 window 时遵循目标子窗口的 prefers-reduced-motion", () => {
+      const childWin = {
+        closed: false,
+        performance: { now: () => 0 },
+        requestAnimationFrame: vi.fn(() => 1),
+        cancelAnimationFrame: vi.fn(),
+        matchMedia: vi.fn((query: string) => ({
+          matches: query === "(prefers-reduced-motion: reduce)"
+        }))
+      } as unknown as Window;
+
+      const onUpdate = vi.fn();
+      const onComplete = vi.fn();
+      const driver = createSpringDriver({
+        initial: 0,
+        window: childWin,
+        onUpdate,
+        onComplete
+      });
+
+      driver.setTarget(80);
+      expect(childWin.matchMedia).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)");
+      expect(childWin.requestAnimationFrame).not.toHaveBeenCalled();
+      expect(driver.getValue()).toBe(80);
+      expect(driver.isRunning()).toBe(false);
+      expect(onUpdate).toHaveBeenCalledWith(80, 0);
+      expect(onComplete).toHaveBeenCalledWith(80);
+      driver.destroy();
     });
   });
 

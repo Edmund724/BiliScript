@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReaderSettingsMode, openReaderSettingsMode } from "../../extension/reader/settings-mode.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
 import {
   createCollapsibleController,
   setCollapsibleInert,
@@ -111,7 +112,6 @@ describe("平滑折叠原语（collapsible-motion）", () => {
     expect(body.hidden).toBe(false);
     expect(card.dataset.expanded).toBe("false");
     expect(body.dataset.collapsibleState).toBe("collapsed");
-    expect(body.dataset.collapsibleBlur).toBe("1");
 
     controller.setExpanded(true);
     expect(controller.isExpanded()).toBe(true);
@@ -189,45 +189,55 @@ describe("平滑折叠原语（collapsible-motion）", () => {
     controller.destroy();
   });
 
-  it("在减少动态、面板拖拽调宽、Editorial 色板与减少透明度场景下正确降级与关闭柔焦", () => {
-    const { view, card, trigger, body } = createCollapsibleDom();
+  it("在面板拖拽调宽与减少动态模式下立即收敛且不调度回退定时器", () => {
+    const { card, trigger, body } = createCollapsibleDom();
     const controller = createCollapsibleController({
       container: card,
       trigger,
       body
     });
 
-    view.setAttribute("data-palette", "editorial");
-    controller.syncBlurCapability();
-    expect(body.dataset.collapsibleBlur).toBe("0");
-
-    view.removeAttribute("data-palette");
-    view.setAttribute("data-biliscript-reduce-transparency", "1");
-    controller.syncBlurCapability();
-    expect(body.dataset.collapsibleBlur).toBe("0");
-
-    view.removeAttribute("data-biliscript-reduce-transparency");
-    mockWindowMatchMedia(window, new Set(["(prefers-reduced-transparency: reduce)"]));
-    controller.syncBlurCapability();
-    expect(body.dataset.collapsibleBlur).toBe("0");
-
-    mockWindowMatchMedia(window, new Set(["(forced-colors: active)"]));
-    controller.syncBlurCapability();
-    expect(body.dataset.collapsibleBlur).toBe("0");
-
-    mockWindowMatchMedia(window, new Set());
     document.documentElement.setAttribute("data-biliscript-panel-resizing", "1");
     controller.setExpanded(true);
     expect(controller.getPhase()).toBe("expanded");
-    expect(body.dataset.collapsibleBlur).toBe("0");
+    expect(vi.getTimerCount()).toBe(0);
 
     document.documentElement.removeAttribute("data-biliscript-panel-resizing");
     mockWindowMatchMedia(window, new Set(["(prefers-reduced-motion: reduce)"]));
     controller.setExpanded(false);
     expect(controller.getPhase()).toBe("collapsed");
-    expect(body.dataset.collapsibleBlur).toBe("0");
     expect(vi.getTimerCount()).toBe(0);
 
+    controller.destroy();
+  });
+
+  it("活跃过渡期间发生跨文档宿主切换时立即收敛并释放子窗定时器与监听", () => {
+    const secondaryDoc = document.implementation.createHTMLDocument("detached-settings");
+    const { card, trigger, body } = createCollapsibleDom(secondaryDoc);
+    const phases: CollapsiblePhase[] = [];
+
+    const controller = createCollapsibleController({
+      container: card,
+      trigger,
+      body,
+      fallbackDurationMs: 300,
+      onStateChange: (_expanded, phase) => {
+        phases.push(phase);
+      }
+    });
+
+    controller.setExpanded(true);
+    expect(controller.getPhase()).toBe("expanding");
+    expect(vi.getTimerCount()).toBe(1);
+
+    const secondaryWin = { closed: false } as unknown as Window;
+    setActiveReaderHost(secondaryDoc, secondaryWin);
+    expect(controller.getPhase()).toBe("expanded");
+    expect(body.dataset.collapsibleState).toBe("expanded");
+    expect(vi.getTimerCount()).toBe(0);
+    expect(phases).toEqual(["expanding", "expanded"]);
+
+    resetActiveReaderHost();
     controller.destroy();
   });
 
@@ -379,21 +389,24 @@ describe("设置页三处折叠卡片接入与静态 CSS 契约", () => {
     expect(css).toContain("grid-template-rows: 1fr;");
     expect(css).toContain("min-height: 0;");
     expect(css).toContain("overflow: hidden;");
-    expect(css).toContain("overflow: visible;");
+    expect(css).toMatch(/\.biliscript-collapsible-shell\[data-collapsible-state="expanded"\]\s*>\s*\.biliscript-collapsible-inner\s*\{\s*overflow:\s*visible;/);
     expect(css).not.toMatch(/transition\s*:\s*all\b/);
-    expect(css).not.toContain(".biliscript-collapsible-body[hidden]");
+    expect(css).not.toContain(".biliscript-collapsible-body");
+    expect(css).not.toContain("data-collapsible-blur");
 
     expect(css).toContain("--biliscript-motion-spring-crisp");
     expect(css).toContain("--biliscript-motion-duration-spring-crisp");
     expect(css).toContain("--biliscript-motion-blur-transient");
 
-    expect(css).toContain('html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-body');
-    expect(css).toContain("#biliscript-reading-view[data-biliscript-script-resizing] .biliscript-collapsible-body");
+    expect(css).toContain('html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-shell');
+    expect(css).toContain('#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-shell');
 
     expect(css).toContain('#biliscript-reading-view[data-palette="editorial"] .biliscript-collapsible-content');
     expect(css).toContain('#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-collapsible-content');
     expect(css).toContain("@media (prefers-reduced-transparency: reduce)");
     expect(css).toContain("@media (forced-colors: active)");
-    expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+    expect(css).toMatch(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*#biliscript-reading-view\s+\.biliscript-collapsible-shell,[\s\S]*?transition:\s*none;[\s\S]*?#biliscript-reading-view\s+\.biliscript-collapsible-content\s*\{\s*transform:\s*none;\s*filter:\s*none;/
+    );
   });
 });

@@ -580,21 +580,18 @@
     color: var(--biliscript-reader-accent);
   }
 
-  .biliscript-collapsible-shell,
-  .biliscript-collapsible-body {
+  .biliscript-collapsible-shell {
     display: grid;
     grid-template-rows: 0fr;
     padding: 0;
     transition: grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
-  .biliscript-collapsible-shell[data-expanded="true"],
-  .biliscript-collapsible-body[data-expanded="true"] {
+  .biliscript-collapsible-shell[data-expanded="true"] {
     grid-template-rows: 1fr;
   }
 
-  .biliscript-collapsible-shell[data-collapsible-state="collapsed"],
-  .biliscript-collapsible-body[data-collapsible-state="collapsed"] {
+  .biliscript-collapsible-shell[data-collapsible-state="collapsed"] {
     visibility: hidden;
     pointer-events: none;
   }
@@ -604,8 +601,7 @@
     overflow: hidden;
   }
 
-  .biliscript-collapsible-shell[data-collapsible-state="expanded"] > .biliscript-collapsible-inner,
-  .biliscript-collapsible-body[data-collapsible-state="expanded"] > .biliscript-collapsible-inner {
+  .biliscript-collapsible-shell[data-collapsible-state="expanded"] > .biliscript-collapsible-inner {
     overflow: visible;
   }
 
@@ -629,22 +625,15 @@
       background-color var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
   }
 
-  .biliscript-collapsible-shell[data-expanded="true"] > .biliscript-collapsible-inner > .biliscript-collapsible-content,
-  .biliscript-collapsible-body[data-expanded="true"] > .biliscript-collapsible-inner > .biliscript-collapsible-content {
+  .biliscript-collapsible-shell[data-expanded="true"] > .biliscript-collapsible-inner > .biliscript-collapsible-content {
     background-color: transparent;
     opacity: 1;
     transform: translateY(0);
     filter: blur(0px);
   }
 
-  .biliscript-collapsible-shell[data-collapsible-state="expanded"] > .biliscript-collapsible-inner > .biliscript-collapsible-content,
-  .biliscript-collapsible-body[data-collapsible-state="expanded"] > .biliscript-collapsible-inner > .biliscript-collapsible-content {
+  .biliscript-collapsible-shell[data-collapsible-state="expanded"] > .biliscript-collapsible-inner > .biliscript-collapsible-content {
     transform: none;
-    filter: none;
-  }
-
-  .biliscript-collapsible-shell[data-collapsible-blur="0"] > .biliscript-collapsible-inner > .biliscript-collapsible-content,
-  .biliscript-collapsible-body[data-collapsible-blur="0"] > .biliscript-collapsible-inner > .biliscript-collapsible-content {
     filter: none;
   }
 
@@ -880,29 +869,31 @@
       transform: none;
     }
 
-    .biliscript-set-card > .biliscript-collapsible-trigger,
-    .biliscript-collapsible-chevron,
-    .biliscript-collapsible-shell,
-    .biliscript-collapsible-body {
+    .biliscript-set-card > .biliscript-collapsible-trigger {
       transition: none;
-    }
-
-    .biliscript-collapsible-content {
-      transform: none;
-      filter: none;
-      transition: opacity var(--biliscript-reader-duration-fast, 150ms) ease-out;
     }
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  #biliscript-reading-view .biliscript-collapsible-shell,
+  #biliscript-reading-view .biliscript-collapsible-content,
+  #biliscript-reading-view .biliscript-collapsible-chevron {
+    transition: none;
+  }
+
+  #biliscript-reading-view .biliscript-collapsible-content {
+    transform: none;
+    filter: none;
+  }
+}
+
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-shell,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-body,
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-content,
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-chevron,
-#biliscript-reading-view[data-biliscript-script-resizing] .biliscript-collapsible-shell,
-#biliscript-reading-view[data-biliscript-script-resizing] .biliscript-collapsible-body,
-#biliscript-reading-view[data-biliscript-script-resizing] .biliscript-collapsible-content,
-#biliscript-reading-view[data-biliscript-script-resizing] .biliscript-collapsible-chevron {
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-shell,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-content,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-chevron {
   transition: none;
 }
 
