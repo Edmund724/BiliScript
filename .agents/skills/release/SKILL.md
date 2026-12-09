@@ -1,16 +1,16 @@
 ---
 name: release
-description: Execute the BiliScript version bump, README sync, validation build, release-note review gate, GitHub Release, and Chrome Web Store / Firefox AMO / Edge Add-ons store submission workflow. Use when the user asks to bump the version, prepare a release, update README from commit history, or publish a new version.
+description: 执行 BiliScript 版本升级、文档同步、发布校验构建、发行说明审批门禁、GitHub Release 及 Chrome / Edge / Firefox AMO 商店提交流程。
 disable-model-invocation: true
 ---
 
-# BiliScript Release Workflow
+# BiliScript 发布流程
 
-Execute steps in order. Pause at the **Review Gate** before tagging or publishing to GitHub or browser extension stores.
+按顺序执行以下阶段；发版渠道边界、发行说明口径与审批规则遵循 `docs/rules/release.md`。在**审批门禁**前必须暂停，未获显式批准严禁打标签或对外发布。
 
-## 1. Inspect Baseline and Commit History
+## 1. 核对基线与提交历史
 
-Run from the repository root:
+在仓库根目录执行：
 
 ```powershell
 git status
@@ -19,70 +19,43 @@ git log "$lastTag..HEAD" --oneline --no-merges
 gh release view $lastTag
 ```
 
-Review `git log "$lastTag..HEAD"` (and `--stat` / `git show <hash>` for key commits) to separate user-facing features and bug fixes from internal refactors, and confirm the current release-note style from `gh release view $lastTag`.
+对照 `$lastTag..HEAD` 区分用户可感知的新增功能/修复与内部重构，并以 `$lastTag` 的既有发行说明为格式参考。
 
-**Done when**: working tree status, previous tag, commit changes since `$lastTag`, and reference release-note structure are collected.
+**完成条件**：已收集工作区状态、上一版本标签、关键变更清单及参考发行说明结构。
 
-## 2. Bump Version and Sync Documentation
+## 2. 升级版本号并同步文档
 
-1. Determine the target version (default `+0.0.1` patch increment unless specified otherwise).
-2. Update all three version sources in sync:
-   - `package.json` (`"version"`)
-   - `extension/manifest.json` (`"version"`)
-   - `extension/core/version.ts` (`BILISCRIPT_VERSION`)
-3. Update `README.md` (and `docs/development.md` / `docs/guide.md` if module exports or user setup changed) to reflect confirmed user-facing capabilities since `$lastTag`. Keep `README.md`'s concise routing layout and omit unconfirmed, experimental, or soon-to-be-removed features.
+1. 确认目标版本号（未特别指定时默认递增补丁位 `+0.0.1`）。
+2. 同步更新三处版本定义：`package.json`、`extension/manifest.json`、`extension/core/version.ts`。
+3. 视变更范围同步更新 `README.md`（及受影响的用户使用文档），仅记录已确认的用户可感知能力。
 
-**Done when**: all three version files match the target version and documentation updates are complete.
+**完成条件**：三处版本号一致且面向用户的文档已同步。
 
-## 3. Validate and Build Release Archive
-
-Run typecheck, unit tests, release packaging, and Firefox AMO static lint:
+## 3. 校验并打包发布归档
 
 ```powershell
 pnpm run typecheck && pnpm test && pnpm run build:release && pnpm dlx web-ext lint -s dist-firefox
 ```
 
-- If `build:release` fails on a ZIP size budget due to legitimate new features, raise the budget in `scripts/build_release.py` with ~3%–4% headroom and re-run.
+若 `build:release` 因已确认的合法功能增长触达体积预算上限，按 `docs/rules/release.md` 规则小幅调整预算并重新执行上述命令。
 
-**Done when**: `typecheck`, `vitest`, `build:release`, and `web-ext lint` all exit `0`, producing `release/BiliScript-v<version>-Chromium.zip`, `release/BiliScript-v<version>-Firefox.zip`, and `release/BiliScript-v<version>-Source.zip`.
+**完成条件**：类型检查、全量测试、发布打包与 Firefox 静态校验全部退出码为 `0`，产出三份归档文件。
 
-## 4. Commit and Push `main`
+## 4. 提交并推送 `main`
 
-Check `git status` and stage only the files edited for this release:
+核对 `git status` 并仅提交本次发版改动路径，推送至 `origin/main` 后记录提交哈希。
 
-```powershell
-git add package.json extension/manifest.json extension/core/version.ts scripts/build_release.py README.md
-git commit -m "chore(release): 版本号升至 <version> 并更新 README 与打包体积预算"
-git push origin main
-```
+**完成条件**：发版准备提交已推送到 `origin/main`。
 
-**Done when**: the release prep commit is pushed to `origin/main` and verified via `git rev-parse --short HEAD`.
+## 5. 审批门禁：起草发行说明并等待批准
 
-## 5. Review Gate: Draft Release Notes and Wait for Approval
+按 `docs/rules/release.md` 的 GitHub Release 口径起草完整中文发行说明（包含标签 `v<version>`、标题、核心摘要、主题变更条目与「升级方式」四项），呈现给维护者并**在此停止**。若维护者要求修改，应用修改并推送至 `main` 后再次确认。
 
-Draft the Chinese release notes matching the structure of `gh release view $lastTag`:
+**完成条件**：维护者显式批准发行说明。
 
-- **Tag**: `v<version>`
-- **Title**: `v<version> — <一句话核心变更摘要>`
-- **Body**: Opening summary paragraph, thematic bullet sections (`## ...`) covering user-facing features and fixes grounded in `$lastTag..HEAD` commits, and `## 升级方式` with four clean bullets:
-  - **Chrome 应用商店**: store link (`https://chromewebstore.google.com/detail/phffdhelmfigcncecodfdjhlocbeommh`) and auto-update / install only.
-  - **Edge 应用商店**: store auto-update / install only.
-  - **Firefox Add-ons（AMO）**: AMO store link (`https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/`) and auto-update only (no ZIP/manual instructions here).
-  - **手动安装**: unified bullet covering `BiliScript-v<version>-Chromium.zip` (Chromium / Edge unpacked overwrite), `BiliScript-v<version>-Firefox.zip` (Firefox temporary add-on), and `BiliScript-v<version>-Source.zip` (reproducible source archive).
-- **Audience & Style (User-Facing, Plain Chinese)**:
-  - Write for everyday extension users, not developers. Never copy commit messages or expose internal engineering jargon (e.g., IndexedDB schema/tables, RPC, O(1), WeakRef, offscreen DOM, BM25/RRF, Base64, Prompt Caching breakpoints, `storage.sync` 8KB, internal template/variable names).
-  - Translate every technical improvement into tangible user outcomes: what is new, where to find it, and how it feels better (e.g., cleaner single-file notes with embedded video screenshots, more accurate long-video answers, lower memory usage, smoother multi-tab sync, longer conversations without losing context).
-  - Omit pure refactors, test/doc chores, and build-budget tweaks; condense user-perceptible under-the-hood work into 1–2 concise "性能与稳定性" bullets.
-  - Keep titles and bullets short, direct, and easy to scan.
+## 6. 打标签并发布 GitHub Release
 
-Present the full draft to the user and **stop before tagging or publishing**.
-If the user requests edits (including README wording adjustments), apply the edits, commit and push to `main`, and present the updated draft for confirmation.
-
-**Done when**: the user explicitly approves the release notes.
-
-## 6. Tag and Publish GitHub Release
-
-Only after explicit user approval, write the approved notes to a temporary file `<github-notes-file>` (outside the repo, e.g. system temp) and publish all three release archives:
+仅在获显式批准后，将批准后的发行说明写入仓库外临时文件 `<github-notes-file>` 并发布：
 
 ```powershell
 git tag -a "v<version>" -m "<Release Title>"
@@ -94,19 +67,13 @@ gh release create "v<version>" `
   --title "<Release Title>" --notes-file "<github-notes-file>"
 ```
 
-Verify the published release URL and all three attached ZIP assets via `gh release view "v<version>"`.
+通过 `gh release view "v<version>"` 核验发布链接与三份附件完整。
 
-**Done when**: tag `v<version>` is pushed, GitHub Release is published with `Chromium.zip`, `Firefox.zip`, and `Source.zip` attached, and the release URL is verified.
+**完成条件**：标签已推送，GitHub Release 已发布且三份归档附件核验通过。
 
-## 7. Submit to Chrome Web Store, Firefox AMO, and Edge Add-ons Store
+## 7. 提交至三大浏览器商店
 
-After GitHub Release succeeds, derive `<amo-notes-file>` automatically from `<github-notes-file>` for Firefox AMO (no separate review draft required):
-
-- Remove `## 升级方式` and all Chrome Web Store / Edge Add-ons / Chromium store, manual-install, and GitHub ZIP attachment instructions.
-- Strip Chromium/Edge-only and Firefox-gated features (e.g., Chrome built-in translation, `live` real-time companion entry) and any remaining non-Firefox references, keeping only changes that apply to Firefox.
-- Output concise plain text suitable for AMO's version notes page (strip Markdown headings, horizontal rules, and raw `**bold**` markers).
-
-Then submit to all three browser stores:
+GitHub Release 成功后，按 `docs/rules/release.md` 的 Firefox AMO 口径从 `<github-notes-file>` 自动派生纯文本 `<amo-notes-file>`（无需二次审批），随后依次执行：
 
 ```powershell
 pnpm run publish:amo -- --notes-file "<amo-notes-file>"
@@ -114,8 +81,6 @@ pnpm run publish:edge -- --notes-file "<github-notes-file>"
 pnpm run publish:chrome
 ```
 
-- Each `publish:*` script (`scripts/publish-{amo,edge,chrome}.mjs`) reads its store credentials from the environment, uploads/submits the matching build artifact, and skips with manual upload instructions if any required env var is missing.
+全部命令结束后删除两份临时说明文件，并向维护者逐一回报各商店通道的执行结果（已提交或因缺凭据跳过及人工上传提醒）。
 
-Remove both `<github-notes-file>` and `<amo-notes-file>` after all commands finish, and report each store's outcome (submitted vs skipped with manual upload reminder) in the final reply.
-
-**Done when**: all three store scripts have run cleanly and their outcomes (submitted or skipped) are reported to the user.
+**完成条件**：三份提交命令均已运行完毕、临时文件已清理且通道结果已汇报。
