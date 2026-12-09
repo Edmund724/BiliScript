@@ -54,6 +54,7 @@ export const GROQ_API_KEY_URL = "https://console.groq.com/keys" as const;
 export const TENCENT_ASR_PRESET_ID = "tencent-asr" as const;
 export const TENCENT_ASR_BASE_URL = "https://asr.tencentcloudapi.com" as const;
 export const TENCENT_API_KEY_URL = "https://console.cloud.tencent.com/cam/capi" as const;
+export const TENCENT_ASR_GUIDE_URL = "https://edmund724.github.io/BiliScript/docs/tencent-asr.html" as const;
 export const TENCENT_ASR_FREE_ENGINES = ["16k_zh", "16k_zh-PY", "16k_en"] as const;
 export const OPENROUTER_ASR_PRESET_ID = "openrouter-asr" as const;
 export const OPENROUTER_ASR_BASE_URL = "https://openrouter.ai/api/v1" as const;

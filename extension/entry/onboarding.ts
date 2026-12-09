@@ -15,6 +15,7 @@ import {
   PRESETS,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_FREE_ENGINES,
+  TENCENT_ASR_GUIDE_URL,
   TENCENT_ASR_PRESET_ID,
   normalizeBaseUrl,
   presetBaseUrlForProtocol,
@@ -1279,8 +1280,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       }
     }
     if (asrKeyGuideBtn) {
+      const hasExternalGuide = preset.id === TENCENT_ASR_PRESET_ID;
       asrKeyGuideBtn.hidden =
-        usesLinkedAiKey || !keyGuideController || resolveKeyGuideId(preset.id) === null;
+        usesLinkedAiKey || (!hasExternalGuide && (!keyGuideController || resolveKeyGuideId(preset.id) === null));
     }
     if (asrApiKeyInput) {
       if (editingAsrHasSavedKey) {
@@ -1438,6 +1440,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   asrKeyGuideBtn?.addEventListener(
     "click",
     () => {
+      if (asrPresetSelect?.value === TENCENT_ASR_PRESET_ID) {
+        window.open(TENCENT_ASR_GUIDE_URL, "_blank", "noopener,noreferrer");
+        return;
+      }
       const guideId = resolveKeyGuideId(asrPresetSelect?.value);
       if (guideId) keyGuideController?.open(guideId, asrKeyGuideBtn);
     },

@@ -36,6 +36,15 @@ const PAGES = [
     description: "支持平台清单、ASR 语音识别模型对比、联网搜索、实时伴看与常见问题排障。"
   },
   {
+    src: "docs/tencent-asr.md",
+    out: "docs/tencent-asr.html",
+    topLabel: "腾讯云 ASR",
+    navTitle: "腾讯云 ASR 配置教程",
+    description: "腾讯云语音识别（ASR）子账号创建、编程访问授权、服务开通与 BiliScript 配置图文教程。",
+    inNav: false,
+    parentOut: "docs/guide.html"
+  },
+  {
     src: "docs/agent-bridge.md",
     out: "docs/agent-bridge.html",
     topLabel: "Agent 桥接",

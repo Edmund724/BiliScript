@@ -63,12 +63,13 @@ function renderPaletteSwitch() {
   </div>`;
 }
 
-function renderTopHeader({ pages, currentOut, siteUrl, basePath }) {
+function renderTopHeader({ pages, currentOut, activeNavOut, siteUrl, basePath }) {
   const logoUrl = `${basePath}assets/biliscript-logo.svg`;
   const homeUrl = siteUrl("index.html");
   const navLinks = pages
+    .filter((p) => p.inNav !== false)
     .map((p) => {
-      const currentAttr = p.out === currentOut ? ' aria-current="page"' : "";
+      const currentAttr = p.out === activeNavOut ? ' aria-current="page"' : "";
       return `<a href="${escapeAttr(siteUrl(p.out))}"${currentAttr}>${escapeHtml(p.topLabel)}</a>`;
     })
     .join("");
@@ -100,10 +101,11 @@ function renderTopHeader({ pages, currentOut, siteUrl, basePath }) {
   </header>`;
 }
 
-function renderMobileDrawer({ pages, currentOut, siteUrl }) {
+function renderMobileDrawer({ pages, activeNavOut, siteUrl }) {
   const navLinks = pages
+    .filter((p) => p.inNav !== false)
     .map((p) => {
-      const currentAttr = p.out === currentOut ? ' aria-current="page"' : "";
+      const currentAttr = p.out === activeNavOut ? ' aria-current="page"' : "";
       return `<a href="${escapeAttr(siteUrl(p.out))}"${currentAttr}>${escapeHtml(p.navTitle)}</a>`;
     })
     .join("");
@@ -596,9 +598,18 @@ function renderToc(headings) {
   </aside>`;
 }
 
-function renderPager(pages, currentIndex, siteUrl) {
-  const prev = currentIndex > 0 ? pages[currentIndex - 1] : null;
-  const next = currentIndex < pages.length - 1 ? pages[currentIndex + 1] : null;
+function renderPager(pages, currentPage, siteUrl) {
+  if (currentPage.inNav === false) {
+    const parent = currentPage.parentOut
+      ? pages.find((p) => p.out === currentPage.parentOut)
+      : null;
+    if (!parent) return "";
+    return `<nav class="doc-pager" aria-label="返回上级文档"><a href="${escapeAttr(siteUrl(parent.out))}">← 返回：${escapeHtml(parent.navTitle)}</a><span></span></nav>`;
+  }
+  const navPages = pages.filter((p) => p.inNav !== false);
+  const currentIndex = navPages.findIndex((p) => p.out === currentPage.out);
+  const prev = currentIndex > 0 ? navPages[currentIndex - 1] : null;
+  const next = currentIndex >= 0 && currentIndex < navPages.length - 1 ? navPages[currentIndex + 1] : null;
   if (!prev && !next) return "";
   const prevHtml = prev
     ? `<a href="${escapeAttr(siteUrl(prev.out))}">← 上一篇：${escapeHtml(prev.navTitle)}</a>`
@@ -621,6 +632,7 @@ export function renderPageHtml({
   basePath
 }) {
   const isHome = page.out === "index.html";
+  const activeNavOut = page.parentOut || page.out;
   const fullTitle = isHome ? "BiliScript · B 站与 YouTube 视频文摘" : `${title} · BiliScript 文档`;
   const logoUrl = `${basePath}assets/biliscript-logo.svg`;
   const cssUrl = `${basePath}assets/docs.css`;
@@ -631,7 +643,7 @@ export function renderPageHtml({
     : `<div class="doc-shell${headings.length === 0 ? " no-toc" : ""}">
         <main id="main-content" class="doc-main">
           <article class="markdown-body">${bodyHtml}</article>
-          ${renderPager(pages, pageIndex, siteUrl)}
+          ${renderPager(pages, page, siteUrl)}
         </main>
         ${renderToc(headings)}
       </div>`;
@@ -663,8 +675,8 @@ export function renderPageHtml({
   <div class="site-backdrop" aria-hidden="true"></div>
   <a class="skip-link" href="#main-content">跳至正文</a>
 
-  ${renderTopHeader({ pages, currentOut: page.out, siteUrl, basePath })}
-  ${renderMobileDrawer({ pages, currentOut: page.out, siteUrl })}
+  ${renderTopHeader({ pages, currentOut: page.out, activeNavOut, siteUrl, basePath })}
+  ${renderMobileDrawer({ pages, activeNavOut, siteUrl })}
 
   ${mainHtml}
 

@@ -1842,9 +1842,12 @@ body {
 }
 
 .markdown-body img {
+  display: block;
   max-width: 100%;
   height: auto;
+  margin: 0.75rem 0 1.25rem;
   border-radius: var(--bs-radius-lg);
+  border: 1px solid var(--bs-border);
 }
 
 .markdown-body code {
