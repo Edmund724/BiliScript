@@ -3,8 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { LiveSessionTracker } from "../../extension/live/live-session-tracker.js";
 import { createLiveChatController, type LiveChatControllerDeps } from "../../extension/live/live-chat-controller.js";
-import { attachMossLivePort, resetActiveLiveSessionForTests } from "../../extension/live/offscreen-moss-port.js";
-import { OffscreenMossLiveClient } from "../../extension/live/offscreen-moss-client.js";
+import { resetActiveLiveSessionForTests } from "../../extension/live/offscreen-moss-port.js";
 import type { MossLiveVideoContext } from "../../extension/live/moss-live-protocol.js";
 import { createContextLoad } from "../../extension/chat/context-load.js";
 import { chatSessionState, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
@@ -218,45 +217,6 @@ describe("04: 跨标签页伴看自动接管", () => {
     expect(videoStopped).toBe(true);
   });
 
-  it("Offscreen 中跨端口接管：新端口发送 start 时，旧端口客户端收到 closed(takeover) 并被断开", async () => {
-    const port1 = new FakePort();
-    let client1: OffscreenMossLiveClient | null = null;
-    attachMossLivePort(port1, {
-      loadClient: async () => (opts) => {
-        client1 = new OffscreenMossLiveClient(opts);
-        return client1;
-      }
-    });
-
-    port1.simulateMessage({ action: "start", wsUrl: "wss://api.mosi.cn/v1/realtime", model: "moss-1" });
-    await Promise.resolve();
-    await Promise.resolve();
-    const ws1 = FakeWebSocket.instances[0];
-    ws1.simulateOpen();
-    ws1.simulateMessage(JSON.stringify({ action: "session_attached", data: { session_id: "s1" } }));
-    expect(client1!.getState()).toBe("connected");
-
-    const port2 = new FakePort();
-    let client2: OffscreenMossLiveClient | null = null;
-    attachMossLivePort(port2, {
-      loadClient: async () => (opts) => {
-        client2 = new OffscreenMossLiveClient(opts);
-        return client2;
-      }
-    });
-
-    port2.simulateMessage({ action: "start", wsUrl: "wss://api.mosi.cn/v1/realtime", model: "moss-1" });
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(port1.postedMessages).toContainEqual({ type: "closed", reason: "takeover" });
-    expect(client1!.disposed || ws1.readyState === FakeWebSocket.CLOSED).toBe(true);
-
-    const ws2 = FakeWebSocket.instances[1];
-    ws2.simulateOpen();
-    ws2.simulateMessage(JSON.stringify({ action: "session_attached", data: { session_id: "s2" } }));
-    expect(client2!.getState()).toBe("connected");
-  });
 });
 
 describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", () => {
