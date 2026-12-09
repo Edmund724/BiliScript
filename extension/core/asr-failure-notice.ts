@@ -271,6 +271,21 @@ export function canOfferManualAsrReason(reason: NoSubtitleReason): boolean {
   );
 }
 
+export const ASR_NOT_CONFIGURED_ERROR_CODE = "ASR_NOT_CONFIGURED";
+
+export function createAsrNotConfiguredError(message: string): Error & { code: string } {
+  return Object.assign(new Error(message), { code: ASR_NOT_CONFIGURED_ERROR_CODE });
+}
+
+export function isAsrNotConfiguredError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === ASR_NOT_CONFIGURED_ERROR_CODE
+  );
+}
+
 export function canRetryNoSubtitleOnSend(reason: NoSubtitleReason): boolean {
   return Boolean(lookupCopyEntry(reason)?.retryOnSend);
 }

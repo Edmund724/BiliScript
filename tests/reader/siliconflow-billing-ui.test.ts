@@ -73,8 +73,7 @@ function makeRuntime(activeProvider: typeof SILICONFLOW_V32 | typeof SILICONFLOW
       asrAutoFallback: true,
       providerStatus: "provider-config" as const,
       targetProviderId: activeProvider.id,
-      needsProviderSetup: false,
-      blockedByBoth: false
+      needsProviderSetup: false
     }
   };
 }

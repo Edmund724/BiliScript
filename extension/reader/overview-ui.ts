@@ -10,7 +10,12 @@ import {
 } from "../shared/cross-doc.js";
 import { escapeHtml } from "../shared/string-utils.js";
 
-import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
+import {
+  canOfferManualAsrReason,
+  getAsrFailureNotice,
+  isAsrNotConfiguredError,
+  requiresAsrSetup
+} from "../core/asr-failure-notice.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { formatClock } from "../shared/clock-text.js";
 import { getSiteCapabilities } from "../shared/site.js";
@@ -429,12 +434,7 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
       copy = notice.remedyText || copy;
     }
     const isPaidBlocked = noSubtitleReason === "asr-siliconflow-paid-blocked";
-    if (
-      noSubtitleReason === "youtube-no-subtitles" ||
-      noSubtitleReason === "youtube-captions-unavailable" ||
-      noSubtitleReason === "asr-disabled" ||
-      isPaidBlocked
-    ) {
+    if (canOfferManualAsrReason(noSubtitleReason)) {
       manualAsrAction = `
         <button type="button" class="biliscript-reading-mini-btn${isPaidBlocked ? "" : " is-primary"}" data-overview-action="manual-asr">使用语音转写</button>`;
     }
@@ -766,13 +766,7 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
           );
         })
         .catch((error: unknown) => {
-          const msg =
-            error instanceof Error && error.message
-              ? error.message
-              : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
-                ? error.message
-                : String(error || "");
-          if (msg.includes("未配置语音转写服务")) {
+          if (isAsrNotConfiguredError(error)) {
             currentActions?.openTranscribeSettings();
           }
         });

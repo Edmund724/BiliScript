@@ -8,6 +8,7 @@ import {
   SILICONFLOW_BILLING_PRICE_LABEL
 } from "../../extension/asr/siliconflow-billing-guard.js";
 import { SILICONFLOW_ASR_PRESET_ID } from "../../extension/core/presets.js";
+import { createAsrNotConfiguredError } from "../../extension/core/asr-failure-notice.js";
 import { dismissConfirmDialog } from "../../extension/ui/confirm-dialog.js";
 import type { TestState } from "./reader-test-env.js";
 
@@ -318,7 +319,7 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
   it("点击「使用语音转写」时未配置 ASR 平台：引导打开语音转写设置页且不进入转写态", async () => {
     seedNoSubtitleClip("asr-disabled");
     summarizeChainMock.loadAsrSubtitle.mockRejectedValue(
-      new Error("未配置语音转写服务且无本地缓存，无法切换到语音转写字幕。")
+      createAsrNotConfiguredError("未配置语音转写服务且无本地缓存，无法切换到语音转写字幕。")
     );
     const uiCommands: Array<{ name: string; payload?: unknown }> = [];
     readerBus.subscribeUiCommand((name, payload) => {

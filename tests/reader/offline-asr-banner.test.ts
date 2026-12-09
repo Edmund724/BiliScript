@@ -144,8 +144,7 @@ function buildActiveOfflineRuntime() {
       asrAutoFallback: true,
       providerStatus: "provider-config" as const,
       targetProviderId: "asr-offline-1",
-      needsProviderSetup: false,
-      blockedByBoth: false
+      needsProviderSetup: false
     }
   };
 }

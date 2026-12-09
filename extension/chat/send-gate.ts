@@ -297,6 +297,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
         asrTranscribingActive: chatSessionState.asrTranscribingActive
       });
       if (!readiness?.hasBody) {
+        syncNoSubtitleNotice({ allowAnyEmptyReason: true });
         return;
       }
       await Promise.resolve(deps.onRetrySubtitleReady()).catch(() => false);
@@ -322,7 +323,23 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
         }
         kickSubtitleWait();
         if (!retryInFlight) {
-          void handleExternalSubtitleReady();
+          if (deps.hasPendingAutoResume?.()) {
+            void handleExternalSubtitleReady();
+          } else if (
+            phase === "asr-done" &&
+            deps.startManualAsr &&
+            !activeWaitFinish &&
+            !deps.isSessionClosed()
+          ) {
+            void deps
+              .loadContextState({ forceRefresh: false, silent: true, preserveInput: true })
+              .then((ok) => {
+                if (ok && !deps.isSessionClosed()) {
+                  syncNoSubtitleNotice({ allowAnyEmptyReason: true });
+                }
+              })
+              .catch(() => {});
+          }
         }
       } else if (phase === "asr-failed") {
         setAsrTranscribingActive(false);
@@ -332,7 +349,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
             .loadContextState({ forceRefresh: false, silent: true, preserveInput: true })
             .then((ok) => {
               if (ok && !deps.isSessionClosed()) {
-                syncNoSubtitleNotice();
+                syncNoSubtitleNotice({ allowAnyEmptyReason: true });
               }
             })
             .catch(() => {});
@@ -474,7 +491,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     });
   }
 
-  function syncNoSubtitleNotice(): void {
+  function syncNoSubtitleNotice(opts?: { allowAnyEmptyReason?: boolean }): void {
     if (deps.isSessionClosed() || retryInFlight || activeWaitFinish) {
       return;
     }
@@ -495,7 +512,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
       !deps.isReaderTranscribing() &&
       !chatSessionState.asrTranscribingActive &&
       isNoSubtitleEmpty(readiness) &&
-      canOfferManualAsr(snapshot?.noSubtitleReason);
+      (opts?.allowAnyEmptyReason === true || canOfferManualAsr(snapshot?.noSubtitleReason));
 
     if (shouldShow) {
       const activeTag = deps.inputNotice.getActiveTag?.();

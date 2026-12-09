@@ -35,6 +35,7 @@ import {
   type VideoRef
 } from "../shared/video-ref.js";
 import { getSettings } from "../core/runtime.js";
+import { createAsrNotConfiguredError } from "../core/asr-failure-notice.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { ensureReaderShell } from "../reader/lazy-shell.js";
 import { isPlayerAiLoaded, loadPlayerAi } from "../ai/lazy-player-ai.js";
@@ -1250,7 +1251,7 @@ export async function loadAsrSubtitle({
     ) {
       return;
     }
-    throw new Error("未配置语音转写服务且无本地缓存，无法切换到语音转写字幕。");
+    throw createAsrNotConfiguredError("未配置语音转写服务且无本地缓存，无法切换到语音转写字幕。");
   }
   if (result === "empty") {
     throw new Error("语音转写未识别到有效字幕内容。");

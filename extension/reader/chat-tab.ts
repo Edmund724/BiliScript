@@ -47,6 +47,7 @@ import { subscribeQuickPromptsChange } from "../chat/quick-prompt-cache.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
 import { isReaderTranscribing } from "./transcribe-banner.js";
+import { isAsrNotConfiguredError } from "../core/asr-failure-notice.js";
 import { confirmSiliconFlowManualTranscribeIfNeeded } from "./siliconflow-billing-ui.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { getErrorMessage, isStaleRunError } from "../shared/error-helpers.js";
@@ -1409,11 +1410,11 @@ async function startManualAsr(): Promise<void> {
     if (sessionClosed || isStaleRunError(error)) {
       return;
     }
-    const msg = getErrorMessage(error);
-    if (msg.includes("未配置语音转写服务")) {
+    if (isAsrNotConfiguredError(error)) {
       liveBridge.openChatSettings("asr");
       return;
     }
+    const msg = getErrorMessage(error);
     if (msg) {
       messagesNotice.show(msg, 4000);
     }

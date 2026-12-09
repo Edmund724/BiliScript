@@ -45,6 +45,21 @@ function isAsrSkipError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "asr-skip";
 }
 
+function isActiveAsrProviderMissingRequiredKey(target: {
+  runtime: {
+    activeProvider: { hasSavedKey?: boolean; presetId?: string } | null;
+    setupState: { providerStatus: string };
+  };
+}): boolean {
+  const activeProvider = target.runtime.activeProvider;
+  return Boolean(
+    activeProvider &&
+      activeProvider.hasSavedKey === false &&
+      target.runtime.setupState.providerStatus === "missing-key" &&
+      activeProvider.presetId !== "local-whisper"
+  );
+}
+
 function readErrorFailureKind(error: unknown): unknown {
   return typeof error === "object" && error !== null && "kind" in error ? error.kind : undefined;
 }
@@ -582,7 +597,12 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
       });
       ensureRunActive(runId, state.clip.fetchRunId);
-      if (!target.runtime.activeProvider || !target.identity || !target.cacheKey) {
+      if (
+        !target.runtime.activeProvider ||
+        isActiveAsrProviderMissingRequiredKey(target) ||
+        !target.identity ||
+        !target.cacheKey
+      ) {
         setNoSubtitleReasonWithDetail("no-asr-config", "");
         return "skip";
       }
@@ -728,7 +748,13 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
       }
 
-      if (!allowTranscribe || !activeProvider || !preferredIdentity || !preferredCacheKey) {
+      if (
+        !allowTranscribe ||
+        !activeProvider ||
+        isActiveAsrProviderMissingRequiredKey(target) ||
+        !preferredIdentity ||
+        !preferredCacheKey
+      ) {
         return "skip";
       }
 

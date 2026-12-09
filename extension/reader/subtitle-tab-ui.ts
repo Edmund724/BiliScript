@@ -19,6 +19,7 @@ import {
   matchShortcutEvent
 } from "../shared/shortcuts.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
+import { isAsrNotConfiguredError } from "../core/asr-failure-notice.js";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { ensureBilingualSubtitleStyles } from "../shared/style-injector.js";
@@ -1219,11 +1220,11 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
             );
           })
           .catch((error) => {
-            const msg = getErrorMessage(error);
-            if (msg.includes("未配置语音转写服务")) {
+            if (isAsrNotConfiguredError(error)) {
               void beginReaderAsrSetupFlow();
               return;
             }
+            const msg = getErrorMessage(error);
             showSubtitleNotice(msg);
             logWarn("[BILISCRIPT] manual asr trigger failed", error);
           })

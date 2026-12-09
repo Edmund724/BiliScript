@@ -140,7 +140,7 @@ describe("resolveAsrSetupPlan：配置类 ASR 阻塞的三态解析", () => {
 });
 
 describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就绪且关闭开关时返回 disabled", () => {
-  it("开关关闭 + 无 ASR 平台 → kind 直接为 no-provider（不强制先开自动开关），同时暴露 blockedByBoth=true", async () => {
+  it("开关关闭 + 无 ASR 平台 → kind 直接为 no-provider（不强制先开自动开关）", async () => {
     const { resolveAsrSetupState } = await import("../../extension/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
@@ -154,12 +154,11 @@ describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就�
       asrAutoFallback: false,
       providerStatus: "no-provider",
       targetProviderId: "",
-      needsProviderSetup: true,
-      blockedByBoth: true
+      needsProviderSetup: true
     });
   });
 
-  it("开关关闭 + 激活平台缺 Key → kind 直接为 missing-key 且带 providerId，同时暴露 blockedByBoth=true", async () => {
+  it("开关关闭 + 激活平台缺 Key → kind 直接为 missing-key 且带 providerId", async () => {
     const { resolveAsrSetupState } = await import("../../extension/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
@@ -173,12 +172,11 @@ describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就�
       asrAutoFallback: false,
       providerStatus: "missing-key",
       targetProviderId: "asr-1",
-      needsProviderSetup: true,
-      blockedByBoth: true
+      needsProviderSetup: true
     });
   });
 
-  it("开关关闭 + 平台与 Key 均就绪 → kind 为 disabled、needsProviderSetup=false, blockedByBoth=false", async () => {
+  it("开关关闭 + 平台与 Key 均就绪 → kind 为 disabled、needsProviderSetup=false", async () => {
     const { resolveAsrSetupState } = await import("../../extension/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
@@ -192,8 +190,7 @@ describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就�
       asrAutoFallback: false,
       providerStatus: "provider-config",
       targetProviderId: "asr-1",
-      needsProviderSetup: false,
-      blockedByBoth: false
+      needsProviderSetup: false
     });
   });
 });

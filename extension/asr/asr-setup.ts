@@ -19,7 +19,6 @@ export interface AsrSetupState {
   providerStatus: AsrProviderSetupKind;
   targetProviderId: string;
   needsProviderSetup: boolean;
-  blockedByBoth: boolean;
 }
 
 export interface AsrSetupInput {
@@ -80,8 +79,7 @@ export function resolveAsrSetupState(input: AsrSetupInput): AsrSetupState {
     asrAutoFallback,
     providerStatus,
     targetProviderId,
-    needsProviderSetup,
-    blockedByBoth: !asrAutoFallback && needsProviderSetup
+    needsProviderSetup
   };
 }
 

@@ -1169,4 +1169,42 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
       })
     );
   });
+
+  it("已配云端 ASR 平台但缺 API Key：loadAsrTrack 与 maybeRunAsrFallback 直接返回 skip 不拉起转写；命中缓存或 local-whisper 仍正常放行", async () => {
+    const missingKeyCloudProvider = {
+      id: "p-groq-nokey",
+      presetId: "groq",
+      type: "openai-transcriptions",
+      name: "Groq",
+      model: "whisper-large-v3-turbo",
+      hasSavedKey: false
+    };
+    deps.loadProviders.mockResolvedValue([missingKeyCloudProvider]);
+    state.patchSettings({ asrAutoFallback: false, activeAsrProviderId: "p-groq-nokey" });
+
+    const manualSkip = await fallback.loadAsrTrack({ runId: RUN_ID, allowTranscribe: true });
+    expect(manualSkip).toBe("skip");
+    expect(deps.runAsrPipeline).not.toHaveBeenCalled();
+
+    const fallbackSkip = await fallback.maybeRunAsrFallback({ runId: RUN_ID, manual: true });
+    expect(fallbackSkip).toBe("skip");
+    expect(clipState.noSubtitleReason).toBe("no-asr-config");
+    expect(deps.runAsrPipeline).not.toHaveBeenCalled();
+
+    const localWhisperNoKey = {
+      id: "p-local-whisper",
+      presetId: "local-whisper",
+      type: "openai-transcriptions",
+      name: "本地 Whisper 服务",
+      model: "whisper-large-v3",
+      hasSavedKey: false
+    };
+    deps.loadProviders.mockResolvedValue([localWhisperNoKey]);
+    state.patchSettings({ asrAutoFallback: false, activeAsrProviderId: "p-local-whisper" });
+    deps.runAsrPipeline.mockResolvedValue(TRANSCRIBED_BODY);
+
+    const localDone = await fallback.loadAsrTrack({ runId: RUN_ID, allowTranscribe: true });
+    expect(localDone).toBe("done");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+  });
 });

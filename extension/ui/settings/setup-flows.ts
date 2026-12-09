@@ -281,11 +281,7 @@ async function openReaderAsrSetup(deps: SetupFlowDeps): Promise<void> {
   const activeProvider =
     providers.find((provider) => String(provider?.id || "").trim() === setupState.targetProviderId) ?? null;
   if (!setupState.needsProviderSetup && isSiliconFlowXingChenBillingTarget(activeProvider)) {
-    setAsrSetupResumeToken({
-      videoKey: currentPageVideoKey(),
-      kind: "provider-config",
-      ...(!setupState.asrAutoFallback ? { manualAsr: true } : {})
-    });
+    invalidateReaderSetupFlows("asr");
     setStatus(elements, "请切换或添加免费语音转写平台");
     elements.addAsrProviderBtn.focus();
     return;
@@ -318,8 +314,7 @@ async function openReaderAsrSetup(deps: SetupFlowDeps): Promise<void> {
           ? "请检查或更换语音转写 API Key 后保存继续"
           : "确认语音转写平台配置后保存继续";
   const focusApiKey =
-    effectiveKind === "missing-key" ||
-    (editProviderDespiteAutoDisabled && state.clip.noSubtitleReason === "asr-auth");
+    effectiveKind === "missing-key" || state.clip.noSubtitleReason === "asr-auth";
   await providerHost?.openEditor({
     kind: "asr",
     providerId: effectiveProviderId,

@@ -1103,5 +1103,48 @@ describe("发送闸 createSendGate", () => {
       await vi.waitFor(() => expect(onRetrySubtitleReady).toHaveBeenCalledTimes(1));
       expect(asrNotice.hidden).toBe(true);
     });
+
+    it("空转写触发 asr-done 且字幕仍为空：自动刷新上下文并恢复无字幕提示条", async () => {
+      let currentClip = clip({ subtitleFetchState: "empty", noSubtitleReason: "asr-disabled" });
+      chatSessionStateForTests.contextData = snapshotFromClip(currentClip);
+      let activeTag: string | undefined = undefined;
+      let active = false;
+      const show = vi.fn((_msg: string, _ms?: number, opts?: { tag?: string }) => {
+        active = true;
+        activeTag = opts?.tag;
+      });
+      const clear = vi.fn((tag?: string) => {
+        if (!tag || activeTag === tag) {
+          active = false;
+          activeTag = undefined;
+        }
+      });
+      const h = makeHarness({
+        clip: () => currentClip,
+        startManualAsr: vi.fn(),
+        hasPendingAutoResume: () => false,
+        loadContextState: vi.fn(async () => {
+          currentClip = clip({ subtitleFetchState: "empty", noSubtitleReason: "asr-empty" });
+          const next = snapshotFromClip(currentClip);
+          chatSessionStateForTests.liveContextData = next;
+          chatSessionStateForTests.contextData = next;
+          return true;
+        }),
+        inputNotice: {
+          show,
+          clear,
+          getActiveTag: () => activeTag,
+          hasActive: () => active
+        }
+      });
+      h.gate.bindStatusBus();
+
+      h.firePhase("asr-transcribing");
+      show.mockClear();
+      h.firePhase("asr-done");
+
+      await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+      expect(activeTag).toBe("no-subtitle");
+    });
   });
 });
