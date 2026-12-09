@@ -1233,6 +1233,12 @@ export async function loadAsrSubtitle({
     return;
   }
   if (result === "skip") {
+    if (
+      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      state.clip.noSubtitleReason === "asr-offline-model-required"
+    ) {
+      return;
+    }
     throw new Error("未配置语音转写服务且无本地缓存，无法切换到语音转写字幕。");
   }
   if (result === "empty") {

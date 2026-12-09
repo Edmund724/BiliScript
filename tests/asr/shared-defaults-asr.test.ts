@@ -4,6 +4,7 @@ import {
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,
   BAILIAN_EXTRA_PERMISSION_ORIGINS,
+  BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_BASE_URL,
   GROQ_ASR_PRESET_ID,
@@ -22,6 +23,7 @@ import {
   resolveAsrConcurrency
 } from "../../extension/asr/asr-provider-normalize.js";
 import { resolveAsrPermissionOrigins } from "../../extension/asr/asr-origins.js";
+import { resolveAsrSetupState } from "../../extension/asr/asr-setup.js";
 import {
   decodeTencentCredentials,
   encodeTencentCredentials,
@@ -259,10 +261,11 @@ describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、
   });
 });
 
-describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约 (#134)", () => {
-  it("预设严格按百炼 -> Groq -> 腾讯云 -> OpenRouter -> 硅基流动 -> DeepSeek -> 本地 Whisper -> 自定义排序且默认百炼", () => {
+describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约", () => {
+  it("预设严格按百炼 -> 浏览器内置离线 -> Groq -> 腾讯云 -> OpenRouter -> 硅基流动 -> DeepSeek -> 本地 Whisper -> 自定义排序且默认百炼", () => {
     expect(ASR_PROVIDER_PRESETS.map((preset) => preset.id)).toEqual([
       BAILIAN_ASR_PRESET_ID,
+      BUILTIN_OFFLINE_ASR_PRESET_ID,
       GROQ_ASR_PRESET_ID,
       TENCENT_ASR_PRESET_ID,
       OPENROUTER_ASR_PRESET_ID,
@@ -273,34 +276,74 @@ describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约 (#134)", () => {
     ]);
     expect(PROVIDER_FAMILY_ROWS.asr.editor.defaultPresetId(ASR_PROVIDER_PRESETS)).toBe(BAILIAN_ASR_PRESET_ID);
 
-    const bailian = ASR_PROVIDER_PRESETS[0]!;
-    const groq = ASR_PROVIDER_PRESETS[1]!;
-    const tencent = ASR_PROVIDER_PRESETS[2]!;
-    const openrouter = ASR_PROVIDER_PRESETS[3]!;
-    const siliconflow = ASR_PROVIDER_PRESETS[4]!;
-    const deepseek = ASR_PROVIDER_PRESETS[5]!;
+    const bailian = ASR_PROVIDER_PRESETS[0];
+    const builtinOffline = ASR_PROVIDER_PRESETS[1];
+    const groq = ASR_PROVIDER_PRESETS[2];
+    const tencent = ASR_PROVIDER_PRESETS[3];
+    const openrouter = ASR_PROVIDER_PRESETS[4];
+    const siliconflow = ASR_PROVIDER_PRESETS[5];
+    const deepseek = ASR_PROVIDER_PRESETS[6];
 
-    expect(bailian.name).toContain("推荐");
-    expect(bailian.name).toContain("国内直连");
-    expect(bailian.name).toContain("每月 10h 免费");
+    expect(bailian?.name).toContain("推荐");
+    expect(bailian?.name).toContain("国内直连");
+    expect(bailian?.name).toContain("每月 10h 免费");
 
-    expect(groq.name).toContain("需国外网络");
-    expect(groq.name).toContain("每日 8h 免费");
+    expect(builtinOffline).toMatchObject({
+      id: BUILTIN_OFFLINE_ASR_PRESET_ID,
+      name: "浏览器内置离线（SenseVoice · 免 Key）",
+      type: "builtin-offline",
+      baseUrl: "",
+      model: "sensevoice-small-int8",
+      supportsTimestamps: true,
+      requiresKey: false,
+      concurrency: 1
+    });
+    expect(builtinOffline?.note).toContain("230 MB");
+    expect(builtinOffline?.note).toContain("本地 Whisper 服务");
 
-    expect(tencent.name).toContain("国内直连");
-    expect(tencent.name).toContain("每月 10h 免费");
+    expect(groq?.name).toContain("需国外网络");
+    expect(groq?.name).toContain("每日 8h 免费");
 
-    expect(openrouter.name).toContain("需国外网络");
-    expect(openrouter.name).toContain("免费模型");
-    expect(openrouter.model).toBe("fish-audio/transcribe-2-pro:free");
+    expect(tencent?.name).toContain("国内直连");
+    expect(tencent?.name).toContain("每月 10h 免费");
 
-    expect(siliconflow.name).toContain("按量计费");
-    expect(siliconflow.name).not.toContain("免费");
-    expect(siliconflow.note).toContain("XingChenAGI/*");
-    expect(siliconflow.note).toContain("按量计费");
-    expect(siliconflow.note).not.toContain("免费");
+    expect(openrouter?.name).toContain("需国外网络");
+    expect(openrouter?.name).toContain("免费模型");
+    expect(openrouter?.model).toBe("fish-audio/transcribe-2-pro:free");
 
-    expect(deepseek.name).toContain("无时间戳");
+    expect(siliconflow?.name).toContain("按量计费");
+    expect(siliconflow?.name).not.toContain("免费");
+    expect(siliconflow?.note).toContain("XingChenAGI/*");
+    expect(siliconflow?.note).toContain("按量计费");
+    expect(siliconflow?.note).not.toContain("免费");
+
+    expect(deepseek?.name).toContain("无时间戳");
+  });
+
+  it("builtin-offline 不需要 API Key 与外部预设域名权限", () => {
+    const setupState = resolveAsrSetupState({
+      asrAutoFallback: true,
+      activeAsrProviderId: "offline-1",
+      providers: [
+        {
+          id: "offline-1",
+          presetId: BUILTIN_OFFLINE_ASR_PRESET_ID,
+          type: "builtin-offline",
+          hasSavedKey: false
+        }
+      ]
+    });
+    expect(setupState.kind).toBe("provider-config");
+    expect(setupState.providerStatus).toBe("provider-config");
+    expect(setupState.needsProviderSetup).toBe(false);
+
+    expect(
+      resolveAsrPermissionOrigins({
+        baseUrl: "",
+        presetId: BUILTIN_OFFLINE_ASR_PRESET_ID,
+        type: "builtin-offline"
+      })
+    ).toEqual([]);
   });
 
   it("翻译侧硅基流动 tencent/Hunyuan-MT-7B（免费）保持原样未受影响", () => {

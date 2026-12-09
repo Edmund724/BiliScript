@@ -29,6 +29,9 @@ import {
 import { validateSubtitleByDuration } from "../subtitle/duration-validation.js";
 import { buildAsrSubtitleLabel } from "../subtitle/labels.js";
 import { sleep } from "../shared/utils.js";
+import { sendRuntimeMessage } from "../shared/messaging.js";
+import { isBuiltinOfflineAsrProvider } from "./asr-provider-normalize.js";
+import type { OfflineModelStatusSnapshot } from "./offline-model-protocol.js";
 
 const ASR_RUN_RETRIES = 1;
 const ASR_RETRY_DELAY_MS = 2000;
@@ -49,7 +52,9 @@ function noSubtitleReasonFromAsrSkipError(error: unknown): NoSubtitleReason {
   if (
     error.reason === "asr-disabled" ||
     error.reason === "no-asr-config" ||
-    error.reason === "asr-siliconflow-paid-blocked"
+    error.reason === "asr-siliconflow-paid-blocked" ||
+    (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      error.reason === "asr-offline-model-required")
   ) {
     return error.reason;
   }
@@ -122,6 +127,7 @@ export interface CreateAsrFallbackDeps {
   runAsrPipeline: (args: RunAsrPipelineArgs) => Promise<SubtitleItem[]>;
   broadcastSubtitleStatus: (status: string) => void;
   probeYoutubeAudioTrack?: YoutubeAudioTrackProber;
+  queryOfflineModelStatus?: (modelId: string) => Promise<OfflineModelStatusSnapshot | null>;
   sleepFor?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -159,6 +165,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     runAsrPipeline,
     broadcastSubtitleStatus,
     probeYoutubeAudioTrack,
+    queryOfflineModelStatus,
     sleepFor = sleep,
     now = Date.now
   } = deps;
@@ -523,6 +530,30 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         return "skip";
       }
 
+      if (
+        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+        isBuiltinOfflineAsrProvider(target.runtime.activeProvider)
+      ) {
+        const modelId = String(target.runtime.activeProvider.model || "").trim() || "sensevoice-small-int8";
+        let ready = false;
+        try {
+          if (queryOfflineModelStatus) {
+            ready = (await queryOfflineModelStatus(modelId))?.phase === "ready";
+          } else {
+            const resp = await sendRuntimeMessage({ type: "offline-asr-model", op: "status", modelId });
+            ready = Boolean(resp?.ok && resp.status?.phase === "ready");
+          }
+        } catch {
+          ready = false;
+        }
+        ensureRunActive(runId, state.clip.fetchRunId);
+        if (!ready) {
+          setNoSubtitleReasonWithDetail("asr-offline-model-required", "");
+          await commitNoSubtitle({ noSubtitleReason: "asr-offline-model-required" });
+          return "skip";
+        }
+      }
+
       return await runOrJoinAsrTranscribe({
         runId,
         bvid,
@@ -632,6 +663,30 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
 
       if (!allowTranscribe || !activeProvider || !preferredIdentity || !preferredCacheKey) {
         return "skip";
+      }
+
+      if (
+        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+        isBuiltinOfflineAsrProvider(activeProvider)
+      ) {
+        const modelId = String(activeProvider.model || "").trim() || "sensevoice-small-int8";
+        let ready = false;
+        try {
+          if (queryOfflineModelStatus) {
+            ready = (await queryOfflineModelStatus(modelId))?.phase === "ready";
+          } else {
+            const resp = await sendRuntimeMessage({ type: "offline-asr-model", op: "status", modelId });
+            ready = Boolean(resp?.ok && resp.status?.phase === "ready");
+          }
+        } catch {
+          ready = false;
+        }
+        ensureRunActive(runId, state.clip.fetchRunId);
+        if (!ready) {
+          setNoSubtitleReasonWithDetail("asr-offline-model-required", "");
+          await commitNoSubtitle({ noSubtitleReason: "asr-offline-model-required" });
+          return "skip";
+        }
       }
 
       if (force && Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0) {

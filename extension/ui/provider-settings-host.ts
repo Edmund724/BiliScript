@@ -19,7 +19,8 @@ import {
 import { getSettings } from "../core/runtime.js";
 import { isSmartSearchActive } from "../core/search-mode.js";
 import { state } from "../core/state.js";
-import { resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
+import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
+import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import {
   SILICONFLOW_PRE_BILLING_NOTICE_TEXT,
   shouldShowSiliconFlowPreBillingNotice
@@ -224,7 +225,12 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   let disposed = false;
   let generation = 0;
   let aiPresets: AiProviderPreset[] = PRESETS.slice();
-  let asrPresets: AsrProviderPreset[] = ASR_PROVIDER_PRESETS.slice();
+  let asrPresets: AsrProviderPreset[] =
+    typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+      ? ASR_PROVIDER_PRESETS.slice()
+      : supportsBuiltinOfflineAsr()
+        ? ASR_PROVIDER_PRESETS.slice()
+        : ASR_PROVIDER_PRESETS.filter((preset) => !isBuiltinOfflineAsrProvider(preset));
   let presetsLoaded = false;
 
   let aiProviders: ProviderRowItem[] = [];
@@ -308,7 +314,14 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       hasFamily("asr")
         ? sendRuntimeMessage({ type: "asr-presets-list" })
             .then((resp) => {
-              if (resp?.ok && Array.isArray(resp.presets)) asrPresets = resp.presets;
+              if (resp?.ok && Array.isArray(resp.presets)) {
+                asrPresets =
+                  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+                    ? resp.presets
+                    : supportsBuiltinOfflineAsr()
+                      ? resp.presets
+                      : resp.presets.filter((preset) => !isBuiltinOfflineAsrProvider(preset));
+              }
             })
             .catch(() => {})
         : Promise.resolve()
@@ -359,7 +372,13 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
 
   function presetsForKind(kind: ProviderEditorKind): readonly ProviderRowPreset[] {
     if (kind === "live") return LIVE_PROVIDER_PRESETS;
-    if (kind === "asr") return asrPresets;
+    if (kind === "asr") {
+      return typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+        ? asrPresets
+        : supportsBuiltinOfflineAsr()
+          ? asrPresets
+          : asrPresets.filter((preset) => !isBuiltinOfflineAsrProvider(preset));
+    }
     if (kind === "search") return SEARCH_PROVIDER_PRESETS;
     return aiPresets.length ? aiPresets : PRESETS;
   }

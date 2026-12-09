@@ -35,12 +35,16 @@ import { PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protoco
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { testAiProviderConnection } from "../ai/provider-test.js";
 import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
-import { normalizeAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
+import {
+  isBuiltinOfflineAsrProvider,
+  normalizeAsrProvider,
+  resolveActiveAsrProviderId
+} from "../asr/asr-provider-normalize.js";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
 import { encodeTencentCredentials } from "../asr/tencent-credentials.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
+import { isFirefoxRuntime, supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import type { AsrProviderListEntry, ProviderListEntry } from "../shared/messaging-protocol.js";
 import { normalizeProviderModels, resolveCatalogModel } from "../shared/selected-provider.js";
@@ -362,10 +366,16 @@ function resolveAiPreset(presetId: string): AiProviderPreset {
 }
 
 function resolveAsrPreset(presetId: string): AsrProviderPreset {
+  const presets =
+    typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+      ? ASR_PROVIDER_PRESETS
+      : supportsBuiltinOfflineAsr()
+        ? ASR_PROVIDER_PRESETS
+        : ASR_PROVIDER_PRESETS.filter((p) => !isBuiltinOfflineAsrProvider(p));
   const preset =
-    ASR_PROVIDER_PRESETS.find((p) => p.id === presetId) ??
-    ASR_PROVIDER_PRESETS.find((p) => p.id === DEFAULT_ASR_PRESET_ID) ??
-    ASR_PROVIDER_PRESETS[0];
+    presets.find((p) => p.id === presetId) ??
+    presets.find((p) => p.id === DEFAULT_ASR_PRESET_ID) ??
+    presets[0];
   if (!preset) {
     throw new Error("缺少默认 ASR 预设");
   }
@@ -667,7 +677,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   }
 
   if (asrPresetSelect) {
-    asrPresetSelect.innerHTML = ASR_PROVIDER_PRESETS.map(
+    const asrPresetsForUi =
+      typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+        ? ASR_PROVIDER_PRESETS
+        : supportsBuiltinOfflineAsr()
+          ? ASR_PROVIDER_PRESETS
+          : ASR_PROVIDER_PRESETS.filter((p) => !isBuiltinOfflineAsrProvider(p));
+    asrPresetSelect.innerHTML = asrPresetsForUi.map(
       (preset) => `<option value="${preset.id}">${formatAsrPresetOptionLabel(preset)}</option>`
     ).join("");
     setCustomSelectValue(asrPresetSelect, DEFAULT_ASR_PRESET_ID);
@@ -1202,6 +1218,25 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrBaseUrlInput) asrBaseUrlInput.value = preset.baseUrl;
       if (asrModelInput) asrModelInput.value = preset.model;
     }
+    if (
+      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      isBuiltinOfflineAsrProvider(preset)
+    ) {
+      if (asrAdvancedDetails) asrAdvancedDetails.hidden = true;
+      if (asrSecretIdGroup) asrSecretIdGroup.hidden = true;
+      const apiKeyGroup = asrApiKeyInput?.closest<HTMLElement>(".field-group");
+      if (apiKeyGroup) apiKeyGroup.hidden = true;
+      if (asrLinkedHint) {
+        asrLinkedHint.hidden = !preset.note;
+        asrLinkedHint.textContent = preset.note || "";
+      }
+      if (asrCredentialLink) asrCredentialLink.hidden = true;
+      if (asrKeyGuideBtn) asrKeyGuideBtn.hidden = true;
+      syncAsrKeyWarning();
+      syncAsrBaseUrlHint();
+      void syncPermissionHint("asr", "", preset);
+      return;
+    }
     if (asrAdvancedDetails) {
       asrAdvancedDetails.hidden = usesLinkedAiKey;
       if (!usesLinkedAiKey && options.updateAdvancedOpen !== false) {
@@ -1346,7 +1381,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       fetchedAsrModelsKey = "";
       const presetId = String(preferredAsr.presetId || DEFAULT_ASR_PRESET_ID);
       if (asrPresetSelect) {
-        setCustomSelectValue(asrPresetSelect, ASR_PROVIDER_PRESETS.some((p) => p.id === presetId) ? presetId : "custom");
+        const asrPresetsForUi =
+          typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+            ? ASR_PROVIDER_PRESETS
+            : supportsBuiltinOfflineAsr()
+              ? ASR_PROVIDER_PRESETS
+              : ASR_PROVIDER_PRESETS.filter((p) => !isBuiltinOfflineAsrProvider(p));
+        setCustomSelectValue(asrPresetSelect, asrPresetsForUi.some((p) => p.id === presetId) ? presetId : "custom");
       }
       if (asrBaseUrlInput) asrBaseUrlInput.value = String(preferredAsr.baseUrl || "");
       if (asrModelInput) asrModelInput.value = String(preferredAsr.model || resolveAsrPreset(presetId).model);
@@ -1710,7 +1751,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       permissionUrls: draft.baseUrl ? [draft.baseUrl] : [],
       onRetryPermission: () => submitAiForm(skipVerify),
       run: async () => {
-        if (!skipVerify) {
+        if (
+          !skipVerify &&
+          !(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+            isBuiltinOfflineAsrProvider(draft.preset))
+        ) {
           const testRes = await testAiProviderConnection({
             ...(editingAiId ? { providerId: editingAiId } : {}),
             baseUrl: draft.baseUrl,
@@ -1954,6 +1999,16 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
   function validateAsrDraft(): AsrDraft {
     const preset = resolveAsrPreset(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
+    if (
+      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+      isBuiltinOfflineAsrProvider(preset)
+    ) {
+      if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
+      if (asrModelInput) setFieldIssue(asrModelInput, asrModelError, null);
+      if (asrSecretIdInput) setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
+      if (asrApiKeyInput) setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
+      return { ok: true, preset, baseUrl: "", model: preset.model || "sensevoice-small-int8", apiKey: "" };
+    }
     if (usesAiCredentialReference("asr", preset.id)) {
       if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
       if (asrModelInput) setFieldIssue(asrModelInput, asrModelError, null);
@@ -2093,7 +2148,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             return;
           }
         }
-        if (!skipVerify) {
+        if (
+          !skipVerify &&
+          !(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+            isBuiltinOfflineAsrProvider(draft.preset))
+        ) {
           const probeRes = await testAsrConnection({
             id: editingAsrId || undefined,
             presetId: draft.preset.id,
@@ -2178,7 +2237,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         const label = savedModel ? `${savedName}（${savedModel}）` : savedName;
         setStatusLine(
           asrStatus,
-          skipVerify ? `已保存 ${label}` : `验证通过并已保存 ${label}`,
+          !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+            isBuiltinOfflineAsrProvider(draft.preset)
+            ? `已保存 ${label}（首次转写时按提示下载约 230 MB 模型）`
+            : skipVerify
+              ? `已保存 ${label}`
+              : `验证通过并已保存 ${label}`,
           "success"
         );
       }

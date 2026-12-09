@@ -46,6 +46,7 @@ import {
   startReadingSubtitleAppendTask
 } from "./batched-render.js";
 import { beginReaderAsrSetupFlow } from "./setup-resume.js";
+import { syncOfflineAsrBanner } from "./offline-asr-banner.js";
 import { persistSiliconFlowPreBillingDismissed } from "./siliconflow-billing-ui.js";
 import { ids } from "./state.js";
 import {
@@ -806,6 +807,9 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
     subtitleList.innerHTML = `<div class="biliscript-reading-empty">${escapeHtml(
       getReadingSubtitlePlaceholderText()
     )}${detailHtml}${actionsWrap}</div>`;
+    if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+      void syncOfflineAsrBanner();
+    }
     return;
   }
 
@@ -978,6 +982,9 @@ export function syncTranscribeStatus(): void {
     return;
   }
   void syncSiliconFlowPreBillingBanner();
+  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+    void syncOfflineAsrBanner();
+  }
   const subtitleList = activeById(ids.readingSubtitleList);
   if (!subtitleList) {
     return;
@@ -1020,6 +1027,9 @@ export function bindTranscribeStatusBus(): void {
     () => {
       if (state.reader.readingViewOpen) {
         void syncSiliconFlowPreBillingBanner();
+        if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+          void syncOfflineAsrBanner();
+        }
       }
     },
     {

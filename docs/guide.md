@@ -57,18 +57,24 @@
 
 ## 语音识别（无字幕视频转写）
 
-无字幕语音转写优先推荐以下带免费额度的内置预设：
+无字幕语音转写优先推荐以下免 Key 或带免费额度的内置预设：
 
 - **阿里云百炼（默认推荐 · 国内直连）**：前往 [阿里云百炼 API-KEY 页](https://bailian.console.aliyun.com/?tab=model#/api-key) 创建**华北2（北京）地域**通用 API Key，享每月 10 小时免费额度（`paraformer-v2`）。请在百炼控制台主动开启默认关闭的 **「免费额度用完即停」** 开关，避免超额扣费。
+- **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位，仅 Chrome / Edge）**：无需注册账号、无需 API Key，也不需要像「本地 Whisper 服务」那样自行部署后端进程。首次转写前按需下载约 230 MB 的量化模型（`sensevoice-small-int8`，优先走 ModelScope 国内直连源，支持切换 HuggingFace 备用源）并保存于浏览器本地 OPFS；推理优先使用 WebGPU，不可用时自动降级 WASM（CPU），并在空闲 3 分钟后自动释放内存；支持中/粤/英/日/韩与句级时间戳，永久离线免费。**仅限 Chromium 浏览器（Chrome / Edge）**，桌面端 Firefox 隐藏该预设，请继续使用云端平台或自建服务。
 - **Groq（推荐 · 需国外网络）**：前往 [Groq Console](https://console.groq.com/keys) 创建 `gsk_` API Key，需国外网络环境，享每日 8 小时免费额度 / 20 RPM，支持 `whisper-large-v3-turbo` 与 `whisper-large-v3`。
 - **腾讯云 ASR（国内直连）**：前往 [腾讯云 API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建 `SecretId` / `SecretKey`，享每月 10 小时免费通用引擎（`16k_zh` / `16k_zh-PY` / `16k_en`），无需自备 COS。
 - **OpenRouter（需国外网络 · 免费模型）**：前往 [OpenRouter Keys](https://openrouter.ai/keys) 创建 `sk-or-v1-` API Key，需国外网络环境，内置 `fish-audio/transcribe-2-pro:free` 免费语音转写模型（免费层级受平台限流约束）。
+
+**选型建议**：
+- **追求速度与低本地占用**：优先选云端免费平台——国内网络首选 **阿里云百炼** 或 **腾讯云 ASR**（均每月 10h 免费），具备国外网络环境且高频转写长视频首选 **Groq**（每日 8h 免费）。
+- **不想注册 Key / 注重音频纯本地不出网 / 离线使用（Chrome / Edge）**：首选第 2 位预设 **浏览器内置离线（SenseVoice · 免 Key）**；若本机已有 GPU 且需要更大参数量模型（如 `whisper-large-v3`），再考虑自建「本地 Whisper 服务」。
 
 此外仍支持硅基流动（`XingChenAGI/*` 系列模型已转为按量计费）、复用官方 DeepSeek AI Key 或接入本地兼容 Whisper 接口的服务（状态含义同上方兼容性状态词表）：
 
 | 平台 / 模型 | 状态 | 计费 / 额度 | 时间戳与特性 |
 | :--- | :--- | :--- | :--- |
 | **阿里云百炼** `paraformer-v2` | `verified` | 每月 10h 免费 | **默认推荐**，国内直连，带句级时间戳（3 并发）；需北京地域 Key 并建议开启「用完即停」 |
+| **浏览器内置离线** `sensevoice-small-int8` | `verified` | 永久离线免费（免 Key） | **仅 Chrome / Edge**；首次按需下载约 230 MB（ModelScope 主源 / HuggingFace 备用源），WebGPU 优先自动降级 WASM，空闲 3 分钟释放内存，支持中/粤/英/日/韩与句级时间戳（1 并发串行），无需自建后端 |
 | **Groq** `whisper-large-v3-turbo` / `whisper-large-v3` | `verified` | 每日 8h 免费 | **推荐（需国外网络）**，带句级时间戳，20 RPM / 2 并发 |
 | **腾讯云 ASR** `16k_zh` / `16k_zh-PY` / `16k_en` | `verified` | 每月 10h 免费 | 国内直连，带句级时间戳（2 并发），`SecretId` + `SecretKey` 鉴权，无需自备 COS |
 | **OpenRouter** `fish-audio/transcribe-2-pro:free` | `compatible` | 免费模型（受平台限流） | 需国外网络，走 OpenRouter JSON `input_audio` 转写协议（2 并发） |

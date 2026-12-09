@@ -80,6 +80,17 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     );
     expect(derived.host_permissions).not.toContain(LIVE_MATCH_PATTERN);
     expect(derived.host_permissions).not.toContain("ws://127.0.0.1/*");
+    expect(
+      derived.host_permissions.some(
+        (pattern) =>
+          pattern.includes("www.modelscope.cn") ||
+          pattern.includes("huggingface.co") ||
+          pattern.includes("hf.co")
+      )
+    ).toBe(false);
+    const offlinePreset = ASR_PROVIDER_PRESETS.find((preset) => preset.type === "builtin-offline");
+    expect(offlinePreset?.baseUrl).toBe("");
+    expect(offlinePreset?.extraPermissionOrigins).toBeUndefined();
   });
 
   it("presets.ts 加载器与 Vitest 直接导入的官方预设完全一致", () => {

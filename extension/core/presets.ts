@@ -26,6 +26,7 @@ export const DEEPSEEK_API_KEY_URL = "https://platform.deepseek.com/api_keys" as 
 export const DEEPSEEK_ASR_PRESET_ID = "deepseek-asr" as const;
 export const DEEPSEEK_ASR_BASE_URL = "https://api.deepseek.com/v1" as const;
 export const BAILIAN_ASR_PRESET_ID = "bailian-paraformer" as const;
+export const BUILTIN_OFFLINE_ASR_PRESET_ID = "builtin-offline-sensevoice" as const;
 export const BAILIAN_ASR_BASE_URL = "https://dashscope.aliyuncs.com" as const;
 export const BAILIAN_API_KEY_URL = "https://bailian.console.aliyun.com/?tab=model#/api-key" as const;
 export const BAILIAN_EXTRA_PERMISSION_ORIGINS = [
@@ -48,12 +49,21 @@ export const GROQ_ASR_CONCURRENCY = 2 as const;
 export const TENCENT_ASR_CONCURRENCY = 2 as const;
 export const OPENROUTER_ASR_CONCURRENCY = 2 as const;
 
-export const ASR_PRESET_CONCURRENCY: Readonly<Record<string, number>> = {
-  [BAILIAN_ASR_PRESET_ID]: BAILIAN_ASR_CONCURRENCY,
-  [GROQ_ASR_PRESET_ID]: GROQ_ASR_CONCURRENCY,
-  [TENCENT_ASR_PRESET_ID]: TENCENT_ASR_CONCURRENCY,
-  [OPENROUTER_ASR_PRESET_ID]: OPENROUTER_ASR_CONCURRENCY
-};
+export const ASR_PRESET_CONCURRENCY: Readonly<Record<string, number>> =
+  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? {
+        [BAILIAN_ASR_PRESET_ID]: BAILIAN_ASR_CONCURRENCY,
+        [GROQ_ASR_PRESET_ID]: GROQ_ASR_CONCURRENCY,
+        [TENCENT_ASR_PRESET_ID]: TENCENT_ASR_CONCURRENCY,
+        [OPENROUTER_ASR_PRESET_ID]: OPENROUTER_ASR_CONCURRENCY
+      }
+    : {
+        [BAILIAN_ASR_PRESET_ID]: BAILIAN_ASR_CONCURRENCY,
+        [BUILTIN_OFFLINE_ASR_PRESET_ID]: 1,
+        [GROQ_ASR_PRESET_ID]: GROQ_ASR_CONCURRENCY,
+        [TENCENT_ASR_PRESET_ID]: TENCENT_ASR_CONCURRENCY,
+        [OPENROUTER_ASR_PRESET_ID]: OPENROUTER_ASR_CONCURRENCY
+      };
 
 export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
   {
@@ -69,6 +79,21 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     extraPermissionOrigins: BAILIAN_EXTRA_PERMISSION_ORIGINS,
     note: "国内直连，每月 10 小时免费额度。请使用华北2（北京）地域通用 API Key，并建议在控制台开启默认关闭的「免费额度用完即停」开关。"
   },
+  ...(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? []
+    : [
+        {
+          id: BUILTIN_OFFLINE_ASR_PRESET_ID,
+          name: "浏览器内置离线（SenseVoice · 免 Key）",
+          type: "builtin-offline",
+          baseUrl: "",
+          model: "sensevoice-small-int8",
+          supportsTimestamps: true,
+          requiresKey: false,
+          concurrency: 1,
+          note: "首次需下载约 230 MB，永久离线免费，支持中/粤/英/日/韩。音频在浏览器本地离线转写，与需自建服务的「本地 Whisper 服务」不同。"
+        }
+      ]),
   {
     id: GROQ_ASR_PRESET_ID,
     name: "Groq（推荐 · 需国外网络 · 每日 8h 免费）",

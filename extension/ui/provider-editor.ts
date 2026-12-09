@@ -25,6 +25,7 @@ import {
   resetModelRowTestState,
   runModelTest
 } from "./provider-editor-model-rows.js";
+import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import {
   DRAFT_INPUT_FIELDS,
   isTencentAsrPreset,
@@ -287,6 +288,9 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           if (
             !currentBaseUrl ||
             usesAiCredentialReference(session.kind, next.id) ||
+            (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+              session.kind === "asr" &&
+              isBuiltinOfflineAsrProvider(next)) ||
             (previous && currentBaseUrl === String(previous.baseUrl || ""))
           ) {
             current.baseUrl = next.baseUrl || "";
@@ -450,6 +454,13 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
       showStatus: (_node, text, isError) => session.showStatus(text, isError),
       fetchModels: ({ baseUrl, apiKey, providerId }) => {
         const preset = family.resolvePreset(session.presets, session.draft.presetId);
+        if (
+          !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+          session.kind === "asr" &&
+          isBuiltinOfflineAsrProvider(preset)
+        ) {
+          return Promise.resolve({ ok: true, models: [preset?.model || "sensevoice-small-int8"] });
+        }
         const reconfirm = session.resolveKeyReconfirm();
         return fetchModels({
           baseUrl,

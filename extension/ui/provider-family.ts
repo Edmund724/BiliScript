@@ -1,5 +1,6 @@
 import {
   BAILIAN_ASR_PRESET_ID,
+  BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEFAULT_SEARCH_PROVIDER_PRESET,
   SILICONFLOW_ASR_PRESET_ID
@@ -156,6 +157,24 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     resolvePermissionOrigins: (baseUrl, model, context) =>
       resolveProviderPermissionOrigins("asr", baseUrl, model, context),
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model }) => {
+      if (
+        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+        (preset?.type === "builtin-offline" || preset?.id === BUILTIN_OFFLINE_ASR_PRESET_ID)
+      ) {
+        return {
+          upsert: {
+            id,
+            presetId: preset?.id || BUILTIN_OFFLINE_ASR_PRESET_ID,
+            name: name || preset?.name || "浏览器内置离线（SenseVoice · 免 Key）",
+            type: "builtin-offline",
+            baseUrl: "",
+            model: model || preset?.model || "sensevoice-small-int8",
+            supportsTimestamps: true,
+            apiKey: "",
+            hasSavedKey: false
+          }
+        };
+      }
       const isDeepSeek = isDeepSeekAsrPreset(preset);
       return {
         upsert: {

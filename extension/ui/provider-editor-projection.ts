@@ -6,6 +6,7 @@ import {
   TENCENT_ASR_PRESET_ID,
   presetBaseUrlForProtocol
 } from "../core/presets.js";
+import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { resolvePresetCredentialMeta } from "./preset-credentials.js";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
 import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
@@ -238,6 +239,13 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       if (scope.ctx.kind === "asr" && isDeepSeekAsrPreset(scope.preset)) {
         return { value: DEEPSEEK_ASR_BASE_URL, hidden: true, required: false };
       }
+      if (
+        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+        scope.ctx.kind === "asr" &&
+        isBuiltinOfflineAsrProvider(scope.preset)
+      ) {
+        return { value: "", hidden: true, required: false };
+      }
       return { value: draft.baseUrl, hidden: false, required: true };
     },
     html: (projection) =>
@@ -266,6 +274,13 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
         return { hidden: true, required: false, linkHidden: true };
       }
       if (scope.ctx.kind === "asr" && isTencentAsrPreset(scope.preset)) {
+        return { hidden: true, required: false, linkHidden: true };
+      }
+      if (
+        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+        scope.ctx.kind === "asr" &&
+        isBuiltinOfflineAsrProvider(scope.preset)
+      ) {
         return { hidden: true, required: false, linkHidden: true };
       }
       const keyRequired = scope.family.isKeyRequired(scope.preset);
@@ -405,6 +420,13 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       if (scope.ctx.kind === "asr" && isTencentAsrPreset(scope.preset)) {
         return { value: normalizeTencentFreeEngine(draft.model), hidden: true, required: false };
       }
+      if (
+        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+        scope.ctx.kind === "asr" &&
+        isBuiltinOfflineAsrProvider(scope.preset)
+      ) {
+        return { value: draft.model.trim() || scope.preset?.model || "sensevoice-small-int8", hidden: false, required: true };
+      }
       return { value: draft.model, hidden: false, required: true };
     },
     html: (projection) =>
@@ -418,11 +440,17 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
           })}
           <p class="provider-editor-field-error" id="provider-editor-error-model" hidden></p>
         </div>`,
-    apply: (dialog, projection) => {
+    apply: (dialog, projection, scope) => {
       const input = dialog.querySelector<HTMLInputElement>(".provider-editor-model");
       if (!input) return;
       const field = input.closest<HTMLElement>(".provider-editor-field");
       if (field) field.hidden = projection.hidden === true;
+      if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+        const isBuiltinOffline = scope.ctx.kind === "asr" && isBuiltinOfflineAsrProvider(scope.preset);
+        input.readOnly = isBuiltinOffline;
+        const toggle = field?.querySelector<HTMLElement>(".ai-provider-model-toggle");
+        if (toggle) toggle.hidden = isBuiltinOffline;
+      }
       input.value = projection.value ?? "";
       input.required = projection.required === true;
     }
@@ -468,7 +496,12 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
 
   presetNote: {
     project: (scope) => {
-      if (scope.ctx.kind !== "asr" || !isDeepSeekAsrPreset(scope.preset)) {
+      if (
+        scope.ctx.kind !== "asr" ||
+        (!isDeepSeekAsrPreset(scope.preset) &&
+          !(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+            isBuiltinOfflineAsrProvider(scope.preset)))
+      ) {
         return { hidden: true, text: "" };
       }
       const text = String(scope.preset?.note || "").trim();

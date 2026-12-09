@@ -1,6 +1,7 @@
 import {
   ASR_PRESET_CONCURRENCY,
   BAILIAN_ASR_PRESET_ID,
+  BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
@@ -12,7 +13,7 @@ import { ASR_CONCURRENCY } from "../shared/offscreen-constants.js";
 
 export const ASR_PROVIDER_KEYS_STORAGE = "asrProviderKeys";
 export const ASR_PROVIDERS_STORAGE = "asrProviders";
-export const BUILTIN_OFFLINE_ASR_PRESET_ID = "builtin-offline-sensevoice" as const;
+export { BUILTIN_OFFLINE_ASR_PRESET_ID };
 
 export type AsrProviderType =
   | "openai-transcriptions"

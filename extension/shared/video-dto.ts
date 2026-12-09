@@ -22,6 +22,7 @@ export type NoSubtitleReason =
   | "no-asr-config"
   | "asr-disabled"
   | "asr-siliconflow-paid-blocked"
+  | "asr-offline-model-required"
   | "asr-auth"
   | "asr-quota"
   | "asr-ratelimit"

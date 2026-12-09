@@ -1,3 +1,4 @@
+import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
 import { encodeTencentCredentials } from "../asr/tencent-credentials.js";
@@ -169,6 +170,46 @@ export async function testSessionPlatform(session: ProviderEditorSession): Promi
   const preset = family.resolvePreset(session.presets, session.draft.presetId);
   const isDeepSeekAsr = session.kind === "asr" && isDeepSeekAsrPreset(preset);
   const isTencentAsr = session.kind === "asr" && isTencentAsrPreset(preset);
+  if (
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    session.kind === "asr" &&
+    isBuiltinOfflineAsrProvider(preset)
+  ) {
+    const offlineModel = session.draft.model.trim() || preset?.model || "sensevoice-small-int8";
+    session.testInFlight = true;
+    session.setBusy(true);
+    session.showStatus("正在测试...");
+    await session.runIfCurrent(
+      () =>
+        probeIo.probePlatform({
+          id: session.editingId,
+          presetId: session.draft.presetId,
+          name: session.draft.name.trim() || preset?.name || "浏览器内置离线",
+          type: "builtin-offline",
+          baseUrl: "",
+          model: offlineModel,
+          requiresKey: false
+        }),
+      {
+        ok: (resp) => {
+          session.testInFlight = false;
+          session.setBusy(false);
+          if (!resp?.ok) {
+            session.showStatus(probeIo.formatFailure(resp?.error), true);
+            return;
+          }
+          session.showStatus(resp.message || "连接成功");
+        },
+        fail: (error) => {
+          session.testInFlight = false;
+          session.setBusy(false);
+          const errMsg = readErrorMessage(error, "");
+          session.showStatus(probeIo.formatFailure(errMsg || undefined), true);
+        }
+      }
+    );
+    return;
+  }
   const baseUrl = isDeepSeekAsr ? DEEPSEEK_ASR_BASE_URL : session.draft.baseUrl.trim();
   const model = isDeepSeekAsr
     ? ""

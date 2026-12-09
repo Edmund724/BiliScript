@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import { PRESETS, ASR_PROVIDER_PRESETS } from "../core/presets.js";
+import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "../core/validators.js";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { openOnboardingPage, runOnInstalled } from "./on-installed.js";
@@ -478,7 +479,13 @@ const handleSearchCache = createSearchCacheHandler();
 const handleSearchHealth = createSearchHealthHandler();
 
 function handleAsrPresetsList(_message: Msg<"asr-presets-list">, _sender: MessageSender, sendResponse: Reply<"asr-presets-list">): void {
-  sendResponse({ ok: true, presets: ASR_PROVIDER_PRESETS.slice() });
+  const presets =
+    typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+      ? ASR_PROVIDER_PRESETS.slice()
+      : supportsBuiltinOfflineAsr()
+        ? ASR_PROVIDER_PRESETS.slice()
+        : ASR_PROVIDER_PRESETS.filter((preset) => !isBuiltinOfflineAsrProvider(preset));
+  sendResponse({ ok: true, presets });
 }
 
 async function withAsrAiCredentialState(

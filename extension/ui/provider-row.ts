@@ -281,7 +281,9 @@ export function createProviderRow({
         ? credentialStatus === "ok" ? "saved" : "missing"
         : hasSavedKey
           ? "saved"
-          : preset?.access === "keyless"
+          : preset?.access === "keyless" ||
+              (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+                (preset?.type === "builtin-offline" || item.type === "builtin-offline"))
             ? "keyless"
             : "missing";
       const keyStateTitle = credentialStatus

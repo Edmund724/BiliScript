@@ -72,6 +72,7 @@ function buildDeps(overrides: Partial<Deps> = {}): Deps {
     runAsrPipeline: vi.fn<DepsFns["runAsrPipeline"]>(async () => []),
     broadcastSubtitleStatus: vi.fn<DepsFns["broadcastSubtitleStatus"]>(),
     probeYoutubeAudioTrack: vi.fn<DepsFns["probeYoutubeAudioTrack"]>(async () => null),
+    queryOfflineModelStatus: vi.fn<DepsFns["queryOfflineModelStatus"]>(async () => null),
     sleepFor: vi.fn<DepsFns["sleepFor"]>(async () => {}),
     now: vi.fn<DepsFns["now"]>(() => Date.now()),
     ...overrides

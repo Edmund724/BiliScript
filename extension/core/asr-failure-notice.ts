@@ -32,7 +32,18 @@ interface CopyEntry {
   isAsrFailureKind: boolean;
 }
 
-const COPY_TABLE: Record<NonNullReason, CopyEntry> = {
+type StandardReason = Exclude<NonNullReason, "asr-offline-model-required">;
+
+const OFFLINE_MODEL_REQUIRED_ENTRY: CopyEntry = {
+  cause: "需先下载离线语音模型（约 230 MB）。",
+  remedyText: "可在上方横幅点击「立即下载并转写」下载后自动转写",
+  remedy: "none",
+  allowDetail: false,
+  retryOnSend: false,
+  isAsrFailureKind: false
+};
+
+const COPY_TABLE: Record<StandardReason, CopyEntry> = {
   "upower-exclusive": {
     cause: "该视频为充电专属视频，未开通充电无法获取完整音轨。",
     remedyText: "开通充电后可重新抓取生成字幕",
@@ -190,16 +201,22 @@ const NULL_REASON_ENTRY: CopyEntry = {
 
 const UNKNOWN_ENTRY = COPY_TABLE["asr-unknown"];
 
-function isNonNullReason(reason: unknown): reason is NonNullReason {
+function isStandardReason(reason: unknown): reason is StandardReason {
   return typeof reason === "string" && Object.hasOwn(COPY_TABLE, reason);
 }
 
 function lookupCopyEntry(reason: unknown): CopyEntry | null {
-  return isNonNullReason(reason) ? COPY_TABLE[reason] : null;
+  if (
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    reason === "asr-offline-model-required"
+  ) {
+    return OFFLINE_MODEL_REQUIRED_ENTRY;
+  }
+  return isStandardReason(reason) ? COPY_TABLE[reason] : null;
 }
 
 export function reasonFromFailureKind(kind: unknown): NoSubtitleReason {
-  if (!isNonNullReason(kind)) {
+  if (!isStandardReason(kind)) {
     return "asr-unknown";
   }
   return COPY_TABLE[kind].isAsrFailureKind ? kind : "asr-unknown";

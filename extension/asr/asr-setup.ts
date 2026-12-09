@@ -1,7 +1,7 @@
 import type { Settings } from "../core/defaults.js";
 import { getSettings } from "../core/runtime.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { resolveActiveAsrProviderId } from "./asr-provider-normalize.js";
+import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "./asr-provider-normalize.js";
 
 export type AsrSetupKind = "disabled" | "no-provider" | "missing-key" | "provider-config";
 
@@ -25,17 +25,26 @@ export interface AsrSetupState {
 export interface AsrSetupInput {
   asrAutoFallback?: unknown;
   activeAsrProviderId?: unknown;
-  providers?: ReadonlyArray<{ id?: string | null; hasSavedKey?: boolean }> | null;
+  providers?: ReadonlyArray<{
+    id?: string | null;
+    hasSavedKey?: boolean;
+    type?: string | null;
+    presetId?: string | null;
+  }> | null;
 }
 
 function resolveAsrProviderState(input: AsrSetupInput): {
   providerStatus: AsrProviderSetupKind;
   targetProviderId: string;
 } {
-  const providers = (Array.isArray(input.providers) ? input.providers : [])
+  const rawProviders = Array.isArray(input.providers) ? input.providers : [];
+  const providers = rawProviders
     .map((item) => ({
       id: String(item?.id || "").trim(),
-      hasSavedKey: Boolean(item?.hasSavedKey)
+      hasSavedKey:
+        Boolean(item?.hasSavedKey) ||
+        (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+          isBuiltinOfflineAsrProvider(item))
     }))
     .filter((item) => item.id !== "");
   if (providers.length === 0) {
