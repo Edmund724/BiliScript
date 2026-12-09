@@ -113,6 +113,10 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                     ${renderUiIcon("paperclip")}
                     <span class="chat-tools-item-label">添加文件</span>
                   </button>
+                  <button id="${ids.readingChatScreenshotBtn}" type="button" class="chat-screenshot-btn" title="截取页面画面并提问" aria-label="截图提问">
+                    ${renderUiIcon("crop")}
+                    <span class="chat-tools-item-label">截图提问</span>
+                  </button>
                   <button id="${ids.readingChatSlashSkillBtn}" type="button" class="chat-tools-skill-btn" title="调用视频技能" aria-label="调用技能">
                     ${renderUiIcon("sparkle")}
                     <span class="chat-tools-item-label">调用技能</span>

@@ -928,6 +928,15 @@ export type CrossVideoTabResponse =
     }
   | { ok: false; error?: string };
 
+export type CaptureVisibleTabMessage = {
+  type: "capture-visible-tab";
+  activateTab?: boolean;
+};
+
+export type CaptureVisibleTabResponse =
+  | { ok: true; dataUrl: string }
+  | { ok: false; error: string };
+
 export type BackgroundMessage =
   | GetSettingsMessage
   | SaveSettingsMessage
@@ -987,7 +996,8 @@ export type BackgroundMessage =
   | ContentStyleRemoveMessage
   | ContentStyleReadMessage
   | ContentChunkLoadMessage
-  | CrossVideoTabMessage;
+  | CrossVideoTabMessage
+  | CaptureVisibleTabMessage;
 
 export type BackgroundMessageType = BackgroundMessage["type"];
 
@@ -1156,7 +1166,7 @@ export type MessageResponse = unknown;
 export type SendResponse = (response?: MessageResponse) => void;
 
 export type MessageSender = {
-  tab?: { id?: number; url?: string };
+  tab?: { id?: number; url?: string; windowId?: number; active?: boolean };
   frameId?: number;
   url?: string;
   id?: string;
@@ -1622,6 +1632,14 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "async",
     shape: hasNonEmptyOp
+  }),
+  "capture-visible-tab": registerBackgroundMessage<
+    CaptureVisibleTabMessage,
+    CaptureVisibleTabResponse
+  >({
+    reply: "async",
+    shape: (message) =>
+      message.activateTab === undefined || typeof message.activateTab === "boolean"
   })
 } satisfies {
   readonly [K in BackgroundMessageType]: BackgroundMessageRegistration<

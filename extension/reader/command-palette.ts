@@ -281,6 +281,19 @@ function buildStaticCommands(): CommandPaletteItem[] {
       }
     },
     {
+      id: "chat-screenshot-ask",
+      group: "AI 与摘要",
+      title: "截图提问",
+      subtitle: "截取当前页面区域并带入 AI 对话提问",
+      keywords: "screenshot capture crop image chat ask 截图 截屏 框选 提问 图片",
+      run: async () => {
+        closeCommandPalette({ restoreFocus: false });
+        await activateScriptTab("chat", { consumeIntent: false });
+        const chat = await ensureReaderChatTab();
+        void chat.startChatScreenshot();
+      }
+    },
+    {
       id: "subtitle-focus-search",
       group: "字幕跳转",
       title: "搜索并跳转字幕",

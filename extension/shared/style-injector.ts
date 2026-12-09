@@ -549,6 +549,16 @@ export function ensureReaderChatStyles(): void {
   void mountStyles(READER_CHAT_STYLE_PATHS);
 }
 
+const SCREENSHOT_OVERLAY_STYLE_PATHS = [
+  "entry/styles/tokens-primitive.css",
+  "entry/styles/reader-gate.css",
+  "entry/styles/screenshot-overlay.css"
+];
+
+export async function ensureScreenshotOverlayStyles(): Promise<void> {
+  await mountStyles(SCREENSHOT_OVERLAY_STYLE_PATHS);
+}
+
 const OFFLINE_ASR_STYLE_PATH = "entry/styles/offline-asr.css";
 
 export function ensureOfflineAsrStyles(): void {

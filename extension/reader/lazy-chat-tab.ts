@@ -14,6 +14,7 @@ export interface ReaderChatTabDomain {
   runVideoNotePrompt(): Promise<boolean>;
   startNewChatConversation(): Promise<void>;
   openChatHistoryPopover(): Promise<void>;
+  startChatScreenshot(): Promise<void>;
   stopLiveCompanion(): void;
   startLiveCompanion(): Promise<boolean>;
   getLiveController(): LiveChatController | null;

@@ -174,6 +174,10 @@ declare namespace chrome {
     function update(tabId: number, updateProperties: UpdateProperties): Promise<Tab>;
     function remove(tabId: number): Promise<void>;
     function reload(tabId: number): Promise<void>;
+    function captureVisibleTab(
+      windowId: number,
+      options?: { format?: "jpeg" | "png"; quality?: number }
+    ): Promise<string>;
     function sendMessage(tabId: number, message: unknown, responseCallback?: (response: unknown) => void): void;
 
     const onUpdated: OnUpdatedEvent;

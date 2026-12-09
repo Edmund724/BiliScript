@@ -83,6 +83,7 @@ import { createHostPermissionHandlers } from "../core/host-permission-handlers.j
 import { createDownloadNoteArtifactHandler } from "../core/download-handler.js";
 import { createContentStyleHandlers } from "../core/content-style-handlers.js";
 import { createContentChunkHandlers } from "../core/content-chunk-handlers.js";
+import { createScreenshotCaptureHandler } from "../core/screenshot-capture-handlers.js";
 import { createYoutubeScriptingHandlers } from "../core/youtube-scripting-handlers.js";
 import {
   ensureIndexTranslateSessionRule,
@@ -344,6 +345,16 @@ const youtubeScriptingHandlers = createYoutubeScriptingHandlers({
   get scripting() {
     return chrome.scripting;
   }
+});
+
+const handleCaptureVisibleTab = createScreenshotCaptureHandler({
+  getTab: (tabId) => chrome.tabs.get(tabId),
+  updateTab: (tabId, props) => chrome.tabs.update(tabId, props),
+  updateWindow: (windowId, props) =>
+    typeof chrome.windows?.update === "function"
+      ? chrome.windows.update(windowId, props)
+      : Promise.resolve(),
+  captureVisibleTab: (windowId, options) => chrome.tabs.captureVisibleTab(windowId, options)
 });
 
 function handleEnsureOffscreenChat(_message: Msg<"ensure-offscreen-chat">, _sender: MessageSender, sendResponse: Reply<"ensure-offscreen-chat">): void {
@@ -740,7 +751,8 @@ const messageHandlerTable = {
   "content-style-remove": contentStyleHandlers.remove,
   "content-style-read": contentStyleHandlers.read,
   "content-chunk-load": contentChunkHandlers.load,
-  "cross-video-tab": handleCrossVideoTab
+  "cross-video-tab": handleCrossVideoTab,
+  "capture-visible-tab": handleCaptureVisibleTab
 } satisfies BackgroundMessageHandlers;
 
 chrome.runtime.onInstalled.addListener(async (details) => {

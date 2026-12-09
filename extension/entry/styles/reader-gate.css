@@ -165,6 +165,7 @@ html[data-biliscript-panel-resizing="1"] * {
 html[data-biliscript-reader-mode="1"],
 body[data-biliscript-reader-mode="1"],
 :root[data-biliscript-onboarding="1"],
+.biliscript-screenshot-overlay,
 #biliscript-reading-view {
 
   --biliscript-reader-font-scale: 1;  --biliscript-font-size-sm: calc(var(--biliscript-primitive-font-size-12) * var(--biliscript-reader-font-scale, 1));
@@ -400,6 +401,7 @@ body[data-biliscript-reader-mode="1"],
 :root[data-biliscript-onboarding="1"][data-theme="dark"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
+.biliscript-screenshot-overlay[data-theme="dark"],
 #biliscript-reading-view[data-theme="dark"] {
   color-scheme: dark;
   --biliscript-reader-surface: var(--biliscript-primitive-color-dark-gray-950);
@@ -488,6 +490,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
 :root[data-biliscript-onboarding="1"][data-palette="editorial"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"],
+.biliscript-screenshot-overlay[data-palette="editorial"],
 #biliscript-reading-view[data-palette="editorial"] {
   color-scheme: light;
   --biliscript-reader-surface: var(--biliscript-primitive-color-paper-50);
@@ -534,6 +537,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"
 :root[data-biliscript-onboarding="1"][data-theme="dark"][data-palette="editorial"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-biliscript-reader-palette="editorial"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-biliscript-reader-palette="editorial"],
+.biliscript-screenshot-overlay[data-theme="dark"][data-palette="editorial"],
 #biliscript-reading-view[data-theme="dark"][data-palette="editorial"] {
   color-scheme: dark;
   --biliscript-reader-surface: var(--biliscript-primitive-color-charcoal-950);

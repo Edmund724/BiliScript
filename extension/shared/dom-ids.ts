@@ -105,6 +105,7 @@ export const ids = {
   readingChatImageStrip: "biliscript-reading-chat-image-strip",
   readingChatFileStrip: "biliscript-reading-chat-file-strip",
   readingChatAttachBtn: "biliscript-reading-chat-attach-btn",
+  readingChatScreenshotBtn: "biliscript-reading-chat-screenshot-btn",
   readingChatFileInput: "biliscript-reading-chat-file-input",
   readingChatSendBtn: "biliscript-reading-chat-send-btn"
 };

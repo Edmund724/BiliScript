@@ -1,0 +1,269 @@
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-screenshot-hidden="1"],
+#biliscript-reading-view[data-biliscript-screenshot-hidden="1"] {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+.biliscript-screenshot-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483645;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  font-family: var(--biliscript-reader-font-sans);
+  font-size: var(--biliscript-font-size-base);
+  line-height: 1.4;
+  color: var(--biliscript-reader-text);
+  outline: none;
+}
+
+.biliscript-screenshot-overlay *,
+.biliscript-screenshot-overlay *::before,
+.biliscript-screenshot-overlay *::after {
+  box-sizing: border-box;
+}
+
+.biliscript-screenshot-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.biliscript-screenshot-mask-band {
+  position: absolute;
+  background: rgba(var(--biliscript-primitive-color-black-rgb), 0.48);
+  pointer-events: none;
+}
+
+.biliscript-screenshot-annotation-stage {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.biliscript-screenshot-annotation-stage[hidden] {
+  display: none;
+}
+
+.biliscript-screenshot-selection {
+  position: absolute;
+  z-index: 3;
+  border: 2px solid var(--biliscript-reader-success);
+  border-radius: 0;
+  background: transparent;
+  cursor: move;
+  box-shadow: 0 0 0 1px rgba(var(--biliscript-primitive-color-black-rgb), 0.24);
+}
+
+.biliscript-screenshot-selection[hidden] {
+  display: none;
+}
+
+.biliscript-screenshot-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--biliscript-radius-circle);
+  background: var(--biliscript-primitive-color-white);
+  border: 2px solid var(--biliscript-reader-success);
+  box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.36);
+  z-index: 4;
+}
+
+.biliscript-screenshot-handle::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.biliscript-screenshot-handle-nw {
+  top: -6px;
+  left: -6px;
+  cursor: nwse-resize;
+}
+
+.biliscript-screenshot-handle-n {
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+}
+
+.biliscript-screenshot-handle-ne {
+  top: -6px;
+  right: -6px;
+  cursor: nesw-resize;
+}
+
+.biliscript-screenshot-handle-e {
+  top: 50%;
+  right: -6px;
+  transform: translateY(-50%);
+  cursor: ew-resize;
+}
+
+.biliscript-screenshot-handle-se {
+  right: -6px;
+  bottom: -6px;
+  cursor: nwse-resize;
+}
+
+.biliscript-screenshot-handle-s {
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+}
+
+.biliscript-screenshot-handle-sw {
+  bottom: -6px;
+  left: -6px;
+  cursor: nesw-resize;
+}
+
+.biliscript-screenshot-handle-w {
+  top: 50%;
+  left: -6px;
+  transform: translateY(-50%);
+  cursor: ew-resize;
+}
+
+.biliscript-screenshot-size-badge {
+  position: absolute;
+  z-index: 5;
+  padding: 2px 8px;
+  border-radius: var(--biliscript-radius-xs);
+  corner-shape: var(--biliscript-corner-shape);
+  background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb), 0.86);
+  color: var(--biliscript-primitive-color-white);
+  font-family: var(--biliscript-reader-font-mono);
+  font-size: var(--biliscript-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(var(--biliscript-primitive-color-black-rgb), 0.28);
+}
+
+.biliscript-screenshot-size-badge[hidden] {
+  display: none;
+}
+
+.biliscript-screenshot-toolbar {
+  position: absolute;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--biliscript-space-xs);
+  padding: var(--biliscript-space-xs);
+  border-radius: var(--biliscript-radius-md);
+  corner-shape: var(--biliscript-corner-shape);
+  background: var(--biliscript-reader-popover-bg);
+  border: 1px solid var(--biliscript-reader-border);
+  box-shadow: var(--biliscript-reader-shadow);
+  backdrop-filter: var(--biliscript-reader-glass-filter, blur(14px));
+  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(14px));
+  cursor: default;
+}
+
+.biliscript-screenshot-toolbar[hidden] {
+  display: none;
+}
+
+.biliscript-screenshot-toolbar-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--biliscript-space-xs);
+  padding-right: var(--biliscript-space-xs);
+  border-right: 1px solid var(--biliscript-reader-border);
+}
+
+.biliscript-screenshot-toolbar-tools[hidden] {
+  display: none;
+}
+
+.biliscript-screenshot-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--biliscript-space-xs);
+}
+
+.biliscript-screenshot-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--biliscript-radius-sm);
+  corner-shape: var(--biliscript-corner-shape);
+  background: transparent;
+  color: var(--biliscript-reader-text);
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--biliscript-reader-ease-out),
+    color 150ms var(--biliscript-reader-ease-out),
+    transform 150ms var(--biliscript-reader-ease-out);
+}
+
+.biliscript-screenshot-action-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.biliscript-screenshot-cancel-btn {
+  color: var(--biliscript-reader-danger);
+}
+
+.biliscript-screenshot-cancel-btn:hover {
+  background: var(--biliscript-reader-danger-soft);
+}
+
+.biliscript-screenshot-confirm-btn {
+  background: var(--biliscript-reader-success);
+  color: var(--biliscript-reader-on-fill);
+}
+
+.biliscript-screenshot-confirm-btn:hover {
+  opacity: 0.92;
+}
+
+.biliscript-screenshot-action-btn:active {
+  transform: scale(var(--biliscript-reader-press-scale, 0.97));
+}
+
+.biliscript-screenshot-action-btn:focus-visible {
+  outline: 2px solid var(--biliscript-reader-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .biliscript-screenshot-toolbar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--biliscript-reader-surface);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .biliscript-screenshot-action-btn {
+    transition: none;
+  }
+
+  .biliscript-screenshot-action-btn:active {
+    transform: none;
+  }
+}

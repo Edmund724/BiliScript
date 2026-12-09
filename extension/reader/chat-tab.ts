@@ -83,6 +83,7 @@ import { CHAT_MCP_PREFS_STORAGE_KEY } from "../chat/mcp-prefs.js";
 import { createReaderChatComposer } from "./chat-tab-composer.js";
 import { createScrollFollowController } from "./chat-scroll-follow.js";
 import { createImageSupportGate } from "../chat/image-support.js";
+import { createScreenshotCaptureSession } from "../screenshot/capture-session.js";
 
 import { requestSubtitleRefresh, subscribeReaderPresenter, setChatTabOutsideClickHandler } from "./reader-bus.js";
 import { activateScriptTab, consumeNoteDraftReturnTab } from "./script-tab-activation.js";
@@ -199,6 +200,7 @@ function collectChatTabElements() {
     imageStrip: activeById(ids.readingChatImageStrip),
     fileStrip: activeById(ids.readingChatFileStrip),
     attachBtn: activeById(ids.readingChatAttachBtn, "button"),
+    screenshotBtn: activeById(ids.readingChatScreenshotBtn, "button"),
     fileInput: activeById(ids.readingChatFileInput, "input"),
     sendBtn: requireChatElement(ids.readingChatSendBtn, "button"),
     nativeVideoBar: activeById(ids.readingChatNativeVideoBar),
@@ -580,6 +582,19 @@ const explainIntentController = createExplainIntentController({
 const imageSupportGate = createImageSupportGate({
   getSelectedModelValue: () => modelPanel.getSelectedValue(),
   notify: (message) => messagesNotice.show(message, 4000)
+});
+
+const screenshotSession = createScreenshotCaptureSession({
+  isStreaming: () => chatDomain.isStreaming(),
+  getImageCount: () => inputImages.count(),
+  onCaptured: (file) => {
+    inputImages.addFiles([file]);
+    imageSupportGate.check([{ mime: "image/png", data: "" }]);
+  },
+  onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs),
+  focusInput: () => els.input.focus({ preventScroll: true }),
+  getTheme: () => (state.reader.readingTheme === "dark" ? "dark" : "light"),
+  getPalette: () => (state.reader.readingPalette === "editorial" ? "editorial" : "flyme")
 });
 
 const { controller: playerController } = ensureReaderPlayerSession();
@@ -1297,6 +1312,7 @@ export function stopChatSpeech(): void {
 }
 
 export function deactivateChatTabOverlays(): void {
+  screenshotSession.cancel();
   surfaceStack.closeAll("all");
   chatDomain.closeImageViewer({ restoreFocus: false });
   inputImages.closeViewer(false);
@@ -1415,6 +1431,12 @@ export async function openChatHistoryPopover(): Promise<void> {
   surfaceStack.open("history");
 }
 
+export async function startChatScreenshot(): Promise<void> {
+  await ensureChatTabActivated({ consumeIntent: false });
+  surfaceStack.closeAll("all");
+  await screenshotSession.start();
+}
+
 function bindEvents(): void {
   if (eventsBound) {
     if (isLiveCompanionAllowed()) {
@@ -1484,6 +1506,11 @@ function bindEvents(): void {
   }
   els.toolsBtn?.addEventListener("click", (event) => {
     surfaceStack.toggle("tools", event);
+  });
+  els.screenshotBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    surfaceStack.close("tools", { restoreFocus: false });
+    void screenshotSession.start();
   });
   els.slashSkillBtn?.addEventListener("click", (event) => {
     event.stopPropagation();
