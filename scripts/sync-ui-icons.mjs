@@ -47,7 +47,12 @@ const ICON_SOURCE_MAP = {
   bookMarked: "book-marked",
   search: "search",
   pencil: "pencil",
-  crop: "crop"
+  crop: "crop",
+  annotateRect: "rectangle-horizontal",
+  annotateEllipse: "circle",
+  annotateArrow: "move-up-right",
+  annotateMosaic: "grid-3x3",
+  undo: "undo-2"
 };
 
 function extractInnerSvg(filePath) {

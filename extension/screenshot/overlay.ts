@@ -28,6 +28,7 @@ type DragState =
   | { kind: "resize"; start: Point; origin: Rect; handle: ResizeHandle };
 
 const DEFAULT_TOOLBAR_FALLBACK_WIDTH = 96;
+const DEFAULT_TOOLBAR_WITH_TOOLS_FALLBACK_WIDTH = 380;
 const DEFAULT_TOOLBAR_FALLBACK_HEIGHT = 44;
 
 function readViewportSize(win: Window, doc: Document): ViewportSize {
@@ -209,10 +210,14 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       toolsSlot.hidden = toolsSlot.childElementCount === 0;
       if (showToolbar) {
         const toolbarRect = toolbar.getBoundingClientRect();
+        const fallbackWidth =
+          toolsSlot.childElementCount > 0
+            ? DEFAULT_TOOLBAR_WITH_TOOLS_FALLBACK_WIDTH
+            : DEFAULT_TOOLBAR_FALLBACK_WIDTH;
         const toolbarPos = computeToolbarPosition(
           current,
           {
-            width: toolbarRect.width > 0 ? toolbarRect.width : DEFAULT_TOOLBAR_FALLBACK_WIDTH,
+            width: toolbarRect.width > 0 ? toolbarRect.width : fallbackWidth,
             height: toolbarRect.height > 0 ? toolbarRect.height : DEFAULT_TOOLBAR_FALLBACK_HEIGHT
           },
           vp
