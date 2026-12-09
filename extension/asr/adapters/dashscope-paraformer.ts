@@ -114,6 +114,15 @@ const SERVER_MARKERS = [
   "server_error"
 ] as const;
 
+const NO_VALID_FRAGMENT_CODE = "SUCCESS_WITH_NO_VALID_FRAGMENT";
+
+function isNoValidFragmentCode(code: string, message: string): boolean {
+  return (
+    code.toUpperCase() === NO_VALID_FRAGMENT_CODE ||
+    message.toUpperCase().includes(NO_VALID_FRAGMENT_CODE)
+  );
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -214,7 +223,7 @@ function formatDetailSnippet(code: string, message: string, rawBody: string): st
   if (code) {
     parts.push(code);
   }
-  if (message) {
+  if (message && message !== code) {
     parts.push(message);
   }
   const joined = parts.join(": ") || rawBody.trim();
@@ -706,6 +715,9 @@ async function pollTranscriptionTask({
       if (subtaskStatus === "FAILED") {
         const code = readTrimmedString(firstResult, "code") || readTrimmedString(output, "code");
         const message = readTrimmedString(firstResult, "message") || readTrimmedString(output, "message");
+        if (isNoValidFragmentCode(code, message)) {
+          return null;
+        }
         throw buildDashScopeError({
           provider,
           code,
@@ -732,6 +744,9 @@ async function pollTranscriptionTask({
         readTrimmedString(output, "message") ||
         readTrimmedString(firstResult, "message") ||
         readTrimmedString(payload, "message");
+      if (taskStatus === "FAILED" && isNoValidFragmentCode(code, message)) {
+        return null;
+      }
       throw buildDashScopeError({
         provider,
         code,

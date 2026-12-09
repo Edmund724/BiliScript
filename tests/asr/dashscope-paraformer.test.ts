@@ -440,6 +440,66 @@ describe("1 秒静音连通性探测空结果兼容", () => {
 
     expect(result).toEqual({ text: "" });
   });
+
+  it("任务终态 FAILED 且为 SUCCESS_WITH_NO_VALID_FRAGMENT 时视为无人声空结果", async () => {
+    const fetchMock = createSequenceFetch([
+      makePolicyResponse(),
+      new Response("", { status: 200 }),
+      makeSubmitResponse("task-silent-3"),
+      jsonResponse({
+        output: {
+          task_id: "task-silent-3",
+          task_status: "FAILED",
+          results: [
+            {
+              subtask_status: "FAILED",
+              code: "SUCCESS_WITH_NO_VALID_FRAGMENT",
+              message: "SUCCESS_WITH_NO_VALID_FRAGMENT"
+            }
+          ]
+        }
+      })
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await transcribeDashScopeParaformer(
+      { wavBlob: makeWavBlob(), provider: makeProvider() },
+      { sleep: async () => {} }
+    );
+
+    expect(result).toEqual({ text: "" });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("子任务 subtask_status=FAILED 且为 SUCCESS_WITH_NO_VALID_FRAGMENT 时视为无人声空结果", async () => {
+    const fetchMock = createSequenceFetch([
+      makePolicyResponse(),
+      new Response("", { status: 200 }),
+      makeSubmitResponse("task-silent-4"),
+      jsonResponse({
+        output: {
+          task_id: "task-silent-4",
+          task_status: "SUCCEEDED",
+          results: [
+            {
+              subtask_status: "FAILED",
+              code: "SUCCESS_WITH_NO_VALID_FRAGMENT",
+              message: "SUCCESS_WITH_NO_VALID_FRAGMENT"
+            }
+          ]
+        }
+      })
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await transcribeDashScopeParaformer(
+      { wavBlob: makeWavBlob(), provider: makeProvider() },
+      { sleep: async () => {} }
+    );
+
+    expect(result).toEqual({ text: "" });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe("轮询中断与超时控制", () => {
