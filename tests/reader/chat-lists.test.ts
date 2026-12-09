@@ -598,4 +598,77 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     expect(historyClearBtn.hidden).toBe(false);
     expect(document.activeElement).toBe(historyList.querySelector(".chat-history-open[data-id='live:BV1test000000:1']"));
   });
+
+  it("视频会话的站点徽章作为新标签页外链置于元信息行右侧，点击不触发切换会话，删除键渲染垃圾桶图标", () => {
+    setSavedConversations([
+      {
+        id: mustConversationId("c-bili"),
+        kind: "chat",
+        title: "B站视频会话",
+        contextKey: "video:BV1xx411c7mD|101",
+        contextTitle: "B站视频会话",
+        contextUrl: "https://www.bilibili.com/video/BV1xx411c7mD",
+        isVideoContext: true,
+        createdAt: 100,
+        updatedAt: 200,
+        contextRef: null,
+        messages: []
+      },
+      {
+        id: mustConversationId("c-yt"),
+        kind: "chat",
+        title: "YouTube视频会话",
+        contextKey: "video:youtube:dQw4w9WgXcQ",
+        contextTitle: "YouTube视频会话",
+        contextUrl: "",
+        isVideoContext: true,
+        createdAt: 100,
+        updatedAt: 200,
+        contextRef: null,
+        messages: []
+      },
+      {
+        id: mustConversationId("c-non-video"),
+        kind: "chat",
+        title: "非视频会话",
+        contextKey: "page:example",
+        contextTitle: "非视频会话",
+        contextUrl: "javascript:alert(1)",
+        isVideoContext: false,
+        createdAt: 100,
+        updatedAt: 200,
+        contextRef: null,
+        messages: []
+      }
+    ]);
+    const { lists, deps, historyList } = makeDeps();
+    lists.renderHistoryList();
+
+    const biliRow = historyList.querySelector('.chat-history-item[data-id="c-bili"]')!;
+    const biliMetaChildren = [...biliRow.querySelector(".chat-history-meta-row")!.children];
+    expect(biliMetaChildren[0].classList.contains("chat-history-meta")).toBe(true);
+    expect(biliMetaChildren[1].classList.contains("chat-history-site-link")).toBe(true);
+
+    const biliLink = biliRow.querySelector<HTMLAnchorElement>(".chat-history-site-link")!;
+    expect(biliLink.tagName).toBe("A");
+    expect(biliLink.href).toBe("https://www.bilibili.com/video/BV1xx411c7mD");
+    expect(biliLink.target).toBe("_blank");
+    expect(biliLink.rel).toBe("noopener noreferrer");
+    expect(biliLink.textContent).toBe("B 站");
+    expect(biliLink.querySelector("svg.chat-history-site-arrow")).not.toBeNull();
+
+    const ytLink = historyList.querySelector<HTMLAnchorElement>('.chat-history-item[data-id="c-yt"] .chat-history-site-link')!;
+    expect(ytLink.href).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(ytLink.textContent).toBe("YouTube");
+
+    const nonVideoSite = historyList.querySelector('.chat-history-item[data-id="c-non-video"] .chat-history-site')!;
+    expect(nonVideoSite.tagName).toBe("SPAN");
+    expect(nonVideoSite.classList.contains("chat-history-site-link")).toBe(false);
+
+    clickOnce(biliLink);
+    expect(deps.applyById).not.toHaveBeenCalled();
+    expect(deps.hideHistoryPopover).not.toHaveBeenCalled();
+
+    expect(biliRow.querySelector(".chat-history-remove svg")).not.toBeNull();
+  });
 });

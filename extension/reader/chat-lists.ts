@@ -16,7 +16,15 @@ import { isLiveTextToolHistoryEntry, type LiveTextToolHistoryEntry } from "../li
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { renderLiveTextToolRecordHtml } from "./chat-live-text-records.js";
 import { hydrateMarkdownContent } from "../ui/markdown.js";
+import { renderUiIcon } from "../ui/icon-registry.js";
 import type { ConversationDeletion } from "../chat/conversation-store.js";
+
+const HISTORY_LINK_ARROW_ICON = renderUiIcon("arrowUpRight", {
+  className: "chat-history-site-arrow",
+  size: 11,
+  strokeWidth: 2
+});
+const HISTORY_REMOVE_ICON = renderUiIcon("trash", { size: 14 });
 
 export interface CreateReaderChatListsDeps {
   historyList: HTMLElement;
@@ -67,6 +75,39 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
 
   function formatSiteBadgeLabel(site: SiteId): string {
     return site === "youtube" ? "YouTube" : "B 站";
+  }
+
+  function resolveConversationVideoUrl(conversation: ConversationSummaryItem, site: SiteId): string {
+    if (!conversation.isVideoContext) {
+      return "";
+    }
+    const candidates: string[] = [
+      String(conversation.contextUrl || "").trim(),
+      String(conversation.contextRef?.url || "").trim()
+    ];
+    const bvid = String(conversation.bvid || "").trim();
+    if (site === "bilibili" && bvid) {
+      candidates.push(`https://www.bilibili.com/video/${encodeURIComponent(bvid)}`);
+    }
+    const contextKey = String(conversation.contextKey || "").trim();
+    if (contextKey.startsWith("video:youtube:")) {
+      const videoId = contextKey.slice("video:youtube:".length).split("|")[0]?.trim() || "";
+      if (videoId) {
+        candidates.push(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`);
+      }
+    }
+    for (const raw of candidates) {
+      if (!raw) continue;
+      try {
+        const parsed = new URL(raw);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          return parsed.href;
+        }
+      } catch {
+        continue;
+      }
+    }
+    return "";
   }
 
   let openLiveHistoryId: ConversationId | null = null;
@@ -319,12 +360,17 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
   function bindHistoryActions(): void {
     historyList.querySelectorAll<HTMLElement>(".chat-history-item").forEach((item) => {
       item.addEventListener("click", (event) => {
-        if (isElementNode(event.target) && event.target.closest(".chat-history-remove")) return;
+        if (isElementNode(event.target) && event.target.closest(".chat-history-remove, .chat-history-site-link")) return;
         event.stopPropagation();
         const id = parseConversationId(item.dataset.id);
         if (id) {
           openConversation(id);
         }
+      });
+    });
+    historyList.querySelectorAll<HTMLAnchorElement>(".chat-history-site-link").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.stopPropagation();
       });
     });
     historyList.querySelectorAll<HTMLElement>(".chat-history-remove").forEach((button) => {
@@ -442,22 +488,28 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
         const metaText = isSwitching ? "正在保存当前回答…" : liveEntry ? `${timestamp} · ${liveEntry.recordCount} 条记录` : timestamp;
         const site = resolveConversationSite(conversation);
         const siteLabel = formatSiteBadgeLabel(site);
+        const videoUrl = resolveConversationVideoUrl(conversation, site);
+        const siteHtml = videoUrl
+          ? `<a class="chat-history-site chat-history-site-link" data-site="${escapeHtml(site)}" href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(`在新标签页打开原视频：${videoUrl}`)}" aria-label="${escapeHtml(`在新标签页打开 ${siteLabel} 原视频`)}">${escapeHtml(siteLabel)}${HISTORY_LINK_ARROW_ICON}</a>`
+          : `<span class="chat-history-site" data-site="${escapeHtml(site)}">${escapeHtml(siteLabel)}</span>`;
         const titleDisplay = buildConversationTitleDisplay(conversation.title, 30);
         return `
           <div class="chat-history-item ${isActive ? "is-active" : ""} ${isLiveMatch ? "is-live-match" : ""} ${isSwitching ? "is-switching" : ""}" data-id="${escapeHtml(conversation.id)}" ${isSwitching ? 'aria-busy="true"' : ""}>
-            <button type="button" class="chat-history-open" data-id="${escapeHtml(conversation.id)}" ${isActive ? 'aria-current="true"' : ""} ${pendingSwitchId ? 'aria-disabled="true"' : ""}>
-              <span class="chat-history-title" title="${escapeHtml(conversation.title)}">
-                ${isActive ? '<span class="chat-history-current">当前</span>' : ""}
-                ${liveEntry ? '<span class="chat-history-kind">伴看记录</span>' : ""}
-                <span class="chat-history-title-main">${escapeHtml(titleDisplay.main)}</span>
-                ${titleDisplay.suffix ? `<span class="chat-history-title-suffix">${escapeHtml(titleDisplay.suffix)}</span>` : ""}
-              </span>
-              <span class="chat-history-meta-row">
-                <span class="chat-history-site" data-site="${escapeHtml(site)}">${escapeHtml(siteLabel)}</span>
+            <div class="chat-history-main">
+              <button type="button" class="chat-history-open" data-id="${escapeHtml(conversation.id)}" ${isActive ? 'aria-current="true"' : ""} ${pendingSwitchId ? 'aria-disabled="true"' : ""}>
+                <span class="chat-history-title" title="${escapeHtml(conversation.title)}">
+                  ${isActive ? '<span class="chat-history-current">当前</span>' : ""}
+                  ${liveEntry ? '<span class="chat-history-kind">伴看记录</span>' : ""}
+                  <span class="chat-history-title-main">${escapeHtml(titleDisplay.main)}</span>
+                  ${titleDisplay.suffix ? `<span class="chat-history-title-suffix">${escapeHtml(titleDisplay.suffix)}</span>` : ""}
+                </span>
+              </button>
+              <div class="chat-history-meta-row">
                 <span class="chat-history-meta" title="${escapeHtml(metaText)}">${escapeHtml(metaText)}</span>
-              </span>
-            </button>
-            <button type="button" class="chat-history-remove" data-id="${escapeHtml(conversation.id)}" aria-label="${liveEntry ? "删除伴看记录" : "删除历史对话"}" ${pendingSwitchId ? 'aria-disabled="true"' : ""}>×</button>
+                ${siteHtml}
+              </div>
+            </div>
+            <button type="button" class="chat-history-remove" data-id="${escapeHtml(conversation.id)}" aria-label="${liveEntry ? "删除伴看记录" : "删除历史对话"}" ${pendingSwitchId ? 'aria-disabled="true"' : ""}>${HISTORY_REMOVE_ICON}</button>
           </div>
         `;
       })

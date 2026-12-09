@@ -22,6 +22,7 @@ const ICON_SOURCE_MAP = {
   chevronRight: "chevron-right",
   arrowLeft: "arrow-left",
   arrowUp: "arrow-up",
+  arrowUpRight: "arrow-up-right",
   externalLink: "external-link",
   redock: "minimize-2",
   sun: "sun",
