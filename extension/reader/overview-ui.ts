@@ -450,12 +450,13 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
     settingsAction = `
       <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="open-transcribe-settings">前往设置</button>`;
   }
+  const normalizedTitle = title.replace(/。+$/, "");
   const actionsHtml = manualAsrAction || settingsAction
     ? `<div class="biliscript-reading-empty-actions">${manualAsrAction}${settingsAction}</div>`
     : "";
   return `
     <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
-      <div class="biliscript-reading-placeholder-title">${escapeHtml(title)}</div>
+      <div class="biliscript-reading-placeholder-title">${escapeHtml(normalizedTitle)}</div>
       <p class="biliscript-reading-placeholder-copy">${escapeHtml(copy)}</p>
       ${actionsHtml}
     </div>

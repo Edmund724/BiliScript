@@ -401,9 +401,10 @@
   }
 
   .biliscript-reading-placeholder,
-  .biliscript-reading-ov-empty-card {
+  .biliscript-reading-ov-empty-card,
+  .biliscript-reading-empty {
     margin: auto 0;
-    padding: 24px 20px;
+    padding: 28px 24px;
     background: var(--biliscript-reader-glass-solid-bg, var(--biliscript-reader-card));
     border: none;
     border-radius: var(--biliscript-radius-xl);
@@ -415,16 +416,22 @@
   .biliscript-reading-placeholder-title {
     font-size: var(--biliscript-font-size-md);
     font-family: var(--biliscript-reader-font-sans);
-    font-weight: 700;
+    font-weight: 600;
+    line-height: 1.35;
     color: var(--biliscript-reader-text);
-    margin-bottom: 8px;
+    margin: 0;
   }
 
   .biliscript-reading-placeholder-copy {
     font-size: var(--biliscript-font-size-base);
-    line-height: 1.6;
+    line-height: 1.55;
     color: var(--biliscript-reader-muted);
-    margin: 0;
+    max-width: 28ch;
+    margin: 0 auto;
+  }
+
+  .biliscript-reading-placeholder-title + .biliscript-reading-placeholder-copy {
+    margin-top: 6px;
   }
 
   .biliscript-reading-placeholder.is-generating .biliscript-reading-placeholder-copy {
@@ -502,21 +509,34 @@
     color 0.24s cubic-bezier(0.2, 0, 0, 1);
   }
 
-  .biliscript-reading-empty,
+  .biliscript-reading-subtitle:has(> .biliscript-reading-empty) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .biliscript-reading-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
   .biliscript-reading-search-empty {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
     gap: 12px;
-    padding: 16px 8px;
+    padding: 24px 12px;
     line-height: 1.6;
     font-size: var(--biliscript-font-size-base);
     color: var(--biliscript-reader-faint, var(--biliscript-primitive-color-gray-500));
+    text-align: center;
   }
 
   .biliscript-reading-empty-detail {
+    margin-top: 8px;
     font-size: var(--biliscript-font-size-sm);
-    color: var(--biliscript-reader-muted);
+    color: var(--biliscript-reader-faint);
+    max-width: 32ch;
     word-break: break-word;
   }
 
@@ -525,7 +545,13 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 10px;
+  }
+
+  .biliscript-reading-placeholder .biliscript-reading-empty-actions,
+  .biliscript-reading-ov-empty-card .biliscript-reading-empty-actions,
+  .biliscript-reading-empty .biliscript-reading-empty-actions {
+    margin-top: 20px;
   }
 
   .biliscript-reading-panel {
@@ -817,12 +843,12 @@
     border: 1px solid var(--biliscript-reader-border);
     background: var(--biliscript-reader-card);
     border-radius: var(--btn-radius, var(--biliscript-radius-pill));
-    padding: 8px 12px;
+    padding: 8px 14px;
     font-family: inherit;
     font-size: var(--btn-font-size, var(--biliscript-font-size-base));
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: transform 100ms ease-out;
+    transition: background 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out, transform 100ms ease-out;
   }
 
   .biliscript-reading-mini-btn:hover {
@@ -831,16 +857,17 @@
   }
 
   .biliscript-reading-mini-btn.is-primary {
-    border-color: var(--biliscript-reader-accent);
-    background: var(--biliscript-reader-accent);
-    color: var(--biliscript-reader-on-fill);
+    border-color: var(--btn-tinted-border, color-mix(in oklab, var(--biliscript-reader-accent) 26%, transparent));
+    background: var(--btn-tinted-bg, color-mix(in oklab, var(--biliscript-reader-accent) 12%, transparent));
+    color: var(--btn-tinted-text, var(--biliscript-reader-time-color, var(--biliscript-reader-accent)));
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
   }
 
   .biliscript-reading-mini-btn.is-primary:hover {
-    color: var(--biliscript-reader-on-fill);
-    filter: brightness(1.05);
+    border-color: var(--btn-tinted-hover-border, color-mix(in oklab, var(--biliscript-reader-accent) 36%, transparent));
+    background: var(--btn-tinted-hover-bg, color-mix(in oklab, var(--biliscript-reader-accent) 18%, transparent));
+    color: var(--btn-tinted-text, var(--biliscript-reader-time-color, var(--biliscript-reader-accent)));
   }
 
   .biliscript-reading-subtitle mark.biliscript-reading-search-hit {

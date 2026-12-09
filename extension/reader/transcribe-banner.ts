@@ -806,9 +806,21 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
     const actionsWrap = actionsHtml
       ? `<div class="biliscript-reading-empty-actions">${actionsHtml}</div>`
       : "";
-    subtitleList.innerHTML = `<div class="biliscript-reading-empty">${escapeHtml(
-      getReadingSubtitlePlaceholderText()
-    )}${detailHtml}${actionsWrap}</div>`;
+    let emptyTitle = "";
+    let emptyCopy = "";
+    if (isEmpty && state.clip.noSubtitleReason) {
+      const notice = getAsrFailureNotice(state.clip.noSubtitleReason);
+      emptyTitle = (notice.cause || "当前视频无字幕").replace(/。+$/, "");
+      emptyCopy = notice.remedyText;
+    } else {
+      emptyTitle = getReadingSubtitlePlaceholderText().replace(/。+$/, "");
+    }
+    const copyHtml = emptyCopy
+      ? `<p class="biliscript-reading-placeholder-copy">${escapeHtml(emptyCopy)}</p>`
+      : "";
+    subtitleList.innerHTML = `<div class="biliscript-reading-empty"><div class="biliscript-reading-placeholder-title">${escapeHtml(
+      emptyTitle
+    )}</div>${copyHtml}${detailHtml}${actionsWrap}</div>`;
     if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
       void syncOfflineAsrBanner();
     }

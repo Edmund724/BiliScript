@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  SIDEPANEL_ASR_DISABLED_NOTICE,
   SIDEPANEL_BASE,
   SIDEPANEL_EMPTY_NOTICE,
   STATUS_LINE_BASE,
@@ -300,6 +301,13 @@ describe("buildAsrNoSubtitleMessage：两个面各拼自己的前缀", () => {
   it("sidepanel 的 asr-empty 例外：整句替换，不拼接", () => {
     expect(buildAsrNoSubtitleMessage("sidepanel", "asr-empty")).toBe(SIDEPANEL_EMPTY_NOTICE);
     expect(buildAsrNoSubtitleMessage("sidepanel", "asr-empty")).not.toContain(SIDEPANEL_BASE);
+  });
+
+  it("sidepanel 的 asr-disabled 例外：精炼单句替换，status-line 仍走原拼接", () => {
+    expect(buildAsrNoSubtitleMessage("sidepanel", "asr-disabled")).toBe(SIDEPANEL_ASR_DISABLED_NOTICE);
+    expect(buildAsrNoSubtitleMessage("status-line", "asr-disabled")).toBe(
+      `${STATUS_LINE_BASE} ${COPY_TABLE["asr-disabled"].cause} ${COPY_TABLE["asr-disabled"].remedyText}`
+    );
   });
 
   it("status-line 的 asr-empty 不走例外：基础句 + 病因，无补救句", () => {

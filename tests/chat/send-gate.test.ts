@@ -366,7 +366,7 @@ describe("发送闸 createSendGate", () => {
       const h = makeHarness();
       await expect(h.gate.ensureContextForSend()).resolves.toEqual({ pass: false, kind: "no-subtitle" });
       expect(h.mocks.showInputNotice).toHaveBeenCalledWith(
-        expect.stringContaining("语音转写开关已关闭"),
+        "当前视频无字幕，自动转写未开启",
         0,
         expect.objectContaining({
           openSettingsAction: true,

@@ -293,6 +293,11 @@ body[data-biliscript-reader-mode="1"],
   --btn-primary-bg: var(--biliscript-reader-accent);
   --btn-primary-text: var(--biliscript-reader-on-fill);
   --btn-primary-hover-bg: var(--biliscript-reader-accent);
+  --btn-tinted-bg: color-mix(in oklab, var(--biliscript-reader-accent) 12%, transparent);
+  --btn-tinted-hover-bg: color-mix(in oklab, var(--biliscript-reader-accent) 18%, transparent);
+  --btn-tinted-border: color-mix(in oklab, var(--biliscript-reader-accent) 26%, transparent);
+  --btn-tinted-hover-border: color-mix(in oklab, var(--biliscript-reader-accent) 36%, transparent);
+  --btn-tinted-text: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
 
   --btn-secondary-bg: var(--biliscript-reader-surface-2);
   --btn-secondary-text: var(--biliscript-reader-muted);
@@ -432,6 +437,11 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
   --biliscript-reader-time-color: var(--biliscript-primitive-color-blue-400);
   --biliscript-reader-time-bg: rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.16);
   --biliscript-reader-on-fill: var(--biliscript-primitive-color-dark-gray-950);
+  --btn-tinted-bg: color-mix(in oklab, var(--biliscript-reader-accent) 14%, transparent);
+  --btn-tinted-hover-bg: color-mix(in oklab, var(--biliscript-reader-accent) 22%, transparent);
+  --btn-tinted-border: color-mix(in oklab, var(--biliscript-reader-accent) 34%, transparent);
+  --btn-tinted-hover-border: color-mix(in oklab, var(--biliscript-reader-accent) 44%, transparent);
+  --btn-tinted-text: color-mix(in oklab, var(--biliscript-reader-accent) 55%, var(--biliscript-reader-text));
   --biliscript-reader-quote-mark: rgba(var(--biliscript-primitive-color-dark-gray-100-rgb), 0.09);
   --biliscript-reader-pill-bg: var(--biliscript-primitive-color-dark-gray-800);
   --biliscript-reader-highlight: rgba(var(--biliscript-primitive-color-amber-500-rgb), 0.14);
@@ -557,6 +567,11 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   --biliscript-reader-time-color: var(--biliscript-primitive-color-terracotta-400);
   --biliscript-reader-time-bg: rgba(var(--biliscript-primitive-color-terracotta-400-rgb), 0.16);
   --biliscript-reader-on-fill: var(--biliscript-primitive-color-charcoal-950);
+  --btn-tinted-bg: color-mix(in oklab, var(--biliscript-reader-accent) 14%, transparent);
+  --btn-tinted-hover-bg: color-mix(in oklab, var(--biliscript-reader-accent) 22%, transparent);
+  --btn-tinted-border: color-mix(in oklab, var(--biliscript-reader-accent) 34%, transparent);
+  --btn-tinted-hover-border: color-mix(in oklab, var(--biliscript-reader-accent) 44%, transparent);
+  --btn-tinted-text: color-mix(in oklab, var(--biliscript-reader-accent) 55%, var(--biliscript-reader-text));
   --biliscript-reader-quote-mark: rgba(var(--biliscript-primitive-color-charcoal-100-rgb), 0.09);
   --biliscript-reader-pill-bg: var(--biliscript-primitive-color-charcoal-800);
   --biliscript-reader-highlight: rgba(var(--biliscript-primitive-color-terracotta-400-rgb), 0.14);
@@ -597,6 +612,11 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     --biliscript-reader-time-color: var(--biliscript-primitive-color-blue-400);
     --biliscript-reader-time-bg: rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.16);
     --biliscript-reader-on-fill: var(--biliscript-primitive-color-dark-gray-950);
+    --btn-tinted-bg: color-mix(in oklab, var(--biliscript-reader-accent) 14%, transparent);
+    --btn-tinted-hover-bg: color-mix(in oklab, var(--biliscript-reader-accent) 22%, transparent);
+    --btn-tinted-border: color-mix(in oklab, var(--biliscript-reader-accent) 34%, transparent);
+    --btn-tinted-hover-border: color-mix(in oklab, var(--biliscript-reader-accent) 44%, transparent);
+    --btn-tinted-text: color-mix(in oklab, var(--biliscript-reader-accent) 55%, var(--biliscript-reader-text));
     --biliscript-reader-topbar-bg: rgba(var(--biliscript-primitive-color-blue-mist-top-dark-rgb), 0.94);
     --biliscript-reader-mist-surface: linear-gradient(180deg, rgba(var(--biliscript-primitive-color-blue-mist-top-dark-rgb), 0.88), rgba(var(--biliscript-primitive-color-dark-gray-950-rgb), 0.84) 180px);
   }
@@ -848,7 +868,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   :scope#biliscript-reading-view .biliscript-reading-placeholder,
-  :scope#biliscript-reading-view .biliscript-reading-ov-empty-card {
+  :scope#biliscript-reading-view .biliscript-reading-ov-empty-card,
+  :scope#biliscript-reading-view .biliscript-reading-empty {
     border: none;
     border-radius: var(--biliscript-radius-xl);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
@@ -1126,6 +1147,12 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     box-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
   }
 
+  :scope#biliscript-reading-view .biliscript-reading-mini-btn.is-primary {
+    box-shadow:
+      inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.72),
+      0 1px 2px rgba(var(--biliscript-primitive-color-blue-500-rgb), 0.06);
+  }
+
   :scope#biliscript-reading-view .biliscript-reading-mini-btn:not(.is-primary),
   :scope#biliscript-reading-view .biliscript-asr-billing-warning-action {
     border-color: transparent;
@@ -1300,6 +1327,10 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     0 10px 32px -2px rgba(var(--biliscript-primitive-color-gemini-purple-dark-rgb), 0.36);
   }
 
+  :scope#biliscript-reading-view .biliscript-reading-mini-btn.is-primary {
+    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.14);
+  }
+
   :scope#biliscript-reading-view .chat-thinking-single-pill,
   :scope#biliscript-reading-view .chat-image-remove {
     box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
@@ -1390,6 +1421,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .biliscript-reading-ov-quote,
   :scope#biliscript-reading-view .biliscript-reading-placeholder,
   :scope#biliscript-reading-view .biliscript-reading-ov-empty-card,
+  :scope#biliscript-reading-view .biliscript-reading-empty,
   :scope#biliscript-reading-view .chat-input-card,
   :scope#biliscript-reading-view .chat-msg-user-body,
   :scope#biliscript-reading-view .biliscript-reading-explain-card-dialog,
@@ -1484,6 +1516,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .biliscript-reading-ov-quote,
   :scope#biliscript-reading-view .biliscript-reading-placeholder,
   :scope#biliscript-reading-view .biliscript-reading-ov-empty-card,
+  :scope#biliscript-reading-view .biliscript-reading-empty,
   :scope#biliscript-reading-view .chat-msg-user-body,
   :scope#biliscript-reading-view .chat-search-card {
     border-radius: var(--biliscript-radius-xl);

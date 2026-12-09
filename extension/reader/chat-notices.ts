@@ -93,13 +93,6 @@ export function createReaderChatFeedback({
         notice.classList.add("is-success");
       }
       notice.setAttribute("role", role);
-      notice.textContent = String(message || "").trim();
-      if (spinner) {
-        const indicator = doc.createElement("span");
-        indicator.className = "chat-notice-spinner";
-        indicator.setAttribute("aria-hidden", "true");
-        notice.insertBefore(indicator, notice.firstChild);
-      }
       const actions: ChatNoticeAction[] = [
         ...(Array.isArray(leadingActions) ? leadingActions : []),
         ...(action ? [action] : []),
@@ -113,7 +106,9 @@ export function createReaderChatFeedback({
             ]
           : [])
       ];
-      for (const descriptor of actions) {
+      const useActionBar = actions.some((descriptor) => descriptor.kind === "button");
+      const trimmedMessage = String(message || "").trim();
+      const createActionControl = (descriptor: ChatNoticeAction): HTMLElement => {
         let control: HTMLElement;
         if (descriptor.kind === "button") {
           const btn = doc.createElement("button");
@@ -123,6 +118,9 @@ export function createReaderChatFeedback({
         } else {
           const link = doc.createElement("a");
           link.href = "#";
+          if (useActionBar) {
+            link.className = "chat-notice-secondary-link";
+          }
           control = link;
         }
         if (descriptor.actionId) {
@@ -134,23 +132,84 @@ export function createReaderChatFeedback({
           event.stopPropagation();
           descriptor.onClick();
         });
-        notice.appendChild(doc.createTextNode(" "));
-        notice.appendChild(control);
-      }
-      if (dismissible) {
-        const closeBtn = doc.createElement("button");
-        closeBtn.type = "button";
-        closeBtn.className = "chat-notice-close";
-        closeBtn.setAttribute("aria-label", "关闭提示");
-        closeBtn.title = "关闭";
-        closeBtn.textContent = "×";
-        closeBtn.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          clear();
-        });
-        notice.appendChild(doc.createTextNode(" "));
-        notice.appendChild(closeBtn);
+        return control;
+      };
+
+      if (useActionBar) {
+        notice.classList.add("has-action-bar");
+        const textEl = doc.createElement("div");
+        textEl.className = "chat-notice-text";
+        if (spinner) {
+          const indicator = doc.createElement("span");
+          indicator.className = "chat-notice-spinner";
+          indicator.setAttribute("aria-hidden", "true");
+          textEl.appendChild(indicator);
+        }
+        textEl.appendChild(doc.createTextNode(trimmedMessage));
+        notice.appendChild(textEl);
+
+        const actionsBar = doc.createElement("div");
+        actionsBar.className = "chat-notice-actions";
+        const secondaryActions = actions.filter((descriptor) => descriptor.kind !== "button");
+        const primaryActions = actions.filter((descriptor) => descriptor.kind === "button");
+        if (secondaryActions.length > 0) {
+          const secondaryGroup = doc.createElement("div");
+          secondaryGroup.className = "chat-notice-secondary-actions";
+          for (const descriptor of secondaryActions) {
+            secondaryGroup.appendChild(createActionControl(descriptor));
+          }
+          actionsBar.appendChild(secondaryGroup);
+        }
+        if (primaryActions.length > 0) {
+          const primaryGroup = doc.createElement("div");
+          primaryGroup.className = "chat-notice-primary-actions";
+          for (const descriptor of primaryActions) {
+            primaryGroup.appendChild(createActionControl(descriptor));
+          }
+          actionsBar.appendChild(primaryGroup);
+        }
+        if (dismissible) {
+          const closeBtn = doc.createElement("button");
+          closeBtn.type = "button";
+          closeBtn.className = "chat-notice-close";
+          closeBtn.setAttribute("aria-label", "关闭提示");
+          closeBtn.title = "关闭";
+          closeBtn.textContent = "×";
+          closeBtn.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            clear();
+          });
+          actionsBar.appendChild(closeBtn);
+        }
+        notice.appendChild(actionsBar);
+      } else {
+        notice.textContent = trimmedMessage;
+        if (spinner) {
+          const indicator = doc.createElement("span");
+          indicator.className = "chat-notice-spinner";
+          indicator.setAttribute("aria-hidden", "true");
+          notice.insertBefore(indicator, notice.firstChild);
+        }
+        for (const descriptor of actions) {
+          notice.appendChild(doc.createTextNode(" "));
+          notice.appendChild(createActionControl(descriptor));
+        }
+        if (dismissible) {
+          const closeBtn = doc.createElement("button");
+          closeBtn.type = "button";
+          closeBtn.className = "chat-notice-close";
+          closeBtn.setAttribute("aria-label", "关闭提示");
+          closeBtn.title = "关闭";
+          closeBtn.textContent = "×";
+          closeBtn.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            clear();
+          });
+          notice.appendChild(doc.createTextNode(" "));
+          notice.appendChild(closeBtn);
+        }
       }
       targetParent.prepend(notice);
       activeNode = notice;

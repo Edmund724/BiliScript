@@ -162,7 +162,7 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
     expect(runOverviewMock).not.toHaveBeenCalled();
     const notice = getAsrFailureNotice("asr-auth");
     const text = overviewText();
-    expect(text).toContain(notice.cause);
+    expect(text).toContain(notice.cause.replace(/。+$/, ""));
     expect(text).toContain(notice.remedyText);
     expect(text).not.toContain("该视频没有可用字幕");
     expect(text).not.toContain("错误详情");

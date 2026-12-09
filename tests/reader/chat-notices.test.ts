@@ -255,6 +255,12 @@ describe("messagesNotice / inputNotice / clearAllNotices", () => {
     expect(feedback.inputNotice.getActiveTag?.()).toBe("no-subtitle");
 
     const notice = inputCard.querySelector<HTMLElement>(".chat-context-notice")!;
+    expect(notice.classList.contains("has-action-bar")).toBe(true);
+    const actionsBar = notice.querySelector<HTMLElement>(".chat-notice-actions")!;
+    expect([...actionsBar.children].map((child) => child.className)).toEqual([
+      "chat-notice-secondary-actions",
+      "chat-notice-primary-actions"
+    ]);
     const manualBtn = notice.querySelector<HTMLButtonElement>('button[data-chat-notice-action="manual-asr"]')!;
     expect(manualBtn).not.toBeNull();
     expect(manualBtn.textContent).toBe("使用语音转写");

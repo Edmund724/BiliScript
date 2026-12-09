@@ -18,6 +18,7 @@ export const STATUS_LINE_BASE = "当前视频无字幕。";
 export const SIDEPANEL_BASE = "当前视频没有字幕，无法总结。";
 
 export const SIDEPANEL_EMPTY_NOTICE = "这个视频没有识别到语音内容，无法总结。";
+export const SIDEPANEL_ASR_DISABLED_NOTICE = "当前视频无字幕，自动转写未开启";
 
 export const ASR_FAILURE_DETAIL_MAX_CHARS = 80;
 
@@ -297,6 +298,9 @@ export function buildAsrNoSubtitleMessage(
 ): string {
   if (surface === "sidepanel" && reason === "asr-empty") {
     return SIDEPANEL_EMPTY_NOTICE;
+  }
+  if (surface === "sidepanel" && reason === "asr-disabled") {
+    return SIDEPANEL_ASR_DISABLED_NOTICE;
   }
   const base = surface === "sidepanel" ? SIDEPANEL_BASE : STATUS_LINE_BASE;
   const notice = getAsrFailureNotice(reason, detail);
