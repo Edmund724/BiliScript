@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildMessages } from "../../extension/ai/context.js";
+import {
+  buildMessages,
+  UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
+} from "../../extension/ai/context.js";
 import { buildGeminiRequestBody } from "../../extension/ai/adapters/gemini.js";
 import { streamChat } from "../../extension/ai/client.js";
 import { runLadderChat } from "../../extension/ai/ladder.js";
@@ -116,6 +119,7 @@ describe("YouTube AI chat native video context and Gemini payload", () => {
     expect(turn1System).not.toContain("SHOULD_NOT_APPEAR_DIRECTORY");
     expect(turn1System).not.toContain("SHOULD_NOT_APPEAR_SUMMARY");
     expect(turn1System).not.toContain("SHOULD_NOT_APPEAR_HYBRID");
+    expect(turn1System).not.toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
 
     const turn1Body = buildGeminiRequestBody({
       model: GEMINI_MODEL,
@@ -206,6 +210,8 @@ describe("YouTube AI chat native video context and Gemini payload", () => {
         ]
       }
     ]);
+    expect(turn1Messages[0]?.content).not.toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+    expect(turn1Messages[0]?.content).toContain("提及具体片段时尽量给出准确时间戳");
 
     const turn2Messages = buildMessages({
       context: { site: "youtube", url: CANONICAL_URL, title: "图影同传测试" },

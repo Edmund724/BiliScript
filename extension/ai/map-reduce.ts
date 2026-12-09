@@ -1,7 +1,12 @@
 import { makeAbortedError, isAbortedMarkerError, isAbortNamedError, readErrorMessage } from "../shared/error-helpers.js";
 import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { isOverflowError } from "./output-budget.js";
-import { formatSegmentHeading, formatSegmentItem } from "./subtitle-prompt.js";
+import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
+import {
+  formatSegmentHeading,
+  formatSegmentItem,
+  UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
+} from "./subtitle-prompt.js";
 import { buildBudgetPlan, FINAL_OUTPUT_CHARS, SEGMENT_SUMMARY_CHARS, SEGMENT_INPUT_CHARS, REDUCE_GROUP_INPUT_CHARS } from "./budgeter.js";
 import { chatCompletion } from "./completion.js";
 import { runCachedMap, type MapItemOutcome } from "./pool.js";
@@ -29,6 +34,12 @@ const OVERFLOW_STILL_MESSAGE = "该视频素材在调低分段量后仍超出模
 
 type ChatCompletionImpl = typeof chatCompletion;
 
+function buildNoteEditorSystemPrompt(timestampsReliable: boolean): string {
+  return timestampsReliable
+    ? NOTE_EDITOR_SYSTEM_PROMPT
+    : `${NOTE_EDITOR_SYSTEM_PROMPT}\n\n${UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT}`;
+}
+
 export function buildProgressNotice(index: number | unknown, total: number | unknown): string {
   const safeTotal = Math.max(1, Number(total) || 1);
   const safeIndex = Math.min(Math.max(1, Number(index) || 1), safeTotal);
@@ -36,16 +47,31 @@ export function buildProgressNotice(index: number | unknown, total: number | unk
   return `正在整理第 ${safeIndex}/${safeTotal} 段（${percent}%）`;
 }
 
-function buildSegmentPrompt({ title, index, total, items }: { title: string; index: number; total: number; items: readonly SubtitleBodyItem[] }): string {
+function buildSegmentPrompt({
+  title,
+  index,
+  total,
+  items,
+  timestampsReliable = true
+}: {
+  title: string;
+  index: number;
+  total: number;
+  items: readonly SubtitleBodyItem[];
+  timestampsReliable?: boolean;
+}): string {
   const segmentLines = (Array.isArray(items) ? items : []).map((item) => {
-    const text = formatSegmentItem(item);
+    const text = formatSegmentItem(item, { includeTimestamps: timestampsReliable });
     return text.length > MAX_ITEM_CHARS ? text.slice(0, MAX_ITEM_CHARS) + "…" : text;
   });
+  const preserveLine = timestampsReliable
+    ? "保留重要事实、例子、论证关系和原有时间点；"
+    : "保留重要事实、例子和论证关系；当前字幕缺少可靠时间轴，严禁估算或编造具体时间戳；";
   return `视频标题：${title}
 这是第 ${index}/${total} 个连续片段。
 
 请把这个片段忠实压缩到原文的约五分之一（重要内容多可适当放宽），供后续撰写完整笔记使用。
-保留重要事实、例子、论证关系和原有时间点；
+${preserveLine}
 结合上下文理解表达意图，不做评价，不补充外部知识。
 
 字幕：
@@ -94,22 +120,30 @@ function isAbortLikeError(error: unknown): boolean {
 function buildNotePrompt({
   title,
   material,
-  hasMissingSegments = false
+  hasMissingSegments = false,
+  timestampsReliable = true
 }: {
   title: string;
   material: string;
   hasMissingSegments?: boolean;
+  timestampsReliable?: boolean;
 }): string {
   const missingConstraint = hasMissingSegments
     ? "\n注意：材料中标注为「[起止时间 分段摘要未生成]」的时间窗缺失原始分段摘要，严禁猜测或编造这些缺失时间窗的内容。"
     : "";
+  const timestampSentence = timestampsReliable
+    ? "并在有帮助时加入关键时间点。"
+    : "请按内容脉络与主题小节组织，不要输出估算或编造的具体时间戳。";
+  const timestampSourceSentence = timestampsReliable
+    ? "时间点只能取自材料。"
+    : "当前缺少可靠时间轴，严禁编造或反推时间点。";
   return `写一份翔实、自然的 Markdown 视频笔记。完整复原内容脉络、具体例子、核心观点及其依据，
-并在有帮助时加入关键时间点。不要加入外部知识或评价。信息点要齐全，长视频不要过度压缩；
+${timestampSentence}不要加入外部知识或评价。信息点要齐全，长视频不要过度压缩；
 全文以一万二千字以内为宜，密度优先，不要为凑长度注水。
 
 视频标题：${title}
 
-以准确理解语境和作者立场为先。时间点只能取自材料。可在上下文支持时直接修正明显的口误、
+以准确理解语境和作者立场为先。${timestampSourceSentence}可在上下文支持时直接修正明显的口误、
 笔误或转写错误。结构按内容自然组织，不必凑固定模板。标题使用：# 视频笔记：《${title}》${missingConstraint}
 
 材料：
@@ -126,10 +160,16 @@ function buildMaterial(summaries: unknown[]): string {
 export type MapReduceContext = Pick<
   AiContext,
   | "site"
+  | "url"
   | "bvid"
   | "cid"
   | "title"
+  | "subtitleSource"
+  | "timestampsReliable"
+  | "subtitleFetchState"
+  | "subtitleOptions"
   | "subtitleLang"
+  | "selectedSubtitleLang"
   | "selectedSubtitleId"
   | "selectedSubtitleUrl"
   | "subtitleBody"
@@ -141,6 +181,8 @@ interface SummarizeSegmentInput {
   context: MapReduceContext;
   segment: BudgetPlanSegment;
   total: number;
+  timestampsReliable: boolean;
+  editorSystemPrompt: string;
   signal?: AbortSignal | null;
   thinkingLevel?: ThinkingLevelInput;
   chatCompletionImpl: ChatCompletionImpl;
@@ -154,6 +196,8 @@ async function summarizeSegment({
   context,
   segment,
   total,
+  timestampsReliable,
+  editorSystemPrompt,
   signal,
   thinkingLevel,
   chatCompletionImpl,
@@ -169,12 +213,13 @@ async function summarizeSegment({
     title: String(context?.title || "未知"),
     index: segment.index,
     total,
-    items: segment.items || []
+    items: segment.items || [],
+    timestampsReliable
   });
   const summary = await chatCompletionImpl({
     provider,
     messages: [
-      { role: "system", content: NOTE_EDITOR_SYSTEM_PROMPT },
+      { role: "system", content: editorSystemPrompt },
       { role: "user", content: prompt }
     ],
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
@@ -224,6 +269,8 @@ export async function orchestrateMapReduce({
   segmentCache = segmentCacheProxy
 }: OrchestrateMapReduceInput): Promise<MapReduceResult> {
   const ctx = context || {};
+  const timestampsReliable = resolveStaticEvidenceProvenance(ctx).timestampsReliable;
+  const editorSystemPrompt = buildNoteEditorSystemPrompt(timestampsReliable);
   const post = (message: ChatPortMessage) => {
     if (port && typeof port.postMessage === "function") {
       port.postMessage(message);
@@ -295,6 +342,8 @@ export async function orchestrateMapReduce({
             context: ctx,
             segment,
             total,
+            timestampsReliable,
+            editorSystemPrompt,
             signal: poolSignal,
             ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
             chatCompletionImpl,
@@ -369,11 +418,12 @@ export async function orchestrateMapReduce({
           summaries: materialSummaries,
           title: String(ctx.title || "未知"),
           groupInputChars: resolvedPlan.reduceGroupInputChars,
+          timestampsReliable,
           runPrompts: async ({ prompt, messages }) => {
             const text = await chatCompletionImpl({
               provider,
               messages: messages || [
-                { role: "system", content: NOTE_EDITOR_SYSTEM_PROMPT },
+                { role: "system", content: editorSystemPrompt },
                 { role: "user", content: prompt || "" }
               ],
               ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
@@ -400,7 +450,8 @@ export async function orchestrateMapReduce({
     const notePrompt = buildNotePrompt({
       title: String(ctx.title || "未知"),
       material,
-      hasMissingSegments: failedSegments.length > 0
+      hasMissingSegments: failedSegments.length > 0,
+      timestampsReliable
     });
 
     let draft = "";
@@ -409,7 +460,7 @@ export async function orchestrateMapReduce({
         await chatCompletionImpl({
           provider,
           messages: [
-            { role: "system", content: NOTE_EDITOR_SYSTEM_PROMPT },
+            { role: "system", content: editorSystemPrompt },
             { role: "user", content: notePrompt }
           ],
           ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),

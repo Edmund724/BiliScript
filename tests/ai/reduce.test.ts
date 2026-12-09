@@ -99,6 +99,19 @@ describe("buildReducePrompt 措辞对齐蓝本 _merge_prompt", () => {
     });
     expect(prompt).toContain("这是长视频合并材料的第 1/1 批。");
   });
+
+  it("timestampsReliable=false 时去除保留时间点要求并声明禁止估算或编造时间戳", () => {
+    const prompt = buildReducePrompt({
+      title: "测试视频",
+      groupIndex: 1,
+      groupCount: 2,
+      group: ["片段A", "片段B"],
+      timestampsReliable: false
+    });
+    expect(prompt).not.toContain("时间点和前后关系");
+    expect(prompt).toContain("去除重复但保留观点、依据、例子和前后关系");
+    expect(prompt).toContain("严禁估算或编造具体时间戳");
+  });
 });
 
 describe("reduceSummaries 多层归并收敛", () => {

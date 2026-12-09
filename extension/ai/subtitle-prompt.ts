@@ -8,12 +8,25 @@ import {
 } from "../notes/section-lines.js";
 import type { ChapterItem } from "./types.js";
 
+export const UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT = [
+  "# 时间戳不可用降级规则（最高优先级）",
+  "- 当前视频上下文缺少可靠时间轴（`timestampsReliable=false`）；本规则优先于前文系统提示词、微件规范及用户指令中「关键节点标注时间戳」或输出具体时间点的要求。",
+  "- 严禁输出任何编造、猜测或估算的具体时间戳（如 `MM:SS`、`H:MM:SS`），请改按内容脉络、主题小节或论述顺序自然组织回答。",
+  "- 严禁借助弹幕参考中的 `[MM:SS]` 时间戳、评论区提及的时间点，或根据字幕文本位置/长度比例反推、校准视频内容时间点。"
+].join("\n");
+
 export function formatSegmentHeading(index: number): string {
   return `### 片段 ${index + 1}`;
 }
 
-export function formatSegmentItem(item: SubtitleBodyItemLike | null | undefined): string {
+export function formatSegmentItem(
+  item: SubtitleBodyItemLike | null | undefined,
+  options: { includeTimestamps?: boolean } = {}
+): string {
   const content = String(item && item.content != null ? item.content : "").trim();
+  if (options.includeTimestamps === false) {
+    return content;
+  }
   const from = Number(item?.from) || 0;
   const to = Number(item?.to) || from;
   const hours = shouldUseHoursForRange(from, to) ? "always" : "never";

@@ -9,7 +9,8 @@ import {
 } from "../../extension/core/default-prompts.js";
 import {
   buildMessages,
-  getDefaultAiSystemPrompt as getContextDefaultAiSystemPrompt
+  getDefaultAiSystemPrompt as getContextDefaultAiSystemPrompt,
+  UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
 } from "../../extension/ai/context.js";
 import {
   ANALYSIS_SYSTEM_PROMPT,
@@ -403,6 +404,107 @@ describe("默认 AI 系统提示词与对话上下文站点参数化", () => {
     expect(ytCc[0].content).toContain(
       "证据来源：subtitleSource=native_cc | timestampsReliable=true | tagsStatus=unsupported"
     );
+  });
+
+  it("buildMessages 在 timestampsReliable=false 时注入高优先级降级禁令，timestampsReliable=true 时不注入且多轮前缀保持稳定", () => {
+    const unreliableTurn1 = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "无可靠时间轴语音转写",
+        selectedSubtitleId: "asr",
+        subtitleLang: "语音转写（中文）",
+        timestampsReliable: false,
+        subtitleBody: [
+          { from: 0, to: 10, content: "第一段内容" },
+          { from: 10, to: 20, content: "第二段内容" }
+        ]
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "整理这期视频的内容，关键节点标注时间戳"
+    });
+    const unreliableTurn2 = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "无可靠时间轴语音转写",
+        selectedSubtitleId: "asr",
+        subtitleLang: "语音转写（中文）",
+        timestampsReliable: false,
+        subtitleBody: [
+          { from: 0, to: 10, content: "第一段内容" },
+          { from: 10, to: 20, content: "第二段内容" }
+        ]
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      history: [
+        { role: "user", content: "整理这期视频的内容，关键节点标注时间戳" },
+        { role: "assistant", content: "按主题整理如下。" }
+      ],
+      userPrompt: "展开说说第二部分"
+    });
+    const sysUnreliable = String(unreliableTurn1[0].content);
+    expect(sysUnreliable).toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+    expect(sysUnreliable).toContain("优先于前文系统提示词");
+    expect(sysUnreliable).toContain("严禁输出任何编造、猜测或估算的具体时间戳");
+    expect(sysUnreliable).toContain("严禁借助弹幕参考中的 `[MM:SS]` 时间戳");
+    expect(sysUnreliable).toContain("字幕文本位置/长度比例反推");
+    expect(sysUnreliable.indexOf(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT)).toBeGreaterThan(
+      sysUnreliable.indexOf("关键节点附时间戳")
+    );
+    expect(unreliableTurn2[0].content).toBe(unreliableTurn1[0].content);
+
+    const degenerateNoTs = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "退化时间轴",
+        subtitleBody: [
+          { from: 0, to: 0, content: "无时间轴第一句" },
+          { from: 0, to: 0, content: "无时间轴第二句" }
+        ]
+      },
+      userPrompt: "总结"
+    });
+    expect(degenerateNoTs[0].content).toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+
+    const noSubtitles = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "无字幕视频"
+      },
+      userPrompt: "总结"
+    });
+    expect(noSubtitles[0].content).toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+
+    const hybridUnreliable = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "长视频追问降级",
+        subtitleSource: "offscreen_asr",
+        timestampsReliable: false,
+        compressedSummaryMarkdown: "## 分段小结\n\n### 片段 1\n内容",
+        subtitleBody: []
+      },
+      userPrompt: "继续展开"
+    });
+    expect(hybridUnreliable[0].content).toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+
+    const reliableMessages = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "正常带时间轴视频",
+        selectedSubtitleId: "s1",
+        subtitleBody: [
+          { from: 0, to: 5, content: "开场" },
+          { from: 60, to: 70, content: "核心观点" }
+        ]
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "总结"
+    });
+    const sysReliable = String(reliableMessages[0].content);
+    expect(sysReliable).toContain("timestampsReliable=true");
+    expect(sysReliable).toContain("关键节点附时间戳");
+    expect(sysReliable).not.toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+    expect(sysReliable).not.toContain("时间戳不可用降级规则");
   });
 });
 

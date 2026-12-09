@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSubtitlePrompt } from "../../extension/ai/subtitle-prompt.js";
+import { buildSubtitlePrompt, formatSegmentItem } from "../../extension/ai/subtitle-prompt.js";
 
 const BODY = [
   { from: 0, to: 5, content: "第一句" },
@@ -55,5 +55,10 @@ describe("buildSubtitlePrompt", () => {
     expect(buildSubtitlePrompt({ body: [{ from: 0, to: 5, content: "  " }] })).toBe(
       "## 字幕\n\n（暂无字幕）"
     );
+  });
+
+  it("formatSegmentItem 在 includeTimestamps=false 时仅输出纯文本正文，不拼接伪时间戳", () => {
+    expect(formatSegmentItem({ from: 12, to: 20, content: "正文内容" })).toBe("[0:12-0:20] 正文内容");
+    expect(formatSegmentItem({ from: 12, to: 20, content: "正文内容" }, { includeTimestamps: false })).toBe("正文内容");
   });
 });

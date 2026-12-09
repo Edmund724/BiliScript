@@ -883,4 +883,62 @@ describe("Map-Reduce 分段局部容错、缺失时间窗归并与缓存续跑�
     expect(port.postMessage.mock.calls.some(([m]) => m.type === "token" || m.type === "done")).toBe(false);
     expect(chatCompletionMock.mock.calls.length).toBeLessThanOrEqual(3);
   });
+
+  it("timestampsReliable=false 时分段与成稿均注入降级禁令且不拼接伪时间戳，timestampsReliable=true 时保持原样", async () => {
+    const { UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT } = await import("../../extension/ai/subtitle-prompt.js");
+    const unreliableCalls: Array<{ system: string; user: string }> = [];
+    const unreliableContext = {
+      ...makeContext(),
+      bvid: "BV1unreliable_mr",
+      timestampsReliable: false
+    };
+    const plan = (await import("../../extension/ai/budgeter.js")).buildBudgetPlan({
+      body: unreliableContext.subtitleBody,
+      chapters: []
+    });
+
+    await mod.orchestrateMapReduce({
+      provider: makeProvider(),
+      context: unreliableContext,
+      plan,
+      port: makePort(),
+      chatCompletion: vi.fn(async ({ messages }) => {
+        const system = String(messages[0]?.content || "");
+        const user = String(messages[messages.length - 1]?.content || "");
+        unreliableCalls.push({ system, user });
+        return user.includes("连续片段") ? "分段要点" : "# 视频笔记：《测试视频》\n成稿正文。";
+      })
+    });
+
+    const segmentCall = unreliableCalls.find((c) => c.user.includes("连续片段"));
+    const noteCall = unreliableCalls.find((c) => c.user.includes("视频笔记"));
+    expect(segmentCall?.system).toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+    expect(segmentCall?.user).toContain("严禁估算或编造具体时间戳");
+    expect(segmentCall?.user).not.toContain("原有时间点");
+    expect(segmentCall?.user).not.toMatch(/\[0:00-0:05\]/);
+    expect(noteCall?.system).toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+    expect(noteCall?.user).toContain("不要输出估算或编造的具体时间戳");
+    expect(noteCall?.user).not.toContain("并在有帮助时加入关键时间点");
+
+    const reliableCalls: Array<{ system: string; user: string }> = [];
+    const reliableContext = {
+      ...makeContext(),
+      bvid: "BV1reliable_mr"
+    };
+    await mod.orchestrateMapReduce({
+      provider: makeProvider(),
+      context: reliableContext,
+      plan,
+      port: makePort(),
+      chatCompletion: vi.fn(async ({ messages }) => {
+        const system = String(messages[0]?.content || "");
+        const user = String(messages[messages.length - 1]?.content || "");
+        reliableCalls.push({ system, user });
+        return user.includes("连续片段") ? "分段要点" : "# 视频笔记：《测试视频》\n成稿正文。";
+      })
+    });
+    for (const call of reliableCalls) {
+      expect(call.system).not.toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+    }
+  });
 });

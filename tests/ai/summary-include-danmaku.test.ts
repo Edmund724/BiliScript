@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildMessages } from "../../extension/ai/context.js";
+import {
+  buildMessages,
+  UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
+} from "../../extension/ai/context.js";
 import { buildClipOverviewIdentity } from "../../extension/ai/l1-chapter-index.js";
 import { runOverviewAnalysis } from "../../extension/ai/analysis-orchestrate.js";
 import { buildVideoNotePrompt } from "../../extension/notes/note-prompts.js";
@@ -338,5 +341,32 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
     expect(contextText).toContain(`<${UNTRUSTED_COMMUNITY_CONTEXT_TAG} status="present">`);
     expect(contextText).toContain("勘误：这里参数名应该是 --minify");
     expect(contextText).toContain("实测 Node 22 需要额外开实验标志");
+    expect(messages[0]?.content).not.toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+    expect(messages[0]?.content).not.toContain("严禁依据弹幕中的 `[MM:SS]` 时间戳反推或校准视频内容时间点");
+  });
+
+  it("timestampsReliable=false 且附带弹幕参考时，AI 系统提示词显式禁止借弹幕时间戳反推视频时间点", () => {
+    const messages = buildMessages({
+      context: {
+        site: "bilibili",
+        bvid: "BV1dm0000005",
+        cid: "2005",
+        title: "无可靠时间轴带弹幕",
+        author: "技术UP",
+        subtitleBody: SAMPLE_SUBTITLES,
+        timestampsReliable: false,
+        summaryIncludeComments: false,
+        summaryIncludeDanmaku: true,
+        danmakuDigest: SAMPLE_DANMAKU,
+        danmakuStatus: "present"
+      },
+      userPrompt: "整理这期视频的内容并标注关键时间戳"
+    });
+    const sys = String(messages[0]?.content || "");
+    expect(sys).toContain("timestampsReliable=false");
+    expect(sys).toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+    expect(sys).toContain("严禁借助弹幕参考中的 `[MM:SS]` 时间戳");
+    expect(sys).toContain("严禁依据弹幕中的 `[MM:SS]` 时间戳反推或校准视频内容时间点");
+    expect(sys).toContain("勘误：这里参数名应该是 --minify");
   });
 });
