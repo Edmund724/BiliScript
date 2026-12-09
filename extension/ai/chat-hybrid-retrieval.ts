@@ -1,6 +1,7 @@
 import { resolveChapterSource } from "../shared/chapter-outline.js";
 import { formatClock, parseClock, parseTimestampSeconds, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
+import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
 import { findNearestTimedLineIndex, getSharedZhWordSegmenter, truncateWithEllipsis } from "../shared/text-primitives.js";
 import type { ChatTurnKind } from "../chat/protocol.js";
 import { MATERIAL_BUDGET_CHARS } from "./budgeter.js";
@@ -97,6 +98,8 @@ export interface LongVideoChatContextInput {
   hotComments?: unknown[];
   videoDuration?: unknown;
   chapters?: unknown[] | undefined;
+  subtitleSource?: unknown;
+  timestampsReliable?: boolean | undefined;
   subtitleBody?: unknown[];
   l1Index?: L1VideoIndexCacheRecord | null;
 }
@@ -465,14 +468,15 @@ function findLineIndexForAnchor(
 
 function formatChapterHeaderSummary(
   chapter: L1ChapterNode | { title?: unknown; from?: unknown; to?: unknown; coreThesis?: unknown; keyEntities?: readonly string[] },
-  withHours: boolean
+  withHours: boolean,
+  includeTimestamps = true
 ): string {
   const from = Math.max(0, Number(chapter.from) || 0);
   const to = Math.max(from, Number(chapter.to) || from);
   const title = String(chapter.title || "").trim() || "未命名章节";
   const hours = withHours ? "always" : "never";
   const range = `[${formatClock(from, { hours })}-${formatClock(to, { hours })}]`;
-  const parts = [`- ${range} ${title}`];
+  const parts = [includeTimestamps ? `- ${range} ${title}` : `- ${title}`];
   const coreThesis = String(chapter.coreThesis || "").trim();
   if (coreThesis) {
     parts.push(`核心要点：${coreThesis}`);
@@ -487,10 +491,23 @@ function formatChapterHeaderSummary(
 function renderWindowsMarkdown(
   windows: readonly L0ContextWindow[],
   anchorLineNumbers?: ReadonlySet<number>,
-  videoDuration = 0
+  videoDuration = 0,
+  includeTimestamps = true
 ): string {
   if (windows.length === 0) {
     return "";
+  }
+  if (!includeTimestamps) {
+    return windows
+      .map((win, idx) => {
+        const rangeHeader = `### 片段 ${idx + 1}`;
+        const bodyLines = win.lines.map((line) => {
+          const mark = anchorLineNumbers?.has(line.lineNumber) ? "→ " : "";
+          return `${mark}${line.content}`;
+        });
+        return `${rangeHeader}\n${bodyLines.join("\n")}`;
+      })
+      .join("\n\n");
   }
   const maxEnd = Math.max(
     Number(videoDuration) || 0,
@@ -661,8 +678,16 @@ export function buildFastPathContext(input: {
   l1Index?: L1VideoIndexCacheRecord | null;
   fallbackChapters?: readonly { title?: unknown; from?: unknown; to?: unknown }[];
   videoDuration?: number;
+  includeTimestamps?: boolean;
 }): FastPathResolutionResult {
-  const { allLines, plan, l1Index, fallbackChapters = [], videoDuration = 0 } = input;
+  const {
+    allLines,
+    plan,
+    l1Index,
+    fallbackChapters = [],
+    videoDuration = 0,
+    includeTimestamps = true
+  } = input;
   const resolvedAnchors = plan.anchors.map((anchor) => {
     const idx = findLineIndexForAnchor(allLines, anchor);
     const matchedLine = idx >= 0 ? allLines[idx] : undefined;
@@ -715,25 +740,36 @@ export function buildFastPathContext(input: {
       continue;
     }
     seenChapters.add(key);
-    ownerChapterLines.push(formatChapterHeaderSummary(owner, withHours));
+    ownerChapterLines.push(formatChapterHeaderSummary(owner, withHours, includeTimestamps));
   }
   if (ownerChapterLines.length > 0) {
     sections.push(`## 锚点所属章节摘要\n${ownerChapterLines.join("\n")}`);
   }
 
   const anchorSet = new Set<number>(resolvedAnchors.map((a) => a.lineNumber));
-  const renderedWindows = renderWindowsMarkdown(capped.windows, anchorSet, maxEnd);
+  const renderedWindows = renderWindowsMarkdown(capped.windows, anchorSet, maxEnd, includeTimestamps);
   if (renderedWindows) {
-    const anchorLabels = resolvedAnchors
-      .map((a) => {
-        const clock = formatClock(a.anchor.from, { hours: withHours ? "always" : "never" });
-        if (a.anchor.selection) {
-          return `${clock}（划词：「${a.anchor.selection}」）`;
-        }
-        return clock;
-      })
-      .join("、");
-    sections.push(`## 锚点附近原始字幕（焦点：${anchorLabels}，→ 标记锚点所在句）\n\n${renderedWindows}`);
+    if (includeTimestamps) {
+      const anchorLabels = resolvedAnchors
+        .map((a) => {
+          const clock = formatClock(a.anchor.from, { hours: withHours ? "always" : "never" });
+          if (a.anchor.selection) {
+            return `${clock}（划词：「${a.anchor.selection}」）`;
+          }
+          return clock;
+        })
+        .join("、");
+      sections.push(`## 锚点附近原始字幕（焦点：${anchorLabels}，→ 标记锚点所在句）\n\n${renderedWindows}`);
+    } else {
+      const selectionLabels = resolvedAnchors
+        .map((a) => (a.anchor.selection ? `划词：「${a.anchor.selection}」` : ""))
+        .filter(Boolean)
+        .join("、");
+      const heading = selectionLabels
+        ? `## 锚点附近原始字幕（焦点：${selectionLabels}，→ 标记锚点所在句）`
+        : "## 锚点附近原始字幕（→ 标记锚点所在句）";
+      sections.push(`${heading}\n\n${renderedWindows}`);
+    }
   }
 
   return {
@@ -1503,8 +1539,10 @@ function buildDynamicHybridMarkdown(input: {
   compressedSummaryMarkdown: string;
   windows: readonly L0ContextWindow[];
   videoDuration: number;
+  includeTimestamps?: boolean;
   noteText?: string;
 }): string {
+  const includeTimestamps = input.includeTimestamps !== false;
   const sections: string[] = [];
   if (input.compressedSummaryMarkdown) {
     const maxCompressed = input.windows.length > 0 ? 18_000 : 40_000;
@@ -1514,9 +1552,17 @@ function buildDynamicHybridMarkdown(input: {
         : input.compressedSummaryMarkdown;
     sections.push(`## 已有整理摘要\n${summaryBlock}`);
   }
-  const renderedWindows = renderWindowsMarkdown(input.windows, undefined, input.videoDuration);
+  const renderedWindows = renderWindowsMarkdown(
+    input.windows,
+    undefined,
+    input.videoDuration,
+    includeTimestamps
+  );
   if (renderedWindows) {
-    sections.push(`## 召回的原始字幕片段（按时间顺序去重合并）\n\n${renderedWindows}`);
+    const heading = includeTimestamps
+      ? "## 召回的原始字幕片段（按时间顺序去重合并）"
+      : "## 召回的原始字幕片段";
+    sections.push(`${heading}\n\n${renderedWindows}`);
   } else if (input.noteText) {
     sections.push(input.noteText);
   }
@@ -1556,7 +1602,11 @@ export async function resolveLongVideoHybridContext(
     }
   );
 
-  const effectiveDirectory = l1Index ?? buildLocalFallbackDirectory({ context, lines: l0Lines });
+  const timestampsReliable = resolveStaticEvidenceProvenance({
+    ...context,
+    subtitleBody: rawBody
+  }).timestampsReliable;
+  const effectiveDirectory = l1Index ?? (timestampsReliable ? buildLocalFallbackDirectory({ context, lines: l0Lines }) : null);
   const usedLocalFallbackDirectory = !l1Index && effectiveDirectory !== null;
   const lastL0Line = l0Lines[l0Lines.length - 1];
   const videoDuration = Math.max(
@@ -1580,7 +1630,8 @@ export async function resolveLongVideoHybridContext(
       plan: fastPathPlan,
       l1Index: effectiveDirectory,
       fallbackChapters: Array.isArray(context.chapters) ? (context.chapters as Array<{ title?: unknown; from?: unknown; to?: unknown }>) : [],
-      videoDuration
+      videoDuration,
+      includeTimestamps: timestampsReliable
     });
     return {
       mode: "interaction-anchor",
@@ -1602,7 +1653,8 @@ export async function resolveLongVideoHybridContext(
       hybridRetrievalMarkdown: buildDynamicHybridMarkdown({
         compressedSummaryMarkdown,
         windows: [],
-        videoDuration
+        videoDuration,
+        includeTimestamps: timestampsReliable
       }),
       windows: [],
       injectedChars: 0,
@@ -1643,7 +1695,8 @@ export async function resolveLongVideoHybridContext(
       hybridRetrievalMarkdown: buildDynamicHybridMarkdown({
         compressedSummaryMarkdown,
         windows: bypassedPacked.windows,
-        videoDuration
+        videoDuration,
+        includeTimestamps: timestampsReliable
       }),
       windows: bypassedPacked.windows,
       injectedChars: bypassedPacked.injectedChars,
@@ -1674,7 +1727,8 @@ export async function resolveLongVideoHybridContext(
       hybridRetrievalMarkdown: buildDynamicHybridMarkdown({
         compressedSummaryMarkdown,
         windows: degradedPacked.windows,
-        videoDuration
+        videoDuration,
+        includeTimestamps: timestampsReliable
       }),
       windows: degradedPacked.windows,
       injectedChars: degradedPacked.injectedChars,
@@ -1748,7 +1802,8 @@ export async function resolveLongVideoHybridContext(
       hybridRetrievalMarkdown: buildDynamicHybridMarkdown({
         compressedSummaryMarkdown,
         windows: degradedPacked.windows,
-        videoDuration
+        videoDuration,
+        includeTimestamps: timestampsReliable
       }),
       windows: degradedPacked.windows,
       injectedChars: degradedPacked.injectedChars,
@@ -1766,7 +1821,8 @@ export async function resolveLongVideoHybridContext(
       hybridRetrievalMarkdown: buildDynamicHybridMarkdown({
         compressedSummaryMarkdown,
         windows: [],
-        videoDuration
+        videoDuration,
+        includeTimestamps: timestampsReliable
       }),
       windows: [],
       injectedChars: 0,
@@ -1800,7 +1856,8 @@ export async function resolveLongVideoHybridContext(
     hybridRetrievalMarkdown: buildDynamicHybridMarkdown({
       compressedSummaryMarkdown,
       windows: packed.windows,
-      videoDuration
+      videoDuration,
+      includeTimestamps: timestampsReliable
     }),
     windows: packed.windows,
     injectedChars: packed.injectedChars,

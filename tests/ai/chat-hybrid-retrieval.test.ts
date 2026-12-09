@@ -1157,4 +1157,33 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
     }
     expect(packed.windows.at(-1)?.lines.some((l) => l.content.includes("AlphaQubit-9981"))).toBe(true);
   });
+
+  it("timestampsReliable=false 时混合召回不向召回窗口与锚点上下文拼接伪时间戳", async () => {
+    const rawBody = Array.from({ length: 40 }, (_, i) => ({
+      from: 0,
+      to: 0,
+      content:
+        i === 12
+          ? "这一段专门讨论 FlashAttention 分块矩阵计算与数值稳定性细节"
+          : `第 ${i} 句无时间戳转写内容`
+    }));
+
+    const result = await resolveLongVideoHybridContext({
+      context: {
+        bvid: "BV1hybridNoTs",
+        cid: "2001",
+        subtitleBody: rawBody,
+        timestampsReliable: false
+      },
+      userPrompt: "FlashAttention 分块矩阵计算讲了什么？",
+      l1Index: null,
+      provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" }
+    });
+
+    expect(result.hybridRetrievalMarkdown).toContain("FlashAttention 分块矩阵计算");
+    expect(result.hybridRetrievalMarkdown).toContain("## 召回的原始字幕片段");
+    expect(result.hybridRetrievalMarkdown).not.toContain("按时间顺序");
+    expect(result.hybridRetrievalMarkdown).not.toMatch(/\[0:00(?:-0:00)?\]/);
+    expect(result.staticDirectoryMarkdown).toBe("");
+  });
 });

@@ -940,5 +940,10 @@ describe("Map-Reduce 分段局部容错、缺失时间窗归并与缓存续跑�
     for (const call of reliableCalls) {
       expect(call.system).not.toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
     }
+
+    expect(mod.formatMissingSegmentPlaceholder(0, 0, { timestampsReliable: false, segmentIndex: 2 })).toBe(
+      "[片段 2 分段摘要未生成]"
+    );
+    expect(mod.formatMissingSegmentPlaceholder(0, 120)).toBe("[0:00-2:00 分段摘要未生成]");
   });
 });

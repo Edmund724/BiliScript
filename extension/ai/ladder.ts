@@ -451,8 +451,17 @@ export async function runLadderChat(
       compressedSummaryMarkdown?: string;
     }): Promise<RunLadderChatResult> => {
       const mode = reportTranscriptMode("hybrid");
+      const staticProvenance = resolveStaticEvidenceProvenance(
+        Array.isArray(args.baseContext.subtitleBody) && args.baseContext.subtitleBody.length > 0
+          ? args.baseContext
+          : msg.context ?? args.baseContext
+      );
       const resolution = await resolveLongVideoHybridContext({
-        context: args.baseContext,
+        context: {
+          ...args.baseContext,
+          subtitleSource: staticProvenance.subtitleSource,
+          timestampsReliable: staticProvenance.timestampsReliable
+        },
         userPrompt,
         history: rawHistory,
         l1Index: args.l1Index,
@@ -466,7 +475,10 @@ export async function runLadderChat(
         ...(deps.routeChatCompletion !== undefined ? { routeChatCompletion: deps.routeChatCompletion } : {}),
         ...(deps.routerTimeoutMs !== undefined ? { routerTimeoutMs: deps.routerTimeoutMs } : {})
       });
-      const coreTimestamp = resolution.mode === "direct-answer" ? undefined : resolution.coreTimestamp;
+      const coreTimestamp =
+        resolution.mode === "direct-answer" || !staticProvenance.timestampsReliable
+          ? undefined
+          : resolution.coreTimestamp;
       const visual = capabilities.supportsHistoricalFrameCapture
         ? await preCaptureVisualFramesIfNeeded({
             userPrompt,
@@ -483,11 +495,6 @@ export async function runLadderChat(
             initialFramesUsed: 0
           };
       const resolvedContextSite = args.baseContext.site ?? msg.context?.site;
-      const staticProvenance = resolveStaticEvidenceProvenance(
-        Array.isArray(args.baseContext.subtitleBody) && args.baseContext.subtitleBody.length > 0
-          ? args.baseContext
-          : msg.context ?? args.baseContext
-      );
       const { compressedSummaryMarkdown: existingSummary, ...baseWithoutSummary } = args.baseContext;
       const hybridContext: ChatContext = {
         ...baseWithoutSummary,

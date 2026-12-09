@@ -445,12 +445,26 @@ describe("默认 AI 系统提示词与对话上下文站点参数化", () => {
     expect(sysUnreliable).toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
     expect(sysUnreliable).toContain("优先于前文系统提示词");
     expect(sysUnreliable).toContain("严禁输出任何编造、猜测或估算的具体时间戳");
-    expect(sysUnreliable).toContain("严禁借助弹幕参考中的 `[MM:SS]` 时间戳");
+    expect(sysUnreliable).toContain("社区补充内容");
     expect(sysUnreliable).toContain("字幕文本位置/长度比例反推");
+    expect(sysUnreliable).not.toContain("弹幕");
     expect(sysUnreliable.indexOf(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT)).toBeGreaterThan(
       sysUnreliable.indexOf("关键节点附时间戳")
     );
     expect(unreliableTurn2[0].content).toBe(unreliableTurn1[0].content);
+
+    const ytUnreliable = buildMessages({
+      context: {
+        site: "youtube",
+        title: "YouTube 无可靠时间轴",
+        timestampsReliable: false,
+        subtitleBody: [{ from: 0, to: 10, content: "Hello world" }]
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "总结"
+    });
+    expect(ytUnreliable[0].content).toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
+    expect(ytUnreliable[0].content).not.toContain("弹幕");
 
     const degenerateNoTs = buildMessages({
       context: {

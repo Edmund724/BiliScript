@@ -105,6 +105,29 @@ describe("EvidenceProvenance 跨站点归一化契约", () => {
     expect(hasReliableSubtitleTimestamps([{ from: -1, to: 4 }])).toBe(false);
     expect(hasReliableSubtitleTimestamps([{ from: 10, to: 5 }])).toBe(false);
     expect(hasReliableSubtitleTimestamps([{ from: Number.NaN, to: 5 }])).toBe(false);
+    expect(hasReliableSubtitleTimestamps([{ from: null, to: 5 }])).toBe(false);
+    expect(hasReliableSubtitleTimestamps([{ from: "", to: 5 }])).toBe(false);
+    expect(hasReliableSubtitleTimestamps([{ from: "   ", to: 5 }])).toBe(false);
+    expect(hasReliableSubtitleTimestamps([{ from: false, to: true }])).toBe(false);
+    expect(hasReliableSubtitleTimestamps([{ from: "0", to: "5" }])).toBe(true);
+    expect(
+      resolveTimestampsReliable({
+        subtitleSource: "native_cc",
+        summary: { count: 2, from: "" as unknown as number, to: 10 }
+      })
+    ).toBe(false);
+    expect(
+      resolveTimestampsReliable({
+        subtitleSource: "native_cc",
+        summary: { count: 2, from: "   " as unknown as number, to: 10 }
+      })
+    ).toBe(false);
+    expect(
+      resolveTimestampsReliable({
+        subtitleSource: "native_cc",
+        summary: { count: 2, from: false as unknown as number, to: true as unknown as number }
+      })
+    ).toBe(false);
 
     expect(hasReliableSubtitleTimestamps([{ from: 0, to: 4 }])).toBe(true);
     expect(hasReliableSubtitleTimestamps([{ from: 12, to: 12 }])).toBe(true);

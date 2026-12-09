@@ -92,7 +92,18 @@ export function formatSegmentTimeRange(from: number, to: number): string {
   return `${formatClock(safeFrom, { hours })}-${formatClock(safeTo, { hours })}`;
 }
 
-export function formatMissingSegmentPlaceholder(from: number, to: number): string {
+export function formatMissingSegmentPlaceholder(
+  from: number,
+  to: number,
+  options: { timestampsReliable?: boolean; segmentIndex?: number } = {}
+): string {
+  if (options.timestampsReliable === false) {
+    const label =
+      typeof options.segmentIndex === "number" && options.segmentIndex > 0
+        ? `片段 ${options.segmentIndex} `
+        : "";
+    return `[${label}分段摘要未生成]`;
+  }
   return `[${formatSegmentTimeRange(from, to)} 分段摘要未生成]`;
 }
 
@@ -129,7 +140,9 @@ function buildNotePrompt({
   timestampsReliable?: boolean;
 }): string {
   const missingConstraint = hasMissingSegments
-    ? "\n注意：材料中标注为「[起止时间 分段摘要未生成]」的时间窗缺失原始分段摘要，严禁猜测或编造这些缺失时间窗的内容。"
+    ? timestampsReliable
+      ? "\n注意：材料中标注为「[起止时间 分段摘要未生成]」的时间窗缺失原始分段摘要，严禁猜测或编造这些缺失时间窗的内容。"
+      : "\n注意：材料中标注为「[片段 N 分段摘要未生成]」的部分缺失原始分段摘要，严禁猜测或编造这些缺失片段的内容。"
     : "";
   const timestampSentence = timestampsReliable
     ? "并在有帮助时加入关键时间点。"
@@ -393,7 +406,10 @@ export async function orchestrateMapReduce({
           to: bounds.to,
           reason: readErrorMessage(error) || String(error || "分段摘要失败")
         });
-        const placeholder = formatMissingSegmentPlaceholder(bounds.from, bounds.to);
+        const placeholder = formatMissingSegmentPlaceholder(bounds.from, bounds.to, {
+          timestampsReliable,
+          segmentIndex: segment.index
+        });
         orderedSummaries.push(placeholder);
         segmentSummaries[i] = placeholder;
       }

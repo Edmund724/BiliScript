@@ -4,7 +4,6 @@ import {
   normalizeVideoTags,
   normalizeVideoTagsStatus,
   type HotCommentsStatus,
-  type SubtitleBodyItem,
   type SubtitleTrack,
   type VideoTagsStatus
 } from "./video-dto.js";
@@ -99,7 +98,7 @@ export interface StaticProvenanceContextLike {
   subtitleSource?: unknown;
   timestampsReliable?: boolean | undefined;
   subtitleFetchState?: unknown;
-  subtitleBody?: readonly Pick<SubtitleBodyItem, "from" | "to">[] | null | undefined;
+  subtitleBody?: readonly { from?: unknown; to?: unknown }[] | null | undefined;
   subtitleOptions?: readonly SubtitleTrack[] | null | undefined;
   selectedSubtitleId?: unknown;
   selectedSubtitleUrl?: unknown;
@@ -149,6 +148,17 @@ export function findSelectedSubtitleTrack<T extends { id?: string; subtitleUrl?:
   );
 }
 
+function parseTimestampNumber(value: unknown): number {
+  if (typeof value === "number") {
+    return value;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed === "" ? Number.NaN : Number(trimmed);
+  }
+  return Number.NaN;
+}
+
 export function hasReliableSubtitleTimestamps(
   items: readonly { from?: unknown; to?: unknown }[] | null | undefined
 ): boolean {
@@ -164,20 +174,8 @@ export function hasReliableSubtitleTimestamps(
     if (!item || typeof item !== "object") {
       return false;
     }
-    const from =
-      typeof item.from === "number"
-        ? item.from
-        : item.from === null || item.from === undefined || item.from === ""
-          ? Number.NaN
-          : Number(item.from);
-    const to =
-      item.to === undefined
-        ? from
-        : typeof item.to === "number"
-          ? item.to
-          : item.to === null || item.to === ""
-            ? Number.NaN
-            : Number(item.to);
+    const from = parseTimestampNumber(item.from);
+    const to = item.to === undefined ? from : parseTimestampNumber(item.to);
     if (!Number.isFinite(from) || from < 0 || !Number.isFinite(to) || to < from) {
       return false;
     }
@@ -204,8 +202,8 @@ function hasReliableSummaryTimestamps(summary: SubtitleTimeSummaryLike | null | 
   if (!Number.isFinite(count) || count <= 0) {
     return false;
   }
-  const from = summary.from === null || summary.from === undefined ? Number.NaN : Number(summary.from);
-  const to = summary.to === null || summary.to === undefined ? Number.NaN : Number(summary.to);
+  const from = parseTimestampNumber(summary.from);
+  const to = parseTimestampNumber(summary.to);
   if (!Number.isFinite(from) || from < 0 || !Number.isFinite(to) || to < from) {
     return false;
   }

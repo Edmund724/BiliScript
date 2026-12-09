@@ -365,8 +365,7 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
     const sys = String(messages[0]?.content || "");
     expect(sys).toContain("timestampsReliable=false");
     expect(sys).toContain(UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT);
-    expect(sys).toContain("严禁借助弹幕参考中的 `[MM:SS]` 时间戳");
-    expect(sys).toContain("严禁依据弹幕中的 `[MM:SS]` 时间戳反推或校准视频内容时间点");
+    expect(sys).toContain("当前缺少可靠字幕时间轴，严禁依据弹幕中的 `[MM:SS]` 时间戳反推或校准视频内容时间点");
     expect(sys).toContain("勘误：这里参数名应该是 --minify");
   });
 });
