@@ -139,7 +139,8 @@ export const CLASSES: Record<string, ClassRule> = {
     thinkingClass: "hybrid",
     off: { vocabulary: thinkingType("disabled") },
     low: { vocabulary: reasoningEffort("low") },
-    high: { vocabulary: reasoningEffort("high") }
+    high: { vocabulary: reasoningEffort("high") },
+    max: { vocabulary: reasoningEffort("max") }
   },
   "deepseek-reasoner-always": { thinkingClass: "always" },
   "deepseek-chat-never": { thinkingClass: "never" },

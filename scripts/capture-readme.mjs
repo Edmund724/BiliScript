@@ -597,7 +597,7 @@ try {
     await chrome.storage.local.set({
       biliscript_ai_conversations_v1: [${JSON.stringify(conversation)}, ${JSON.stringify(generativeUiConversation)}],
       biliscript_ai_selected_provider: 'readme-modelscope\\u0001deepseek-ai/DeepSeek-V4.1-Flash-1017',
-      biliscript_ai_thinking_level: 'high',
+      biliscript_ai_thinking_level: 'max',
       aiProviderKeys: {
         'readme-modelscope': 'ms-readme-fixture-placeholder',
         'readme-gemini': 'AIza-readme-fixture-placeholder',
@@ -611,7 +611,7 @@ try {
       readerTheme: 'light',
       readerThemeUserSet: true,
       readerPalette: 'flyme',
-      aiThinkingLevel: 'high',
+      aiThinkingLevel: 'max',
       customPanelWidthEnabled: true,
       customPanelWidth: 540,
       readerSplitLayout: false,
