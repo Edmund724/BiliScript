@@ -15,6 +15,10 @@ import {
   isPanelResizing,
   prefersReducedMotion
 } from "../ui/spring-motion.js";
+import {
+  createSuggestionMenuMotion,
+  type SuggestionNavSource
+} from "../ui/suggestion-menu-motion.js";
 import type {
   ChatSessionMessage,
   ChatSessionUserMessage,
@@ -498,6 +502,12 @@ export function createUserMessageEditController(
     slashMenu.setAttribute("role", "listbox");
     slashMenu.hidden = true;
     bubble.appendChild(slashMenu);
+    const slashMenuMotion = createSuggestionMenuMotion({
+      menu: slashMenu,
+      trigger: textarea,
+      fallbackOrigin: () => (slashMenu.classList.contains("is-below") ? "top center" : "bottom center"),
+      activeItemSelector: ".chat-slash-item"
+    });
 
     const actions = doc.createElement("div");
     actions.className = "chat-msg-edit-actions";
@@ -611,8 +621,8 @@ export function createUserMessageEditController(
       slashMenu.classList.toggle("is-below", !preferAbove);
     };
 
-    const closeSlashMenu = (): void => {
-      if (!menuOpen && slashMenu.hidden) {
+    const closeSlashMenu = (immediate = false): void => {
+      if (!menuOpen && slashMenu.hidden && !slashMenu.hasAttribute("data-biliscript-closing")) {
         syncInputAria();
         return;
       }
@@ -620,13 +630,19 @@ export function createUserMessageEditController(
       filteredSkills = [];
       activeIndex = 0;
       activeTriggerEnd = 0;
-      slashMenu.hidden = true;
-      slashMenu.innerHTML = "";
+      slashMenuMotion.close({
+        immediate,
+        onSettled: () => {
+          if (!menuOpen) {
+            slashMenu.innerHTML = "";
+          }
+        }
+      });
       syncInputAria();
       renderBackdrop(resolveDraft().matched);
     };
 
-    const setActiveIndex = (nextIndex: number): void => {
+    const setActiveIndex = (nextIndex: number, source: SuggestionNavSource = "keyboard"): void => {
       if (!filteredSkills.length) {
         return;
       }
@@ -642,6 +658,7 @@ export function createUserMessageEditController(
           item.scrollIntoView({ block: "nearest" });
         }
       });
+      slashMenuMotion.syncActiveIndicator(source);
       syncInputAria();
     };
 
@@ -656,7 +673,7 @@ export function createUserMessageEditController(
       textarea.setSelectionRange(prefix.length, prefix.length);
     };
 
-    const renderSlashMenu = (): void => {
+    const populateSlashMenuDom = (): void => {
       slashMenu.innerHTML = "";
       if (!filteredSkills.length) {
         const empty = doc.createElement("div");
@@ -664,9 +681,6 @@ export function createUserMessageEditController(
         empty.setAttribute("role", "status");
         empty.textContent = "未找到匹配的视频技能";
         slashMenu.appendChild(empty);
-        updateMenuPlacement();
-        slashMenu.hidden = false;
-        syncInputAria();
         return;
       }
 
@@ -707,7 +721,7 @@ export function createUserMessageEditController(
         });
         item.addEventListener("mousemove", () => {
           if (activeIndex !== index) {
-            setActiveIndex(index);
+            setActiveIndex(index, "pointer");
           }
         });
         item.addEventListener("click", (event) => {
@@ -718,9 +732,15 @@ export function createUserMessageEditController(
 
         slashMenu.appendChild(item);
       });
+    };
 
+    const renderSlashMenu = (isOpening: boolean): void => {
       updateMenuPlacement();
-      slashMenu.hidden = false;
+      if (isOpening) {
+        slashMenuMotion.open(populateSlashMenuDom);
+      } else {
+        slashMenuMotion.updateContent(populateSlashMenuDom);
+      }
       syncInputAria();
     };
 
@@ -745,11 +765,12 @@ export function createUserMessageEditController(
         closeSlashMenu();
         return;
       }
+      const wasOpen = menuOpen;
       filteredSkills = filterSlashSkills(availableSkills, match.query);
       activeTriggerEnd = match.triggerEnd;
       activeIndex = 0;
       menuOpen = true;
-      renderSlashMenu();
+      renderSlashMenu(!wasOpen);
     };
 
     const onDocMouseDown = (event: Event): void => {
@@ -767,7 +788,8 @@ export function createUserMessageEditController(
 
     const cleanup = (): void => {
       doc.removeEventListener("mousedown", onDocMouseDown);
-      closeSlashMenu();
+      closeSlashMenu(true);
+      slashMenuMotion.destroy();
     };
 
     const session: ActiveEditSession = {

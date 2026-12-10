@@ -3371,11 +3371,19 @@
   .biliscript-reading-icon-btn[hidden],
   .biliscript-reading-settings-panel[hidden],
   .biliscript-reading-search-clear[hidden],
-  .biliscript-reading-explain-pop[hidden],
   .biliscript-reading-explain-card[hidden],
   .biliscript-md-mermaid[data-biliscript-mermaid="done"] .biliscript-md-mermaid-src,
   .biliscript-reading-detached-notice[hidden] {
     display: none;
+  }
+
+  .biliscript-reading-explain-pop[hidden]:not([data-biliscript-closing="1"]) {
+    display: none;
+  }
+
+  .biliscript-reading-explain-pop[data-biliscript-closing="1"] {
+    display: inline-flex;
+    pointer-events: none;
   }
 
   @supports (-moz-appearance: none) {
@@ -3408,6 +3416,10 @@
   @media (prefers-reduced-transparency: reduce) {
     .biliscript-undo-capsule { background: var(--biliscript-reader-surface); }
 
+    .biliscript-reading-explain-pop {
+      filter: none;
+    }
+
     .biliscript-copy-icon-layer {
       filter: none;
       transition:
@@ -3429,6 +3441,11 @@
 
   @media (forced-colors: active) {
     .biliscript-undo-capsule { border: 1px solid CanvasText; backdrop-filter: none; }
+
+    .biliscript-reading-explain-pop {
+      filter: none;
+    }
+
     .biliscript-copy-icon-layer {
       filter: none;
       transition:
@@ -3648,6 +3665,10 @@
     font-style: normal;
   }
 
+  .biliscript-reading-explain-pop {
+    filter: none;
+  }
+
   .biliscript-copy-icon-layer {
     filter: none;
     transition:
@@ -3773,6 +3794,12 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-re
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-asr-banner,
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-ov-toolbar {
   transition: none;
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-explain-pop,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-explain-pop {
+  transition: none;
+  filter: none;
 }
 dialog.biliscript-cmd-palette {
   padding: 0;

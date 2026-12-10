@@ -7,6 +7,10 @@ import { isElementNode, resolveNodeDocument, setInnerHtmlPreservingOpenerRealm }
 import { pinOpenerRealmWrappers } from "./detached-window.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { escapeHtml } from "../shared/string-utils.js";
+import {
+  createCollapsibleController,
+  type CollapsibleController
+} from "../ui/collapsible-motion.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { READING_CHEVRON_DOWN_ICON } from "../ui/reading-icons.js";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
@@ -23,7 +27,7 @@ export interface CreateChatNoteBarDeps {
 
 export interface ChatNoteBar {
   refresh: () => void;
-  closeMenu: (options?: { restoreFocus?: boolean }) => void;
+  closeMenu: (options?: { restoreFocus?: boolean; immediate?: boolean }) => void;
   isMenuOpen: () => boolean;
   handleOutsideClick: (event: Event) => void;
   handleEscapeKey: (event: KeyboardEvent) => boolean;
@@ -46,7 +50,7 @@ function buildAccordionNoteHtml(preset: NotePromptPreset, panelId: string): stri
     `<button type="button" class="chat-tools-note-main" title="${escapeHtml(fullLabel)}" aria-label="${escapeHtml(fullLabel)}">${renderUiIcon("notebookPen")}<span class="chat-tools-item-label chat-tools-note-label">${escapeHtml(fullLabel)}</span></button>` +
     `<button type="button" class="chat-tools-note-toggle" aria-controls="${escapeHtml(panelId)}" aria-expanded="false" aria-label="切换视频笔记预设" title="切换视频笔记预设">${READING_CHEVRON_DOWN_ICON}</button>` +
     `</div>` +
-    `<div id="${escapeHtml(panelId)}" class="chat-tools-note-presets" role="radiogroup" aria-label="视频笔记预设" hidden>${optionsHtml}</div>` +
+    `<div id="${escapeHtml(panelId)}" class="chat-tools-note-presets" role="radiogroup" aria-label="视频笔记预设" hidden><div class="chat-tools-note-presets-inner"><div class="chat-tools-note-presets-list">${optionsHtml}</div></div></div>` +
     `</div>`
   );
 }
@@ -54,6 +58,7 @@ function buildAccordionNoteHtml(preset: NotePromptPreset, panelId: string): stri
 export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
   let menuOpen = false;
   let rendered = false;
+  let presetsCollapsible: CollapsibleController | null = null;
   const panelId = `${deps.host?.id || "biliscript-reading-chat-note-bar"}-presets`;
 
   function shouldShow(): boolean {
@@ -83,14 +88,18 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
     return { accordion, mainBtn, mainLabel, toggle, presetsPanel, items };
   }
 
-  function syncMenuDom(): void {
+  function syncMenuDom(immediate = false): void {
     const { accordion, toggle, presetsPanel } = getParts();
     if (!accordion || !toggle || !presetsPanel) {
       menuOpen = false;
       return;
     }
     accordion.classList.toggle("is-open", menuOpen);
-    toggle.setAttribute("aria-expanded", menuOpen ? "true" : "false");
+    if (presetsCollapsible) {
+      presetsCollapsible.setExpanded(menuOpen, { immediate });
+    } else {
+      toggle.setAttribute("aria-expanded", menuOpen ? "true" : "false");
+    }
     presetsPanel.hidden = !menuOpen;
   }
 
@@ -103,7 +112,7 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
       deps.surfaceStack.open("note-bar", { focus: false });
     }
     menuOpen = true;
-    syncMenuDom();
+    syncMenuDom(false);
     if (focusTarget !== "none") {
       const { items } = getParts();
       const target = focusTarget === "last" ? items[items.length - 1] : items[0];
@@ -111,13 +120,19 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
     }
   }
 
-  function closeMenu({ restoreFocus = false }: { restoreFocus?: boolean } = {}): void {
+  function closeMenu({
+    restoreFocus = false,
+    immediate = false
+  }: { restoreFocus?: boolean; immediate?: boolean } = {}): void {
     if (!menuOpen) {
+      if (immediate) {
+        presetsCollapsible?.setExpanded(false, { immediate: true });
+      }
       return;
     }
     const { toggle } = getParts();
     menuOpen = false;
-    syncMenuDom();
+    syncMenuDom(immediate);
     if (restoreFocus) {
       toggle?.focus({ preventScroll: true });
     }
@@ -155,12 +170,23 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
     if (rendered && deps.host.querySelector(".chat-tools-note-accordion")) {
       return;
     }
+    presetsCollapsible?.destroy();
+    presetsCollapsible = null;
     const preset = currentNotePreset();
     const wrapped = setInnerHtmlPreservingOpenerRealm(deps.host, buildAccordionNoteHtml(preset, panelId));
     pinOpenerRealmWrappers(wrapped);
     rendered = true;
 
-    const { mainBtn, toggle, presetsPanel, items } = getParts();
+    const { accordion, mainBtn, toggle, presetsPanel, items } = getParts();
+    if (accordion && toggle && presetsPanel) {
+      presetsCollapsible = createCollapsibleController({
+        container: accordion,
+        trigger: toggle,
+        body: presetsPanel,
+        initialExpanded: menuOpen
+      });
+      presetsPanel.hidden = !menuOpen;
+    }
     mainBtn?.addEventListener("click", (event) => {
       event.stopPropagation();
       closeMenu();
@@ -250,7 +276,7 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
       return;
     }
     if (!shouldShow()) {
-      closeMenu();
+      closeMenu({ immediate: true });
       deps.host.hidden = true;
       return;
     }
@@ -267,8 +293,8 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
       escPriority: 35,
       isOpen: () => menuOpen,
       containsTarget: (target) => Boolean(getParts().accordion?.contains(target)),
-      onClose: ({ restoreFocus = false }) => {
-        closeMenu({ restoreFocus });
+      onClose: ({ restoreFocus = false, animate }) => {
+        closeMenu({ restoreFocus, immediate: animate === false });
         return true;
       },
       onEscape: (event) => handleEscapeKey(event)

@@ -11,6 +11,10 @@ import {
   type ComposerStripMotion
 } from "../ui/composer-strip-motion.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import {
+  createSuggestionMenuMotion,
+  type SuggestionNavSource
+} from "../ui/suggestion-menu-motion.js";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 
 const CANDIDATES_TTL_MS = 5000;
@@ -36,7 +40,7 @@ export interface ChatAtMentionsUi {
   consumeAttachedMentions: (expectedIds?: readonly string[]) => boolean;
   clearAttachedMentions: (opts?: { focusInput?: boolean }) => void;
   invalidateCache: () => void;
-  closeMenu: () => void;
+  closeMenu: (options?: { immediate?: boolean }) => void;
   isMenuOpen: () => boolean;
   handleInputKeyDown: (event: KeyboardEvent) => boolean;
   handleOutsideClick: (event: Event) => void;
@@ -87,22 +91,8 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
     }
   }
 
-  function closeMenu(): void {
-    if (!menuOpen && (!menu || menu.hidden)) {
-      syncInputAria();
-      return;
-    }
-    menuOpen = false;
-    filteredItems = [];
-    activeIndex = 0;
-    activeTriggerStart = 0;
-    activeTriggerEnd = 0;
-    activeQuery = "";
-    if (menu) {
-      menu.hidden = true;
-      menu.innerHTML = "";
-    }
-    syncInputAria();
+  function closeMenu(options: { immediate?: boolean } = {}): void {
+    closeMentionMenu(options);
   }
 
   function renderMentionBar(): void {
@@ -172,7 +162,44 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
     }
   }
 
-  function renderMenu(): void {
+  const menuMotion = menu
+    ? createSuggestionMenuMotion({
+        menu,
+        trigger: input,
+        fallbackOrigin: "bottom center",
+        activeItemSelector: ".chat-mention-item"
+      })
+    : null;
+
+  function closeMentionMenu(options: { immediate?: boolean } = {}): void {
+    const immediate = Boolean(options.immediate);
+    if (!menuOpen && (!menu || (menu.hidden && !menu.hasAttribute("data-biliscript-closing")))) {
+      syncInputAria();
+      return;
+    }
+    menuOpen = false;
+    filteredItems = [];
+    activeIndex = 0;
+    activeTriggerStart = 0;
+    activeTriggerEnd = 0;
+    activeQuery = "";
+    if (menu && menuMotion) {
+      menuMotion.close({
+        immediate,
+        onSettled: () => {
+          if (!menuOpen) {
+            menu.innerHTML = "";
+          }
+        }
+      });
+    } else if (menu) {
+      menu.hidden = true;
+      menu.innerHTML = "";
+    }
+    syncInputAria();
+  }
+
+  function populateMenuDom(): void {
     if (!menu) return;
     const doc = resolveNodeDocument(menu);
     menu.innerHTML = "";
@@ -183,8 +210,6 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
       loading.setAttribute("role", "status");
       loading.textContent = "正在检索历史视频、批注与已开标签页…";
       menu.appendChild(loading);
-      menu.hidden = false;
-      syncInputAria();
       return;
     }
 
@@ -194,8 +219,6 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
       empty.setAttribute("role", "status");
       empty.textContent = "未找到可引用的视频、批注或分P";
       menu.appendChild(empty);
-      menu.hidden = false;
-      syncInputAria();
       return;
     }
 
@@ -244,7 +267,7 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
       });
       btn.addEventListener("mousemove", () => {
         if (activeIndex !== index) {
-          setActiveIndex(index);
+          setActiveIndex(index, "pointer");
         }
       });
       btn.addEventListener("click", (event) => {
@@ -255,12 +278,24 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
 
       menu.appendChild(btn);
     });
+  }
 
-    menu.hidden = false;
+  function renderMenu(isOpening: boolean): void {
+    if (!menu) return;
+    if (menuMotion) {
+      if (isOpening) {
+        menuMotion.open(populateMenuDom);
+      } else {
+        menuMotion.updateContent(populateMenuDom);
+      }
+    } else {
+      populateMenuDom();
+      menu.hidden = false;
+    }
     syncInputAria();
   }
 
-  function setActiveIndex(nextIndex: number): void {
+  function setActiveIndex(nextIndex: number, source: SuggestionNavSource = "keyboard"): void {
     if (!filteredItems.length || !menu) return;
     const clamped = ((nextIndex % filteredItems.length) + filteredItems.length) % filteredItems.length;
     activeIndex = clamped;
@@ -273,14 +308,15 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
         node.scrollIntoView({ block: "nearest" });
       }
     });
+    menuMotion?.syncActiveIndicator(source);
     syncInputAria();
   }
 
-  function recomputeAndRender(): void {
+  function recomputeAndRender(isOpening = false): void {
     const attachedIds = new Set(attached.map((item) => item.id));
     filteredItems = filterAtMentionItems(cachedCandidates, activeQuery, attachedIds);
     activeIndex = filteredItems.length ? Math.min(activeIndex, filteredItems.length - 1) : 0;
-    renderMenu();
+    renderMenu(isOpening);
   }
 
   function ensureCandidatesFresh(): void {
@@ -407,7 +443,7 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
       deps.onMenuOpen?.();
       ensureCandidatesFresh();
     }
-    recomputeAndRender();
+    recomputeAndRender(!wasOpen);
   }
 
   function handleInputKeyDown(event: KeyboardEvent): boolean {
@@ -537,6 +573,7 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
       input.removeEventListener("input", onInput);
       input.removeEventListener("click", onClick);
       input.removeEventListener("keyup", onKeyUp);
+      closeMenu({ immediate: true });
     };
   }
 
@@ -547,8 +584,8 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
       escPriority: 50,
       isOpen: () => menuOpen,
       containsTarget: (target) => Boolean((menu && menu.contains(target)) || input.contains(target)),
-      onClose: () => {
-        closeMenu();
+      onClose: ({ animate }) => {
+        closeMenu({ immediate: animate === false });
         return true;
       },
       onEscape: (event) => handleEscapeKey(event)

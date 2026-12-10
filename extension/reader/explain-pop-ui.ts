@@ -19,10 +19,10 @@ import type { NoteHighlightSource } from "../notes/highlights-store.js";
 import { withReader } from "../ui/reader-gate.js";
 import { flashCopySweep } from "../ui/copy-feedback.js";
 import {
+  animateTriggerEnter,
   animateTriggerExit,
-  cancelTriggerExit,
-  prefersReducedMotion,
-  TRIGGER_ENTER_EASING
+  cancelTriggerAnimations,
+  cancelTriggerExit
 } from "../ui/trigger-motion.js";
 import { ids } from "./state.js";
 import {
@@ -197,6 +197,7 @@ export function bindReadingExplainEvents(): void {
   let popHeight = POP_HEIGHT_FALLBACK;
   let popSizeMeasured = false;
   let lastSelectionRect: DOMRect | null = null;
+  let lastFallbackOrigin = "bottom center";
 
   const clearFeedbackTimer = () => {
     if (feedbackTimer !== null) {
@@ -227,14 +228,29 @@ export function bindReadingExplainEvents(): void {
     pendingTarget = null;
   };
 
-  const hideExplainPop = () => {
+  const hideExplainPop = (options?: { immediate?: boolean }) => {
+    const immediate = Boolean(options?.immediate);
     cancelPopFrames();
     clearFeedbackTimer();
     popSizeMeasured = false;
     lastPlacedTarget = null;
+    if (immediate) {
+      delete readingExplainPop.dataset.itemIndex;
+      delete readingExplainPop.dataset.source;
+      delete readingExplainPop.dataset.placement;
+      pendingSelection = null;
+      lastSelectionRect = null;
+      cancelTriggerAnimations(readingExplainPop);
+      cancelTriggerExit(readingExplainPop);
+      readingExplainPop.hidden = true;
+      resetActionButtonLabels();
+      return;
+    }
     if (readingExplainPop.hidden && !pendingSelection) {
       return;
     }
+    const savedFallbackOrigin =
+      readingExplainPop.dataset.placement === "below" ? "top center" : lastFallbackOrigin;
     delete readingExplainPop.dataset.itemIndex;
     delete readingExplainPop.dataset.source;
     delete readingExplainPop.dataset.placement;
@@ -244,12 +260,11 @@ export function bindReadingExplainEvents(): void {
     if (readingExplainPop.hidden) {
       return;
     }
+    readingExplainPop.hidden = true;
     animateTriggerExit({
       target: readingExplainPop,
       trigger: savedRect,
-      fallbackOrigin: "bottom center",
-      toScale: 0.92,
-      durationMs: 110,
+      fallbackOrigin: savedFallbackOrigin,
       onFinish: () => {
         readingExplainPop.hidden = true;
         resetActionButtonLabels();
@@ -282,7 +297,8 @@ export function bindReadingExplainEvents(): void {
     });
 
     const wasHidden = readingExplainPop.hidden || readingExplainPop.hasAttribute("data-biliscript-closing");
-    cancelTriggerExit(readingExplainPop);
+    const fallbackOrigin = placed.placedAbove ? "bottom center" : "top center";
+    lastFallbackOrigin = fallbackOrigin;
     clearFeedbackTimer();
     resetActionButtonLabels();
     lastSelectionRect = rect;
@@ -297,19 +313,15 @@ export function bindReadingExplainEvents(): void {
     readingExplainPop.dataset.placement = placed.placedAbove ? "above" : "below";
     readingExplainPop.style.left = `${placed.left}px`;
     readingExplainPop.style.top = `${placed.top}px`;
-    readingExplainPop.style.transformOrigin = `${Math.round(placed.originX)}px ${Math.round(placed.originY)}px`;
     readingExplainPop.hidden = false;
-    if (wasHidden && !prefersReducedMotion(readingExplainPop) && typeof readingExplainPop.animate === "function") {
-      try {
-        readingExplainPop.animate(
-          [
-            { opacity: 0, scale: "0.92" },
-            { opacity: 1, scale: "1" }
-          ],
-          { duration: 150, easing: TRIGGER_ENTER_EASING, fill: "none" }
-        );
-      } catch {}
+    if (wasHidden) {
+      animateTriggerEnter({
+        target: readingExplainPop,
+        trigger: rect,
+        fallbackOrigin
+      });
     }
+    readingExplainPop.style.transformOrigin = `${Math.round(placed.originX)}px ${Math.round(placed.originY)}px`;
   };
 
   const runExplainPopFrame = () => {
@@ -558,7 +570,7 @@ export function bindReadingExplainEvents(): void {
   bindHostListeners(resolveNodeDocument(readingExplainPop), resolveNodeWindow(readingExplainPop));
   const stopHostWatch = onActiveHostChange((ctx) => {
     cancelPopFrames();
-    hideExplainPop();
+    hideExplainPop({ immediate: true });
     let connected = false;
     try {
       connected = Boolean(readingExplainPop.isConnected);
@@ -574,16 +586,19 @@ export function bindReadingExplainEvents(): void {
   cleanupExplainHostBindings = () => {
     stopHostWatch();
     unbindHostListeners();
-    cancelPopFrames();
-    clearFeedbackTimer();
+    hideExplainPop({ immediate: true });
+  };
+
+  const onScrollHide = () => {
+    hideExplainPop();
   };
 
   readingExplainPop.addEventListener("mousedown", (event) => {
     event.preventDefault();
   });
-  subtitleList.addEventListener("scroll", hideExplainPop, { passive: true });
-  overviewBody?.addEventListener("scroll", hideExplainPop, { passive: true });
-  requireActiveById(ids.readingTabBodyOverview).addEventListener("scroll", hideExplainPop, { passive: true });
+  subtitleList.addEventListener("scroll", onScrollHide, { passive: true });
+  overviewBody?.addEventListener("scroll", onScrollHide, { passive: true });
+  requireActiveById(ids.readingTabBodyOverview).addEventListener("scroll", onScrollHide, { passive: true });
 
   const flashButtonAndClose = (btn: HTMLButtonElement, message: string) => {
     clearFeedbackTimer();
