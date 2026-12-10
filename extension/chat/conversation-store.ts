@@ -246,6 +246,8 @@ export interface CreateConversationStoreDeps {
 
 export interface ConversationDeletion {
   id: ConversationId;
+  title?: string;
+  contextKey?: string;
   undo: () => Promise<void>;
 }
 
@@ -539,6 +541,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       return null;
     }
     const wasCurrent = parsedId === chatSessionState.currentConversationId;
+    const deletedLiveContextKey = chatSessionState.liveContextKey;
     if (wasCurrent) {
       detachCurrent();
     } else {
@@ -559,6 +562,8 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     let consumed = false;
     return {
       id: parsedId,
+      title: summarySnapshot.title,
+      contextKey: summarySnapshot.contextKey,
       undo: async () => {
         if (consumed) {
           return;
@@ -579,7 +584,16 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
           }
           commitSaved(restored);
           emitChange({});
-          if (wasCurrent && !isLiveTextToolHistoryEntry(fullRecord) && !prunedSet.has(parsedId)) {
+          const sameVideoContext =
+            !deletedLiveContextKey || chatSessionState.liveContextKey === deletedLiveContextKey;
+          const canRestoreActiveChat =
+            wasCurrent &&
+            sameVideoContext &&
+            !chatSessionState.currentConversationId &&
+            chatSessionState.chatHistory.length === 0 &&
+            !isLiveTextToolHistoryEntry(fullRecord) &&
+            !prunedSet.has(parsedId);
+          if (canRestoreActiveChat) {
             apply(fullRecord, { resetView: true });
           }
           return;

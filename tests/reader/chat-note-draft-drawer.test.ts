@@ -18,6 +18,7 @@ import {
   type VideoNoteDraftTarget
 } from "../../extension/notes/note-draft-store.js";
 import { clearTurnCapturedFrameCache } from "../../extension/notes/turn-frame-cache.js";
+import { resetReaderUndoControllerForTests } from "../../extension/reader/undo-controller.js";
 
 function createDrawerDom(doc: Document = document) {
   const host = doc.createElement("div");
@@ -82,6 +83,7 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
   });
 
   afterEach(() => {
+    resetReaderUndoControllerForTests();
     clearTurnCapturedFrameCache();
     resetSubtitleStoreClientForTests();
     document.body.innerHTML = "";
@@ -105,7 +107,6 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
       fileName: "视频笔记.md"
     }));
     const copyNote = vi.fn(async () => true);
-    const confirm = vi.fn(async () => true);
 
     const drawer = createChatNoteDraftDrawer({
       els,
@@ -120,7 +121,6 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
       }),
       getNoteExportTarget: () => "download",
       onNotice: (msg) => notices.push(msg),
-      confirm,
       dispatchExport,
       copyNote
     });

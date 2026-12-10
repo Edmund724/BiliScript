@@ -35,7 +35,6 @@ import {
   setInnerHtmlPreservingOpenerRealm
 } from "../shared/cross-doc.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
-import { confirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import {
   animateFlipEnter,
   animateFlipExit,
@@ -56,6 +55,11 @@ import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../ui/timesta
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
 import { formatNoteDraftCharCountText, syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";
+import {
+  invalidateReaderUndoAction,
+  pushReaderUndoAction,
+  syncReaderUndoCapsuleLayout
+} from "./undo-controller.js";
 
 export type NoteDraftDrawerMode = "preview" | "edit";
 
@@ -86,7 +90,6 @@ export interface CreateChatNoteDraftDrawerDeps {
   onClose?: (options: { restoreFocus: boolean; hasDraft: boolean }) => boolean | void;
   surfaceStack?: ChatSurfaceStack;
   surfaceId?: string;
-  confirm?: (options: ConfirmDialogOptions) => Promise<boolean>;
   dispatchExport?: (options?: DispatchNoteExportOptions) => Promise<DispatchNoteExportResult>;
   copyNote?: typeof copyCurrentVideoNote;
   saveDebounceMs?: number;
@@ -142,9 +145,13 @@ function mergeFrames(a: readonly NoteKeyframeCandidate[], b: readonly NoteKeyfra
   return out;
 }
 
+function cloneFrames(list: readonly NoteKeyframeCandidate[] | undefined): NoteKeyframeCandidate[] {
+  if (!list || list.length === 0) return [];
+  return list.map((f) => ({ seconds: f.seconds, dataUrl: f.dataUrl }));
+}
+
 export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): ChatNoteDraftDrawerController {
   const { els } = deps;
-  const confirmPrompt = deps.confirm ?? confirmDialog;
   const runExport = deps.dispatchExport ?? dispatchNoteExport;
   const runCopy = deps.copyNote ?? copyCurrentVideoNote;
   const debounceMs = deps.saveDebounceMs ?? 350;
@@ -159,10 +166,19 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   let timerWin: Window | null = null;
   let busy = false;
   let frames: NoteKeyframeCandidate[] = [];
+  const draftFramesByKey = new Map<string, NoteKeyframeCandidate[]>();
+  const draftWriteVersions = new Map<string, number>();
   let pendingCloseSave: Promise<void> | null = null;
   let lastRenderedPreviewKey = "";
   const surfaceId = deps.surfaceId ?? "note-draft";
   const countFlow: NumberFlowController | null = els.countEl ? createNumberFlow(els.countEl) : null;
+
+  const getDraftWriteVersion = (key: string): number => draftWriteVersions.get(key) ?? 0;
+  const noteDraftWritten = (key: string): void => {
+    if (!key) return;
+    draftWriteVersions.set(key, getDraftWriteVersion(key) + 1);
+    invalidateReaderUndoAction({ kind: "note-draft", videoKey: key });
+  };
 
   const isOpen = () => Boolean(els.drawer && !els.drawer.hidden);
   const stopTimer = () => {
@@ -360,6 +376,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     }
     if (curKey && curKey !== r.key) { await flushPendingSave(); frames = []; }
     curKey = r.key;
+    frames = cloneFrames(draftFramesByKey.get(r.key));
     const rec = await loadVideoNoteDraft(target);
     if (id !== seq || resolveVideoNoteDraftKey(deps.getDraftTarget())?.key !== r.key) return;
     if (!dirty) { md = rec?.markdown ?? ""; if (els.editorEl) els.editorEl.value = md; }
@@ -376,11 +393,13 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     syncExportTarget(); syncMeta(); syncMode();
     if (deps.surfaceStack) {
       deps.surfaceStack.open(surfaceId);
+      syncReaderUndoCapsuleLayout();
       return;
     }
     drawer.hidden = false;
     els.triggerBtn?.setAttribute("aria-expanded", "true");
     els.triggerBtn?.classList.add("is-active");
+    syncReaderUndoCapsuleLayout();
     (mode === "edit" ? els.editorEl : els.backBtn)?.focus({ preventScroll: true });
   }
 
@@ -397,6 +416,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
       });
     }
     syncMeta();
+    syncReaderUndoCapsuleLayout();
     const hasDraft = countVideoNoteDraftChars(md) > 0;
     return deps.onClose?.({ restoreFocus, hasDraft }) === true;
   }
@@ -409,6 +429,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
         restoreFocus,
         focus: restoreFocus ? "trigger" : "none"
       });
+      syncReaderUndoCapsuleLayout();
       if (pendingCloseSave) await pendingCloseSave;
       return;
     }
@@ -420,6 +441,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     drawer.hidden = true;
     els.triggerBtn?.setAttribute("aria-expanded", "false");
     els.triggerBtn?.classList.remove("is-active");
+    syncReaderUndoCapsuleLayout();
     if (was) {
       const hasDraft = countVideoNoteDraftChars(md) > 0;
       const handledByCaller = deps.onClose?.({ restoreFocus, hasDraft }) === true;
@@ -485,20 +507,82 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
       dirty = true;
       const t = deps.getDraftTarget();
       dirtyTarget = t ? { ...t } : null;
+      const activeKey = resolveVideoNoteDraftKey(t)?.key ?? curKey;
+      if (activeKey && md.trim()) {
+        noteDraftWritten(activeKey);
+      }
       const w = resolveNodeWindow(els.editorEl);
       timerWin = w;
       timer = w.setTimeout(() => { timer = null; timerWin = null; void flushPendingSave(); }, debounceMs);
     }],
     [els.editorEl, "blur", () => void flushPendingSave()],
     [els.clearBtn, "click", () => void (async () => {
-      if (!md.trim()) return;
-      if (!(await confirmPrompt({ title: "清空笔记草稿", message: "清空后不可撤销，是否继续？", confirmText: "清空", danger: true }))) return;
-      stopTimer(); dirty = false; dirtyTarget = null;
-      await clearVideoNoteDraft(deps.getDraftTarget());
-      md = ""; frames = [];
+      const snapshotMarkdown = (dirty && els.editorEl ? els.editorEl.value : md).trim();
+      if (!snapshotMarkdown) return;
+      const rawTarget = deps.getDraftTarget();
+      const resolved = resolveVideoNoteDraftKey(rawTarget);
+      if (!rawTarget || !resolved) return;
+      const snapshotTarget: VideoNoteDraftTarget = { ...rawTarget };
+      const snapshotKey = resolved.key;
+      const snapshotFrames = cloneFrames(frames);
+      const versionAtStart = getDraftWriteVersion(snapshotKey);
+
+      stopTimer();
+      dirty = false;
+      dirtyTarget = null;
+      md = "";
+      frames = [];
+      draftFramesByKey.delete(snapshotKey);
       if (els.editorEl) els.editorEl.value = "";
       syncMeta();
       if (isOpen()) syncMode();
+
+      const cleared = await clearVideoNoteDraft(snapshotTarget);
+      if (!cleared) {
+        if (resolveVideoNoteDraftKey(deps.getDraftTarget())?.key === snapshotKey && !dirty && !md) {
+          md = snapshotMarkdown;
+          frames = cloneFrames(snapshotFrames);
+          if (snapshotFrames.length > 0) {
+            draftFramesByKey.set(snapshotKey, cloneFrames(snapshotFrames));
+          }
+          if (els.editorEl) els.editorEl.value = md;
+          syncMeta();
+          if (isOpen()) syncMode();
+        }
+        deps.onNotice?.("清空笔记草稿失败，请重试", 4000);
+        return;
+      }
+      if (getDraftWriteVersion(snapshotKey) !== versionAtStart) {
+        return;
+      }
+      pushReaderUndoAction({
+        label: "已清空笔记草稿",
+        kind: "note-draft",
+        videoKey: snapshotKey,
+        onUndo: async () => {
+          const res = await saveVideoNoteDraft(snapshotTarget, snapshotMarkdown);
+          if (!res.ok) {
+            deps.onNotice?.(res.error || "恢复笔记草稿失败", 4000);
+            return;
+          }
+          if (snapshotFrames.length > 0) {
+            const merged = mergeFrames(draftFramesByKey.get(snapshotKey) ?? [], snapshotFrames);
+            draftFramesByKey.set(snapshotKey, merged);
+          }
+          const activeKey = resolveVideoNoteDraftKey(deps.getDraftTarget())?.key;
+          if (activeKey && activeKey === snapshotKey) {
+            curKey = snapshotKey;
+            frames = cloneFrames(draftFramesByKey.get(snapshotKey));
+            const restoredMd = res.record?.markdown ?? snapshotMarkdown;
+            if (md !== restoredMd) {
+              md = restoredMd;
+              if (els.editorEl) els.editorEl.value = md;
+              syncMeta();
+              if (isOpen() && mode === "preview") renderPreview();
+            }
+          }
+        }
+      });
     })()],
     [els.copyBtn, "click", () => void withBusy(async () => {
       deps.onNotice?.((await runCopy({ aiNoteMarkdown: md.trim(), useActiveSessionNote: false, linkifyTimestamps: true })) ? "已复制笔记" : "复制失败", 3000);
@@ -522,6 +606,9 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   });
 
   const unsub = subscribeVideoNoteDraftChange((ev) => {
+    if (ev.record && ev.record.markdown.trim()) {
+      noteDraftWritten(ev.key);
+    }
     const a = resolveVideoNoteDraftKey(deps.getDraftTarget());
     if (!a || a.key !== ev.key || dirty) return;
     curKey = a.key; md = ev.record?.markdown ?? "";
@@ -541,8 +628,15 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
       await flushPendingSave();
       const target = deps.getDraftTarget();
       if (!target) return { ok: false, error: "缺少视频上下文" };
+      const resolved = resolveVideoNoteDraftKey(target);
+      if (resolved && String(raw || "").trim()) {
+        noteDraftWritten(resolved.key);
+      }
       const idxF = getCapturedFramesForHistoryIndex(historyIndex);
       frames = mergeFrames(frames, idxF.length ? idxF : getCapturedFramesForMessage(chatSessionState.chatHistory[historyIndex]));
+      if (resolved && frames.length > 0) {
+        draftFramesByKey.set(resolved.key, cloneFrames(frames));
+      }
       const res = await appendToVideoNoteDraft(target, raw);
       if (!res.ok) return { ok: false, error: res.error || "追加失败" };
       md = res.record?.markdown ?? "";
@@ -554,6 +648,6 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     syncExportTarget,
     handleEscapeKey: (e) => { if (e.key !== "Escape" || !isOpen()) return false; e.preventDefault(); void close({ restoreFocus: true }); return true; },
     flushPendingSave,
-    dispose: () => { stopHostWatch(); cancelPreviewMotion(); countFlow?.destroy(); lastRenderedPreviewKey = ""; stopTimer(); unsub(); for (const [el, ev, fn] of bindings) el?.removeEventListener(ev, fn); }
+    dispose: () => { stopHostWatch(); cancelPreviewMotion(); countFlow?.destroy(); lastRenderedPreviewKey = ""; draftFramesByKey.clear(); draftWriteVersions.clear(); stopTimer(); unsub(); for (const [el, ev, fn] of bindings) el?.removeEventListener(ev, fn); }
   };
 }

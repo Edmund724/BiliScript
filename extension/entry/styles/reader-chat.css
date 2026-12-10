@@ -4108,8 +4108,7 @@
     line-height: 1.5;
   }
 
-  .chat-history-empty-state,
-  .chat-history-undo {
+  .chat-history-empty-state {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -4117,19 +4116,7 @@
     padding: 8px 12px;
   }
 
-  .chat-history-undo {
-    position: sticky;
-    bottom: 0;
-    flex-shrink: 0;
-    border-radius: var(--biliscript-radius-md);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-    background: var(--biliscript-reader-surface);
-    color: var(--biliscript-reader-muted);
-    font-size: var(--biliscript-font-size-base);
-  }
-
-  .chat-history-start-new,
-  .chat-history-undo-button {
+  .chat-history-start-new {
     flex: 0 0 auto;
     padding: 4px 8px;
     border: 0;
@@ -4142,9 +4129,7 @@
   }
 
   .chat-history-start-new:hover,
-  .chat-history-start-new:focus-visible,
-  .chat-history-undo-button:hover,
-  .chat-history-undo-button:focus-visible {
+  .chat-history-start-new:focus-visible {
     background: var(--biliscript-reader-accent-soft);
   }
 

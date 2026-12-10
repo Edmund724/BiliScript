@@ -15,12 +15,17 @@ import {
   loadVideoHighlights,
   removeSubtitleIndexHighlights,
   resolveHighlightVideoKey,
+  restoreVideoHighlights,
   type AddNoteHighlightInput,
   type NoteHighlightItem
 } from "../notes/highlights-store.js";
 import { findSubtitleItem, SUBTITLE_ITEM_CLASS } from "./subtitle-item-dom.js";
 import { showSubtitleNotice } from "./subtitle-notice.js";
 import { ids } from "./state.js";
+import {
+  invalidateReaderUndoAction,
+  pushReaderUndoAction
+} from "./undo-controller.js";
 
 export const SUBTITLE_HIGHLIGHT_CLASS = "is-note-highlighted";
 export const SUBTITLE_HIGHLIGHT_BADGE_CLASS = "biliscript-reading-note-badge";
@@ -39,8 +44,24 @@ let confirmedSubtitleIndexes = new Set<number>();
 let cachedSubtitleIndexes = new Set<number>();
 let pendingHighlightOps: PendingSubtitleHighlightOp[] = [];
 let nextOptimisticOpId = 1;
+const highlightTargetVersions = new Map<string, number>();
 const trackedHighlightLists = new Set<HTMLElement>();
 let stopHostMotionCleanup: (() => void) | null = null;
+
+function highlightVersionKey(videoKey: VideoKey, subtitleIndex: number): string {
+  return `${videoKey}:${subtitleIndex}`;
+}
+
+function getHighlightTargetVersion(videoKey: VideoKey, subtitleIndex: number): number {
+  return highlightTargetVersions.get(highlightVersionKey(videoKey, subtitleIndex)) ?? 0;
+}
+
+function bumpHighlightTargetVersion(videoKey: VideoKey, subtitleIndex: number): number {
+  const key = highlightVersionKey(videoKey, subtitleIndex);
+  const next = (highlightTargetVersions.get(key) ?? 0) + 1;
+  highlightTargetVersions.set(key, next);
+  return next;
+}
 
 function cancelHighlightListMotion(listEl: HTMLElement | null | undefined): void {
   if (!listEl) {
@@ -320,6 +341,15 @@ export function syncSubtitleHighlightsCache(videoKey: VideoKey | "", items: read
   }
   cachedVideoKey = videoKey;
   confirmedSubtitleIndexes = collectHighlightedSubtitleIndexes(items);
+  if (videoKey && confirmedSubtitleIndexes.size > 0) {
+    invalidateReaderUndoAction((action) => {
+      if (action.kind !== "subtitle-highlight" || action.videoKey !== videoKey || !action.targetKey) {
+        return false;
+      }
+      const idx = Number(action.targetKey);
+      return Number.isInteger(idx) && confirmedSubtitleIndexes.has(idx);
+    });
+  }
   cachedSubtitleIndexes = computeEffectiveSubtitleIndexes(videoKey);
   applySubtitleHighlightsToList(listEl, cachedSubtitleIndexes, { animate: sameVideo });
 }
@@ -360,6 +390,14 @@ export async function addSubtitleItemHighlight(
     input.subtitleIndex >= 0
       ? input.subtitleIndex
       : undefined;
+  if (subtitleIndex !== undefined) {
+    bumpHighlightTargetVersion(videoKey, subtitleIndex);
+    invalidateReaderUndoAction({
+      kind: "subtitle-highlight",
+      videoKey,
+      targetKey: String(subtitleIndex)
+    });
+  }
   const opId =
     subtitleIndex !== undefined
       ? beginOptimisticSubtitleHighlightOp(videoKey, subtitleIndex, "add")
@@ -397,10 +435,33 @@ export async function removeSubtitleItemHighlight(itemIndex: number): Promise<bo
   if (!videoKey || !Number.isInteger(itemIndex) || itemIndex < 0) {
     return false;
   }
+  const versionAtStart = getHighlightTargetVersion(videoKey, itemIndex);
   const opId = beginOptimisticSubtitleHighlightOp(videoKey, itemIndex, "remove");
   try {
     const result = await removeSubtitleIndexHighlights(videoKey, itemIndex);
     commitOptimisticSubtitleHighlightOp(opId, videoKey, result.items);
+    if (
+      result.removedCount > 0 &&
+      result.removedItems.length > 0 &&
+      getHighlightTargetVersion(videoKey, itemIndex) === versionAtStart
+    ) {
+      const snapshotEntries = result.removedItems.map((entry) => ({
+        index: entry.index,
+        item: { ...entry.item }
+      }));
+      pushReaderUndoAction({
+        label: "已取消笔记高亮",
+        kind: "subtitle-highlight",
+        videoKey,
+        targetKey: String(itemIndex),
+        onUndo: async () => {
+          const restored = await restoreVideoHighlights(videoKey, snapshotEntries);
+          if (videoKey === currentHighlightVideoKey()) {
+            syncSubtitleHighlightsCache(videoKey, restored.items);
+          }
+        }
+      });
+    }
     return result.removedCount > 0;
   } catch (error) {
     rollbackOptimisticSubtitleHighlightOp(opId, videoKey, itemIndex);
@@ -427,4 +488,5 @@ export function resetSubtitleHighlightsUiForTests(): void {
   cachedSubtitleIndexes = new Set();
   pendingHighlightOps = [];
   nextOptimisticOpId = 1;
+  highlightTargetVersions.clear();
 }

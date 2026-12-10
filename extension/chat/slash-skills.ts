@@ -330,6 +330,36 @@ export async function deleteCustomSlashSkill(
   return saveCustomSlashSkills(next, storage);
 }
 
+export async function restoreCustomSlashSkillAtIndex(
+  skill: CustomSlashSkill,
+  index: number,
+  storage?: StorageArea
+): Promise<{ ok: true; skills: CustomSlashSkill[]; restored: CustomSlashSkill } | { ok: false; error: string }> {
+  const existing = await loadCustomSlashSkills(storage);
+  if (existing.some((item) => item.id === skill.id || item.command === skill.command)) {
+    return { ok: false, error: `/${skill.command} 已存在，无法撤销删除` };
+  }
+  const validated = validateCustomSlashSkillDraft(
+    {
+      id: skill.id,
+      command: skill.command,
+      name: skill.name,
+      description: skill.description,
+      template: skill.template
+    },
+    existing
+  );
+  if (!validated.ok) {
+    return validated;
+  }
+  const safeIndex = Number.isInteger(index) ? Math.max(0, Math.min(index, existing.length)) : existing.length;
+  const next = existing.slice();
+  next.splice(safeIndex, 0, validated.value);
+  const savedList = await saveCustomSlashSkills(next, storage);
+  const restored = savedList.find((item) => item.id === validated.value.id) ?? validated.value;
+  return { ok: true, skills: savedList, restored };
+}
+
 export function listAllSlashSkills(customSkills: readonly CustomSlashSkill[] = []): SlashSkillDefinition[] {
   const customDefs: SlashSkillDefinition[] = normalizeCustomSlashSkills(customSkills).map((item) => ({
     id: item.id,

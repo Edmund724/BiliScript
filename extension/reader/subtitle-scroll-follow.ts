@@ -3,6 +3,7 @@ import { activeById } from "../shared/active-host.js";
 import { formatClock } from "../shared/clock-text.js";
 import { resolveNodeWindow } from "../shared/cross-doc.js";
 import { ids } from "./state.js";
+import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";
 
 export type SubtitleFollowMode = "auto" | "manual";
 
@@ -472,6 +473,7 @@ export function projectReaderFollowUi(
   const readingView = activeById(ids.readingView);
   if (readingView && readingView.getAttribute("data-biliscript-reader-follow") !== mode) {
     readingView.setAttribute("data-biliscript-reader-follow", mode);
+    syncReaderUndoCapsuleLayout();
   }
 
   if (mode !== "manual") {

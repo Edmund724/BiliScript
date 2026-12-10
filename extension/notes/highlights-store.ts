@@ -40,6 +40,11 @@ export interface AddNoteHighlightInput {
   subtitleIndex?: number;
 }
 
+export interface RemovedNoteHighlightSnapshot {
+  item: NoteHighlightItem;
+  index: number;
+}
+
 export const NOTE_HIGHLIGHTS_STORAGE_KEY = "biliscript_note_highlights_v1";
 export const NOTE_HIGHLIGHTS_MIGRATED_META_KEY = "note_highlights_migrated_v1";
 const MAX_HIGHLIGHTS_PER_VIDEO = 200;
@@ -394,21 +399,33 @@ export async function removeVideoHighlight(
 export async function removeSubtitleIndexHighlights(
   videoKey: VideoKey | string,
   subtitleIndex: number
-): Promise<{ removedCount: number; items: NoteHighlightItem[] }> {
+): Promise<{
+  removedCount: number;
+  removedItems: RemovedNoteHighlightSnapshot[];
+  items: NoteHighlightItem[];
+}> {
   const key = parseVideoKey(videoKey);
   if (!key || !Number.isInteger(subtitleIndex) || subtitleIndex < 0) {
-    return { removedCount: 0, items: [] };
+    return { removedCount: 0, removedItems: [], items: [] };
   }
   return enqueueHighlightWrite(key, async () => {
     const store = resolveActiveSubtitleStore();
     await ensureLegacyHighlightsMigrated(store);
     const current = normalizeBucketItems(await store.getNoteHighlights(key));
-    const nextItems = current.filter(
-      (item) => !(item.source === "subtitle" && item.subtitleIndex === subtitleIndex)
-    );
-    const removedCount = current.length - nextItems.length;
+    const removedItems: RemovedNoteHighlightSnapshot[] = [];
+    const nextItems: NoteHighlightItem[] = [];
+    for (let index = 0; index < current.length; index += 1) {
+      const item = current[index];
+      if (!item) continue;
+      if (item.source === "subtitle" && item.subtitleIndex === subtitleIndex) {
+        removedItems.push({ index, item: { ...item } });
+      } else {
+        nextItems.push(item);
+      }
+    }
+    const removedCount = removedItems.length;
     if (removedCount === 0) {
-      return { removedCount: 0, items: current.map((item) => ({ ...item })) };
+      return { removedCount: 0, removedItems: [], items: current.map((item) => ({ ...item })) };
     }
     if (nextItems.length === 0) {
       await store.deleteNoteHighlights(key);
@@ -422,7 +439,72 @@ export async function removeSubtitleIndexHighlights(
         items: nextItems
       });
     }
-    return { removedCount, items: nextItems.map((item) => ({ ...item })) };
+    return {
+      removedCount,
+      removedItems,
+      items: nextItems.map((item) => ({ ...item }))
+    };
+  });
+}
+
+export async function restoreVideoHighlights(
+  videoKey: VideoKey | string,
+  entries: readonly RemovedNoteHighlightSnapshot[]
+): Promise<{ restoredCount: number; items: NoteHighlightItem[] }> {
+  const key = parseVideoKey(videoKey);
+  if (!key || entries.length === 0) {
+    return { restoredCount: 0, items: key ? await loadVideoHighlights(key) : [] };
+  }
+  const normalizedEntries = entries
+    .map((entry) => {
+      const normalized = normalizeHighlightItem(entry?.item);
+      if (!normalized) return null;
+      const index =
+        Number.isInteger(entry.index) && entry.index >= 0 ? entry.index : Number.MAX_SAFE_INTEGER;
+      return { index, item: normalized };
+    })
+    .filter((entry): entry is RemovedNoteHighlightSnapshot => entry !== null)
+    .sort((a, b) => a.index - b.index);
+  if (normalizedEntries.length === 0) {
+    return { restoredCount: 0, items: await loadVideoHighlights(key) };
+  }
+  return enqueueHighlightWrite(key, async () => {
+    const store = resolveActiveSubtitleStore();
+    await ensureLegacyHighlightsMigrated(store);
+    const current = normalizeBucketItems(await store.getNoteHighlights(key));
+    const nextItems = current.map((item) => ({ ...item }));
+    let restoredCount = 0;
+    for (const entry of normalizedEntries) {
+      const { item } = entry;
+      const alreadyPresent = nextItems.some(
+        (existing) =>
+          existing.id === item.id ||
+          (item.source === "subtitle" &&
+            item.subtitleIndex !== undefined &&
+            existing.source === "subtitle" &&
+            existing.subtitleIndex === item.subtitleIndex) ||
+          isSameHighlight(existing, item)
+      );
+      if (alreadyPresent) {
+        continue;
+      }
+      const insertAt = Math.min(entry.index, nextItems.length);
+      nextItems.splice(insertAt, 0, { ...item });
+      restoredCount += 1;
+    }
+    if (restoredCount === 0) {
+      return { restoredCount: 0, items: nextItems.map((item) => ({ ...item })) };
+    }
+    const bounded = nextItems.slice(-MAX_HIGHLIGHTS_PER_VIDEO);
+    const meta = inferBucketMeta(key);
+    await store.putNoteHighlights({
+      videoKey: key,
+      site: meta.site,
+      bvid: meta.bvid,
+      updatedAt: Date.now(),
+      items: bounded
+    });
+    return { restoredCount, items: bounded.map((item) => ({ ...item })) };
   });
 }
 

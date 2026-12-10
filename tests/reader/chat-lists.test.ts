@@ -11,22 +11,31 @@ let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js"
 let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
 let setSavedConversations: typeof import("../../extension/chat/chat-state.js").setSavedConversations;
 let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
+let getReaderUndoCapsule: typeof import("../../extension/reader/undo-controller.js").getReaderUndoCapsule;
+let resetReaderUndoControllerForTests: typeof import("../../extension/reader/undo-controller.js").resetReaderUndoControllerForTests;
 
 async function importModule() {
   const module = await import("../../extension/reader/chat-lists.js");
   const chatState = await import("../../extension/chat/chat-state.js");
+  const undoController = await import("../../extension/reader/undo-controller.js");
   createReaderChatLists = module.createReaderChatLists;
   chatSessionState = chatState.chatSessionState;
   chatSessionStateForTests = chatState.chatSessionStateForTests;
   applyConversationIdentity = chatState.applyConversationIdentity;
   setSavedConversations = chatState.setSavedConversations;
   resetChatSessionStateForTests = chatState.resetChatSessionStateForTests;
+  getReaderUndoCapsule = undoController.getReaderUndoCapsule;
+  resetReaderUndoControllerForTests = undoController.resetReaderUndoControllerForTests;
 }
 
 function makeDeps(overrides: Partial<CreateReaderChatListsDeps> = {}) {
+  const readingView = document.createElement("div");
+  readingView.id = "biliscript-reading-view";
+  readingView.classList.add("open");
   const historyList = document.createElement("div");
   const historyClearBtn = document.createElement("button");
-  document.body.append(historyList, historyClearBtn);
+  readingView.append(historyList, historyClearBtn);
+  document.body.append(readingView);
 
   const deps: CreateReaderChatListsDeps = {
     historyList,
@@ -40,7 +49,7 @@ function makeDeps(overrides: Partial<CreateReaderChatListsDeps> = {}) {
     ...overrides
   };
   const lists = createReaderChatLists(deps);
-  return { deps, lists, historyList, historyClearBtn };
+  return { deps, lists, historyList, historyClearBtn, readingView };
 }
 
 function clickOnce(el: Element) {
@@ -50,8 +59,10 @@ function clickOnce(el: Element) {
 const VIDEO_CONTEXT = { isVideoContext: true, title: "测试视频", url: "https://www.bilibili.com/video/BV1" };
 
 beforeEach(async () => {
+  document.body.innerHTML = "";
   resetModuleState();
   await importModule();
+  resetReaderUndoControllerForTests();
   resetChatSessionStateForTests();
   chatSessionStateForTests.providers = [{ id: "p1", name: "平台一", enabled: true }];
   chatSessionStateForTests.contextData = { ...VIDEO_CONTEXT };
@@ -307,15 +318,13 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     expect(historyList.getAttribute("aria-busy")).toBeNull();
   });
 
-  it("删除后聚焦下一项；撤销恢复顺序和原条目焦点", async () => {
+  it("删除后聚焦下一项且弹出面板级撤销胶囊（无旧内联撤销条）；撤销恢复顺序和原条目焦点", async () => {
     vi.useFakeTimers();
     try {
       const original = ["c1", "c2", "c3"].map(conversation);
       seed();
       const undo = vi.fn(async () => setSavedConversations(original));
-      const setTimeoutSpy = vi.spyOn(window, "setTimeout");
-      const clearTimeoutSpy = vi.spyOn(window, "clearTimeout");
-      const { lists, historyList } = makeDeps({
+      const { lists, historyList, readingView } = makeDeps({
         deleteById: vi.fn(async (id) => {
           setSavedConversations(chatSessionState.savedConversations.filter((item) => item.id !== id));
           return { id, undo };
@@ -327,22 +336,25 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
 
       expect(chatSessionState.savedConversations.map((item) => item.id)).toEqual(["c1", "c3"]);
       expect(document.activeElement).toBe(historyList.querySelector(".chat-history-open[data-id=c3]"));
-      expect(historyList.textContent).toContain("已删除历史记录");
-      const undoTimer = setTimeoutSpy.mock.calls.flatMap(([, delay], index) => delay === 6000 ? [setTimeoutSpy.mock.results[index]?.value] : []).at(-1);
+      expect(historyList.querySelector(".chat-history-undo")).toBeNull();
+      const capsule = readingView.querySelector<HTMLElement>(".biliscript-undo-capsule")!;
+      expect(capsule).not.toBeNull();
+      expect(capsule.hidden).toBe(false);
+      expect(capsule.textContent).toContain("已删除历史记录");
 
-      clickOnce(historyList.querySelector(".chat-history-undo-button")!);
+      clickOnce(capsule.querySelector(".bs-undo-btn")!);
       await flushPromises();
       expect(undo).toHaveBeenCalledTimes(1);
       expect(chatSessionState.savedConversations.map((item) => item.id)).toEqual(["c1", "c2", "c3"]);
       expect(document.activeElement).toBe(historyList.querySelector(".chat-history-open[data-id=c2]"));
-      expect(clearTimeoutSpy.mock.calls.some(([candidate]) => candidate === undoTimer)).toBe(true);
+      expect(getReaderUndoCapsule()?.isActive()).toBe(false);
     } finally {
       vi.useRealTimers();
       vi.restoreAllMocks();
     }
   });
 
-  it("删除末项聚焦上一项，6 秒后撤销入口消失", async () => {
+  it("删除末项聚焦上一项，6 秒后撤销胶囊自动失效", async () => {
     vi.useFakeTimers();
     try {
       seed(["c1", "c2"]);
@@ -356,26 +368,25 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
       clickOnce(historyList.querySelector(".chat-history-remove[data-id=c2]")!);
       await flushPromises();
       expect(document.activeElement).toBe(historyList.querySelector(".chat-history-open[data-id=c1]"));
+      expect(getReaderUndoCapsule()?.isActive()).toBe(true);
 
       await vi.advanceTimersByTimeAsync(5999);
-      expect(historyList.querySelector(".chat-history-undo-button")).not.toBeNull();
+      expect(getReaderUndoCapsule()?.isActive()).toBe(true);
       await vi.advanceTimersByTimeAsync(1);
-      expect(historyList.querySelector(".chat-history-undo-button")).toBeNull();
+      expect(getReaderUndoCapsule()?.isActive()).toBe(false);
     } finally {
       vi.useRealTimers();
       vi.restoreAllMocks();
     }
   });
 
-  it("连续删除只保留最后一次撤销，离开历史结算并清理计时器", async () => {
+  it("连续删除只保留最后一次撤销，settlePendingDeletion 作废当前会话撤销槽", async () => {
     vi.useFakeTimers();
     try {
       seed(["c1", "c2"]);
       const undoFirst = vi.fn(async () => {});
       const undoSecond = vi.fn(async () => setSavedConversations([conversation("c2")]));
-      const setTimeoutSpy = vi.spyOn(window, "setTimeout");
-      const clearTimeoutSpy = vi.spyOn(window, "clearTimeout");
-      const { lists, historyList } = makeDeps({
+      const { lists, historyList, readingView } = makeDeps({
         deleteById: vi.fn(async (id) => {
           setSavedConversations(chatSessionState.savedConversations.filter((item) => item.id !== id));
           return { id, undo: id === "c1" ? undoFirst : undoSecond };
@@ -384,37 +395,37 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
       lists.renderHistoryList();
       clickOnce(historyList.querySelector(".chat-history-remove[data-id=c1]")!);
       await flushPromises();
-      const firstTimer = setTimeoutSpy.mock.calls.flatMap(([, delay], index) => delay === 6000 ? [setTimeoutSpy.mock.results[index]?.value] : []).at(-1);
       clickOnce(historyList.querySelector(".chat-history-remove[data-id=c2]")!);
       await flushPromises();
-      const secondTimer = setTimeoutSpy.mock.calls.flatMap(([, delay], index) => delay === 6000 ? [setTimeoutSpy.mock.results[index]?.value] : []).at(-1);
-      expect(clearTimeoutSpy.mock.calls.some(([candidate]) => candidate === firstTimer)).toBe(true);
 
-      clickOnce(historyList.querySelector(".chat-history-undo-button")!);
+      const undoBtn = readingView.querySelector<HTMLButtonElement>(".biliscript-undo-capsule .bs-undo-btn")!;
+      clickOnce(undoBtn);
       await flushPromises();
       expect(undoFirst).not.toHaveBeenCalled();
       expect(undoSecond).toHaveBeenCalledTimes(1);
-      expect(clearTimeoutSpy.mock.calls.some(([candidate]) => candidate === secondTimer)).toBe(true);
 
       clickOnce(historyList.querySelector(".chat-history-remove[data-id=c2]")!);
       await flushPromises();
-      const thirdTimer = setTimeoutSpy.mock.calls.flatMap(([, delay], index) => delay === 6000 ? [setTimeoutSpy.mock.results[index]?.value] : []).at(-1);
+      expect(getReaderUndoCapsule()?.isActive()).toBe(true);
       lists.settlePendingDeletion();
-      expect(clearTimeoutSpy.mock.calls.some(([candidate]) => candidate === thirdTimer)).toBe(true);
-      expect(historyList.querySelector(".chat-history-undo-button")).toBeNull();
+      expect(getReaderUndoCapsule()?.isActive()).toBe(false);
     } finally {
       vi.useRealTimers();
       vi.restoreAllMocks();
     }
   });
 
-  it("当前在途会话删除前确认，取消零副作用", async () => {
+  it("当前在途会话删除前确认，取消零副作用；确认删除不弹撤销胶囊", async () => {
     seed(["c1"]);
     applyConversationIdentity({ id: mustConversationId("c1") });
     const confirmDeleteCurrent = vi.fn(async () => false);
     const { lists, deps, historyList } = makeDeps({
       isTurnActive: () => true,
-      confirmDeleteCurrent
+      confirmDeleteCurrent,
+      deleteById: vi.fn(async (id) => {
+        setSavedConversations(chatSessionState.savedConversations.filter((item) => item.id !== id));
+        return { id, undo: vi.fn(async () => {}) };
+      })
     });
     lists.renderHistoryList();
     clickOnce(historyList.querySelector(".chat-history-remove")!);
@@ -426,6 +437,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     clickOnce(historyList.querySelector(".chat-history-remove")!);
     await flushPromises();
     expect(deps.deleteById).toHaveBeenCalledWith("c1");
+    expect(getReaderUndoCapsule()?.isActive() ?? false).toBe(false);
   });
 
   it("空态提供开始新会话，完成后退出并聚焦输入框", async () => {
@@ -460,7 +472,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
         });
       });
     });
-    const { lists, historyList } = makeDeps({ deleteById });
+    const { lists, historyList, readingView } = makeDeps({ deleteById });
     lists.renderHistoryList();
 
     clickOnce(historyList.querySelector(".chat-history-remove[data-id=c2]")!);
@@ -476,13 +488,13 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     pending[0]();
     await flushPromises();
     expect(document.activeElement).toBe(historyList.querySelector(".chat-history-open[data-id=c1]"));
-    clickOnce(historyList.querySelector(".chat-history-undo-button")!);
+    clickOnce(readingView.querySelector(".biliscript-undo-capsule .bs-undo-btn")!);
     await flushPromises();
     expect(undos.get("c3")).toHaveBeenCalledTimes(1);
     expect(undos.get("c2")).not.toHaveBeenCalled();
   });
 
-  it("离开历史时在途删除落定：不复活撤销条、不抢焦点", async () => {
+  it("离开历史时在途删除落定：不复活撤销胶囊、不抢焦点", async () => {
     seed(["c1", "c2"]);
     let resolveDeletion: (() => void) | null = null;
     const { lists, historyList } = makeDeps({
@@ -501,11 +513,11 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     resolveDeletion!();
     await flushPromises();
 
-    expect(historyList.querySelector(".chat-history-undo-button")).toBeNull();
+    expect(getReaderUndoCapsule()?.isActive() ?? false).toBe(false);
     expect(document.activeElement).not.toBe(historyList.querySelector(".chat-history-open[data-id=c2]"));
   });
 
-  it("伴看详情内保留撤销条；撤销后回到列表并聚焦被恢复项", async () => {
+  it("伴看详情内保留面板级撤销胶囊；撤销后回到列表并聚焦被恢复项", async () => {
     const live = {
       id: "live:BV1test000000:1",
       kind: "live-text-tool" as const,
@@ -524,7 +536,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     seed(["c1"]);
     setSavedConversations(original as never);
     const undo = vi.fn(async () => setSavedConversations(original as never));
-    const { lists, historyList } = makeDeps({
+    const { lists, historyList, readingView } = makeDeps({
       deleteById: vi.fn(async (id) => {
         setSavedConversations(chatSessionState.savedConversations.filter((item) => item.id !== id));
         return { id, undo };
@@ -533,13 +545,14 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     lists.renderHistoryList();
     clickOnce(historyList.querySelector(".chat-history-remove[data-id=c1]")!);
     await flushPromises();
-    expect(historyList.querySelector(".chat-history-undo")).not.toBeNull();
+    expect(historyList.querySelector(".chat-history-undo")).toBeNull();
+    expect(getReaderUndoCapsule()?.isActive()).toBe(true);
 
     clickOnce(historyList.querySelector(".chat-history-open[data-id='live:BV1test000000:1']")!);
     expect(historyList.querySelector(".chat-live-history-detail")).not.toBeNull();
-    expect(historyList.querySelector(".chat-history-undo-button")).not.toBeNull();
+    expect(getReaderUndoCapsule()?.isActive()).toBe(true);
 
-    clickOnce(historyList.querySelector(".chat-history-undo-button")!);
+    clickOnce(readingView.querySelector(".biliscript-undo-capsule .bs-undo-btn")!);
     await flushPromises();
     expect(undo).toHaveBeenCalledTimes(1);
     expect(historyList.querySelector(".chat-live-history-detail")).toBeNull();

@@ -26,6 +26,7 @@ import { getErrorMessage } from "../../shared/error-helpers.js";
 import { escapeHtml } from "../../shared/string-utils.js";
 import { mountPanelModalShell, type PanelModalShell } from "../focus-scope.js";
 import { initToggleSwitch, syncToggleSwitch } from "../toggle-switch.js";
+import { invalidatePanelUndoAction } from "../undo-capsule.js";
 import type { SettingsElements } from "./elements.js";
 
 export interface ConfigBackupSettingsController {
@@ -355,6 +356,7 @@ export function bindConfigBackupSettings(
         mode: chosenMode,
         ...(deps.storage ? { storage: deps.storage } : {})
       });
+      invalidatePanelUndoAction({ kind: "slash-skill" });
       if (disposed) return;
 
       await deps.onImported?.(result);

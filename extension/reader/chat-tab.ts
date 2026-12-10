@@ -111,6 +111,10 @@ import {
   disposeReaderPlayerSession,
   ensureReaderPlayerSession
 } from "./player-session.js";
+import {
+  invalidateReaderUndoAction,
+  syncReaderUndoCapsuleLayout
+} from "./undo-controller.js";
 
 export {
   ensureFullscreenOverlay,
@@ -859,10 +863,13 @@ surfaceStack.register({
   exitFocusTarget: els.moreBtn ?? els.historyBtn,
   inputFocusTarget: els.input,
   outsideClickFocus: "trigger",
-  onOpen: () => lists.renderHistoryList({ revealCurrent: true }),
+  onOpen: () => {
+    lists.renderHistoryList({ revealCurrent: true });
+    syncReaderUndoCapsuleLayout();
+  },
   onClose: () => {
     lists.cancelPendingSwitch();
-    lists.settlePendingDeletion();
+    syncReaderUndoCapsuleLayout();
   },
   onExitAnimationDone: () => lists.resetLiveHistoryDetail(),
   onEscape: () => lists.exitLiveHistoryDetail()
@@ -1026,7 +1033,6 @@ function activateSessionTriggers(): void {
     deactivateChatTabOverlays();
     atMentionsUi.invalidateCache();
     dismissConfirmDialog();
-    lists.settlePendingDeletion();
     chatDomain.handleHostClipChanged(nextShortsVideoId ? { preserveInput: true } : undefined);
     if (nextShortsVideoId && els.input) {
       els.input.value = shortsSwipeCoordinator.loadDraft(nextShortsVideoId);
@@ -1084,6 +1090,20 @@ function activateSessionTriggers(): void {
       })
         .then((changed) => {
           if (changed) {
+            if (signal && typeof signal === "object" && "op" in signal) {
+              if (signal.op === "clear") {
+                invalidateReaderUndoAction({ kind: "chat-session" });
+              } else if (
+                signal.op === "upsert" &&
+                "summary" in signal &&
+                signal.summary &&
+                typeof signal.summary === "object" &&
+                "id" in signal.summary &&
+                typeof signal.summary.id === "string"
+              ) {
+                invalidateReaderUndoAction({ kind: "chat-session", targetKey: signal.summary.id });
+              }
+            }
             lists.renderHistoryList();
           }
         })

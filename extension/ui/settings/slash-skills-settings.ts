@@ -7,11 +7,20 @@ import {
   loadCustomSlashSkills,
   normalizeCustomSlashSkills,
   normalizeSlashCommand,
+  restoreCustomSlashSkillAtIndex,
   upsertCustomSlashSkill,
   type CustomSlashSkill
 } from "../../chat/slash-skills.js";
+import { onActiveHostChange } from "../../shared/active-host.js";
 import { resolveNodeDocument } from "../../shared/cross-doc.js";
 import type { StorageArea } from "../../shared/storage-area.js";
+import {
+  animateFlipEnter,
+  animateFlipExit,
+  cancelFlipAnimations,
+  cancelFlipExitGhosts,
+  captureKeyedFlipSnapshot
+} from "../flip-motion.js";
 import {
   cancelFormShake,
   createFormErrorSlot,
@@ -21,6 +30,10 @@ import {
   type FormErrorSlotController
 } from "../form-error-feedback.js";
 import { renderUiIcon } from "../icon-registry.js";
+import {
+  invalidatePanelUndoAction,
+  pushPanelUndoAction
+} from "../undo-capsule.js";
 import type { SettingsElements } from "./elements.js";
 
 export interface SlashSkillsSettingsDeps {
@@ -56,8 +69,42 @@ export function bindSlashSkillsSettings(
   let disposed = false;
   let editorErrorSlot: FormErrorSlotController | null = null;
   let mountedEditorKey: string | null = null;
+  let hasRenderedRows = false;
+  let writeSeq = 0;
 
   const EDITOR_ERROR_ID = "biliscript-slash-skill-editor-error";
+
+  function areSlashSkillListsEqual(
+    left: readonly CustomSlashSkill[],
+    right: readonly CustomSlashSkill[]
+  ): boolean {
+    if (left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i += 1) {
+      const a = left[i];
+      const b = right[i];
+      if (
+        !a ||
+        !b ||
+        a.id !== b.id ||
+        a.command !== b.command ||
+        a.name !== b.name ||
+        a.description !== b.description ||
+        a.template !== b.template
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function cancelListMotion(): void {
+    cancelFlipExitGhosts(slashSkillsList);
+    cancelFlipAnimations(slashSkillsList.querySelectorAll(".biliscript-slash-skill-row"));
+  }
+
+  const stopHostWatch = onActiveHostChange(() => {
+    cancelListMotion();
+  });
 
   function clearEditorErrorSlot(): void {
     editorErrorSlot?.destroy();
@@ -93,7 +140,7 @@ export function bindSlashSkillsSettings(
     }
   }
 
-  function render(): void {
+  function render(options?: { animate?: boolean }): void {
     const nextEditorKey = computeEditorKey(editor);
     if (
       editor &&
@@ -102,6 +149,36 @@ export function bindSlashSkillsSettings(
     ) {
       syncEditorBusyState();
       return;
+    }
+
+    const canAnimate = Boolean(options?.animate && !editor && slashSkillsList.isConnected && !slashSkillsList.hidden);
+    const existingRows = Array.from(slashSkillsList.querySelectorAll<HTMLElement>(".biliscript-slash-skill-row"));
+    const existingEntries: Array<readonly [string, HTMLElement]> = [];
+    const existingIds = new Set<string>();
+    if (canAnimate) {
+      for (const row of existingRows) {
+        const id = row.dataset.slashSkillId || "";
+        if (!id) continue;
+        existingEntries.push([id, row]);
+        existingIds.add(id);
+      }
+    } else if (existingRows.length > 0) {
+      cancelFlipAnimations(existingRows);
+    }
+    const snapshot = canAnimate && existingEntries.length > 0 ? captureKeyedFlipSnapshot(existingEntries) : null;
+    if (snapshot) {
+      const nextIds = new Set<string>(skills.map((item) => item.id));
+      const removed = existingEntries.filter(([oldId]) => !nextIds.has(oldId));
+      if (removed.length > 0 && removed.length <= 4) {
+        for (const [oldId, oldEl] of removed) {
+          animateFlipExit(oldEl, {
+            host: slashSkillsList.parentElement,
+            scope: slashSkillsList,
+            guardTarget: slashSkillsList,
+            rect: snapshot.getRect(oldId)
+          });
+        }
+      }
     }
 
     clearEditorErrorSlot();
@@ -125,6 +202,28 @@ export function bindSlashSkillsSettings(
       slashSkillsList.appendChild(buildEditorForm(doc, editor));
       mountedEditorKey = nextEditorKey;
     }
+
+    if (canAnimate && !showEmpty) {
+      const nextRows = Array.from(slashSkillsList.querySelectorAll<HTMLElement>(".biliscript-slash-skill-row"));
+      if (snapshot) {
+        const nextEntries = nextRows.map((el): readonly [string, HTMLElement] => [el.dataset.slashSkillId || "", el]);
+        snapshot.play(nextEntries, { spring: "crisp", axis: "y" });
+      }
+      if (hasRenderedRows || existingEntries.length > 0) {
+        const added = nextRows.filter((el) => {
+          const id = el.dataset.slashSkillId || "";
+          return Boolean(id) && !existingIds.has(id);
+        });
+        if (added.length > 0 && added.length <= 4) {
+          for (const el of added) {
+            animateFlipEnter(el, { spring: "crisp", offsetY: -6, scaleFrom: 0.98 });
+          }
+        }
+      }
+    } else if (snapshot) {
+      snapshot.cancel();
+    }
+    hasRenderedRows = !showEmpty && !editor;
 
     addSlashSkillBtn.disabled = busy || editor !== null;
   }
@@ -419,6 +518,12 @@ export function bindSlashSkillsSettings(
       }
       skills = result.skills;
       editor = null;
+      writeSeq += 1;
+      invalidatePanelUndoAction(
+        (action) =>
+          action.kind === "slash-skill" &&
+          (action.scopeKey === result.saved.command || action.targetKey === result.saved.id)
+      );
       deps.onStatus(`已保存 /${result.saved.command}`);
       deps.onChange?.();
     } catch {
@@ -452,19 +557,58 @@ export function bindSlashSkillsSettings(
   }
 
   async function handleDelete(skill: CustomSlashSkill): Promise<void> {
+    const originalIndex = skills.findIndex((item) => item.id === skill.id);
+    if (originalIndex < 0) {
+      return;
+    }
+    const snapshotSkill: CustomSlashSkill = { ...skill };
+    const seqAtStart = ++writeSeq;
     busy = true;
     render();
+    let deleted = false;
     try {
-      const next = await deleteCustomSlashSkill(skill.id, deps.storage);
+      const next = await deleteCustomSlashSkill(snapshotSkill.id, deps.storage);
       if (disposed) {
         return;
       }
       skills = next;
-      if (editor?.editingId === skill.id) {
+      deleted = true;
+      if (editor?.editingId === snapshotSkill.id) {
         editor = null;
       }
-      deps.onStatus(`已删除 /${skill.command}`);
+      deps.onStatus(`已删除 /${snapshotSkill.command}`);
       deps.onChange?.();
+      if (
+        writeSeq === seqAtStart &&
+        !next.some((item) => item.id === snapshotSkill.id || item.command === snapshotSkill.command)
+      ) {
+        pushPanelUndoAction({
+          label: `已删除 /${snapshotSkill.command}`,
+          kind: "slash-skill",
+          scopeKey: snapshotSkill.command,
+          targetKey: snapshotSkill.id,
+          onUndo: async () => {
+            const restored = await restoreCustomSlashSkillAtIndex(
+              snapshotSkill,
+              originalIndex,
+              deps.storage
+            );
+            if (!restored.ok) {
+              if (!disposed) {
+                deps.onStatus(restored.error, true);
+              }
+              return;
+            }
+            if (disposed) {
+              return;
+            }
+            skills = restored.skills;
+            render({ animate: true });
+            deps.onStatus(`已恢复 /${snapshotSkill.command}`);
+            deps.onChange?.();
+          }
+        });
+      }
     } catch {
       if (!disposed) {
         deps.onStatus("删除快捷指令失败", true);
@@ -472,7 +616,7 @@ export function bindSlashSkillsSettings(
     } finally {
       busy = false;
       if (!disposed) {
-        render();
+        render({ animate: deleted });
       }
     }
   }
@@ -509,7 +653,12 @@ export function bindSlashSkillsSettings(
       if (!(CUSTOM_SLASH_SKILLS_STORAGE_KEY in changes)) {
         return;
       }
-      skills = normalizeCustomSlashSkills(changes[CUSTOM_SLASH_SKILLS_STORAGE_KEY]?.newValue);
+      const nextSkills = normalizeCustomSlashSkills(changes[CUSTOM_SLASH_SKILLS_STORAGE_KEY]?.newValue);
+      if (!areSlashSkillListsEqual(skills, nextSkills)) {
+        writeSeq += 1;
+        invalidatePanelUndoAction({ kind: "slash-skill" });
+      }
+      skills = nextSkills;
       if (editor?.mode === "edit" && editor.editingId && !skills.some((item) => item.id === editor?.editingId)) {
         editor = null;
       }
@@ -521,6 +670,8 @@ export function bindSlashSkillsSettings(
     getSkills: () => skills.map((item) => ({ ...item })),
     dispose(): void {
       disposed = true;
+      stopHostWatch();
+      cancelListMotion();
       slashSkillsList
         .querySelectorAll<HTMLElement>('[data-biliscript-form-shaking="1"]')
         .forEach((el) => cancelFormShake(el));

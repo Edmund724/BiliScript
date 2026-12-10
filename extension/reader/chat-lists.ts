@@ -6,7 +6,7 @@ import {
 } from "../ai/conversation.js";
 import { onActiveHostChange } from "../shared/active-host.js";
 import { parseConversationId, type ConversationId } from "../shared/brand.js";
-import { isElementNode, isHtmlButton, prefersActiveReducedMotion } from "../shared/cross-doc.js";
+import { isElementNode, prefersActiveReducedMotion } from "../shared/cross-doc.js";
 import {
   animateFlipEnter,
   animateFlipExit,
@@ -27,6 +27,10 @@ import { renderLiveTextToolRecordHtml } from "./chat-live-text-records.js";
 import { hydrateMarkdownContent } from "../ui/markdown.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import type { ConversationDeletion } from "../chat/conversation-store.js";
+import {
+  invalidateReaderUndoAction,
+  pushReaderUndoAction
+} from "./undo-controller.js";
 
 const HISTORY_LINK_ARROW_ICON = renderUiIcon("arrowUpRight", {
   className: "chat-history-site-arrow",
@@ -126,7 +130,6 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
   let liveHistoryReturnScrollTop = 0;
   let pendingSwitchId: ConversationId | null = null;
   let switchSeq = 0;
-  let pendingDeletion: { id: ConversationId; undo: () => Promise<void>; timer: number } | null = null;
   let deletionSeq = 0;
   let lastCurrentId: ConversationId | "" = "";
   let hasRenderedConversationList = false;
@@ -139,22 +142,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
 
   function settlePendingDeletion(): void {
     deletionSeq += 1;
-    if (!pendingDeletion) {
-      return;
-    }
-    window.clearTimeout(pendingDeletion.timer);
-    pendingDeletion = null;
-    renderHistoryList();
-  }
-
-  function undoHtml(): string {
-    if (!pendingDeletion) {
-      return "";
-    }
-    return `<div class="chat-history-undo" role="status">
-      <span>已删除历史记录</span>
-      <button type="button" class="chat-history-undo-button">撤销</button>
-    </div>`;
+    invalidateReaderUndoAction({ kind: "chat-session" });
   }
 
   function cancelPendingSwitch(): void {
@@ -344,7 +332,8 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     if (pendingSwitchId) {
       return;
     }
-    if (id === chatSessionState.currentConversationId && deps.isTurnActive()) {
+    const wasStreamingCurrent = id === chatSessionState.currentConversationId && deps.isTurnActive();
+    if (wasStreamingCurrent) {
       const confirmed = await deps.confirmDeleteCurrent("正在生成的回答将被丢弃。确定删除当前会话吗？");
       if (!confirmed) {
         return;
@@ -355,30 +344,47 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     if (index < 0) {
       return;
     }
+    const summarySnapshot = chatSessionState.savedConversations[index];
     const nextFocusId = ids[index + 1] ?? ids[index - 1] ?? "";
     clearOpenLiveHistoryState();
-    settlePendingDeletion();
     const seq = ++deletionSeq;
     const deletion = await deps.deleteById(id);
     if (!deletion || seq !== deletionSeq) {
       return;
     }
-    const record = {
-      id,
-      undo: deletion.undo,
-      timer: 0
-    };
-    record.timer = window.setTimeout(() => {
-      if (pendingDeletion !== record) return;
-      pendingDeletion = null;
-      renderHistoryList();
-    }, 6000);
-    pendingDeletion = record;
     renderHistoryList();
+    if (wasStreamingCurrent) {
+      invalidateReaderUndoAction({ kind: "chat-session", targetKey: id });
+    } else {
+      const label = isLiveTextToolSummary(summarySnapshot) ? "已删除伴看记录" : "已删除历史记录";
+      const undoVideoKey =
+        deletion.contextKey ||
+        summarySnapshot?.contextKey ||
+        chatSessionState.liveContextKey ||
+        chatSessionState.currentContextKey ||
+        "";
+      pushReaderUndoAction({
+        label,
+        kind: "chat-session",
+        ...(undoVideoKey ? { videoKey: undoVideoKey } : {}),
+        targetKey: id,
+        onUndo: async () => {
+          if (pendingSwitchId) {
+            return;
+          }
+          clearOpenLiveHistoryState();
+          await deletion.undo();
+          renderHistoryList();
+          if (historyList.isConnected && !historyList.closest("[hidden], [inert]")) {
+            focusHistoryOpen(id);
+          }
+        }
+      });
+    }
     if (nextFocusId) {
       focusHistoryOpen(nextFocusId);
     } else {
-      historyList.querySelector<HTMLButtonElement>(".chat-history-undo-button, .chat-history-start-new")?.focus({ preventScroll: true });
+      historyList.querySelector<HTMLButtonElement>(".chat-history-start-new")?.focus({ preventScroll: true });
     }
   }
 
@@ -407,24 +413,8 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
         }
       });
     });
-    historyList.querySelector<HTMLButtonElement>(".chat-history-undo-button")?.addEventListener("click", async (event) => {
-      event.stopPropagation();
-      if (pendingSwitchId) return;
-      const record = pendingDeletion;
-      if (!record) return;
-      window.clearTimeout(record.timer);
-      pendingDeletion = null;
-      if (isHtmlButton(event.currentTarget)) {
-        event.currentTarget.disabled = true;
-      }
-      clearOpenLiveHistoryState();
-      await record.undo();
-      renderHistoryList();
-      focusHistoryOpen(record.id);
-    });
     historyList.querySelector<HTMLButtonElement>(".chat-history-start-new")?.addEventListener("click", async (event) => {
       event.stopPropagation();
-      settlePendingDeletion();
       if ((await deps.startNewConversation()) === false) {
         return;
       }
@@ -474,7 +464,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       historyList.innerHTML = `<div class="chat-history-empty-state">
         <span class="chat-history-empty">还没有历史记录</span>
         <button type="button" class="chat-history-start-new">开始新会话</button>
-      </div>${undoHtml()}`;
+      </div>`;
       bindHistoryActions();
       return;
     }
@@ -500,7 +490,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
           <div class="chat-live-history-records">
             ${bodyHtml}
           </div>
-        </section>${undoHtml()}`;
+        </section>`;
       if (records !== null) {
         hydrateMarkdownContent(historyList);
       }
@@ -579,7 +569,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
           </div>
         `;
       })
-      .join("") + undoHtml();
+      .join("");
     bindHistoryActions();
     const nextItems = Array.from(historyList.querySelectorAll<HTMLElement>(".chat-history-item"));
     if (snapshot) {
@@ -599,7 +589,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     }
     hasRenderedConversationList = true;
     if ((revealCurrent || currentAppeared) && !historyList.closest("[hidden], [inert]")) {
-      historyList.querySelector<HTMLElement>(".chat-history-item.is-active .chat-history-open")?.scrollIntoView({ block: "nearest" });
+      historyList.querySelector<HTMLElement>(".chat-history-item.is-active .chat-history-open")?.scrollIntoView?.({ block: "nearest" });
     }
   }
 
