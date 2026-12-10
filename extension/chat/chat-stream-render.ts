@@ -38,6 +38,7 @@ export interface ChatStreamRendererDeps {
   onClear?: () => void;
   isRegenerationDisabled?: () => boolean;
   onNotice?: (message: string) => void;
+  onAutoScrollReset?: () => void;
 }
 
 export type ChatMessageSource = "live" | "replay";
@@ -118,6 +119,7 @@ export interface ChatStreamRenderer {
   scrollToBottom: (force?: boolean, opts?: { instant?: boolean; smoothFollow?: boolean }) => void;
   setAutoScroll: (value: boolean) => void;
   cancelScrollFollow: () => void;
+  isScrollFollowActive: () => boolean;
   messageArea: ChatMessageArea;
 }
 
@@ -135,6 +137,16 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
   function cancelScrollFollow(): void {
     smoothScrollFollower.cancel();
+  }
+
+  function isScrollFollowActive(): boolean {
+    return smoothScrollFollower.isActive();
+  }
+
+  function resetAutoScrollToBottom(): void {
+    setAutoScroll(true);
+    scrollToBottom(true, { instant: true });
+    deps.onAutoScrollReset?.();
   }
 
   function scrollToBottom(
@@ -191,10 +203,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     ...(deps.onSpeak !== undefined ? { onSpeak: deps.onSpeak } : {}),
     ...(deps.isRegenerationDisabled !== undefined ? { isRegenerationDisabled: deps.isRegenerationDisabled } : {}),
     ...(deps.onNotice !== undefined ? { onNotice: deps.onNotice } : {}),
-    onLiveAppend: () => {
-      setAutoScroll(true);
-      scrollToBottom(true, { instant: true });
-    },
+    onLiveAppend: resetAutoScrollToBottom,
     tokenStream,
     sourcePreview,
     thoughtChain
@@ -432,6 +441,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
     function applySearchStatus(msg: ChatToolStatusEvent): void {
       thoughtChain.applySearchStatus(node, msg);
+      scrollToBottom(false, { smoothFollow: true });
     }
 
     function showToolApproval(
@@ -439,7 +449,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       onDecision: (decision: ToolApprovalDecision) => void
     ): void {
       thoughtChain.showToolApproval(node, request, onDecision);
-      scrollToBottom();
+      scrollToBottom(false, { smoothFollow: true });
     }
 
     function cancelToolApproval(requestId?: string): void {
@@ -484,6 +494,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     messages: deps.messages,
     setAutoScroll,
     scrollToBottom,
+    ...(deps.onAutoScrollReset !== undefined ? { onAutoScrollReset: deps.onAutoScrollReset } : {}),
     tokenStream,
     thoughtChain,
     createTurnHandle
@@ -551,6 +562,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     scrollToBottom,
     setAutoScroll,
     cancelScrollFollow,
+    isScrollFollowActive,
     messageArea
   };
 }

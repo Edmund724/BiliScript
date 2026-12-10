@@ -20,6 +20,7 @@ export interface InPlaceTurnControllerDeps {
   messages: HTMLElement;
   setAutoScroll: (value: boolean) => void;
   scrollToBottom: (force?: boolean, opts?: { instant?: boolean }) => void;
+  onAutoScrollReset?: () => void;
   tokenStream: InPlaceTurnTokenStreamDeps;
   thoughtChain: InPlaceTurnThoughtChainDeps;
   createTurnHandle: (node: HTMLDivElement, opts?: { initialThinking?: string }) => ChatAssistantTurn;
@@ -87,6 +88,7 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
       }
       deps.setAutoScroll(true);
       deps.scrollToBottom(true, { instant: true });
+      deps.onAutoScrollReset?.();
     }
 
     deps.messages

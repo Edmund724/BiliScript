@@ -9,7 +9,7 @@ import { isPanelResizing, prefersReducedMotion } from "../../ui/spring-motion.js
 export const SMOOTH_FOLLOW_TAU_MS = 60;
 export const SMOOTH_FOLLOW_SNAP_EPSILON_PX = 0.75;
 
-const MIN_STEP_PX = 0.5;
+const MIN_STEP_PX = 1;
 const FIRST_FRAME_DT_MS = 1000 / 60;
 const MIN_FRAME_DT_MS = 4;
 const MAX_FRAME_DT_MS = 50;
@@ -72,6 +72,7 @@ export function isScrollbarPointerEvent(event: Event, el: ScrollbarPointerTarget
 export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions): SmoothScrollFollower {
   const { element } = options;
   let frameHandle: MigratingFrameHandle | null = null;
+  let active = false;
   let lastFrameTime = 0;
   let firstFrame = false;
   let lastWrittenTop = 0;
@@ -80,11 +81,28 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
   let destroyed = false;
 
   function interruptFromUser(): void {
-    if (frameHandle === null && !listenersAttached) {
+    if (!active && frameHandle === null && !listenersAttached) {
       return;
     }
     cancel();
     options.onUserInterrupt?.();
+  }
+
+  function checkAndHandleUserInterrupt(currentTop: number, maxScrollTop: number): boolean {
+    if (!hasWritten) {
+      return false;
+    }
+    if (maxScrollTop < lastWrittenTop || maxScrollTop - currentTop <= 1) {
+      if (currentTop < lastWrittenTop) {
+        lastWrittenTop = currentTop;
+      }
+      return false;
+    }
+    if (currentTop < lastWrittenTop - 1) {
+      interruptFromUser();
+      return true;
+    }
+    return false;
   }
 
   function onWheel(event: Event): void {
@@ -122,9 +140,7 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
     }
     const maxScrollTop = computeMaxScrollTop(element);
     const currentTop = element.scrollTop;
-    if (currentTop < lastWrittenTop - 1 && maxScrollTop - currentTop > 1) {
-      interruptFromUser();
-    }
+    checkAndHandleUserInterrupt(currentTop, maxScrollTop);
   }
 
   function attachInterruptListeners(): void {
@@ -152,6 +168,7 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
   }
 
   function cancel(): void {
+    active = false;
     if (frameHandle !== null) {
       const handle = frameHandle;
       frameHandle = null;
@@ -184,8 +201,7 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
     const maxScrollTop = computeMaxScrollTop(element);
     const currentTop = element.scrollTop;
 
-    if (hasWritten && currentTop < lastWrittenTop - 1 && maxScrollTop - currentTop > 1) {
-      interruptFromUser();
+    if (checkAndHandleUserInterrupt(currentTop, maxScrollTop)) {
       return;
     }
 
@@ -234,6 +250,17 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
     lastWrittenTop = nextTop;
     hasWritten = true;
     applyInstantScrollTop(element, nextTop);
+    if (!active || destroyed) {
+      return;
+    }
+    const actualTop = element.scrollTop;
+    if (actualTop <= currentTop) {
+      lastWrittenTop = maxScrollTop;
+      applyInstantScrollTop(element, maxScrollTop);
+      cancel();
+      return;
+    }
+    lastWrittenTop = actualTop;
     scheduleNextTick();
   }
 
@@ -274,10 +301,11 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
       return;
     }
 
-    if (frameHandle !== null) {
+    if (active || frameHandle !== null) {
       return;
     }
 
+    active = true;
     attachInterruptListeners();
     lastWrittenTop = currentTop;
     hasWritten = true;
@@ -295,7 +323,7 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
     follow,
     snapInstant,
     cancel,
-    isActive: () => frameHandle !== null,
+    isActive: () => active,
     destroy
   };
 }

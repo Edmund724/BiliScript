@@ -324,7 +324,7 @@ const feedback = createReaderChatFeedback({
   inputCard: els.input.closest(".chat-input-card"),
   setTimer: (fn, ms) => window.setTimeout(fn, ms),
   clearTimer: (handle) => window.clearTimeout(handle),
-  scrollToBottom: () => chatDomain.scrollToBottom(),
+  scrollToBottom: () => chatDomain.scrollToBottom(false, { smoothFollow: true }),
   onOpenSettings: (settingsTarget) => liveBridge.openChatSettings(settingsTarget)
 });
 const {
@@ -942,7 +942,8 @@ const scrollFollow = createScrollFollowController({
   messages: els.messages,
   scrollBottomBtn: els.scrollBottomBtn,
   setAutoScroll: (autoScroll) => chatDomain.setAutoScroll(autoScroll),
-  scrollToBottom: (smooth) => chatDomain.scrollToBottom(smooth)
+  scrollToBottom: (smooth) => chatDomain.scrollToBottom(smooth),
+  isProgrammaticFollowActive: () => chatDomain.isScrollFollowActive()
 });
 
 const noteDraftDrawer = createChatNoteDraftDrawer({

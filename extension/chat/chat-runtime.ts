@@ -191,6 +191,7 @@ export interface CreateChatRuntimeDeps {
   speechEngine?: ChatSpeechEngine;
   getSpeechVolume?: () => number | undefined;
   smoothStream?: boolean;
+  onAutoScrollReset?: () => void;
   onContinue?: (historyIndex: number, node: HTMLDivElement) => void;
   onSaveNote?: (
     historyIndex: number,
@@ -576,7 +577,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     onSubmit: (payload) => submitEditedUserMessage(payload)
   });
 
-  const { scrollToBottom, setAutoScroll, cancelScrollFollow, messageArea } = createChatStreamRenderer({
+  const { scrollToBottom, setAutoScroll, cancelScrollFollow, isScrollFollowActive, messageArea } = createChatStreamRenderer({
     ...deps,
     onEditUserMessage: (historyIndex, node) => {
       userMessageEdit.open(historyIndex, node);
@@ -2269,6 +2270,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     setAutoScroll,
     scrollToBottom,
     cancelScrollFollow,
+    isScrollFollowActive,
     isStreaming,
     isTurnActive,
     settleTurn,

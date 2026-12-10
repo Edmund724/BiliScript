@@ -6,7 +6,11 @@ import {
   type ChatScrollFollowDeps
 } from "../../extension/reader/chat-scroll-follow.js";
 
-function makeHarness(initialNearBottom = true, initialOffset?: number) {
+function makeHarness(
+  initialNearBottom = true,
+  initialOffset?: number,
+  extra?: Partial<Pick<ChatScrollFollowDeps, "isProgrammaticFollowActive">>
+) {
   let bottomOffset = initialOffset ?? (initialNearBottom ? 0 : DEFAULT_BUTTON_THRESHOLD_PX + 80);
   let autoScrollState: boolean | null = null;
   let scrollToBottomCalledWith: boolean | null = null;
@@ -96,7 +100,8 @@ function makeHarness(initialNearBottom = true, initialOffset?: number) {
       scrollToBottomCalledWith = smooth ?? false;
     },
     requestFrame,
-    cancelFrame
+    cancelFrame,
+    ...(extra?.isProgrammaticFollowActive ? { isProgrammaticFollowActive: extra.isProgrammaticFollowActive } : {})
   };
 
   const controller = createScrollFollowController(deps);
@@ -187,6 +192,24 @@ describe("chat-scroll-follow：按帧合批与自然滚动判定", () => {
     expect(h.controller.isHolding()).toBe(false);
     expect(h.getAutoScroll()).toBe(true);
     expect(h.button.hidden).toBe(true);
+  });
+
+  it("程序化平滑追底活跃期间距底暂超阈值时保持跟随且不亮起回底按钮，追底结束后恢复正常判定", () => {
+    let following = true;
+    const h = makeHarness(false, 180, {
+      isProgrammaticFollowActive: () => following
+    });
+
+    h.controller.notifyScrolled();
+    h.flushFrames();
+    expect(h.getAutoScroll()).toBe(true);
+    expect(h.button.hidden).toBe(true);
+
+    following = false;
+    h.controller.notifyScrolled();
+    h.flushFrames();
+    expect(h.getAutoScroll()).toBe(false);
+    expect(h.button.hidden).toBe(false);
   });
 });
 

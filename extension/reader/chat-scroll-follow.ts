@@ -20,6 +20,7 @@ export interface ChatScrollFollowDeps {
     Partial<Pick<HTMLElement, "addEventListener" | "removeEventListener">>;
   setAutoScroll: (autoScroll: boolean) => void;
   scrollToBottom: (smooth?: boolean) => void;
+  isProgrammaticFollowActive?: () => boolean;
   requestFrame?: (cb: () => void) => number;
   cancelFrame?: (handle: number) => void;
   followThresholdPx?: number;
@@ -184,9 +185,11 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
     cancelScheduledFrame = null;
     const currentTop = deps.messages.scrollTop;
     const { nearBottom, showButton } = computeDistances();
-    if (!nearBottom && scrollBottomHold) {
+    const programmaticFollow = Boolean(deps.isProgrammaticFollowActive?.());
+    if (!nearBottom && (scrollBottomHold || programmaticFollow)) {
       lastObservedScrollTop = currentTop;
       deps.setAutoScroll(true);
+      setScrollBottomVisible(false);
       return;
     }
     releaseScrollBottomHold();
