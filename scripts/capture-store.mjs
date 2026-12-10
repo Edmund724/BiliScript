@@ -3,6 +3,7 @@
 import path from "node:path";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { deflateSync } from "node:zlib";
 import {
   REPO_ROOT,
   attachPage,
@@ -145,18 +146,20 @@ const ytPlayerResponse = {
     ...(rawYtPlayerResponse.videoDetails || {}),
     videoId: YT_VIDEO_ID,
     title: "Long-Context Architecture & Information Compression in Modern LLMs",
-    author: "Systems & AI Research Lab",
-    lengthSeconds: "840"
+    author: "Systems & AI Lab",
+    lengthSeconds: "240"
   }
 };
 
 const ytCues = [
-  { start: 0, dur: 18000, en: "Welcome back. Today we examine why longer context windows still struggle with dense reasoning.", zh: "欢迎回来，今天我们探讨为什么超长上下文窗口在高密度推理中依然面临挑战。" },
-  { start: 18000, dur: 22000, en: "Attention dilution happens whenever irrelevant tokens outweigh the true causal signal.", zh: "当无关词元稀释了真正的因果线索时，注意力分散就会随之发生。" },
-  { start: 40000, dur: 24000, en: "Structured compression turns raw transcripts into navigable chapters and verifiable anchors.", zh: "结构化压缩能将原始逐字稿转化为可导航的章节与可溯源的时间戳锚点。" },
-  { start: 64000, dur: 24000, en: "Pairing bilingual subtitles with timestamped Q&A keeps every claim grounded in the source video.", zh: "将双语字幕与带时间戳的多轮问答结合，让每条结论都扎根于原片证据。" },
-  { start: 88000, dur: 26000, en: "Notice how switching themes or languages never interrupts playback or clutters the player frame.", zh: "切换明暗色板或双语轨道时不会打断播放，也不会遮挡视频核心画面。" },
-  { start: 114000, dur: 26000, en: "Let us walk through three concrete benchmarks on retrieval precision versus context length.", zh: "下面我们通过三组基准测试，对比不同上下文长度下的检索精度变化。" }
+  { start: 0, dur: 24000, en: "Welcome back. Today we examine why longer context windows still struggle with dense reasoning.", zh: "欢迎回来，今天我们探讨为什么超长上下文窗口在高密度推理中依然面临挑战。" },
+  { start: 24000, dur: 24000, en: "Attention dilution happens whenever irrelevant tokens outweigh the true causal signal.", zh: "当无关词元稀释了真正的因果线索时，注意力分散就会随之发生。" },
+  { start: 48000, dur: 26000, en: "Structured compression turns raw transcripts into navigable chapters and verifiable anchors.", zh: "结构化压缩能将原始逐字稿转化为可导航的章节与可溯源的时间戳锚点。" },
+  { start: 74000, dur: 26000, en: "Pairing bilingual subtitles with timestamped Q&A keeps every claim grounded in the source video.", zh: "将双语字幕与带时间戳的多轮问答结合，让每条结论都扎根于原片证据。" },
+  { start: 100000, dur: 25000, en: "Notice how switching themes or languages never interrupts playback or clutters the player frame.", zh: "切换明暗色板或双语轨道时不会打断播放，也不会遮挡视频核心画面。" },
+  { start: 125000, dur: 25000, en: "Let us walk through three concrete benchmarks on retrieval precision versus context length.", zh: "下面我们通过三组基准测试，对比不同上下文长度下的检索精度变化。" },
+  { start: 150000, dur: 25000, en: "Hierarchical indexing cuts token overhead in half while keeping recall consistently high.", zh: "分层索引在保持高召回率的同时，将上下文令牌开销降低了一半。" },
+  { start: 175000, dur: 25000, en: "In the final section, we compare citation accuracy across long-form technical lectures.", zh: "最后我们对比长篇技术讲座场景下，不同检索策略的证据引用准确率。" }
 ];
 
 const ytTimedtextEn = {
@@ -637,6 +640,14 @@ ytd-watch-flexy #secondary {
   flex: 0 0 460px;
   min-height: 680px;
 }
+html[data-biliscript-reader-mode="1"] ytd-watch-flexy #secondary,
+body[data-biliscript-reader-mode="1"] ytd-watch-flexy #secondary {
+  display: none;
+}
+html[data-biliscript-reader-mode="1"] #masthead-stub,
+body[data-biliscript-reader-mode="1"] #masthead-stub {
+  padding: 0 20px;
+}
 </style>
 </head>
 <body>
@@ -669,7 +680,7 @@ ytd-watch-flexy #secondary {
           <div class="yt-channel-meta">
             <div class="yt-avatar">SA</div>
             <div>
-              <div class="yt-channel-name">Systems &amp; AI Research Lab</div>
+              <div class="yt-channel-name">Systems &amp; AI Lab</div>
               <div class="yt-channel-sub">142K subscribers · 54K views</div>
             </div>
           </div>
@@ -872,6 +883,10 @@ async function ensureWatchForeground() {
 async function sanitizeHostChrome() {
   await pageCdp
     .evaluate(`(() => {
+      try { document.activeElement?.blur?.(); } catch {}
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
       document.querySelectorAll('video,audio').forEach((m) => { try { m.pause(); } catch {} });
       const hideSelectors = [
         '.bili-mini-mask',
@@ -893,8 +908,51 @@ async function sanitizeHostChrome() {
           }
         });
       }
+      if (location.hostname.includes('bilibili.com')) {
+        if (!document.getElementById('biliscript-store-host-polish')) {
+          const st = document.createElement('style');
+          st.id = 'biliscript-store-host-polish';
+          st.textContent = [
+            '.bili-header .left-entry { display: flex !important; align-items: center !important; gap: 2px !important; }',
+            '.bili-header .left-entry .v-popover-wrap:first-child .default-entry, .bili-header .left-entry .entry-title { display: inline-flex !important; align-items: center !important; width: auto !important; gap: 6px !important; }',
+            '.bili-header .left-entry .zhuzhan-icon, .bili-header .left-entry .mini-header__logo { position: static !important; margin-right: 4px !important; flex-shrink: 0 !important; }',
+            '.bili-header .left-entry > li:nth-child(n+7) { display: none !important; }'
+          ].join('\\n');
+          document.head.appendChild(st);
+        }
+        document.querySelectorAll('.bili-header .left-entry a').forEach((a) => {
+          const svgs = a.querySelectorAll('svg');
+          if (svgs.length > 0 && a.textContent && a.textContent.includes('首页')) {
+            a.style.setProperty('display', 'inline-flex', 'important');
+            a.style.setProperty('align-items', 'center', 'important');
+            a.style.setProperty('width', 'auto', 'important');
+            a.style.setProperty('gap', '6px', 'important');
+            svgs[0].style.setProperty('position', 'static', 'important');
+            svgs[0].style.setProperty('margin-right', '4px', 'important');
+            svgs[0].style.setProperty('flex-shrink', '0', 'important');
+          }
+        });
+      }
     })()`)
     .catch(() => {});
+}
+
+async function openReaderPanel() {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await click(`document.getElementById('biliscript-script-button')`);
+    const opened = await waitFor(
+      "文摘面板展开",
+      () =>
+        pageCdp.evaluate(`(() => {
+          const v = document.getElementById('biliscript-reading-view');
+          return Boolean(v && v.classList.contains('open'));
+        })()`),
+      { timeoutMs: 3500, intervalMs: 150 }
+    ).catch(() => false);
+    if (opened) return;
+    await sleep(300);
+  }
+  throw new Error("点击文摘按钮后侧边栏未展开");
 }
 
 async function click(expression) {
@@ -980,10 +1038,39 @@ async function applyAppearance({ theme, palette, splitLayout = true, panelWidth 
 }
 
 async function enableBilingualInPanel() {
+  const subtitleTabActive = await pageCdp.evaluate(`(() => {
+    const b = document.getElementById('biliscript-reading-tabbody-subtitle');
+    return Boolean(b && b.classList.contains('is-active') && !b.hidden);
+  })()`);
+  if (!subtitleTabActive) {
+    await click(`document.getElementById('biliscript-reading-tab-subtitle')`);
+    await waitFor(
+      "字幕页签激活",
+      () =>
+        pageCdp.evaluate(`(() => {
+          const b = document.getElementById('biliscript-reading-tabbody-subtitle');
+          return Boolean(b && b.classList.contains('is-active') && !b.hidden);
+        })()`),
+      { timeoutMs: 6000, intervalMs: 120 }
+    );
+  }
+
   const alreadyReady = await pageCdp.evaluate(
     `document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-subtext[data-state="ready"]').length > 0`
   );
   if (alreadyReady) return;
+
+  await waitFor(
+    "字幕选轨触发器可见",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const el = document.querySelector('.biliscript-reading-track-picker .custom-select-trigger');
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      })()`),
+    { timeoutMs: 8000, intervalMs: 120 }
+  );
 
   await click(`document.querySelector('.biliscript-reading-track-picker .custom-select-trigger')`);
   await waitFor(
@@ -1046,16 +1133,72 @@ async function waitAnimationsSettled() {
     "界面动画静止",
     () =>
       pageCdp.evaluate(`(() => {
-        const roots = [
-          document.getElementById('biliscript-reading-view'),
-          document.querySelector('.biliscript-quote-share-host')
-        ].filter(Boolean);
-        return roots.every((root) =>
-          root.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length === 0
-        );
+        const root = document.getElementById('biliscript-reading-view');
+        if (!root) return true;
+        return root.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length === 0;
       })()`),
     { timeoutMs: 5000, intervalMs: 100 }
   ).catch(() => {});
+}
+
+const PNG_CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function pngCrc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    c = PNG_CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type, data) {
+  const typeBuf = Buffer.from(type, "ascii");
+  const lenBuf = Buffer.allocUnsafe(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.allocUnsafe(4);
+  crcBuf.writeUInt32BE(pngCrc32(crcInput), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function encodeRgb24Png(rgbBuffer, width, height) {
+  const stride = width * 3;
+  const filtered = Buffer.allocUnsafe((stride + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const srcRow = y * stride;
+    const dstRow = y * (stride + 1);
+    filtered[dstRow] = 1;
+    for (let x = 0; x < stride; x += 1) {
+      const cur = rgbBuffer[srcRow + x];
+      const left = x >= 3 ? rgbBuffer[srcRow + x - 3] : 0;
+      filtered[dstRow + 1 + x] = (cur - left) & 0xff;
+    }
+  }
+  const ihdr = Buffer.allocUnsafe(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const idat = deflateSync(filtered, { level: 9 });
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    makePngChunk("IHDR", ihdr),
+    makePngChunk("IDAT", idat),
+    makePngChunk("IEND", Buffer.alloc(0))
+  ]);
 }
 
 async function captureStoreShot(filename, bgHex = "#0f1215") {
@@ -1070,7 +1213,7 @@ async function captureStoreShot(filename, bgHex = "#0f1215") {
     captureBeyondViewport: false
   });
 
-  const dataUrl = await pageCdp.evaluate(`(async () => {
+  const rgbBase64 = await pageCdp.evaluate(`(async () => {
     const img = new Image();
     img.decoding = 'sync';
     img.src = ${JSON.stringify(`data:image/png;base64,${raw.data}`)};
@@ -1084,18 +1227,38 @@ async function captureStoreShot(filename, bgHex = "#0f1215") {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/png');
+    const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const rgb = new Uint8Array(canvas.width * canvas.height * 3);
+    for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
+      rgb[j] = rgba[i];
+      rgb[j + 1] = rgba[i + 1];
+      rgb[j + 2] = rgba[i + 2];
+    }
+    let bin = '';
+    const step = 0x8000;
+    for (let off = 0; off < rgb.length; off += step) {
+      bin += String.fromCharCode.apply(null, rgb.subarray(off, Math.min(off + step, rgb.length)));
+    }
+    return btoa(bin);
   })()`);
 
-  const buf = Buffer.from(String(dataUrl).slice(String(dataUrl).indexOf(",") + 1), "base64");
+  const rgbBuf = Buffer.from(String(rgbBase64), "base64");
+  if (rgbBuf.length !== TARGET_W * TARGET_H * 3) {
+    throw new Error(`商店图 RGB 缓冲区长度异常 ${filename}: ${rgbBuf.length}`);
+  }
+  const buf = encodeRgb24Png(rgbBuf, TARGET_W, TARGET_H);
   const pngW = buf.readUInt32BE(16);
   const pngH = buf.readUInt32BE(20);
-  if (pngW !== TARGET_W || pngH !== TARGET_H) {
-    throw new Error(`商店图尺寸校验失败 ${filename}: ${pngW}x${pngH}`);
+  const bitDepth = buf[24];
+  const colorType = buf[25];
+  if (pngW !== TARGET_W || pngH !== TARGET_H || bitDepth !== 8 || colorType !== 2) {
+    throw new Error(`商店图规格校验失败 ${filename}: ${pngW}x${pngH} depth=${bitDepth} colorType=${colorType}`);
   }
   const outFile = path.join(OUT_DIR, filename);
   await writeFile(outFile, buf);
-  log(`已输出商店截图 ${path.relative(REPO_ROOT, outFile)} (${pngW}x${pngH}, ${(buf.length / 1024).toFixed(1)} KB)`);
+  log(
+    `已输出商店截图 ${path.relative(REPO_ROOT, outFile)} (${pngW}x${pngH}, RGB24, ${(buf.length / 1024).toFixed(1)} KB)`
+  );
 }
 
 function renderOverviewScript() {
@@ -1176,26 +1339,134 @@ try {
     enabled: true
   };
 
+  const widgetHtml = [
+    "<style>",
+    ".gw{display:flex;flex-direction:column;gap:8px}",
+    ".gw-head{display:flex;align-items:center;justify-content:space-between;gap:6px}",
+    ".gw-title{font-size:12.5px;font-weight:600;color:var(--foreground);white-space:nowrap}",
+    ".gw-seg{display:inline-flex;padding:2px;border-radius:8px;background:var(--background);border:1px solid var(--border);gap:2px;flex-shrink:0}",
+    ".gw-seg button{border:0;background:transparent;padding:3px 7px;border-radius:6px;font-size:11px;color:var(--muted-foreground);white-space:nowrap}",
+    ".gw-seg button[data-active='true']{background:var(--primary);color:var(--primary-foreground)}",
+    ".gw-slider{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:9px;background:var(--background);border:1px solid var(--border)}",
+    ".gw-slider .muted{font-size:11.5px;white-space:nowrap;flex-shrink:0}",
+    ".gw-slider input{flex:1;min-width:0}",
+    ".gw-val{font-family:var(--font-mono);font-size:11.5px;font-weight:600;color:var(--primary);min-width:74px;text-align:right;white-space:nowrap;flex-shrink:0}",
+    ".gw-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}",
+    ".gw-kpi{padding:6px 8px;border-radius:9px;background:var(--background);border:1px solid var(--border)}",
+    ".gw-kpi-l{font-size:10.5px;color:var(--muted-foreground);margin-bottom:2px;white-space:nowrap}",
+    ".gw-kpi-v{font-family:var(--font-mono);font-size:15px;font-weight:700;line-height:1.2}",
+    ".gw-kpi-v.is-p{color:var(--primary)}",
+    ".gw-kpi-v.is-w{color:var(--chart-5)}",
+    ".gw-kpi-v.is-s{color:var(--success)}",
+    ".gw-chart{padding:7px 9px 5px;border-radius:10px;background:var(--background);border:1px solid var(--border)}",
+    ".gw-legend{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:var(--muted-foreground);margin-bottom:3px;gap:6px}",
+    ".gw-dots{display:flex;gap:8px;align-items:center;white-space:nowrap}",
+    ".gw-dot{display:inline-flex;align-items:center;gap:4px}",
+    ".gw-dot i{display:inline-block;width:7px;height:7px;border-radius:99px}",
+    ".gw-seeks{display:flex;gap:6px;flex-wrap:nowrap}",
+    ".gw-seek{padding:4px 8px;border-radius:99px;font-size:10.5px;background:var(--background);border:1px solid var(--border);color:var(--foreground);white-space:nowrap}",
+    ".gw-seek b{font-family:var(--font-mono);color:var(--primary);font-weight:600}",
+    "</style>",
+    "<div class='gw'>",
+    "<div class='gw-head'>",
+    "<span class='gw-title'>上下文与检索精度</span>",
+    "<div class='gw-seg'>",
+    "<button type='button' id='m-both' data-active='true'>双曲线对比</button>",
+    "<button type='button' id='m-route' data-active='false'>仅章节路由</button>",
+    "</div></div>",
+    "<div class='gw-slider'>",
+    "<span class='muted'>窗口规模</span>",
+    "<input id='ctx-range' type='range' min='0' max='3' step='1' value='2' aria-label='上下文窗口长度'>",
+    "<span id='ctx-label' class='gw-val'>256K tokens</span>",
+    "</div>",
+    "<div class='gw-kpis'>",
+    "<div class='gw-kpi'><div class='gw-kpi-l'>章节路由召回</div><div id='k-route' class='gw-kpi-v is-p'>94%</div></div>",
+    "<div class='gw-kpi'><div class='gw-kpi-l'>全量输入召回</div><div id='k-raw' class='gw-kpi-v is-w'>61%</div></div>",
+    "<div class='gw-kpi'><div class='gw-kpi-l'>有效信噪比</div><div id='k-snr' class='gw-kpi-v is-s'>+3.4×</div></div>",
+    "</div>",
+    "<div class='gw-chart'>",
+    "<div class='gw-legend'>",
+    "<div class='gw-dots'>",
+    "<span class='gw-dot'><i style='background:var(--primary)'></i>章节路由精读</span>",
+    "<span class='gw-dot'><i style='background:var(--chart-5)'></i>全量逐字稿</span>",
+    "</div>",
+    "<span id='k-gap' class='mono' style='color:var(--primary);font-weight:600;white-space:nowrap'>精度差 +33%</span>",
+    "</div>",
+    "<svg id='chart-svg' viewBox='0 0 360 116' width='100%' aria-label='上下文检索精度折线图'></svg>",
+    "</div>",
+    "<div class='gw-seeks'>",
+    "<button type='button' class='gw-seek' data-sec='0'><b>00:00</b> 窗口边界</button>",
+    "<button type='button' class='gw-seek' data-sec='120'><b>02:00</b> 压缩取舍</button>",
+    "<button type='button' class='gw-seek' data-sec='360'><b>06:00</b> 结构先行</button>",
+    "</div></div>",
+    "<script>",
+    "(function(){",
+    "var pts=[",
+    "{k:'8K',route:97,raw:93,snr:'+1.2×'},",
+    "{k:'64K',route:96,raw:79,snr:'+2.1×'},",
+    "{k:'256K',route:94,raw:61,snr:'+3.4×'},",
+    "{k:'1M',route:91,raw:38,snr:'+5.2×'}",
+    "];",
+    "var idx=2,showRaw=true;",
+    "var svg=document.getElementById('chart-svg');",
+    "var rng=document.getElementById('ctx-range');",
+    "var lbl=document.getElementById('ctx-label');",
+    "var kRoute=document.getElementById('k-route');",
+    "var kRaw=document.getElementById('k-raw');",
+    "var kSnr=document.getElementById('k-snr');",
+    "var kGap=document.getElementById('k-gap');",
+    "var bBoth=document.getElementById('m-both');",
+    "var bRoute=document.getElementById('m-route');",
+    "function xAt(i){return 34+i*100;}",
+    "function yAt(v){return 96-((v-20)/85)*84;}",
+    "function draw(){",
+    "var cur=pts[idx];",
+    "lbl.textContent=cur.k+' tokens';",
+    "kRoute.textContent=cur.route+'%';",
+    "kRaw.textContent=cur.raw+'%';",
+    "kSnr.textContent=cur.snr;",
+    "kGap.textContent='精度差 +'+(cur.route-cur.raw)+'%';",
+    "var rPath=pts.map(function(p,i){return (i?'L':'M')+xAt(i)+','+yAt(p.route).toFixed(1);}).join(' ');",
+    "var rArea=rPath+' L'+xAt(3)+',96 L'+xAt(0)+',96 Z';",
+    "var wPath=pts.map(function(p,i){return (i?'L':'M')+xAt(i)+','+yAt(p.raw).toFixed(1);}).join(' ');",
+    "var cx=xAt(idx),yr=yAt(cur.route),yw=yAt(cur.raw);",
+    "var grid=[40,70,100].map(function(v){var y=yAt(v).toFixed(1);return '<line x1=\"28\" y1=\"'+y+'\" x2=\"346\" y2=\"'+y+'\" stroke=\"var(--border)\" stroke-dasharray=\"3 3\" stroke-width=\"1\"/><text x=\"24\" y=\"'+(Number(y)+3.5)+'\" text-anchor=\"end\" font-size=\"9.5\" fill=\"var(--muted-foreground)\" font-family=\"var(--font-mono)\">'+v+'%</text>';}).join('');",
+    "var xTicks=pts.map(function(p,i){var active=i===idx;return '<text x=\"'+xAt(i)+'\" y=\"110\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"'+(active?'700':'500')+'\" fill=\"'+(active?'var(--primary)':'var(--muted-foreground)')+'\" font-family=\"var(--font-mono)\">'+p.k+'</text>';}).join('');",
+    "var rawLayer=showRaw?('<path d=\"'+wPath+'\" fill=\"none\" stroke=\"var(--chart-5)\" stroke-width=\"2.2\" stroke-dasharray=\"5 3\" stroke-linecap=\"round\"/><circle cx=\"'+cx+'\" cy=\"'+yw.toFixed(1)+'\" r=\"4.5\" fill=\"var(--chart-5)\" stroke=\"var(--card)\" stroke-width=\"2\"/>'):'';",
+    "svg.innerHTML='<defs><linearGradient id=\"rg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"var(--primary)\" stop-opacity=\"0.22\"/><stop offset=\"100%\" stop-color=\"var(--primary)\" stop-opacity=\"0.01\"/></linearGradient></defs>'+grid+'<line x1=\"'+cx+'\" y1=\"10\" x2=\"'+cx+'\" y2=\"96\" stroke=\"var(--primary)\" stroke-opacity=\"0.35\" stroke-dasharray=\"3 3\" stroke-width=\"1.2\"/><path d=\"'+rArea+'\" fill=\"url(#rg)\"/><path d=\"'+rPath+'\" fill=\"none\" stroke=\"var(--primary)\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>'+rawLayer+'<circle cx=\"'+cx+'\" cy=\"'+yr.toFixed(1)+'\" r=\"5\" fill=\"var(--primary)\" stroke=\"var(--card)\" stroke-width=\"2\"/>'+xTicks;",
+    "}",
+    "rng.addEventListener('input',function(){idx=Number(rng.value);draw();});",
+    "bBoth.addEventListener('click',function(){showRaw=true;bBoth.dataset.active='true';bRoute.dataset.active='false';draw();});",
+    "bRoute.addEventListener('click',function(){showRaw=false;bBoth.dataset.active='false';bRoute.dataset.active='true';draw();});",
+    "document.querySelectorAll('.gw-seek').forEach(function(btn){btn.addEventListener('click',function(){if(window.biliscriptSeek){window.biliscriptSeek(Number(btn.dataset.sec));}});});",
+    "draw();",
+    "})();",
+    "</script>"
+  ].join("\n");
+
+  const now = Date.now();
+  const baseContextRef = {
+    site: "bilibili",
+    bvid: BILI_SAMPLE.bvid,
+    cid: BILI_SAMPLE.cid,
+    aid: BILI_SAMPLE.aid,
+    url: BILI_SAMPLE.url,
+    title: "AI 与长上下文",
+    isVideoContext: true
+  };
+
   const conversation = {
     id: "store-demo",
     kind: "ordinary",
     title: "长文本为什么反而影响理解？",
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
+    createdAt: now,
+    updatedAt: now,
     contextKey: `video:${BILI_SAMPLE.bvid}|${BILI_SAMPLE.cid}`,
     contextTitle: "AI 与长上下文",
     contextUrl: BILI_SAMPLE.url,
     isVideoContext: true,
     pinnedContext: true,
-    contextRef: {
-      site: "bilibili",
-      bvid: BILI_SAMPLE.bvid,
-      cid: BILI_SAMPLE.cid,
-      aid: BILI_SAMPLE.aid,
-      url: BILI_SAMPLE.url,
-      title: "AI 与长上下文",
-      isVideoContext: true
-    },
+    contextRef: baseContextRef,
     messages: [
       { role: "user", content: "为什么上下文窗口变大后，仍然需要章节与压缩检索？" },
       {
@@ -1206,9 +1477,39 @@ try {
     ]
   };
 
+  const generativeUiConversation = {
+    id: "store-generative-ui",
+    kind: "ordinary",
+    title: "对比长上下文全量输入与章节路由检索",
+    createdAt: now - 60000,
+    updatedAt: now - 60000,
+    contextKey: `video:${BILI_SAMPLE.bvid}|${BILI_SAMPLE.cid}`,
+    contextTitle: "AI 与长上下文",
+    contextUrl: BILI_SAMPLE.url,
+    isVideoContext: true,
+    pinnedContext: true,
+    contextRef: baseContextRef,
+    messages: [
+      { role: "user", content: "/generative_ui 对比长上下文与章节路由的检索精度" },
+      {
+        role: "assistant",
+        content: [
+          "拖动滑块切换上下文规模，直观对比**章节路由**与**全量输入**的检索精度：",
+          "",
+          "```widget",
+          widgetHtml,
+          "```",
+          "",
+          "- **拐点观察**（[02:00]）：超过 64K 后全量输入的有效线索迅速被次要内容稀释，精度明显下滑。",
+          "- **实践路径**（[06:00]）：先通过章节建立全局骨架，再定向精读目标区间逐字稿，在 256K–1M 窗口下仍能保持高位召回。"
+        ].join("\n")
+      }
+    ]
+  };
+
   await worker.evaluate(`(async () => {
     await chrome.storage.local.set({
-      biliscript_ai_conversations_v1: [${JSON.stringify(conversation)}],
+      biliscript_ai_conversations_v1: [${JSON.stringify(conversation)}, ${JSON.stringify(generativeUiConversation)}],
       biliscript_ai_selected_provider: 'store-openrouter\\u0001openai/gpt-5.2',
       biliscript_ai_thinking_level: 'high',
       aiProviderKeys: { 'store-openrouter': 'sk-store-fixture-placeholder' }
@@ -1245,7 +1546,12 @@ try {
     "B 站扩展按钮挂载",
     async () => {
       await ensureWatchForeground();
-      return pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`);
+      return pageCdp.evaluate(`(() => {
+        const el = document.getElementById('biliscript-script-button');
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      })()`);
     },
     { timeoutMs: interceptOfflineBili ? 18000 : 25000, intervalMs: 300 }
   ).catch(() => false);
@@ -1265,7 +1571,7 @@ try {
   }
 
   await sanitizeHostChrome();
-  await click(`document.getElementById('biliscript-script-button')`);
+  await openReaderPanel();
   await waitFor(
     "B 站文摘面板展开并载入字幕",
     () =>
@@ -1282,24 +1588,6 @@ try {
     intervalMs: 250
   });
   await captureStoreShot("01-overview-flyme-light.png", "#f6f7f8");
-
-  await click(`document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote-share')`);
-  await waitFor(
-    "金句分享弹窗展开",
-    () => pageCdp.evaluate(`!!document.querySelector('.biliscript-quote-share-host')`),
-    { timeoutMs: 8000, intervalMs: 150 }
-  );
-  const hasRaysPattern = await pageCdp.evaluate(`!!document.querySelector("[data-pattern='rays']")`);
-  if (hasRaysPattern) {
-    await click(`document.querySelector("[data-pattern='rays']")`);
-  }
-  await captureStoreShot("04-quote-share-flyme-light.png", "#f6f7f8");
-  await click(`document.querySelector('.biliscript-quote-share-close')`);
-  await waitFor(
-    "金句分享弹窗关闭",
-    () => pageCdp.evaluate(`!document.querySelector('.biliscript-quote-share-host')`),
-    { timeoutMs: 5000, intervalMs: 120 }
-  );
 
   await applyAppearance({ theme: "dark", palette: "flyme", splitLayout: true, panelWidth: 460 });
   await click(`document.getElementById('biliscript-reading-tab-subtitle')`);
@@ -1326,6 +1614,50 @@ try {
     { timeoutMs: 15000, intervalMs: 200 }
   );
   await captureStoreShot("03-ai-chat-editorial-light.png", "#faf6f0");
+
+  await applyAppearance({ theme: "light", palette: "flyme", splitLayout: true, panelWidth: 460 });
+  await click(`document.getElementById('biliscript-reading-chat-more-btn')`);
+  await click(`document.getElementById('biliscript-reading-chat-history-btn')`);
+  await waitFor(
+    "历史对话列表展开",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const pop = document.getElementById('biliscript-reading-chat-history-popover');
+        return Boolean(pop && !pop.hidden && pop.querySelector('.chat-history-item:not(.is-active) .chat-history-open'));
+      })()`),
+    { timeoutMs: 8000, intervalMs: 150 }
+  );
+  await click(
+    `document.querySelector('#biliscript-reading-chat-history-list .chat-history-item:not(.is-active) .chat-history-open')`
+  );
+  await waitFor(
+    "交互图解沙箱微件渲染完成",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const pop = document.getElementById('biliscript-reading-chat-history-popover');
+        const frame = document.querySelector('#biliscript-reading-chat-messages .biliscript-md-widget iframe.biliscript-md-widget-frame');
+        const fallback = document.querySelector('#biliscript-reading-chat-messages .biliscript-md-widget-fallback');
+        if (!frame || fallback || (pop && !pop.hidden)) return false;
+        const r = frame.getBoundingClientRect();
+        return r.width > 240 && r.height >= 260;
+      })()`),
+    { timeoutMs: 15000, intervalMs: 200 }
+  );
+  await sleep(400);
+  await pageCdp.evaluate(`(() => {
+    const scroller = document.getElementById('biliscript-reading-chat-messages');
+    const widget = document.querySelector('#biliscript-reading-chat-messages .biliscript-md-widget');
+    if (scroller && widget) {
+      const sr = scroller.getBoundingClientRect();
+      const wr = widget.getBoundingClientRect();
+      const overflowBottom = wr.bottom - sr.bottom + 14;
+      if (overflowBottom > 0) {
+        scroller.scrollTop += overflowBottom;
+      }
+    }
+  })()`);
+  await sleep(200);
+  await captureStoreShot("04-generative-ui-flyme-light.png", "#f6f7f8");
 
   if (withSixth) {
     await applyAppearance({ theme: "dark", palette: "flyme", splitLayout: true, panelWidth: 460 });
@@ -1358,14 +1690,28 @@ try {
 
   await pageCdp.send("Page.navigate", { url: YT_WATCH_URL });
   await waitFor(
+    "YouTube 视频元数据就绪",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const v = document.querySelector('#movie_player video');
+        return Boolean(v && v.readyState >= 2);
+      })()`),
+    { timeoutMs: 15000, intervalMs: 200 }
+  ).catch(() => {});
+  await waitFor(
     "YouTube 扩展按钮挂载",
     async () => {
       await ensureWatchForeground();
-      return pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`);
+      return pageCdp.evaluate(`(() => {
+        const el = document.getElementById('biliscript-script-button');
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      })()`);
     },
     { timeoutMs: 20000, intervalMs: 200 }
   );
-  await click(`document.getElementById('biliscript-script-button')`);
+  await openReaderPanel();
   await waitFor(
     "YouTube 字幕面板展开",
     () =>
