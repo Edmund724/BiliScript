@@ -195,6 +195,9 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
 
     if (isStreaming) {
       sendBtn.disabled = stopInFlight;
+      if (stopInFlight) {
+        sendBtn.setAttribute("aria-busy", "true");
+      }
       sendBtn.setAttribute("aria-label", stopInFlight ? "正在停止…" : "停止");
       sendBtn.setAttribute("title", stopInFlight ? "正在停止…" : "停止生成");
       return;

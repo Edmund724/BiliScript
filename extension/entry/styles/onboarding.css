@@ -1012,6 +1012,12 @@ body.onboarding-page {
   transform: translateY(-50%);
 }
 
+.model-picker-toggle:is([aria-busy="true"], [data-busy="1"]) {
+  opacity: var(--btn-busy-opacity);
+  cursor: wait;
+  transform: translateY(-50%);
+}
+
 .onboarding-page .custom-select-wrapper {
   position: relative;
   width: 100%;
@@ -1380,7 +1386,7 @@ body.onboarding-page {
   transform: scale(var(--biliscript-reader-press-scale, 0.97));
 }
 
-:is(.btn-primary, .btn-secondary, .inline-action-btn, .key-visibility-btn, .confirm-dialog-confirm, .confirm-dialog-cancel):disabled:not([aria-busy="true"], [data-busy="1"]),
+:is(.btn-primary, .btn-secondary, .inline-action-btn, .key-visibility-btn, .confirm-dialog-confirm):disabled:not([aria-busy="true"], [data-busy="1"]),
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) :is(.btn-secondary, .key-visibility-btn):disabled:not([aria-busy="true"], [data-busy="1"]) {
   border: 1px solid var(--btn-disabled-border);
   background: var(--btn-disabled-bg);
@@ -1389,6 +1395,16 @@ body.onboarding-page {
   opacity: 1;
   cursor: not-allowed;
   filter: none;
+  transform: none;
+}
+
+.confirm-dialog-cancel:disabled:not([aria-busy="true"], [data-busy="1"]) {
+  background: var(--btn-ghost-disabled-bg);
+  color: var(--btn-ghost-disabled-text);
+  border-color: transparent;
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
   transform: none;
 }
 

@@ -164,6 +164,30 @@ describe("createReaderChatComposer send/stop button logic", () => {
     expect(sendBtn.disabled).toBe(false);
   });
 
+  it("停止在途期间保持 aria-busy=true 与禁用防连点，停止落地后清除 aria-busy", () => {
+    const { sendBtn, composer, chatRuntime } = setupComposer();
+    chatRuntime.stopActiveStream.mockImplementation(() => composer.setStreamingUiState(true, { stopping: true }));
+    composer.setStreamingUiState(true);
+    expect(sendBtn.getAttribute("aria-busy")).toBeNull();
+
+    sendBtn.click();
+    expect(sendBtn.classList.contains("is-stop")).toBe(true);
+    expect(sendBtn.disabled).toBe(true);
+    expect(sendBtn.getAttribute("aria-busy")).toBe("true");
+
+    composer.setStreamingUiState(true, { stopping: false });
+    expect(sendBtn.disabled).toBe(false);
+    expect(sendBtn.getAttribute("aria-busy")).toBeNull();
+
+    composer.setStreamingUiState(true, { stopping: true });
+    expect(sendBtn.disabled).toBe(true);
+    expect(sendBtn.getAttribute("aria-busy")).toBe("true");
+
+    composer.setStreamingUiState(false);
+    expect(sendBtn.disabled).toBe(false);
+    expect(sendBtn.getAttribute("aria-busy")).toBeNull();
+  });
+
   it("字幕等待期间：显示可取消等待卡，输入框与占位符不变", () => {
     const { input, sendBtn, composer } = setupComposer();
 

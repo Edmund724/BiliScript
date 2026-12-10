@@ -5659,18 +5659,14 @@
   box-shadow: var(--btn-busy-shadow);
 }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-context-notice :is(.biliscript-reading-mini-btn.chat-notice-action-btn, .chat-notice-secondary-link):not(:disabled) {
+#biliscript-reading-view .biliscript-reading-chat .chat-context-notice .biliscript-reading-mini-btn.chat-notice-action-btn:not(:disabled) {
   border-color: var(--biliscript-reader-border);
   background: var(--btn-secondary-bg, var(--biliscript-reader-surface-2));
   color: var(--biliscript-reader-text);
   box-shadow: none;
 }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-context-notice.has-action-bar .chat-notice-secondary-link:not(:disabled) {
-  color: var(--biliscript-reader-muted);
-}
-
-#biliscript-reading-view .biliscript-reading-chat .chat-context-notice.has-action-bar :is(.biliscript-reading-mini-btn.chat-notice-action-btn:hover, .chat-notice-secondary-link:hover, .chat-notice-secondary-link:focus-visible):not(:disabled) {
+#biliscript-reading-view .biliscript-reading-chat .chat-context-notice.has-action-bar .biliscript-reading-mini-btn.chat-notice-action-btn:hover:not(:disabled) {
   border-color: var(--biliscript-reader-faint);
   background: var(--biliscript-reader-fill-hover);
   color: var(--biliscript-reader-text);

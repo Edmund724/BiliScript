@@ -1029,7 +1029,7 @@ export class ProviderEditorSession {
     const capturedButtons = dialog
       ? Array.from(dialog.querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn"))
       : [];
-    const setActionButtonsDisabled = (disabled: boolean): void => {
+    const syncActionButtons = (disabled: boolean, busy: boolean): void => {
       const buttons = new Set<HTMLButtonElement>(capturedButtons);
       this.getDialog()
         ?.querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn")
@@ -1037,7 +1037,7 @@ export class ProviderEditorSession {
       for (const btn of buttons) {
         if (btn.isConnected) {
           btn.disabled = disabled;
-          if (disabled) {
+          if (busy) {
             btn.setAttribute("aria-busy", "true");
           } else {
             btn.removeAttribute("aria-busy");
@@ -1047,8 +1047,8 @@ export class ProviderEditorSession {
     };
     const finish = (): void => {
       this.linkedCredentialInFlight = false;
-      if (this.isOpen() && !this.isActionBusy()) {
-        setActionButtonsDisabled(false);
+      if (this.isOpen()) {
+        syncActionButtons(this.isActionBusy(), false);
       }
     };
     const handleError = (error: unknown): void => {
@@ -1074,7 +1074,7 @@ export class ProviderEditorSession {
     };
 
     this.linkedCredentialInFlight = true;
-    setActionButtonsDisabled(true);
+    syncActionButtons(true, true);
     let result: Promise<void> | void;
     try {
       result = onAction(ctx);
@@ -1343,6 +1343,10 @@ export class ProviderEditorSession {
     dialog
       ?.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(BUSY_CONTROL_SELECTOR)
       .forEach((control) => {
+        if (!isBusy && this.linkedCredentialInFlight && control.matches(".provider-editor-linked-credential-btn")) {
+          control.disabled = true;
+          return;
+        }
         control.disabled = isBusy;
       });
     const busyButtons: ReadonlyArray<readonly [BusyActionKind, string]> = [
@@ -1358,6 +1362,13 @@ export class ProviderEditorSession {
       } else {
         btn.removeAttribute("aria-busy");
       }
+    }
+    if (!isBusy && !this.linkedCredentialInFlight) {
+      dialog
+        ?.querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn")
+        .forEach((btn) => {
+          btn.removeAttribute("aria-busy");
+        });
     }
     if (!isBusy && this.kind === "ai") {
       this.syncModelTestButtonsDisabled();

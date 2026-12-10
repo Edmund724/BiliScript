@@ -417,4 +417,60 @@ describe("provider-editor 对外窄接口（initialFocusField / LinkedCredential
     editor.closeProviderEditor(true);
     expect(capturedCtx!.stashDraft()).toBeNull();
   });
+
+  it("关联凭据动作与保存并发且前者先结束时，清除关联按钮 aria-busy 且保存结束后不泄漏繁忙态", async () => {
+    const editor = await import("../../extension/ui/provider-editor.js");
+    let resolveAction!: () => void;
+    let resolveSave!: (result: { ok: boolean; error?: string }) => void;
+
+    editor.openProviderEditor({
+      kind: "search",
+      item: {
+        id: "s_overlap",
+        presetId: "tavily",
+        name: "Tavily",
+        type: "tavily",
+        baseUrl: "https://api.tavily.com",
+        hasSavedKey: false
+      },
+      presets: [
+        { id: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", requiresKey: false }
+      ],
+      onSave: vi.fn(() => new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        resolveSave = resolve;
+      })),
+      resolveLinkedCredential: () => ({
+        statusText: "未配置官方 Key",
+        actionLabel: "配置官方 Key",
+        onAction: () => new Promise<void>((resolve) => {
+          resolveAction = resolve;
+        })
+      })
+    });
+
+    const dialog = dialogNode();
+    const actionBtn = dialog.querySelector<HTMLButtonElement>(".provider-editor-linked-credential-btn")!;
+    const saveBtn = dialog.querySelector<HTMLButtonElement>(".provider-editor-save")!;
+
+    fireClick(actionBtn);
+    expect(actionBtn.disabled).toBe(true);
+    expect(actionBtn.getAttribute("aria-busy")).toBe("true");
+
+    fireClick(saveBtn);
+    await flushMicrotasks();
+    expect(saveBtn.disabled).toBe(true);
+    expect(saveBtn.getAttribute("aria-busy")).toBe("true");
+
+    resolveAction();
+    await flushMicrotasks();
+    expect(actionBtn.disabled).toBe(true);
+    expect(actionBtn.getAttribute("aria-busy")).toBeNull();
+
+    resolveSave({ ok: false, error: "保存失败" });
+    await flushMicrotasks();
+    expect(saveBtn.disabled).toBe(false);
+    expect(saveBtn.getAttribute("aria-busy")).toBeNull();
+    expect(actionBtn.disabled).toBe(false);
+    expect(actionBtn.getAttribute("aria-busy")).toBeNull();
+  });
 });
