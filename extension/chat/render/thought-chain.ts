@@ -2,6 +2,7 @@ import { getActiveReaderDocument } from "../../shared/active-host.js";
 import { resolveNodeDocument } from "../../shared/cross-doc.js";
 import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
+import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "../../ui/source-site-icons.js";
 import { formatClock } from "../../shared/clock-text.js";
 import { formatExternalUrlViaLabel } from "../../shared/external-content.js";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "../../ai/tool-registry.js";
@@ -99,12 +100,18 @@ export interface ThoughtStepState {
   implicit?: boolean;
   searchCalls: SearchSubCallState[];
   sourcesWrap: HTMLElement | null;
+  validExternalSourceCount: number;
 }
 
 export interface ThoughtChainState {
   root: HTMLDivElement;
   headBtn: HTMLButtonElement;
   summaryEl: HTMLElement;
+  sourceCapsuleEl: HTMLSpanElement;
+  sourceStackEl: HTMLSpanElement;
+  sourceCountEl: HTMLSpanElement;
+  sourceSrEl: HTMLSpanElement;
+  lastSourceCapsuleSig: string;
   stepsEl: HTMLElement;
   innerEl: HTMLElement;
   announcerEl: HTMLElement;
@@ -359,11 +366,96 @@ function setStepCollapsible(step: ThoughtStepState, collapsible: boolean, defaul
   }
 }
 
+const MAX_SOURCE_CAPSULE_BADGES = 3;
+
+function summarizeChainExternalSources(sources: readonly ChatSearchSource[]): {
+  totalCount: number;
+  badges: ResolvedSourceSiteBadge[];
+} {
+  let totalCount = 0;
+  const seen = new Set<string>();
+  const badges: ResolvedSourceSiteBadge[] = [];
+  for (const source of sources) {
+    const badge = resolveSourceSiteBadge(source.url);
+    if (!badge) {
+      continue;
+    }
+    totalCount += 1;
+    if (badges.length >= MAX_SOURCE_CAPSULE_BADGES) {
+      continue;
+    }
+    const key = badge.kind === "icon" ? `site:${badge.site}` : `host:${badge.host}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    badges.push(badge);
+  }
+  return { totalCount, badges };
+}
+
+function syncThoughtChainSourceCapsule(chain: ThoughtChainState): number {
+  const summary = summarizeChainExternalSources(chain.sources);
+  const sig =
+    summary.totalCount === 0
+      ? "0"
+      : `${summary.totalCount}|${summary.badges
+          .map((badge) =>
+            badge.kind === "icon"
+              ? `i:${badge.site}:${badge.host}`
+              : `m:${badge.tone}:${badge.letter}:${badge.host}`
+          )
+          .join(",")}`;
+
+  if (chain.lastSourceCapsuleSig !== sig) {
+    chain.lastSourceCapsuleSig = sig;
+    chain.sourceCapsuleEl.dataset.sourceCount = String(summary.totalCount);
+    chain.sourceStackEl.innerHTML = "";
+    const doc = resolveNodeDocument(chain.sourceStackEl);
+    const badgeCount = summary.badges.length;
+    for (let i = 0; i < badgeCount; i += 1) {
+      const badge = summary.badges[i];
+      if (!badge) {
+        continue;
+      }
+      const badgeEl = doc.createElement("span");
+      badgeEl.className = "chat-thought-source-badge";
+      badgeEl.dataset.kind = badge.kind;
+      badgeEl.dataset.host = badge.host;
+      badgeEl.style.zIndex = String(badgeCount - i);
+      if (badge.kind === "icon") {
+        badgeEl.dataset.site = badge.site;
+        badgeEl.innerHTML = badge.svg;
+      } else {
+        badgeEl.dataset.tone = badge.tone;
+        badgeEl.textContent = badge.letter;
+      }
+      chain.sourceStackEl.appendChild(badgeEl);
+    }
+    if (summary.totalCount > 0) {
+      chain.sourceCountEl.textContent = String(summary.totalCount);
+      chain.sourceSrEl.textContent = `，${summary.totalCount} 个来源`;
+      chain.sourceCapsuleEl.setAttribute("aria-label", `${summary.totalCount} 个来源`);
+    } else {
+      chain.sourceCountEl.textContent = "";
+      chain.sourceSrEl.textContent = "";
+      chain.sourceCapsuleEl.removeAttribute("aria-label");
+    }
+  }
+
+  const visible = chain.collapsed && summary.totalCount > 0;
+  chain.sourceCapsuleEl.classList.toggle("is-visible", visible);
+  chain.sourceCapsuleEl.dataset.visible = visible ? "1" : "0";
+  chain.sourceCapsuleEl.setAttribute("aria-hidden", visible ? "false" : "true");
+  return summary.totalCount;
+}
+
 function setThoughtChainCollapsed(chain: ThoughtChainState, collapsed: boolean): void {
   chain.collapsed = collapsed;
   chain.root.classList.toggle("chat-thought-chain-collapsed", collapsed);
   chain.root.classList.toggle("chat-thinking-collapsed", collapsed);
   chain.headBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  updateThoughtChainHeader(chain);
   if (!collapsed) {
     for (const step of chain.steps) {
       if (!step.collapsed && step.sourcesWrap) {
@@ -401,7 +493,31 @@ function buildThoughtChainShell(
   summaryEl.className = "chat-thought-chain-summary chat-thinking-label-text";
   summaryEl.textContent = "思考过程";
 
-  headBtn.append(icon, summaryEl, createChevronSpan("chat-thought-chain-chevron chat-thinking-chevron", doc));
+  const sourceCapsuleEl = doc.createElement("span");
+  sourceCapsuleEl.className = "chat-thought-source-capsule";
+  sourceCapsuleEl.dataset.sourceCount = "0";
+  sourceCapsuleEl.dataset.visible = "0";
+  sourceCapsuleEl.setAttribute("aria-hidden", "true");
+
+  const sourceStackEl = doc.createElement("span");
+  sourceStackEl.className = "chat-thought-source-stack";
+  sourceStackEl.setAttribute("aria-hidden", "true");
+
+  const sourceCountEl = doc.createElement("span");
+  sourceCountEl.className = "chat-thought-source-count";
+  sourceCountEl.setAttribute("aria-hidden", "true");
+
+  const sourceSrEl = doc.createElement("span");
+  sourceSrEl.className = "chat-thought-source-sr";
+
+  sourceCapsuleEl.append(sourceStackEl, sourceCountEl, sourceSrEl);
+
+  headBtn.append(
+    icon,
+    summaryEl,
+    sourceCapsuleEl,
+    createChevronSpan("chat-thought-chain-chevron chat-thinking-chevron", doc)
+  );
 
   const body = doc.createElement("div");
   body.className = "chat-thought-chain-body";
@@ -424,6 +540,11 @@ function buildThoughtChainShell(
     root,
     headBtn,
     summaryEl,
+    sourceCapsuleEl,
+    sourceStackEl,
+    sourceCountEl,
+    sourceSrEl,
+    lastSourceCapsuleSig: "0",
     stepsEl,
     innerEl,
     announcerEl,
@@ -441,7 +562,16 @@ function buildThoughtChainShell(
 
   headBtn.addEventListener("click", () => {
     chain.userToggled = true;
-    setThoughtChainCollapsed(chain, !chain.collapsed);
+    const nextCollapsed = !chain.collapsed;
+    setThoughtChainCollapsed(chain, nextCollapsed);
+    if (!nextCollapsed) {
+      const firstSourceStep = chain.steps.find(
+        (step) => step.collapsible && step.validExternalSourceCount > 0
+      );
+      if (firstSourceStep && firstSourceStep.collapsed) {
+        setStepCollapsed(firstSourceStep, false);
+      }
+    }
   });
 
   return chain;
@@ -552,7 +682,8 @@ function createThoughtStep(
     expectedFrameCount: 1,
     ...(opts.implicit !== undefined ? { implicit: opts.implicit } : {}),
     searchCalls: [],
-    sourcesWrap: null
+    sourcesWrap: null,
+    validExternalSourceCount: 0
   };
 
   syncStepMarker(step);
@@ -681,6 +812,7 @@ function syncThoughtChainStatus(chain: ThoughtChainState): void {
 
 function updateThoughtChainHeader(chain: ThoughtChainState): void {
   syncThoughtChainStatus(chain);
+  const validExternalSourceCount = syncThoughtChainSourceCapsule(chain);
   const pendingApproval = findPendingApprovalCard(chain);
   if (pendingApproval) {
     const title = pendingApproval.root.querySelector(".chat-tool-approval-title")?.textContent?.trim() || "";
@@ -756,11 +888,16 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
     }
   }
 
+  const showSourceCapsule = chain.collapsed && validExternalSourceCount > 0;
+
   const searchSteps = chain.steps.filter((step) => step.kind === "web_search");
   if (searchSteps.length > 0) {
     const searchCount = searchSteps.reduce((sum, step) => sum + (step.resultCount ?? 0), 0);
+    const hasValidSearchSources = searchSteps.some((step) => step.validExternalSourceCount > 0);
     if (searchCount > 0) {
-      parts.push(`联网检索 ${searchCount} 条`);
+      if (!(showSourceCapsule && hasValidSearchSources)) {
+        parts.push(`联网检索 ${searchCount} 条`);
+      }
     } else if (searchSteps.some((step) => step.status === "failed")) {
       parts.push("搜索失败");
     } else if (searchSteps.some((step) => step.status === "cancelled")) {
@@ -773,11 +910,16 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
   const externalUrlSteps = chain.steps.filter((step) => step.kind === "read_external_url");
   if (externalUrlSteps.length > 0) {
     const doneExt = externalUrlSteps.filter((step) => step.status === "done");
-    if (doneExt.length === 1 && doneExt[0]) {
-      const extDetail = doneExt[0].detailEl.textContent?.trim() || "";
-      parts.push(extDetail ? `已读外链 · ${extDetail}` : "已读外链");
-    } else if (doneExt.length > 1) {
-      parts.push(`已读 ${doneExt.length} 个外链`);
+    const hasValidExternalUrlSources = externalUrlSteps.some((step) => step.validExternalSourceCount > 0);
+    if (doneExt.length > 0) {
+      if (!(showSourceCapsule && hasValidExternalUrlSources)) {
+        if (doneExt.length === 1 && doneExt[0]) {
+          const extDetail = doneExt[0].detailEl.textContent?.trim() || "";
+          parts.push(extDetail ? `已读外链 · ${extDetail}` : "已读外链");
+        } else {
+          parts.push(`已读 ${doneExt.length} 个外链`);
+        }
+      }
     } else if (externalUrlSteps.some((step) => step.status === "failed")) {
       parts.push("外链读取失败");
     } else if (externalUrlSteps.some((step) => step.status === "cancelled")) {
@@ -1162,6 +1304,9 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       const index = chain.sources.length + 1;
       const marked: ChatSearchSource = opts.paid ? { ...source, paid: true } : source;
       chain.sources.push(marked);
+      if (resolveSourceSiteBadge(source.url) !== null) {
+        step.validExternalSourceCount += 1;
+      }
       const row = doc.createElement("button");
       row.type = "button";
       row.className = "chat-search-source-row";

@@ -465,6 +465,10 @@ describe("回合节点句柄：思维链状态条（工具活动与回放）", (
     const node = deps.messages.querySelector(".chat-msg-assistant")!;
     const chain = node.querySelector(".chat-thought-chain")!;
     expect(node.firstElementChild).toBe(chain);
+    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("思考过程");
+    expect(chain.querySelector(".chat-thought-source-capsule")?.classList.contains("is-visible")).toBe(true);
+    expect(chain.querySelector(".chat-thought-source-count")?.textContent).toBe("1");
+    chain.querySelector<HTMLButtonElement>(".chat-thought-chain-head")?.click();
     expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("联网检索 1 条");
     expect(chain.querySelector(".chat-thought-step-detail")?.textContent).toBe("第一问");
     expect(node.querySelector(".chat-cite[data-cite-url='https://a.com']")).toBeTruthy();

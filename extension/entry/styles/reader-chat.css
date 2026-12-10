@@ -1257,6 +1257,125 @@
     white-space: nowrap;
   }
 
+  .chat-thought-source-capsule {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    max-width: 96px;
+    padding: 2px 7px 2px 3px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--biliscript-reader-surface);
+    color: var(--biliscript-reader-muted);
+    opacity: 1;
+    transform: scale(1);
+    overflow: hidden;
+    transition:
+      opacity 160ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+      transform 180ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+      max-width 200ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+      padding 200ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+      margin 200ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+      border-color 160ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+  }
+
+  .chat-thought-source-capsule[data-source-count="0"] {
+    display: none;
+  }
+
+  .chat-thought-source-capsule:not(.is-visible) {
+    max-width: 0;
+    padding-inline: 0;
+    margin-left: -8px;
+    border-color: transparent;
+    opacity: 0;
+    transform: scale(0.92);
+    pointer-events: none;
+  }
+
+  .chat-thought-chain-head:hover .chat-thought-source-capsule.is-visible {
+    border-color: var(--biliscript-reader-faint);
+    color: var(--biliscript-reader-text);
+  }
+
+  .chat-thought-source-stack {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+  }
+
+  .chat-thought-source-badge {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--biliscript-reader-surface);
+    border-radius: var(--biliscript-radius-circle);
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: calc(var(--biliscript-font-size-sm) * 0.75);
+    font-weight: 700;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+
+  .chat-thought-source-badge + .chat-thought-source-badge {
+    margin-left: -5px;
+  }
+
+  .chat-thought-source-badge:nth-child(1) {
+    z-index: 3;
+  }
+
+  .chat-thought-source-badge:nth-child(2) {
+    z-index: 2;
+  }
+
+  .chat-thought-source-badge:nth-child(3) {
+    z-index: 1;
+  }
+
+  .chat-thought-source-badge[data-tone="1"] {
+    background: var(--biliscript-reader-surface-3);
+  }
+
+  .chat-thought-source-badge[data-tone="2"] {
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-thought-source-badge svg {
+    display: block;
+    width: 10px;
+    height: 10px;
+  }
+
+  .chat-thought-source-count {
+    flex: 0 0 auto;
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  .chat-thought-source-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .chat-thinking-duration-num {
     font-variant-numeric: tabular-nums;
   }
@@ -4952,6 +5071,7 @@
     .chat-thinking,
     .chat-thought-chain,
     .chat-thought-chain-body,
+    .chat-thought-source-capsule,
     .chat-thought-step-panel,
     .chat-model-chip svg,
     .chat-note-pill-toggle svg,
@@ -4969,7 +5089,8 @@
       transition: none;
     }
 
-    .chat-context-notice.has-action-bar .chat-notice-secondary-link:active {
+    .chat-context-notice.has-action-bar .chat-notice-secondary-link:active,
+    .chat-thought-source-capsule:not(.is-visible) {
       transform: none;
     }
 
@@ -5095,6 +5216,16 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-re
   animation: none;
   opacity: 1;
   filter: none;
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-chat .chat-thought-source-capsule,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-chat .chat-thought-source-capsule {
+  transition: none;
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-chat .chat-thought-source-capsule:not(.is-visible),
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-chat .chat-thought-source-capsule:not(.is-visible) {
+  transform: none;
 }
 
 dialog.chat-image-viewer,

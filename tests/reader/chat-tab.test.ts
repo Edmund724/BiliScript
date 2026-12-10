@@ -1012,9 +1012,12 @@ describe("联网搜索回放重建（spec §4：tool 消息 → 时间线卡 + �
     expect(card.querySelectorAll(".chat-search-source-row")).toHaveLength(1);
     expect(card.classList.contains("chat-thought-chain-collapsed")).toBe(true);
     expect(card.querySelector(".chat-thought-chain-head")!.getAttribute("aria-expanded")).toBe("false");
-    expect((card.querySelector(".chat-thought-chain-summary") as HTMLElement).textContent).toBe("联网检索 1 条");
+    expect((card.querySelector(".chat-thought-chain-summary") as HTMLElement).textContent).toBe("思考过程");
+    expect(card.querySelector(".chat-thought-source-capsule")!.classList.contains("is-visible")).toBe(true);
+    expect(card.querySelector(".chat-thought-source-count")!.textContent).toBe("1");
     (card.querySelector(".chat-thought-chain-head") as HTMLElement).click();
     expect(card.classList.contains("chat-thought-chain-collapsed")).toBe(false);
+    expect((card.querySelector(".chat-thought-chain-summary") as HTMLElement).textContent).toBe("联网检索 1 条");
     expect(messages.textContent).not.toContain('{"title"');
     expect(messages.querySelectorAll("sup.chat-cite")).toHaveLength(1);
   });

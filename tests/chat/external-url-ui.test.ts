@@ -222,6 +222,10 @@ describe("read_external_url 思维链状态条与消息引用区渲染", () => {
     port.emitMessage({ type: "token", data: "背景见 [1]，实现见 [2]。" });
     port.emitMessage({ type: "done" });
 
+    expect(messages.querySelector(".chat-thought-chain-summary")?.textContent).toBe("思考过程");
+    expect(messages.querySelector(".chat-thought-source-capsule")?.classList.contains("is-visible")).toBe(true);
+    expect(messages.querySelector(".chat-thought-source-count")?.textContent).toBe("2");
+    messages.querySelector<HTMLButtonElement>(".chat-thought-chain-head")?.click();
     expect(messages.querySelector(".chat-thought-chain-summary")?.textContent).toBe("联网检索 1 条 · 已读外链 · org/kv");
     const cites = messages.querySelectorAll<HTMLElement>("sup.chat-cite");
     expect(cites).toHaveLength(2);

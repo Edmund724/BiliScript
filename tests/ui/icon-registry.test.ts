@@ -73,6 +73,7 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
     const dirs = ["extension/ui", "extension/reader", "extension/chat", "extension/live"];
     const exemptMaxCounts = new Map<string, number>([
       ["extension/ui/icon-registry.ts", 1],
+      ["extension/ui/source-site-icons.ts", 1],
       ["extension/ui/icons.ts", 6],
       ["extension/reader/chat-suggestions-slot.ts", 1],
       ["extension/reader/chat-template.ts", 2],

@@ -317,8 +317,10 @@ describe("完整思维链全流程（读取字幕 → 采样关键帧 → 联网
       ]);
       expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
       expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe(
-        "已思考 4.2s · 采样 1 张画面 · 联网检索 2 条 · 参考 3 处字幕"
+        "已思考 4.2s · 采样 1 张画面 · 参考 3 处字幕"
       );
+      expect(chain.querySelector(".chat-thought-source-capsule")!.classList.contains("is-visible")).toBe(true);
+      expect(chain.querySelector(".chat-thought-source-count")!.textContent).toBe("2");
       expect(deps.messages.querySelectorAll(".chat-timestamp-link")).toHaveLength(3);
     } finally {
       nowSpy.mockRestore();
@@ -437,16 +439,26 @@ describe("统一思维链内工具与思考共存", () => {
       feed(runtime, { type: "done" });
 
       expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
-      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("已思考 6.0s · 联网检索 2 条");
+      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("已思考 6.0s");
+      expect(chain.querySelector(".chat-thought-source-capsule")!.classList.contains("is-visible")).toBe(true);
+      expect(chain.querySelector(".chat-thought-source-count")!.textContent).toBe("2");
       expect(steps[0].querySelector(".chat-thinking-text")!.textContent).toBe("第一段思考：先搜财报");
       expect(steps[2].querySelector(".chat-thinking-text")!.textContent).toBe("第二段思考：整合结果");
       expect(steps[2].querySelector(".chat-thought-step-meta")!.textContent).toBe("3.5s");
 
       chain.querySelector<HTMLButtonElement>(".chat-thought-chain-head")!.click();
       expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(false);
-      expect(steps.every((s) => s.classList.contains("is-step-collapsed"))).toBe(true);
+      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("已思考 6.0s · 联网检索 2 条");
+      expect(chain.querySelector(".chat-thought-source-capsule")!.classList.contains("is-visible")).toBe(false);
+      expect(steps[0].classList.contains("is-step-collapsed")).toBe(true);
+      expect(steps[1].classList.contains("is-step-collapsed")).toBe(false);
+      expect(steps[2].classList.contains("is-step-collapsed")).toBe(true);
 
       const searchHead = steps[1].querySelector<HTMLButtonElement>(".chat-thought-step-head")!;
+      expect(searchHead.getAttribute("aria-expanded")).toBe("true");
+      expect(steps[1].querySelector(".chat-thought-step-chevron")).toBeTruthy();
+      searchHead.click();
+      expect(steps[1].classList.contains("is-step-collapsed")).toBe(true);
       expect(searchHead.getAttribute("aria-expanded")).toBe("false");
       expect(steps[1].querySelector(".chat-thought-step-icon")).toBeTruthy();
       searchHead.click();
