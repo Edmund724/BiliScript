@@ -53,9 +53,11 @@ export interface CustomSlashSkillDraft {
   template: string;
 }
 
+export type CustomSlashSkillErrorField = "command" | "prompt" | "form";
+
 export type CustomSlashSkillValidationResult =
   | { ok: true; value: CustomSlashSkill }
-  | { ok: false; error: string };
+  | { ok: false; error: string; field: CustomSlashSkillErrorField };
 
 export interface LeadingSlashQueryMatch {
   query: string;
@@ -230,31 +232,31 @@ export function validateCustomSlashSkillDraft(
 ): CustomSlashSkillValidationResult {
   const rawCommand = String(draft.command ?? "").trim().replace(/^\/+/, "");
   if (!rawCommand) {
-    return { ok: false, error: "请填写指令名" };
+    return { ok: false, error: "请填写指令名", field: "command" };
   }
   if (rawCommand.length > MAX_SLASH_COMMAND_LENGTH) {
-    return { ok: false, error: `指令名不能超过 ${MAX_SLASH_COMMAND_LENGTH} 个字符` };
+    return { ok: false, error: `指令名不能超过 ${MAX_SLASH_COMMAND_LENGTH} 个字符`, field: "command" };
   }
   const command = normalizeSlashCommand(rawCommand);
   if (!command) {
-    return { ok: false, error: "指令名仅支持字母、数字、中文、连字符或下划线" };
+    return { ok: false, error: "指令名仅支持字母、数字、中文、连字符或下划线", field: "command" };
   }
   if (BUILTIN_COMMANDS.has(command)) {
-    return { ok: false, error: `/${command} 为内置视频技能，请使用其他指令名` };
+    return { ok: false, error: `/${command} 为内置视频技能，请使用其他指令名`, field: "command" };
   }
   const duplicate = existing.find((item) => item.command === command && item.id !== editingId);
   if (duplicate) {
-    return { ok: false, error: `/${command} 已存在，请更换指令名` };
+    return { ok: false, error: `/${command} 已存在，请更换指令名`, field: "command" };
   }
   const template = String(draft.template ?? "").replace(/\r\n?/g, "\n").trim();
   if (!template) {
-    return { ok: false, error: "请填写提示词模板" };
+    return { ok: false, error: "请填写提示词模板", field: "prompt" };
   }
   if (template.length > MAX_SLASH_TEMPLATE_LENGTH) {
-    return { ok: false, error: `提示词模板不能超过 ${MAX_SLASH_TEMPLATE_LENGTH} 个字符` };
+    return { ok: false, error: `提示词模板不能超过 ${MAX_SLASH_TEMPLATE_LENGTH} 个字符`, field: "prompt" };
   }
   if (!editingId && existing.length >= MAX_CUSTOM_SLASH_SKILLS) {
-    return { ok: false, error: `最多保存 ${MAX_CUSTOM_SLASH_SKILLS} 个自定义指令` };
+    return { ok: false, error: `最多保存 ${MAX_CUSTOM_SLASH_SKILLS} 个自定义指令`, field: "form" };
   }
   const name = String(draft.name ?? "").trim().slice(0, MAX_SLASH_NAME_LENGTH) || `/${command}`;
   const description = String(draft.description ?? "")
@@ -303,7 +305,10 @@ export async function saveCustomSlashSkills(
 export async function upsertCustomSlashSkill(
   draft: CustomSlashSkillDraft,
   storage?: StorageArea
-): Promise<{ ok: true; skills: CustomSlashSkill[]; saved: CustomSlashSkill } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; skills: CustomSlashSkill[]; saved: CustomSlashSkill }
+  | { ok: false; error: string; field: CustomSlashSkillErrorField }
+> {
   const existing = await loadCustomSlashSkills(storage);
   const editingId = typeof draft.id === "string" && draft.id.trim() ? draft.id.trim() : undefined;
   const validated = validateCustomSlashSkillDraft(draft, existing, editingId);

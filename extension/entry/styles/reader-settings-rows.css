@@ -22,9 +22,6 @@
   transform-origin: top left;
   opacity: 1;
   transform: none;
-  transition: opacity 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-              transform 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-              display 160ms allow-discrete;
 }
 
 #biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown[data-floating="true"] {
@@ -106,18 +103,13 @@
 
 #biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown[hidden] {
   display: none;
-  opacity: 0;
-  transform: scale(0.98);
-  transition: opacity 120ms ease-out,
-              transform 120ms ease-out,
-              display 120ms allow-discrete;
 }
 
-@starting-style {
-  #biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown:not([hidden]) {
-    opacity: 0;
-    transform: scale(0.95);
-  }
+#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown[hidden][data-biliscript-closing="1"] {
+  display: block;
+  opacity: 1;
+  transform: none;
+  pointer-events: none;
 }
 
 #biliscript-reading-view[data-biliscript-script-scrolling="1"] .provider-editor-host .ai-provider-model-dropdown {
@@ -624,14 +616,6 @@
 
   .agent-bridge-pair-input[aria-invalid="true"] {
     border-color: var(--biliscript-reader-danger);
-  }
-
-  .agent-bridge-pair-form > .biliscript-form-error-slot {
-    --biliscript-form-error-font-size: var(--biliscript-font-size-sm);
-  }
-
-  .agent-bridge-pair-form > .biliscript-form-error-slot[data-error-open="false"] {
-    margin-top: calc(var(--biliscript-space-sm) * -1);
   }
 
   .agent-bridge-pair-status {
@@ -1615,14 +1599,6 @@
     gap: var(--biliscript-space-sm);
   }
 
-  .biliscript-slash-skill-editor > .biliscript-form-error-slot {
-    --biliscript-form-error-font-size: var(--biliscript-font-size-sm);
-  }
-
-  .biliscript-slash-skill-editor > .biliscript-form-error-slot[data-error-open="false"] {
-    margin-top: calc(var(--biliscript-space-sm) * -1);
-  }
-
   .biliscript-agent-mcp-head-actions {
     display: inline-flex;
     align-items: center;
@@ -1727,10 +1703,6 @@
   .biliscript-agent-mcp-tools-inner {
     min-height: 0;
     overflow: hidden;
-  }
-
-  .biliscript-agent-mcp-item > .biliscript-form-error-slot {
-    --biliscript-form-error-font-size: var(--biliscript-font-size-sm);
   }
 
   .biliscript-agent-mcp-row-error {

@@ -655,6 +655,100 @@ describe("Stage 2 (#169): 4 处可逆删除统一接入撤销胶囊、即时持�
     ctrl.dispose();
   });
 
+  it("4b. 设置页自定义快捷指令删除期间同步触发 storage.onChanged 仍保留撤销胶囊与 FLIP 动效", async () => {
+    const view = mountReadingViewHost();
+    const settingsPanel = view.querySelector<HTMLElement>(`#${ids.readingSettingsPanel}`)!;
+    settingsPanel.hidden = false;
+    const data: Record<string, unknown> = {};
+    let notifyStorageChange: ((changes: Record<string, chrome.storage.StorageChange>) => void) | null = null;
+    const reactiveArea: StorageArea = {
+      async get(keys) {
+        if (Array.isArray(keys)) {
+          const out: Record<string, unknown> = {};
+          for (const key of keys) {
+            if (key in data) out[key] = data[key];
+          }
+          return out;
+        }
+        if (typeof keys === "string") {
+          return keys in data ? { [keys]: data[keys] } : {};
+        }
+        return { ...data };
+      },
+      async set(items) {
+        const changes: Record<string, chrome.storage.StorageChange> = {};
+        for (const [key, value] of Object.entries(items)) {
+          changes[key] = { oldValue: data[key], newValue: value };
+          data[key] = value;
+        }
+        notifyStorageChange?.(changes);
+      }
+    };
+
+    const initial: CustomSlashSkill[] = [
+      { id: "custom:s1", command: "alpha", name: "Alpha", description: "d1", template: "t1" },
+      { id: "custom:s2", command: "beta", name: "Beta", description: "d2", template: "t2" },
+      { id: "custom:s3", command: "gamma", name: "Gamma", description: "d3", template: "t3" }
+    ];
+    await saveCustomSlashSkills(initial, reactiveArea);
+
+    const slashSkillsList = settingsPanel.querySelector<HTMLElement>("#slashSkillsList")!;
+    const slashSkillsEmpty = settingsPanel.querySelector<HTMLElement>("#slashSkillsEmpty")!;
+    const addSlashSkillBtn = settingsPanel.querySelector<HTMLButtonElement>("#addSlashSkillBtn")!;
+    const ctrl = bindSlashSkillsSettings(
+      { slashSkillsList, slashSkillsEmpty, addSlashSkillBtn },
+      { storage: reactiveArea, onStatus: vi.fn() }
+    );
+    notifyStorageChange = (changes) => ctrl.applyStorageChanges(changes);
+    await ctrl.load();
+
+    const animateTargets: Element[] = [];
+    const origAnimate = Element.prototype.animate;
+    Element.prototype.animate = function mockAnimate(this: Element) {
+      animateTargets.push(this);
+      return {
+        onfinish: null,
+        oncancel: null,
+        addEventListener: vi.fn(),
+        cancel: vi.fn(),
+        finish: vi.fn()
+      } as unknown as Animation;
+    };
+
+    let rowTop = 0;
+    const origGetRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("biliscript-slash-skill-row")) {
+        const idx = Array.from(this.parentElement?.children ?? []).indexOf(this);
+        rowTop = Math.max(0, idx) * 48;
+        return new DOMRect(0, rowTop, 320, 44);
+      }
+      return origGetRect.call(this);
+    });
+
+    try {
+      const rows = slashSkillsList.querySelectorAll<HTMLElement>(".biliscript-slash-skill-row");
+      rows[1]!.querySelector<HTMLButtonElement>('[data-slash-skill-action="delete"]')!.click();
+      await vi.waitFor(() => {
+        expect(ctrl.getSkills().map((s) => s.command)).toEqual(["alpha", "gamma"]);
+      });
+
+      const undoCtrl = getReaderUndoCapsule()!;
+      expect(undoCtrl.isActive()).toBe(true);
+      expect(undoCtrl.getActiveAction()?.kind).toBe("slash-skill");
+      expect(undoCtrl.getActiveAction()?.scopeKey).toBe("beta");
+      expect(
+        animateTargets.some((el) => el.classList.contains("biliscript-slash-skill-row"))
+      ).toBe(true);
+
+      await undoCtrl.triggerUndo();
+      expect(ctrl.getSkills().map((s) => s.command)).toEqual(["alpha", "beta", "gamma"]);
+    } finally {
+      Element.prototype.animate = origAnimate;
+      ctrl.dispose();
+    }
+  });
+
   it("5. 底部控件显隐变化同步避让偏移：字幕回到当前胶囊与笔记草稿底栏切换时即时更新偏移", async () => {
     const view = mountReadingViewHost();
     const followBtn = view.querySelector<HTMLElement>(`#${ids.readingFollowBtn}`)!;

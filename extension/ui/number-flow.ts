@@ -1,15 +1,17 @@
-import { resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
 import {
-  getSpringLinearPreset,
-  isPanelResizing,
-  prefersReducedMotion,
-  sampleSpringLinear,
-  type SpringConfigInput,
-  type SpringLinearSample
-} from "./spring-motion.js";
+  isElementNode,
+  prefersActiveReducedMotion,
+  resolveNodeDocument,
+  resolveNodeWindow
+} from "../shared/cross-doc.js";
 
 export type NumberFlowTrend = -1 | 0 | 1;
 export type NumberFlowMode = "empty" | "text" | "numeric";
+
+export interface NumberFlowTiming {
+  readonly durationMs: number;
+  readonly easing: string;
+}
 
 export interface NumberFlowUpdateOptions {
   immediate?: boolean;
@@ -18,7 +20,7 @@ export interface NumberFlowUpdateOptions {
 }
 
 export interface NumberFlowOptions {
-  spring?: SpringConfigInput;
+  timing?: NumberFlowTiming;
   throttleMs?: number;
   initialText?: string;
   initialNumericValue?: number;
@@ -80,17 +82,26 @@ interface GroupDom {
 const DEFAULT_THROTTLE_MS = 120;
 const CROSSFADE_DURATION_MS = 140;
 const CROSSFADE_EASING = "cubic-bezier(0.2, 0, 0, 1)";
+const DEFAULT_SPRING_TIMING: NumberFlowTiming = {
+  durationMs: 320,
+  easing:
+    "linear(0, 0.0688, 0.2105, 0.3661, 0.5088, 0.6289, 0.7248, 0.7989, 0.8547, 0.896, 0.9261, 0.9479, 0.9634, 0.9745, 0.9822, 0.9877, 0.9915, 0.9942, 0.996, 0.9973, 0.9981, 0.9987, 0.9991, 0.9994, 1)"
+};
 const NUMBER_RUN_PATTERN = /\d+(?:\.\d+)?/g;
 const DIGIT_PATTERN = /\d/;
 
-function resolveSpringSample(config?: SpringConfigInput): SpringLinearSample {
-  if (!config) {
-    return getSpringLinearPreset("crisp");
+function isPanelResizing(target?: Node | null): boolean {
+  const doc = resolveNodeDocument(target);
+  if (doc.documentElement?.getAttribute("data-biliscript-panel-resizing") === "1") {
+    return true;
   }
-  if (typeof config === "string") {
-    return getSpringLinearPreset(config);
+  if (isElementNode(target)) {
+    const scope = target.closest("[data-biliscript-script-resizing]");
+    if (scope?.getAttribute("data-biliscript-script-resizing") === "1") {
+      return true;
+    }
   }
-  return sampleSpringLinear(config);
+  return doc.getElementById("biliscript-reading-view")?.getAttribute("data-biliscript-script-resizing") === "1";
 }
 
 function buildNumberSlots(raw: string): DigitSlotDescriptor[] {
@@ -279,7 +290,7 @@ export function createNumberFlow(
   options: NumberFlowOptions = {}
 ): NumberFlowController {
   const throttleMs = Math.max(0, options.throttleMs ?? DEFAULT_THROTTLE_MS);
-  const springConfig = options.spring;
+  const springTiming = options.timing ?? DEFAULT_SPRING_TIMING;
 
   let destroyed = false;
   let hasMounted = false;
@@ -478,13 +489,24 @@ export function createNumberFlow(
     nextState: ParsedFlowState,
     explicitTrend?: NumberFlowTrend
   ): void {
-    const sample = resolveSpringSample(springConfig);
     const timing: KeyframeAnimationOptions = {
-      duration: sample.durationMs,
-      easing: sample.easing
+      duration: springTiming.durationMs,
+      easing: springTiming.easing
     };
     const numberSegmentCount = nextState.segments.filter((seg) => seg.type === "number").length;
     let overallTrend: NumberFlowTrend = 0;
+
+    interface SegmentRollPlan {
+      readonly group: GroupDom;
+      readonly nextSeg: NumberSegment;
+      readonly enterFromY: string;
+      readonly exitToY: string;
+      readonly exitingEntries: Array<{ key: string; slot: SlotDom; startWidth: string }>;
+      readonly enteringSlots: Array<{ slot: SlotDom; targetWidth: string }>;
+      readonly changedSlots: Array<{ slot: SlotDom; prevGlyph: HTMLSpanElement }>;
+    }
+
+    const plans: SegmentRollPlan[] = [];
 
     for (let i = 0; i < nextState.segments.length; i += 1) {
       const prevSeg = prevState.segments[i];
@@ -512,23 +534,34 @@ export function createNumberFlow(
       const enterFromY = direction > 0 ? "100%" : "-100%";
       const exitToY = direction > 0 ? "-100%" : "100%";
 
-      const nextSlotByKey = new Map<string, DigitSlotDescriptor>();
+      const nextSlotKeys = new Set<string>();
       for (const desc of nextSeg.slots) {
-        nextSlotByKey.set(desc.key, desc);
+        nextSlotKeys.add(desc.key);
       }
 
       const exitingEntries: Array<{ key: string; slot: SlotDom; startWidth: string }> = [];
       for (const [key, oldSlot] of group.slots.entries()) {
-        if (!nextSlotByKey.has(key)) {
+        if (!nextSlotKeys.has(key)) {
           const startWidth = measureWidthCss(oldSlot.el, oldSlot.kind);
           exitingEntries.push({ key, slot: oldSlot, startWidth });
         }
       }
 
+      plans.push({
+        group,
+        nextSeg,
+        enterFromY,
+        exitToY,
+        exitingEntries,
+        enteringSlots: [],
+        changedSlots: []
+      });
+    }
+
+    for (const plan of plans) {
+      const { group, nextSeg, exitingEntries, enteringSlots, changedSlots } = plan;
       const combinedOrder: Array<{ order: number; el: HTMLSpanElement }> = [];
       const nextSlotMap = new Map<string, SlotDom>();
-      const enteringSlots: SlotDom[] = [];
-      const changedSlots: Array<{ slot: SlotDom; prevChar: string }> = [];
 
       for (const desc of nextSeg.slots) {
         const existing = group.slots.get(desc.key);
@@ -537,14 +570,19 @@ export function createNumberFlow(
             const prevChar = existing.char;
             existing.char = desc.char;
             existing.curr.dataset.nfChar = desc.char;
-            changedSlots.push({ slot: existing, prevChar });
+            const prevGlyph = doc.createElement("span");
+            prevGlyph.className = "biliscript-nf-glyph biliscript-nf-glyph-prev";
+            prevGlyph.dataset.nfChar = prevChar;
+            existing.el.appendChild(prevGlyph);
+            transientNodes.add(prevGlyph);
+            changedSlots.push({ slot: existing, prevGlyph });
           }
           nextSlotMap.set(desc.key, existing);
           combinedOrder.push({ order: desc.order, el: existing.el });
         } else {
           const created = createSlotElement(doc, desc);
           nextSlotMap.set(desc.key, created);
-          enteringSlots.push(created);
+          enteringSlots.push({ slot: created, targetWidth: "" });
           combinedOrder.push({ order: desc.order, el: created.el });
         }
       }
@@ -569,14 +607,18 @@ export function createNumberFlow(
       for (const [key, slot] of nextSlotMap.entries()) {
         group.slots.set(key, slot);
       }
+    }
 
-      for (const { slot, prevChar } of changedSlots) {
-        const prevGlyph = doc.createElement("span");
-        prevGlyph.className = "biliscript-nf-glyph biliscript-nf-glyph-prev";
-        prevGlyph.dataset.nfChar = prevChar;
-        slot.el.appendChild(prevGlyph);
-        transientNodes.add(prevGlyph);
+    for (const plan of plans) {
+      for (const entering of plan.enteringSlots) {
+        entering.targetWidth = measureWidthCss(entering.slot.el, entering.slot.kind);
+      }
+    }
 
+    for (const plan of plans) {
+      const { enterFromY, exitToY, changedSlots, enteringSlots, exitingEntries } = plan;
+
+      for (const { slot, prevGlyph } of changedSlots) {
         runAnimation(
           prevGlyph,
           [
@@ -600,17 +642,16 @@ export function createNumberFlow(
       }
 
       for (const entering of enteringSlots) {
-        const targetWidth = measureWidthCss(entering.el, entering.kind);
         runAnimation(
-          entering.el,
+          entering.slot.el,
           [
             { width: "0px", opacity: 0 },
-            { width: targetWidth, opacity: 1 }
+            { width: entering.targetWidth, opacity: 1 }
           ],
           timing
         );
         runAnimation(
-          entering.curr,
+          entering.slot.curr,
           [
             { transform: `translateY(${enterFromY})`, opacity: 0 },
             { transform: "translateY(0%)", opacity: 1 }
@@ -680,7 +721,7 @@ export function createNumberFlow(
       isInitialMount ||
       Boolean(updateOptions.immediate) ||
       isRapid ||
-      prefersReducedMotion(host) ||
+      prefersActiveReducedMotion(host) ||
       isPanelResizing(host) ||
       !supportsAnimate(host);
 
@@ -723,6 +764,7 @@ export function createNumberFlow(
         ? { numericValue: options.initialNumericValue }
         : {})
     });
+    lastChangeMs = -Infinity;
   }
 
   return {

@@ -1,5 +1,5 @@
 import { getActiveReaderDocument } from "../../shared/active-host.js";
-import { resolveNodeDocument, resolveNodeWindow } from "../../shared/cross-doc.js";
+import { resolveNodeDocument } from "../../shared/cross-doc.js";
 import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import { createNumberFlow, type NumberFlowController } from "../../ui/number-flow.js";
@@ -119,6 +119,11 @@ interface SummaryMetricSlot {
   flow: NumberFlowController;
 }
 
+interface SummaryMetricSnapshot {
+  readonly value: number;
+  readonly text: string;
+}
+
 interface SummaryTextPart {
   readonly kind: "text";
   readonly text: string;
@@ -145,6 +150,7 @@ export interface ThoughtChainState {
   headBtn: HTMLButtonElement;
   summaryEl: HTMLElement;
   summaryMetrics: Map<SummaryMetricKey, SummaryMetricSlot>;
+  lastSummaryMetricCounts: Map<SummaryMetricKey, SummaryMetricSnapshot>;
   summaryStructureSig: string;
   sourceCapsuleEl: HTMLSpanElement;
   sourceStackEl: HTMLSpanElement;
@@ -165,8 +171,7 @@ export interface ThoughtChainState {
   citedSubtitleCount: number;
   activeThinkingStep: ThoughtStepState | null;
   thinkingElapsedMs: number | null;
-  thinkingTickTimer: number | null;
-  thinkingTickWin: Window | null;
+  thinkingTickTimer: ReturnType<typeof setTimeout> | null;
   thinkingLiveSeconds: number;
 }
 
@@ -415,13 +420,8 @@ const THINKING_TICK_INTERVAL_MS = 1000;
 function stopThinkingTicker(chain: ThoughtChainState): void {
   if (chain.thinkingTickTimer !== null) {
     const id = chain.thinkingTickTimer;
-    const win = chain.thinkingTickWin;
     chain.thinkingTickTimer = null;
-    chain.thinkingTickWin = null;
-    try {
-      (win ?? resolveNodeWindow(chain.root)).clearTimeout(id);
-    } catch {
-    }
+    globalThis.clearTimeout(id);
   }
   chain.thinkingLiveSeconds = 0;
 }
@@ -433,6 +433,7 @@ function disposeThoughtChainMotion(chain: ThoughtChainState): void {
     slot.flow.destroy();
   }
   chain.summaryMetrics.clear();
+  chain.lastSummaryMetricCounts.clear();
   chain.summaryStructureSig = "";
 }
 
@@ -441,17 +442,19 @@ function scheduleThinkingTick(chain: ThoughtChainState): void {
     return;
   }
   const active = chain.activeThinkingStep;
-  if (!active || active.status !== "searching" || typeof active.startTime !== "number") {
+  if (
+    !chain.root.isConnected ||
+    !active ||
+    active.status !== "searching" ||
+    typeof active.startTime !== "number"
+  ) {
     return;
   }
-  const win = resolveNodeWindow(chain.root);
-  chain.thinkingTickWin = win;
-  chain.thinkingTickTimer = win.setTimeout(() => {
+  chain.thinkingTickTimer = globalThis.setTimeout(() => {
     chain.thinkingTickTimer = null;
-    chain.thinkingTickWin = null;
     const step = chain.activeThinkingStep;
     if (
-      !chain.root.parentNode ||
+      !chain.root.isConnected ||
       !step ||
       step.status !== "searching" ||
       typeof step.startTime !== "number"
@@ -562,6 +565,10 @@ function renderSummaryParts(
       if (token.type === "metric") {
         const slot = chain.summaryMetrics.get(token.part.key);
         slot?.flow.setNumeric(token.part.value, token.part.format, { immediate });
+        chain.lastSummaryMetricCounts.set(token.part.key, {
+          value: token.part.value,
+          text: token.part.format(token.part.value)
+        });
       }
     }
     return;
@@ -588,7 +595,14 @@ function renderSummaryParts(
       if (token.part.className) {
         el.className = token.part.className;
       }
-      const flow = createNumberFlow(el);
+      const prevSnapshot = chain.lastSummaryMetricCounts.get(token.part.key);
+      const flow =
+        !immediate && prevSnapshot !== undefined && prevSnapshot.value !== token.part.value
+          ? createNumberFlow(el, {
+              initialText: prevSnapshot.text,
+              initialNumericValue: prevSnapshot.value
+            })
+          : createNumberFlow(el);
       slot = { el, flow };
       chain.summaryMetrics.set(token.part.key, slot);
     } else if (token.part.className && slot.el.className !== token.part.className) {
@@ -650,6 +664,10 @@ function renderSummaryParts(
     if (token.type === "metric") {
       const slot = metricSlots.get(token.part.key);
       slot?.flow.setNumeric(token.part.value, token.part.format, { immediate });
+      chain.lastSummaryMetricCounts.set(token.part.key, {
+        value: token.part.value,
+        text: token.part.format(token.part.value)
+      });
     }
   }
 }
@@ -831,6 +849,7 @@ function buildThoughtChainShell(
     headBtn,
     summaryEl,
     summaryMetrics: new Map(),
+    lastSummaryMetricCounts: new Map(),
     summaryStructureSig: "P:思考过程",
     sourceCapsuleEl,
     sourceStackEl,
@@ -852,7 +871,6 @@ function buildThoughtChainShell(
     activeThinkingStep: null,
     thinkingElapsedMs: null,
     thinkingTickTimer: null,
-    thinkingTickWin: null,
     thinkingLiveSeconds: 0
   };
 

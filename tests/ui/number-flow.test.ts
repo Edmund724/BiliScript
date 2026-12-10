@@ -680,12 +680,23 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
       sources: [{ title: "C", url: "https://developer.mozilla.org/en-US/", snippet: "" }]
     });
     expect(accNode.querySelector(".chat-thought-source-count")?.textContent).toBe("3");
-    expect(accNode.querySelector(".chat-thought-chain-summary")?.textContent).toBe(
-      "采样 1 张画面 · 联网检索 5 条"
-    );
+    const accSummaryEl = accNode.querySelector<HTMLElement>(".chat-thought-chain-summary")!;
+    expect(accSummaryEl.textContent).toBe("采样 1 张画面 · 联网检索 5 条");
     expect(
-      waapi.recorded.some((r) => r.target.classList.contains("biliscript-nf-glyph-curr"))
+      waapi.recorded.some(
+        (r) =>
+          accSummaryEl.contains(r.target) && r.target.classList.contains("biliscript-nf-glyph-curr")
+      )
     ).toBe(true);
     controller.clearThoughtChain(accNode);
+
+    const detachedNode = document.createElement("div");
+    messages.appendChild(detachedNode);
+    controller.appendThinkingStep(detachedNode, "断连清理思考", false);
+    vi.advanceTimersByTime(20);
+    expect(vi.getTimerCount()).toBe(1);
+    detachedNode.remove();
+    vi.advanceTimersByTime(1000);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

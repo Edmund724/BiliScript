@@ -9,7 +9,8 @@ import {
   normalizeSlashCommand,
   restoreCustomSlashSkillAtIndex,
   upsertCustomSlashSkill,
-  type CustomSlashSkill
+  type CustomSlashSkill,
+  type CustomSlashSkillErrorField
 } from "../../chat/slash-skills.js";
 import { onActiveHostChange } from "../../shared/active-host.js";
 import { resolveNodeDocument } from "../../shared/cross-doc.js";
@@ -71,6 +72,7 @@ export function bindSlashSkillsSettings(
   let mountedEditorKey: string | null = null;
   let hasRenderedRows = false;
   let writeSeq = 0;
+  let pendingOwnWrite: CustomSlashSkill[] | null = null;
 
   const EDITOR_ERROR_ID = "biliscript-slash-skill-editor-error";
 
@@ -494,7 +496,7 @@ export function bindSlashSkillsSettings(
     }
 
     editorErrorSlot?.clear();
-    let saveError: string | null = null;
+    let saveError: { message: string; field: CustomSlashSkillErrorField } | null = null;
     busy = true;
     render();
     try {
@@ -512,7 +514,7 @@ export function bindSlashSkillsSettings(
         return;
       }
       if (!result.ok) {
-        saveError = result.error;
+        saveError = { message: result.error, field: result.field };
         deps.onStatus(result.error, true);
         return;
       }
@@ -528,8 +530,8 @@ export function bindSlashSkillsSettings(
       deps.onChange?.();
     } catch {
       if (!disposed) {
-        saveError = "保存快捷指令失败";
-        deps.onStatus(saveError, true);
+        saveError = { message: "保存快捷指令失败", field: "form" };
+        deps.onStatus(saveError.message, true);
       }
     } finally {
       busy = false;
@@ -539,12 +541,12 @@ export function bindSlashSkillsSettings(
           const activeCmd = slashSkillsList.querySelector<HTMLInputElement>(".biliscript-slash-skill-cmd-input");
           const activeTpl = slashSkillsList.querySelector<HTMLTextAreaElement>(".biliscript-slash-skill-tpl-input");
           const saveBtn = slashSkillsList.querySelector<HTMLButtonElement>(".biliscript-slash-skill-save-btn");
-          editorErrorSlot?.show(saveError, { isError: true });
-          if (saveError.includes("指令名") || saveError.includes("内置视频技能") || saveError.includes("已存在")) {
+          editorErrorSlot?.show(saveError.message, { isError: true });
+          if (saveError.field === "command") {
             setControlInvalidState(activeCmd, true, { describedById: EDITOR_ERROR_ID });
             shakeFormTarget(activeCmd);
             activeCmd?.focus();
-          } else if (saveError.includes("提示词模板")) {
+          } else if (saveError.field === "prompt") {
             setControlInvalidState(activeTpl, true, { describedById: EDITOR_ERROR_ID });
             shakeFormTarget(activeTpl);
             activeTpl?.focus();
@@ -562,7 +564,9 @@ export function bindSlashSkillsSettings(
       return;
     }
     const snapshotSkill: CustomSlashSkill = { ...skill };
+    const expectedNext = skills.filter((item) => item.id !== snapshotSkill.id);
     const seqAtStart = ++writeSeq;
+    pendingOwnWrite = expectedNext;
     busy = true;
     render();
     let deleted = false;
@@ -588,24 +592,31 @@ export function bindSlashSkillsSettings(
           scopeKey: snapshotSkill.command,
           targetKey: snapshotSkill.id,
           onUndo: async () => {
-            const restored = await restoreCustomSlashSkillAtIndex(
-              snapshotSkill,
-              originalIndex,
-              deps.storage
-            );
-            if (!restored.ok) {
-              if (!disposed) {
-                deps.onStatus(restored.error, true);
+            const expectedRestored = skills.slice();
+            expectedRestored.splice(Math.min(originalIndex, expectedRestored.length), 0, snapshotSkill);
+            pendingOwnWrite = expectedRestored;
+            try {
+              const restored = await restoreCustomSlashSkillAtIndex(
+                snapshotSkill,
+                originalIndex,
+                deps.storage
+              );
+              if (!restored.ok) {
+                if (!disposed) {
+                  deps.onStatus(restored.error, true);
+                }
+                return;
               }
-              return;
+              if (disposed) {
+                return;
+              }
+              skills = restored.skills;
+              render({ animate: true });
+              deps.onStatus(`已恢复 /${snapshotSkill.command}`);
+              deps.onChange?.();
+            } finally {
+              pendingOwnWrite = null;
             }
-            if (disposed) {
-              return;
-            }
-            skills = restored.skills;
-            render({ animate: true });
-            deps.onStatus(`已恢复 /${snapshotSkill.command}`);
-            deps.onChange?.();
           }
         });
       }
@@ -614,6 +625,7 @@ export function bindSlashSkillsSettings(
         deps.onStatus("删除快捷指令失败", true);
       }
     } finally {
+      pendingOwnWrite = null;
       busy = false;
       if (!disposed) {
         render({ animate: deleted });
@@ -654,10 +666,14 @@ export function bindSlashSkillsSettings(
         return;
       }
       const nextSkills = normalizeCustomSlashSkills(changes[CUSTOM_SLASH_SKILLS_STORAGE_KEY]?.newValue);
-      if (!areSlashSkillListsEqual(skills, nextSkills)) {
-        writeSeq += 1;
-        invalidatePanelUndoAction({ kind: "slash-skill" });
+      if (pendingOwnWrite && areSlashSkillListsEqual(pendingOwnWrite, nextSkills)) {
+        return;
       }
+      if (areSlashSkillListsEqual(skills, nextSkills)) {
+        return;
+      }
+      writeSeq += 1;
+      invalidatePanelUndoAction({ kind: "slash-skill" });
       skills = nextSkills;
       if (editor?.mode === "edit" && editor.editingId && !skills.some((item) => item.id === editor?.editingId)) {
         editor = null;

@@ -408,10 +408,6 @@ export function cancelTriggerAnimations(el: HTMLElement | null | undefined): voi
   }
 }
 
-function cancelActiveAnimations(el: HTMLElement | null | undefined): void {
-  cancelTriggerAnimations(el);
-}
-
 function untrackAnimation(el: HTMLElement, anim: Animation): void {
   const tracked = activeMotions.get(el);
   if (!tracked) return;
@@ -552,8 +548,8 @@ export function animateTriggerEnter(options: TriggerEnterOptions): DOMRect | nul
     pendingExit.abortForReenter();
   }
 
-  cancelActiveAnimations(target);
-  cancelActiveAnimations(mask);
+  cancelTriggerAnimations(target);
+  cancelTriggerAnimations(mask);
   target.removeAttribute("data-biliscript-closing");
   target.inert = false;
   target.style.pointerEvents = "";
@@ -615,8 +611,8 @@ export function animateTriggerExit(options: TriggerExitOptions): void {
   }
 
   if (prefersReducedMotion(target) || isPanelResizing(target) || typeof target.animate !== "function") {
-    cancelActiveAnimations(target);
-    cancelActiveAnimations(mask);
+    cancelTriggerAnimations(target);
+    cancelTriggerAnimations(mask);
     applyElementTriggerOrigin(target, resolvedRect, fallbackOrigin);
     onFinish();
     return;
@@ -647,8 +643,8 @@ export function animateTriggerExit(options: TriggerExitOptions): void {
   const startPose = readLivePose(target, defaultFromPose, allowBlur, true);
   const startMaskOpacity = readLiveMaskOpacity(mask, 1);
 
-  cancelActiveAnimations(target);
-  cancelActiveAnimations(mask);
+  cancelTriggerAnimations(target);
+  cancelTriggerAnimations(mask);
 
   closingEl.inert = true;
   closingEl.style.pointerEvents = "none";

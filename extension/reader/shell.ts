@@ -332,7 +332,6 @@ function showDetachedNotice(readingView: HTMLElement | null, text: string): void
   notice.hidden = false;
   detachedNoticeTimer = getOpenerWindow().setTimeout(() => {
     clearDetachedNotice();
-    clearReaderUndoCapsule();
   }, DETACHED_NOTICE_DURATION_MS);
 }
 

@@ -262,11 +262,15 @@ describe("form-error-feedback 原语契约", () => {
     const existing = document.createElement("p");
     existing.id = "inline-err";
     existing.hidden = true;
-    host.appendChild(existing);
+    const trailing = document.createElement("footer");
+    host.append(existing, trailing);
     document.body.appendChild(host);
 
     const slot = upgradeFormErrorSlot(existing, { role: "alert", ariaLive: "assertive" });
     expect(upgradeFormErrorSlot(existing)).toBe(slot);
+    expect(slot.slot).toBe(existing);
+    expect(existing.parentNode).toBe(host);
+    expect(existing.nextElementSibling).toBe(trailing);
     expect(slot.slot.dataset.errorOpen).toBe("false");
     expect(slot.getPhase()).toBe("closed");
 

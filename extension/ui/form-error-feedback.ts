@@ -1,7 +1,7 @@
 import { onActiveHostChange } from "../shared/active-host.js";
 import {
+  isHtmlElement,
   resolveNodeDocument,
-  resolveNodeWindow,
   safeRemoveListener
 } from "../shared/cross-doc.js";
 import {
@@ -72,54 +72,18 @@ const activeShakes = new WeakMap<HTMLElement, ActiveShakeHandle>();
 const slotControllers = new WeakMap<HTMLElement, FormErrorSlotController>();
 let shakeTokenCounter = 0;
 
-function scheduleNodeTimeout(node: Node, callback: () => void, delayMs: number): () => void {
-  const win = resolveNodeWindow(node);
+function scheduleResidentTimeout(callback: () => void, delayMs: number): () => void {
   let active = true;
-  let winTimer: number | null = null;
-  let globalTimer: ReturnType<typeof setTimeout> | null = null;
-  let timerWin: Window | null = null;
-
-  const run = () => {
+  const timer = globalThis.setTimeout(() => {
     if (!active) return;
     active = false;
-    winTimer = null;
-    globalTimer = null;
-    timerWin = null;
     callback();
-  };
-
-  try {
-    if (win && win.closed !== true && typeof win.setTimeout === "function") {
-      timerWin = win;
-      winTimer = win.setTimeout(run, delayMs);
-    } else {
-      globalTimer = setTimeout(run, delayMs);
-    }
-  } catch {
-    timerWin = null;
-    winTimer = null;
-    globalTimer = setTimeout(run, delayMs);
-  }
+  }, delayMs);
 
   return () => {
     if (!active) return;
     active = false;
-    const w = timerWin;
-    const wt = winTimer;
-    const gt = globalTimer;
-    timerWin = null;
-    winTimer = null;
-    globalTimer = null;
-    if (wt !== null && w) {
-      try {
-        w.clearTimeout(wt);
-        return;
-      } catch {}
-    }
-    try {
-      if (gt !== null) clearTimeout(gt);
-      else if (wt !== null) clearTimeout(wt);
-    } catch {}
+    globalThis.clearTimeout(timer);
   };
 }
 
@@ -179,7 +143,7 @@ export function shakeFormTarget(target: HTMLElement | null | undefined): boolean
     }
   }
 
-  const clearTimer = scheduleNodeTimeout(target, finalize, FORM_ERROR_SHAKE_DURATION_MS + 40);
+  const clearTimer = scheduleResidentTimeout(finalize, FORM_ERROR_SHAKE_DURATION_MS + 40);
   activeShakes.set(target, { animation, token, clearTimer });
   if (animation) {
     animation.onfinish = finalize;
@@ -228,6 +192,20 @@ function resolveTone(options?: FormErrorShowOptions): FormErrorTone {
   return options?.tone ?? (options?.isError === false ? "neutral" : "error");
 }
 
+function findDirectErrorInner(host: HTMLElement): HTMLSpanElement | null {
+  for (let i = 0; i < host.children.length; i += 1) {
+    const child = host.children[i];
+    if (
+      isHtmlElement(child) &&
+      child.tagName.toLowerCase() === "span" &&
+      child.classList.contains("biliscript-form-error-inner")
+    ) {
+      return child;
+    }
+  }
+  return null;
+}
+
 export function upgradeFormErrorSlot(
   textEl: HTMLElement,
   options?: FormErrorSlotOptions
@@ -245,26 +223,48 @@ export function upgradeFormErrorSlot(
       ? Math.round(options.fallbackCollapseMs)
       : FORM_ERROR_SLOT_COLLAPSE_FALLBACK_MS;
 
-  let slot: HTMLElement;
-  let inner: HTMLElement;
-  const existingInner = textEl.parentElement;
-  const existingSlot = existingInner?.parentElement ?? null;
-  if (
-    existingInner?.classList.contains("biliscript-form-error-inner") &&
-    existingSlot?.classList.contains("biliscript-form-error-slot")
-  ) {
-    slot = existingSlot;
+  const slot = textEl;
+  slot.classList.add("biliscript-form-error-slot");
+  if (options?.slotClassName) {
+    for (const token of options.slotClassName.split(/\s+/)) {
+      if (token) slot.classList.add(token);
+    }
+  }
+
+  let inner: HTMLSpanElement;
+  const existingInner = findDirectErrorInner(textEl);
+  if (existingInner) {
     inner = existingInner;
   } else {
-    slot = doc.createElement("div");
-    slot.className = options?.slotClassName
-      ? `biliscript-form-error-slot ${options.slotClassName}`
-      : "biliscript-form-error-slot";
-    inner = doc.createElement("div");
+    inner = doc.createElement("span");
     inner.className = "biliscript-form-error-inner";
-    slot.appendChild(inner);
-    if (textEl.parentNode) textEl.parentNode.insertBefore(slot, textEl);
-    inner.appendChild(textEl);
+    while (textEl.firstChild) {
+      inner.appendChild(textEl.firstChild);
+    }
+    textEl.appendChild(inner);
+  }
+
+  function ensureInner(): HTMLSpanElement {
+    const currentDoc = resolveNodeDocument(textEl);
+    if (inner.ownerDocument !== currentDoc) {
+      const adopted = currentDoc.createElement("span");
+      adopted.className = "biliscript-form-error-inner";
+      while (inner.firstChild) {
+        adopted.appendChild(inner.firstChild);
+      }
+      inner = adopted;
+    }
+    if (inner.parentNode !== textEl || textEl.childNodes.length !== 1) {
+      const looseNodes = Array.from(textEl.childNodes).filter((node) => node !== inner);
+      if (inner.parentNode !== textEl) {
+        inner.replaceChildren();
+        textEl.appendChild(inner);
+      }
+      for (const node of looseNodes) {
+        inner.appendChild(node);
+      }
+    }
+    return inner;
   }
 
   if (!textEl.hasAttribute("role")) textEl.setAttribute("role", defaultRole);
@@ -312,17 +312,18 @@ export function upgradeFormErrorSlot(
 
   function beginCollapse(prevText: string, immediate: boolean): void {
     cancelPendingCollapse();
+    const innerEl = ensureInner();
     open = false;
     slot.dataset.errorOpen = "false";
     if (immediate || !prevText || !slot.isConnected || shouldSkipFormMotion(slot)) {
       phase = "closed";
       slot.dataset.errorPhase = "closed";
-      delete inner.dataset.collapsingText;
+      delete innerEl.dataset.collapsingText;
       return;
     }
 
     const epoch = collapseEpoch;
-    inner.dataset.collapsingText = prevText;
+    innerEl.dataset.collapsingText = prevText;
     phase = "collapsing";
     slot.dataset.errorPhase = "collapsing";
 
@@ -336,7 +337,7 @@ export function upgradeFormErrorSlot(
 
     slot.addEventListener("transitionend", onDone);
     slot.addEventListener("transitioncancel", onDone);
-    const cancelFallback = scheduleNodeTimeout(slot, () => finishCollapse(epoch), fallbackCollapseMs);
+    const cancelFallback = scheduleResidentTimeout(() => finishCollapse(epoch), fallbackCollapseMs);
     const stopHostWatch = onActiveHostChange(() => finishCollapse(epoch));
 
     clearPendingCollapse = () => {
@@ -367,7 +368,8 @@ export function upgradeFormErrorSlot(
       return;
     }
     const tone = resolveTone(showOptions);
-    textEl.textContent = message;
+    const innerEl = ensureInner();
+    innerEl.textContent = message;
     if (manageHidden) textEl.hidden = false;
     if (toneMode === "status") {
       textEl.dataset.error = tone === "error" ? "true" : "false";
@@ -382,7 +384,8 @@ export function upgradeFormErrorSlot(
     if (destroyed) return;
     const prevText = textEl.textContent?.trim() || lastVisibleText;
     lastVisibleText = "";
-    textEl.textContent = "";
+    const innerEl = ensureInner();
+    innerEl.textContent = "";
     if (manageHidden) textEl.hidden = true;
     if (toneMode === "status") {
       textEl.dataset.error = "false";
@@ -393,7 +396,7 @@ export function upgradeFormErrorSlot(
     if (!open && phase === "closed") {
       slot.dataset.errorOpen = "false";
       slot.dataset.errorPhase = "closed";
-      delete inner.dataset.collapsingText;
+      delete innerEl.dataset.collapsingText;
       return;
     }
     beginCollapse(prevText, Boolean(clearOptions?.immediate));
@@ -401,7 +404,8 @@ export function upgradeFormErrorSlot(
 
   function syncFromDom(syncOptions?: { immediate?: boolean; isError?: boolean; tone?: FormErrorTone }): void {
     if (destroyed) return;
-    const currentText = textEl.textContent?.trim() ?? "";
+    const innerEl = ensureInner();
+    const currentText = innerEl.textContent?.trim() ?? "";
     if (currentText && (!manageHidden || !textEl.hidden)) {
       const tone =
         syncOptions?.tone ??
@@ -424,7 +428,7 @@ export function upgradeFormErrorSlot(
     if (!open && phase === "closed") {
       slot.dataset.errorOpen = "false";
       slot.dataset.errorPhase = "closed";
-      delete inner.dataset.collapsingText;
+      delete innerEl.dataset.collapsingText;
       return;
     }
     beginCollapse(prevText, Boolean(syncOptions?.immediate));
@@ -439,7 +443,9 @@ export function upgradeFormErrorSlot(
 
   const controller: FormErrorSlotController = {
     slot,
-    inner,
+    get inner() {
+      return inner;
+    },
     textEl,
     isOpen: () => open,
     getPhase: () => phase,

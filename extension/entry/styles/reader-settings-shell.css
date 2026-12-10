@@ -874,8 +874,15 @@
     opacity: 0;
     transition:
       grid-template-rows 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-      opacity 150ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
-      margin-top 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+      opacity 150ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+  }
+
+  .biliscript-form-error-slot[hidden]:not([data-error-phase="collapsing"]) {
+    display: none;
+  }
+
+  .biliscript-form-error-slot[hidden][data-error-phase="collapsing"] {
+    display: grid;
   }
 
   .biliscript-form-error-slot[data-error-open="true"] {
@@ -889,17 +896,24 @@
   }
 
   .biliscript-form-error-inner {
+    display: block;
     min-height: 0;
     overflow: hidden;
   }
 
-  .biliscript-form-error-slot[data-error-phase="collapsing"] > .biliscript-form-error-inner::after {
+  .biliscript-form-error-slot[data-error-phase="collapsing"] > .biliscript-form-error-inner::before {
     content: attr(data-collapsing-text);
     display: block;
     color: var(--biliscript-reader-danger);
-    font-size: var(--biliscript-form-error-font-size, var(--biliscript-font-size-base));
-    line-height: 1.4;
     overflow-wrap: anywhere;
+  }
+
+  .biliscript-form-error-slot[data-error-tone="neutral"][data-error-phase="collapsing"] > .biliscript-form-error-inner::before {
+    color: var(--biliscript-reader-muted);
+  }
+
+  .biliscript-form-error-slot[data-error-tone="success"][data-error-phase="collapsing"] > .biliscript-form-error-inner::before {
+    color: var(--biliscript-reader-success);
   }
 
   .biliscript-form-error-text {
@@ -908,10 +922,6 @@
     line-height: 1.4;
     color: var(--biliscript-reader-danger);
     overflow-wrap: anywhere;
-  }
-
-  .biliscript-form-error-text[hidden] {
-    display: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
