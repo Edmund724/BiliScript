@@ -48,7 +48,7 @@
   background: var(--toggle-track-bg-off, var(--biliscript-reader-surface-3));
   cursor: pointer;
   touch-action: pan-y;
-  transition: background-color 0.2s var(--biliscript-reader-ease-spring, ease);
+  transition: background-color var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 #biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-input:checked ~ .biliscript-toggle-track {
@@ -71,8 +71,20 @@
   pointer-events: none;
 }
 
+#biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-track:is([data-pressed="1"], [data-stretching="1"]) .biliscript-toggle-thumb {
+  border-radius: var(--biliscript-radius-pill, 999px);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  #biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-track {
+  #biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-track,
+  #biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-thumb {
     transition: none;
   }
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-track,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-thumb,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-track,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-thumb {
+  transition: none;
 }

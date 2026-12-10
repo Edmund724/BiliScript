@@ -1,6 +1,7 @@
 import { getRuntimeVideoElement } from "./video-probe.js";
 import { observePlayerContainer } from "./player-control-mount.js";
 import { PLAYBACK_RATE_CONTAINER_SELECTOR } from "./host-adapter.js";
+import { prefersActiveReducedMotion } from "../shared/cross-doc.js";
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
 import { ensurePlaybackRateStyles, removePlaybackRateStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -23,6 +24,13 @@ const DEFAULT_QUICK_TOGGLE_RATE = 2;
 const CLOSE_DELAY_MS = 180;
 const RATE_EPSILON = 0.005;
 const VIEWPORT_EDGE_GAP_PX = 8;
+const POPOVER_ENTER_DURATION_MS = 320;
+const POPOVER_EXIT_DURATION_MS = 130;
+const POPOVER_ENTER_EASING =
+  "linear(0, 0.0688, 0.2105, 0.3661, 0.5088, 0.6289, 0.7248, 0.7989, 0.8547, 0.896, 0.9261, 0.9479, 0.9634, 0.9745, 0.9822, 0.9877, 0.9915, 0.9942, 0.996, 0.9973, 0.9981, 0.9987, 0.9991, 0.9994, 1)";
+const POPOVER_EXIT_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+const POPOVER_CLOSED_TRANSFORM = "translate3d(0, 6px, 0) scale(0.94)";
+const POPOVER_OPEN_TRANSFORM = "translate3d(0, 0, 0) scale(1)";
 
 interface HostBinding {
   host: HTMLElement;
@@ -35,6 +43,8 @@ interface HostBinding {
   scope: DisposableContext;
   openScope: DisposableContext | null;
   closeTimer: number;
+  exitTimer: number;
+  popoverAnim: Animation | null;
   isOpen: boolean;
   isPointerInside: boolean;
   isDraggingSlider: boolean;
@@ -242,6 +252,149 @@ function clearCloseTimer(binding: HostBinding): void {
   }
 }
 
+function isPanelResizingFor(el: HTMLElement): boolean {
+  const doc = el.ownerDocument ?? document;
+  if (doc.documentElement?.getAttribute("data-biliscript-panel-resizing") === "1") {
+    return true;
+  }
+  return doc.getElementById("biliscript-reading-view")?.getAttribute("data-biliscript-script-resizing") === "1";
+}
+
+function shouldSkipPopoverMotion(popover: HTMLElement): boolean {
+  return (
+    prefersActiveReducedMotion(popover) ||
+    isPanelResizingFor(popover) ||
+    typeof popover.animate !== "function"
+  );
+}
+
+function readPopoverLivePose(
+  popover: HTMLElement,
+  fallbackOpacity: number,
+  fallbackTransform: string
+): { opacity: number; transform: string } {
+  try {
+    const view = popover.ownerDocument?.defaultView ?? window;
+    const style = view.getComputedStyle(popover);
+    const parsedOpacity = Number.parseFloat(style.opacity);
+    const opacity = Number.isFinite(parsedOpacity) ? Math.min(1, Math.max(0, parsedOpacity)) : fallbackOpacity;
+    const rawTransform = style.transform;
+    const transform = rawTransform && rawTransform !== "none" ? rawTransform : fallbackTransform;
+    return { opacity, transform };
+  } catch {
+    return { opacity: fallbackOpacity, transform: fallbackTransform };
+  }
+}
+
+function clearPopoverClosingAttrs(popover: HTMLElement): void {
+  popover.removeAttribute("data-biliscript-closing");
+  popover.inert = false;
+  popover.style.pointerEvents = "";
+  if (popover.getAttribute("aria-hidden") === "true") {
+    popover.removeAttribute("aria-hidden");
+  }
+}
+
+function stopPopoverMotion(binding: HostBinding): void {
+  if (binding.exitTimer) {
+    binding.scope.clearTimeout(binding.exitTimer);
+    binding.exitTimer = 0;
+  }
+  const anim = binding.popoverAnim;
+  binding.popoverAnim = null;
+  if (anim) {
+    try {
+      anim.cancel();
+    } catch {
+    }
+  }
+  clearPopoverClosingAttrs(binding.popover);
+}
+
+function runPopoverEnterMotion(binding: HostBinding): void {
+  const popover = binding.popover;
+  const interrupting = binding.popoverAnim !== null || popover.getAttribute("data-biliscript-closing") === "1";
+  const startPose = interrupting
+    ? readPopoverLivePose(popover, 0, POPOVER_CLOSED_TRANSFORM)
+    : { opacity: 0, transform: POPOVER_CLOSED_TRANSFORM };
+
+  stopPopoverMotion(binding);
+  if (shouldSkipPopoverMotion(popover)) {
+    return;
+  }
+
+  try {
+    const anim = popover.animate(
+      [
+        { opacity: startPose.opacity, transform: startPose.transform },
+        { opacity: 1, transform: POPOVER_OPEN_TRANSFORM }
+      ],
+      {
+        duration: POPOVER_ENTER_DURATION_MS,
+        easing: POPOVER_ENTER_EASING,
+        fill: "none"
+      }
+    );
+    binding.popoverAnim = anim;
+    const clear = (): void => {
+      if (binding.popoverAnim === anim) {
+        binding.popoverAnim = null;
+      }
+    };
+    anim.addEventListener("finish", clear, { once: true });
+    anim.addEventListener("cancel", clear, { once: true });
+  } catch {
+    binding.popoverAnim = null;
+  }
+}
+
+function runPopoverExitMotion(binding: HostBinding): void {
+  const popover = binding.popover;
+  const interrupting = binding.popoverAnim !== null;
+  const startPose = interrupting
+    ? readPopoverLivePose(popover, 1, POPOVER_OPEN_TRANSFORM)
+    : { opacity: 1, transform: POPOVER_OPEN_TRANSFORM };
+
+  stopPopoverMotion(binding);
+  if (shouldSkipPopoverMotion(popover)) {
+    return;
+  }
+
+  popover.setAttribute("data-biliscript-closing", "1");
+  popover.inert = true;
+  popover.style.pointerEvents = "none";
+  popover.setAttribute("aria-hidden", "true");
+
+  let settled = false;
+  const finish = (): void => {
+    if (settled) return;
+    settled = true;
+    stopPopoverMotion(binding);
+  };
+
+  try {
+    const anim = popover.animate(
+      [
+        { opacity: startPose.opacity, transform: startPose.transform },
+        { opacity: 0, transform: POPOVER_CLOSED_TRANSFORM }
+      ],
+      {
+        duration: POPOVER_EXIT_DURATION_MS,
+        easing: POPOVER_EXIT_EASING,
+        fill: "forwards"
+      }
+    );
+    binding.popoverAnim = anim;
+    anim.addEventListener("finish", finish, { once: true });
+    anim.addEventListener("cancel", finish, { once: true });
+    if (!settled) {
+      binding.exitTimer = binding.scope.setTimeout(finish, POPOVER_EXIT_DURATION_MS + 80);
+    }
+  } catch {
+    finish();
+  }
+}
+
 function disposeOpenScope(binding: HostBinding): void {
   if (!binding.openScope) return;
   binding.openScope.dispose();
@@ -331,6 +484,7 @@ function setPopoverOpen(binding: HostBinding, open: boolean): void {
   binding.host.setAttribute("data-biliscript-rate-open", open ? "true" : "false");
   if (open) {
     attachOpenScope(binding);
+    runPopoverEnterMotion(binding);
   } else {
     disposeOpenScope(binding);
     binding.isKeyboardFocus = false;
@@ -341,6 +495,7 @@ function setPopoverOpen(binding: HostBinding, open: boolean): void {
     ) {
       document.activeElement.blur();
     }
+    runPopoverExitMotion(binding);
   }
 }
 
@@ -519,6 +674,8 @@ function bindHost(host: HTMLElement): HostBinding | null {
     scope,
     openScope: null,
     closeTimer: 0,
+    exitTimer: 0,
+    popoverAnim: null,
     isOpen: false,
     isPointerInside: false,
     isDraggingSlider: false,
@@ -704,6 +861,7 @@ function bindHost(host: HTMLElement): HostBinding | null {
 function unbindHost(binding: HostBinding): void {
   clearCloseTimer(binding);
   disposeOpenScope(binding);
+  stopPopoverMotion(binding);
   binding.valueFlow.destroy();
   binding.scope.dispose();
   binding.popover.remove();

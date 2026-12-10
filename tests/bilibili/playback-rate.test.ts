@@ -402,4 +402,137 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     nativeRateBtn.click();
     expect(video.playbackRate).toBe(3);
   });
+
+  it("开合动效使用纯合成器 spring-crisp 入场与异步视觉退场，零 filter 模糊，支持中途打断与卸载清理", () => {
+    interface FakeAnim {
+      keyframes: Keyframe[];
+      options: KeyframeAnimationOptions;
+      cancelled: boolean;
+      listeners: Map<string, Array<() => void>>;
+      addEventListener(type: string, fn: () => void): void;
+      cancel(): void;
+      finish(): void;
+    }
+
+    const anims: FakeAnim[] = [];
+    const installMockAnimate = (el: HTMLElement) => {
+      el.animate = vi.fn((keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) => {
+        const listeners = new Map<string, Array<() => void>>();
+        const record: FakeAnim = {
+          keyframes: Array.isArray(keyframes) ? keyframes : [],
+          options: typeof options === "object" && options ? options : {},
+          cancelled: false,
+          listeners,
+          addEventListener(type: string, fn: () => void) {
+            const list = listeners.get(type) ?? [];
+            list.push(fn);
+            listeners.set(type, list);
+          },
+          cancel() {
+            record.cancelled = true;
+            for (const fn of [...(listeners.get("cancel") ?? [])]) {
+              fn();
+            }
+          },
+          finish() {
+            for (const fn of [...(listeners.get("finish") ?? [])]) {
+              fn();
+            }
+          }
+        };
+        anims.push(record);
+        return record as unknown as Animation;
+      });
+    };
+
+    startPlaybackRateButtons();
+    const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+    installMockAnimate(popover);
+
+    nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+    expect(popover.getAttribute("data-open")).toBe("true");
+    expect(anims).toHaveLength(1);
+    expect(anims[0].options.duration).toBe(320);
+    expect(String(anims[0].options.easing)).toMatch(/^linear\(/);
+    for (const frame of anims[0].keyframes) {
+      expect("filter" in frame).toBe(false);
+    }
+
+    window.dispatchEvent(new Event("blur"));
+    expect(popover.getAttribute("data-open")).toBe("false");
+    expect(popover.getAttribute("data-biliscript-closing")).toBe("1");
+    expect(popover.inert).toBe(true);
+    expect(popover.getAttribute("aria-hidden")).toBe("true");
+    expect(anims).toHaveLength(2);
+    expect(anims[1].options.duration).toBe(130);
+    for (const frame of anims[1].keyframes) {
+      expect("filter" in frame).toBe(false);
+    }
+
+    anims[1].finish();
+    expect(popover.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(popover.inert).toBe(false);
+    expect(popover.hasAttribute("aria-hidden")).toBe(false);
+
+    nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+    window.dispatchEvent(new Event("blur"));
+    expect(popover.getAttribute("data-biliscript-closing")).toBe("1");
+    const midExitAnim = anims[anims.length - 1];
+
+    nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+    expect(midExitAnim.cancelled).toBe(true);
+    expect(popover.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(popover.inert).toBe(false);
+    expect(popover.getAttribute("data-open")).toBe("true");
+
+    window.dispatchEvent(new Event("blur"));
+    const stopExitAnim = anims[anims.length - 1];
+    stopPlaybackRateButtons();
+    expect(stopExitAnim.cancelled).toBe(true);
+    expect(popover.hasAttribute("data-biliscript-closing")).toBe(false);
+  });
+
+  it("减少动效或面板拖拽缩放期间，倍速浮层跳过 WAAPI 动效且不进入异步退场态", () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      onchange: null,
+      dispatchEvent: () => false
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      startPlaybackRateButtons();
+      const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+      const animateSpy = vi.fn();
+      popover.animate = animateSpy;
+
+      nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+      window.dispatchEvent(new Event("blur"));
+      expect(animateSpy).not.toHaveBeenCalled();
+      expect(popover.hasAttribute("data-biliscript-closing")).toBe(false);
+    } finally {
+      window.matchMedia = origMatchMedia;
+      stopPlaybackRateButtons();
+    }
+
+    document.documentElement.setAttribute("data-biliscript-panel-resizing", "1");
+    try {
+      startPlaybackRateButtons();
+      const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+      const animateSpy = vi.fn();
+      popover.animate = animateSpy;
+
+      nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+      window.dispatchEvent(new Event("blur"));
+      expect(animateSpy).not.toHaveBeenCalled();
+      expect(popover.hasAttribute("data-biliscript-closing")).toBe(false);
+    } finally {
+      document.documentElement.removeAttribute("data-biliscript-panel-resizing");
+    }
+  });
 });

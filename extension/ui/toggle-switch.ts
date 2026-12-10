@@ -3,29 +3,29 @@ import {
   dispatchCrossDocEvent,
   isHtmlElement,
   isNode,
-  prefersActiveReducedMotion,
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener,
-  scheduleActiveAnimationFrame,
-  type ActiveAnimationFrameHandle,
 } from "../shared/cross-doc.js";
 import { trySetPointerCapture } from "../shared/dom-utils.js";
 import { ensureToggleSwitchStyles } from "../shared/style-injector.js";
+import {
+  createSpringDriver,
+  isPanelResizing,
+  prefersReducedMotion,
+  SPRING_PRESETS,
+} from "./spring-motion.js";
 
 ensureToggleSwitchStyles();
 
-const SPRING_STIFFNESS = 600;
-const SPRING_DAMPING = 34;
-const MAX_FRAME_DT = 1 / 30;
 const VELOCITY_PROJECTION_MS = 120;
 const DRAG_THRESHOLD_PX = 3;
-
 const FALLBACK_TRAVEL_PX = 16;
-
-function prefersReducedMotion(target?: Element | null): boolean {
-  return prefersActiveReducedMotion(target);
-}
+const PRESS_STRETCH_PX = 2.6;
+const POS_EPSILON = 0.05;
+const POS_VELOCITY_EPSILON = 2;
+const STRETCH_EPSILON = 0.02;
+const STRETCH_VELOCITY_EPSILON = 1;
 
 const shellOps = new WeakMap<HTMLInputElement, { sync: () => void }>();
 
@@ -44,59 +44,147 @@ export function initToggleSwitch(input: HTMLInputElement): void {
   input.dataset.toggleSwitchInitialized = "1";
   const label = input.closest("label");
 
+  let knownTravel = FALLBACK_TRAVEL_PX;
   const travel = (): number => {
-    const measured = track.clientWidth - thumb.getBoundingClientRect().width - 3.2;
-    return measured > 0 ? measured : FALLBACK_TRAVEL_PX;
+    const rect = thumb.getBoundingClientRect();
+    const baseThumbWidth = rect.height > 0 ? rect.height : rect.width;
+    const measured = track.clientWidth - baseThumbWidth - 3.2;
+    const resolved = measured > 0 ? measured : FALLBACK_TRAVEL_PX;
+    knownTravel = resolved;
+    return resolved;
   };
 
   let pos = input.checked ? travel() : 0;
-  let vel = 0;
-  let rafHandle: ActiveAnimationFrameHandle | null = null;
+  let stretch = 0;
+  let settlingImmediate = false;
+
+  const isInstant = (): boolean => prefersReducedMotion(input) || isPanelResizing(input);
 
   const apply = (): void => {
     thumb.style.transform = pos === 0 ? "none" : `translateX(${pos}px)`;
+    if (stretch > STRETCH_EPSILON) {
+      const range = knownTravel > 0 ? knownTravel : FALLBACK_TRAVEL_PX;
+      const anchor = Math.min(Math.max(pos / range, 0), 1);
+      thumb.style.width = `calc(var(--toggle-thumb-size, 20.8px) + ${stretch.toFixed(2)}px)`;
+      thumb.style.marginLeft = anchor > 0 ? `${(-stretch * anchor).toFixed(2)}px` : "";
+      track.dataset.stretching = "1";
+    } else {
+      thumb.style.width = "";
+      thumb.style.marginLeft = "";
+      track.removeAttribute("data-stretching");
+    }
   };
   apply();
 
-  const settle = (): void => {
-    if (rafHandle) {
-      rafHandle.cancel();
-      rafHandle = null;
+  const posDriver = createSpringDriver({
+    initial: pos,
+    spring: SPRING_PRESETS.crisp,
+    element: input,
+    positionEpsilon: POS_EPSILON,
+    velocityEpsilon: POS_VELOCITY_EPSILON,
+    onUpdate: (nextPos) => {
+      if (settlingImmediate) return;
+      if (!input.isConnected) {
+        posDriver.cancel();
+        stretchDriver.cancel();
+        return;
+      }
+      if (isPanelResizing(input)) {
+        settlingImmediate = true;
+        const finalTarget = posDriver.getTarget();
+        posDriver.snap(finalTarget);
+        stretchDriver.snap(0);
+        track.removeAttribute("data-pressed");
+        pos = finalTarget;
+        stretch = 0;
+        apply();
+        settlingImmediate = false;
+        return;
+      }
+      pos = nextPos;
+      apply();
+    },
+    onComplete: (finalPos) => {
+      if (settlingImmediate) return;
+      pos = finalPos;
+      apply();
+    },
+  });
+
+  const stretchDriver = createSpringDriver({
+    initial: 0,
+    spring: SPRING_PRESETS.crisp,
+    element: input,
+    positionEpsilon: STRETCH_EPSILON,
+    velocityEpsilon: STRETCH_VELOCITY_EPSILON,
+    onUpdate: (nextStretch) => {
+      if (settlingImmediate) return;
+      if (!input.isConnected) {
+        posDriver.cancel();
+        stretchDriver.cancel();
+        return;
+      }
+      if (isInstant()) {
+        settlingImmediate = true;
+        stretchDriver.snap(0);
+        track.removeAttribute("data-pressed");
+        stretch = 0;
+        apply();
+        settlingImmediate = false;
+        return;
+      }
+      stretch = Math.max(0, nextStretch);
+      apply();
+    },
+    onComplete: (finalStretch) => {
+      if (settlingImmediate) return;
+      stretch = Math.max(0, finalStretch);
+      apply();
+    },
+  });
+
+  const settlePos = (): void => {
+    posDriver.cancel();
+  };
+
+  const setPressed = (pressed: boolean, immediate = false): void => {
+    if (pressed && !input.disabled && !isInstant()) {
+      track.dataset.pressed = "1";
+      stretchDriver.setTarget(PRESS_STRETCH_PX, { spring: SPRING_PRESETS.crisp });
+      return;
     }
+    track.removeAttribute("data-pressed");
+    if (immediate || isInstant()) {
+      settlingImmediate = true;
+      stretchDriver.snap(0);
+      stretch = 0;
+      apply();
+      settlingImmediate = false;
+      return;
+    }
+    stretchDriver.setTarget(0, { spring: SPRING_PRESETS.crisp });
   };
 
   const springTo = (target: number, initialVel = 0): void => {
-    settle();
-    if (prefersReducedMotion(input) || (Math.abs(pos - target) < 0.05 && Math.abs(initialVel) < 5)) {
+    if (isInstant()) {
+      settlingImmediate = true;
+      posDriver.snap(target);
+      stretchDriver.snap(0);
+      track.removeAttribute("data-pressed");
       pos = target;
-      vel = 0;
+      stretch = 0;
       apply();
+      settlingImmediate = false;
       return;
     }
-    pos = Math.min(Math.max(pos, 0), travel());
-    vel = initialVel;
-    let last = performance.now();
-    const tick = (now: number): void => {
-      if (!input.isConnected) {
-        rafHandle = null;
-        return;
-      }
-      const dt = Math.min((now - last) / 1000, MAX_FRAME_DT);
-      last = now;
-      const accel = -SPRING_STIFFNESS * (pos - target) - SPRING_DAMPING * vel;
-      vel += accel * dt;
-      pos += vel * dt;
-      apply();
-      if (Math.abs(pos - target) < 0.05 && Math.abs(vel) < 5) {
-        pos = target;
-        vel = 0;
-        apply();
-        rafHandle = null;
-        return;
-      }
-      rafHandle = scheduleActiveAnimationFrame(tick, resolveNodeWindow(input));
-    };
-    rafHandle = scheduleActiveAnimationFrame(tick, resolveNodeWindow(input));
+    const clampedPos = Math.min(Math.max(pos, 0), knownTravel);
+    if (clampedPos !== pos) {
+      settlingImmediate = true;
+      posDriver.snap(clampedPos);
+      pos = clampedPos;
+      settlingImmediate = false;
+    }
+    posDriver.setTarget(target, { velocity: initialVel, spring: SPRING_PRESETS.crisp });
   };
 
   const sync = (): void => springTo(input.checked ? travel() : 0);
@@ -152,8 +240,9 @@ export function initToggleSwitch(input: HTMLInputElement): void {
     startClientX = e.clientX;
     startPos = pos;
     samples = [{ x: e.clientX, t: e.timeStamp }];
-    settle();
+    settlePos();
     cachedTravel = travel();
+    setPressed(true);
     dragWin = resolveNodeWindow(input);
     dragWin?.addEventListener("resize", onDragResize);
     const Obs =
@@ -170,6 +259,7 @@ export function initToggleSwitch(input: HTMLInputElement): void {
       teardownDragTracking();
       const currentTravel = cachedTravel ?? travel();
       cachedTravel = null;
+      setPressed(false, true);
       if (moved) {
         springTo(input.checked ? currentTravel : 0);
       }
@@ -184,6 +274,9 @@ export function initToggleSwitch(input: HTMLInputElement): void {
     moved = true;
     const currentTravel = cachedTravel ?? travel();
     pos = Math.min(Math.max(startPos + dx, 0), currentTravel);
+    settlingImmediate = true;
+    posDriver.snap(pos);
+    settlingImmediate = false;
     apply();
     samples.push({ x: e.clientX, t: e.timeStamp });
     if (samples.length > 4) samples.shift();
@@ -195,6 +288,7 @@ export function initToggleSwitch(input: HTMLInputElement): void {
     teardownDragTracking();
     const currentTravel = cachedTravel ?? travel();
     cachedTravel = null;
+    setPressed(false);
     if (!moved) return;
     if (e.type === "pointercancel") {
       springTo(input.checked ? currentTravel : 0);

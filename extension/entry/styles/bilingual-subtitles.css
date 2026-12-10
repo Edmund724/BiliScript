@@ -235,7 +235,7 @@
   border-radius: var(--toggle-track-radius, var(--biliscript-radius-pill));
   background: var(--biliscript-reader-surface-3);
   cursor: pointer;
-  transition: background-color 0.2s var(--biliscript-reader-ease-spring, ease);
+  transition: background-color var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch:focus-visible {
@@ -254,7 +254,9 @@
   background: var(--toggle-thumb-bg, var(--biliscript-primitive-color-white));
   box-shadow: var(--toggle-thumb-shadow, 0 0 3px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.16), 0 0 1px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.22));
   transform: translateX(0);
-  transition: transform 0.2s var(--biliscript-reader-ease-spring, ease);
+  transition:
+    transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
+    width var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch[data-on="true"] {
@@ -263,6 +265,15 @@
 
 #biliscript-reading-view .biliscript-bilingual-switch[data-on="true"]::after {
   transform: translateX(14px);
+}
+
+#biliscript-reading-view .biliscript-bilingual-switch:active:not(:disabled)::after {
+  width: 18.4px;
+  border-radius: var(--biliscript-radius-pill);
+}
+
+#biliscript-reading-view .biliscript-bilingual-switch[data-on="true"]:active:not(:disabled)::after {
+  transform: translateX(11.6px);
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch:disabled {
@@ -281,6 +292,31 @@
   #biliscript-reading-view .biliscript-bilingual-switch::after {
     transition: none;
   }
+
+  #biliscript-reading-view .biliscript-bilingual-switch:active:not(:disabled)::after {
+    width: 16px;
+  }
+
+  #biliscript-reading-view .biliscript-bilingual-switch[data-on="true"]:active:not(:disabled)::after {
+    transform: translateX(14px);
+  }
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-bilingual-switch,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-bilingual-switch::after,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bilingual-switch,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bilingual-switch::after {
+  transition: none;
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-bilingual-switch:active:not(:disabled)::after,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bilingual-switch:active:not(:disabled)::after {
+  width: 16px;
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-bilingual-switch[data-on="true"]:active:not(:disabled)::after,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bilingual-switch[data-on="true"]:active:not(:disabled)::after {
+  transform: translateX(14px);
 }
 
 #biliscript-reading-view .biliscript-reading-track-picker .biliscript-bilingual-badge {

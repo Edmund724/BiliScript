@@ -419,3 +419,89 @@ describe("设置面板集成：接线与水合", () => {
     expect(autoRow.classList.contains("is-disabled")).toBe(false);
   });
 });
+
+describe("解析弹簧微拉伸与面板拖拽缩放守卫", () => {
+  it("按住开关时滑块横向微拉伸约 2-3px，松手按弹簧回弹至正圆", async () => {
+    const { input, track, thumb } = mountToggle();
+    initToggleSwitch(input);
+
+    track.dispatchEvent(pointerEvent("pointerdown", 4));
+    expect(track.dataset.pressed).toBe("1");
+
+    await vi.waitFor(() => {
+      const match = thumb.style.width.match(/\+\s*([\d.]+)px\)/);
+      expect(match).not.toBeNull();
+      const stretchPx = Number(match![1]);
+      expect(stretchPx).toBeGreaterThanOrEqual(2);
+      expect(stretchPx).toBeLessThanOrEqual(3);
+    });
+    expect(track.dataset.stretching).toBe("1");
+
+    track.dispatchEvent(pointerEvent("pointerup", 4));
+    expect(track.dataset.pressed).toBeUndefined();
+
+    await vi.waitFor(() => {
+      expect(thumb.style.width).toBe("");
+      expect(thumb.style.marginLeft).toBe("");
+      expect(track.dataset.stretching).toBeUndefined();
+    });
+  });
+
+  it("开启态按住时滑块向左内延展并应用负 marginLeft 锚定右缘", async () => {
+    const { input, track, thumb } = mountToggle(true);
+    initToggleSwitch(input);
+
+    track.dispatchEvent(pointerEvent("pointerdown", 16));
+    await vi.waitFor(() => {
+      const widthMatch = thumb.style.width.match(/\+\s*([\d.]+)px\)/);
+      expect(widthMatch).not.toBeNull();
+      expect(Number(widthMatch![1])).toBeGreaterThanOrEqual(2);
+      expect(Number.parseFloat(thumb.style.marginLeft)).toBeLessThan(-1.5);
+    });
+
+    track.dispatchEvent(pointerEvent("pointerup", 16));
+    await vi.waitFor(() => {
+      expect(thumb.style.width).toBe("");
+      expect(thumb.style.marginLeft).toBe("");
+    });
+  });
+
+  it("reduced-motion 与面板拖拽缩放期间禁用按压微拉伸并瞬时落位", () => {
+    stubReducedMotion();
+    const { input: rmInput, track: rmTrack, thumb: rmThumb } = mountToggle();
+    initToggleSwitch(rmInput);
+
+    rmTrack.dispatchEvent(pointerEvent("pointerdown", 4));
+    expect(rmTrack.dataset.pressed).toBeUndefined();
+    expect(rmThumb.style.width).toBe("");
+    rmTrack.dispatchEvent(pointerEvent("pointerup", 4));
+
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      onchange: null,
+      dispatchEvent: () => false
+    })) as unknown as typeof window.matchMedia;
+
+    document.documentElement.setAttribute("data-biliscript-panel-resizing", "1");
+    try {
+      const { input, track, thumb } = mountToggle();
+      initToggleSwitch(input);
+
+      track.dispatchEvent(pointerEvent("pointerdown", 4));
+      expect(track.dataset.pressed).toBeUndefined();
+      expect(thumb.style.width).toBe("");
+      track.dispatchEvent(pointerEvent("pointerup", 4));
+
+      input.checked = true;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(thumb.style.transform).toBe("translateX(16px)");
+    } finally {
+      document.documentElement.removeAttribute("data-biliscript-panel-resizing");
+    }
+  });
+});

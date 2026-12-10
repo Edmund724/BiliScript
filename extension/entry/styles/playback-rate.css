@@ -36,7 +36,8 @@
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(4px);
+  transform-origin: clamp(16px, calc(50% - var(--biliscript-rate-shift-x, 0px)), calc(100% - 16px)) 100%;
+  transform: translateY(6px) scale(0.94);
 }
 
 .bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] > .biliscript-rate-popover::after {
@@ -52,7 +53,14 @@
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: translateY(0);
+  transform: none;
+}
+
+.bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] > .biliscript-rate-popover[data-open="false"][data-biliscript-closing="1"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: none;
+  transform: none;
 }
 
 .biliscript-rate-title {
@@ -326,33 +334,54 @@
   color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
 }
 
+.biliscript-rate-preset:active {
+  transform: scale(0.94);
+}
+
 .biliscript-rate-preset:focus-visible {
   outline: 2px solid var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236)));
   outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] > .biliscript-rate-popover {
-    transition:
-      opacity 0.16s ease-out,
-      transform 0.16s ease-out,
-      visibility 0.16s ease-out;
-  }
-
   .biliscript-rate-step,
   .biliscript-rate-preset {
     transition:
       background-color 0.14s ease-out,
       color 0.14s ease-out,
-      transform 0.12s ease-out;
+      transform var(--biliscript-primitive-duration-spring-crisp, 320ms) var(--biliscript-primitive-ease-spring-crisp, linear(0, 0.0688, 0.2105, 0.3661, 0.5088, 0.6289, 0.7248, 0.7989, 0.8547, 0.896, 0.9261, 0.9479, 0.9634, 0.9745, 0.9822, 0.9877, 0.9915, 0.9942, 0.996, 0.9973, 0.9981, 0.9987, 0.9991, 0.9994, 1));
+  }
+
+  .biliscript-rate-step:active:not(:disabled),
+  .biliscript-rate-preset:active {
+    transition:
+      background-color 0.14s ease-out,
+      color 0.14s ease-out,
+      transform calc(var(--biliscript-primitive-duration-fast, 150ms) * 0.5) var(--biliscript-primitive-ease-out, cubic-bezier(0, 0, 0.2, 1));
   }
 
   .biliscript-rate-slider::-webkit-slider-thumb {
-    transition: transform 0.14s ease-out;
+    transition: transform var(--biliscript-primitive-duration-spring-crisp, 320ms) var(--biliscript-primitive-ease-spring-crisp, linear(0, 0.0688, 0.2105, 0.3661, 0.5088, 0.6289, 0.7248, 0.7989, 0.8547, 0.896, 0.9261, 0.9479, 0.9634, 0.9745, 0.9822, 0.9877, 0.9915, 0.9942, 0.996, 0.9973, 0.9981, 0.9987, 0.9991, 0.9994, 1));
   }
 
   .biliscript-rate-slider::-moz-range-thumb {
-    transition: transform 0.14s ease-out;
+    transition: transform var(--biliscript-primitive-duration-spring-crisp, 320ms) var(--biliscript-primitive-ease-spring-crisp, linear(0, 0.0688, 0.2105, 0.3661, 0.5088, 0.6289, 0.7248, 0.7989, 0.8547, 0.896, 0.9261, 0.9479, 0.9634, 0.9745, 0.9822, 0.9877, 0.9915, 0.9942, 0.996, 0.9973, 0.9981, 0.9987, 0.9991, 0.9994, 1));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] > .biliscript-rate-popover {
+    transform: none;
+    transition: none;
+  }
+
+  .biliscript-rate-step:active:not(:disabled),
+  .biliscript-rate-preset:active,
+  .biliscript-rate-slider::-webkit-slider-thumb:hover,
+  .biliscript-rate-slider::-webkit-slider-thumb:active,
+  .biliscript-rate-slider::-moz-range-thumb:hover,
+  .biliscript-rate-slider::-moz-range-thumb:active {
+    transform: none;
   }
 }
 
@@ -360,4 +389,26 @@
   .bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] > .biliscript-rate-popover {
     background: rgb(var(--biliscript-primitive-color-dark-gray-950-rgb, 21, 21, 21));
   }
+}
+
+@media (forced-colors: active) {
+  .bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] > .biliscript-rate-popover {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+}
+
+html[data-biliscript-panel-resizing="1"] .bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] > .biliscript-rate-popover,
+html[data-biliscript-panel-resizing="1"] .biliscript-rate-step,
+html[data-biliscript-panel-resizing="1"] .biliscript-rate-preset,
+html[data-biliscript-panel-resizing="1"] .biliscript-rate-slider::-webkit-slider-thumb,
+html[data-biliscript-panel-resizing="1"] .biliscript-rate-slider::-moz-range-thumb {
+  transition: none;
+}
+
+html[data-biliscript-panel-resizing="1"] .biliscript-rate-step:active:not(:disabled),
+html[data-biliscript-panel-resizing="1"] .biliscript-rate-preset:active {
+  transform: none;
 }
