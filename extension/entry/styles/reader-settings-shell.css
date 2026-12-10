@@ -1,4 +1,5 @@
-#biliscript-reading-view .biliscript-reading-settings-panel:not([hidden]) ~ :is(.biliscript-reading-tabs-row, .biliscript-reading-tab-body) {
+#biliscript-reading-view .biliscript-reading-settings-panel:not([hidden]) ~ .biliscript-reading-tabs-row,
+#biliscript-reading-view .biliscript-reading-settings-panel:not([hidden]) ~ .biliscript-reading-tab-body {
   display: none;
 }
 
