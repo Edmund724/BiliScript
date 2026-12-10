@@ -36,6 +36,12 @@ import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { getSiteCapabilities } from "../shared/site.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { ensureOfflineAsrStyles } from "../shared/style-injector.js";
+import {
+  animateBannerTextCrossFade,
+  collapseBanner,
+  expandBanner,
+  isBannerVisuallyOpen
+} from "../ui/banner-motion.js";
 import { getReadingSubtitleItems } from "../subtitle/core.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { notifyReaderPresenter } from "./reader-bus.js";
@@ -302,9 +308,9 @@ function disconnectProgressPort(): void {
   }
 }
 
-function hideBanner(banner: HTMLElement | null): void {
+function hideBanner(banner: HTMLElement | null, immediate = false): void {
   if (banner) {
-    banner.hidden = true;
+    collapseBanner(banner, { immediate });
   }
 }
 
@@ -435,61 +441,68 @@ function renderBanner(banner: HTMLElement | null): void {
   const effectiveError = localError || (phase === "error" ? snapshot.error || "下载失败，请稍后重试" : "");
   const percent = Math.round(Math.max(0, Math.min(1, snapshot.progress)) * 100);
   const approxMb = Math.round(spec.totalBytes / (1024 * 1024));
+  const wasOpen = isBannerVisuallyOpen(banner);
+  const prevTitle = banner.querySelector<HTMLElement>(".biliscript-reading-asr-title")?.textContent ?? "";
+  const prevError = banner.querySelector<HTMLElement>(".biliscript-reading-offline-asr-error")?.textContent ?? "";
   banner.dataset.phase = phase;
 
   if (phase === "downloading") {
     const speedText = formatSpeed(snapshot.speedBytesPerSec);
     const bytesText = `${formatMb(snapshot.downloadedBytes)} / ${formatMb(snapshot.totalBytes)}`;
     const leftText = speedText ? `${bytesText} · ${speedText}` : bytesText;
-    banner.innerHTML = `
+    banner.innerHTML = `<div class="biliscript-reading-asr-banner-inner biliscript-reading-offline-asr-inner">
       <div class="biliscript-reading-asr-title">正在下载离线语音模型…</div>
       <div class="biliscript-reading-asr-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><div class="biliscript-reading-asr-fill is-determinate" data-determinate="true" style="width:${percent}%"></div></div>
       <div class="biliscript-reading-asr-foot"><span>${escapeHtml(leftText)}</span><span>${percent}%</span></div>
       <div class="biliscript-reading-offline-asr-actions">
         <button type="button" class="biliscript-reading-mini-btn" data-offline-asr-action="cancel"${busy ? " disabled" : ""}>${busy ? "取消中…" : "取消"}</button>
       </div>
-    `;
-    return;
-  }
-
-  if (phase === "verifying") {
-    banner.innerHTML = `
+    </div>`;
+  } else if (phase === "verifying") {
+    banner.innerHTML = `<div class="biliscript-reading-asr-banner-inner biliscript-reading-offline-asr-inner">
       <div class="biliscript-reading-asr-title">正在校验离线语音模型…</div>
       <div class="biliscript-reading-asr-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="biliscript-reading-asr-fill is-determinate" data-determinate="true" style="width:100%"></div></div>
       <div class="biliscript-reading-asr-foot"><span>校验文件完整性…</span><span>100%</span></div>
       <div class="biliscript-reading-offline-asr-actions">
         <button type="button" class="biliscript-reading-mini-btn" disabled>校验中…</button>
       </div>
-    `;
-    return;
-  }
-
-  if (phase === "error") {
+    </div>`;
+  } else if (phase === "error") {
     const alt = getAlternateOfflineModelSource(spec, selectedSource);
     const altBtn = alt
       ? `<button type="button" class="biliscript-reading-mini-btn" data-offline-asr-action="switch-source"${busy ? " disabled" : ""}>切换 ${escapeHtml(spec.sources[alt].label)} 重试</button>`
       : "";
-    banner.innerHTML = `
+    banner.innerHTML = `<div class="biliscript-reading-asr-banner-inner biliscript-reading-offline-asr-inner">
       <div class="biliscript-reading-asr-title">离线语音模型下载失败</div>
       <div class="biliscript-reading-offline-asr-error" role="alert">${escapeHtml(effectiveError)}</div>
       <div class="biliscript-reading-offline-asr-actions">
         <button type="button" class="biliscript-reading-mini-btn is-primary" data-offline-asr-action="retry"${busy ? " disabled" : ""}>${busy ? "重试中…" : "重试下载并转写"}</button>
         ${altBtn}
       </div>
-    `;
-    return;
+    </div>`;
+  } else {
+    const errorHtml = effectiveError
+      ? `<div class="biliscript-reading-offline-asr-error" role="alert">${escapeHtml(effectiveError)}</div>`
+      : "";
+    banner.innerHTML = `<div class="biliscript-reading-asr-banner-inner biliscript-reading-offline-asr-inner">
+      <div class="biliscript-reading-asr-title">需先下载离线语音模型（约 ${approxMb} MB）</div>
+      ${errorHtml}
+      <div class="biliscript-reading-offline-asr-actions">
+        <button type="button" class="biliscript-reading-mini-btn is-primary" data-offline-asr-action="download"${busy ? " disabled" : ""}>${busy ? "请求权限…" : "立即下载并转写"}</button>
+      </div>
+    </div>`;
   }
 
-  const errorHtml = effectiveError
-    ? `<div class="biliscript-reading-offline-asr-error" role="alert">${escapeHtml(effectiveError)}</div>`
-    : "";
-  banner.innerHTML = `
-    <div class="biliscript-reading-asr-title">需先下载离线语音模型（约 ${approxMb} MB）</div>
-    ${errorHtml}
-    <div class="biliscript-reading-offline-asr-actions">
-      <button type="button" class="biliscript-reading-mini-btn is-primary" data-offline-asr-action="download"${busy ? " disabled" : ""}>${busy ? "请求权限…" : "立即下载并转写"}</button>
-    </div>
-  `;
+  if (wasOpen) {
+    const nextTitleEl = banner.querySelector<HTMLElement>(".biliscript-reading-asr-title");
+    if (nextTitleEl && nextTitleEl.textContent !== prevTitle) {
+      animateBannerTextCrossFade(nextTitleEl);
+    }
+    const nextErrorEl = banner.querySelector<HTMLElement>(".biliscript-reading-offline-asr-error");
+    if (nextErrorEl && nextErrorEl.textContent !== prevError) {
+      animateBannerTextCrossFade(nextErrorEl);
+    }
+  }
 }
 
 function startDownloadFromSource(sourceId: OfflineModelSourceId): void {
@@ -740,7 +753,9 @@ export async function syncOfflineAsrBanner(
     disconnectProgressPort();
   }
   renderBanner(banner);
-  banner.hidden = false;
+  if (!isBannerVisuallyOpen(banner)) {
+    expandBanner(banner);
+  }
   return true;
 }
 
@@ -748,6 +763,6 @@ export function resetOfflineAsrBannerState(): void {
   unsubscribeStatusChanged?.();
   unsubscribeStatusChanged = null;
   disconnectProgressPort();
-  hideBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
+  hideBanner(activeById(READING_OFFLINE_ASR_BANNER_ID), true);
   bannerState = null;
 }

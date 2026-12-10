@@ -40,6 +40,12 @@ import { escapeHtml } from "../shared/string-utils.js";
 import { getSubtitleStatusPhase, subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import {
+  animateBannerTextCrossFade,
+  collapseBanner,
+  expandBanner,
+  isBannerVisuallyOpen
+} from "../ui/banner-motion.js";
+import {
   getReadingSubtitleItems,
   getReadingSubtitlePlaceholderText,
   getRenderableReadingSubtitleItems,
@@ -743,10 +749,7 @@ function updateBannerElements(transcribing: boolean): boolean {
   if (!banner) {
     return false;
   }
-  const nextHidden = !transcribing;
-  if (banner.hidden !== nextHidden) {
-    banner.hidden = nextHidden;
-  }
+  const wasOpen = isBannerVisuallyOpen(banner);
   const tabBody = activeById(ids.readingTabBodySubtitle);
   tabBody?.classList.toggle("is-transcribing", transcribing);
   const fillNode = banner.querySelector<HTMLElement>(".biliscript-reading-asr-fill");
@@ -755,6 +758,9 @@ function updateBannerElements(transcribing: boolean): boolean {
     const titleNode = activeById(ids.readingTranscribeBannerTitle);
     if (titleNode && titleNode.textContent !== copy.title) {
       titleNode.textContent = copy.title;
+      if (wasOpen) {
+        animateBannerTextCrossFade(titleNode);
+      }
     }
     const previewSession = getActiveAsrPreviewSession();
     const progress = computeTranscribeProgressState(
@@ -787,12 +793,23 @@ function updateBannerElements(transcribing: boolean): boolean {
       : statusText || "正在转写…";
     if (progressNode && progressNode.textContent !== text) {
       progressNode.textContent = text;
+      if (wasOpen) {
+        animateBannerTextCrossFade(progressNode);
+      }
     }
-  } else if (fillNode) {
-    fillNode.classList.remove("is-determinate");
-    delete fillNode.dataset.determinate;
-    if (fillNode.style.width !== "") {
-      fillNode.style.width = "";
+    if (!wasOpen) {
+      expandBanner(banner);
+    }
+  } else {
+    if (fillNode) {
+      fillNode.classList.remove("is-determinate");
+      delete fillNode.dataset.determinate;
+      if (fillNode.style.width !== "") {
+        fillNode.style.width = "";
+      }
+    }
+    if (!banner.hidden || banner.getAttribute("data-biliscript-closing") === "1") {
+      collapseBanner(banner);
     }
   }
   return true;
@@ -1136,7 +1153,7 @@ function bindReadingBillingWarningEvents(
       event.preventDefault();
       event.stopPropagation();
       billingWarningSyncSeq += 1;
-      banner.hidden = true;
+      collapseBanner(banner);
       void Promise.resolve(current.onDismiss()).catch(() => {});
     }
   });
@@ -1150,7 +1167,7 @@ export async function syncSiliconFlowPreBillingBanner(
     return false;
   }
   if (!getSiteCapabilities(state.clip.site).supportsAsr) {
-    banner.hidden = true;
+    collapseBanner(banner);
     return false;
   }
   const seq = ++billingWarningSyncSeq;
@@ -1166,7 +1183,7 @@ export async function syncSiliconFlowPreBillingBanner(
     });
   } catch {
     if (seq === billingWarningSyncSeq) {
-      banner.hidden = true;
+      collapseBanner(banner);
     }
     return false;
   }
@@ -1175,18 +1192,31 @@ export async function syncSiliconFlowPreBillingBanner(
   }
   const visible = shouldShowSiliconFlowPreBillingNotice(runtime.activeProvider, settings, now());
   if (!visible) {
-    banner.hidden = true;
+    collapseBanner(banner);
     return false;
   }
+  const wasOpen = isBannerVisuallyOpen(banner);
+  const existingTextEl = banner.querySelector<HTMLElement>(".biliscript-asr-billing-warning-text");
   banner.dataset.billingWarning = "siliconflow-xingchen";
-  banner.innerHTML = `<div class="biliscript-asr-billing-warning-body"><div class="biliscript-asr-billing-warning-text">${escapeHtml(
-    SILICONFLOW_PRE_BILLING_NOTICE_TEXT
-  )}</div><div class="biliscript-asr-billing-warning-actions"><button type="button" class="biliscript-asr-billing-warning-action" data-billing-warning-action="switch-free">切换免费平台</button></div></div><button type="button" class="biliscript-asr-billing-warning-close" data-billing-warning-action="dismiss" aria-label="关闭提醒" title="12/14 前不再提示">×</button>`;
+  if (existingTextEl) {
+    if (existingTextEl.textContent !== SILICONFLOW_PRE_BILLING_NOTICE_TEXT) {
+      existingTextEl.textContent = SILICONFLOW_PRE_BILLING_NOTICE_TEXT;
+      if (wasOpen) {
+        animateBannerTextCrossFade(existingTextEl);
+      }
+    }
+  } else {
+    banner.innerHTML = `<div class="biliscript-asr-billing-warning-inner"><div class="biliscript-asr-billing-warning-body"><div class="biliscript-asr-billing-warning-text">${escapeHtml(
+      SILICONFLOW_PRE_BILLING_NOTICE_TEXT
+    )}</div><div class="biliscript-asr-billing-warning-actions"><button type="button" class="biliscript-asr-billing-warning-action" data-billing-warning-action="switch-free">切换免费平台</button></div></div><button type="button" class="biliscript-asr-billing-warning-close" data-billing-warning-action="dismiss" aria-label="关闭提醒" title="12/14 前不再提示">×</button></div>`;
+  }
   bindReadingBillingWarningEvents(banner, {
     onSwitchFreePlatform: deps.onSwitchFreePlatform ?? (() => beginReaderAsrSetupFlow()),
     onDismiss: deps.onDismiss ?? persistSiliconFlowPreBillingDismissed
   });
-  banner.hidden = false;
+  if (!wasOpen) {
+    expandBanner(banner);
+  }
   return true;
 }
 

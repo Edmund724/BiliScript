@@ -1,7 +1,15 @@
 import { state } from "../core/state.js";
-import { activeById } from "../shared/active-host.js";
+import { activeById, onActiveHostChange } from "../shared/active-host.js";
 import { formatClock } from "../shared/clock-text.js";
 import { resolveNodeWindow } from "../shared/cross-doc.js";
+import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
+import {
+  animateTriggerEnter,
+  animateTriggerExit,
+  cancelTriggerAnimations,
+  cancelTriggerExit
+} from "../ui/trigger-motion.js";
+import { registerDetachedDocumentCleanup } from "./detached-window.js";
 import { ids } from "./state.js";
 import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";
 
@@ -466,24 +474,41 @@ function resolveCurrentPlaybackSeconds(overrideSeconds?: number): number | undef
   return Number.isFinite(numeric) && numeric >= 0 ? numeric : undefined;
 }
 
-export function projectReaderFollowUi(
-  mode: SubtitleFollowMode = subtitleScrollFollow.getMode(),
-  overrideSeconds?: number
-): void {
-  const readingView = activeById(ids.readingView);
-  if (readingView && readingView.getAttribute("data-biliscript-reader-follow") !== mode) {
-    readingView.setAttribute("data-biliscript-reader-follow", mode);
-    syncReaderUndoCapsuleLayout();
-  }
+const trackedFollowButtons = new Set<HTMLElement>();
+let followMotionCleanupBound = false;
 
-  if (mode !== "manual") {
+function cancelFollowButtonMotion(btn: HTMLElement | null | undefined): void {
+  if (!btn) {
     return;
   }
+  trackedFollowButtons.delete(btn);
+  cancelTriggerExit(btn);
+  cancelTriggerAnimations(btn);
+}
 
-  const followBtn = activeById(ids.readingFollowBtn);
-  if (!followBtn) {
+function clearTrackedFollowButtons(docFilter?: Document | null): void {
+  for (const btn of [...trackedFollowButtons]) {
+    if (docFilter && btn.ownerDocument !== docFilter) {
+      continue;
+    }
+    cancelFollowButtonMotion(btn);
+  }
+}
+
+function ensureFollowMotionCleanup(): void {
+  if (followMotionCleanupBound) {
     return;
   }
+  followMotionCleanupBound = true;
+  onActiveHostChange(() => {
+    clearTrackedFollowButtons();
+  });
+  registerDetachedDocumentCleanup((doc) => {
+    clearTrackedFollowButtons(doc);
+  });
+}
+
+function updateFollowButtonClock(followBtn: HTMLElement, overrideSeconds?: number): void {
   const clock = formatFollowButtonClock(resolveCurrentPlaybackSeconds(overrideSeconds));
   const timeEl = followBtn.querySelector<HTMLElement>(".biliscript-reading-follow-time");
   const metaEl = followBtn.querySelector<HTMLElement>(".biliscript-reading-follow-meta");
@@ -506,5 +531,83 @@ export function projectReaderFollowUi(
   const nextText = clock ? `${FOLLOW_BUTTON_LABEL} · ${clock}` : FOLLOW_BUTTON_LABEL;
   if (followBtn.textContent !== nextText) {
     followBtn.textContent = nextText;
+  }
+}
+
+export function projectReaderFollowUi(
+  mode: SubtitleFollowMode = subtitleScrollFollow.getMode(),
+  overrideSeconds?: number
+): void {
+  ensureFollowMotionCleanup();
+  const readingView = activeById(ids.readingView);
+  const followBtn = activeById(ids.readingFollowBtn);
+  const prevMode = readingView?.getAttribute("data-biliscript-reader-follow") ?? null;
+  const modeChanged = Boolean(readingView && prevMode !== mode);
+  const isTranscribing = Boolean(
+    activeById(ids.readingTabBodySubtitle)?.classList.contains("is-transcribing")
+  );
+
+  if (readingView && modeChanged) {
+    readingView.setAttribute("data-biliscript-reader-follow", mode);
+  }
+
+  if (mode === "manual") {
+    if (followBtn) {
+      updateFollowButtonClock(followBtn, overrideSeconds);
+      if (modeChanged || followBtn.getAttribute("data-biliscript-closing") === "1") {
+        if (
+          !isTranscribing &&
+          followBtn.isConnected &&
+          !prefersReducedMotion(followBtn) &&
+          !isPanelResizing(followBtn) &&
+          typeof followBtn.animate === "function"
+        ) {
+          trackedFollowButtons.add(followBtn);
+          animateTriggerEnter({
+            target: followBtn,
+            fallbackOrigin: "bottom center",
+            fromScale: 0.92,
+            offsetPx: 8,
+            transientBlur: true
+          });
+        } else {
+          cancelFollowButtonMotion(followBtn);
+        }
+      }
+    }
+    if (modeChanged) {
+      syncReaderUndoCapsuleLayout();
+    }
+    return;
+  }
+
+  if (followBtn) {
+    if (
+      modeChanged &&
+      prevMode === "manual" &&
+      !isTranscribing &&
+      followBtn.isConnected &&
+      !prefersReducedMotion(followBtn) &&
+      !isPanelResizing(followBtn) &&
+      typeof followBtn.animate === "function"
+    ) {
+      trackedFollowButtons.add(followBtn);
+      animateTriggerExit({
+        target: followBtn,
+        fallbackOrigin: "bottom center",
+        toScale: 0.92,
+        offsetPx: 8,
+        transientBlur: true,
+        onFinish: () => {
+          trackedFollowButtons.delete(followBtn);
+        }
+      });
+    } else if (modeChanged || followBtn.getAttribute("data-biliscript-closing") === "1") {
+      cancelFollowButtonMotion(followBtn);
+    }
+  }
+
+  if (modeChanged) {
+    syncReaderUndoCapsuleLayout();
   }
 }

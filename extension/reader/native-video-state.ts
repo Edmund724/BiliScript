@@ -7,6 +7,12 @@ import {
 } from "../ai/youtube-native-video.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import {
+  animateBannerTextCrossFade,
+  collapseBanner,
+  expandBanner,
+  isBannerVisuallyOpen
+} from "../ui/banner-motion.js";
+import {
   decodeVideoStorageBvid,
   detectSiteFromUrl,
   isEncodedYoutubeStorageBvid,
@@ -438,7 +444,7 @@ export function syncNativeVideoToggleBar(
       ? (nativeVideo?.chatEligibility ?? nativeVideo?.eligibility)
       : nativeVideo?.eligibility;
   if (!eligibility || !eligibility.visible) {
-    bar.hidden = true;
+    collapseBanner(bar);
     toggle.disabled = false;
     toggle.setAttribute("aria-disabled", "false");
     toggle.setAttribute("aria-pressed", "false");
@@ -454,7 +460,7 @@ export function syncNativeVideoToggleBar(
     return;
   }
 
-  bar.hidden = false;
+  const wasOpen = isBannerVisuallyOpen(bar);
   if (!eligibility.eligible) {
     toggle.disabled = true;
     toggle.setAttribute("aria-disabled", "true");
@@ -463,11 +469,19 @@ export function syncNativeVideoToggleBar(
     toggle.classList.add("is-disabled");
     toggle.title = eligibility.reasonText;
     if (reason) {
+      const prevHidden = reason.hidden;
+      const prevText = reason.textContent ?? "";
       reason.hidden = false;
       reason.textContent = eligibility.reasonText;
+      if (wasOpen && (prevHidden || prevText !== eligibility.reasonText)) {
+        animateBannerTextCrossFade(reason);
+      }
     }
     if (notice) {
       notice.hidden = true;
+    }
+    if (!wasOpen) {
+      expandBanner(bar);
     }
     return;
   }
@@ -484,7 +498,15 @@ export function syncNativeVideoToggleBar(
     reason.textContent = "";
   }
   if (notice) {
+    const prevHidden = notice.hidden;
+    const prevText = notice.textContent ?? "";
     notice.hidden = !enabled;
     notice.textContent = NATIVE_VIDEO_ACTIVE_NOTICE;
+    if (wasOpen && enabled && (prevHidden || prevText !== NATIVE_VIDEO_ACTIVE_NOTICE)) {
+      animateBannerTextCrossFade(notice);
+    }
+  }
+  if (!wasOpen) {
+    expandBanner(bar);
   }
 }

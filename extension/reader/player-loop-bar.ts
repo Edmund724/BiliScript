@@ -2,6 +2,14 @@ import {
   resolveNodeDocument,
   setInnerHtmlPreservingOpenerRealm
 } from "../shared/cross-doc.js";
+import {
+  animateBannerTextCrossFade,
+  cancelBannerCrossFade,
+  cancelBannerMotion,
+  collapseBanner,
+  expandBanner,
+  isBannerVisuallyOpen
+} from "../ui/banner-motion.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import type { VideoPlayerRangeSessionState } from "./video-player-controller.js";
 
@@ -61,6 +69,8 @@ export function createPlayerLoopBar({
       return;
     }
     if (root) {
+      cancelBannerMotion(root);
+      cancelBannerCrossFade(textEl);
       exitBtn?.removeEventListener("click", handleExitClick);
       root.remove();
     }
@@ -70,6 +80,9 @@ export function createPlayerLoopBar({
     section.setAttribute("role", "status");
     section.setAttribute("aria-live", "polite");
     section.hidden = true;
+
+    const inner = doc.createElement("div");
+    inner.className = "chat-player-loop-inner";
 
     const pill = doc.createElement("div");
     pill.className = "chat-player-loop-pill";
@@ -95,7 +108,8 @@ export function createPlayerLoopBar({
     exit.addEventListener("click", handleExitClick);
 
     pill.append(icon, text, sep, exit);
-    section.appendChild(pill);
+    inner.appendChild(pill);
+    section.appendChild(inner);
 
     if (before && before.parentElement === host) {
       host.insertBefore(section, before);
@@ -114,8 +128,12 @@ export function createPlayerLoopBar({
     if (!root) {
       return;
     }
-    root.hidden = true;
-    delete root.dataset.loopMode;
+    const target = root;
+    collapseBanner(target, {
+      onCollapsed: () => {
+        delete target.dataset.loopMode;
+      }
+    });
   }
 
   function sync(state: VideoPlayerRangeSessionState): void {
@@ -127,6 +145,8 @@ export function createPlayerLoopBar({
     if (!root || !iconEl || !textEl || !exitBtn) {
       return;
     }
+    const wasOpen = isBannerVisuallyOpen(root);
+    const prevText = textEl.textContent ?? "";
     if (lastMode !== state.mode) {
       setInnerHtmlPreservingOpenerRealm(iconEl, state.mode === "ab-loop" ? LOOP_ICON_SVG : PLAY_ICON_SVG);
       exitBtn.setAttribute("aria-label", state.mode === "ab-loop" ? "退出 AB 复读" : "退出连播");
@@ -134,11 +154,20 @@ export function createPlayerLoopBar({
       lastMode = state.mode;
     }
     root.dataset.loopMode = state.mode;
-    textEl.textContent = formatPlayerLoopBarText(state);
-    root.hidden = false;
+    const nextText = formatPlayerLoopBarText(state);
+    textEl.textContent = nextText;
+    if (wasOpen) {
+      if (prevText !== nextText) {
+        animateBannerTextCrossFade(textEl);
+      }
+    } else {
+      expandBanner(root);
+    }
   }
 
   function dispose(): void {
+    cancelBannerMotion(root);
+    cancelBannerCrossFade(textEl);
     exitBtn?.removeEventListener("click", handleExitClick);
     root?.remove();
     root = null;

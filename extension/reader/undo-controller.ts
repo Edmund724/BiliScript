@@ -21,7 +21,7 @@ import { registerDetachedDocumentCleanup } from "./detached-window.js";
 import { ids, isReaderViewOpen } from "./state.js";
 
 const MODAL_SEL = '[data-panel-modal-host="1"]:not([data-biliscript-closing="1"]),.confirm-dialog-host,dialog[open]';
-const LAYOUT_ATTRS = ["hidden", "class", "data-biliscript-reader-follow", "data-biliscript-reader-ready"];
+const LAYOUT_ATTRS = ["hidden", "class", "data-biliscript-reader-follow", "data-biliscript-reader-ready", "data-biliscript-closing"];
 
 let mountedView: HTMLElement | null = null;
 let ctrl: UndoCapsuleController | null = null;
@@ -35,7 +35,7 @@ let frame: MigratingFrameHandle | null = null;
 const q = (r: ParentNode, s: string) => r.querySelector<HTMLElement>(s);
 
 function isVis(el: HTMLElement | null): el is HTMLElement {
-  if (!el || !el.isConnected || el.hidden) return false;
+  if (!el || !el.isConnected || el.hidden || el.getAttribute("data-biliscript-closing") === "1") return false;
   try {
     const s = resolveNodeWindow(el)?.getComputedStyle?.(el);
     return !s || (s.display !== "none" && s.visibility !== "hidden");

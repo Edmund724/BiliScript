@@ -57,6 +57,13 @@ import { initCustomSelect, rebuildCustomSelectOptions, setCustomSelectSlots, set
 import { READING_COPY_ICON, READING_DOWNLOAD_ICON, READING_RESET_ICON } from "../ui/reading-icons.js";
 import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
 import {
+  canUseTransientBlur,
+  getSpringLinearPreset,
+  isPanelResizing,
+  prefersReducedMotion
+} from "../ui/spring-motion.js";
+import { registerDetachedDocumentCleanup } from "./detached-window.js";
+import {
   handleMainSubtitleSwitched,
   regenerateSecondaryTranslation,
   resolveBilingualPickerView,
@@ -137,14 +144,16 @@ export function buildSubtitleTabBodyHtml(): string {
               <button id="${ids.readingExportSubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="导出字幕" aria-label="导出字幕">${READING_DOWNLOAD_ICON}</button>
             </div>
 
-            <p id="${ids.readingSubtitleNotice}" class="biliscript-reading-subtitle-notice" role="alert" hidden></p>
+            <p id="${ids.readingSubtitleNotice}" class="biliscript-reading-subtitle-notice" role="alert" hidden><span class="biliscript-reading-subtitle-notice-text"></span></p>
 
             <aside id="${READING_ASR_BILLING_WARNING_ID}" class="biliscript-asr-billing-warning biliscript-reading-asr-billing-warning" role="note" hidden></aside>
 
             <aside id="${ids.readingTranscribeBanner}" class="biliscript-reading-asr-banner" role="status" aria-live="polite" hidden>
-              <div id="${ids.readingTranscribeBannerTitle}" class="biliscript-reading-asr-title">${TRANSCRIBE_BANNER_COPY["asr-transcribing"].title}</div>
-              <div class="biliscript-reading-asr-track" aria-hidden="true"><div class="biliscript-reading-asr-fill"></div></div>
-              <div id="${ids.readingTranscribeProgress}" class="biliscript-reading-asr-foot">正在准备转写…</div>
+              <div class="biliscript-reading-asr-banner-inner">
+                <div id="${ids.readingTranscribeBannerTitle}" class="biliscript-reading-asr-title">${TRANSCRIBE_BANNER_COPY["asr-transcribing"].title}</div>
+                <div class="biliscript-reading-asr-track" aria-hidden="true"><div class="biliscript-reading-asr-fill"></div></div>
+                <div id="${ids.readingTranscribeProgress}" class="biliscript-reading-asr-foot">正在准备转写…</div>
+              </div>
             </aside>
 
             <section class="biliscript-reading-main">
@@ -498,6 +507,134 @@ interface BilingualCardNodes {
 }
 
 let bilingualCardNodes: BilingualCardNodes | null = null;
+const activeBilingualDropdownAnims = new Map<HTMLElement, Animation[]>();
+let bilingualMotionCleanupBound = false;
+
+function cancelBilingualDropdownMotion(dropdown: HTMLElement | null | undefined): void {
+  if (!dropdown) {
+    return;
+  }
+  const anims = activeBilingualDropdownAnims.get(dropdown);
+  if (!anims) {
+    return;
+  }
+  activeBilingualDropdownAnims.delete(dropdown);
+  for (const anim of anims) {
+    try {
+      anim.cancel();
+    } catch {
+    }
+  }
+}
+
+function clearAllBilingualDropdownMotions(docFilter?: Document | null): void {
+  for (const dropdown of [...activeBilingualDropdownAnims.keys()]) {
+    if (docFilter && dropdown.ownerDocument !== docFilter) {
+      continue;
+    }
+    cancelBilingualDropdownMotion(dropdown);
+  }
+}
+
+function ensureBilingualMotionCleanup(): void {
+  if (bilingualMotionCleanupBound) {
+    return;
+  }
+  bilingualMotionCleanupBound = true;
+  onActiveHostChange(() => {
+    clearAllBilingualDropdownMotions();
+  });
+  registerDetachedDocumentCleanup((doc) => {
+    clearAllBilingualDropdownMotions(doc);
+  });
+}
+
+function animateBilingualDropdownResize(
+  dropdown: HTMLElement,
+  subCol: HTMLElement,
+  beforeRect: DOMRect,
+  dual: boolean
+): void {
+  ensureBilingualMotionCleanup();
+  const isFloating = dropdown.dataset.floating === "true";
+  if (isFloating) {
+    const naturalRect = dropdown.getBoundingClientRect();
+    if (naturalRect.width > 0) {
+      const win = resolveNodeWindow(dropdown);
+      const viewportWidth = win?.innerWidth || dropdown.ownerDocument?.documentElement?.clientWidth || 0;
+      const desiredLeft = Math.round(beforeRect.right - naturalRect.width);
+      const maxLeft =
+        viewportWidth > 0 ? Math.max(8, Math.round(viewportWidth - naturalRect.width - 8)) : desiredLeft;
+      const clampedLeft = Math.max(8, Math.min(desiredLeft, maxLeft));
+      dropdown.style.right = "auto";
+      dropdown.style.left = `${clampedLeft}px`;
+    }
+  }
+
+  if (
+    prefersReducedMotion(dropdown) ||
+    isPanelResizing(dropdown) ||
+    typeof dropdown.animate !== "function"
+  ) {
+    return;
+  }
+
+  const afterRect = dropdown.getBoundingClientRect();
+  if (afterRect.width <= 0 || Math.abs(afterRect.width - beforeRect.width) < 1) {
+    return;
+  }
+
+  const spring = getSpringLinearPreset("crisp");
+  const tracked: Animation[] = [];
+  const keyframes: Keyframe[] = isFloating
+    ? [
+        { width: `${Math.round(beforeRect.width)}px`, left: `${Math.round(beforeRect.left)}px` },
+        { width: `${Math.round(afterRect.width)}px`, left: `${Math.round(afterRect.left)}px` }
+      ]
+    : [
+        { width: `${Math.round(beforeRect.width)}px` },
+        { width: `${Math.round(afterRect.width)}px` }
+      ];
+
+  try {
+    const widthAnim = dropdown.animate(keyframes, {
+      duration: spring.durationMs,
+      easing: spring.easing,
+      fill: "none"
+    });
+    tracked.push(widthAnim);
+
+    if (dual && !subCol.hidden && typeof subCol.animate === "function") {
+      const allowBlur = canUseTransientBlur(subCol);
+      const subFrames: Keyframe[] = allowBlur
+        ? [
+            { opacity: 0, translate: "10px 0", filter: "blur(2px)" },
+            { opacity: 1, translate: "0px 0", filter: "blur(0px)" }
+          ]
+        : [
+            { opacity: 0, translate: "10px 0" },
+            { opacity: 1, translate: "0px 0" }
+          ];
+      const subAnim = subCol.animate(subFrames, {
+        duration: spring.durationMs,
+        easing: spring.easing,
+        fill: "none"
+      });
+      tracked.push(subAnim);
+    }
+
+    activeBilingualDropdownAnims.set(dropdown, tracked);
+    const onDone = () => {
+      if (activeBilingualDropdownAnims.get(dropdown) === tracked) {
+        activeBilingualDropdownAnims.delete(dropdown);
+      }
+    };
+    widthAnim.addEventListener("finish", onDone, { once: true });
+    widthAnim.addEventListener("cancel", onDone, { once: true });
+  } catch {
+    cancelBilingualDropdownMotion(dropdown);
+  }
+}
 
 function buildColumnHead(text: string, doc: Document): HTMLElement {
   const head = doc.createElement("div");
@@ -647,6 +784,21 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
   const tracks = facts.tracks;
   const picker = facts.bilingualPicker;
   const dual = picker.bilingual && !picker.switchDisabled;
+  const dropdown = nodes.pickerWrapper.querySelector<HTMLElement>(":scope > .custom-select-dropdown");
+  const prevDualAttr = nodes.pickerWrapper.dataset.bilingual;
+  const isToggle = prevDualAttr !== undefined && (prevDualAttr === "true") !== dual;
+  const isOpen = Boolean(
+    dropdown &&
+      !dropdown.hidden &&
+      dropdown.isConnected &&
+      dropdown.getAttribute("data-biliscript-closing") !== "1"
+  );
+  const beforeRect =
+    isToggle && isOpen && dropdown && typeof dropdown.getBoundingClientRect === "function"
+      ? dropdown.getBoundingClientRect()
+      : null;
+  cancelBilingualDropdownMotion(dropdown);
+
   setCustomSelectSlots(nodes.mainSelect, {
     extras: [nodes.root],
     optionsHost: nodes.mainList,
@@ -716,6 +868,10 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
   } else {
     nodes.shortsOverlayToggle.dataset.on = "false";
     nodes.shortsOverlayToggle.setAttribute("aria-checked", "false");
+  }
+
+  if (isToggle && isOpen && dropdown && beforeRect && beforeRect.width > 0) {
+    animateBilingualDropdownResize(dropdown, nodes.subCol, beforeRect, dual);
   }
 }
 
