@@ -538,6 +538,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     clear() {
       tokenStream.cancelFlush();
       smoothScrollFollower.cancel();
+      messageActions.cancelLiveEnterAnimations();
+      thoughtChain.cancelAllMotion();
       deps.onClear?.();
       imageViewer.close(false);
       textViewer.close(false);

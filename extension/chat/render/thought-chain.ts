@@ -1,9 +1,10 @@
-import { getActiveReaderDocument } from "../../shared/active-host.js";
-import { resolveNodeDocument } from "../../shared/cross-doc.js";
+import { getActiveReaderDocument, onActiveHostChange } from "../../shared/active-host.js";
+import { resolveNodeDocument, resolveNodeWindow, safeRemoveListener } from "../../shared/cross-doc.js";
 import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import { createNumberFlow, type NumberFlowController } from "../../ui/number-flow.js";
 import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "../../ui/source-site-icons.js";
+import { isPanelResizing, prefersReducedMotion } from "../../ui/spring-motion.js";
 import { formatClock } from "../../shared/clock-text.js";
 import { formatExternalUrlViaLabel } from "../../shared/external-content.js";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "../../ai/tool-registry.js";
@@ -89,6 +90,7 @@ export interface ThoughtStepState {
   titleEl: HTMLElement;
   detailEl: HTMLElement;
   noteEl: HTMLElement;
+  panel: HTMLDivElement;
   bodyEl: HTMLElement;
   collapsible: boolean;
   collapsed: boolean;
@@ -173,6 +175,9 @@ export interface ThoughtChainState {
   thinkingElapsedMs: number | null;
   thinkingTickTimer: ReturnType<typeof setTimeout> | null;
   thinkingLiveSeconds: number;
+  activeMotionCleanups: Map<HTMLElement, () => void>;
+  stopMotionHostWatch: (() => void) | null;
+  exemptMsgEl: HTMLElement | null;
 }
 
 export interface ThoughtChainDeps {
@@ -205,6 +210,7 @@ export interface ThoughtChainController {
   settleTools: (node: HTMLDivElement | null, status: "failed" | "cancelled") => void;
   takeSearchSources: (node: HTMLDivElement | null) => ChatSearchSource[];
   clearThoughtChain: (node: HTMLDivElement | null) => void;
+  cancelAllMotion: () => void;
   attachHistorySearchToThoughtChain: (node: HTMLDivElement, turn: HistorySearchTurn) => void;
   applyTerminalThinkingFallback: (node: HTMLDivElement, opts: TerminalThinkingFallbackOptions) => HTMLDivElement | null;
 }
@@ -380,7 +386,188 @@ function syncStepMarker(step: ThoughtStepState): void {
   step.markerEl.appendChild(dot);
 }
 
-function setStepCollapsed(step: ThoughtStepState, collapsed: boolean): void {
+const THOUGHT_TRACK_FALLBACK_MS = 400;
+const chainByRoot = new WeakMap<HTMLElement, ThoughtChainState>();
+const activeMotionChains = new Set<ThoughtChainState>();
+
+function isGridRowsTransitionEvent(event: Event): boolean {
+  if (!("propertyName" in event)) {
+    return true;
+  }
+  const propertyName = event.propertyName;
+  return typeof propertyName !== "string" || propertyName === "" || propertyName === "grid-template-rows";
+}
+
+function scheduleTrackTimeout(node: Node, callback: () => void, delayMs: number): () => void {
+  const win = resolveNodeWindow(node);
+  let active = true;
+  let winTimer: number | null = null;
+  let globalTimer: ReturnType<typeof setTimeout> | null = null;
+  let timerWin: Window | null = null;
+
+  const run = () => {
+    if (!active) return;
+    active = false;
+    winTimer = null;
+    globalTimer = null;
+    timerWin = null;
+    callback();
+  };
+
+  try {
+    if (win && win.closed !== true && typeof win.setTimeout === "function") {
+      timerWin = win;
+      winTimer = win.setTimeout(run, delayMs);
+    } else {
+      globalTimer = setTimeout(run, delayMs);
+    }
+  } catch {
+    timerWin = null;
+    winTimer = null;
+    globalTimer = setTimeout(run, delayMs);
+  }
+
+  return () => {
+    if (!active) return;
+    active = false;
+    const targetWin = timerWin;
+    const targetWinTimer = winTimer;
+    const targetGlobalTimer = globalTimer;
+    timerWin = null;
+    winTimer = null;
+    globalTimer = null;
+    if (targetWinTimer !== null && targetWin) {
+      try {
+        targetWin.clearTimeout(targetWinTimer);
+        return;
+      } catch {
+      }
+    }
+    try {
+      if (targetGlobalTimer !== null) {
+        clearTimeout(targetGlobalTimer);
+      } else if (targetWinTimer !== null) {
+        clearTimeout(targetWinTimer);
+      }
+    } catch {
+    }
+  };
+}
+
+function releaseChainMotionFlagsIfIdle(chain: ThoughtChainState): void {
+  if (chain.activeMotionCleanups.size > 0) {
+    return;
+  }
+  delete chain.root.dataset.motionAnimating;
+  if (chain.exemptMsgEl) {
+    delete chain.exemptMsgEl.dataset.motionAnimating;
+    chain.exemptMsgEl = null;
+  }
+  if (chain.stopMotionHostWatch) {
+    const stop = chain.stopMotionHostWatch;
+    chain.stopMotionHostWatch = null;
+    stop();
+  }
+  activeMotionChains.delete(chain);
+}
+
+function clearTrackMotionExemption(chain: ThoughtChainState, trackEl: HTMLElement): void {
+  const existing = chain.activeMotionCleanups.get(trackEl);
+  if (existing) {
+    chain.activeMotionCleanups.delete(trackEl);
+    existing();
+  }
+  releaseChainMotionFlagsIfIdle(chain);
+}
+
+function clearChainMotionExemptions(chain: ThoughtChainState): void {
+  const cleanups = Array.from(chain.activeMotionCleanups.values());
+  chain.activeMotionCleanups.clear();
+  for (const cleanup of cleanups) {
+    cleanup();
+  }
+  releaseChainMotionFlagsIfIdle(chain);
+}
+
+function beginTrackMotionExemption(chain: ThoughtChainState, trackEl: HTMLElement): void {
+  const prevCleanup = chain.activeMotionCleanups.get(trackEl);
+  if (prevCleanup) {
+    chain.activeMotionCleanups.delete(trackEl);
+    prevCleanup();
+  }
+
+  const msgEl = chain.root.closest<HTMLElement>(".chat-msg");
+  const isStreaming = Boolean(msgEl?.classList.contains("chat-msg-streaming"));
+  const docClosed = resolveNodeDocument(chain.root).defaultView?.closed === true;
+  if (
+    !chain.root.isConnected ||
+    docClosed ||
+    isStreaming ||
+    prefersReducedMotion(trackEl) ||
+    isPanelResizing(trackEl)
+  ) {
+    releaseChainMotionFlagsIfIdle(chain);
+    return;
+  }
+
+  chain.root.dataset.motionAnimating = "1";
+  if (msgEl) {
+    if (chain.exemptMsgEl && chain.exemptMsgEl !== msgEl) {
+      delete chain.exemptMsgEl.dataset.motionAnimating;
+    }
+    chain.exemptMsgEl = msgEl;
+    msgEl.dataset.motionAnimating = "1";
+  }
+
+  let finished = false;
+
+  const detach = (): void => {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    safeRemoveListener(trackEl, "transitionend", onTransitionDone);
+    safeRemoveListener(trackEl, "transitioncancel", onTransitionDone);
+    cancelFallback();
+  };
+
+  const settle = (): void => {
+    if (finished) {
+      return;
+    }
+    detach();
+    if (chain.activeMotionCleanups.get(trackEl) === detach) {
+      chain.activeMotionCleanups.delete(trackEl);
+    }
+    releaseChainMotionFlagsIfIdle(chain);
+  };
+
+  const onTransitionDone = (event: Event): void => {
+    if (event.target !== trackEl || !isGridRowsTransitionEvent(event)) {
+      return;
+    }
+    settle();
+  };
+
+  trackEl.addEventListener("transitionend", onTransitionDone);
+  trackEl.addEventListener("transitioncancel", onTransitionDone);
+
+  const cancelFallback = scheduleTrackTimeout(trackEl, settle, THOUGHT_TRACK_FALLBACK_MS);
+  chain.activeMotionCleanups.set(trackEl, detach);
+  activeMotionChains.add(chain);
+
+  if (!chain.stopMotionHostWatch) {
+    chain.stopMotionHostWatch = onActiveHostChange(() => {
+      clearChainMotionExemptions(chain);
+    });
+  }
+}
+
+function setStepCollapsed(
+  step: ThoughtStepState,
+  collapsed: boolean,
+  opts: { immediate?: boolean } = {}
+): void {
   if (!step.collapsible) {
     step.collapsed = true;
     step.row.classList.add("is-step-collapsed");
@@ -388,10 +575,22 @@ function setStepCollapsed(step: ThoughtStepState, collapsed: boolean): void {
     syncStepMarker(step);
     return;
   }
+  const changed = step.collapsed !== collapsed;
   step.collapsed = collapsed;
   step.row.classList.toggle("is-step-collapsed", collapsed);
   step.headBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
   syncStepMarker(step);
+  if (changed) {
+    const chainRoot = step.row.closest<HTMLElement>(".chat-thought-chain");
+    const chain = chainRoot ? chainByRoot.get(chainRoot) : undefined;
+    if (chain) {
+      if (opts.immediate) {
+        clearTrackMotionExemption(chain, step.panel);
+      } else {
+        beginTrackMotionExemption(chain, step.panel);
+      }
+    }
+  }
   if (!collapsed && step.sourcesWrap) {
     syncSourcesScrollFade(step.sourcesWrap);
   }
@@ -428,6 +627,7 @@ function stopThinkingTicker(chain: ThoughtChainState): void {
 
 function disposeThoughtChainMotion(chain: ThoughtChainState): void {
   stopThinkingTicker(chain);
+  clearChainMotionExemptions(chain);
   chain.sourceCountFlow.destroy();
   for (const slot of chain.summaryMetrics.values()) {
     slot.flow.destroy();
@@ -759,10 +959,16 @@ function setThoughtChainCollapsed(
   collapsed: boolean,
   opts: { immediate?: boolean } = {}
 ): void {
+  const changed = chain.collapsed !== collapsed;
   chain.collapsed = collapsed;
   chain.root.classList.toggle("chat-thought-chain-collapsed", collapsed);
   chain.root.classList.toggle("chat-thinking-collapsed", collapsed);
   chain.headBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  if (opts.immediate) {
+    clearChainMotionExemptions(chain);
+  } else if (changed) {
+    beginTrackMotionExemption(chain, chain.root);
+  }
   updateThoughtChainHeader(chain, opts);
   if (!collapsed) {
     for (const step of chain.steps) {
@@ -871,8 +1077,12 @@ function buildThoughtChainShell(
     activeThinkingStep: null,
     thinkingElapsedMs: null,
     thinkingTickTimer: null,
-    thinkingLiveSeconds: 0
+    thinkingLiveSeconds: 0,
+    activeMotionCleanups: new Map(),
+    stopMotionHostWatch: null,
+    exemptMsgEl: null
   };
+  chainByRoot.set(root, chain);
 
   headBtn.addEventListener("click", () => {
     chain.userToggled = true;
@@ -988,6 +1198,7 @@ function createThoughtStep(
     titleEl,
     detailEl,
     noteEl,
+    panel,
     bodyEl,
     collapsible,
     collapsed,
@@ -1453,13 +1664,13 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
 
   function collapseStepsForOverview(
     chain: ThoughtChainState,
-    opts: { exclude?: ThoughtStepState | null } = {}
+    opts: { exclude?: ThoughtStepState | null; immediate?: boolean } = {}
   ): void {
     for (const step of chain.steps) {
       if (step === opts.exclude || !step.collapsible || step.userToggled) {
         continue;
       }
-      setStepCollapsed(step, true);
+      setStepCollapsed(step, true, opts.immediate ? { immediate: true } : undefined);
     }
   }
 
@@ -2278,6 +2489,14 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     return thoughtChainStates.get(node)?.sources.slice() ?? [];
   }
 
+  function cancelAllMotion(): void {
+    for (const chain of Array.from(activeMotionChains)) {
+      if (!chain.root.isConnected || deps.messages.contains(chain.root)) {
+        clearChainMotionExemptions(chain);
+      }
+    }
+  }
+
   function clearThoughtChain(node: HTMLDivElement | null): void {
     if (!node) {
       return;
@@ -2465,7 +2684,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     }
 
     if (!chain.stoppedWithoutBody) {
-      collapseStepsForOverview(chain);
+      collapseStepsForOverview(chain, { immediate: true });
       setThoughtChainCollapsed(chain, true, { immediate: true });
     }
     updateThoughtChainHeader(chain, { immediate: true });
@@ -2564,6 +2783,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     settleTools,
     takeSearchSources,
     clearThoughtChain,
+    cancelAllMotion,
     attachHistorySearchToThoughtChain,
     applyTerminalThinkingFallback
   };
