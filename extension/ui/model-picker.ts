@@ -18,13 +18,25 @@ import {
   type OutsideClickDismissalController
 } from "./custom-select.js";
 import { READING_CHEVRON_DOWN_ICON } from "./reading-icons.js";
+import {
+  animateTriggerEnter,
+  animateTriggerExit,
+  cancelTriggerAnimations,
+  cancelTriggerExit,
+  TRIGGER_EXIT_DURATION_MS
+} from "./trigger-motion.js";
 import type { ProviderRowElement, ProviderRowShowStatus } from "./provider-row.js";
+
+const modelDropdownClosers = new WeakMap<
+  HTMLElement,
+  (opts?: { refocus?: boolean; animate?: boolean; durationMs?: number }) => void
+>();
 
 const modelDropdownDismissal = createOutsideClickDismissal({
   wrapperSelector: ".ai-provider-model-wrapper",
   openDropdownSelector: ".ai-provider-model-dropdown:not([hidden])",
   triggerSelector: ".ai-provider-model-toggle",
-  closeAll: () => closeAllModelDropdowns()
+  closeAll: (opts) => closeAllModelDropdowns(opts)
 });
 
 export interface ModelComboboxClasses {
@@ -108,7 +120,7 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
       wrapperSelector: classes.wrapperSelector,
       openDropdownSelector: classes.openDropdownSelector,
       triggerSelector: classes.triggerSelector,
-      closeAll: () => close(false),
+      closeAll: (opts) => close(false, opts),
       closeOnEscape: () => close(true)
     });
     dismissal = ownedDismissal;
@@ -121,9 +133,17 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     matchAnchorWidth: true
   });
 
-  function close(refocusToggle = false): void {
+  function resolveDropdownOrigin(): string {
+    return dropdown.dataset.placement === "top" ? "bottom left" : "top left";
+  }
+
+  function close(
+    refocusToggle = false,
+    closeOpts: { animate?: boolean; durationMs?: number } = {}
+  ): void {
     const wasOpen = !dropdown.hidden;
-    floatingDropdown.close();
+    const animate = closeOpts.animate !== false;
+    const fallbackOrigin = resolveDropdownOrigin();
     dropdown.hidden = true;
     toggle.setAttribute("aria-expanded", "false");
     dismissal.sync();
@@ -134,7 +154,40 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     if (refocusToggle) {
       toggle.focus({ preventScroll: true });
     }
+    if (!wasOpen) {
+      if (!animate) {
+        cancelTriggerAnimations(dropdown);
+        cancelTriggerExit(dropdown);
+        floatingDropdown.close();
+      }
+      return;
+    }
+    if (!animate) {
+      cancelTriggerAnimations(dropdown);
+      cancelTriggerExit(dropdown);
+      floatingDropdown.close();
+      return;
+    }
+    floatingDropdown.detachListeners();
+    animateTriggerExit({
+      target: dropdown,
+      trigger: toggle,
+      fallbackOrigin,
+      durationMs: closeOpts.durationMs ?? TRIGGER_EXIT_DURATION_MS,
+      onFinish: () => {
+        if (dropdown.hidden) {
+          floatingDropdown.close();
+        }
+      }
+    });
   }
+
+  modelDropdownClosers.set(dropdown, (opts) =>
+    close(opts?.refocus ?? false, {
+      ...(opts?.animate !== undefined ? { animate: opts.animate } : {}),
+      ...(opts?.durationMs !== undefined ? { durationMs: opts.durationMs } : {})
+    })
+  );
 
   function chooseOption(option: HTMLElement): void {
     const modelId = option.dataset.model;
@@ -236,6 +289,7 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
 
   function renderMessage(text: string, tone: ModelComboboxMessageTone = "neutral"): void {
     if (disposed) return;
+    const wasOpen = !dropdown.hidden;
     const doc = resolveNodeDocument(dropdown);
     dropdown.innerHTML = "";
     optionLis = [];
@@ -251,18 +305,41 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     li.textContent = text;
     dropdown.appendChild(li);
     dropdown.hidden = false;
+    dropdown.inert = false;
+    if (dropdown.getAttribute("aria-hidden") === "true") {
+      dropdown.removeAttribute("aria-hidden");
+    }
     toggle.setAttribute("aria-expanded", "true");
     floatingDropdown.open();
     dismissal.sync();
+    if (!wasOpen) {
+      animateTriggerEnter({
+        target: dropdown,
+        trigger: toggle,
+        fallbackOrigin: resolveDropdownOrigin()
+      });
+    }
   }
 
   function open(): void {
     if (disposed) return;
+    const wasOpen = !dropdown.hidden;
     renderOptions();
     dropdown.hidden = false;
+    dropdown.inert = false;
+    if (dropdown.getAttribute("aria-hidden") === "true") {
+      dropdown.removeAttribute("aria-hidden");
+    }
     toggle.setAttribute("aria-expanded", "true");
     floatingDropdown.open();
     dismissal.sync();
+    if (!wasOpen) {
+      animateTriggerEnter({
+        target: dropdown,
+        trigger: toggle,
+        fallbackOrigin: resolveDropdownOrigin()
+      });
+    }
     focusInitialItem();
   }
 
@@ -330,7 +407,8 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
     }
     safeRemoveListener(dropdown, "click", onDropdownClick);
     abort.abort();
-    close(false);
+    close(false, { animate: false });
+    modelDropdownClosers.delete(dropdown);
     floatingDropdown.dispose();
     ownedDismissal?.dispose();
   }
@@ -442,13 +520,13 @@ export function wireModelPicker(
 
     if (combobox.isOpen()) {
       cancelInFlight();
-      closeAllModelDropdowns();
+      closeAllModelDropdowns({ animate: true, durationMs: 120 });
       return;
     }
     if (fetchInFlight) {
       return;
     }
-    closeAllModelDropdowns();
+    closeAllModelDropdowns({ animate: true, durationMs: 120 });
 
     if (statusNode) {
       statusNode.textContent = "";
@@ -514,9 +592,23 @@ export function wireModelPicker(
   });
 }
 
-export function closeAllModelDropdowns(): void {
+export function closeAllModelDropdowns(
+  options: { animate?: boolean; durationMs?: number } = {}
+): void {
+  const animate = options.animate !== false;
   const doc = getActiveReaderDocument();
   doc.querySelectorAll<HTMLElement>(".ai-provider-model-dropdown").forEach((dropdown) => {
+    const closeManaged = modelDropdownClosers.get(dropdown);
+    if (closeManaged) {
+      closeManaged({
+        refocus: false,
+        animate,
+        ...(options.durationMs !== undefined ? { durationMs: options.durationMs } : {})
+      });
+      return;
+    }
+    cancelTriggerAnimations(dropdown);
+    cancelTriggerExit(dropdown);
     resetFloatingDropdownElement(dropdown);
     dropdown.hidden = true;
   });

@@ -875,6 +875,7 @@ surfaceStack.register({
   trigger: els.modelChip,
   triggerActiveClass: "is-open",
   syncTriggerPopupAria: true,
+  fallbackOrigin: "bottom right",
   escPriority: 25,
   onOpen: () => modelPanel.renderPanel()
 });
@@ -885,6 +886,7 @@ surfaceStack.register({
   element: els.moreMenu,
   trigger: els.moreBtn,
   triggerActiveClass: "is-active",
+  fallbackOrigin: "top right",
   escPriority: 20,
   openFocusTarget: () =>
     els.moreMenu?.querySelector<HTMLElement>(
@@ -898,6 +900,7 @@ surfaceStack.register({
   element: els.toolsMenu,
   trigger: els.toolsBtn,
   triggerActiveClass: "is-open",
+  fallbackOrigin: "bottom left",
   escPriority: 15,
   onOpen: () => {
     syncToolsVideoContextItems();

@@ -6,16 +6,28 @@ import {
   applyElementTriggerOrigin,
   cancelTriggerExit,
   captureTriggerRect,
+  computeRelativeOffset,
   computeRelativeOrigin,
-  getSavedTriggerRect
+  getSavedTriggerRect,
+  TRIGGER_ENTER_DURATION_MS,
+  TRIGGER_ENTER_EASING,
+  TRIGGER_EXIT_DURATION_MS,
+  TRIGGER_FROM_SCALE,
+  TRIGGER_MICRO_OFFSET_PX
 } from "../../extension/ui/trigger-motion.js";
 import { closeConfirmDialog, confirmDialog } from "../../extension/ui/confirm-dialog.js";
 import { closeQuoteShareModal, openQuoteShareModal } from "../../extension/reader/quote-share-modal.js";
 import { registerDebugGate } from "../../extension/shared/logging.js";
 
-function createFakeAnimation() {
+function createFakeAnimation(progress?: number) {
   const listeners = new Map<string, Set<() => void>>();
   const anim = {
+    effect:
+      progress !== undefined
+        ? {
+            getComputedTiming: () => ({ progress })
+          }
+        : null,
     cancel: vi.fn(() => {
       const set = listeners.get("cancel");
       set?.forEach((cb) => cb());
@@ -295,5 +307,146 @@ describe("trigger-motion", () => {
     const saved = getSavedTriggerRect(target);
     expect(saved).not.toBe(foreign);
     expect(saved instanceof ForeignDomRect).toBe(false);
+  });
+
+  it("uses critically-damped spring curve, scale(0.95), and trigger-derived 4-6px directional micro-offset", () => {
+    expect(TRIGGER_ENTER_EASING.startsWith("linear(")).toBe(true);
+    expect(TRIGGER_ENTER_DURATION_MS).toBeGreaterThanOrEqual(180);
+    expect(TRIGGER_EXIT_DURATION_MS).toBeGreaterThanOrEqual(120);
+    expect(TRIGGER_EXIT_DURATION_MS).toBeLessThanOrEqual(140);
+    expect(TRIGGER_FROM_SCALE).toBe(0.95);
+    expect(TRIGGER_MICRO_OFFSET_PX).toBeGreaterThanOrEqual(4);
+    expect(TRIGGER_MICRO_OFFSET_PX).toBeLessThanOrEqual(6);
+
+    const triggerRect = rect(100, 100, 80, 32);
+    expect(computeRelativeOffset(rect(100, 138, 200, 120), triggerRect, "center", 5)).toEqual({ x: 0, y: -5 });
+    expect(computeRelativeOffset(rect(100, 10, 200, 84), triggerRect, "center", 5)).toEqual({ x: 0, y: 5 });
+    expect(computeRelativeOffset(rect(190, 90, 140, 80), triggerRect, "center", 5)).toEqual({ x: -5, y: 0 });
+    expect(computeRelativeOffset(rect(10, 90, 80, 80), triggerRect, "center", 5)).toEqual({ x: 5, y: 0 });
+    expect(computeRelativeOffset(rect(0, 0, 0, 0), null, "bottom right", 5)).toEqual({ x: 0, y: 5 });
+    expect(computeRelativeOffset(rect(0, 0, 0, 0), null, "top left", 5)).toEqual({ x: 0, y: -5 });
+
+    const calls: Array<{ keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = [];
+    HTMLElement.prototype.animate = vi.fn((keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+      calls.push({ keyframes, options });
+      return createFakeAnimation() as unknown as Animation;
+    }) as unknown as typeof HTMLElement.prototype.animate;
+
+    const trigger = document.createElement("button");
+    const target = document.createElement("div");
+    document.body.append(trigger, target);
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(rect(100, 100, 80, 32));
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue(rect(100, 138, 200, 120));
+
+    animateTriggerEnter({ target, trigger });
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.keyframes[0]).toMatchObject({
+      opacity: 0,
+      scale: "0.95",
+      translate: "0px -5px"
+    });
+    expect(calls[0]!.keyframes[0]!.filter).toMatch(/^blur\(\d+px\)$/);
+    expect(calls[0]!.keyframes[1]).toMatchObject({
+      opacity: 1,
+      scale: "1",
+      translate: "0px 0px",
+      filter: "blur(0px)"
+    });
+    expect(calls[0]!.options.easing).toBe(TRIGGER_ENTER_EASING);
+  });
+
+  it("disables transient blur in editorial palette, reduced transparency, and forced colors, and skips motion while resizing", () => {
+    const calls: Array<{ keyframes: Keyframe[] }> = [];
+    HTMLElement.prototype.animate = vi.fn((keyframes: Keyframe[]) => {
+      calls.push({ keyframes });
+      return createFakeAnimation() as unknown as Animation;
+    }) as unknown as typeof HTMLElement.prototype.animate;
+
+    const readingView = document.createElement("div");
+    readingView.id = "biliscript-reading-view";
+    readingView.setAttribute("data-palette", "editorial");
+    const target = document.createElement("div");
+    readingView.appendChild(target);
+    document.body.appendChild(readingView);
+
+    animateTriggerEnter({ target, fallbackOrigin: "top left" });
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.keyframes[0]!.filter).toBeUndefined();
+    expect(calls[0]!.keyframes[1]!.filter).toBeUndefined();
+
+    readingView.setAttribute("data-palette", "flyme");
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("prefers-reduced-transparency"),
+      media: query
+    })) as unknown as typeof window.matchMedia;
+    calls.length = 0;
+    animateTriggerEnter({ target, fallbackOrigin: "top left" });
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.keyframes[0]!.filter).toBeUndefined();
+
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("forced-colors"),
+      media: query
+    })) as unknown as typeof window.matchMedia;
+    calls.length = 0;
+    animateTriggerEnter({ target, fallbackOrigin: "top left" });
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.keyframes[0]!.filter).toBeUndefined();
+
+    window.matchMedia = vi.fn().mockReturnValue({ matches: false, media: "" }) as unknown as typeof window.matchMedia;
+    document.documentElement.setAttribute("data-biliscript-panel-resizing", "1");
+    calls.length = 0;
+    const onFinish = vi.fn();
+    animateTriggerEnter({ target, fallbackOrigin: "top left" });
+    animateTriggerExit({ target, fallbackOrigin: "top left", onFinish });
+    expect(calls.length).toBe(0);
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    document.documentElement.removeAttribute("data-biliscript-panel-resizing");
+  });
+
+  it("reverses smoothly from intermediate pose on mid-flight enter/exit interruption without stale exit callbacks", () => {
+    const calls: Array<{ keyframes: Keyframe[]; anim: ReturnType<typeof createFakeAnimation> }> = [];
+    HTMLElement.prototype.animate = vi.fn((keyframes: Keyframe[]) => {
+      const anim = createFakeAnimation(0.5);
+      calls.push({ keyframes, anim });
+      return anim as unknown as Animation;
+    }) as unknown as typeof HTMLElement.prototype.animate;
+
+    const trigger = document.createElement("button");
+    const target = document.createElement("div");
+    document.body.append(trigger, target);
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(rect(100, 100, 80, 32));
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue(rect(100, 138, 200, 120));
+
+    animateTriggerEnter({ target, trigger });
+    const exitFinish = vi.fn();
+    animateTriggerExit({ target, trigger, onFinish: exitFinish });
+
+    expect(calls.length).toBe(2);
+    expect(calls[0]!.anim.cancel).toHaveBeenCalledTimes(1);
+    expect(calls[1]!.keyframes[0]).toMatchObject({
+      opacity: 0.5,
+      scale: "0.975",
+      translate: "0px -2.5px"
+    });
+    expect(target.getAttribute("data-biliscript-closing")).toBe("1");
+    expect(target.inert).toBe(true);
+
+    animateTriggerEnter({ target, trigger });
+    expect(exitFinish).not.toHaveBeenCalled();
+    expect(target.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(target.inert).toBe(false);
+    expect(target.hasAttribute("aria-hidden")).toBe(false);
+    expect(calls.length).toBe(3);
+    expect(calls[2]!.keyframes[0]).toMatchObject({
+      opacity: 0.25,
+      scale: "0.962",
+      translate: "0px -3.75px"
+    });
+    expect(calls[2]!.keyframes[1]).toMatchObject({
+      opacity: 1,
+      scale: "1",
+      translate: "0px 0px"
+    });
   });
 });

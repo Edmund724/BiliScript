@@ -4,6 +4,13 @@ import {
   runHorizontalLayerTransition,
   supportsWebAnimations
 } from "../ui/nav-motion.js";
+import {
+  animateTriggerEnter,
+  animateTriggerExit,
+  cancelTriggerAnimations,
+  cancelTriggerExit,
+  TRIGGER_EXIT_DURATION_MS
+} from "../ui/trigger-motion.js";
 
 export type ChatSurfaceKind = "sheet" | "popover" | "inline-menu";
 export type ChatSurfaceCloseScope = "all" | "host-change" | "new-chat";
@@ -42,6 +49,7 @@ export interface ChatSurfaceSpec {
   parentId?: string;
   escPriority: number;
   sheetTitleSelector?: string;
+  fallbackOrigin?: string;
   dismissOnOutsideClick?: boolean;
   isOpen?: () => boolean;
   containsTarget?: (target: Element) => boolean;
@@ -191,13 +199,16 @@ export function createChatSurfaceStack(): ChatSurfaceStack {
         continue;
       }
       if (!isSurfaceOpen(spec)) {
+        if (openingSheet && spec.kind === "popover" && spec.element) {
+          cancelTriggerExit(spec.element);
+        }
         continue;
       }
       close(spec.id, {
         restoreFocus: false,
         focus: "none",
         reason: "mutual-exclusion",
-        animate: !(openingSheet && spec.kind === "sheet")
+        animate: !(openingSheet && (spec.kind === "sheet" || spec.kind === "popover"))
       });
     }
   }
@@ -253,8 +264,22 @@ export function createChatSurfaceStack(): ChatSurfaceStack {
 
     if (spec.kind === "popover" && el) {
       el.hidden = false;
+      el.inert = false;
+      if (el.getAttribute("aria-hidden") === "true") {
+        el.removeAttribute("aria-hidden");
+      }
       syncTriggerState(spec, true);
       spec.onOpen?.(opts);
+      if (!wasOpen) {
+        animateTriggerEnter({
+          target: el,
+          trigger: spec.trigger ?? null,
+          fallbackOrigin: spec.fallbackOrigin ?? "top right"
+        });
+      } else {
+        el.removeAttribute("data-biliscript-closing");
+        el.style.pointerEvents = "";
+      }
       if (opts.focus !== false) {
         focusWithoutScroll(resolveFocusTarget(spec.openFocusTarget));
       }
@@ -314,10 +339,29 @@ export function createChatSurfaceStack(): ChatSurfaceStack {
       el.hidden = true;
       syncTriggerState(spec, false);
       if (!wasOpen) {
+        if (opts.animate === false) {
+          cancelTriggerAnimations(el);
+          cancelTriggerExit(el);
+        }
         return;
       }
       const focusHandled = spec.onClose?.({ ...opts, reason, wasOpen: true }) === true;
       applyExitFocus(spec, opts, focusHandled);
+      if (opts.animate !== false) {
+        animateTriggerExit({
+          target: el,
+          trigger: spec.trigger ?? null,
+          fallbackOrigin: spec.fallbackOrigin ?? "top right",
+          durationMs: reason === "mutual-exclusion" ? 120 : TRIGGER_EXIT_DURATION_MS,
+          onFinish: () => {
+            spec.onExitAnimationDone?.();
+          }
+        });
+      } else {
+        cancelTriggerAnimations(el);
+        cancelTriggerExit(el);
+        spec.onExitAnimationDone?.();
+      }
       return;
     }
 

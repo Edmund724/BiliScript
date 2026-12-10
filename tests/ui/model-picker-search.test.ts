@@ -485,4 +485,74 @@ describe("createModelCombobox：可搜索模型组合框", () => {
 
     combobox.dispose();
   });
+
+  it("统一触发器动效：关闭时同步落 hidden/aria-expanded 并执行异步视觉退场，editorial 配色零模糊", () => {
+    document.documentElement.setAttribute("data-palette", "editorial");
+    const { input, toggle, dropdown } = createComboboxDom();
+    const showPopover = vi.fn();
+    const hidePopover = vi.fn();
+    Object.defineProperty(dropdown, "showPopover", { configurable: true, value: showPopover });
+    Object.defineProperty(dropdown, "hidePopover", { configurable: true, value: hidePopover });
+
+    const created: Array<{ keyframes: Keyframe[]; finish: () => void }> = [];
+    dropdown.animate = vi.fn((keyframes: Keyframe[]) => {
+      const listeners = new Map<string, Set<() => void>>();
+      const anim = {
+        cancel: vi.fn(() => {
+          listeners.get("cancel")?.forEach((cb) => cb());
+        }),
+        finish: () => {
+          listeners.get("finish")?.forEach((cb) => cb());
+        },
+        addEventListener: vi.fn((type: string, cb: () => void) => {
+          let set = listeners.get(type);
+          if (!set) {
+            set = new Set();
+            listeners.set(type, set);
+          }
+          set.add(cb);
+        })
+      };
+      created.push({ keyframes, finish: anim.finish });
+      return anim as unknown as Animation;
+    }) as unknown as HTMLElement["animate"];
+
+    const combobox = createModelCombobox({
+      input,
+      toggle,
+      dropdown,
+      classes: TEST_CLASSES
+    });
+    combobox.setOptions(["gpt-4o", "claude-3-7"]);
+
+    combobox.open();
+    expect(dropdown.hidden).toBe(false);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(created.length).toBe(1);
+    expect(created[0]!.keyframes[0]!.filter).toBeUndefined();
+
+    combobox.close(true);
+    expect(dropdown.hidden).toBe(true);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
+    expect(dropdown.getAttribute("data-biliscript-closing")).toBe("1");
+    expect(dropdown.inert).toBe(true);
+    expect(hidePopover).not.toHaveBeenCalled();
+
+    combobox.open();
+    expect(dropdown.hidden).toBe(false);
+    expect(dropdown.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(dropdown.inert).toBe(false);
+    expect(hidePopover).not.toHaveBeenCalled();
+
+    combobox.close(false);
+    expect(dropdown.getAttribute("data-biliscript-closing")).toBe("1");
+    created.at(-1)!.finish();
+    expect(dropdown.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(dropdown.inert).toBe(false);
+    expect(hidePopover).toHaveBeenCalledTimes(1);
+
+    combobox.dispose();
+    document.documentElement.removeAttribute("data-palette");
+  });
 });

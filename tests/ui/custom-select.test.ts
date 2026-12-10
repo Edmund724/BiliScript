@@ -876,4 +876,75 @@ describe("顶层 Popover 浮层定位", () => {
     expect(dropdown.dataset.floating).toBeUndefined();
     expect(dropdown.style.top).toBe("");
   });
+
+  it("触发器动效收编：逻辑同步收起 + 视觉异步退场挂 closing/inert，退场完成才 hidePopover，途中重开不残留状态", () => {
+    const select = document.createElement("select");
+    select.innerHTML = '<option value="a" selected>Alpha</option><option value="b">Beta</option>';
+    const readingView = document.createElement("div");
+    readingView.id = "biliscript-reading-view";
+    readingView.setAttribute("data-palette", "editorial");
+    readingView.appendChild(select);
+    document.body.appendChild(readingView);
+
+    initCustomSelect(select);
+    const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;
+    const trigger = wrapper.querySelector<HTMLButtonElement>(".custom-select-trigger")!;
+    const dropdown = wrapper.querySelector<HTMLElement>(".custom-select-dropdown")!;
+
+    const showPopover = vi.fn();
+    const hidePopover = vi.fn();
+    Object.defineProperty(dropdown, "showPopover", { configurable: true, value: showPopover });
+    Object.defineProperty(dropdown, "hidePopover", { configurable: true, value: hidePopover });
+
+    const created: Array<{ keyframes: Keyframe[]; finish: () => void; cancel: ReturnType<typeof vi.fn> }> = [];
+    dropdown.animate = vi.fn((keyframes: Keyframe[]) => {
+      const listeners = new Map<string, Set<() => void>>();
+      const anim = {
+        cancel: vi.fn(() => {
+          listeners.get("cancel")?.forEach((cb) => cb());
+        }),
+        finish: () => {
+          listeners.get("finish")?.forEach((cb) => cb());
+        },
+        addEventListener: vi.fn((type: string, cb: () => void) => {
+          let set = listeners.get(type);
+          if (!set) {
+            set = new Set();
+            listeners.set(type, set);
+          }
+          set.add(cb);
+        })
+      };
+      created.push({ keyframes, finish: anim.finish, cancel: anim.cancel });
+      return anim as unknown as Animation;
+    }) as unknown as HTMLElement["animate"];
+
+    fireClick(trigger);
+    expect(dropdown.hidden).toBe(false);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(created.length).toBe(1);
+    expect(created[0]!.keyframes[0]!.filter).toBeUndefined();
+
+    fireClick(trigger);
+    expect(dropdown.hidden).toBe(true);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
+    expect(dropdown.getAttribute("data-biliscript-closing")).toBe("1");
+    expect(dropdown.inert).toBe(true);
+    expect(hidePopover).not.toHaveBeenCalled();
+
+    fireClick(trigger);
+    expect(dropdown.hidden).toBe(false);
+    expect(dropdown.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(dropdown.inert).toBe(false);
+    expect(hidePopover).not.toHaveBeenCalled();
+
+    fireClick(trigger);
+    expect(dropdown.hidden).toBe(true);
+    expect(dropdown.getAttribute("data-biliscript-closing")).toBe("1");
+    created.at(-1)!.finish();
+    expect(dropdown.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(dropdown.inert).toBe(false);
+    expect(hidePopover).toHaveBeenCalledTimes(1);
+  });
 });
