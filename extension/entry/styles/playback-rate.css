@@ -71,6 +71,87 @@
   color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
 }
 
+.biliscript-rate-value.biliscript-nf {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  line-height: inherit;
+}
+
+.biliscript-rate-popover .biliscript-nf-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.biliscript-rate-popover .biliscript-nf-visual {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  user-select: none;
+}
+
+.biliscript-rate-popover .biliscript-nf-layer,
+.biliscript-rate-popover .biliscript-nf-group {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.biliscript-rate-popover .biliscript-nf-ghost {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.biliscript-rate-popover .biliscript-nf-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  overflow: clip;
+}
+
+.biliscript-rate-popover .biliscript-nf-glyph {
+  display: inline-block;
+  line-height: inherit;
+}
+
+.biliscript-rate-popover .biliscript-nf-glyph::before {
+  content: attr(data-nf-char);
+}
+
+.biliscript-rate-popover .biliscript-nf-glyph-prev {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.biliscript-rate-popover .biliscript-nf-static,
+.biliscript-rate-popover .biliscript-nf-text {
+  display: inline-block;
+  white-space: pre;
+}
+
+.biliscript-rate-popover .biliscript-nf-static::before,
+.biliscript-rate-popover .biliscript-nf-text::before {
+  content: attr(data-nf-char);
+}
+
 .biliscript-rate-value[data-active="true"] {
   color: var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236)));
 }
