@@ -179,7 +179,10 @@ async function sanitizeHostPage() {
         '.login-tip',
         '.lt-row',
         '.bpx-player-toast-wrap',
-        '.bpx-player-cmd-dm-wrap'
+        '.bpx-player-cmd-dm-wrap',
+        '.right-container',
+        '.right-container-inner',
+        '.rec-list'
       ];
       for (const sel of hideSelectors) {
         document.querySelectorAll(sel).forEach((el) => {
@@ -191,14 +194,19 @@ async function sanitizeHostPage() {
 }
 
 async function click(expression) {
-  const point = await pageCdp.evaluate(`(() => {
-    const el = ${expression};
-    if (!el) return null;
-    el.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const r = el.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
-  })()`);
-  if (!point || !point.w || !point.h) throw new Error(`点击目标不可见：${expression}`);
+  const point = await waitFor(
+    `点击目标可见：${expression}`,
+    () =>
+      pageCdp.evaluate(`(() => {
+        const el = ${expression};
+        if (!el || !el.isConnected) return null;
+        el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return null;
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+      })()`),
+    { timeoutMs: 8000, intervalMs: 150 }
+  );
   await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y, button: "none" });
   await pageCdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", buttons: 1, clickCount: 1 });
   await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", buttons: 0, clickCount: 1 });
@@ -250,7 +258,9 @@ async function waitAnimationsSettled() {
           document.querySelector('.biliscript-quote-share-host')
         ].filter(Boolean);
         return roots.every((root) =>
-          root.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length === 0
+          root
+            .getAnimations({ subtree: true })
+            .filter((a) => a.playState === 'running' && a.effect?.getTiming?.().iterations !== Infinity).length === 0
         );
       })()`),
     { timeoutMs: 5000, intervalMs: 100 }
@@ -301,6 +311,10 @@ async function capture(name) {
     throw new Error(`找不到可裁切的文摘面板：${name}`);
   }
 
+  const segGl = await pageCdp.evaluate(`(() => {
+    const tabs = document.querySelector('#biliscript-reading-view .biliscript-reading-tabs');
+    return tabs ? tabs.getAttribute('data-seg-gl-active') === '1' : false;
+  })()`);
   const raw = await pageCdp.send("Page.captureScreenshot", {
     format: "png",
     fromSurface: true,
@@ -314,7 +328,7 @@ async function capture(name) {
   await writeFile(file, buf);
   const pngW = buf.readUInt32BE(16);
   const pngH = buf.readUInt32BE(20);
-  log(`已输出 ${path.relative(REPO_ROOT, file)} (${pngW}x${pngH}, ${(buf.length / 1024).toFixed(1)} KB)`);
+  log(`已输出 ${path.relative(REPO_ROOT, file)} (${pngW}x${pngH}, ${(buf.length / 1024).toFixed(1)} KB, segGl=${segGl})`);
 }
 
 function renderOverviewScript() {
@@ -349,6 +363,7 @@ try {
   await mkdir(OUT_DIR, { recursive: true });
   browser = await launchBrowser({
     headless: !headed,
+    disableGpu: false,
     edgePath: resolveBrowserPath(),
     viewport: VIEWPORT
   });
@@ -452,7 +467,12 @@ try {
     "扩展按钮挂载",
     async () => {
       await ensureWatchForeground();
-      return pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`);
+      return pageCdp.evaluate(`(() => {
+        const el = document.getElementById('biliscript-script-button');
+        if (!el || !el.isConnected) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      })()`);
     },
     { timeoutMs: 35000, intervalMs: 300 }
   );

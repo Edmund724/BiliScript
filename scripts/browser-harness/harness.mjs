@@ -176,6 +176,7 @@ export async function launchBrowser({
   muted = true,
   autoplay = false,
   sync = false,
+  disableGpu = true,
   viewport = DEFAULT_VIEWPORT,
   extraArgs = [],
   profilePrefix = "biliscript-harness-"
@@ -190,7 +191,7 @@ export async function launchBrowser({
     ...(muted ? ["--mute-audio"] : []),
     ...(autoplay ? ["--autoplay-policy=no-user-gesture-required"] : []),
     ...(sync ? [] : ["--disable-sync"]),
-    "--disable-gpu",
+    ...(disableGpu ? ["--disable-gpu"] : []),
     "--no-first-run",
     "--no-default-browser-check",
     `--user-data-dir=${profileDir}`,
