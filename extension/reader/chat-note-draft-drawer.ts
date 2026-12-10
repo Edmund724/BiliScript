@@ -50,11 +50,12 @@ import {
   supportsWebAnimations
 } from "../ui/nav-motion.js";
 import { isPanelResizing } from "../ui/spring-motion.js";
+import { createNumberFlow, type NumberFlowController } from "../ui/number-flow.js";
 import { getNoteExportActionVisual } from "../ui/note-export-visual.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
-import { syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";
+import { formatNoteDraftCharCountText, syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";
 
 export type NoteDraftDrawerMode = "preview" | "edit";
 
@@ -161,6 +162,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   let pendingCloseSave: Promise<void> | null = null;
   let lastRenderedPreviewKey = "";
   const surfaceId = deps.surfaceId ?? "note-draft";
+  const countFlow: NumberFlowController | null = els.countEl ? createNumberFlow(els.countEl) : null;
 
   const isOpen = () => Boolean(els.drawer && !els.drawer.hidden);
   const stopTimer = () => {
@@ -174,7 +176,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     return Boolean(el && el.isConnected && !el.hidden);
   }
 
-  function syncMeta(): void {
+  function syncMeta(options?: { immediate?: boolean }): void {
     const n = countVideoNoteDraftChars(md);
     const has = syncNoteDraftHeaderUi(
       {
@@ -185,7 +187,12 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
       },
       n
     );
-    if (els.countEl) els.countEl.textContent = has ? `${n} 字` : "空";
+    if (countFlow) {
+      countFlow.setValue(formatNoteDraftCharCountText(n), {
+        ...(options?.immediate || !isOpen() ? { immediate: true } : {}),
+        ...(has ? { numericValue: n } : {})
+      });
+    }
     const dis = !has || busy;
     for (const btn of [els.clearBtn, els.copyBtn, els.exportBtn]) if (btn) btn.disabled = dis;
   }
@@ -511,6 +518,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
 
   const stopHostWatch = onActiveHostChange(() => {
     cancelPreviewMotion();
+    countFlow?.cancel();
   });
 
   const unsub = subscribeVideoNoteDraftChange((ev) => {
@@ -546,6 +554,6 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     syncExportTarget,
     handleEscapeKey: (e) => { if (e.key !== "Escape" || !isOpen()) return false; e.preventDefault(); void close({ restoreFocus: true }); return true; },
     flushPendingSave,
-    dispose: () => { stopHostWatch(); cancelPreviewMotion(); lastRenderedPreviewKey = ""; stopTimer(); unsub(); for (const [el, ev, fn] of bindings) el?.removeEventListener(ev, fn); }
+    dispose: () => { stopHostWatch(); cancelPreviewMotion(); countFlow?.destroy(); lastRenderedPreviewKey = ""; stopTimer(); unsub(); for (const [el, ev, fn] of bindings) el?.removeEventListener(ev, fn); }
   };
 }

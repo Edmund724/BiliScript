@@ -1,7 +1,8 @@
 import { getActiveReaderDocument } from "../../shared/active-host.js";
-import { resolveNodeDocument } from "../../shared/cross-doc.js";
+import { resolveNodeDocument, resolveNodeWindow } from "../../shared/cross-doc.js";
 import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
+import { createNumberFlow, type NumberFlowController } from "../../ui/number-flow.js";
 import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "../../ui/source-site-icons.js";
 import { formatClock } from "../../shared/clock-text.js";
 import { formatExternalUrlViaLabel } from "../../shared/external-content.js";
@@ -103,13 +104,52 @@ export interface ThoughtStepState {
   validExternalSourceCount: number;
 }
 
+export type SummaryMetricKey =
+  | "thinkingDuration"
+  | "frames"
+  | "searchResults"
+  | "externalUrls"
+  | "citedSubtitles"
+  | "videoNavSteps"
+  | "transcriptRanges"
+  | "customTools";
+
+interface SummaryMetricSlot {
+  el: HTMLSpanElement;
+  flow: NumberFlowController;
+}
+
+interface SummaryTextPart {
+  readonly kind: "text";
+  readonly text: string;
+}
+
+interface SummaryMetricPart {
+  readonly kind: "metric";
+  readonly key: SummaryMetricKey;
+  readonly prefix: string;
+  readonly value: number;
+  readonly format: (n: number) => string;
+  readonly suffix: string;
+  readonly className?: string;
+}
+
+type SummaryPart = SummaryTextPart | SummaryMetricPart;
+
+type SummaryRenderToken =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "metric"; readonly part: SummaryMetricPart };
+
 export interface ThoughtChainState {
   root: HTMLDivElement;
   headBtn: HTMLButtonElement;
   summaryEl: HTMLElement;
+  summaryMetrics: Map<SummaryMetricKey, SummaryMetricSlot>;
+  summaryStructureSig: string;
   sourceCapsuleEl: HTMLSpanElement;
   sourceStackEl: HTMLSpanElement;
   sourceCountEl: HTMLSpanElement;
+  sourceCountFlow: NumberFlowController;
   sourceSrEl: HTMLSpanElement;
   lastSourceCapsuleSig: string;
   stepsEl: HTMLElement;
@@ -125,6 +165,9 @@ export interface ThoughtChainState {
   citedSubtitleCount: number;
   activeThinkingStep: ThoughtStepState | null;
   thinkingElapsedMs: number | null;
+  thinkingTickTimer: number | null;
+  thinkingTickWin: Window | null;
+  thinkingLiveSeconds: number;
 }
 
 export interface ThoughtChainDeps {
@@ -367,6 +410,249 @@ function setStepCollapsible(step: ThoughtStepState, collapsible: boolean, defaul
 }
 
 const MAX_SOURCE_CAPSULE_BADGES = 3;
+const THINKING_TICK_INTERVAL_MS = 1000;
+
+function stopThinkingTicker(chain: ThoughtChainState): void {
+  if (chain.thinkingTickTimer !== null) {
+    const id = chain.thinkingTickTimer;
+    const win = chain.thinkingTickWin;
+    chain.thinkingTickTimer = null;
+    chain.thinkingTickWin = null;
+    try {
+      (win ?? resolveNodeWindow(chain.root)).clearTimeout(id);
+    } catch {
+    }
+  }
+  chain.thinkingLiveSeconds = 0;
+}
+
+function disposeThoughtChainMotion(chain: ThoughtChainState): void {
+  stopThinkingTicker(chain);
+  chain.sourceCountFlow.destroy();
+  for (const slot of chain.summaryMetrics.values()) {
+    slot.flow.destroy();
+  }
+  chain.summaryMetrics.clear();
+  chain.summaryStructureSig = "";
+}
+
+function scheduleThinkingTick(chain: ThoughtChainState): void {
+  if (chain.thinkingTickTimer !== null) {
+    return;
+  }
+  const active = chain.activeThinkingStep;
+  if (!active || active.status !== "searching" || typeof active.startTime !== "number") {
+    return;
+  }
+  const win = resolveNodeWindow(chain.root);
+  chain.thinkingTickWin = win;
+  chain.thinkingTickTimer = win.setTimeout(() => {
+    chain.thinkingTickTimer = null;
+    chain.thinkingTickWin = null;
+    const step = chain.activeThinkingStep;
+    if (
+      !chain.root.parentNode ||
+      !step ||
+      step.status !== "searching" ||
+      typeof step.startTime !== "number"
+    ) {
+      chain.thinkingLiveSeconds = 0;
+      return;
+    }
+    const totalMs = (chain.thinkingElapsedMs ?? 0) + Math.max(0, Date.now() - step.startTime);
+    const nextSeconds = Math.max(1, Math.floor(totalMs / 1000));
+    if (nextSeconds !== chain.thinkingLiveSeconds) {
+      chain.thinkingLiveSeconds = nextSeconds;
+      updateThoughtChainHeader(chain);
+    }
+    scheduleThinkingTick(chain);
+  }, THINKING_TICK_INTERVAL_MS);
+}
+
+function flattenSummaryParts(parts: readonly SummaryPart[]): SummaryRenderToken[] {
+  const rawTokens: SummaryRenderToken[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    if (!part) {
+      continue;
+    }
+    if (i > 0) {
+      rawTokens.push({ type: "text", text: " · " });
+    }
+    if (part.kind === "text") {
+      rawTokens.push({ type: "text", text: part.text });
+    } else {
+      if (part.prefix) {
+        rawTokens.push({ type: "text", text: part.prefix });
+      }
+      rawTokens.push({ type: "metric", part });
+      if (part.suffix) {
+        rawTokens.push({ type: "text", text: part.suffix });
+      }
+    }
+  }
+
+  const merged: SummaryRenderToken[] = [];
+  for (const token of rawTokens) {
+    const prev = merged[merged.length - 1];
+    if (token.type === "text" && prev && prev.type === "text") {
+      merged[merged.length - 1] = { type: "text", text: prev.text + token.text };
+    } else {
+      merged.push(token);
+    }
+  }
+  return merged;
+}
+
+function setSummaryPlainText(chain: ThoughtChainState, text: string): void {
+  if (chain.summaryMetrics.size > 0) {
+    for (const slot of chain.summaryMetrics.values()) {
+      slot.flow.destroy();
+    }
+    chain.summaryMetrics.clear();
+  }
+  chain.summaryStructureSig = `P:${text}`;
+  chain.summaryEl.textContent = text;
+}
+
+function renderSummaryParts(
+  chain: ThoughtChainState,
+  parts: readonly SummaryPart[],
+  immediate: boolean
+): void {
+  if (parts.length === 0) {
+    setSummaryPlainText(chain, "思考过程");
+    return;
+  }
+
+  const tokens = flattenSummaryParts(parts);
+  const hasMetric = tokens.some((token) => token.type === "metric");
+  if (!hasMetric) {
+    const plain = tokens.map((token) => (token.type === "text" ? token.text : "")).join("");
+    setSummaryPlainText(chain, plain);
+    return;
+  }
+
+  const doc = resolveNodeDocument(chain.summaryEl);
+  const structureSig = tokens
+    .map((token) => (token.type === "text" ? `T:${token.text}` : `M:${token.part.key}:${token.part.className ?? ""}`))
+    .join("|");
+
+  const nextMetricKeys = new Set<SummaryMetricKey>();
+  for (const token of tokens) {
+    if (token.type === "metric") {
+      nextMetricKeys.add(token.part.key);
+    }
+  }
+
+  let canFastPath =
+    chain.summaryStructureSig === structureSig && chain.summaryEl.childNodes.length === tokens.length;
+  if (canFastPath) {
+    for (const key of nextMetricKeys) {
+      const slot = chain.summaryMetrics.get(key);
+      if (!slot || slot.el.parentNode !== chain.summaryEl || slot.el.ownerDocument !== doc) {
+        canFastPath = false;
+        break;
+      }
+    }
+  }
+
+  if (canFastPath) {
+    for (const token of tokens) {
+      if (token.type === "metric") {
+        const slot = chain.summaryMetrics.get(token.part.key);
+        slot?.flow.setNumeric(token.part.value, token.part.format, { immediate });
+      }
+    }
+    return;
+  }
+
+  for (const [key, slot] of Array.from(chain.summaryMetrics.entries())) {
+    if (!nextMetricKeys.has(key) || slot.el.ownerDocument !== doc) {
+      slot.flow.destroy();
+      if (slot.el.parentNode === chain.summaryEl) {
+        slot.el.remove();
+      }
+      chain.summaryMetrics.delete(key);
+    }
+  }
+
+  const metricSlots = new Map<SummaryMetricKey, SummaryMetricSlot>();
+  for (const token of tokens) {
+    if (token.type !== "metric") {
+      continue;
+    }
+    let slot = chain.summaryMetrics.get(token.part.key);
+    if (!slot) {
+      const el = doc.createElement("span");
+      if (token.part.className) {
+        el.className = token.part.className;
+      }
+      const flow = createNumberFlow(el);
+      slot = { el, flow };
+      chain.summaryMetrics.set(token.part.key, slot);
+    } else if (token.part.className && slot.el.className !== token.part.className) {
+      slot.el.className = `${token.part.className} biliscript-nf`;
+    }
+    metricSlots.set(token.part.key, slot);
+  }
+
+  const survivingEls = new Set<Node>();
+  for (const slot of metricSlots.values()) {
+    survivingEls.add(slot.el);
+  }
+  for (const child of Array.from(chain.summaryEl.childNodes)) {
+    if (child.nodeType !== 3 && !survivingEls.has(child)) {
+      child.remove();
+    }
+  }
+
+  let cursor: ChildNode | null = chain.summaryEl.firstChild;
+  for (const token of tokens) {
+    if (token.type === "text") {
+      if (cursor && cursor.nodeType === 3) {
+        if (cursor.textContent !== token.text) {
+          cursor.textContent = token.text;
+        }
+        cursor = cursor.nextSibling;
+      } else {
+        chain.summaryEl.insertBefore(doc.createTextNode(token.text), cursor);
+      }
+    } else {
+      const slot = metricSlots.get(token.part.key);
+      if (!slot) {
+        continue;
+      }
+      const targetEl = slot.el;
+      if (targetEl.parentNode === chain.summaryEl) {
+        while (cursor && cursor !== targetEl && cursor.nodeType === 3) {
+          const next = cursor.nextSibling;
+          cursor.remove();
+          cursor = next;
+        }
+      }
+      if (cursor === targetEl) {
+        cursor = cursor.nextSibling;
+      } else {
+        chain.summaryEl.insertBefore(targetEl, cursor);
+      }
+    }
+  }
+
+  while (cursor) {
+    const next = cursor.nextSibling;
+    cursor.remove();
+    cursor = next;
+  }
+
+  chain.summaryStructureSig = structureSig;
+  for (const token of tokens) {
+    if (token.type === "metric") {
+      const slot = metricSlots.get(token.part.key);
+      slot?.flow.setNumeric(token.part.value, token.part.format, { immediate });
+    }
+  }
+}
 
 function summarizeChainExternalSources(sources: readonly ChatSearchSource[]): {
   totalCount: number;
@@ -394,7 +680,7 @@ function summarizeChainExternalSources(sources: readonly ChatSearchSource[]): {
   return { totalCount, badges };
 }
 
-function syncThoughtChainSourceCapsule(chain: ThoughtChainState): number {
+function syncThoughtChainSourceCapsule(chain: ThoughtChainState, immediate = false): number {
   const summary = summarizeChainExternalSources(chain.sources);
   const sig =
     summary.totalCount === 0
@@ -433,11 +719,11 @@ function syncThoughtChainSourceCapsule(chain: ThoughtChainState): number {
       chain.sourceStackEl.appendChild(badgeEl);
     }
     if (summary.totalCount > 0) {
-      chain.sourceCountEl.textContent = String(summary.totalCount);
+      chain.sourceCountFlow.setNumeric(summary.totalCount, String, { immediate });
       chain.sourceSrEl.textContent = `，${summary.totalCount} 个来源`;
       chain.sourceCapsuleEl.setAttribute("aria-label", `${summary.totalCount} 个来源`);
     } else {
-      chain.sourceCountEl.textContent = "";
+      chain.sourceCountFlow.setValue("", { immediate: true });
       chain.sourceSrEl.textContent = "";
       chain.sourceCapsuleEl.removeAttribute("aria-label");
     }
@@ -450,12 +736,16 @@ function syncThoughtChainSourceCapsule(chain: ThoughtChainState): number {
   return summary.totalCount;
 }
 
-function setThoughtChainCollapsed(chain: ThoughtChainState, collapsed: boolean): void {
+function setThoughtChainCollapsed(
+  chain: ThoughtChainState,
+  collapsed: boolean,
+  opts: { immediate?: boolean } = {}
+): void {
   chain.collapsed = collapsed;
   chain.root.classList.toggle("chat-thought-chain-collapsed", collapsed);
   chain.root.classList.toggle("chat-thinking-collapsed", collapsed);
   chain.headBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-  updateThoughtChainHeader(chain);
+  updateThoughtChainHeader(chain, opts);
   if (!collapsed) {
     for (const step of chain.steps) {
       if (!step.collapsed && step.sourcesWrap) {
@@ -540,9 +830,12 @@ function buildThoughtChainShell(
     root,
     headBtn,
     summaryEl,
+    summaryMetrics: new Map(),
+    summaryStructureSig: "P:思考过程",
     sourceCapsuleEl,
     sourceStackEl,
     sourceCountEl,
+    sourceCountFlow: createNumberFlow(sourceCountEl),
     sourceSrEl,
     lastSourceCapsuleSig: "0",
     stepsEl,
@@ -557,7 +850,10 @@ function buildThoughtChainShell(
     stoppedWithoutBody: false,
     citedSubtitleCount: 0,
     activeThinkingStep: null,
-    thinkingElapsedMs: null
+    thinkingElapsedMs: null,
+    thinkingTickTimer: null,
+    thinkingTickWin: null,
+    thinkingLiveSeconds: 0
   };
 
   headBtn.addEventListener("click", () => {
@@ -810,13 +1106,17 @@ function syncThoughtChainStatus(chain: ThoughtChainState): void {
   chain.root.dataset.status = chain.status;
 }
 
-function updateThoughtChainHeader(chain: ThoughtChainState): void {
+function updateThoughtChainHeader(
+  chain: ThoughtChainState,
+  opts: { immediate?: boolean } = {}
+): void {
+  const immediate = Boolean(opts.immediate);
   syncThoughtChainStatus(chain);
-  const validExternalSourceCount = syncThoughtChainSourceCapsule(chain);
+  const validExternalSourceCount = syncThoughtChainSourceCapsule(chain, immediate);
   const pendingApproval = findPendingApprovalCard(chain);
   if (pendingApproval) {
     const title = pendingApproval.root.querySelector(".chat-tool-approval-title")?.textContent?.trim() || "";
-    chain.summaryEl.textContent = title ? `等待操作确认 · ${title}` : "等待操作确认…";
+    setSummaryPlainText(chain, title ? `等待操作确认 · ${title}` : "等待操作确认…");
     return;
   }
   const running = chain.steps.filter((step) => step.status === "searching");
@@ -824,40 +1124,64 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
   if (current) {
     const detail = current.detailEl.textContent?.trim() || "";
     if (current.kind === "read_subtitles") {
-      chain.summaryEl.textContent = detail ? `读取字幕 · ${detail}…` : "读取字幕中…";
+      setSummaryPlainText(chain, detail ? `读取字幕 · ${detail}…` : "读取字幕中…");
     } else if (current.kind === "read_transcript_range") {
-      chain.summaryEl.textContent = detail ? `精读逐字稿 · ${detail}…` : "精读逐字稿中…";
+      setSummaryPlainText(chain, detail ? `精读逐字稿 · ${detail}…` : "精读逐字稿中…");
     } else if (current.kind === "read_external_url") {
-      chain.summaryEl.textContent = detail ? `读取外链 · ${detail}…` : "读取外链中…";
+      setSummaryPlainText(chain, detail ? `读取外链 · ${detail}…` : "读取外链中…");
     } else if (current.kind === "custom_tool") {
       const title = current.titleEl.textContent?.trim() || "执行工具";
-      chain.summaryEl.textContent = detail ? `${title} · ${detail}…` : `${title}中…`;
+      setSummaryPlainText(chain, detail ? `${title} · ${detail}…` : `${title}中…`);
     } else if (current.kind === "capture_video_frame_at_time") {
-      chain.summaryEl.textContent = detail ? `采样关键帧 · ${detail}…` : "采样关键帧中…";
+      setSummaryPlainText(chain, detail ? `采样关键帧 · ${detail}…` : "采样关键帧中…");
     } else if (current.kind === "web_search") {
-      chain.summaryEl.textContent = detail ? `联网检索 · ${detail}…` : "联网检索中…";
+      setSummaryPlainText(chain, detail ? `联网检索 · ${detail}…` : "联网检索中…");
     } else if (current.kind === "video_navigation") {
       const title = current.titleEl.textContent?.trim() || "正在浏览视频内容";
-      chain.summaryEl.textContent = detail ? `${title} · ${detail}…` : `${title}…`;
+      setSummaryPlainText(chain, detail ? `${title} · ${detail}…` : `${title}…`);
+    } else if (chain.thinkingLiveSeconds >= 1) {
+      renderSummaryParts(
+        chain,
+        [
+          {
+            kind: "metric",
+            key: "thinkingDuration",
+            prefix: "思考中 ",
+            value: chain.thinkingLiveSeconds,
+            format: String,
+            suffix: "s",
+            className: "chat-thinking-duration-num"
+          }
+        ],
+        immediate
+      );
     } else {
-      chain.summaryEl.textContent = "深度思考中…";
+      setSummaryPlainText(chain, "深度思考中…");
     }
     return;
   }
 
   if (chain.stoppedWithoutBody) {
-    chain.summaryEl.textContent = "已停止";
+    setSummaryPlainText(chain, "已停止");
     return;
   }
 
-  const parts: string[] = [];
+  const parts: SummaryPart[] = [];
   const hasThinking = chain.steps.some((step) => step.kind === "thinking");
   if (hasThinking) {
     if (chain.thinkingElapsedMs !== null) {
       const secs = formatThinkingSeconds(chain.thinkingElapsedMs);
-      parts.push(`已思考 <span class="chat-thinking-duration-num">${secs}</span>s`);
+      parts.push({
+        kind: "metric",
+        key: "thinkingDuration",
+        prefix: "已思考 ",
+        value: Number(secs),
+        format: () => secs,
+        suffix: "s",
+        className: "chat-thinking-duration-num"
+      });
     } else {
-      parts.push("思考过程");
+      parts.push({ kind: "text", text: "思考过程" });
     }
   }
 
@@ -866,13 +1190,20 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
     const doneNavSteps = videoNavSteps.filter((step) => step.status === "done");
     if (doneNavSteps.length === 1 && doneNavSteps[0]) {
       const singleTitle = doneNavSteps[0].titleEl.textContent?.trim() || "已浏览视频内容";
-      parts.push(singleTitle);
+      parts.push({ kind: "text", text: singleTitle });
     } else if (doneNavSteps.length > 1) {
-      parts.push(`已浏览视频 ${doneNavSteps.length} 步`);
+      parts.push({
+        kind: "metric",
+        key: "videoNavSteps",
+        prefix: "已浏览视频 ",
+        value: doneNavSteps.length,
+        format: String,
+        suffix: " 步"
+      });
     } else if (videoNavSteps.some((step) => step.status === "failed")) {
-      parts.push("视频导航失败");
+      parts.push({ kind: "text", text: "视频导航失败" });
     } else if (videoNavSteps.some((step) => step.status === "cancelled")) {
-      parts.push("已取消");
+      parts.push({ kind: "text", text: "已取消" });
     }
   }
 
@@ -880,11 +1211,18 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
   if (frameSteps.length > 0) {
     const totalFrames = frameSteps.reduce((sum, step) => sum + step.frameCount, 0);
     if (totalFrames > 0) {
-      parts.push(`采样 ${totalFrames} 张画面`);
+      parts.push({
+        kind: "metric",
+        key: "frames",
+        prefix: "采样 ",
+        value: totalFrames,
+        format: String,
+        suffix: " 张画面"
+      });
     } else if (frameSteps.some((step) => step.status === "failed")) {
-      parts.push("未取到画面");
+      parts.push({ kind: "text", text: "未取到画面" });
     } else if (frameSteps.some((step) => step.status === "cancelled")) {
-      parts.push("已取消");
+      parts.push({ kind: "text", text: "已取消" });
     }
   }
 
@@ -896,14 +1234,21 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
     const hasValidSearchSources = searchSteps.some((step) => step.validExternalSourceCount > 0);
     if (searchCount > 0) {
       if (!(showSourceCapsule && hasValidSearchSources)) {
-        parts.push(`联网检索 ${searchCount} 条`);
+        parts.push({
+          kind: "metric",
+          key: "searchResults",
+          prefix: "联网检索 ",
+          value: searchCount,
+          format: String,
+          suffix: " 条"
+        });
       }
     } else if (searchSteps.some((step) => step.status === "failed")) {
-      parts.push("搜索失败");
+      parts.push({ kind: "text", text: "搜索失败" });
     } else if (searchSteps.some((step) => step.status === "cancelled")) {
-      parts.push("已取消");
+      parts.push({ kind: "text", text: "已取消" });
     } else {
-      parts.push("联网检索 0 条");
+      parts.push({ kind: "text", text: "联网检索 0 条" });
     }
   }
 
@@ -915,15 +1260,22 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
       if (!(showSourceCapsule && hasValidExternalUrlSources)) {
         if (doneExt.length === 1 && doneExt[0]) {
           const extDetail = doneExt[0].detailEl.textContent?.trim() || "";
-          parts.push(extDetail ? `已读外链 · ${extDetail}` : "已读外链");
+          parts.push({ kind: "text", text: extDetail ? `已读外链 · ${extDetail}` : "已读外链" });
         } else {
-          parts.push(`已读 ${doneExt.length} 个外链`);
+          parts.push({
+            kind: "metric",
+            key: "externalUrls",
+            prefix: "已读 ",
+            value: doneExt.length,
+            format: String,
+            suffix: " 个外链"
+          });
         }
       }
     } else if (externalUrlSteps.some((step) => step.status === "failed")) {
-      parts.push("外链读取失败");
+      parts.push({ kind: "text", text: "外链读取失败" });
     } else if (externalUrlSteps.some((step) => step.status === "cancelled")) {
-      parts.push("已取消");
+      parts.push({ kind: "text", text: "已取消" });
     }
   }
 
@@ -932,13 +1284,20 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
     const doneRangeSteps = transcriptRangeSteps.filter((step) => step.status === "done");
     if (doneRangeSteps.length === 1 && doneRangeSteps[0]) {
       const rangeDetail = doneRangeSteps[0].detailEl.textContent?.trim() || "";
-      parts.push(rangeDetail ? `精读 ${rangeDetail}` : "已精读逐字稿");
+      parts.push({ kind: "text", text: rangeDetail ? `精读 ${rangeDetail}` : "已精读逐字稿" });
     } else if (doneRangeSteps.length > 1) {
-      parts.push(`精读 ${doneRangeSteps.length} 段逐字稿`);
+      parts.push({
+        kind: "metric",
+        key: "transcriptRanges",
+        prefix: "精读 ",
+        value: doneRangeSteps.length,
+        format: String,
+        suffix: " 段逐字稿"
+      });
     } else if (transcriptRangeSteps.some((step) => step.status === "failed")) {
-      parts.push("逐字稿精读失败");
+      parts.push({ kind: "text", text: "逐字稿精读失败" });
     } else if (transcriptRangeSteps.some((step) => step.status === "cancelled")) {
-      parts.push("已取消");
+      parts.push({ kind: "text", text: "已取消" });
     }
   }
 
@@ -946,39 +1305,54 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
   if (customToolSteps.length > 0) {
     const doneCustom = customToolSteps.filter((step) => step.status === "done");
     if (doneCustom.length === 1 && doneCustom[0]) {
-      parts.push(doneCustom[0].titleEl.textContent?.trim() || "已执行工具");
+      parts.push({ kind: "text", text: doneCustom[0].titleEl.textContent?.trim() || "已执行工具" });
     } else if (doneCustom.length > 1) {
-      parts.push(`执行 ${doneCustom.length} 次工具`);
+      parts.push({
+        kind: "metric",
+        key: "customTools",
+        prefix: "执行 ",
+        value: doneCustom.length,
+        format: String,
+        suffix: " 次工具"
+      });
     } else if (customToolSteps.some((step) => step.status === "failed")) {
-      parts.push("工具执行失败");
+      parts.push({ kind: "text", text: "工具执行失败" });
     } else if (customToolSteps.some((step) => step.status === "cancelled")) {
-      parts.push("已取消");
+      parts.push({ kind: "text", text: "已取消" });
     }
   }
 
   const explicitSubtitleSteps = chain.steps.filter((step) => step.kind === "read_subtitles" && !step.implicit);
   if (chain.citedSubtitleCount > 0) {
-    parts.push(`参考 ${chain.citedSubtitleCount} 处字幕`);
+    parts.push({
+      kind: "metric",
+      key: "citedSubtitles",
+      prefix: "参考 ",
+      value: chain.citedSubtitleCount,
+      format: String,
+      suffix: " 处字幕"
+    });
   } else if (explicitSubtitleSteps.length > 0) {
     const doneCount = explicitSubtitleSteps.reduce((sum, step) => sum + (step.resultCount ?? 0), 0);
     if (doneCount > 0) {
-      parts.push(`参考 ${doneCount} 处字幕`);
+      parts.push({
+        kind: "metric",
+        key: "citedSubtitles",
+        prefix: "参考 ",
+        value: doneCount,
+        format: String,
+        suffix: " 处字幕"
+      });
     } else if (explicitSubtitleSteps.some((step) => step.status === "failed")) {
-      parts.push("字幕读取失败");
+      parts.push({ kind: "text", text: "字幕读取失败" });
     } else if (explicitSubtitleSteps.some((step) => step.status === "cancelled")) {
-      parts.push("已取消");
+      parts.push({ kind: "text", text: "已取消" });
     } else if (parts.length === 0) {
-      parts.push("已读取字幕");
+      parts.push({ kind: "text", text: "已读取字幕" });
     }
   }
 
-  if (parts.length === 0) {
-    chain.summaryEl.textContent = "思考过程";
-  } else if (hasThinking && chain.thinkingElapsedMs !== null) {
-    chain.summaryEl.innerHTML = parts.join(" · ");
-  } else {
-    chain.summaryEl.textContent = parts.join(" · ");
-  }
+  renderSummaryParts(chain, parts, immediate);
 }
 
 function announceToolTerminal(
@@ -1051,6 +1425,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
   const settledSearchTurns = new WeakSet<HTMLElement>();
 
   function cancelChainThinkingFrames(chain: ThoughtChainState): void {
+    stopThinkingTicker(chain);
     for (const step of chain.steps) {
       if (step.kind === "thinking") {
         deps.thinkingBuffer.cancelFrame(step.bodyEl);
@@ -1150,6 +1525,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     chain: ThoughtChainState,
     opts: { stopped?: boolean; autoCollapse?: boolean } = {}
   ): ThoughtStepState | null {
+    stopThinkingTicker(chain);
     let settledAny = false;
     let lastSettled: ThoughtStepState | null = null;
     for (const step of chain.steps) {
@@ -1266,6 +1642,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         setThoughtChainCollapsed(chain, false);
       }
       updateThoughtChainHeader(chain);
+      scheduleThinkingTick(chain);
     }
     deps.thinkingBuffer.append(step.bodyEl, text);
     return step;
@@ -1890,6 +2267,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     const chain = thoughtChainStates.get(node);
     if (chain) {
       cancelChainThinkingFrames(chain);
+      disposeThoughtChainMotion(chain);
       for (const card of chain.approvalCards.values()) {
         card.dispose();
       }
@@ -2070,9 +2448,9 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
 
     if (!chain.stoppedWithoutBody) {
       collapseStepsForOverview(chain);
-      setThoughtChainCollapsed(chain, true);
+      setThoughtChainCollapsed(chain, true, { immediate: true });
     }
-    updateThoughtChainHeader(chain);
+    updateThoughtChainHeader(chain, { immediate: true });
   }
 
   function applyTerminalThinkingFallback(
@@ -2104,7 +2482,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         chain.stepsEl.appendChild(step.row);
         chain.citedSubtitleCount = opts.citedSubtitleCount;
         thoughtChainStates.set(node, chain);
-        updateThoughtChainHeader(chain);
+        updateThoughtChainHeader(chain, { immediate: true });
         return chain.root;
       }
       return null;

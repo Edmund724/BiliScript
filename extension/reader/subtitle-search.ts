@@ -6,6 +6,7 @@ import { getRenderableReadingSubtitleItems } from "../subtitle/core.js";
 import { secondaryAlignmentFor } from "../subtitle/alignment.js";
 import type { SecondaryAlignment } from "../subtitle/alignment.js";
 import { ids } from "./state.js";
+import { createNumberFlow, type NumberFlowController } from "../ui/number-flow.js";
 import { subtitleScrollFollow } from "./subtitle-scroll-follow.js";
 import {
   findSubtitleItem,
@@ -110,6 +111,8 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
 
   let currentActiveItemNode: HTMLElement | null = null;
   let currentActiveMarkNode: HTMLElement | null = null;
+  let countFlowEl: HTMLElement | null = null;
+  let countFlow: NumberFlowController | null = null;
 
   function getItemNode(itemIndex: number): HTMLElement | null {
     return findSubtitleItem(deps.getSubtitleList(), itemIndex);
@@ -253,13 +256,23 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
       clearBtn.hidden = !query;
     }
     if (countNode) {
-      countNode.textContent = !query
+      if (countFlowEl !== countNode) {
+        countFlow?.destroy();
+        countFlowEl = countNode;
+        countFlow = createNumberFlow(countNode);
+      }
+      const countText = !query
         ? ""
         : matches.length > 0
           ? `${currentIndex + 1} / ${matches.length}`
           : isReaderTranscribing()
             ? TRANSCRIBING_SEARCH_COUNT_TEXT
             : "无匹配";
+      countFlow?.setValue(countText);
+    } else if (countFlow) {
+      countFlow.destroy();
+      countFlow = null;
+      countFlowEl = null;
     }
     if (prev) {
       prev.disabled = matches.length === 0;

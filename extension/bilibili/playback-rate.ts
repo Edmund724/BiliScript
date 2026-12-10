@@ -5,6 +5,7 @@ import { createDisposableContext, type DisposableContext } from "../shared/typed
 import { ensurePlaybackRateStyles, removePlaybackRateStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import { createNumberFlow, type NumberFlowController } from "../ui/number-flow.js";
 
 const ENHANCED_ATTR = "data-biliscript-rate-enhanced";
 const ACTIVE_RATE_ATTR = "data-biliscript-rate-active";
@@ -27,6 +28,7 @@ interface HostBinding {
   host: HTMLElement;
   popover: HTMLElement;
   valueEl: HTMLElement;
+  valueFlow: NumberFlowController;
   sliderEl: HTMLInputElement;
   decreaseBtn: HTMLButtonElement;
   increaseBtn: HTMLButtonElement;
@@ -176,7 +178,7 @@ function getCurrentRate(): number {
   return Math.round(v.playbackRate * 100) / 100;
 }
 
-function applyPlaybackRate(nextRaw: number): void {
+function applyPlaybackRate(nextRaw: number, immediate = false): void {
   const v = getVideo();
   if (!v) return;
   const next = clampAndSnapRate(nextRaw);
@@ -186,7 +188,7 @@ function applyPlaybackRate(nextRaw: number): void {
   if (Math.abs(v.playbackRate - next) >= 0.001) {
     v.playbackRate = next;
   }
-  updateAllBindings();
+  updateAllBindings(immediate);
 }
 
 function toggleQuickRate(): void {
@@ -367,11 +369,13 @@ function syncResultText(binding: HostBinding, rate: number): void {
   }
 }
 
-function updateBinding(binding: HostBinding, rate: number): void {
+function updateBinding(binding: HostBinding, rate: number, immediate = false): void {
   const clamped = clampAndSnapRate(rate);
   const formattedPanel = formatPanelRate(clamped);
 
-  binding.valueEl.textContent = formattedPanel;
+  binding.valueFlow.setNumeric(clamped, formatPanelRate, {
+    immediate: immediate || binding.isDraggingSlider || !binding.isOpen
+  });
   binding.valueEl.setAttribute("data-active", isNormalRate(clamped) ? "false" : "true");
 
   const sliderStr = String(clamped);
@@ -401,13 +405,13 @@ function refreshHostBindings(): void {
   });
 }
 
-function updateAllBindings(): void {
+function updateAllBindings(immediate = false): void {
   const rate = getCurrentRate();
   if (!isNormalRate(rate)) {
     saveRememberedRate(rate);
   }
   hostBindings.forEach((binding) => {
-    updateBinding(binding, rate);
+    updateBinding(binding, rate, immediate);
   });
 }
 
@@ -432,7 +436,6 @@ function createPopoverDom(): {
 
   const valueEl = document.createElement("div");
   valueEl.className = "biliscript-rate-value";
-  valueEl.textContent = formatPanelRate(1);
   popover.appendChild(valueEl);
 
   const sliderRow = document.createElement("div");
@@ -503,11 +506,13 @@ function bindHost(host: HTMLElement): HostBinding | null {
   const originalResultText = resultEl?.textContent || "倍速";
 
   const { popover, valueEl, sliderEl, decreaseBtn, increaseBtn, presetBtns } = createPopoverDom();
+  const valueFlow = createNumberFlow(valueEl);
 
   const binding: HostBinding = {
     host,
     popover,
     valueEl,
+    valueFlow,
     sliderEl,
     decreaseBtn,
     increaseBtn,
@@ -662,7 +667,7 @@ function bindHost(host: HTMLElement): HostBinding | null {
   scope.addListener(window, "pointercancel", endSliderDrag);
 
   scope.addListener(sliderEl, "input", () => {
-    applyPlaybackRate(Number(sliderEl.value));
+    applyPlaybackRate(Number(sliderEl.value), binding.isDraggingSlider);
   });
 
   scope.addListener(decreaseBtn, "click", (e: Event) => {
@@ -692,13 +697,14 @@ function bindHost(host: HTMLElement): HostBinding | null {
   }
 
   hostBindings.set(host, binding);
-  updateBinding(binding, getCurrentRate());
+  updateBinding(binding, getCurrentRate(), true);
   return binding;
 }
 
 function unbindHost(binding: HostBinding): void {
   clearCloseTimer(binding);
   disposeOpenScope(binding);
+  binding.valueFlow.destroy();
   binding.scope.dispose();
   binding.popover.remove();
   binding.host.removeAttribute(ENHANCED_ATTR);
