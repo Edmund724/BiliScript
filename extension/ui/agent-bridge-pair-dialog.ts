@@ -130,6 +130,11 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
     if (input) input.disabled = nextBusy;
     if (submitBtn) {
       submitBtn.disabled = nextBusy;
+      if (nextBusy) {
+        submitBtn.setAttribute("aria-busy", "true");
+      } else {
+        submitBtn.removeAttribute("aria-busy");
+      }
       submitBtn.textContent = nextBusy ? "配对中…" : "确认配对";
     }
   };

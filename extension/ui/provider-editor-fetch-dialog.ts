@@ -48,6 +48,7 @@ export class FetchModelsController {
     this.inFlight = false;
     const closingSubview = this.getDialog();
     const trigger = this.trigger;
+    trigger?.removeAttribute("aria-busy");
     this.trigger = null;
     cancelFormShake(trigger);
     if (closingSubview) {
@@ -101,6 +102,7 @@ export class FetchModelsController {
     }
     const generation = ++this.generation;
     this.inFlight = true;
+    this.trigger?.setAttribute("aria-busy", "true");
     await this.session.runWithOriginPreflight(
       target.permissionBaseUrls,
       () =>
@@ -114,6 +116,7 @@ export class FetchModelsController {
         alive: () => this.isOpen() && generation === this.generation,
         denied: (error) => {
           this.inFlight = false;
+          this.trigger?.removeAttribute("aria-busy");
           this.renderError(
             `未拉取：${error || "未取得该平台域名权限，无法拉取模型列表"}。请重新授权后重试`,
             isRetryInPlace
@@ -121,6 +124,7 @@ export class FetchModelsController {
         },
         ok: (resp) => {
           this.inFlight = false;
+          this.trigger?.removeAttribute("aria-busy");
           if (resp?.ok) {
             this.renderList(resp.models);
           } else {
@@ -129,6 +133,7 @@ export class FetchModelsController {
         },
         fail: (error) => {
           this.inFlight = false;
+          this.trigger?.removeAttribute("aria-busy");
           this.renderError(readErrorMessage(error, "拉取失败"), isRetryInPlace);
         }
       }

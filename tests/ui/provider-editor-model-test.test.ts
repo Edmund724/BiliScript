@@ -128,31 +128,38 @@ describe("AI 平台编辑器单模型行测试：前置置灰守卫", () => {
     const testBtn = row.querySelector<HTMLButtonElement>(".provider-editor-model-test")!;
 
     expect(testBtn.disabled).toBe(true);
+    expect(testBtn.getAttribute("aria-busy")).toBeNull();
 
     setFieldValue(modelInput, "   ");
     expect(testBtn.disabled).toBe(true);
+    expect(testBtn.getAttribute("aria-busy")).toBeNull();
 
     setFieldValue(modelInput, "gpt-4o-mini");
     expect(testBtn.disabled).toBe(true);
+    expect(testBtn.getAttribute("aria-busy")).toBeNull();
 
     setFieldValue(baseUrlInput, "https://api.example.com/v1");
     expect(testBtn.disabled).toBe(true);
+    expect(testBtn.getAttribute("aria-busy")).toBeNull();
 
     setFieldValue(apiKeyInput, "sk-live");
     expect(testBtn.disabled).toBe(false);
 
     setFieldValue(modelInput, " ");
     expect(testBtn.disabled).toBe(true);
+    expect(testBtn.getAttribute("aria-busy")).toBeNull();
     setFieldValue(modelInput, "gpt-4o-mini");
     expect(testBtn.disabled).toBe(false);
 
     setFieldValue(baseUrlInput, "");
     expect(testBtn.disabled).toBe(true);
+    expect(testBtn.getAttribute("aria-busy")).toBeNull();
     setFieldValue(baseUrlInput, "https://api.example.com/v1");
     expect(testBtn.disabled).toBe(false);
 
     setFieldValue(apiKeyInput, "");
     expect(testBtn.disabled).toBe(true);
+    expect(testBtn.getAttribute("aria-busy")).toBeNull();
   });
 
   it("编辑态有可复用已保存 Key 时无需重填即可点击；更换 origin 后立即置灰", () => {
@@ -204,6 +211,7 @@ describe("AI 平台编辑器单模型行测试：前置置灰守卫", () => {
     setSelectValue(dialog.querySelector<HTMLSelectElement>(".provider-editor-preset")!, "custom");
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
     expect(testBtn.disabled).toBe(true);
+    expect(testBtn.getAttribute("aria-busy")).toBeNull();
   });
 });
 
@@ -227,9 +235,12 @@ describe("AI 平台编辑器单模型行测试：同步授权与 max_tokens:1 �
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://custom.example.com/v1");
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-unsaved");
     const row = addModelRow(dialog, "gpt-4o-mini");
+    const testBtn = row.querySelector<HTMLButtonElement>(".provider-editor-model-test")!;
 
-    fireClick(row.querySelector(".provider-editor-model-test"));
+    fireClick(testBtn);
 
+    expect(testBtn.disabled).toBe(true);
+    expect(testBtn.getAttribute("aria-busy")).toBe("true");
     expect(order).toEqual(["permission"]);
     expect(sent[0]?.type).toBe("request-provider-origins");
     expect(sent[0]?.baseUrls).toEqual(["https://custom.example.com/v1"]);
@@ -238,6 +249,8 @@ describe("AI 平台编辑器单模型行测试：同步授权与 max_tokens:1 �
     await waitForAssertion(() => {
       expect(result.dataset.state).toBe("ok");
     });
+    expect(testBtn.disabled).toBe(false);
+    expect(testBtn.getAttribute("aria-busy")).toBeNull();
 
     expect(order).toEqual(["permission", "http"]);
     const httpReq = sent.find((m) => m.type === "provider-http");

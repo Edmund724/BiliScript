@@ -149,4 +149,80 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-cancel")).toContain("min-height: 32px");
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-save")).toContain("min-height: 32px");
   });
+
+  it("服务商编辑器仅主提交按钮使用主强调色，一次性次级操作退回中性灰并区分真禁用与繁忙态", () => {
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-save")).toContain("var(--biliscript-reader-accent)");
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-confirm")).toContain("var(--biliscript-reader-accent)");
+
+    for (const selector of [
+      ".provider-editor-test",
+      ".provider-editor-model-test",
+      ".provider-editor-fetch",
+      ".provider-editor-linked-credential-btn",
+      ".provider-editor-fetch-retry"
+    ]) {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const baseMatch = PROVIDERS_CSS.match(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`));
+      const block = baseMatch?.[1] ?? "";
+      expect(block, `${selector} 不应使用主强调色`).not.toContain("var(--biliscript-reader-accent");
+      expect(block, `${selector} 应使用中性灰底`).toContain("var(--btn-secondary-bg, var(--biliscript-reader-surface-2))");
+    }
+
+    expect(PROVIDERS_CSS).toMatch(/\.provider-editor-save[\s\S]*\):disabled:not\(\[aria-busy="true"\]\):not\(\[data-busy="1"\]\)/);
+    expect(PROVIDERS_CSS).toContain("var(--btn-disabled-bg)");
+    expect(PROVIDERS_CSS).toContain("cursor: not-allowed;");
+    expect(PROVIDERS_CSS).toMatch(/\.provider-editor-model-remove[\s\S]*\):disabled:not\(\[aria-busy="true"\]\):not\(\[data-busy="1"\]\)/);
+    expect(PROVIDERS_CSS).toContain("var(--btn-ghost-disabled-bg)");
+    expect(PROVIDERS_CSS).toMatch(/\.provider-editor-test[\s\S]*\):is\(\[aria-busy="true"\], \[data-busy="1"\]\)/);
+    expect(PROVIDERS_CSS).toContain("cursor: wait;");
+
+    const fetchListBlock = ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-list");
+    expect(fetchListBlock).toContain(
+      "--select-option-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-sm) - 1px))"
+    );
+    expect(ruleBlock(PROVIDERS_CSS, ':scope:not([data-palette="editorial"]) .provider-editor-fetch-list')).toContain(
+      "--select-option-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-sm)))"
+    );
+  });
+
+  it("配置备份单选卡去框中框、筛选计数去虚线且等宽、紧凑图标小圆角、只读 MCP 标签中性化与标题排版对齐", () => {
+    const modeOption = ruleBlock(ROWS_CSS, ".biliscript-config-backup-mode-option");
+    expect(modeOption).toContain("border: 1px solid transparent");
+    expect(modeOption).toContain("background: var(--biliscript-reader-surface-2)");
+    const modeChecked = ruleBlock(ROWS_CSS, '.biliscript-config-backup-mode-option:has(input[type="radio"]:checked)');
+    expect(modeChecked).toContain("border-color: transparent");
+    expect(modeChecked).toContain("background: var(--biliscript-reader-accent-soft)");
+    expect(ROWS_CSS).toMatch(/@scope\s*\(#biliscript-reading-view\[data-palette="editorial"\]\)[\s\S]*\.biliscript-config-backup-mode-option:has\(input\[type="radio"\]:checked\)\s*\{[^}]*border-color:\s*var\(--biliscript-reader-accent\)/);
+
+    const modelCount = ruleBlock(ROWS_CSS, ".provider-editor-host .ai-provider-model-count");
+    expect(modelCount).not.toContain("border-top");
+    expect(modelCount).toContain("font-variant-numeric: tabular-nums");
+    const searchItem = ruleBlock(ROWS_CSS, ".provider-editor-host .ai-provider-model-search-item");
+    expect(searchItem).not.toContain("border-bottom");
+
+    const bridgeIcon = ruleBlock(ROWS_CSS, ".biliscript-agent-bridge-icon");
+    expect(bridgeIcon).toContain("border-radius: var(--biliscript-radius-sm)");
+    expect(bridgeIcon).not.toContain("--biliscript-radius-panel-inner");
+
+    const mcpReadonly = ruleBlock(ROWS_CSS, '.biliscript-agent-mcp-tool-badge[data-readonly="true"]');
+    expect(mcpReadonly).toContain("background: transparent");
+    expect(mcpReadonly).not.toContain("var(--biliscript-reader-accent");
+
+    for (const [css, selector] of [
+      [SHELL_CSS, ".biliscript-settings-nav-title"],
+      [SHELL_CSS, ".biliscript-set-h"],
+      [PROVIDERS_CSS, ".provider-editor-title"],
+      [PROVIDERS_CSS, ".provider-editor-fetch-title"],
+      [ROWS_CSS, ".agent-bridge-install-dialog h2"],
+      [ROWS_CSS, ".agent-bridge-pair-dialog h2"]
+    ] as const) {
+      const block = ruleBlock(css, selector);
+      expect(block, `${selector} 缺少 text-wrap: balance`).toContain("text-wrap: balance");
+      expect(block, `${selector} 缺少 letter-spacing: -0.015em`).toContain("letter-spacing: -0.015em");
+    }
+
+    expect(SHELL_CSS).toContain(
+      ".biliscript-set-card > :not([hidden]):not(.biliscript-collapsible-trigger):has(~ :not([hidden]))"
+    );
+  });
 });

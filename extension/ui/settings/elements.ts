@@ -279,6 +279,11 @@ export function scheduleStatusAutoClear(
 
 export function setBusy(elements: SettingsElements, isBusy: boolean): void {
   elements.resetBtn.disabled = isBusy;
+  if (isBusy) {
+    elements.resetBtn.setAttribute("aria-busy", "true");
+  } else {
+    elements.resetBtn.removeAttribute("aria-busy");
+  }
   elements.resetBtn.textContent = isBusy ? "处理中..." : "恢复默认偏好";
 }
 

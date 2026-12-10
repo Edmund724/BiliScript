@@ -73,7 +73,13 @@ export function bindAgentBridgeSettings(
 
   function renderConnection(): void {
     const button = elements.agentBridgeConnectBtn;
-    button.disabled = pending !== null;
+    const isPending = pending !== null;
+    button.disabled = isPending;
+    if (isPending) {
+      button.setAttribute("aria-busy", "true");
+    } else {
+      button.removeAttribute("aria-busy");
+    }
     button.dataset.state = pending === "connect" ? "connecting" : connected ? "connected" : "disconnected";
     button.textContent = pending === "connect" ? "连接中…" : pending === "disconnect" ? "断开中…" : connected ? "断开" : "去连接";
     button.setAttribute("aria-label", connected ? "断开本地 Agent" : "连接本地 Agent");
@@ -104,8 +110,18 @@ export function bindAgentBridgeSettings(
     elements.agentBridgeResetUrlBtn.disabled = busy;
     elements.agentBridgeTestBtn.disabled = busy;
     elements.agentBridgeSaveBtn.disabled = busy;
-    if (testing) elements.agentBridgeTestBtn.textContent = "测试中…";
-    if (!busy) elements.agentBridgeTestBtn.textContent = "测试";
+    if (busy && testing) {
+      elements.agentBridgeTestBtn.setAttribute("aria-busy", "true");
+      elements.agentBridgeSaveBtn.removeAttribute("aria-busy");
+      elements.agentBridgeTestBtn.textContent = "测试中…";
+    } else if (busy) {
+      elements.agentBridgeTestBtn.removeAttribute("aria-busy");
+      elements.agentBridgeSaveBtn.setAttribute("aria-busy", "true");
+    } else {
+      elements.agentBridgeTestBtn.removeAttribute("aria-busy");
+      elements.agentBridgeSaveBtn.removeAttribute("aria-busy");
+      elements.agentBridgeTestBtn.textContent = "测试";
+    }
   }
 
   function openAddress(): void {

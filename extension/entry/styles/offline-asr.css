@@ -60,9 +60,9 @@
   }
 
   .offline-asr-act .add-property-btn:hover:not(:disabled) {
-    border-color: var(--biliscript-reader-accent);
-    background: var(--biliscript-reader-accent-soft);
-    color: var(--biliscript-reader-accent);
+    border-color: var(--biliscript-reader-border);
+    background: var(--biliscript-reader-surface-3);
+    color: var(--biliscript-reader-text);
   }
 
   .offline-asr-act .add-property-btn[data-tone="danger"] {
@@ -75,6 +75,23 @@
     border-color: var(--biliscript-reader-danger);
     background: var(--biliscript-reader-danger-soft);
     color: var(--biliscript-reader-danger);
+  }
+
+  .offline-asr-act .add-property-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
+    border-color: var(--btn-disabled-border);
+    background: var(--btn-disabled-bg);
+    color: var(--btn-disabled-text);
+    box-shadow: var(--btn-disabled-shadow);
+    opacity: 1;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .offline-asr-act .add-property-btn:is([aria-busy="true"], [data-busy="1"]) {
+    opacity: var(--btn-busy-opacity);
+    box-shadow: var(--btn-busy-shadow);
+    cursor: wait;
+    transform: none;
   }
 
   .biliscript-reading-offline-asr-inner {

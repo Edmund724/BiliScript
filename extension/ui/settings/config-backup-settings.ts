@@ -227,12 +227,18 @@ export function bindConfigBackupSettings(
     if (pendingMissingOrigins.length === 0) {
       grantOriginsBtn.hidden = true;
       grantOriginsBtn.disabled = false;
+      grantOriginsBtn.removeAttribute("aria-busy");
       grantOriginsBtn.textContent = "";
       syncStatusRowVisibility();
       return;
     }
     grantOriginsBtn.hidden = false;
     grantOriginsBtn.disabled = grantingOrigins;
+    if (grantingOrigins) {
+      grantOriginsBtn.setAttribute("aria-busy", "true");
+    } else {
+      grantOriginsBtn.removeAttribute("aria-busy");
+    }
     grantOriginsBtn.textContent = grantingOrigins
       ? "等待授权…"
       : `一键授权新域名（${pendingMissingOrigins.length} 个）`;
@@ -246,11 +252,21 @@ export function bindConfigBackupSettings(
     renderGrantOriginsButton();
   }
 
-  function setBusyState(nextBusy: boolean): void {
+  function setBusyState(nextBusy: boolean, action?: "export" | "import"): void {
     busy = nextBusy;
     if (!disposed) {
       exportBtn.disabled = nextBusy;
       importBtn.disabled = nextBusy;
+      if (nextBusy && action === "export") {
+        exportBtn.setAttribute("aria-busy", "true");
+        importBtn.removeAttribute("aria-busy");
+      } else if (nextBusy && action === "import") {
+        importBtn.setAttribute("aria-busy", "true");
+        exportBtn.removeAttribute("aria-busy");
+      } else {
+        exportBtn.removeAttribute("aria-busy");
+        importBtn.removeAttribute("aria-busy");
+      }
     }
   }
 
@@ -269,7 +285,7 @@ export function bindConfigBackupSettings(
   const onExportClick = async (): Promise<void> => {
     if (disposed || busy) return;
     clearPendingMissingOrigins();
-    setBusyState(true);
+    setBusyState(true, "export");
     try {
       const includesSecrets = includeSecretsCheckbox.checked;
       const now = deps.now ? deps.now() : new Date();
@@ -313,7 +329,7 @@ export function bindConfigBackupSettings(
     }
 
     clearPendingMissingOrigins();
-    setBusyState(true);
+    setBusyState(true, "import");
     try {
       const rawText = await file.text();
       if (disposed) return;

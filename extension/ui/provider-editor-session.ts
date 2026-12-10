@@ -1037,6 +1037,11 @@ export class ProviderEditorSession {
       for (const btn of buttons) {
         if (btn.isConnected) {
           btn.disabled = disabled;
+          if (disabled) {
+            btn.setAttribute("aria-busy", "true");
+          } else {
+            btn.removeAttribute("aria-busy");
+          }
         }
       }
     };
@@ -1334,11 +1339,26 @@ export class ProviderEditorSession {
   }
 
   private setBusy(isBusy: boolean): void {
-    this.getDialog()
+    const dialog = this.getDialog();
+    dialog
       ?.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(BUSY_CONTROL_SELECTOR)
       .forEach((control) => {
         control.disabled = isBusy;
       });
+    const busyButtons: ReadonlyArray<readonly [BusyActionKind, string]> = [
+      ["save", ".provider-editor-save"],
+      ["delete", ".provider-editor-delete"],
+      ["test", ".provider-editor-test"]
+    ];
+    for (const [kind, selector] of busyButtons) {
+      const btn = dialog?.querySelector<HTMLButtonElement>(selector);
+      if (!btn) continue;
+      if (isBusy && this.activeAction === kind) {
+        btn.setAttribute("aria-busy", "true");
+      } else {
+        btn.removeAttribute("aria-busy");
+      }
+    }
     if (!isBusy && this.kind === "ai") {
       this.syncModelTestButtonsDisabled();
     }
@@ -1422,6 +1442,11 @@ export class ProviderEditorSession {
         .querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn")
         .forEach((btn) => {
           btn.disabled = true;
+          if (this.linkedCredentialInFlight) {
+            btn.setAttribute("aria-busy", "true");
+          } else {
+            btn.removeAttribute("aria-busy");
+          }
         });
     }
   }

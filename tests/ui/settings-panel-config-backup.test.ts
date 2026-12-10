@@ -708,6 +708,7 @@ describe("配置备份与迁移：导入后未授权域名扫描与同步手势�
       inSyncClickStack = false;
 
       expect(elements.configBackupGrantOriginsBtn.disabled).toBe(true);
+      expect(elements.configBackupGrantOriginsBtn.getAttribute("aria-busy")).toBe("true");
       expect(elements.configBackupGrantOriginsBtn.textContent).toBe("等待授权…");
       expect(requestedCalls).toHaveLength(1);
       expect(requestedCalls[0]!.synchronous).toBe(true);
@@ -720,6 +721,7 @@ describe("配置备份与迁移：导入后未授权域名扫描与同步手势�
         expect(elements.configBackupGrantOriginsBtn.textContent).toBe("一键授权新域名（1 个）")
       );
       expect(elements.configBackupGrantOriginsBtn.disabled).toBe(false);
+      expect(elements.configBackupGrantOriginsBtn.getAttribute("aria-busy")).toBeNull();
 
       nextGrantShouldSucceed = true;
       inSyncClickStack = true;

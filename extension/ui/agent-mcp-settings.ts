@@ -204,6 +204,7 @@ export function bindAgentMcpSettings(
   let disposed = false;
   let bridgeConnected = false;
   let busy = false;
+  let busyTarget: { action: "refresh" | "inspect" | "delete" | "save-server" | "save-json"; serverName?: string } | null = null;
   let refreshGeneration = 0;
   let sessionGeneration = 0;
   let snapshotSeq = 0;
@@ -239,6 +240,15 @@ export function bindAgentMcpSettings(
     return `server:${state.mode}:${state.previousName ?? ""}:${state.transport}`;
   }
 
+  function syncButtonBusyAttr(button: HTMLButtonElement | null | undefined, isBusyTarget: boolean): void {
+    if (!button) return;
+    if (isBusyTarget) {
+      button.setAttribute("aria-busy", "true");
+    } else {
+      button.removeAttribute("aria-busy");
+    }
+  }
+
   function syncEditorDisabledState(isBusy: boolean): void {
     elements.agentMcpEditorHost
       .querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>(
@@ -247,6 +257,14 @@ export function bindAgentMcpSettings(
       .forEach((control) => {
         control.disabled = isBusy;
       });
+    syncButtonBusyAttr(
+      elements.agentMcpEditorHost.querySelector<HTMLButtonElement>('[data-mcp-action="save-server"]'),
+      isBusy && busyTarget?.action === "save-server"
+    );
+    syncButtonBusyAttr(
+      elements.agentMcpEditorHost.querySelector<HTMLButtonElement>('[data-mcp-action="save-json"]'),
+      isBusy && busyTarget?.action === "save-json"
+    );
   }
 
   function clearEditorControlError(control: HTMLElement): void {
@@ -256,8 +274,12 @@ export function bindAgentMcpSettings(
     }
   }
 
-  function setBusy(nextBusy: boolean): void {
+  function setBusy(
+    nextBusy: boolean,
+    target: { action: "refresh" | "inspect" | "delete" | "save-server" | "save-json"; serverName?: string } | null = null
+  ): void {
     busy = nextBusy;
+    busyTarget = nextBusy ? target : null;
     render();
   }
 
@@ -307,6 +329,7 @@ export function bindAgentMcpSettings(
     const doc = resolveNodeDocument(elements.agentMcpList);
     const controlsDisabled = !bridgeConnected || busy;
     elements.agentMcpRefreshBtn.disabled = controlsDisabled;
+    syncButtonBusyAttr(elements.agentMcpRefreshBtn, busy && busyTarget?.action === "refresh");
     elements.agentMcpImportJsonBtn.disabled = controlsDisabled || editor !== null;
     elements.agentMcpAddBtn.disabled = controlsDisabled || editor !== null;
 
@@ -446,7 +469,10 @@ export function bindAgentMcpSettings(
       syncToggleSwitch(toggleInput);
     }
     const inspectBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="inspect"]');
-    if (inspectBtn) inspectBtn.disabled = rowBusy || !effectiveEnabled;
+    if (inspectBtn) {
+      inspectBtn.disabled = rowBusy || !effectiveEnabled;
+      syncButtonBusyAttr(inspectBtn, busy && busyTarget?.action === "inspect" && busyTarget.serverName === server.name);
+    }
 
     const isExpanded = expandedServers.has(server.name);
     const expandBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="expand"]');
@@ -460,7 +486,10 @@ export function bindAgentMcpSettings(
     const editBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="edit"]');
     if (editBtn) editBtn.disabled = rowBusy;
     const deleteBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="delete"]');
-    if (deleteBtn) deleteBtn.disabled = rowBusy;
+    if (deleteBtn) {
+      deleteBtn.disabled = rowBusy;
+      syncButtonBusyAttr(deleteBtn, busy && busyTarget?.action === "delete" && busyTarget.serverName === server.name);
+    }
 
     const collapse = item.querySelector<HTMLElement>(".biliscript-agent-mcp-tools-collapse");
     if (collapse) {
@@ -551,6 +580,7 @@ export function bindAgentMcpSettings(
     inspectBtn.className = "biliscript-slash-skill-action-btn";
     inspectBtn.dataset.mcpAction = "inspect";
     inspectBtn.disabled = rowBusy || !effectiveEnabled;
+    syncButtonBusyAttr(inspectBtn, busy && busyTarget?.action === "inspect" && busyTarget.serverName === server.name);
     inspectBtn.setAttribute("aria-label", `检测并查看 ${server.name} 工具`);
     inspectBtn.setAttribute("title", "检测状态与工具");
     inspectBtn.innerHTML = renderUiIcon("reset", { size: 15 });
@@ -589,6 +619,7 @@ export function bindAgentMcpSettings(
     deleteBtn.className = "biliscript-slash-skill-action-btn is-danger";
     deleteBtn.dataset.mcpAction = "delete";
     deleteBtn.disabled = rowBusy;
+    syncButtonBusyAttr(deleteBtn, busy && busyTarget?.action === "delete" && busyTarget.serverName === server.name);
     deleteBtn.setAttribute("aria-label", `删除 ${server.name}`);
     deleteBtn.setAttribute("title", "删除");
     deleteBtn.innerHTML = renderUiIcon("trash", { size: 15 });
@@ -828,6 +859,7 @@ export function bindAgentMcpSettings(
     saveBtn.dataset.mcpAction = "save-server";
     saveBtn.textContent = "保存";
     saveBtn.disabled = busy;
+    syncButtonBusyAttr(saveBtn, busy && busyTarget?.action === "save-server");
     saveBtn.addEventListener("click", () => {
       void handleSaveServer(state);
     });
@@ -924,6 +956,7 @@ export function bindAgentMcpSettings(
     saveBtn.dataset.mcpAction = "save-json";
     saveBtn.textContent = "保存配置";
     saveBtn.disabled = busy;
+    syncButtonBusyAttr(saveBtn, busy && busyTarget?.action === "save-json");
     saveBtn.addEventListener("click", () => {
       void handleSaveJson(state);
     });
@@ -1023,7 +1056,7 @@ export function bindAgentMcpSettings(
     }
     const gen = ++refreshGeneration;
     const reqSeq = ++snapshotSeq;
-    setBusy(true);
+    setBusy(true, { action: "refresh" });
     try {
       const nextSnapshot = await hostClient.getMcpConfig();
       if (disposed || gen !== refreshGeneration) {
@@ -1102,7 +1135,7 @@ export function bindAgentMcpSettings(
     }
     rowErrorSlots.get(name)?.clear();
     let inspectError: string | null = null;
-    setBusy(true);
+    setBusy(true, { action: "inspect", serverName: name });
     try {
       const [health, listed] = await Promise.all([
         hostClient.checkMcpHealth({ name }),
@@ -1165,7 +1198,7 @@ export function bindAgentMcpSettings(
     if (busy || !bridgeConnected || pendingToggles.has(name)) {
       return;
     }
-    setBusy(true);
+    setBusy(true, { action: "delete", serverName: name });
     try {
       const nextSnapshot = await hostClient.deleteMcpServer(name);
       if (disposed) return;
@@ -1269,7 +1302,7 @@ export function bindAgentMcpSettings(
 
     editorErrorSlot?.clear();
     let saveError: string | null = null;
-    setBusy(true);
+    setBusy(true, { action: "save-server" });
     try {
       const nextSnapshot = await hostClient.upsertMcpServer({
         name,
@@ -1321,7 +1354,7 @@ export function bindAgentMcpSettings(
     }
     editorErrorSlot?.clear();
     let saveError: string | null = null;
-    setBusy(true);
+    setBusy(true, { action: "save-json" });
     try {
       const nextSnapshot = await hostClient.importMcpConfig({
         rawJson,

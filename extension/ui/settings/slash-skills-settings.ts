@@ -67,6 +67,7 @@ export function bindSlashSkillsSettings(
   let skills: CustomSlashSkill[] = [];
   let editor: EditorState | null = null;
   let busy = false;
+  let busyTarget: { action: "save" } | { action: "delete"; skillId: string } | null = null;
   let disposed = false;
   let editorErrorSlot: FormErrorSlotController | null = null;
   let mountedEditorKey: string | null = null;
@@ -119,6 +120,15 @@ export function bindSlashSkillsSettings(
     return `${state.mode}:${state.editingId ?? ""}`;
   }
 
+  function syncButtonBusyAttr(button: HTMLButtonElement | null | undefined, active: boolean): void {
+    if (!button) return;
+    if (active) {
+      button.setAttribute("aria-busy", "true");
+    } else {
+      button.removeAttribute("aria-busy");
+    }
+  }
+
   function syncEditorBusyState(): void {
     const editorEl = slashSkillsList.querySelector<HTMLElement>(".biliscript-slash-skill-editor");
     if (!editorEl) return;
@@ -127,10 +137,19 @@ export function bindSlashSkillsSettings(
       .forEach((control) => {
         control.disabled = busy;
       });
+    syncButtonBusyAttr(
+      editorEl.querySelector<HTMLButtonElement>(".biliscript-slash-skill-save-btn"),
+      busy && busyTarget?.action === "save"
+    );
     slashSkillsList
       .querySelectorAll<HTMLButtonElement>(".biliscript-slash-skill-action-btn")
       .forEach((btn) => {
         btn.disabled = busy;
+        const rowId = btn.closest<HTMLElement>(".biliscript-slash-skill-row")?.dataset.slashSkillId;
+        syncButtonBusyAttr(
+          btn,
+          busy && busyTarget?.action === "delete" && btn.dataset.slashSkillAction === "delete" && rowId === busyTarget.skillId
+        );
       });
     addSlashSkillBtn.disabled = busy || editor !== null;
   }
@@ -292,6 +311,7 @@ export function bindSlashSkillsSettings(
     deleteBtn.setAttribute("title", "删除");
     deleteBtn.innerHTML = renderUiIcon("trash", { size: 15 });
     deleteBtn.disabled = busy;
+    syncButtonBusyAttr(deleteBtn, busy && busyTarget?.action === "delete" && busyTarget.skillId === skill.id);
     deleteBtn.addEventListener("click", () => {
       if (busy) return;
       void handleDelete(skill);
@@ -414,6 +434,7 @@ export function bindSlashSkillsSettings(
     saveBtn.className = "biliscript-reading-mini-btn is-primary biliscript-slash-skill-save-btn";
     saveBtn.textContent = "保存";
     saveBtn.disabled = busy;
+    syncButtonBusyAttr(saveBtn, busy && busyTarget?.action === "save");
     saveBtn.addEventListener("click", () => {
       if (busy) return;
       void handleSave(state);
@@ -498,6 +519,7 @@ export function bindSlashSkillsSettings(
     editorErrorSlot?.clear();
     let saveError: { message: string; field: CustomSlashSkillErrorField } | null = null;
     busy = true;
+    busyTarget = { action: "save" };
     render();
     try {
       const result = await upsertCustomSlashSkill(
@@ -535,6 +557,7 @@ export function bindSlashSkillsSettings(
       }
     } finally {
       busy = false;
+      busyTarget = null;
       if (!disposed) {
         render();
         if (saveError && editor) {
@@ -568,6 +591,7 @@ export function bindSlashSkillsSettings(
     const seqAtStart = ++writeSeq;
     pendingOwnWrite = expectedNext;
     busy = true;
+    busyTarget = { action: "delete", skillId: snapshotSkill.id };
     render();
     let deleted = false;
     try {
@@ -627,6 +651,7 @@ export function bindSlashSkillsSettings(
     } finally {
       pendingOwnWrite = null;
       busy = false;
+      busyTarget = null;
       if (!disposed) {
         render({ animate: deleted });
       }

@@ -29,6 +29,11 @@ export function bindLiveRoomPermissionSettings(
     if (disposed) return;
     elements.liveRoomPermissionStatus.textContent = granted ? "已授权" : "未授权";
     elements.liveRoomPermissionBtn.disabled = busy;
+    if (busy) {
+      elements.liveRoomPermissionBtn.setAttribute("aria-busy", "true");
+    } else {
+      elements.liveRoomPermissionBtn.removeAttribute("aria-busy");
+    }
     elements.liveRoomPermissionBtn.dataset.granted = granted ? "true" : "false";
     elements.liveRoomPermissionBtn.textContent = busy
       ? "处理中…"

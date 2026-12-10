@@ -73,11 +73,17 @@ export function syncModelRowTestButtonDom(
   if (!button) return;
   const isLoading = row.querySelector<HTMLElement>(".provider-editor-model-result")?.dataset.state === "loading";
   button.disabled = params.actionBusy || isLoading || !params.testable;
+  if (isLoading) {
+    button.setAttribute("aria-busy", "true");
+  } else {
+    button.removeAttribute("aria-busy");
+  }
 }
 
 export function resetModelRowResultDom(row: HTMLElement): void {
   row.dataset.testToken = String((Number(row.dataset.testToken) || 0) + 1);
   delete row.dataset.testState;
+  row.querySelector<HTMLButtonElement>(".provider-editor-model-test")?.removeAttribute("aria-busy");
   const result = row.querySelector<HTMLElement>(".provider-editor-model-result");
   if (!result) return;
   result.hidden = true;
@@ -112,6 +118,7 @@ export function applyModelRowTestLoadingDom(row: HTMLElement): number {
   const button = row.querySelector<HTMLButtonElement>(".provider-editor-model-test");
   if (button) {
     button.disabled = true;
+    button.setAttribute("aria-busy", "true");
   }
   return token;
 }

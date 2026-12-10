@@ -313,6 +313,18 @@ export function mountOfflineAsrModelPanel(
     secondaryBtn.hidden = true;
     secondaryBtn.disabled = busy;
     primaryBtn.disabled = busy;
+    const primaryBusy = busyOp === "download" || busyOp === "cancel" || busyOp === "delete" || phase === "verifying";
+    const secondaryBusy = busyOp === "probe";
+    if (primaryBusy) {
+      primaryBtn.setAttribute("aria-busy", "true");
+    } else {
+      primaryBtn.removeAttribute("aria-busy");
+    }
+    if (secondaryBusy) {
+      secondaryBtn.setAttribute("aria-busy", "true");
+    } else {
+      secondaryBtn.removeAttribute("aria-busy");
+    }
     delete primaryBtn.dataset.tone;
 
     switch (phase) {

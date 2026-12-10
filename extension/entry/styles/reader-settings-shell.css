@@ -95,8 +95,8 @@
     flex: 0 0 auto;
   }
 
-  .biliscript-reading-settings-back-btn:active,
-  .biliscript-reading-settings-host .biliscript-reading-icon-btn:active {
+  .biliscript-reading-settings-back-btn:active:not(:disabled),
+  .biliscript-reading-settings-host .biliscript-reading-icon-btn:active:not(:disabled) {
     transform: scale(var(--biliscript-reader-press-scale, 0.97));
   }
 
@@ -203,10 +203,12 @@
     font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-lg);
     font-weight: 700;
+    letter-spacing: -0.015em;
     color: var(--biliscript-reader-text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    text-wrap: balance;
   }
 
   .biliscript-settings-view {
@@ -667,6 +669,23 @@
     color: var(--biliscript-reader-text);
   }
 
+  .search-chain-footer-bar .add-property-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
+    border-color: var(--btn-disabled-border);
+    background: var(--btn-disabled-bg);
+    color: var(--btn-disabled-text);
+    box-shadow: var(--btn-disabled-shadow);
+    opacity: 1;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .search-chain-footer-bar .add-property-btn:is([aria-busy="true"], [data-busy="1"]) {
+    opacity: var(--btn-busy-opacity);
+    box-shadow: var(--btn-busy-shadow);
+    cursor: wait;
+    transform: none;
+  }
+
   .add-property-btn:active:not(:disabled) {
     transform: scale(var(--biliscript-reader-press-scale, 0.97));
   }
@@ -675,6 +694,8 @@
     font-size: var(--biliscript-font-size-lg);
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
     color: var(--biliscript-reader-text);
     margin: 0;
   }
@@ -844,9 +865,19 @@
     outline-offset: 2px;
   }
 
-  .biliscript-set-reset-btn:disabled {
-    opacity: 0.6;
-    cursor: default;
+  .biliscript-set-reset-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
+    background: var(--btn-ghost-disabled-bg);
+    color: var(--btn-ghost-disabled-text);
+    opacity: 1;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .biliscript-set-reset-btn:is([aria-busy="true"], [data-busy="1"]) {
+    background: transparent;
+    opacity: var(--btn-busy-opacity);
+    cursor: wait;
+    transform: none;
   }
 
   .biliscript-set-status {

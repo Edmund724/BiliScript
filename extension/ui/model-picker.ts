@@ -489,6 +489,7 @@ export function wireModelPicker(
   const cancelInFlight = (): void => {
     fetchGeneration += 1;
     fetchInFlight = false;
+    toggle.removeAttribute("aria-busy");
   };
 
   const combobox = createModelCombobox({
@@ -543,6 +544,7 @@ export function wireModelPicker(
 
     const generation = ++fetchGeneration;
     fetchInFlight = true;
+    toggle.setAttribute("aria-busy", "true");
     const isStale = (): boolean => {
       try {
         return !toggle.isConnected || !dropdown.isConnected || generation !== fetchGeneration || !combobox.isOpen();
@@ -587,6 +589,7 @@ export function wireModelPicker(
     } finally {
       if (generation === fetchGeneration) {
         fetchInFlight = false;
+        toggle.removeAttribute("aria-busy");
       }
     }
   });

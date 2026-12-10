@@ -577,6 +577,7 @@ function bindSiliconFlowTranslateKeySave(
   const handleSave = async (): Promise<void> => {
     const trimmed = String(inputEl.value || "").trim();
     saveBtn.disabled = true;
+    saveBtn.setAttribute("aria-busy", "true");
     try {
       if (trimmed) {
         const perm = await requestProviderOriginsViaBackground([SILICONFLOW_TRANSLATE_BASE_URL]).catch(
@@ -610,6 +611,7 @@ function bindSiliconFlowTranslateKeySave(
       }
     } finally {
       saveBtn.disabled = false;
+      saveBtn.removeAttribute("aria-busy");
     }
   };
 
