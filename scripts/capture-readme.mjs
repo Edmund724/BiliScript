@@ -296,6 +296,10 @@ async function capture(name) {
     if (!v || v.getAttribute('data-theme') !== 'light' || (v.getAttribute('data-palette') || 'flyme') !== 'flyme') {
       throw new Error('主题不是 Flyme 浅色：theme=' + v?.getAttribute('data-theme') + ' palette=' + v?.getAttribute('data-palette'));
     }
+    const active = document.activeElement;
+    if (active && typeof active.blur === 'function' && (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT')) {
+      active.blur();
+    }
   })()`);
   await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 16, y: 16, button: "none" });
   await waitAnimationsSettled();
@@ -390,36 +394,165 @@ try {
   });
   await worker.ensureAlive();
 
-  const provider = {
-    id: "readme-openrouter",
-    presetId: "openrouter",
-    name: "OpenRouter",
-    baseUrl: "https://openrouter.ai/api/v1",
-    models: ["openai/gpt-5.2", "anthropic/claude-sonnet-4.5", "google/gemini-3-pro-preview"],
-    requiresKey: true,
-    enabled: true
+  const providers = [
+    {
+      id: "readme-modelscope",
+      presetId: "modelscope",
+      name: "ModelScope",
+      baseUrl: "https://api-inference.modelscope.cn/v1",
+      models: ["deepseek-ai/DeepSeek-V4.1-Flash-1017"],
+      requiresKey: true,
+      enabled: true
+    },
+    {
+      id: "readme-gemini",
+      presetId: "gemini",
+      name: "Gemini",
+      protocol: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com",
+      models: ["gemini-4-neon"],
+      requiresKey: true,
+      enabled: true
+    },
+    {
+      id: "readme-deepseek",
+      presetId: "deepseek",
+      name: "DeepSeek",
+      protocol: "anthropic",
+      baseUrl: "https://api.deepseek.com/anthropic",
+      models: ["deepseek-flash"],
+      requiresKey: true,
+      enabled: true
+    }
+  ];
+
+  const widgetHtml = [
+    "<style>",
+    ".gw{display:flex;flex-direction:column;gap:10px}",
+    ".gw-head{display:flex;align-items:center;justify-content:space-between;gap:8px}",
+    ".gw-title{font-size:13px;font-weight:600;color:var(--foreground)}",
+    ".gw-seg{display:inline-flex;padding:2px;border-radius:8px;background:var(--background);border:1px solid var(--border);gap:2px}",
+    ".gw-seg button{border:0;background:transparent;padding:3px 8px;border-radius:6px;font-size:11px;color:var(--muted-foreground)}",
+    ".gw-seg button[data-active='true']{background:var(--primary);color:var(--primary-foreground)}",
+    ".gw-slider{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:9px;background:var(--background);border:1px solid var(--border)}",
+    ".gw-slider input{flex:1}",
+    ".gw-val{font-family:var(--font-mono);font-size:12px;font-weight:600;color:var(--primary);min-width:80px;text-align:right}",
+    ".gw-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}",
+    ".gw-kpi{padding:8px 10px;border-radius:9px;background:var(--background);border:1px solid var(--border)}",
+    ".gw-kpi-l{font-size:11px;color:var(--muted-foreground);margin-bottom:2px}",
+    ".gw-kpi-v{font-family:var(--font-mono);font-size:16px;font-weight:700;line-height:1.2}",
+    ".gw-kpi-v.is-p{color:var(--primary)}",
+    ".gw-kpi-v.is-w{color:var(--chart-5)}",
+    ".gw-kpi-v.is-s{color:var(--success)}",
+    ".gw-chart{padding:8px 10px 6px;border-radius:10px;background:var(--background);border:1px solid var(--border)}",
+    ".gw-legend{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted-foreground);margin-bottom:4px}",
+    ".gw-dots{display:flex;gap:10px;align-items:center}",
+    ".gw-dot{display:inline-flex;align-items:center;gap:4px}",
+    ".gw-dot i{display:inline-block;width:8px;height:8px;border-radius:99px}",
+    ".gw-seeks{display:flex;gap:6px;flex-wrap:wrap}",
+    ".gw-seek{padding:4px 9px;border-radius:99px;font-size:11px;background:var(--background);border:1px solid var(--border);color:var(--foreground)}",
+    ".gw-seek b{font-family:var(--font-mono);color:var(--primary);font-weight:600}",
+    "</style>",
+    "<div class='gw'>",
+    "<div class='gw-head'>",
+    "<span class='gw-title'>上下文长度与有效检索精度</span>",
+    "<div class='gw-seg'>",
+    "<button type='button' id='m-both' data-active='true'>双曲线对比</button>",
+    "<button type='button' id='m-route' data-active='false'>仅章节路由</button>",
+    "</div></div>",
+    "<div class='gw-slider'>",
+    "<span class='muted'>上下文窗口</span>",
+    "<input id='ctx-range' type='range' min='0' max='3' step='1' value='2' aria-label='上下文窗口长度'>",
+    "<span id='ctx-label' class='gw-val'>256K tokens</span>",
+    "</div>",
+    "<div class='gw-kpis'>",
+    "<div class='gw-kpi'><div class='gw-kpi-l'>章节路由召回</div><div id='k-route' class='gw-kpi-v is-p'>94%</div></div>",
+    "<div class='gw-kpi'><div class='gw-kpi-l'>全量输入召回</div><div id='k-raw' class='gw-kpi-v is-w'>61%</div></div>",
+    "<div class='gw-kpi'><div class='gw-kpi-l'>有效信噪比</div><div id='k-snr' class='gw-kpi-v is-s'>+3.4×</div></div>",
+    "</div>",
+    "<div class='gw-chart'>",
+    "<div class='gw-legend'>",
+    "<div class='gw-dots'>",
+    "<span class='gw-dot'><i style='background:var(--primary)'></i>章节路由 + 精读</span>",
+    "<span class='gw-dot'><i style='background:var(--chart-5)'></i>全量逐字稿塞入</span>",
+    "</div>",
+    "<span id='k-gap' class='mono' style='color:var(--primary);font-weight:600'>精度差 +33%</span>",
+    "</div>",
+    "<svg id='chart-svg' viewBox='0 0 360 132' width='100%' aria-label='上下文检索精度折线图'></svg>",
+    "</div>",
+    "<div class='gw-seeks'>",
+    "<button type='button' class='gw-seek' data-sec='0'><b>00:00</b> 窗口边界</button>",
+    "<button type='button' class='gw-seek' data-sec='120'><b>02:00</b> 压缩取舍</button>",
+    "<button type='button' class='gw-seek' data-sec='360'><b>06:00</b> 结构先行</button>",
+    "</div></div>",
+    "<script>",
+    "(function(){",
+    "var pts=[",
+    "{k:'8K',route:97,raw:93,snr:'+1.2×'},",
+    "{k:'64K',route:96,raw:79,snr:'+2.1×'},",
+    "{k:'256K',route:94,raw:61,snr:'+3.4×'},",
+    "{k:'1M',route:91,raw:38,snr:'+5.2×'}",
+    "];",
+    "var idx=2,showRaw=true;",
+    "var svg=document.getElementById('chart-svg');",
+    "var rng=document.getElementById('ctx-range');",
+    "var lbl=document.getElementById('ctx-label');",
+    "var kRoute=document.getElementById('k-route');",
+    "var kRaw=document.getElementById('k-raw');",
+    "var kSnr=document.getElementById('k-snr');",
+    "var kGap=document.getElementById('k-gap');",
+    "var bBoth=document.getElementById('m-both');",
+    "var bRoute=document.getElementById('m-route');",
+    "function xAt(i){return 34+i*100;}",
+    "function yAt(v){return 112-((v-20)/85)*98;}",
+    "function draw(){",
+    "var cur=pts[idx];",
+    "lbl.textContent=cur.k+' tokens';",
+    "kRoute.textContent=cur.route+'%';",
+    "kRaw.textContent=cur.raw+'%';",
+    "kSnr.textContent=cur.snr;",
+    "kGap.textContent='精度差 +'+(cur.route-cur.raw)+'%';",
+    "var rPath=pts.map(function(p,i){return (i?'L':'M')+xAt(i)+','+yAt(p.route).toFixed(1);}).join(' ');",
+    "var rArea=rPath+' L'+xAt(3)+',112 L'+xAt(0)+',112 Z';",
+    "var wPath=pts.map(function(p,i){return (i?'L':'M')+xAt(i)+','+yAt(p.raw).toFixed(1);}).join(' ');",
+    "var cx=xAt(idx),yr=yAt(cur.route),yw=yAt(cur.raw);",
+    "var grid=[40,70,100].map(function(v){var y=yAt(v).toFixed(1);return '<line x1=\"28\" y1=\"'+y+'\" x2=\"346\" y2=\"'+y+'\" stroke=\"var(--border)\" stroke-dasharray=\"3 3\" stroke-width=\"1\"/><text x=\"24\" y=\"'+(Number(y)+3.5)+'\" text-anchor=\"end\" font-size=\"9.5\" fill=\"var(--muted-foreground)\" font-family=\"var(--font-mono)\">'+v+'%</text>';}).join('');",
+    "var xTicks=pts.map(function(p,i){var active=i===idx;return '<text x=\"'+xAt(i)+'\" y=\"126\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"'+(active?'700':'500')+'\" fill=\"'+(active?'var(--primary)':'var(--muted-foreground)')+'\" font-family=\"var(--font-mono)\">'+p.k+'</text>';}).join('');",
+    "var rawLayer=showRaw?('<path d=\"'+wPath+'\" fill=\"none\" stroke=\"var(--chart-5)\" stroke-width=\"2.2\" stroke-dasharray=\"5 3\" stroke-linecap=\"round\"/><circle cx=\"'+cx+'\" cy=\"'+yw.toFixed(1)+'\" r=\"4.5\" fill=\"var(--chart-5)\" stroke=\"var(--card)\" stroke-width=\"2\"/>'):'';",
+    "svg.innerHTML='<defs><linearGradient id=\"rg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"var(--primary)\" stop-opacity=\"0.22\"/><stop offset=\"100%\" stop-color=\"var(--primary)\" stop-opacity=\"0.01\"/></linearGradient></defs>'+grid+'<line x1=\"'+cx+'\" y1=\"12\" x2=\"'+cx+'\" y2=\"112\" stroke=\"var(--primary)\" stroke-opacity=\"0.35\" stroke-dasharray=\"3 3\" stroke-width=\"1.2\"/><path d=\"'+rArea+'\" fill=\"url(#rg)\"/><path d=\"'+rPath+'\" fill=\"none\" stroke=\"var(--primary)\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>'+rawLayer+'<circle cx=\"'+cx+'\" cy=\"'+yr.toFixed(1)+'\" r=\"5\" fill=\"var(--primary)\" stroke=\"var(--card)\" stroke-width=\"2\"/>'+xTicks;",
+    "}",
+    "rng.addEventListener('input',function(){idx=Number(rng.value);draw();});",
+    "bBoth.addEventListener('click',function(){showRaw=true;bBoth.dataset.active='true';bRoute.dataset.active='false';draw();});",
+    "bRoute.addEventListener('click',function(){showRaw=false;bBoth.dataset.active='false';bRoute.dataset.active='true';draw();});",
+    "document.querySelectorAll('.gw-seek').forEach(function(btn){btn.addEventListener('click',function(){if(window.biliscriptSeek){window.biliscriptSeek(Number(btn.dataset.sec));}});});",
+    "draw();",
+    "})();",
+    "</script>"
+  ].join("\n");
+
+  const now = Date.now();
+  const baseContextRef = {
+    site: "bilibili",
+    bvid: SAMPLE.bvid,
+    cid: SAMPLE.cid,
+    aid: SAMPLE.aid,
+    url: SAMPLE.url,
+    title: "AI 与长上下文",
+    isVideoContext: true
   };
 
   const conversation = {
     id: "readme-demo",
     kind: "ordinary",
     title: "长文本为什么反而影响理解？",
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
+    createdAt: now,
+    updatedAt: now,
     contextKey: `video:${SAMPLE.bvid}|${SAMPLE.cid}`,
     contextTitle: "AI 与长上下文",
     contextUrl: SAMPLE.url,
     isVideoContext: true,
     pinnedContext: true,
-    contextRef: {
-      site: "bilibili",
-      bvid: SAMPLE.bvid,
-      cid: SAMPLE.cid,
-      aid: SAMPLE.aid,
-      url: SAMPLE.url,
-      title: "AI 与长上下文",
-      isVideoContext: true
-    },
+    contextRef: baseContextRef,
     messages: [
       { role: "user", content: "长文本为什么反而影响理解？" },
       {
@@ -430,17 +563,51 @@ try {
     ]
   };
 
+  const generativeUiConversation = {
+    id: "readme-generative-ui",
+    kind: "ordinary",
+    title: "对比长上下文全量输入与章节路由检索",
+    createdAt: now - 60000,
+    updatedAt: now - 60000,
+    contextKey: `video:${SAMPLE.bvid}|${SAMPLE.cid}`,
+    contextTitle: "AI 与长上下文",
+    contextUrl: SAMPLE.url,
+    isVideoContext: true,
+    pinnedContext: true,
+    contextRef: baseContextRef,
+    messages: [
+      { role: "user", content: "/generative_ui 对比长上下文与章节路由的检索精度" },
+      {
+        role: "assistant",
+        content: [
+          "拖动滑块可切换上下文窗口规模，直观对比**章节路由 + 区间精读**与**全量逐字稿塞入**的检索精度差异：",
+          "",
+          "```widget",
+          widgetHtml,
+          "```",
+          "",
+          "- **拐点观察**（[02:00]）：超过 64K 后全量输入的有效线索迅速被次要内容稀释，精度明显下滑。",
+          "- **实践路径**（[06:00]）：先通过章节建立全局骨架，再定向精读目标区间逐字稿，在 256K–1M 窗口下仍能保持高位召回。"
+        ].join("\n")
+      }
+    ]
+  };
+
   await worker.evaluate(`(async () => {
     await chrome.storage.local.set({
-      biliscript_ai_conversations_v1: [${JSON.stringify(conversation)}],
-      biliscript_ai_selected_provider: 'readme-openrouter\\u0001openai/gpt-5.2',
+      biliscript_ai_conversations_v1: [${JSON.stringify(conversation)}, ${JSON.stringify(generativeUiConversation)}],
+      biliscript_ai_selected_provider: 'readme-modelscope\\u0001deepseek-ai/DeepSeek-V4.1-Flash-1017',
       biliscript_ai_thinking_level: 'high',
-      aiProviderKeys: { 'readme-openrouter': 'sk-readme-fixture-placeholder' }
+      aiProviderKeys: {
+        'readme-modelscope': 'ms-readme-fixture-placeholder',
+        'readme-gemini': 'AIza-readme-fixture-placeholder',
+        'readme-deepseek': 'sk-readme-fixture-placeholder'
+      }
     });
     await chrome.storage.sync.set({
-      aiProviders: [${JSON.stringify(provider)}],
-      defaultModel: 'readme-openrouter',
-      defaultAiModel: 'openai/gpt-5.2',
+      aiProviders: ${JSON.stringify(providers)},
+      defaultModel: 'readme-modelscope',
+      defaultAiModel: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
       readerTheme: 'light',
       readerThemeUserSet: true,
       readerPalette: 'flyme',
@@ -515,20 +682,6 @@ try {
   });
   await capture("demo-overview.png");
 
-  await click(`document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote-share')`);
-  await waitFor(
-    "金句分享卡片弹窗展开",
-    () => pageCdp.evaluate(`!!document.querySelector('.biliscript-quote-share-host')`),
-    { timeoutMs: 8000, intervalMs: 150 }
-  );
-  await capture("demo-quote-share.png");
-  await click(`document.querySelector('.biliscript-quote-share-close')`);
-  await waitFor(
-    "金句分享卡片弹窗关闭",
-    () => pageCdp.evaluate(`!document.querySelector('.biliscript-quote-share-host')`),
-    { timeoutMs: 5000, intervalMs: 120 }
-  );
-
   await click(`document.getElementById('biliscript-reading-tab-chat')`);
   await waitFor(
     "多轮对话恢复渲染",
@@ -554,6 +707,45 @@ try {
     { timeoutMs: 8000, intervalMs: 150 }
   );
   await capture("demo-model-thinking.png");
+
+  await click(`document.getElementById('biliscript-reading-chat-model-chip')`);
+  await waitFor(
+    "模型弹层关闭",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const panel = document.getElementById('biliscript-reading-chat-model-panel');
+        return Boolean(!panel || panel.hidden);
+      })()`),
+    { timeoutMs: 5000, intervalMs: 120 }
+  );
+
+  await click(`document.getElementById('biliscript-reading-chat-more-btn')`);
+  await click(`document.getElementById('biliscript-reading-chat-history-btn')`);
+  await waitFor(
+    "历史对话列表展开",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const pop = document.getElementById('biliscript-reading-chat-history-popover');
+        return Boolean(pop && !pop.hidden && pop.querySelector('.chat-history-item:not(.is-active) .chat-history-open'));
+      })()`),
+    { timeoutMs: 8000, intervalMs: 150 }
+  );
+  await click(`document.querySelector('#biliscript-reading-chat-history-list .chat-history-item:not(.is-active) .chat-history-open')`);
+  await waitFor(
+    "交互图解沙箱微件渲染完成",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const pop = document.getElementById('biliscript-reading-chat-history-popover');
+        const frame = document.querySelector('#biliscript-reading-chat-messages .biliscript-md-widget iframe.biliscript-md-widget-frame');
+        const fallback = document.querySelector('#biliscript-reading-chat-messages .biliscript-md-widget-fallback');
+        if (!frame || fallback || (pop && !pop.hidden)) return false;
+        const r = frame.getBoundingClientRect();
+        return r.width > 240 && r.height >= 260;
+      })()`),
+    { timeoutMs: 15000, intervalMs: 200 }
+  );
+  await sleep(400);
+  await capture("demo-generative-ui.png");
 } finally {
   if (patchTimer) clearInterval(patchTimer);
   if (pageCdp) {

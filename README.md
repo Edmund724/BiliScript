@@ -22,9 +22,9 @@
 - **实时音画伴看（Chrome / Edge）**：接入 MOSS Live 与 Gemini Live，支持语音控制播放器（倍速 / 进度 / 音量）、播放器控制栏入口开关、浮窗播报静音与打断、底部文字提问、视频原声压低与直播间双向音画互动。
 - **本地 Agent 桥接**：通过本机 WebSocket 与 4 位配对码安全配对，支持 **DSH 原生插件**（DeepSeek Harness，从 GitHub 子目录 `github:Edmund724/BiliScript#path:/packages/dsh-plugin` 安装，免装 CLI）、**编程 Agent（Skill + CLI）** 与 **MCP 桌面客户端**（Claude Desktop、Cherry Studio 等）三种方式读取 B 站（含番剧/课堂/av/播单）或 YouTube 视频的字幕、热评与多时间点关键帧、按需触发语音转写，以及检索 B 站稍后再看/收藏夹/合集并受控打开或跳播视频，详见 [本地 Agent 桥接指南](docs/agent-bridge.md)。
 
-| 字幕精读与检索 | 金句分享卡片 |
+| 字幕精读与检索 | 交互式图解与微件 |
 | :---: | :---: |
-| ![BiliScript 字幕标签页](assets/demo-subtitle.png) | ![BiliScript 金句分享卡片弹窗](assets/demo-quote-share.png) |
+| ![BiliScript 字幕标签页](assets/demo-subtitle.png) | ![BiliScript AI 对话交互图解](assets/demo-generative-ui.png) |
 | **多轮 AI 对话** | **模型与思考强度调节** |
 | ![BiliScript AI 对话标签页](assets/demo-ai-chat.png) | ![BiliScript 模型与思考强度选择弹层](assets/demo-model-thinking.png) |
 

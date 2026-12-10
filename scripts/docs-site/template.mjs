@@ -14,7 +14,7 @@ export const HOME_REFERENCED_ASSETS = [
   "assets/demo-overview.png",
   "assets/demo-subtitle.png",
   "assets/demo-ai-chat.png",
-  "assets/demo-quote-share.png",
+  "assets/demo-generative-ui.png",
   "assets/demo-model-thinking.png"
 ];
 
@@ -258,10 +258,10 @@ function renderInteractiveWorkbench(img) {
       caption: "随时切换模型并调节思考深度"
     },
     {
-      label: "金句分享卡",
-      src: img("demo-quote-share.png"),
-      alt: "BiliScript 金句分享卡片弹窗真机截图",
-      caption: "多套渐变配色与纹样一键导出高清 PNG"
+      label: "交互图解",
+      src: img("demo-generative-ui.png"),
+      alt: "BiliScript AI 对话交互图解真机截图",
+      caption: "对话内直接渲染交互式图解并联动原片时间戳"
     }
   ];
 
@@ -351,8 +351,8 @@ function renderInteractiveWorkbench(img) {
                     <button type="button" class="wb-time-btn" data-wb-seek data-time="04:18" data-pct="34%" data-en="When key evidence is buried in noise, compression determines reasoning quality." data-zh="当关键线索被大量噪声淹没，信息压缩率直接决定推理质量。" data-chapter="压缩率与智能：模型为何必须学会取舍">
                       ${ICONS.play}<span>04:18</span>
                     </button>
-                    <button type="button" class="wb-quote-action" data-lightbox-src="${escapeAttr(img("demo-quote-share.png"))}" data-lightbox-alt="BiliScript 金句分享卡片弹窗" data-lightbox-caption="多套渐变配色与纹样一键导出高清金句卡片">
-                      ${ICONS.share}<span>生成卡片</span>
+                    <button type="button" class="wb-quote-action" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 章节概览与重点金句" data-lightbox-caption="AI 章节分段、重点金句与时间戳跳播">
+                      ${ICONS.share}<span>查看真机图</span>
                     </button>
                   </div>
                 </div>
@@ -462,12 +462,9 @@ export function renderLandingBody({ siteUrl, basePath }) {
             <p class="workflow-text">优先读取简介时间轴零 Token 构建骨架，按需或自动生成 AI 章节摘要与精选金句，支持纳入评论区与 B 站弹幕，YouTube 公开视频接入 Gemini 官方接口可直接原生看片。内置全标签页常驻的笔记草稿抽屉，一键导出内嵌关键帧的 Markdown 笔记或高清金句 PNG。</p>
             <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}#ai-模型平台总结对话与可选翻译">了解模型平台选择 ${ICONS.arrowRight}</a>
           </div>
-          <div class="workflow-media workflow-media--pair">
+          <div class="workflow-media">
             <button type="button" class="shot-figure" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 章节概览与重点金句" data-lightbox-caption="AI 章节分段与重点金句提炼" aria-label="查看大图：章节概览">
               <img src="${escapeAttr(img("demo-overview.png"))}" alt="BiliScript 概览标签页" width="538" height="1098" loading="lazy" />
-            </button>
-            <button type="button" class="shot-figure shot-figure--center" data-lightbox-src="${escapeAttr(img("demo-quote-share.png"))}" data-lightbox-alt="BiliScript 金句分享卡片弹窗" data-lightbox-caption="多种渐变配色与纹样一键导出高清金句卡片" aria-label="查看大图：金句分享卡片">
-              <img src="${escapeAttr(img("demo-quote-share.png"))}" alt="BiliScript 金句分享卡片弹窗" width="538" height="1098" loading="lazy" />
             </button>
           </div>
         </article>
@@ -479,8 +476,8 @@ export function renderLandingBody({ siteUrl, basePath }) {
             <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}#联网搜索免-key-开箱即用">了解联网搜索与模型能力 ${ICONS.arrowRight}</a>
           </div>
           <div class="workflow-media workflow-media--pair">
-            <button type="button" class="shot-figure shot-figure--bottom" data-lightbox-src="${escapeAttr(img("demo-ai-chat.png"))}" data-lightbox-alt="BiliScript 多轮 AI 对话" data-lightbox-caption="围绕视频内容的连续追问与证据溯源" aria-label="查看大图：多轮 AI 对话">
-              <img src="${escapeAttr(img("demo-ai-chat.png"))}" alt="BiliScript AI 对话标签页" width="538" height="1098" loading="lazy" />
+            <button type="button" class="shot-figure" data-lightbox-src="${escapeAttr(img("demo-generative-ui.png"))}" data-lightbox-alt="BiliScript AI 对话交互图解" data-lightbox-caption="对话内直接渲染交互式图解并联动原片时间戳" aria-label="查看大图：AI 对话交互图解">
+              <img src="${escapeAttr(img("demo-generative-ui.png"))}" alt="BiliScript AI 对话交互图解" width="538" height="1098" loading="lazy" />
             </button>
             <button type="button" class="shot-figure shot-figure--bottom" data-lightbox-src="${escapeAttr(img("demo-model-thinking.png"))}" data-lightbox-alt="BiliScript 模型与思考强度选择弹层" data-lightbox-caption="随时切换模型并调节思考深度" aria-label="查看大图：模型与思考强度调节">
               <img src="${escapeAttr(img("demo-model-thinking.png"))}" alt="BiliScript 模型与思考强度选择弹层" width="538" height="1098" loading="lazy" />
