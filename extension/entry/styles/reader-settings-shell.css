@@ -862,6 +862,58 @@
     color: var(--biliscript-reader-danger);
   }
 
+  .biliscript-set-input[aria-invalid="true"],
+  .biliscript-set-textarea[aria-invalid="true"],
+  .biliscript-set-select[aria-invalid="true"] {
+    border-color: var(--biliscript-reader-danger);
+  }
+
+  .biliscript-form-error-slot {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+      opacity 150ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+      margin-top 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  }
+
+  .biliscript-form-error-slot[data-error-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .biliscript-form-error-slot[data-error-phase="closed"] {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .biliscript-form-error-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .biliscript-form-error-slot[data-error-phase="collapsing"] > .biliscript-form-error-inner::after {
+    content: attr(data-collapsing-text);
+    display: block;
+    color: var(--biliscript-reader-danger);
+    font-size: var(--biliscript-form-error-font-size, var(--biliscript-font-size-base));
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .biliscript-form-error-text {
+    margin: 0;
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.4;
+    color: var(--biliscript-reader-danger);
+    overflow-wrap: anywhere;
+  }
+
+  .biliscript-form-error-text[hidden] {
+    display: none;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .biliscript-reading-icon-btn:active,
     .add-property-btn:active:not(:disabled),
@@ -886,14 +938,20 @@
     transform: none;
     filter: none;
   }
+
+  #biliscript-reading-view .biliscript-form-error-slot {
+    transition: opacity 120ms ease-out;
+  }
 }
 
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-shell,
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-content,
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-chevron,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-form-error-slot,
 #biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-shell,
 #biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-content,
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-chevron {
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-chevron,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-form-error-slot {
   transition: none;
 }
 

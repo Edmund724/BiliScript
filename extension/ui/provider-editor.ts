@@ -9,6 +9,7 @@ import { hasReaderSettingsDropdownOpen } from "../reader/settings-dropdown-open.
 import { isConfirmDialogOpen } from "./confirm-dialog.js";
 import { initCustomSelect } from "./custom-select.js";
 import { mountPanelModalShell } from "./focus-scope.js";
+import { shakeFormTarget } from "./form-error-feedback.js";
 import { wireModelPicker } from "./model-picker.js";
 import { FetchModelsController } from "./provider-editor-fetch-dialog.js";
 import { modelRowHtml } from "./provider-editor-model-rows.js";
@@ -160,8 +161,10 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
       const button = target.closest<HTMLButtonElement>(".provider-editor-model-test");
       if (button?.disabled) return;
       void session.runModelTest(target.closest<HTMLElement>(".provider-editor-model-row"));
-    } else if (action === "fetch-models" || action === "retry-fetch") {
-      void fetchDialog.open();
+    } else if (action === "fetch-models") {
+      void fetchDialog.open({ retry: false });
+    } else if (action === "retry-fetch") {
+      void fetchDialog.open({ retry: true });
     } else if (action === "close-fetch") {
       fetchDialog.close();
     } else if (action === "confirm-fetch") {
@@ -361,7 +364,12 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
       baseUrlClass: "provider-editor-baseurl",
       apiKeyClass: "provider-editor-apikey",
       statusClass: "provider-editor-status",
-      showStatus: (_node, text, isError) => session.showStatus(text, isError),
+      showStatus: (_node, text, isError) => {
+        session.showStatus(text, isError);
+        if (isError) {
+          shakeFormTarget(dialog.querySelector<HTMLElement>(".ai-provider-model-toggle"));
+        }
+      },
       fetchModels: ({ baseUrl, apiKey, providerId }) =>
         session.fetchInputModels({
           baseUrl,
@@ -418,10 +426,11 @@ function mountSession(
     }
   });
   session.attachShell(shell);
+  session.mountErrorFeedback();
 
   session.renderProjection();
   wireDialog(session, fetchDialog);
-  session.resetValidation();
+  session.resetValidation(true);
   if (session.options.initialStatus?.message) {
     session.showStatus(session.options.initialStatus.message, session.options.initialStatus.isError === true);
   }

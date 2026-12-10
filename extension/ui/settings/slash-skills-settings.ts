@@ -1,13 +1,25 @@
 import {
   CUSTOM_SLASH_SKILLS_STORAGE_KEY,
+  MAX_SLASH_COMMAND_LENGTH,
+  MAX_SLASH_TEMPLATE_LENGTH,
   deleteCustomSlashSkill,
+  isBuiltinSlashCommand,
   loadCustomSlashSkills,
   normalizeCustomSlashSkills,
+  normalizeSlashCommand,
   upsertCustomSlashSkill,
   type CustomSlashSkill
 } from "../../chat/slash-skills.js";
 import { resolveNodeDocument } from "../../shared/cross-doc.js";
 import type { StorageArea } from "../../shared/storage-area.js";
+import {
+  cancelFormShake,
+  createFormErrorSlot,
+  setControlInvalidState,
+  shakeFormTarget,
+  shakeFormTargets,
+  type FormErrorSlotController
+} from "../form-error-feedback.js";
 import { renderUiIcon } from "../icon-registry.js";
 import type { SettingsElements } from "./elements.js";
 
@@ -42,8 +54,57 @@ export function bindSlashSkillsSettings(
   let editor: EditorState | null = null;
   let busy = false;
   let disposed = false;
+  let editorErrorSlot: FormErrorSlotController | null = null;
+  let mountedEditorKey: string | null = null;
+
+  const EDITOR_ERROR_ID = "biliscript-slash-skill-editor-error";
+
+  function clearEditorErrorSlot(): void {
+    editorErrorSlot?.destroy();
+    editorErrorSlot = null;
+    mountedEditorKey = null;
+  }
+
+  function computeEditorKey(state: EditorState | null): string | null {
+    if (!state) return null;
+    return `${state.mode}:${state.editingId ?? ""}`;
+  }
+
+  function syncEditorBusyState(): void {
+    const editorEl = slashSkillsList.querySelector<HTMLElement>(".biliscript-slash-skill-editor");
+    if (!editorEl) return;
+    editorEl
+      .querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>("input, textarea, button")
+      .forEach((control) => {
+        control.disabled = busy;
+      });
+    slashSkillsList
+      .querySelectorAll<HTMLButtonElement>(".biliscript-slash-skill-action-btn")
+      .forEach((btn) => {
+        btn.disabled = busy;
+      });
+    addSlashSkillBtn.disabled = busy || editor !== null;
+  }
+
+  function clearFieldError(control: HTMLElement): void {
+    setControlInvalidState(control, false, { describedById: EDITOR_ERROR_ID });
+    if (editorErrorSlot?.isOpen()) {
+      editorErrorSlot.clear();
+    }
+  }
 
   function render(): void {
+    const nextEditorKey = computeEditorKey(editor);
+    if (
+      editor &&
+      nextEditorKey === mountedEditorKey &&
+      slashSkillsList.querySelector(".biliscript-slash-skill-editor")
+    ) {
+      syncEditorBusyState();
+      return;
+    }
+
+    clearEditorErrorSlot();
     const doc = resolveNodeDocument(slashSkillsList);
     slashSkillsList.innerHTML = "";
 
@@ -54,6 +115,7 @@ export function bindSlashSkillsSettings(
     for (const skill of skills) {
       if (editor?.mode === "edit" && editor.editingId === skill.id) {
         slashSkillsList.appendChild(buildEditorForm(doc, editor));
+        mountedEditorKey = nextEditorKey;
         continue;
       }
       slashSkillsList.appendChild(buildSkillRow(doc, skill));
@@ -61,6 +123,7 @@ export function bindSlashSkillsSettings(
 
     if (editor?.mode === "create") {
       slashSkillsList.appendChild(buildEditorForm(doc, editor));
+      mountedEditorKey = nextEditorKey;
     }
 
     addSlashSkillBtn.disabled = busy || editor !== null;
@@ -161,6 +224,7 @@ export function bindSlashSkillsSettings(
     cmdInput.disabled = busy;
     cmdInput.addEventListener("input", () => {
       state.command = cmdInput.value;
+      clearFieldError(cmdInput);
     });
     cmdWrap.append(cmdLabel, cmdInput);
 
@@ -215,9 +279,19 @@ export function bindSlashSkillsSettings(
     tplInput.disabled = busy;
     tplInput.addEventListener("input", () => {
       state.template = tplInput.value;
+      clearFieldError(tplInput);
     });
     tplWrap.append(tplLabel, tplInput);
     box.appendChild(tplWrap);
+
+    const errorSlot = createFormErrorSlot(doc, {
+      id: EDITOR_ERROR_ID,
+      className: "biliscript-slash-skill-editor-error",
+      role: "alert",
+      ariaLive: "assertive"
+    });
+    editorErrorSlot = errorSlot;
+    box.appendChild(errorSlot.slot);
 
     const footer = doc.createElement("div");
     footer.className = "biliscript-slash-skill-editor-actions";
@@ -268,7 +342,60 @@ export function bindSlashSkillsSettings(
     });
   }
 
+  function validateEditorDraftLocally(
+    state: EditorState
+  ): Array<{ control: HTMLElement | null; message: string }> {
+    const cmdInput = slashSkillsList.querySelector<HTMLInputElement>(".biliscript-slash-skill-cmd-input");
+    const tplInput = slashSkillsList.querySelector<HTMLTextAreaElement>(".biliscript-slash-skill-tpl-input");
+    const issues: Array<{ control: HTMLElement | null; message: string }> = [];
+
+    const rawCommand = String(state.command ?? "").trim().replace(/^\/+/, "");
+    if (!rawCommand) {
+      issues.push({ control: cmdInput, message: "请填写指令名" });
+    } else if (rawCommand.length > MAX_SLASH_COMMAND_LENGTH) {
+      issues.push({ control: cmdInput, message: `指令名不能超过 ${MAX_SLASH_COMMAND_LENGTH} 个字符` });
+    } else {
+      const normalized = normalizeSlashCommand(rawCommand);
+      if (!normalized) {
+        issues.push({ control: cmdInput, message: "指令名仅支持字母、数字、中文、连字符或下划线" });
+      } else if (isBuiltinSlashCommand(normalized)) {
+        issues.push({ control: cmdInput, message: `/${normalized} 为内置视频技能，请使用其他指令名` });
+      } else if (skills.some((item) => item.command === normalized && item.id !== state.editingId)) {
+        issues.push({ control: cmdInput, message: `/${normalized} 已存在，请更换指令名` });
+      }
+    }
+
+    const template = String(state.template ?? "").replace(/\r\n?/g, "\n").trim();
+    if (!template) {
+      issues.push({ control: tplInput, message: "请填写提示词模板" });
+    } else if (template.length > MAX_SLASH_TEMPLATE_LENGTH) {
+      issues.push({ control: tplInput, message: `提示词模板不能超过 ${MAX_SLASH_TEMPLATE_LENGTH} 个字符` });
+    }
+
+    return issues;
+  }
+
   async function handleSave(state: EditorState): Promise<void> {
+    const cmdInput = slashSkillsList.querySelector<HTMLInputElement>(".biliscript-slash-skill-cmd-input");
+    const tplInput = slashSkillsList.querySelector<HTMLTextAreaElement>(".biliscript-slash-skill-tpl-input");
+    setControlInvalidState(cmdInput, false, { describedById: EDITOR_ERROR_ID });
+    setControlInvalidState(tplInput, false, { describedById: EDITOR_ERROR_ID });
+
+    const localIssues = validateEditorDraftLocally(state);
+    const firstIssue = localIssues[0];
+    if (firstIssue) {
+      for (const issue of localIssues) {
+        setControlInvalidState(issue.control, true, { describedById: EDITOR_ERROR_ID });
+      }
+      editorErrorSlot?.show(firstIssue.message, { isError: true });
+      deps.onStatus(firstIssue.message, true);
+      shakeFormTargets(localIssues.map((issue) => issue.control));
+      firstIssue.control?.focus();
+      return;
+    }
+
+    editorErrorSlot?.clear();
+    let saveError: string | null = null;
     busy = true;
     render();
     try {
@@ -286,6 +413,7 @@ export function bindSlashSkillsSettings(
         return;
       }
       if (!result.ok) {
+        saveError = result.error;
         deps.onStatus(result.error, true);
         return;
       }
@@ -295,12 +423,30 @@ export function bindSlashSkillsSettings(
       deps.onChange?.();
     } catch {
       if (!disposed) {
-        deps.onStatus("保存快捷指令失败", true);
+        saveError = "保存快捷指令失败";
+        deps.onStatus(saveError, true);
       }
     } finally {
       busy = false;
       if (!disposed) {
         render();
+        if (saveError && editor) {
+          const activeCmd = slashSkillsList.querySelector<HTMLInputElement>(".biliscript-slash-skill-cmd-input");
+          const activeTpl = slashSkillsList.querySelector<HTMLTextAreaElement>(".biliscript-slash-skill-tpl-input");
+          const saveBtn = slashSkillsList.querySelector<HTMLButtonElement>(".biliscript-slash-skill-save-btn");
+          editorErrorSlot?.show(saveError, { isError: true });
+          if (saveError.includes("指令名") || saveError.includes("内置视频技能") || saveError.includes("已存在")) {
+            setControlInvalidState(activeCmd, true, { describedById: EDITOR_ERROR_ID });
+            shakeFormTarget(activeCmd);
+            activeCmd?.focus();
+          } else if (saveError.includes("提示词模板")) {
+            setControlInvalidState(activeTpl, true, { describedById: EDITOR_ERROR_ID });
+            shakeFormTarget(activeTpl);
+            activeTpl?.focus();
+          } else {
+            shakeFormTarget(saveBtn);
+          }
+        }
       }
     }
   }
@@ -375,6 +521,10 @@ export function bindSlashSkillsSettings(
     getSkills: () => skills.map((item) => ({ ...item })),
     dispose(): void {
       disposed = true;
+      slashSkillsList
+        .querySelectorAll<HTMLElement>('[data-biliscript-form-shaking="1"]')
+        .forEach((el) => cancelFormShake(el));
+      clearEditorErrorSlot();
       addSlashSkillBtn.removeEventListener("click", onAddClick);
     }
   };

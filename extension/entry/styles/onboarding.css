@@ -747,9 +747,52 @@ body.onboarding-page {
 }
 
 .field-error {
+  display: block;
   color: var(--biliscript-reader-danger);
   font-size: var(--biliscript-font-size-base);
   line-height: 1.45;
+}
+
+.field-error[hidden] {
+  display: none;
+}
+
+.biliscript-form-error-slot {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    opacity 150ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+    margin-top 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.biliscript-form-error-slot[data-error-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.biliscript-form-error-slot[data-error-phase="closed"] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.biliscript-form-error-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.biliscript-form-error-slot[data-error-phase="collapsing"] > .biliscript-form-error-inner::after {
+  content: attr(data-collapsing-text);
+  display: block;
+  color: var(--biliscript-reader-danger);
+  font-size: var(--biliscript-font-size-base);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.field-group > .biliscript-form-error-slot[data-error-open="false"] {
+  margin-top: calc(var(--biliscript-space-xs) * -1);
 }
 
 .field-warning {
@@ -1341,9 +1384,22 @@ body.onboarding-page {
   min-height: 20px;
 }
 
+.card-status-row > .biliscript-form-error-slot {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.card-status-row > .biliscript-form-error-slot[data-error-tone="neutral"][data-error-phase="collapsing"] > .biliscript-form-error-inner::after {
+  color: var(--biliscript-reader-muted);
+}
+
+.card-status-row > .biliscript-form-error-slot[data-error-tone="success"][data-error-phase="collapsing"] > .biliscript-form-error-inner::after {
+  color: var(--biliscript-reader-success);
+}
+
 .card-status {
   margin: 0;
-  min-height: 20px;
+  min-height: 0;
   font-size: var(--biliscript-font-size-base);
   color: var(--biliscript-reader-muted);
   overflow-wrap: anywhere;
@@ -2006,6 +2062,10 @@ body.onboarding-page {
   .onboarding-page .custom-select-dropdown,
   .onboarding-page .custom-select-dropdown[hidden] {
     transition: none;
+  }
+
+  .biliscript-form-error-slot {
+    transition: opacity 120ms ease-out;
   }
 
   .onboarding-icon-btn,
