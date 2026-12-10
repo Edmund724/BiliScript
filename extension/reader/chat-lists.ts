@@ -6,7 +6,15 @@ import {
 } from "../ai/conversation.js";
 import { parseConversationId, type ConversationId } from "../shared/brand.js";
 import { isElementNode, isHtmlButton, prefersActiveReducedMotion } from "../shared/cross-doc.js";
+import {
+  animateFlipEnter,
+  animateFlipExit,
+  cancelFlipAnimations,
+  cancelFlipExitGhosts,
+  captureKeyedFlipSnapshot
+} from "../ui/flip-motion.js";
 import { animateNavFadeIn, NAV_ENTER_EASING, supportsWebAnimations } from "../ui/nav-motion.js";
+import { isPanelResizing } from "../ui/spring-motion.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { chatSessionState } from "../chat/chat-state.js";
 import { readConversationById } from "../chat/conversation-storage.js";
@@ -119,6 +127,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
   let pendingDeletion: { id: ConversationId; undo: () => Promise<void>; timer: number } | null = null;
   let deletionSeq = 0;
   let lastCurrentId: ConversationId | "" = "";
+  let hasRenderedConversationList = false;
 
   function focusHistoryOpen(id: ConversationId): void {
     historyList.querySelectorAll<HTMLButtonElement>(".chat-history-open").forEach((button) => {
@@ -171,7 +180,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       activeListTransition?.cancel();
     } catch {}
     activeListTransition = null;
-    if (!supportsWebAnimations(historyList)) {
+    if (!supportsWebAnimations(historyList) || isPanelResizing(historyList)) {
       return;
     }
     if (prefersActiveReducedMotion(historyList)) {
@@ -206,6 +215,8 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
   }
 
   function resetLiveHistoryDetail(): void {
+    cancelFlipExitGhosts(historyList);
+    cancelFlipAnimations(historyList.querySelectorAll(".chat-history-item"));
     if (!openLiveHistoryId && openLiveHistoryRecords === null) {
       return;
     }
@@ -422,8 +433,30 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     } else {
       historyList.removeAttribute("aria-busy");
     }
+    const existingItems = Array.from(historyList.querySelectorAll<HTMLElement>(".chat-history-item"));
+    const existingEntries: Array<readonly [string, HTMLElement]> = [];
+    const existingIds = new Set<string>();
+    for (const el of existingItems) {
+      const id = el.dataset.id || "";
+      if (!id) continue;
+      existingEntries.push([id, el]);
+      existingIds.add(id);
+    }
+
     if (!chatSessionState.savedConversations.length) {
       clearOpenLiveHistoryState();
+      if (existingEntries.length > 0 && existingEntries.length <= 3) {
+        for (const [, oldEl] of existingEntries) {
+          animateFlipExit(oldEl, {
+            host: historyList.parentElement,
+            scope: historyList,
+            guardTarget: historyList
+          });
+        }
+      } else if (existingItems.length > 0) {
+        cancelFlipAnimations(existingItems);
+      }
+      hasRenderedConversationList = false;
       historyList.innerHTML = `<div class="chat-history-empty-state">
         <span class="chat-history-empty">还没有历史记录</span>
         <button type="button" class="chat-history-start-new">开始新会话</button>
@@ -433,6 +466,9 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     }
 
     if (inLiveDetail && isLiveTextToolSummary(selected)) {
+      cancelFlipAnimations(existingItems);
+      cancelFlipExitGhosts(historyList);
+      hasRenderedConversationList = false;
       const records = openLiveHistoryRecords;
       const count = records !== null ? records.length : selected.recordCount;
       const metaText = `${formatConversationTimestamp(selected.updatedAt || selected.createdAt)} · ${count} 条记录`;
@@ -472,6 +508,22 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       chatSessionState.currentConversationMeta?.contextUrl &&
       !doesTabMatchContextUrl(liveVideoRef.url || chatSessionState.liveTabUrl, chatSessionState.currentConversationMeta.contextUrl || "")
     );
+
+    const snapshot = existingEntries.length > 0 ? captureKeyedFlipSnapshot(existingEntries) : null;
+    const nextIds = new Set<string>(chatSessionState.savedConversations.map((conversation) => conversation.id));
+    if (snapshot) {
+      const removed = existingEntries.filter(([oldId]) => !nextIds.has(oldId));
+      if (removed.length > 0 && removed.length <= 4) {
+        for (const [oldId, oldEl] of removed) {
+          animateFlipExit(oldEl, {
+            host: historyList.parentElement,
+            scope: historyList,
+            guardTarget: historyList,
+            rect: snapshot.getRect(oldId)
+          });
+        }
+      }
+    }
 
     historyList.innerHTML = chatSessionState.savedConversations
       .map((conversation) => {
@@ -515,6 +567,23 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       })
       .join("") + undoHtml();
     bindHistoryActions();
+    const nextItems = Array.from(historyList.querySelectorAll<HTMLElement>(".chat-history-item"));
+    if (snapshot) {
+      const nextEntries = nextItems.map((el): readonly [string, HTMLElement] => [el.dataset.id || "", el]);
+      snapshot.play(nextEntries, { spring: "crisp", axis: "y" });
+      if (hasRenderedConversationList) {
+        const added = nextItems.filter((el) => {
+          const id = el.dataset.id || "";
+          return Boolean(id) && !existingIds.has(id);
+        });
+        if (added.length > 0 && added.length <= 4) {
+          for (const el of added) {
+            animateFlipEnter(el, { spring: "crisp", offsetY: -6, scaleFrom: 0.98 });
+          }
+        }
+      }
+    }
+    hasRenderedConversationList = true;
     if ((revealCurrent || currentAppeared) && !historyList.closest("[hidden], [inert]")) {
       historyList.querySelector<HTMLElement>(".chat-history-item.is-active .chat-history-open")?.scrollIntoView({ block: "nearest" });
     }

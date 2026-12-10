@@ -27,6 +27,7 @@ import { chatSessionState } from "../chat/chat-state.js";
 import type { SaveNoteActionResult } from "../chat/render/message-actions.js";
 import { CHAT_MARKDOWN_OPTIONS } from "../chat/render/token-stream.js";
 import {
+  isHtmlElement,
   prefersActiveReducedMotion,
   resolveNodeDocument,
   resolveNodeWindow,
@@ -34,12 +35,20 @@ import {
 } from "../shared/cross-doc.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { confirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
+import {
+  animateFlipEnter,
+  animateFlipExit,
+  cancelFlipAnimations,
+  cancelFlipExitGhosts,
+  captureKeyedFlipSnapshot
+} from "../ui/flip-motion.js";
 import { hydrateMarkdownContent, renderMarkdownStripped } from "../ui/markdown.js";
 import {
   animateNavFadeIn,
   NAV_ENTER_EASING,
   supportsWebAnimations
 } from "../ui/nav-motion.js";
+import { isPanelResizing } from "../ui/spring-motion.js";
 import { getNoteExportActionVisual } from "../ui/note-export-visual.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
@@ -95,6 +104,34 @@ export interface ChatNoteDraftDrawerController {
   dispose: () => void;
 }
 
+function collectPreviewEntries(previewEl: HTMLElement): Array<readonly [string, HTMLElement]> {
+  const entries: Array<readonly [string, HTMLElement]> = [];
+  const seen = new Map<string, number>();
+  const pushElement = (el: HTMLElement): void => {
+    const sig = `${el.tagName}:${(el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80)}`;
+    const idx = seen.get(sig) ?? 0;
+    seen.set(sig, idx + 1);
+    entries.push([`${sig}#${idx}`, el]);
+  };
+  for (const child of Array.from(previewEl.children)) {
+    if (!isHtmlElement(child) || child.classList.contains("chat-note-draft-empty")) continue;
+    const tag = child.tagName.toUpperCase();
+    if (tag === "UL" || tag === "OL") {
+      const listItems = Array.from(child.children).filter(
+        (li): li is HTMLElement => isHtmlElement(li) && li.tagName.toUpperCase() === "LI"
+      );
+      if (listItems.length > 0) {
+        for (const li of listItems) {
+          pushElement(li);
+        }
+        continue;
+      }
+    }
+    pushElement(child);
+  }
+  return entries;
+}
+
 function mergeFrames(a: readonly NoteKeyframeCandidate[], b: readonly NoteKeyframeCandidate[]): NoteKeyframeCandidate[] {
   const out = [...a];
   for (const f of b) {
@@ -121,6 +158,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   let busy = false;
   let frames: NoteKeyframeCandidate[] = [];
   let pendingCloseSave: Promise<void> | null = null;
+  let lastRenderedPreviewKey = "";
   const surfaceId = deps.surfaceId ?? "note-draft";
 
   const isOpen = () => Boolean(els.drawer && !els.drawer.hidden);
@@ -160,21 +198,77 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     els.exportBtn.setAttribute("aria-label", v.label);
   }
 
+  function cancelPreviewMotion(): void {
+    try {
+      activeModeAnim?.cancel();
+    } catch {}
+    activeModeAnim = null;
+    const p = els.previewEl;
+    if (!p) return;
+    cancelFlipExitGhosts(p);
+    cancelFlipAnimations(collectPreviewEntries(p).map(([, el]) => el));
+  }
+
   function renderPreview(): void {
     const p = els.previewEl;
     if (!p) return;
+    const canAnimate = isOpen() && mode === "preview" && Boolean(curKey) && lastRenderedPreviewKey === curKey;
+    const prevEntries = canAnimate ? collectPreviewEntries(p) : [];
+    const snapshot = prevEntries.length > 0 ? captureKeyedFlipSnapshot(prevEntries) : null;
+    const prevKeys = new Set<string>(prevEntries.map(([key]) => key));
     const trimmed = md.trim();
     if (!trimmed) {
+      if (snapshot) {
+        const toExit = prevEntries.slice(0, 4);
+        for (const [key, oldEl] of toExit) {
+          animateFlipExit(oldEl, {
+            host: p.parentElement,
+            scope: p,
+            guardTarget: p,
+            rect: snapshot.getRect(key)
+          });
+        }
+        snapshot.cancel();
+      }
       p.innerHTML = "";
       const el = resolveNodeDocument(p).createElement("div");
       el.className = "chat-note-draft-empty";
       el.textContent = "暂无笔记草稿";
       p.appendChild(el);
+      if (canAnimate && prevEntries.length > 0) {
+        animateFlipEnter(el, { spring: "crisp", offsetY: 4, scaleFrom: 0.98 });
+      }
+      lastRenderedPreviewKey = curKey;
       return;
     }
     pinOpenerRealmWrappers(setInnerHtmlPreservingOpenerRealm(p, renderMarkdownStripped(trimmed, CHAT_MARKDOWN_OPTIONS)));
     hydrateMarkdownContent(p);
     linkifyAssistantTimestamps(p, deps.getTimestampNavDeps());
+    if (canAnimate) {
+      const nextEntries = collectPreviewEntries(p);
+      const nextKeys = new Set<string>(nextEntries.map(([key]) => key));
+      if (snapshot) {
+        const removed = prevEntries.filter(([key]) => !nextKeys.has(key));
+        if (removed.length > 0 && removed.length <= 4) {
+          for (const [key, oldEl] of removed) {
+            animateFlipExit(oldEl, {
+              host: p.parentElement,
+              scope: p,
+              guardTarget: p,
+              rect: snapshot.getRect(key)
+            });
+          }
+        }
+        snapshot.play(nextEntries, { spring: "crisp", axis: "y" });
+      }
+      const added = nextEntries.filter(([key]) => !prevKeys.has(key));
+      if (added.length > 0 && added.length <= 4) {
+        for (const [, el] of added) {
+          animateFlipEnter(el, { spring: "crisp", offsetY: -6, scaleFrom: 0.98 });
+        }
+      }
+    }
+    lastRenderedPreviewKey = curKey;
   }
 
   let activeModeAnim: Animation | null = null;
@@ -195,7 +289,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
       activeModeAnim?.cancel();
     } catch {}
     activeModeAnim = null;
-    if (!panel || !supportsWebAnimations(panel)) return;
+    if (!panel || !supportsWebAnimations(panel) || isPanelResizing(panel)) return;
     if (prefersActiveReducedMotion(panel)) {
       activeModeAnim = animateNavFadeIn(panel, 120);
       return;
@@ -283,6 +377,8 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   }
 
   function handleDrawerClosed(restoreFocus: boolean): boolean {
+    cancelPreviewMotion();
+    lastRenderedPreviewKey = "";
     const savePromise = dirty ? flushPendingSave() : null;
     if (savePromise) {
       pendingCloseSave = savePromise;
@@ -309,6 +405,8 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
       return;
     }
     const was = !drawer.hidden;
+    cancelPreviewMotion();
+    lastRenderedPreviewKey = "";
     const savePromise = dirty ? flushPendingSave() : null;
     syncMeta();
     drawer.hidden = true;
@@ -343,6 +441,10 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   async function setMode(next: NoteDraftDrawerMode, focus = false): Promise<void> {
     const prev = mode;
     if (mode === "edit" && next === "preview") await flushPendingSave();
+    if (next === "edit") {
+      cancelPreviewMotion();
+      lastRenderedPreviewKey = "";
+    }
     mode = next;
     syncMode();
     if (prev !== next) {
@@ -421,7 +523,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     close,
     toggle,
     refresh,
-    handleVideoContextChanged: async () => { await flushPendingSave(); frames = []; if (isOpen()) await close({ restoreFocus: false }); await refresh(); },
+    handleVideoContextChanged: async () => { cancelPreviewMotion(); lastRenderedPreviewKey = ""; await flushPendingSave(); frames = []; if (isOpen()) await close({ restoreFocus: false }); await refresh(); },
     appendReply: async (historyIndex, raw) => {
       await flushPendingSave();
       const target = deps.getDraftTarget();
@@ -439,6 +541,6 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     syncExportTarget,
     handleEscapeKey: (e) => { if (e.key !== "Escape" || !isOpen()) return false; e.preventDefault(); void close({ restoreFocus: true }); return true; },
     flushPendingSave,
-    dispose: () => { stopTimer(); unsub(); for (const [el, ev, fn] of bindings) el?.removeEventListener(ev, fn); }
+    dispose: () => { cancelPreviewMotion(); lastRenderedPreviewKey = ""; stopTimer(); unsub(); for (const [el, ev, fn] of bindings) el?.removeEventListener(ev, fn); }
   };
 }

@@ -3,6 +3,12 @@ import { readErrorMessage } from "../shared/error-helpers.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog } from "./confirm-dialog.js";
+import {
+  animateFlipEnter,
+  animateFlipExit,
+  captureFlipSnapshot,
+  captureKeyedFlipSnapshot
+} from "./flip-motion.js";
 import { renderUiIcon } from "./icon-registry.js";
 import type { AsrPresetModelAnnotation, SearchProviderAccess } from "../core/presets.js";
 import type { AiCredentialStatus } from "../core/ai-credential-reference.js";
@@ -123,6 +129,7 @@ export function buildActiveRadioTail({
   const radioClass = `${classPrefix}-provider-active-radio`;
   const rowClass = `${classPrefix}-provider-row`;
   let onError: ProviderRowErrorHandler = () => {};
+  const initializedLists = new WeakSet<HTMLElement>();
   let onActiveChange: ActiveRadioChangeHandler = () => {};
   const lastActiveByList = new WeakMap<HTMLElement, string>();
   const requestSeqByList = new WeakMap<HTMLElement, number>();
@@ -220,6 +227,7 @@ export function createProviderRow({
   getConfirmMountHost
 }: CreateProviderRowConfig): ProviderRowController {
   let onError: ProviderRowErrorHandler = () => {};
+  const initializedLists = new WeakSet<HTMLElement>();
 
   function generateId(): string {
     return `${idPrefix}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -233,8 +241,8 @@ export function createProviderRow({
     emptyNode.hidden = hasRows;
   }
 
-  function renderVirtualRow(listNode: HTMLElement, activeId: string): void {
-    if (!virtualRow) return;
+  function renderVirtualRow(listNode: HTMLElement, activeId: string): HTMLElement | null {
+    if (!virtualRow) return null;
     const hint = String(virtualRow.hint || "");
     const row = resolveCreationDocument(listNode).createElement("div");
     row.className = rowClass;
@@ -250,6 +258,7 @@ export function createProviderRow({
     `;
     wireTailExtras?.(row, { listNode });
     listNode.appendChild(row);
+    return row;
   }
 
   function render(
@@ -258,12 +267,53 @@ export function createProviderRow({
     items: unknown,
     addOptions: { presets?: readonly ProviderRowPreset[]; activeId?: string } = {}
   ): ProviderRowItem[] {
-    listNode.innerHTML = "";
+    const wasInitialized = initializedLists.has(listNode);
+    const existingEntries: Array<readonly [string, HTMLElement]> = [];
+    const existingIds = new Set<string>();
+    if (wasInitialized) {
+      for (const child of Array.from(listNode.children)) {
+        if (!isHtmlElement(child)) continue;
+        const existingId = child.dataset.providerId || "";
+        if (!existingId) continue;
+        existingEntries.push([existingId, child]);
+        existingIds.add(existingId);
+      }
+    }
+    const snapshot = existingEntries.length > 0 ? captureKeyedFlipSnapshot(existingEntries) : null;
+
     const activeId = String(addOptions.activeId || "");
-    renderVirtualRow(listNode, activeId);
     const list: ProviderRowItem[] = Array.isArray(items) ? (items as ProviderRowItem[]) : [];
-    list.forEach((item) => {
-      const id = String(item.id || generateId());
+    const resolvedItems = list.map((item) => ({
+      item,
+      id: String(item.id || generateId())
+    }));
+    const nextIds = new Set<string>(resolvedItems.map((entry) => entry.id));
+    if (virtualRow) {
+      nextIds.add(virtualRow.id);
+    }
+
+    if (wasInitialized && snapshot) {
+      const removedEntries = existingEntries.filter(([oldId]) => !nextIds.has(oldId));
+      if (removedEntries.length > 0 && removedEntries.length <= 4) {
+        for (const [oldId, oldRow] of removedEntries) {
+          animateFlipExit(oldRow, {
+            host: listNode.parentElement,
+            scope: listNode,
+            guardTarget: listNode,
+            rect: snapshot.getRect(oldId)
+          });
+        }
+      }
+    }
+
+    listNode.innerHTML = "";
+    const nextEntries: Array<readonly [string, HTMLElement]> = [];
+    const addedRows: HTMLElement[] = [];
+    const virtualNode = renderVirtualRow(listNode, activeId);
+    if (virtualNode && virtualRow) {
+      nextEntries.push([virtualRow.id, virtualNode]);
+    }
+    resolvedItems.forEach(({ item, id }) => {
       const presetId = String(item.presetId || "custom");
       const preset = resolvePreset(addOptions.presets || [], presetId);
       const baseUrl = String(item.baseUrl ?? preset?.baseUrl ?? "");
@@ -345,8 +395,18 @@ export function createProviderRow({
             throw new Error(resp?.error || "删除平台失败");
           }
           if (row.isConnected) {
+            const siblings = Array.from(listNode.children).filter(
+              (child): child is HTMLElement => isHtmlElement(child) && child !== row
+            );
+            const deleteSnapshot = captureFlipSnapshot(siblings);
+            animateFlipExit(row, {
+              host: listNode.parentElement,
+              scope: listNode,
+              guardTarget: listNode
+            });
             row.remove();
             updateEmptyState(listNode, emptyNode);
+            deleteSnapshot.play({ spring: "crisp", axis: "y" });
           }
         } catch (error) {
           onError(readErrorMessage(error, "删除平台失败"));
@@ -362,8 +422,21 @@ export function createProviderRow({
       wireTailExtras?.(row, { listNode });
 
       listNode.appendChild(row);
+      nextEntries.push([id, row]);
+      if (wasInitialized && !existingIds.has(id)) {
+        addedRows.push(row);
+      }
     });
     updateEmptyState(listNode, emptyNode);
+    initializedLists.add(listNode);
+    if (snapshot) {
+      snapshot.play(nextEntries, { spring: "crisp", axis: "y" });
+    }
+    if (wasInitialized && addedRows.length > 0 && addedRows.length <= 4) {
+      for (const addedRow of addedRows) {
+        animateFlipEnter(addedRow, { spring: "crisp", offsetY: -6, scaleFrom: 0.98 });
+      }
+    }
     return list;
   }
 

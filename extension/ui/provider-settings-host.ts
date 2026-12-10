@@ -49,6 +49,11 @@ import {
   type AiCredentialLinkTarget
 } from "./ai-credential-link.js";
 import { closeConfirmDialog } from "./confirm-dialog.js";
+import {
+  animateFlip,
+  cancelFlipAnimations,
+  cancelFlipExitGhosts
+} from "./flip-motion.js";
 import type {
   EditorDraft,
   EditorDraftView,
@@ -617,9 +622,15 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       );
       return rankA[0] !== rankB[0] ? rankA[0] - rankB[0] : rankA[1] - rankB[1];
     });
-    for (const row of recordRows) {
-      listNode.appendChild(row);
-    }
+    animateFlip(
+      recordRows,
+      () => {
+        for (const row of recordRows) {
+          listNode.appendChild(row);
+        }
+      },
+      { spring: "crisp", axis: "y" }
+    );
   }
 
   function resolveSelectedSearchRow(): HTMLElement | null {
@@ -1242,6 +1253,11 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     generation += 1;
     for (const entry of credentialStates.values()) {
       entry.seq += 1;
+    }
+    for (const nodes of [aiNodes, asrNodes, liveNodes, searchNodes]) {
+      if (!nodes) continue;
+      cancelFlipAnimations(nodes.listNode.children);
+      cancelFlipExitGhosts(nodes.listNode);
     }
     closeConfirmDialog();
     editorModule?.closeProviderEditor(true);
