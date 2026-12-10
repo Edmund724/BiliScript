@@ -273,6 +273,10 @@
   border-bottom: 1px solid color-mix(in srgb, var(--fgColor-default) 12%, transparent);
 }
 
+.markdown-body table thead tr {
+  border-bottom: 2px solid color-mix(in srgb, var(--fgColor-default) 18%, transparent);
+}
+
 .markdown-body table :is(tbody, tfoot):last-child > tr:last-child,
 .markdown-body table > tr:last-child {
   border-bottom: 0;
