@@ -70,6 +70,11 @@ import {
   renderUnsupportedPageToast
 } from "../shared/page-toast.js";
 import { prefersActiveReducedMotion } from "../shared/cross-doc.js";
+import {
+  clearReaderUndoCapsule,
+  ensureReaderUndoCapsule,
+  resetReaderUndoControllerForTests
+} from "./undo-controller.js";
 
 export { isReaderShellIntact };
 
@@ -202,6 +207,7 @@ async function runReaderEntrySequence(options: ReaderEntrySequenceOptions): Prom
     const reader = await ensureReaderDomain();
     reader.focusReadingView();
   }
+  ensureReaderUndoCapsule();
 }
 
 interface ReaderExitDomain {
@@ -326,6 +332,7 @@ function showDetachedNotice(readingView: HTMLElement | null, text: string): void
   notice.hidden = false;
   detachedNoticeTimer = getOpenerWindow().setTimeout(() => {
     clearDetachedNotice();
+    clearReaderUndoCapsule();
   }, DETACHED_NOTICE_DURATION_MS);
 }
 
@@ -833,6 +840,7 @@ export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<v
     pendingDetachedExternalClose || hasDetachedHostState(state.reader.readingDetached);
     pendingDetachedExternalClose = false;
     clearDetachedNotice();
+    clearReaderUndoCapsule();
     if (wasDetached) {
       reclaimDetachedReadingViewToOpener({ closeWindow: true, blurFocus: true });
     }
@@ -866,5 +874,6 @@ export function resetDetachedShellStateForTests(): void {
   pendingDetachedExternalClose = false;
   pendingDetachedExitFocusRestore = false;
   closeDetachedWindowHost(true);
+  resetReaderUndoControllerForTests();
   registerDetachedModeSwitchHandler((mode) => switchDetachedWindowMode(mode));
 }

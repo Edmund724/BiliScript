@@ -8,6 +8,7 @@ import { applyReadingViewPresentation } from "./presentation.js";
 import { ids } from "./state.js";
 import { projectReaderSettingsMode } from "./settings-mode.js";
 import { projectSubtitleList } from "./transcribe-banner.js";
+import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";
 
 export { getActiveAsrPreviewSession, getRenderableSubtitleItems };
 
@@ -68,6 +69,7 @@ function projectReadingMetaLine(): void {
 
 export function renderReaderPanels() {
   projectReaderSettingsMode();
+  syncReaderUndoCapsuleLayout();
   if (state.reader.readingSettingsExpanded) {
     void (async () => {
       const mod = await import("../ui/settings-panel.js").catch(() => null);
@@ -80,7 +82,8 @@ const BASE_PROJECTIONS: readonly ReaderViewProjection[] = [
   { id: "meta-line", project: projectReadingMetaLine },
   { id: "subtitle-list", project: () => projectSubtitleList() },
   { id: "reader-panels", project: renderReaderPanels },
-  { id: "presentation", project: applyReadingViewPresentation }
+  { id: "presentation", project: applyReadingViewPresentation },
+  { id: "undo-capsule", project: syncReaderUndoCapsuleLayout }
 ];
 
 export function createViewRender(options: {

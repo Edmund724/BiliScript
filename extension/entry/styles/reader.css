@@ -3145,6 +3145,99 @@
     pointer-events: auto;
   }
 
+  .biliscript-undo-capsule {
+    position: absolute;
+    left: 50%;
+    bottom: var(--biliscript-undo-bottom-offset, 16px);
+    z-index: 38;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: calc(100% - 32px);
+    padding: 8px 10px 8px 16px;
+    overflow: hidden;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
+    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(18px) saturate(160%));
+    backdrop-filter: var(--biliscript-reader-glass-filter, blur(18px) saturate(160%));
+    color: var(--biliscript-reader-text);
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.4;
+    box-shadow: var(--biliscript-reader-shadow);
+    pointer-events: auto;
+    transform-origin: bottom;
+    translate: -50% 0;
+    transition:
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+      transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy),
+      bottom var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+  }
+
+  .biliscript-undo-capsule[hidden] { display: none; }
+  .biliscript-undo-capsule[data-state="entering"],
+  .biliscript-undo-capsule[data-state="exiting"] { opacity: 0; pointer-events: none; }
+  .biliscript-undo-capsule[data-state="entering"] { transform: translateY(10px) scale(0.94); }
+  .biliscript-undo-capsule[data-state="exiting"] {
+    transform: translateY(8px) scale(0.96);
+    transition:
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+      transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+  }
+
+  .bs-undo-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+
+  .bs-undo-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-accent);
+    font-family: inherit;
+    font-size: var(--btn-font-size, var(--biliscript-font-size-sm));
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 140ms ease-out, color 140ms ease-out, transform 100ms ease-out;
+  }
+
+  .bs-undo-btn:hover:enabled { background: var(--biliscript-reader-accent); color: var(--biliscript-reader-on-fill); }
+  .bs-undo-btn:active:enabled { transform: scale(var(--biliscript-reader-press-scale, 0.96)); }
+  .bs-undo-btn:focus-visible { outline: 2px solid var(--biliscript-reader-accent); outline-offset: 2px; }
+  .bs-undo-btn:disabled { opacity: 0.6; cursor: default; }
+
+  .bs-undo-ico { display: inline-flex; }
+  .bs-undo-ico svg { width: 14px; height: 14px; }
+
+  .bs-undo-bar {
+    position: absolute;
+    inset: auto 16px 0;
+    height: 2px;
+    overflow: hidden;
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--biliscript-reader-track);
+    pointer-events: none;
+  }
+
+  .bs-undo-fill {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--biliscript-reader-accent);
+    transform-origin: left;
+    will-change: transform;
+  }
+
+  [data-cd="a"] .bs-undo-fill { animation: biliscript-undo-a var(--u-d, 6000ms) linear var(--u-o, 0ms) forwards; }
+  [data-cd="b"] .bs-undo-fill { animation: biliscript-undo-b var(--u-d, 6000ms) linear var(--u-o, 0ms) forwards; }
+  [data-paused="1"] .bs-undo-fill { animation-play-state: paused; }
+
   .biliscript-reading-icon-btn[hidden],
   .biliscript-reading-settings-panel[hidden],
   .biliscript-reading-search-clear[hidden],
@@ -3183,6 +3276,8 @@
   }
 
   @media (prefers-reduced-transparency: reduce) {
+    .biliscript-undo-capsule { background: var(--biliscript-reader-surface); }
+
     .biliscript-copy-icon-layer {
       filter: none;
       transition:
@@ -3203,6 +3298,7 @@
   }
 
   @media (forced-colors: active) {
+    .biliscript-undo-capsule { border: 1px solid CanvasText; backdrop-filter: none; }
     .biliscript-copy-icon-layer {
       filter: none;
       transition:
@@ -3298,6 +3394,10 @@
       background-size: auto;
     }
 
+    .biliscript-undo-capsule[data-state] { transition: opacity var(--biliscript-reader-duration-fast) ease-out; transform: none; }
+    .bs-undo-bar { display: none; }
+    .bs-undo-btn:active:enabled { transform: none; }
+
     .biliscript-reading-explain-card-dot {
       animation-duration: 6s;
     }
@@ -3376,6 +3476,10 @@
   animation: biliscript-copy-sweep-flat 420ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)) forwards;
 }
 
+#biliscript-reading-view:is([data-palette="editorial"], [data-biliscript-reduce-transparency="1"]) .biliscript-undo-capsule {
+  background: var(--biliscript-reader-surface-2, var(--biliscript-reader-surface));
+}
+
 @media (prefers-reduced-motion: reduce) {
   #biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-copy-icon-layer {
     transition: none;
@@ -3403,6 +3507,12 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .is-copy-sweep
   animation: none;
   transform: none;
   opacity: 0;
+}
+
+#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]) .biliscript-undo-capsule,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-undo-capsule {
+  transition: none;
+  backdrop-filter: none;
 }
 
 dialog.biliscript-cmd-palette {
@@ -4603,6 +4713,9 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     transform: translateX(-50%) translateY(0);
   }
 }
+
+@keyframes biliscript-undo-a { to { transform: scaleX(0); } }
+@keyframes biliscript-undo-b { to { transform: scaleX(0); } }
 
 @keyframes biliscript-explain-pulse {
   0%, 100% {
