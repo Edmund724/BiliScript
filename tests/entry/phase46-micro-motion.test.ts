@@ -31,7 +31,8 @@ describe("Phase 4.6 全站开关、折叠箭头、按压回弹与倍速浮层动
     const chatCss = readStyleFile("extension/entry/styles/reader-chat.css");
     expect(chatCss).not.toContain("cubic-bezier(0.34, 1.56, 0.64, 1)");
     expect(chatCss).toMatch(/\.chat-thinking-chevron\s*\{[^}]*--biliscript-motion-spring-crisp/);
-    expect(chatCss).toMatch(/\.chat-tools-note-toggle svg\s*\{[^}]*--biliscript-motion-spring-crisp/);
+    expect(chatCss).toMatch(/\.chat-tools-note-toggle svg(?:\s*,\s*[^{}]+)?\s*\{[^}]*--biliscript-motion-spring-crisp/);
+    expect(chatCss).toMatch(/\.chat-mcp-expand-toggle svg(?:\s*,\s*[^{}]+)?\s*\{[^}]*--biliscript-motion-spring-crisp/);
     expect(chatCss).toMatch(/\.chat-model-chip svg\s*\{[^}]*--biliscript-motion-spring-crisp/);
   });
 

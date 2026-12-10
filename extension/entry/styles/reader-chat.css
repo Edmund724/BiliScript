@@ -1998,6 +1998,8 @@
     contain-intrinsic-size: auto none auto 220px;
   }
 
+  .chat-msg:not(.chat-msg-streaming) .chat-thinking.chat-thinking-collapsed,
+  .chat-msg:not(.chat-msg-streaming) .chat-thought-chain.chat-thought-chain-collapsed,
   .chat-msg:not(.chat-msg-streaming) .chat-thinking.chat-thinking-collapsed:not([data-motion-animating="1"]),
   .chat-msg:not(.chat-msg-streaming) .chat-thought-chain.chat-thought-chain-collapsed:not([data-motion-animating="1"]) {
     content-visibility: auto;
@@ -2009,6 +2011,8 @@
   .chat-msg[data-live-enter="1"],
   .chat-msg[data-motion-animating="1"],
   .chat-thought-chain[data-motion-animating="1"],
+  .chat-msg:not(.chat-msg-streaming) .chat-thinking.chat-thinking-collapsed[data-motion-animating="1"],
+  .chat-msg:not(.chat-msg-streaming) .chat-thought-chain.chat-thought-chain-collapsed[data-motion-animating="1"],
   .chat-msg:has([aria-expanded="true"], [data-motion-animating="1"], .is-open, [data-popover-open="true"], :popover-open) {
     content-visibility: visible;
   }
