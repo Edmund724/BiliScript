@@ -1,6 +1,14 @@
-import { getActiveReaderWindow } from "../shared/active-host.js";
-import { isEditableTarget, isNode, scheduleMigratingFrame } from "../shared/cross-doc.js";
+import { getActiveReaderWindow, onActiveHostChange } from "../shared/active-host.js";
+import { isEditableTarget, isHtmlElement, isNode, scheduleMigratingFrame } from "../shared/cross-doc.js";
 import { isScrollbarPointerEvent } from "../chat/render/smooth-scroll-follow.js";
+import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
+import {
+  animateTriggerEnter,
+  animateTriggerExit,
+  cancelTriggerAnimations,
+  cancelTriggerExit
+} from "../ui/trigger-motion.js";
+import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";
 
 export const DEFAULT_FOLLOW_THRESHOLD_PX = 40;
 export const DEFAULT_BUTTON_THRESHOLD_PX = 120;
@@ -55,6 +63,7 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
     : null;
 
   let cancelScheduledFrame: (() => void) | null = null;
+  let stopHostWatch: (() => void) | null = null;
   let scrollBottomHold = false;
   let userInterrupted = false;
   let lastObservedScrollTop = deps.messages.scrollTop;
@@ -68,8 +77,76 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
     };
   }
 
-  function setScrollBottomVisible(visible: boolean): void {
-    deps.scrollBottomBtn.hidden = !visible;
+  function cancelScrollBottomMotion(): void {
+    if (!isHtmlElement(deps.scrollBottomBtn)) {
+      return;
+    }
+    cancelTriggerExit(deps.scrollBottomBtn);
+    cancelTriggerAnimations(deps.scrollBottomBtn);
+  }
+
+  function setScrollBottomVisible(visible: boolean, immediate = false): void {
+    if (!isHtmlElement(deps.scrollBottomBtn)) {
+      deps.scrollBottomBtn.hidden = !visible;
+      return;
+    }
+    const btn = deps.scrollBottomBtn;
+    const wasHidden = btn.hidden;
+    const wasClosing = btn.getAttribute("data-biliscript-closing") === "1";
+
+    if (visible) {
+      if (!wasHidden && !wasClosing) {
+        return;
+      }
+      btn.hidden = false;
+      if (
+        immediate ||
+        !btn.isConnected ||
+        prefersReducedMotion(btn) ||
+        isPanelResizing(btn) ||
+        typeof btn.animate !== "function"
+      ) {
+        cancelScrollBottomMotion();
+      } else {
+        animateTriggerEnter({
+          target: btn,
+          fallbackOrigin: "bottom center",
+          fromScale: 0.9,
+          offsetPx: 8,
+          transientBlur: true
+        });
+      }
+      syncReaderUndoCapsuleLayout();
+      return;
+    }
+
+    btn.hidden = true;
+    if (
+      immediate ||
+      wasHidden ||
+      !btn.isConnected ||
+      prefersReducedMotion(btn) ||
+      isPanelResizing(btn) ||
+      typeof btn.animate !== "function"
+    ) {
+      cancelScrollBottomMotion();
+      if (!wasHidden || wasClosing) {
+        syncReaderUndoCapsuleLayout();
+      }
+      return;
+    }
+
+    animateTriggerExit({
+      target: btn,
+      fallbackOrigin: "bottom center",
+      toScale: 0.9,
+      offsetPx: 8,
+      transientBlur: true,
+      onFinish: () => {
+        btn.hidden = true;
+      }
+    });
+    syncReaderUndoCapsuleLayout();
   }
 
   function releaseScrollBottomHold(): void {
@@ -204,7 +281,7 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
     lastObservedScrollTop = deps.messages.scrollTop;
     cancelPendingFrame();
     releaseScrollBottomHold();
-    setScrollBottomVisible(false);
+    setScrollBottomVisible(false, true);
   }
 
   function bind(): void {
@@ -216,9 +293,15 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
     if ("addEventListener" in deps.scrollBottomBtn && typeof deps.scrollBottomBtn.addEventListener === "function") {
       deps.scrollBottomBtn.addEventListener("click", scrollBottomClicked);
     }
+    stopHostWatch?.();
+    stopHostWatch = onActiveHostChange(() => {
+      cancelScrollBottomMotion();
+    });
   }
 
   function destroy(): void {
+    stopHostWatch?.();
+    stopHostWatch = null;
     reset();
     deps.messages.removeEventListener("scroll", notifyScrolled);
     deps.messages.removeEventListener("wheel", onWheel);

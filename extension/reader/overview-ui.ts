@@ -31,6 +31,7 @@ import { getNoteExportActionVisual, syncNoteExportIconButton } from "../ui/note-
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { READING_COPY_ICON, READING_PLAY_ICON, READING_RESET_ICON, READING_SHARE_ICON } from "../ui/reading-icons.js";
 import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
+import { collapseBanner } from "../ui/banner-motion.js";
 import { ids } from "./state.js";
 import { isReaderTranscribing } from "./transcribe-banner.js";
 import { jumpReadingTarget, syncReadingOverviewActiveChapter } from "./sync.js";
@@ -105,11 +106,13 @@ export function syncOverviewExportButton(options: { visible?: boolean; target?: 
 
 function buildOverviewNativeVideoBarContentHtml(): string {
   return `
-                <button id="${ids.readingOverviewNativeVideoToggle}" type="button" class="biliscript-reading-ov-native-toggle" data-overview-action="toggle-native-video" aria-pressed="false">
-                  <span class="biliscript-reading-ov-native-toggle-icon" aria-hidden="true">${renderUiIcon("play", { size: 14 })}</span>
-                  <span class="biliscript-reading-ov-native-toggle-label">原生看片</span>
-                </button>
-                <span id="${ids.readingOverviewNativeVideoReason}" class="biliscript-reading-ov-native-reason" hidden></span>
+                <div class="biliscript-reading-ov-toolbar-inner">
+                  <button id="${ids.readingOverviewNativeVideoToggle}" type="button" class="biliscript-reading-ov-native-toggle" data-overview-action="toggle-native-video" aria-pressed="false">
+                    <span class="biliscript-reading-ov-native-toggle-icon" aria-hidden="true">${renderUiIcon("play", { size: 14 })}</span>
+                    <span class="biliscript-reading-ov-native-toggle-label">原生看片</span>
+                  </button>
+                  <span id="${ids.readingOverviewNativeVideoReason}" class="biliscript-reading-ov-native-reason" hidden></span>
+                </div>
   `;
 }
 
@@ -120,8 +123,11 @@ export function syncOverviewNativeVideoBar(nativeVideo?: NativeVideoStateSnapsho
   }
   const eligibility = nativeVideo?.eligibility;
   if (!eligibility || !eligibility.visible) {
-    bar.hidden = true;
-    bar.innerHTML = "";
+    collapseBanner(bar, {
+      onCollapsed: () => {
+        bar.innerHTML = "";
+      }
+    });
     return;
   }
 

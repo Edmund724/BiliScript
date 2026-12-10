@@ -56,12 +56,14 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
         </div>
 
         <div id="${ids.readingChatNativeVideoBar}" class="chat-native-video-bar" hidden>
-          <button id="${ids.readingChatNativeVideoToggle}" type="button" class="chat-native-video-toggle" aria-pressed="false">
-            <span class="chat-native-video-toggle-icon" aria-hidden="true">${renderUiIcon("play", { size: 14 })}</span>
-            <span class="chat-native-video-toggle-label">原生看片</span>
-          </button>
-          <span id="${ids.readingChatNativeVideoReason}" class="chat-native-video-reason" hidden></span>
-          <span id="${ids.readingChatNativeVideoNotice}" class="chat-native-video-notice" role="note" hidden>已开启原生看片：Token 消耗较高，仅公开视频可用</span>
+          <div class="chat-native-video-bar-inner">
+            <button id="${ids.readingChatNativeVideoToggle}" type="button" class="chat-native-video-toggle" aria-pressed="false">
+              <span class="chat-native-video-toggle-icon" aria-hidden="true">${renderUiIcon("play", { size: 14 })}</span>
+              <span class="chat-native-video-toggle-label">原生看片</span>
+            </button>
+            <span id="${ids.readingChatNativeVideoReason}" class="chat-native-video-reason" hidden></span>
+            <span id="${ids.readingChatNativeVideoNotice}" class="chat-native-video-notice" role="note" hidden>已开启原生看片：Token 消耗较高，仅公开视频可用</span>
+          </div>
         </div>
 
         <div id="${ids.readingChatAsrNotice}" class="chat-asr-notice" hidden>当前视频无字幕，正在进行语音转写…</div>

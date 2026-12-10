@@ -77,10 +77,12 @@
     color: var(--biliscript-reader-danger);
   }
 
-  .biliscript-reading-offline-asr-banner {
+  .biliscript-reading-offline-asr-inner {
     display: flex;
     flex-direction: column;
     gap: var(--biliscript-space-sm);
+    min-height: 0;
+    overflow: hidden;
   }
 
   .biliscript-reading-offline-asr-banner .biliscript-reading-asr-title {
