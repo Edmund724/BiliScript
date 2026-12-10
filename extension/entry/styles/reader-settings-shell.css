@@ -890,6 +890,13 @@
     opacity: 1;
   }
 
+  @starting-style {
+    .biliscript-form-error-slot[data-error-open="true"] {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+
   .biliscript-form-error-slot[data-error-phase="closed"] {
     visibility: hidden;
     pointer-events: none;
