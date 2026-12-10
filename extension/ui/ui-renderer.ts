@@ -45,6 +45,12 @@ import { buildSubtitleTabBodyHtml, bindSubtitleTabEvents } from "../reader/subti
 import { buildExplainPopHtml, buildExplainCardHostHtml, bindReadingExplainEvents } from "../reader/explain-pop-ui.js";
 import { buildOverviewExportButtonHtml, buildOverviewTabBodyHtml, bindReadingOverviewEvents } from "../reader/overview-ui.js";
 import { attachSegmentedControl, type SegmentedControlHandle } from "./segmented-control.js";
+import {
+  cancelAllPanelOverlapTransitions,
+  cancelPanelOverlapTransition,
+  cleanupClosingPanel,
+  runPanelOverlapTransition
+} from "./panel-switch-motion.js";
 
 export const DETACH_BTN_ID = ids.readingDetachBtn;
 export const DETACHED_NOTICE_ID = "biliscript-reading-detached-notice";
@@ -189,11 +195,64 @@ export function buildUiHtml(): string {
 
 export type { ReaderScriptTab } from "../reader/state.js";
 
-const SCRIPT_TAB_DEFS: Array<{ name: ReaderScriptTab; buttonId: string; bodyId: string }> = [
-  { name: "subtitle", buttonId: ids.readingTabSubtitle, bodyId: ids.readingTabBodySubtitle },
-  { name: "overview", buttonId: ids.readingTabOverview, bodyId: ids.readingTabBodyOverview },
-  { name: "chat", buttonId: ids.readingTabChat, bodyId: ids.readingTabBodyChat }
+const SCRIPT_TAB_DEFS: Array<{
+  name: ReaderScriptTab;
+  buttonId: string;
+  bodyId: string;
+  scrollId: string;
+}> = [
+  {
+    name: "subtitle",
+    buttonId: ids.readingTabSubtitle,
+    bodyId: ids.readingTabBodySubtitle,
+    scrollId: ids.readingSubtitleList
+  },
+  {
+    name: "overview",
+    buttonId: ids.readingTabOverview,
+    bodyId: ids.readingTabBodyOverview,
+    scrollId: ids.readingOverviewBody
+  },
+  {
+    name: "chat",
+    buttonId: ids.readingTabChat,
+    bodyId: ids.readingTabBodyChat,
+    scrollId: ids.readingChatMessages
+  }
 ];
+
+interface SavedScrollPosition {
+  top: number;
+  left: number;
+}
+
+const tabScrollPositions = new WeakMap<HTMLElement, SavedScrollPosition>();
+
+function saveTabScrollPosition(el: HTMLElement | null): void {
+  if (!el) return;
+  tabScrollPositions.set(el, { top: el.scrollTop, left: el.scrollLeft });
+}
+
+function restoreTabScrollPosition(el: HTMLElement | null): void {
+  if (!el) return;
+  const saved = tabScrollPositions.get(el);
+  if (!saved) return;
+  tabScrollPositions.delete(el);
+  el.scrollTop = saved.top;
+  el.scrollLeft = saved.left;
+}
+
+function cancelReadingTabTransition(): void {
+  const scriptPanel = activeById(ids.readingScriptPanel);
+  if (scriptPanel) {
+    cancelPanelOverlapTransition(scriptPanel);
+  } else {
+    cancelAllPanelOverlapTransitions();
+  }
+  for (const def of SCRIPT_TAB_DEFS) {
+    cleanupClosingPanel(activeById(def.bodyId));
+  }
+}
 
 export function refreshDetachButton(
   detached = isReaderDetached(),
@@ -269,6 +328,17 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
         ? "forward"
         : "backward"
       : null;
+
+  const prevDef = prevIndex >= 0 ? SCRIPT_TAB_DEFS[prevIndex] ?? null : null;
+  const nextDef = nextIndex >= 0 ? SCRIPT_TAB_DEFS[nextIndex] ?? null : null;
+  const outgoingBody = prevDef ? activeById(prevDef.bodyId) : null;
+  const incomingBody = nextDef ? activeById(nextDef.bodyId) : null;
+
+  if (dir && prevDef && outgoingBody && !outgoingBody.hidden) {
+    saveTabScrollPosition(outgoingBody);
+    saveTabScrollPosition(activeById(prevDef.scrollId));
+  }
+
   for (const def of SCRIPT_TAB_DEFS) {
     const button = activeById(def.buttonId);
     const body = activeById(def.bodyId);
@@ -307,6 +377,25 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
       body.setAttribute("hidden", "");
     }
   }
+
+  if (dir && nextDef && incomingBody) {
+    restoreTabScrollPosition(incomingBody);
+    restoreTabScrollPosition(activeById(nextDef.scrollId));
+  }
+
+  const readingView = activeById(ids.readingView);
+  const scriptPanel = activeById(ids.readingScriptPanel) ?? incomingBody?.parentElement ?? null;
+  const viewHidden = Boolean(readingView && readingView.hidden);
+  if (dir && scriptPanel && outgoingBody && incomingBody && outgoingBody !== incomingBody && !viewHidden) {
+    runPanelOverlapTransition({
+      scope: scriptPanel,
+      outgoing: outgoingBody,
+      incoming: incomingBody,
+      direction: dir
+    });
+  } else {
+    cancelReadingTabTransition();
+  }
 }
 
 let settingsAssetsPrewarmed = false;
@@ -321,6 +410,7 @@ function prewarmReaderSettingsAssets(): void {
 }
 
 export function openReaderSettingsPanel(): void {
+  cancelReadingTabTransition();
   ensureReaderSettingsStyles();
   openReaderSettingsMode();
   withReader("reader panels render", (reader) => reader.renderReaderPanels());
@@ -672,6 +762,7 @@ export function bindUiEvents(): void {
 
   activeHostUnsubscribe?.();
   activeHostUnsubscribe = onActiveHostChange(({ doc, detached }) => {
+    cancelReadingTabTransition();
     rebindActiveHostDocumentListeners(doc);
     refreshDetachButton(detached);
     mountReadingTabsControl();
@@ -682,6 +773,7 @@ export function bindUiEvents(): void {
 
   readingView?.addEventListener("transitionend", () => {
     if (!isReaderViewOpen()) {
+      cancelReadingTabTransition();
       withReader(null, (reader) => reader.stopReadingViewSync());
     }
   });
@@ -715,6 +807,7 @@ export function ensureUiReady({ forceRecreate = false }: { forceRecreate?: boole
   const existingRoot = openerDoc.getElementById(ids.root);
   const hasOpenerReadingView = Boolean(openerDoc.getElementById(ids.readingView));
   if (existingRoot && (forceRecreate || !hasOpenerReadingView)) {
+    cancelReadingTabTransition();
     readingTabsControl?.destroy();
     readingTabsControl = null;
     clearActiveHostDocListeners();

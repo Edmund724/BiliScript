@@ -27,9 +27,9 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
             </button>
             <span class="chat-note-draft-title">笔记草稿</span>
             <span id="${ids.readingChatNoteDraftCount}" class="chat-note-draft-count"></span>
-            <div class="chat-note-draft-mode-group" role="tablist" aria-label="草稿视图">
-              <button id="${ids.readingChatNoteDraftModePreviewBtn}" type="button" class="chat-note-draft-mode-btn is-active" role="tab" aria-selected="true">预览</button>
-              <button id="${ids.readingChatNoteDraftModeEditBtn}" type="button" class="chat-note-draft-mode-btn" role="tab" aria-selected="false">编辑</button>
+            <div class="chat-note-draft-mode-group" role="tablist" aria-label="草稿视图" data-mode="preview" data-segment-count="2" data-active-index="0">
+              <button id="${ids.readingChatNoteDraftModePreviewBtn}" type="button" class="chat-note-draft-mode-btn is-active" role="tab" aria-selected="true" tabindex="0">预览</button>
+              <button id="${ids.readingChatNoteDraftModeEditBtn}" type="button" class="chat-note-draft-mode-btn" role="tab" aria-selected="false" tabindex="-1">编辑</button>
             </div>
           </div>
           <div class="chat-note-draft-body">

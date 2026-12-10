@@ -33,6 +33,7 @@ import {
 } from "../shared/host-theme.js";
 import { READER_CLOSE_ATTRS, READER_READY_ATTR } from "./presentation-fields.js";
 import { clearSubtitleNotice, showSubtitleNotice } from "./subtitle-notice.js";
+import { cancelAllPanelOverlapTransitions } from "../ui/panel-switch-motion.js";
 
 import { getReaderActiveScriptTab, ids, persistReaderReloadRestoreState } from "./state.js";
 import {
@@ -705,6 +706,7 @@ export function closeReadingView() {
     onDetachedModeChange: (mode) => state.reader.setDetachedMode(mode)
   });
   readingView = teardown.readingView;
+  cancelAllPanelOverlapTransitions();
   transitionReaderShell("closed");
   state.reader.setViewReady(false);
   state.reader.setSettingsExpanded(false);
