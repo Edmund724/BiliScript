@@ -321,18 +321,23 @@ export function createChatSuggestionsSlot(deps: CreateChatSuggestionsSlotDeps): 
       } catch {
         anim = null;
       }
-      if (anim) {
-        if (typeof anim.addEventListener === "function") {
+      const activeAnim = anim;
+      if (activeAnim) {
+        if (typeof activeAnim.addEventListener === "function") {
           try {
-            anim.addEventListener("finish", finish, { once: true });
-            anim.addEventListener("cancel", finish, { once: true });
+            activeAnim.addEventListener("cancel", finish, { once: true });
+            if (!settled) {
+              activeAnim.addEventListener("finish", finish, { once: true });
+            }
           } catch {
-            anim.onfinish = finish;
-            anim.oncancel = finish;
+            if (!settled) {
+              activeAnim.onfinish = finish;
+              activeAnim.oncancel = finish;
+            }
           }
         } else {
-          anim.onfinish = finish;
-          anim.oncancel = finish;
+          activeAnim.onfinish = finish;
+          activeAnim.oncancel = finish;
         }
       }
     }

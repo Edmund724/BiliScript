@@ -460,6 +460,7 @@ describe("Phase 4.3: / 与 @ 联想菜单、划词胶囊与工具内嵌手风琴
     });
 
     expect(controller.open(0, userNode)).toBe(true);
+    animHarness.records.length = 0;
     const bubble = userNode.querySelector<HTMLElement>(".chat-msg-edit-bubble")!;
     const textarea = userNode.querySelector<HTMLTextAreaElement>(".chat-msg-edit-textarea")!;
     const menu = userNode.querySelector<HTMLElement>(".chat-msg-edit-slash-menu")!;
@@ -474,6 +475,7 @@ describe("Phase 4.3: / 与 @ 联想菜单、划词胶囊与工具内嵌手风琴
 
     expect(menu.classList.contains("is-below")).toBe(true);
     expect(animHarness.records.length).toBe(1);
+    expect(animHarness.records[0]!.target).toBe(menu);
     expect(animHarness.records[0]!.keyframes[0]).toMatchObject({
       opacity: 0,
       scale: "0.95",

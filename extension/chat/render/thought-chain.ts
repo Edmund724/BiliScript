@@ -501,6 +501,7 @@ function beginTrackMotionExemption(chain: ThoughtChainState, trackEl: HTMLElemen
   const docClosed = resolveNodeDocument(chain.root).defaultView?.closed === true;
   if (
     !chain.root.isConnected ||
+    !msgEl ||
     docClosed ||
     isStreaming ||
     prefersReducedMotion(trackEl) ||
