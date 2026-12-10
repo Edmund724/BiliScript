@@ -1,7 +1,7 @@
 {
   "name": "biliscript",
   "version": "2.9.0",
-  "description": "B 站视频字幕阅读与 AI 总结浏览器扩展",
+  "description": "开源的 B 站与 YouTube 视频伴读浏览器扩展：在视频页侧边栏提供免 Key 双语字幕、AI 章节概览、多模态对话、无字幕语音转写、时间戳笔记与本地 Agent / MCP 桥接",
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
@@ -52,7 +52,21 @@
     "type": "git",
     "url": "git+https://github.com/Edmund724/BiliScript.git"
   },
-  "keywords": [],
+  "keywords": [
+    "agent",
+    "bilibili",
+    "browser-extension",
+    "chrome-extension",
+    "firefox-addon",
+    "mcp",
+    "note-taking",
+    "speech-to-text",
+    "subtitles",
+    "translation",
+    "video",
+    "video-summarizer",
+    "youtube"
+  ],
   "author": "",
   "license": "MIT",
   "type": "commonjs",
