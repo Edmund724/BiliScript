@@ -497,3 +497,75 @@ describe("createChatSurfaceStack：Esc 优先级链、外点关闭与作用域�
     expect(document.activeElement).toBe(outsider);
   });
 });
+
+describe("createChatSurfaceStack：菜单弹层触发动效与逻辑同步/视觉异步退场", () => {
+  it("popover 关闭同步落 hidden/aria-expanded/焦点，视觉退场挂 data-biliscript-closing 与 inert 并在结束清理", () => {
+    const { stack, els } = makeStackHarness();
+    const anims: ReturnType<typeof createFakeAnimation>[] = [];
+    for (const node of [els.modelPanel, els.toolsMenu, els.moreMenu]) {
+      node.animate = vi.fn(() => {
+        const anim = createFakeAnimation();
+        anims.push(anim);
+        return anim as unknown as Animation;
+      }) as unknown as HTMLElement["animate"];
+    }
+
+    stack.toggle("model");
+    expect(els.modelPanel.hidden).toBe(false);
+    expect(els.modelChipBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(anims.length).toBe(1);
+
+    stack.close("model", { restoreFocus: true, reason: "toggle" });
+    expect(els.modelPanel.hidden).toBe(true);
+    expect(els.modelChipBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(els.modelChipBtn.classList.contains("is-open")).toBe(false);
+    expect(document.activeElement).toBe(els.modelChipBtn);
+    expect(els.modelPanel.getAttribute("data-biliscript-closing")).toBe("1");
+    expect(els.modelPanel.inert).toBe(true);
+    expect(anims.length).toBe(2);
+
+    anims[1]!.finish();
+    expect(els.modelPanel.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(els.modelPanel.inert).toBe(false);
+  });
+
+  it("菜单弹层退场途中快速重开或互斥切换：无残留 closing/inert，互斥旧弹层快速让位", () => {
+    const { stack, els } = makeStackHarness();
+    const modelAnims: ReturnType<typeof createFakeAnimation>[] = [];
+    const toolsAnims: ReturnType<typeof createFakeAnimation>[] = [];
+    els.modelPanel.animate = vi.fn(() => {
+      const anim = createFakeAnimation();
+      modelAnims.push(anim);
+      return anim as unknown as Animation;
+    }) as unknown as HTMLElement["animate"];
+    els.toolsMenu.animate = vi.fn(() => {
+      const anim = createFakeAnimation();
+      toolsAnims.push(anim);
+      return anim as unknown as Animation;
+    }) as unknown as HTMLElement["animate"];
+
+    stack.open("model");
+    stack.close("model", { focus: "none" });
+    expect(els.modelPanel.getAttribute("data-biliscript-closing")).toBe("1");
+    expect(els.modelPanel.inert).toBe(true);
+
+    stack.open("model");
+    expect(els.modelPanel.hidden).toBe(false);
+    expect(els.modelPanel.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(els.modelPanel.inert).toBe(false);
+    expect(els.modelChipBtn.getAttribute("aria-expanded")).toBe("true");
+
+    stack.open("tools");
+    expect(els.toolsMenu.hidden).toBe(false);
+    expect(els.toolsBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(els.modelPanel.hidden).toBe(true);
+    expect(els.modelChipBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(els.modelPanel.getAttribute("data-biliscript-closing")).toBe("1");
+    expect(els.modelPanel.inert).toBe(true);
+
+    modelAnims.at(-1)!.finish();
+    expect(els.modelPanel.hasAttribute("data-biliscript-closing")).toBe(false);
+    expect(els.modelPanel.inert).toBe(false);
+    expect(toolsAnims.length).toBe(1);
+  });
+});

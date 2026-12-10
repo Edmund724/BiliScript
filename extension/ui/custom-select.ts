@@ -12,6 +12,13 @@ import {
 } from "../shared/cross-doc.js";
 import { ensureCustomSelectStyles } from "../shared/style-injector.js";
 import { READING_CHEVRON_DOWN_ICON } from "./reading-icons.js";
+import {
+  animateTriggerEnter,
+  animateTriggerExit,
+  cancelTriggerAnimations,
+  cancelTriggerExit,
+  TRIGGER_EXIT_DURATION_MS
+} from "./trigger-motion.js";
 
 ensureCustomSelectStyles();
 
@@ -26,6 +33,11 @@ const shellOps = new WeakMap<
     slots: (next: CustomSelectSlots) => void;
     dismiss: () => void;
   }
+>();
+
+const dropdownClosers = new WeakMap<
+  HTMLElement,
+  (opts?: { refocus?: boolean; animate?: boolean; durationMs?: number }) => void
 >();
 
 export interface CustomSelectState {
@@ -94,6 +106,7 @@ export interface FloatingDropdownConfig {
 export interface FloatingDropdownController {
   open(): void;
   reposition(): void;
+  detachListeners(): void;
   close(): void;
   dispose(): void;
 }
@@ -152,7 +165,15 @@ export function createFloatingDropdownPositioner({
       if (!dropdown.hasAttribute("popover")) {
         dropdown.setAttribute("popover", "manual");
       }
-      dropdown.showPopover();
+      let alreadyOpen = false;
+      try {
+        alreadyOpen = dropdown.matches(":popover-open");
+      } catch {
+        alreadyOpen = false;
+      }
+      if (!alreadyOpen) {
+        dropdown.showPopover();
+      }
       dropdown.dataset.floating = "true";
       attachListeners();
       return true;
@@ -275,14 +296,29 @@ export function createFloatingDropdownPositioner({
     close();
   };
 
-  return { open, reposition, close, dispose };
+  return { open, reposition, detachListeners, close, dispose };
 }
 
-export function closeAllCustomSelects(except?: HTMLElement): void {
+export function closeAllCustomSelects(
+  except?: HTMLElement,
+  options: { animate?: boolean; durationMs?: number } = {}
+): void {
+  const animate = options.animate !== false;
   getActiveReaderDocument()
     .querySelectorAll<HTMLElement>('.custom-select-dropdown:not([data-inline="true"])')
     .forEach((dropdown) => {
       if (dropdown === except) return;
+      const closeManaged = dropdownClosers.get(dropdown);
+      if (closeManaged) {
+        closeManaged({
+          refocus: false,
+          animate,
+          ...(options.durationMs !== undefined ? { durationMs: options.durationMs } : {})
+        });
+        return;
+      }
+      cancelTriggerAnimations(dropdown);
+      cancelTriggerExit(dropdown);
       resetFloatingDropdownElement(dropdown);
       dropdown.hidden = true;
       dropdown.closest(".custom-select-wrapper")?.querySelector<HTMLButtonElement>(".custom-select-trigger")?.setAttribute("aria-expanded", "false");
@@ -294,7 +330,7 @@ export interface OutsideClickDismissalConfig {
   wrapperSelector: string;
   openDropdownSelector: string;
   triggerSelector: string;
-  closeAll: () => void;
+  closeAll: (opts?: { animate?: boolean }) => void;
   closeOnEscape?: (dropdown: HTMLElement) => void;
 }
 
@@ -497,7 +533,7 @@ export function createOutsideClickDismissal({
       }
     }
     openDropdowns.clear();
-    closeAll();
+    closeAll({ animate: false });
     sync();
   });
 
@@ -577,7 +613,7 @@ const customSelectDismissal = createOutsideClickDismissal({
   wrapperSelector: ".custom-select-wrapper",
   openDropdownSelector: '.custom-select-dropdown:not([hidden]):not([data-inline="true"])',
   triggerSelector: ".custom-select-trigger",
-  closeAll: () => closeAllCustomSelects(),
+  closeAll: (opts) => closeAllCustomSelects(undefined, opts),
   closeOnEscape: (dropdown) => {
     const select = dropdown.closest(".custom-select-wrapper")?.querySelector<HTMLSelectElement>("select");
     const dismiss = select ? shellOps.get(select)?.dismiss : undefined;
@@ -1085,36 +1121,85 @@ export function initCustomSelect(
       ? options.searchable
       : select.options.length >= CUSTOM_SELECT_SEARCH_THRESHOLD;
 
+  const shouldAlignRight = (): boolean =>
+    dropdown.querySelector(":scope > .biliscript-bilingual-popover") !== null ||
+    Boolean(wrapper.closest(".biliscript-set-row"));
+
+  const resolveDropdownOrigin = (): string => {
+    const vertical = dropdown.dataset.placement === "top" ? "bottom" : "top";
+    const horizontal = shouldAlignRight() ? "right" : "left";
+    return `${vertical} ${horizontal}`;
+  };
+
   const floatingDropdown = inline
     ? null
     : createFloatingDropdownPositioner({
         dropdown,
         getAnchor: () => wrapper,
         matchAnchorWidth: false,
-        alignRight: () =>
-          dropdown.querySelector(":scope > .biliscript-bilingual-popover") !== null ||
-          Boolean(wrapper.closest(".biliscript-set-row"))
+        alignRight: shouldAlignRight
       });
 
-  const closeList = (refocusTrigger: boolean): void => {
+  const closeList = (
+    refocusTrigger: boolean,
+    closeOpts: { animate?: boolean; durationMs?: number } = {}
+  ): void => {
     if (inline) {
       searchableList.reset();
       syncGroupHeaderVisibility();
       return;
     }
-    floatingDropdown?.close();
+    const wasOpen = !dropdown.hidden;
+    const animate = closeOpts.animate !== false;
+    const fallbackOrigin = resolveDropdownOrigin();
     dropdown.hidden = true;
     customSelectDismissal.sync();
     setExpanded(false);
     searchableList.reset();
     syncGroupHeaderVisibility();
-    if (!refocusTrigger) return;
-    trigger.focus({ preventScroll: true });
-    const activeEl = resolveNodeDocument(dropdown).activeElement;
-    if (isHtmlElement(activeEl) && dropdown.contains(activeEl)) {
-      activeEl.blur();
+    if (refocusTrigger) {
+      trigger.focus({ preventScroll: true });
+      const activeEl = resolveNodeDocument(dropdown).activeElement;
+      if (isHtmlElement(activeEl) && dropdown.contains(activeEl)) {
+        activeEl.blur();
+      }
     }
+    if (!wasOpen) {
+      if (!animate) {
+        cancelTriggerAnimations(dropdown);
+        cancelTriggerExit(dropdown);
+        floatingDropdown?.close();
+      }
+      return;
+    }
+    if (!animate) {
+      cancelTriggerAnimations(dropdown);
+      cancelTriggerExit(dropdown);
+      floatingDropdown?.close();
+      return;
+    }
+    floatingDropdown?.detachListeners();
+    animateTriggerExit({
+      target: dropdown,
+      trigger,
+      fallbackOrigin,
+      durationMs: closeOpts.durationMs ?? TRIGGER_EXIT_DURATION_MS,
+      onFinish: () => {
+        if (dropdown.hidden) {
+          floatingDropdown?.close();
+        }
+      }
+    });
   };
+
+  if (!inline) {
+    dropdownClosers.set(dropdown, (opts) =>
+      closeList(opts?.refocus ?? false, {
+        ...(opts?.animate !== undefined ? { animate: opts.animate } : {}),
+        ...(opts?.durationMs !== undefined ? { durationMs: opts.durationMs } : {})
+      })
+    );
+  }
 
   const chooseOption = (option: HTMLElement): void => {
     const value = option.dataset.value;
@@ -1219,13 +1304,25 @@ export function initCustomSelect(
 
   const openList = (): void => {
     if (inline || trigger.disabled) return;
-    closeAllCustomSelects(dropdown);
+    const wasOpen = !dropdown.hidden;
+    closeAllCustomSelects(dropdown, { animate: true, durationMs: 120 });
     dropdown.hidden = false;
+    dropdown.inert = false;
+    if (dropdown.getAttribute("aria-hidden") === "true") {
+      dropdown.removeAttribute("aria-hidden");
+    }
     floatingDropdown?.open();
     customSelectDismissal.sync();
     setExpanded(true);
     searchableList.reset();
     syncGroupHeaderVisibility();
+    if (!wasOpen) {
+      animateTriggerEnter({
+        target: dropdown,
+        trigger,
+        fallbackOrigin: resolveDropdownOrigin()
+      });
+    }
     if (shouldEnableSearch()) {
       searchableList.searchInput.focus({ preventScroll: true });
     } else {

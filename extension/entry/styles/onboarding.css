@@ -1049,10 +1049,7 @@ body.onboarding-page {
   box-shadow: var(--biliscript-reader-shadow, 0 10px 24px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.12));
   transform-origin: top left;
   opacity: 1;
-  transform: scale(1);
-  transition: opacity 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-    transform 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-    display 160ms allow-discrete;
+  transform: none;
 }
 
 .model-picker-dropdown[data-floating="true"],
@@ -1083,19 +1080,15 @@ body.onboarding-page {
 .model-picker-dropdown[hidden],
 .onboarding-page .custom-select-dropdown[hidden] {
   display: none;
-  opacity: 0;
-  transform: scale(0.98);
-  transition: opacity 120ms ease-out,
-    transform 120ms ease-out,
-    display 120ms allow-discrete;
 }
 
-@starting-style {
-  .model-picker-dropdown:not([hidden]),
-  .onboarding-page .custom-select-dropdown:not([hidden]) {
-    opacity: 0;
-    transform: scale(0.95);
-  }
+.model-picker-dropdown[hidden][data-biliscript-closing="1"],
+.onboarding-page .custom-select-dropdown[hidden][data-biliscript-closing="1"] {
+  display: block;
+  opacity: 1;
+  transform: none;
+  transition: none;
+  pointer-events: none;
 }
 
 .model-picker-dropdown::-webkit-scrollbar,
