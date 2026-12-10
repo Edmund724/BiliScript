@@ -10,6 +10,7 @@ import type { ChatToolStatusEvent } from "./protocol.js";
 import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
 import { createMessageActionsController, type SaveNoteActionResult } from "./render/message-actions.js";
+import { createSmoothScrollFollower } from "./render/smooth-scroll-follow.js";
 import { createSourcePreviewController } from "./render/source-preview.js";
 import { createThinkingBufferController } from "./render/thinking-buffer.js";
 import { createThoughtChainController } from "./render/thought-chain.js";
@@ -114,8 +115,9 @@ export interface ChatAssistantTurn {
 }
 
 export interface ChatStreamRenderer {
-  scrollToBottom: (force?: boolean, opts?: { instant?: boolean }) => void;
+  scrollToBottom: (force?: boolean, opts?: { instant?: boolean; smoothFollow?: boolean }) => void;
   setAutoScroll: (value: boolean) => void;
+  cancelScrollFollow: () => void;
   messageArea: ChatMessageArea;
 }
 
@@ -124,10 +126,29 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const textViewer = createChatTextViewer();
   let shouldAutoScrollMessages = true;
 
-  function scrollToBottom(force = false, { instant = false }: { instant?: boolean } = {}): void {
+  const smoothScrollFollower = createSmoothScrollFollower({
+    element: deps.messages,
+    onUserInterrupt: () => {
+      shouldAutoScrollMessages = false;
+    }
+  });
+
+  function cancelScrollFollow(): void {
+    smoothScrollFollower.cancel();
+  }
+
+  function scrollToBottom(
+    force = false,
+    { instant = false, smoothFollow = false }: { instant?: boolean; smoothFollow?: boolean } = {}
+  ): void {
     if (!force && !shouldAutoScrollMessages) {
       return;
     }
+    if (smoothFollow && !instant) {
+      smoothScrollFollower.follow();
+      return;
+    }
+    smoothScrollFollower.cancel();
     const target = deps.messages.scrollHeight;
     if (instant && typeof deps.messages.scrollTo === "function") {
       deps.messages.scrollTo({ top: target, behavior: "instant" });
@@ -138,6 +159,9 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
   function setAutoScroll(value: boolean): void {
     shouldAutoScrollMessages = Boolean(value);
+    if (!shouldAutoScrollMessages) {
+      smoothScrollFollower.cancel();
+    }
   }
 
   const sourcePreview = createSourcePreviewController({ messages: deps.messages });
@@ -243,6 +267,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       terminalHistoryIndex = historyIndex;
       thoughtChain.flushPendingThinking(node);
       tokenStream.cancelFlush();
+      tokenStream.clearTailReveal(node);
       if (!stopped) {
         thoughtChain.completeVideoNavigation(node);
       }
@@ -301,6 +326,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     ): void {
       thoughtChain.flushPendingThinking(node);
       tokenStream.cancelFlush();
+      tokenStream.clearTailReveal(node);
       thoughtChain.settleTools(node, failOpts?.searchStatus ?? "failed");
       thoughtChain.cancelAllThinkingFrames(node);
       const keptChainRoot = thoughtChain.applyTerminalThinkingFallback(node, { mode: "failed" });
@@ -364,6 +390,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       terminalHistoryIndex = historyIndex;
       thoughtChain.flushPendingThinking(node);
       tokenStream.cancelFlush();
+      tokenStream.clearTailReveal(node);
       thoughtChain.settleTools(node, "cancelled");
       const text = tokenStream.getRaw(node);
       const label = reason || "已停止生成";
@@ -425,6 +452,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
     function discard(): void {
       tokenStream.cancelFlush();
+      smoothScrollFollower.cancel();
       thoughtChain.settleTools(node, "cancelled");
       thoughtChain.cancelAllThinkingFrames(node);
       tokenStream.resetState(node);
@@ -508,6 +536,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       textViewer.close(opts?.restoreFocus);
     },
     clear() {
+      tokenStream.cancelFlush();
+      smoothScrollFollower.cancel();
       deps.onClear?.();
       imageViewer.close(false);
       textViewer.close(false);
@@ -518,6 +548,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   return {
     scrollToBottom,
     setAutoScroll,
+    cancelScrollFollow,
     messageArea
   };
 }

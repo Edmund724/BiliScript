@@ -12,6 +12,12 @@ import {
   type MarkdownRenderOptions,
   type MarkdownStreamSession
 } from "../../ui/markdown.js";
+import {
+  applyStreamTailReveal,
+  clearStreamTailReveal,
+  freshStreamTailRevealState,
+  type StreamTailRevealState
+} from "./stream-tail-reveal.js";
 
 export const CHAT_MARKDOWN_OPTIONS: MarkdownRenderOptions = { dropHeadingAdjacentHr: true };
 
@@ -24,11 +30,12 @@ export interface TokenStreamState {
   tailEl: HTMLDivElement | null;
   cursor: HTMLSpanElement | null;
   session: MarkdownStreamSession | null;
+  reveal: StreamTailRevealState;
 }
 
 export interface TokenStreamDeps {
   isSmoothStream: () => boolean;
-  scrollToBottom: (force?: boolean, opts?: { instant?: boolean }) => void;
+  scrollToBottom: (force?: boolean, opts?: { instant?: boolean; smoothFollow?: boolean }) => void;
   onBodyStart: (node: HTMLDivElement) => void;
 }
 
@@ -38,6 +45,7 @@ export interface TokenStreamController {
   getRaw: (node: HTMLElement) => string;
   appendToken: (node: HTMLDivElement | null, token: unknown) => void;
   cancelFlush: () => void;
+  clearTailReveal: (node: HTMLElement) => void;
   initNodeCursor: (node: HTMLDivElement) => void;
   mountCursor: (node: HTMLDivElement) => void;
   flushSyncInitial: (node: HTMLDivElement, initialRaw: string) => void;
@@ -61,7 +69,8 @@ function freshTokenStreamState(): TokenStreamState {
     stableEl: null,
     tailEl: null,
     cursor: null,
-    session: null
+    session: null,
+    reveal: freshStreamTailRevealState()
   };
 }
 
@@ -70,7 +79,16 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
   let tokenFlushEpoch = 0;
   const tokenStreamStates = new WeakMap<HTMLElement, TokenStreamState>();
 
+  function clearTailReveal(node: HTMLElement): void {
+    const state = tokenStreamStates.get(node);
+    if (!state) {
+      return;
+    }
+    clearStreamTailReveal(state.tailEl, state.reveal);
+  }
+
   function resetState(node: HTMLElement): void {
+    clearTailReveal(node);
     tokenStreamStates.set(node, freshTokenStreamState());
   }
 
@@ -140,6 +158,7 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     }
     let deadline = performance.now() + STREAM_FRAME_BUDGET_MS;
     const session = ensureContainers(node, state);
+    const prevStableCut = session.stableCut;
     deps.onBodyStart(node);
     if (deps.isSmoothStream()) {
       state.charQueue = state.charQueue.slice(smoothStep);
@@ -167,7 +186,19 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     if (epoch !== tokenFlushEpoch) {
       return;
     }
-    deps.scrollToBottom(false, { instant: true });
+    if (state.tailEl) {
+      if (deps.isSmoothStream()) {
+        applyStreamTailReveal(state.tailEl, state.reveal, {
+          tailText: session.tailText,
+          stableCut: session.stableCut,
+          prevStableCut,
+          deltaLength: delta.length
+        });
+      } else {
+        clearStreamTailReveal(state.tailEl, state.reveal);
+      }
+    }
+    deps.scrollToBottom(false, { smoothFollow: true });
     if (deps.isSmoothStream() && state.charQueue.length > 0 && epoch === tokenFlushEpoch) {
       scheduleTokenFlush(node);
     }
@@ -248,6 +279,7 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     if (!state) {
       return;
     }
+    clearStreamTailReveal(state.tailEl, state.reveal);
     if (state.cursor?.parentNode === node) {
       state.cursor.remove();
     }
@@ -265,6 +297,7 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     getRaw,
     appendToken,
     cancelFlush,
+    clearTailReveal,
     initNodeCursor,
     mountCursor,
     flushSyncInitial,

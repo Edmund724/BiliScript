@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createReaderChatComposer, type ReaderChatComposerBaseDeps } from "../../extension/reader/chat-tab-composer.js";
+import { buildChatTabBodyHtml } from "../../extension/reader/chat-template.js";
 
 function setupComposer(overrides: Partial<ReaderChatComposerBaseDeps> = {}) {
   const input = document.createElement("textarea");
@@ -382,5 +385,58 @@ describe("图片发送守卫", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("发送/停止双图标叠层在状态切换时保持同批 SVG 节点不覆写，且 CSS 声明受控柔焦与全降级规则", () => {
+    const host = document.createElement("div");
+    host.innerHTML = buildChatTabBodyHtml();
+    document.body.appendChild(host);
+
+    const input = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    const sendBtn = host.querySelector<HTMLButtonElement>(".chat-send-btn")!;
+    const sendIcon = sendBtn.querySelector(".chat-send-icon")!;
+    const stopIcon = sendBtn.querySelector(".chat-stop-icon")!;
+    const liveIcon = sendBtn.querySelector(".chat-live-icon")!;
+    const spinnerIcon = sendBtn.querySelector(".chat-spinner-icon")!;
+    expect(sendIcon).toBeTruthy();
+    expect(stopIcon).toBeTruthy();
+    expect(liveIcon).toBeTruthy();
+    expect(spinnerIcon).toBeTruthy();
+
+    const composer = createReaderChatComposer({
+      els: { input, sendBtn },
+      chatRuntime: {
+        sendTurn: vi.fn(async () => "accepted"),
+        isTurnActive: vi.fn(() => false),
+        stopActiveStream: vi.fn()
+      }
+    });
+    composer.bind();
+    input.value = "提问";
+    composer.updateSendBtnState();
+    expect(sendBtn.classList.contains("is-stop")).toBe(false);
+    expect(sendBtn.getAttribute("aria-label")).toBe("发送");
+
+    composer.setStreamingUiState(true);
+    expect(sendBtn.classList.contains("is-stop")).toBe(true);
+    expect(sendBtn.getAttribute("aria-label")).toBe("停止");
+    expect(sendBtn.getAttribute("title")).toBe("停止生成");
+    expect(sendBtn.querySelector(".chat-send-icon")).toBe(sendIcon);
+    expect(sendBtn.querySelector(".chat-stop-icon")).toBe(stopIcon);
+
+    composer.setStreamingUiState(false);
+    expect(sendBtn.classList.contains("is-stop")).toBe(false);
+    expect(sendBtn.getAttribute("aria-label")).toBe("发送");
+    expect(sendBtn.querySelector(".chat-send-icon")).toBe(sendIcon);
+    expect(sendBtn.querySelector(".chat-stop-icon")).toBe(stopIcon);
+
+    const css = readFileSync(join(process.cwd(), "extension/entry/styles/reader-chat.css"), "utf8");
+    expect(css).not.toMatch(/\.chat-send-btn \.chat-stop-icon[\s\S]{0,200}display:\s*none;/);
+    expect(css).toContain("filter: blur(var(--biliscript-motion-blur-transient, 0px));");
+    expect(css).toMatch(/\.chat-send-btn:where\(\.is-stop\) \.chat-stop-icon/);
+    expect(css).toMatch(/@scope \(#biliscript-reading-view\[data-palette="editorial"\] \.biliscript-reading-chat\)[\s\S]*?\.chat-send-btn svg[\s\S]*?filter:\s*none;/);
+    expect(css).toMatch(/\[data-biliscript-reduce-transparency="1"\][\s\S]*?\.chat-send-btn svg[\s\S]*?filter:\s*none;/);
+    expect(css).toMatch(/\[data-biliscript-script-resizing="1"\][\s\S]*?\.chat-send-btn svg[\s\S]*?transition:\s*none;/);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.chat-send-btn svg[\s\S]*?transform:\s*none;/);
   });
 });

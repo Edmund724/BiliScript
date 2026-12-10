@@ -354,4 +354,40 @@ describe("chat-scroll-follow：清场 reset 与 bind 挂载", () => {
     expect(h.controller.isHolding()).toBe(true);
     expect(h.getAutoScroll()).toBe(true);
   });
+
+  it("pointerdown 命中滚动条轨道时立即放闸并停止自动跟随，destroy 清理所有监听与待执行帧", () => {
+    const h = makeHarness(true, 10);
+    Object.defineProperty(h.messages, "clientWidth", { value: 380, configurable: true });
+    Object.assign(h.messages, {
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        right: 392,
+        bottom: 400,
+        width: 392,
+        height: 400
+      })
+    });
+    h.controller.bind();
+    h.controller.scrollBottomClicked();
+    expect(h.controller.isHolding()).toBe(true);
+
+    const pointerOnBar = new Event("pointerdown") as PointerEvent;
+    Object.defineProperty(pointerOnBar, "target", { value: h.messages });
+    Object.defineProperty(pointerOnBar, "clientX", { value: 386 });
+    Object.defineProperty(pointerOnBar, "clientY", { value: 120 });
+    h.messages.dispatchEvent(pointerOnBar);
+
+    expect(h.controller.isHolding()).toBe(false);
+    expect(h.getAutoScroll()).toBe(false);
+    expect(h.hasScheduledFrames()).toBe(true);
+
+    h.controller.destroy();
+    expect(h.hasScheduledFrames()).toBe(false);
+    expect(h.messages.listenerCount("scroll")).toBe(0);
+    expect(h.messages.listenerCount("wheel")).toBe(0);
+    expect(h.messages.listenerCount("touchmove")).toBe(0);
+    expect(h.messages.listenerCount("pointerdown")).toBe(0);
+    expect(h.messages.listenerCount("keydown")).toBe(0);
+  });
 });

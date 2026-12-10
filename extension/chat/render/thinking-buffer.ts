@@ -15,7 +15,7 @@ export interface ThinkingDisplayState {
 }
 
 export interface ThinkingBufferDeps {
-  scrollToBottom: (force?: boolean, opts?: { instant?: boolean }) => void;
+  scrollToBottom: (force?: boolean, opts?: { instant?: boolean; smoothFollow?: boolean }) => void;
 }
 
 export interface ThinkingBufferController {
@@ -72,7 +72,7 @@ export function createThinkingBufferController(deps: ThinkingBufferDeps): Thinki
           state.syncedHeight = height;
           state.lastTop = textNode.scrollTop;
         }
-        deps.scrollToBottom(false, { instant: true });
+        deps.scrollToBottom(false, { smoothFollow: true });
       },
       { targetNode: textNode }
     );
