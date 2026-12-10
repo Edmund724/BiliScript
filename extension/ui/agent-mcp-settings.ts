@@ -15,6 +15,14 @@ import { resolveNodeDocument } from "../shared/cross-doc.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import type { StorageArea } from "../shared/storage-area.js";
 import { renderUiIcon } from "./icon-registry.js";
+import {
+  cancelFormShake,
+  createFormErrorSlot,
+  setControlInvalidState,
+  shakeFormTarget,
+  shakeFormTargets,
+  type FormErrorSlotController
+} from "./form-error-feedback.js";
 import { syncToggleSwitch } from "./toggle-switch.js";
 
 export interface AgentMcpSettingsElements {
@@ -206,6 +214,47 @@ export function bindAgentMcpSettings(
   const pendingToggles = new Map<string, boolean>();
   const toolsByServer = new Map<string, AggregatedMcpTool[]>();
   const healthByServer = new Map<string, McpServerHealthEntry>();
+  const rowErrorSlots = new Map<string, FormErrorSlotController>();
+  let editorErrorSlot: FormErrorSlotController | null = null;
+  let mountedEditorKey: string | null = null;
+
+  const EDITOR_ERROR_ID = "biliscript-agent-mcp-editor-error";
+
+  function clearEditorErrorSlot(): void {
+    editorErrorSlot?.destroy();
+    editorErrorSlot = null;
+    mountedEditorKey = null;
+  }
+
+  function clearAllRowErrorSlots(): void {
+    for (const slot of rowErrorSlots.values()) {
+      slot.destroy();
+    }
+    rowErrorSlots.clear();
+  }
+
+  function computeEditorKey(state: EditorState | null): string | null {
+    if (!state) return null;
+    if (state.kind === "json") return "json";
+    return `server:${state.mode}:${state.previousName ?? ""}:${state.transport}`;
+  }
+
+  function syncEditorDisabledState(isBusy: boolean): void {
+    elements.agentMcpEditorHost
+      .querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>(
+        "input, textarea, select, button"
+      )
+      .forEach((control) => {
+        control.disabled = isBusy;
+      });
+  }
+
+  function clearEditorControlError(control: HTMLElement): void {
+    setControlInvalidState(control, false, { describedById: EDITOR_ERROR_ID });
+    if (editorErrorSlot?.isOpen()) {
+      editorErrorSlot.clear();
+    }
+  }
 
   function setBusy(nextBusy: boolean): void {
     busy = nextBusy;
@@ -264,7 +313,9 @@ export function bindAgentMcpSettings(
     elements.agentMcpOfflineHint.hidden = bridgeConnected;
     if (!bridgeConnected) {
       elements.agentMcpEmpty.hidden = true;
+      clearAllRowErrorSlots();
       elements.agentMcpList.innerHTML = "";
+      clearEditorErrorSlot();
       elements.agentMcpEditorHost.hidden = true;
       elements.agentMcpEditorHost.innerHTML = "";
       return;
@@ -288,20 +339,29 @@ export function bindAgentMcpSettings(
         updateServerRow(doc, existingRows[index]!, server, statusMap.get(server.name));
       });
     } else {
+      clearAllRowErrorSlots();
       elements.agentMcpList.innerHTML = "";
       for (const server of servers) {
         elements.agentMcpList.appendChild(buildServerRow(doc, server, statusMap.get(server.name)));
       }
     }
 
-    elements.agentMcpEditorHost.innerHTML = "";
-    if (editor) {
+    const nextEditorKey = computeEditorKey(editor);
+    if (!editor) {
+      clearEditorErrorSlot();
+      elements.agentMcpEditorHost.innerHTML = "";
+      elements.agentMcpEditorHost.hidden = true;
+    } else if (nextEditorKey === mountedEditorKey && elements.agentMcpEditorHost.firstElementChild) {
+      elements.agentMcpEditorHost.hidden = false;
+      syncEditorDisabledState(busy);
+    } else {
+      clearEditorErrorSlot();
+      elements.agentMcpEditorHost.innerHTML = "";
       elements.agentMcpEditorHost.hidden = false;
       elements.agentMcpEditorHost.appendChild(
         editor.kind === "json" ? buildJsonEditor(doc, editor) : buildServerEditor(doc, editor)
       );
-    } else {
-      elements.agentMcpEditorHost.hidden = true;
+      mountedEditorKey = nextEditorKey;
     }
   }
 
@@ -540,6 +600,14 @@ export function bindAgentMcpSettings(
     top.append(info, controls);
     item.appendChild(top);
 
+    const rowErrorSlot = createFormErrorSlot(doc, {
+      className: "biliscript-agent-mcp-row-error",
+      role: "alert",
+      ariaLive: "assertive"
+    });
+    rowErrorSlots.set(server.name, rowErrorSlot);
+    item.appendChild(rowErrorSlot.slot);
+
     const collapse = doc.createElement("div");
     collapse.className = `biliscript-agent-mcp-tools-collapse${isExpanded ? " is-expanded" : ""}`;
     collapse.setAttribute("aria-hidden", String(!isExpanded));
@@ -581,6 +649,7 @@ export function bindAgentMcpSettings(
     nameInput.disabled = busy;
     nameInput.addEventListener("input", () => {
       state.name = nameInput.value;
+      clearEditorControlError(nameInput);
     });
     nameField.append(nameLabel, nameInput);
 
@@ -630,6 +699,7 @@ export function bindAgentMcpSettings(
       cmdInput.disabled = busy;
       cmdInput.addEventListener("input", () => {
         state.command = cmdInput.value;
+        clearEditorControlError(cmdInput);
       });
       cmdField.append(cmdLabel, cmdInput);
       box.appendChild(cmdField);
@@ -684,6 +754,7 @@ export function bindAgentMcpSettings(
       envInput.disabled = busy;
       envInput.addEventListener("input", () => {
         state.envText = envInput.value;
+        clearEditorControlError(envInput);
       });
       envField.append(envLabel, envInput);
       box.appendChild(envField);
@@ -704,6 +775,7 @@ export function bindAgentMcpSettings(
       urlInput.disabled = busy;
       urlInput.addEventListener("input", () => {
         state.url = urlInput.value;
+        clearEditorControlError(urlInput);
       });
       urlField.append(urlLabel, urlInput);
       box.appendChild(urlField);
@@ -722,10 +794,20 @@ export function bindAgentMcpSettings(
       headersInput.disabled = busy;
       headersInput.addEventListener("input", () => {
         state.headersText = headersInput.value;
+        clearEditorControlError(headersInput);
       });
       headersField.append(headersLabel, headersInput);
       box.appendChild(headersField);
     }
+
+    const errorSlot = createFormErrorSlot(doc, {
+      id: EDITOR_ERROR_ID,
+      className: "biliscript-agent-mcp-editor-error",
+      role: "alert",
+      ariaLive: "assertive"
+    });
+    editorErrorSlot = errorSlot;
+    box.appendChild(errorSlot.slot);
 
     const actions = doc.createElement("div");
     actions.className = "biliscript-slash-skill-editor-actions";
@@ -788,9 +870,19 @@ export function bindAgentMcpSettings(
     jsonInput.disabled = busy;
     jsonInput.addEventListener("input", () => {
       state.rawJson = jsonInput.value;
+      clearEditorControlError(jsonInput);
     });
     jsonField.append(jsonLabel, jsonInput);
     box.appendChild(jsonField);
+
+    const errorSlot = createFormErrorSlot(doc, {
+      id: EDITOR_ERROR_ID,
+      className: "biliscript-agent-mcp-editor-error",
+      role: "alert",
+      ariaLive: "assertive"
+    });
+    editorErrorSlot = errorSlot;
+    box.appendChild(errorSlot.slot);
 
     const footer = doc.createElement("div");
     footer.className = "biliscript-agent-mcp-json-footer";
@@ -1008,6 +1100,8 @@ export function bindAgentMcpSettings(
     if (busy || !bridgeConnected || pendingToggles.has(name)) {
       return;
     }
+    rowErrorSlots.get(name)?.clear();
+    let inspectError: string | null = null;
     setBusy(true);
     try {
       const [health, listed] = await Promise.all([
@@ -1027,15 +1121,25 @@ export function bindAgentMcpSettings(
       if (entry?.healthy) {
         options.onStatus(`${name} 已连接，发现 ${entry.toolCount} 个工具`);
       } else {
-        options.onStatus(entry?.error || `${name} 连接失败`, true);
+        inspectError = entry?.error || `${name} 连接失败`;
+        options.onStatus(inspectError, true);
       }
     } catch (error) {
       if (!disposed) {
-        options.onStatus(readErrorMessage(error, `检测 ${name} 失败`), true);
+        inspectError = readErrorMessage(error, `检测 ${name} 失败`);
+        options.onStatus(inspectError, true);
       }
     } finally {
       if (!disposed) {
         setBusy(false);
+        if (inspectError) {
+          rowErrorSlots.get(name)?.show(inspectError, { isError: true });
+          const row = Array.from(elements.agentMcpList.children).find(
+            (node): node is HTMLElement =>
+              node instanceof HTMLElement && node.dataset.mcpServerName === name
+          );
+          shakeFormTarget(row?.querySelector<HTMLButtonElement>('[data-mcp-action="inspect"]'));
+        }
       }
     }
   }
@@ -1088,22 +1192,38 @@ export function bindAgentMcpSettings(
     if (busy || !bridgeConnected) {
       return;
     }
+    const nameInput = elements.agentMcpEditorHost.querySelector<HTMLInputElement>(".biliscript-agent-mcp-name-input");
+    const cmdInput = elements.agentMcpEditorHost.querySelector<HTMLInputElement>(".biliscript-agent-mcp-cmd-input");
+    const envInput = elements.agentMcpEditorHost.querySelector<HTMLTextAreaElement>(".biliscript-agent-mcp-env-input");
+    const urlInput = elements.agentMcpEditorHost.querySelector<HTMLInputElement>(".biliscript-agent-mcp-url-input");
+    const headersInput = elements.agentMcpEditorHost.querySelector<HTMLTextAreaElement>(
+      ".biliscript-agent-mcp-headers-input"
+    );
+    for (const control of [nameInput, cmdInput, envInput, urlInput, headersInput]) {
+      setControlInvalidState(control, false, { describedById: EDITOR_ERROR_ID });
+    }
+
+    const issues: Array<{ control: HTMLElement | null; message: string }> = [];
     const name = state.name.trim();
     if (!name) {
-      options.onStatus("服务名称不能为空", true);
-      return;
+      issues.push({ control: nameInput, message: "服务名称不能为空" });
     }
-    let config: McpServerConfigInput;
-    try {
-      if (state.transport === "stdio") {
-        const command = state.command.trim();
-        if (!command) {
-          options.onStatus("stdio 服务必须填写启动命令", true);
-          return;
-        }
+
+    let config: McpServerConfigInput | null = null;
+    if (state.transport === "stdio") {
+      const command = state.command.trim();
+      if (!command) {
+        issues.push({ control: cmdInput, message: "stdio 服务必须填写启动命令" });
+      }
+      let env: Record<string, string> | undefined;
+      try {
+        env = parseKeyValueLines(state.envText, "=", "环境变量");
+      } catch (error) {
+        issues.push({ control: envInput, message: readErrorMessage(error, "环境变量格式无效") });
+      }
+      if (issues.length === 0) {
         const args = parseArgsLines(state.argsText);
         const cwd = state.cwd.trim();
-        const env = parseKeyValueLines(state.envText, "=", "环境变量");
         config = {
           transport: "stdio",
           command,
@@ -1112,13 +1232,19 @@ export function bindAgentMcpSettings(
           ...(env ? { env } : {}),
           enabled: state.enabled
         };
-      } else {
-        const url = state.url.trim();
-        if (!url) {
-          options.onStatus("HTTP / SSE 服务必须填写服务地址", true);
-          return;
-        }
-        const headers = parseKeyValueLines(state.headersText, ":", "请求头");
+      }
+    } else {
+      const url = state.url.trim();
+      if (!url) {
+        issues.push({ control: urlInput, message: "HTTP / SSE 服务必须填写服务地址" });
+      }
+      let headers: Record<string, string> | undefined;
+      try {
+        headers = parseKeyValueLines(state.headersText, ":", "请求头");
+      } catch (error) {
+        issues.push({ control: headersInput, message: readErrorMessage(error, "请求头格式无效") });
+      }
+      if (issues.length === 0) {
         config = {
           transport: state.transport,
           url,
@@ -1126,11 +1252,23 @@ export function bindAgentMcpSettings(
           enabled: state.enabled
         };
       }
-    } catch (error) {
-      options.onStatus(readErrorMessage(error, "配置格式无效"), true);
+    }
+
+    const firstIssue = issues[0];
+    if (firstIssue || !config) {
+      const message = firstIssue?.message || "配置格式无效";
+      for (const issue of issues) {
+        setControlInvalidState(issue.control, true, { describedById: EDITOR_ERROR_ID });
+      }
+      editorErrorSlot?.show(message, { isError: true });
+      options.onStatus(message, true);
+      shakeFormTargets(issues.map((issue) => issue.control));
+      firstIssue?.control?.focus();
       return;
     }
 
+    editorErrorSlot?.clear();
+    let saveError: string | null = null;
     setBusy(true);
     try {
       const nextSnapshot = await hostClient.upsertMcpServer({
@@ -1150,11 +1288,18 @@ export function bindAgentMcpSettings(
       options.onStatus(`已保存 MCP 服务 ${name}`);
     } catch (error) {
       if (!disposed) {
-        options.onStatus(readErrorMessage(error, "保存 MCP 服务失败"), true);
+        saveError = readErrorMessage(error, "保存 MCP 服务失败");
+        options.onStatus(saveError, true);
       }
     } finally {
       if (!disposed) {
         setBusy(false);
+        if (saveError) {
+          editorErrorSlot?.show(saveError, { isError: true });
+          shakeFormTarget(
+            elements.agentMcpEditorHost.querySelector<HTMLButtonElement>('[data-mcp-action="save-server"]')
+          );
+        }
       }
     }
   }
@@ -1163,11 +1308,19 @@ export function bindAgentMcpSettings(
     if (busy || !bridgeConnected) {
       return;
     }
+    const jsonInput = elements.agentMcpEditorHost.querySelector<HTMLTextAreaElement>(".biliscript-agent-mcp-json-input");
+    setControlInvalidState(jsonInput, false, { describedById: EDITOR_ERROR_ID });
     const rawJson = state.rawJson.trim();
     if (!rawJson) {
+      setControlInvalidState(jsonInput, true, { describedById: EDITOR_ERROR_ID });
+      editorErrorSlot?.show("配置 JSON 不能为空", { isError: true });
       options.onStatus("配置 JSON 不能为空", true);
+      shakeFormTarget(jsonInput);
+      jsonInput?.focus();
       return;
     }
+    editorErrorSlot?.clear();
+    let saveError: string | null = null;
     setBusy(true);
     try {
       const nextSnapshot = await hostClient.importMcpConfig({
@@ -1186,11 +1339,19 @@ export function bindAgentMcpSettings(
       );
     } catch (error) {
       if (!disposed) {
-        options.onStatus(readErrorMessage(error, "导入 mcpServers JSON 失败"), true);
+        saveError = readErrorMessage(error, "导入 mcpServers JSON 失败");
+        options.onStatus(saveError, true);
       }
     } finally {
       if (!disposed) {
         setBusy(false);
+        if (saveError) {
+          setControlInvalidState(jsonInput, true, { describedById: EDITOR_ERROR_ID });
+          editorErrorSlot?.show(saveError, { isError: true });
+          shakeFormTarget(
+            elements.agentMcpEditorHost.querySelector<HTMLButtonElement>('[data-mcp-action="save-json"]')
+          );
+        }
       }
     }
   }
@@ -1236,6 +1397,11 @@ export function bindAgentMcpSettings(
       refreshGeneration += 1;
       sessionGeneration += 1;
       pendingToggles.clear();
+      elements.agentMcpSection
+        .querySelectorAll<HTMLElement>('[data-biliscript-form-shaking="1"]')
+        .forEach((el) => cancelFormShake(el));
+      clearEditorErrorSlot();
+      clearAllRowErrorSlots();
       elements.agentMcpRefreshBtn.removeEventListener("click", onRefreshClick);
       elements.agentMcpImportJsonBtn.removeEventListener("click", onImportJsonClick);
       elements.agentMcpAddBtn.removeEventListener("click", onAddClick);

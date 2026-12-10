@@ -622,12 +622,26 @@
     padding-left: calc(var(--biliscript-space-md) + 0.45em);
   }
 
+  .agent-bridge-pair-input[aria-invalid="true"] {
+    border-color: var(--biliscript-reader-danger);
+  }
+
+  .agent-bridge-pair-form > .biliscript-form-error-slot {
+    --biliscript-form-error-font-size: var(--biliscript-font-size-sm);
+  }
+
+  .agent-bridge-pair-form > .biliscript-form-error-slot[data-error-open="false"] {
+    margin-top: calc(var(--biliscript-space-sm) * -1);
+  }
+
   .agent-bridge-pair-status {
     margin: 0;
+    min-height: 0;
     font-size: var(--biliscript-font-size-sm);
     line-height: 1.4;
   }
 
+  .agent-bridge-pair-status[hidden],
   .agent-bridge-pair-status:empty {
     display: none;
   }
@@ -1601,6 +1615,14 @@
     gap: var(--biliscript-space-sm);
   }
 
+  .biliscript-slash-skill-editor > .biliscript-form-error-slot {
+    --biliscript-form-error-font-size: var(--biliscript-font-size-sm);
+  }
+
+  .biliscript-slash-skill-editor > .biliscript-form-error-slot[data-error-open="false"] {
+    margin-top: calc(var(--biliscript-space-sm) * -1);
+  }
+
   .biliscript-agent-mcp-head-actions {
     display: inline-flex;
     align-items: center;
@@ -1705,6 +1727,14 @@
   .biliscript-agent-mcp-tools-inner {
     min-height: 0;
     overflow: hidden;
+  }
+
+  .biliscript-agent-mcp-item > .biliscript-form-error-slot {
+    --biliscript-form-error-font-size: var(--biliscript-font-size-sm);
+  }
+
+  .biliscript-agent-mcp-row-error {
+    padding: var(--biliscript-space-xs) 0 0 var(--biliscript-space-lg);
   }
 
   .biliscript-agent-mcp-tools {

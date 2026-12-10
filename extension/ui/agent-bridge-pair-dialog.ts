@@ -5,6 +5,13 @@ import { ids } from "../shared/dom-ids.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
+import {
+  cancelFormShake,
+  setControlInvalidState,
+  shakeFormTarget,
+  upgradeFormErrorSlot,
+  type FormErrorSlotController
+} from "./form-error-feedback.js";
 import { READING_HEADER_ICONS } from "./reading-header-icons.js";
 
 export type AgentBridgePairDialogSubmitResult =
@@ -18,18 +25,25 @@ export interface OpenAgentBridgePairDialogOptions {
 
 interface PairDialogState {
   shell: PanelModalShell | null;
+  statusSlot: FormErrorSlotController | null;
   generation: number;
 }
 
 const state: PairDialogState = {
   shell: null,
+  statusSlot: null,
   generation: 0
 };
 
 function closeDialog(generation = state.generation): void {
   if (generation !== state.generation || !state.shell) return;
   const shell = state.shell;
+  const statusSlot = state.statusSlot;
   state.shell = null;
+  state.statusSlot = null;
+  cancelFormShake(shell.host.querySelector<HTMLElement>(".agent-bridge-pair-input"));
+  cancelFormShake(shell.host.querySelector<HTMLElement>(".agent-bridge-pair-submit"));
+  statusSlot?.destroy();
   try {
     shell.dispose();
   } catch {
@@ -70,7 +84,7 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
           placeholder="0000"
           aria-label="4 位配对码"
         />
-        <p class="biliscript-set-status agent-bridge-pair-status" role="status" aria-live="polite"></p>
+        <p id="agentBridgePairStatus" class="biliscript-set-status agent-bridge-pair-status" role="status" aria-live="polite" hidden></p>
         <div class="agent-bridge-pair-actions">
           <button type="button" class="confirm-dialog-cancel" data-agent-pair-action="close">取消</button>
           <button type="submit" class="confirm-dialog-confirm agent-bridge-pair-submit">确认配对</button>
@@ -87,9 +101,25 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
   const input = shell.host.querySelector<HTMLInputElement>(".agent-bridge-pair-input");
   const statusEl = shell.host.querySelector<HTMLElement>(".agent-bridge-pair-status");
   const submitBtn = shell.host.querySelector<HTMLButtonElement>(".agent-bridge-pair-submit");
+  const statusSlot = statusEl
+    ? upgradeFormErrorSlot(statusEl, {
+        role: "status",
+        ariaLive: "polite",
+        toneMode: "status"
+      })
+    : null;
+  state.statusSlot = statusSlot;
   let busy = false;
 
   const setStatus = (text: string, isError = false): void => {
+    if (statusSlot) {
+      if (text) {
+        statusSlot.show(text, { isError });
+      } else {
+        statusSlot.clear();
+      }
+      return;
+    }
     if (!statusEl) return;
     statusEl.textContent = text;
     statusEl.dataset.error = isError ? "true" : "false";
@@ -109,7 +139,8 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
     if (input.value !== digits) {
       input.value = digits;
     }
-    if (statusEl?.textContent) {
+    setControlInvalidState(input, false, { describedById: "agentBridgePairStatus" });
+    if (statusSlot?.isOpen() || statusEl?.textContent) {
       setStatus("");
     }
   });
@@ -119,10 +150,13 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
     if (busy || state.generation !== generation) return;
     const normalized = normalizeAgentBridgePairingCode(input?.value ?? "");
     if (!normalized) {
+      setControlInvalidState(input, true, { describedById: "agentBridgePairStatus" });
       setStatus("请输入 4 位数字配对码", true);
+      shakeFormTarget(input);
       input?.focus();
       return;
     }
+    setControlInvalidState(input, false, { describedById: "agentBridgePairStatus" });
     setBusy(true);
     setStatus("");
     void (async () => {
@@ -134,13 +168,17 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
           return;
         }
         setBusy(false);
+        setControlInvalidState(input, true, { describedById: "agentBridgePairStatus" });
         setStatus(result.error || "配对失败，请重试", true);
+        shakeFormTarget(submitBtn);
         input?.focus();
         input?.select();
       } catch (error) {
         if (state.generation !== generation) return;
         setBusy(false);
+        setControlInvalidState(input, true, { describedById: "agentBridgePairStatus" });
         setStatus(readErrorMessage(error, "配对失败，请重试"), true);
+        shakeFormTarget(submitBtn);
         input?.focus();
         input?.select();
       }

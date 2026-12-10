@@ -4,6 +4,12 @@ import { escapeHtml } from "../shared/string-utils.js";
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { isConfirmDialogOpen } from "./confirm-dialog.js";
 import { createFocusScope, type FocusScope } from "./focus-scope.js";
+import {
+  cancelFormShake,
+  shakeFormTarget,
+  upgradeFormErrorSlot,
+  type FormErrorSlotController
+} from "./form-error-feedback.js";
 import { normalizeDraftModels, type ProviderEditorSession } from "./provider-editor-session.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
 import { animateTriggerEnter, animateTriggerExit, cancelTriggerExit } from "./trigger-motion.js";
@@ -19,6 +25,7 @@ export class FetchModelsController {
   private inFlight = false;
   private focusScope: FocusScope | null = null;
   private trigger: HTMLElement | null = null;
+  private errorSlot: FormErrorSlotController | null = null;
 
   constructor(session: ProviderEditorSession) {
     this.session = session;
@@ -42,6 +49,12 @@ export class FetchModelsController {
     const closingSubview = this.getDialog();
     const trigger = this.trigger;
     this.trigger = null;
+    cancelFormShake(trigger);
+    if (closingSubview) {
+      cancelFormShake(closingSubview.querySelector<HTMLElement>(".provider-editor-fetch-retry"));
+    }
+    this.errorSlot?.destroy();
+    this.errorSlot = null;
     this.modelsCache = [];
     this.selected.clear();
     this.filter = "";
@@ -60,7 +73,7 @@ export class FetchModelsController {
     }
   }
 
-  async open(): Promise<void> {
+  async open(options?: { retry?: boolean }): Promise<void> {
     if (this.inFlight) return;
     if (!this.session.validateBeforeFetchModels()) {
       return;
@@ -76,7 +89,16 @@ export class FetchModelsController {
       protocol: this.session.draft.protocol,
       preset
     });
-    this.renderSkeleton();
+    const isRetryInPlace = Boolean(options?.retry && this.isOpen());
+    if (isRetryInPlace) {
+      const existing = this.getDialog();
+      if (existing) {
+        this.errorSlot?.clear();
+        this.setFetchState(existing, "loading");
+      }
+    } else {
+      this.renderSkeleton();
+    }
     const generation = ++this.generation;
     this.inFlight = true;
     await this.session.runWithOriginPreflight(
@@ -93,7 +115,8 @@ export class FetchModelsController {
         denied: (error) => {
           this.inFlight = false;
           this.renderError(
-            `未拉取：${error || "未取得该平台域名权限，无法拉取模型列表"}。请重新授权后重试`
+            `未拉取：${error || "未取得该平台域名权限，无法拉取模型列表"}。请重新授权后重试`,
+            isRetryInPlace
           );
         },
         ok: (resp) => {
@@ -101,12 +124,12 @@ export class FetchModelsController {
           if (resp?.ok) {
             this.renderList(resp.models);
           } else {
-            this.renderError(String(resp?.error || "拉取失败"));
+            this.renderError(String(resp?.error || "拉取失败"), isRetryInPlace);
           }
         },
         fail: (error) => {
           this.inFlight = false;
-          this.renderError(readErrorMessage(error, "拉取失败"));
+          this.renderError(readErrorMessage(error, "拉取失败"), isRetryInPlace);
         }
       }
     );
@@ -209,6 +232,10 @@ export class FetchModelsController {
     );
     const subview = this.getDialog();
     if (!subview) return;
+    const errorEl = subview.querySelector<HTMLElement>(".provider-editor-fetch-error");
+    if (errorEl) {
+      this.errorSlot = upgradeFormErrorSlot(errorEl, { role: "alert", ariaLive: "assertive" });
+    }
     animateTriggerEnter({
       target: subview,
       trigger: triggerBtn,
@@ -317,8 +344,12 @@ export class FetchModelsController {
     }
     const error = dialog.querySelector<HTMLElement>(".provider-editor-fetch-error");
     if (error) {
-      error.hidden = true;
-      error.textContent = "";
+      if (this.errorSlot) {
+        this.errorSlot.clear({ immediate: true });
+      } else {
+        error.hidden = true;
+        error.textContent = "";
+      }
     }
     if (this.modelsCache.length === 0) {
       this.filter = "";
@@ -391,7 +422,7 @@ export class FetchModelsController {
     }
   }
 
-  private renderError(message: string): void {
+  private renderError(message: string, isRetry = false): void {
     const dialog = this.getDialog();
     const list = dialog?.querySelector<HTMLElement>(".provider-editor-fetch-list");
     const error = dialog?.querySelector<HTMLElement>(".provider-editor-fetch-error");
@@ -408,6 +439,11 @@ export class FetchModelsController {
     retry.dataset.providerEditorAction = "retry-fetch";
     retry.textContent = "重试";
     error.appendChild(retry);
+    this.errorSlot?.syncFromDom({ isError: true });
+    shakeFormTarget(retry);
+    if (!isRetry) {
+      shakeFormTarget(this.trigger);
+    }
     this.syncSelectionState();
   }
 }

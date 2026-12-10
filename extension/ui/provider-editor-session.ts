@@ -16,6 +16,13 @@ import { logWarn } from "../shared/logging.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
 import type { PanelModalShell } from "./focus-scope.js";
+import {
+  cancelFormShake,
+  shakeFormTarget,
+  shakeFormTargets,
+  upgradeFormErrorSlot,
+  type FormErrorSlotController
+} from "./form-error-feedback.js";
 import { loadModelCatalog, loadedModelCatalog } from "./lazy-model-catalog.js";
 import type { ModelPickerFetchResult } from "./model-picker.js";
 import {
@@ -33,6 +40,7 @@ import {
 } from "./provider-editor-model-rows.js";
 import {
   KEY_RECONFIRM_MESSAGE,
+  VALIDATION_FIELD_ORDER,
   applyFieldIssueDom,
   applyFieldProjection,
   focusEditorField,
@@ -301,6 +309,21 @@ export function linkedCredentialInnerHtml(linkedCredential: LinkedCredentialActi
   }`;
 }
 
+const FIELD_ERROR_META: Readonly<Record<EditorFieldKey, { errorId: string; selector: string }>> = {
+  baseUrl: { errorId: "provider-editor-error-baseurl", selector: ".provider-editor-baseurl" },
+  apiKey: { errorId: "provider-editor-error-apikey", selector: ".provider-editor-apikey" },
+  tencentSecretId: {
+    errorId: "provider-editor-error-tencent-secret-id",
+    selector: ".provider-editor-tencent-secret-id"
+  },
+  tencentSecretKey: {
+    errorId: "provider-editor-error-tencent-secret-key",
+    selector: ".provider-editor-tencent-secret-key"
+  },
+  model: { errorId: "provider-editor-error-model", selector: ".provider-editor-model" },
+  models: { errorId: "provider-editor-error-models", selector: '[data-provider-editor-action="add-model"]' }
+};
+
 export class ProviderEditorSession {
   readonly kind: ProviderEditorKind;
   readonly presets: readonly ProviderRowPreset[];
@@ -333,6 +356,9 @@ export class ProviderEditorSession {
   private validationAttempted = false;
   private validationStatusActive = false;
   private reconfirmStatusActive = false;
+  private readonly fieldErrorSlots = new Map<EditorFieldKey, FormErrorSlotController>();
+  private statusSlot: FormErrorSlotController | null = null;
+  private catalogErrorSlot: FormErrorSlotController | null = null;
 
   constructor(
     options: ProviderEditorOpenOptions,
@@ -381,6 +407,36 @@ export class ProviderEditorSession {
     this.shell = shell;
   }
 
+  mountErrorFeedback(): void {
+    const dialog = this.getDialog();
+    if (!dialog) return;
+    this.disposeErrorFeedback();
+    for (const field of VALIDATION_FIELD_ORDER) {
+      const errorEl = dialog.querySelector<HTMLElement>(`#${this.fieldErrorId(field)}`);
+      if (errorEl) {
+        this.fieldErrorSlots.set(
+          field,
+          upgradeFormErrorSlot(errorEl, { role: "alert", ariaLive: "assertive" })
+        );
+      }
+    }
+    const catalogError = dialog.querySelector<HTMLElement>(".provider-editor-catalog-error");
+    if (catalogError) {
+      this.catalogErrorSlot = upgradeFormErrorSlot(catalogError, {
+        role: "alert",
+        ariaLive: "assertive"
+      });
+    }
+    const statusNode = dialog.querySelector<HTMLElement>(".provider-editor-status");
+    if (statusNode) {
+      this.statusSlot = upgradeFormErrorSlot(statusNode, {
+        role: "status",
+        ariaLive: "polite",
+        toneMode: "status"
+      });
+    }
+  }
+
   registerCleanup(cleanup: () => void): void {
     this.cleanups.push(cleanup);
   }
@@ -418,7 +474,8 @@ export class ProviderEditorSession {
       this.catalogErrorOwner = null;
       this.validationStatusActive = false;
       this.reconfirmStatusActive = false;
-      this.resetValidation();
+      this.resetValidation(true);
+      this.disposeErrorFeedback();
       try {
         this.shell?.dispose(true);
       } catch {}
@@ -594,6 +651,7 @@ export class ProviderEditorSession {
         issues.some((issue) => issue.field === "baseUrl") &&
         issues.some((issue) => issue.field === "apiKey");
       this.showCatalogError(missingBoth ? "请先填写 API 地址和 Key" : firstIssue.message);
+      this.shakeIssueControls(issues);
       this.focusField(firstIssue.field);
       return false;
     }
@@ -601,9 +659,9 @@ export class ProviderEditorSession {
     return true;
   }
 
-  resetValidation(): void {
+  resetValidation(immediate = false): void {
     this.validationAttempted = false;
-    this.renderFieldIssues([]);
+    this.renderFieldIssues([], undefined, immediate);
   }
 
   currentLinkedCredential(): LinkedCredentialAction | null {
@@ -640,6 +698,10 @@ export class ProviderEditorSession {
   showStatus(text: string, isError = false): void {
     this.validationStatusActive = false;
     this.reconfirmStatusActive = false;
+    if (this.statusSlot) {
+      this.statusSlot.show(text, { isError });
+      return;
+    }
     const statusNode = this.getDialog()?.querySelector<HTMLElement>(".provider-editor-status");
     if (!statusNode) return;
     statusNode.hidden = false;
@@ -647,9 +709,13 @@ export class ProviderEditorSession {
     statusNode.dataset.error = isError ? "true" : "false";
   }
 
-  clearStatus(): void {
+  clearStatus(immediate = false): void {
     this.validationStatusActive = false;
     this.reconfirmStatusActive = false;
+    if (this.statusSlot) {
+      this.statusSlot.clear({ immediate });
+      return;
+    }
     const statusNode = this.getDialog()?.querySelector<HTMLElement>(".provider-editor-status");
     if (!statusNode) return;
     statusNode.hidden = true;
@@ -659,6 +725,14 @@ export class ProviderEditorSession {
 
   showCatalogError(message: string): void {
     this.catalogErrorOwner = null;
+    if (this.catalogErrorSlot) {
+      if (message) {
+        this.catalogErrorSlot.show(message, { isError: true });
+      } else {
+        this.catalogErrorSlot.clear();
+      }
+      return;
+    }
     const error = this.getDialog()?.querySelector<HTMLElement>(".provider-editor-catalog-error");
     if (!error) return;
     error.hidden = !message;
@@ -730,6 +804,7 @@ export class ProviderEditorSession {
     const { upsert, validationError } = this.collectUpsert();
     if (validationError) {
       this.showStatus(validationError, true);
+      this.shakeDialogButton(".provider-editor-save");
       return;
     }
     await this.runBusyAction(
@@ -754,9 +829,11 @@ export class ProviderEditorSession {
               : result.error || "保存失败",
             true
           );
+          this.shakeDialogButton(".provider-editor-save");
         },
         fail: (error) => {
           this.showStatus(`保存失败：${readErrorMessage(error, "未知错误")}`, true);
+          this.shakeDialogButton(".provider-editor-save");
         }
       }
     );
@@ -826,6 +903,7 @@ export class ProviderEditorSession {
             });
             if (!resp?.ok) {
               this.showStatus(probeIo.formatFailure(resp?.error), true);
+              this.shakeDialogButton(".provider-editor-test");
               return;
             }
             this.showStatus(resp.message || "连接成功");
@@ -833,6 +911,7 @@ export class ProviderEditorSession {
           fail: (error) => {
             const errMsg = readErrorMessage(error, "");
             this.showStatus(probeIo.formatFailure(errMsg || undefined), true);
+            this.shakeDialogButton(".provider-editor-test");
           }
         }
       );
@@ -842,10 +921,14 @@ export class ProviderEditorSession {
     const model = policy.normalizeModel(this.draftState.model, { trim: true });
     if (!baseUrl) {
       this.showStatus("请填写 API 地址", true);
+      shakeFormTarget(this.resolveFieldControl("baseUrl"));
+      this.focusField("baseUrl");
       return;
     }
     if (family.editor.modelSource === "input" && policy.modelMode !== "hidden" && !model) {
       this.showStatus("请填写模型名", true);
+      shakeFormTarget(this.resolveFieldControl("model"));
+      this.focusField("model");
       return;
     }
     const secretId = String(this.draftState.secretId || "").trim();
@@ -856,6 +939,11 @@ export class ProviderEditorSession {
     if (policy.credentialMode === "tencent-secret-pair") {
       if ((!secretId || !secretKey) && reconfirm.required) {
         this.showReconfirmStatus();
+        const missingControls: Array<HTMLElement | null> = [];
+        if (!secretId) missingControls.push(this.resolveFieldControl("tencentSecretId"));
+        if (!secretKey) missingControls.push(this.resolveFieldControl("tencentSecretKey"));
+        shakeFormTargets(missingControls);
+        this.focusField(!secretId ? "tencentSecretId" : "tencentSecretKey");
         return;
       }
       if (requiresKey && !reconfirm.effectiveHasSavedKey && (!secretId || !secretKey)) {
@@ -867,10 +955,17 @@ export class ProviderEditorSession {
               : "请填写腾讯云 SecretKey",
           true
         );
+        const missingControls: Array<HTMLElement | null> = [];
+        if (!secretId) missingControls.push(this.resolveFieldControl("tencentSecretId"));
+        if (!secretKey) missingControls.push(this.resolveFieldControl("tencentSecretKey"));
+        shakeFormTargets(missingControls);
+        this.focusField(!secretId ? "tencentSecretId" : "tencentSecretKey");
         return;
       }
     } else if (!apiKey && reconfirm.required) {
       this.showReconfirmStatus();
+      shakeFormTarget(this.resolveFieldControl("apiKey"));
+      this.focusField("apiKey");
       return;
     }
     const probeParams = {
@@ -901,12 +996,14 @@ export class ProviderEditorSession {
                   `未测试：${error || "未取得该平台域名权限，无法测试连接"}。请重新授权后重试`,
                   true
                 );
+                this.shakeDialogButton(".provider-editor-test");
               }
             }
           : {}),
         ok: (resp) => {
           if (!resp?.ok) {
             this.showStatus(probeIo.formatFailure(resp?.error), true);
+            this.shakeDialogButton(".provider-editor-test");
             return;
           }
           this.showStatus(resp.message || "连接成功");
@@ -914,6 +1011,7 @@ export class ProviderEditorSession {
         fail: (error) => {
           const errMsg = readErrorMessage(error, "");
           this.showStatus(probeIo.formatFailure(errMsg || undefined), true);
+          this.shakeDialogButton(".provider-editor-test");
         }
       }
     );
@@ -1010,6 +1108,7 @@ export class ProviderEditorSession {
     const fail = (titleText: string, catalogText = titleText): void => {
       applyModelRowTestErrorDom(row, titleText);
       this.showModelTestCatalogError(row, catalogText);
+      shakeFormTarget(row.querySelector<HTMLButtonElement>(".provider-editor-model-test"));
     };
     if (!model) {
       fail("请先填写模型 ID");
@@ -1223,6 +1322,7 @@ export class ProviderEditorSession {
     const firstIssue = issues[0];
     if (firstIssue) {
       this.showValidationStatus(firstIssue.message);
+      this.shakeIssueControls(issues);
       this.focusField(firstIssue.field);
     }
     return issues;
@@ -1376,9 +1476,15 @@ export class ProviderEditorSession {
     });
   }
 
-  private renderFieldIssues(issues: readonly EditorFieldIssue[], fields?: readonly EditorFieldKey[]): void {
+  private renderFieldIssues(
+    issues: readonly EditorFieldIssue[],
+    fields?: readonly EditorFieldKey[],
+    immediate = false
+  ): void {
     const dialog = this.getDialog();
-    if (dialog) renderEditorFieldIssues(dialog, issues, fields);
+    if (!dialog) return;
+    renderEditorFieldIssues(dialog, issues, fields);
+    this.syncFieldErrorSlots(fields, immediate);
   }
 
   private revalidateField(field: EditorFieldKey): void {
@@ -1395,6 +1501,7 @@ export class ProviderEditorSession {
         options: this.validationOptions()
       })
     );
+    this.syncFieldErrorSlots([field]);
   }
 
   private revalidateFields(fields: readonly EditorFieldKey[]): EditorFieldIssue[] {
@@ -1406,5 +1513,53 @@ export class ProviderEditorSession {
   private focusField(field: EditorFieldKey): void {
     const dialog = this.getDialog();
     if (dialog) focusEditorField(dialog, field);
+  }
+
+  private fieldErrorId(field: EditorFieldKey): string {
+    return FIELD_ERROR_META[field].errorId;
+  }
+
+  private resolveFieldControl(field: EditorFieldKey): HTMLElement | null {
+    const dialog = this.getDialog();
+    if (!dialog) return null;
+    if (field === "models") {
+      const empty = Array.from(dialog.querySelectorAll<HTMLInputElement>(".provider-editor-model-id")).find(
+        (input) => !input.value.trim()
+      );
+      if (empty) return empty;
+    }
+    return dialog.querySelector<HTMLElement>(FIELD_ERROR_META[field].selector);
+  }
+
+  private shakeIssueControls(issues: readonly EditorFieldIssue[]): void {
+    shakeFormTargets(issues.map((issue) => this.resolveFieldControl(issue.field)));
+  }
+
+  private shakeDialogButton(selector: string): void {
+    shakeFormTarget(this.getDialog()?.querySelector<HTMLElement>(selector));
+  }
+
+  private syncFieldErrorSlots(fields?: readonly EditorFieldKey[], immediate = false): void {
+    const list = fields ?? VALIDATION_FIELD_ORDER;
+    for (const field of list) {
+      this.fieldErrorSlots.get(field)?.syncFromDom({ immediate, isError: true });
+    }
+  }
+
+  private disposeErrorFeedback(): void {
+    const dialog = this.getDialog();
+    if (dialog) {
+      dialog.querySelectorAll<HTMLElement>('[data-biliscript-form-shaking="1"]').forEach((el) => {
+        cancelFormShake(el);
+      });
+    }
+    this.statusSlot?.destroy();
+    this.statusSlot = null;
+    this.catalogErrorSlot?.destroy();
+    this.catalogErrorSlot = null;
+    for (const slot of this.fieldErrorSlots.values()) {
+      slot.destroy();
+    }
+    this.fieldErrorSlots.clear();
   }
 }

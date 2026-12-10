@@ -194,8 +194,16 @@
     display: none;
   }
 
+  .provider-editor-field > .biliscript-form-error-slot[data-error-open="false"] {
+    margin-top: calc(var(--biliscript-space-xs) * -1);
+  }
+
   .provider-editor-dialog input[aria-invalid="true"] {
     border-color: var(--biliscript-reader-danger);
+  }
+
+  .provider-editor-dialog .provider-editor-model-add[aria-invalid="true"] {
+    color: var(--biliscript-reader-danger);
   }
 
   .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-invalid {
@@ -279,6 +287,14 @@
 
   .provider-editor-status[data-error="true"] {
     color: var(--biliscript-reader-danger);
+  }
+
+  .provider-editor-form > .biliscript-form-error-slot[data-error-phase="collapsing"] > .biliscript-form-error-inner::after {
+    padding: var(--biliscript-space-xs) var(--biliscript-space-lg);
+  }
+
+  .provider-editor-form > .biliscript-form-error-slot[data-error-tone="neutral"][data-error-phase="collapsing"] > .biliscript-form-error-inner::after {
+    color: var(--biliscript-reader-muted);
   }
 
   .provider-editor-linked-credential {

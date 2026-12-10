@@ -52,6 +52,13 @@ import {
   setCustomSelectValue
 } from "../ui/custom-select.js";
 import { createModelCombobox, type ModelComboboxClasses } from "../ui/model-picker.js";
+import {
+  cancelFormShake,
+  shakeFormTarget,
+  shakeFormTargets,
+  upgradeFormErrorSlot,
+  type FormErrorSlotController
+} from "../ui/form-error-feedback.js";
 import { createKeyGuideController, resolveKeyGuideId } from "../ui/onboarding-key-guide.js";
 import {
   DEEPSEEK_ASR_ACTIVE_TEXT,
@@ -291,16 +298,16 @@ function setFieldIssue(input: HTMLInputElement, errorEl: HTMLElement | null, mes
   if (message) {
     input.setAttribute("aria-invalid", "true");
     if (errorEl) {
-      errorEl.textContent = message;
-      errorEl.hidden = false;
+      const slot = upgradeFormErrorSlot(errorEl, { role: "alert", ariaLive: "assertive" });
+      slot.show(message, { isError: true });
       input.setAttribute("aria-describedby", errorEl.id);
     }
     return;
   }
   input.setAttribute("aria-invalid", "false");
   if (errorEl) {
-    errorEl.textContent = "";
-    errorEl.hidden = true;
+    const slot = upgradeFormErrorSlot(errorEl, { role: "alert", ariaLive: "assertive" });
+    slot.clear();
     if (input.getAttribute("aria-describedby") === errorEl.id) {
       input.removeAttribute("aria-describedby");
     }
@@ -313,9 +320,21 @@ function setStatusLine(
   tone: "neutral" | "error" | "success" = "neutral"
 ): void {
   if (!el) return;
-  el.textContent = message;
-  el.dataset.error = tone === "error" ? "true" : "false";
-  el.dataset.success = tone === "success" ? "true" : "false";
+  const slot = upgradeFormErrorSlot(el, {
+    role: "status",
+    ariaLive: "polite",
+    manageHidden: false,
+    toneMode: "status"
+  });
+  if (message) {
+    slot.show(message, { tone });
+    el.dataset.error = tone === "error" ? "true" : "false";
+    el.dataset.success = tone === "success" ? "true" : "false";
+    return;
+  }
+  slot.clear();
+  el.dataset.error = "false";
+  el.dataset.success = "false";
 }
 
 function renderInlineWarning(
@@ -515,6 +534,39 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const asrStatus = byId("asrStatus");
   const asrRetryPermissionBtn = byId("asrRetryPermissionBtn", "button");
 
+  const errorSlots: FormErrorSlotController[] = [];
+  for (const fieldErrorEl of [
+    aiBaseUrlError,
+    aiApiKeyError,
+    aiModelError,
+    asrBaseUrlError,
+    asrModelError,
+    asrSecretIdError,
+    asrApiKeyError
+  ]) {
+    if (fieldErrorEl) {
+      errorSlots.push(upgradeFormErrorSlot(fieldErrorEl, { role: "alert", ariaLive: "assertive" }));
+    }
+  }
+  for (const statusLineEl of [aiStatus, asrStatus]) {
+    if (statusLineEl) {
+      errorSlots.push(
+        upgradeFormErrorSlot(statusLineEl, {
+          role: "status",
+          ariaLive: "polite",
+          manageHidden: false,
+          toneMode: "status"
+        })
+      );
+    }
+  }
+
+  function clearStatusIfError(el: HTMLElement | null): void {
+    if (el?.dataset.error === "true") {
+      setStatusLine(el, "");
+    }
+  }
+
   const ctaNavLinks = [
     byId("tryBilibiliBtn", "a"),
     byId("skipToBilibiliBtn", "a"),
@@ -593,10 +645,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           onSelect: () => {
             aiModelEdited = true;
             setFieldIssue(aiModelInput, aiModelError, null);
+            clearStatusIfError(aiStatus);
           },
           onInput: () => {
             aiModelEdited = true;
             setFieldIssue(aiModelInput, aiModelError, null);
+            clearStatusIfError(aiStatus);
           },
           signal
         })
@@ -620,11 +674,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           onSelect: () => {
             clearAsrRecoveryUi();
             setFieldIssue(asrModelInput, asrModelError, null);
+            clearStatusIfError(asrStatus);
             syncAsrAdvancedSummary();
           },
           onInput: () => {
             clearAsrRecoveryUi();
             setFieldIssue(asrModelInput, asrModelError, null);
+            clearStatusIfError(asrStatus);
             syncAsrAdvancedSummary();
           },
           signal
@@ -653,6 +709,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (disposed) return;
     disposed = true;
     mountAbort.abort();
+    doc
+      .querySelectorAll<HTMLElement>('[data-biliscript-form-shaking="1"]')
+      .forEach((el) => cancelFormShake(el));
+    for (const slot of errorSlots) {
+      slot.destroy();
+    }
     aiModelCombobox?.dispose();
     asrModelCombobox?.dispose();
     closeAllCustomSelects();
@@ -992,6 +1054,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             populateAiModelSuggestions(preset.id);
             aiModelCombobox.close(false);
             showPermissionDenied("ai", permissionUrls, perm.error, () => openAiModelDropdown());
+            shakeFormTarget(aiModelDropdownToggle);
             return;
           }
           void syncPermissionHint("ai", baseUrl);
@@ -1011,6 +1074,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (!res.ok) {
         populateAiModelSuggestions(preset.id);
         setStatusLine(aiStatus, res.error || "拉取模型失败，已展示推荐模型", "error");
+        shakeFormTarget(aiModelDropdownToggle);
         return;
       }
       const models = res.models ?? [];
@@ -1026,6 +1090,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       populateAiModelSuggestions(preset.id);
       const msg = error instanceof Error ? error.message : "";
       setStatusLine(aiStatus, msg || "拉取模型失败，已展示推荐模型", "error");
+      shakeFormTarget(aiModelDropdownToggle);
     });
   }
 
@@ -1090,6 +1155,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
             asrModelCombobox.close(false);
             showPermissionDenied("asr", permissionUrls, perm.error, () => openAsrModelDropdown());
+            shakeFormTarget(asrModelDropdownToggle);
             return;
           }
           void syncPermissionHint("asr", baseUrl, preset);
@@ -1107,6 +1173,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (!res.ok) {
         populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
         setStatusLine(asrStatus, res.error || "拉取转写模型失败，已展示推荐模型", "error");
+        shakeFormTarget(asrModelDropdownToggle);
         return;
       }
       const models = [...new Set(res.models.map((m) => String(m || "").trim()).filter(Boolean))];
@@ -1124,6 +1191,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
       const msg = error instanceof Error ? error.message : "";
       setStatusLine(asrStatus, msg || "拉取转写模型失败，已展示推荐模型", "error");
+      shakeFormTarget(asrModelDropdownToggle);
     });
   }
 
@@ -1485,6 +1553,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             } else {
               setStatusLine(options.statusEl, perm.error || "域名权限未授予", "error");
             }
+            shakeFormTarget(options.button);
             return;
           }
           if (urls[0]) {
@@ -1502,6 +1571,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
               ? error.message
               : "";
         setStatusLine(options.statusEl, msg || options.fallbackError, "error");
+        shakeFormTarget(options.button);
       })
       .finally(() => {
         if (options.button) options.button.disabled = false;
@@ -1620,6 +1690,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     fetchedAiModelsKey = "";
     clearAiRecoveryUi();
     setFieldIssue(aiBaseUrlInput, aiBaseUrlError, null);
+    clearStatusIfError(aiStatus);
     syncAiAdvancedSummary();
     syncAiBaseUrlHint();
     syncAiDeepSeekAsrShortcut();
@@ -1630,6 +1701,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     fetchedAiModelsKey = "";
     clearAiRecoveryUi();
     setFieldIssue(aiApiKeyInput, aiApiKeyError, null);
+    clearStatusIfError(aiStatus);
     syncAiKeyWarning();
   }, { signal });
 
@@ -1656,17 +1728,17 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const baseUrl = normalizeBaseUrl(aiBaseUrlInput?.value);
     const apiKey = String(aiApiKeyInput?.value || "").trim();
     const model = String(aiModelInput?.value || "").trim();
-    let firstInvalid: HTMLInputElement | null = null;
+    const invalidInputs: HTMLInputElement[] = [];
 
     if (aiBaseUrlInput) {
       if (!baseUrl) {
         setFieldIssue(aiBaseUrlInput, aiBaseUrlError, "请填写 API 地址");
         if (aiAdvancedDetails) aiAdvancedDetails.open = true;
-        firstInvalid ??= aiBaseUrlInput;
+        invalidInputs.push(aiBaseUrlInput);
       } else if (!isValidHttpUrl(baseUrl)) {
         setFieldIssue(aiBaseUrlInput, aiBaseUrlError, "API 地址需以 http:// 或 https:// 开头");
         if (aiAdvancedDetails) aiAdvancedDetails.open = true;
-        firstInvalid ??= aiBaseUrlInput;
+        invalidInputs.push(aiBaseUrlInput);
       } else {
         setFieldIssue(aiBaseUrlInput, aiBaseUrlError, null);
       }
@@ -1676,7 +1748,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (aiApiKeyInput) {
       if (preset.requiresKey !== false && !apiKey && !canReuseSavedKey) {
         setFieldIssue(aiApiKeyInput, aiApiKeyError, `平台「${preset.name}」需要填写 API Key`);
-        firstInvalid ??= aiApiKeyInput;
+        invalidInputs.push(aiApiKeyInput);
       } else {
         setFieldIssue(aiApiKeyInput, aiApiKeyError, null);
       }
@@ -1685,13 +1757,15 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (aiModelInput) {
       if (requireModel && !model) {
         setFieldIssue(aiModelInput, aiModelError, "请填写或选择至少一个模型");
-        firstInvalid ??= aiModelInput;
+        invalidInputs.push(aiModelInput);
       } else {
         setFieldIssue(aiModelInput, aiModelError, null);
       }
     }
 
+    const firstInvalid = invalidInputs[0];
     if (firstInvalid) {
+      shakeFormTargets(invalidInputs);
       firstInvalid.focus();
       return { ok: false, preset, protocol, baseUrl, apiKey, model };
     }
@@ -1786,6 +1860,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           if (!testRes.ok) {
             setStatusLine(aiStatus, testRes.error || "连接失败，请检查 Key、模型或网络后重试", "error");
             if (aiSaveDirectBtn) aiSaveDirectBtn.hidden = false;
+            shakeFormTarget(skipVerify ? aiSaveDirectBtn : aiSaveBtn);
             return;
           }
         }
@@ -1796,6 +1871,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           } else {
             setStatusLine(aiStatus, persisted.error, "error");
           }
+          shakeFormTarget(skipVerify ? aiSaveDirectBtn : aiSaveBtn);
           return;
         }
         setStatusLine(
@@ -1879,6 +1955,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (!hasSavedOfficialKey && !typedAiKey) {
       if (aiApiKeyInput) {
         setFieldIssue(aiApiKeyInput, aiApiKeyError, "请先填写 DeepSeek API Key");
+        shakeFormTarget(aiApiKeyInput);
         aiApiKeyInput.focus();
       }
       setStatusLine(aiStatus, "请先填写上方 DeepSeek API Key，再一键启用语音转写", "error");
@@ -1916,6 +1993,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             } else {
               setStatusLine(aiStatus, persistedAi.error, "error");
             }
+            shakeFormTarget(aiDeepSeekAsrBtn);
             return;
           }
         }
@@ -1926,6 +2004,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           } else {
             setStatusLine(aiStatus, enabled.error, "error");
           }
+          shakeFormTarget(aiDeepSeekAsrBtn);
           return;
         }
         setStatusLine(
@@ -1991,6 +2070,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     fetchedAsrModelsKey = "";
     clearAsrRecoveryUi();
     setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
+    clearStatusIfError(asrStatus);
     syncAsrAdvancedSummary();
     syncAsrBaseUrlHint();
     void syncPermissionHint("asr", asrBaseUrlInput.value);
@@ -1999,6 +2079,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   asrModelInput?.addEventListener("input", () => {
     clearAsrRecoveryUi();
     setFieldIssue(asrModelInput, asrModelError, null);
+    clearStatusIfError(asrStatus);
     syncAsrAdvancedSummary();
   }, { signal });
 
@@ -2006,12 +2087,14 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     fetchedAsrModelsKey = "";
     clearAsrRecoveryUi();
     setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
+    clearStatusIfError(asrStatus);
   }, { signal });
 
   asrApiKeyInput?.addEventListener("input", () => {
     fetchedAsrModelsKey = "";
     clearAsrRecoveryUi();
     setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
+    clearStatusIfError(asrStatus);
     syncAsrKeyWarning();
   }, { signal });
 
@@ -2073,7 +2156,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           "error"
         );
         if (aiApiKeyInput && isOfficialDeepSeekAiDraft({ presetId: aiPresetId, baseUrl: aiBaseUrl, protocol: aiProtocol }, PRESETS)) {
+          shakeFormTarget(aiApiKeyInput);
           aiApiKeyInput.focus();
+        } else {
+          shakeFormTarget(asrSaveBtn);
         }
         return { ok: false, preset, baseUrl: DEEPSEEK_ASR_BASE_URL, model: "", apiKey: "" };
       }
@@ -2095,13 +2181,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       },
       editingAsrSavedAppId
     );
-    let firstInvalid: HTMLInputElement | null = null;
+    const invalidInputs: HTMLInputElement[] = [];
 
     if (asrBaseUrlInput) {
       if (!baseUrl || !isValidHttpUrl(baseUrl)) {
         setFieldIssue(asrBaseUrlInput, asrBaseUrlError, "请填写合法的 http(s):// 转写 API 地址");
         if (asrAdvancedDetails) asrAdvancedDetails.open = true;
-        firstInvalid ??= asrBaseUrlInput;
+        invalidInputs.push(asrBaseUrlInput);
       } else {
         setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
       }
@@ -2110,7 +2196,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (!model) {
         setFieldIssue(asrModelInput, asrModelError, "请填写转写模型名");
         if (asrAdvancedDetails) asrAdvancedDetails.open = true;
-        firstInvalid ??= asrModelInput;
+        invalidInputs.push(asrModelInput);
       } else {
         setFieldIssue(asrModelInput, asrModelError, null);
       }
@@ -2119,7 +2205,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrSecretIdInput) {
         if (!rawSecretId && !editingAsrHasSavedKey) {
           setFieldIssue(asrSecretIdInput, asrSecretIdError, "请填写腾讯云 SecretId");
-          firstInvalid ??= asrSecretIdInput;
+          invalidInputs.push(asrSecretIdInput);
         } else {
           setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
         }
@@ -2127,7 +2213,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrApiKeyInput) {
         if (!rawApiKey && !editingAsrHasSavedKey) {
           setFieldIssue(asrApiKeyInput, asrApiKeyError, "请填写腾讯云 SecretKey");
-          firstInvalid ??= asrApiKeyInput;
+          invalidInputs.push(asrApiKeyInput);
         } else {
           setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
         }
@@ -2139,13 +2225,15 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrApiKeyInput) {
         if (preset.requiresKey !== false && !rawApiKey && !editingAsrHasSavedKey) {
           setFieldIssue(asrApiKeyInput, asrApiKeyError, `平台「${preset.name}」需要填写 API Key`);
-          firstInvalid ??= asrApiKeyInput;
+          invalidInputs.push(asrApiKeyInput);
         } else {
           setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
         }
       }
     }
+    const firstInvalid = invalidInputs[0];
     if (firstInvalid) {
+      shakeFormTargets(invalidInputs);
       firstInvalid.focus();
       return { ok: false, preset, baseUrl, model, apiKey, ...(isTencent ? { appId: rawAppId } : {}) };
     }
@@ -2186,6 +2274,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             } else {
               setStatusLine(asrStatus, persistedAi.error, "error");
             }
+            shakeFormTarget(skipVerify ? asrSaveDirectBtn : asrSaveBtn);
             return;
           }
         }
@@ -2201,6 +2290,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           if (!probeRes.ok) {
             setStatusLine(asrStatus, probeRes.error || "转写连接验证失败", "error");
             if (asrSaveDirectBtn) asrSaveDirectBtn.hidden = false;
+            shakeFormTarget(skipVerify ? asrSaveDirectBtn : asrSaveBtn);
             return;
           }
         }
@@ -2242,6 +2332,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           } else {
             setStatusLine(asrStatus, saveRes.error || "保存转写平台失败", "error");
           }
+          shakeFormTarget(skipVerify ? asrSaveDirectBtn : asrSaveBtn);
           return;
         }
         const providerId = saveRes.providerId;
