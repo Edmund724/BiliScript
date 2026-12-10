@@ -14,6 +14,10 @@ import {
 } from "../chat/slash-skills.js";
 import { isElementNode, resolveNodeDocument } from "../shared/cross-doc.js";
 import type { StorageArea } from "../shared/storage-area.js";
+import {
+  createSuggestionMenuMotion,
+  type SuggestionNavSource
+} from "../ui/suggestion-menu-motion.js";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 
 export interface CreateChatSlashSkillsUiDeps {
@@ -42,7 +46,7 @@ export interface ChatSlashSkillsUi {
   invokeSkillPicker: () => void;
   consumeAttachedSkill: (expectedSkillId: string) => boolean;
   clearAttachedSkill: (opts?: { focusInput?: boolean }) => void;
-  closeMenu: () => void;
+  closeMenu: (options?: { immediate?: boolean }) => void;
   isMenuOpen: () => boolean;
   handleInputKeyDown: (event: KeyboardEvent) => boolean;
   handleOutsideClick: (event: Event) => void;
@@ -54,6 +58,14 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
   const backdrop =
     deps.backdrop ?? input.parentElement?.querySelector<HTMLElement>(".chat-input-backdrop") ?? null;
   const editorContainer = input.closest<HTMLElement>(".chat-input-editor");
+  const menuMotion = menu
+    ? createSuggestionMenuMotion({
+        menu,
+        trigger: input,
+        fallbackOrigin: "bottom center",
+        activeItemSelector: ".chat-slash-item"
+      })
+    : null;
 
   let customSkills: CustomSlashSkill[] = [];
   let attachedSkill: SlashSkillDefinition | null = null;
@@ -141,8 +153,9 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     return matched;
   }
 
-  function closeMenu(): void {
-    if (!menuOpen && (!menu || menu.hidden)) {
+  function closeMenu(options: { immediate?: boolean } = {}): void {
+    const immediate = Boolean(options.immediate);
+    if (!menuOpen && (!menu || (menu.hidden && !menu.hasAttribute("data-biliscript-closing")))) {
       syncInputAria();
       return;
     }
@@ -150,7 +163,16 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     filteredSkills = [];
     activeIndex = 0;
     activeTriggerEnd = 0;
-    if (menu) {
+    if (menu && menuMotion) {
+      menuMotion.close({
+        immediate,
+        onSettled: () => {
+          if (!menuOpen) {
+            menu.innerHTML = "";
+          }
+        }
+      });
+    } else if (menu) {
       menu.hidden = true;
       menu.innerHTML = "";
     }
@@ -158,7 +180,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     renderBackdrop(matchLeadingSlashSkill(input.value, getAllSkills()));
   }
 
-  function renderMenu(): void {
+  function populateMenuDom(): void {
     if (!menu) {
       return;
     }
@@ -170,8 +192,6 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       empty.setAttribute("role", "status");
       empty.textContent = "未找到匹配的视频技能";
       menu.appendChild(empty);
-      menu.hidden = false;
-      syncInputAria();
       return;
     }
 
@@ -212,7 +232,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       });
       item.addEventListener("mousemove", () => {
         if (activeIndex !== index) {
-          setActiveIndex(index);
+          setActiveIndex(index, "pointer");
         }
       });
       item.addEventListener("click", (event) => {
@@ -223,12 +243,26 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
 
       menu.appendChild(item);
     });
+  }
 
-    menu.hidden = false;
+  function renderMenu(isOpening: boolean): void {
+    if (!menu) {
+      return;
+    }
+    if (menuMotion) {
+      if (isOpening) {
+        menuMotion.open(populateMenuDom);
+      } else {
+        menuMotion.updateContent(populateMenuDom);
+      }
+    } else {
+      populateMenuDom();
+      menu.hidden = false;
+    }
     syncInputAria();
   }
 
-  function setActiveIndex(nextIndex: number): void {
+  function setActiveIndex(nextIndex: number, source: SuggestionNavSource = "keyboard"): void {
     if (!filteredSkills.length || !menu) {
       return;
     }
@@ -243,6 +277,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
         item.scrollIntoView({ block: "nearest" });
       }
     });
+    menuMotion?.syncActiveIndicator(source);
     syncInputAria();
   }
 
@@ -376,7 +411,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       deps.surfaceStack?.open("slash-menu", { focus: false });
       deps.onMenuOpen?.();
     }
-    renderMenu();
+    renderMenu(!wasOpen);
     syncAttachedFromInput();
   }
 
@@ -553,6 +588,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       input.removeEventListener("click", onClick);
       input.removeEventListener("keyup", onKeyUp);
       input.removeEventListener("scroll", onScroll);
+      closeMenu({ immediate: true });
     };
   }
 
@@ -563,8 +599,8 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       escPriority: 45,
       isOpen: () => menuOpen,
       containsTarget: (target) => Boolean((menu && menu.contains(target)) || input.contains(target)),
-      onClose: () => {
-        closeMenu();
+      onClose: ({ animate }) => {
+        closeMenu({ immediate: animate === false });
         return true;
       },
       onEscape: (event) => handleEscapeKey(event)

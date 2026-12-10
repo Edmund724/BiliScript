@@ -28,7 +28,13 @@ import { resolveNodeDocument } from "../shared/cross-doc.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { StorageArea } from "../shared/storage-area.js";
+import {
+  createCollapsibleController,
+  type CollapsibleController
+} from "../ui/collapsible-motion.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import { READING_CHEVRON_DOWN_ICON } from "../ui/reading-icons.js";
+import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
 
 export interface ChatMcpBridgeStatus {
   connected: boolean;
@@ -123,6 +129,37 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
   let committedPersistGeneration = 0;
   let snapshot: McpConfigSnapshot | null = null;
   const discoveredServers = new Map<string, McpToolsListServerSummary>();
+  let bodyExpanded = true;
+  let hasBodyContent = false;
+  const bodyId = `${deps.container?.id || "biliscript-reading-chat-mcp"}-body`;
+  let shell: {
+    doc: Document;
+    accordion: HTMLElement;
+    toggleBtn: HTMLButtonElement;
+    badge: HTMLSpanElement;
+    expandBtn: HTMLButtonElement;
+    body: HTMLElement;
+    content: HTMLElement;
+    collapsible: CollapsibleController;
+  } | null = null;
+
+  function destroyShell(): void {
+    if (!shell) {
+      return;
+    }
+    shell.collapsible.destroy();
+    shell = null;
+  }
+
+  function syncBodyCollapsible(immediate = false): void {
+    if (!shell) {
+      return;
+    }
+    const expanded = hasBodyContent && bodyExpanded;
+    shell.expandBtn.hidden = !hasBodyContent;
+    shell.accordion.classList.toggle("is-open", expanded);
+    shell.collapsible.setExpanded(expanded, { immediate });
+  }
 
   async function resolveBridgeStatus(): Promise<{ connected: boolean; paired: boolean; needsPairing: boolean }> {
     if (!deps.checkBridgeStatus) {
@@ -293,29 +330,27 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     return false;
   }
 
-  function render(): void {
-    const container = deps.container;
-    if (!container || disposed) {
-      return;
+  function ensureShell(container: HTMLElement, doc: Document): {
+    created: boolean;
+    parts: NonNullable<typeof shell>;
+  } {
+    if (shell && shell.doc === doc && shell.accordion.parentElement === container) {
+      return { created: false, parts: shell };
     }
-    const doc = resolveNodeDocument(container);
+    destroyShell();
     container.innerHTML = "";
 
-    if (!shouldRenderSection()) {
-      container.hidden = true;
-      return;
-    }
-    container.hidden = false;
+    const accordion = doc.createElement("div");
+    accordion.className = "chat-mcp-accordion";
 
-    const selectedNames = getSelectedEnabledServers();
-    const totalTools = getSelectedToolCount(selectedNames);
-    const isActive = prefs.enabled && (!bridgeChecked || bridgeConnected) && (snapshot === null || selectedNames.length > 0);
+    const row = doc.createElement("div");
+    row.className = "chat-mcp-row";
 
     const toggleBtn = doc.createElement("button");
     toggleBtn.type = "button";
-    toggleBtn.className = `chat-mcp-toggle-pill${isActive ? " is-active" : ""}`;
+    toggleBtn.className = "chat-mcp-toggle-pill";
     toggleBtn.dataset.mcpMenuAction = "toggle-master";
-    toggleBtn.setAttribute("aria-pressed", String(isActive));
+    toggleBtn.setAttribute("aria-pressed", "false");
 
     const iconWrap = doc.createElement("span");
     iconWrap.className = "chat-mcp-toggle-icon";
@@ -328,13 +363,102 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
 
     const badge = doc.createElement("span");
     badge.className = "chat-mcp-summary-badge";
-    badge.textContent = formatBadgeText(selectedNames, totalTools);
 
     toggleBtn.append(iconWrap, label, badge);
     toggleBtn.addEventListener("click", () => {
       toggleMaster();
     });
-    container.appendChild(toggleBtn);
+
+    const expandBtn = doc.createElement("button");
+    expandBtn.type = "button";
+    expandBtn.className = "chat-mcp-expand-toggle";
+    expandBtn.dataset.mcpMenuAction = "toggle-expand";
+    expandBtn.setAttribute("aria-controls", bodyId);
+    expandBtn.setAttribute("aria-expanded", "false");
+    expandBtn.setAttribute("aria-label", "切换外部 MCP 服务列表");
+    expandBtn.setAttribute("title", "切换外部 MCP 服务列表");
+    expandBtn.innerHTML = READING_CHEVRON_DOWN_ICON;
+    expandBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      bodyExpanded = !bodyExpanded;
+      syncBodyCollapsible(false);
+    });
+
+    row.append(toggleBtn, expandBtn);
+
+    const body = doc.createElement("div");
+    body.id = bodyId;
+    body.className = "chat-mcp-body";
+
+    const inner = doc.createElement("div");
+    inner.className = "chat-mcp-body-inner";
+
+    const content = doc.createElement("div");
+    content.className = "chat-mcp-body-content";
+
+    inner.appendChild(content);
+    body.appendChild(inner);
+    accordion.append(row, body);
+    container.appendChild(accordion);
+
+    const collapsible = createCollapsibleController({
+      container: accordion,
+      trigger: expandBtn,
+      body,
+      initialExpanded: false
+    });
+
+    shell = {
+      doc,
+      accordion,
+      toggleBtn,
+      badge,
+      expandBtn,
+      body,
+      content,
+      collapsible
+    };
+    return { created: true, parts: shell };
+  }
+
+  function render(): void {
+    const container = deps.container;
+    if (!container || disposed) {
+      return;
+    }
+    const doc = resolveNodeDocument(container);
+
+    if (!shouldRenderSection()) {
+      hasBodyContent = false;
+      destroyShell();
+      container.innerHTML = "";
+      container.hidden = true;
+      return;
+    }
+    const wasHidden = container.hidden;
+    container.hidden = false;
+
+    const { created, parts } = ensureShell(container, doc);
+    if (
+      created &&
+      wasHidden &&
+      container.isConnected &&
+      !prefersReducedMotion(parts.body) &&
+      !isPanelResizing(parts.body)
+    ) {
+      void parts.body.offsetHeight;
+    }
+
+    const selectedNames = getSelectedEnabledServers();
+    const totalTools = getSelectedToolCount(selectedNames);
+    const isActive = prefs.enabled && (!bridgeChecked || bridgeConnected) && (snapshot === null || selectedNames.length > 0);
+
+    parts.toggleBtn.classList.toggle("is-active", isActive);
+    parts.toggleBtn.setAttribute("aria-pressed", String(isActive));
+    parts.badge.textContent = formatBadgeText(selectedNames, totalTools);
+
+    const content = parts.content;
+    content.innerHTML = "";
 
     if (bridgeChecked && !bridgeConnected) {
       const offline = doc.createElement("div");
@@ -369,11 +493,15 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
 
       actions.append(retryBtn, settingsBtn);
       offline.append(copy, actions);
-      container.appendChild(offline);
+      content.appendChild(offline);
+      hasBodyContent = true;
+      syncBodyCollapsible(false);
       return;
     }
 
     if (!bridgeConnected) {
+      hasBodyContent = false;
+      syncBodyCollapsible(false);
       return;
     }
 
@@ -400,7 +528,9 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
 
       actions.appendChild(manageBtn);
       empty.append(copy, actions);
-      container.appendChild(empty);
+      content.appendChild(empty);
+      hasBodyContent = true;
+      syncBodyCollapsible(false);
       return;
     }
 
@@ -446,7 +576,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       row.append(checkbox, dot, nameEl, countEl);
       list.appendChild(row);
     }
-    container.appendChild(list);
+    content.appendChild(list);
 
     const footer = doc.createElement("div");
     footer.className = "chat-mcp-footer";
@@ -471,7 +601,9 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     });
 
     footer.append(refreshBtn, manageBtn);
-    container.appendChild(footer);
+    content.appendChild(footer);
+    hasBodyContent = true;
+    syncBodyCollapsible(false);
   }
 
   async function refresh({ discoverTools = false }: { discoverTools?: boolean } = {}): Promise<void> {
@@ -653,6 +785,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     dispose(): void {
       disposed = true;
       refreshGeneration += 1;
+      destroyShell();
     }
   };
 }
