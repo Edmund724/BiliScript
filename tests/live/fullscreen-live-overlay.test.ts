@@ -536,24 +536,40 @@ describe("live/fullscreen-live-overlay 全屏伴看浮窗", () => {
     expect(input.disabled).toBe(false);
     expect(composer.dataset.hasText).toBe("false");
     expect(sendBtn.disabled).toBe(true);
+    expect(sendBtn.hasAttribute("aria-busy")).toBe(false);
 
     input.value = "这里为什么这么推导？";
     input.dispatchEvent(new Event("input"));
     expect(composer.dataset.hasText).toBe("true");
     expect(sendBtn.disabled).toBe(false);
+    expect(sendBtn.hasAttribute("aria-busy")).toBe(false);
+
+    let resolveSend!: (sent: boolean) => void;
+    mockController.sendUserPrompt = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveSend = resolve;
+        })
+    );
 
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
     expect(mockController.sendUserPrompt).not.toHaveBeenCalled();
 
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(sendBtn.disabled).toBe(true);
+    expect(sendBtn.getAttribute("aria-busy")).toBe("true");
+
+    resolveSend(true);
     await vi.waitFor(() => {
       expect(mockController.sendUserPrompt).toHaveBeenCalledWith("这里为什么这么推导？", {
         includeVideoFrame: false
       });
+      expect(sendBtn.hasAttribute("aria-busy")).toBe(false);
     });
     expect(input.value).toBe("");
     expect(composer.dataset.hasText).toBe("false");
     expect(sendBtn.disabled).toBe(true);
+    expect(sendBtn.hasAttribute("aria-busy")).toBe(false);
 
     overlay.updateAiSpeaking(true);
     overlay.syncState("connecting");

@@ -1042,4 +1042,72 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(legacyStore.getSettings().asrAutoFallback).toBe(true);
     legacyCtrl.dispose();
   });
+
+  it("区分真禁用态与异步校验繁忙态：在途提交带 aria-busy，已选用快捷按钮真禁用不带 aria-busy", async () => {
+    const gate: { resolve: ((granted: boolean) => void) | null } = { resolve: null };
+    const store = installOnboardingRuntimeMock({
+      hostPermissionContains: false,
+      hostPermissionRequest: () => {
+        if (gate.resolve) return true;
+        return new Promise<boolean>((resolve) => {
+          gate.resolve = resolve;
+        }) as unknown as boolean;
+      }
+    });
+    const ctrl = await mountOnboardingPage(document);
+    const aiKey = document.getElementById("aiApiKeyInput") as HTMLInputElement;
+    const aiSaveBtn = document.getElementById("aiSaveBtn") as HTMLButtonElement;
+    const aiForm = document.getElementById("onboardingAiForm") as HTMLFormElement;
+
+    aiKey.value = "ms-busy-check-key";
+    aiForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+
+    expect(aiSaveBtn.disabled).toBe(true);
+    expect(aiSaveBtn.getAttribute("aria-busy")).toBe("true");
+
+    await waitForFast(() => {
+      expect(gate.resolve).not.toBeNull();
+    });
+    gate.resolve?.(true);
+    await waitForFast(() => {
+      expect(aiSaveBtn.disabled).toBe(false);
+    });
+    expect(aiSaveBtn.hasAttribute("aria-busy")).toBe(false);
+    expect(store.getAiProviders()).toHaveLength(1);
+    ctrl.dispose();
+
+    loadOnboardingDom();
+    installOnboardingRuntimeMock({
+      settings: { activeAsrProviderId: "asr_ds" },
+      aiProviders: [
+        {
+          id: "p_ds",
+          presetId: "deepseek",
+          name: "DeepSeek",
+          baseUrl: "https://api.deepseek.com/v1",
+          models: ["deepseek-chat"],
+          protocol: "openai",
+          requiresKey: true,
+          enabled: true
+        }
+      ],
+      aiKeys: { p_ds: "sk-ds-ready" },
+      asrProviders: [
+        {
+          id: "asr_ds",
+          presetId: "deepseek",
+          name: "DeepSeek",
+          type: "deepseek-asr",
+          baseUrl: "https://api.deepseek.com",
+          model: "",
+          supportsTimestamps: false
+        }
+      ]
+    });
+    const activeCtrl = await mountOnboardingPage(document);
+    const dsBtn = document.getElementById("aiDeepSeekAsrBtn") as HTMLButtonElement;
+    expect(dsBtn.disabled).toBe(true);
+    expect(dsBtn.hasAttribute("aria-busy")).toBe(false);
+    activeCtrl.dispose();
+  });
 });

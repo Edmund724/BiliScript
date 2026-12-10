@@ -186,7 +186,9 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
   }
 
   allowBtn.disabled = !reqId || (!hasOrigins && !hasPermissions);
+  allowBtn.removeAttribute("aria-busy");
   cancelBtn.disabled = false;
+  cancelBtn.removeAttribute("aria-busy");
 
   const keepalivePort = reqId ? openPermissionGrantKeepalivePort() : null;
   const releaseKeepalive = (): void => {
@@ -237,6 +239,7 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
     }
     settled = true;
     allowBtn.disabled = true;
+    allowBtn.setAttribute("aria-busy", "true");
     cancelBtn.disabled = true;
     allowBtn.textContent = PERMISSION_GRANT_WAITING_BUTTON_TEXT;
     if (statusEl) {
@@ -279,6 +282,7 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
     settled = true;
     allowBtn.disabled = true;
     cancelBtn.disabled = true;
+    cancelBtn.setAttribute("aria-busy", "true");
     const error = hasOrigins || hasPermissions ? resolveDeniedError() : "已取消域名权限申请";
     void replyAndClose(false, error);
   });

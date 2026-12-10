@@ -68,7 +68,7 @@
   font-weight: 500;
   line-height: 1.2;
   text-align: left;
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.55);
+  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.75);
 }
 
 .biliscript-rate-value {
@@ -196,8 +196,11 @@
 }
 
 .biliscript-rate-step:disabled {
-  opacity: 0.32;
+  background: transparent;
+  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.32);
+  opacity: 1;
   cursor: not-allowed;
+  transform: none;
 }
 
 .biliscript-rate-step:focus-visible {
@@ -397,6 +400,14 @@
     color: CanvasText;
     border: 1px solid CanvasText;
     box-shadow: none;
+  }
+
+  .biliscript-rate-title {
+    color: CanvasText;
+  }
+
+  .biliscript-rate-step:disabled {
+    color: GrayText;
   }
 }
 

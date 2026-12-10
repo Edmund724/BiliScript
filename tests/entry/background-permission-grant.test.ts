@@ -527,4 +527,44 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
       expect.any(Function)
     );
   });
+
+  it("授权页区分参数未就绪真禁用态与浏览器确认等待繁忙态", async () => {
+    installPermissionGrantDom(PERMISSION_GRANT_HTML);
+    let resolveGrant!: (granted: boolean) => void;
+    const requestMock = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveGrant = resolve;
+        })
+    );
+    const sendMessageMock = vi.fn((_msg: unknown, cb?: (resp: unknown) => void) => {
+      cb?.({ ok: true });
+      return undefined;
+    });
+    vi.stubGlobal("chrome", {
+      permissions: { request: requestMock },
+      runtime: { sendMessage: sendMessageMock, lastError: null }
+    });
+    const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
+
+    const { initPermissionGrantPage } = await import("../../extension/entry/permission-grant.js");
+    initPermissionGrantPage("");
+    const unreadyAllowBtn = document.getElementById("permissionGrantAllowBtn") as HTMLButtonElement;
+    expect(unreadyAllowBtn.disabled).toBe(true);
+    expect(unreadyAllowBtn.hasAttribute("aria-busy")).toBe(false);
+
+    installPermissionGrantDom(PERMISSION_GRANT_HTML);
+    initPermissionGrantPage(`?reqId=req-busy&origins=${encodeURIComponent(JSON.stringify(["https://example.com/*"]))}`);
+    const allowBtn = document.getElementById("permissionGrantAllowBtn") as HTMLButtonElement;
+    const cancelBtn = document.getElementById("permissionGrantCancelBtn") as HTMLButtonElement;
+    allowBtn.click();
+
+    expect(allowBtn.disabled).toBe(true);
+    expect(allowBtn.getAttribute("aria-busy")).toBe("true");
+    expect(cancelBtn.disabled).toBe(true);
+    expect(cancelBtn.hasAttribute("aria-busy")).toBe(false);
+
+    resolveGrant(true);
+    await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
+  });
 });

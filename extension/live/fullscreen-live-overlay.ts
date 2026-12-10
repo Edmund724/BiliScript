@@ -819,6 +819,11 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     }
     if (promptSendBtnEl) {
       promptSendBtnEl.disabled = !canSend;
+      if (promptSubmitting) {
+        promptSendBtnEl.setAttribute("aria-busy", "true");
+      } else {
+        promptSendBtnEl.removeAttribute("aria-busy");
+      }
     }
     if (composerEl) {
       composerEl.dataset.hasText = hasText ? "true" : "false";

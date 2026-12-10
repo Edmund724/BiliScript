@@ -315,7 +315,18 @@ describe("直播间伴看设置", () => {
     expect(dialog?.textContent).not.toContain("AIza-saved-secret");
     expect(deps.reconnect).not.toHaveBeenCalled();
 
-    dialog?.querySelector<HTMLButtonElement>(".biliscript-live-room-settings-reconnect-btn")?.click();
+    let resolveReconnect!: (started: boolean) => void;
+    deps.reconnect = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveReconnect = resolve;
+        })
+    );
+    const reconnectBtn = dialog?.querySelector<HTMLButtonElement>(".biliscript-live-room-settings-reconnect-btn");
+    reconnectBtn?.click();
+    expect(reconnectBtn?.disabled).toBe(true);
+    expect(reconnectBtn?.getAttribute("aria-busy")).toBe("true");
+    resolveReconnect(true);
     await vi.waitFor(() => expect(deps.reconnect).toHaveBeenCalledTimes(1));
     expect(host.querySelector(".biliscript-live-room-settings")).toBeNull();
   });

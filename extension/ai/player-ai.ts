@@ -852,6 +852,7 @@ async function handlePlayerAiQuickActionClick(event: MouseEvent): Promise<void> 
   const buttonHost = buttonWrap?.parentElement;
   if (button) {
     button.disabled = true;
+    button.setAttribute("aria-busy", "true");
   }
 
   try {
@@ -885,6 +886,7 @@ async function handlePlayerAiQuickActionClick(event: MouseEvent): Promise<void> 
     playerAiState.setSubmitting(false);
     if (button) {
       button.disabled = false;
+      button.removeAttribute("aria-busy");
     }
   }
 }

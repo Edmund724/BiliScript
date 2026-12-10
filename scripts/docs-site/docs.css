@@ -15,6 +15,7 @@
 
   --bs-header-height: 64px;
 
+  --bs-radius-xs: var(--biliscript-primitive-radius-4);
   --bs-radius-sm: var(--biliscript-primitive-radius-8);
   --bs-radius-md: var(--biliscript-primitive-radius-12);
   --bs-radius-lg: var(--biliscript-primitive-radius-16);
@@ -188,6 +189,17 @@
   --bs-frame-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
 }
 
+@supports not (corner-shape: superellipse(1.25)) {
+  :root {
+    --bs-radius-xs: calc(var(--biliscript-primitive-radius-4) * 0.86);
+    --bs-radius-sm: calc(var(--biliscript-primitive-radius-8) * 0.86);
+    --bs-radius-md: calc(var(--biliscript-primitive-radius-12) * 0.86);
+    --bs-radius-lg: calc(var(--biliscript-primitive-radius-16) * 0.86);
+    --bs-radius-xl: calc(var(--biliscript-primitive-radius-20) * 0.86);
+    --bs-radius-panel: calc(var(--biliscript-primitive-radius-28) * 0.86);
+  }
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
 }
@@ -307,7 +319,8 @@ body {
 
 .brand img {
   display: block;
-  border-radius: 8px;
+  border-radius: var(--bs-radius-sm);
+  corner-shape: var(--bs-corner-shape);
 }
 
 .brand-name {
@@ -533,6 +546,7 @@ body {
 .drawer-nav a {
   padding: 10px 14px;
   border-radius: var(--bs-radius-md);
+  corner-shape: var(--bs-corner-shape);
   color: var(--bs-text);
   text-decoration: none;
   font-size: var(--bs-text-body);
@@ -868,6 +882,7 @@ body {
   max-width: 92%;
   padding: 8px 14px;
   border-radius: var(--bs-radius-md);
+  corner-shape: var(--bs-corner-shape);
   background: rgba(0, 0, 0, 0.64);
   text-align: center;
   display: grid;
@@ -938,19 +953,38 @@ body {
 }
 
 .wb-bilingual-btn {
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  color: rgba(255, 255, 255, 0.84);
   font-family: var(--bs-font-sans-medium);
   font-size: var(--bs-text-sm);
   padding: 3px 10px;
   border-radius: var(--bs-radius-pill);
   cursor: pointer;
-  transition: background-color 150ms var(--bs-ease-out), border-color 150ms var(--bs-ease-out);
+  transition: background-color 150ms var(--bs-ease-out), border-color 150ms var(--bs-ease-out), color 150ms var(--bs-ease-out);
 }
 
 .wb-bilingual-btn:hover {
   background: rgba(255, 255, 255, 0.16);
+}
+
+.wb-bilingual-btn[aria-pressed="true"] {
+  border-color: transparent;
+  background: rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.16);
+  color: var(--biliscript-primitive-color-blue-400);
+}
+
+.wb-bilingual-btn[aria-pressed="true"]:hover {
+  background: rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.24);
+}
+
+:root[data-palette="editorial"] .wb-bilingual-btn[aria-pressed="true"] {
+  background: rgba(var(--biliscript-primitive-color-terracotta-400-rgb), 0.16);
+  color: var(--biliscript-primitive-color-terracotta-400);
+}
+
+:root[data-palette="editorial"] .wb-bilingual-btn[aria-pressed="true"]:hover {
+  background: rgba(var(--biliscript-primitive-color-terracotta-400-rgb), 0.24);
 }
 
 .wb-video-meta {
@@ -977,8 +1011,20 @@ body {
 }
 
 .wb-video-trigger {
-  color: var(--bs-accent);
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--bs-muted);
+  font-weight: 500;
+}
+
+.wb-video-trigger::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: var(--bs-radius-pill);
+  background: var(--bs-success);
+  flex-shrink: 0;
 }
 
 .wb-panel {
@@ -1057,7 +1103,7 @@ body {
 .wb-tab[aria-selected="true"] {
   background: var(--bs-pill-indicator-bg);
   border-color: var(--bs-border-strong);
-  color: var(--bs-accent);
+  color: var(--bs-text);
   box-shadow: var(--bs-pill-indicator-shadow);
 }
 
@@ -1161,6 +1207,7 @@ body {
   font-size: var(--bs-text-sm);
   font-weight: 600;
   line-height: 1.4;
+  text-wrap: pretty;
   color: var(--bs-text);
 }
 
@@ -1289,6 +1336,7 @@ body {
   border: 0;
   padding: 1px 6px;
   border-radius: var(--bs-radius-sm);
+  corner-shape: var(--bs-corner-shape);
   background: var(--bs-time-bg);
   color: var(--bs-time-color);
   font-family: inherit;
@@ -1338,8 +1386,8 @@ body {
   width: 28px;
   height: 28px;
   border-radius: var(--bs-radius-pill);
-  background: var(--bs-accent);
-  color: var(--bs-accent-ink);
+  background: var(--bs-surface-3);
+  color: var(--bs-faint);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1390,6 +1438,7 @@ body {
   line-height: 1.28;
   letter-spacing: -0.02em;
   font-weight: 700;
+  text-wrap: balance;
 }
 
 .section-desc {
@@ -1438,6 +1487,7 @@ body {
   font-size: var(--bs-text-body);
   font-weight: 700;
   line-height: 1.4;
+  text-wrap: balance;
   color: var(--bs-text);
 }
 
@@ -1455,7 +1505,8 @@ body {
   font-size: var(--bs-text-sm);
   background: var(--bs-surface-2);
   padding: 0.1em 0.38em;
-  border-radius: 6px;
+  border-radius: var(--bs-radius-xs);
+  corner-shape: var(--bs-corner-shape);
 }
 
 .workflow-media {
@@ -1561,6 +1612,7 @@ body {
   font-size: var(--bs-text-body);
   font-weight: 700;
   line-height: 1.4;
+  text-wrap: balance;
 }
 
 .step-body {
@@ -1741,7 +1793,8 @@ body {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--bs-radius-xl);
+  border-radius: max(0px, calc(var(--bs-radius-panel) - var(--biliscript-primitive-space-12) - 1px));
+  corner-shape: var(--bs-corner-shape);
 }
 
 .doc-shell {
@@ -1780,6 +1833,10 @@ body {
   margin-bottom: 0.75em;
 }
 
+.markdown-body :is(h1, h2, h3) {
+  text-wrap: pretty;
+}
+
 .markdown-body h1 {
   font-size: var(--bs-text-doc-title);
   margin-top: 0;
@@ -1789,8 +1846,6 @@ body {
 
 .markdown-body h2 {
   font-size: var(--bs-text-heading);
-  padding-bottom: 0.45rem;
-  border-bottom: 1px solid var(--bs-border);
 }
 
 .markdown-body h3,
@@ -1847,6 +1902,7 @@ body {
   height: auto;
   margin: 0.75rem 0 1.25rem;
   border-radius: var(--bs-radius-lg);
+  corner-shape: var(--bs-corner-shape);
   border: 1px solid var(--bs-border);
 }
 
@@ -1855,7 +1911,8 @@ body {
   font-size: var(--bs-text-sm);
   background: var(--bs-surface-2);
   padding: 0.14em 0.42em;
-  border-radius: 6px;
+  border-radius: var(--bs-radius-xs);
+  corner-shape: var(--bs-corner-shape);
 }
 
 .code-block {
@@ -2199,6 +2256,24 @@ body {
   color: var(--bs-accent);
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --bs-topbar-filter: none;
+    --bs-overlay-filter: none;
+    --bs-backdrop-filter: none;
+    --bs-topbar-bg: var(--bs-surface);
+    --bs-popover-bg: var(--bs-surface);
+    --bs-mist-surface: var(--bs-surface);
+    --bs-mist-blobs: none;
+    --bs-panel-surface: var(--bs-surface);
+    --bs-card-bg: var(--bs-surface-2);
+  }
+
+  .site-backdrop::before {
+    display: none;
+  }
+}
+
 @media (forced-colors: active) {
   .btn-primary {
     border: 2px solid ButtonText;
@@ -2207,8 +2282,19 @@ body {
   .wb-tab[aria-selected="true"],
   .cmd-tab[aria-selected="true"],
   .palette-btn[aria-pressed="true"],
-  .wb-site-btn[aria-pressed="true"] {
+  .wb-site-btn[aria-pressed="true"],
+  .wb-bilingual-btn[aria-pressed="true"] {
     border-color: Highlight;
+  }
+
+  .wb-video-trigger::before {
+    border: 3px solid Highlight;
+    background: Highlight;
+  }
+
+  .wb-send-dot {
+    border: 1px solid GrayText;
+    color: GrayText;
   }
 
   .workbench,

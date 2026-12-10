@@ -181,6 +181,7 @@ export async function openLiveRoomSettings(
         const button = dialog.querySelector<HTMLButtonElement>(".biliscript-live-room-settings-reconnect-btn");
         if (!button || button.disabled) return;
         button.disabled = true;
+        button.setAttribute("aria-busy", "true");
         setStatus(created, "正在按当前伴看平台重新连接...");
         try {
           const started = await deps.reconnect();
@@ -199,7 +200,10 @@ export async function openLiveRoomSettings(
                 : "";
           if (session === created) setStatus(created, message || "重新连接失败", true);
         } finally {
-          if (session === created) button.disabled = false;
+          if (session === created) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+          }
         }
       });
     dialog.addEventListener("cancel", (event) => {

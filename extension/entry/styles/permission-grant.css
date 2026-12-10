@@ -108,6 +108,8 @@ body.grant-page {
   font-size: var(--biliscript-font-size-lg, 18px);
   font-weight: 700;
   line-height: 1.35;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
   color: var(--biliscript-reader-text);
 }
 
@@ -211,11 +213,6 @@ body.grant-page {
   transform: scale(var(--biliscript-reader-press-scale, 0.97));
 }
 
-.grant-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
 .grant-btn-secondary {
   border: 1px solid var(--biliscript-reader-border);
   background: var(--biliscript-reader-surface-2);
@@ -233,8 +230,8 @@ body.grant-page {
 }
 
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .grant-btn-secondary:hover:not(:disabled) {
-  background: var(--biliscript-reader-accent-soft);
-  color: var(--biliscript-reader-accent);
+  background: var(--biliscript-reader-fill-hover);
+  color: var(--biliscript-reader-text);
 }
 
 .grant-btn-primary {
@@ -247,11 +244,43 @@ body.grant-page {
   filter: brightness(1.06);
 }
 
+.grant-btn:disabled:not([aria-busy="true"], [data-busy="1"]),
+:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .grant-btn-secondary:disabled:not([aria-busy="true"], [data-busy="1"]) {
+  border: 1px solid var(--btn-disabled-border);
+  background: var(--btn-disabled-bg);
+  color: var(--btn-disabled-text);
+  box-shadow: var(--btn-disabled-shadow);
+  opacity: 1;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}
+
+.grant-btn:is([aria-busy="true"], [data-busy="1"]),
+:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .grant-btn-secondary:is([aria-busy="true"], [data-busy="1"]) {
+  opacity: var(--btn-busy-opacity);
+  box-shadow: var(--btn-busy-shadow);
+  cursor: wait;
+  filter: none;
+  transform: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .grant-backdrop::before {
+    display: none;
+  }
+}
+
 @media (forced-colors: active) {
   .grant-shell,
   .grant-origins li,
   .grant-btn {
     border: 1px solid CanvasText;
+  }
+
+  .grant-btn:disabled:not([aria-busy="true"], [data-busy="1"]) {
+    border-color: GrayText;
+    color: GrayText;
   }
 }
 

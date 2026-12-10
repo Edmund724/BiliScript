@@ -1542,7 +1542,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const urls = options.permissionUrls?.filter(Boolean) ?? [];
     const permissionPromise: Promise<{ ok: boolean; error?: string }> | null =
       urls.length > 0 ? requestProviderOriginsViaBackground(urls) : null;
-    if (options.button) options.button.disabled = true;
+    if (options.button) {
+      options.button.disabled = true;
+      options.button.setAttribute("aria-busy", "true");
+    }
     if (options.extraDisable) options.extraDisable.disabled = true;
     setStatusLine(options.statusEl, options.pendingMessage);
     const task = permissionPromise
@@ -1574,7 +1577,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         shakeFormTarget(options.button);
       })
       .finally(() => {
-        if (options.button) options.button.disabled = false;
+        if (options.button) {
+          options.button.disabled = false;
+          options.button.removeAttribute("aria-busy");
+        }
         if (options.extraDisable) options.extraDisable.disabled = false;
         options.onFinally?.();
       });
