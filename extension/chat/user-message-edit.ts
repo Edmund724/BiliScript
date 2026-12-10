@@ -820,6 +820,11 @@ export function createUserMessageEditController(
       renderBackdrop(matched);
       const canSubmit = !session.submitting && (Boolean(text) || Boolean(slashSkill));
       submitBtn.disabled = !canSubmit;
+      if (session.submitting) {
+        submitBtn.setAttribute("aria-busy", "true");
+      } else {
+        submitBtn.removeAttribute("aria-busy");
+      }
       cancelBtn.disabled = session.submitting;
       textarea.disabled = session.submitting;
     };

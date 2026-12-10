@@ -674,6 +674,11 @@ function setButtonSpeaking(button: HTMLButtonElement, state: SpeechButtonState):
   button.setAttribute("aria-pressed", String(active));
   button.classList.toggle("is-loading", state === "loading");
   button.classList.toggle("is-speaking", state === "speaking");
+  if (state === "loading") {
+    button.setAttribute("aria-busy", "true");
+  } else {
+    button.removeAttribute("aria-busy");
+  }
   button.innerHTML = active ? READING_STOP_ICON : READING_SPEAKER_ICON;
 }
 

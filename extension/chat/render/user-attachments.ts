@@ -24,6 +24,9 @@ export function createTextAttachmentChip(
   chip.querySelector(".chat-file-chip-size")!.textContent = formatAttachmentByteSize(options.byteLength);
   if (options.pending || !options.onOpen) {
     openBtn.disabled = true;
+    if (options.pending) {
+      openBtn.setAttribute("aria-busy", "true");
+    }
     openBtn.setAttribute("aria-label", `正在读取 ${options.name}`);
   } else {
     openBtn.title = `${options.labelPrefix} ${options.name}`;

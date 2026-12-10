@@ -380,6 +380,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
       const granting = Boolean(resolved.grantingPermission);
       if (granting) {
         grantBtn.dataset.granting = "1";
+        grantBtn.setAttribute("aria-busy", "true");
       }
       grantBtn.textContent = granting ? "等待授权…" : "允许权限并重试";
       grantBtn.disabled = granting || Boolean(deps.isRegenerationDisabled?.());

@@ -780,4 +780,64 @@ describe("历史用户消息原地编辑、停流与原子截断重发", () => {
     expect(sent.prompt).toContain("提取并拼合");
     expect(sent.prompt).toContain("仅保留异步部分");
   });
+
+  it("内联编辑空输入为真禁用态（无 aria-busy），异步提交期间挂起 aria-busy 繁忙锁定态", async () => {
+    let resolveGate!: (val: { pass: false; kind: "cancelled" }) => void;
+    const gatePromise = new Promise<{ pass: false; kind: "cancelled" }>((resolve) => {
+      resolveGate = resolve;
+    });
+    const { messages, onEditRollbackReplay, runtime } = createRuntimeHarness(document, {
+      ensureCurrentContextForSend: () => gatePromise
+    });
+    const convId = "conv-edit-busy" as ConversationId;
+    applyConversationIdentity({
+      id: convId,
+      meta: {
+        id: convId,
+        title: "测试视频",
+        contextKey: "video:BV1test|100",
+        contextTitle: "测试视频",
+        contextUrl: "https://www.bilibili.com/video/BV1test",
+        isVideoContext: true,
+        pinnedContext: true,
+        resolvedContext: { ...chatSessionState.contextData! }
+      },
+      history: [
+        { role: "user", content: "原始提问", contextKey: "video:BV1test|100" },
+        { role: "assistant", content: "原始回复" }
+      ]
+    });
+
+    const replay = createConversationReplay({
+      renderer: runtime,
+      updateLayout: vi.fn(),
+      clearSuggestions: vi.fn()
+    });
+    replay.render();
+    await replay.inFlight;
+
+    const userNode = messages.querySelector<HTMLDivElement>(".chat-msg-user")!;
+    userNode.querySelector<HTMLButtonElement>(".chat-msg-edit-btn")!.click();
+    const textarea = userNode.querySelector<HTMLTextAreaElement>(".chat-msg-edit-textarea")!;
+    const submitBtn = userNode.querySelector<HTMLButtonElement>(".chat-msg-edit-submit-btn")!;
+
+    textarea.value = "   ";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(submitBtn.disabled).toBe(true);
+    expect(submitBtn.getAttribute("aria-busy")).toBeNull();
+
+    textarea.value = "修改后的提问";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(submitBtn.disabled).toBe(false);
+    expect(submitBtn.getAttribute("aria-busy")).toBeNull();
+
+    submitBtn.click();
+    expect(submitBtn.disabled).toBe(true);
+    expect(submitBtn.getAttribute("aria-busy")).toBe("true");
+
+    resolveGate({ pass: false, kind: "cancelled" });
+    await vi.waitFor(() => {
+      expect(onEditRollbackReplay).toHaveBeenCalledTimes(1);
+    });
+  });
 });

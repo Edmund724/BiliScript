@@ -226,3 +226,115 @@ describe("历史内容模式投影", () => {
     expect(contentRule).not.toMatch(/opacity|transition|@starting-style/);
   });
 });
+
+describe("AI 对话工作区视觉层级、分层禁用、同心圆角与排版防抖契约（#181）", () => {
+  it("模型选择面板、更多排版菜单与输入卡附件消费基于真实间距的同心圆角公式", () => {
+    const css = read(CHAT_CSS).replace(/\/\*[\s\S]*?\*\//g, "");
+
+    expect(css).toContain(
+      "--chat-more-item-radius: max(0px, calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm) - 1px));"
+    );
+    expect(css).toContain(
+      "--chat-more-item-radius: max(0px, calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm)));"
+    );
+    expect(css).toContain(
+      "--chat-model-option-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-md) - 1px));"
+    );
+    expect(css).toContain(
+      "--chat-model-option-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-md)));"
+    );
+    expect(css).toMatch(/\.chat-file-chip\s*\{[^}]*border-radius:\s*var\(--chat-input-inner-radius\);/s);
+    expect(css).toMatch(/\.chat-image-preview,\s*\.chat-image-skeleton\s*\{[^}]*border-radius:\s*var\(--chat-input-inner-radius\);/s);
+    expect(css).not.toContain("var(--biliscript-radius-panel) - 11px");
+    expect(css).not.toContain("var(--biliscript-radius-lg) - 9px");
+  });
+
+  it("持久模式开关胶囊开启态弱化高饱和实线外框，实底主强调色仅保留给主确认动作", () => {
+    const css = read(CHAT_CSS).replace(/\/\*[\s\S]*?\*\//g, "");
+
+    expect(css).toMatch(
+      /:is\(\s*\.chat-native-video-toggle,\s*\.chat-thinking-single-pill,\s*\.chat-web-search-pill,\s*\.chat-mcp-toggle-pill\s*\)\.is-active[^{]*\{[^}]*border-color:\s*var\(--chip-active-border,\s*transparent\);[^}]*background:\s*var\(--chip-active-bg,/s
+    );
+    expect(css).toMatch(
+      /\.chat-tool-approval-btn-primary,\s*\.chat-note-draft-btn-primary\s*\{[^}]*background:\s*var\(--btn-primary-bg,[^}]*color:\s*var\(--btn-primary-text,/s
+    );
+    expect(css).toMatch(
+      /\.chat-msg-edit-submit-btn\s*\{[^}]*background:\s*var\(--btn-primary-bg,[^}]*color:\s*var\(--btn-primary-text,/s
+    );
+    expect(css).not.toContain("--biliscript-reader-on-accent");
+    expect(css).toMatch(
+      /\.chat-msg-retry-subtitle-btn,\s*\.chat-msg-grant-permission-btn\s*\{[^}]*background:\s*var\(--btn-secondary-bg,/s
+    );
+  });
+
+  it("实体按钮与无框图标键严格分层：真禁用态退为平底/透明与 not-allowed，繁忙态保留色相与 wait", () => {
+    const css = read(CHAT_CSS).replace(/\/\*[\s\S]*?\*\//g, "");
+
+    const solidDisabledBlock = css.match(
+      /:is\([^)]*\.chat-send-btn[^)]*\):disabled:not\(\[aria-busy="true"\]\):not\(\[data-busy="1"\]\):not\(\.is-connecting\)[^\{]*\{[^}]*\}/s
+    )?.[0];
+    expect(solidDisabledBlock, "缺少实体按钮分层真禁用规则块").toBeTruthy();
+    for (const sel of [
+      ".chat-send-btn",
+      ".chat-msg-edit-submit-btn",
+      ".chat-tool-approval-btn",
+      ".chat-note-draft-btn",
+      ".chat-native-video-toggle"
+    ]) {
+      expect(solidDisabledBlock).toContain(sel);
+    }
+    expect(solidDisabledBlock).toContain("background: var(--btn-disabled-bg");
+    expect(solidDisabledBlock).toContain("box-shadow: var(--btn-disabled-shadow, none);");
+    expect(solidDisabledBlock).toContain("opacity: 1;");
+    expect(solidDisabledBlock).toContain("cursor: not-allowed;");
+
+    const solidBusyBlock = css.match(
+      /:is\([^)]*\.chat-send-btn[^)]*\):is\(\[aria-busy="true"\],\s*\[data-busy="1"\],\s*\.is-connecting\)\s*\{[^}]*\}/s
+    )?.[0];
+    expect(solidBusyBlock, "缺少实体按钮繁忙锁定规则块").toBeTruthy();
+    expect(solidBusyBlock).toContain("opacity: var(--btn-busy-opacity, 0.72);");
+    expect(solidBusyBlock).toContain("cursor: wait;");
+
+    const ghostChatDisabledBlock = css.match(
+      /:is\([^)]*\.chat-msg-action-btn[^)]*\):disabled:not\(\[aria-busy="true"\]\):not\(\[data-busy="1"\]\):not\(\.is-loading\)[^\{]*\{[^}]*\}/s
+    )?.[0];
+    expect(ghostChatDisabledBlock, "缺少消息无框图标键真禁用规则块").toBeTruthy();
+    expect(ghostChatDisabledBlock).toContain("background: var(--btn-ghost-disabled-bg, transparent);");
+    expect(ghostChatDisabledBlock).toContain("opacity: 1;");
+    expect(ghostChatDisabledBlock).toContain("cursor: not-allowed;");
+
+    const ghostMoreDisabledBlock = css.match(
+      /:is\([^)]*\.biliscript-slider-reset-btn[^)]*\):disabled\s*\{[^}]*\}/s
+    )?.[0];
+    expect(ghostMoreDisabledBlock, "缺少排版滑块无框重置键真禁用规则块").toBeTruthy();
+    expect(ghostMoreDisabledBlock).toContain("background: var(--btn-ghost-disabled-bg, transparent);");
+    expect(ghostMoreDisabledBlock).toContain("opacity: 1;");
+    expect(ghostMoreDisabledBlock).toContain("cursor: not-allowed;");
+  });
+
+  it("读数防抖、历史视频帧时刻、思考链来源徽标与空态/Markdown 标题排版全部对齐", () => {
+    const css = read(CHAT_CSS).replace(/\/\*[\s\S]*?\*\//g, "");
+
+    expect(css).toMatch(
+      /\.biliscript-reading-chat-more-typography \.biliscript-slider-badge\s*\{[^}]*min-width:\s*4\.5em;[^}]*font-variant-numeric:\s*tabular-nums;/s
+    );
+    expect(css).toMatch(
+      /\.chat-video-frame-time\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/s
+    );
+    expect(css).toMatch(
+      /\.chat-thought-source-badge\s*\{[^}]*letter-spacing:\s*0\.04em;[^}]*text-transform:\s*uppercase;/s
+    );
+    expect(css).toMatch(
+      /\.chat-hero-title\s*\{[^}]*letter-spacing:\s*-0\.015em;[^}]*text-wrap:\s*balance;/s
+    );
+    expect(css).toMatch(
+      /\.chat-msg-assistant h1,\s*\.chat-msg-assistant h2,\s*\.chat-msg-assistant h3[\s\S]*?text-wrap:\s*pretty;/
+    );
+    expect(css).toMatch(
+      /\.chat-msg-assistant h1,\s*\.chat-msg-assistant h2\s*\{[^}]*letter-spacing:\s*-0\.015em;/s
+    );
+    expect(css).toMatch(
+      /\.chat-msg-assistant h3\s*\{[^}]*letter-spacing:\s*-0\.015em;/s
+    );
+  });
+});
