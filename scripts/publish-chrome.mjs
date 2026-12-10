@@ -1,8 +1,8 @@
-import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureProxyBootstrap } from "./publish-proxy-bootstrap.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(SCRIPT_PATH), "..");
@@ -106,67 +106,6 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function normalizeWindowsProxyServer(raw) {
-  const trimmed = String(raw ?? "").trim();
-  if (!trimmed) return "";
-  let entry = trimmed;
-  if (trimmed.includes("=")) {
-    const map = new Map();
-    for (const part of trimmed.split(";")) {
-      const idx = part.indexOf("=");
-      if (idx > 0) {
-        map.set(part.slice(0, idx).trim().toLowerCase(), part.slice(idx + 1).trim());
-      }
-    }
-    entry = map.get("https") || map.get("http") || "";
-  }
-  if (!entry) return "";
-  return /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(entry) ? entry : `http://${entry}`;
-}
-
-function detectWindowsSystemProxy() {
-  if (process.platform !== "win32") return "";
-  try {
-    const out = execFileSync(
-      "reg",
-      ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"],
-      { encoding: "utf8", windowsHide: true }
-    );
-    const enableMatch = out.match(/ProxyEnable\s+REG_DWORD\s+0x([0-9a-fA-F]+)/i);
-    if (!enableMatch || Number.parseInt(enableMatch[1], 16) === 0) return "";
-    const serverMatch = out.match(/ProxyServer\s+REG_SZ\s+(.+)/i);
-    return serverMatch ? normalizeWindowsProxyServer(serverMatch[1]) : "";
-  } catch {
-    return "";
-  }
-}
-
-function ensureProxyBootstrap() {
-  if (process.env.NODE_USE_ENV_PROXY === "1") return;
-  const envProxy = (
-    process.env.HTTPS_PROXY ||
-    process.env.https_proxy ||
-    process.env.HTTP_PROXY ||
-    process.env.http_proxy ||
-    ""
-  ).trim();
-  const resolvedProxy = envProxy || detectWindowsSystemProxy();
-  if (!resolvedProxy) return;
-
-  const childEnv = { ...process.env, NODE_USE_ENV_PROXY: "1" };
-  if (!process.env.HTTPS_PROXY && !process.env.https_proxy) {
-    childEnv.HTTPS_PROXY = resolvedProxy;
-  }
-  if (!process.env.HTTP_PROXY && !process.env.http_proxy) {
-    childEnv.HTTP_PROXY = resolvedProxy;
-  }
-  const result = spawnSync(process.execPath, [SCRIPT_PATH, ...process.argv.slice(2)], {
-    stdio: "inherit",
-    env: childEnv,
-  });
-  process.exit(result.status ?? 1);
-}
-
 async function fetchAccessToken(serviceAccount) {
   const assertion = createSignedJwt(serviceAccount);
   const body = new URLSearchParams({
@@ -240,7 +179,7 @@ async function main() {
   const serviceAccount = loadServiceAccountKey(serviceAccountKey);
   const zipBuffer = fs.readFileSync(zipPath);
 
-  ensureProxyBootstrap();
+  ensureProxyBootstrap(SCRIPT_PATH);
 
   if (opts.dryRun) {
     const activeProxy = process.env.HTTPS_PROXY || process.env.https_proxy || "direct";

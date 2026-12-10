@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureProxyBootstrap } from "./publish-proxy-bootstrap.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const ROOT = path.resolve(path.dirname(SCRIPT_PATH), "..");
 const EDGE_API_BASE = "https://api.addons.microsoftedge.microsoft.com/v1";
 const PARTNER_CENTER_URL = "https://partner.microsoft.com/dashboard/microsoftedge";
 const POLL_INTERVAL_MS = 3000;
@@ -117,9 +119,12 @@ async function main() {
   const notes = resolveNotes(opts);
   const zipBuffer = fs.readFileSync(zipPath);
 
+  ensureProxyBootstrap(SCRIPT_PATH);
+
   if (opts.dryRun) {
+    const activeProxy = process.env.HTTPS_PROXY || process.env.https_proxy || "direct";
     console.log(
-      `[publish:edge] dry-run ok: version=${version}, zip=${zipPath} (${zipBuffer.length} bytes), notesLength=${notes.length}`
+      `[publish:edge] dry-run ok: version=${version}, zip=${zipPath} (${zipBuffer.length} bytes), notesLength=${notes.length}, proxy=${activeProxy}`
     );
     return;
   }

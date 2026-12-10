@@ -19,13 +19,13 @@ git log "$lastTag..HEAD" --oneline --no-merges
 gh release view $lastTag
 ```
 
-对照 `$lastTag..HEAD` 区分用户可感知的新增功能/修复与内部重构，并以 `$lastTag` 的既有发行说明为格式参考。
+对照 `$lastTag..HEAD` 区分用户可感知的新增功能/修复与内部重构，并以 `$lastTag` 的既有发行说明为格式参考。对用户可感知的重点新增功能与行为变更，不得仅凭 `--oneline` 标题猜测场景，须查阅完整提交说明（或关联 PR/需求）核实真实动机、具体解决的痛点及外部公告链接。
 
-**完成条件**：已收集工作区状态、上一版本标签、关键变更清单及参考发行说明结构。
+**完成条件**：已收集工作区状态、上一版本标签、核实过动机与痛点的关键变更清单及参考发行说明结构。
 
 ## 2. 升级版本号并同步文档
 
-1. 确认目标版本号（未特别指定时默认递增补丁位 `+0.0.1`）。
+1. 确认目标版本号：仅含修复或小幅改进且未特别指定时默认递增补丁位（`+0.0.1`）；若包含多项用户可感知的新增主功能或重大交互改动，先向维护者确认升级次版本号（`+0.1.0`）还是补丁位。
 2. 同步更新三处版本定义：`package.json`、`extension/manifest.json`、`extension/core/version.ts`。
 3. 视变更范围同步更新 `README.md`（及受影响的用户使用文档），仅记录已确认的用户可感知能力。
 
@@ -49,31 +49,30 @@ pnpm run typecheck && pnpm test && pnpm run build:release && pnpm dlx web-ext li
 
 ## 5. 审批门禁：起草发行说明并等待批准
 
-按 `docs/rules/release.md` 的 GitHub Release 口径起草完整中文发行说明（包含标签 `v<version>`、标题、核心摘要、主题变更条目与「升级方式」四项），呈现给维护者并**在此停止**。若维护者要求修改，应用修改并推送至 `main` 后再次确认。
+按 `docs/rules/release.md` 的 GitHub Release 口径起草完整中文发行说明（包含标签 `v<version>`、标题、核心摘要、主题变更条目与「升级方式」四项），呈现给维护者并**在此停止**。涉及计费变更、默认行为调整或需要用户手动迁移的高影响变更，须在摘要与正文首节置顶并给出明确行动提醒，其余主题按用户感知优先级排序。若维护者要求修改，应用修改（涉及代码/文档改动时推送至 `main`）后再次确认。
 
 **完成条件**：维护者显式批准发行说明。
 
 ## 6. 打标签并发布 GitHub Release
 
-仅在获显式批准后，将批准后的发行说明写入仓库外临时文件 `<github-notes-file>` 并发布：
+仅在获显式批准后，将批准后的发行说明写入仓库外临时文件 `<github-notes-file>`，先创建 Release 页面再逐个上传归档（避免单文件超时导致整次创建回滚）：
 
 ```powershell
 git tag -a "v<version>" -m "<Release Title>"
 git push origin "v<version>"
-gh release create "v<version>" `
-  "release/BiliScript-v<version>-Chromium.zip" `
-  "release/BiliScript-v<version>-Firefox.zip" `
-  "release/BiliScript-v<version>-Source.zip" `
-  --title "<Release Title>" --notes-file "<github-notes-file>"
+gh release create "v<version>" --title "<Release Title>" --notes-file "<github-notes-file>"
+gh release upload "v<version>" "release/BiliScript-v<version>-Chromium.zip" --clobber
+gh release upload "v<version>" "release/BiliScript-v<version>-Firefox.zip" --clobber
+gh release upload "v<version>" "release/BiliScript-v<version>-Source.zip" --clobber
 ```
 
-通过 `gh release view "v<version>"` 核验发布链接与三份附件完整。
+通过 `gh release view "v<version>"` 核验发布链接与三份附件完整。若单份大归档在 CLI 上传持续超时，可终止卡住的上传并提示维护者在 Release 编辑页手动拖拽补传，不阻断下一阶段。
 
-**完成条件**：标签已推送，GitHub Release 已发布且三份归档附件核验通过。
+**完成条件**：标签已推送，GitHub Release 页面已创建，且三份归档附件已核验完整（或已向维护者明确列出待手动补传的归档路径）。
 
 ## 7. 提交至三大浏览器商店
 
-GitHub Release 成功后，按 `docs/rules/release.md` 的 Firefox AMO 口径从 `<github-notes-file>` 自动派生纯文本 `<amo-notes-file>`（无需二次审批），随后依次执行：
+GitHub Release 页面创建后（三大商店提交仅依赖本地 `release/` 归档，无需等待 GitHub 附件补传完成），按 `docs/rules/release.md` 的 Firefox AMO 口径从 `<github-notes-file>` 自动派生纯文本 `<amo-notes-file>`（无需二次审批），随后依次执行：
 
 ```powershell
 pnpm run publish:amo -- --notes-file "<amo-notes-file>"

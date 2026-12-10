@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveProxyEnv } from "./publish-proxy-bootstrap.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AMO_DEV_HUB_URL = "https://addons.mozilla.org/developers/";
@@ -85,11 +86,11 @@ function quoteWinCmdArg(arg) {
   return `"${escaped}"`;
 }
 
-function runPnpm(args) {
+function runPnpm(args, env = process.env) {
   const options = {
     cwd: ROOT,
     stdio: "inherit",
-    env: process.env,
+    env,
   };
   if (process.platform === "win32") {
     const command = ["pnpm", ...args].map(quoteWinCmdArg).join(" ");
@@ -126,10 +127,11 @@ function main() {
 
   validateArtifacts(sourceDir, sourceZip, version);
   const notes = resolveNotes(opts);
+  const { proxy, env: childEnv } = resolveProxyEnv(process.env);
 
   if (opts.dryRun) {
     console.log(
-      `[publish:amo] dry-run ok: version=${version}, sourceDir=${sourceDir}, sourceZip=${sourceZip}, notesLength=${notes.length}`
+      `[publish:amo] dry-run ok: version=${version}, sourceDir=${sourceDir}, sourceZip=${sourceZip}, notesLength=${notes.length}, proxy=${proxy || "direct"}`
     );
     return;
   }
@@ -159,7 +161,7 @@ function main() {
       "0",
     ];
     console.log(`[publish:amo] Submitting Firefox v${version} + Source archive to AMO...`);
-    const result = runPnpm(args);
+    const result = runPnpm(args, childEnv);
     if (result.error) {
       throw result.error;
     }
