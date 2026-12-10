@@ -15,6 +15,7 @@ import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
+import { cancelComposerStripMotion } from "../ui/composer-strip-motion.js";
 import { buildVideoNotePrompt } from "../notes/note-prompts.js";
 import {
   captureLiveClipSignature,
@@ -1211,6 +1212,10 @@ function activateSessionTriggers(): void {
   const stopHostWatch = onActiveHostChange((ctx) => {
     chatDomain.cancelScrollFollow();
     scrollFollow.reset();
+    composer.cancelAnimations();
+    inputImages.cancelAnimations();
+    inputTextFiles.cancelAnimations();
+    cancelComposerStripMotion(els.mentionBar);
     surfaceStack.closeAll("host-change");
     ensureReaderPlayerSession();
     safeRemoveListener(boundWin, "keydown", onWindowEscapeKey);
@@ -1371,6 +1376,10 @@ export function closeChatSession(): void {
   setupFlow.invalidate();
   slashSkillsUi.clearAttachedSkill();
   atMentionsUi.clearAttachedMentions();
+  composer.cancelAnimations();
+  inputImages.cancelAnimations();
+  inputTextFiles.cancelAnimations();
+  cancelComposerStripMotion(els.mentionBar);
   chatDomain.cancelUserMessageEdit();
   chatDomain.closeSession({ resetRuntime: initialized });
   liveBridge.closeSession();
