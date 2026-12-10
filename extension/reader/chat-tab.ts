@@ -627,7 +627,7 @@ const chatDomain = createChatTabDomain({
     hideHistoryPopover: () => surfaceStack.close("history", { focus: "trigger" }),
     removeCenteredState,
     removeSuggestions: () => {
-      suggestionsSlot.clear();
+      suggestionsSlot.clear({ animate: true });
       noteBar.refresh();
     },
     autosizeInput: composer.autosizeInput,

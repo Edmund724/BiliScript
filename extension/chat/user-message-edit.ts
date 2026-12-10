@@ -3,7 +3,18 @@ import {
   type SummaryAnchorLike
 } from "../ai/compaction.js";
 import type { ImagePart } from "../ai/types.js";
-import { isElementNode, resolveNodeDocument } from "../shared/cross-doc.js";
+import { onActiveHostChange } from "../shared/active-host.js";
+import { isElementNode, isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
+import {
+  captureFlipSnapshot,
+  FLIP_MIN_DELTA_PX,
+  type FlipRect
+} from "../ui/flip-motion.js";
+import {
+  getSpringLinearPreset,
+  isPanelResizing,
+  prefersReducedMotion
+} from "../ui/spring-motion.js";
 import type {
   ChatSessionMessage,
   ChatSessionUserMessage,
@@ -83,24 +94,319 @@ interface ActiveEditSession {
   handleEscapeKey: (event: KeyboardEvent) => boolean;
 }
 
+const MAX_EDIT_FLIP_SIBLINGS = 16;
+const EDIT_FLIP_VIEWPORT_BUFFER_PX = 120;
+const EDIT_FLIP_STOP_BUFFER_PX = 240;
+const EDIT_ACTIONS_FADE_DURATION_MS = 180;
+
+function isDocumentClosed(doc: Document | null): boolean {
+  if (!doc) {
+    return true;
+  }
+  try {
+    return doc.defaultView?.closed === true;
+  } catch {
+    return true;
+  }
+}
+
+function safeReadRect(el: Element | null | undefined): FlipRect | null {
+  if (!el || typeof el.getBoundingClientRect !== "function") {
+    return null;
+  }
+  try {
+    const rect = el.getBoundingClientRect();
+    if (
+      !rect ||
+      !Number.isFinite(rect.left) ||
+      !Number.isFinite(rect.top) ||
+      !Number.isFinite(rect.width) ||
+      !Number.isFinite(rect.height)
+    ) {
+      return null;
+    }
+    return {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height
+    };
+  } catch {
+    return null;
+  }
+}
+
+function formatPx(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return `${Object.is(rounded, -0) ? 0 : rounded}px`;
+}
+
+function formatScale(value: number): string {
+  const rounded = Math.round(value * 10000) / 10000;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+function safeCancelAnim(anim: Animation): void {
+  try {
+    if (typeof anim.cancel === "function") {
+      anim.cancel();
+    }
+  } catch {
+  }
+}
+
+function onAnimDone(anim: Animation, cleanup: () => void): void {
+  if (typeof anim.addEventListener === "function") {
+    try {
+      anim.addEventListener("finish", cleanup, { once: true });
+      anim.addEventListener("cancel", cleanup, { once: true });
+      return;
+    } catch {
+    }
+  }
+  const prevFinish = anim.onfinish;
+  anim.onfinish = function handleFinish(this: Animation, event: AnimationPlaybackEvent): void {
+    cleanup();
+    if (typeof prevFinish === "function") {
+      prevFinish.call(this, event);
+    }
+  };
+  const prevCancel = anim.oncancel;
+  anim.oncancel = function handleCancel(this: Animation, event: AnimationPlaybackEvent): void {
+    cleanup();
+    if (typeof prevCancel === "function") {
+      prevCancel.call(this, event);
+    }
+  };
+}
+
+function collectVisibleFollowingSiblings(node: HTMLDivElement): HTMLElement[] {
+  const parent = node.parentElement;
+  const hostRect = parent ? safeReadRect(parent) : null;
+  const hasHostBounds = Boolean(hostRect && hostRect.height > 0);
+  const siblings: HTMLElement[] = [];
+  let cursor: Element | null = node.nextElementSibling;
+  while (cursor && siblings.length < MAX_EDIT_FLIP_SIBLINGS) {
+    if (isHtmlElement(cursor) && !cursor.hidden) {
+      if (hasHostBounds && hostRect) {
+        const rect = safeReadRect(cursor);
+        if (rect) {
+          const hostBottom = hostRect.top + hostRect.height;
+          const rectBottom = rect.top + rect.height;
+          if (rect.top > hostBottom + EDIT_FLIP_STOP_BUFFER_PX) {
+            break;
+          }
+          if (
+            rectBottom >= hostRect.top - EDIT_FLIP_VIEWPORT_BUFFER_PX &&
+            rect.top <= hostBottom + EDIT_FLIP_VIEWPORT_BUFFER_PX
+          ) {
+            siblings.push(cursor);
+          }
+        }
+      } else {
+        siblings.push(cursor);
+      }
+    }
+    cursor = cursor.nextElementSibling;
+  }
+  return siblings;
+}
+
 export function createUserMessageEditController(
   deps: CreateUserMessageEditControllerDeps
 ): UserMessageEditController {
   let activeSession: ActiveEditSession | null = null;
   let slashMenuSeq = 0;
+  const activeFlipCleanups = new Set<() => void>();
+  let stopFlipHostWatch: (() => void) | null = null;
 
-  function cancel({ restoreFocus = false }: { restoreFocus?: boolean } = {}): boolean {
+  function syncFlipHostWatch(): void {
+    if (activeFlipCleanups.size > 0 && !stopFlipHostWatch) {
+      stopFlipHostWatch = onActiveHostChange(() => {
+        cancelActiveEditFlip();
+      });
+    } else if (activeFlipCleanups.size === 0 && stopFlipHostWatch) {
+      const stop = stopFlipHostWatch;
+      stopFlipHostWatch = null;
+      stop();
+    }
+  }
+
+  function cancelActiveEditFlip(): void {
+    const cleanups = Array.from(activeFlipCleanups);
+    activeFlipCleanups.clear();
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+    syncFlipHostWatch();
+  }
+
+  function trackFlipAnimation(anim: Animation, animatedNode?: HTMLElement | null): void {
+    let cleaned = false;
+    if (animatedNode) {
+      animatedNode.dataset.motionAnimating = "1";
+    }
+    const cleanup = (): void => {
+      if (cleaned) {
+        return;
+      }
+      cleaned = true;
+      activeFlipCleanups.delete(cleanup);
+      safeCancelAnim(anim);
+      if (animatedNode) {
+        delete animatedNode.dataset.motionAnimating;
+      }
+      syncFlipHostWatch();
+    };
+    activeFlipCleanups.add(cleanup);
+    syncFlipHostWatch();
+    onAnimDone(anim, () => {
+      if (cleaned) {
+        return;
+      }
+      cleaned = true;
+      activeFlipCleanups.delete(cleanup);
+      if (animatedNode) {
+        delete animatedNode.dataset.motionAnimating;
+      }
+      syncFlipHostWatch();
+    });
+  }
+
+  function captureEditFlip(node: HTMLDivElement): (() => void) | null {
+    cancelActiveEditFlip();
+    if (
+      !node.isConnected ||
+      isDocumentClosed(node.ownerDocument) ||
+      prefersReducedMotion(node) ||
+      isPanelResizing(node)
+    ) {
+      return null;
+    }
+    const capturedDoc = node.ownerDocument;
+    const prevBubble = node.querySelector<HTMLElement>(".chat-msg-user-body");
+    const prevBubbleRect = safeReadRect(prevBubble);
+    const visibleSiblings = collectVisibleFollowingSiblings(node);
+    const siblingsSnapshot = captureFlipSnapshot(visibleSiblings);
+
+    return () => {
+      if (
+        !node.isConnected ||
+        node.ownerDocument !== capturedDoc ||
+        isDocumentClosed(capturedDoc) ||
+        prefersReducedMotion(node) ||
+        isPanelResizing(node)
+      ) {
+        siblingsSnapshot.cancel();
+        return;
+      }
+
+      const siblingAnims = siblingsSnapshot.play({ spring: "crisp", axis: "y" });
+      for (const anim of siblingAnims) {
+        const effect = anim.effect;
+        const target =
+          effect && "target" in effect && isHtmlElement(effect.target) ? effect.target : null;
+        trackFlipAnimation(anim, target);
+      }
+
+      const crisp = getSpringLinearPreset("crisp");
+      const nextBubble = node.querySelector<HTMLElement>(".chat-msg-user-body");
+      const nextBubbleRect = safeReadRect(nextBubble);
+      if (
+        prevBubbleRect &&
+        nextBubble &&
+        nextBubbleRect &&
+        typeof nextBubble.animate === "function"
+      ) {
+        const dx = prevBubbleRect.left - nextBubbleRect.left;
+        const dy = prevBubbleRect.top - nextBubbleRect.top;
+        const dw = Math.abs(prevBubbleRect.width - nextBubbleRect.width);
+        const dh = Math.abs(prevBubbleRect.height - nextBubbleRect.height);
+        if (
+          Math.hypot(dx, dy) >= FLIP_MIN_DELTA_PX ||
+          dw >= FLIP_MIN_DELTA_PX ||
+          dh >= FLIP_MIN_DELTA_PX
+        ) {
+          const sx =
+            prevBubbleRect.width > 0 && nextBubbleRect.width > 0
+              ? prevBubbleRect.width / nextBubbleRect.width
+              : 1;
+          const sy =
+            prevBubbleRect.height > 0 && nextBubbleRect.height > 0
+              ? prevBubbleRect.height / nextBubbleRect.height
+              : 1;
+          try {
+            const bubbleAnim = nextBubble.animate(
+              [
+                {
+                  transformOrigin: "0 0",
+                  transform: `translate3d(${formatPx(dx)}, ${formatPx(dy)}, 0) scale(${formatScale(sx)}, ${formatScale(sy)})`
+                },
+                {
+                  transformOrigin: "0 0",
+                  transform: "translate3d(0px, 0px, 0) scale(1, 1)"
+                }
+              ],
+              {
+                duration: crisp.durationMs,
+                easing: crisp.easing,
+                fill: "none"
+              }
+            );
+            if (bubbleAnim) {
+              trackFlipAnimation(bubbleAnim, node);
+            }
+          } catch {
+          }
+        }
+      }
+
+      const actionsEl = node.querySelector<HTMLElement>(".chat-msg-edit-actions, .chat-msg-actions");
+      if (actionsEl && typeof actionsEl.animate === "function") {
+        try {
+          const actionsAnim = actionsEl.animate(
+            [
+              { opacity: 0, transform: "translate3d(0px, -4px, 0)" },
+              { opacity: 1, transform: "translate3d(0px, 0px, 0)" }
+            ],
+            {
+              duration: EDIT_ACTIONS_FADE_DURATION_MS,
+              easing: crisp.easing,
+              fill: "none"
+            }
+          );
+          if (actionsAnim) {
+            trackFlipAnimation(actionsAnim);
+          }
+        } catch {
+        }
+      }
+    };
+  }
+
+  function cancelInternal(
+    { restoreFocus = false, immediate = false }: { restoreFocus?: boolean; immediate?: boolean } = {}
+  ): boolean {
     const session = activeSession;
     if (!session || session.submitting) {
       return false;
     }
     activeSession = null;
+    const playFlip = immediate ? null : captureEditFlip(session.node);
+    if (immediate) {
+      cancelActiveEditFlip();
+    }
     session.cleanup();
     session.restoreDom();
+    playFlip?.();
     if (restoreFocus && session.triggerBtn?.isConnected) {
       session.triggerBtn.focus({ preventScroll: true });
     }
     return true;
+  }
+
+  function cancel({ restoreFocus = false }: { restoreFocus?: boolean } = {}): boolean {
+    return cancelInternal({ restoreFocus, immediate: false });
   }
 
   function open(historyIndex: number, node: HTMLDivElement): boolean {
@@ -111,7 +417,7 @@ export function createUserMessageEditController(
       if (activeSession.submitting) {
         return false;
       }
-      cancel({ restoreFocus: false });
+      cancelInternal({ restoreFocus: false, immediate: true });
     }
 
     const message = deps.getHistoryMessage(historyIndex);
@@ -551,9 +857,14 @@ export function createUserMessageEditController(
         });
         if (activeSession === session) {
           activeSession = null;
+          const playRollbackFlip = !accepted && node.isConnected ? captureEditFlip(node) : null;
+          if (!playRollbackFlip) {
+            cancelActiveEditFlip();
+          }
           cleanup();
           if (!accepted && node.isConnected) {
             restoreDom();
+            playRollbackFlip?.();
           }
         }
       } catch {
@@ -675,10 +986,12 @@ export function createUserMessageEditController(
     syncInputAria();
     syncControls();
 
+    const playEnterFlip = captureEditFlip(node);
     node.innerHTML = "";
     node.classList.add("is-editing");
     node.append(imageRow, bubble, actions);
     activeSession = session;
+    playEnterFlip?.();
 
     textarea.focus({ preventScroll: true });
     textarea.setSelectionRange(textarea.value.length, textarea.value.length);

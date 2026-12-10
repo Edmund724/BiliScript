@@ -3,14 +3,20 @@ import type { TextAttachmentPart } from "../../shared/text-attachments.js";
 import type { NoteExportTarget } from "../../core/defaults.js";
 import { state } from "../../core/state.js";
 import { normalizeNoteExportTarget } from "../../core/validators.js";
-import { getActiveReaderDocument } from "../../shared/active-host.js";
+import { getActiveReaderDocument, onActiveHostChange } from "../../shared/active-host.js";
 import {
   resolveNodeDocument,
   resolveNodeWindow,
+  safeRemoveListener,
   writeActiveClipboardText,
 } from "../../shared/cross-doc.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 import { supportsTtsSpeech } from "../../shared/runtime-capabilities.js";
+import {
+  canUseTransientBlur,
+  isPanelResizing,
+  prefersReducedMotion
+} from "../../ui/spring-motion.js";
 import { flashCopyFailure, flashCopySuccess } from "../../ui/copy-feedback.js";
 import { hydrateMarkdownContent, renderMarkdownStripped, stripThinkBlocks } from "../../ui/markdown.js";
 import {
@@ -141,6 +147,7 @@ export interface MessageActionsController {
   ) => void;
   markTruncated: (node: HTMLDivElement, text: string, historyIndex?: number) => void;
   appendBadge: (node: HTMLElement, className: string, text: string) => void;
+  cancelLiveEnterAnimations: () => void;
 }
 
 function createActionButton(
@@ -442,6 +449,99 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     );
   }
 
+  const LIVE_ENTER_FALLBACK_MS = 420;
+  const activeLiveEnterCleanups = new Set<() => void>();
+  let stopLiveEnterHostWatch: (() => void) | null = null;
+
+  function syncLiveEnterHostWatch(): void {
+    if (activeLiveEnterCleanups.size > 0 && !stopLiveEnterHostWatch) {
+      stopLiveEnterHostWatch = onActiveHostChange(() => {
+        cancelLiveEnterAnimations();
+      });
+    } else if (activeLiveEnterCleanups.size === 0 && stopLiveEnterHostWatch) {
+      const stop = stopLiveEnterHostWatch;
+      stopLiveEnterHostWatch = null;
+      stop();
+    }
+  }
+
+  function cancelLiveEnterAnimations(): void {
+    const pending = Array.from(activeLiveEnterCleanups);
+    activeLiveEnterCleanups.clear();
+    for (const cleanup of pending) {
+      cleanup();
+    }
+    syncLiveEnterHostWatch();
+  }
+
+  function scheduleLiveUserEnterCleanup(node: HTMLDivElement): void {
+    const win = resolveNodeWindow(node);
+    let settled = false;
+    let winTimer: number | null = null;
+    let globalTimer: ReturnType<typeof setTimeout> | null = null;
+    let timerWin: Window | null = null;
+
+    const cleanup = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      activeLiveEnterCleanups.delete(cleanup);
+      safeRemoveListener(node, "animationend", onAnimDone);
+      safeRemoveListener(node, "animationcancel", onAnimDone);
+      const targetWin = timerWin;
+      const targetWinTimer = winTimer;
+      const targetGlobalTimer = globalTimer;
+      timerWin = null;
+      winTimer = null;
+      globalTimer = null;
+      if (targetWinTimer !== null && targetWin) {
+        try {
+          targetWin.clearTimeout(targetWinTimer);
+        } catch {
+        }
+      } else {
+        try {
+          if (targetGlobalTimer !== null) {
+            clearTimeout(targetGlobalTimer);
+          } else if (targetWinTimer !== null) {
+            clearTimeout(targetWinTimer);
+          }
+        } catch {
+        }
+      }
+      delete node.dataset.liveEnter;
+      delete node.dataset.softBlur;
+      syncLiveEnterHostWatch();
+    };
+
+    const onAnimDone = (event: Event): void => {
+      if (event.target !== node) {
+        return;
+      }
+      cleanup();
+    };
+
+    node.addEventListener("animationend", onAnimDone);
+    node.addEventListener("animationcancel", onAnimDone);
+
+    try {
+      if (win && win.closed !== true && typeof win.setTimeout === "function") {
+        timerWin = win;
+        winTimer = win.setTimeout(cleanup, LIVE_ENTER_FALLBACK_MS);
+      } else {
+        globalTimer = setTimeout(cleanup, LIVE_ENTER_FALLBACK_MS);
+      }
+    } catch {
+      timerWin = null;
+      winTimer = null;
+      globalTimer = setTimeout(cleanup, LIVE_ENTER_FALLBACK_MS);
+    }
+
+    activeLiveEnterCleanups.add(cleanup);
+    syncLiveEnterHostWatch();
+  }
+
   function appendUserMessageNode(
     text: string,
     source: MessageSource,
@@ -501,7 +601,21 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     }
     actions.appendChild(createCopyButton("复制消息", () => text, doc));
     node.appendChild(actions);
+    const shouldAnimateLiveEnter =
+      source === "live" &&
+      doc.defaultView?.closed !== true &&
+      !prefersReducedMotion(deps.messages) &&
+      !isPanelResizing(deps.messages);
+    if (shouldAnimateLiveEnter) {
+      node.dataset.liveEnter = "1";
+      if (canUseTransientBlur(deps.messages)) {
+        node.dataset.softBlur = "1";
+      }
+    }
     deps.messages.appendChild(node);
+    if (shouldAnimateLiveEnter) {
+      scheduleLiveUserEnterCleanup(node);
+    }
     if (source === "live") {
       deps.onLiveAppend();
     }
@@ -592,6 +706,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     createRetryActionBar,
     renderAssistantMessage,
     markTruncated,
-    appendBadge
+    appendBadge,
+    cancelLiveEnterAnimations
   };
 }

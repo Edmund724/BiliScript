@@ -4,8 +4,16 @@ import { chatSessionState } from "../chat/chat-state.js";
 import { readCachedQuickPrompts } from "../chat/quick-prompt-cache.js";
 import { resolveInitialQuickPrompts } from "../chat/quick-prompts.js";
 import { state } from "../core/state.js";
-import { resolveCreationDocument, setInnerHtmlPreservingOpenerRealm } from "../shared/cross-doc.js";
+import { onActiveHostChange } from "../shared/active-host.js";
+import {
+  isHtmlElement,
+  resolveCreationDocument,
+  resolveNodeDocument,
+  resolveNodeWindow,
+  setInnerHtmlPreservingOpenerRealm
+} from "../shared/cross-doc.js";
 import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
+import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
 import { escapeHtml } from "../shared/string-utils.js";
 
@@ -15,11 +23,86 @@ export interface CreateChatSuggestionsSlotDeps {
   onPick: (prompt: string) => void;
 }
 
+export interface ChatSuggestionsClearOptions {
+  animate?: boolean;
+}
+
 export interface ChatSuggestionsSlot {
   reset: () => void;
   refresh: () => void;
-  clear: () => void;
+  clear: (opts?: ChatSuggestionsClearOptions) => void;
   isPresent: () => boolean;
+}
+
+const SUGGESTIONS_EXIT_DURATION_MS = 110;
+const SUGGESTIONS_EXIT_FALLBACK_MS = 150;
+const SUGGESTIONS_EXIT_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+
+function isDocumentClosed(doc: Document | null): boolean {
+  if (!doc) {
+    return true;
+  }
+  try {
+    return doc.defaultView?.closed === true;
+  } catch {
+    return true;
+  }
+}
+
+function scheduleNodeTimeout(node: Node, callback: () => void, delayMs: number): () => void {
+  const win = resolveNodeWindow(node);
+  let active = true;
+  let winTimer: number | null = null;
+  let globalTimer: ReturnType<typeof setTimeout> | null = null;
+  let timerWin: Window | null = null;
+
+  const run = () => {
+    if (!active) return;
+    active = false;
+    winTimer = null;
+    globalTimer = null;
+    timerWin = null;
+    callback();
+  };
+
+  try {
+    if (win && win.closed !== true && typeof win.setTimeout === "function") {
+      timerWin = win;
+      winTimer = win.setTimeout(run, delayMs);
+    } else {
+      globalTimer = setTimeout(run, delayMs);
+    }
+  } catch {
+    timerWin = null;
+    winTimer = null;
+    globalTimer = setTimeout(run, delayMs);
+  }
+
+  return () => {
+    if (!active) return;
+    active = false;
+    const targetWin = timerWin;
+    const targetWinTimer = winTimer;
+    const targetGlobalTimer = globalTimer;
+    timerWin = null;
+    winTimer = null;
+    globalTimer = null;
+    if (targetWinTimer !== null && targetWin) {
+      try {
+        targetWin.clearTimeout(targetWinTimer);
+        return;
+      } catch {
+      }
+    }
+    try {
+      if (targetGlobalTimer !== null) {
+        clearTimeout(targetGlobalTimer);
+      } else if (targetWinTimer !== null) {
+        clearTimeout(targetWinTimer);
+      }
+    } catch {
+    }
+  };
 }
 
 const HERO_ICON_SVG =
@@ -76,6 +159,20 @@ function resolveSuggestionsForCurrentView(): string[] {
 
 export function createChatSuggestionsSlot(deps: CreateChatSuggestionsSlotDeps): ChatSuggestionsSlot {
   let node: HTMLElement | null = null;
+  let exitingNode: HTMLElement | null = null;
+  let cleanupExit: (() => void) | null = null;
+
+  function cancelExiting(): void {
+    const clear = cleanupExit;
+    cleanupExit = null;
+    if (clear) {
+      clear();
+    }
+    if (exitingNode) {
+      exitingNode.remove();
+      exitingNode = null;
+    }
+  }
 
   function ensureNode(): HTMLElement {
     if (!node || !node.isConnected) {
@@ -117,6 +214,7 @@ export function createChatSuggestionsSlot(deps: CreateChatSuggestionsSlotDeps): 
   }
 
   function reset(): void {
+    cancelExiting();
     renderInto(ensureNode(), resolveSuggestionsForCurrentView());
   }
 
@@ -128,9 +226,116 @@ export function createChatSuggestionsSlot(deps: CreateChatSuggestionsSlotDeps): 
     renderInto(current, resolveSuggestionsForCurrentView());
   }
 
-  function clear(): void {
-    node?.remove();
+  function clear(opts?: ChatSuggestionsClearOptions): void {
+    cancelExiting();
+    const current = node;
     node = null;
+    if (!current) {
+      return;
+    }
+    const shouldAnimate =
+      Boolean(opts?.animate) &&
+      current.isConnected &&
+      current.childElementCount > 0 &&
+      !isDocumentClosed(current.ownerDocument) &&
+      !prefersReducedMotion(current) &&
+      !isPanelResizing(current);
+
+    if (!shouldAnimate) {
+      current.remove();
+      return;
+    }
+
+    const ownerDoc = resolveNodeDocument(current);
+    const activeEl = ownerDoc.activeElement;
+    if (isHtmlElement(activeEl) && current.contains(activeEl)) {
+      try {
+        activeEl.blur();
+      } catch {
+      }
+    }
+
+    const hostRect = deps.messages.getBoundingClientRect();
+    const rect = current.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      const top = Math.round((rect.top - hostRect.top + deps.messages.scrollTop) * 100) / 100;
+      const left = Math.round((rect.left - hostRect.left + deps.messages.scrollLeft) * 100) / 100;
+      const width = Math.round(rect.width * 100) / 100;
+      current.style.top = `${top}px`;
+      current.style.left = `${left}px`;
+      current.style.width = `${width}px`;
+    }
+
+    current.removeAttribute("id");
+    current.setAttribute("data-biliscript-closing", "1");
+    current.setAttribute("aria-hidden", "true");
+    current.setAttribute("inert", "");
+    current.inert = true;
+
+    exitingNode = current;
+    let settled = false;
+    let anim: Animation | null = null;
+
+    const finish = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cancelFallback();
+      stopHostWatch();
+      if (anim) {
+        try {
+          if (typeof anim.cancel === "function") {
+            anim.cancel();
+          }
+        } catch {
+        }
+        anim = null;
+      }
+      if (cleanupExit === finish) {
+        cleanupExit = null;
+      }
+      if (exitingNode === current) {
+        exitingNode = null;
+      }
+      current.remove();
+    };
+
+    const cancelFallback = scheduleNodeTimeout(current, finish, SUGGESTIONS_EXIT_FALLBACK_MS);
+    const stopHostWatch = onActiveHostChange(finish);
+    cleanupExit = finish;
+
+    if (typeof current.animate === "function") {
+      try {
+        anim = current.animate(
+          [
+            { opacity: 1, transform: "scale(1)" },
+            { opacity: 0, transform: "scale(0.96)" }
+          ],
+          {
+            duration: SUGGESTIONS_EXIT_DURATION_MS,
+            easing: SUGGESTIONS_EXIT_EASING,
+            fill: "forwards"
+          }
+        );
+      } catch {
+        anim = null;
+      }
+      if (anim) {
+        if (typeof anim.addEventListener === "function") {
+          try {
+            anim.addEventListener("finish", finish, { once: true });
+            anim.addEventListener("cancel", finish, { once: true });
+          } catch {
+            anim.onfinish = finish;
+            anim.oncancel = finish;
+          }
+        } else {
+          anim.onfinish = finish;
+          anim.oncancel = finish;
+        }
+      }
+    }
   }
 
   return {
