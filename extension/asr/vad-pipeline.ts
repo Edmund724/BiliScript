@@ -1,9 +1,10 @@
 import { encodeWav, resolveChunkPlan, type AudioChunkPlan, type AudioChunkPlanInput, type ChunkSpec } from "./chunker.js";
-import { createEnergyVadScorer, type VadFrameScorer } from "./energy-vad.js";
+import { computeCenteredFrameRms, createEnergyVadScorer, type VadFrameScorer } from "./energy-vad.js";
 import {
   VAD_FRAME_SAMPLES,
   VAD_SAMPLE_RATE,
   createStreamingVadSegmenter,
+  findLowestProbabilityValleyFrame,
   type VadSpeechSegment
 } from "./vad-segmenter.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
@@ -73,6 +74,14 @@ const SILENCE_RMS_THRESHOLD = 0.008;
 const SILENCE_MEDIAN_RATIO = 0.15;
 const FALLBACK_OVERLAP_SEC = 1.5;
 const SILENT_PEAK_THRESHOLD = 0.001;
+const VAD_GAP_ACTIVE_RMS_THRESHOLD = 0.02;
+const VAD_GAP_MIN_ACTIVE_START_SEC = 0.25;
+const VAD_GAP_SILENCE_RESET_SEC = 2.0;
+const VAD_GAP_PAD_SEC = 0.12;
+const VAD_GAP_MIN_EMIT_SEC = 8.0;
+const VAD_GAP_CONTINUATION_TAIL_MIN_SEC = 1.5;
+const VAD_GAP_CHUNK_SEARCH_START_SEC = 14.0;
+const VAD_GAP_CHUNK_MAX_SEC = 20.0;
 
 function decideAudioChunkCut(chunkSamplesBuf: Float32Array): { cutSamples: number; nextOverlapSamples: number } {
   const targetSamples = chunkSamplesBuf.length;
@@ -440,6 +449,262 @@ async function runSoftCutStage(
   return null;
 }
 
+interface GapFallbackSegment {
+  readonly startSample: number;
+  readonly endSample: number;
+  readonly startSec: number;
+  readonly durationSec: number;
+}
+
+interface HighEnergyGapFallback {
+  recordFrameRms(rms: number): void;
+  advanceTo(targetFrame: number, maxSample?: number): GapFallbackSegment[];
+  flushBefore(limitFrame: number, maxSample?: number): GapFallbackSegment[];
+  markCoveredUpTo(frame: number): void;
+  flushAll(totalFrames: number, maxSample?: number): GapFallbackSegment[];
+  getRetainedStartSample(): number;
+}
+
+function createHighEnergyGapFallback(startSample: number): HighEnergyGapFallback {
+  const frameSec = VAD_FRAME_SAMPLES / SAMPLE_RATE;
+  const toFrames = (sec: number): number => Math.max(1, Math.round(sec / frameSec));
+  const minActiveStartFrames = toFrames(VAD_GAP_MIN_ACTIVE_START_SEC);
+  const silenceResetFrames = toFrames(VAD_GAP_SILENCE_RESET_SEC);
+  const padFrames = toFrames(VAD_GAP_PAD_SEC);
+  const minEmitFrames = toFrames(VAD_GAP_MIN_EMIT_SEC);
+  const continuationTailMinFrames = toFrames(VAD_GAP_CONTINUATION_TAIL_MIN_SEC);
+  const searchStartFrames = toFrames(VAD_GAP_CHUNK_SEARCH_START_SEC);
+  const maxChunkFrames = Math.floor(VAD_GAP_CHUNK_MAX_SEC / frameSec);
+
+  const rmsRing: number[] = [];
+  let rmsBaseFrame = 0;
+  let totalRecordedFrames = 0;
+  let cursorFrame = 0;
+  let coveredUpToFrame = 0;
+
+  let activeCandidateStartFrame = -1;
+  let activeCandidateCount = 0;
+  let inRun = false;
+  let runStartFrame = -1;
+  let silenceStartFrame = -1;
+  let emittedInRun = false;
+
+  function readRms(frameIndex: number): number {
+    const idx = frameIndex - rmsBaseFrame;
+    if (idx < 0 || idx >= rmsRing.length) {
+      return Number.POSITIVE_INFINITY;
+    }
+    return rmsRing[idx] ?? Number.POSITIVE_INFINITY;
+  }
+
+  function makeGapSegment(sFrame: number, eFrame: number, maxSample?: number): GapFallbackSegment | null {
+    const segStart = Math.max(0, startSample + sFrame * VAD_FRAME_SAMPLES);
+    const rawEnd = Math.max(segStart, startSample + eFrame * VAD_FRAME_SAMPLES);
+    const segEnd =
+      typeof maxSample === "number" && Number.isFinite(maxSample)
+        ? Math.max(segStart, Math.min(rawEnd, maxSample))
+        : rawEnd;
+    if (segEnd <= segStart) {
+      return null;
+    }
+    return {
+      startSample: segStart,
+      endSample: segEnd,
+      startSec: segStart / SAMPLE_RATE,
+      durationSec: (segEnd - segStart) / SAMPLE_RATE
+    };
+  }
+
+  function resetRunState(): void {
+    activeCandidateStartFrame = -1;
+    activeCandidateCount = 0;
+    inRun = false;
+    runStartFrame = -1;
+    silenceStartFrame = -1;
+    emittedInRun = false;
+  }
+
+  function emitSpan(spanStart: number, spanEnd: number, out: GapFallbackSegment[], maxSample?: number): void {
+    let cur = Math.max(coveredUpToFrame, spanStart);
+    const end = spanEnd;
+    if (end <= cur) {
+      return;
+    }
+    while (end - cur > maxChunkFrames) {
+      const cut = findLowestProbabilityValleyFrame(
+        readRms,
+        cur + searchStartFrames,
+        cur + maxChunkFrames
+      );
+      const safeCut = Math.max(cur + 1, Math.min(end - 1, cut));
+      const seg = makeGapSegment(cur, safeCut, maxSample);
+      if (seg) {
+        out.push(seg);
+      }
+      coveredUpToFrame = safeCut;
+      cur = safeCut;
+    }
+    if (end > cur) {
+      const seg = makeGapSegment(cur, end, maxSample);
+      if (seg) {
+        out.push(seg);
+      }
+      coveredUpToFrame = end;
+    }
+  }
+
+  function getRetainedStartFrame(): number {
+    let minFrame = Math.max(coveredUpToFrame, cursorFrame - padFrames);
+    if (inRun && runStartFrame >= 0 && runStartFrame < minFrame) {
+      minFrame = runStartFrame;
+    }
+    if (activeCandidateStartFrame >= 0) {
+      const paddedCandidate = Math.max(coveredUpToFrame, activeCandidateStartFrame - padFrames);
+      if (paddedCandidate < minFrame) {
+        minFrame = paddedCandidate;
+      }
+    }
+    return Math.max(coveredUpToFrame, minFrame);
+  }
+
+  function trimRmsRing(): void {
+    const retainFrom = getRetainedStartFrame();
+    const drop = retainFrom - rmsBaseFrame;
+    if (drop > 256) {
+      rmsRing.splice(0, drop);
+      rmsBaseFrame += drop;
+    }
+  }
+
+  function stepFrame(frameIndex: number, out: GapFallbackSegment[], maxSample?: number): void {
+    const rms = readRms(frameIndex);
+    const isActive = Number.isFinite(rms) && rms >= VAD_GAP_ACTIVE_RMS_THRESHOLD;
+
+    if (!inRun) {
+      if (isActive) {
+        if (activeCandidateStartFrame < 0) {
+          activeCandidateStartFrame = frameIndex;
+          activeCandidateCount = 1;
+        } else {
+          activeCandidateCount += 1;
+        }
+        if (activeCandidateCount >= minActiveStartFrames) {
+          inRun = true;
+          runStartFrame = Math.max(coveredUpToFrame, activeCandidateStartFrame - padFrames);
+          silenceStartFrame = -1;
+          emittedInRun = false;
+          activeCandidateStartFrame = -1;
+          activeCandidateCount = 0;
+        }
+      } else {
+        activeCandidateStartFrame = -1;
+        activeCandidateCount = 0;
+      }
+      return;
+    }
+
+    if (isActive) {
+      silenceStartFrame = -1;
+    } else {
+      if (silenceStartFrame < 0) {
+        silenceStartFrame = frameIndex;
+      }
+      if (frameIndex + 1 - silenceStartFrame >= silenceResetFrames) {
+        const rawEnd = silenceStartFrame;
+        const rawLen = rawEnd - runStartFrame;
+        const threshold = emittedInRun ? continuationTailMinFrames : minEmitFrames;
+        if (rawLen >= threshold) {
+          const paddedEnd = Math.min(frameIndex + 1, rawEnd + padFrames);
+          emitSpan(runStartFrame, paddedEnd, out, maxSample);
+        }
+        resetRunState();
+        return;
+      }
+    }
+
+    const spanEndNow = frameIndex + 1;
+    if (spanEndNow - runStartFrame >= maxChunkFrames) {
+      const cut = findLowestProbabilityValleyFrame(
+        readRms,
+        runStartFrame + searchStartFrames,
+        Math.min(spanEndNow, runStartFrame + maxChunkFrames)
+      );
+      const safeCut = Math.max(runStartFrame + 1, Math.min(spanEndNow, cut));
+      const seg = makeGapSegment(runStartFrame, safeCut, maxSample);
+      if (seg) {
+        out.push(seg);
+      }
+      coveredUpToFrame = safeCut;
+      runStartFrame = safeCut;
+      emittedInRun = true;
+      if (silenceStartFrame >= 0 && silenceStartFrame < safeCut) {
+        silenceStartFrame = safeCut;
+      }
+    }
+  }
+
+  function advanceTo(targetFrame: number, maxSample?: number): GapFallbackSegment[] {
+    const clampedTarget = Math.min(totalRecordedFrames, Math.max(cursorFrame, Math.floor(targetFrame)));
+    const out: GapFallbackSegment[] = [];
+    while (cursorFrame < clampedTarget) {
+      stepFrame(cursorFrame, out, maxSample);
+      cursorFrame += 1;
+    }
+    trimRmsRing();
+    return out;
+  }
+
+  function flushBefore(limitFrame: number, maxSample?: number): GapFallbackSegment[] {
+    const limit = Math.max(coveredUpToFrame, Math.min(totalRecordedFrames, Math.floor(limitFrame)));
+    const out = advanceTo(limit, maxSample);
+    if (inRun && runStartFrame >= 0) {
+      const rawEnd = silenceStartFrame >= 0 ? Math.min(silenceStartFrame, limit) : limit;
+      const rawLen = rawEnd - runStartFrame;
+      const threshold = emittedInRun ? continuationTailMinFrames : minEmitFrames;
+      if (rawLen >= threshold) {
+        const paddedEnd = Math.min(limit, rawEnd + padFrames);
+        emitSpan(runStartFrame, paddedEnd, out, maxSample);
+      }
+    }
+    resetRunState();
+    trimRmsRing();
+    return out;
+  }
+
+  return {
+    recordFrameRms(rms: number): void {
+      rmsRing.push(Number.isFinite(rms) ? rms : 0);
+      totalRecordedFrames += 1;
+    },
+
+    advanceTo,
+
+    flushBefore,
+
+    markCoveredUpTo(frame: number): void {
+      const next = Math.max(coveredUpToFrame, Math.floor(frame));
+      coveredUpToFrame = next;
+      if (cursorFrame < next) {
+        cursorFrame = next;
+      }
+      resetRunState();
+      trimRmsRing();
+    },
+
+    flushAll(totalFrames: number, maxSample?: number): GapFallbackSegment[] {
+      const limit = Math.max(cursorFrame, Math.min(totalRecordedFrames, Math.floor(totalFrames)));
+      const out = flushBefore(limit, maxSample);
+      rmsRing.length = 0;
+      rmsBaseFrame = totalRecordedFrames;
+      return out;
+    },
+
+    getRetainedStartSample(): number {
+      return startSample + getRetainedStartFrame() * VAD_FRAME_SAMPLES;
+    }
+  };
+}
+
 async function runVadStage(
   stream: AsrAudioStream,
   createScorer: VadScorerFactory | undefined,
@@ -451,10 +716,12 @@ async function runVadStage(
     { sampleRate: SAMPLE_RATE, frameSamples: VAD_FRAME_SAMPLES },
     startSample
   );
+  const gapFallback = scorer.kind !== "energy" ? createHighEnergyGapFallback(startSample) : null;
   buffer.dropBefore(startSample);
   let scoredUpToSample = startSample;
+  let totalFrames = 0;
 
-  const emitSegments = async (segments: VadSpeechSegment[]): Promise<void> => {
+  const emitGapSegments = async (segments: GapFallbackSegment[]): Promise<void> => {
     for (const seg of segments) {
       const pcm = buffer.slice(seg.startSample, seg.endSample);
       if (pcm.length === 0) {
@@ -464,13 +731,44 @@ async function runVadStage(
     }
   };
 
+  const emitSegments = async (segments: VadSpeechSegment[], maxSample?: number): Promise<void> => {
+    for (const seg of segments) {
+      if (gapFallback) {
+        await emitGapSegments(gapFallback.flushBefore(seg.startFrame, maxSample));
+      }
+      const pcm = buffer.slice(seg.startSample, seg.endSample);
+      if (pcm.length > 0) {
+        await stream.emit(pcm, { startSec: seg.startSec, durationSec: seg.durationSec, overlapLeadSec: 0 });
+      }
+      gapFallback?.markCoveredUpTo(seg.endFrame);
+    }
+  };
+
+  const advanceGapToSafeBoundary = async (): Promise<void> => {
+    if (!gapFallback) {
+      return;
+    }
+    const retainedStart = segmenter.getRetainedStartSample();
+    const safeFrame = Math.max(0, Math.floor((retainedStart - startSample) / VAD_FRAME_SAMPLES));
+    await emitGapSegments(gapFallback.advanceTo(safeFrame));
+  };
+
+  const dropConsumedBuffer = (): void => {
+    const segRetained = segmenter.getRetainedStartSample();
+    const gapRetained = gapFallback ? gapFallback.getRetainedStartSample() : segRetained;
+    buffer.dropBefore(Math.min(segRetained, gapRetained, scoredUpToSample));
+  };
+
   try {
     do {
       while (buffer.end - scoredUpToSample >= VAD_FRAME_SAMPLES) {
         const frame = buffer.slice(scoredUpToSample, scoredUpToSample + VAD_FRAME_SAMPLES);
         scoredUpToSample += VAD_FRAME_SAMPLES;
+        totalFrames += 1;
+        gapFallback?.recordFrameRms(computeCenteredFrameRms(frame));
         await emitSegments(segmenter.pushFrame(await scorer.scoreFrame(frame)));
-        buffer.dropBefore(Math.min(segmenter.getRetainedStartSample(), scoredUpToSample));
+        await advanceGapToSafeBoundary();
+        dropConsumedBuffer();
       }
     } while (await stream.pull());
 
@@ -482,9 +780,15 @@ async function runVadStage(
         tailFrame.set(tailSlice, 0);
       }
       scoredUpToSample = buffer.end;
-      await emitSegments(segmenter.pushFrame(await scorer.scoreFrame(tailFrame)));
+      totalFrames += 1;
+      gapFallback?.recordFrameRms(computeCenteredFrameRms(tailSlice));
+      await emitSegments(segmenter.pushFrame(await scorer.scoreFrame(tailFrame)), buffer.end);
+      await advanceGapToSafeBoundary();
     }
-    await emitSegments(segmenter.flush(buffer.end));
+    await emitSegments(segmenter.flush(buffer.end), buffer.end);
+    if (gapFallback) {
+      await emitGapSegments(gapFallback.flushAll(totalFrames, buffer.end));
+    }
   } finally {
     await scorer.dispose();
   }

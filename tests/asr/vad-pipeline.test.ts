@@ -383,3 +383,91 @@ describe("streamAsrAudioChunks vad：能量阈值 VAD 切片与段边界无关�
     expect(last.startSec + last.durationSec).toBeCloseTo(30.4, 0);
   });
 });
+
+describe("streamAsrAudioChunks vad：Silero 高能量间隙流式补切", () => {
+  function makeMockSileroScorer(probForFrame: (frameIndex: number) => number) {
+    let idx = 0;
+    return () => ({
+      kind: "silero" as const,
+      scoreFrame: () => {
+        const p = probForFrame(idx);
+        idx += 1;
+        return p;
+      },
+      reset: () => {
+        idx = 0;
+      },
+      dispose: () => {}
+    });
+  }
+
+  it("Silero 全程漏检的高能量歌曲按 14–20s 能量谷底流式补切，任意段划分逐字节一致", async () => {
+    const song = makeSine(45, 0.25, 320);
+    song.fill(0.03, Math.round(16.5 * RATE), Math.round(17.1 * RATE));
+    song.fill(0.03, Math.round(33.2 * RATE), Math.round(33.8 * RATE));
+
+    const { chunks: whole, result } = await collect([song], {
+      mode: "vad",
+      createScorer: makeMockSileroScorer(() => 0.01)
+    });
+    const { chunks: streamed } = await collect(splitBySamples(song, 11000), {
+      mode: "vad",
+      createScorer: makeMockSileroScorer(() => 0.01)
+    });
+
+    expect(result.vadBackend).toBe("silero");
+    expect(whole.length).toBe(3);
+    await expectSameChunks(streamed, whole);
+    expect(whole[0].startSec).toBe(0);
+    expect(whole[0].durationSec).toBeGreaterThanOrEqual(16.4);
+    expect(whole[0].durationSec).toBeLessThanOrEqual(17.2);
+    expect(whole[1].startSec).toBeCloseTo(whole[0].durationSec, 6);
+    expect(whole[1].startSec + whole[1].durationSec).toBeGreaterThanOrEqual(33.1);
+    expect(whole[1].startSec + whole[1].durationSec).toBeLessThanOrEqual(33.9);
+    expect(whole[2].startSec + whole[2].durationSec).toBeCloseTo(45, 2);
+    for (let i = 1; i < whole.length; i += 1) {
+      expect(whole[i].startSec).toBeGreaterThanOrEqual(whole[i - 1].startSec + whole[i - 1].durationSec - 1e-6);
+      expect(whole[i].durationSec).toBeLessThanOrEqual(20.05);
+    }
+  });
+
+  it("口播中穿插 35 秒漏检插曲时，补切段与前后 Silero 语音段严格单调不重叠且覆盖尾段", async () => {
+    const part1 = makeSpeechTone(10, 0.22, 300);
+    const songGap = makeSine(35, 0.24, 380);
+    const part3 = makeSpeechTone(10, 0.22, 300);
+    const fullPcm = concatPcm([part1, songGap, part3]);
+
+    const speech1EndFrame = Math.round((10 * RATE) / 512);
+    const speech3StartFrame = Math.round((45 * RATE) / 512);
+    const { chunks } = await collect(splitBySamples(fullPcm, 13000), {
+      mode: "vad",
+      createScorer: makeMockSileroScorer((f) => (f < speech1EndFrame || f >= speech3StartFrame ? 0.92 : 0.01))
+    });
+
+    expect(chunks.length).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i < chunks.length; i += 1) {
+      expect(chunks[i].startSec).toBeGreaterThanOrEqual(chunks[i - 1].startSec + chunks[i - 1].durationSec - 1e-6);
+    }
+    const coveredTotal = chunks.reduce((sum, c) => sum + c.durationSec, 0);
+    expect(coveredTotal).toBeGreaterThan(52);
+    expect(chunks[0].startSec).toBeCloseTo(0, 1);
+    const last = chunks[chunks.length - 1];
+    expect(last.startSec).toBeGreaterThanOrEqual(44.5);
+    expect(last.startSec + last.durationSec).toBeCloseTo(55, 1);
+  });
+
+  it("静音、DC 偏置、低底噪及短于 8 秒的高能量过场不触发补切", async () => {
+    const silent = new Float32Array(RATE * 20);
+    const dcOffset = new Float32Array(RATE * 20).fill(0.45);
+    const lowNoise = makeSine(20, 0.015, 200);
+    const shortStinger = concatPcm([new Float32Array(RATE * 5), makeSine(4, 0.25, 300), new Float32Array(RATE * 5)]);
+
+    for (const audio of [silent, dcOffset, lowNoise, shortStinger]) {
+      const { chunks } = await collect([audio], {
+        mode: "vad",
+        createScorer: makeMockSileroScorer(() => 0.01)
+      });
+      expect(chunks).toHaveLength(0);
+    }
+  });
+});
