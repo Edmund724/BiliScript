@@ -739,4 +739,44 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       raf.restore();
     }
   });
+
+  it("面板拖拽缩放期间抑制分段弹簧过渡与缩放形变并瞬时定位", () => {
+    const raf = createFakeRaf();
+    const { root, tablist, buttons } = mountFixture();
+    let activeIndex = 0;
+
+    const handle = attachSegmentedControl({
+      tablist,
+      getTabs: () => buttons,
+      getActiveIndex: () => activeIndex,
+      onSelect: (idx) => {
+        activeIndex = idx;
+      }
+    });
+
+    try {
+      const indicator = tablist.querySelector<HTMLElement>(":scope > .biliscript-seg-indicator");
+      expect(indicator).not.toBeNull();
+
+      root.setAttribute("data-biliscript-script-resizing", "1");
+      activeIndex = 2;
+      handle.sync({ animate: true });
+      expect(raf.pendingCount()).toBe(0);
+      expect(indicator?.style.transform).toContain("scaleX(1.0000) scaleY(1.0000)");
+      expect(tablist.getAttribute("data-active-index")).toBe("2");
+
+      root.removeAttribute("data-biliscript-script-resizing");
+      document.documentElement.setAttribute("data-biliscript-panel-resizing", "1");
+      activeIndex = 0;
+      handle.sync({ animate: true });
+      expect(raf.pendingCount()).toBe(0);
+      expect(indicator?.style.transform).toContain("scaleX(1.0000) scaleY(1.0000)");
+      expect(tablist.getAttribute("data-active-index")).toBe("0");
+    } finally {
+      root.removeAttribute("data-biliscript-script-resizing");
+      document.documentElement.removeAttribute("data-biliscript-panel-resizing");
+      handle.destroy();
+      raf.restore();
+    }
+  });
 });

@@ -29,7 +29,6 @@ import { CHAT_MARKDOWN_OPTIONS } from "../chat/render/token-stream.js";
 import { onActiveHostChange } from "../shared/active-host.js";
 import {
   isHtmlElement,
-  prefersActiveReducedMotion,
   resolveNodeDocument,
   resolveNodeWindow,
   setInnerHtmlPreservingOpenerRealm
@@ -44,11 +43,11 @@ import {
 } from "../ui/flip-motion.js";
 import { hydrateMarkdownContent, renderMarkdownStripped } from "../ui/markdown.js";
 import {
-  animateNavFadeIn,
-  NAV_ENTER_EASING,
-  supportsWebAnimations
-} from "../ui/nav-motion.js";
-import { isPanelResizing } from "../ui/spring-motion.js";
+  cancelPanelOverlapTransition,
+  cleanupClosingPanel,
+  runPanelOverlapTransition
+} from "../ui/panel-switch-motion.js";
+import { attachSegmentedControl, type SegmentedControlHandle } from "../ui/segmented-control.js";
 import { createNumberFlow, type NumberFlowController } from "../ui/number-flow.js";
 import { getNoteExportActionVisual } from "../ui/note-export-visual.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../ui/timestamp-nav.js";
@@ -172,6 +171,9 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   let lastRenderedPreviewKey = "";
   const surfaceId = deps.surfaceId ?? "note-draft";
   const countFlow: NumberFlowController | null = els.countEl ? createNumberFlow(els.countEl) : null;
+  let modeSegmentedControl: SegmentedControlHandle | null = null;
+  let modeSegmentedControlDoc: Document | null = null;
+  const modeScrollPositions = new WeakMap<HTMLElement, { top: number; left: number }>();
 
   const getDraftWriteVersion = (key: string): number => draftWriteVersions.get(key) ?? 0;
   const noteDraftWritten = (key: string): void => {
@@ -222,15 +224,81 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     els.exportBtn.setAttribute("aria-label", v.label);
   }
 
-  function cancelPreviewMotion(): void {
-    try {
-      activeModeAnim?.cancel();
-    } catch {}
-    activeModeAnim = null;
+  function resolveModeGroup(): HTMLElement | null {
+    const candidate = els.previewModeBtn?.parentElement ?? els.editModeBtn?.parentElement ?? null;
+    return candidate?.classList.contains("chat-note-draft-mode-group") ? candidate : null;
+  }
+
+  function resolveModeScope(): HTMLElement | null {
+    return els.previewEl?.parentElement ?? els.editorEl?.parentElement ?? els.drawer ?? null;
+  }
+
+  function saveModeScrollPosition(el: HTMLElement | null): void {
+    if (!el) return;
+    modeScrollPositions.set(el, { top: el.scrollTop, left: el.scrollLeft });
+  }
+
+  function restoreModeScrollPosition(el: HTMLElement | null): void {
+    if (!el) return;
+    const saved = modeScrollPositions.get(el);
+    if (!saved) return;
+    modeScrollPositions.delete(el);
+    el.scrollTop = saved.top;
+    el.scrollLeft = saved.left;
+  }
+
+  function clearModeScrollPositions(): void {
+    if (els.previewEl) modeScrollPositions.delete(els.previewEl);
+    if (els.editorEl) modeScrollPositions.delete(els.editorEl);
+  }
+
+  function cancelPreviewFlipMotion(): void {
     const p = els.previewEl;
     if (!p) return;
     cancelFlipExitGhosts(p);
     cancelFlipAnimations(collectPreviewEntries(p).map(([, el]) => el));
+  }
+
+  function cancelModeTransition(): void {
+    cancelPanelOverlapTransition(resolveModeScope());
+    cleanupClosingPanel(els.previewEl);
+    cleanupClosingPanel(els.editorEl);
+  }
+
+  function cancelPreviewMotion(): void {
+    cancelModeTransition();
+    cancelPreviewFlipMotion();
+  }
+
+  function mountModeSegmentedControl(): void {
+    modeSegmentedControl?.destroy();
+    modeSegmentedControl = null;
+    modeSegmentedControlDoc = null;
+    const modeGroup = resolveModeGroup();
+    if (!modeGroup) return;
+    modeSegmentedControlDoc = resolveNodeDocument(modeGroup);
+    modeSegmentedControl = attachSegmentedControl({
+      tablist: modeGroup,
+      getTabs: () =>
+        [els.previewModeBtn, els.editModeBtn].filter((btn): btn is HTMLButtonElement => Boolean(btn)),
+      getActiveIndex: () => (mode === "edit" ? 1 : 0),
+      onSelect: (index, { moveFocus }) => {
+        const next: NoteDraftDrawerMode = index === 1 ? "edit" : "preview";
+        void setMode(next, false);
+        if (moveFocus) {
+          (next === "edit" ? els.editModeBtn : els.previewModeBtn)?.focus({ preventScroll: true });
+        }
+      }
+    });
+  }
+
+  function ensureModeSegmentedControlCurrent(): void {
+    const modeGroup = resolveModeGroup();
+    if (!modeGroup) return;
+    const doc = resolveNodeDocument(modeGroup);
+    if (!modeSegmentedControl || modeSegmentedControlDoc !== doc) {
+      mountModeSegmentedControl();
+    }
   }
 
   function renderPreview(): void {
@@ -295,8 +363,6 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     lastRenderedPreviewKey = curKey;
   }
 
-  let activeModeAnim: Animation | null = null;
-
   function resolveExitFocusElement(): HTMLElement | null {
     const hasDraft = countVideoNoteDraftChars(md) > 0;
     if (hasDraft && isFocusableControl(els.triggerBtn)) {
@@ -308,40 +374,22 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     return null;
   }
 
-  function animateModePanel(panel: HTMLElement | null, direction: "forward" | "backward"): void {
-    try {
-      activeModeAnim?.cancel();
-    } catch {}
-    activeModeAnim = null;
-    if (!panel || !supportsWebAnimations(panel) || isPanelResizing(panel)) return;
-    if (prefersActiveReducedMotion(panel)) {
-      activeModeAnim = animateNavFadeIn(panel, 120);
-      return;
-    }
-    const fromX = direction === "forward" ? 8 : -8;
-    try {
-      activeModeAnim = panel.animate(
-        [
-          { opacity: 0, transform: `translateX(${fromX}px)` },
-          { opacity: 1, transform: "translateX(0)" }
-        ],
-        { duration: 150, easing: NAV_ENTER_EASING }
-      );
-    } catch {
-      activeModeAnim = null;
-    }
-  }
-
-  function syncMode(): void {
+  function syncMode(options?: { animateIndicator?: boolean }): void {
     const ed = mode === "edit";
-    const modeGroup = els.previewModeBtn?.parentElement ?? els.editModeBtn?.parentElement ?? null;
-    if (modeGroup?.classList.contains("chat-note-draft-mode-group")) {
+    const modeGroup = resolveModeGroup();
+    if (modeGroup) {
       modeGroup.setAttribute("data-mode", mode);
+      modeGroup.setAttribute("data-segment-count", "2");
+      modeGroup.setAttribute("data-active-index", ed ? "1" : "0");
     }
     els.previewModeBtn?.classList.toggle("is-active", !ed);
     els.previewModeBtn?.setAttribute("aria-selected", String(!ed));
+    if (els.previewModeBtn) els.previewModeBtn.tabIndex = ed ? -1 : 0;
     els.editModeBtn?.classList.toggle("is-active", ed);
     els.editModeBtn?.setAttribute("aria-selected", String(ed));
+    if (els.editModeBtn) els.editModeBtn.tabIndex = ed ? 0 : -1;
+    ensureModeSegmentedControlCurrent();
+    modeSegmentedControl?.sync({ animate: options?.animateIndicator === true });
     if (els.previewEl) els.previewEl.hidden = ed;
     if (els.editorEl) {
       els.editorEl.hidden = !ed;
@@ -390,15 +438,20 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     deps.onOpen?.();
     await refresh();
     mode = options?.mode ?? (md.trim() ? "preview" : "edit");
-    syncExportTarget(); syncMeta(); syncMode();
+    cancelModeTransition();
+    syncExportTarget(); syncMeta(); syncMode({ animateIndicator: false });
     if (deps.surfaceStack) {
       deps.surfaceStack.open(surfaceId);
+      ensureModeSegmentedControlCurrent();
+      modeSegmentedControl?.sync({ animate: false });
       syncReaderUndoCapsuleLayout();
       return;
     }
     drawer.hidden = false;
     els.triggerBtn?.setAttribute("aria-expanded", "true");
     els.triggerBtn?.classList.add("is-active");
+    ensureModeSegmentedControlCurrent();
+    modeSegmentedControl?.sync({ animate: false });
     syncReaderUndoCapsuleLayout();
     (mode === "edit" ? els.editorEl : els.backBtn)?.focus({ preventScroll: true });
   }
@@ -470,20 +523,48 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
 
   async function setMode(next: NoteDraftDrawerMode, focus = false): Promise<void> {
     const prev = mode;
-    if (mode === "edit" && next === "preview") await flushPendingSave();
+    if (prev === next) {
+      if (focus) (next === "edit" ? els.editorEl : els.previewModeBtn)?.focus({ preventScroll: true });
+      return;
+    }
+    const outgoing = prev === "edit" ? els.editorEl : els.previewEl;
+    const incoming = next === "edit" ? els.editorEl : els.previewEl;
+    if (outgoing && !outgoing.hidden) {
+      saveModeScrollPosition(outgoing);
+    }
+    let savePromise: Promise<void> | null = null;
+    if (prev === "edit" && next === "preview" && dirty) {
+      if (els.editorEl) {
+        md = els.editorEl.value;
+      }
+      savePromise = flushPendingSave();
+    }
     if (next === "edit") {
-      cancelPreviewMotion();
+      cancelPreviewFlipMotion();
       lastRenderedPreviewKey = "";
     }
+    const mdBeforeSave = md;
     mode = next;
-    syncMode();
-    if (prev !== next) {
-      animateModePanel(
-        next === "edit" ? els.editorEl : els.previewEl,
-        next === "edit" ? "forward" : "backward"
-      );
+    syncMode({ animateIndicator: true });
+    restoreModeScrollPosition(incoming);
+    const scope = resolveModeScope();
+    if (scope && isOpen()) {
+      runPanelOverlapTransition({
+        scope,
+        outgoing,
+        incoming,
+        direction: next === "edit" ? "forward" : "backward"
+      });
+    } else {
+      cancelModeTransition();
     }
     if (focus) (next === "edit" ? els.editorEl : els.previewModeBtn)?.focus({ preventScroll: true });
+    if (savePromise) {
+      await savePromise;
+      if (mode === "preview" && isOpen() && md !== mdBeforeSave) {
+        renderPreview();
+      }
+    }
   }
 
   async function withBusy(fn: () => Promise<void>): Promise<void> {
@@ -598,11 +679,13 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   ];
 
   for (const [el, ev, fn] of bindings) el?.addEventListener(ev, fn);
+  mountModeSegmentedControl();
   syncExportTarget(); syncMeta();
 
   const stopHostWatch = onActiveHostChange(() => {
     cancelPreviewMotion();
     countFlow?.cancel();
+    mountModeSegmentedControl();
   });
 
   const unsub = subscribeVideoNoteDraftChange((ev) => {
@@ -623,7 +706,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     close,
     toggle,
     refresh,
-    handleVideoContextChanged: async () => { cancelPreviewMotion(); lastRenderedPreviewKey = ""; await flushPendingSave(); frames = []; if (isOpen()) await close({ restoreFocus: false }); await refresh(); },
+    handleVideoContextChanged: async () => { cancelPreviewMotion(); clearModeScrollPositions(); lastRenderedPreviewKey = ""; await flushPendingSave(); frames = []; if (isOpen()) await close({ restoreFocus: false }); await refresh(); },
     appendReply: async (historyIndex, raw) => {
       await flushPendingSave();
       const target = deps.getDraftTarget();
@@ -648,6 +731,6 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     syncExportTarget,
     handleEscapeKey: (e) => { if (e.key !== "Escape" || !isOpen()) return false; e.preventDefault(); void close({ restoreFocus: true }); return true; },
     flushPendingSave,
-    dispose: () => { stopHostWatch(); cancelPreviewMotion(); countFlow?.destroy(); lastRenderedPreviewKey = ""; draftFramesByKey.clear(); draftWriteVersions.clear(); stopTimer(); unsub(); for (const [el, ev, fn] of bindings) el?.removeEventListener(ev, fn); }
+    dispose: () => { stopHostWatch(); cancelPreviewMotion(); clearModeScrollPositions(); modeSegmentedControl?.destroy(); modeSegmentedControl = null; modeSegmentedControlDoc = null; countFlow?.destroy(); lastRenderedPreviewKey = ""; draftFramesByKey.clear(); draftWriteVersions.clear(); stopTimer(); unsub(); for (const [el, ev, fn] of bindings) el?.removeEventListener(ev, fn); }
   };
 }

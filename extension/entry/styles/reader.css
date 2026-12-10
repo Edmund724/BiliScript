@@ -448,15 +448,13 @@
   }
 
   .biliscript-reading-tab-body.is-active {
-    animation: biliscript-tab-body-in var(--biliscript-reader-duration-base, 250ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+    z-index: 1;
   }
 
-  .biliscript-reading-tab-body.is-active[data-tab-dir="forward"] {
-    animation: biliscript-tab-body-in-forward 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
-  }
-
-  .biliscript-reading-tab-body.is-active[data-tab-dir="backward"] {
-    animation: biliscript-tab-body-in-backward 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  .biliscript-reading-tab-body[hidden][data-biliscript-closing="1"] {
+    display: flex;
+    pointer-events: none;
+    z-index: 0;
   }
 
   .biliscript-reading-subtitle.is-track-switching {
@@ -3445,8 +3443,7 @@
       transform: none;
     }
 
-    .biliscript-reading-tab-body.is-active,
-    .biliscript-reading-tab-body.is-active[data-tab-dir],
+    .biliscript-reading-tab-body[data-biliscript-closing="1"],
     .biliscript-reading-subtitle.is-track-switching,
     .biliscript-reading-explain-card-skeleton-line,
     .biliscript-reading-skeleton-bar,
@@ -3594,6 +3591,26 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .is-copy-sweep
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-undo-capsule {
   transition: none;
   backdrop-filter: none;
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-tabs > .biliscript-seg-indicator,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-tabs > .biliscript-seg-indicator {
+  transition: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-tabs > .biliscript-seg-glass,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-tabs > .biliscript-seg-glass {
+  display: none;
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-tab-body[data-biliscript-closing="1"],
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-tab-body[data-biliscript-closing="1"] {
+  animation: none;
+  transition: none;
+  transform: none;
+  filter: none;
 }
 
 dialog.biliscript-cmd-palette {

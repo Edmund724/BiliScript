@@ -12,6 +12,7 @@ import {
   runHorizontalLayerTransition,
   supportsWebAnimations
 } from "../ui/nav-motion.js";
+import { cancelPanelOverlapTransition } from "../ui/panel-switch-motion.js";
 
 const TAB_BUTTON_IDS = {
   subtitle: ids.readingTabSubtitle,
@@ -116,6 +117,7 @@ export function projectReaderSettingsMode(options: { onExitSettled?: () => void 
 
   if (scriptPanel) {
     cancelNavTransition(scriptPanel);
+    cancelPanelOverlapTransition(scriptPanel);
   }
 
   if (expanded) {

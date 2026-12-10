@@ -7,6 +7,7 @@ import {
 } from "./segmented-glass-gl.js";
 import {
   isForcedColors,
+  isPanelResizing,
   prefersReducedMotion,
   prefersReducedTransparency,
   resolveMotionPalette,
@@ -210,9 +211,13 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     return prefersReducedMotion(tablist);
   }
 
+  function isMotionSuppressed(): boolean {
+    return isReducedMotion() || isPanelResizing(tablist);
+  }
+
   function canUseWebGL(): boolean {
     if (destroyed || glDisabled) return false;
-    if (isReducedMotion() || prefersReducedTransparency(tablist) || isForcedColors(tablist)) return false;
+    if (isMotionSuppressed() || prefersReducedTransparency(tablist) || isForcedColors(tablist)) return false;
     if (resolveMotionPalette(tablist) === "editorial") return false;
     return Boolean(metrics && metrics.trackWidth > 0 && metrics.trackHeight > 0);
   }
@@ -437,7 +442,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   function applyVisualFrame(m: SlotMetrics): void {
     const vNorm = clamp(renderVelNorm, -1, 1);
     const absV = Math.abs(vNorm);
-    const reduced = isReducedMotion();
+    const reduced = isMotionSuppressed();
     const stretchX = reduced ? 1 : 1 + 0.20 * absV + 0.025 * press;
     const stretchY = reduced ? 1 : 1 - 0.05 * absV - 0.03 * press;
 
@@ -525,7 +530,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
     metrics = m;
 
-    if (isReducedMotion()) {
+    if (isMotionSuppressed()) {
       currentX = targetX;
       currentW = targetW;
       velocityX = 0;
@@ -639,7 +644,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const shouldAnimate =
       animate &&
       initializedPosition &&
-      !isReducedMotion() &&
+      !isMotionSuppressed() &&
       (Math.abs(nextX - currentX) > POSITION_EPSILON || Math.abs(nextW - currentW) > 0.5 || Math.abs(velocityX) > VELOCITY_EPSILON);
 
     if (!shouldAnimate) {
@@ -733,7 +738,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     grabOffsetX = onPill ? localX - currentX : 0;
     dragTargetX = currentX;
 
-    if (onPill && !isReducedMotion()) {
+    if (onPill && !isMotionSuppressed()) {
       pressTarget = 1;
       startLoop();
     }
@@ -859,7 +864,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     targetX = nextCenter;
     targetW = nextWidth;
 
-    if (isReducedMotion()) {
+    if (isMotionSuppressed()) {
       currentX = targetX;
       currentW = targetW;
       velocityX = 0;
@@ -929,7 +934,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   function handleTrackResize(): void {
     if (destroyed || dragging) return;
     const isAnimating = rafId !== null;
-    if (!isAnimating) {
+    if (!isAnimating || isPanelResizing(tablist)) {
       snapToActive(false);
       return;
     }
@@ -1000,6 +1005,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         "data-biliscript-reader-theme",
         "data-biliscript-reader-palette",
         "data-biliscript-reduce-transparency",
+        "data-biliscript-script-resizing",
         "style"
       ]
     });
