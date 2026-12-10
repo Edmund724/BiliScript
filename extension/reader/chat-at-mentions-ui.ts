@@ -6,6 +6,10 @@ import {
   type AtMentionItem
 } from "../chat/at-mentions.js";
 import { isElementNode, resolveNodeDocument } from "../shared/cross-doc.js";
+import {
+  createComposerStripMotion,
+  type ComposerStripMotion
+} from "../ui/composer-strip-motion.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 
@@ -41,6 +45,7 @@ export interface ChatAtMentionsUi {
 
 export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAtMentionsUi {
   const { input, menu, mentionBar } = deps;
+  const mentionStripMotion: ComposerStripMotion | null = mentionBar ? createComposerStripMotion(mentionBar) : null;
 
   let attached: AtMentionItem[] = [];
   let cachedCandidates: AtMentionItem[] = [];
@@ -102,41 +107,55 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
 
   function renderMentionBar(): void {
     if (!mentionBar) return;
-    mentionBar.innerHTML = "";
-    if (!attached.length) {
-      mentionBar.hidden = true;
+    const renderDom = () => {
+      mentionBar.innerHTML = "";
+      if (!attached.length) {
+        mentionBar.hidden = true;
+        return;
+      }
+      const doc = resolveNodeDocument(mentionBar);
+      for (const item of attached) {
+        const pill = doc.createElement("span");
+        pill.className = "chat-mention-pill";
+        pill.dataset.mentionId = item.id;
+        pill.dataset.mentionCategory = item.category;
+
+        const badge = doc.createElement("span");
+        badge.className = "chat-mention-pill-badge";
+        badge.textContent = `@${item.categoryLabel}`;
+
+        const name = doc.createElement("span");
+        name.className = "chat-mention-pill-name";
+        name.textContent = item.label;
+        name.title = item.label;
+
+        const removeBtn = doc.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "chat-mention-pill-remove";
+        removeBtn.setAttribute("aria-label", `移除引用 ${item.label}`);
+        removeBtn.setAttribute("title", "移除引用");
+        removeBtn.innerHTML = renderUiIcon("close", { size: 12 });
+        removeBtn.addEventListener("click", () => {
+          removeMentionById(item.id, { focusInput: true });
+        });
+
+        pill.append(badge, name, removeBtn);
+        mentionBar.appendChild(pill);
+      }
+      mentionBar.hidden = false;
+    };
+    if (!mentionStripMotion) {
+      renderDom();
       return;
     }
-    const doc = resolveNodeDocument(mentionBar);
-    for (const item of attached) {
-      const pill = doc.createElement("span");
-      pill.className = "chat-mention-pill";
-      pill.dataset.mentionId = item.id;
-      pill.dataset.mentionCategory = item.category;
-
-      const badge = doc.createElement("span");
-      badge.className = "chat-mention-pill-badge";
-      badge.textContent = `@${item.categoryLabel}`;
-
-      const name = doc.createElement("span");
-      name.className = "chat-mention-pill-name";
-      name.textContent = item.label;
-      name.title = item.label;
-
-      const removeBtn = doc.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.className = "chat-mention-pill-remove";
-      removeBtn.setAttribute("aria-label", `移除引用 ${item.label}`);
-      removeBtn.setAttribute("title", "移除引用");
-      removeBtn.innerHTML = renderUiIcon("close", { size: 12 });
-      removeBtn.addEventListener("click", () => {
-        removeMentionById(item.id, { focusInput: true });
-      });
-
-      pill.append(badge, name, removeBtn);
-      mentionBar.appendChild(pill);
-    }
-    mentionBar.hidden = false;
+    mentionStripMotion.renderKeyedChips({
+      itemSelector: ".chat-mention-pill",
+      getKey: (el) => el.dataset.mentionId || "",
+      nextVisible: attached.length > 0,
+      enterOffsetY: 4,
+      enterScaleFrom: 0.94,
+      renderDom
+    });
   }
 
   function removeMentionById(id: string, { focusInput = false }: { focusInput?: boolean } = {}): void {

@@ -1,8 +1,26 @@
 import type { SendTurnOptions, SendVerdict } from "../chat/chat-runtime.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
-import { dispatchCrossDocEvent } from "../shared/cross-doc.js";
+import { onActiveHostChange } from "../shared/active-host.js";
+import {
+  dispatchCrossDocEvent,
+  resolveNodeDocument,
+  resolveNodeWindow
+} from "../shared/cross-doc.js";
+import {
+  createComposerStripMotion,
+  type ComposerStripMotion
+} from "../ui/composer-strip-motion.js";
+import {
+  getSpringLinearPreset,
+  isPanelResizing,
+  prefersReducedMotion
+} from "../ui/spring-motion.js";
 
 export const INPUT_MAX_HEIGHT = 320;
+export const EDITOR_SHRINK_DURATION_MS = 180;
+const EDITOR_SHRINK_FALLBACK_BUFFER_MS = 80;
+const EDITOR_SHRINK_MIN_DELTA_PX = 2;
+const EDITOR_SHRINK_ATTR = "data-biliscript-shrinking";
 export const SUBTITLE_WAIT_NOTICE = "正在等待字幕，完成后自动发送";
 export const IMAGE_PROCESSING_NOTICE = "图片处理中…";
 export const IMAGE_TEXT_REQUIRED_NOTICE = "图片需随文字一起发送";
@@ -66,6 +84,7 @@ export type ReaderChatComposerDeps = ReaderChatComposerBaseDeps &
 export interface ReaderChatComposer {
   bind: () => void;
   autosizeInput: () => void;
+  cancelAnimations: () => void;
   updateSendBtnState: () => void;
   syncSendState: () => void;
   setStreamingUiState: (isStreaming: boolean, options?: { stopping?: boolean }) => void;
@@ -74,17 +93,89 @@ export interface ReaderChatComposer {
   sendDetachedPrompt: (text: string, options?: SendTurnOptions) => Promise<boolean>;
 }
 
+function scheduleEditorTimeout(node: Node, callback: () => void, delayMs: number): () => void {
+  const win = resolveNodeWindow(node);
+  let active = true;
+  let winTimer: number | null = null;
+  let globalTimer: ReturnType<typeof setTimeout> | null = null;
+  let timerWin: Window | null = null;
+
+  const run = () => {
+    if (!active) return;
+    active = false;
+    winTimer = null;
+    globalTimer = null;
+    timerWin = null;
+    callback();
+  };
+
+  try {
+    if (win && win.closed !== true && typeof win.setTimeout === "function") {
+      timerWin = win;
+      winTimer = win.setTimeout(run, delayMs);
+    } else {
+      globalTimer = setTimeout(run, delayMs);
+    }
+  } catch {
+    timerWin = null;
+    winTimer = null;
+    globalTimer = setTimeout(run, delayMs);
+  }
+
+  return () => {
+    if (!active) return;
+    active = false;
+    const targetWin = timerWin;
+    const targetWinTimer = winTimer;
+    const targetGlobalTimer = globalTimer;
+    timerWin = null;
+    winTimer = null;
+    globalTimer = null;
+    if (targetWinTimer !== null && targetWin) {
+      try {
+        targetWin.clearTimeout(targetWinTimer);
+        return;
+      } catch {
+      }
+    }
+    try {
+      if (targetGlobalTimer !== null) {
+        clearTimeout(targetGlobalTimer);
+      } else if (targetWinTimer !== null) {
+        clearTimeout(targetWinTimer);
+      }
+    } catch {
+    }
+  };
+}
+
+function isEditorDocClosed(node: Node): boolean {
+  const doc = resolveNodeDocument(node);
+  try {
+    return doc.defaultView?.closed === true;
+  } catch {
+    return true;
+  }
+}
+
 export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderChatComposer {
   const { input, sendBtn } = deps.els ? deps.els : deps;
   const { chatRuntime, onPasteImage } = deps;
   const inputCard = input.closest(".chat-input-card");
+  const editorWrap = input.closest<HTMLElement>(".chat-input-editor");
   const waitCard = inputCard?.querySelector<HTMLElement>(".chat-subtitle-wait") ?? null;
   const waitText = waitCard?.querySelector<HTMLElement>(".chat-subtitle-wait-text") ?? null;
   const waitCancel = waitCard?.querySelector<HTMLButtonElement>(".chat-subtitle-wait-cancel") ?? null;
+  const waitStripMotion: ComposerStripMotion | null = waitCard ? createComposerStripMotion(waitCard) : null;
 
   let stopInFlight = false;
   let subtitleWaitActive = false;
   let cancelRequested = false;
+  let lastObservedEditorHeight = 0;
+  let activeShrinkAnim: Animation | null = null;
+  let cancelShrinkFallback: (() => void) | null = null;
+  let stopShrinkHostWatch: (() => void) | null = null;
+  let shrinkToken = 0;
 
   function updateSendBtnState(): void {
     const isStreaming = sendBtn.classList.contains("is-stop");
@@ -153,6 +244,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     subtitleWaitActive = active;
     if (waitCard) {
       waitCard.hidden = !active;
+      waitStripMotion?.syncExpanded(active);
     }
     if (active && waitText) {
       waitText.textContent = SUBTITLE_WAIT_NOTICE;
@@ -184,7 +276,123 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     );
   }
 
-  function autosizeInput(): void {
+  function measureEditorHeight(): number {
+    if (!editorWrap) {
+      return 0;
+    }
+    if (typeof editorWrap.getBoundingClientRect === "function") {
+      try {
+        const height = editorWrap.getBoundingClientRect().height;
+        if (Number.isFinite(height) && height > 0) {
+          return height;
+        }
+      } catch {
+      }
+    }
+    const offsetHeight = editorWrap.offsetHeight;
+    return Number.isFinite(offsetHeight) && offsetHeight > 0 ? offsetHeight : 0;
+  }
+
+  function clearEditorShrink(cancelAnim: boolean): void {
+    shrinkToken += 1;
+    const cancelFallback = cancelShrinkFallback;
+    cancelShrinkFallback = null;
+    if (cancelFallback) {
+      cancelFallback();
+    }
+    const stopHost = stopShrinkHostWatch;
+    stopShrinkHostWatch = null;
+    if (stopHost) {
+      stopHost();
+    }
+    const anim = activeShrinkAnim;
+    activeShrinkAnim = null;
+    if (cancelAnim && anim) {
+      try {
+        anim.cancel();
+      } catch {
+      }
+    }
+    editorWrap?.removeAttribute(EDITOR_SHRINK_ATTR);
+  }
+
+  function animateEditorShrink(fromHeight: number, toHeight: number): void {
+    if (
+      !editorWrap ||
+      !editorWrap.isConnected ||
+      isEditorDocClosed(editorWrap) ||
+      prefersReducedMotion(editorWrap) ||
+      isPanelResizing(editorWrap) ||
+      typeof editorWrap.animate !== "function"
+    ) {
+      return;
+    }
+    if (toHeight <= 0 || fromHeight - toHeight <= EDITOR_SHRINK_MIN_DELTA_PX) {
+      return;
+    }
+    clearEditorShrink(true);
+    const token = shrinkToken;
+    editorWrap.setAttribute(EDITOR_SHRINK_ATTR, "1");
+    let anim: Animation | undefined;
+    try {
+      anim = editorWrap.animate(
+        [
+          { height: `${Math.round(fromHeight * 100) / 100}px` },
+          { height: `${Math.round(toHeight * 100) / 100}px` }
+        ],
+        {
+          duration: EDITOR_SHRINK_DURATION_MS,
+          easing: getSpringLinearPreset("crisp").easing,
+          fill: "none"
+        }
+      );
+    } catch {
+      editorWrap.removeAttribute(EDITOR_SHRINK_ATTR);
+      return;
+    }
+    if (!anim) {
+      editorWrap.removeAttribute(EDITOR_SHRINK_ATTR);
+      return;
+    }
+    activeShrinkAnim = anim;
+    const settle = () => {
+      if (shrinkToken !== token) {
+        return;
+      }
+      clearEditorShrink(false);
+    };
+    if (typeof anim.addEventListener === "function") {
+      anim.addEventListener("finish", settle, { once: true });
+      anim.addEventListener("cancel", settle, { once: true });
+    }
+    if (anim.finished && typeof anim.finished.then === "function") {
+      anim.finished.then(settle, settle);
+    }
+    cancelShrinkFallback = scheduleEditorTimeout(
+      editorWrap,
+      settle,
+      EDITOR_SHRINK_DURATION_MS + EDITOR_SHRINK_FALLBACK_BUFFER_MS
+    );
+    stopShrinkHostWatch = onActiveHostChange(() => {
+      if (shrinkToken !== token) {
+        return;
+      }
+      clearEditorShrink(true);
+    });
+  }
+
+  function snapshotEditorHeight(): void {
+    const height = measureEditorHeight();
+    if (height > lastObservedEditorHeight) {
+      lastObservedEditorHeight = height;
+    }
+  }
+
+  function autosizeInputInternal(source: "user" | "sync" | "programmatic"): void {
+    if (source === "user" || input.value !== "") {
+      clearEditorShrink(true);
+    }
+    const prevHeight = lastObservedEditorHeight;
     if (!supportsFieldSizing()) {
       input.style.height = "";
       input.style.overflowY = "hidden";
@@ -196,7 +404,27 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
         }
       }
     }
+    const nextHeight = measureEditorHeight();
+    if (source === "programmatic" && input.value === "") {
+      if (prevHeight > 0 && nextHeight > 0 && prevHeight - nextHeight > EDITOR_SHRINK_MIN_DELTA_PX) {
+        lastObservedEditorHeight = nextHeight;
+        animateEditorShrink(prevHeight, nextHeight);
+      } else if (!activeShrinkAnim) {
+        lastObservedEditorHeight = nextHeight;
+      }
+    } else if (!activeShrinkAnim) {
+      lastObservedEditorHeight = nextHeight;
+    }
     updateSendBtnState();
+  }
+
+  function autosizeInput(): void {
+    autosizeInputInternal("programmatic");
+  }
+
+  function cancelAnimations(): void {
+    clearEditorShrink(true);
+    waitStripMotion?.cancelAnimations();
   }
 
   function imageSendBlockReason(text: string): string | null {
@@ -231,25 +459,26 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       return false;
     }
     input.value = text;
-    autosizeInput();
+    autosizeInputInternal("sync");
     const blockReason = imageSendBlockReason(text);
     if (blockReason) {
       if (options.restoreOnReject) {
         input.value = prevValue;
-        autosizeInput();
+        autosizeInputInternal("sync");
         updateSendBtnState();
         dispatchCrossDocEvent(input, "input", { bubbles: true });
       }
       deps.onNotice?.(blockReason, 3000);
       return false;
     }
+    snapshotEditorHeight();
     const verdict = options.interactionAnchor
       ? await chatRuntime.sendTurn(text, { interactionAnchor: options.interactionAnchor })
       : await chatRuntime.sendTurn(text);
     if (verdict !== "accepted") {
       if (options.restoreOnReject) {
         input.value = prevValue;
-        autosizeInput();
+        autosizeInputInternal("sync");
         updateSendBtnState();
         dispatchCrossDocEvent(input, "input", { bubbles: true });
       }
@@ -287,6 +516,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
             ...(interactionAnchor ? { interactionAnchor } : {})
           }
         : undefined;
+    snapshotEditorHeight();
     const verdict = sendOptions
       ? await chatRuntime.sendTurn(outgoing, sendOptions)
       : await chatRuntime.sendTurn(outgoing);
@@ -318,11 +548,15 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       onPasteImage?.(e);
     });
     input.addEventListener("input", () => {
-      autosizeInput();
+      autosizeInputInternal("user");
       updateSendBtnState();
     });
-    input.addEventListener("focus", autosizeInput);
-    input.addEventListener("blur", autosizeInput);
+    input.addEventListener("focus", () => {
+      autosizeInputInternal("sync");
+    });
+    input.addEventListener("blur", () => {
+      autosizeInputInternal("sync");
+    });
 
     sendBtn.addEventListener("click", () => {
       if (sendBtn.classList.contains("is-stop")) {
@@ -340,6 +574,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
   return {
     bind,
     autosizeInput,
+    cancelAnimations,
     updateSendBtnState,
     syncSendState: updateSendBtnState,
     setStreamingUiState,

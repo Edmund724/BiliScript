@@ -1,6 +1,10 @@
 import { resolveNodeDocument } from "../shared/cross-doc.js";
 import { TEXT_ATTACHMENT_MAX_COUNT, type TextAttachmentPart } from "../shared/text-attachments.js";
 import {
+  createComposerStripMotion,
+  type ComposerStripMotion
+} from "../ui/composer-strip-motion.js";
+import {
   TextAttachmentRejectError,
   formatTextAttachmentRejectMessage,
   isLikelyImageFile,
@@ -26,6 +30,7 @@ export interface ChatInputTextAttachments {
   addFiles(files: readonly File[]): void;
   restoreAttachments(parts: readonly TextAttachmentPart[]): void;
   closeViewer(restoreFocus?: boolean): void;
+  cancelAnimations(): void;
   removeAt(index: number): void;
   clear(): void;
   getAttachments(): TextAttachmentPart[];
@@ -44,6 +49,7 @@ interface PendingTextAttachmentEntry {
 export function createChatInputTextAttachments(deps: ChatInputTextAttachmentsDeps): ChatInputTextAttachments {
   const readFile = deps.readFile || readTextAttachmentFile;
   const viewer = createChatTextViewer();
+  const stripMotion: ComposerStripMotion | null = deps.strip ? createComposerStripMotion(deps.strip) : null;
   let entries: PendingTextAttachmentEntry[] = [];
   let generation = 0;
   let nextId = 1;
@@ -60,37 +66,52 @@ export function createChatInputTextAttachments(deps: ChatInputTextAttachmentsDep
     deps.onChange?.();
   }
 
-  function render(): void {
+  function render(options: { animate?: boolean } = {}): void {
     const strip = deps.strip;
     if (!strip) return;
-    strip.innerHTML = "";
-    strip.hidden = entries.length === 0;
-    strip.setAttribute("aria-busy", String(isPending()));
-    const doc = resolveNodeDocument(strip);
+    const renderDom = () => {
+      strip.innerHTML = "";
+      strip.hidden = entries.length === 0;
+      strip.setAttribute("aria-busy", String(isPending()));
+      const doc = resolveNodeDocument(strip);
 
-    entries.forEach((item, index) => {
-      const part = item.part;
-      const displayName = part ? part.name : item.name;
-      const { chip, openBtn } = createTextAttachmentChip(doc, {
-        name: displayName,
-        byteLength: part ? part.byteLength : item.size,
-        labelPrefix: "预览",
-        pending: !part,
-        ...(part ? { onOpen: (btn) => viewer.open(part, btn) } : {})
+      entries.forEach((item, index) => {
+        const part = item.part;
+        const displayName = part ? part.name : item.name;
+        const { chip, openBtn } = createTextAttachmentChip(doc, {
+          name: displayName,
+          byteLength: part ? part.byteLength : item.size,
+          labelPrefix: "预览",
+          pending: !part,
+          ...(part ? { onOpen: (btn) => viewer.open(part, btn) } : {})
+        });
+        chip.dataset.chatFileId = openBtn.dataset.chatFileId = String(item.id);
+
+        const removeBtn = doc.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "chat-file-chip-remove";
+        removeBtn.dataset.chatFileRemove = String(index);
+        removeBtn.dataset.chatFileId = String(item.id);
+        removeBtn.title = `移除 ${displayName}`;
+        removeBtn.setAttribute("aria-label", removeBtn.title);
+        removeBtn.textContent = "×";
+
+        chip.appendChild(removeBtn);
+        strip.appendChild(chip);
       });
-      chip.dataset.chatFileId = openBtn.dataset.chatFileId = String(item.id);
-
-      const removeBtn = doc.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.className = "chat-file-chip-remove";
-      removeBtn.dataset.chatFileRemove = String(index);
-      removeBtn.dataset.chatFileId = String(item.id);
-      removeBtn.title = `移除 ${displayName}`;
-      removeBtn.setAttribute("aria-label", removeBtn.title);
-      removeBtn.textContent = "×";
-
-      chip.appendChild(removeBtn);
-      strip.appendChild(chip);
+    };
+    if (!stripMotion) {
+      renderDom();
+      return;
+    }
+    stripMotion.renderKeyedChips({
+      itemSelector: ".chat-file-chip",
+      getKey: (el) => el.dataset.chatFileId || "",
+      nextVisible: entries.length > 0,
+      animate: options.animate !== false,
+      enterOffsetY: 4,
+      enterScaleFrom: 0.94,
+      renderDom
     });
   }
 
@@ -141,7 +162,7 @@ export function createChatInputTextAttachments(deps: ChatInputTextAttachmentsDep
       const copy: TextAttachmentPart = { name: part.name, mime: part.mime, content: part.content, byteLength: part.byteLength };
       return { id: nextId++, name: copy.name, size: copy.byteLength, part: copy };
     });
-    render();
+    render({ animate: false });
     syncState();
   }
 
@@ -149,7 +170,7 @@ export function createChatInputTextAttachments(deps: ChatInputTextAttachmentsDep
     viewer.close(false);
     generation += 1;
     entries = [];
-    render();
+    render({ animate: false });
     syncState();
   }
 
@@ -188,6 +209,7 @@ export function createChatInputTextAttachments(deps: ChatInputTextAttachmentsDep
     addFiles,
     restoreAttachments,
     closeViewer: (restoreFocus = true) => viewer.close(restoreFocus),
+    cancelAnimations: () => stripMotion?.cancelAnimations(),
     removeAt,
     clear,
     getAttachments,

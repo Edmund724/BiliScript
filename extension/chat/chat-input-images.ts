@@ -1,5 +1,9 @@
 import type { ImagePart } from "../ai/types.js";
 import { resolveNodeDocument } from "../shared/cross-doc.js";
+import {
+  createComposerStripMotion,
+  type ComposerStripMotion
+} from "../ui/composer-strip-motion.js";
 import { createChatImageViewer, createChatImageViewButton } from "./chat-image-viewer.js";
 import {
   IMAGE_MAX_BYTES,
@@ -36,6 +40,7 @@ export interface ChatInputImages {
   addFiles(files: readonly File[]): void;
   restoreImages(parts: readonly ImagePart[]): void;
   closeViewer(restoreFocus?: boolean): void;
+  cancelAnimations(): void;
   removeAt(index: number): void;
   clear(): void;
   getImages(): ImagePart[];
@@ -82,6 +87,7 @@ function collectImageFiles(clipboardData: PasteEventLike["clipboardData"]): File
 export function createChatInputImages(deps: ChatInputImagesDeps): ChatInputImages {
   const compress = deps.compress || createImageCompressor().compress;
   const viewer = createChatImageViewer();
+  const stripMotion: ComposerStripMotion | null = deps.strip ? createComposerStripMotion(deps.strip) : null;
   let attachments: Attachment[] = [];
   let generation = 0;
   let nextId = 1;
@@ -100,43 +106,58 @@ export function createChatInputImages(deps: ChatInputImagesDeps): ChatInputImage
     deps.onPendingChange?.(pending);
   }
 
-  function render(): void {
+  function render(options: { animate?: boolean } = {}): void {
     const strip = deps.strip;
     if (!strip) {
       return;
     }
-    strip.innerHTML = "";
-    strip.hidden = attachments.length === 0;
-    strip.setAttribute("aria-busy", String(isPending()));
-    const doc = resolveNodeDocument(strip);
-    attachments.forEach((item, index) => {
-      const node = doc.createElement("div");
-      node.className = "chat-image-item";
-      node.dataset.chatImageId = String(item.id);
-      if (item.compressed) {
-        const open = createChatImageViewButton(item.compressed.part, viewer, `第 ${index + 1} 张粘贴图片`);
-        open.classList.add("chat-image-preview");
-        open.dataset.chatImageId = String(item.id);
-        open.setAttribute("aria-label", `预览第 ${index + 1} 张图片`);
-        open.title = "预览图片";
-        node.appendChild(open);
-      } else {
-        const skeleton = doc.createElement("span");
-        skeleton.className = "chat-image-skeleton";
-        skeleton.setAttribute("role", "img");
-        skeleton.setAttribute("aria-label", `第 ${index + 1} 张图片处理中`);
-        node.appendChild(skeleton);
-      }
-      const remove = doc.createElement("button");
-      remove.type = "button";
-      remove.className = "chat-image-remove";
-      remove.dataset.chatImageRemove = String(index);
-      remove.dataset.chatImageId = String(item.id);
-      remove.title = `删除第 ${index + 1} 张图片`;
-      remove.setAttribute("aria-label", remove.title);
-      remove.textContent = "×";
-      node.appendChild(remove);
-      strip.appendChild(node);
+    const renderDom = () => {
+      strip.innerHTML = "";
+      strip.hidden = attachments.length === 0;
+      strip.setAttribute("aria-busy", String(isPending()));
+      const doc = resolveNodeDocument(strip);
+      attachments.forEach((item, index) => {
+        const node = doc.createElement("div");
+        node.className = "chat-image-item";
+        node.dataset.chatImageId = String(item.id);
+        if (item.compressed) {
+          const open = createChatImageViewButton(item.compressed.part, viewer, `第 ${index + 1} 张粘贴图片`);
+          open.classList.add("chat-image-preview");
+          open.dataset.chatImageId = String(item.id);
+          open.setAttribute("aria-label", `预览第 ${index + 1} 张图片`);
+          open.title = "预览图片";
+          node.appendChild(open);
+        } else {
+          const skeleton = doc.createElement("span");
+          skeleton.className = "chat-image-skeleton";
+          skeleton.setAttribute("role", "img");
+          skeleton.setAttribute("aria-label", `第 ${index + 1} 张图片处理中`);
+          node.appendChild(skeleton);
+        }
+        const remove = doc.createElement("button");
+        remove.type = "button";
+        remove.className = "chat-image-remove";
+        remove.dataset.chatImageRemove = String(index);
+        remove.dataset.chatImageId = String(item.id);
+        remove.title = `删除第 ${index + 1} 张图片`;
+        remove.setAttribute("aria-label", remove.title);
+        remove.textContent = "×";
+        node.appendChild(remove);
+        strip.appendChild(node);
+      });
+    };
+    if (!stripMotion) {
+      renderDom();
+      return;
+    }
+    stripMotion.renderKeyedChips({
+      itemSelector: ".chat-image-item",
+      getKey: (el) => el.dataset.chatImageId || "",
+      nextVisible: attachments.length > 0,
+      animate: options.animate !== false,
+      enterOffsetY: 4,
+      enterScaleFrom: 0.92,
+      renderDom
     });
   }
 
@@ -224,12 +245,16 @@ export function createChatInputImages(deps: ChatInputImagesDeps): ChatInputImage
         compressed: { part: copy, bytes }
       };
     });
-    render();
+    render({ animate: false });
     syncPending();
   }
 
   function closeViewer(restoreFocus = true): void {
     viewer.close(restoreFocus);
+  }
+
+  function cancelAnimations(): void {
+    stripMotion?.cancelAnimations();
   }
 
   function clear(): void {
@@ -286,6 +311,7 @@ export function createChatInputImages(deps: ChatInputImagesDeps): ChatInputImage
     addFiles,
     restoreImages,
     closeViewer,
+    cancelAnimations,
     removeAt,
     clear,
     getImages,
