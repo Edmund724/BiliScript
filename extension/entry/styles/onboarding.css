@@ -283,9 +283,7 @@ body.onboarding-page {
   text-wrap: balance;
 }
 
-:root[data-biliscript-onboarding="1"][data-palette="editorial"] .onboarding-hero-title,
-:root[data-biliscript-onboarding="1"][data-palette="editorial"] .section-title,
-:root[data-biliscript-onboarding="1"][data-palette="editorial"] .key-guide-title {
+:root[data-biliscript-onboarding="1"][data-palette="editorial"] :is(.onboarding-hero-title, .section-title, .key-guide-title) {
   font-family: var(--biliscript-reader-font-serif);
   font-variant-numeric: lining-nums;
   font-weight: 600;
@@ -432,13 +430,11 @@ body.onboarding-page {
   stop-opacity: 0.2;
 }
 
-:root[data-palette="editorial"] .svg-mist-stop-top,
-:root[data-palette="editorial"] .svg-mist-stop-bot {
+:root[data-palette="editorial"] :is(.svg-mist-stop-top, .svg-mist-stop-bot) {
   stop-color: var(--biliscript-reader-surface);
 }
 
-:root[data-palette="editorial"] .svg-mist-glow-1,
-:root[data-palette="editorial"] .svg-mist-glow-2 {
+:root[data-palette="editorial"] :is(.svg-mist-glow-1, .svg-mist-glow-2) {
   stop-opacity: 0;
 }
 
@@ -664,9 +660,7 @@ body.onboarding-page {
   outline-offset: 2px;
 }
 
-.onboarding-page input[type="text"],
-.onboarding-page input[type="url"],
-.onboarding-page input[type="password"],
+.onboarding-page :is(input[type="text"], input[type="url"], input[type="password"]),
 .onboarding-page select,
 .onboarding-page .custom-select-trigger {
   width: 100%;
@@ -1114,8 +1108,7 @@ body.onboarding-page {
   transform-origin: bottom left;
 }
 
-:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .model-picker-dropdown,
-:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .custom-select-dropdown {
+:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) :is(.model-picker-dropdown, .custom-select-dropdown) {
   border-color: transparent;
   box-shadow: var(--biliscript-reader-shadow, 0 10px 24px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.12)),
     var(--biliscript-reader-fine-border);
@@ -1190,8 +1183,7 @@ body.onboarding-page {
   list-style: none;
 }
 
-.onboarding-page .model-picker-dropdown .model-picker-search-input,
-.onboarding-page .custom-select-dropdown .custom-select-search-input {
+.onboarding-page :is(.model-picker-dropdown .model-picker-search-input, .custom-select-dropdown .custom-select-search-input) {
   box-sizing: border-box;
   width: 100%;
   height: 32px;
@@ -1207,17 +1199,15 @@ body.onboarding-page {
   min-width: 0;
 }
 
-.onboarding-page .model-picker-dropdown .model-picker-search-input:focus,
-.onboarding-page .custom-select-dropdown .custom-select-search-input:focus {
+.onboarding-page :is(.model-picker-dropdown .model-picker-search-input:focus, .custom-select-dropdown .custom-select-search-input:focus) {
   border-color: var(--biliscript-reader-accent);
   box-shadow: 0 0 0 1px var(--biliscript-reader-accent),
     0 0 0 3px var(--biliscript-reader-accent-soft);
 }
 
+.onboarding-page :is(.custom-select-option, .custom-select-empty),
 .model-picker-option,
-.model-picker-message,
-.onboarding-page .custom-select-option,
-.onboarding-page .custom-select-empty {
+.model-picker-message {
   box-sizing: border-box;
   width: 100%;
   min-height: 36px;
@@ -1374,15 +1364,13 @@ body.onboarding-page {
   background: var(--biliscript-reader-fill-hover);
 }
 
-:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .btn-secondary,
-:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .key-visibility-btn {
+:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) :is(.btn-secondary, .key-visibility-btn) {
   border-color: transparent;
   background: var(--biliscript-reader-card);
   box-shadow: var(--biliscript-reader-card-highlight), var(--biliscript-reader-fine-border);
 }
 
-:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .btn-secondary:hover:not(:disabled),
-:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .key-visibility-btn:hover:not(:disabled) {
+:root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) :is(.btn-secondary:hover:not(:disabled), .key-visibility-btn:hover:not(:disabled)) {
   background: var(--biliscript-reader-fill-hover);
   color: var(--biliscript-reader-text);
 }
@@ -1780,10 +1768,7 @@ body.onboarding-page {
     fill: var(--biliscript-reader-card);
   }
 
-  :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .model-picker-dropdown,
-  :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .custom-select-dropdown,
-  :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .confirm-dialog,
-  :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .key-guide-dialog {
+  :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) :is(.model-picker-dropdown, .custom-select-dropdown, .confirm-dialog, .key-guide-dialog) {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
@@ -2077,6 +2062,9 @@ body.onboarding-page {
 }
 
 @media (forced-colors: active) {
+  .onboarding-page :is(input[type="text"], input[type="url"], input[type="password"]),
+  .onboarding-page select,
+  .onboarding-page :is(.custom-select-trigger, .custom-select-dropdown),
   .onboarding-card,
   .palette-switch,
   .palette-btn[aria-pressed="true"],
@@ -2085,13 +2073,7 @@ body.onboarding-page {
   .btn-secondary,
   .inline-action-btn,
   .key-visibility-btn,
-  .onboarding-page input[type="text"],
-  .onboarding-page input[type="url"],
-  .onboarding-page input[type="password"],
-  .onboarding-page select,
-  .onboarding-page .custom-select-trigger,
   .model-picker-dropdown,
-  .onboarding-page .custom-select-dropdown,
   .confirm-dialog,
   .key-guide-dialog {
     border: 1px solid CanvasText;
@@ -2120,13 +2102,12 @@ body.onboarding-page {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .onboarding-page :is(.custom-select-arrow, .custom-select-dropdown),
+  .onboarding-page .custom-select-dropdown[hidden],
   .advanced-summary-title::before,
   .model-picker-toggle svg,
-  .onboarding-page .custom-select-arrow,
   .model-picker-dropdown,
-  .model-picker-dropdown[hidden],
-  .onboarding-page .custom-select-dropdown,
-  .onboarding-page .custom-select-dropdown[hidden] {
+  .model-picker-dropdown[hidden] {
     transition: none;
   }
 
@@ -2134,18 +2115,19 @@ body.onboarding-page {
     transition: opacity 120ms ease-out;
   }
 
+  .onboarding-page :is(.custom-select-trigger, .custom-select-option),
   .onboarding-icon-btn,
   .key-visibility-btn,
   .inline-action-btn,
   .btn-primary,
   .btn-secondary,
   .model-picker-toggle,
-  .model-picker-option,
-  .onboarding-page .custom-select-trigger,
-  .onboarding-page .custom-select-option {
+  .model-picker-option {
     transition-property: background-color, color, border-color;
   }
 
+  .onboarding-page :is(.custom-select-trigger:active, .custom-select-dropdown[hidden], .custom-select-option:active),
+  .onboarding-page .custom-select-dropdown,
   .onboarding-icon-btn:active:not(:disabled),
   .key-visibility-btn:active:not(:disabled),
   .inline-action-btn:active:not(:disabled),
@@ -2153,11 +2135,7 @@ body.onboarding-page {
   .btn-secondary:active:not(:disabled),
   .model-picker-dropdown,
   .model-picker-dropdown[hidden],
-  .model-picker-option:active,
-  .onboarding-page .custom-select-trigger:active,
-  .onboarding-page .custom-select-dropdown,
-  .onboarding-page .custom-select-dropdown[hidden],
-  .onboarding-page .custom-select-option:active {
+  .model-picker-option:active {
     transform: none;
   }
 

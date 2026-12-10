@@ -69,7 +69,7 @@
 }
 
 #biliscript-reading-view .provider-editor-host .ai-provider-model-option:active {
-  transform: scale(var(--biliscript-reader-press-scale, 0.97));
+  transform: scale(var(--biliscript-reader-press-scale));
 }
 
 #biliscript-reading-view .provider-editor-host .ai-provider-model-option:hover {
@@ -254,7 +254,7 @@
   }
 
   .provider-editor-host .ai-provider-model-toggle:active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+    transform: scale(var(--biliscript-reader-press-scale));
   }
 
   .provider-editor-host .ai-provider-model-toggle:hover:not(:disabled) {
@@ -274,7 +274,7 @@
     fill: none;
     stroke-linecap: round;
     stroke-linejoin: round;
-    transition: transform 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: transform 160ms var(--biliscript-reader-ease-spring);
   }
 
   .provider-editor-host .ai-provider-model-toggle[aria-expanded="true"] svg {
@@ -444,11 +444,11 @@
   }
 
   .agent-bridge-install-panel:not([hidden])[data-tab-dir="forward"] {
-    animation: biliscript-tab-body-in-forward 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+    animation: biliscript-tab-body-in-forward 180ms var(--biliscript-reader-ease-spring);
   }
 
   .agent-bridge-install-panel:not([hidden])[data-tab-dir="backward"] {
-    animation: biliscript-tab-body-in-backward 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+    animation: biliscript-tab-body-in-backward 180ms var(--biliscript-reader-ease-spring);
   }
 
   .agent-bridge-install-step {
@@ -555,7 +555,7 @@
   .agent-bridge-install-close:active:not(:disabled),
   .agent-bridge-install-tab:active:not(:disabled),
   .agent-bridge-install-copy:active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+    transform: scale(var(--biliscript-reader-press-scale));
   }
 
   .agent-bridge-install-copy:hover {
@@ -945,7 +945,7 @@
   }
 
   .add-property-btn:active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+    transform: scale(var(--biliscript-reader-press-scale));
     background: var(--biliscript-reader-surface-2);
   }
 
@@ -1340,7 +1340,7 @@
     white-space: nowrap;
     cursor: pointer;
     transition:
-    padding 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    padding 160ms var(--biliscript-reader-ease-spring),
     transform 100ms ease-out,
     border-color 0.15s,
     background 0.15s,
@@ -1427,7 +1427,7 @@
     pointer-events: none;
     transition:
     opacity 0.15s ease-out,
-    transform 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    transform 160ms var(--biliscript-reader-ease-spring),
     color 0.15s;
   }
 
@@ -1479,7 +1479,7 @@
     cursor: pointer;
     transition:
     opacity 0.15s ease-out,
-    transform 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    transform 160ms var(--biliscript-reader-ease-spring),
     background 0.15s,
     color 0.15s;
   }
@@ -1521,7 +1521,7 @@
     .biliscript-shortcut-clear-btn,
     .biliscript-shortcut-action-btn
   ):active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+    transform: scale(var(--biliscript-reader-press-scale));
   }
 
   :is(
@@ -1773,7 +1773,7 @@
     display: grid;
     grid-template-rows: 0fr;
     opacity: 0;
-    transition: grid-template-rows 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)), opacity 140ms ease-out;
+    transition: grid-template-rows 160ms var(--biliscript-reader-ease-spring), opacity 140ms ease-out;
   }
 
   .biliscript-agent-mcp-tools-collapse.is-expanded {
@@ -1855,7 +1855,7 @@
     border-top: 1px solid var(--biliscript-reader-border);
     opacity: 1;
     transform: translateY(0);
-    transition: opacity 150ms ease-out, transform 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: opacity 150ms ease-out, transform 160ms var(--biliscript-reader-ease-spring);
   }
 
   @starting-style {

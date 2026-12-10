@@ -123,7 +123,7 @@
     align-items: start;
     column-gap: 16px;
     row-gap: 2px;
-    transition: opacity 200ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: opacity 200ms var(--biliscript-reader-ease-spring);
   }
 
   .biliscript-reading-header-copy {
@@ -179,12 +179,12 @@
     cursor: pointer;
     padding: 0;
     color: var(--biliscript-reader-text, var(--biliscript-primitive-color-gray-950));
-    transition: transform var(--biliscript-motion-duration-spring-bouncy, 480ms) var(--biliscript-motion-spring-bouncy, cubic-bezier(0.3, 1.2, 0.4, 1));
+    transition: transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy);
   }
 
   .biliscript-reading-icon-btn:active:not(:disabled) {
     transform: scale(0.91);
-    transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-reading-icon-btn svg {
@@ -205,9 +205,9 @@
 
   .biliscript-reading-icon-btn:is([aria-busy="true"], [data-busy="1"], .is-loading) {
     background: transparent;
-    color: var(--biliscript-reader-accent, var(--biliscript-primitive-color-blue-500));
-    opacity: var(--btn-busy-opacity, 0.72);
-    box-shadow: var(--btn-busy-shadow, none);
+    color: var(--biliscript-reader-accent);
+    opacity: var(--btn-busy-opacity);
+    box-shadow: var(--btn-busy-shadow);
     cursor: wait;
     transform: none;
   }
@@ -226,9 +226,9 @@
     align-items: center;
     justify-content: center;
     transition:
-      opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
-      transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      filter var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+      transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      filter var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-copy-icon-original {
@@ -277,24 +277,11 @@
       transparent 100%
     );
     transform: translateX(-100%);
-    animation: biliscript-copy-sweep 520ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)) forwards;
+    animation: biliscript-copy-sweep 520ms var(--biliscript-reader-ease-out) forwards;
   }
 
-  .biliscript-reading-icon-btn:hover:not(:disabled) {
-    background: var(--biliscript-reader-fill-hover, rgba(var(--biliscript-primitive-color-black-rgb), 0.06));
-  }
-
-  .biliscript-reading-icon-btn:focus-visible:not(:disabled) {
-    background: var(--biliscript-reader-fill-hover, rgba(var(--biliscript-primitive-color-black-rgb), 0.06));
-  }
-
-  .biliscript-reading-icon-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]):not(.is-loading) {
-    background: var(--btn-ghost-disabled-bg, transparent);
-    color: var(--btn-ghost-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    box-shadow: none;
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
+  .biliscript-reading-icon-btn:is(:hover, :focus-visible):not(:disabled) {
+    background: var(--biliscript-reader-fill-hover);
   }
 
   .biliscript-reading-icon-btn.is-active {
@@ -466,7 +453,7 @@
   }
 
   .biliscript-reading-subtitle.is-track-switching {
-    animation: biliscript-tab-body-in var(--biliscript-reader-duration-base, 250ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+    animation: biliscript-tab-body-in var(--biliscript-reader-duration-base) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-reading-placeholder,
@@ -699,9 +686,9 @@
     margin: 0 0 8px;
     opacity: 1;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      opacity var(--biliscript-reader-duration-fast, 150ms) ease-out,
-      margin var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      opacity var(--biliscript-reader-duration-fast) ease-out,
+      margin var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-player-loop-inner {
@@ -878,17 +865,9 @@
     inset: -4px;
   }
 
-  .biliscript-reading-search-clear:hover:not(:disabled),
-  .biliscript-reading-search-clear:focus-visible:not(:disabled) {
+  .biliscript-reading-search-clear:is(:hover, :focus-visible):not(:disabled) {
     background: var(--biliscript-reader-fill-hover);
     color: var(--biliscript-reader-text);
-  }
-
-  .biliscript-reading-search-clear:disabled {
-    background: var(--btn-ghost-disabled-bg, transparent);
-    color: var(--btn-ghost-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    opacity: 1;
-    cursor: not-allowed;
   }
 
   .biliscript-reading-search-count {
@@ -917,18 +896,9 @@
     transition: background 150ms ease-out, color 150ms ease-out, transform 100ms ease-out;
   }
 
-  .biliscript-reading-search-nav:hover:not(:disabled),
-  .biliscript-reading-search-nav:focus-visible:not(:disabled) {
+  .biliscript-reading-search-nav:is(:hover, :focus-visible):not(:disabled) {
     background: var(--biliscript-reader-fill-hover);
     color: var(--biliscript-reader-text);
-  }
-
-  .biliscript-reading-search-nav:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    background: var(--btn-ghost-disabled-bg, transparent);
-    color: var(--btn-ghost-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
   }
 
   .biliscript-reading-mini-btn {
@@ -963,25 +933,6 @@
     color: var(--btn-tinted-text, var(--biliscript-reader-time-color, var(--biliscript-reader-accent)));
   }
 
-  .biliscript-reading-mini-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]),
-  .biliscript-reading-mini-btn.is-primary:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    border-color: var(--btn-disabled-border, transparent);
-    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg, var(--biliscript-reader-surface-3)));
-    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    box-shadow: var(--btn-disabled-shadow, none);
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  .biliscript-reading-mini-btn:is([aria-busy="true"], [data-busy="1"]),
-  .biliscript-reading-mini-btn.is-primary:is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity, 0.72);
-    box-shadow: var(--btn-busy-shadow, none);
-    cursor: wait;
-    transform: none;
-  }
-
   .biliscript-reading-subtitle mark.biliscript-reading-search-hit {
     background: var(--biliscript-reader-accent-soft);
     color: var(--biliscript-reader-accent);
@@ -1010,9 +961,9 @@
     line-height: 1.4;
     color: var(--biliscript-reader-danger);
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      opacity var(--biliscript-reader-duration-fast, 150ms) ease-out,
-      margin var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      opacity var(--biliscript-reader-duration-fast) ease-out,
+      margin var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-reading-subtitle-notice-text {
@@ -1060,11 +1011,11 @@
     gap: 0;
     opacity: 1;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      opacity var(--biliscript-reader-duration-fast, 150ms) ease-out,
-      padding var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      margin var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      border-width var(--biliscript-reader-duration-fast, 150ms) ease-out;
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      opacity var(--biliscript-reader-duration-fast) ease-out,
+      padding var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      margin var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      border-width var(--biliscript-reader-duration-fast) ease-out;
   }
 
   .biliscript-asr-billing-warning-inner {
@@ -1127,7 +1078,7 @@
     font-weight: 500;
     line-height: 1.3;
     cursor: pointer;
-    transition: background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out, transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-asr-billing-warning-action:hover:not(:disabled) {
@@ -1138,24 +1089,7 @@
 
   .biliscript-asr-billing-warning-action:active:not(:disabled) {
     transform: scale(var(--biliscript-reader-press-scale));
-    transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
-  }
-
-  .biliscript-asr-billing-warning-action:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg, var(--biliscript-reader-surface-3)));
-    border-color: var(--btn-disabled-border, transparent);
-    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    box-shadow: var(--btn-disabled-shadow, none);
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  .biliscript-asr-billing-warning-action:is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity, 0.72);
-    box-shadow: var(--btn-busy-shadow, none);
-    cursor: wait;
-    transform: none;
+    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-asr-billing-warning-action:focus-visible,
@@ -1221,11 +1155,11 @@
     padding: 12px 16px;
     margin-bottom: 12px;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      opacity var(--biliscript-reader-duration-fast, 150ms) ease-out,
-      padding var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      margin var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      border-width var(--biliscript-reader-duration-fast, 150ms) ease-out;
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      opacity var(--biliscript-reader-duration-fast) ease-out,
+      padding var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      margin var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      border-width var(--biliscript-reader-duration-fast) ease-out;
   }
 
   .biliscript-reading-asr-banner-inner {
@@ -1376,7 +1310,7 @@
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     box-shadow: 0 6px 22px rgba(var(--biliscript-primitive-color-black-rgb), 0.14);
-    transition: background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out, transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-reading-follow-sep {
@@ -1394,23 +1328,8 @@
   }
 
   .biliscript-reading-follow-btn:active:not(:disabled) {
-    transform: translateX(-50%) scale(var(--biliscript-reader-press-scale, 1));
-    transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
-  }
-
-  .biliscript-reading-follow-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    border-color: var(--btn-disabled-border, transparent);
-    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg, var(--biliscript-reader-surface-3)));
-    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    box-shadow: var(--btn-disabled-shadow, none);
-    opacity: 1;
-    cursor: not-allowed;
-  }
-
-  .biliscript-reading-follow-btn:is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity, 0.72);
-    box-shadow: var(--btn-busy-shadow, none);
-    cursor: wait;
+    transform: translateX(-50%) scale(var(--biliscript-reader-press-scale));
+    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
   }
 
   :scope[data-biliscript-reader-follow="manual"] .biliscript-reading-follow-btn,
@@ -1551,7 +1470,7 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background 150ms ease-out, color 150ms ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background 150ms ease-out, color 150ms ease-out, transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-reading-explain-card-close svg {
@@ -1561,8 +1480,8 @@
   }
 
   .biliscript-reading-explain-card-close:active {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
-    transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+    transform: scale(var(--biliscript-reader-press-scale));
+    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-reading-explain-card-close:hover {
@@ -1811,7 +1730,7 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background 150ms ease-out, color 150ms ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background 150ms ease-out, color 150ms ease-out, transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-md-graphic-copy svg,
@@ -1833,8 +1752,8 @@
 
   .biliscript-md-graphic-copy:active,
   .biliscript-md-graphic-expand:active {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
-    transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+    transform: scale(var(--biliscript-reader-press-scale));
+    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-md-graphic-copy:focus-visible,
@@ -1955,21 +1874,6 @@
     color: var(--biliscript-reader-accent);
   }
 
-  .biliscript-md-widget-wake-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    border-color: var(--btn-disabled-border, transparent);
-    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg, var(--biliscript-reader-surface-3)));
-    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    box-shadow: var(--btn-disabled-shadow, none);
-    opacity: 1;
-    cursor: not-allowed;
-  }
-
-  .biliscript-md-widget-wake-btn:is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity, 0.72);
-    box-shadow: var(--btn-busy-shadow, none);
-    cursor: wait;
-  }
-
   .biliscript-md-widget-wake-btn:focus-visible {
     outline: 2px solid var(--biliscript-reader-accent);
     outline-offset: 2px;
@@ -2060,7 +1964,7 @@
     font-weight: 500;
     line-height: 1;
     cursor: pointer;
-    transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-nw-btn:hover:not(:disabled) {
@@ -2069,8 +1973,8 @@
   }
 
   .biliscript-nw-btn:active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
-    transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+    transform: scale(var(--biliscript-reader-press-scale));
+    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-nw-btn:focus-visible,
@@ -2080,27 +1984,6 @@
   .biliscript-nw-card-surface:focus-visible {
     outline: 2px solid var(--biliscript-reader-accent);
     outline-offset: 2px;
-  }
-
-  .biliscript-nw-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]),
-  .biliscript-nw-btn-primary:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    border-color: var(--btn-disabled-border, transparent);
-    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg, var(--biliscript-reader-surface-3)));
-    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    box-shadow: var(--btn-disabled-shadow, none);
-    opacity: 1;
-    cursor: not-allowed;
-    filter: none;
-    transform: none;
-  }
-
-  .biliscript-nw-btn:is([aria-busy="true"], [data-busy="1"]),
-  .biliscript-nw-btn-primary:is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity, 0.72);
-    box-shadow: var(--btn-busy-shadow, none);
-    cursor: wait;
-    filter: none;
-    transform: none;
   }
 
   .biliscript-nw-btn-primary {
@@ -2205,7 +2088,7 @@
   }
 
   .biliscript-nw-clip-play:active {
-    transform: scale(var(--biliscript-reader-press-scale, 0.99));
+    transform: scale(var(--biliscript-reader-press-scale));
   }
 
   .biliscript-nw-clip-head {
@@ -2340,7 +2223,7 @@
   }
 
   .biliscript-nw-quiz-opt:active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.99));
+    transform: scale(var(--biliscript-reader-press-scale));
   }
 
   .biliscript-nw-quiz-opt:disabled {
@@ -2474,7 +2357,7 @@
   }
 
   .biliscript-nw-ts-btn:active {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+    transform: scale(var(--biliscript-reader-press-scale));
   }
 
   .biliscript-nw-card-surface {
@@ -2641,9 +2524,9 @@
     padding: 0 0 8px;
     opacity: 1;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      opacity var(--biliscript-reader-duration-fast, 150ms) ease-out,
-      padding var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      opacity var(--biliscript-reader-duration-fast) ease-out,
+      padding var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-reading-ov-toolbar-inner {
@@ -2710,24 +2593,6 @@
     color: var(--chip-active-text, var(--biliscript-reader-accent));
   }
 
-  .biliscript-reading-ov-native-toggle:disabled:not([aria-busy="true"]):not([data-busy="1"]),
-  .biliscript-reading-ov-native-toggle.is-disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg, var(--biliscript-reader-surface-3)));
-    border-color: var(--btn-disabled-border, transparent);
-    box-shadow: var(--btn-disabled-shadow, none);
-    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  .biliscript-reading-ov-native-toggle:is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity, 0.72);
-    box-shadow: var(--btn-busy-shadow, none);
-    cursor: wait;
-    transform: none;
-  }
-
   .biliscript-reading-ov-native-toggle-icon {
     display: inline-flex;
     align-items: center;
@@ -2786,22 +2651,7 @@
 
   .biliscript-reading-ov-regen-btn:hover:not(:disabled) {
     color: var(--biliscript-reader-text);
-    background: var(--biliscript-reader-fill-hover, rgba(var(--biliscript-primitive-color-black-rgb), 0.06));
-  }
-
-  .biliscript-reading-ov-regen-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    background: var(--btn-ghost-disabled-bg, transparent);
-    color: var(--btn-ghost-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  .biliscript-reading-ov-regen-btn:is([aria-busy="true"], [data-busy="1"]) {
-    background: transparent;
-    opacity: var(--btn-busy-opacity, 0.72);
-    cursor: wait;
-    transform: none;
+    background: var(--biliscript-reader-fill-hover);
   }
 
   .biliscript-reading-ov-regen-btn:focus-visible {
@@ -2945,7 +2795,7 @@
     font-family: inherit;
     color: inherit;
     cursor: pointer;
-    transition: background 0.15s ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background 0.15s ease-out, transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-reading-ov-chapter:hover,
@@ -2953,18 +2803,20 @@
     background: var(--biliscript-reader-surface-3);
   }
 
-  .biliscript-reading-tab:active:not(:disabled),
-  .biliscript-reading-item:active:not(:disabled),
-  .biliscript-reading-search-nav:active:not(:disabled),
-  .biliscript-reading-mini-btn:active:not(:disabled),
-  .biliscript-selection-pill-btn:active:not(:disabled),
-  .biliscript-reading-explain-btn:active:not(:disabled),
-  .biliscript-reading-chat-intent-cancel:active:not(:disabled),
-  .biliscript-reading-ov-regen-btn:active:not(:disabled),
-  .biliscript-reading-ov-chapter:active:not(:disabled),
-  .biliscript-reading-ov-quote:active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 1));
-    transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+  :is(
+    .biliscript-reading-tab,
+    .biliscript-reading-item,
+    .biliscript-reading-search-nav,
+    .biliscript-reading-mini-btn,
+    .biliscript-selection-pill-btn,
+    .biliscript-reading-explain-btn,
+    .biliscript-reading-chat-intent-cancel,
+    .biliscript-reading-ov-regen-btn,
+    .biliscript-reading-ov-chapter,
+    .biliscript-reading-ov-quote
+  ):active:not(:disabled) {
+    transform: scale(var(--biliscript-reader-press-scale));
+    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-reading-ov-quote::after {
@@ -3066,7 +2918,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: background 0.15s ease-out, color 0.15s ease-out, transform var(--biliscript-motion-duration-spring-bouncy, 480ms) var(--biliscript-motion-spring-bouncy, cubic-bezier(0.3, 1.2, 0.4, 1));
+    transition: background 0.15s ease-out, color 0.15s ease-out, transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy);
   }
 
   .biliscript-reading-ov-quote-copy:hover,
@@ -3093,7 +2945,7 @@
   .biliscript-reading-ov-quote-copy:active,
   .biliscript-reading-ov-quote-share:active {
     transform: scale(0.91);
-    transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-reading-ov-quote-copy svg,
@@ -3282,21 +3134,6 @@
     background: var(--biliscript-reader-surface-2);
   }
 
-  .confirm-dialog-cancel:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    background: var(--btn-ghost-disabled-bg, transparent);
-    color: var(--btn-ghost-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  .confirm-dialog-cancel:is([aria-busy="true"], [data-busy="1"]) {
-    background: transparent;
-    opacity: var(--btn-busy-opacity, 0.72);
-    cursor: wait;
-    transform: none;
-  }
-
   .confirm-dialog-confirm {
     border: 0;
     background: var(--biliscript-reader-accent);
@@ -3311,27 +3148,6 @@
 
   .confirm-dialog-confirm-danger {
     background: var(--biliscript-reader-danger);
-  }
-
-  .confirm-dialog-confirm:disabled:not([aria-busy="true"]):not([data-busy="1"]),
-  .confirm-dialog-confirm-danger:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    border: 1px solid var(--btn-disabled-border, transparent);
-    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg, var(--biliscript-reader-surface-3)));
-    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    box-shadow: var(--btn-disabled-shadow, none);
-    opacity: 1;
-    cursor: not-allowed;
-    filter: none;
-    transform: none;
-  }
-
-  .confirm-dialog-confirm:is([aria-busy="true"], [data-busy="1"]),
-  .confirm-dialog-confirm-danger:is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity, 0.72);
-    box-shadow: var(--btn-busy-shadow, none);
-    cursor: wait;
-    filter: none;
-    transform: none;
   }
 
   .biliscript-md-math {
@@ -3517,21 +3333,79 @@
   }
 
   .bs-undo-btn:hover:enabled { background: var(--biliscript-reader-accent); color: var(--biliscript-reader-on-fill); }
-  .bs-undo-btn:active:enabled { transform: scale(var(--biliscript-reader-press-scale, 0.96)); }
+  .bs-undo-btn:active:enabled { transform: scale(var(--biliscript-reader-press-scale)); }
   .bs-undo-btn:focus-visible { outline: 2px solid var(--biliscript-reader-accent); outline-offset: 2px; }
-  .bs-undo-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg, var(--biliscript-reader-surface-3)));
-    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    box-shadow: var(--btn-disabled-shadow, none);
+
+  :is(
+    .biliscript-reading-icon-btn:not(.is-loading),
+    .biliscript-reading-search-clear,
+    .biliscript-reading-search-nav,
+    .biliscript-reading-ov-regen-btn,
+    .confirm-dialog-cancel
+  ):disabled:not([aria-busy="true"], [data-busy="1"]) {
+    background: var(--btn-ghost-disabled-bg);
+    color: var(--btn-ghost-disabled-text);
+    box-shadow: none;
     opacity: 1;
     cursor: not-allowed;
     transform: none;
   }
-  .bs-undo-btn:is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity, 0.72);
-    box-shadow: var(--btn-busy-shadow, none);
-    cursor: wait;
+
+  :is(
+    .biliscript-reading-mini-btn,
+    .biliscript-asr-billing-warning-action,
+    .biliscript-reading-follow-btn,
+    .biliscript-md-widget-wake-btn,
+    .biliscript-nw-btn,
+    .biliscript-nw-btn-primary,
+    .biliscript-reading-ov-native-toggle,
+    .confirm-dialog-confirm,
+    .confirm-dialog-confirm-danger,
+    .bs-undo-btn
+  ):disabled:not([aria-busy="true"], [data-busy="1"]),
+  .biliscript-reading-ov-native-toggle.is-disabled:not([aria-busy="true"], [data-busy="1"]) {
+    border-color: var(--btn-disabled-border);
+    background: var(--btn-disabled-bg);
+    color: var(--btn-disabled-text);
+    box-shadow: var(--btn-disabled-shadow);
+    opacity: 1;
+    cursor: not-allowed;
+    filter: none;
     transform: none;
+  }
+
+  :is(.confirm-dialog-confirm, .confirm-dialog-confirm-danger):disabled:not([aria-busy="true"], [data-busy="1"]) {
+    border: 1px solid var(--btn-disabled-border);
+  }
+
+  :is(
+    .biliscript-reading-mini-btn,
+    .biliscript-asr-billing-warning-action,
+    .biliscript-reading-follow-btn,
+    .biliscript-md-widget-wake-btn,
+    .biliscript-nw-btn,
+    .biliscript-nw-btn-primary,
+    .biliscript-reading-ov-native-toggle,
+    .confirm-dialog-confirm,
+    .confirm-dialog-confirm-danger,
+    .bs-undo-btn,
+    .biliscript-reading-ov-regen-btn,
+    .confirm-dialog-cancel
+  ):is([aria-busy="true"], [data-busy="1"]) {
+    opacity: var(--btn-busy-opacity);
+    box-shadow: var(--btn-busy-shadow);
+    cursor: wait;
+    filter: none;
+    transform: none;
+  }
+
+  :is(.biliscript-reading-ov-regen-btn, .confirm-dialog-cancel):is([aria-busy="true"], [data-busy="1"]) {
+    background: transparent;
+  }
+
+  .biliscript-reading-follow-btn:disabled:not([aria-busy="true"], [data-busy="1"]),
+  .biliscript-reading-follow-btn:is([aria-busy="true"], [data-busy="1"]) {
+    transform: translateX(-50%);
   }
 
   .bs-undo-ico { display: inline-flex; }
@@ -3605,50 +3479,33 @@
     }
   }
 
-  @media (prefers-reduced-transparency: reduce) {
-    .biliscript-undo-capsule { background: var(--biliscript-reader-surface); }
-
-    .biliscript-reading-explain-pop {
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    .biliscript-reading-explain-pop,
+    .biliscript-copy-icon-check,
+    .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
       filter: none;
     }
 
     .biliscript-copy-icon-layer {
       filter: none;
       transition:
-        opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
-        transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+        opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+        transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
     }
+  }
 
-    .biliscript-copy-icon-check,
-    .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
-      filter: none;
-    }
+  @media (prefers-reduced-transparency: reduce) {
+    .biliscript-undo-capsule { background: var(--biliscript-reader-surface); }
 
     .is-copy-sweeping::before {
       background: var(--biliscript-reader-accent-soft);
       transform: none;
-      animation: biliscript-copy-sweep-flat 420ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)) forwards;
+      animation: biliscript-copy-sweep-flat 420ms var(--biliscript-reader-ease-out) forwards;
     }
   }
 
   @media (forced-colors: active) {
     .biliscript-undo-capsule { border: 1px solid CanvasText; backdrop-filter: none; }
-
-    .biliscript-reading-explain-pop {
-      filter: none;
-    }
-
-    .biliscript-copy-icon-layer {
-      filter: none;
-      transition:
-        opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
-        transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
-    }
-
-    .biliscript-copy-icon-check,
-    .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
-      filter: none;
-    }
 
     .is-copy-sweeping::before {
       background: none;
@@ -3864,8 +3721,8 @@
   .biliscript-copy-icon-layer {
     filter: none;
     transition:
-      opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
-      transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+      transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-copy-icon-check,
@@ -3876,7 +3733,7 @@
   .is-copy-sweeping::before {
     background: var(--biliscript-reader-accent-soft);
     transform: none;
-    animation: biliscript-copy-sweep-flat 420ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)) forwards;
+    animation: biliscript-copy-sweep-flat 420ms var(--biliscript-reader-ease-out) forwards;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -3894,8 +3751,8 @@
 #biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-copy-icon-layer {
   filter: none;
   transition:
-    opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
-    transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+    transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
 }
 
 #biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-copy-icon-check,
@@ -3906,7 +3763,7 @@
 #biliscript-reading-view[data-biliscript-reduce-transparency="1"] .is-copy-sweeping::before {
   background: var(--biliscript-reader-accent-soft);
   transform: none;
-  animation: biliscript-copy-sweep-flat 420ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)) forwards;
+  animation: biliscript-copy-sweep-flat 420ms var(--biliscript-reader-ease-out) forwards;
 }
 
 #biliscript-reading-view:is([data-palette="editorial"], [data-biliscript-reduce-transparency="1"]) .biliscript-undo-capsule {
@@ -3924,72 +3781,49 @@
   }
 }
 
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-copy-icon-layer,
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-copy-icon-check,
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-copy-icon-layer,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-copy-icon-check,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) :is(.biliscript-copy-icon-layer, .biliscript-copy-icon-check, .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original) {
   filter: none;
   transition: none;
   transform: none;
 }
 
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .is-copy-sweeping::before,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .is-copy-sweeping::before {
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .is-copy-sweeping::before {
   animation: none;
   transform: none;
   opacity: 0;
 }
 
-#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]) .biliscript-undo-capsule,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-undo-capsule {
+:is(#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]), html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-undo-capsule {
   transition: none;
   backdrop-filter: none;
 }
 
-#biliscript-reading-view[data-biliscript-script-resizing="1"] :is(.biliscript-reading-icon-btn, .biliscript-reading-ov-quote-copy, .biliscript-reading-ov-quote-share, .biliscript-quote-share-close, .biliscript-asr-billing-warning-action, .biliscript-reading-explain-card-close, .biliscript-md-graphic-copy, .biliscript-md-graphic-expand, .biliscript-nw-btn, .biliscript-reading-ov-chapter, .biliscript-reading-ov-quote),
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view :is(.biliscript-reading-icon-btn, .biliscript-reading-ov-quote-copy, .biliscript-reading-ov-quote-share, .biliscript-quote-share-close, .biliscript-asr-billing-warning-action, .biliscript-reading-explain-card-close, .biliscript-md-graphic-copy, .biliscript-md-graphic-expand, .biliscript-nw-btn, .biliscript-reading-ov-chapter, .biliscript-reading-ov-quote) {
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) :is(.biliscript-reading-icon-btn, .biliscript-reading-ov-quote-copy, .biliscript-reading-ov-quote-share, .biliscript-quote-share-close, .biliscript-asr-billing-warning-action, .biliscript-reading-explain-card-close, .biliscript-md-graphic-copy, .biliscript-md-graphic-expand, .biliscript-nw-btn, .biliscript-reading-ov-chapter, .biliscript-reading-ov-quote) {
   transition: none;
 }
 
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-tabs > .biliscript-seg-indicator,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-tabs > .biliscript-seg-indicator {
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-tabs > .biliscript-seg-indicator {
   transition: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-tabs > .biliscript-seg-glass,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-tabs > .biliscript-seg-glass {
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-tabs > .biliscript-seg-glass {
   display: none;
 }
 
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-tab-body[data-biliscript-closing="1"],
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-tab-body[data-biliscript-closing="1"] {
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-tab-body[data-biliscript-closing="1"] {
   animation: none;
   transition: none;
   transform: none;
   filter: none;
 }
 
-#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]) .biliscript-reading-follow-btn,
-#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]) .chat-player-loop-bar,
-#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]) .biliscript-reading-subtitle-notice,
-#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]) .biliscript-reading-asr-billing-warning,
-#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]) .biliscript-reading-asr-banner,
-#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]) .biliscript-reading-ov-toolbar,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-follow-btn,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .chat-player-loop-bar,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-subtitle-notice,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-asr-billing-warning,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-asr-banner,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-ov-toolbar {
+:is(#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]), html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) :is(.biliscript-reading-follow-btn, .chat-player-loop-bar, .biliscript-reading-subtitle-notice, .biliscript-reading-asr-billing-warning, .biliscript-reading-asr-banner, .biliscript-reading-ov-toolbar) {
   transition: none;
 }
 
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-explain-pop,
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-explain-pop {
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-explain-pop {
   transition: none;
   filter: none;
 }
@@ -4953,8 +4787,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     outline-offset: 2px;
   }
 
-  .biliscript-quote-action-btn:not(.is-primary):hover:not(:disabled),
-  .biliscript-quote-action-btn:not(.is-primary):focus-visible:not(:disabled) {
+  .biliscript-quote-action-btn:not(.is-primary):is(:hover, :focus-visible):not(:disabled) {
     background: var(--biliscript-reader-fill-hover);
     color: var(--biliscript-reader-text);
   }
@@ -4963,9 +4796,9 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     background: var(--biliscript-reader-surface-2);
   }
 
-  .biliscript-quote-action-btn:not(.is-primary):disabled:not([aria-busy="true"]):not([data-busy="1"]):not(.is-success) {
-    background: var(--btn-ghost-disabled-bg, transparent);
-    color: var(--btn-ghost-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
+  .biliscript-quote-action-btn:not(.is-primary):disabled:not([aria-busy="true"], [data-busy="1"], .is-success) {
+    background: var(--btn-ghost-disabled-bg);
+    color: var(--btn-ghost-disabled-text);
     opacity: 1;
     cursor: not-allowed;
     transform: none;
@@ -4978,26 +4811,24 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     font-weight: 600;
   }
 
-  .biliscript-quote-action-btn.is-primary:hover:not(:disabled),
-  .biliscript-quote-action-btn.is-primary:focus-visible:not(:disabled) {
+  .biliscript-quote-action-btn.is-primary:is(:hover, :focus-visible):not(:disabled) {
     filter: brightness(1.05);
   }
 
-  .biliscript-quote-action-btn.is-primary:disabled:not([aria-busy="true"]):not([data-busy="1"]):not(.is-success) {
-    border: 1px solid var(--btn-disabled-border, transparent);
-    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg, var(--biliscript-reader-surface-3)));
-    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text, var(--biliscript-reader-faint)));
-    box-shadow: var(--btn-disabled-shadow, none);
+  .biliscript-quote-action-btn.is-primary:disabled:not([aria-busy="true"], [data-busy="1"], .is-success) {
+    border: 1px solid var(--btn-disabled-border);
+    background: var(--btn-disabled-bg);
+    color: var(--btn-disabled-text);
+    box-shadow: var(--btn-disabled-shadow);
     opacity: 1;
     cursor: not-allowed;
     filter: none;
     transform: none;
   }
 
-  .biliscript-quote-action-btn:is([aria-busy="true"], [data-busy="1"]),
-  .biliscript-quote-action-btn.is-primary:is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity, 0.72);
-    box-shadow: var(--btn-busy-shadow, none);
+  .biliscript-quote-action-btn:is([aria-busy="true"], [data-busy="1"]) {
+    opacity: var(--btn-busy-opacity);
+    box-shadow: var(--btn-busy-shadow);
     cursor: wait;
     filter: none;
     transform: none;

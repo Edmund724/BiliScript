@@ -1,56 +1,30 @@
-#biliscript-reading-view .biliscript-reading-settings-panel:not([hidden]) ~ .biliscript-reading-tabs-row,
-#biliscript-reading-view .biliscript-reading-settings-panel:not([hidden]) ~ .biliscript-reading-tab-body {
+#biliscript-reading-view .biliscript-reading-settings-panel:not([hidden]) ~ :is(.biliscript-reading-tabs-row, .biliscript-reading-tab-body) {
   display: none;
 }
 
-#biliscript-reading-view .biliscript-reading-settings-panel::-webkit-scrollbar,
-#biliscript-reading-view .ai-provider-model-dropdown::-webkit-scrollbar,
-#biliscript-reading-view .provider-editor-dialog::-webkit-scrollbar,
-#biliscript-reading-view .provider-editor-fetch-list::-webkit-scrollbar,
-#biliscript-reading-view .custom-select-dropdown::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-set-textarea::-webkit-scrollbar {
+#biliscript-reading-view :is(.biliscript-reading-settings-panel, .ai-provider-model-dropdown, .provider-editor-dialog, .provider-editor-fetch-list, .custom-select-dropdown, .biliscript-set-textarea)::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
-#biliscript-reading-view .biliscript-reading-settings-panel::-webkit-scrollbar-track,
-#biliscript-reading-view .ai-provider-model-dropdown::-webkit-scrollbar-track,
-#biliscript-reading-view .provider-editor-dialog::-webkit-scrollbar-track,
-#biliscript-reading-view .provider-editor-fetch-list::-webkit-scrollbar-track,
-#biliscript-reading-view .custom-select-dropdown::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-set-textarea::-webkit-scrollbar-track {
+#biliscript-reading-view :is(.biliscript-reading-settings-panel, .ai-provider-model-dropdown, .provider-editor-dialog, .provider-editor-fetch-list, .custom-select-dropdown, .biliscript-set-textarea)::-webkit-scrollbar-track {
   background: transparent;
 }
 
-#biliscript-reading-view .biliscript-reading-settings-panel::-webkit-scrollbar-thumb,
-#biliscript-reading-view .ai-provider-model-dropdown::-webkit-scrollbar-thumb,
-#biliscript-reading-view .provider-editor-dialog::-webkit-scrollbar-thumb,
-#biliscript-reading-view .provider-editor-fetch-list::-webkit-scrollbar-thumb,
-#biliscript-reading-view .custom-select-dropdown::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-set-textarea::-webkit-scrollbar-thumb {
+#biliscript-reading-view :is(.biliscript-reading-settings-panel, .ai-provider-model-dropdown, .provider-editor-dialog, .provider-editor-fetch-list, .custom-select-dropdown, .biliscript-set-textarea)::-webkit-scrollbar-thumb {
   background: var(--biliscript-reader-faint);
   border: 2px solid transparent;
   border-radius: var(--biliscript-radius-pill);
   background-clip: content-box;
 }
 
-#biliscript-reading-view .biliscript-reading-settings-panel::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .ai-provider-model-dropdown::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .provider-editor-dialog::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .provider-editor-fetch-list::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .custom-select-dropdown::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-set-textarea::-webkit-scrollbar-thumb:hover {
+#biliscript-reading-view :is(.biliscript-reading-settings-panel, .ai-provider-model-dropdown, .provider-editor-dialog, .provider-editor-fetch-list, .custom-select-dropdown, .biliscript-set-textarea)::-webkit-scrollbar-thumb:hover {
   background: var(--biliscript-reader-muted);
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
-#biliscript-reading-view .biliscript-reading-settings-panel::-webkit-scrollbar-button,
-#biliscript-reading-view .ai-provider-model-dropdown::-webkit-scrollbar-button,
-#biliscript-reading-view .provider-editor-dialog::-webkit-scrollbar-button,
-#biliscript-reading-view .provider-editor-fetch-list::-webkit-scrollbar-button,
-#biliscript-reading-view .custom-select-dropdown::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-set-textarea::-webkit-scrollbar-button {
+#biliscript-reading-view :is(.biliscript-reading-settings-panel, .ai-provider-model-dropdown, .provider-editor-dialog, .provider-editor-fetch-list, .custom-select-dropdown, .biliscript-set-textarea)::-webkit-scrollbar-button {
   display: none;
   width: 0;
   height: 0;
@@ -97,7 +71,7 @@
 
   .biliscript-reading-settings-back-btn:active:not(:disabled),
   .biliscript-reading-settings-host .biliscript-reading-icon-btn:active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+    transform: scale(var(--biliscript-reader-press-scale));
   }
 
   .biliscript-reading-settings-back-btn:focus-visible,
@@ -313,11 +287,11 @@
   }
 
   .biliscript-settings-segment-panel:not([hidden])[data-tab-dir="forward"] {
-    animation: biliscript-tab-body-in-forward 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+    animation: biliscript-tab-body-in-forward 180ms var(--biliscript-reader-ease-spring);
   }
 
   .biliscript-settings-segment-panel:not([hidden])[data-tab-dir="backward"] {
-    animation: biliscript-tab-body-in-backward 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+    animation: biliscript-tab-body-in-backward 180ms var(--biliscript-reader-ease-spring);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -571,7 +545,7 @@
   .biliscript-collapsible-chevron {
     color: var(--biliscript-reader-faint);
     flex-shrink: 0;
-    transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-collapsible-trigger[aria-expanded="true"] .biliscript-collapsible-chevron {
@@ -586,7 +560,7 @@
     display: grid;
     grid-template-rows: 0fr;
     padding: 0;
-    transition: grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .biliscript-collapsible-shell[data-expanded="true"] {
@@ -621,10 +595,10 @@
     transform: translateY(-4px);
     filter: blur(var(--biliscript-motion-blur-transient, 0px));
     transition:
-      opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
-      transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      filter var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
-      background-color var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+      transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      filter var(--biliscript-motion-duration-spring-crisp) var(--biliscript-reader-ease-out),
+      background-color var(--biliscript-motion-duration-spring-crisp) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-collapsible-shell[data-expanded="true"] > .biliscript-collapsible-inner > .biliscript-collapsible-content {
@@ -687,7 +661,7 @@
   }
 
   .add-property-btn:active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+    transform: scale(var(--biliscript-reader-press-scale));
   }
 
   .biliscript-set-h {
@@ -845,7 +819,7 @@
   }
 
   .biliscript-set-reset-btn:active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+    transform: scale(var(--biliscript-reader-press-scale));
     background: var(--biliscript-reader-surface-2);
   }
 
@@ -904,8 +878,8 @@
     grid-template-rows: 0fr;
     opacity: 0;
     transition:
-      grid-template-rows 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-      opacity 150ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+      grid-template-rows 180ms var(--biliscript-reader-ease-spring),
+      opacity 150ms var(--biliscript-reader-ease-out);
   }
 
   .biliscript-form-error-slot[hidden]:not([data-error-phase="collapsing"]) {
