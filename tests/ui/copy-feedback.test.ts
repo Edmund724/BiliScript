@@ -194,12 +194,16 @@ describe("复制成功反馈控制器 (flashCopySuccess / flashCopySweep)", () =
     }
   });
 
-  it("独立子窗口关闭后，跨文档计时器清理与重触发安全降级到 globalThis 且不抛错", () => {
+  it("独立子窗口提前关闭归位后，常驻宿主定时器仍按期复原状态且不持有子窗口定时器", () => {
     const childDoc = document.implementation.createHTMLDocument("Detached Copy");
     const childWin = {
       closed: false,
-      setTimeout: vi.fn((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms)),
-      clearTimeout: vi.fn((id: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(id))
+      setTimeout: vi.fn(() => {
+        throw new Error("should not schedule timer on ephemeral child window");
+      }),
+      clearTimeout: vi.fn(() => {
+        throw new Error("should not clear timer on ephemeral child window");
+      })
     };
     Object.defineProperty(childDoc, "defaultView", {
       configurable: true,
@@ -219,31 +223,25 @@ describe("复制成功反馈控制器 (flashCopySuccess / flashCopySweep)", () =
     });
     expect(childBtn.classList.contains("is-copied")).toBe(true);
     expect(childBlock.classList.contains(COPY_SWEEP_CLASS)).toBe(true);
+    expect(childWin.setTimeout).not.toHaveBeenCalled();
 
+    document.body.append(childBtn, childBlock);
     childWin.closed = true;
-    childWin.setTimeout.mockImplementation(() => {
-      throw new Error("closed window setTimeout");
-    });
-    childWin.clearTimeout.mockImplementation(() => {
-      throw new Error("closed window clearTimeout");
-    });
-
-    expect(() =>
-      flashCopySuccess(childBtn, {
-        originalSvg: READING_COPY_ICON,
-        originalLabel: "复制",
-        sweepTarget: childBlock
-      })
-    ).not.toThrow();
-
-    expect(() => flashCopyFailure(childBtn, { durationMs: 500 })).not.toThrow();
-    expect(childBtn.classList.contains("is-copy-failed")).toBe(true);
-
-    vi.advanceTimersByTime(500);
-    expect(childBtn.classList.contains("is-copy-failed")).toBe(false);
-    expect(childBtn.getAttribute("aria-label")).toBe("复制");
 
     vi.advanceTimersByTime(DEFAULT_COPY_SWEEP_MS);
     expect(childBlock.classList.contains(COPY_SWEEP_CLASS)).toBe(false);
+
+    vi.advanceTimersByTime(DEFAULT_COPY_FEEDBACK_MS);
+    expect(childBtn.classList.contains("is-copied")).toBe(false);
+    expect(childBtn.getAttribute("aria-label")).toBe("复制");
+
+    expect(() => flashCopyFailure(childBtn, { durationMs: 500 })).not.toThrow();
+    expect(childBtn.classList.contains("is-copy-failed")).toBe(true);
+    vi.advanceTimersByTime(500);
+    expect(childBtn.classList.contains("is-copy-failed")).toBe(false);
+    expect(childWin.clearTimeout).not.toHaveBeenCalled();
+
+    childBtn.remove();
+    childBlock.remove();
   });
 });

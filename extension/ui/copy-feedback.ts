@@ -1,4 +1,4 @@
-import { isHtmlElement, resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
+import { isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
 import { READING_CHECK_ICON } from "./reading-icons.js";
 
 export const DEFAULT_COPY_FEEDBACK_MS = 2000;
@@ -11,49 +11,16 @@ export const COPY_SWEEP_CLASS = "is-copy-sweeping";
 
 interface CopyFeedbackState {
   timer: ReturnType<typeof setTimeout>;
-  win: Window | null;
   originalLabel: string;
   originalSvg?: string | undefined;
 }
 
 interface CopySweepState {
   timer: ReturnType<typeof setTimeout>;
-  win: Window | null;
 }
 
 const copyStates = new WeakMap<HTMLElement, CopyFeedbackState>();
 const sweepStates = new WeakMap<HTMLElement, CopySweepState>();
-
-function safeClearTimeout(
-  win: Window | null | undefined,
-  timer: ReturnType<typeof setTimeout>
-): void {
-  try {
-    if (win && !win.closed && typeof win.clearTimeout === "function") {
-      win.clearTimeout(timer);
-      return;
-    }
-  } catch {
-  }
-  try {
-    globalThis.clearTimeout(timer);
-  } catch {
-  }
-}
-
-function safeSetTimeout(
-  win: Window | null | undefined,
-  fn: () => void,
-  ms: number
-): { timer: ReturnType<typeof setTimeout>; win: Window | null } {
-  try {
-    if (win && !win.closed && typeof win.setTimeout === "function") {
-      return { timer: win.setTimeout(fn, ms), win };
-    }
-  } catch {
-  }
-  return { timer: globalThis.setTimeout(fn, ms), win: null };
-}
 
 export interface CopyFeedbackOptions {
   originalSvg: string;
@@ -160,25 +127,20 @@ export function flashCopySweep(
   }
   const existing = sweepStates.get(target);
   if (existing) {
-    safeClearTimeout(existing.win, existing.timer);
+    globalThis.clearTimeout(existing.timer);
   }
-  const win = resolveNodeWindow(target);
   const durationMs = options.durationMs ?? DEFAULT_COPY_SWEEP_MS;
 
   target.classList.remove(COPY_SWEEP_CLASS);
   void target.offsetWidth;
   target.classList.add(COPY_SWEEP_CLASS);
 
-  const scheduled = safeSetTimeout(
-    win,
-    () => {
-      target.classList.remove(COPY_SWEEP_CLASS);
-      sweepStates.delete(target);
-    },
-    durationMs
-  );
+  const timer = globalThis.setTimeout(() => {
+    target.classList.remove(COPY_SWEEP_CLASS);
+    sweepStates.delete(target);
+  }, durationMs);
 
-  sweepStates.set(target, scheduled);
+  sweepStates.set(target, { timer });
 }
 
 export function flashCopySuccess(
@@ -187,10 +149,9 @@ export function flashCopySuccess(
 ): void {
   const existing = copyStates.get(btn);
   if (existing) {
-    safeClearTimeout(existing.win, existing.timer);
+    globalThis.clearTimeout(existing.timer);
   }
 
-  const win = resolveNodeWindow(btn);
   const {
     originalSvg,
     originalLabel = existing?.originalLabel ??
@@ -214,20 +175,15 @@ export function flashCopySuccess(
     flashCopySweep(sweepTarget);
   }
 
-  const scheduled = safeSetTimeout(
-    win,
-    () => {
-      btn.setAttribute("aria-label", originalLabel);
-      btn.setAttribute("title", originalLabel);
-      btn.classList.remove("is-copied");
-      copyStates.delete(btn);
-    },
-    durationMs
-  );
+  const timer = globalThis.setTimeout(() => {
+    btn.setAttribute("aria-label", originalLabel);
+    btn.setAttribute("title", originalLabel);
+    btn.classList.remove("is-copied");
+    copyStates.delete(btn);
+  }, durationMs);
 
   copyStates.set(btn, {
-    timer: scheduled.timer,
-    win: scheduled.win,
+    timer,
     originalLabel,
     originalSvg: originalSvg.trim()
   });
@@ -239,10 +195,9 @@ export function flashCopyFailure(
 ): void {
   const existing = copyStates.get(btn);
   if (existing) {
-    safeClearTimeout(existing.win, existing.timer);
+    globalThis.clearTimeout(existing.timer);
   }
 
-  const win = resolveNodeWindow(btn);
   const {
     originalLabel = existing?.originalLabel ??
       (btn.getAttribute("aria-label") || btn.getAttribute("title") || "复制"),
@@ -255,20 +210,15 @@ export function flashCopyFailure(
   btn.setAttribute("title", failedLabel);
   btn.classList.add("is-copy-failed");
 
-  const scheduled = safeSetTimeout(
-    win,
-    () => {
-      btn.setAttribute("aria-label", originalLabel);
-      btn.setAttribute("title", originalLabel);
-      btn.classList.remove("is-copy-failed");
-      copyStates.delete(btn);
-    },
-    durationMs
-  );
+  const timer = globalThis.setTimeout(() => {
+    btn.setAttribute("aria-label", originalLabel);
+    btn.setAttribute("title", originalLabel);
+    btn.classList.remove("is-copy-failed");
+    copyStates.delete(btn);
+  }, durationMs);
 
   copyStates.set(btn, {
-    timer: scheduled.timer,
-    win: scheduled.win,
+    timer,
     originalLabel,
     originalSvg: existing?.originalSvg
   });
