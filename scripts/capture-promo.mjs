@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
+import http from "node:http";
 import path from "node:path";
+import { deflateSync, inflateSync } from "node:zlib";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import {
@@ -81,7 +83,7 @@ html, body {
   position: relative;
   width: 440px;
   height: 280px;
-  padding: 26px 24px;
+  padding: 24px 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -93,10 +95,10 @@ html, body {
 .copy-col {
   position: relative;
   z-index: 2;
-  width: 232px;
+  width: 234px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
 }
 .brand-row {
   display: flex;
@@ -104,22 +106,22 @@ html, body {
   gap: 10px;
 }
 .brand-logo {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
   box-shadow: 0 6px 16px rgba(224, 74, 117, 0.22);
 }
 .brand-name {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
   color: rgb(20, 23, 28);
 }
 .headline {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   line-height: 1.38;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   color: rgb(20, 23, 28);
 }
 .headline-accent {
@@ -134,10 +136,10 @@ html, body {
 .tag {
   padding: 4px 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  background: rgba(255, 255, 255, 0.86);
-  color: rgb(78, 83, 89);
+  background: rgba(255, 255, 255, 0.88);
+  color: rgb(72, 77, 84);
   border: 1px solid rgba(20, 23, 28, 0.08);
 }
 .tag-primary {
@@ -148,15 +150,15 @@ html, body {
 .preview-wrap {
   position: absolute;
   right: -24px;
-  top: 20px;
-  width: 206px;
+  top: 18px;
+  width: 212px;
   height: 296px;
   border-radius: 20px;
   background: rgb(255, 255, 255);
   border: 1px solid rgba(20, 23, 28, 0.10);
-  box-shadow: -12px 18px 38px rgba(15, 23, 42, 0.13), 0 2px 8px rgba(15, 23, 42, 0.06);
+  box-shadow: -12px 18px 38px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
   overflow: hidden;
-  transform: rotate(-2.2deg);
+  transform: rotate(-2.4deg);
 }
 .panel-shot {
   width: 100%;
@@ -252,7 +254,7 @@ html, body {
   position: relative;
   width: 1400px;
   height: 560px;
-  padding: 64px 76px;
+  padding: 56px 64px 56px 76px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -265,7 +267,7 @@ html, body {
 .left-col {
   position: relative;
   z-index: 3;
-  width: 560px;
+  width: 526px;
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -298,9 +300,9 @@ html, body {
   color: rgb(96, 100, 106);
 }
 .hero-copy {
-  font-size: 38px;
+  font-size: 40px;
   font-weight: 800;
-  line-height: 1.28;
+  line-height: 1.26;
   letter-spacing: -0.02em;
   color: rgb(20, 23, 28);
 }
@@ -311,20 +313,21 @@ html, body {
   font-size: 17px;
   line-height: 1.62;
   color: rgb(78, 83, 89);
-  max-width: 520px;
+  max-width: 472px;
 }
 .pill-row {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 4px;
+  margin-top: 2px;
+  max-width: 360px;
 }
 .pill {
   padding: 8px 15px;
   border-radius: 999px;
   font-size: 14px;
   font-weight: 600;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.90);
   color: rgb(20, 23, 28);
   border: 1px solid rgba(20, 23, 28, 0.09);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
@@ -336,12 +339,12 @@ html, body {
 }
 .stage-right {
   position: relative;
-  width: 660px;
+  width: 716px;
   height: 560px;
 }
 .card-frame {
   position: absolute;
-  border-radius: 26px;
+  border-radius: 26px 26px 0 0;
   background: rgb(255, 255, 255);
   border: 1px solid rgba(20, 23, 28, 0.10);
   overflow: hidden;
@@ -352,30 +355,31 @@ html, body {
   display: block;
 }
 .card-back-left {
-  width: 260px;
-  height: 490px;
-  left: 10px;
-  top: 76px;
-  transform: rotate(-4deg);
-  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.11);
-  opacity: 0.94;
+  width: 270px;
+  height: 540px;
+  left: 6px;
+  top: 74px;
+  transform: rotate(-4.2deg);
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.11);
+  opacity: 0.95;
 }
 .card-back-right {
-  width: 268px;
-  height: 490px;
-  right: -12px;
-  top: 66px;
-  transform: rotate(3.5deg);
-  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.12);
+  width: 276px;
+  height: 540px;
+  right: -8px;
+  top: 64px;
+  transform: rotate(3.8deg);
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.11);
   opacity: 0.96;
 }
 .card-center {
-  width: 304px;
-  height: 520px;
-  left: 182px;
-  top: 34px;
+  width: 312px;
+  height: 560px;
+  left: 202px;
+  top: 28px;
   z-index: 2;
-  box-shadow: 0 28px 68px rgba(15, 23, 42, 0.18), 0 4px 14px rgba(15, 23, 42, 0.07);
+  border-color: rgba(20, 23, 28, 0.09);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
 }
 </style>
 </head>
@@ -445,10 +449,194 @@ if (dumpHtmlOnly) {
   process.exit(0);
 }
 
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const typeBuf = Buffer.from(type, "ascii");
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(crcInput), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+function decodePngToRgb(pngBuf, bg = [243, 245, 247]) {
+  const width = pngBuf.readUInt32BE(16);
+  const height = pngBuf.readUInt32BE(20);
+  const bitDepth = pngBuf[24];
+  const colorType = pngBuf[25];
+  if (bitDepth !== 8 || (colorType !== 2 && colorType !== 6)) {
+    throw new Error(`不支持的 PNG 格式: bitDepth=${bitDepth} colorType=${colorType}`);
+  }
+  const idatChunks = [];
+  let off = 8;
+  while (off < pngBuf.length) {
+    const len = pngBuf.readUInt32BE(off);
+    const type = pngBuf.subarray(off + 4, off + 8).toString("ascii");
+    if (type === "IDAT") {
+      idatChunks.push(pngBuf.subarray(off + 8, off + 8 + len));
+    }
+    off += 12 + len;
+  }
+  const inflated = inflateSync(Buffer.concat(idatChunks));
+  const bpp = colorType === 6 ? 4 : 3;
+  const stride = width * bpp;
+  const rgb = Buffer.alloc(width * height * 3);
+  let prevRow = Buffer.alloc(stride);
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (stride + 1);
+    const filter = inflated[rowStart];
+    const row = Buffer.alloc(stride);
+    for (let x = 0; x < stride; x += 1) {
+      const rawByte = inflated[rowStart + 1 + x];
+      const a = x >= bpp ? row[x - bpp] : 0;
+      const b = prevRow[x];
+      const c = x >= bpp ? prevRow[x - bpp] : 0;
+      let val = rawByte;
+      if (filter === 1) val = (rawByte + a) & 0xff;
+      else if (filter === 2) val = (rawByte + b) & 0xff;
+      else if (filter === 3) val = (rawByte + ((a + b) >>> 1)) & 0xff;
+      else if (filter === 4) val = (rawByte + paethPredictor(a, b, c)) & 0xff;
+      row[x] = val;
+    }
+    const dstRow = y * width * 3;
+    if (colorType === 2) {
+      row.copy(rgb, dstRow);
+    } else {
+      for (let x = 0; x < width; x += 1) {
+        const s = x * 4;
+        const d = dstRow + x * 3;
+        const alpha = row[s + 3];
+        if (alpha === 255) {
+          rgb[d] = row[s];
+          rgb[d + 1] = row[s + 1];
+          rgb[d + 2] = row[s + 2];
+        } else {
+          const inv = 255 - alpha;
+          rgb[d] = Math.round((row[s] * alpha + bg[0] * inv) / 255);
+          rgb[d + 1] = Math.round((row[s + 1] * alpha + bg[1] * inv) / 255);
+          rgb[d + 2] = Math.round((row[s + 2] * alpha + bg[2] * inv) / 255);
+        }
+      }
+    }
+    prevRow = row;
+  }
+  return { width, height, rgb };
+}
+
+function downsampleRgb(src, targetW, targetH) {
+  if (src.width === targetW && src.height === targetH) return src.rgb;
+  const scaleX = src.width / targetW;
+  const scaleY = src.height / targetH;
+  if (!Number.isInteger(scaleX) || !Number.isInteger(scaleY) || scaleX < 1 || scaleY < 1) {
+    throw new Error(`截图尺寸与目标尺寸不成整数倍: ${src.width}x${src.height} -> ${targetW}x${targetH}`);
+  }
+  const area = scaleX * scaleY;
+  const out = Buffer.alloc(targetW * targetH * 3);
+  for (let y = 0; y < targetH; y += 1) {
+    for (let x = 0; x < targetW; x += 1) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let dy = 0; dy < scaleY; dy += 1) {
+        const sy = y * scaleY + dy;
+        for (let dx = 0; dx < scaleX; dx += 1) {
+          const sx = x * scaleX + dx;
+          const idx = (sy * src.width + sx) * 3;
+          r += src.rgb[idx];
+          g += src.rgb[idx + 1];
+          b += src.rgb[idx + 2];
+        }
+      }
+      const d = (y * targetW + x) * 3;
+      out[d] = Math.round(r / area);
+      out[d + 1] = Math.round(g / area);
+      out[d + 2] = Math.round(b / area);
+    }
+  }
+  return out;
+}
+
+function encodeRgbPng(width, height, rgb) {
+  const stride = width * 3;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const srcOff = y * stride;
+    const dstOff = y * (stride + 1);
+    raw[dstOff] = 1;
+    for (let x = 0; x < stride; x += 1) {
+      const left = x >= 3 ? rgb[srcOff + x - 3] : 0;
+      raw[dstOff + 1 + x] = (rgb[srcOff + x] - left) & 0xff;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const idat = deflateSync(raw, { level: 9 });
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    signature,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", idat),
+    pngChunk("IEND", Buffer.alloc(0))
+  ]);
+}
+
 let browser;
 let pageCdp;
+let previewServer;
 
 try {
+  const htmlByPath = new Map(SPECS.map((spec) => [`/${spec.htmlName}`, spec.buildHtml()]));
+  previewServer = http.createServer((req, res) => {
+    const pathname = (req.url || "/").split("?")[0];
+    const body = htmlByPath.get(pathname);
+    if (!body) {
+      res.writeHead(404);
+      res.end("Not Found");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(body);
+  });
+  await new Promise((resolve) => previewServer.listen(0, "127.0.0.1", resolve));
+  const address = previewServer.address();
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
   browser = await launchBrowser({
     headless: !headed,
     edgePath: resolveBrowserPath(),
@@ -458,6 +646,16 @@ try {
     viewport: { width: 1400, height: 560, deviceScaleFactor: 2, mobile: false }
   });
   pageCdp = page.cdp;
+  await pageCdp.send("Page.enable");
+
+  let loadResolve = null;
+  pageCdp.on("Page.loadEventFired", () => {
+    if (loadResolve) {
+      const fn = loadResolve;
+      loadResolve = null;
+      fn();
+    }
+  });
 
   for (const spec of SPECS) {
     await pageCdp.send("Emulation.setDeviceMetricsOverride", {
@@ -466,9 +664,18 @@ try {
       deviceScaleFactor: 2,
       mobile: false
     });
-    const html = spec.buildHtml();
-    const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
-    await pageCdp.send("Page.navigate", { url: dataUrl });
+    const loadDone = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        loadResolve = null;
+        reject(new Error(`页面加载超时：${spec.name}`));
+      }, 15000);
+      loadResolve = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+    await pageCdp.send("Page.navigate", { url: `${baseUrl}/${spec.htmlName}` });
+    await loadDone;
     await pageCdp.evaluate(`(async () => {
       if (document.fonts?.ready) await document.fonts.ready;
       const imgs = [...document.querySelectorAll('img')];
@@ -480,37 +687,25 @@ try {
     const raw = await pageCdp.send("Page.captureScreenshot", {
       format: "png",
       fromSurface: true,
-      captureBeyondViewport: false,
-      clip: { x: 0, y: 0, width: spec.width, height: spec.height, scale: 1 }
+      captureBeyondViewport: false
     });
 
-    const outDataUrl = await pageCdp.evaluate(`(async () => {
-      const img = new Image();
-      img.decoding = 'sync';
-      img.src = ${JSON.stringify(`data:image/png;base64,${raw.data}`)};
-      await img.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = ${spec.width};
-      canvas.height = ${spec.height};
-      const ctx = canvas.getContext('2d', { alpha: false });
-      ctx.fillStyle = '#f3f5f7';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/png');
-    })()`);
-
-    const buf = Buffer.from(String(outDataUrl).slice(String(outDataUrl).indexOf(",") + 1), "base64");
+    const decoded = decodePngToRgb(Buffer.from(raw.data, "base64"));
+    const rgbBuf = downsampleRgb(decoded, spec.width, spec.height);
+    const buf = encodeRgbPng(spec.width, spec.height, rgbBuf);
     const pngW = buf.readUInt32BE(16);
     const pngH = buf.readUInt32BE(20);
-    if (pngW !== spec.width || pngH !== spec.height) {
-      throw new Error(`贴片尺寸校验失败 ${spec.name}: ${pngW}x${pngH}`);
+    const colorType = buf[25];
+    if (pngW !== spec.width || pngH !== spec.height || colorType !== 2) {
+      throw new Error(`贴片校验失败 ${spec.name}: ${pngW}x${pngH} colorType=${colorType}`);
     }
     const outFile = path.join(OUT_DIR, spec.name);
     await writeFile(outFile, buf);
-    log(`已输出宣传贴片 ${path.relative(REPO_ROOT, outFile)} (${pngW}x${pngH}, ${(buf.length / 1024).toFixed(1)} KB)`);
+    log(`已输出宣传贴片 ${path.relative(REPO_ROOT, outFile)} (${pngW}x${pngH}, RGB, ${(buf.length / 1024).toFixed(1)} KB)`);
   }
 } finally {
   await teardown({ browser, cdps: [pageCdp].filter(Boolean) });
+  if (previewServer) {
+    await new Promise((resolve) => previewServer.close(() => resolve()));
+  }
 }
