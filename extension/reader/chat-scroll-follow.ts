@@ -56,6 +56,8 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
 
   let cancelScheduledFrame: (() => void) | null = null;
   let scrollBottomHold = false;
+  let userInterrupted = false;
+  let lastObservedScrollTop = deps.messages.scrollTop;
 
   function computeDistances(): { nearBottom: boolean; showButton: boolean } {
     const { scrollTop, scrollHeight, clientHeight } = deps.messages;
@@ -103,12 +105,25 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
 
   function flushScrollAutoScrollSync(): void {
     cancelScheduledFrame = null;
+    const currentTop = deps.messages.scrollTop;
     const { nearBottom, showButton } = computeDistances();
     if (!nearBottom && scrollBottomHold) {
+      lastObservedScrollTop = currentTop;
       deps.setAutoScroll(true);
       return;
     }
     releaseScrollBottomHold();
+    if (userInterrupted) {
+      if (!nearBottom || currentTop > lastObservedScrollTop) {
+        userInterrupted = false;
+      } else {
+        lastObservedScrollTop = currentTop;
+        deps.setAutoScroll(false);
+        setScrollBottomVisible(showButton);
+        return;
+      }
+    }
+    lastObservedScrollTop = currentTop;
     deps.setAutoScroll(nearBottom);
     setScrollBottomVisible(showButton);
   }
@@ -139,19 +154,24 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
     schedulePendingFrame();
   }
 
+  function interruptAutoScroll(): void {
+    userInterrupted = true;
+    lastObservedScrollTop = deps.messages.scrollTop;
+    cancelPendingFrame();
+    releaseScrollBottomHold();
+    deps.setAutoScroll(false);
+    setScrollBottomVisible(computeDistances().showButton);
+  }
+
   function onWheel(e: Event): void {
     const wheelEvent = e as WheelEvent;
     if (wheelEvent.deltaY < 0) {
-      releaseScrollBottomHold();
-      deps.setAutoScroll(false);
-      notifyScrolled();
+      interruptAutoScroll();
     }
   }
 
   function onTouchMove(): void {
-    releaseScrollBottomHold();
-    deps.setAutoScroll(false);
-    notifyScrolled();
+    interruptAutoScroll();
   }
 
   function onKeydown(e: KeyboardEvent): void {
@@ -160,21 +180,19 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
       return;
     }
     if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "Home") {
-      releaseScrollBottomHold();
-      deps.setAutoScroll(false);
-      notifyScrolled();
+      interruptAutoScroll();
     }
   }
 
   function onPointerDown(e: Event): void {
     if (isScrollbarPointerEvent(e, deps.messages)) {
-      releaseScrollBottomHold();
-      deps.setAutoScroll(false);
-      notifyScrolled();
+      interruptAutoScroll();
     }
   }
 
   function scrollBottomClicked(): void {
+    userInterrupted = false;
+    lastObservedScrollTop = deps.messages.scrollTop;
     holdScrollBottom();
     deps.setAutoScroll(true);
     setScrollBottomVisible(false);
@@ -182,6 +200,8 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
   }
 
   function reset(): void {
+    userInterrupted = false;
+    lastObservedScrollTop = deps.messages.scrollTop;
     cancelPendingFrame();
     releaseScrollBottomHold();
     setScrollBottomVisible(false);

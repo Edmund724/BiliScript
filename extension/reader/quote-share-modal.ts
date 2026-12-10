@@ -703,7 +703,6 @@ interface AsyncButtonFeedbackOptions {
   btn: HTMLButtonElement;
   busyKey: "copying" | "downloading";
   loadingText: string;
-  defaultIconHtml: string;
   action: () => Promise<boolean | void>;
   successText: string;
   failureText?: string;
@@ -712,12 +711,15 @@ interface AsyncButtonFeedbackOptions {
   failureDuration?: number;
 }
 
+function buildActionIconStackHtml(iconHtml: string): string {
+  return `<span class="biliscript-quote-action-icon biliscript-copy-icon-stack" aria-hidden="true"><span class="biliscript-copy-icon-layer biliscript-copy-icon-original">${iconHtml.trim()}</span><span class="biliscript-copy-icon-layer biliscript-copy-icon-check">${READING_CHECK_ICON.trim()}</span></span>`;
+}
+
 async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promise<void> {
   const {
     btn,
     busyKey,
     loadingText,
-    defaultIconHtml,
     action,
     successText,
     failureText,
@@ -733,9 +735,9 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
   state[busyKey] = true;
 
   const textEl = btn.querySelector<HTMLElement>(".biliscript-quote-action-text");
-  const iconEl = btn.querySelector<HTMLElement>(".biliscript-quote-action-icon");
   const origText = textEl?.textContent || "";
 
+  btn.classList.remove("is-success", "is-copied");
   if (textEl) {
     textEl.textContent = loadingText;
   }
@@ -747,12 +749,9 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
       if (!state.open || state.sessionEpoch !== epoch) {
         return;
       }
-      btn.classList.remove("is-success");
+      btn.classList.remove("is-success", "is-copied");
       if (textEl) {
         textEl.textContent = origText;
-      }
-      if (iconEl) {
-        iconEl.innerHTML = defaultIconHtml;
       }
       btn.disabled = false;
       state[busyKey] = false;
@@ -766,12 +765,9 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
       return;
     }
     if (result !== false) {
-      btn.classList.add("is-success");
+      btn.classList.add("is-success", "is-copied");
       if (textEl) {
         textEl.textContent = successText;
-      }
-      if (iconEl) {
-        iconEl.innerHTML = READING_CHECK_ICON;
       }
       resetState(successDuration);
     } else {
@@ -796,7 +792,6 @@ async function handleCopyImageAction(btn: HTMLButtonElement): Promise<void> {
     btn,
     busyKey: "copying",
     loadingText: "生成中...",
-    defaultIconHtml: READING_COPY_ICON,
     action: async () => {
       let renderError: unknown = null;
       const blobPromise = renderQuoteCardBlob(buildExportOptions()).catch((err) => {
@@ -823,7 +818,6 @@ async function handleDownloadImageAction(btn: HTMLButtonElement): Promise<void> 
     btn,
     busyKey: "downloading",
     loadingText: "导出中...",
-    defaultIconHtml: READING_DOWNLOAD_ICON,
     action: async () => {
       const blob = await renderQuoteCardBlob(buildExportOptions());
       const filename = `biliscript-quote-${Date.now()}.png`;
@@ -905,11 +899,11 @@ function buildModalHtml(): string {
       </div>
       <footer class="biliscript-quote-share-actions">
         <button type="button" class="biliscript-quote-action-btn biliscript-quote-copy-btn" data-action="copy-image" title="复制卡片图片到剪贴板">
-          <span class="biliscript-quote-action-icon">${READING_COPY_ICON}</span>
+          ${buildActionIconStackHtml(READING_COPY_ICON)}
           <span class="biliscript-quote-action-text">复制图片</span>
         </button>
         <button type="button" class="biliscript-quote-action-btn biliscript-quote-download-btn is-primary" data-action="download-image" title="保存卡片为 PNG 图片">
-          <span class="biliscript-quote-action-icon">${READING_DOWNLOAD_ICON}</span>
+          ${buildActionIconStackHtml(READING_DOWNLOAD_ICON)}
           <span class="biliscript-quote-action-text">保存 PNG</span>
         </button>
       </footer>

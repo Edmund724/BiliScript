@@ -17,6 +17,7 @@ import {
   captureKeyedFlipSnapshot,
   hasActiveFlipAnimation
 } from "../../extension/ui/flip-motion.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
 import { wireProviderRowDrag } from "../../extension/ui/provider-row-drag.js";
 import { createProviderRow } from "../../extension/ui/provider-row.js";
 import { createReaderChatLists } from "../../extension/reader/chat-lists.js";
@@ -680,6 +681,226 @@ describe("Issue #164：三类高频列表 FLIP 布局补位与平滑删退", () 
 
       cancelFlipExitGhosts(list);
       expect(wrapper.querySelectorAll('[data-biliscript-flip-ghost="1"]')).toHaveLength(0);
+    });
+
+    it("退场幽灵设置 inert、剥离链接 href 并将交互元素置为 tabindex=-1，防止隐藏幽灵获焦", () => {
+      document.body.innerHTML = '<div id="host" style="position:relative"></div>';
+      const host = document.getElementById("host")!;
+      const item = document.createElement("div");
+      item.setAttribute("tabindex", "0");
+      item.innerHTML =
+        '<a href="https://example.com" class="lnk">链接</a><button type="button">删除</button><span role="button">操作</span><div contenteditable="true">编辑</div>';
+      host.appendChild(item);
+
+      vi.spyOn(host, "getBoundingClientRect").mockReturnValue(makeRect(0, 0, 300, 300));
+      vi.spyOn(item, "getBoundingClientRect").mockReturnValue(makeRect(0, 20, 260, 44));
+
+      const anim = animateFlipExit(item, { host, scope: host, guardTarget: host });
+      expect(anim).not.toBeNull();
+      const ghost = host.querySelector<HTMLElement>('[data-biliscript-flip-ghost="1"]')!;
+      expect(ghost).not.toBeNull();
+      expect(ghost.hasAttribute("inert")).toBe(true);
+      expect(ghost.getAttribute("tabindex")).toBe("-1");
+
+      const ghostLink = ghost.querySelector("a")!;
+      expect(ghostLink.hasAttribute("href")).toBe(false);
+      expect(ghostLink.getAttribute("tabindex")).toBe("-1");
+
+      const ghostBtn = ghost.querySelector("button")!;
+      expect(ghostBtn.hasAttribute("disabled")).toBe(true);
+      expect(ghostBtn.getAttribute("tabindex")).toBe("-1");
+
+      const ghostSpan = ghost.querySelector("span")!;
+      expect(ghostSpan.getAttribute("role")).toBeNull();
+      expect(ghostSpan.getAttribute("tabindex")).toBe("-1");
+
+      const ghostEditable = ghost.querySelector("div")!;
+      expect(ghostEditable.hasAttribute("contenteditable")).toBe(false);
+      expect(ghostEditable.getAttribute("tabindex")).toBe("-1");
+
+      cancelFlipExitGhosts(host);
+    });
+
+    it("onActiveHostChange 宿主持久切换时自动清理三类列表在途退场幽灵与 FLIP 动画", async () => {
+      const fakeIdb = createFakeIdbEnvironment();
+      const store = createSubtitleIdbStore({
+        indexedDB: fakeIdb.factory,
+        dbName: `biliscript-flip-host-change-${Math.random().toString(36).slice(2)}`
+      });
+      configureSubtitleCacheStoreForTests(store);
+
+      document.body.innerHTML = `
+        <div id="biliscript-reading-view">
+          <div class="biliscript-reading-subtitle-wrap">
+            <div id="${ids.readingSubtitleList}" class="biliscript-reading-subtitle">
+              <div class="biliscript-reading-item" data-index="0"><span class="biliscript-reading-text">第一句</span></div>
+              <div class="biliscript-reading-item" data-index="1"><span class="biliscript-reading-text">第二句</span></div>
+            </div>
+          </div>
+          <div class="biliscript-reading-chat">
+            <section class="chat-history-popover">
+              <div id="history-list" class="chat-history-list"></div>
+              <button id="clear-btn" type="button"></button>
+            </section>
+            <button id="trig" type="button"><span id="badge"></span></button>
+            <section id="drawer" class="chat-note-draft-drawer" hidden>
+              <button id="back" type="button"></button>
+              <span id="count"></span>
+              <button id="prev-btn" type="button"></button>
+              <button id="edit-btn" type="button"></button>
+              <div class="chat-note-draft-body">
+                <div id="preview" class="chat-note-draft-preview markdown-body"></div>
+                <textarea id="editor" class="chat-note-draft-editor" hidden></textarea>
+              </div>
+              <button id="clear" type="button"></button>
+              <button id="copy" type="button"></button>
+              <button id="export" type="button"></button>
+            </section>
+          </div>
+        </div>
+      `;
+
+      const subWrap = document.querySelector<HTMLElement>(".biliscript-reading-subtitle-wrap")!;
+      const subList = document.getElementById(ids.readingSubtitleList)!;
+      const subItem1 = subList.querySelector<HTMLElement>('[data-index="1"]')!;
+      const popover = document.querySelector<HTMLElement>(".chat-history-popover")!;
+      const historyList = document.getElementById("history-list")!;
+      const draftBody = document.querySelector<HTMLElement>(".chat-note-draft-body")!;
+      const preview = document.getElementById("preview")!;
+
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function onRect(this: HTMLElement) {
+        if (this.classList.contains("biliscript-reading-note-badge")) {
+          return makeRect(180, 28, 44, 22);
+        }
+        if (this.classList.contains("biliscript-reading-item")) {
+          const all = Array.from(subList.querySelectorAll<HTMLElement>(".biliscript-reading-item"));
+          let top = 0;
+          for (const el of all) {
+            const h = el.querySelector(".biliscript-reading-note-badge") ? 64 : 40;
+            if (el === this) return makeRect(0, top, 300, h);
+            top += h;
+          }
+        }
+        if (this.classList.contains("chat-history-item")) {
+          const idx = Array.from(historyList.querySelectorAll(".chat-history-item")).indexOf(this);
+          if (idx >= 0) return makeRect(0, idx * 56, 300, 56);
+        }
+        if (this.tagName === "LI" && preview.contains(this)) {
+          const idx = Array.from(preview.querySelectorAll<HTMLElement>("li")).indexOf(this);
+          if (idx >= 0) return makeRect(8, idx * 32, 260, 32);
+        }
+        return makeRect(0, 0, 320, 400);
+      });
+
+      clipState.setBvid("BV1host00001");
+      await refreshSubtitleHighlightsFromStore();
+      await addSubtitleItemHighlight({ text: "第一句", from: 1, source: "subtitle", subtitleIndex: 0 });
+      const removeSubPromise = removeSubtitleItemHighlight(0);
+      expect(subWrap.querySelectorAll('[data-biliscript-flip-ghost="1"]')).toHaveLength(1);
+      expect(hasActiveFlipAnimation(subItem1)).toBe(true);
+      await removeSubPromise;
+
+      setSavedConversations([
+        {
+          id: mustConversationId("hc1"),
+          kind: "chat" as const,
+          title: "会话 1",
+          contextKey: "",
+          contextTitle: "",
+          contextUrl: "",
+          isVideoContext: true,
+          createdAt: 0,
+          updatedAt: 0,
+          contextRef: null,
+          messages: []
+        },
+        {
+          id: mustConversationId("hc2"),
+          kind: "chat" as const,
+          title: "会话 2",
+          contextKey: "",
+          contextTitle: "",
+          contextUrl: "",
+          isVideoContext: true,
+          createdAt: 0,
+          updatedAt: 0,
+          contextRef: null,
+          messages: []
+        }
+      ]);
+      const lists = createReaderChatLists({
+        historyList,
+        historyClearBtn: document.getElementById("clear-btn") as HTMLButtonElement,
+        applyById: vi.fn(),
+        deleteById: vi.fn(async (id) => {
+          setSavedConversations(chatSessionState.savedConversations.filter((item) => item.id !== id));
+          return { id, undo: vi.fn(async () => {}) };
+        }),
+        isTurnActive: () => false,
+        confirmDeleteCurrent: async () => true,
+        startNewConversation: async () => true,
+        hideHistoryPopover: vi.fn()
+      });
+      lists.renderHistoryList();
+      historyList.querySelector<HTMLElement>('.chat-history-remove[data-id="hc1"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      const hc2Item = historyList.querySelector<HTMLElement>('.chat-history-item[data-id="hc2"]')!;
+      expect(popover.querySelectorAll('[data-biliscript-flip-ghost="1"]')).toHaveLength(1);
+      expect(hasActiveFlipAnimation(hc2Item)).toBe(true);
+
+      const target: VideoNoteDraftTarget = {
+        site: "bilibili",
+        bvid: "BV1host00001",
+        cid: "1",
+        url: "https://www.bilibili.com/video/BV1host00001"
+      };
+      await saveVideoNoteDraft(target, "- 条目 A\n- 条目 B");
+      const drawer = createChatNoteDraftDrawer({
+        els: {
+          triggerBtn: document.getElementById("trig") as HTMLButtonElement,
+          triggerBadge: document.getElementById("badge")!,
+          drawer: document.getElementById("drawer")!,
+          backBtn: document.getElementById("back") as HTMLButtonElement,
+          countEl: document.getElementById("count")!,
+          previewModeBtn: document.getElementById("prev-btn") as HTMLButtonElement,
+          editModeBtn: document.getElementById("edit-btn") as HTMLButtonElement,
+          previewEl: preview,
+          editorEl: document.getElementById("editor") as HTMLTextAreaElement,
+          clearBtn: document.getElementById("clear") as HTMLButtonElement,
+          copyBtn: document.getElementById("copy") as HTMLButtonElement,
+          exportBtn: document.getElementById("export") as HTMLButtonElement
+        },
+        getDraftTarget: () => target,
+        getTimestampNavDeps: () => ({
+          contextUrl: String(target.url),
+          isContextValid: () => true,
+          notice: vi.fn(),
+          seek: vi.fn(),
+          getSubtitlePreview: () => null,
+          tooltipContainer: preview
+        })
+      });
+      await drawer.open({ mode: "preview" });
+      await saveVideoNoteDraft(target, "- 条目 B");
+      const remainingDraftItem = preview.querySelector("li")!;
+      expect(draftBody.querySelectorAll('[data-biliscript-flip-ghost="1"]')).toHaveLength(1);
+      expect(hasActiveFlipAnimation(remainingDraftItem)).toBe(true);
+
+      const nextDoc = document.implementation.createHTMLDocument("New Host");
+      const nextWin = { closed: false } as unknown as Window;
+      setActiveReaderHost(nextDoc, nextWin);
+
+      expect(subWrap.querySelectorAll('[data-biliscript-flip-ghost="1"]')).toHaveLength(0);
+      expect(hasActiveFlipAnimation(subItem1)).toBe(false);
+      expect(popover.querySelectorAll('[data-biliscript-flip-ghost="1"]')).toHaveLength(0);
+      expect(hasActiveFlipAnimation(hc2Item)).toBe(false);
+      expect(draftBody.querySelectorAll('[data-biliscript-flip-ghost="1"]')).toHaveLength(0);
+      expect(hasActiveFlipAnimation(remainingDraftItem)).toBe(false);
+
+      resetActiveReaderHost();
+      lists.dispose();
+      drawer.dispose();
     });
   });
 });

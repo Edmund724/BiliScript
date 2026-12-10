@@ -26,6 +26,7 @@ import {
 import { chatSessionState } from "../chat/chat-state.js";
 import type { SaveNoteActionResult } from "../chat/render/message-actions.js";
 import { CHAT_MARKDOWN_OPTIONS } from "../chat/render/token-stream.js";
+import { onActiveHostChange } from "../shared/active-host.js";
 import {
   isHtmlElement,
   prefersActiveReducedMotion,
@@ -508,6 +509,10 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   for (const [el, ev, fn] of bindings) el?.addEventListener(ev, fn);
   syncExportTarget(); syncMeta();
 
+  const stopHostWatch = onActiveHostChange(() => {
+    cancelPreviewMotion();
+  });
+
   const unsub = subscribeVideoNoteDraftChange((ev) => {
     const a = resolveVideoNoteDraftKey(deps.getDraftTarget());
     if (!a || a.key !== ev.key || dirty) return;
@@ -541,6 +546,6 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     syncExportTarget,
     handleEscapeKey: (e) => { if (e.key !== "Escape" || !isOpen()) return false; e.preventDefault(); void close({ restoreFocus: true }); return true; },
     flushPendingSave,
-    dispose: () => { cancelPreviewMotion(); lastRenderedPreviewKey = ""; stopTimer(); unsub(); for (const [el, ev, fn] of bindings) el?.removeEventListener(ev, fn); }
+    dispose: () => { stopHostWatch(); cancelPreviewMotion(); lastRenderedPreviewKey = ""; stopTimer(); unsub(); for (const [el, ev, fn] of bindings) el?.removeEventListener(ev, fn); }
   };
 }

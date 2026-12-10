@@ -193,4 +193,57 @@ describe("复制成功反馈控制器 (flashCopySuccess / flashCopySweep)", () =
       container.remove();
     }
   });
+
+  it("独立子窗口关闭后，跨文档计时器清理与重触发安全降级到 globalThis 且不抛错", () => {
+    const childDoc = document.implementation.createHTMLDocument("Detached Copy");
+    const childWin = {
+      closed: false,
+      setTimeout: vi.fn((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms)),
+      clearTimeout: vi.fn((id: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(id))
+    };
+    Object.defineProperty(childDoc, "defaultView", {
+      configurable: true,
+      value: childWin
+    });
+
+    const childBtn = childDoc.createElement("button");
+    childBtn.innerHTML = READING_COPY_ICON;
+    childBtn.setAttribute("aria-label", "复制");
+    const childBlock = childDoc.createElement("div");
+    childDoc.body.append(childBtn, childBlock);
+
+    flashCopySuccess(childBtn, {
+      originalSvg: READING_COPY_ICON,
+      originalLabel: "复制",
+      sweepTarget: childBlock
+    });
+    expect(childBtn.classList.contains("is-copied")).toBe(true);
+    expect(childBlock.classList.contains(COPY_SWEEP_CLASS)).toBe(true);
+
+    childWin.closed = true;
+    childWin.setTimeout.mockImplementation(() => {
+      throw new Error("closed window setTimeout");
+    });
+    childWin.clearTimeout.mockImplementation(() => {
+      throw new Error("closed window clearTimeout");
+    });
+
+    expect(() =>
+      flashCopySuccess(childBtn, {
+        originalSvg: READING_COPY_ICON,
+        originalLabel: "复制",
+        sweepTarget: childBlock
+      })
+    ).not.toThrow();
+
+    expect(() => flashCopyFailure(childBtn, { durationMs: 500 })).not.toThrow();
+    expect(childBtn.classList.contains("is-copy-failed")).toBe(true);
+
+    vi.advanceTimersByTime(500);
+    expect(childBtn.classList.contains("is-copy-failed")).toBe(false);
+    expect(childBtn.getAttribute("aria-label")).toBe("复制");
+
+    vi.advanceTimersByTime(DEFAULT_COPY_SWEEP_MS);
+    expect(childBlock.classList.contains(COPY_SWEEP_CLASS)).toBe(false);
+  });
 });

@@ -1,4 +1,9 @@
-import { isEditableTarget, resolveNodeWindow, safeRemoveListener } from "../../shared/cross-doc.js";
+import {
+  isEditableTarget,
+  safeRemoveListener,
+  scheduleMigratingFrame,
+  type MigratingFrameHandle
+} from "../../shared/cross-doc.js";
 import { isPanelResizing, prefersReducedMotion } from "../../ui/spring-motion.js";
 
 export const SMOOTH_FOLLOW_TAU_MS = 60;
@@ -20,36 +25,6 @@ export interface SmoothScrollFollower {
   cancel: () => void;
   isActive: () => boolean;
   destroy: () => void;
-}
-
-function isLiveRafWindow(win: Window | null | undefined): win is Window {
-  if (!win) {
-    return false;
-  }
-  try {
-    return win.closed !== true && typeof win.requestAnimationFrame === "function";
-  } catch {
-    return false;
-  }
-}
-
-function resolveElementWindow(el: HTMLElement): Window | null {
-  const ownerWin = el.ownerDocument?.defaultView ?? null;
-  if (isLiveRafWindow(ownerWin)) {
-    return ownerWin;
-  }
-  const fallbackWin = resolveNodeWindow(el);
-  return isLiveRafWindow(fallbackWin) ? fallbackWin : null;
-}
-
-function nowFromWindow(win: Window): number {
-  try {
-    if (typeof win.performance?.now === "function") {
-      return win.performance.now();
-    }
-  } catch {
-  }
-  return Date.now();
 }
 
 function computeMaxScrollTop(el: HTMLElement): number {
@@ -96,8 +71,7 @@ export function isScrollbarPointerEvent(event: Event, el: ScrollbarPointerTarget
 
 export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions): SmoothScrollFollower {
   const { element } = options;
-  let rafId: number | null = null;
-  let rafWin: Window | null = null;
+  let frameHandle: MigratingFrameHandle | null = null;
   let lastFrameTime = 0;
   let firstFrame = false;
   let lastWrittenTop = 0;
@@ -106,7 +80,7 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
   let destroyed = false;
 
   function interruptFromUser(): void {
-    if (rafId === null && !listenersAttached) {
+    if (frameHandle === null && !listenersAttached) {
       return;
     }
     cancel();
@@ -178,13 +152,11 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
   }
 
   function cancel(): void {
-    if (rafId !== null) {
-      const id = rafId;
-      const win = rafWin;
-      rafId = null;
-      rafWin = null;
+    if (frameHandle !== null) {
+      const handle = frameHandle;
+      frameHandle = null;
       try {
-        win?.cancelAnimationFrame(id);
+        handle.cancel();
       } catch {
       }
     }
@@ -203,80 +175,85 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
     applyInstantScrollTop(element, target);
   }
 
+  function onAnimationFrame(now: number): void {
+    if (destroyed) {
+      detachInterruptListeners();
+      return;
+    }
+
+    const maxScrollTop = computeMaxScrollTop(element);
+    const currentTop = element.scrollTop;
+
+    if (hasWritten && currentTop < lastWrittenTop - 1 && maxScrollTop - currentTop > 1) {
+      interruptFromUser();
+      return;
+    }
+
+    if (prefersReducedMotion(element) || isPanelResizing(element)) {
+      lastWrittenTop = maxScrollTop;
+      hasWritten = true;
+      applyInstantScrollTop(element, maxScrollTop);
+      cancel();
+      return;
+    }
+
+    const remaining = maxScrollTop - currentTop;
+    if (remaining <= SMOOTH_FOLLOW_SNAP_EPSILON_PX) {
+      lastWrittenTop = maxScrollTop;
+      hasWritten = true;
+      applyInstantScrollTop(element, maxScrollTop);
+      cancel();
+      return;
+    }
+
+    let dtMs: number;
+    if (firstFrame) {
+      dtMs = FIRST_FRAME_DT_MS;
+      firstFrame = false;
+    } else {
+      const rawDt = now - lastFrameTime;
+      dtMs =
+        Number.isFinite(rawDt) && rawDt > 0
+          ? Math.max(MIN_FRAME_DT_MS, Math.min(MAX_FRAME_DT_MS, rawDt))
+          : FIRST_FRAME_DT_MS;
+    }
+    lastFrameTime = now;
+
+    const alpha = 1 - Math.exp(-dtMs / SMOOTH_FOLLOW_TAU_MS);
+    const step = Math.max(remaining * alpha, Math.min(remaining, MIN_STEP_PX));
+    const nextTop = currentTop + step;
+
+    if (maxScrollTop - nextTop <= SMOOTH_FOLLOW_SNAP_EPSILON_PX) {
+      lastWrittenTop = maxScrollTop;
+      hasWritten = true;
+      applyInstantScrollTop(element, maxScrollTop);
+      cancel();
+      return;
+    }
+
+    lastWrittenTop = nextTop;
+    hasWritten = true;
+    applyInstantScrollTop(element, nextTop);
+    scheduleNextTick();
+  }
+
   function scheduleNextTick(): void {
     if (destroyed) {
       cancel();
       return;
     }
-    const win = resolveElementWindow(element);
-    if (!win) {
-      snapInstant(false);
-      return;
+    let fired = false;
+    const handle = scheduleMigratingFrame(
+      (now: number) => {
+        fired = true;
+        frameHandle = null;
+        onAnimationFrame(now);
+      },
+      { targetNode: element }
+    );
+    if (!fired && !destroyed && listenersAttached) {
+      frameHandle = handle;
     }
-    rafWin = win;
-    rafId = win.requestAnimationFrame((now: number) => {
-      rafId = null;
-      rafWin = null;
-      if (destroyed) {
-        detachInterruptListeners();
-        return;
-      }
-
-      const maxScrollTop = computeMaxScrollTop(element);
-      const currentTop = element.scrollTop;
-
-      if (hasWritten && currentTop < lastWrittenTop - 1 && maxScrollTop - currentTop > 1) {
-        interruptFromUser();
-        return;
-      }
-
-      if (prefersReducedMotion(element) || isPanelResizing(element)) {
-        lastWrittenTop = maxScrollTop;
-        hasWritten = true;
-        applyInstantScrollTop(element, maxScrollTop);
-        cancel();
-        return;
-      }
-
-      const remaining = maxScrollTop - currentTop;
-      if (remaining <= SMOOTH_FOLLOW_SNAP_EPSILON_PX) {
-        lastWrittenTop = maxScrollTop;
-        hasWritten = true;
-        applyInstantScrollTop(element, maxScrollTop);
-        cancel();
-        return;
-      }
-
-      let dtMs: number;
-      if (firstFrame) {
-        dtMs = FIRST_FRAME_DT_MS;
-        firstFrame = false;
-      } else {
-        const rawDt = now - lastFrameTime;
-        dtMs =
-          Number.isFinite(rawDt) && rawDt > 0
-            ? Math.max(MIN_FRAME_DT_MS, Math.min(MAX_FRAME_DT_MS, rawDt))
-            : FIRST_FRAME_DT_MS;
-      }
-      lastFrameTime = now;
-
-      const alpha = 1 - Math.exp(-dtMs / SMOOTH_FOLLOW_TAU_MS);
-      const step = Math.max(remaining * alpha, Math.min(remaining, MIN_STEP_PX));
-      const nextTop = currentTop + step;
-
-      if (maxScrollTop - nextTop <= SMOOTH_FOLLOW_SNAP_EPSILON_PX) {
-        lastWrittenTop = maxScrollTop;
-        hasWritten = true;
-        applyInstantScrollTop(element, maxScrollTop);
-        cancel();
-        return;
-      }
-
-      lastWrittenTop = nextTop;
-      hasWritten = true;
-      applyInstantScrollTop(element, nextTop);
-      scheduleNextTick();
-    });
   }
 
   function follow(): void {
@@ -297,13 +274,7 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
       return;
     }
 
-    if (rafId !== null) {
-      return;
-    }
-
-    const win = resolveElementWindow(element);
-    if (!win) {
-      snapInstant(false);
+    if (frameHandle !== null) {
       return;
     }
 
@@ -311,7 +282,7 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
     lastWrittenTop = currentTop;
     hasWritten = true;
     firstFrame = true;
-    lastFrameTime = nowFromWindow(win);
+    lastFrameTime = 0;
     scheduleNextTick();
   }
 
@@ -324,7 +295,7 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
     follow,
     snapInstant,
     cancel,
-    isActive: () => rafId !== null,
+    isActive: () => frameHandle !== null,
     destroy
   };
 }

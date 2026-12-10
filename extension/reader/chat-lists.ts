@@ -4,6 +4,7 @@ import {
   formatConversationTimestamp,
   buildConversationTitleDisplay
 } from "../ai/conversation.js";
+import { onActiveHostChange } from "../shared/active-host.js";
 import { parseConversationId, type ConversationId } from "../shared/brand.js";
 import { isElementNode, isHtmlButton, prefersActiveReducedMotion } from "../shared/cross-doc.js";
 import {
@@ -53,6 +54,7 @@ export interface ReaderChatLists {
   cancelPendingSwitch: () => void;
   exitLiveHistoryDetail: () => boolean;
   resetLiveHistoryDetail: () => void;
+  dispose: () => void;
 }
 
 export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderChatLists {
@@ -214,9 +216,17 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     return true;
   }
 
-  function resetLiveHistoryDetail(): void {
+  function cancelListMotion(): void {
+    try {
+      activeListTransition?.cancel();
+    } catch {}
+    activeListTransition = null;
     cancelFlipExitGhosts(historyList);
     cancelFlipAnimations(historyList.querySelectorAll(".chat-history-item"));
+  }
+
+  function resetLiveHistoryDetail(): void {
+    cancelListMotion();
     if (!openLiveHistoryId && openLiveHistoryRecords === null) {
       return;
     }
@@ -224,6 +234,10 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     liveHistoryReturnScrollTop = 0;
     renderHistoryList();
   }
+
+  const stopHostWatch = onActiveHostChange(() => {
+    cancelListMotion();
+  });
 
   function openConversation(id: ConversationId): void {
     if (pendingSwitchId) {
@@ -594,6 +608,10 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     settlePendingDeletion,
     cancelPendingSwitch,
     exitLiveHistoryDetail,
-    resetLiveHistoryDetail
+    resetLiveHistoryDetail,
+    dispose: () => {
+      stopHostWatch();
+      cancelListMotion();
+    }
   };
 }

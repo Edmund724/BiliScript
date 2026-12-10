@@ -2285,7 +2285,7 @@ describe("消息区滚底按钮：显隐跟随机动、点一下回底", () => {
 
       (ports[0] as FakePort & { __fire: (message: unknown) => void }).__fire({ type: "token", data: "正文一帧" });
       raf.flush();
-      expect(messages.scrollTop).toBe(SCROLL_HEIGHT);
+      expect(messages.scrollTop).toBe(SCROLL_HEIGHT - CLIENT_HEIGHT);
 
       userScrollTo(messages, SCROLL_HEIGHT);
       raf.flush();

@@ -10,19 +10,50 @@ export const COPY_ICON_CHECK_CLASS = "biliscript-copy-icon-check";
 export const COPY_SWEEP_CLASS = "is-copy-sweeping";
 
 interface CopyFeedbackState {
-  timer: number;
-  win: Window;
+  timer: ReturnType<typeof setTimeout>;
+  win: Window | null;
   originalLabel: string;
   originalSvg?: string | undefined;
 }
 
 interface CopySweepState {
-  timer: number;
-  win: Window;
+  timer: ReturnType<typeof setTimeout>;
+  win: Window | null;
 }
 
 const copyStates = new WeakMap<HTMLElement, CopyFeedbackState>();
 const sweepStates = new WeakMap<HTMLElement, CopySweepState>();
+
+function safeClearTimeout(
+  win: Window | null | undefined,
+  timer: ReturnType<typeof setTimeout>
+): void {
+  try {
+    if (win && !win.closed && typeof win.clearTimeout === "function") {
+      win.clearTimeout(timer);
+      return;
+    }
+  } catch {
+  }
+  try {
+    globalThis.clearTimeout(timer);
+  } catch {
+  }
+}
+
+function safeSetTimeout(
+  win: Window | null | undefined,
+  fn: () => void,
+  ms: number
+): { timer: ReturnType<typeof setTimeout>; win: Window | null } {
+  try {
+    if (win && !win.closed && typeof win.setTimeout === "function") {
+      return { timer: win.setTimeout(fn, ms), win };
+    }
+  } catch {
+  }
+  return { timer: globalThis.setTimeout(fn, ms), win: null };
+}
 
 export interface CopyFeedbackOptions {
   originalSvg: string;
@@ -129,7 +160,7 @@ export function flashCopySweep(
   }
   const existing = sweepStates.get(target);
   if (existing) {
-    existing.win.clearTimeout(existing.timer);
+    safeClearTimeout(existing.win, existing.timer);
   }
   const win = resolveNodeWindow(target);
   const durationMs = options.durationMs ?? DEFAULT_COPY_SWEEP_MS;
@@ -138,12 +169,16 @@ export function flashCopySweep(
   void target.offsetWidth;
   target.classList.add(COPY_SWEEP_CLASS);
 
-  const timer = win.setTimeout(() => {
-    target.classList.remove(COPY_SWEEP_CLASS);
-    sweepStates.delete(target);
-  }, durationMs);
+  const scheduled = safeSetTimeout(
+    win,
+    () => {
+      target.classList.remove(COPY_SWEEP_CLASS);
+      sweepStates.delete(target);
+    },
+    durationMs
+  );
 
-  sweepStates.set(target, { timer, win });
+  sweepStates.set(target, scheduled);
 }
 
 export function flashCopySuccess(
@@ -152,7 +187,7 @@ export function flashCopySuccess(
 ): void {
   const existing = copyStates.get(btn);
   if (existing) {
-    existing.win.clearTimeout(existing.timer);
+    safeClearTimeout(existing.win, existing.timer);
   }
 
   const win = resolveNodeWindow(btn);
@@ -179,16 +214,20 @@ export function flashCopySuccess(
     flashCopySweep(sweepTarget);
   }
 
-  const timer = win.setTimeout(() => {
-    btn.setAttribute("aria-label", originalLabel);
-    btn.setAttribute("title", originalLabel);
-    btn.classList.remove("is-copied");
-    copyStates.delete(btn);
-  }, durationMs);
+  const scheduled = safeSetTimeout(
+    win,
+    () => {
+      btn.setAttribute("aria-label", originalLabel);
+      btn.setAttribute("title", originalLabel);
+      btn.classList.remove("is-copied");
+      copyStates.delete(btn);
+    },
+    durationMs
+  );
 
   copyStates.set(btn, {
-    timer,
-    win,
+    timer: scheduled.timer,
+    win: scheduled.win,
     originalLabel,
     originalSvg: originalSvg.trim()
   });
@@ -200,7 +239,7 @@ export function flashCopyFailure(
 ): void {
   const existing = copyStates.get(btn);
   if (existing) {
-    existing.win.clearTimeout(existing.timer);
+    safeClearTimeout(existing.win, existing.timer);
   }
 
   const win = resolveNodeWindow(btn);
@@ -216,16 +255,20 @@ export function flashCopyFailure(
   btn.setAttribute("title", failedLabel);
   btn.classList.add("is-copy-failed");
 
-  const timer = win.setTimeout(() => {
-    btn.setAttribute("aria-label", originalLabel);
-    btn.setAttribute("title", originalLabel);
-    btn.classList.remove("is-copy-failed");
-    copyStates.delete(btn);
-  }, durationMs);
+  const scheduled = safeSetTimeout(
+    win,
+    () => {
+      btn.setAttribute("aria-label", originalLabel);
+      btn.setAttribute("title", originalLabel);
+      btn.classList.remove("is-copy-failed");
+      copyStates.delete(btn);
+    },
+    durationMs
+  );
 
   copyStates.set(btn, {
-    timer,
-    win,
+    timer: scheduled.timer,
+    win: scheduled.win,
     originalLabel,
     originalSvg: existing?.originalSvg
   });

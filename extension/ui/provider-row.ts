@@ -129,7 +129,6 @@ export function buildActiveRadioTail({
   const radioClass = `${classPrefix}-provider-active-radio`;
   const rowClass = `${classPrefix}-provider-row`;
   let onError: ProviderRowErrorHandler = () => {};
-  const initializedLists = new WeakSet<HTMLElement>();
   let onActiveChange: ActiveRadioChangeHandler = () => {};
   const lastActiveByList = new WeakMap<HTMLElement, string>();
   const requestSeqByList = new WeakMap<HTMLElement, number>();

@@ -3182,6 +3182,47 @@
     }
   }
 
+  @media (prefers-reduced-transparency: reduce) {
+    .biliscript-copy-icon-layer {
+      filter: none;
+      transition:
+        opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+        transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    }
+
+    .biliscript-copy-icon-check,
+    .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
+      filter: none;
+    }
+
+    .is-copy-sweeping::before {
+      background: var(--biliscript-reader-accent-soft);
+      transform: none;
+      animation: biliscript-copy-sweep-flat 420ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)) forwards;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .biliscript-copy-icon-layer {
+      filter: none;
+      transition:
+        opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+        transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    }
+
+    .biliscript-copy-icon-check,
+    .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
+      filter: none;
+    }
+
+    .is-copy-sweeping::before {
+      background: none;
+      animation: none;
+      transform: none;
+      opacity: 0;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .biliscript-md-graphic-skeleton-bar,
     .biliscript-md-graphic-skeleton-canvas {
@@ -3287,6 +3328,18 @@
     font-style: normal;
   }
 
+  .biliscript-copy-icon-layer {
+    filter: none;
+    transition:
+      opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+      transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+  }
+
+  .biliscript-copy-icon-check,
+  .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
+    filter: none;
+  }
+
   .is-copy-sweeping::before {
     background: var(--biliscript-reader-accent-soft);
     transform: none;
@@ -3294,11 +3347,62 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .biliscript-copy-icon-layer {
+      transition: none;
+    }
+
     .is-copy-sweeping::before {
       animation: none;
       opacity: 0;
     }
   }
+}
+
+#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-copy-icon-layer {
+  filter: none;
+  transition:
+    opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+    transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-copy-icon-check,
+#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
+  filter: none;
+}
+
+#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .is-copy-sweeping::before {
+  background: var(--biliscript-reader-accent-soft);
+  transform: none;
+  animation: biliscript-copy-sweep-flat 420ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-copy-icon-layer {
+    transition: none;
+  }
+
+  #biliscript-reading-view[data-biliscript-reduce-transparency="1"] .is-copy-sweeping::before {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-copy-icon-layer,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-copy-icon-check,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-copy-icon-layer,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-copy-icon-check,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
+  filter: none;
+  transition: none;
+  transform: none;
+}
+
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .is-copy-sweeping::before,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .is-copy-sweeping::before {
+  animation: none;
+  transform: none;
+  opacity: 0;
 }
 
 dialog.biliscript-cmd-palette {
@@ -4293,9 +4397,9 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   }
 
   .biliscript-quote-action-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    position: relative;
+    display: inline-grid;
+    place-items: center;
   }
 
   .biliscript-quote-action-icon svg {
@@ -4383,6 +4487,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     .biliscript-quote-preset-dot,
     .biliscript-quote-pattern-btn,
     .biliscript-quote-action-btn,
+    .biliscript-copy-icon-layer,
     .biliscript-quote-card-blobs,
     .biliscript-quote-card-pattern,
     .biliscript-quote-card-glow {

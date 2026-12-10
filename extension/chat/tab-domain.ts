@@ -194,6 +194,7 @@ export interface ChatTabDomain {
   closeImageViewer: (opts?: { restoreFocus?: boolean }) => void;
   setAutoScroll: (autoScroll: boolean) => void;
   scrollToBottom: (force?: boolean, opts?: { instant?: boolean }) => void;
+  cancelScrollFollow: () => void;
   getTimestampNavDeps: () => TimestampNavDeps;
   loadConversations: () => Promise<void>;
   restoreLatestConversation: () => Promise<boolean>;
@@ -576,6 +577,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     closeImageViewer: runtime.closeImageViewer,
     setAutoScroll: runtime.setAutoScroll,
     scrollToBottom: runtime.scrollToBottom,
+    cancelScrollFollow: runtime.cancelScrollFollow,
     getTimestampNavDeps,
     loadConversations: store.loadAll,
     restoreLatestConversation: () => restoreLatestSilently(),

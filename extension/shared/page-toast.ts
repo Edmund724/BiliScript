@@ -3,7 +3,7 @@ export const UNSUPPORTED_PAGE_TOAST_EXIT_MS = 220;
 
 interface UnsupportedPageToastSlot {
   el: HTMLElement;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | null;
   exitTimer: ReturnType<typeof setTimeout> | null;
   state: "open" | "exiting";
   pulseAnim: Animation | null;
@@ -71,6 +71,7 @@ export function renderUnsupportedPageToast(message: string, durationMs: number):
   const scheduleDismiss = (slot: UnsupportedPageToastSlot): void => {
     const delay = Math.max(0, Number(durationMs) || 0);
     slot.timer = setTimeout(() => {
+      slot.timer = null;
       if (slot.state !== "open" || !slot.el.isConnected) {
         clearSlot(slot);
         return;
@@ -99,7 +100,10 @@ export function renderUnsupportedPageToast(message: string, durationMs: number):
 
   const previous = globalThis[TOAST_SLOT_KEY];
   if (previous) {
-    clearTimeout(previous.timer);
+    if (previous.timer !== null) {
+      clearTimeout(previous.timer);
+      previous.timer = null;
+    }
     if (previous.exitTimer !== null) {
       clearTimeout(previous.exitTimer);
       previous.exitTimer = null;
@@ -175,12 +179,11 @@ export function renderUnsupportedPageToast(message: string, durationMs: number):
 
   const slot: UnsupportedPageToastSlot = {
     el,
-    timer: setTimeout(() => {}, 0),
+    timer: null,
     exitTimer: null,
     state: "open",
     pulseAnim: null
   };
-  clearTimeout(slot.timer);
   globalThis[TOAST_SLOT_KEY] = slot;
   scheduleDismiss(slot);
 }

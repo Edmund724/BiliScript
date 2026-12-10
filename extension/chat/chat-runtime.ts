@@ -576,7 +576,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     onSubmit: (payload) => submitEditedUserMessage(payload)
   });
 
-  const { scrollToBottom, setAutoScroll, messageArea } = createChatStreamRenderer({
+  const { scrollToBottom, setAutoScroll, cancelScrollFollow, messageArea } = createChatStreamRenderer({
     ...deps,
     onEditUserMessage: (historyIndex, node) => {
       userMessageEdit.open(historyIndex, node);
@@ -2217,6 +2217,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   function resetStreamState(): void {
     acceptanceEpoch += 1;
+    cancelScrollFollow();
     invalidatePermissionRecovery();
     pendingRetryDraft = null;
     pendingSendOptions = null;
@@ -2267,6 +2268,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     closeImageViewer,
     setAutoScroll,
     scrollToBottom,
+    cancelScrollFollow,
     isStreaming,
     isTurnActive,
     settleTurn,

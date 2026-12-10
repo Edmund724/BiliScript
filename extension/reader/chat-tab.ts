@@ -1170,6 +1170,8 @@ function activateSessionTriggers(): void {
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
     clearPendingQuickActionRetry();
+    chatDomain.cancelScrollFollow();
+    scrollFollow.reset();
     chatDomain.invalidatePermissionRecovery();
     if (boundWin === getOpenerWindow()) {
       disposeReaderPlayerSession("panel-close");
@@ -1184,6 +1186,8 @@ function activateSessionTriggers(): void {
   boundWin.addEventListener("keydown", onWindowEscapeKey);
   boundWin.addEventListener("pagehide", onWindowUnload);
   const stopHostWatch = onActiveHostChange((ctx) => {
+    chatDomain.cancelScrollFollow();
+    scrollFollow.reset();
     surfaceStack.closeAll("host-change");
     ensureReaderPlayerSession();
     safeRemoveListener(boundWin, "keydown", onWindowEscapeKey);

@@ -191,18 +191,50 @@ describe("chat-scroll-follow：按帧合批与自然滚动判定", () => {
 });
 
 describe("chat-scroll-follow：物理手势即时断跟", () => {
-  it("wheel 向上（deltaY < 0）立即停止跟随并调度合批", () => {
+  it("wheel 向上（deltaY < 0）立即停止跟随，取消待执行帧且次帧 scroll 不误翻回 true", () => {
     const h = makeHarness(true, 10);
     h.controller.bind();
-    h.flushFrames();
-    expect(h.getAutoScroll()).toBe(null);
+    h.controller.notifyScrolled();
+    expect(h.hasScheduledFrames()).toBe(true);
 
     const wheelUp = new Event("wheel") as WheelEvent;
     Object.defineProperty(wheelUp, "deltaY", { value: -50 });
     h.messages.dispatchEvent(wheelUp);
 
     expect(h.getAutoScroll()).toBe(false);
-    expect(h.hasScheduledFrames()).toBe(true);
+    expect(h.hasScheduledFrames()).toBe(false);
+
+    h.setBottomOffset(25);
+    h.messages.dispatchEvent(new Event("scroll"));
+    h.flushFrames();
+    expect(h.getAutoScroll()).toBe(false);
+
+    h.setBottomOffset(5);
+    h.messages.dispatchEvent(new Event("scroll"));
+    h.flushFrames();
+    expect(h.getAutoScroll()).toBe(true);
+  });
+
+  it("wheel 向上打断后若离开贴底区再滚回，恢复自动跟随", () => {
+    const h = makeHarness(true, 10);
+    h.controller.bind();
+
+    const wheelUp = new Event("wheel") as WheelEvent;
+    Object.defineProperty(wheelUp, "deltaY", { value: -50 });
+    h.messages.dispatchEvent(wheelUp);
+    expect(h.getAutoScroll()).toBe(false);
+
+    h.setBottomOffset(150);
+    h.messages.dispatchEvent(new Event("scroll"));
+    h.flushFrames();
+    expect(h.getAutoScroll()).toBe(false);
+    expect(h.button.hidden).toBe(false);
+
+    h.setBottomOffset(10);
+    h.messages.dispatchEvent(new Event("scroll"));
+    h.flushFrames();
+    expect(h.getAutoScroll()).toBe(true);
+    expect(h.button.hidden).toBe(true);
   });
 
   it("wheel 向下（deltaY > 0）不立即打断跟随", () => {
@@ -216,16 +248,20 @@ describe("chat-scroll-follow：物理手势即时断跟", () => {
     expect(h.getAutoScroll()).toBe(null);
   });
 
-  it("touchmove 立即停止跟随并调度合批", () => {
+  it("touchmove 立即停止跟随且次帧不误翻回 true", () => {
     const h = makeHarness(true, 10);
     h.controller.bind();
 
     h.messages.dispatchEvent(new Event("touchmove"));
     expect(h.getAutoScroll()).toBe(false);
-    expect(h.hasScheduledFrames()).toBe(true);
+    expect(h.hasScheduledFrames()).toBe(false);
+
+    h.messages.dispatchEvent(new Event("scroll"));
+    h.flushFrames();
+    expect(h.getAutoScroll()).toBe(false);
   });
 
-  it("键盘 ArrowUp / PageUp / Home 立即切断跟随并放闸，输入控件内按键忽略", () => {
+  it("键盘 ArrowUp / PageUp / Home 立即切断跟随并放闸且次帧不误翻回 true，输入控件内按键忽略", () => {
     for (const key of ["ArrowUp", "PageUp", "Home"]) {
       const h = makeHarness(false, 10);
       h.controller.bind();
@@ -235,7 +271,11 @@ describe("chat-scroll-follow：物理手势即时断跟", () => {
       h.messages.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
       expect(h.controller.isHolding()).toBe(false);
       expect(h.getAutoScroll()).toBe(false);
-      expect(h.hasScheduledFrames()).toBe(true);
+      expect(h.hasScheduledFrames()).toBe(false);
+
+      h.messages.dispatchEvent(new Event("scroll"));
+      h.flushFrames();
+      expect(h.getAutoScroll()).toBe(false);
     }
 
     const hInput = makeHarness(true, 10);
@@ -380,8 +420,14 @@ describe("chat-scroll-follow：清场 reset 与 bind 挂载", () => {
 
     expect(h.controller.isHolding()).toBe(false);
     expect(h.getAutoScroll()).toBe(false);
-    expect(h.hasScheduledFrames()).toBe(true);
+    expect(h.hasScheduledFrames()).toBe(false);
 
+    h.messages.dispatchEvent(new Event("scroll"));
+    h.flushFrames();
+    expect(h.getAutoScroll()).toBe(false);
+
+    h.controller.notifyScrolled();
+    expect(h.hasScheduledFrames()).toBe(true);
     h.controller.destroy();
     expect(h.hasScheduledFrames()).toBe(false);
     expect(h.messages.listenerCount("scroll")).toBe(0);

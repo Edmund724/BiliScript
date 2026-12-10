@@ -70,12 +70,30 @@ const GHOST_STRIP_ATTRS = [
   "data-index",
   "role",
   "tabindex",
+  "contenteditable",
   "aria-current",
   "aria-selected",
   "aria-checked",
   "aria-live",
   "aria-atomic"
 ] as const;
+const GHOST_DISABLED_TAGS = new Set(["INPUT", "BUTTON", "SELECT", "TEXTAREA"]);
+const GHOST_LINK_TAGS = new Set(["A", "AREA"]);
+const GHOST_INTERACTIVE_TAGS = new Set([
+  "INPUT",
+  "BUTTON",
+  "SELECT",
+  "TEXTAREA",
+  "A",
+  "AREA",
+  "SUMMARY",
+  "DETAILS",
+  "IFRAME",
+  "AUDIO",
+  "VIDEO",
+  "OBJECT",
+  "EMBED"
+]);
 
 interface CapturedFlipEntry {
   readonly el: Element;
@@ -184,35 +202,38 @@ function resolveFlipTiming(options?: FlipPlayOptions): ResolvedFlipTiming {
   };
 }
 
-function attachFlipCleanup(el: Element, anim: Animation, token: number): void {
-  const clearIfCurrent = (): void => {
-    if (activeFlipTokens.get(el) === token && activeFlipAnimations.get(el) === anim) {
-      activeFlipAnimations.delete(el);
-      activeFlipTokens.delete(el);
-    }
-  };
+function attachAnimationCleanup(anim: Animation, cleanup: () => void): void {
   if (typeof anim.addEventListener === "function") {
     try {
-      anim.addEventListener("finish", clearIfCurrent, { once: true });
-      anim.addEventListener("cancel", clearIfCurrent, { once: true });
+      anim.addEventListener("finish", cleanup, { once: true });
+      anim.addEventListener("cancel", cleanup, { once: true });
       return;
     } catch {
     }
   }
   const prevOnFinish = anim.onfinish;
-  anim.onfinish = function onFlipFinish(this: Animation, event: AnimationPlaybackEvent): void {
-    clearIfCurrent();
+  anim.onfinish = function onAnimFinish(this: Animation, event: AnimationPlaybackEvent): void {
+    cleanup();
     if (typeof prevOnFinish === "function") {
       prevOnFinish.call(this, event);
     }
   };
   const prevOnCancel = anim.oncancel;
-  anim.oncancel = function onFlipCancel(this: Animation, event: AnimationPlaybackEvent): void {
-    clearIfCurrent();
+  anim.oncancel = function onAnimCancel(this: Animation, event: AnimationPlaybackEvent): void {
+    cleanup();
     if (typeof prevOnCancel === "function") {
       prevOnCancel.call(this, event);
     }
   };
+}
+
+function attachFlipCleanup(el: Element, anim: Animation, token: number): void {
+  attachAnimationCleanup(anim, () => {
+    if (activeFlipTokens.get(el) === token && activeFlipAnimations.get(el) === anim) {
+      activeFlipAnimations.delete(el);
+      activeFlipTokens.delete(el);
+    }
+  });
 }
 
 function startFlipAnimation(
@@ -280,6 +301,69 @@ export function cancelFlipAnimations(
   }
 }
 
+function captureEntry(raw: Element): CapturedFlipEntry | null {
+  if (!raw.isConnected || isDocumentClosed(raw.ownerDocument) || shouldSuppressFlip(raw)) {
+    cancelFlipAnimation(raw);
+    return null;
+  }
+  const rect = safeGetBoundingClientRect(raw);
+  if (!rect) {
+    cancelFlipAnimation(raw);
+    return null;
+  }
+  return {
+    el: raw,
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+    ownerDocument: raw.ownerDocument
+  };
+}
+
+function playFlipPairs(
+  pairs: Iterable<readonly [CapturedFlipEntry, Element]>,
+  options?: FlipPlayOptions
+): Animation[] {
+  const axis = options?.axis ?? "both";
+  const pending: Array<{ el: Element; dx: number; dy: number }> = [];
+
+  for (const [prev, nextEl] of pairs) {
+    if (
+      !nextEl.isConnected ||
+      nextEl.ownerDocument !== prev.ownerDocument ||
+      isDocumentClosed(prev.ownerDocument) ||
+      shouldSuppressFlip(nextEl) ||
+      typeof nextEl.animate !== "function"
+    ) {
+      continue;
+    }
+    const lastRect = safeGetBoundingClientRect(nextEl);
+    if (!lastRect) {
+      continue;
+    }
+    const { dx, dy } = applyAxisFilter(prev.left - lastRect.left, prev.top - lastRect.top, axis);
+    if (Math.hypot(dx, dy) < FLIP_MIN_DELTA_PX) {
+      continue;
+    }
+    pending.push({ el: nextEl, dx, dy });
+  }
+
+  if (pending.length === 0) {
+    return [];
+  }
+
+  const timing = resolveFlipTiming(options);
+  const started: Animation[] = [];
+  for (const item of pending) {
+    const anim = startFlipAnimation(item.el, item.dx, item.dy, timing);
+    if (anim) {
+      started.push(anim);
+    }
+  }
+  return started;
+}
+
 export function captureFlipSnapshot(
   elements: Iterable<Element | null | undefined>
 ): FlipSnapshot {
@@ -291,23 +375,10 @@ export function captureFlipSnapshot(
       continue;
     }
     seen.add(raw);
-    if (!raw.isConnected || isDocumentClosed(raw.ownerDocument) || shouldSuppressFlip(raw)) {
-      cancelFlipAnimation(raw);
-      continue;
+    const entry = captureEntry(raw);
+    if (entry) {
+      entries.push(entry);
     }
-    const rect = safeGetBoundingClientRect(raw);
-    if (!rect) {
-      cancelFlipAnimation(raw);
-      continue;
-    }
-    entries.push({
-      el: raw,
-      left: rect.left,
-      top: rect.top,
-      width: rect.width,
-      height: rect.height,
-      ownerDocument: raw.ownerDocument
-    });
   }
 
   let played = false;
@@ -326,50 +397,10 @@ export function captureFlipSnapshot(
         cancelFlipAnimation(entry.el);
       }
 
-      const axis = options?.axis ?? "both";
-      const pending: Array<{ el: Element; dx: number; dy: number }> = [];
-
-      for (const entry of entries) {
-        if (!entry.el.isConnected) {
-          continue;
-        }
-        if (entry.el.ownerDocument !== entry.ownerDocument) {
-          continue;
-        }
-        if (isDocumentClosed(entry.ownerDocument) || shouldSuppressFlip(entry.el)) {
-          continue;
-        }
-        if (typeof entry.el.animate !== "function") {
-          continue;
-        }
-        const lastRect = safeGetBoundingClientRect(entry.el);
-        if (!lastRect) {
-          continue;
-        }
-        const { dx, dy } = applyAxisFilter(
-          entry.left - lastRect.left,
-          entry.top - lastRect.top,
-          axis
-        );
-        if (Math.hypot(dx, dy) < FLIP_MIN_DELTA_PX) {
-          continue;
-        }
-        pending.push({ el: entry.el, dx, dy });
-      }
-
-      if (pending.length === 0) {
-        return [];
-      }
-
-      const timing = resolveFlipTiming(options);
-      const started: Animation[] = [];
-      for (const item of pending) {
-        const anim = startFlipAnimation(item.el, item.dx, item.dy, timing);
-        if (anim) {
-          started.push(anim);
-        }
-      }
-      return started;
+      return playFlipPairs(
+        entries.map((entry): readonly [CapturedFlipEntry, Element] => [entry, entry.el]),
+        options
+      );
     },
     cancel(): void {
       played = true;
@@ -401,23 +432,10 @@ export function captureKeyedFlipSnapshot(
     if (!key || !isElementNode(raw) || captured.has(key)) {
       continue;
     }
-    if (!raw.isConnected || isDocumentClosed(raw.ownerDocument) || shouldSuppressFlip(raw)) {
-      cancelFlipAnimation(raw);
-      continue;
+    const entry = captureEntry(raw);
+    if (entry) {
+      captured.set(key, entry);
     }
-    const rect = safeGetBoundingClientRect(raw);
-    if (!rect) {
-      cancelFlipAnimation(raw);
-      continue;
-    }
-    captured.set(key, {
-      el: raw,
-      left: rect.left,
-      top: rect.top,
-      width: rect.width,
-      height: rect.height,
-      ownerDocument: raw.ownerDocument
-    });
   }
 
   let played = false;
@@ -451,7 +469,7 @@ export function captureKeyedFlipSnapshot(
         cancelFlipAnimation(entry.el);
       }
 
-      const resolvedNext: Array<readonly [string, Element]> = [];
+      const pairs: Array<readonly [CapturedFlipEntry, Element]> = [];
       const seenNext = new Set<Element>();
       for (const [key, raw] of nextEntries) {
         if (!key || !isElementNode(raw) || seenNext.has(raw)) {
@@ -459,57 +477,13 @@ export function captureKeyedFlipSnapshot(
         }
         seenNext.add(raw);
         cancelFlipAnimation(raw);
-        resolvedNext.push([key, raw]);
-      }
-
-      const axis = options?.axis ?? "both";
-      const pending: Array<{ el: Element; dx: number; dy: number }> = [];
-
-      for (const [key, nextEl] of resolvedNext) {
         const prev = captured.get(key);
-        if (!prev) {
-          continue;
+        if (prev) {
+          pairs.push([prev, raw]);
         }
-        if (!nextEl.isConnected) {
-          continue;
-        }
-        if (nextEl.ownerDocument !== prev.ownerDocument) {
-          continue;
-        }
-        if (isDocumentClosed(prev.ownerDocument) || shouldSuppressFlip(nextEl)) {
-          continue;
-        }
-        if (typeof nextEl.animate !== "function") {
-          continue;
-        }
-        const lastRect = safeGetBoundingClientRect(nextEl);
-        if (!lastRect) {
-          continue;
-        }
-        const { dx, dy } = applyAxisFilter(
-          prev.left - lastRect.left,
-          prev.top - lastRect.top,
-          axis
-        );
-        if (Math.hypot(dx, dy) < FLIP_MIN_DELTA_PX) {
-          continue;
-        }
-        pending.push({ el: nextEl, dx, dy });
       }
 
-      if (pending.length === 0) {
-        return [];
-      }
-
-      const timing = resolveFlipTiming(options);
-      const started: Animation[] = [];
-      for (const item of pending) {
-        const anim = startFlipAnimation(item.el, item.dx, item.dy, timing);
-        if (anim) {
-          started.push(anim);
-        }
-      }
-      return started;
+      return playFlipPairs(pairs, options);
     },
     cancel(): void {
       played = true;
@@ -573,56 +547,35 @@ export function animateFlipEnter(
   return anim;
 }
 
-function sanitizeGhostNode(node: Element): void {
+function sanitizeGhostElement(el: Element): void {
+  const hadTabindex = el.hasAttribute("tabindex");
+  const hadRole = el.hasAttribute("role");
+  const hadContentEditable = el.hasAttribute("contenteditable");
   for (const attr of GHOST_STRIP_ATTRS) {
-    node.removeAttribute(attr);
+    el.removeAttribute(attr);
   }
-  const tag = node.tagName.toUpperCase();
-  if (tag === "INPUT" || tag === "BUTTON" || tag === "SELECT" || tag === "TEXTAREA") {
-    node.setAttribute("disabled", "");
+  const tag = el.tagName.toUpperCase();
+  if (GHOST_DISABLED_TAGS.has(tag)) {
+    el.setAttribute("disabled", "");
   }
-  const descendants = node.querySelectorAll("*");
-  for (let i = 0; i < descendants.length; i += 1) {
-    const child = descendants[i];
-    if (!child) continue;
-    for (const attr of GHOST_STRIP_ATTRS) {
-      child.removeAttribute(attr);
-    }
-    const childTag = child.tagName.toUpperCase();
-    if (
-      childTag === "INPUT" ||
-      childTag === "BUTTON" ||
-      childTag === "SELECT" ||
-      childTag === "TEXTAREA"
-    ) {
-      child.setAttribute("disabled", "");
-    }
+  if (GHOST_LINK_TAGS.has(tag)) {
+    el.removeAttribute("href");
+  }
+  if (hadTabindex || hadRole || hadContentEditable || GHOST_INTERACTIVE_TAGS.has(tag)) {
+    el.setAttribute("tabindex", "-1");
   }
 }
 
-function attachExitGhostCleanup(anim: Animation, cleanup: () => void): void {
-  if (typeof anim.addEventListener === "function") {
-    try {
-      anim.addEventListener("finish", cleanup, { once: true });
-      anim.addEventListener("cancel", cleanup, { once: true });
-      return;
-    } catch {
+function sanitizeGhostNode(node: Element): void {
+  node.setAttribute("inert", "");
+  sanitizeGhostElement(node);
+  const descendants = node.querySelectorAll("*");
+  for (let i = 0; i < descendants.length; i += 1) {
+    const child = descendants[i];
+    if (child) {
+      sanitizeGhostElement(child);
     }
   }
-  const prevOnFinish = anim.onfinish;
-  anim.onfinish = function onExitFinish(this: Animation, event: AnimationPlaybackEvent): void {
-    cleanup();
-    if (typeof prevOnFinish === "function") {
-      prevOnFinish.call(this, event);
-    }
-  };
-  const prevOnCancel = anim.oncancel;
-  anim.oncancel = function onExitCancel(this: Animation, event: AnimationPlaybackEvent): void {
-    cleanup();
-    if (typeof prevOnCancel === "function") {
-      prevOnCancel.call(this, event);
-    }
-  };
 }
 
 function isPositionedHost(host: Element, doc: Document): boolean {
@@ -780,6 +733,6 @@ export function animateFlipExit(
     }
   };
   ghostSet.add(entry);
-  attachExitGhostCleanup(anim, entry.cleanup);
+  attachAnimationCleanup(anim, entry.cleanup);
   return anim;
 }

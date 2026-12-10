@@ -1,5 +1,5 @@
 import { state } from "../core/state.js";
-import { activeById } from "../shared/active-host.js";
+import { activeById, onActiveHostChange } from "../shared/active-host.js";
 import type { VideoKey } from "../shared/brand.js";
 import { isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
 import { logWarn } from "../shared/logging.js";
@@ -39,6 +39,43 @@ let confirmedSubtitleIndexes = new Set<number>();
 let cachedSubtitleIndexes = new Set<number>();
 let pendingHighlightOps: PendingSubtitleHighlightOp[] = [];
 let nextOptimisticOpId = 1;
+const trackedHighlightLists = new Set<HTMLElement>();
+let stopHostMotionCleanup: (() => void) | null = null;
+
+function cancelHighlightListMotion(listEl: HTMLElement | null | undefined): void {
+  if (!listEl) {
+    return;
+  }
+  cancelFlipExitGhosts(listEl);
+  cancelFlipAnimations(
+    listEl.querySelectorAll(`.${SUBTITLE_ITEM_CLASS}, .${SUBTITLE_HIGHLIGHT_BADGE_CLASS}`)
+  );
+}
+
+function cancelAllTrackedHighlightMotion(): void {
+  const currentListEl = activeById(ids.readingSubtitleList);
+  for (const listEl of trackedHighlightLists) {
+    cancelHighlightListMotion(listEl);
+  }
+  trackedHighlightLists.clear();
+  if (currentListEl) {
+    cancelHighlightListMotion(currentListEl);
+  }
+  stopHostMotionCleanup?.();
+  stopHostMotionCleanup = null;
+}
+
+function trackHighlightListForHostCleanup(listEl: HTMLElement | null | undefined): void {
+  if (!listEl) {
+    return;
+  }
+  trackedHighlightLists.add(listEl);
+  if (!stopHostMotionCleanup) {
+    stopHostMotionCleanup = onActiveHostChange(() => {
+      cancelAllTrackedHighlightMotion();
+    });
+  }
+}
 
 export function currentHighlightVideoKey(): VideoKey | "" {
   const url = state.clip.currentUrl || (typeof location !== "undefined" ? location.href : "");
@@ -158,6 +195,7 @@ export function applySubtitleHighlightsToList(
       affectedSiblings.add(sibling);
     }
   }
+  trackHighlightListForHostCleanup(listEl);
   const snapshot = captureFlipSnapshot(affectedSiblings);
   for (const change of changes) {
     ensureNoteBadge(change.itemEl, change.highlighted, { animate: true, listEl });
@@ -211,6 +249,7 @@ function syncSingleSubtitleItemDom(itemIndex: number): void {
   if (!itemEl) {
     return;
   }
+  trackHighlightListForHostCleanup(listEl);
   const siblings = collectFollowingSubtitleSiblings(itemEl);
   const snapshot = captureFlipSnapshot(siblings);
   const changed = ensureNoteBadge(itemEl, cachedSubtitleIndexes.has(itemIndex), {
@@ -277,8 +316,7 @@ export function syncSubtitleHighlightsCache(videoKey: VideoKey | "", items: read
   const sameVideo = Boolean(videoKey) && cachedVideoKey === videoKey;
   const listEl = activeById(ids.readingSubtitleList);
   if (!sameVideo && listEl) {
-    cancelFlipExitGhosts(listEl);
-    cancelFlipAnimations(listEl.querySelectorAll(`.${SUBTITLE_ITEM_CLASS}`));
+    cancelHighlightListMotion(listEl);
   }
   cachedVideoKey = videoKey;
   confirmedSubtitleIndexes = collectHighlightedSubtitleIndexes(items);
@@ -383,11 +421,7 @@ export function getCachedHighlightedSubtitleIndexes(): ReadonlySet<number> {
 }
 
 export function resetSubtitleHighlightsUiForTests(): void {
-  const listEl = activeById(ids.readingSubtitleList);
-  if (listEl) {
-    cancelFlipExitGhosts(listEl);
-    cancelFlipAnimations(listEl.querySelectorAll(`.${SUBTITLE_ITEM_CLASS}`));
-  }
+  cancelAllTrackedHighlightMotion();
   cachedVideoKey = "";
   confirmedSubtitleIndexes = new Set();
   cachedSubtitleIndexes = new Set();

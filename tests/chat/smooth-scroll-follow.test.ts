@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
 import { createSmoothScrollFollower } from "../../extension/chat/render/smooth-scroll-follow.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
 
 function createScrollableEl(scrollHeight = 1200, clientHeight = 400, scrollTop = 700, clientWidth = 380) {
   const el = document.createElement("div");
@@ -99,6 +100,7 @@ describe("smooth-scroll-follow：可打断的指数插值平滑追底", () => {
   });
 
   afterEach(() => {
+    resetActiveReaderHost();
     vi.restoreAllMocks();
   });
 
@@ -225,6 +227,63 @@ describe("smooth-scroll-follow：可打断的指数插值平滑追底", () => {
     expect(detachedCaf).toHaveBeenCalledWith(100);
     expect(detachedQueue.size).toBe(0);
     expect(follower.isActive()).toBe(false);
+  });
+
+  it("独立窗口关闭并触发宿主持久迁移时，在途追底帧自动迁移到主窗口完成贴底而不卡死", () => {
+    const detachedQueue = new Map<number, FrameRequestCallback>();
+    let detachedId = 200;
+    const detachedRaf = vi.fn((cb: FrameRequestCallback) => {
+      const id = detachedId++;
+      detachedQueue.set(id, cb);
+      return id;
+    });
+    const detachedCaf = vi.fn((id: number) => {
+      detachedQueue.delete(id);
+    });
+    const detachedWin = {
+      closed: false,
+      requestAnimationFrame: detachedRaf,
+      cancelAnimationFrame: detachedCaf,
+      performance: { now: () => 50 },
+      matchMedia: () => ({ matches: false })
+    } as unknown as Window;
+    const fakeDoc = {
+      nodeType: 9,
+      defaultView: detachedWin,
+      documentElement: document.documentElement,
+      getElementById: () => null
+    } as unknown as Document;
+
+    const { el } = createScrollableEl(1200, 400, 700);
+    let currentOwnerDoc: Document = fakeDoc;
+    Object.defineProperty(el, "ownerDocument", {
+      configurable: true,
+      get: () => currentOwnerDoc
+    });
+
+    const { queue: mainQueue, step: stepMain } = mockRafQueue(window);
+    setActiveReaderHost(fakeDoc, detachedWin);
+
+    const follower = createSmoothScrollFollower({ element: el });
+    follower.follow();
+    expect(detachedRaf).toHaveBeenCalledTimes(1);
+    expect(mainQueue.size).toBe(0);
+
+    (detachedWin as { closed: boolean }).closed = true;
+    currentOwnerDoc = document;
+    resetActiveReaderHost();
+
+    expect(detachedCaf).toHaveBeenCalledWith(200);
+    expect(detachedQueue.size).toBe(0);
+    expect(mainQueue.size).toBe(1);
+
+    let t = 16;
+    for (let i = 0; i < 40 && follower.isActive(); i += 1) {
+      stepMain(t);
+      t += 16;
+    }
+    expect(follower.isActive()).toBe(false);
+    expect(el.scrollTop).toBe(800);
   });
 
   it("集成 createChatStreamRenderer：setAutoScroll(false) 与 clear() 立即取消追底 RAF", async () => {
