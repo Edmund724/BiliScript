@@ -1,22 +1,52 @@
+#!/usr/bin/env node
+
 import path from "node:path";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import {
   REPO_ROOT,
   attachPage,
   createWorkerSession,
   launchBrowser,
+  log,
   sleep,
   teardown,
   waitFor
 } from "./browser-harness/harness.mjs";
 
-const SAMPLE = { bvid: "BV1mAam6tEL8", url: "https://www.bilibili.com/video/BV1mAam6tEL8/" };
+const argv = process.argv.slice(2);
+const headed = argv.includes("--headed");
+const positionalOut = argv.find((arg) => !arg.startsWith("--"));
+const OUT_DIR = path.resolve(REPO_ROOT, positionalOut || "assets");
+
+const SAMPLE = {
+  bvid: "BV1mAam6tEL8",
+  cid: "42393338874",
+  aid: "117370433574328",
+  url: "https://www.bilibili.com/video/BV1mAam6tEL8/"
+};
 const FIXTURE_DIR = path.join(REPO_ROOT, "tests", "fixtures", "bilibili", "bilingual-walkthrough");
-const OUT_DIR = path.resolve(REPO_ROOT, process.argv[2] || path.join("docs", "images"));
 const VIEWPORT = { width: 1600, height: 1100, deviceScaleFactor: 2, mobile: false };
+
+function resolveBrowserPath() {
+  if (process.env.BILISCRIPT_EDGE) return process.env.BILISCRIPT_EDGE;
+  if (process.platform === "win32") return undefined;
+  const unixCandidates = [
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/microsoft-edge",
+    "/usr/bin/microsoft-edge-stable",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser"
+  ];
+  return unixCandidates.find((candidate) => existsSync(candidate));
+}
+
 const bundles = JSON.parse(readFileSync(path.join(FIXTURE_DIR, "bundles.json"), "utf8"));
 const bodies = JSON.parse(readFileSync(path.join(FIXTURE_DIR, "bodies.json"), "utf8"));
+
 const subtitleCopy = [
   "真正的进步，不只是模型记住了更多内容。",
   "更重要的是，它能否在复杂问题里保持清晰的推理。",
@@ -31,8 +61,7 @@ const subtitleCopy = [
   "阅读因此变成了一条连续的路径。",
   "从快速了解，到深入理解，再到自己的表达。"
 ];
-const zh = bodies[`${SAMPLE.bvid}-zh`].body;
-subtitleCopy.forEach((content, index) => { if (zh[index]) zh[index].content = content; });
+
 const continuation = [
   "先建立整体结构，再决定哪些段落值得细读。",
   "时间戳让每个观点都能回到原始语境。",
@@ -43,17 +72,54 @@ const continuation = [
   "最终，我们记住的不是窗口长度，而是真正理解的内容。",
   "工具的边界越清晰，使用过程就越自然。"
 ];
-zh.forEach((item, index) => { if (index >= subtitleCopy.length) item.content = continuation[(index - subtitleCopy.length) % continuation.length]; });
-const quote = { from: 96, content: "好的工具应当帮我们找到重点，而不是制造更多噪声。" };
+
+const zh = bodies[`${SAMPLE.bvid}-zh`].body;
+subtitleCopy.forEach((content, index) => {
+  if (zh[index]) zh[index].content = content;
+});
+zh.forEach((item, index) => {
+  if (index >= subtitleCopy.length) {
+    item.content = continuation[(index - subtitleCopy.length) % continuation.length];
+  }
+});
+
+const quotes = [
+  { from: 96, content: "好的工具应当帮我们找到重点，而不是制造更多噪声。" },
+  { from: 268, content: "最终我们记住的不是上下文窗口的长度，而是真正理解并内化的结构。" }
+];
+
 const overview = {
-  summary: "长上下文的价值不只在容量，更在于模型能否筛出关键信息。真正有效的长文本能力，需要同时提升信息压缩、结构组织与推理质量。",
+  summary:
+    "长上下文的价值不只在容量，更在于模型能否筛出关键信息。真正有效的长文本能力，需要同时提升信息压缩、结构组织与多步推理质量。",
   chapters: [
-    { from: 0, to: 180, title: "长上下文：更大的空间，不等于更好的理解", summary: "从上下文窗口的增长谈起，区分信息容量与真正有效的推理能力。" },
-    { from: 180, to: 360, title: "压缩率与智能：模型需要学会取舍", summary: "为什么关键信息的组织、筛选与压缩，决定了长文本场景下的回答质量。" },
-    { from: 360, to: 461, title: "从阅读到追问：让工具服务于理解", summary: "用章节建立结构，用金句保存重点，再通过连续对话把疑问说清楚。" }
+    {
+      from: 0,
+      to: 120,
+      title: "长上下文：更大的空间，不等于更好的理解",
+      summary: "从上下文窗口的增长谈起，区分单纯的信息容量与真正有效的跨段推理能力。"
+    },
+    {
+      from: 120,
+      to: 245,
+      title: "压缩率与智能：模型为什么必须学会取舍",
+      summary: "当关键线索被次要信息稀释，注意力分配、筛选与结构化压缩直接决定回答质量。"
+    },
+    {
+      from: 245,
+      to: 360,
+      title: "证据锚定：让每次总结都能回到原始语境",
+      summary: "利用时间戳定位与区间逐字稿回查，避免长视频摘要脱离原片细节产生幻觉。"
+    },
+    {
+      from: 360,
+      to: 461,
+      title: "从阅读到追问：把被动观看变成主动探索",
+      summary: "先用章节建立全局骨架，再用金句与笔记沉淀重点，最后围绕疑点连续追问。"
+    }
   ],
-  quotes: [quote]
+  quotes
 };
+
 let browser;
 let pageCdp;
 let worker;
@@ -71,12 +137,18 @@ function patchExpression() {
       const url = typeof input === 'string' ? input : ((input && input.url) || String(input));
       if (/x\\/player\\/(?:wbi\\/)?v2/.test(url)) {
         const bvid = (url.match(/bvid=([A-Za-z0-9]+)/) || [])[1] || '';
-        return new Response(JSON.stringify(g.__readmeCapture.bundles[bvid] || { code: 0, data: { subtitle: { subtitles: [] } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+        return new Response(
+          JSON.stringify(g.__readmeCapture.bundles[bvid] || { code: 0, data: { subtitle: { subtitles: [] } } }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
       }
       const m = url.match(/walkthrough-fixture\\/([A-Za-z0-9\\-]+)\\.json/);
       if (m) {
         const payload = g.__readmeCapture.bodies[m[1]];
-        return new Response(JSON.stringify(payload || { body: [] }), { status: payload ? 200 : 404, headers: { 'content-type': 'application/json' } });
+        return new Response(
+          JSON.stringify(payload || { body: [] }),
+          { status: payload ? 200 : 404, headers: { 'content-type': 'application/json' } }
+        );
       }
       return orig(input, init);
     };
@@ -84,11 +156,45 @@ function patchExpression() {
   })()`;
 }
 
+async function ensureWatchForeground() {
+  if (!worker) return;
+  await worker
+    .evaluate(`(async () => {
+      const tabs = await chrome.tabs.query({ url: chrome.runtime.getURL('onboarding.html') });
+      const ids = tabs.map((t) => t.id).filter((id) => typeof id === 'number');
+      if (ids.length) await chrome.tabs.remove(ids);
+      return ids.length;
+    })()`)
+    .catch(() => {});
+  await pageCdp?.send("Page.bringToFront").catch(() => {});
+}
+
+async function sanitizeHostPage() {
+  await pageCdp
+    .evaluate(`(() => {
+      document.querySelectorAll('video,audio').forEach((m) => { try { m.pause(); } catch {} });
+      const hideSelectors = [
+        '.bili-mini-mask',
+        '.login-panel-popover',
+        '.login-tip',
+        '.lt-row',
+        '.bpx-player-toast-wrap',
+        '.bpx-player-cmd-dm-wrap'
+      ];
+      for (const sel of hideSelectors) {
+        document.querySelectorAll(sel).forEach((el) => {
+          el.style.setProperty('display', 'none', 'important');
+        });
+      }
+    })()`)
+    .catch(() => {});
+}
+
 async function click(expression) {
   const point = await pageCdp.evaluate(`(() => {
     const el = ${expression};
     if (!el) return null;
-    el.scrollIntoView({ block: 'center' });
+    el.scrollIntoView({ block: 'center', inline: 'nearest' });
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
   })()`);
@@ -96,43 +202,156 @@ async function click(expression) {
   await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y, button: "none" });
   await pageCdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", buttons: 1, clickCount: 1 });
   await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", buttons: 0, clickCount: 1 });
-  await sleep(300);
+  await sleep(320);
 }
 
 async function evalReader(expression) {
-  if (!readerContextId) await waitFor("内容脚本上下文", async () => {
-    for (const id of contexts) {
-      const result = await pageCdp.send("Runtime.evaluate", { expression: `typeof chrome === 'object' && !!chrome.runtime?.getURL`, contextId: id, returnByValue: true }).catch(() => null);
-      if (result?.result?.value) { readerContextId = id; return id; }
-    }
-    return null;
-  }, { timeoutMs: 15000 });
-  const result = await pageCdp.send("Runtime.evaluate", { expression, contextId: readerContextId, awaitPromise: true, returnByValue: true });
-  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+  if (!readerContextId) {
+    await waitFor(
+      "内容脚本上下文",
+      async () => {
+        for (const id of contexts) {
+          const result = await pageCdp
+            .send("Runtime.evaluate", {
+              expression: `typeof chrome === 'object' && typeof chrome.runtime?.getURL === 'function'`,
+              contextId: id,
+              returnByValue: true
+            })
+            .catch(() => null);
+          if (result?.result?.value) {
+            readerContextId = id;
+            return id;
+          }
+        }
+        return null;
+      },
+      { timeoutMs: 15000 }
+    );
+  }
+  const result = await pageCdp.send("Runtime.evaluate", {
+    expression,
+    contextId: readerContextId,
+    awaitPromise: true,
+    returnByValue: true
+  });
+  if (result.exceptionDetails) {
+    throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+  }
   return result.result?.value;
 }
 
-async function capture(name) {
-  await pageCdp.evaluate(`(() => {
-    document.querySelectorAll('video,audio').forEach(m => { try { m.pause(); } catch {} });
-    const v = document.getElementById('biliscript-reading-view');
-    if (!v || v.getAttribute('data-theme') !== 'light' || (v.getAttribute('data-palette') || 'flyme') !== 'flyme') throw new Error('主题不是 Flyme 浅色');
+async function waitAnimationsSettled() {
+  await waitFor(
+    "界面过渡动画结束",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const roots = [
+          document.getElementById('biliscript-reading-view'),
+          document.querySelector('.biliscript-quote-share-host')
+        ].filter(Boolean);
+        return roots.every((root) =>
+          root.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length === 0
+        );
+      })()`),
+    { timeoutMs: 5000, intervalMs: 100 }
+  ).catch(() => {});
+}
+
+async function toOpaquePngBuffer(base64Png, targetWidth, targetHeight, bgHex = "#f3f5f7") {
+  const dataUrl = await pageCdp.evaluate(`(async () => {
+    const src = ${JSON.stringify(`data:image/png;base64,${base64Png}`)};
+    const img = new Image();
+    img.decoding = 'sync';
+    img.src = src;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = ${targetWidth};
+    canvas.height = ${targetHeight};
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.fillStyle = ${JSON.stringify(bgHex)};
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
   })()`);
-  await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 20, y: 20, button: "none" });
-  await sleep(700);
+  const commaIdx = String(dataUrl).indexOf(",");
+  return Buffer.from(String(dataUrl).slice(commaIdx + 1), "base64");
+}
+
+async function capture(name) {
+  await sanitizeHostPage();
+  await pageCdp.evaluate(`(() => {
+    const v = document.getElementById('biliscript-reading-view');
+    if (!v || v.getAttribute('data-theme') !== 'light' || (v.getAttribute('data-palette') || 'flyme') !== 'flyme') {
+      throw new Error('主题不是 Flyme 浅色：theme=' + v?.getAttribute('data-theme') + ' palette=' + v?.getAttribute('data-palette'));
+    }
+  })()`);
+  await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 16, y: 16, button: "none" });
+  await waitAnimationsSettled();
+  await sleep(350);
+
   const clip = await pageCdp.evaluate(`(() => {
-    const r = document.querySelector('.biliscript-reading-script-panel').getBoundingClientRect();
+    const panel = document.querySelector('.biliscript-reading-script-panel');
+    if (!panel) return null;
+    const r = panel.getBoundingClientRect();
     return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height, scale: 1 };
   })()`);
-  const result = await pageCdp.send("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false, clip });
+  if (!clip || clip.width <= 0 || clip.height <= 0) {
+    throw new Error(`找不到可裁切的文摘面板：${name}`);
+  }
+
+  const raw = await pageCdp.send("Page.captureScreenshot", {
+    format: "png",
+    fromSurface: true,
+    captureBeyondViewport: false,
+    clip
+  });
+  const outW = Math.round(clip.width * VIEWPORT.deviceScaleFactor);
+  const outH = Math.round(clip.height * VIEWPORT.deviceScaleFactor);
+  const buf = await toOpaquePngBuffer(raw.data, outW, outH, "#f3f5f7");
   const file = path.join(OUT_DIR, name);
-  await writeFile(file, Buffer.from(result.data, "base64"));
-  console.log(`captured ${name} ${clip.width * 2}x${clip.height * 2}`);
+  await writeFile(file, buf);
+  const pngW = buf.readUInt32BE(16);
+  const pngH = buf.readUInt32BE(20);
+  log(`已输出 ${path.relative(REPO_ROOT, file)} (${pngW}x${pngH}, ${(buf.length / 1024).toFixed(1)} KB)`);
+}
+
+function renderOverviewScript() {
+  return `(async () => {
+    const rt = globalThis.__BILISCRIPT_RT__?.['reader/lazy-reader.ts'];
+    const fac = globalThis.__BILISCRIPT_CHUNK_FACTORIES__?.['reader/index.ts'];
+    const mod = rt?.ensureReaderDomain
+      ? await rt.ensureReaderDomain()
+      : typeof fac === 'function'
+        ? fac()
+        : null;
+    if (!mod || typeof mod.renderReadingOverview !== 'function') {
+      throw new Error('无法加载 reader 模块导出 renderReadingOverview');
+    }
+    mod.renderReadingOverview({
+      phase: 'ready',
+      analysis: ${JSON.stringify(overview)},
+      aiChapters: true,
+      generatedFor: ${JSON.stringify(`${SAMPLE.bvid}|${SAMPLE.cid}`)},
+      sections: { summary: true, chapters: true, quotes: true }
+    });
+    if (typeof mod.stopReadingViewSync === 'function' && typeof mod.syncReadingViewPlayback === 'function') {
+      mod.stopReadingViewSync();
+      mod.syncReadingViewPlayback(false, 180);
+      mod.stopReadingViewSync();
+    }
+    return Boolean(document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote-share'));
+  })()`;
 }
 
 try {
   await mkdir(OUT_DIR, { recursive: true });
-  browser = await launchBrowser({ viewport: VIEWPORT });
+  browser = await launchBrowser({
+    headless: !headed,
+    edgePath: resolveBrowserPath(),
+    viewport: VIEWPORT
+  });
   const page = await attachPage(browser, { viewport: VIEWPORT });
   pageCdp = page.cdp;
   pageCdp.on("Runtime.executionContextCreated", ({ context }) => {
@@ -142,13 +361,20 @@ try {
     contexts.delete(executionContextId);
     if (readerContextId === executionContextId) readerContextId = null;
   });
-  worker = createWorkerSession({ pageCdp, browser, onReconnect: async (handle) => {
-    await handle.cdp.evaluate(patchExpression(), { sessionId: handle.sessionId, timeoutMs: 30000 });
-  } });
+  pageCdp.on("Runtime.executionContextsCleared", () => {
+    contexts.clear();
+    readerContextId = null;
+  });
+
+  worker = createWorkerSession({
+    pageCdp,
+    browser,
+    onReconnect: async (handle) => {
+      await handle.cdp.evaluate(patchExpression(), { sessionId: handle.sessionId, timeoutMs: 30000 });
+    }
+  });
   await worker.ensureAlive();
-  const swUrl = worker.handle.url;
-  const extensionId = swUrl.match(/chrome-extension:\/\/([a-z]+)\//)[1];
-  const readerUrl = `chrome-extension://${extensionId}/entry/chunks/reader.mjs`;
+
   const provider = {
     id: "readme-openrouter",
     presetId: "openrouter",
@@ -158,63 +384,162 @@ try {
     requiresKey: true,
     enabled: true
   };
+
   const conversation = {
     id: "readme-demo",
+    kind: "ordinary",
     title: "长文本为什么反而影响理解？",
     createdAt: Date.now(),
     updatedAt: Date.now(),
-    contextKey: "video:BV1mAam6tEL8|42393338874",
+    contextKey: `video:${SAMPLE.bvid}|${SAMPLE.cid}`,
     contextTitle: "AI 与长上下文",
     contextUrl: SAMPLE.url,
     isVideoContext: true,
     pinnedContext: true,
-    contextRef: { bvid: SAMPLE.bvid, cid: "42393338874", aid: "117370433574328", url: SAMPLE.url, title: "AI 与长上下文", isVideoContext: true },
+    contextRef: {
+      site: "bilibili",
+      bvid: SAMPLE.bvid,
+      cid: SAMPLE.cid,
+      aid: SAMPLE.aid,
+      url: SAMPLE.url,
+      title: "AI 与长上下文",
+      isVideoContext: true
+    },
     messages: [
       { role: "user", content: "长文本为什么反而影响理解？" },
-      { role: "assistant", content: "关键不只是上下文有多长，而是模型能否从其中找出真正重要的信息。\n\n**核心矛盾：容量与压缩率**\n\n- 更长的窗口能容纳更多材料，但也会增加筛选和组织的负担。\n- 当关键线索被大量次要信息包围，模型就可能遗漏重点或混淆因果关系。\n- 因此，长文本能力需要与**信息压缩、结构组织和推理能力**一起提升。\n\n这也是概览先给出章节与金句的原因：先建立结构，再带着问题回到细节。" }
+      {
+        role: "assistant",
+        content:
+          "关键不只是上下文有多长，而是模型能否从其中筛出真正决定结论的线索。\n\n**核心矛盾：窗口容量与信息压缩率**\n\n- **有效信号稀释**（[00:00]）：窗口越大，混入的次要背景越多，注意力容易被无关细节分散。\n- **筛选与取舍**（[02:00]）：长文本能力必须与**信息压缩、层次组织和因果推理**同步演进。\n- **结构先行**（[06:00]）：先用章节建立全局骨架，再顺着时间戳回到原片细节持续追问，比盲目塞入整篇逐字稿更可靠。"
+      }
     ]
   };
+
   await worker.evaluate(`(async () => {
-    await chrome.storage.local.set({ biliscript_ai_conversations_v1: [${JSON.stringify(conversation)}], biliscript_selected_provider: 'readme-openrouter\\u0001openai/gpt-5.2', biliscript_ai_thinking_level: 'high' });
-    await chrome.storage.sync.set({ aiProviders: [${JSON.stringify(provider)}], readerTheme: 'light', readerPalette: 'flyme', aiThinkingLevel: 'high', readerWidth: 540 });
+    await chrome.storage.local.set({
+      biliscript_ai_conversations_v1: [${JSON.stringify(conversation)}],
+      biliscript_ai_selected_provider: 'readme-openrouter\\u0001openai/gpt-5.2',
+      biliscript_ai_thinking_level: 'high',
+      aiProviderKeys: { 'readme-openrouter': 'sk-readme-fixture-placeholder' }
+    });
+    await chrome.storage.sync.set({
+      aiProviders: [${JSON.stringify(provider)}],
+      defaultModel: 'readme-openrouter',
+      defaultAiModel: 'openai/gpt-5.2',
+      readerTheme: 'light',
+      readerThemeUserSet: true,
+      readerPalette: 'flyme',
+      aiThinkingLevel: 'high',
+      customPanelWidthEnabled: true,
+      customPanelWidth: 540,
+      readerSplitLayout: false,
+      autoGenerateOverview: false,
+      bilingualSubtitles: false,
+      webSearchEnabled: true
+    });
     return true;
   })()`);
+
+  await ensureWatchForeground();
   await worker.evaluate(patchExpression());
-  patchTimer = setInterval(() => { void worker.evaluate(patchExpression()).catch(() => {}); }, 1500);
+  patchTimer = setInterval(() => {
+    void worker.evaluate(patchExpression()).catch(() => {});
+  }, 1500);
   patchTimer.unref?.();
+
   await pageCdp.send("Page.navigate", { url: SAMPLE.url });
-  await waitFor("扩展按钮", () => pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`), { timeoutMs: 30000 });
+  await waitFor(
+    "扩展按钮挂载",
+    async () => {
+      await ensureWatchForeground();
+      return pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`);
+    },
+    { timeoutMs: 35000, intervalMs: 300 }
+  );
   await worker.evaluate(patchExpression());
+  await sanitizeHostPage();
+
   await click(`document.getElementById('biliscript-script-button')`);
-  await waitFor("字幕就绪", () => pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length >= 12`), { timeoutMs: 45000, intervalMs: 300 });
-  await waitFor("中文字幕上屏", () => pageCdp.evaluate(`document.getElementById('biliscript-reading-subtitle')?.innerText.includes('真正的进步')`), { timeoutMs: 20000 });
-  await pageCdp.evaluate(`document.querySelectorAll('video,audio').forEach(m => m.pause())`);
+  await waitFor(
+    "文摘面板就绪",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const v = document.getElementById('biliscript-reading-view');
+        return Boolean(v && v.classList.contains('open') && v.getAttribute('data-biliscript-reader-ready') !== '0');
+      })()`),
+    { timeoutMs: 30000, intervalMs: 250 }
+  );
+  await waitFor(
+    "字幕列表上屏",
+    () =>
+      pageCdp.evaluate(
+        `document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length >= 12 && Boolean(document.getElementById('biliscript-reading-subtitle')?.innerText.includes('真正的进步'))`
+      ),
+    { timeoutMs: 45000, intervalMs: 300 }
+  );
   await capture("demo-subtitle.png");
 
   await click(`document.getElementById('biliscript-reading-tab-overview')`);
-  const render = `import(${JSON.stringify(readerUrl)}).then(m => m.renderReadingOverview({ phase: 'ready', analysis: ${JSON.stringify(overview)}, aiChapters: true, progressText: '', errorText: '', stripText: '', generatedFor: '' }))`;
-  await evalReader(render);
-  await sleep(300);
-  await evalReader(render);
+  await waitFor(
+    "概览页签激活",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const body = document.getElementById('biliscript-reading-tabbody-overview');
+        return Boolean(body && body.classList.contains('is-active') && !body.hidden);
+      })()`),
+    { timeoutMs: 8000, intervalMs: 150 }
+  );
+  await waitFor("概览快照渲染完成", () => evalReader(renderOverviewScript()), {
+    timeoutMs: 10000,
+    intervalMs: 250
+  });
   await capture("demo-overview.png");
 
   await click(`document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote-share')`);
-  await waitFor("金句分享弹窗", () => pageCdp.evaluate(`!!document.querySelector('.biliscript-quote-share-host')`));
+  await waitFor(
+    "金句分享卡片弹窗展开",
+    () => pageCdp.evaluate(`!!document.querySelector('.biliscript-quote-share-host')`),
+    { timeoutMs: 8000, intervalMs: 150 }
+  );
   await capture("demo-quote-share.png");
   await click(`document.querySelector('.biliscript-quote-share-close')`);
+  await waitFor(
+    "金句分享卡片弹窗关闭",
+    () => pageCdp.evaluate(`!document.querySelector('.biliscript-quote-share-host')`),
+    { timeoutMs: 5000, intervalMs: 120 }
+  );
 
   await click(`document.getElementById('biliscript-reading-tab-chat')`);
-  await waitFor("对话恢复", () => pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-chat-messages .chat-msg-assistant').length > 0`), { timeoutMs: 20000 }).catch(async (error) => {
-    console.log(error.message);
-    console.log(await pageCdp.evaluate(`({ text: document.getElementById('biliscript-reading-chat-messages')?.innerText, selectedModel: document.getElementById('biliscript-reading-chat-model-chip')?.dataset.selectedValue, active: document.getElementById('biliscript-reading-tabbody-chat')?.className })`));
-    console.log(await worker.evaluate(`chrome.storage.local.get(['aiProviders','biliscript_ai_conversations_v1'])`));
-  });
+  await waitFor(
+    "多轮对话恢复渲染",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const body = document.getElementById('biliscript-reading-tabbody-chat');
+        const msgs = document.querySelectorAll('#biliscript-reading-chat-messages .chat-msg-assistant');
+        const chip = document.getElementById('biliscript-reading-chat-model-chip');
+        return Boolean(body && body.classList.contains('is-active') && msgs.length > 0 && chip?.dataset.selectedValue);
+      })()`),
+    { timeoutMs: 20000, intervalMs: 250 }
+  );
   await capture("demo-ai-chat.png");
+
   await click(`document.getElementById('biliscript-reading-chat-model-chip')`);
-  await waitFor("模型弹层", () => pageCdp.evaluate(`(() => { const p = document.getElementById('biliscript-reading-chat-model-panel'); return !!p && !p.hidden && !!p.querySelector('.chat-thinking-track'); })()`));
+  await waitFor(
+    "模型与思考强度弹层展开",
+    () =>
+      pageCdp.evaluate(`(() => {
+        const panel = document.getElementById('biliscript-reading-chat-model-panel');
+        return Boolean(panel && !panel.hidden && panel.querySelector('.chat-thinking-track'));
+      })()`),
+    { timeoutMs: 8000, intervalMs: 150 }
+  );
   await capture("demo-model-thinking.png");
 } finally {
   if (patchTimer) clearInterval(patchTimer);
-  if (pageCdp) await pageCdp.evaluate(`document.querySelectorAll('video,audio').forEach(m => { try { m.pause(); m.removeAttribute('src'); m.load(); } catch {} })`).catch(() => {});
-  await teardown({ browser, cdps: [pageCdp] });
+  if (pageCdp) {
+    await pageCdp
+      .evaluate(`document.querySelectorAll('video,audio').forEach((m) => { try { m.pause(); m.removeAttribute('src'); m.load(); } catch {} })`)
+      .catch(() => {});
+  }
+  await teardown({ browser, cdps: [pageCdp, worker?.handle?.cdp].filter(Boolean) });
 }
