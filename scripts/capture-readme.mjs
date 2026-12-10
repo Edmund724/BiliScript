@@ -369,7 +369,8 @@ try {
     headless: !headed,
     disableGpu: false,
     edgePath: resolveBrowserPath(),
-    viewport: VIEWPORT
+    viewport: VIEWPORT,
+    extraArgs: [`--force-device-scale-factor=${VIEWPORT.deviceScaleFactor}`]
   });
   const page = await attachPage(browser, { viewport: VIEWPORT });
   pageCdp = page.cdp;
