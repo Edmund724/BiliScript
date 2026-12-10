@@ -18,6 +18,10 @@
   background-color: transparent;
 }
 
+#biliscript-reading-view .markdown-body :is(h1, h2, h3) {
+  text-wrap: pretty;
+}
+
 #biliscript-reading-view .markdown-body .biliscript-md-arrow {
   font-family: "Segoe UI Symbol", "Noto Sans Symbols", "Apple Symbols", sans-serif;
 }

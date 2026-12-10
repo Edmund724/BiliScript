@@ -288,7 +288,7 @@
   font-size: 85%;
   white-space: break-spaces;
   background-color: var(--bgColor-neutral-muted);
-  border-radius: 6px;
+  border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
 }
 
@@ -320,7 +320,7 @@
   line-height: 1.45;
   color: var(--fgColor-default);
   background-color: var(--bgColor-muted);
-  border-radius: 6px;
+  border-radius: var(--biliscript-radius-sm, var(--biliscript-primitive-radius-8));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
 }
 

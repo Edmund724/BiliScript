@@ -181,9 +181,24 @@
   text-overflow: ellipsis;
 }
 
-#biliscript-reading-view .biliscript-bilingual-retry:hover,
-#biliscript-reading-view .biliscript-bilingual-ai-refine:hover {
+#biliscript-reading-view .biliscript-bilingual-retry:hover:not(:disabled),
+#biliscript-reading-view .biliscript-bilingual-ai-refine:hover:not(:disabled) {
   background: var(--biliscript-reader-accent-soft);
+}
+
+#biliscript-reading-view .biliscript-bilingual-retry:disabled:not([aria-busy="true"]):not([data-busy="1"]),
+#biliscript-reading-view .biliscript-bilingual-ai-refine:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
+  background: var(--btn-ghost-disabled-bg, transparent);
+  color: var(--btn-ghost-disabled-text, var(--biliscript-reader-disabled-text));
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+#biliscript-reading-view .biliscript-bilingual-retry:is([aria-busy="true"], [data-busy="1"]),
+#biliscript-reading-view .biliscript-bilingual-ai-refine:is([aria-busy="true"], [data-busy="1"]) {
+  background: transparent;
+  opacity: var(--btn-busy-opacity, 0.72);
+  cursor: wait;
 }
 
 #biliscript-reading-view .biliscript-bilingual-ai-refine[hidden],
@@ -322,11 +337,9 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bi
 #biliscript-reading-view .biliscript-reading-track-picker .biliscript-bilingual-badge {
   flex: 0 0 auto;
   margin-right: auto;
-  padding: 0 4px;
-  border-radius: var(--biliscript-radius-xs);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  background: var(--biliscript-reader-accent-soft);
-  color: var(--biliscript-reader-accent);
+  padding: 0 2px;
+  background: transparent;
+  color: var(--biliscript-reader-muted);
   font-size: var(--biliscript-font-size-sm);
   line-height: 16px;
 }

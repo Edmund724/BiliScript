@@ -383,7 +383,10 @@ export function createUndoCapsuleController(
 
     if (statusEl) statusEl.textContent = action.label;
     if (actionLabelEl) actionLabelEl.textContent = action.undoLabel?.trim() || "撤销";
-    if (actionBtn) actionBtn.disabled = false;
+    if (actionBtn) {
+      actionBtn.disabled = false;
+      actionBtn.removeAttribute("aria-busy");
+    }
     updateBottomOffset();
     setProgress(durationMs, 0);
 
@@ -423,7 +426,10 @@ export function createUndoCapsuleController(
     inFlight = true;
     active = null;
     remainingMs = 0;
-    if (actionBtn) actionBtn.disabled = true;
+    if (actionBtn) {
+      actionBtn.disabled = true;
+      actionBtn.setAttribute("aria-busy", "true");
+    }
     stopTimer();
     notifyActive(false);
     hideCapsule(false);
@@ -434,7 +440,10 @@ export function createUndoCapsuleController(
       options.onUndoError?.(error, action);
       return false;
     } finally {
-      if (slotId === id) inFlight = false;
+      if (slotId === id) {
+        inFlight = false;
+        actionBtn?.removeAttribute("aria-busy");
+      }
     }
   };
 

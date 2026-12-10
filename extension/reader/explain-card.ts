@@ -235,7 +235,7 @@ function renderCard(): void {
               setupClass
                 ? `<button type="button" class="biliscript-reading-mini-btn is-primary" data-explain-card-action="setup">去设置</button>`
                 : hasPermissionOrigin
-                  ? `<button type="button" class="biliscript-reading-mini-btn is-primary" data-explain-card-action="grant-permission"${card.grantingPermission ? " disabled" : ""}>${card.grantingPermission ? "等待授权…" : "允许权限并重试"}</button>`
+                  ? `<button type="button" class="biliscript-reading-mini-btn is-primary" data-explain-card-action="grant-permission"${card.grantingPermission ? ' disabled aria-busy="true"' : ""}>${card.grantingPermission ? "等待授权…" : "允许权限并重试"}</button>`
                   : `<button type="button" class="biliscript-reading-mini-btn" data-explain-card-action="retry">重试</button>`
             }
           </div>

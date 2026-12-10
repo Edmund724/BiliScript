@@ -18,7 +18,33 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       const baseBlock = FLYME_LIGHT();
 
       expect(baseBlock).toContain("--biliscript-radius-panel: var(--biliscript-primitive-radius-28)");
-      expect(baseBlock).toMatch(/--biliscript-radius-panel-inner:\s*(?:calc|max)\([^;]*var\(--biliscript-radius-panel\)[^;]*\)/);
+      expect(baseBlock).toMatch(
+        /--biliscript-radius-panel-inner:\s*max\(0px,\s*calc\(var\(--biliscript-radius-panel\)\s*-\s*var\(--biliscript-space-sm\)\s*-\s*1px\)\)/
+      );
+
+      const gateCss = readStyleFile(GATE_CSS);
+      const fallbackIdx = gateCss.indexOf("@supports not (corner-shape: superellipse(1.25))");
+      expect(fallbackIdx).toBeGreaterThan(-1);
+      const openIdx = gateCss.indexOf("{", fallbackIdx);
+      let depth = 0;
+      let fallbackBlock = "";
+      for (let i = openIdx; i < gateCss.length; i += 1) {
+        if (gateCss[i] === "{") depth += 1;
+        else if (gateCss[i] === "}") {
+          depth -= 1;
+          if (depth === 0) {
+            fallbackBlock = gateCss.slice(openIdx + 1, i);
+            break;
+          }
+        }
+      }
+      expect(fallbackBlock).toContain("--biliscript-radius-panel: calc(var(--biliscript-primitive-radius-28) * 0.86);");
+      expect(fallbackBlock).toContain(
+        "--biliscript-radius-panel-inner: max(0px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-sm) - 1px));"
+      );
+      expect(fallbackBlock).toContain(
+        "--chat-input-inner-radius: max(0px, calc(var(--chat-input-radius) - var(--biliscript-space-md) - 1px));"
+      );
 
       expect(baseBlock).toMatch(/--biliscript-radius-pill:\s*var\(--biliscript-primitive-radius-(?:pill|full)\)/);
       expect(baseBlock).toContain("--biliscript-radius-circle: var(--biliscript-primitive-radius-circle)");
@@ -83,6 +109,8 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(block).toContain("--biliscript-reader-text: var(--biliscript-primitive-color-gray-950)");
       expect(block).toContain("--biliscript-reader-muted: var(--biliscript-primitive-color-gray-600)");
       expect(block).toContain("--biliscript-reader-faint: var(--biliscript-primitive-color-gray-500)");
+      expect(block).toContain("--biliscript-reader-disabled-bg: var(--biliscript-primitive-color-gray-200)");
+      expect(block).toContain("--biliscript-reader-disabled-text: var(--biliscript-primitive-color-gray-500)");
       expect(block).toContain("--biliscript-reader-accent: var(--biliscript-primitive-color-blue-500)");
       expect(block).toContain("--biliscript-reader-accent-ink: var(--biliscript-primitive-color-white)");
       expect(block).toContain("--biliscript-reader-time-color: var(--biliscript-primitive-color-blue-600)");
@@ -100,6 +128,8 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(block).toContain("--biliscript-reader-text: var(--biliscript-primitive-color-dark-gray-100)");
       expect(block).toContain("--biliscript-reader-muted: var(--biliscript-primitive-color-dark-gray-400)");
       expect(block).toContain("--biliscript-reader-faint: var(--biliscript-primitive-color-dark-gray-500)");
+      expect(block).toContain("--biliscript-reader-disabled-bg: var(--biliscript-primitive-color-dark-gray-800)");
+      expect(block).toContain("--biliscript-reader-disabled-text: var(--biliscript-primitive-color-dark-gray-500)");
       expect(block).toContain("--biliscript-reader-accent: var(--biliscript-primitive-color-blue-400)");
       expect(block).toContain("--biliscript-reader-accent-ink: var(--biliscript-primitive-color-dark-gray-950)");
       expect(block).toContain("--biliscript-reader-time-color: var(--biliscript-primitive-color-blue-400)");
@@ -120,6 +150,8 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(block).toContain("--biliscript-reader-text: var(--biliscript-primitive-color-paper-950)");
       expect(block).toContain("--biliscript-reader-muted: var(--biliscript-primitive-color-paper-600)");
       expect(block).toContain("--biliscript-reader-faint: var(--biliscript-primitive-color-paper-500)");
+      expect(block).toContain("--biliscript-reader-disabled-bg: var(--biliscript-primitive-color-paper-200)");
+      expect(block).toContain("--biliscript-reader-disabled-text: var(--biliscript-primitive-color-paper-500)");
       expect(block).toContain("--biliscript-reader-accent: var(--biliscript-primitive-color-terracotta-500)");
       expect(block).toContain("--biliscript-reader-accent-ink: var(--biliscript-primitive-color-white)");
       expect(block).toContain("--biliscript-reader-pill-bg: var(--biliscript-primitive-color-paper-200)");
@@ -140,6 +172,8 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(block).toContain("--biliscript-reader-text: var(--biliscript-primitive-color-charcoal-100)");
       expect(block).toContain("--biliscript-reader-muted: var(--biliscript-primitive-color-charcoal-400)");
       expect(block).toContain("--biliscript-reader-faint: var(--biliscript-primitive-color-charcoal-500)");
+      expect(block).toContain("--biliscript-reader-disabled-bg: var(--biliscript-primitive-color-charcoal-800)");
+      expect(block).toContain("--biliscript-reader-disabled-text: var(--biliscript-primitive-color-charcoal-500)");
       expect(block).toContain("--biliscript-reader-accent: var(--biliscript-primitive-color-terracotta-400)");
       expect(block).toContain("--biliscript-reader-accent-ink: var(--biliscript-primitive-color-charcoal-950)");
       expect(block).toContain("--biliscript-reader-time-color: var(--biliscript-primitive-color-terracotta-400)");

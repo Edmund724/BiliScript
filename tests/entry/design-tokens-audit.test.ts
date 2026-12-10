@@ -101,7 +101,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
     it("所有被审计样式表中的 border-radius 均消费令牌或合法特殊值（inherit/0）", () => {
       const violations: string[] = [];
 
-      for (const fileName of AUDITED_STYLES) {
+      for (const fileName of [...AUDITED_STYLES, "github-markdown.css"]) {
         const fullPath = `extension/entry/styles/${fileName}`;
         const content = stripCssCommentsKeepLines(readStyleFile(fullPath));
         const lines = content.split("\n");
@@ -387,6 +387,8 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
         "--biliscript-reader-text",
         "--biliscript-reader-muted",
         "--biliscript-reader-faint",
+        "--biliscript-reader-disabled-bg",
+        "--biliscript-reader-disabled-text",
         "--biliscript-reader-border",
         "--biliscript-reader-accent",
         "--biliscript-reader-card"

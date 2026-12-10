@@ -31,6 +31,14 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(block).toContain("--btn-secondary-text: var(--biliscript-reader-muted)");
       expect(block).toContain("--btn-danger-bg: var(--biliscript-reader-danger)");
       expect(block).toContain("--btn-danger-text: var(--biliscript-reader-on-fill)");
+      expect(block).toContain("--btn-disabled-bg: var(--biliscript-reader-disabled-bg)");
+      expect(block).toContain("--btn-disabled-text: var(--biliscript-reader-disabled-text)");
+      expect(block).toContain("--btn-disabled-border: transparent");
+      expect(block).toContain("--btn-disabled-shadow: none");
+      expect(block).toContain("--btn-ghost-disabled-bg: transparent");
+      expect(block).toContain("--btn-ghost-disabled-text: var(--biliscript-reader-disabled-text)");
+      expect(block).toContain("--btn-busy-opacity: 0.72");
+      expect(block).toContain("--btn-busy-shadow: none");
 
       expect(block).toContain("--chip-bg:");
       expect(block).toContain("--chip-text: var(--biliscript-reader-text)");
@@ -40,6 +48,7 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(block).toContain("--chip-hover-bg: var(--biliscript-reader-fill-hover)");
       expect(block).toContain("--chip-active-bg: var(--biliscript-reader-accent-soft)");
       expect(block).toContain("--chip-active-text: var(--biliscript-reader-accent)");
+      expect(block).toContain("--chip-active-border: transparent");
     });
   });
 
@@ -121,6 +130,10 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(css).toMatch(/font-size:\s*var\(--select-search-font-size/);
 
       expect(css).toMatch(/color:\s*var\(--select-arrow-color/);
+
+      const searchItemBlock = css.match(/#biliscript-reading-view \.custom-select-search-item\s*\{[^}]*\}/);
+      expect(searchItemBlock, "缺少 .custom-select-search-item 规则块").not.toBeNull();
+      expect(searchItemBlock![0], "带描边搜索输入框下方不应再叠加冗余底部分割线").not.toContain("border-bottom:");
     });
   });
 
@@ -149,6 +162,56 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(css).toMatch(/background:\s*var\(--toggle-thumb-bg/);
 
       expect(css).toMatch(/box-shadow:\s*var\(--toggle-thumb-shadow/);
+    });
+  });
+
+  describe("6. 文摘壳层、双语短标、批注徽章、原生看片开关与标题断行契约", () => {
+    it("双语轨道只读短标退为无彩底中性样式", () => {
+      const css = stripCssComments(readStyleFile("extension/entry/styles/bilingual-subtitles.css"));
+      const badgeBlock = css.match(/#biliscript-reading-view \.biliscript-reading-track-picker \.biliscript-bilingual-badge\s*\{[^}]*\}/);
+      expect(badgeBlock).not.toBeNull();
+      expect(badgeBlock![0]).toContain("background: transparent;");
+      expect(badgeBlock![0]).toContain("color: var(--biliscript-reader-muted);");
+      expect(badgeBlock![0]).not.toContain("--biliscript-reader-accent");
+    });
+
+    it("字幕批注计数徽章常态中性灰、悬停与聚焦切危险红，原生看片开启态无实线强调色外框", () => {
+      const readerCss = stripCssComments(readStyleFile("extension/entry/styles/reader.css"));
+      const noteRest = readerCss.match(/\.biliscript-reading-note-badge\s*\{[^}]*\}/);
+      expect(noteRest).not.toBeNull();
+      expect(noteRest![0]).toContain("background: var(--biliscript-reader-surface-2);");
+      expect(noteRest![0]).toContain("color: var(--biliscript-reader-muted);");
+      expect(readerCss).toMatch(
+        /\.biliscript-reading-note-badge:hover,\s*\.biliscript-reading-note-badge:focus-visible\s*\{[^}]*background:\s*var\(--biliscript-reader-danger-soft\);[^}]*color:\s*var\(--biliscript-reader-danger\);/
+      );
+
+      const nativeActive = readerCss.match(/\.biliscript-reading-ov-native-toggle\.is-active\s*\{[^}]*\}/);
+      expect(nativeActive).not.toBeNull();
+      expect(nativeActive![0]).toContain("border-color: var(--chip-active-border, transparent);");
+      expect(nativeActive![0]).toContain("background: var(--chip-active-bg, var(--biliscript-reader-accent-soft));");
+    });
+
+    it("短标题使用 balance 与 -0.015em，窄栏左对齐概览与 Markdown h1–h3 使用 pretty", () => {
+      const readerCss = stripCssComments(readStyleFile("extension/entry/styles/reader.css"));
+      const mdThemeCss = stripCssComments(readStyleFile("extension/entry/styles/github-markdown-theme.css"));
+
+      for (const selector of [".confirm-dialog-title", ".biliscript-quote-share-title", ".biliscript-reading-explain-card-title"]) {
+        const block = readerCss.match(new RegExp(`${selector.replace(".", "\\.")}\\s*\\{[^}]*\\}`));
+        expect(block, `缺少 ${selector}`).not.toBeNull();
+        expect(block![0]).toContain("text-wrap: balance;");
+        expect(block![0]).toContain("letter-spacing: -0.015em;");
+      }
+
+      const chapterTitle = readerCss.match(/\.biliscript-reading-ov-chapter-title\s*\{[^}]*\}/);
+      expect(chapterTitle).not.toBeNull();
+      expect(chapterTitle![0]).toContain("text-wrap: pretty;");
+      expect(chapterTitle![0]).not.toContain("text-wrap: balance;");
+
+      const ovH = readerCss.match(/\.biliscript-reading-ov-h\s*\{[^}]*\}/);
+      expect(ovH).not.toBeNull();
+      expect(ovH![0]).toContain("text-wrap: pretty;");
+
+      expect(mdThemeCss).toMatch(/#biliscript-reading-view \.markdown-body :is\(h1, h2, h3\)\s*\{[^}]*text-wrap:\s*pretty;/);
     });
   });
 });

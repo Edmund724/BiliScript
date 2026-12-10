@@ -57,7 +57,6 @@
   z-index: 2;
   padding: 2px 2px 8px;
   background: var(--biliscript-reader-popover-bg, var(--select-dropdown-bg, var(--biliscript-reader-card)));
-  border-bottom: 1px solid var(--select-dropdown-border, var(--biliscript-reader-border));
   list-style: none;
 }
 
@@ -221,6 +220,10 @@
 
 #biliscript-reading-view .custom-select-trigger:disabled:active {
   transform: none;
+}
+
+#biliscript-reading-view .custom-select-trigger[aria-busy="true"] {
+  cursor: wait;
 }
 
 #biliscript-reading-view .custom-select-trigger[aria-busy="true"]::after {

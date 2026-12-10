@@ -529,7 +529,7 @@ function buildErrorStrip(snapshot: Extract<ReaderOverviewSnapshot, { phase: "err
     return `
       <div class="biliscript-reading-ov-strip is-error" role="alert">
         <span class="biliscript-reading-ov-strip-text">概览生成失败：${escapeHtml(snapshot.errorText || "未知错误")}</span>
-        <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="grant-permission"${granting ? " disabled" : ""}>${granting ? "等待授权…" : "允许权限并重试"}</button>
+        <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="grant-permission"${granting ? ' disabled aria-busy="true"' : ""}>${granting ? "等待授权…" : "允许权限并重试"}</button>
       </div>
     `;
   }

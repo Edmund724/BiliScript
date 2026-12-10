@@ -742,6 +742,7 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
     textEl.textContent = loadingText;
   }
   btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
 
   const resetState = (delay: number) => {
     const timer = setTimeout(() => {
@@ -754,6 +755,7 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
         textEl.textContent = origText;
       }
       btn.disabled = false;
+      btn.removeAttribute("aria-busy");
       state[busyKey] = false;
     }, delay);
     state.feedbackTimers.add(timer);
@@ -761,6 +763,7 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
 
   try {
     const result = await action();
+    btn.removeAttribute("aria-busy");
     if (!state.open || state.sessionEpoch !== epoch) {
       return;
     }
@@ -777,6 +780,7 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
       resetState(failureDuration);
     }
   } catch {
+    btn.removeAttribute("aria-busy");
     if (!state.open || state.sessionEpoch !== epoch) {
       return;
     }

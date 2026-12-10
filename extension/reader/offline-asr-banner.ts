@@ -455,7 +455,7 @@ function renderBanner(banner: HTMLElement | null): void {
       <div class="biliscript-reading-asr-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><div class="biliscript-reading-asr-fill is-determinate" data-determinate="true" style="width:${percent}%"></div></div>
       <div class="biliscript-reading-asr-foot"><span>${escapeHtml(leftText)}</span><span>${percent}%</span></div>
       <div class="biliscript-reading-offline-asr-actions">
-        <button type="button" class="biliscript-reading-mini-btn" data-offline-asr-action="cancel"${busy ? " disabled" : ""}>${busy ? "取消中…" : "取消"}</button>
+        <button type="button" class="biliscript-reading-mini-btn" data-offline-asr-action="cancel"${busy ? ' disabled aria-busy="true"' : ""}>${busy ? "取消中…" : "取消"}</button>
       </div>
     </div>`;
   } else if (phase === "verifying") {
@@ -464,19 +464,19 @@ function renderBanner(banner: HTMLElement | null): void {
       <div class="biliscript-reading-asr-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="biliscript-reading-asr-fill is-determinate" data-determinate="true" style="width:100%"></div></div>
       <div class="biliscript-reading-asr-foot"><span>校验文件完整性…</span><span>100%</span></div>
       <div class="biliscript-reading-offline-asr-actions">
-        <button type="button" class="biliscript-reading-mini-btn" disabled>校验中…</button>
+        <button type="button" class="biliscript-reading-mini-btn" disabled aria-busy="true">校验中…</button>
       </div>
     </div>`;
   } else if (phase === "error") {
     const alt = getAlternateOfflineModelSource(spec, selectedSource);
     const altBtn = alt
-      ? `<button type="button" class="biliscript-reading-mini-btn" data-offline-asr-action="switch-source"${busy ? " disabled" : ""}>切换 ${escapeHtml(spec.sources[alt].label)} 重试</button>`
+      ? `<button type="button" class="biliscript-reading-mini-btn" data-offline-asr-action="switch-source"${busy ? ' disabled aria-busy="true"' : ""}>切换 ${escapeHtml(spec.sources[alt].label)} 重试</button>`
       : "";
     banner.innerHTML = `<div class="biliscript-reading-asr-banner-inner biliscript-reading-offline-asr-inner">
       <div class="biliscript-reading-asr-title">离线语音模型下载失败</div>
       <div class="biliscript-reading-offline-asr-error" role="alert">${escapeHtml(effectiveError)}</div>
       <div class="biliscript-reading-offline-asr-actions">
-        <button type="button" class="biliscript-reading-mini-btn is-primary" data-offline-asr-action="retry"${busy ? " disabled" : ""}>${busy ? "重试中…" : "重试下载并转写"}</button>
+        <button type="button" class="biliscript-reading-mini-btn is-primary" data-offline-asr-action="retry"${busy ? ' disabled aria-busy="true"' : ""}>${busy ? "重试中…" : "重试下载并转写"}</button>
         ${altBtn}
       </div>
     </div>`;
@@ -488,7 +488,7 @@ function renderBanner(banner: HTMLElement | null): void {
       <div class="biliscript-reading-asr-title">需先下载离线语音模型（约 ${approxMb} MB）</div>
       ${errorHtml}
       <div class="biliscript-reading-offline-asr-actions">
-        <button type="button" class="biliscript-reading-mini-btn is-primary" data-offline-asr-action="download"${busy ? " disabled" : ""}>${busy ? "请求权限…" : "立即下载并转写"}</button>
+        <button type="button" class="biliscript-reading-mini-btn is-primary" data-offline-asr-action="download"${busy ? ' disabled aria-busy="true"' : ""}>${busy ? "请求权限…" : "立即下载并转写"}</button>
       </div>
     </div>`;
   }
