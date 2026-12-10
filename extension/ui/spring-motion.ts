@@ -1,3 +1,4 @@
+import { onActiveHostChange } from "../shared/active-host.js";
 import {
   isElementNode,
   prefersActiveReducedMotion,
@@ -391,16 +392,39 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
   let destroyed = false;
   let rafId: number | null = null;
   let rafWin: Window | null = null;
+  let stopHostWatch: (() => void) | null = null;
   let lastFrameTime = 0;
   let firstLoopFrame = false;
   let runToken = 0;
 
   function resolveDriverWindow(): Window | null {
-    if (boundWindow && isLiveWindow(boundWindow)) {
-      return boundWindow;
+    if (boundWindow) {
+      return isLiveWindow(boundWindow) ? boundWindow : null;
     }
     const candidate = resolveNodeWindow(boundElement);
     return isLiveWindow(candidate) ? candidate : null;
+  }
+
+  function clearHostWatch(): void {
+    if (stopHostWatch) {
+      stopHostWatch();
+      stopHostWatch = null;
+    }
+  }
+
+  function ensureHostWatch(): void {
+    if (!boundElement || stopHostWatch || destroyed) return;
+    stopHostWatch = onActiveHostChange((ctx) => {
+      if (destroyed || rafId === null) {
+        clearHostWatch();
+        return;
+      }
+      const nextWin = resolveDriverWindow();
+      if (rafWin === ctx.win && nextWin === rafWin && isLiveWindow(rafWin)) {
+        return;
+      }
+      settleImmediate(target, true);
+    });
   }
 
   function isDriverReducedMotion(): boolean {
@@ -412,6 +436,7 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
 
   function cancel(): void {
     runToken += 1;
+    clearHostWatch();
     if (rafId !== null) {
       const id = rafId;
       const win = rafWin;
@@ -448,46 +473,75 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
       settleImmediate(target, true);
       return;
     }
+    if (rafId !== null && (!isLiveWindow(rafWin) || rafWin !== win)) {
+      cancel();
+      if (destroyed) return;
+      startLoop();
+      return;
+    }
+    ensureHostWatch();
     rafWin = win;
-    rafId = win.requestAnimationFrame((now: number) => {
+    try {
+      rafId = win.requestAnimationFrame((now: number) => {
+        rafId = null;
+        rafWin = null;
+        if (destroyed || token !== runToken) {
+          clearHostWatch();
+          return;
+        }
+        const currentWin = resolveDriverWindow();
+        if (!currentWin || currentWin !== win) {
+          settleImmediate(target, true);
+          return;
+        }
+
+        const rawDt = (now - lastFrameTime) * 0.001;
+        const dtSec = firstLoopFrame
+          ? clamp(rawDt, 0.001, firstFrameMaxDtSec)
+          : clamp(rawDt, 0.001, maxDtSec);
+        firstLoopFrame = false;
+        lastFrameTime = now;
+
+        const stepped = stepSpringAnalytical(value - target, velocity, springConfig, dtSec);
+        value = target + stepped.displacement;
+        velocity = stepped.velocity;
+
+        if (isSettled()) {
+          clearHostWatch();
+          value = target;
+          velocity = 0;
+          onUpdate?.(value, 0);
+          if (!destroyed && token === runToken) {
+            onComplete?.(value);
+          }
+          return;
+        }
+
+        onUpdate?.(value, velocity);
+        if (!destroyed && token === runToken && rafId === null) {
+          scheduleNextFrame(token);
+        }
+      });
+    } catch {
       rafId = null;
       rafWin = null;
-      if (destroyed || token !== runToken) return;
-
-      const rawDt = (now - lastFrameTime) * 0.001;
-      const dtSec = firstLoopFrame
-        ? clamp(rawDt, 0.001, firstFrameMaxDtSec)
-        : clamp(rawDt, 0.001, maxDtSec);
-      firstLoopFrame = false;
-      lastFrameTime = now;
-
-      const stepped = stepSpringAnalytical(value - target, velocity, springConfig, dtSec);
-      value = target + stepped.displacement;
-      velocity = stepped.velocity;
-
-      if (isSettled()) {
-        value = target;
-        velocity = 0;
-        onUpdate?.(value, 0);
-        if (!destroyed && token === runToken) {
-          onComplete?.(value);
-        }
-        return;
-      }
-
-      onUpdate?.(value, velocity);
-      if (!destroyed && token === runToken && rafId === null) {
-        scheduleNextFrame(token);
-      }
-    });
+      settleImmediate(target, true);
+    }
   }
 
   function startLoop(): void {
-    if (destroyed || rafId !== null) return;
+    if (destroyed) return;
     const win = resolveDriverWindow();
     if (!win) {
       settleImmediate(target, true);
       return;
+    }
+    if (rafId !== null) {
+      if (rafWin === win && isLiveWindow(rafWin)) {
+        return;
+      }
+      cancel();
+      if (destroyed) return;
     }
     const token = runToken;
     lastFrameTime = nowFromWindow(win);
@@ -505,6 +559,13 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
         velocity = targetOptions.velocity;
       }
       target = nextTarget;
+
+      if (rafId !== null) {
+        const currentWin = resolveDriverWindow();
+        if (!isLiveWindow(rafWin) || !currentWin || rafWin !== currentWin) {
+          cancel();
+        }
+      }
 
       if (targetOptions?.immediate || isDriverReducedMotion()) {
         settleImmediate(target, true);
@@ -536,7 +597,7 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
       return target;
     },
     isRunning(): boolean {
-      return rafId !== null;
+      return rafId !== null && isLiveWindow(rafWin);
     },
     cancel,
     destroy(): void {

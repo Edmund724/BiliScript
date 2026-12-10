@@ -613,7 +613,7 @@ describe("Phase 4.4 (#175): reader-chat.css 语义令牌与降级守卫静态契
       "transition: grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));"
     );
     expect(css).toContain(
-      ".chat-msg:not(.chat-msg-streaming) .chat-thought-chain.chat-thought-chain-collapsed:not([data-motion-animating=\"1\"])"
+      ".chat-msg:not(.chat-msg-streaming) .chat-thought-chain.chat-thought-chain-collapsed[data-motion-animating=\"1\"]"
     );
     expect(css).toContain(".chat-thought-chain[data-motion-animating=\"1\"]");
     expect(css).toContain(".chat-msg[data-live-enter=\"1\"]");

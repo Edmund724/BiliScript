@@ -76,125 +76,6 @@ export function initToggleSwitch(input: HTMLInputElement): void {
   };
   apply();
 
-  const posDriver = createSpringDriver({
-    initial: pos,
-    spring: SPRING_PRESETS.crisp,
-    element: input,
-    positionEpsilon: POS_EPSILON,
-    velocityEpsilon: POS_VELOCITY_EPSILON,
-    onUpdate: (nextPos) => {
-      if (settlingImmediate) return;
-      if (!input.isConnected) {
-        posDriver.cancel();
-        stretchDriver.cancel();
-        return;
-      }
-      if (isPanelResizing(input)) {
-        settlingImmediate = true;
-        const finalTarget = posDriver.getTarget();
-        posDriver.snap(finalTarget);
-        stretchDriver.snap(0);
-        track.removeAttribute("data-pressed");
-        pos = finalTarget;
-        stretch = 0;
-        apply();
-        settlingImmediate = false;
-        return;
-      }
-      pos = nextPos;
-      apply();
-    },
-    onComplete: (finalPos) => {
-      if (settlingImmediate) return;
-      pos = finalPos;
-      apply();
-    },
-  });
-
-  const stretchDriver = createSpringDriver({
-    initial: 0,
-    spring: SPRING_PRESETS.crisp,
-    element: input,
-    positionEpsilon: STRETCH_EPSILON,
-    velocityEpsilon: STRETCH_VELOCITY_EPSILON,
-    onUpdate: (nextStretch) => {
-      if (settlingImmediate) return;
-      if (!input.isConnected) {
-        posDriver.cancel();
-        stretchDriver.cancel();
-        return;
-      }
-      if (isInstant()) {
-        settlingImmediate = true;
-        stretchDriver.snap(0);
-        track.removeAttribute("data-pressed");
-        stretch = 0;
-        apply();
-        settlingImmediate = false;
-        return;
-      }
-      stretch = Math.max(0, nextStretch);
-      apply();
-    },
-    onComplete: (finalStretch) => {
-      if (settlingImmediate) return;
-      stretch = Math.max(0, finalStretch);
-      apply();
-    },
-  });
-
-  const settlePos = (): void => {
-    posDriver.cancel();
-  };
-
-  const setPressed = (pressed: boolean, immediate = false): void => {
-    if (pressed && !input.disabled && !isInstant()) {
-      track.dataset.pressed = "1";
-      stretchDriver.setTarget(PRESS_STRETCH_PX, { spring: SPRING_PRESETS.crisp });
-      return;
-    }
-    track.removeAttribute("data-pressed");
-    if (immediate || isInstant()) {
-      settlingImmediate = true;
-      stretchDriver.snap(0);
-      stretch = 0;
-      apply();
-      settlingImmediate = false;
-      return;
-    }
-    stretchDriver.setTarget(0, { spring: SPRING_PRESETS.crisp });
-  };
-
-  const springTo = (target: number, initialVel = 0): void => {
-    if (isInstant()) {
-      settlingImmediate = true;
-      posDriver.snap(target);
-      stretchDriver.snap(0);
-      track.removeAttribute("data-pressed");
-      pos = target;
-      stretch = 0;
-      apply();
-      settlingImmediate = false;
-      return;
-    }
-    const clampedPos = Math.min(Math.max(pos, 0), knownTravel);
-    if (clampedPos !== pos) {
-      settlingImmediate = true;
-      posDriver.snap(clampedPos);
-      pos = clampedPos;
-      settlingImmediate = false;
-    }
-    posDriver.setTarget(target, { velocity: initialVel, spring: SPRING_PRESETS.crisp });
-  };
-
-  const sync = (): void => springTo(input.checked ? travel() : 0);
-
-  let dragHandledChange = false;
-  input.addEventListener("change", () => {
-    if (dragHandledChange) return;
-    sync();
-  });
-
   let dragging = false;
   let moved = false;
   let startClientX = 0;
@@ -210,9 +91,7 @@ export function initToggleSwitch(input: HTMLInputElement): void {
   };
   let samples: { x: number; t: number }[] = [];
 
-  const teardownDragTracking = (): void => {
-    stopHostWatch?.();
-    stopHostWatch = null;
+  const teardownDragListeners = (): void => {
     safeRemoveListener(dragWin, "resize", onDragResize);
     dragWin = null;
     if (dragObserver) {
@@ -223,6 +102,158 @@ export function initToggleSwitch(input: HTMLInputElement): void {
       dragObserver = null;
     }
   };
+
+  const clearHostWatch = (): void => {
+    stopHostWatch?.();
+    stopHostWatch = null;
+  };
+
+  const syncHostWatch = (): void => {
+    if (!dragging && !posDriver.isRunning() && !stretchDriver.isRunning()) {
+      clearHostWatch();
+    }
+  };
+
+  const settleAllImmediate = (finalPos: number): void => {
+    settlingImmediate = true;
+    posDriver.snap(finalPos);
+    stretchDriver.snap(0);
+    track.removeAttribute("data-pressed");
+    pos = finalPos;
+    stretch = 0;
+    apply();
+    settlingImmediate = false;
+    syncHostWatch();
+  };
+
+  const ensureHostWatch = (): void => {
+    if (stopHostWatch) return;
+    stopHostWatch = onActiveHostChange(() => {
+      const currentTravel = cachedTravel ?? (input.isConnected ? travel() : knownTravel);
+      dragging = false;
+      moved = false;
+      cachedTravel = null;
+      teardownDragListeners();
+      settleAllImmediate(input.checked ? currentTravel : 0);
+    });
+  };
+
+  const posDriver = createSpringDriver({
+    initial: pos,
+    spring: SPRING_PRESETS.crisp,
+    element: input,
+    positionEpsilon: POS_EPSILON,
+    velocityEpsilon: POS_VELOCITY_EPSILON,
+    onUpdate: (nextPos) => {
+      if (settlingImmediate) return;
+      if (!input.isConnected) {
+        posDriver.cancel();
+        stretchDriver.cancel();
+        syncHostWatch();
+        return;
+      }
+      if (isPanelResizing(input)) {
+        settleAllImmediate(posDriver.getTarget());
+        return;
+      }
+      pos = nextPos;
+      apply();
+    },
+    onComplete: (finalPos) => {
+      if (settlingImmediate) return;
+      pos = finalPos;
+      apply();
+      syncHostWatch();
+    },
+  });
+
+  const stretchDriver = createSpringDriver({
+    initial: 0,
+    spring: SPRING_PRESETS.crisp,
+    element: input,
+    positionEpsilon: STRETCH_EPSILON,
+    velocityEpsilon: STRETCH_VELOCITY_EPSILON,
+    onUpdate: (nextStretch) => {
+      if (settlingImmediate) return;
+      if (!input.isConnected) {
+        posDriver.cancel();
+        stretchDriver.cancel();
+        syncHostWatch();
+        return;
+      }
+      if (isInstant()) {
+        settlingImmediate = true;
+        stretchDriver.snap(0);
+        track.removeAttribute("data-pressed");
+        stretch = 0;
+        apply();
+        settlingImmediate = false;
+        syncHostWatch();
+        return;
+      }
+      stretch = Math.max(0, nextStretch);
+      apply();
+    },
+    onComplete: (finalStretch) => {
+      if (settlingImmediate) return;
+      stretch = Math.max(0, finalStretch);
+      apply();
+      syncHostWatch();
+    },
+  });
+
+  const settlePos = (): void => {
+    posDriver.cancel();
+    syncHostWatch();
+  };
+
+  const setPressed = (pressed: boolean, immediate = false): void => {
+    if (pressed && !input.disabled && !isInstant()) {
+      track.dataset.pressed = "1";
+      ensureHostWatch();
+      stretchDriver.setTarget(PRESS_STRETCH_PX, { spring: SPRING_PRESETS.crisp });
+      syncHostWatch();
+      return;
+    }
+    track.removeAttribute("data-pressed");
+    if (immediate || isInstant()) {
+      settlingImmediate = true;
+      stretchDriver.snap(0);
+      stretch = 0;
+      apply();
+      settlingImmediate = false;
+      syncHostWatch();
+      return;
+    }
+    ensureHostWatch();
+    stretchDriver.setTarget(0, { spring: SPRING_PRESETS.crisp });
+    syncHostWatch();
+  };
+
+  const springTo = (target: number, initialVel = 0): void => {
+    if (isInstant()) {
+      settleAllImmediate(target);
+      return;
+    }
+    const clampedPos = Math.min(Math.max(pos, 0), knownTravel);
+    if (clampedPos !== pos) {
+      settlingImmediate = true;
+      posDriver.snap(clampedPos);
+      pos = clampedPos;
+      settlingImmediate = false;
+    }
+    ensureHostWatch();
+    posDriver.setTarget(target, { velocity: initialVel, spring: SPRING_PRESETS.crisp });
+    syncHostWatch();
+  };
+
+  const sync = (): void => springTo(input.checked ? travel() : 0);
+
+  let dragHandledChange = false;
+  input.addEventListener("change", () => {
+    if (dragHandledChange) return;
+    sync();
+  });
 
   const releaseVelocity = (): number => {
     const end = samples[samples.length - 1];
@@ -252,18 +283,7 @@ export function initToggleSwitch(input: HTMLInputElement): void {
       dragObserver = new Obs(onDragResize);
       dragObserver.observe(track);
     }
-    stopHostWatch?.();
-    stopHostWatch = onActiveHostChange(() => {
-      if (!dragging) return;
-      dragging = false;
-      teardownDragTracking();
-      const currentTravel = cachedTravel ?? travel();
-      cachedTravel = null;
-      setPressed(false, true);
-      if (moved) {
-        springTo(input.checked ? currentTravel : 0);
-      }
-    });
+    ensureHostWatch();
     trySetPointerCapture(track, e.pointerId);
   });
 
@@ -285,11 +305,14 @@ export function initToggleSwitch(input: HTMLInputElement): void {
   const finishDrag = (e: PointerEvent): void => {
     if (!dragging) return;
     dragging = false;
-    teardownDragTracking();
+    teardownDragListeners();
     const currentTravel = cachedTravel ?? travel();
     cachedTravel = null;
     setPressed(false);
-    if (!moved) return;
+    if (!moved) {
+      syncHostWatch();
+      return;
+    }
     if (e.type === "pointercancel") {
       springTo(input.checked ? currentTravel : 0);
       return;

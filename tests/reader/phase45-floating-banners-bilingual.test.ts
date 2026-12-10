@@ -487,6 +487,145 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
     expect(banner.dataset.bannerState).toBe("collapsed");
     expect(banner.inert).toBe(false);
   });
+
+  it("transcribe-banner 与 offline-asr-banner 支持初次 Grid 展开、已展开就地刷新交叉淡换与收起", async () => {
+    const waapi = installMockWebAnimations();
+    restoreAnimate = waapi.restore;
+    mockGridTransitionDuration("0.32s");
+
+    const { ids } = await import("../../extension/reader/state.js");
+    const { state } = await import("../../extension/core/state.js");
+    const { publishSubtitleStatusPhase } = await import("../../extension/shared/subtitle-status-bus.js");
+    const { syncTranscribeStatus } = await import("../../extension/reader/transcribe-banner.js");
+    const {
+      READING_OFFLINE_ASR_BANNER_ID,
+      resetOfflineAsrBannerState,
+      syncOfflineAsrBanner
+    } = await import("../../extension/reader/offline-asr-banner.js");
+
+    const view = document.createElement("div");
+    view.id = ids.readingView;
+    view.innerHTML = `
+      <div id="${ids.readingTabBodySubtitle}" class="is-active">
+        <div id="${ids.readingTranscribeBanner}" class="biliscript-reading-asr-banner" hidden>
+          <div class="biliscript-reading-asr-banner-inner">
+            <div id="${ids.readingTranscribeBannerTitle}" class="biliscript-reading-asr-title"></div>
+            <div class="biliscript-reading-asr-track"><div class="biliscript-reading-asr-fill"></div></div>
+            <div id="${ids.readingTranscribeProgress}"></div>
+          </div>
+        </div>
+        <div id="${ids.readingSubtitleList}"></div>
+      </div>
+    `;
+    document.body.appendChild(view);
+
+    try {
+      const transcribeBanner = document.getElementById(ids.readingTranscribeBanner) as HTMLElement;
+      const progressNode = document.getElementById(ids.readingTranscribeProgress) as HTMLElement;
+
+      state.ui.setStatusText("正在语音转写…");
+      publishSubtitleStatusPhase("asr-transcribing");
+      syncTranscribeStatus();
+      expect(transcribeBanner.hidden).toBe(false);
+      expect(transcribeBanner.dataset.bannerState).toBe("expanding");
+      dispatchRowsTransitionEnd(transcribeBanner);
+      expect(transcribeBanner.dataset.bannerState).toBe("expanded");
+
+      const callsBeforeTranscribeUpdate = waapi.calls.length;
+      state.ui.setStatusText("已转写 1 / 2 片");
+      syncTranscribeStatus();
+      expect(progressNode.textContent).toBe("已转写 1 / 2 片");
+      expect(transcribeBanner.dataset.bannerState).toBe("expanded");
+      expect(waapi.calls.length).toBe(callsBeforeTranscribeUpdate + 1);
+      expect(waapi.calls.at(-1)!.target).toBe(progressNode);
+
+      publishSubtitleStatusPhase("idle");
+      syncTranscribeStatus();
+      expect(transcribeBanner.hidden).toBe(true);
+      expect(transcribeBanner.getAttribute("data-biliscript-closing")).toBe("1");
+      expect(transcribeBanner.dataset.bannerState).toBe("collapsing");
+      dispatchRowsTransitionEnd(transcribeBanner);
+      expect(transcribeBanner.getAttribute("data-biliscript-closing")).toBeNull();
+      expect(transcribeBanner.dataset.bannerState).toBe("collapsed");
+
+      const offlineRuntime = {
+        activeProvider: {
+          id: "builtin-offline-asr",
+          name: "离线语音识别",
+          type: "builtin-offline",
+          model: "sensevoice-small-int8"
+        }
+      };
+      let phase: "not-installed" | "error" | "ready" = "not-installed";
+      let errorMsg = "";
+      const offlineDeps = {
+        resolveRuntime: async () => offlineRuntime as never,
+        readSettings: async () => ({}),
+        sendModelOp: async () => ({
+          ok: true as const,
+          status: {
+            modelId: "sensevoice-small-int8" as const,
+            phase,
+            sourceId: "huggingface" as const,
+            installedBytes: 0,
+            totalBytes: 240 * 1024 * 1024,
+            downloadedBytes: 0,
+            currentFile: "",
+            progress: 0,
+            speedBytesPerSec: 0,
+            activeBackend: null,
+            ...(errorMsg ? { error: errorMsg } : {})
+          }
+        }),
+        requestOrigins: async () => ({ ok: true }),
+        connectProgressPort: () => null,
+        startTranscribe: vi.fn(),
+        getVideoKey: () => "bilibili|BV1|1",
+        getFetchRunId: () => 1,
+        isTranscribing: () => false,
+        hasSubtitles: () => false,
+        getSubtitleFetchState: () => "empty" as const,
+        getNoSubtitleReason: () => "asr-offline-model-required" as const,
+        clearOfflineModelRequiredReason: vi.fn(),
+        notifyHostRefresh: vi.fn(),
+        supportsAsr: () => true
+      };
+
+      const shownFirst = await syncOfflineAsrBanner(offlineDeps);
+      expect(shownFirst).toBe(true);
+      const offlineBanner = document.getElementById(READING_OFFLINE_ASR_BANNER_ID) as HTMLElement;
+      expect(offlineBanner).not.toBeNull();
+      expect(offlineBanner.hidden).toBe(false);
+      expect(offlineBanner.dataset.bannerState).toBe("expanding");
+      dispatchRowsTransitionEnd(offlineBanner);
+      expect(offlineBanner.dataset.bannerState).toBe("expanded");
+
+      const callsBeforeOfflineUpdate = waapi.calls.length;
+      phase = "error";
+      errorMsg = "网络连接中断";
+      const shownSecond = await syncOfflineAsrBanner(offlineDeps);
+      expect(shownSecond).toBe(true);
+      expect(offlineBanner.dataset.bannerState).toBe("expanded");
+      const nextTitle = offlineBanner.querySelector<HTMLElement>(".biliscript-reading-asr-title")!;
+      const nextErr = offlineBanner.querySelector<HTMLElement>(".biliscript-reading-offline-asr-error")!;
+      expect(nextErr.textContent).toBe("网络连接中断");
+      const newTargets = waapi.calls.slice(callsBeforeOfflineUpdate).map((c) => c.target);
+      expect(newTargets).toContain(nextTitle);
+      expect(newTargets).toContain(nextErr);
+
+      phase = "ready";
+      const shownThird = await syncOfflineAsrBanner(offlineDeps);
+      expect(shownThird).toBe(false);
+      expect(offlineBanner.hidden).toBe(true);
+      expect(offlineBanner.getAttribute("data-biliscript-closing")).toBe("1");
+      expect(offlineBanner.dataset.bannerState).toBe("collapsing");
+      dispatchRowsTransitionEnd(offlineBanner);
+      expect(offlineBanner.getAttribute("data-biliscript-closing")).toBeNull();
+      expect(offlineBanner.dataset.bannerState).toBe("collapsed");
+    } finally {
+      resetOfflineAsrBannerState();
+    }
+  });
 });
 
 describe("Phase 4.5 (#177): 双语字幕下拉清理旧规则冲突与右缘锚定平滑单双栏扩缩", () => {

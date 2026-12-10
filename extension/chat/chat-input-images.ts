@@ -261,7 +261,7 @@ export function createChatInputImages(deps: ChatInputImagesDeps): ChatInputImage
     viewer.close(false);
     generation += 1;
     attachments = [];
-    render();
+    render({ animate: false });
     syncPending();
   }
 

@@ -1318,7 +1318,7 @@
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     box-shadow: 0 6px 22px rgba(var(--biliscript-primitive-color-black-rgb), 0.14);
-    transition: background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out, transform 140ms var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
   .biliscript-reading-follow-sep {
@@ -1337,6 +1337,7 @@
 
   .biliscript-reading-follow-btn:active {
     transform: translateX(-50%) scale(var(--biliscript-reader-press-scale, 1));
+    transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
   }
 
   :scope[data-biliscript-reader-follow="manual"] .biliscript-reading-follow-btn,

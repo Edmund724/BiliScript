@@ -18,6 +18,7 @@ export interface TriggerEnterOptions {
   durationMs?: number;
   easing?: string;
   transientBlur?: boolean;
+  onFinish?: () => void;
 }
 
 export interface TriggerExitOptions {
@@ -509,7 +510,8 @@ export function animateTriggerEnter(options: TriggerEnterOptions): DOMRect | nul
     offsetPx = TRIGGER_MICRO_OFFSET_PX,
     durationMs = TRIGGER_ENTER_DURATION_MS,
     easing = TRIGGER_ENTER_EASING,
-    transientBlur = true
+    transientBlur = true,
+    onFinish
   } = options;
 
   const allowBlur = transientBlur && canUseTransientBlur(target);
@@ -558,16 +560,31 @@ export function animateTriggerEnter(options: TriggerEnterOptions): DOMRect | nul
   }
 
   if (prefersReducedMotion(target) || isPanelResizing(target) || typeof target.animate !== "function") {
+    onFinish?.();
     return resolvedRect;
   }
 
-  startAnimation(
+  const primaryAnim = startAnimation(
     target,
     [buildKeyframe(startPose, allowBlur), buildKeyframe(toPose, allowBlur)],
     { duration: durationMs, easing, fill: "none" },
     startPose,
     toPose
   );
+  if (onFinish) {
+    if (!primaryAnim || typeof primaryAnim.addEventListener !== "function") {
+      onFinish();
+    } else {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        onFinish();
+      };
+      primaryAnim.addEventListener("finish", done, { once: true });
+      primaryAnim.addEventListener("cancel", done, { once: true });
+    }
+  }
 
   if (mask && typeof mask.animate === "function") {
     const maskFrom: VisualPose = { opacity: maskStartOpacity, scale: 1, tx: 0, ty: 0, blurPx: null };

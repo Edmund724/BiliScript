@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
 import { buildSettingsHtml } from "../../extension/ui/settings-panel-html.js";
 import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
 import { initToggleSwitch, syncToggleSwitch } from "../../extension/ui/toggle-switch.js";
@@ -77,6 +78,7 @@ function stubReducedMotion(): void {
 }
 
 beforeEach(() => {
+  resetActiveReaderHost();
   resetSettingsPanelState();
   window.matchMedia = ((query: string) => ({
     matches: false,
@@ -88,6 +90,10 @@ beforeEach(() => {
     onchange: null,
     dispatchEvent: () => false
   })) as unknown as typeof window.matchMedia;
+});
+
+afterEach(() => {
+  resetActiveReaderHost();
 });
 
 describe("模板壳结构契约", () => {
@@ -503,5 +509,124 @@ describe("解析弹簧微拉伸与面板拖拽缩放守卫", () => {
     } finally {
       document.documentElement.removeAttribute("data-biliscript-panel-resizing");
     }
+  });
+
+  it("点击切换与松手回弹中途关闭独立窗并切回宿主文档时立即收敛状态且后续切换正常", async () => {
+    const createMockDetachedHost = () => {
+      const detachedDoc = document.implementation.createHTMLDocument("detached-toggle");
+      const callbacks = new Map<number, FrameRequestCallback>();
+      let now = 100;
+      let nextId = 1;
+      const cancelSpy = vi.fn((id: number) => {
+        callbacks.delete(id);
+      });
+      const detachedWin = {
+        document: detachedDoc,
+        closed: false,
+        performance: { now: () => now },
+        requestAnimationFrame: vi.fn((cb: FrameRequestCallback) => {
+          const id = nextId++;
+          callbacks.set(id, cb);
+          return id;
+        }),
+        cancelAnimationFrame: cancelSpy,
+        matchMedia: vi.fn((query: string) => ({
+          matches: false,
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+          onchange: null,
+          dispatchEvent: () => false
+        })),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      } as unknown as Window & { closed: boolean };
+      Object.defineProperty(detachedDoc, "defaultView", {
+        value: detachedWin,
+        configurable: true
+      });
+      return {
+        doc: detachedDoc,
+        win: detachedWin,
+        cancelSpy,
+        pendingCount: () => callbacks.size,
+        step(dtMs = 16) {
+          now += dtMs;
+          const batch = Array.from(callbacks.entries());
+          callbacks.clear();
+          for (const [, cb] of batch) {
+            cb(now);
+          }
+        }
+      };
+    };
+
+    const clickHost = createMockDetachedHost();
+    setActiveReaderHost(clickHost.doc, clickHost.win);
+    const { root: clickRoot, input: clickInput, track: clickTrack, thumb: clickThumb } = mountToggle();
+    clickHost.doc.body.appendChild(clickRoot);
+    initToggleSwitch(clickInput);
+
+    clickInput.checked = true;
+    clickInput.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(clickHost.pendingCount()).toBeGreaterThan(0);
+    clickHost.step(16);
+    expect(clickThumb.style.transform).not.toBe("translateX(16px)");
+
+    clickHost.win.closed = true;
+    document.body.appendChild(clickRoot);
+    resetActiveReaderHost();
+
+    expect(clickHost.cancelSpy).toHaveBeenCalled();
+    expect(clickHost.pendingCount()).toBe(0);
+    expect(clickThumb.style.transform).toBe("translateX(16px)");
+    expect(clickThumb.style.width).toBe("");
+    expect(clickThumb.style.marginLeft).toBe("");
+    expect(clickTrack.dataset.stretching).toBeUndefined();
+    expect(clickTrack.dataset.pressed).toBeUndefined();
+
+    clickInput.checked = false;
+    clickInput.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(clickThumb.style.transform).toBe("none");
+    });
+
+    const releaseHost = createMockDetachedHost();
+    setActiveReaderHost(releaseHost.doc, releaseHost.win);
+    const { root: releaseRoot, input: releaseInput, track: releaseTrack, thumb: releaseThumb } = mountToggle();
+    releaseHost.doc.body.appendChild(releaseRoot);
+    initToggleSwitch(releaseInput);
+
+    releaseTrack.dispatchEvent(pointerEvent("pointerdown", 0));
+    releaseHost.step(16);
+    releaseHost.step(16);
+    expect(releaseTrack.dataset.stretching).toBe("1");
+
+    releaseTrack.dispatchEvent(pointerEvent("pointermove", 12));
+    releaseTrack.dispatchEvent(pointerEvent("pointerup", 12));
+    expect(releaseInput.checked).toBe(true);
+    expect(releaseHost.pendingCount()).toBeGreaterThan(0);
+    releaseHost.step(16);
+    expect(releaseTrack.dataset.stretching).toBe("1");
+
+    releaseHost.win.closed = true;
+    document.body.appendChild(releaseRoot);
+    resetActiveReaderHost();
+
+    expect(releaseHost.cancelSpy).toHaveBeenCalled();
+    expect(releaseHost.pendingCount()).toBe(0);
+    expect(releaseTrack.dataset.stretching).toBeUndefined();
+    expect(releaseTrack.dataset.pressed).toBeUndefined();
+    expect(releaseThumb.style.width).toBe("");
+    expect(releaseThumb.style.marginLeft).toBe("");
+    expect(releaseThumb.style.transform).toBe("translateX(16px)");
+
+    releaseInput.checked = false;
+    releaseInput.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(releaseThumb.style.transform).toBe("none");
+    });
   });
 });

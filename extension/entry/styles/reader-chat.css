@@ -1129,7 +1129,7 @@
     font: inherit;
     font-size: var(--chip-font-size, var(--biliscript-font-size-base));
     cursor: pointer;
-    transition: background 0.15s, color 0.15s, transform 100ms ease-out;
+    transition: background 0.15s, color 0.15s, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
   .chat-msg {
@@ -1999,9 +1999,7 @@
   }
 
   .chat-msg:not(.chat-msg-streaming) .chat-thinking.chat-thinking-collapsed,
-  .chat-msg:not(.chat-msg-streaming) .chat-thought-chain.chat-thought-chain-collapsed,
-  .chat-msg:not(.chat-msg-streaming) .chat-thinking.chat-thinking-collapsed:not([data-motion-animating="1"]),
-  .chat-msg:not(.chat-msg-streaming) .chat-thought-chain.chat-thought-chain-collapsed:not([data-motion-animating="1"]) {
+  .chat-msg:not(.chat-msg-streaming) .chat-thought-chain.chat-thought-chain-collapsed {
     content-visibility: auto;
     contain-intrinsic-size: auto none auto 24px;
   }
@@ -2629,7 +2627,7 @@
     box-shadow: var(--biliscript-reader-shadow);
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background 0.15s, color 0.15s, transform 140ms var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background 0.15s, color 0.15s, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
   .chat-scroll-bottom[data-biliscript-closing="1"] {
@@ -2664,7 +2662,7 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background 0.15s ease-out, color 0.15s ease-out, transform 100ms ease-out;
+    transition: background 0.15s ease-out, color 0.15s ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
   .chat-tools-btn svg {
@@ -3356,9 +3354,6 @@
     text-align: left;
   }
 
-  .chat-input-card > .chat-context-notice:is([hidden], [data-expanded="false"], [data-biliscript-closing="1"]) {
-    margin-bottom: 0;
-  }
   .chat-input-card > .chat-context-notice.has-action-bar,
   .chat-input-card > .chat-notice-shell .chat-context-notice.has-action-bar {
     padding: 0 2px 12px;
@@ -3644,7 +3639,7 @@
     background: var(--chat-input-send-bg, var(--biliscript-reader-accent));
     color: var(--chat-input-send-color, var(--biliscript-reader-on-fill));
     cursor: pointer;
-    transition: opacity 0.15s ease-out, transform 100ms ease-out;
+    transition: opacity 0.15s ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
   .chat-chip:focus-visible,
@@ -5301,6 +5296,7 @@
     .chat-msg-user,
     .chat-msg-user.is-editing,
     .chat-msg-error,
+    .chat-messages > .chat-notice-shell,
     .chat-context-notice,
     .chat-search-card,
     .chat-tool-approval-card {
@@ -5370,18 +5366,24 @@
     .chat-thinking,
     .chat-thought-chain,
     .chat-thought-chain-body,
+    .chat-thought-chain-collapsed .chat-thought-chain-body,
     .chat-thought-chain-inner,
     .chat-thought-source-capsule,
     .chat-thought-step-panel,
+    .chat-thought-step.is-step-collapsed .chat-thought-step-panel,
     .chat-thought-step-panel-inner,
     .chat-model-chip svg,
     .chat-tools-note-toggle svg,
     .chat-note-pill-toggle svg,
     .chat-tools-note-presets,
-    .chat-tools-note-toggle svg,
+    .chat-tools-note-presets[data-expanded="true"],
     .chat-mcp-body,
+    .chat-mcp-body[data-expanded="true"],
     .chat-mcp-expand-toggle svg,
     .chat-suggestion-glide-indicator,
+    .chat-chip,
+    .chat-tools-btn,
+    .chat-send-btn,
     .chat-scroll-bottom,
     .chat-thinking-chevron,
     .chat-msg-action-btn,
@@ -5654,8 +5656,8 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-re
   transform: none;
 }
 
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-chat :is(.chat-model-chip svg, .chat-tools-note-toggle svg, .chat-thinking-chevron, .chat-msg-action-btn, .chat-model-chip, .chat-history-open, .chat-history-remove, .chat-msg-retry-subtitle-btn, .chat-msg-grant-permission-btn),
-html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-chat :is(.chat-model-chip svg, .chat-tools-note-toggle svg, .chat-thinking-chevron, .chat-msg-action-btn, .chat-model-chip, .chat-history-open, .chat-history-remove, .chat-msg-retry-subtitle-btn, .chat-msg-grant-permission-btn) {
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-chat :is(.chat-model-chip svg, .chat-tools-note-toggle svg, .chat-thinking-chevron, .chat-msg-action-btn, .chat-model-chip, .chat-chip, .chat-tools-btn, .chat-send-btn, .chat-history-open, .chat-history-remove, .chat-msg-retry-subtitle-btn, .chat-msg-grant-permission-btn),
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-chat :is(.chat-model-chip svg, .chat-tools-note-toggle svg, .chat-thinking-chevron, .chat-msg-action-btn, .chat-model-chip, .chat-chip, .chat-tools-btn, .chat-send-btn, .chat-history-open, .chat-history-remove, .chat-msg-retry-subtitle-btn, .chat-msg-grant-permission-btn) {
   transition: none;
 }
 

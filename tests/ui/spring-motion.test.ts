@@ -303,6 +303,67 @@ describe("双轨物理弹簧引擎与运动降级辅助（spring-motion）", () 
       expect(onComplete).toHaveBeenCalledWith(80);
       driver.destroy();
     });
+
+    it("运行中子窗口关闭或元素迁移后取消旧 rAF 并在新窗口继续调度", () => {
+      const detachedDoc = document.implementation.createHTMLDocument("detached-spring");
+      const childCallbacks = new Map<number, FrameRequestCallback>();
+      let childNow = 100;
+      let childNextId = 1;
+      const childCancel = vi.fn((id: number) => {
+        childCallbacks.delete(id);
+      });
+      const childWin = {
+        document: detachedDoc,
+        closed: false,
+        performance: { now: () => childNow },
+        requestAnimationFrame: vi.fn((cb: FrameRequestCallback) => {
+          const id = childNextId++;
+          childCallbacks.set(id, cb);
+          return id;
+        }),
+        cancelAnimationFrame: childCancel,
+        matchMedia: vi.fn(() => ({ matches: false }))
+      } as unknown as Window & { closed: boolean };
+      Object.defineProperty(detachedDoc, "defaultView", {
+        value: childWin,
+        configurable: true
+      });
+
+      const el = detachedDoc.createElement("div");
+      detachedDoc.body.appendChild(el);
+      const raf = createFakeRaf(window);
+      const onUpdate = vi.fn();
+      const onComplete = vi.fn();
+      const driver = createSpringDriver({
+        initial: 0,
+        element: el,
+        onUpdate,
+        onComplete
+      });
+
+      try {
+        driver.setTarget(100);
+        expect(childWin.requestAnimationFrame).toHaveBeenCalledTimes(1);
+        expect(driver.isRunning()).toBe(true);
+
+        childWin.closed = true;
+        expect(driver.isRunning()).toBe(false);
+
+        document.body.appendChild(el);
+        driver.setTarget(20);
+        expect(childCancel).toHaveBeenCalledTimes(1);
+        expect(driver.isRunning()).toBe(true);
+        expect(raf.pendingCount()).toBe(1);
+
+        raf.drain(120, 16);
+        expect(driver.getValue()).toBe(20);
+        expect(driver.isRunning()).toBe(false);
+        expect(onComplete).toHaveBeenCalledWith(20);
+      } finally {
+        driver.destroy();
+        raf.restore();
+      }
+    });
   });
 
   describe("3. 公共运动降级与状态辅助函数", () => {

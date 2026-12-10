@@ -475,12 +475,15 @@ function resolveCurrentPlaybackSeconds(overrideSeconds?: number): number | undef
 }
 
 const trackedFollowButtons = new Set<HTMLElement>();
+const followMotionTokens = new WeakMap<HTMLElement, number>();
+let followMotionSeq = 0;
 let followMotionCleanupBound = false;
 
 function cancelFollowButtonMotion(btn: HTMLElement | null | undefined): void {
   if (!btn) {
     return;
   }
+  followMotionTokens.delete(btn);
   trackedFollowButtons.delete(btn);
   cancelTriggerExit(btn);
   cancelTriggerAnimations(btn);
@@ -562,13 +565,21 @@ export function projectReaderFollowUi(
           !isPanelResizing(followBtn) &&
           typeof followBtn.animate === "function"
         ) {
+          const token = ++followMotionSeq;
+          followMotionTokens.set(followBtn, token);
           trackedFollowButtons.add(followBtn);
           animateTriggerEnter({
             target: followBtn,
             fallbackOrigin: "bottom center",
             fromScale: 0.92,
             offsetPx: 8,
-            transientBlur: true
+            transientBlur: true,
+            onFinish: () => {
+              if (followMotionTokens.get(followBtn) === token) {
+                followMotionTokens.delete(followBtn);
+                trackedFollowButtons.delete(followBtn);
+              }
+            }
           });
         } else {
           cancelFollowButtonMotion(followBtn);
@@ -591,6 +602,8 @@ export function projectReaderFollowUi(
       !isPanelResizing(followBtn) &&
       typeof followBtn.animate === "function"
     ) {
+      const token = ++followMotionSeq;
+      followMotionTokens.set(followBtn, token);
       trackedFollowButtons.add(followBtn);
       animateTriggerExit({
         target: followBtn,
@@ -599,7 +612,10 @@ export function projectReaderFollowUi(
         offsetPx: 8,
         transientBlur: true,
         onFinish: () => {
-          trackedFollowButtons.delete(followBtn);
+          if (followMotionTokens.get(followBtn) === token) {
+            followMotionTokens.delete(followBtn);
+            trackedFollowButtons.delete(followBtn);
+          }
         }
       });
     } else if (modeChanged || followBtn.getAttribute("data-biliscript-closing") === "1") {
