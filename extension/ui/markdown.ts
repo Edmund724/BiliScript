@@ -1131,7 +1131,11 @@ export function enhanceMarkdownCodeBlocks(root: ParentNode): void {
       const text = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
       try {
         await writeActiveClipboardText(text, resolveNodeWindow(copyBtn));
-        flashCopySuccess(copyBtn, { originalSvg: READING_COPY_ICON, originalLabel: "复制代码" });
+        flashCopySuccess(copyBtn, {
+          originalSvg: READING_COPY_ICON,
+          originalLabel: "复制代码",
+          sweepTarget: wrapper
+        });
       } catch {
       }
     });

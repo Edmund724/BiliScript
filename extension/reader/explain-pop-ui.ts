@@ -17,6 +17,7 @@ import {
 import { shouldShowHoursInNote } from "../notes/section-lines.js";
 import type { NoteHighlightSource } from "../notes/highlights-store.js";
 import { withReader } from "../ui/reader-gate.js";
+import { flashCopySweep } from "../ui/copy-feedback.js";
 import {
   animateTriggerExit,
   cancelTriggerExit,
@@ -658,9 +659,20 @@ export function bindReadingExplainEvents(): void {
       const body = [...getRenderableSubtitleItems()];
       const withHours = shouldShowHoursInNote(state.clip, body);
       const copyText = formatSelectionTimestampCopy(snapshot.selection, snapshot.from, withHours);
+      const startIndex = snapshot.itemIndex !== "" ? Number(snapshot.itemIndex) : -1;
+      const endIndex = snapshot.endItemIndex !== "" ? Number(snapshot.endItemIndex) : startIndex;
       void (async () => {
         try {
           await writeActiveClipboardText(copyText, resolveNodeWindow(readingExplainPop));
+          if (snapshot.source === "subtitle" && Number.isInteger(startIndex) && startIndex >= 0) {
+            const lastIndex =
+              Number.isInteger(endIndex) && endIndex >= startIndex ? endIndex : startIndex;
+            if (lastIndex - startIndex < 6) {
+              for (let idx = startIndex; idx <= lastIndex; idx += 1) {
+                flashCopySweep(findSubtitleItem(subtitleList, idx));
+              }
+            }
+          }
           flashButtonAndClose(btn, "已复制 ✓");
         } catch {
           flashButtonAndClose(btn, "复制失败");

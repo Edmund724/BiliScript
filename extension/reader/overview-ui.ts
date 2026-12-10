@@ -902,7 +902,11 @@ async function copyQuoteToClipboard(quoteEl: HTMLElement): Promise<void> {
 
   try {
     await writeActiveClipboardText(text, resolveNodeWindow(quoteEl));
-    flashCopySuccess(quoteEl, { originalSvg: READING_COPY_ICON, originalLabel: "复制该金句" });
+    flashCopySuccess(quoteEl, {
+      originalSvg: READING_COPY_ICON,
+      originalLabel: "复制该金句",
+      sweepTarget: quoteEl.closest<HTMLElement>(".biliscript-reading-ov-quote")
+    });
   } catch {
     flashCopyFailure(quoteEl, { originalLabel: "复制该金句" });
   }

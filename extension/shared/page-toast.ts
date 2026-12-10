@@ -1,8 +1,12 @@
 export const UNSUPPORTED_PAGE_TOAST_DURATION_MS = 6000;
+export const UNSUPPORTED_PAGE_TOAST_EXIT_MS = 220;
 
 interface UnsupportedPageToastSlot {
   el: HTMLElement;
   timer: ReturnType<typeof setTimeout>;
+  exitTimer: ReturnType<typeof setTimeout> | null;
+  state: "open" | "exiting";
+  pulseAnim: Animation | null;
 }
 
 declare global {
@@ -11,15 +15,131 @@ declare global {
 
 export function renderUnsupportedPageToast(message: string, durationMs: number): void {
   const TOAST_SLOT_KEY = "__BILISCRIPT_UNSUPPORTED_PAGE_TOAST__";
+  const EXIT_DURATION_MS = 220;
+  const ENTER_SPRING =
+    "linear(0, 0.0688, 0.2105, 0.3661, 0.5088, 0.6289, 0.7248, 0.7989, 0.8547, 0.896, 0.9261, 0.9479, 0.9634, 0.9745, 0.9822, 0.9877, 0.9915, 0.9942, 0.996, 0.9973, 0.9981, 0.9987, 0.9991, 0.9994, 1)";
+  const ENTER_TRANSITION =
+    "transform 320ms " +
+    ENTER_SPRING +
+    ", opacity 180ms cubic-bezier(0, 0, 0.2, 1), filter 180ms cubic-bezier(0, 0, 0.2, 1)";
+  const EXIT_TRANSITION =
+    "transform 220ms cubic-bezier(0.32, 0, 0.67, 0), opacity 180ms cubic-bezier(0.4, 0, 1, 1), filter 180ms cubic-bezier(0.4, 0, 1, 1)";
+
+  const queryMatch = (query: string): boolean => {
+    try {
+      return typeof matchMedia === "function" && Boolean(matchMedia(query)?.matches);
+    } catch {
+      return false;
+    }
+  };
+
+  const reducedMotion = queryMatch("(prefers-reduced-motion: reduce)");
+  const reducedTransparency = queryMatch("(prefers-reduced-transparency: reduce)");
+  const forcedColors = queryMatch("(forced-colors: active)");
+  const useBlur = !reducedMotion && !reducedTransparency && !forcedColors;
+
+  const applySurfaceStyle = (el: HTMLElement): void => {
+    if (forcedColors) {
+      el.style.background = "Canvas";
+      el.style.color = "CanvasText";
+      el.style.border = "1px solid CanvasText";
+      el.style.boxShadow = "none";
+    } else {
+      el.style.background = reducedTransparency ? "rgb(24,25,28)" : "rgba(24,25,28,0.92)";
+      el.style.color = "#ffffff";
+      el.style.border = "0";
+      el.style.boxShadow = "0 4px 16px rgba(0,0,0,0.25)";
+    }
+  };
+
+  const applyOpenVisual = (el: HTMLElement, animate: boolean): void => {
+    el.dataset.toastState = "open";
+    el.style.transition = animate ? ENTER_TRANSITION : "none";
+    el.style.opacity = "1";
+    el.style.transform = animate
+      ? "translateX(-50%) translateY(0) scale(1)"
+      : "translateX(-50%)";
+    el.style.filter = "none";
+  };
+
+  const clearSlot = (slot: UnsupportedPageToastSlot): void => {
+    if (globalThis[TOAST_SLOT_KEY] === slot) {
+      globalThis[TOAST_SLOT_KEY] = undefined;
+    }
+  };
+
+  const scheduleDismiss = (slot: UnsupportedPageToastSlot): void => {
+    const delay = Math.max(0, Number(durationMs) || 0);
+    slot.timer = setTimeout(() => {
+      if (slot.state !== "open" || !slot.el.isConnected) {
+        clearSlot(slot);
+        return;
+      }
+      if (reducedMotion) {
+        slot.el.remove();
+        clearSlot(slot);
+        return;
+      }
+      slot.state = "exiting";
+      slot.el.dataset.toastState = "exiting";
+      slot.el.style.transition = EXIT_TRANSITION;
+      slot.el.style.opacity = "0";
+      slot.el.style.transform = "translateX(-50%) translateY(-8px) scale(0.94)";
+      slot.el.style.filter = useBlur ? "blur(3px)" : "none";
+      slot.exitTimer = setTimeout(() => {
+        if (slot.state !== "exiting") {
+          return;
+        }
+        slot.exitTimer = null;
+        slot.el.remove();
+        clearSlot(slot);
+      }, EXIT_DURATION_MS);
+    }, delay);
+  };
+
   const previous = globalThis[TOAST_SLOT_KEY];
   if (previous) {
     clearTimeout(previous.timer);
+    if (previous.exitTimer !== null) {
+      clearTimeout(previous.exitTimer);
+      previous.exitTimer = null;
+    }
+    if (previous.pulseAnim) {
+      try {
+        previous.pulseAnim.cancel();
+      } catch {
+      }
+      previous.pulseAnim = null;
+    }
     if (previous.el.isConnected) {
+      const wasExiting = previous.state === "exiting";
+      previous.state = "open";
       previous.el.textContent = message;
-      previous.timer = setTimeout(() => previous.el.remove(), durationMs);
+      applySurfaceStyle(previous.el);
+      if (wasExiting) {
+        applyOpenVisual(previous.el, !reducedMotion);
+      } else {
+        previous.el.dataset.toastState = "open";
+        if (!reducedMotion && typeof previous.el.animate === "function") {
+          try {
+            previous.pulseAnim = previous.el.animate(
+              [
+                { transform: "translateX(-50%) translateY(0) scale(1)" },
+                { transform: "translateX(-50%) translateY(-2px) scale(1.025)" },
+                { transform: "translateX(-50%) translateY(0) scale(1)" }
+              ],
+              { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+            );
+          } catch {
+            previous.pulseAnim = null;
+          }
+        }
+      }
+      scheduleDismiss(previous);
       return;
     }
   }
+
   const el = document.createElement("div");
   el.id = "biliscript-unsupported-toast";
   el.setAttribute("role", "status");
@@ -29,22 +149,38 @@ export function renderUnsupportedPageToast(message: string, durationMs: number):
     "position:fixed",
     "top:16px",
     "left:50%",
-    "transform:translateX(-50%)",
     "z-index:2147483000",
     "box-sizing:border-box",
     "max-width:80vw",
     "padding:10px 18px",
     "border-radius:8px",
     "corner-shape:superellipse(1.25)",
-    "background:rgba(24,25,28,0.92)",
-    "color:#ffffff",
     "font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif",
-    "box-shadow:0 4px 16px rgba(0,0,0,0.25)",
-    "pointer-events:none"
+    "pointer-events:none",
+    "will-change:transform,opacity,filter"
   ].join(";");
-  (document.body || document.documentElement).appendChild(el);
-  globalThis[TOAST_SLOT_KEY] = {
+  applySurfaceStyle(el);
+
+  if (reducedMotion) {
+    applyOpenVisual(el, false);
+    (document.body || document.documentElement).appendChild(el);
+  } else {
+    el.style.opacity = "0";
+    el.style.transform = "translateX(-50%) translateY(-10px) scale(0.92)";
+    el.style.filter = useBlur ? "blur(4px)" : "none";
+    (document.body || document.documentElement).appendChild(el);
+    void el.offsetWidth;
+    applyOpenVisual(el, true);
+  }
+
+  const slot: UnsupportedPageToastSlot = {
     el,
-    timer: setTimeout(() => el.remove(), durationMs)
+    timer: setTimeout(() => {}, 0),
+    exitTimer: null,
+    state: "open",
+    pulseAnim: null
   };
+  clearTimeout(slot.timer);
+  globalThis[TOAST_SLOT_KEY] = slot;
+  scheduleDismiss(slot);
 }

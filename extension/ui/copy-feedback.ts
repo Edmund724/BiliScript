@@ -1,73 +1,232 @@
+import { isHtmlElement, resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
 import { READING_CHECK_ICON } from "./reading-icons.js";
 
 export const DEFAULT_COPY_FEEDBACK_MS = 2000;
+export const DEFAULT_COPY_SWEEP_MS = 520;
+export const COPY_ICON_STACK_CLASS = "biliscript-copy-icon-stack";
+export const COPY_ICON_LAYER_CLASS = "biliscript-copy-icon-layer";
+export const COPY_ICON_ORIGINAL_CLASS = "biliscript-copy-icon-original";
+export const COPY_ICON_CHECK_CLASS = "biliscript-copy-icon-check";
+export const COPY_SWEEP_CLASS = "is-copy-sweeping";
 
-const copyTimers = new WeakMap<HTMLElement, number>();
+interface CopyFeedbackState {
+  timer: number;
+  win: Window;
+  originalLabel: string;
+  originalSvg?: string | undefined;
+}
+
+interface CopySweepState {
+  timer: number;
+  win: Window;
+}
+
+const copyStates = new WeakMap<HTMLElement, CopyFeedbackState>();
+const sweepStates = new WeakMap<HTMLElement, CopySweepState>();
 
 export interface CopyFeedbackOptions {
   originalSvg: string;
   originalLabel?: string;
   copiedLabel?: string;
   durationMs?: number;
+  sweepTarget?: HTMLElement | null;
+}
+
+export interface CopyFailureOptions {
+  originalLabel?: string;
+  failedLabel?: string;
+  durationMs?: number;
+}
+
+export interface CopySweepOptions {
+  durationMs?: number;
+}
+
+function findDirectChildByClass(parent: HTMLElement, className: string): HTMLElement | null {
+  for (let i = 0; i < parent.children.length; i += 1) {
+    const child = parent.children[i];
+    if (isHtmlElement(child) && child.classList.contains(className)) {
+      return child;
+    }
+  }
+  return null;
+}
+
+function findDirectSvgChild(parent: HTMLElement): Element | null {
+  for (let i = 0; i < parent.children.length; i += 1) {
+    const child = parent.children[i];
+    if (child && child.tagName.toLowerCase() === "svg") {
+      return child;
+    }
+  }
+  return null;
+}
+
+function hasNonWhitespaceText(node: HTMLElement): boolean {
+  for (let i = 0; i < node.childNodes.length; i += 1) {
+    const child = node.childNodes[i];
+    if (child && child.nodeType === 3 && (child.textContent || "").trim().length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function ensureDualIconStack(
+  btn: HTMLElement,
+  originalSvg: string
+): { stack: HTMLElement; created: boolean } {
+  const trimmedOriginal = originalSvg.trim();
+  const existingStack = findDirectChildByClass(btn, COPY_ICON_STACK_CLASS);
+  if (existingStack) {
+    const originalLayer = findDirectChildByClass(existingStack, COPY_ICON_ORIGINAL_CLASS);
+    const checkLayer = findDirectChildByClass(existingStack, COPY_ICON_CHECK_CLASS);
+    if (originalLayer && checkLayer) {
+      const prevState = copyStates.get(btn);
+      if (!prevState || prevState.originalSvg !== trimmedOriginal) {
+        if (originalLayer.innerHTML.trim() !== trimmedOriginal) {
+          originalLayer.innerHTML = trimmedOriginal;
+        }
+      }
+      return { stack: existingStack, created: false };
+    }
+    existingStack.remove();
+  }
+
+  const doc = resolveNodeDocument(btn);
+  const stack = doc.createElement("span");
+  stack.className = COPY_ICON_STACK_CLASS;
+  stack.setAttribute("aria-hidden", "true");
+
+  const originalLayer = doc.createElement("span");
+  originalLayer.className = `${COPY_ICON_LAYER_CLASS} ${COPY_ICON_ORIGINAL_CLASS}`;
+  originalLayer.innerHTML = trimmedOriginal;
+
+  const checkLayer = doc.createElement("span");
+  checkLayer.className = `${COPY_ICON_LAYER_CLASS} ${COPY_ICON_CHECK_CLASS}`;
+  checkLayer.innerHTML = READING_CHECK_ICON.trim();
+
+  stack.append(originalLayer, checkLayer);
+
+  const directSvg = findDirectSvgChild(btn);
+  if (directSvg) {
+    btn.replaceChild(stack, directSvg);
+  } else if (btn.children.length === 0 && !hasNonWhitespaceText(btn)) {
+    btn.replaceChildren(stack);
+  } else {
+    btn.insertBefore(stack, btn.firstChild);
+  }
+
+  return { stack, created: true };
+}
+
+export function flashCopySweep(
+  target: HTMLElement | null | undefined,
+  options: CopySweepOptions = {}
+): void {
+  if (!target) {
+    return;
+  }
+  const existing = sweepStates.get(target);
+  if (existing) {
+    existing.win.clearTimeout(existing.timer);
+  }
+  const win = resolveNodeWindow(target);
+  const durationMs = options.durationMs ?? DEFAULT_COPY_SWEEP_MS;
+
+  target.classList.remove(COPY_SWEEP_CLASS);
+  void target.offsetWidth;
+  target.classList.add(COPY_SWEEP_CLASS);
+
+  const timer = win.setTimeout(() => {
+    target.classList.remove(COPY_SWEEP_CLASS);
+    sweepStates.delete(target);
+  }, durationMs);
+
+  sweepStates.set(target, { timer, win });
 }
 
 export function flashCopySuccess(
   btn: HTMLElement,
   options: CopyFeedbackOptions
 ): void {
-  const existingTimer = copyTimers.get(btn);
-  if (existingTimer !== undefined) {
-    window.clearTimeout(existingTimer);
+  const existing = copyStates.get(btn);
+  if (existing) {
+    existing.win.clearTimeout(existing.timer);
   }
 
+  const win = resolveNodeWindow(btn);
   const {
     originalSvg,
-    originalLabel = btn.getAttribute("aria-label") || btn.getAttribute("title") || "复制",
+    originalLabel = existing?.originalLabel ??
+      (btn.getAttribute("aria-label") || btn.getAttribute("title") || "复制"),
     copiedLabel = "已复制",
-    durationMs = DEFAULT_COPY_FEEDBACK_MS
+    durationMs = DEFAULT_COPY_FEEDBACK_MS,
+    sweepTarget
   } = options;
 
-  btn.innerHTML = READING_CHECK_ICON;
+  const { stack, created } = ensureDualIconStack(btn, originalSvg);
+  btn.classList.remove("is-copy-failed");
+  if (created) {
+    void stack.offsetWidth;
+  }
+
   btn.setAttribute("aria-label", copiedLabel);
   btn.setAttribute("title", copiedLabel);
   btn.classList.add("is-copied");
 
-  const timer = window.setTimeout(() => {
-    btn.innerHTML = originalSvg;
+  if (sweepTarget) {
+    flashCopySweep(sweepTarget);
+  }
+
+  const timer = win.setTimeout(() => {
     btn.setAttribute("aria-label", originalLabel);
     btn.setAttribute("title", originalLabel);
     btn.classList.remove("is-copied");
-    copyTimers.delete(btn);
+    copyStates.delete(btn);
   }, durationMs);
 
-  copyTimers.set(btn, timer);
+  copyStates.set(btn, {
+    timer,
+    win,
+    originalLabel,
+    originalSvg: originalSvg.trim()
+  });
 }
 
 export function flashCopyFailure(
   btn: HTMLElement,
-  options: { originalLabel?: string; failedLabel?: string; durationMs?: number } = {}
+  options: CopyFailureOptions = {}
 ): void {
-  const existingTimer = copyTimers.get(btn);
-  if (existingTimer !== undefined) {
-    window.clearTimeout(existingTimer);
+  const existing = copyStates.get(btn);
+  if (existing) {
+    existing.win.clearTimeout(existing.timer);
   }
 
+  const win = resolveNodeWindow(btn);
   const {
-    originalLabel = btn.getAttribute("aria-label") || btn.getAttribute("title") || "复制",
+    originalLabel = existing?.originalLabel ??
+      (btn.getAttribute("aria-label") || btn.getAttribute("title") || "复制"),
     failedLabel = "复制失败",
     durationMs = DEFAULT_COPY_FEEDBACK_MS
   } = options;
 
+  btn.classList.remove("is-copied");
   btn.setAttribute("aria-label", failedLabel);
   btn.setAttribute("title", failedLabel);
   btn.classList.add("is-copy-failed");
 
-  const timer = window.setTimeout(() => {
+  const timer = win.setTimeout(() => {
     btn.setAttribute("aria-label", originalLabel);
     btn.setAttribute("title", originalLabel);
     btn.classList.remove("is-copy-failed");
-    copyTimers.delete(btn);
+    copyStates.delete(btn);
   }, durationMs);
 
-  copyTimers.set(btn, timer);
+  copyStates.set(btn, {
+    timer,
+    win,
+    originalLabel,
+    originalSvg: existing?.originalSvg
+  });
 }

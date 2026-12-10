@@ -194,6 +194,7 @@ describe("划词悬浮胶囊交互（4 动作 + 自动关闭）", () => {
     await vi.waitFor(() => {
       expect(writeText).toHaveBeenCalledWith("[1:25] 很重要的字幕");
     });
+    expect(document.querySelector(".biliscript-reading-item")!.classList.contains("is-copy-sweeping")).toBe(true);
 
     const secondTextNode = document.querySelectorAll(".biliscript-reading-text")[1]!.firstChild as Text;
     const multiRange = document.createRange();

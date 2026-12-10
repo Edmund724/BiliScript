@@ -727,6 +727,8 @@ describe("概览点击 seek（章节/金句跳播）与金句复制", () => {
     const copied = String(clipboardWriteText.mock.calls[0][0]);
     expect(copied).toContain("测试不是目的，而是反馈。");
     expect(copied).toMatch(/\d{1,2}:\d{2}/);
+    expect(copyBtn.classList.contains("is-copied")).toBe(true);
+    expect(copyBtn.closest(".biliscript-reading-ov-quote")!.classList.contains("is-copy-sweeping")).toBe(true);
     expect(video.currentTime).toBe(0);
     expect(video.play).not.toHaveBeenCalled();
   });

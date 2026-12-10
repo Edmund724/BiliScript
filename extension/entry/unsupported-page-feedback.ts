@@ -1,11 +1,17 @@
 import { logWarnAlways } from "../shared/logging.js";
 import {
   renderUnsupportedPageToast,
-  UNSUPPORTED_PAGE_TOAST_DURATION_MS
+  UNSUPPORTED_PAGE_TOAST_DURATION_MS,
+  UNSUPPORTED_PAGE_TOAST_EXIT_MS
 } from "../shared/page-toast.js";
 import { isToastEligibleHostPage } from "../shared/site.js";
 
-export { isToastEligibleHostPage, renderUnsupportedPageToast, UNSUPPORTED_PAGE_TOAST_DURATION_MS };
+export {
+  isToastEligibleHostPage,
+  renderUnsupportedPageToast,
+  UNSUPPORTED_PAGE_TOAST_DURATION_MS,
+  UNSUPPORTED_PAGE_TOAST_EXIT_MS
+};
 
 export const UNSUPPORTED_PAGE_BADGE_TEXT = "!";
 export const UNSUPPORTED_PAGE_ACTION_TITLE =

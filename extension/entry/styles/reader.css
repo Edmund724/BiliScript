@@ -208,9 +208,72 @@
     opacity: 0.72;
   }
 
-  .biliscript-reading-icon-btn.is-copied svg,
-  .biliscript-reading-ov-quote-copy.is-copied svg {
-    animation: biliscript-copy-pop 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  .biliscript-copy-icon-stack {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    pointer-events: none;
+  }
+
+  .biliscript-copy-icon-layer {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition:
+      opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+      transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
+      filter var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+  }
+
+  .biliscript-copy-icon-original {
+    opacity: 1;
+    transform: scale(1);
+    filter: none;
+  }
+
+  .biliscript-copy-icon-check {
+    opacity: 0;
+    transform: scale(0.55);
+    filter: blur(var(--biliscript-motion-blur-transient, 0px));
+  }
+
+  .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
+    opacity: 0;
+    transform: scale(0.55);
+    filter: blur(var(--biliscript-motion-blur-transient, 0px));
+  }
+
+  .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-check {
+    opacity: 1;
+    transform: scale(1);
+    filter: none;
+  }
+
+  .is-copy-sweeping {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .is-copy-sweeping::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    z-index: 2;
+    background: linear-gradient(
+      105deg,
+      transparent 0%,
+      var(--biliscript-reader-accent-soft) 36%,
+      color-mix(in oklab, var(--biliscript-reader-accent) 18%, transparent) 50%,
+      var(--biliscript-reader-accent-soft) 64%,
+      transparent 100%
+    );
+    transform: translateX(-100%);
+    animation: biliscript-copy-sweep 520ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)) forwards;
   }
 
   .biliscript-reading-icon-btn:hover {
@@ -3171,10 +3234,22 @@
     .biliscript-reading-skeleton-bar,
     .biliscript-reading-asr-fill,
     :scope[data-biliscript-reader-follow="manual"] .biliscript-reading-follow-btn,
-    .biliscript-reading-ov-fill,
-    .biliscript-reading-icon-btn.is-copied svg,
-    .biliscript-reading-ov-quote-copy.is-copied svg {
+    .biliscript-reading-ov-fill {
       animation: none;
+    }
+
+    .biliscript-copy-icon-layer,
+    .biliscript-copy-icon-check,
+    .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
+      transition: none;
+      transform: none;
+      filter: none;
+    }
+
+    .is-copy-sweeping::before {
+      animation: none;
+      transform: none;
+      opacity: 0;
     }
 
     .biliscript-reading-skeleton-bar {
@@ -3210,6 +3285,19 @@
   .biliscript-reading-chat-intent-quote {
     font-weight: 400;
     font-style: normal;
+  }
+
+  .is-copy-sweeping::before {
+    background: var(--biliscript-reader-accent-soft);
+    transform: none;
+    animation: biliscript-copy-sweep-flat 420ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)) forwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .is-copy-sweeping::before {
+      animation: none;
+      opacity: 0;
+    }
   }
 }
 
@@ -4323,14 +4411,29 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   }
 }
 
-@keyframes biliscript-copy-pop {
+@keyframes biliscript-copy-sweep {
   0% {
-    transform: scale(0.7);
-    opacity: 0.6;
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+  18% {
+    opacity: 1;
   }
   100% {
-    transform: scale(1);
-    opacity: 1;
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes biliscript-copy-sweep-flat {
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
   }
 }
 

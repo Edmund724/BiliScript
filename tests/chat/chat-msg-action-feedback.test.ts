@@ -111,6 +111,8 @@ describe("消息操作反馈归属（06 号票）", () => {
 
     expect(copyBtn.getAttribute("aria-label")).toBe("已复制");
     expect(copyBtn.classList.contains("is-copied")).toBe(true);
+    expect(node.classList.contains("is-copy-sweeping")).toBe(false);
+    expect(node.querySelector(".is-copy-sweeping")).toBeNull();
     expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
   });
 

@@ -6,6 +6,7 @@ import {
   renderUnsupportedPageToast,
   UNSUPPORTED_PAGE_ACTION_TITLE,
   UNSUPPORTED_PAGE_TOAST_DURATION_MS,
+  UNSUPPORTED_PAGE_TOAST_EXIT_MS,
   UNSUPPORTED_PAGE_TOAST_MESSAGE
 } from "../../extension/entry/unsupported-page-feedback.js";
 
@@ -245,46 +246,148 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
 });
 
 describe("页内提示渲染（renderUnsupportedPageToast）", () => {
+  const originalMatchMedia = window.matchMedia;
+
+  const mockMedia = (matches: Record<string, boolean>) => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: Boolean(matches[query]),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    })) as unknown as typeof window.matchMedia;
+  };
+
   beforeEach(() => {
     document.body.innerHTML = "";
     delete (globalThis as unknown as Record<string, unknown>).__BILISCRIPT_UNSUPPORTED_PAGE_TOAST__;
+    window.matchMedia = originalMatchMedia;
   });
 
-  it("顶部居中渲染，约 6 秒后自动移除", () => {
+  it("顶部居中弹簧进入，倒计时到期后进入退场动画并在退场完成后移除 DOM", () => {
     vi.useFakeTimers();
     try {
+      mockMedia({});
       renderUnsupportedPageToast(UNSUPPORTED_PAGE_TOAST_MESSAGE, UNSUPPORTED_PAGE_TOAST_DURATION_MS);
 
       const toast = document.getElementById("biliscript-unsupported-toast");
       expect(toast).not.toBeNull();
       expect(toast!.textContent).toBe(UNSUPPORTED_PAGE_TOAST_MESSAGE);
       expect(toast!.getAttribute("role")).toBe("status");
+      expect(toast!.dataset.toastState).toBe("open");
       const style = toast!.style;
       expect(style.position).toBe("fixed");
       expect(style.top).toBe("16px");
       expect(style.left).toBe("50%");
       expect(style.transform).toContain("translateX(-50%)");
+      expect(style.transition).toContain("linear(");
       expect(document.querySelectorAll("#biliscript-unsupported-toast")).toHaveLength(1);
 
       vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      expect(document.getElementById("biliscript-unsupported-toast")).toBe(toast);
+      expect(toast!.dataset.toastState).toBe("exiting");
+      expect(toast!.style.opacity).toBe("0");
+      expect(toast!.style.filter).toContain("blur(");
+
+      vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_EXIT_MS - 1);
+      expect(document.getElementById("biliscript-unsupported-toast")).toBe(toast);
+
+      vi.advanceTimersByTime(1);
       expect(document.getElementById("biliscript-unsupported-toast")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("重复点击复用同一节点并重置计时器（重新计满时长，不叠节点）", () => {
+  it("重复触发（展示中与退场中途）复用同一节点刷新文案并重置计时器，不闪烁不重建", () => {
     vi.useFakeTimers();
     try {
-      renderUnsupportedPageToast(UNSUPPORTED_PAGE_TOAST_MESSAGE, UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      mockMedia({});
+      renderUnsupportedPageToast("首次提示", UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      const firstNode = document.getElementById("biliscript-unsupported-toast");
+      expect(firstNode).not.toBeNull();
       vi.advanceTimersByTime(3000);
 
-      renderUnsupportedPageToast(UNSUPPORTED_PAGE_TOAST_MESSAGE, UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      renderUnsupportedPageToast("展示中刷新", UNSUPPORTED_PAGE_TOAST_DURATION_MS);
       expect(document.querySelectorAll("#biliscript-unsupported-toast")).toHaveLength(1);
+      expect(document.getElementById("biliscript-unsupported-toast")).toBe(firstNode);
+      expect(firstNode!.textContent).toBe("展示中刷新");
 
-      vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_DURATION_MS - 1);
-      expect(document.getElementById("biliscript-unsupported-toast")).not.toBeNull();
+      vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      expect(firstNode!.dataset.toastState).toBe("exiting");
+      vi.advanceTimersByTime(Math.floor(UNSUPPORTED_PAGE_TOAST_EXIT_MS / 2));
+
+      renderUnsupportedPageToast("退场中途复用", UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      expect(document.querySelectorAll("#biliscript-unsupported-toast")).toHaveLength(1);
+      expect(document.getElementById("biliscript-unsupported-toast")).toBe(firstNode);
+      expect(firstNode!.dataset.toastState).toBe("open");
+      expect(firstNode!.textContent).toBe("退场中途复用");
+      expect(firstNode!.style.opacity).toBe("1");
+
+      vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_DURATION_MS + UNSUPPORTED_PAGE_TOAST_EXIT_MS - 1);
+      expect(document.getElementById("biliscript-unsupported-toast")).toBe(firstNode);
+
       vi.advanceTimersByTime(1);
+      expect(document.getElementById("biliscript-unsupported-toast")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("遵循宿主页面的 prefers-reduced-motion、prefers-reduced-transparency 与 forced-colors 降级边界", () => {
+    vi.useFakeTimers();
+    try {
+      mockMedia({ "(prefers-reduced-motion: reduce)": true });
+      renderUnsupportedPageToast("减弱动态", UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      const reducedToast = document.getElementById("biliscript-unsupported-toast")!;
+      expect(reducedToast.style.transition).toBe("none");
+      expect(reducedToast.style.filter).toBe("none");
+      vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      expect(document.getElementById("biliscript-unsupported-toast")).toBeNull();
+
+      mockMedia({ "(prefers-reduced-transparency: reduce)": true });
+      renderUnsupportedPageToast("降低透明度", UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      const opaqueToast = document.getElementById("biliscript-unsupported-toast")!;
+      expect(opaqueToast.style.background).toBe("rgb(24, 25, 28)");
+      vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      expect(opaqueToast.style.filter).toBe("none");
+      vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_EXIT_MS);
+      expect(document.getElementById("biliscript-unsupported-toast")).toBeNull();
+
+      mockMedia({ "(forced-colors: active)": true });
+      renderUnsupportedPageToast("高对比度", UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      const hcToast = document.getElementById("biliscript-unsupported-toast")!;
+      expect(hcToast.style.background.toLowerCase()).toBe("canvas");
+      expect(hcToast.style.color.toLowerCase()).toBe("canvastext");
+      expect(hcToast.style.boxShadow).toBe("none");
+      vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_DURATION_MS);
+      expect(hcToast.style.filter).toBe("none");
+      vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_EXIT_MS);
+      expect(document.getElementById("biliscript-unsupported-toast")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("序列化自包含：脱离外层模块闭包执行仍可正常渲染与退场", () => {
+    vi.useFakeTimers();
+    try {
+      mockMedia({});
+      const serialized = new Function(
+        "message",
+        "durationMs",
+        `return (${renderUnsupportedPageToast.toString()})(message, durationMs);`
+      ) as (message: string, durationMs: number) => void;
+
+      serialized("孤立注入验证", 1000);
+      const toast = document.getElementById("biliscript-unsupported-toast");
+      expect(toast).not.toBeNull();
+      expect(toast!.textContent).toBe("孤立注入验证");
+
+      vi.advanceTimersByTime(1000 + UNSUPPORTED_PAGE_TOAST_EXIT_MS);
       expect(document.getElementById("biliscript-unsupported-toast")).toBeNull();
     } finally {
       vi.useRealTimers();
