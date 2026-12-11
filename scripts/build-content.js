@@ -118,6 +118,15 @@ const RESIDENT_RT_EXPORTS = [
     names: ["ensureReaderShell"],
   },
   {
+    id: "reader/auto-open-suppression.ts",
+    names: [
+      "rememberAutoOpenSuppression",
+      "clearAutoOpenSuppression",
+      "isAutoOpenSuppressedForUrl",
+      "reconcileAutoOpenSuppressionForUrl",
+    ],
+  },
+  {
     id: "subtitle/lazy.ts",
     names: ["ensureSummarizeChain"],
   },

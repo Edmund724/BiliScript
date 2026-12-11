@@ -358,11 +358,7 @@ export const normalizeWebSearchEnabled = BOOL_TRUE;
 
 export const normalizeSearchPresetsAutoActivated = BOOL_FALSE;
 
-export const normalizeWebSearchMaxToolCalls = clampedIntField({
-  min: 1,
-  max: 20,
-  fallback: DEFAULT_SETTINGS.webSearchMaxToolCalls
-});
+export { normalizeWebSearchMaxToolCalls } from "./search-mode.js";
 
 export const normalizeAllowPaidSearchProviders = BOOL_FALSE;
 

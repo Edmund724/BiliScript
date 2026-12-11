@@ -1,6 +1,8 @@
 import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
-import { DEFAULT_SETTINGS } from "../core/defaults.js";
-import { normalizeWebSearchMaxToolCalls } from "../core/validators.js";
+import {
+  DEFAULT_WEB_SEARCH_MAX_TOOL_CALLS,
+  normalizeWebSearchMaxToolCalls
+} from "../core/search-mode.js";
 import { withTimeout } from "../shared/error-helpers.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type {
@@ -69,12 +71,12 @@ function resolveMaxToolCalls(value: unknown): number {
   const num = Number(value);
   return Number.isFinite(num) && num > 0
     ? normalizeWebSearchMaxToolCalls(num)
-    : DEFAULT_SETTINGS.webSearchMaxToolCalls;
+    : DEFAULT_WEB_SEARCH_MAX_TOOL_CALLS;
 }
 
 function createNativeOnlyWebSearchRuntime(
   fallbackNotice = SEARCH_NOT_CONFIGURED_NOTICE,
-  maxToolCalls: number = DEFAULT_SETTINGS.webSearchMaxToolCalls
+  maxToolCalls: number = DEFAULT_WEB_SEARCH_MAX_TOOL_CALLS
 ): WebSearchRuntime {
   return {
     maxToolCalls: resolveMaxToolCalls(maxToolCalls),

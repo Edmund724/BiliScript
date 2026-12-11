@@ -313,20 +313,19 @@ export function createInterpretSessionController(
     id: string;
     url: string;
     body: SubtitleBodyItem[];
-  } = {
-    state: "idle",
-    id: "",
-    url: "",
-    body: []
-  };
+  } = { state: "idle", id: "", url: "", body: [] };
+
+  function setPlayerSecondarySlot(
+    nextState: "idle" | "loading" | "ready" | "error",
+    id = "",
+    url = "",
+    body: readonly SubtitleBodyItem[] = []
+  ): void {
+    playerSecondarySlot = { state: nextState, id, url, body: body.slice() };
+  }
 
   function clearPlayerSecondarySlot(): void {
-    playerSecondarySlot = {
-      state: "idle",
-      id: "",
-      url: "",
-      body: []
-    };
+    setPlayerSecondarySlot("idle");
   }
 
   function applyPlayerSecondarySlot(params: {
@@ -334,79 +333,42 @@ export function createInterpretSessionController(
     url: string;
     body: readonly SubtitleBodyItem[];
   }): void {
-    const nextBody = params.body.slice();
-    playerSecondarySlot = {
-      state: nextBody.length > 0 ? "ready" : "idle",
-      id: params.id,
-      url: params.url,
-      body: nextBody
-    };
+    setPlayerSecondarySlot(params.body.length > 0 ? "ready" : "idle", params.id, params.url, params.body);
   }
 
   async function ensurePlayerNativeSecondaryLoaded(
     target: { id: string; url: string; lang: string },
     currentGeneration: number
   ): Promise<boolean> {
-    if (
-      playerSecondarySlot.state === "ready" &&
-      playerSecondarySlot.id === target.id &&
-      playerSecondarySlot.url === target.url &&
-      playerSecondarySlot.body.length > 0
-    ) {
+    const matchesReady = (
+      slot: { state: string; id?: unknown; url?: unknown; body: readonly SubtitleBodyItem[] },
+      checkUrl: boolean
+    ): boolean =>
+      slot.state === "ready" &&
+      String(slot.id || "") === target.id &&
+      (!checkUrl || String(slot.url || "") === target.url) &&
+      slot.body.length > 0;
+
+    if (matchesReady(playerSecondarySlot, true)) return true;
+    const clipSec = state.clip.secondarySubtitle;
+    if (!hasCustomLoadNativeSecondary && matchesReady(clipSec, true)) {
+      applyPlayerSecondarySlot({ id: target.id, url: target.url, body: clipSec.body });
       return true;
     }
-    const clipSecondary = state.clip.secondarySubtitle;
-    if (
-      !hasCustomLoadNativeSecondary &&
-      clipSecondary.state === "ready" &&
-      String(clipSecondary.id || "") === target.id &&
-      String(clipSecondary.url || "") === target.url &&
-      clipSecondary.body.length > 0
-    ) {
-      applyPlayerSecondarySlot({
-        id: target.id,
-        url: target.url,
-        body: clipSecondary.body
-      });
-      return true;
-    }
-    playerSecondarySlot = {
-      state: "loading",
-      id: target.id,
-      url: target.url,
-      body: []
-    };
+    setPlayerSecondarySlot("loading", target.id, target.url);
     const loaded = await loadNativeSecondaryTrack(target);
-    if (isSessionStale(currentGeneration)) {
-      return false;
-    }
-    if (Array.isArray(loaded) && loaded.length > 0) {
-      applyPlayerSecondarySlot({
-        id: target.id,
-        url: target.url,
-        body: loaded
-      });
+    if (isSessionStale(currentGeneration)) return false;
+    const body =
+      Array.isArray(loaded) && loaded.length > 0
+        ? loaded
+        : loaded === undefined && matchesReady(state.clip.secondarySubtitle, false)
+          ? state.clip.secondarySubtitle.body
+          : null;
+    if (body) {
+      applyPlayerSecondarySlot({ id: target.id, url: target.url, body });
       return true;
     }
-    if (
-      loaded === undefined &&
-      state.clip.secondarySubtitle.state === "ready" &&
-      String(state.clip.secondarySubtitle.id || "") === target.id &&
-      state.clip.secondarySubtitle.body.length > 0
-    ) {
-      applyPlayerSecondarySlot({
-        id: target.id,
-        url: target.url,
-        body: state.clip.secondarySubtitle.body
-      });
-      return true;
-    }
-    playerSecondarySlot = {
-      state: "error",
-      id: target.id,
-      url: target.url,
-      body: []
-    };
+    setPlayerSecondarySlot("error", target.id, target.url);
     return false;
   }
 
@@ -1634,36 +1596,23 @@ export function createInterpretSessionController(
           await stopInternal();
           return false;
         }
-        if (hasCustomSaveSettings) {
-          const customSaveResp = await saveSettings({ asrSiliconFlowPaidConfirmed: true });
-          if (isSessionStale(currentGeneration)) return false;
-          if (
-            customSaveResp &&
-            typeof customSaveResp === "object" &&
-            "ok" in customSaveResp &&
-            customSaveResp.ok === false
-          ) {
-            const errMsg =
-              "error" in customSaveResp &&
-              typeof customSaveResp.error === "string" &&
-              customSaveResp.error
-                ? customSaveResp.error
-                : "保存按量计费确认状态失败";
-            throw new Error(errMsg);
-          }
-        } else {
-          const resp = await sendRuntimeMessage({
-            type: "save-settings",
-            settings: { asrSiliconFlowPaidConfirmed: true }
-          });
-          if (isSessionStale(currentGeneration)) return false;
-          if (!resp?.ok) {
-            const errMsg =
-              resp && typeof resp === "object" && "error" in resp && typeof resp.error === "string" && resp.error
-                ? resp.error
-                : "保存按量计费确认状态失败";
-            throw new Error(errMsg);
-          }
+        const saveResp = hasCustomSaveSettings
+          ? await saveSettings({ asrSiliconFlowPaidConfirmed: true })
+          : await sendRuntimeMessage({
+              type: "save-settings",
+              settings: { asrSiliconFlowPaidConfirmed: true }
+            });
+        if (isSessionStale(currentGeneration)) return false;
+        const respObj = saveResp && typeof saveResp === "object" ? saveResp : null;
+        const failed = hasCustomSaveSettings
+          ? Boolean(respObj && "ok" in respObj && respObj.ok === false)
+          : !respObj || !("ok" in respObj) || !respObj.ok;
+        if (failed) {
+          const errMsg =
+            respObj && "error" in respObj && typeof respObj.error === "string" && respObj.error
+              ? respObj.error
+              : "保存按量计费确认状态失败";
+          throw new Error(errMsg);
         }
         state.patchSettings({ asrSiliconFlowPaidConfirmed: true });
       }

@@ -166,6 +166,15 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     shell.collapsible.setExpanded(expanded, { immediate });
   }
 
+  function resetBridgeConnection(bumpRefresh = false): void {
+    if (bumpRefresh) refreshGeneration += 1;
+    loading = false;
+    bridgeConnected = false;
+    bridgeChecked = true;
+    snapshot = null;
+    discoveredServers.clear();
+  }
+
   async function readBridgeEnabled(): Promise<boolean> {
     const syncArea =
       deps.syncStorage !== undefined
@@ -173,12 +182,9 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
         : typeof chrome !== "undefined"
           ? chrome.storage?.sync ?? null
           : null;
-    if (!syncArea || typeof syncArea.get !== "function") {
-      return false;
-    }
+    if (typeof syncArea?.get !== "function") return false;
     try {
-      const raw = await syncArea.get([ENABLE_AGENT_BRIDGE_STORAGE_KEY]);
-      return raw?.[ENABLE_AGENT_BRIDGE_STORAGE_KEY] === true;
+      return (await syncArea.get([ENABLE_AGENT_BRIDGE_STORAGE_KEY]))?.[ENABLE_AGENT_BRIDGE_STORAGE_KEY] === true;
     } catch {
       return false;
     }
@@ -646,11 +652,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       bridgeEnabled = nextEnabled;
     }
     if (!bridgeEnabled) {
-      bridgeChecked = true;
-      bridgeConnected = false;
-      snapshot = null;
-      discoveredServers.clear();
-      loading = false;
+      resetBridgeConnection();
       render();
       return;
     }
@@ -745,12 +747,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     bridgeEnabled = nextBridgeEnabled;
     bridgePaired = Boolean(token);
     if (!bridgeEnabled) {
-      refreshGeneration += 1;
-      loading = false;
-      bridgeConnected = false;
-      bridgeChecked = true;
-      snapshot = null;
-      discoveredServers.clear();
+      resetBridgeConnection(true);
       persistGeneration += 1;
       committedPersistGeneration = persistGeneration;
       prefs = loaded;
@@ -783,12 +780,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       bridgeEnabledLoaded = true;
       bridgeEnabled = nextEnabled;
       if (!nextEnabled) {
-        refreshGeneration += 1;
-        loading = false;
-        bridgeConnected = false;
-        bridgeChecked = true;
-        snapshot = null;
-        discoveredServers.clear();
+        resetBridgeConnection(true);
         render();
       } else if (!prevEnabled) {
         bridgeChecked = false;
@@ -797,27 +789,17 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       }
     }
     if (AGENT_BRIDGE_TOKEN_STORAGE_KEY in changes) {
-      const nextToken = changes[AGENT_BRIDGE_TOKEN_STORAGE_KEY]?.newValue;
-      const hasValidToken = isValidAgentBridgeToken(nextToken);
+      const hasValidToken = isValidAgentBridgeToken(changes[AGENT_BRIDGE_TOKEN_STORAGE_KEY]?.newValue);
       if (!hasValidToken) {
         const hadExternal = prefs.everConfiguredExternalMcp || Boolean(snapshot && snapshot.servers.length > 0);
         bridgePaired = false;
-        bridgeConnected = false;
-        bridgeChecked = true;
-        snapshot = null;
-        discoveredServers.clear();
+        resetBridgeConnection();
         if (prefs.everConfiguredExternalMcp || prefs.enabled) {
-          void persistPrefs({
-            ...prefs,
-            enabled: false,
-            everConfiguredExternalMcp: false
-          });
+          void persistPrefs({ ...prefs, enabled: false, everConfiguredExternalMcp: false });
         } else {
           render();
         }
-        if (hadExternal) {
-          deps.onRequestCloseMenu?.();
-        }
+        if (hadExternal) deps.onRequestCloseMenu?.();
       } else {
         bridgePaired = true;
       }

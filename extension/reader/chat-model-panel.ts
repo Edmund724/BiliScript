@@ -273,30 +273,17 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     );
   }
 
-  function resolveDefaultOptionValue(groups: ProviderGroup[], optionValues: Set<string>): string {
+  function resolveDefaultOptionValue(groups: ProviderGroup[], optionValues?: Set<string>): string {
     const firstGroup = groups[0];
     const firstModel = firstGroup?.models[0];
-    if (!firstGroup || firstModel === undefined) {
-      return "";
-    }
-    const defaultProviderId = String(chatSessionState.aiPrefs.defaultModel || "").trim();
-    const defaultModelId = String(chatSessionState.aiPrefs.defaultAiModel || "").trim();
-    const defaultCompound =
-      defaultProviderId && defaultModelId
-        ? buildModelOptionValue(defaultProviderId, defaultModelId)
-        : "";
+    if (!firstGroup || firstModel === undefined) return "";
+    const values = optionValues ?? buildOptionValues(groups);
+    const dp = String(chatSessionState.aiPrefs.defaultModel || "").trim();
+    const dm = String(chatSessionState.aiPrefs.defaultAiModel || "").trim();
     const matched =
-      resolveOptionValue(defaultCompound, groups, optionValues) ||
-      resolveOptionValue(defaultProviderId, groups, optionValues);
+      resolveOptionValue(dp && dm ? buildModelOptionValue(dp, dm) : "", groups, values) ||
+      resolveOptionValue(dp, groups, values);
     return matched || buildModelOptionValue(firstGroup.providerId, firstModel);
-  }
-
-  function formatOptionLabel(value: string, groups: ProviderGroup[]): string {
-    const parsed = parseModelOptionValue(value);
-    const group = groups.find(
-      (item) => item.providerId === parsed.providerId && item.models.includes(parsed.model)
-    );
-    return group ? formatProviderModelLabel(group.label, parsed.model) : "";
   }
 
   function syncCatalogFromState({
@@ -305,61 +292,41 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     force = false
   }: { preferredProviderId?: string; normalizeStoredDefault?: boolean; force?: boolean } = {}): ProviderGroup[] {
     const groups = getProviderGroups();
-    const defaultProviderId = String(chatSessionState.aiPrefs.defaultModel || "").trim();
-    const defaultModelId = String(chatSessionState.aiPrefs.defaultAiModel || "").trim();
     const catalogKey =
       chatSessionState.providers.length === 0
         ? "EMPTY_PROVIDERS"
         : groups.length === 0
           ? "NO_MODELS"
-          : `${defaultProviderId}\u0005${defaultModelId}\u0005${groups.map((g) => `${g.providerId}\u0002${g.label}\u0002${g.models.join("\u0003")}`).join("\u0004")}`;
+          : `${String(chatSessionState.aiPrefs.defaultModel || "").trim()}\u0005${String(chatSessionState.aiPrefs.defaultAiModel || "").trim()}\u0005${groups.map((g) => `${g.providerId}\u0002${g.label}\u0002${g.models.join("\u0003")}`).join("\u0004")}`;
 
-    if (!force && catalogKey === lastCatalogKey) {
-      return groups;
-    }
+    if (!force && catalogKey === lastCatalogKey) return groups;
     lastCatalogKey = catalogKey;
 
-    const firstGroup = groups[0];
-    const firstModel = firstGroup?.models[0];
-    if (!firstGroup || firstModel === undefined) {
+    if (!groups[0]?.models.length) {
       syncSelectedValueState("");
       followingDefault = false;
       explicitlyCleared = false;
       return groups;
     }
-
-    const optionValues = buildOptionValues(groups);
-
     if (explicitlyCleared && !preferredProviderId) {
       syncSelectedValueState("");
       followingDefault = false;
       return groups;
     }
 
+    const optionValues = buildOptionValues(groups);
     const defaultOptionValue = resolveDefaultOptionValue(groups, optionValues);
     let resolvedStored = resolveOptionValue(storedSelectedProviderId, groups, optionValues);
-    if (normalizeStoredDefault && storedSelectedProviderId && resolvedStored && resolvedStored === defaultOptionValue) {
+    if (normalizeStoredDefault && storedSelectedProviderId && resolvedStored === defaultOptionValue) {
       setSelectedProvider("");
       resolvedStored = "";
     }
 
-    const resolvedPreferred = resolveOptionValue(String(preferredProviderId || "").trim(), groups, optionValues);
-    if (resolvedPreferred) {
-      syncSelectedValueState(resolvedPreferred);
-      followingDefault = false;
-      explicitlyCleared = false;
-      return groups;
-    }
-
-    if (resolvedStored) {
-      syncSelectedValueState(resolvedStored);
-      followingDefault = false;
-      explicitlyCleared = false;
-      return groups;
-    }
-
-    syncSelectedValueState(defaultOptionValue);
-    followingDefault = true;
+    const explicit =
+      resolveOptionValue(String(preferredProviderId || "").trim(), groups, optionValues) ||
+      resolvedStored;
+    syncSelectedValueState(explicit || defaultOptionValue);
+    followingDefault = !explicit;
     explicitlyCleared = false;
     return groups;
   }
@@ -503,31 +470,36 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     renderThinkingPicker(view);
   }
 
-  function applySelectedValue(nextValue: string): void {
-    const normalizedValue = String(nextValue || "");
-    const { providerId } = parseModelOptionValue(normalizedValue);
-    explicitlyCleared = !providerId;
-    followingDefault = false;
-    syncSelectedValueState(normalizedValue);
-    setSelectedProvider(providerId ? normalizedValue : "");
+  function commitSelection(value: string, follow: boolean, persisted: string, cleared: boolean): void {
+    explicitlyCleared = cleared;
+    followingDefault = follow;
+    setSelectedProvider(persisted);
+    syncSelectedValueState(value);
     syncSelectedModel();
     refreshThinkingUi();
     deps.onSelect?.(selectedValue);
   }
 
+  function applySelectedValue(nextValue: string): void {
+    const normalizedValue = String(nextValue || "");
+    const { providerId } = parseModelOptionValue(normalizedValue);
+    commitSelection(normalizedValue, false, providerId ? normalizedValue : "", !providerId);
+  }
+
   function applyFollowDefault(): void {
     const groups = getProviderGroups();
-    if (!groups.length) {
-      return;
-    }
-    const defaultOptionValue = resolveDefaultOptionValue(groups, buildOptionValues(groups));
-    explicitlyCleared = false;
-    followingDefault = true;
-    setSelectedProvider("");
-    syncSelectedValueState(defaultOptionValue);
-    syncSelectedModel();
-    refreshThinkingUi();
-    deps.onSelect?.(selectedValue);
+    if (!groups.length) return;
+    commitSelection(resolveDefaultOptionValue(groups), true, "", false);
+  }
+
+  function buildOptionButtonHtml(label: string, value: string, selected: boolean, followAttr = ""): string {
+    return (
+      `<button type="button" class="chat-model-option${selected ? " is-selected" : ""}"` +
+      `${followAttr} data-value="${escapeHtml(value)}" aria-current="${selected ? "true" : "false"}">` +
+      `<span class="chat-model-option-name">${escapeHtml(label)}</span>` +
+      (selected ? '<span class="chat-model-check" aria-hidden="true">✓</span>' : "") +
+      "</button>"
+    );
   }
 
   function renderPanel(): void {
@@ -553,29 +525,24 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     }
     thinkingRow.hidden = false;
     const current = selectedValue;
-    const defaultOptionValue = resolveDefaultOptionValue(groups, buildOptionValues(groups));
-    const defaultLabel = formatOptionLabel(defaultOptionValue, groups);
-    const parts: string[] = [];
-    const followSelected = followingDefault;
-    parts.push(
-      `<button type="button" class="chat-model-option${followSelected ? " is-selected" : ""}"` +
-        ` data-follow-default="true" data-value="" aria-current="${followSelected ? "true" : "false"}">` +
-        `<span class="chat-model-option-name">跟随默认模型${defaultLabel ? ` · ${escapeHtml(defaultLabel)}` : ""}</span>` +
-        (followSelected ? '<span class="chat-model-check" aria-hidden="true">✓</span>' : "") +
-        "</button>"
+    const defaultParsed = parseModelOptionValue(resolveDefaultOptionValue(groups));
+    const defaultGroup = groups.find(
+      (item) => item.providerId === defaultParsed.providerId && item.models.includes(defaultParsed.model)
     );
+    const defaultLabel = defaultGroup ? formatProviderModelLabel(defaultGroup.label, defaultParsed.model) : "";
+    const parts: string[] = [
+      buildOptionButtonHtml(
+        `跟随默认模型${defaultLabel ? ` · ${defaultLabel}` : ""}`,
+        "",
+        followingDefault,
+        ' data-follow-default="true"'
+      )
+    ];
     for (const group of groups) {
       parts.push(`<div class="chat-model-group">${escapeHtml(group.label)}</div>`);
       for (const model of group.models) {
         const value = buildModelOptionValue(group.providerId, model);
-        const isSelected = !followingDefault && value === current;
-        parts.push(
-          `<button type="button" class="chat-model-option${isSelected ? " is-selected" : ""}"` +
-            ` data-value="${escapeHtml(value)}" aria-current="${isSelected ? "true" : "false"}">` +
-            `<span class="chat-model-option-name">${escapeHtml(displayModelName(model))}</span>` +
-            (isSelected ? '<span class="chat-model-check" aria-hidden="true">✓</span>' : "") +
-            "</button>"
-        );
+        parts.push(buildOptionButtonHtml(displayModelName(model), value, !followingDefault && value === current));
       }
     }
     const wrappedOptions = setInnerHtmlPreservingOpenerRealm(panelList, parts.join(""));

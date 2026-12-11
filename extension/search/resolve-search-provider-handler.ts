@@ -1,6 +1,5 @@
 import { SEARCH_PROVIDER_PRESETS } from "../core/presets.js";
-import { resolveSearchMode } from "../core/search-mode.js";
-import { normalizeWebSearchMaxToolCalls } from "../core/validators.js";
+import { normalizeWebSearchMaxToolCalls, resolveSearchMode } from "../core/search-mode.js";
 import { resolveSearchChain } from "./search-chain-resolve.js";
 import type { SearchProvider } from "./search-provider-normalize.js";
 import type { SearchHealthMap } from "./search-health.js";

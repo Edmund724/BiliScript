@@ -344,21 +344,25 @@ export const SYNC_SETTINGS_READ_DEFAULTS: Readonly<Record<string, unknown>> = Ob
   readerBilingualTargetLang: null
 });
 
-export function normalizeSettings(merged: Record<string, unknown>): Settings {
-  const source: Record<string, unknown> = { ...merged };
-  if (
-    (source.noteIncludeDateInFilename === undefined || source.noteIncludeDateInFilename === null) &&
-    typeof source.includeDateInFilename === "boolean"
-  ) {
-    source.noteIncludeDateInFilename = source.includeDateInFilename;
+function applyLegacySettingFallbacks(
+  target: Record<string, unknown>,
+  source: Record<string, unknown>
+): void {
+  if (source.noteIncludeDateInFilename == null && typeof source.includeDateInFilename === "boolean") {
+    target.noteIncludeDateInFilename = source.includeDateInFilename;
   }
   if (
-    (source.readerBilingualTargetLang === undefined || source.readerBilingualTargetLang === null) &&
+    source.readerBilingualTargetLang == null &&
     typeof source.liveInterpretTargetLang === "string" &&
     source.liveInterpretTargetLang.trim()
   ) {
-    source.readerBilingualTargetLang = source.liveInterpretTargetLang;
+    target.readerBilingualTargetLang = source.liveInterpretTargetLang;
   }
+}
+
+export function normalizeSettings(merged: Record<string, unknown>): Settings {
+  const source: Record<string, unknown> = { ...merged };
+  applyLegacySettingFallbacks(source, source);
   const normalized: Record<string, unknown> = { ...source };
   for (const [key, normalizeField] of SETTINGS_NORMALIZER_ENTRIES) {
     normalized[key] = normalizeField(source[key]);
@@ -375,19 +379,7 @@ export function normalizeSettings(merged: Record<string, unknown>): Settings {
 
 export function mergeSettingsWithDefaults(raw: Record<string, unknown>): Settings {
   const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS, ...raw };
-  if (
-    (raw.noteIncludeDateInFilename === undefined || raw.noteIncludeDateInFilename === null) &&
-    typeof raw.includeDateInFilename === "boolean"
-  ) {
-    merged.noteIncludeDateInFilename = raw.includeDateInFilename;
-  }
-  if (
-    (raw.readerBilingualTargetLang === undefined || raw.readerBilingualTargetLang === null) &&
-    typeof raw.liveInterpretTargetLang === "string" &&
-    raw.liveInterpretTargetLang.trim()
-  ) {
-    merged.readerBilingualTargetLang = raw.liveInterpretTargetLang;
-  }
+  applyLegacySettingFallbacks(merged, raw);
   return normalizeSettings(merged);
 }
 

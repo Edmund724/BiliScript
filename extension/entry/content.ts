@@ -32,9 +32,9 @@ import {
 import {
   clearReaderModePageState,
   bindNormalPageStateGuard,
-  consumeReaderReloadRestoreState,
-  isAutoOpenSuppressedForUrl
+  consumeReaderReloadRestoreState
 } from "../reader/state.js";
+import { isAutoOpenSuppressedForUrl } from "../reader/auto-open-suppression.js";
 import {
   hydrateReaderStateFromSettings,
   applyReadingViewPresentation,

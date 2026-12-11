@@ -19,10 +19,12 @@ import { isPlayerAiLoaded } from "../ai/lazy-player-ai.js";
 import { ensureReaderShell } from "../reader/lazy-shell.js";
 import {
   isReaderViewOpen,
-  enforceNormalPageStateIfNeeded,
+  enforceNormalPageStateIfNeeded
+} from "../reader/state.js";
+import {
   isAutoOpenSuppressedForUrl,
   reconcileAutoOpenSuppressionForUrl
-} from "../reader/state.js";
+} from "../reader/auto-open-suppression.js";
 import { requestLiveCompanionStop, requestSubtitleRefresh } from "../reader/reader-bus.js";
 import { syncPlayerAiQuickAction } from "../reader/init-essentials.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";

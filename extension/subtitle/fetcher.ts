@@ -48,7 +48,8 @@ import {
   retryAsync
 } from "../shared/error-helpers.js";
 import { logInfo, logWarn, shouldDebugLog } from "../shared/logging.js";
-import { isAutoOpenSuppressedForUrl, isReaderViewOpen } from "../reader/state.js";
+import { isReaderViewOpen } from "../reader/state.js";
+import { isAutoOpenSuppressedForUrl } from "../reader/auto-open-suppression.js";
 import { readVideoTitle, readVideoAuthor, readUploadDate, readVideoDescription, invalidateDerived } from "./core.js";
 import { resolveClipChapters } from "./chapters.js";
 import {
@@ -1270,20 +1271,17 @@ export async function loadAsrSubtitle({
   throw new Error("语音转写字幕加载失败。");
 }
 
-export async function fetchSubtitleTrackBody({
-  url,
-  lang,
-  runId = state.clip.fetchRunId,
-  subtitleId = "",
-  forceRefresh = false,
-  preferTimedtextPot = false
-}: LoadSubtitleArgs): Promise<SubtitleBodyItem[]> {
-  if (!url) {
-    throw new Error("字幕 URL 为空。");
-  }
-  if (runId !== undefined) {
-    ensureRunActive(runId, state.clip.fetchRunId);
-  }
+async function loadSecondaryTrackBodyInternal(
+  {
+    url,
+    lang,
+    runId = state.clip.fetchRunId,
+    subtitleId = "",
+    forceRefresh = false,
+    preferTimedtextPot = false
+  }: LoadSubtitleArgs,
+  onBody?: (body: SubtitleBodyItem[]) => void
+): Promise<SubtitleBodyItem[]> {
   const activeSite = state.clip.site;
   const activeVideoId = state.clip.bvid;
   const clipRef = readClipVideoRef(state.clip);
@@ -1295,7 +1293,7 @@ export async function fetchSubtitleTrackBody({
     lang,
     ...(preferTimedtextPot ? { preferTimedtextPot: true } : {})
   });
-  const body = await loadTrackBody<SubtitleBodyItem>(
+  return loadTrackBody<SubtitleBodyItem>(
     {
       ...(clipRef !== null ? { videoRef: clipRef } : {}),
       site: activeSite,
@@ -1316,21 +1314,27 @@ export async function fetchSubtitleTrackBody({
       log: {
         cacheHit: "[BILISCRIPT] using cached secondary subtitle",
         cacheMismatch: "[BILISCRIPT] cached secondary subtitle duration mismatch, clearing cache"
-      }
+      },
+      ...(onBody ? { onBody } : {})
     }
   );
+}
+
+export async function fetchSubtitleTrackBody(args: LoadSubtitleArgs): Promise<SubtitleBodyItem[]> {
+  const runId = args.runId ?? state.clip.fetchRunId;
+  if (!args.url) {
+    throw new Error("字幕 URL 为空。");
+  }
+  if (runId !== undefined) {
+    ensureRunActive(runId, state.clip.fetchRunId);
+  }
+  const body = await loadSecondaryTrackBodyInternal({ ...args, runId });
   const sortedBody = sortSubtitleBodyByFrom(body);
   return Array.isArray(sortedBody) ? sortedBody : [];
 }
 
-export async function loadSecondarySubtitle({
-  url,
-  lang,
-  runId = state.clip.fetchRunId,
-  subtitleId = "",
-  forceRefresh = false,
-  preferTimedtextPot = false
-}: LoadSubtitleArgs): Promise<void> {
+export async function loadSecondarySubtitle(args: LoadSubtitleArgs): Promise<void> {
+  const { url, runId = state.clip.fetchRunId, subtitleId = "" } = args;
   if (!url) {
     throw new Error("字幕 URL 为空。");
   }
@@ -1343,47 +1347,13 @@ export async function loadSecondarySubtitle({
   }
 
   try {
-    const activeSite = state.clip.site;
-    const activeVideoId = state.clip.bvid;
-    const clipRef = readClipVideoRef(state.clip);
-    const fetchBody = createTrackBodyLoader({
-      videoRef: clipRef,
-      site: activeSite,
-      videoId: activeVideoId,
-      url,
-      lang,
-      ...(preferTimedtextPot ? { preferTimedtextPot: true } : {})
-    });
-    await loadTrackBody<SubtitleBodyItem>(
-      {
-        ...(clipRef !== null ? { videoRef: clipRef } : {}),
-        site: activeSite,
-        bvid: activeVideoId,
-        cid: state.clip.cid,
-        videoDuration: state.clip.videoDuration,
-        url,
-        lang,
-        subtitleId,
-        forceRefresh,
-        ...(state.clip.isPreview ? { isPreview: true } : {}),
-        transport: contentFetchJson,
-        ...(fetchBody !== undefined ? { fetchBody } : {}),
-        ...(runId !== undefined ? { checkActive: () => ensureRunActive(runId, state.clip.fetchRunId) } : {}),
-        onCacheSaveFailed: notifyCacheSaveFailed
-      },
-      {
-        log: {
-          cacheHit: "[BILISCRIPT] using cached secondary subtitle",
-          cacheMismatch: "[BILISCRIPT] cached secondary subtitle duration mismatch, clearing cache"
-        },
-        onBody: (body) =>
-          acceptSecondarySubtitle({
-            body,
-            subtitleId: subtitleId ? String(subtitleId) : "",
-            subtitleUrl: url,
-            runId
-          })
-      }
+    await loadSecondaryTrackBodyInternal({ ...args, runId, subtitleId }, (body) =>
+      acceptSecondarySubtitle({
+        body,
+        subtitleId: subtitleId ? String(subtitleId) : "",
+        subtitleUrl: url,
+        runId
+      })
     );
   } catch (error) {
     if (!isStaleRunError(error)) {

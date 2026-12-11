@@ -37,12 +37,11 @@ import {
 } from "../core/detached-bounds-store.js";
 import { normalizeDetachedWindowMode } from "../core/validators.js";
 import { state, getReaderShellState, transitionReaderShell } from "../core/state.js";
+import { ids, isReaderViewOpen } from "./state.js";
 import {
   clearAutoOpenSuppression,
-  ids,
-  isReaderViewOpen,
   rememberAutoOpenSuppression
-} from "./state.js";
+} from "./auto-open-suppression.js";
 import { isReaderShellIntact } from "./shell-intact.js";
 import { requestUiCommand } from "./reader-bus.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";

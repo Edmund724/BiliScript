@@ -1,7 +1,6 @@
 import { state } from "../core/state.js";
 import type { KnownSettings, NoteExportTarget } from "../core/defaults.js";
 import { getSettings } from "../core/runtime.js";
-import { normalizeNoteExportTarget } from "../core/validators.js";
 import { getReaderOverviewSource } from "../reader/live-overview-source.js";
 import { getActiveReaderDocument, getActiveReaderWindow } from "../shared/active-host.js";
 import { writeActiveClipboardText } from "../shared/cross-doc.js";
@@ -202,13 +201,9 @@ export async function renderCurrentVideoNote(
 export function resolveEffectiveNoteDownloadSubdir(
   settings: Pick<Partial<KnownSettings>, "noteExportTarget" | "noteDownloadSubdir"> | null | undefined
 ): string {
-  if (!settings) {
-    return "";
-  }
-  if (normalizeNoteExportTarget(settings.noteExportTarget) !== "download") {
-    return "";
-  }
-  return String(settings.noteDownloadSubdir || "").trim();
+  return settings && settings.noteExportTarget !== "obsidian"
+    ? String(settings.noteDownloadSubdir || "").trim()
+    : "";
 }
 
 export interface CopyNoteDraftMarkdownOptions {
@@ -223,33 +218,24 @@ export function formatNoteDraftMarkdownForCopy(
   options: CopyNoteDraftMarkdownOptions
 ): string {
   const cleaned = stripThinkBlocks(String(options.markdown ?? "")).trim();
-  if (!cleaned) {
-    return "";
-  }
+  if (!cleaned) return "";
   const clip = state.clip;
   const explicitBvid = String(options.bvid || "").trim();
   const explicitPageUrl = String(options.pageUrl || "").trim();
-  const clipMatchesExplicitBvid =
-    !explicitBvid || !clip.bvid || clip.bvid === explicitBvid;
   const rawPageUrl =
     explicitPageUrl ||
-    (clipMatchesExplicitBvid ? clip.currentUrl : "") ||
+    (!explicitBvid || !clip.bvid || clip.bvid === explicitBvid ? clip.currentUrl : "") ||
     (!explicitBvid && typeof location !== "undefined" ? location.href : "");
-  const pageUrl = rawPageUrl ? cleanVideoPageUrl(rawPageUrl) : "";
   const site: SiteId =
-    options.site ??
-    (explicitPageUrl ? detectSiteFromUrl(explicitPageUrl) : clip.site) ??
-    "bilibili";
+    options.site ?? (explicitPageUrl ? detectSiteFromUrl(explicitPageUrl) : clip.site) ?? "bilibili";
   const bvid = explicitBvid || String(clip.bvid || "").trim();
-  const videoId = String(options.videoId ?? (site === "youtube" ? bvid : "")).trim();
   const linkContext = {
     site,
-    pageUrl,
+    pageUrl: rawPageUrl ? cleanVideoPageUrl(rawPageUrl) : "",
     bvid,
-    videoId
+    videoId: String(options.videoId ?? (site === "youtube" ? bvid : "")).trim()
   };
-  const withCaptions = formatNoteKeyframeCaptionLines(cleaned, linkContext);
-  return linkifyNoteTimestamps(withCaptions, linkContext);
+  return linkifyNoteTimestamps(formatNoteKeyframeCaptionLines(cleaned, linkContext), linkContext);
 }
 
 export async function copyNoteDraftMarkdown(
@@ -257,9 +243,7 @@ export async function copyNoteDraftMarkdown(
 ): Promise<boolean> {
   try {
     const text = formatNoteDraftMarkdownForCopy(options);
-    if (!text) {
-      return false;
-    }
+    if (!text) return false;
     await writeActiveClipboardText(text);
     return true;
   } catch (error) {

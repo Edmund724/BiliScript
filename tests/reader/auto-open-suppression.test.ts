@@ -40,7 +40,7 @@ import {
   isAutoOpenSuppressedForUrl,
   reconcileAutoOpenSuppressionForUrl,
   rememberAutoOpenSuppression
-} from "../../extension/reader/state.js";
+} from "../../extension/reader/auto-open-suppression.js";
 import { enterReaderShell, exitReaderShell } from "../../extension/reader/shell.js";
 import { createClipSwitchTransaction } from "../../extension/entry/clip-switch-transaction.js";
 import {

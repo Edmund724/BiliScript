@@ -22,22 +22,16 @@ const BILINGUAL_FALLBACK_NOTICE = "当前未加载副字幕，已导出主轨字
 const SECONDARY_ONLY_MISSING_NOTICE = "当前未加载副字幕，无法导出仅副轨 VTT。";
 
 function resolveSecondaryLangSuffix(sec: { id: string; url: string }): string {
-  const matchedTrack = findTrackByRef(state.clip.subtitles || [], { id: sec.id, url: sec.url });
-  if (matchedTrack) {
-    const label = String(matchedTrack.lan || matchedTrack.lanDoc || "").trim();
-    if (label) {
-      return label;
-    }
-  }
-  const ytTlang = extractYoutubeTlangFromUrl(sec.url);
-  if (ytTlang) {
-    return ytTlang;
-  }
-  const translatedMatch = /(?:^|_)translate-([A-Za-z0-9-]+)$/.exec(String(sec.id || "").trim());
-  if (translatedMatch?.[1]) {
-    return translatedMatch[1];
-  }
-  return String(sec.id || "").trim() || "secondary";
+  const track = findTrackByRef(state.clip.subtitles || [], sec);
+  const trackLabel = String(track?.lan || track?.lanDoc || "").trim();
+  if (trackLabel) return trackLabel;
+  const id = String(sec.id || "").trim();
+  return (
+    extractYoutubeTlangFromUrl(sec.url) ||
+    /(?:^|_)translate-([A-Za-z0-9-]+)$/.exec(id)?.[1] ||
+    id ||
+    "secondary"
+  );
 }
 
 export async function copySubtitleTranscript(): Promise<boolean> {
@@ -64,46 +58,34 @@ export async function downloadSubtitle(options?: { format?: string }): Promise<b
   const readySecondary = getReadySecondarySubtitle();
   const mainLangRaw = state.clip.selectedSubtitleLang || "subtitle";
   let content = "";
-  let fileExt = "srt";
+  let fileExt = format.split("-")[0] || "srt";
   let langSuffixRaw = mainLangRaw;
-  let fallbackToMono = false;
+  const isBilingual = format.endsWith("-bilingual");
 
   if (format === "vtt-secondary") {
     if (!readySecondary) {
       notifyReaderPresenter({ kind: "notice", text: SECONDARY_ONLY_MISSING_NOTICE });
       return false;
     }
-    fileExt = "vtt";
     content = buildVtt(readySecondary.body);
     langSuffixRaw = resolveSecondaryLangSuffix(readySecondary);
   } else {
-    const isBilingualFormat =
-      format === "srt-bilingual" || format === "vtt-bilingual" || format === "txt-bilingual";
-    const secondaryFor = isBilingualFormat ? createReadySecondaryLineResolver() : undefined;
-    fallbackToMono = isBilingualFormat && !readySecondary;
-
-    if (format === "txt" || format === "txt-bilingual") {
-      fileExt = "txt";
-      content = buildTxt(state.clip.subtitleBody, state.settings, secondaryFor);
-    } else if (format === "vtt" || format === "vtt-bilingual") {
-      fileExt = "vtt";
-      content = buildVtt(resolveTimelineExportSubtitleBody(state.clip), secondaryFor, state.settings);
-    } else {
-      fileExt = "srt";
-      content = buildSrt(resolveTimelineExportSubtitleBody(state.clip), secondaryFor, state.settings);
-    }
-
-    if (isBilingualFormat && readySecondary) {
-      const mainPart = sanitizeFileName(mainLangRaw) || "subtitle";
-      const secondaryPart = sanitizeFileName(resolveSecondaryLangSuffix(readySecondary)) || "secondary";
-      langSuffixRaw = `${mainPart}+${secondaryPart}`;
+    const secondaryFor = isBilingual ? createReadySecondaryLineResolver() : undefined;
+    content =
+      fileExt === "txt"
+        ? buildTxt(state.clip.subtitleBody, state.settings, secondaryFor)
+        : (fileExt === "vtt" ? buildVtt : buildSrt)(
+            resolveTimelineExportSubtitleBody(state.clip),
+            secondaryFor,
+            state.settings
+          );
+    if (isBilingual && readySecondary) {
+      langSuffixRaw = `${sanitizeFileName(mainLangRaw) || "subtitle"}+${sanitizeFileName(resolveSecondaryLangSuffix(readySecondary)) || "secondary"}`;
     }
   }
 
-  if (!content) {
-    return false;
-  }
-  if (fallbackToMono) {
+  if (!content) return false;
+  if (isBilingual && !readySecondary) {
     notifyReaderPresenter({ kind: "notice", text: BILINGUAL_FALLBACK_NOTICE });
   }
 
