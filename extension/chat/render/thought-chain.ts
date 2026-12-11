@@ -17,7 +17,7 @@ import type {
 } from "../protocol.js";
 import type { ChatSearchSource, HistorySearchTurn, HistoryTimelineStep } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
-import type { ThinkingBufferController } from "./thinking-buffer.js";
+import { renderThinkingTextLines, type ThinkingBufferController } from "./thinking-buffer.js";
 import { createToolApprovalCard, type ToolApprovalCardHandle } from "./tool-approval-card.js";
 
 const THINKING_ICON_SVG = renderUiIcon("sparkle");
@@ -1178,7 +1178,7 @@ function createThoughtStep(
   if (kind === "thinking") {
     bodyEl.className = "chat-thinking-text";
     if (opts.thinkingText) {
-      bodyEl.textContent = opts.thinkingText;
+      renderThinkingTextLines(bodyEl, opts.thinkingText);
     }
   } else {
     bodyEl.className = "chat-thought-step-body";
