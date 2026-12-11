@@ -9,6 +9,7 @@ const {
   resolveTargetPlatform,
   getEsbuildTarget,
   getTargetDefine,
+  shouldEnforceSizeBudget,
 } = require("./build-guards.js");
 const { deriveFirefoxManifest, loadExtensionPresets } = require("./firefox-manifest.js");
 
@@ -18,6 +19,7 @@ const targetDefine = getTargetDefine(targetPlatform);
 const distDirName = targetPlatform === "firefox" ? "dist-firefox" : "dist";
 
 const watchMode = process.argv.includes("--watch");
+const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 
 const root = path.join(__dirname, "..");
 
@@ -87,6 +89,9 @@ function runContentBuild() {
   const args = [path.join(root, "scripts", "build-content.js")];
   if (targetPlatform !== "chromium") {
     args.push(`--target=${targetPlatform}`);
+  }
+  if (enforceSizeBudget) {
+    args.push("--check-budget");
   }
   execFileSync(process.execPath, args, {
     stdio: "inherit",
@@ -465,13 +470,14 @@ function assertBackgroundBundleSize() {
   const bytes = fs.statSync(backgroundPath).size;
   const maxBytes = BACKGROUND_JS_MAX_KB * 1024;
   if (bytes > maxBytes) {
-    console.error(
+    const msg =
       `build.js: dist/entry/background.js 体积为 ${bytes} B (${(bytes / 1024).toFixed(1)} KB)，` +
-        `超过上限 ${BACKGROUND_JS_MAX_KB} KB（${maxBytes} B）`
-    );
-    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+      `超过上限 ${BACKGROUND_JS_MAX_KB} KB（${maxBytes} B）`;
+    if (enforceSizeBudget) {
+      console.error(msg);
       process.exit(1);
     }
+    console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
 }
 
@@ -797,20 +803,20 @@ function printDistSummary() {
   console.log(`runtime files (no .map): ${runtimeFiles.length}, runtime bytes: ${runtimeTotal} B (${(runtimeTotal / 1024).toFixed(1)} KB)`);
 
   if (coreRuntimeTotal > DIST_RUNTIME_MAX_BYTES) {
-    console.error(
-      `build.js: dist 运行时体积超限！当前 ${coreRuntimeTotal} B > 预算上限 ${DIST_RUNTIME_MAX_BYTES} B`
-    );
-    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+    const msg = `build.js: dist 运行时体积超限！当前 ${coreRuntimeTotal} B > 预算上限 ${DIST_RUNTIME_MAX_BYTES} B`;
+    if (enforceSizeBudget) {
+      console.error(msg);
       process.exit(1);
     }
+    console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
   if (targetPlatform === "chromium" && ortTotal > ORT_WASM_MAX_BYTES) {
-    console.error(
-      `build.js: dist/entry/ort 运行时体积超限！当前 ${ortTotal} B > 预算上限 ${ORT_WASM_MAX_BYTES} B`
-    );
-    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+    const msg = `build.js: dist/entry/ort 运行时体积超限！当前 ${ortTotal} B > 预算上限 ${ORT_WASM_MAX_BYTES} B`;
+    if (enforceSizeBudget) {
+      console.error(msg);
       process.exit(1);
     }
+    console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
 }
 

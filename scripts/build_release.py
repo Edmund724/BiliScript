@@ -56,7 +56,7 @@ def load_package_version():
         return json.load(fh).get("version") or ""
 
 def run_build(target: str):
-    cmd = ["node", str(ROOT / "scripts" / "build.js")]
+    cmd = ["node", str(ROOT / "scripts" / "build.js"), "--check-budget"]
     if target == "firefox":
         cmd.append("--target=firefox")
     elif target != "chromium":

@@ -9,6 +9,7 @@ const {
   resolveTargetPlatform,
   getEsbuildTarget,
   getTargetDefine,
+  shouldEnforceSizeBudget,
 } = require("./build-guards.js");
 const {
   collectStaticInputs,
@@ -23,6 +24,7 @@ const targetPlatform = resolveTargetPlatform(process.argv);
 const esbuildTarget = getEsbuildTarget(targetPlatform);
 const targetDefine = getTargetDefine(targetPlatform);
 const watchMode = process.argv.includes("--watch");
+const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 
 const extensionRoot = path.join(__dirname, "..", "extension");
 const vendorMermaidSlimScript = path.join(__dirname, "vendor-mermaid-slim.mjs");
@@ -1055,13 +1057,13 @@ function assertCoreGuard(groupResults) {
     return false;
   }
   if (coreInfo.bytes > MAX_CORE_BYTES) {
-    console.error(
-      `Self-check failed: g-core 体积超限！当前 ${coreInfo.bytes} B > 预算上限 ${MAX_CORE_BYTES} B`
-    );
-    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+    const msg = `Self-check failed: g-core 体积超限！当前 ${coreInfo.bytes} B > 预算上限 ${MAX_CORE_BYTES} B`;
+    if (enforceSizeBudget) {
+      console.error(msg);
       process.exitCode = 1;
       return false;
     }
+    console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
   return true;
 }
@@ -1078,18 +1080,18 @@ function assertCrossGroupDuplicateGuard(groupResults) {
     `Cross-group duplicate business bytes: ${totalDuplicateBytes} B across ${duplicates.length} module(s) (limit ${MAX_CROSS_GROUP_DUPLICATE_BYTES} B)`
   );
   if (totalDuplicateBytes > MAX_CROSS_GROUP_DUPLICATE_BYTES) {
-    console.error(
-      formatCrossGroupDuplicateReport({
-        totalDuplicateBytes,
-        duplicates,
-        maxBytes: MAX_CROSS_GROUP_DUPLICATE_BYTES,
-        groupMetafiles,
-      })
-    );
-    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+    const report = formatCrossGroupDuplicateReport({
+      totalDuplicateBytes,
+      duplicates,
+      maxBytes: MAX_CROSS_GROUP_DUPLICATE_BYTES,
+      groupMetafiles,
+    });
+    if (enforceSizeBudget) {
+      console.error(report);
       process.exitCode = 1;
       return false;
     }
+    console.warn(`${report}\n（仅提示；发版前 --check-budget 强校验）`);
   }
   return true;
 }
@@ -1424,15 +1426,14 @@ function printReport(groupResults) {
   console.log(`Group chunks total: ${groupsTotalBytes} bytes across ${Object.keys(groupResults).length} file(s)`);
   console.log(`Resident total: ${residentBytes} bytes`);
 
-  const allowSizeOverflow = process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW === "1";
   const MAX_RESIDENT_BYTES = 55296;
   if (residentBytes > MAX_RESIDENT_BYTES) {
-    console.error(
-      `build-content.js: Content 常驻体积超限！当前 ${residentBytes} B > 预算上限 ${MAX_RESIDENT_BYTES} B`
-    );
-    if (!allowSizeOverflow) {
+    const msg = `build-content.js: Content 常驻体积超限！当前 ${residentBytes} B > 预算上限 ${MAX_RESIDENT_BYTES} B`;
+    if (enforceSizeBudget) {
+      console.error(msg);
       process.exit(1);
     }
+    console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
 }
 

@@ -388,6 +388,10 @@ declare module "*/scripts/build-guards.js" {
   export function resolveTargetPlatform(argv?: readonly string[]): TargetPlatform;
   export function getEsbuildTarget(platform?: string): string;
   export function getTargetDefine(platform?: string): Record<string, string>;
+  export function shouldEnforceSizeBudget(
+    argv?: readonly string[],
+    env?: Readonly<Record<string, string | undefined>>
+  ): boolean;
   export function createLocalImportGuard(extensionRoot: string): {
     name: string;
     setup(build: unknown): void;

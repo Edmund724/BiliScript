@@ -31,15 +31,15 @@ gh release view $lastTag
 
 **完成条件**：三处版本号一致且面向用户的文档已同步。
 
-## 3. 校验并打包发布归档
+## 3. 校验、体积预算审计并打包发布归档
 
 ```powershell
 pnpm run typecheck && pnpm test && pnpm run build:release && pnpm dlx web-ext lint -s dist-firefox
 ```
 
-若 `build:release` 因已确认的合法功能增长触达体积预算上限，按 `docs/rules/release.md` 规则小幅调整预算并重新执行上述命令。
+发版前是字节级产物体积预算的统一校验闸口：`build:release` 会开启双端构建的严格字节预算校验（常驻壳、后台、`g-core`、跨分组重复字节、双端运行时总包体、ORT 资产及三份发布 ZIP）。若任一预算超限，先基于 `$lastTag` 运行 `pnpm run size:diff -- --base "$lastTag"`（需要排查 Firefox 时加 `--target firefox`）归因增量：优先消除意外拉入或跨包重复打包；确认属于合法功能增长后，按 `docs/rules/release.md` 统一上调对应预算阈值并重新执行上述命令。
 
-**完成条件**：类型检查、全量测试、发布打包与 Firefox 静态校验全部退出码为 `0`，产出三份归档文件。
+**完成条件**：类型检查、全量测试、发布打包（含全部字节级体积预算门禁）与 Firefox 静态校验全部退出码为 `0`，产出三份归档文件。
 
 ## 4. 提交并推送 `main`
 
