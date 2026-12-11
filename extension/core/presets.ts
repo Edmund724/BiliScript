@@ -305,7 +305,7 @@ export const SEARCH_PROVIDER_PRESETS: readonly SearchProviderPreset[] = [
     name: "Firecrawl",
     type: "firecrawl",
     baseUrl: "https://api.firecrawl.dev",
-    access: "keyless"
+    access: "free-quota"
   }
 ];
 

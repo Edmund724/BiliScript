@@ -55,6 +55,7 @@ import {
   closeReaderSettingsMode,
   focusWithoutScroll
 } from "./settings-mode.js";
+import { renderUnsupportedPageToast } from "../shared/page-toast.js";
 import { resolveOverviewConfigFromSettings } from "../shared/overview-sections.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../ui/settings/dom-ids.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
@@ -221,6 +222,9 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   openOverviewSettings: () => {
     openReaderSettingsMode();
     activeById(SETTINGS_PANEL_DOM_IDS.openAiPromptBtn, "button")?.click();
+  },
+  onAllAiSectionsDisabled: () => {
+    renderUnsupportedPageToast("已关闭全部 AI 概览内容，请前往设置开启", 4000);
   },
   now: () => Date.now(),
   setInterval: (...args) => setInterval(...args),

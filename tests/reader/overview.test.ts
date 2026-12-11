@@ -1352,7 +1352,7 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     expect(overviewText()).toContain("原生三");
   });
 
-  it("关闭全部 AI 概览开关后，有章节视频纯本地展示目录且无 AI 按钮干扰，无章节视频保持原占位", async () => {
+  it("关闭全部 AI 概览开关后，有章节视频在静态骨架上方展示关闭提示条与前往设置按钮，无章节视频保持原占位", async () => {
     seedClip();
     state.settings.overviewAiSummary = false;
     state.settings.overviewAiChapters = false;
@@ -1366,11 +1366,21 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
 
     reader.ensureReaderOverviewTab();
     expect(runOverviewMock).not.toHaveBeenCalled();
-    expect(overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']")?.dataset.chapterSource).toBe("description");
+    const strip = overviewBody().querySelector<HTMLElement>(".biliscript-reading-ov-strip");
+    expect(strip).not.toBeNull();
+    expect(strip?.textContent).toContain("已关闭全部 AI 概览内容");
+    expect(strip?.querySelector("button[data-overview-action='open-overview-settings']")?.textContent).toBe("前往设置");
+    expect(overviewBody().querySelector("button[data-overview-action='generate']")).toBeNull();
+    const skeleton = overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']");
+    expect(skeleton?.dataset.chapterSource).toBe("description");
+    expect(Boolean(strip && skeleton && (strip.compareDocumentPosition(skeleton) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     expect(overviewText()).toContain("简介时间轴");
     expect(overviewText()).toContain("纯本地一");
-    expect(overviewBody().querySelector("button[data-overview-action='generate']")).toBeNull();
-    expect(overviewBody().querySelector("button[data-overview-action='open-overview-settings']")).toBeNull();
+
+    await reader.triggerReaderOverviewGeneration({ manual: true });
+    expect(runOverviewMock).not.toHaveBeenCalled();
+    const toast = document.getElementById("biliscript-unsupported-toast");
+    expect(toast?.textContent).toContain("已关闭全部 AI 概览内容");
 
     state.clip.chapters = [];
     state.clip.subtitleBody = [{ from: 0, to: 10, content: "字幕" }];

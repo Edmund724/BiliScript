@@ -425,16 +425,18 @@ describe("resolveWebSearchRuntime 联网搜索运行时解析", () => {
       apiKey: "gm-key"
     };
 
-    vi.stubGlobal("chrome", { runtime: stubRuntime({ ok: true, chain: [] }) });
+    vi.stubGlobal("chrome", { runtime: stubRuntime({ ok: true, chain: [], maxToolCalls: 2 }) });
     const unconfigured = await resolveWebSearchRuntime({ provider: geminiProvider });
     expect(unconfigured.notice).toBeUndefined();
     expect(unconfigured.runtime?.nativeOnly).toBe(true);
+    expect(unconfigured.runtime?.maxToolCalls).toBe(2);
     expect(unconfigured.runtime?.fallbackNotice).toBe(SEARCH_NOT_CONFIGURED_NOTICE);
     await expect(unconfigured.runtime!.executeSearch("q")).rejects.toThrow(SEARCH_NOT_CONFIGURED_NOTICE);
 
-    vi.stubGlobal("chrome", { runtime: stubRuntime({ ok: true, chainEmptyReason: "cooldown" }) });
+    vi.stubGlobal("chrome", { runtime: stubRuntime({ ok: true, chainEmptyReason: "cooldown", maxToolCalls: 8 }) });
     const cooldown = await resolveWebSearchRuntime({ provider: geminiProvider });
     expect(cooldown.runtime?.nativeOnly).toBe(true);
+    expect(cooldown.runtime?.maxToolCalls).toBe(8);
     expect(cooldown.runtime?.fallbackNotice).toBe(SEARCH_COOLDOWN_NOTICE);
 
     vi.stubGlobal("chrome", {

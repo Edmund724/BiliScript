@@ -1,5 +1,6 @@
 import { SEARCH_PROVIDER_PRESETS } from "../core/presets.js";
 import { resolveSearchMode } from "../core/search-mode.js";
+import { normalizeWebSearchMaxToolCalls } from "../core/validators.js";
 import { resolveSearchChain } from "./search-chain-resolve.js";
 import type { SearchProvider } from "./search-provider-normalize.js";
 import type { SearchHealthMap } from "./search-health.js";
@@ -59,17 +60,16 @@ export function createResolveSearchProviderHandler({
           now: at,
           allowPaid: settings.allowPaidSearchProviders === true
         });
+        const maxToolCalls = normalizeWebSearchMaxToolCalls(settings.webSearchMaxToolCalls);
         if (resolved.chain.length === 0) {
           return resolved.emptyCause === "cooldown"
-            ? { ok: true, chainEmptyReason: "cooldown" }
-            : { ok: true };
+            ? { ok: true, chainEmptyReason: "cooldown", maxToolCalls }
+            : { ok: true, maxToolCalls };
         }
         return {
           ok: true,
           chain: resolved.chain,
-          ...(settings.webSearchMaxToolCalls !== undefined
-            ? { maxToolCalls: settings.webSearchMaxToolCalls }
-            : {})
+          maxToolCalls
         };
       })(),
       sendResponse,

@@ -1669,8 +1669,9 @@ async function resolveCurrentChatProviderOrigin(): Promise<string | null | undef
       if (matched) {
         const nextOrigin = toPermissionMatchPattern(matched.baseUrl);
         if (localProvider && nextOrigin !== fallbackOrigin) {
+          const preferred = modelPanel.isFollowingDefault() ? "" : currentSelected;
           await modelPanel
-            .reload(currentSelected ? { preferredProviderId: currentSelected } : {})
+            .reload(preferred ? { preferredProviderId: preferred } : {})
             .catch(() => null);
         }
         return nextOrigin;
@@ -1688,8 +1689,13 @@ async function resolveCurrentChatProviderOrigin(): Promise<string | null | undef
 }
 
 async function refreshProvidersAndPrefsAfterExternalChange(): Promise<void> {
-  const previousProviderId = String(modelPanel.getSelectedValue() || "").trim();
+  const previousProviderId = modelPanel.isFollowingDefault()
+    ? ""
+    : String(modelPanel.getSelectedValue() || "").trim();
   await modelPanel.reload(previousProviderId ? { preferredProviderId: previousProviderId } : {});
+  if (!els.modelPanel.hidden) {
+    modelPanel.renderPanel();
+  }
   refreshChatNativeVideoEligibility();
   lists.renderHistoryList();
   noteBar.refresh();

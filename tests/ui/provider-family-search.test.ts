@@ -101,8 +101,8 @@ describe("搜索平台行：Key 状态点第三态（spec §6.1）", () => {
   it("keyless 无 Key → data-state=keyless + title「免 Key 可用」；有 Key → saved", () => {
     const { listNode, emptyNode } = makeContainer();
     const rows = renderPresets(listNode, emptyNode, [
-      { ...ITEMS[0], hasSavedKey: false },
-      { ...ITEMS[0], id: "search_firecrawl_keyed", hasSavedKey: true }
+      { ...ITEMS[1], hasSavedKey: false },
+      { ...ITEMS[1], id: "search_tavily_keyed", hasSavedKey: true }
     ]);
     expect(dotOf(rows[0]).dataset.state).toBe("keyless");
     expect(dotOf(rows[0]).title).toBe("免 Key 可用");
@@ -113,20 +113,25 @@ describe("搜索平台行：Key 状态点第三态（spec §6.1）", () => {
   it("free-quota 无 Key 恒 missing（不享第三态）；有 Key → saved", () => {
     const { listNode, emptyNode } = makeContainer();
     const rows = renderPresets(listNode, emptyNode, [
+      { ...ITEMS[0], hasSavedKey: false },
+      { ...ITEMS[0], id: "search_firecrawl_keyed", hasSavedKey: true },
       { ...ITEMS[2], hasSavedKey: false },
       { ...ITEMS[2], id: "search_exa_keyed", hasSavedKey: true }
     ]);
     expect(dotOf(rows[0]).dataset.state).toBe("missing");
     expect(dotOf(rows[0]).title).toBe("未保存 API Key");
     expect(dotOf(rows[1]).dataset.state).toBe("saved");
+    expect(dotOf(rows[2]).dataset.state).toBe("missing");
+    expect(dotOf(rows[2]).title).toBe("未保存 API Key");
+    expect(dotOf(rows[3]).dataset.state).toBe("saved");
   });
 });
 
 describe("搜索平台行：额度形态徽章（spec §6.2）", () => {
-  it("徽章挂行内名字之后：免 Key ×2、免费额度 ×1", () => {
+  it("徽章挂行内名字之后：免 Key ×1、免费额度 ×2", () => {
     const { listNode, emptyNode } = makeContainer();
     const rows = renderPresets(listNode, emptyNode, ITEMS);
-    const expected = ["免 Key", "免 Key", "免费额度"];
+    const expected = ["免费额度", "免 Key", "免费额度"];
     rows.forEach((row, index) => {
       const name = row.querySelector(".provider-row-name")!;
       const badge = name.nextElementSibling as HTMLElement | null;

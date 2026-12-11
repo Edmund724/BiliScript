@@ -6,12 +6,14 @@ import {
   type SearchAdapter
 } from "./types.js";
 
-export function buildFirecrawlSearchRequest({ baseUrl, query, count }: BuildSearchRequestInput): BuiltSearchRequest {
+export function buildFirecrawlSearchRequest({ baseUrl, apiKey, query, count }: BuildSearchRequestInput): BuiltSearchRequest {
+  const key = String(apiKey || "").trim();
   return {
     url: `${baseUrl.replace(/\/+$/, "")}/v2/search`,
     method: "POST",
     headers: {
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      ...(key ? { Authorization: `Bearer ${key}` } : {})
     },
     body: JSON.stringify({
       query,

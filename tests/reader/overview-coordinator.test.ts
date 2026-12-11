@@ -772,10 +772,11 @@ describe("自动生成开关与本地缓存复用", () => {
     expect(coordinator.getPhase()).toBe("idle");
   });
 
-  it("全部 AI 概览模块关闭时，即使触发也不调用 AI", async () => {
+  it("全部 AI 概览模块关闭时，自动触发不调用 AI 且不弹提示，手动触发（含无字幕骨架态）触发禁用反馈", async () => {
     const clip = seedClip();
     const runOverviewAnalysis = vi.fn();
     const resolveProvider = vi.fn(async () => PROVIDER);
+    const onAllAiSectionsDisabled = vi.fn();
     const coordinator = createOverviewCoordinator({
       getClip: () => clip,
       getOverviewConfig: () => ({
@@ -791,16 +792,25 @@ describe("自动生成开关与本地缓存复用", () => {
         }) as unknown as typeof import("../../extension/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: () => {},
+      onAllAiSectionsDisabled,
       now: () => 0,
       setInterval: (() => 1) as unknown as typeof setInterval,
       clearInterval: (() => {}) as unknown as typeof clearInterval
     });
 
     await coordinator.trigger();
+    expect(onAllAiSectionsDisabled).not.toHaveBeenCalled();
+
     await coordinator.trigger({ manual: true });
+    expect(onAllAiSectionsDisabled).toHaveBeenCalledTimes(1);
     expect(resolveProvider).not.toHaveBeenCalled();
     expect(runOverviewAnalysis).not.toHaveBeenCalled();
     expect(coordinator.getPhase()).toBe("idle");
+
+    clip.subtitleBody = [];
+    await coordinator.trigger({ manual: true });
+    expect(onAllAiSectionsDisabled).toHaveBeenCalledTimes(2);
+    expect(coordinator.getPhase()).toBe("empty");
   });
 
   it("B 站开启弹幕开关时拉取弹幕并透传上下文；切换开关隔离缓存键；非 B 站或开关关闭不拉取弹幕", async () => {

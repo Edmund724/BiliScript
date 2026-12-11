@@ -51,9 +51,9 @@ const FIRECRAWL_CANDIDATE = {
     name: "Firecrawl",
     type: "firecrawl",
     baseUrl: "https://api.firecrawl.dev",
-    access: "keyless"
+    access: "free-quota"
   },
-  apiKey: ""
+  apiKey: "fc-key"
 };
 
 interface Fixture {
@@ -111,8 +111,9 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
   it("智能（哨兵 / 空串）：chain 顺序 = 内置默认序（非预设表序）", async () => {
     for (const activeId of [SMART_SEARCH_ACTIVE_ID, ""]) {
       const { handler } = makeHandler({
-        settings: { activeSearchProviderId: activeId },
-        providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY]
+        settings: { activeSearchProviderId: activeId, allowPaidSearchProviders: true },
+        providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY],
+        keys: { search_firecrawl: "fc-key" }
       });
 
       const response = await call(handler);
@@ -123,9 +124,10 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
 
   it("智能：searchProviderOrder 归一序优先于内置默认序（§10 第 60 行）", async () => {
     const { handler } = makeHandler({
-      settings: { activeSearchProviderId: "" },
+      settings: { activeSearchProviderId: "", allowPaidSearchProviders: true },
       order: ["search_firecrawl", "tavily"],
-      providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY]
+      providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY],
+      keys: { search_firecrawl: "fc-key" }
     });
 
     const response = await call(handler);
@@ -135,9 +137,10 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
 
   it("智能：脏 order（含未知 id）整体作废 → 回落内置默认序", async () => {
     const { handler } = makeHandler({
-      settings: { activeSearchProviderId: "" },
+      settings: { activeSearchProviderId: "", allowPaidSearchProviders: true },
       order: ["search_ghost", "search_firecrawl"],
-      providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY]
+      providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY],
+      keys: { search_firecrawl: "fc-key" }
     });
 
     const response = await call(handler);
@@ -156,12 +159,12 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
     expect(response.chain).toEqual([TAVILY_CANDIDATE]);
   });
 
-  it("无任何在组记录：ok:true 且 chain 缺省（不算错误，也不带空链归因）", async () => {
-    const { handler } = makeHandler({ settings: {} });
+  it("无任何在组记录：ok:true 且 chain 缺省，始终返回归一化 maxToolCalls（不带空链归因）", async () => {
+    const { handler } = makeHandler({ settings: { webSearchMaxToolCalls: 8 } });
 
     const response = await call(handler);
 
-    expect(response).toEqual({ ok: true });
+    expect(response).toEqual({ ok: true, maxToolCalls: 8 });
     expect(response.chain).toBeUndefined();
     expect(response.chainEmptyReason).toBeUndefined();
   });
@@ -180,8 +183,8 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
 
   it("free-quota 无 Key 不进链（同批 keyless 记录仍在链）", async () => {
     const { handler } = makeHandler({
-      settings: { activeSearchProviderId: "" },
-      providers: [EXA_ENTRY, PROVIDER_ENTRY]
+      settings: { activeSearchProviderId: "", allowPaidSearchProviders: true },
+      providers: [EXA_ENTRY, FIRECRAWL_ENTRY, PROVIDER_ENTRY]
     });
 
     const response = await call(handler);
@@ -189,11 +192,11 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
     expect(response.chain).toEqual([TAVILY_CANDIDATE]);
   });
 
-  it("free-quota 有 Key 进链，顺序按内置默认序（Tavily → Exa → Firecrawl）", async () => {
+  it("free-quota 有 Key 进链（需开启允许付费/私有密钥），顺序按内置默认序（Tavily → Exa → Firecrawl）", async () => {
     const { handler } = makeHandler({
-      settings: { activeSearchProviderId: "" },
+      settings: { activeSearchProviderId: "", allowPaidSearchProviders: true },
       providers: [FIRECRAWL_ENTRY, EXA_ENTRY, PROVIDER_ENTRY],
-      keys: { exa: "exa-key" }
+      keys: { exa: "exa-key", search_firecrawl: "fc-key" }
     });
 
     const response = await call(handler);
@@ -222,15 +225,15 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
     expect(response.chain).toEqual([TAVILY_CANDIDATE]);
   });
 
-  it("智能链合格记录全在冷却中 → 空链归因 cooldown（§12.7 第 6 条）", async () => {
+  it("智能链合格记录全在冷却中 → 空链归因 cooldown 并透传归一化 maxToolCalls", async () => {
     const { handler } = makeHandler({
-      settings: { activeSearchProviderId: "" },
+      settings: { activeSearchProviderId: "", webSearchMaxToolCalls: 2 },
       providers: [PROVIDER_ENTRY],
       health: { tavily: { attempts: [], consecutiveFailures: 3, cooldownLevel: 1, cooldownUntil: 2000 } }
     });
 
     const response = await call(handler);
 
-    expect(response).toEqual({ ok: true, chainEmptyReason: "cooldown" });
+    expect(response).toEqual({ ok: true, chainEmptyReason: "cooldown", maxToolCalls: 2 });
   });
 });

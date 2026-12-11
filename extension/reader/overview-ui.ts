@@ -271,7 +271,7 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
   switch (snapshot.phase) {
     case "empty":
       if (!hasAnyAi && skeletonHtml) {
-        return skeletonHtml;
+        return buildAllAiDisabledStripHtml() + skeletonHtml;
       }
       return nativeNoticeStrip + buildEmptyStateHtml(snapshot) + skeletonHtml;
     case "generating":
@@ -356,6 +356,15 @@ function buildChapterSkeletonSectionHtml(skeleton: ZeroTokenChapterSkeleton): st
   `;
 }
 
+function buildAllAiDisabledStripHtml(): string {
+  return `
+    <div class="biliscript-reading-ov-strip" role="status" aria-live="polite">
+      <span class="biliscript-reading-ov-strip-text">已关闭全部 AI 概览内容</span>
+      <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="open-overview-settings">前往设置</button>
+    </div>
+  `;
+}
+
 function buildIdleStateHtml(
   snapshot: Extract<ReaderOverviewSnapshot, { phase: "idle" }>,
   skeleton: ZeroTokenChapterSkeleton | null
@@ -365,7 +374,7 @@ function buildIdleStateHtml(
 
   if (!hasAnyAi) {
     if (skeleton) {
-      return buildChapterSkeletonSectionHtml(skeleton);
+      return `${buildAllAiDisabledStripHtml()}${buildChapterSkeletonSectionHtml(skeleton)}`;
     }
     return `
       <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
