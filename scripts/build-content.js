@@ -9,6 +9,7 @@ const {
   resolveTargetPlatform,
   getEsbuildTarget,
   getTargetDefine,
+  getDistDirName,
   shouldEnforceSizeBudget,
 } = require("./build-guards.js");
 const {
@@ -36,7 +37,7 @@ const slimMermaidEntry = path.join(
   "dist",
   "mermaid.biliscript.mjs"
 );
-const distDirName = targetPlatform === "firefox" ? "dist-firefox" : "dist";
+const distDirName = getDistDirName(targetPlatform);
 const outDir = path.join(__dirname, "..", distDirName, "entry");
 const legacyEntryDir = path.join(extensionRoot, "entry");
 const residentOutfile = path.join(outDir, "content-resident.iife.js");
@@ -542,9 +543,8 @@ function rewriteDynamicImportsInJs(code) {
   });
 }
 
-async function buildClassicWithDynamicRewrite(buildOptions) {
-  const result = await build({ ...buildOptions, write: false });
-  for (const out of result.outputFiles) {
+function writeRewrittenOutputFiles(outputFiles) {
+  for (const out of outputFiles) {
     fs.mkdirSync(path.dirname(out.path), { recursive: true });
     if (out.path.endsWith(".js")) {
       fs.writeFileSync(out.path, rewriteDynamicImportsInJs(out.text), "utf8");
@@ -552,14 +552,46 @@ async function buildClassicWithDynamicRewrite(buildOptions) {
       fs.writeFileSync(out.path, out.contents);
     }
   }
+}
+
+async function buildClassicWithDynamicRewrite(buildOptions) {
+  const result = await build({ ...buildOptions, write: false });
+  writeRewrittenOutputFiles(result.outputFiles);
   return result;
 }
 
-function cleanPreviousOutput() {
-  for (const stale of [...legacyFiles, residentOutfile, residentOutfile + ".map"]) {
+function createWatchDynamicRewriteOptions(buildOptions) {
+  return {
+    ...buildOptions,
+    write: false,
+    plugins: [
+      ...(buildOptions.plugins || []),
+      {
+        name: "b2-watch-dynamic-rewrite",
+        setup(buildApi) {
+          buildApi.onEnd((result) => {
+            if (result.errors.length === 0 && result.outputFiles) {
+              writeRewrittenOutputFiles(result.outputFiles);
+            }
+          });
+        },
+      },
+    ],
+  };
+}
+
+function cleanLegacyOutput() {
+  for (const stale of legacyFiles) {
     fs.rmSync(stale, { force: true });
   }
   fs.rmSync(path.join(legacyEntryDir, "chunks"), { recursive: true, force: true });
+}
+
+function cleanPreviousOutput() {
+  cleanLegacyOutput();
+  for (const stale of [residentOutfile, residentOutfile + ".map"]) {
+    fs.rmSync(stale, { force: true });
+  }
   fs.rmSync(chunksDir, { recursive: true, force: true });
   fs.mkdirSync(chunksDir, { recursive: true });
 }
@@ -1504,7 +1536,12 @@ async function runOnce(coreModules, coreExportsMap, sharedModules, subtitleExpor
 
 async function main() {
   execFileSync(process.execPath, [vendorMermaidSlimScript], { stdio: "inherit" });
-  cleanPreviousOutput();
+  if (watchMode) {
+    cleanLegacyOutput();
+    fs.mkdirSync(chunksDir, { recursive: true });
+  } else {
+    cleanPreviousOutput();
+  }
 
   const closure = await computeCurrentCoreAndShared();
   const { coreModules, sharedModules } = closure;
@@ -1537,23 +1574,23 @@ async function main() {
   const watchSpecs = [
     {
       name: "resident",
-      options: getResidentOptions(Boolean(coreModuleMap), Boolean(sharedModuleMap), Boolean(subtitleModuleMap)),
+      options: createWatchDynamicRewriteOptions(
+        getResidentOptions(Boolean(coreModuleMap), Boolean(sharedModuleMap), Boolean(subtitleModuleMap))
+      ),
     },
     ...(coreModules.length > 0
-      ? [{ name: "g-core", options: getCoreGroupOptions(coreExportsMap, coreModuleMap).options }]
+      ? [{ name: "g-core", options: createWatchDynamicRewriteOptions(getCoreGroupOptions(coreExportsMap, coreModuleMap).options) }]
       : []),
     ...getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap).map((s) => ({
       name: s.groupName,
-      options: s.options,
+      options: createWatchDynamicRewriteOptions(s.options),
     })),
     ...(sharedModules.length > 0
-      ? [{ name: "g-shared", options: getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap).options }]
+      ? [{ name: "g-shared", options: createWatchDynamicRewriteOptions(getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap).options) }]
       : []),
     ...(targetPlatform !== "firefox" ? [{ name: "worklet", options: workletOptions }] : []),
   ];
   const ctxs = await Promise.all(watchSpecs.map((item) => context(item.options)));
-  await Promise.all(ctxs.map((ctx) => ctx.rebuild()));
-  await runOnce(coreModules, coreExportsMap, sharedModules, subtitleExportsMap);
   await Promise.all(ctxs.map((ctx) => ctx.watch()));
 }
 

@@ -9,6 +9,7 @@ const {
   resolveTargetPlatform,
   getEsbuildTarget,
   getTargetDefine,
+  getDistDirName,
   shouldEnforceSizeBudget,
 } = require("./build-guards.js");
 const { deriveFirefoxManifest, loadExtensionPresets } = require("./firefox-manifest.js");
@@ -16,7 +17,7 @@ const { deriveFirefoxManifest, loadExtensionPresets } = require("./firefox-manif
 const targetPlatform = resolveTargetPlatform(process.argv);
 const esbuildTarget = getEsbuildTarget(targetPlatform);
 const targetDefine = getTargetDefine(targetPlatform);
-const distDirName = targetPlatform === "firefox" ? "dist-firefox" : "dist";
+const distDirName = getDistDirName(targetPlatform);
 
 const watchMode = process.argv.includes("--watch");
 const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
