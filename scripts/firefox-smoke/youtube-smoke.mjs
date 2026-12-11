@@ -990,7 +990,7 @@ export async function runYoutubeSmoke({
         if (!allLinksInSheets) return null;
         return {
           isLightDom: !v.shadowRoot && document.body.contains(v),
-          dockedFloatAttr: v.getAttribute("data-biliscript-script-float"),
+          dockAttr: v.getAttribute("data-biliscript-script-dock"),
           bodyReaderAttr: document.body.getAttribute("data-biliscript-reader-mode"),
           inlineStyle: v.getAttribute("style") || "",
           vr: { left: vr.left, top: vr.top, width: vr.width, height: vr.height, right: vr.right },
@@ -1020,16 +1020,18 @@ export async function runYoutubeSmoke({
       15_000,
       { newSandbox: false }
     );
-    const theaterFloatOk = await waitFor("Y2 theater degrades to float", async () =>
+    const theaterDegradeState = await waitFor("Y2 theater degrades to below or drawer dock", async () =>
       client.executeSync(
         `
         const v = document.getElementById("biliscript-reading-view");
-        if (!v || v.getAttribute("data-biliscript-script-float") !== "1") return null;
+        if (!v) return null;
+        const dock = v.getAttribute("data-biliscript-script-dock");
+        if (dock !== "below" && dock !== "drawer") return null;
         const animating = typeof v.getAnimations === "function"
           ? v.getAnimations().some((anim) => anim.playState === "running")
           : false;
         if (animating) return null;
-        return true;
+        return { dock };
         `,
         [],
         15_000,
@@ -1046,7 +1048,7 @@ export async function runYoutubeSmoke({
       client.executeSync(
         `
         const v = document.getElementById("biliscript-reading-view");
-        if (!v || v.getAttribute("data-biliscript-script-float") === "1") return null;
+        if (!v || v.getAttribute("data-biliscript-script-dock") !== null) return null;
         if (document.body.getAttribute("data-biliscript-reader-mode") !== "1") return null;
         const vcs = getComputedStyle(v);
         const vr = v.getBoundingClientRect();
@@ -1074,7 +1076,7 @@ export async function runYoutubeSmoke({
       Boolean(
         styleAndLayoutState?.isLightDom &&
         styleAndLayoutState.bodyReaderAttr === "1" &&
-        styleAndLayoutState.dockedFloatAttr !== "1" &&
+        styleAndLayoutState.dockAttr === null &&
         styleAndLayoutState.vr?.left >= 700 &&
         styleAndLayoutState.dockRightDiff <= 2 &&
         styleAndLayoutState.viewWidth >= 360 &&
@@ -1086,10 +1088,10 @@ export async function runYoutubeSmoke({
         styleAndLayoutState.subScrollbarColor &&
         styleAndLayoutState.subScrollbarColor !== "auto" &&
         styleAndLayoutState.ovScrollbarWidth === "thin" &&
-        theaterFloatOk &&
+        theaterDegradeState &&
         redockOk
       ),
-      { styleAndLayoutState, theaterFloatOk, redockOk }
+      { styleAndLayoutState, theaterDegradeState, redockOk }
     );
 
     stepTag = "Y3-read-switch-track-and-overview";

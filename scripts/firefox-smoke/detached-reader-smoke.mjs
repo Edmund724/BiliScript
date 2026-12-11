@@ -732,7 +732,7 @@ async function findAndClick(client, selector, label) {
            const cs = getComputedStyle(el);
            const v = document.getElementById("biliscript-reading-view");
            const vcs = v ? getComputedStyle(v) : null;
-           return { btn: { w: r.width, h: r.height, left: r.left, top: r.top, right: r.right, bottom: r.bottom, vis: cs.visibility, op: cs.opacity, pe: cs.pointerEvents }, view: v ? { cls: v.className, ready: v.getAttribute("data-biliscript-reader-ready"), float: v.getAttribute("data-biliscript-script-float"), rect: v.getBoundingClientRect(), disp: vcs.display, op: vcs.opacity, vis: vcs.visibility } : null, vw: window.innerWidth, vh: window.innerHeight };`,
+           return { btn: { w: r.width, h: r.height, left: r.left, top: r.top, right: r.right, bottom: r.bottom, vis: cs.visibility, op: cs.opacity, pe: cs.pointerEvents }, view: v ? { cls: v.className, ready: v.getAttribute("data-biliscript-reader-ready"), dock: v.getAttribute("data-biliscript-script-dock"), rect: v.getBoundingClientRect(), disp: vcs.display, op: vcs.opacity, vis: vcs.visibility } : null, vw: window.innerWidth, vh: window.innerHeight };`,
           [selector]
         ).catch(() => null);
         throw new Error(`${err.message} clickDiag(${label})=${JSON.stringify(info)}`);
