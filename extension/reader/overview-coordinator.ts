@@ -201,6 +201,7 @@ export interface CreateOverviewCoordinatorDeps {
   };
   openTranscribeSettings?: () => void;
   openOverviewSettings?: () => void;
+  onAllAiSectionsDisabled?: () => void;
   isOverviewTabActive?: () => boolean;
   requestHostPermissions?: (origins: string[]) => Promise<ProviderOriginsProxyResult>;
   checkHostPermission?: (origin: string) => Promise<HostPermissionResult>;
@@ -796,6 +797,20 @@ export function createOverviewCoordinator(
     ) {
       return overview.inflight;
     }
+    if (!hasAnyOverviewAiSection(config.sections)) {
+      pendingManualOverview = false;
+      if (getClipBody().length === 0 && !nativeActive) {
+        markEmptyPhase();
+      } else if (overview.phase !== "idle") {
+        dropOverviewProduct();
+      }
+      renderIfOpen();
+      notifyOverviewChanged();
+      if (manual) {
+        deps.onAllAiSectionsDisabled?.();
+      }
+      return Promise.resolve();
+    }
     if (getClipBody().length === 0 && !nativeActive) {
       const identity = currentClipIdentity();
       const clipKey = identity.coordinatorKey;
@@ -837,12 +852,6 @@ export function createOverviewCoordinator(
     }
     if (overview.generatedFor !== clipKey) {
       dropOverviewProduct();
-    }
-
-    if (!hasAnyOverviewAiSection(config.sections)) {
-      renderIfOpen();
-      notifyOverviewChanged();
-      return Promise.resolve();
     }
 
     if (!effectiveManual && !forceRefresh && !config.autoGenerate) {

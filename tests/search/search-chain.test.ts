@@ -112,16 +112,16 @@ describe("resolveSearchChain 单选模式（spec §12.1 / §10 第 59 行）", (
   it("单选 + activeId 悬空（不存在记录）→ 按空处理走智能链（§6.8 / §10 第 82 行）", () => {
     const resolved = resolveChain(
       [TAVILY_USER, FIRECRAWL],
-      {},
+      { search_firecrawl: "fc-key" },
       "search_ghost",
-      single()
+      single({ allowPaid: true })
     );
 
     expect(ids(resolved)).toEqual(["tavily-picked", "search_firecrawl"]);
   });
 
   it("单选链（单候选）失败即抛：执行器只调一次、无第二次（§10 第 59 行）", async () => {
-    const resolved = resolveChain([FIRECRAWL, TAVILY_USER], {}, "search_firecrawl", single());
+    const resolved = resolveChain([FIRECRAWL, TAVILY_USER], { search_firecrawl: "fc-key" }, "search_firecrawl", single());
     const calls: string[] = [];
 
     const error = (await executeSearchChain(resolved.chain, "q", {
@@ -141,28 +141,29 @@ describe("resolveSearchChain 智能模式（spec §12.2 / §10 第 61–64 行�
   it("无自定义 order → 全部在组记录按内置默认序（Tavily → Exa → Firecrawl，free-quota 无 Key 跳过）", () => {
     const resolvedWithExa = resolveChain(
       [FIRECRAWL, EXA, TAVILY_USER],
-      { search_exa: "exa-key" },
+      { search_exa: "exa-key", search_firecrawl: "fc-key" },
       "",
-      smart()
+      smart({ allowPaid: true })
     );
     expect(ids(resolvedWithExa)).toEqual(["tavily-picked", "search_exa", "search_firecrawl"]);
 
     const resolvedWithoutExaKey = resolveChain(
       [FIRECRAWL, EXA, TAVILY_USER],
-      {},
+      { search_firecrawl: "fc-key" },
       "",
-      smart()
+      smart({ allowPaid: true })
     );
     expect(ids(resolvedWithoutExaKey)).toEqual(["tavily-picked", "search_firecrawl"]);
   });
 
   it("哨兵与空串同解（都是智能链）", () => {
     const records = [FIRECRAWL, TAVILY_USER];
-    expect(ids(resolveChain(records, {}, SMART_SEARCH_ACTIVE_ID, smart()))).toEqual([
+    const keys = { search_firecrawl: "fc-key" };
+    expect(ids(resolveChain(records, keys, SMART_SEARCH_ACTIVE_ID, smart({ allowPaid: true })))).toEqual([
       "tavily-picked",
       "search_firecrawl"
     ]);
-    expect(ids(resolveChain(records, {}, "", smart()))).toEqual([
+    expect(ids(resolveChain(records, keys, "", smart({ allowPaid: true })))).toEqual([
       "tavily-picked",
       "search_firecrawl"
     ]);
@@ -171,9 +172,9 @@ describe("resolveSearchChain 智能模式（spec §12.2 / §10 第 61–64 行�
   it("chain 顺序 = 归一 order 顺序，逐项相等（§10 第 61 行）", () => {
     const resolved = resolveChain(
       [TAVILY_USER, FIRECRAWL, EXA],
-      { search_exa: "exa-key" },
+      { search_exa: "exa-key", search_firecrawl: "fc-key" },
       "",
-      smart({ order: ["search_firecrawl", "search_exa", "tavily-picked"] })
+      smart({ allowPaid: true, order: ["search_firecrawl", "search_exa", "tavily-picked"] })
     );
 
     expect(ids(resolved)).toEqual(["search_firecrawl", "search_exa", "tavily-picked"]);
@@ -182,9 +183,9 @@ describe("resolveSearchChain 智能模式（spec §12.2 / §10 第 61–64 行�
   it("不在 order 里的记录排到数组内记录之后，相互之间按内置默认序（§10 第 62 行）", () => {
     const resolved = resolveChain(
       [FIRECRAWL, EXA, TAVILY_USER],
-      { search_exa: "exa-key" },
+      { search_exa: "exa-key", search_firecrawl: "fc-key" },
       "",
-      smart({ order: ["search_firecrawl"] })
+      smart({ allowPaid: true, order: ["search_firecrawl"] })
     );
 
     expect(ids(resolved)).toEqual(["search_firecrawl", "tavily-picked", "search_exa"]);
@@ -193,9 +194,9 @@ describe("resolveSearchChain 智能模式（spec §12.2 / §10 第 61–64 行�
   it("脏 order（未知 id）→ 整体作废回落到内置默认序（§10 第 65 行）", () => {
     const resolved = resolveChain(
       [TAVILY_USER, FIRECRAWL],
-      {},
+      { search_firecrawl: "fc-key" },
       "",
-      smart({ order: ["search_ghost", "tavily-picked"] })
+      smart({ allowPaid: true, order: ["search_ghost", "tavily-picked"] })
     );
 
     expect(ids(resolved)).toEqual(["tavily-picked", "search_firecrawl"]);
@@ -207,13 +208,13 @@ describe("resolveSearchChain 智能模式（spec §12.2 / §10 第 61–64 行�
       [FIRECRAWL, FIRECRAWL_USER, TAVILY_USER],
       keys,
       "",
-      smart({ order: ["firecrawl-picked", "search_firecrawl"] })
+      smart({ allowPaid: true, order: ["firecrawl-picked", "search_firecrawl"] })
     );
     const autoFirst = resolveChain(
       [FIRECRAWL, FIRECRAWL_USER, TAVILY_USER],
       keys,
       "",
-      smart({ order: ["search_firecrawl", "firecrawl-picked"] })
+      smart({ allowPaid: true, order: ["search_firecrawl", "firecrawl-picked"] })
     );
 
     expect(ids(userFirst)).toEqual(["firecrawl-picked", "tavily-picked"]);
@@ -227,7 +228,7 @@ describe("resolveSearchChain 智能模式（spec §12.2 / §10 第 61–64 行�
       [FIRECRAWL, FIRECRAWL_USER],
       { search_firecrawl: "auto-key", "firecrawl-picked": "user-key" },
       "",
-      smart()
+      smart({ allowPaid: true })
     );
 
     expect(ids(resolved)).toEqual(["search_firecrawl"]);
@@ -236,29 +237,30 @@ describe("resolveSearchChain 智能模式（spec §12.2 / §10 第 61–64 行�
 });
 
 describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 第 66–67 行）", () => {
-  it("keyless 无 Key 无条件进候选（apiKey:''）；free-quota 无 Key 不进", () => {
-    const resolved = resolveChain([EXA, FIRECRAWL], {}, "", smart());
+  it("keyless 无 Key 无条件进候选（apiKey:''）；free-quota（Exa / Firecrawl）无 Key 不进", () => {
+    const resolved = resolveChain([EXA, FIRECRAWL, TAVILY_USER], {}, "", smart());
 
-    expect(ids(resolved)).toEqual(["search_firecrawl"]);
+    expect(ids(resolved)).toEqual(["tavily-picked"]);
     expect(resolved.chain[0].apiKey).toBe("");
   });
 
-  it("free-quota 有 Key 进候选，apiKey 取该记录自己的 Key；空白 Key 视为无 Key", () => {
+  it("free-quota 有 Key 且允许私有密钥时进候选，apiKey 取该记录自己的 Key；空白 Key 视为无 Key", () => {
     const withKey = resolveChain(
       [EXA, FIRECRAWL],
-      { search_exa: "exa-key" },
+      { search_exa: "exa-key", search_firecrawl: "fc-key" },
       "",
-      smart()
+      smart({ allowPaid: true })
     );
     const blankKey = resolveChain(
-      [EXA],
-      { search_exa: "   " },
+      [EXA, FIRECRAWL],
+      { search_exa: "   ", search_firecrawl: "  " },
       "",
-      smart()
+      smart({ allowPaid: true })
     );
 
     expect(ids(withKey)).toEqual(["search_exa", "search_firecrawl"]);
     expect(withKey.chain[0].apiKey).toBe("exa-key");
+    expect(withKey.chain[1].apiKey).toBe("fc-key");
     expect(blankKey.chain).toEqual([]);
     expect(blankKey.emptyCause).toBeUndefined();
   });
@@ -273,17 +275,17 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
       enabled: true
     };
 
-    const resolved = resolveChain([orphan, FIRECRAWL], {}, "", smart());
+    const resolved = resolveChain([orphan, FIRECRAWL], { search_firecrawl: "fc-key" }, "", smart({ allowPaid: true }));
 
     expect(ids(resolved)).toEqual(["search_firecrawl"]);
   });
 
   it("enabled === false 的记录不进候选（智能链与单选链同判据）", () => {
     const disabled: SearchProvider = { ...FIRECRAWL, enabled: false };
-    const smartResolved = resolveChain([disabled, TAVILY_USER], {}, "", smart());
+    const smartResolved = resolveChain([disabled, TAVILY_USER], { search_firecrawl: "fc-key" }, "", smart({ allowPaid: true }));
     const singleResolved = resolveChain(
       [disabled, TAVILY_USER],
-      {},
+      { search_firecrawl: "fc-key" },
       "search_firecrawl",
       single()
     );
@@ -294,18 +296,18 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
 
   it("智能：cooldownUntil[presetId] > now 的引擎全部记录跳过；now ≥ cooldownUntil 回链（§10 第 66 行）", () => {
     const records = [FIRECRAWL, FIRECRAWL_USER, TAVILY_USER, EXA];
-    const keys = { search_exa: "exa-key" };
+    const keys = { search_exa: "exa-key", search_firecrawl: "fc-key" };
     const cooled = resolveChain(
       records,
       keys,
       "",
-      smart({ cooldownUntil: { firecrawl: 2000 }, now: 1000 })
+      smart({ allowPaid: true, cooldownUntil: { firecrawl: 2000 }, now: 1000 })
     );
     const expired = resolveChain(
       records,
       keys,
       "",
-      smart({ cooldownUntil: { firecrawl: 1000 }, now: 1000 })
+      smart({ allowPaid: true, cooldownUntil: { firecrawl: 1000 }, now: 1000 })
     );
 
     expect(ids(cooled)).toEqual(["tavily-picked", "search_exa"]);
@@ -317,9 +319,9 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
   it("全部引擎冷却 → chain === [] 且 emptyCause:'cooldown'（§10 第 67 行；调用方据此出冷却特有文案，不再误报未配置）", () => {
     const resolved = resolveChain(
       [FIRECRAWL, TAVILY_USER],
-      {},
+      { search_firecrawl: "fc-key" },
       "",
-      smart({ cooldownUntil: { firecrawl: 5000, tavily: 5000 }, now: 1000 })
+      smart({ allowPaid: true, cooldownUntil: { firecrawl: 5000, tavily: 5000 }, now: 1000 })
     );
 
     expect(resolved.chain).toEqual([]);
@@ -340,12 +342,12 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
 
   it("候选形状 = { provider:{id,presetId,name,type,baseUrl,access}, apiKey }，且不改写入参（§1 S4）", () => {
     const records = [FIRECRAWL, EXA];
-    const keys = { search_exa: "exa-key" };
+    const keys = { search_exa: "exa-key", search_firecrawl: "fc-key" };
     const order = ["search_firecrawl"];
     const cooldownUntil = { firecrawl: 0 };
     const before = JSON.stringify({ records, keys, order, cooldownUntil });
 
-    const resolved = resolveChain(records, keys, "", smart({ order, cooldownUntil, now: 1 }));
+    const resolved = resolveChain(records, keys, "", smart({ allowPaid: true, order, cooldownUntil, now: 1 }));
 
     expect(resolved.chain[0]).toEqual({
       provider: {
@@ -354,9 +356,9 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
         name: "Firecrawl",
         type: "firecrawl",
         baseUrl: "https://api.firecrawl.dev",
-        access: "keyless"
+        access: "free-quota"
       },
-      apiKey: ""
+      apiKey: "fc-key"
     });
     expect(resolved.emptyCause).toBeUndefined();
     expect(JSON.stringify({ records, keys, order, cooldownUntil })).toBe(before);
@@ -700,7 +702,7 @@ describe("executeSearchChain 健康度记账（§12.4 第 1–2 条 / §12.5 第
     const { calls, record } = recorder();
     const resolved = resolveChain(
       [FIRECRAWL, TAVILY_USER],
-      {},
+      { search_firecrawl: "fc-key" },
       "search_firecrawl",
       single()
     );

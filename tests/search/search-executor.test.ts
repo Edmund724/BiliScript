@@ -46,7 +46,7 @@ describe("executeWebSearch 适配器分派", () => {
     expect(outcome.platform).toBe("Exa");
   });
 
-  it("Firecrawl：apiKey 为空 → 完全无鉴权头，URL 与 body 不变", async () => {
+  it("Firecrawl：apiKey 为空 → 完全无鉴权头，提供 apiKey → 携带 Authorization Bearer 鉴权头", async () => {
     const { fetchImpl } = makeFetch({ success: true, data: { web: [{ title: "f", url: "u", description: "d" }] } });
     const outcome = await executeWebSearch(
       { type: "firecrawl", baseUrl: "https://api.firecrawl.dev", apiKey: "" },
@@ -60,6 +60,16 @@ describe("executeWebSearch 适配器分派", () => {
     expect(JSON.parse(init.body!)).toEqual({ query: "bilibili ai", limit: SEARCH_RESULT_COUNT });
     expect(outcome).toMatchObject({ platform: "Firecrawl" });
     expect(outcome.results[0]).toEqual({ title: "f", url: "u", snippet: "d" });
+
+    const authed = makeFetch({ success: true, data: { web: [{ title: "f2", url: "u2", description: "d2" }] } });
+    const authedOutcome = await executeWebSearch(
+      { type: "firecrawl", baseUrl: "https://api.firecrawl.dev", apiKey: "fc-secret-key" },
+      "bilibili ai",
+      { fetchImpl: authed.fetchImpl }
+    );
+    const authedInit = authed.fetchImpl.mock.calls[0][1]! as { headers: Record<string, string> };
+    expect(authedInit.headers.Authorization).toBe("Bearer fc-secret-key");
+    expect(authedOutcome).toMatchObject({ platform: "Firecrawl" });
   });
 
   it("Tavily：apiKey 为空 → 换成 x-tavily-access-mode: keyless 头，URL 与 body 不变", async () => {

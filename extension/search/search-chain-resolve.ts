@@ -122,9 +122,12 @@ export function resolveSearchChain({
     let apiKey = providerKeys.get(providerId) ?? "";
     if (preset.access === "paid") {
       if (mode === "smart" && options.allowPaid !== true) return null;
-      apiKey = paidKeysByPreset.get(presetId) ?? "";
+      apiKey = paidKeysByPreset.get(presetId) ?? apiKey;
       if (!apiKey) return null;
-    } else if (preset.access === "free-quota" && !apiKey) {
+    } else if (preset.access === "free-quota") {
+      if (!apiKey) return null;
+      if (mode === "smart" && options.allowPaid !== true) return null;
+    } else if (apiKey && mode === "smart" && options.allowPaid !== true) {
       return null;
     }
     return {

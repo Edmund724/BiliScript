@@ -2401,8 +2401,14 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     chip.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     const names = optionTexts(panelList);
     const values = optionValues(panelList);
-    expect(names).toEqual(["DeepSeek-V4.1-Flash", "Qwen3-32B", "glm-4.6"]);
+    expect(names).toEqual([
+      "跟随默认模型 · ModelScope·DeepSeek-V4.1-Flash",
+      "DeepSeek-V4.1-Flash",
+      "Qwen3-32B",
+      "glm-4.6"
+    ]);
     expect(values).toEqual([
+      "",
       `modelscope${SEP}${PREFIXED}`,
       `modelscope${SEP}Qwen/Qwen3-32B`,
       `modelscope${SEP}glm-4.6`

@@ -291,6 +291,7 @@ describe("写后读失效：写消息落盘后读 handler 拿新值", () => {
     stubStorage({
       syncFixture: {
         activeSearchProviderId: "",
+        allowPaidSearchProviders: true,
         webSearchMaxToolCalls: 3,
         searchProviders: []
       },
@@ -299,7 +300,7 @@ describe("写后读失效：写消息落盘后读 handler 拿新值", () => {
     const listener = await importBackground();
 
     const before = await callHandler(listener, { type: "resolve-search-provider" });
-    expect(before).toEqual({ ok: true });
+    expect(before).toEqual({ ok: true, maxToolCalls: 3 });
 
     const EXA = {
       ...SEARCH_PROVIDER,
@@ -420,6 +421,7 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     stubStorage({
       syncFixture: {
         activeSearchProviderId: "",
+        allowPaidSearchProviders: true,
         webSearchMaxToolCalls: 3,
         searchProviders: [SEARCH_PROVIDER]
       },
@@ -446,7 +448,7 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     expect(removed).toEqual({ ok: true, providers: [] });
 
     const after = await callHandler(listener, { type: "resolve-search-provider" });
-    expect(after).toEqual({ ok: true });
+    expect(after).toEqual({ ok: true, maxToolCalls: 3 });
   });
 
   it("search-health record 后 resolve-search-provider 立刻消费新冷却图", async () => {
@@ -471,7 +473,7 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     }
 
     const after = await callHandler(listener, { type: "resolve-search-provider" });
-    expect(after).toEqual({ ok: true, chainEmptyReason: "cooldown" });
+    expect(after).toEqual({ ok: true, chainEmptyReason: "cooldown", maxToolCalls: 3 });
   });
 
   it("onInstalled 迁移写点：自动激活整段跳过（flag 已置位）时 get-settings 仍拿迁移后的值", async () => {
@@ -531,6 +533,7 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
     stubStorage({
       syncFixture: {
         activeSearchProviderId: "",
+        allowPaidSearchProviders: true,
         webSearchMaxToolCalls: 3,
         searchProviders: [SEARCH_PROVIDER, EXA],
         searchProviderOrder: ["tavily", "exa"]
