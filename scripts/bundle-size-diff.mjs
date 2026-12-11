@@ -53,12 +53,15 @@ export function normalizeOutputName(rawOutKey, cwd, workDir, distDirName) {
     return { name: rel.slice("extension/entry/".length), absPath: abs, aggregate: false };
   }
   const distEntryPrefix = `${distDirName}/entry/`;
-  if (rel.startsWith(distEntryPrefix) && rel.endsWith(".js")) {
+  if (rel.startsWith(distEntryPrefix)) {
     const sub = rel.slice(distEntryPrefix.length);
-    if (sub.startsWith("offscreen-chunks/")) {
-      return { name: "offscreen-chunks/*", absPath: abs, aggregate: true };
+    if (sub.startsWith("chunks/") && (sub.endsWith(".js") || sub.endsWith(".mjs"))) {
+      return { name: sub, absPath: abs, aggregate: false };
     }
-    if (!sub.startsWith("chunks/") && sub !== "content-resident.iife.js") {
+    if (sub.endsWith(".js")) {
+      if (sub.startsWith("offscreen-chunks/")) {
+        return { name: "offscreen-chunks/*", absPath: abs, aggregate: true };
+      }
       return { name: sub, absPath: abs, aggregate: false };
     }
   }

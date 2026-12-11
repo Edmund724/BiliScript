@@ -15,12 +15,9 @@ export const EXCLUDED_DIRS = new Set([
   ".pnpm-store"
 ]);
 
-export const EXCLUDED_PREFIXES = [
-  "extension/entry/chunks/"
-];
+export const EXCLUDED_PREFIXES = [];
 
 export const EXCLUDED_FILES = new Set([
-  "extension/entry/content-resident.iife.js",
   "eval/run.mjs",
   "eval/sweep.mjs"
 ]);

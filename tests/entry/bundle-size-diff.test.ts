@@ -43,6 +43,41 @@ describe("bundle-size-diff", () => {
     });
     expect(
       normalizeOutputName("dist/entry/content-resident.iife.js", workDir, workDir, "dist")
+    ).toEqual({
+      name: "content-resident.iife.js",
+      absPath: path.resolve(workDir, "dist/entry/content-resident.iife.js"),
+      aggregate: false,
+    });
+    expect(
+      normalizeOutputName("dist/entry/chunks/g-core.iife.js", workDir, workDir, "dist")
+    ).toEqual({
+      name: "chunks/g-core.iife.js",
+      absPath: path.resolve(workDir, "dist/entry/chunks/g-core.iife.js"),
+      aggregate: false,
+    });
+    expect(
+      normalizeOutputName("dist/entry/chunks/pcm-capture-worklet.mjs", workDir, workDir, "dist")
+    ).toEqual({
+      name: "chunks/pcm-capture-worklet.mjs",
+      absPath: path.resolve(workDir, "dist/entry/chunks/pcm-capture-worklet.mjs"),
+      aggregate: false,
+    });
+    expect(
+      normalizeOutputName("dist-firefox/entry/content-resident.iife.js", workDir, workDir, "dist-firefox")
+    ).toEqual({
+      name: "content-resident.iife.js",
+      absPath: path.resolve(workDir, "dist-firefox/entry/content-resident.iife.js"),
+      aggregate: false,
+    });
+    expect(
+      normalizeOutputName("dist-firefox/entry/chunks/g-core.iife.js", workDir, workDir, "dist-firefox")
+    ).toEqual({
+      name: "chunks/g-core.iife.js",
+      absPath: path.resolve(workDir, "dist-firefox/entry/chunks/g-core.iife.js"),
+      aggregate: false,
+    });
+    expect(
+      normalizeOutputName("dist/entry/content-resident.iife.js.map", workDir, workDir, "dist")
     ).toBeNull();
     expect(
       normalizeOutputName("tmp/probe.js", workDir, workDir, "dist")

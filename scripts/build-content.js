@@ -36,18 +36,22 @@ const slimMermaidEntry = path.join(
   "dist",
   "mermaid.biliscript.mjs"
 );
-const outDir = path.join(extensionRoot, "entry");
+const distDirName = targetPlatform === "firefox" ? "dist-firefox" : "dist";
+const outDir = path.join(__dirname, "..", distDirName, "entry");
+const legacyEntryDir = path.join(extensionRoot, "entry");
 const residentOutfile = path.join(outDir, "content-resident.iife.js");
 const chunksDir = path.join(outDir, "chunks");
 const workletEntry = path.join(extensionRoot, "live", "pcm-capture-worklet.ts");
 const workletOutfile = path.join(chunksDir, "pcm-capture-worklet.mjs");
 
 const legacyFiles = [
-  path.join(outDir, "content-classic.js"),
-  path.join(outDir, "content-main.mjs"),
-  path.join(outDir, "content-main.mjs.map"),
-  path.join(outDir, "content-bootstrap.iife.js"),
-  path.join(outDir, "content-bootstrap.iife.js.map"),
+  path.join(legacyEntryDir, "content-classic.js"),
+  path.join(legacyEntryDir, "content-main.mjs"),
+  path.join(legacyEntryDir, "content-main.mjs.map"),
+  path.join(legacyEntryDir, "content-bootstrap.iife.js"),
+  path.join(legacyEntryDir, "content-bootstrap.iife.js.map"),
+  path.join(legacyEntryDir, "content-resident.iife.js"),
+  path.join(legacyEntryDir, "content-resident.iife.js.map"),
 ];
 
 const RESIDENT_RT_EXPORTS = [
@@ -555,6 +559,7 @@ function cleanPreviousOutput() {
   for (const stale of [...legacyFiles, residentOutfile, residentOutfile + ".map"]) {
     fs.rmSync(stale, { force: true });
   }
+  fs.rmSync(path.join(legacyEntryDir, "chunks"), { recursive: true, force: true });
   fs.rmSync(chunksDir, { recursive: true, force: true });
   fs.mkdirSync(chunksDir, { recursive: true });
 }

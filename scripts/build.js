@@ -46,11 +46,9 @@ const copyFiles = [
   "entry/permission-grant.html",
   ...(targetPlatform === "chromium" ? ["entry/widget-sandbox.html"] : []),
   "entry/theme-init.js",
-  "entry/content-resident.iife.js",
-  "entry/content-resident.iife.js.map",
 ];
 
-const copyDirs = ["icons", "assets", "entry/chunks", "_locales"];
+const copyDirs = ["icons", "assets", "_locales"];
 
 const BACKGROUND_JS_MAX_KB = 360;
 const ORT_DIST_DIR = path.join(root, "node_modules", "onnxruntime-web", "dist");
@@ -928,17 +926,17 @@ async function startWatch(esbuildContexts) {
     if (recopyTimer) clearTimeout(recopyTimer);
     recopyTimer = setTimeout(() => {
       recopyTimer = null;
-      const contentArtifactsReady =
+      const staticAssetsReady =
         copyFiles.every((rel) => fs.existsSync(path.join(extensionRoot, rel))) &&
         copyDirs.every((dir) => fs.existsSync(path.join(extensionRoot, dir)));
-      if (!contentArtifactsReady) return;
+      if (!staticAssetsReady) return;
       copyStaticAssets();
-      console.log(`[watch] static/content assets re-copied at ${new Date().toLocaleTimeString()}`);
+      console.log(`[watch] static assets re-copied at ${new Date().toLocaleTimeString()}`);
     }, 150);
   };
 
   fs.watch(extensionRoot, (event, filename) => {
-    if (filename === "manifest.json") scheduleRecopy();
+    if (filename && copyFiles.includes(filename)) scheduleRecopy();
   });
   for (const dir of copyDirs) {
     fs.watch(path.join(extensionRoot, dir), scheduleRecopy);

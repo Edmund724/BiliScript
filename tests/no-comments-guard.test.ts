@@ -286,8 +286,8 @@ describe("no-comments guard", () => {
       fs.writeFileSync(path.resolve(tmpDir, "skip.generated.ts"), "// ignored generated\n");
       fs.mkdirSync(path.resolve(tmpDir, "dist"));
       fs.writeFileSync(path.resolve(tmpDir, "dist", "ignored.html"), "<!-- ignored -->\n");
-      fs.mkdirSync(path.resolve(tmpDir, "extension", "entry", "chunks"), { recursive: true });
-      fs.writeFileSync(path.resolve(tmpDir, "extension", "entry", "chunks", "c.js"), "// ignored\n");
+      fs.mkdirSync(path.resolve(tmpDir, "dist-firefox", "entry", "chunks"), { recursive: true });
+      fs.writeFileSync(path.resolve(tmpDir, "dist-firefox", "entry", "chunks", "c.js"), "// ignored\n");
       fs.mkdirSync(path.resolve(tmpDir, "eval"), { recursive: true });
       fs.writeFileSync(path.resolve(tmpDir, "eval", "run.mjs"), "// ignored\n");
 
