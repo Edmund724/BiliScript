@@ -70,6 +70,8 @@ interface HarnessOptions {
   confirmResult?: boolean;
   isSessionClosed?: () => boolean;
   syncDebounceMs?: number;
+  settings?: () => Partial<import("../../extension/core/defaults.js").Settings>;
+  getNoteExportTarget?: () => import("../../extension/core/defaults.js").NoteExportTarget;
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -141,7 +143,8 @@ function makeHarness(options: HarnessOptions = {}) {
     renderHistoryList,
     storage,
     clip: () => ({}),
-    settings: () => ({}),
+    settings: options.settings ?? (() => ({})),
+    ...(options.getNoteExportTarget !== undefined ? { getNoteExportTarget: options.getNoteExportTarget } : {}),
     fetchContext,
     isSessionClosed: options.isSessionClosed ?? (() => false),
     isReaderTranscribing: () => false,
@@ -512,5 +515,34 @@ describe("createChatTabDomain 任务级接口行为", () => {
     h.ports[1].messageListeners.forEach((fn) => fn({ type: "token", data: "迟到首字" }));
     expect(h.messages.querySelector(".chat-context-notice")).toBeNull();
     expect(h.inputCard.querySelector(".chat-context-notice")?.textContent).toBe("输入槽提示");
+  });
+
+  it("noteExportTarget 为 obsidian 时不向 offscreen-chat 透传隐藏态 noteDownloadSubdir，切回 download 后恢复透传", async () => {
+    let target: "obsidian" | "download" = "obsidian";
+    const h = makeHarness({
+      settings: () => ({
+        noteExportTarget: target,
+        noteDownloadSubdir: "HiddenVaultDir"
+      }),
+      getNoteExportTarget: () => target
+    });
+    await h.domain.loadContextState({ silent: true });
+
+    const turn1 = h.domain.sendTurn("第一轮对话");
+    await vi.waitFor(() => expect(h.ports).toHaveLength(1));
+    await turn1;
+    const msg1 = vi.mocked(h.ports[0].port.postMessage).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(msg1.noteExportTarget).toBe("obsidian");
+    expect(msg1.noteDownloadSubdir).toBeUndefined();
+    h.ports[0].messageListeners.forEach((fn) => fn({ type: "done" }));
+
+    target = "download";
+    const turn2 = h.domain.sendTurn("第二轮对话");
+    await vi.waitFor(() => expect(h.ports).toHaveLength(2));
+    await turn2;
+    const msg2 = vi.mocked(h.ports[1].port.postMessage).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(msg2.noteExportTarget).toBe("download");
+    expect(msg2.noteDownloadSubdir).toBe("HiddenVaultDir");
+    h.ports[1].messageListeners.forEach((fn) => fn({ type: "done" }));
   });
 });

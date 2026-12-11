@@ -5,6 +5,10 @@ import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
 } from "../../extension/subtitle/store-client.js";
+import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { state } from "../../extension/core/state.js";
+import { copyCurrentVideoNote } from "../../extension/notes/export-actions.js";
+import { registerReaderOverviewSource } from "../../extension/reader/live-overview-source.js";
 import { createChatNoteDraftDrawer } from "../../extension/reader/chat-note-draft-drawer.js";
 import { createMessageActionsController } from "../../extension/chat/render/message-actions.js";
 import { createChatImageViewer } from "../../extension/chat/chat-image-viewer.js";
@@ -106,7 +110,7 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
       method: "background-download" as const,
       fileName: "视频笔记.md"
     }));
-    const copyNote = vi.fn(async () => true);
+    const copyDraft = vi.fn(async () => true);
 
     const drawer = createChatNoteDraftDrawer({
       els,
@@ -122,7 +126,7 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
       getNoteExportTarget: () => "download",
       onNotice: (msg) => notices.push(msg),
       dispatchExport,
-      copyNote
+      copyDraft
     });
 
     const imageViewer = createChatImageViewer();
@@ -209,7 +213,13 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
 
     els.copyBtn.click();
     await vi.waitFor(() => {
-      expect(copyNote).toHaveBeenCalledTimes(1);
+      expect(copyDraft).toHaveBeenCalledTimes(1);
+    });
+    expect(copyDraft).toHaveBeenCalledWith({
+      markdown: "## 核心总结\n\n手动微调后的最终笔记 [01:15]",
+      site: "bilibili",
+      bvid: "BV1ui000001",
+      pageUrl: "https://www.bilibili.com/video/BV1ui000001"
     });
 
     els.clearBtn.click();
@@ -304,6 +314,147 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
     expect(moreFocusSpy).toHaveBeenCalledTimes(1);
     expect(triggerFocusSpy).not.toHaveBeenCalled();
 
+    drawer.dispose();
+  });
+
+  it("抽屉「复制」所见即所得直出草稿正文（含关键帧无图深链行与时刻深链）且不受自定义导出模板影响，而全局模板复制仍走模板", async () => {
+    const { els, messages } = createDrawerDom();
+    const currentTarget: VideoNoteDraftTarget = {
+      site: "bilibili",
+      bvid: "BV1wysiwyg1",
+      cid: "901",
+      url: "https://www.bilibili.com/video/BV1wysiwyg1/?p=2"
+    };
+    const clip = state.clip as unknown as {
+      site: "bilibili" | "youtube";
+      title: string;
+      bvid: string;
+      cid: string;
+      currentUrl: string;
+      subtitleBody: Array<{ from: number; to: number; content: string }>;
+    };
+    clip.site = "bilibili";
+    clip.title = "所见即所得复制验证";
+    clip.bvid = "BV1wysiwyg1";
+    clip.cid = "901";
+    clip.currentUrl = "https://www.bilibili.com/video/BV1wysiwyg1/?p=2";
+    clip.subtitleBody = [{ from: 75, to: 80, content: "字幕片段" }];
+
+    registerReaderOverviewSource({
+      getSnapshot: () => ({
+        status: "ready",
+        videoKey: "BV1wysiwyg1",
+        analysis: {
+          summary: "这是概览摘要正文",
+          chapters: [{ title: "第一章", from: 0, to: 60, summary: "章节摘要" }],
+          quotes: [{ content: "这是一条金句", from: 30 }]
+        }
+      }) as never,
+      subscribe: () => () => {}
+    });
+
+    const customSummaryOnlyTemplate = [
+      "---",
+      "title: {{title}}",
+      "---",
+      "# {{title}}",
+      "",
+      "## 概览摘要",
+      "{{summary}}"
+    ].join("\n");
+
+    vi.stubGlobal("chrome", {
+      runtime: {
+        lastError: null,
+        sendMessage: vi.fn((msg: { type: string }, cb?: (res: unknown) => void) => {
+          cb?.(
+            msg.type === "get-settings"
+              ? {
+                  ok: true,
+                  settings: {
+                    ...DEFAULT_SETTINGS,
+                    noteExportTemplate: customSummaryOnlyTemplate
+                  }
+                }
+              : { ok: true }
+          );
+        })
+      }
+    });
+
+    const clipboardWrites: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: vi.fn(async (text: string) => {
+          clipboardWrites.push(text);
+        })
+      },
+      configurable: true
+    });
+
+    await saveVideoNoteDraft(
+      currentTarget,
+      "## 核心笔记\n\n重点见 [01:15]。\n\n{{frame:02:25 | 系统架构图}}"
+    );
+
+    const notices: string[] = [];
+    const drawer = createChatNoteDraftDrawer({
+      els,
+      getDraftTarget: () => currentTarget,
+      getTimestampNavDeps: () => ({
+        contextUrl: String(currentTarget.url),
+        isContextValid: () => true,
+        notice: vi.fn(),
+        seek: vi.fn(),
+        getSubtitlePreview: () => null,
+        tooltipContainer: messages
+      }),
+      onNotice: (msg) => notices.push(msg)
+    });
+
+    await drawer.open({ mode: "preview" });
+    els.copyBtn.click();
+    await vi.waitFor(() => {
+      expect(clipboardWrites).toHaveLength(1);
+    });
+
+    expect(clipboardWrites[0]).toBe(
+      [
+        "## 核心笔记",
+        "",
+        "重点见 [01:15](https://www.bilibili.com/video/BV1wysiwyg1/?p=2&t=75)。",
+        "",
+        "*▲ [02:25](https://www.bilibili.com/video/BV1wysiwyg1/?p=2&t=145) 系统架构图*"
+      ].join("\n")
+    );
+    expect(clipboardWrites[0]).not.toContain("---");
+    expect(clipboardWrites[0]).not.toContain("这是概览摘要正文");
+    expect(clipboardWrites[0]).not.toContain("这是一条金句");
+    expect(clipboardWrites[0]).not.toContain("{{frame:");
+
+    els.editModeBtn.click();
+    els.editorEl.value = "## 编辑中草稿\n\n最新补充 [03:00]";
+    els.editorEl.dispatchEvent(new Event("input"));
+    els.copyBtn.click();
+    await vi.waitFor(() => {
+      expect(clipboardWrites).toHaveLength(2);
+    });
+    expect(clipboardWrites[1]).toBe(
+      "## 编辑中草稿\n\n最新补充 [03:00](https://www.bilibili.com/video/BV1wysiwyg1/?p=2&t=180)"
+    );
+    expect(notices).toContain("已复制笔记");
+
+    expect(await copyCurrentVideoNote()).toBe(true);
+    expect(clipboardWrites).toHaveLength(3);
+    expect(clipboardWrites[2]).toContain("title: 所见即所得复制验证");
+    expect(clipboardWrites[2]).toContain("这是概览摘要正文");
+    expect(clipboardWrites[2]).not.toContain("## 编辑中草稿");
+
+    registerReaderOverviewSource({
+      getSnapshot: () => null,
+      subscribe: () => () => {}
+    });
+    vi.unstubAllGlobals();
     drawer.dispose();
   });
 });

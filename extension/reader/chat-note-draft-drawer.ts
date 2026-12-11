@@ -2,7 +2,7 @@ import type { NoteExportTarget } from "../core/defaults.js";
 import { state } from "../core/state.js";
 import { normalizeNoteExportTarget } from "../core/validators.js";
 import {
-  copyCurrentVideoNote,
+  copyNoteDraftMarkdown,
   dispatchNoteExport,
   type DispatchNoteExportOptions,
   type DispatchNoteExportResult
@@ -90,7 +90,7 @@ export interface CreateChatNoteDraftDrawerDeps {
   surfaceStack?: ChatSurfaceStack;
   surfaceId?: string;
   dispatchExport?: (options?: DispatchNoteExportOptions) => Promise<DispatchNoteExportResult>;
-  copyNote?: typeof copyCurrentVideoNote;
+  copyDraft?: typeof copyNoteDraftMarkdown;
   saveDebounceMs?: number;
 }
 
@@ -152,7 +152,7 @@ function cloneFrames(list: readonly NoteKeyframeCandidate[] | undefined): NoteKe
 export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): ChatNoteDraftDrawerController {
   const { els } = deps;
   const runExport = deps.dispatchExport ?? dispatchNoteExport;
-  const runCopy = deps.copyNote ?? copyCurrentVideoNote;
+  const runCopyDraft = deps.copyDraft ?? copyNoteDraftMarkdown;
   const debounceMs = deps.saveDebounceMs ?? 350;
 
   let mode: NoteDraftDrawerMode = "preview";
@@ -666,7 +666,16 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
       });
     })()],
     [els.copyBtn, "click", () => void withBusy(async () => {
-      deps.onNotice?.((await runCopy({ aiNoteMarkdown: md.trim(), useActiveSessionNote: false, linkifyTimestamps: true })) ? "已复制笔记" : "复制失败", 3000);
+      const target = deps.getDraftTarget();
+      const resolvedTarget = resolveVideoNoteDraftKey(target);
+      const pageUrl = typeof target?.url === "string" ? target.url.trim() : "";
+      const copied = await runCopyDraft({
+        markdown: md.trim(),
+        ...(resolvedTarget?.site ? { site: resolvedTarget.site } : {}),
+        ...(resolvedTarget?.bvid ? { bvid: resolvedTarget.bvid } : {}),
+        ...(pageUrl ? { pageUrl } : {})
+      });
+      deps.onNotice?.(copied ? "已复制笔记" : "复制失败", 3000);
     })],
     [els.exportBtn, "click", () => void withBusy(async () => {
       try {

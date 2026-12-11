@@ -364,7 +364,7 @@ body[data-biliscript-reader-mode="1"],
   --chat-input-inner-radius: max(0px, calc(var(--chat-input-radius) - var(--biliscript-space-md) - 1px));
   --chat-input-pad: 12px 12px 8px;
   --chat-input-font-size: var(--biliscript-font-size-base);
-  --chat-input-line-height: var(--biliscript-chat-line-height, 1.6);
+  --chat-input-line-height: 1.6;
   --chat-input-focus-border: var(--biliscript-reader-accent);
   --chat-input-focus-ring: 0 0 0 2px var(--biliscript-reader-accent-soft);
   --chat-input-action-shadow: var(--biliscript-reader-card-highlight);

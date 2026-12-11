@@ -4,6 +4,7 @@ import {
   MANAGE_VIDEO_NOTES_EXPORT_DOWNLOAD_APPROVAL_KEY,
   MANAGE_VIDEO_NOTES_TOOL_NAME,
   parseFlexibleTimestampSeconds,
+  resolveManageVideoNotesApproval,
   type ManageVideoNotesExecutionRequest
 } from "../../extension/ai/manage-video-notes-tool.js";
 import {
@@ -398,5 +399,25 @@ describe("manage_video_notes 聚合工具、分级审批与高亮去重", () => 
 
     expect(executedOutcome).toBe("已写入草稿 12 字");
     expect(posted.some((m) => m.type === "note-tool-request" && m.action === "append_draft")).toBe(true);
+  });
+
+  it("默认导出目标为 obsidian 时显式触发本地下载审批忽略隐藏态 downloadSubdir，切回 download 后恢复展示", () => {
+    const obsidianModeApproval = resolveManageVideoNotesApproval(
+      { action: "export_note", target: "download" },
+      { defaultExportTarget: "obsidian", downloadSubdir: "HiddenNotes" }
+    );
+    expect(obsidianModeApproval).toMatchObject({
+      approvalKey: MANAGE_VIDEO_NOTES_EXPORT_DOWNLOAD_APPROVAL_KEY,
+      detail: "浏览器默认下载目录"
+    });
+
+    const downloadModeApproval = resolveManageVideoNotesApproval(
+      { action: "export_note", target: "download" },
+      { defaultExportTarget: "download", downloadSubdir: "HiddenNotes" }
+    );
+    expect(downloadModeApproval).toMatchObject({
+      approvalKey: MANAGE_VIDEO_NOTES_EXPORT_DOWNLOAD_APPROVAL_KEY,
+      detail: "目录：HiddenNotes"
+    });
   });
 });

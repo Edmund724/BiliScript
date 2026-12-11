@@ -265,7 +265,7 @@ describe("command-palette 交互与高频动作", () => {
           ok: true,
           settings: {
             ...DEFAULT_SETTINGS,
-            noteExportTarget: "obsidian",
+            noteExportTarget: "download",
             noteDownloadSubdir: "CmdNotes",
             obsidianVaultName: "CmdVault",
             obsidianFolder: "Videos",
