@@ -392,6 +392,11 @@
 
     .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody tr {
       margin: 0;
+      border-bottom: 1px solid color-mix(in srgb, var(--biliscript-reader-text) 12%, transparent);
+    }
+
+    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody:last-child > tr:last-child {
+      border-bottom: 0;
     }
 
     .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody td {
@@ -401,6 +406,7 @@
       min-width: 0;
       max-width: none;
       padding: 8px 0 8px calc(var(--table-card-label-width) + var(--table-card-label-gap));
+      background-image: none;
     }
 
     .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody td:has(> .biliscript-md-table-cell-label-wide) {

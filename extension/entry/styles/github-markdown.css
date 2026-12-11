@@ -249,18 +249,39 @@
 
 .markdown-body table th,
 .markdown-body table td {
-  padding: 12px 16px;
+  --md-table-rule-color: color-mix(in srgb, var(--fgColor-default) 13%, transparent);
+  padding: 12px 12px;
   border: 0;
+  background-image: linear-gradient(var(--md-table-rule-color), var(--md-table-rule-color));
+  background-size: calc(100% - 20px) 1px;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+}
+
+.markdown-body table thead th {
+  --md-table-rule-color: color-mix(in srgb, var(--fgColor-default) 20%, transparent);
+  padding-top: 6px;
+  padding-bottom: 10px;
 }
 
 .markdown-body table th:first-child,
 .markdown-body table td:first-child {
   padding-left: 0;
+  background-size: calc(100% - 10px) 1px;
+  background-position: left bottom;
 }
 
 .markdown-body table th:last-child,
 .markdown-body table td:last-child {
   padding-right: 0;
+  background-size: calc(100% - 10px) 1px;
+  background-position: right bottom;
+}
+
+.markdown-body table th:first-child:last-child,
+.markdown-body table td:first-child:last-child {
+  background-size: 100% 1px;
+  background-position: left bottom;
 }
 
 .markdown-body table td>:last-child {
@@ -270,16 +291,27 @@
 .markdown-body table tr {
   background-color: transparent;
   border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--fgColor-default) 12%, transparent);
 }
 
-.markdown-body table thead tr {
-  border-bottom: 2px solid color-mix(in srgb, var(--fgColor-default) 18%, transparent);
+.markdown-body table :is(tbody, tfoot):last-child > tr:last-child > :is(th, td),
+.markdown-body table > tr:last-child > :is(th, td) {
+  background-image: none;
 }
 
-.markdown-body table :is(tbody, tfoot):last-child > tr:last-child,
-.markdown-body table > tr:last-child {
-  border-bottom: 0;
+@media (forced-colors: active) {
+  .markdown-body table th,
+  .markdown-body table td {
+    background-image: none;
+  }
+
+  .markdown-body table tr {
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .markdown-body table :is(tbody, tfoot):last-child > tr:last-child,
+  .markdown-body table > tr:last-child {
+    border-bottom: 0;
+  }
 }
 
 .markdown-body code {
