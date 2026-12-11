@@ -708,14 +708,14 @@ describe("Phase 4.3: / 与 @ 联想菜单、划词胶囊与工具内嵌手风琴
     input.value = "/";
     input.setSelectionRange(1, 1);
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(animHarness.records.at(-1)?.keyframes[0]?.filter).toBeUndefined();
+    expect(animHarness.records.at(-1)?.keyframes[0]?.filter).toBe("blur(3px)");
     slashUi.closeMenu({ immediate: true });
 
     readingView.setAttribute("data-palette", "flyme");
     readingView.setAttribute("data-biliscript-reduce-transparency", "1");
     animHarness.records.length = 0;
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(animHarness.records.at(-1)?.keyframes[0]?.filter).toBeUndefined();
+    expect(animHarness.records.at(-1)?.keyframes[0]?.filter).toBe("blur(3px)");
     slashUi.closeMenu({ immediate: true });
 
     readingView.removeAttribute("data-biliscript-reduce-transparency");
