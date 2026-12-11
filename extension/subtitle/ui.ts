@@ -7,11 +7,13 @@ import { getSettings } from "../core/runtime.js";
 import { logWarn } from "../shared/logging.js";
 import { clipState, state } from "../core/state.js";
 import { normalizeDownloadFormat } from "../core/validators.js";
-import { ensureDerivedContent } from "./core.js";
+import { ensureDerivedContent, resolveTimelineExportSubtitleBody } from "./core.js";
+import { resegmentCurrentSubtitles } from "./commit.js";
 import { createSecondaryLineResolver } from "./alignment.js";
 
 export async function copySubtitleTranscript(): Promise<boolean> {
   state.setSettings(await getSettings());
+  await resegmentCurrentSubtitles();
   const text = buildTxt(state.clip.subtitleBody, state.settings, createSecondaryLineResolver());
   if (!text) {
     return false;
@@ -28,6 +30,7 @@ export async function copySubtitleTranscript(): Promise<boolean> {
 
 export async function downloadSubtitle(options?: { format?: string }): Promise<boolean> {
   state.setSettings(await getSettings());
+  await resegmentCurrentSubtitles();
   ensureDerivedContent();
   const format = normalizeDownloadFormat(options?.format ?? state.settings?.downloadFormat);
   let content = "";
@@ -37,7 +40,11 @@ export async function downloadSubtitle(options?: { format?: string }): Promise<b
   if (format === "txt") {
     content = state.clip.txt;
   } else if (format === "vtt") {
-    content = buildVtt(state.clip.subtitleBody, createSecondaryLineResolver(), state.settings);
+    content = buildVtt(
+      resolveTimelineExportSubtitleBody(state.clip),
+      createSecondaryLineResolver(),
+      state.settings
+    );
   } else if (format === "vtt-secondary") {
     fileExt = "vtt";
     const sec = clipState.secondarySubtitle;

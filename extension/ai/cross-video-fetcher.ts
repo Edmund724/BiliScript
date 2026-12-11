@@ -71,6 +71,7 @@ export interface CrossVideoFetcherDeps {
   hostClient?: Pick<AgentBridgeHostClient, "fetchPublicVideoSubtitles"> | null;
   provider?: Pick<AiProvider, "protocol" | "baseUrl" | "model"> | null;
   currentContext?: CurrentVideoAnchorHint;
+  subtitleSegmentationStrategy?: string | (() => string | Promise<string>);
   fetchYoutubeOembed?: (watchUrl: string, signal?: AbortSignal | null) => Promise<YoutubePublicOembedInfo | null>;
 }
 
@@ -88,12 +89,14 @@ const PREVIEW_MAX_CHARS = 3600;
 const PREVIEW_MAX_LINES = 45;
 const TEMP_TAB_DEFAULT_TIMEOUT_MS = 22_000;
 
-function pickBestPageTrack(page: SubtitlePageRecord): SubtitleBodyItem[] {
-  const segmented = Object.values(page.segmentedTracks || {})
-    .filter((t) => Array.isArray(t?.items) && t.items.length > 0)
-    .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
-  if (segmented[0]) {
-    return segmented[0].items;
+function pickBestPageTrack(page: SubtitlePageRecord, strategy?: string): SubtitleBodyItem[] {
+  if (String(strategy ?? "").trim().toLowerCase() !== "off") {
+    const segmented = Object.values(page.segmentedTracks || {})
+      .filter((t) => Array.isArray(t?.items) && t.items.length > 0)
+      .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+    if (segmented[0]) {
+      return segmented[0].items;
+    }
   }
   const raw = Object.values(page.rawTracks || {})
     .filter((t) => Array.isArray(t?.items) && t.items.length > 0)
@@ -296,7 +299,11 @@ export function createCrossVideoFetcher(deps: CrossVideoFetcherDeps) {
     if (!matchedPage) {
       return null;
     }
-    const items = pickBestPageTrack(matchedPage);
+    const strategy =
+      typeof deps.subtitleSegmentationStrategy === "function"
+        ? await deps.subtitleSegmentationStrategy()
+        : deps.subtitleSegmentationStrategy;
+    const items = pickBestPageTrack(matchedPage, strategy);
     if (!items.length) {
       return null;
     }

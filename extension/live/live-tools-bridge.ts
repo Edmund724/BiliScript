@@ -559,7 +559,8 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
           showNotice(message, 4000);
           return { ok: false, error: message };
         }
-        const items = getReadingSubtitleItems(clip.subtitleBody || []);
+        const aiBody = clip.aiSubtitleBody?.length ? clip.aiSubtitleBody : (clip.subtitleBody || []);
+        const items = getReadingSubtitleItems(aiBody);
         if (items.length === 0) {
           const message = "当前视频没有可用字幕，无法生成全片概览。";
           showNotice(message, 4000);
@@ -604,7 +605,8 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
         return { ok: false, error };
       }
 
-      const items = getReadingSubtitleItems(clip.subtitleBody || []);
+      const aiBody = clip.aiSubtitleBody?.length ? clip.aiSubtitleBody : (clip.subtitleBody || []);
+        const items = getReadingSubtitleItems(aiBody);
       if (items.length === 0) {
         const message = clip.subtitleFetchState === "loading"
           ? "当前视频字幕仍在加载，请稍后重试。"

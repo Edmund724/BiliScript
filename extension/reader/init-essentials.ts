@@ -10,6 +10,7 @@ import {
 import { isReaderViewOpen } from "./state.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
 import { READER_SETTINGS_WATCH_KEYS } from "./presentation-fields.js";
+import { ensureSummarizeChain } from "../subtitle/lazy.js";
 
 export function syncPlayerAiQuickAction(
   delayMs?: number,
@@ -61,6 +62,13 @@ export function bindSettingsWatcher() {
     try {
       const next = await getSettings();
       state.setSettings(next);
+      if (Object.prototype.hasOwnProperty.call(changes, "subtitleSegmentationStrategy")) {
+        void ensureSummarizeChain()
+          .then((chain) => chain.resegmentCurrentSubtitles?.())
+          .catch((error) => {
+            logWarn("[BILISCRIPT] failed to resegment subtitles after strategy change", error);
+          });
+      }
       if (isReaderViewOpen()) {
         const layoutChanged =
           Object.prototype.hasOwnProperty.call(changes, "readerSplitLayout") ||

@@ -177,6 +177,7 @@ export interface TranslationSignatureInput {
   protocolVersion?: unknown;
   targetLang?: unknown;
   customPrompt?: unknown;
+  segmentationStrategy?: unknown;
   glossary?: SubtitleGlossaryInput | null;
   matchedGlossary?: readonly TranslationSignatureGlossaryEntry[];
   sourceText?: unknown;
@@ -212,8 +213,11 @@ export function buildTranslationSignature(input: TranslationSignatureInput = {})
     .map((entry) => `${entry.source.toLowerCase()}=${entry.target}|${entry.note || ""}`)
     .join("\n");
   const glossaryHash = fnv1a32(matchedTerms).toString(36);
-
-  const basis = ["tr-v1", model, protocolVersion, targetLang, promptHash, glossaryHash].join("|");
+  const segRaw = String(input.segmentationStrategy ?? "").trim().toLowerCase();
+  const segToken = segRaw === "rule" || segRaw === "stats" || segRaw === "off" ? segRaw : "";
+  const basis = segToken
+    ? ["tr-v1", model, protocolVersion, targetLang, promptHash, glossaryHash, segToken].join("|")
+    : ["tr-v1", model, protocolVersion, targetLang, promptHash, glossaryHash].join("|");
   return `tr_${fnv1a32(basis).toString(36)}`;
 }
 

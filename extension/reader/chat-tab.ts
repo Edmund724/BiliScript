@@ -403,6 +403,7 @@ const atMentionsUi = createChatAtMentionsUi({
       currentCid: state.clip.cid,
       currentPageIndex: state.clip.pageIndex,
       currentTitle: state.clip.title,
+      subtitleSegmentationStrategy: state.settings?.subtitleSegmentationStrategy,
       listPageRecords: () => store.listPageRecords(),
       listConversationMetas: () => store.listConversationMetas(),
       listNoteHighlights: () => store.listNoteHighlights(),

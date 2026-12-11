@@ -19,7 +19,10 @@ import { getErrorMessage } from "../shared/error-helpers.js";
 import { requestSubtitleRefresh, persistReaderSettingsThroughSeam, subscribeReaderPresenter, notifyReaderPresenter, registerReaderPorts, readerPorts } from "./reader-bus.js";
 import type { ReaderPresenterEvent } from "./reader-bus.js";
 import { logWarn } from "../shared/logging.js";
-import { ensureSecondarySubtitleForCurrentClip } from "./secondary-subtitle.js";
+import {
+  ensureSecondarySubtitleForCurrentClip,
+  refreshSecondaryForSegmentationChange
+} from "./secondary-subtitle.js";
 
 import {
   hydrateReaderStateFromSettings,
@@ -380,7 +383,9 @@ function syncReaderWithCurrentClipState() {
 }
 
 function warmUpReaderQuickPrompts() {
-  if (!state.clip.subtitleBody.length) {
+  const aiBody =
+    state.clip.aiSubtitleBody.length > 0 ? state.clip.aiSubtitleBody : state.clip.subtitleBody;
+  if (!aiBody.length) {
     return;
   }
   void warmUpInitialQuickPrompts({
@@ -389,7 +394,7 @@ function warmUpReaderQuickPrompts() {
     cid: state.clip.cid,
     aid: state.clip.aid,
     title: state.clip.title,
-    subtitleBody: state.clip.subtitleBody
+    subtitleBody: aiBody
   });
 }
 
@@ -442,6 +447,16 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       if (state.reader.readingViewOpen) {
         renderReadingView();
         void syncNoteDraftTriggerIndicator();
+        if (getRenderableSubtitleItems().length > 0) {
+          state.reader.setNextScrollBehavior("auto");
+          syncReadingViewPlayback(true);
+        }
+      }
+      return;
+    case "segmentation-updated":
+      refreshSecondaryForSegmentationChange();
+      if (state.reader.readingViewOpen) {
+        renderReadingView();
         if (getRenderableSubtitleItems().length > 0) {
           state.reader.setNextScrollBehavior("auto");
           syncReadingViewPlayback(true);

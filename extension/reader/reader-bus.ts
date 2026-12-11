@@ -10,6 +10,7 @@ export type ReaderPresenterEvent =
   | { kind: "rerender" }
   | { kind: "subtitle-ready" }
   | { kind: "secondary-subtitle-ready" }
+  | { kind: "segmentation-updated" }
   | { kind: "asr-preview-updated" }
   | { kind: "notice"; text: string | number | null };
 

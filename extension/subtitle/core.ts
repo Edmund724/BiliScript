@@ -178,6 +178,20 @@ export function invalidateDerived(): void {
   clipState.setTxt("");
 }
 
+export function resolveTimelineExportSubtitleBody(
+  clip: Pick<
+    State["clip"],
+    "subtitleTrackIsManual" | "rawSubtitleBody" | "subtitleBody"
+  > = state.clip
+): SubtitleBodyItem[] {
+  const readingBody = Array.isArray(clip.subtitleBody) ? clip.subtitleBody : [];
+  const rawBody =
+    Array.isArray(clip.rawSubtitleBody) && clip.rawSubtitleBody.length > 0
+      ? clip.rawSubtitleBody
+      : readingBody;
+  return clip.subtitleTrackIsManual ? rawBody : readingBody;
+}
+
 export function rebuildDerivedContent(): void {
   const body = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
   if (!body.length) {
@@ -185,14 +199,16 @@ export function rebuildDerivedContent(): void {
     return;
   }
   const secondaryFor = createSecondaryLineResolver();
+  const timelineBody = resolveTimelineExportSubtitleBody(state.clip);
   clipState.setMarkdown(buildMarkdown(state.clip, body, state.settings, secondaryFor));
-  clipState.setSrt(buildSrt(body, secondaryFor, state.settings));
+  clipState.setSrt(buildSrt(timelineBody, secondaryFor, state.settings));
   clipState.setTxt(buildTxt(body, state.settings, secondaryFor));
 }
 
 const DERIVED_SCALAR_FIELDS = ["description", "videoDuration"] as const;
 
 interface DerivedContentCacheEntry {
+  rawBody: readonly SubtitleBodyItem[];
   body: readonly SubtitleBodyItem[];
   secondaryBody: readonly SubtitleBodyItem[];
   secondaryState: SecondarySubtitleState;
@@ -207,6 +223,7 @@ let derivedContentCache: DerivedContentCacheEntry | null = null;
 function captureDerivedContentInputs(source: Readonly<State> = state): DerivedContentCacheEntry {
   const { clip, settings } = source;
   return {
+    rawBody: clip.rawSubtitleBody,
     body: clip.subtitleBody,
     secondaryBody: clip.secondarySubtitle.body,
     secondaryState: clip.secondarySubtitle.state,
@@ -227,6 +244,7 @@ function isDerivedContentCacheValid(source: Readonly<State> = state): boolean {
     return false;
   }
   if (
+    cached.rawBody !== clip.rawSubtitleBody ||
     cached.body !== clip.subtitleBody ||
     cached.secondaryBody !== clip.secondarySubtitle.body ||
     cached.secondaryState !== clip.secondarySubtitle.state ||

@@ -220,7 +220,10 @@ type ClipBusinessState = {
   selectedSubtitleId: string;
   selectedSubtitleUrl: string;
   selectedSubtitleLang: string;
+  subtitleTrackIsManual: boolean;
+  rawSubtitleBody: SubtitleBodyItem[];
   subtitleBody: SubtitleBodyItem[];
+  aiSubtitleBody: SubtitleBodyItem[];
   asrPreviewSession: ReaderAsrPreviewSession | null;
   subtitleFetchState: SubtitleFetchState;
   noSubtitleReason: NoSubtitleReason;
@@ -273,7 +276,10 @@ type ClipSetters = {
   setSelectedSubtitleId(value: string): void;
   setSelectedSubtitleUrl(value: string): void;
   setSelectedSubtitleLang(value: string): void;
+  setSubtitleTrackIsManual(value: boolean): void;
+  setRawSubtitleBody(value: SubtitleBodyItem[]): void;
   setSubtitleBody(value: SubtitleBodyItem[]): void;
+  setAiSubtitleBody(value: SubtitleBodyItem[]): void;
   setAsrPreviewSession(value: ReaderAsrPreviewSession | null): void;
   setSubtitleFetchState(value: SubtitleFetchState): void;
   setNoSubtitleReason(value: NoSubtitleReason): void;
@@ -303,6 +309,7 @@ const DEFAULT_YOUTUBE_BROADCAST_PHASE: YoutubeBroadcastPhase = "vod";
 const INITIAL_ASR_PREVIEW_SESSION: ReaderAsrPreviewSession | null = null;
 const INITIAL_DANMAKU_DIGEST: DanmakuDigest | null = null;
 const DEFAULT_DANMAKU_STATUS: DanmakuStatus = "empty";
+const emptySubtitleBody = (): SubtitleBodyItem[] => [];
 
 const localClipTarget = {
   site: detectActiveSite(),
@@ -339,7 +346,10 @@ const localClipTarget = {
   selectedSubtitleId: "",
   selectedSubtitleUrl: "",
   selectedSubtitleLang: "",
+  subtitleTrackIsManual: false,
+  rawSubtitleBody: emptySubtitleBody(),
   subtitleBody: [] as SubtitleBodyItem[],
+  aiSubtitleBody: emptySubtitleBody(),
   asrPreviewSession: INITIAL_ASR_PREVIEW_SESSION,
   subtitleFetchState: "idle" as SubtitleFetchState,
   noSubtitleReason: null as NoSubtitleReason,

@@ -774,6 +774,36 @@ export function ensureSecondarySubtitleForCurrentClip(): SecondaryEnsureOutcome 
   return ensureNativeSecondaryLoaded();
 }
 
+export function refreshSecondaryForSegmentationChange(): SecondaryEnsureOutcome {
+  const plan = resolveCurrentBilingualPlan();
+  if (state.settings.bilingualSubtitles !== true) {
+    if (plan.kind === "ai-translation") {
+      cancelTranslationInternal({ notify: false });
+      clipState.clearSecondarySubtitle();
+    }
+    return { kind: "skipped", reason: "bilingual-off" };
+  }
+  if (plan.kind === "ai-translation") {
+    const slotState = clipState.secondarySubtitle.state;
+    const wasActive =
+      activeAbort !== null ||
+      slotState === "ready" ||
+      slotState === "loading" ||
+      slotState === "error";
+    cancelTranslationInternal({ notify: false });
+    clipState.clearSecondarySubtitle();
+    return {
+      kind: "translation",
+      settled: ensureTranslation(wasActive ? "translate" : "cache-only")
+    };
+  }
+  const ytOfficial = ensureYoutubeOfficialSecondary();
+  if (ytOfficial) {
+    return ytOfficial;
+  }
+  return ensureNativeSecondaryLoaded();
+}
+
 export function handleMainSubtitleSwitched(switched: boolean): SecondaryEnsureOutcome {
   if (!switched) {
     clearSecondarySubtitleIfShadowedByMain();

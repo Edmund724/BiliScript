@@ -2,9 +2,18 @@ import { state, clipState } from "../core/state.js";
 import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
 import { STATUS_LINE_BASE, getAsrFailureNotice } from "../core/asr-failure-notice.js";
 import { normalizeSubtitleSegmentationStrategy } from "../core/validators.js";
-import { findTrackByRef, resolveSubtitleTrackOrigin, sortSubtitleBodyByFrom } from "./selection.js";
+import {
+  classifySubtitleTrack,
+  findTrackByRef,
+  resolveSubtitleTrackOrigin,
+  sortSubtitleBodyByFrom
+} from "./selection.js";
 import { extractYoutubeTlangFromUrl } from "./youtube-tlang.js";
-import { segmentSubtitles, shouldSegmentTrack } from "./segmentation.js";
+import {
+  segmentSubtitles,
+  shouldSegmentTrack,
+  type SubtitleSegmentationStrategy
+} from "./segmentation.js";
 import { buildSegmentationSignature, saveSegmentedSubtitleTrack } from "./cache.js";
 import { subtitleSourceKey, trackIdentity } from "./source-key.js";
 import { refreshHotComments, invalidateDerived } from "./core.js";
@@ -19,6 +28,8 @@ export interface CommitUiCallbacks {
 }
 
 let commitUi: CommitUiCallbacks | null = null;
+let lastReadingRawBodyRef: readonly SubtitleBodyItem[] | null = null;
+let lastReadingStrategy: SubtitleSegmentationStrategy | null = null;
 
 export function configureCommitUi({ setStatus }: CommitUiCallbacks) {
   commitUi = { setStatus };
@@ -33,18 +44,11 @@ export interface AcceptSubtitleArgs {
   skipHotComments?: boolean;
 }
 
-export async function acceptSubtitle({
-  body,
-  selectedSubtitleId,
-  selectedSubtitleUrl,
-  selectedSubtitleLang,
-  runId,
-  skipHotComments = false
-}: AcceptSubtitleArgs): Promise<SubtitleBodyItem[]> {
-  if (runId !== undefined) {
-    ensureRunActive(runId, clipState.fetchRunId);
-  }
-  const sortedInput = sortSubtitleBodyByFrom(body);
+function resolveSegmentTrackMeta(
+  selectedSubtitleId: string,
+  selectedSubtitleUrl: string,
+  selectedSubtitleLang: string
+) {
   const matchedTrack = findTrackByRef(state.clip.subtitles, {
     id: selectedSubtitleId,
     url: selectedSubtitleUrl
@@ -58,9 +62,7 @@ export async function acceptSubtitle({
     resolveSubtitleTrackOrigin({ id: selectedSubtitleId, subtitleUrl: selectedSubtitleUrl });
   const trackKind = matchedTrack?.kind;
   const trackSource = matchedTrack?.source;
-  const strategy = normalizeSubtitleSegmentationStrategy(state.settings?.subtitleSegmentationStrategy);
-  const segTrackOpts = {
-    strategy,
+  return {
     selectedSubtitleId,
     selectedSubtitleLang,
     ...(trackLan !== undefined ? { trackLan } : {}),
@@ -68,57 +70,162 @@ export async function acceptSubtitle({
     ...(trackKind !== undefined ? { kind: trackKind } : {}),
     ...(trackSource !== undefined ? { source: trackSource } : {})
   };
-  const segmented = Array.isArray(sortedInput)
-    ? shouldSegmentTrack({
-        ...segTrackOpts,
-        items: sortedInput
-      })
-    : false;
-  const segmentedBody = Array.isArray(sortedInput)
-    ? segmentSubtitles(sortedInput, segTrackOpts)
-    : sortedInput;
-  const sortedBody = sortSubtitleBodyByFrom(segmentedBody);
-  const normalizedBody: SubtitleBodyItem[] = Array.isArray(sortedBody) ? sortedBody : [];
+}
+
+function deriveSegmentedTrack(
+  rawBody: SubtitleBodyItem[],
+  strategy: SubtitleSegmentationStrategy,
+  trackMeta: ReturnType<typeof resolveSegmentTrackMeta>
+): { segmented: boolean; body: SubtitleBodyItem[] } {
+  const opts = { strategy, ...trackMeta };
+  const segmented = shouldSegmentTrack({ ...opts, items: rawBody });
+  const derived = segmentSubtitles(rawBody, opts);
+  const sorted = sortSubtitleBodyByFrom(derived);
+  return {
+    segmented,
+    body: Array.isArray(sorted) ? sorted : []
+  };
+}
+
+async function persistSegmentedTrackIfNeeded(
+  segmented: boolean,
+  strategy: SubtitleSegmentationStrategy,
+  body: SubtitleBodyItem[],
+  selectedSubtitleId: string,
+  selectedSubtitleUrl: string,
+  selectedSubtitleLang: string,
+  trackLan?: string
+): Promise<void> {
+  if (!segmented || strategy === "off" || !body.length || !state.clip.bvid || !state.clip.cid) {
+    return;
+  }
+  try {
+    const trackKey = subtitleSourceKey(trackIdentity(selectedSubtitleId, selectedSubtitleUrl, selectedSubtitleLang));
+    const segmentationSig = buildSegmentationSignature({
+      strategy,
+      lang: trackLan || selectedSubtitleLang
+    });
+    const saveResult = await saveSegmentedSubtitleTrack({
+      site: state.clip.site,
+      bvid: state.clip.bvid,
+      cid: state.clip.cid,
+      trackKey,
+      segmentationSig,
+      items: body
+    });
+    if (saveResult && !saveResult.ok) {
+      throw saveResult.error ?? saveResult;
+    }
+  } catch (error) {
+    logWarn("[BILISCRIPT] failed to save segmented subtitle track", {
+      bvid: state.clip.bvid,
+      cid: state.clip.cid,
+      error
+    });
+  }
+}
+
+export async function acceptSubtitle({
+  body,
+  selectedSubtitleId,
+  selectedSubtitleUrl,
+  selectedSubtitleLang,
+  runId,
+  skipHotComments = false
+}: AcceptSubtitleArgs): Promise<SubtitleBodyItem[]> {
+  if (runId !== undefined) {
+    ensureRunActive(runId, clipState.fetchRunId);
+  }
+  const sortedInput = sortSubtitleBodyByFrom(body);
+  const rawBody: SubtitleBodyItem[] = Array.isArray(sortedInput) ? sortedInput : [];
+  const trackMeta = resolveSegmentTrackMeta(
+    selectedSubtitleId,
+    selectedSubtitleUrl,
+    selectedSubtitleLang
+  );
+  const strategy = normalizeSubtitleSegmentationStrategy(state.settings?.subtitleSegmentationStrategy);
+  const reading = deriveSegmentedTrack(rawBody, strategy, trackMeta);
+  const aiBody =
+    strategy === "auto"
+      ? reading.body
+      : deriveSegmentedTrack(rawBody, "auto", trackMeta).body;
+  const isManual =
+    classifySubtitleTrack({
+      id: selectedSubtitleId,
+      lan: trackMeta.trackLan ?? selectedSubtitleLang,
+      subtitleUrl: selectedSubtitleUrl,
+      ...(trackMeta.origin !== undefined ? { origin: trackMeta.origin } : {}),
+      ...(trackMeta.kind !== undefined ? { kind: trackMeta.kind } : {}),
+      ...(trackMeta.source !== undefined ? { source: trackMeta.source } : {})
+    }) === "manual-cc";
+  lastReadingRawBodyRef = rawBody;
+  lastReadingStrategy = strategy;
   slot.install(
     {
       id: selectedSubtitleId,
       url: selectedSubtitleUrl,
       lang: selectedSubtitleLang
     },
-    normalizedBody
+    reading.body,
+    { rawBody, aiBody, isManual }
   );
   if (!skipHotComments) {
     await refreshHotComments();
   }
   notifyReaderPresenter({ kind: "subtitle-ready" });
   publishSubtitleStatusPhase("subtitle-ready");
-  if (segmented && strategy !== "off" && Array.isArray(sortedBody) && state.clip.bvid && state.clip.cid) {
-    try {
-      const trackKey = subtitleSourceKey(trackIdentity(selectedSubtitleId, selectedSubtitleUrl, selectedSubtitleLang));
-      const segmentationSig = buildSegmentationSignature({
-        strategy,
-        lang: trackLan || selectedSubtitleLang
-      });
-      const saveResult = await saveSegmentedSubtitleTrack({
-        site: state.clip.site,
-        bvid: state.clip.bvid,
-        cid: state.clip.cid,
-        trackKey,
-        segmentationSig,
-        items: normalizedBody
-      });
-      if (saveResult && !saveResult.ok) {
-        throw saveResult.error ?? saveResult;
-      }
-    } catch (error) {
-      logWarn("[BILISCRIPT] failed to save segmented subtitle track", {
-        bvid: state.clip.bvid,
-        cid: state.clip.cid,
-        error
-      });
-    }
+  await persistSegmentedTrackIfNeeded(
+    reading.segmented,
+    strategy,
+    reading.body,
+    selectedSubtitleId,
+    selectedSubtitleUrl,
+    selectedSubtitleLang,
+    trackMeta.trackLan
+  );
+  return reading.body;
+}
+
+export async function resegmentCurrentSubtitles(options?: {
+  strategy?: SubtitleSegmentationStrategy;
+  notify?: boolean;
+}): Promise<boolean> {
+  const rawBody = state.clip.rawSubtitleBody;
+  if (!Array.isArray(rawBody) || rawBody.length === 0) {
+    return false;
   }
-  return normalizedBody;
+  const strategy = normalizeSubtitleSegmentationStrategy(
+    options?.strategy ?? state.settings?.subtitleSegmentationStrategy
+  );
+  if (lastReadingRawBodyRef === rawBody && lastReadingStrategy === strategy) {
+    return false;
+  }
+  const selectedSubtitleId = state.clip.selectedSubtitleId;
+  const selectedSubtitleUrl = state.clip.selectedSubtitleUrl;
+  const selectedSubtitleLang = state.clip.selectedSubtitleLang;
+  const trackMeta = resolveSegmentTrackMeta(
+    selectedSubtitleId,
+    selectedSubtitleUrl,
+    selectedSubtitleLang
+  );
+  const reading = deriveSegmentedTrack(rawBody, strategy, trackMeta);
+  lastReadingRawBodyRef = rawBody;
+  lastReadingStrategy = strategy;
+  slot.updateReadingTrack(reading.body);
+  invalidateDerived();
+  if (options?.notify !== false) {
+    notifyReaderPresenter({ kind: "segmentation-updated" });
+  }
+  await persistSegmentedTrackIfNeeded(
+    reading.segmented,
+    strategy,
+    reading.body,
+    selectedSubtitleId,
+    selectedSubtitleUrl,
+    selectedSubtitleLang,
+    trackMeta.trackLan
+  );
+  return true;
 }
 
 export interface AcceptSecondarySubtitleArgs {

@@ -55,6 +55,7 @@ export interface SearchWatchedLibraryOptions {
   includeHighlights?: boolean;
   videoFilter?: string;
   maxChars?: number;
+  subtitleSegmentationStrategy?: string;
 }
 
 export interface SearchWatchedLibraryResult {
@@ -324,12 +325,17 @@ function resolveVideoMeta(
   };
 }
 
-function pickBestSubtitleItemsFromPage(page: SubtitlePageRecord): { trackKey: string; items: SubtitleBodyItem[] } | null {
-  const segmented = Object.values(page.segmentedTracks || {})
-    .filter((t) => Array.isArray(t?.items) && t.items.length > 0)
-    .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
-  if (segmented[0]) {
-    return { trackKey: segmented[0].key || segmented[0].trackKey, items: segmented[0].items };
+function pickBestSubtitleItemsFromPage(
+  page: SubtitlePageRecord,
+  strategy?: string
+): { trackKey: string; items: SubtitleBodyItem[] } | null {
+  if (String(strategy ?? "").trim().toLowerCase() !== "off") {
+    const segmented = Object.values(page.segmentedTracks || {})
+      .filter((t) => Array.isArray(t?.items) && t.items.length > 0)
+      .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+    if (segmented[0]) {
+      return { trackKey: segmented[0].key || segmented[0].trackKey, items: segmented[0].items };
+    }
   }
   const raw = Object.values(page.rawTracks || {})
     .filter((t) => Array.isArray(t?.items) && t.items.length > 0)
@@ -382,11 +388,12 @@ function collectSubtitleCandidates(
   pages: readonly SubtitlePageRecord[],
   lookup: Map<string, VideoMetadataEntry>,
   filterLower: string,
-  out: CandidateDocument[]
+  out: CandidateDocument[],
+  strategy?: string
 ): number {
   let scannedVideos = 0;
   for (const page of pages) {
-    const picked = pickBestSubtitleItemsFromPage(page);
+    const picked = pickBestSubtitleItemsFromPage(page, strategy);
     if (!picked) continue;
     const meta = resolveVideoMeta(lookup, page.bvid, page.cid);
     if (!matchesVideoFilter(meta, filterLower)) continue;
@@ -835,7 +842,13 @@ export async function searchWatchedLibrary(
 
   const lookup = buildMetadataLookup(conversations, pages);
   const candidates: CandidateDocument[] = [];
-  const scannedVideos = collectSubtitleCandidates(pages, lookup, filterLower, candidates);
+  const scannedVideos = collectSubtitleCandidates(
+    pages,
+    lookup,
+    filterLower,
+    candidates,
+    options.subtitleSegmentationStrategy
+  );
   collectArtifactCandidates(artifacts, lookup, filterLower, candidates);
   const scannedHighlights = includeHighlights
     ? collectHighlightCandidates(highlights, lookup, filterLower, candidates)

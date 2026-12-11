@@ -512,6 +512,7 @@ export function createTranslatedTrackSession(
       model: resolvedModel,
       protocolVersion: protocol,
       targetLang: canonicalTargetLang,
+      segmentationStrategy: state.settings?.subtitleSegmentationStrategy,
       ...(activeGlossary !== undefined ? { glossary: activeGlossary } : {}),
       ...(sourceText !== undefined ? { sourceText } : {})
     });
@@ -556,6 +557,8 @@ export function createTranslatedTrackSession(
   }
 
   async function loadCachedInternal(): Promise<SubtitleBodyItem[]> {
+    const segRaw = String(state.settings?.subtitleSegmentationStrategy ?? "auto").trim().toLowerCase();
+    const useLegacy = segRaw !== "rule" && segRaw !== "stats" && segRaw !== "off";
     const raw = deps.loadCustomCache
       ? await deps.loadCustomCache(legacyCacheKey)
       : await loadTranslatedSubtitleTrack({
@@ -564,7 +567,7 @@ export function createTranslatedTrackSession(
           sourceTrackKey: sourceKey,
           targetLang: canonicalTargetLang,
           translationSig,
-          legacyCacheKey
+          ...(useLegacy ? { legacyCacheKey } : {})
         });
     return Array.isArray(raw) ? sortSubtitleItemsByFrom(raw.filter(isUsableSubtitleItem)) : [];
   }
