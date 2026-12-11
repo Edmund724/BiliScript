@@ -26,6 +26,11 @@ export interface OfflineAsrStatusChangedEvent {
   readonly source?: "probe" | "panel" | "banner";
 }
 
+export interface ChatHistoryPrunedEvent {
+  readonly removedIds: readonly string[];
+  readonly detachedCurrent: boolean;
+}
+
 export interface ContentEventMap {
   "subtitle:status-phase": string;
   "reader:closed": void;
@@ -33,6 +38,7 @@ export interface ContentEventMap {
   "clip:switch-start": ClipSwitchStartEvent;
   "clip:switch-settled": ClipSwitchSettledEvent;
   "offline-asr:status-changed": OfflineAsrStatusChangedEvent;
+  "chat:history-pruned": ChatHistoryPrunedEvent;
 }
 
 interface ContentEventBusSlot {

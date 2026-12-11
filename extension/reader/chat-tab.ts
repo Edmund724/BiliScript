@@ -81,8 +81,9 @@ import {
 } from "../chat/chat-input-attachments.js";
 import { createChatAtMentionsUi } from "./chat-at-mentions-ui.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
+import { setSavedConversations } from "../chat/chat-state.js";
 import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../agent-bridge/auth.js";
-import { createChatMcpMenu } from "./chat-mcp-menu.js";
+import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "./chat-mcp-menu.js";
 import { CHAT_MCP_PREFS_STORAGE_KEY } from "../chat/mcp-prefs.js";
 import { createReaderChatComposer } from "./chat-tab-composer.js";
 import { createScrollFollowController } from "./chat-scroll-follow.js";
@@ -426,6 +427,7 @@ const atMentionsUi = createChatAtMentionsUi({
 const chatMcpMenu = createChatMcpMenu({
   container: els.mcpSection,
   storage: chrome.storage.local,
+  syncStorage: chrome.storage.sync,
   onOpenSettings: () => {
     surfaceStack.close("tools", { restoreFocus: false });
     liveBridge.openChatSettings("agent");
@@ -1171,12 +1173,41 @@ function activateSessionTriggers(): void {
     if (CUSTOM_SLASH_SKILLS_STORAGE_KEY in changes) {
       slashSkillsUi.setCustomSkills(changes[CUSTOM_SLASH_SKILLS_STORAGE_KEY]?.newValue);
     }
-    if (CHAT_MCP_PREFS_STORAGE_KEY in changes || AGENT_BRIDGE_TOKEN_STORAGE_KEY in changes) {
+    if (
+      ENABLE_AGENT_BRIDGE_STORAGE_KEY in changes ||
+      CHAT_MCP_PREFS_STORAGE_KEY in changes ||
+      AGENT_BRIDGE_TOKEN_STORAGE_KEY in changes
+    ) {
       chatMcpMenu.applyStorageChanges(changes);
     }
   }, {
+    sync: [ENABLE_AGENT_BRIDGE_STORAGE_KEY],
     local: [CUSTOM_SLASH_SKILLS_STORAGE_KEY, CHAT_MCP_PREFS_STORAGE_KEY, AGENT_BRIDGE_TOKEN_STORAGE_KEY]
   });
+  scope.track(contentEventBus.on("chat:history-pruned", (event) => {
+    const removedSet = new Set<string>(event.removedIds);
+    const nextSaved = chatSessionState.savedConversations.filter((item) => !removedSet.has(item.id));
+    if (nextSaved.length !== chatSessionState.savedConversations.length) {
+      setSavedConversations(nextSaved);
+    }
+    let detachedCurrent = event.detachedCurrent;
+    if (chatSessionState.currentConversationId && removedSet.has(chatSessionState.currentConversationId)) {
+      detachConversationIdentity();
+      applyLiveContextToMain();
+      detachedCurrent = true;
+    }
+    for (const id of event.removedIds) {
+      invalidateReaderUndoAction({ kind: "chat-session", targetKey: id });
+    }
+    if (detachedCurrent) {
+      if (chatDomain.isTurnActive()) {
+        chatDomain.stopActiveStream();
+      }
+      chatDomain.renderInitialState();
+      syncToolsVideoContextItems();
+    }
+    lists.renderHistoryList();
+  }));
   scope.track(() => {
     unwatchCustomSlashSkills();
     unwatchNoteSettings();

@@ -1830,7 +1830,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : undefined;
 
       const sessionApprovedTools = getSessionApprovedTools(activeConversationId);
-      const mcpSelection = deps.getMcpSelection?.() ?? null;
+      const mcpSelection = activeTurnKind === "user" ? (deps.getMcpSelection?.() ?? null) : null;
       const noteExportTarget = deps.getNoteExportTarget?.();
       const noteDownloadSubdir = deps.getNoteDownloadSubdir?.();
 

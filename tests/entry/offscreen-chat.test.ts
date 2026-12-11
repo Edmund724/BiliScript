@@ -1564,4 +1564,125 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     expect(resolveSearchCalls.length).toBeGreaterThan(0);
     expect(searchHttpCalls).toHaveLength(1);
   });
+
+  it("真实 offscreen.ts：同会话关闭 enableAgentBridge 后立即清缓存不注入外部 MCP Schema 且无警告；非 user 回合也不挂载", async () => {
+    vi.resetModules();
+    const capturedToolNames: string[][] = [];
+    vi.doMock("../../extension/ai/ladder.js", () => ({
+      runLadderChat: async ({ extraTools, port }: RunLadderChatArgs) => {
+        capturedToolNames.push((extraTools ?? []).map((t) => t.name));
+        port.postMessage({ type: "done" });
+        return {};
+      }
+    }));
+
+    let bridgeEnabled = true;
+    const hostRequests: unknown[] = [];
+    const onMessageListeners: Array<(msg: unknown, sender: unknown, sendResponse: (r?: unknown) => void) => unknown> = [];
+    setupEnvironment();
+    const host = installMinimalChromeHost({
+      preserveExisting: true,
+      onConnect: true,
+      offscreen: true,
+      replyStyle: "both",
+      replies: {
+        "check-provider-origin": { ok: true, granted: true, status: "granted" },
+        "resolve-ai-provider": defaultProviderReply,
+        "get-debug-log-gate": { ok: true, enabled: false },
+        "get-settings": () => ({
+          ok: true,
+          settings: { enableAgentBridge: bridgeEnabled }
+        }),
+        "agent-bridge-host-request": (msg: unknown) => {
+          hostRequests.push(msg);
+          return {
+            ok: true,
+            result: {
+              tools: [
+                {
+                  serverName: "obsidian",
+                  toolName: "read_note",
+                  qualifiedName: "mcp__obsidian__read_note",
+                  description: "读取笔记",
+                  inputSchema: { type: "object", properties: {} },
+                  annotations: { readOnlyHint: true }
+                }
+              ],
+              servers: [{ name: "obsidian", transport: "stdio", status: "connected", toolCount: 1 }]
+            }
+          };
+        }
+      }
+    });
+    const origAddListener = chrome.runtime.onMessage.addListener;
+    chrome.runtime.onMessage.addListener = vi.fn((fn: (msg: unknown, sender: unknown, sendResponse: (r?: unknown) => void) => unknown) => {
+      onMessageListeners.push(fn);
+      return origAddListener(fn as Parameters<typeof chrome.runtime.onMessage.addListener>[0]);
+    }) as typeof chrome.runtime.onMessage.addListener;
+
+    await import("../../extension/entry/offscreen.js");
+    const session = connectOffscreenPort(host);
+    const mcpSelection = { enabled: true, serverNames: ["obsidian"], revision: 1 };
+
+    session.send({
+      action: "chat",
+      providerId: "p1",
+      conversationId: "conv-mcp-live",
+      turnKind: "user",
+      mcpSelection,
+      contextKey: "video:BVmcp1|1",
+      context: { title: "MCP 测试", subtitleBody: [{ from: 0, to: 5, content: "正文" }] },
+      prompt: "第一轮"
+    });
+    await vi.waitFor(() => expect(capturedToolNames).toHaveLength(1));
+    expect(capturedToolNames[0]).toContain("mcp__obsidian__read_note");
+    expect(hostRequests).toHaveLength(1);
+
+    session.send({
+      action: "chat",
+      providerId: "p1",
+      conversationId: "conv-mcp-live",
+      turnKind: "video-note",
+      mcpSelection,
+      contextKey: "video:BVmcp1|1",
+      context: { title: "MCP 测试", subtitleBody: [{ from: 0, to: 5, content: "正文" }] },
+      prompt: "生成视频笔记"
+    });
+    await vi.waitFor(() => expect(capturedToolNames).toHaveLength(2));
+    expect(capturedToolNames[1]).not.toContain("mcp__obsidian__read_note");
+
+    session.send({
+      action: "chat",
+      providerId: "p1",
+      conversationId: "conv-mcp-live",
+      turnKind: "player-ai",
+      mcpSelection,
+      contextKey: "video:BVmcp1|1",
+      context: { title: "MCP 测试", subtitleBody: [{ from: 0, to: 5, content: "正文" }] },
+      prompt: "当场总结"
+    });
+    await vi.waitFor(() => expect(capturedToolNames).toHaveLength(3));
+    expect(capturedToolNames[2]).not.toContain("mcp__obsidian__read_note");
+
+    bridgeEnabled = false;
+    for (const listener of onMessageListeners) {
+      listener({ type: "agent-bridge-enabled-changed", enabled: false }, {}, () => {});
+    }
+    await flushTicks();
+
+    session.send({
+      action: "chat",
+      providerId: "p1",
+      conversationId: "conv-mcp-live",
+      turnKind: "user",
+      mcpSelection,
+      contextKey: "video:BVmcp1|1",
+      context: { title: "MCP 测试", subtitleBody: [{ from: 0, to: 5, content: "正文" }] },
+      prompt: "关闭桥接后的第二轮"
+    });
+    await vi.waitFor(() => expect(capturedToolNames).toHaveLength(4));
+    expect(capturedToolNames[3]).not.toContain("mcp__obsidian__read_note");
+    expect(hostRequests).toHaveLength(1);
+    expect(postedNotices(session)).toEqual([]);
+  });
 });

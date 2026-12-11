@@ -103,12 +103,22 @@ function isAgentBridgeOffscreenCollectionsMessage(
 }
 
 let debugGateEnabled = false;
+let agentBridgeEnabledHint: boolean | null = null;
 registerDebugGate(() => debugGateEnabled);
 
 chrome.runtime.onMessage.addListener((rawMessage: unknown) => {
   if (!isRecord(rawMessage)) return false;
   if (rawMessage.type === "debug-log-gate-changed") {
     debugGateEnabled = Boolean(rawMessage.enabled);
+  } else if (rawMessage.type === "agent-bridge-enabled-changed") {
+    const enabled = rawMessage.enabled === true;
+    agentBridgeEnabledHint = enabled;
+    if (!enabled && mcpGatewayLoader.isLoaded()) {
+      void mcpGatewayLoader
+        .load()
+        .then((gateway) => gateway.clear())
+        .catch(() => {});
+    }
   } else if (rawMessage.type === "offscreen-bilibili-tabs-empty") {
     lifetime.notifyAllBilibiliTabsClosed();
   }
@@ -488,6 +498,10 @@ chrome.runtime.onConnect.addListener((port) => {
           }
         })
       ];
+      const isUserTurn = !msg.turnKind || msg.turnKind === "user";
+      if (!isUserTurn) {
+        return descriptors;
+      }
       const selection = msg.mcpSelection;
       if (!selection?.enabled) {
         if (mcpGatewayLoader.isLoaded() && msg.conversationId) {
@@ -496,10 +510,31 @@ chrome.runtime.onConnect.addListener((port) => {
         }
         return descriptors;
       }
+      let bridgeEnabled: boolean | undefined = agentBridgeEnabledHint === false ? false : undefined;
+      try {
+        const settingsResp = await sendRuntimeMessage({ type: "get-settings" });
+        if (
+          settingsResp?.ok === true &&
+          settingsResp.settings &&
+          typeof settingsResp.settings.enableAgentBridge === "boolean"
+        ) {
+          bridgeEnabled = settingsResp.settings.enableAgentBridge;
+          agentBridgeEnabledHint = bridgeEnabled;
+        }
+      } catch {
+      }
+      if (bridgeEnabled === false) {
+        if (mcpGatewayLoader.isLoaded()) {
+          const gateway = await mcpGatewayLoader.load();
+          gateway.clear();
+        }
+        return descriptors;
+      }
       const gateway = await mcpGatewayLoader.load();
       const resolved = await gateway.resolveTools({
         ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
         selection,
+        ...(bridgeEnabled !== undefined ? { bridgeEnabled } : {}),
         signal,
         ...(onNotice ? { onNotice } : {})
       });

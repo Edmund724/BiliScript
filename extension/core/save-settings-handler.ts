@@ -1,14 +1,22 @@
 import { withOkResponse } from "./provider-handlers.js";
 import type { SaveSettingsResponse } from "../shared/messaging-protocol.js";
 
+export interface SaveSettingsSnapshot {
+  webSearchEnabled?: boolean;
+  activeAsrProviderId?: string;
+  asrSiliconFlowPaidConfirmed?: boolean;
+  videoCacheMaxMb?: number;
+}
+
+export interface SaveSettingsCompletedContext {
+  prevSnapshot: SaveSettingsSnapshot;
+  payload: unknown;
+}
+
 export interface SaveSettingsHandlerDeps {
   saveSettingsWithInvalidate: (payload: unknown) => Promise<unknown>;
-  getSettingsSnapshot: () => Promise<{
-    webSearchEnabled?: boolean;
-    activeAsrProviderId?: string;
-    asrSiliconFlowPaidConfirmed?: boolean;
-  }>;
-  onSettingsSaved?: () => Promise<void>;
+  getSettingsSnapshot: () => Promise<SaveSettingsSnapshot>;
+  onSettingsSaved?: (context: SaveSettingsCompletedContext) => Promise<void>;
 }
 
 function applyAsrProviderSwitchReset(
@@ -65,7 +73,7 @@ export function createSaveSettingsHandler({
           prevSnapshot.activeAsrProviderId
         );
         await saveSettingsWithInvalidate(effectivePayload);
-        await onSettingsSaved?.();
+        await onSettingsSaved?.({ prevSnapshot, payload: effectivePayload });
         return { ok: true as const };
       })(),
       sendResponse

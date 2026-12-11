@@ -306,10 +306,18 @@ function handleAgentBridgeHostRequest(
 const handleSaveSettings = createSaveSettingsHandler({
   saveSettingsWithInvalidate,
   getSettingsSnapshot,
-  onSettingsSaved: async () => {
-    const settings = await getSettingsSnapshot();
-    defaultSubtitleIdbStore.syncVideoCacheMaxBytes(videoCacheMaxMbToBytes(settings.videoCacheMaxMb));
-    await agentBridge.sync();
+  onSettingsSaved: async ({ prevSnapshot, payload }) => {
+    if (
+      payload &&
+      typeof payload === "object" &&
+      !Array.isArray(payload) &&
+      Object.hasOwn(payload, "videoCacheMaxMb")
+    ) {
+      const settings = await getSettingsSnapshot();
+      if (settings.videoCacheMaxMb !== prevSnapshot.videoCacheMaxMb) {
+        defaultSubtitleIdbStore.syncVideoCacheMaxBytes(videoCacheMaxMbToBytes(settings.videoCacheMaxMb));
+      }
+    }
   }
 });
 
@@ -869,7 +877,17 @@ const syncVideoCacheQuotaFromSettings = (): void => {
 };
 
 watchStorageKeys(
-  () => void agentBridge.sync(),
+  (changes) => {
+    if ("enableAgentBridge" in changes) {
+      void Promise.resolve(
+        chrome.runtime.sendMessage({
+          type: "agent-bridge-enabled-changed",
+          enabled: changes.enableAgentBridge?.newValue === true
+        })
+      ).catch(() => {});
+    }
+    void agentBridge.sync();
+  },
   { sync: ["enableAgentBridge", "agentBridgeUrl"], local: [AGENT_BRIDGE_TOKEN_STORAGE_KEY] }
 );
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
