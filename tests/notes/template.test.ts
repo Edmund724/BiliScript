@@ -262,4 +262,28 @@ describe("highlights-store 高亮笔记持久化", () => {
     expect(removedById.removed).toBe(true);
     expect(await loadVideoHighlights("BV1hl001")).toHaveLength(0);
   });
+
+  it("includeTimestampInBody=false 时，笔记模板完整字幕变量 {{subtitles}} 仍固定保留时间戳", () => {
+    const vars = buildNoteTemplateVariables({
+      meta: {
+        site: "bilibili",
+        title: "时间戳收口验证",
+        bvid: "BV1ts000001",
+        chapters: [{ title: "开场", from: 0, to: 15 }]
+      },
+      body: [
+        { from: 0, to: 5, content: "第一句" },
+        { from: 10, to: 15, content: "第二句" }
+      ],
+      settings: {
+        includeTimestampInBody: false,
+        bilingualDisplayOrder: "translation-first"
+      },
+      secondaryFor: (item) => (item.from === 0 ? "First line" : null)
+    });
+
+    expect(vars.subtitles).toContain("### 开场 `0:00`");
+    expect(vars.subtitles).toContain("`0:00` First line\n  第一句");
+    expect(vars.subtitles).toContain("`0:10` 第二句");
+  });
 });

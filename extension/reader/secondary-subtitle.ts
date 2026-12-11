@@ -9,7 +9,7 @@ import {
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import {
   normalizeBilingualDisplayOrder,
-  normalizeLiveInterpretTargetLang
+  normalizeReaderBilingualTargetLang
 } from "../core/validators.js";
 import type { SubtitleTrack } from "../bilibili/gateway.js";
 import type { LiveInterpretTargetLang } from "../live/interpret-subtitle-preferences.js";
@@ -161,7 +161,7 @@ function resolveCurrentBilingualPlan(options?: {
   const tracks = options?.tracks ?? currentTracks();
   const sourceLan = resolveCurrentMainTrackLan(tracks);
   const targetLang =
-    options?.targetLangOverride ?? resolveTargetLang(sourceLan, state.settings.liveInterpretTargetLang);
+    options?.targetLangOverride ?? resolveTargetLang(sourceLan, state.settings.readerBilingualTargetLang);
   const translationLanguages =
     state.clip.site === "youtube" ? getYoutubeTranslationLanguages(state.clip.bvid) : undefined;
   return resolveBilingualPlan({
@@ -172,7 +172,7 @@ function resolveCurrentBilingualPlan(options?: {
     selectedSubtitleId: state.clip.selectedSubtitleId,
     selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
     asrLanguage: state.settings?.asrLanguage,
-    configuredTargetLang: state.settings.liveInterpretTargetLang,
+    configuredTargetLang: state.settings.readerBilingualTargetLang,
     ...(options?.targetLangOverride !== undefined
       ? { targetLangOverride: options.targetLangOverride }
       : {}),
@@ -451,7 +451,7 @@ function isTranslationSecondaryScenario(
 function resolveTranslationLang(
   sourceLan: unknown = resolveCurrentMainTrackLan()
 ): LiveInterpretTargetLang {
-  return resolveTargetLang(sourceLan, state.settings.liveInterpretTargetLang);
+  return resolveTargetLang(sourceLan, state.settings.readerBilingualTargetLang);
 }
 
 let cancelPendingShortsTranslationDwell: (() => void) | null = null;
@@ -620,11 +620,11 @@ async function activateAiTranslationRefineInternal(options?: {
   const sourceLan = foreignTrack ? foreignTrack.lan : resolveCurrentMainTrackLan(tracks);
   const nextTargetLang: LiveInterpretTargetLang = foreignTrack
     ? "zh"
-    : resolveTargetLang(sourceLan, state.settings.liveInterpretTargetLang);
+    : resolveTargetLang(sourceLan, state.settings.readerBilingualTargetLang);
 
   const patch: Partial<KnownSettings> = {
     bilingualSubtitles: true,
-    liveInterpretTargetLang: nextTargetLang
+    readerBilingualTargetLang: nextTargetLang
   };
   state.patchSettings(patch);
   persistReaderSettingsThroughSeam(patch);
@@ -846,7 +846,7 @@ export function toggleBilingualSubtitles(
       state.clip.selectedSubtitleUrl
     );
     if (sourceTrack && parsedLang && !isSameLangFamily(parsedLang, sourceTrack.lan)) {
-      patch.liveInterpretTargetLang = parsedLang;
+      patch.readerBilingualTargetLang = parsedLang;
     }
   }
   state.patchSettings(patch);
@@ -877,7 +877,7 @@ export function selectSecondaryOption(selection: SecondaryOptionSelection): Seco
   if (isTranslationSecondaryScenario(currentTracks())) {
     const rawValue = selection.value ?? selection.lang;
     const lang = resolveTargetLang(resolveCurrentMainTrackLan(), rawValue);
-    const patch: Partial<KnownSettings> = { liveInterpretTargetLang: lang };
+    const patch: Partial<KnownSettings> = { readerBilingualTargetLang: lang };
     state.patchSettings(patch);
     persistReaderSettingsThroughSeam(patch);
     youtubeOfficialFallbackKeys.delete(buildYoutubeFallbackKey(lang));
@@ -990,7 +990,7 @@ export function syncBilingualSettingsFromStorage(
 ): BilingualStorageSyncResult {
   const bilingual = changes["bilingualSubtitles"];
   const lang = changes["secondarySubtitleLang"];
-  const translateLang = changes["liveInterpretTargetLang"];
+  const translateLang = changes["readerBilingualTargetLang"];
   const displayOrder = changes["bilingualDisplayOrder"];
   if (!bilingual && !lang && !translateLang && !displayOrder) {
     return {
@@ -1006,7 +1006,7 @@ export function syncBilingualSettingsFromStorage(
     updates.secondarySubtitleLang = lang.newValue;
   }
   if (translateLang && typeof translateLang.newValue === "string") {
-    updates.liveInterpretTargetLang = normalizeLiveInterpretTargetLang(translateLang.newValue);
+    updates.readerBilingualTargetLang = normalizeReaderBilingualTargetLang(translateLang.newValue);
   }
   if (displayOrder && typeof displayOrder.newValue === "string") {
     updates.bilingualDisplayOrder = normalizeBilingualDisplayOrder(displayOrder.newValue);

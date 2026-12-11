@@ -311,7 +311,10 @@ export function buildNoteTemplateVariables(
       ? buildSubtitleSectionLines(
           body,
           meta.chapters || [],
-          input.settings || { includeTimestampInBody: true },
+          {
+            ...input.settings,
+            includeTimestampInBody: true
+          },
           withHours,
           input.secondaryFor
         )

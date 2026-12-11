@@ -8,6 +8,7 @@ import {
   DEFAULT_SETTINGS,
   type ChatHistoryMaxCount,
   type DetachedWindowMode,
+  type DownloadFormat,
   type NoteExportTarget,
   type NotePromptPreset,
   type PlayerAiActionMode,
@@ -104,11 +105,18 @@ export const normalizeChatInputGlow = BOOL_TRUE;
 
 export const normalizeReduceTransparency = BOOL_FALSE;
 
-export function normalizeDownloadFormat(value: unknown): string {
-  if (value === "txt") return "txt";
-  if (value === "vtt") return "vtt";
-  if (value === "vtt-secondary") return "vtt-secondary";
-  return "srt";
+export const DOWNLOAD_FORMAT_VALUES: readonly DownloadFormat[] = [
+  "srt",
+  "srt-bilingual",
+  "vtt",
+  "vtt-bilingual",
+  "vtt-secondary",
+  "txt",
+  "txt-bilingual"
+];
+
+export function normalizeDownloadFormat(value: unknown): DownloadFormat {
+  return oneOfString(DOWNLOAD_FORMAT_VALUES, value, DEFAULT_SETTINGS.downloadFormat);
 }
 
 export function truncateUtf8ByBytes(text: string, maxBytes: number): string {
@@ -312,6 +320,10 @@ export function normalizeSubtitleTranslateGlossary(value: unknown): string {
 
 export function normalizeLiveInterpretTargetLang(value: unknown): LiveInterpretTargetLang {
   return oneOfString(LIVE_INTERPRET_TARGET_LANG_VALUES, value, DEFAULT_SETTINGS.liveInterpretTargetLang);
+}
+
+export function normalizeReaderBilingualTargetLang(value: unknown): LiveInterpretTargetLang {
+  return oneOfString(LIVE_INTERPRET_TARGET_LANG_VALUES, value, DEFAULT_SETTINGS.readerBilingualTargetLang);
 }
 
 export function normalizeLiveInterpretDisplayMode(value: unknown): InterpretSubtitleDisplayMode {

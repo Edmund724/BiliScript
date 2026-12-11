@@ -226,10 +226,13 @@ export function buildContentPagesHtml(): string {
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.downloadFormat}">下载格式</label>
             <select id="${ids.downloadFormat}" class="biliscript-set-select">
-              <option value="srt">SRT</option>
-              <option value="txt">TXT</option>
-              <option value="vtt">VTT</option>
+              <option value="srt">SRT（仅主轨）</option>
+              <option value="srt-bilingual">SRT（双语）</option>
+              <option value="vtt">VTT（仅主轨）</option>
+              <option value="vtt-bilingual">VTT（双语）</option>
               <option value="vtt-secondary">VTT（仅副轨）</option>
+              <option value="txt">TXT（仅主轨）</option>
+              <option value="txt-bilingual">TXT（双语）</option>
             </select>
           </div>
 
@@ -241,10 +244,10 @@ export function buildContentPagesHtml(): string {
             </label>
           </div>
 
-          <div class="biliscript-set-check biliscript-toggle-row" title="仅影响导出或复制的字幕文本与笔记正文，不影响 AI 对话和总结">
-            <span class="biliscript-toggle-text">导出文本与笔记正文保留时间戳</span>
+          <div class="biliscript-set-check biliscript-toggle-row" title="仅影响导出纯文本字幕与复制字幕，不影响视频笔记与 AI 对话">
+            <span class="biliscript-toggle-text">导出与复制纯文本字幕保留时间戳</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.includeTimestampInBody}" type="checkbox" class="biliscript-toggle-input" aria-label="导出文本与笔记正文保留时间戳" />
+              <input id="${ids.includeTimestampInBody}" type="checkbox" class="biliscript-toggle-input" aria-label="导出与复制纯文本字幕保留时间戳" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>

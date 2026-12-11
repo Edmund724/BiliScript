@@ -279,13 +279,24 @@ describe("设置抽屉模板：笔记导出区块已删除", () => {
     for (const id of ["downloadFormat", "includeDateInFilename", "includeTimestampInBody", "enableDebugLogs"]) {
       expect(host.querySelector(`#${id}`), `#${id} 应保留`).toBeTruthy();
     }
+    const formatSelect = host.querySelector<HTMLSelectElement>("#downloadFormat");
+    expect(Array.from(formatSelect?.options ?? []).map((opt) => [opt.value, opt.textContent])).toEqual([
+      ["srt", "SRT（仅主轨）"],
+      ["srt-bilingual", "SRT（双语）"],
+      ["vtt", "VTT（仅主轨）"],
+      ["vtt-bilingual", "VTT（双语）"],
+      ["vtt-secondary", "VTT（仅副轨）"],
+      ["txt", "TXT（仅主轨）"],
+      ["txt-bilingual", "TXT（双语）"]
+    ]);
     expect(host.textContent).toContain("下载格式");
     expect(host.textContent).toContain("导出文件名包含日期");
-    expect(host.textContent).toContain("导出文本与笔记正文保留时间戳");
+    expect(host.textContent).toContain("导出与复制纯文本字幕保留时间戳");
     const tsInput = host.querySelector<HTMLInputElement>("#includeTimestampInBody");
     const tsRow = tsInput?.closest(".biliscript-toggle-row");
-    expect(tsInput?.getAttribute("aria-label")).toBe("导出文本与笔记正文保留时间戳");
-    expect(tsRow?.getAttribute("title")).toContain("不影响 AI");
+    expect(tsInput?.getAttribute("aria-label")).toBe("导出与复制纯文本字幕保留时间戳");
+    expect(tsRow?.getAttribute("title")).toContain("仅影响导出纯文本字幕与复制字幕");
+    expect(tsRow?.getAttribute("title")).toContain("不影响视频笔记");
     expect(tsRow?.querySelector(".biliscript-set-hint, .biliscript-set-row-sub")).toBeNull();
   });
 });

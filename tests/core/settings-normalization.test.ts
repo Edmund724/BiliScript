@@ -834,3 +834,70 @@ describe("timestampSeekAutoPlay：默认值、归一化与配置备份恢复", (
     expect(result.settings.noteIncludeDateInFilename).toBe(false);
   });
 });
+
+describe("readerBilingualTargetLang 与显式单/双语 downloadFormat 归一化", () => {
+  it("downloadFormat 接受全部 7 种显式单/双语与仅副轨枚举值，非法值回退 srt", async () => {
+    const { normalizeSettings, normalizeSettingsPatch } = await loadStoreModule();
+    expect(DEFAULT_SETTINGS.downloadFormat).toBe("srt");
+    expect(normalizeSettings({ downloadFormat: "srt" }).downloadFormat).toBe("srt");
+    expect(normalizeSettings({ downloadFormat: "srt-bilingual" }).downloadFormat).toBe("srt-bilingual");
+    expect(normalizeSettings({ downloadFormat: "vtt" }).downloadFormat).toBe("vtt");
+    expect(normalizeSettings({ downloadFormat: "vtt-bilingual" }).downloadFormat).toBe("vtt-bilingual");
+    expect(normalizeSettings({ downloadFormat: "vtt-secondary" }).downloadFormat).toBe("vtt-secondary");
+    expect(normalizeSettings({ downloadFormat: "txt" }).downloadFormat).toBe("txt");
+    expect(normalizeSettings({ downloadFormat: "txt-bilingual" }).downloadFormat).toBe("txt-bilingual");
+    expect(normalizeSettings({ downloadFormat: "ass" }).downloadFormat).toBe("srt");
+    expect(normalizeSettingsPatch({ downloadFormat: "txt-bilingual" })).toEqual({
+      downloadFormat: "txt-bilingual"
+    });
+  });
+
+  it("readerBilingualTargetLang 首次读取缺省平滑继承 liveInterpretTargetLang，独立保存且纳入恢复默认偏好", async () => {
+    const {
+      normalizeSettings,
+      normalizeSettingsPatch,
+      buildDefaultPreferencePatch,
+      getMergedSettings
+    } = await loadStoreModule();
+    expect(DEFAULT_SETTINGS.readerBilingualTargetLang).toBe("zh");
+    expect(normalizeSettings({}).readerBilingualTargetLang).toBe("zh");
+    expect(normalizeSettings({ liveInterpretTargetLang: "ja" }).readerBilingualTargetLang).toBe("ja");
+    expect(
+      normalizeSettings({ liveInterpretTargetLang: "ja", readerBilingualTargetLang: null }).readerBilingualTargetLang
+    ).toBe("ja");
+    expect(
+      normalizeSettings({ liveInterpretTargetLang: "invalid", readerBilingualTargetLang: null })
+        .readerBilingualTargetLang
+    ).toBe("zh");
+    expect(
+      normalizeSettings({ liveInterpretTargetLang: "ja", readerBilingualTargetLang: "en" })
+    ).toMatchObject({
+      liveInterpretTargetLang: "ja",
+      readerBilingualTargetLang: "en"
+    });
+    expect(normalizeSettingsPatch({ readerBilingualTargetLang: "fr" })).toEqual({
+      readerBilingualTargetLang: "fr"
+    });
+    expect(normalizeSettingsPatch({ readerBilingualTargetLang: "en-US" })).toEqual({
+      readerBilingualTargetLang: "zh"
+    });
+    expect(buildDefaultPreferencePatch().readerBilingualTargetLang).toBe("zh");
+
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      storage: {
+        ...globalThis.chrome?.storage,
+        sync: {
+          ...globalThis.chrome?.storage?.sync,
+          get: vi.fn(async (defaults?: Record<string, unknown>) => ({
+            ...(defaults ?? {}),
+            liveInterpretTargetLang: "ko"
+          }))
+        }
+      }
+    });
+    const migrated = await getMergedSettings();
+    expect(migrated.liveInterpretTargetLang).toBe("ko");
+    expect(migrated.readerBilingualTargetLang).toBe("ko");
+  });
+});

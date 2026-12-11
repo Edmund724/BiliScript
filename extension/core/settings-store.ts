@@ -64,6 +64,7 @@ import {
   normalizeAllowPaidSearchProviders,
   normalizeBilingualSubtitles,
   normalizeSecondarySubtitleLang,
+  normalizeReaderBilingualTargetLang,
   normalizeBilingualDisplayOrder,
   normalizeSubtitleSegmentationStrategy,
   normalizeCustomPanelWidthEnabled,
@@ -170,6 +171,7 @@ const SETTINGS_SCHEMA_SPECS = {
   searchPresetsAutoActivated: [normalizeSearchPresetsAutoActivated],
   bilingualSubtitles: [normalizeBilingualSubtitles, true],
   secondarySubtitleLang: [normalizeSecondarySubtitleLang, true],
+  readerBilingualTargetLang: [normalizeReaderBilingualTargetLang, true],
   bilingualDisplayOrder: [normalizeBilingualDisplayOrder, true],
   subtitleSegmentationStrategy: [normalizeSubtitleSegmentationStrategy, true],
   readerFontSizeScale: [normalizeReaderFontSizeScale, true],
@@ -338,7 +340,8 @@ function applySubtitleTranslateModelNormalization(target: Record<string, unknown
 
 export const SYNC_SETTINGS_READ_DEFAULTS: Readonly<Record<string, unknown>> = Object.freeze({
   ...DEFAULT_SETTINGS,
-  noteIncludeDateInFilename: null
+  noteIncludeDateInFilename: null,
+  readerBilingualTargetLang: null
 });
 
 export function normalizeSettings(merged: Record<string, unknown>): Settings {
@@ -348,6 +351,13 @@ export function normalizeSettings(merged: Record<string, unknown>): Settings {
     typeof source.includeDateInFilename === "boolean"
   ) {
     source.noteIncludeDateInFilename = source.includeDateInFilename;
+  }
+  if (
+    (source.readerBilingualTargetLang === undefined || source.readerBilingualTargetLang === null) &&
+    typeof source.liveInterpretTargetLang === "string" &&
+    source.liveInterpretTargetLang.trim()
+  ) {
+    source.readerBilingualTargetLang = source.liveInterpretTargetLang;
   }
   const normalized: Record<string, unknown> = { ...source };
   for (const [key, normalizeField] of SETTINGS_NORMALIZER_ENTRIES) {
@@ -370,6 +380,13 @@ export function mergeSettingsWithDefaults(raw: Record<string, unknown>): Setting
     typeof raw.includeDateInFilename === "boolean"
   ) {
     merged.noteIncludeDateInFilename = raw.includeDateInFilename;
+  }
+  if (
+    (raw.readerBilingualTargetLang === undefined || raw.readerBilingualTargetLang === null) &&
+    typeof raw.liveInterpretTargetLang === "string" &&
+    raw.liveInterpretTargetLang.trim()
+  ) {
+    merged.readerBilingualTargetLang = raw.liveInterpretTargetLang;
   }
   return normalizeSettings(merged);
 }

@@ -803,6 +803,56 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       }).systemHub
     ).toBe("缓存 150 MB");
 
+    expect(
+      deriveSettingsSummaries({
+        form: { ...baseForm, subtitleTranslateModelLabel: "", downloadFormat: "srt" },
+        providerSnapshot: emptySnapshot,
+        agentBridgeState: null
+      }).subtitleSettings
+    ).toBe("SRT（仅主轨）");
+    expect(
+      deriveSettingsSummaries({
+        form: { ...baseForm, downloadFormat: "srt-bilingual" },
+        providerSnapshot: emptySnapshot,
+        agentBridgeState: null
+      }).subtitleSettings
+    ).toBe("Index-Translate-35B-A3B · SRT（双语）");
+    expect(
+      deriveSettingsSummaries({
+        form: { ...baseForm, downloadFormat: "vtt" },
+        providerSnapshot: emptySnapshot,
+        agentBridgeState: null
+      }).subtitleSettings
+    ).toBe("Index-Translate-35B-A3B · VTT（仅主轨）");
+    expect(
+      deriveSettingsSummaries({
+        form: { ...baseForm, downloadFormat: "vtt-bilingual" },
+        providerSnapshot: emptySnapshot,
+        agentBridgeState: null
+      }).subtitleSettings
+    ).toBe("Index-Translate-35B-A3B · VTT（双语）");
+    expect(
+      deriveSettingsSummaries({
+        form: { ...baseForm, downloadFormat: "vtt-secondary" },
+        providerSnapshot: emptySnapshot,
+        agentBridgeState: null
+      }).subtitleSettings
+    ).toBe("Index-Translate-35B-A3B · VTT（仅副轨）");
+    expect(
+      deriveSettingsSummaries({
+        form: { ...baseForm, downloadFormat: "txt" },
+        providerSnapshot: emptySnapshot,
+        agentBridgeState: null
+      }).subtitleSettings
+    ).toBe("Index-Translate-35B-A3B · TXT（仅主轨）");
+    expect(
+      deriveSettingsSummaries({
+        form: { ...baseForm, downloadFormat: "txt-bilingual" },
+        providerSnapshot: emptySnapshot,
+        agentBridgeState: null
+      }).subtitleSettings
+    ).toBe("Index-Translate-35B-A3B · TXT（双语）");
+
     const listeners: Array<
       (changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void
     > = [];

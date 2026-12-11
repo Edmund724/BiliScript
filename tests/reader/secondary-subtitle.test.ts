@@ -262,7 +262,7 @@ describe("统一视图投影 resolveBilingualPickerView（原生副轨与译文�
     const zhHans = { id: "zh-hans", lan: "zh-Hans", lanDoc: "中文（简体）", subtitleUrl: "https://sub/hans.json", source: "player" };
     const zhHant = { id: "zh-hant", lan: "zh-Hant", lanDoc: "中文（繁體）", subtitleUrl: "https://sub/hant.json", source: "player" };
     seedNativePair([zhHans, zhHant], zhHans);
-    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, liveInterpretTargetLang: "zh" });
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, readerBilingualTargetLang: "zh" });
 
     const zhView = module.resolveBilingualPickerView();
     expect(zhView.mode).toBe("translation");
@@ -274,7 +274,7 @@ describe("统一视图投影 resolveBilingualPickerView（原生副轨与译文�
     seedNativePair([CC_EN_TRACK, CC_ZH_TRACK], CC_EN_TRACK);
     clipState.setSite("youtube");
     clipState.setCid(YOUTUBE_UNIT_CID);
-    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, liveInterpretTargetLang: "en" });
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, readerBilingualTargetLang: "en" });
 
     const ytView = module.resolveBilingualPickerView();
     expect(ytView.mode).toBe("translation");
@@ -285,7 +285,7 @@ describe("统一视图投影 resolveBilingualPickerView（原生副轨与译文�
 
   it("译文模式视图态：待开始 / 无正文隐藏按钮 / 在飞进度 / 槽 error 重试 / 部分分片失败补齐", async () => {
     seedTranslationClip();
-    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, liveInterpretTargetLang: "en" });
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, readerBilingualTargetLang: "en" });
 
     expect(module.resolveBilingualPickerView()).toMatchObject({
       mode: "translation",
@@ -388,7 +388,7 @@ describe("自动装载入口 ensureSecondarySubtitleForCurrentClip（单入口�
 
   it("译文场景：自动入口走 cache-only（缺片返回 pending 不自动付费）；未就绪时点开始后由自动入口兑现", async () => {
     seedTranslationClip([ASR_TRACK], "asr", BODY);
-    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, liveInterpretTargetLang: "ja" });
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, readerBilingualTargetLang: "ja" });
     lazy.translationMode = "pending";
 
     const cached = expectTranslation(module.ensureSecondarySubtitleForCurrentClip());
@@ -473,16 +473,26 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     expect(lazy.nativeCalls[0]).toEqual([EN_TRACK.subtitleUrl, EN_TRACK.lanDoc, 3, EN_TRACK.id, false]);
   });
 
-  it("selectSecondaryOption（译文）：在飞改选目标语言 abort 旧请求并按新语言重发，非法值 auto 归一", async () => {
+  it("selectSecondaryOption（译文）：在飞改选目标语言 abort 旧请求并按新语言重发，仅写 readerBilingualTargetLang 不改 liveInterpretTargetLang，非法值 auto 归一", async () => {
+    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const persist = vi.spyOn(readerBus, "persistReaderSettingsThroughSeam");
+
     seedTranslationClip();
-    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true });
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      bilingualSubtitles: true,
+      liveInterpretTargetLang: "ko",
+      readerBilingualTargetLang: "zh"
+    });
     lazy.translationMode = "pend";
 
     const first = expectTranslation(module.triggerSecondaryAction());
     await vi.waitFor(() => expect(lazy.translationCalls).toHaveLength(1));
 
     const switched = expectTranslation(module.selectSecondaryOption({ value: "ja" }));
-    expect(state.settings.liveInterpretTargetLang).toBe("ja");
+    expect(state.settings.readerBilingualTargetLang).toBe("ja");
+    expect(state.settings.liveInterpretTargetLang).toBe("ko");
+    expect(persist).toHaveBeenCalledWith({ readerBilingualTargetLang: "ja" });
     expect(clipState.secondarySubtitle.state).toBe("idle");
     expect(lazy.translationCalls[0].signal.aborted).toBe(true);
     await vi.waitFor(() => expect(lazy.translationCalls).toHaveLength(2));
@@ -492,7 +502,8 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     await Promise.all([first.settled, switched.settled]);
 
     module.selectSecondaryOption({ value: "auto" });
-    expect(state.settings.liveInterpretTargetLang).toBe("zh");
+    expect(state.settings.readerBilingualTargetLang).toBe("zh");
+    expect(state.settings.liveInterpretTargetLang).toBe("ko");
   });
 
   it("handleMainSubtitleSwitched：主轨切到同轨清理原生副轨；切入 ASR 打断并清槽预载缓存；切回原生恢复原生副轨", async () => {
@@ -578,20 +589,27 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     clipState.clearSecondarySubtitle();
     const synced = module.syncBilingualSettingsFromStorage({
       secondarySubtitleLang: { oldValue: "en-US", newValue: "ai-en" },
-      liveInterpretTargetLang: { oldValue: "zh", newValue: "ja" },
+      readerBilingualTargetLang: { oldValue: "zh", newValue: "ja" },
       bilingualDisplayOrder: { oldValue: "original-first", newValue: "translation-first" }
     });
     expect(synced.changed).toBe(true);
     expect(state.settings.secondarySubtitleLang).toBe("ai-en");
-    expect(state.settings.liveInterpretTargetLang).toBe("ja");
+    expect(state.settings.readerBilingualTargetLang).toBe("ja");
     expect(state.settings.bilingualDisplayOrder).toBe("translation-first");
     await expectStarted(synced.loadOutcome).settled;
 
+    const ignoredLiveSync = module.syncBilingualSettingsFromStorage({
+      liveInterpretTargetLang: { oldValue: "zh", newValue: "fr" }
+    });
+    expect(ignoredLiveSync.changed).toBe(false);
+    expect(state.settings.readerBilingualTargetLang).toBe("ja");
+    expect(state.settings.liveInterpretTargetLang).toBe("zh");
+
     const invalidSync = module.syncBilingualSettingsFromStorage({
-      liveInterpretTargetLang: { oldValue: "ja", newValue: "auto" }
+      readerBilingualTargetLang: { oldValue: "ja", newValue: "auto" }
     });
     expect(invalidSync.changed).toBe(true);
-    expect(state.settings.liveInterpretTargetLang).toBe("zh");
+    expect(state.settings.readerBilingualTargetLang).toBe("zh");
     await expectStarted(invalidSync.loadOutcome).settled;
 
     lazy.nativeCalls = [];
@@ -644,7 +662,7 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     clipState.setSubtitleBody(BODY as never);
     clipState.setSubtitleFetchState("ready");
     clipState.clearSecondarySubtitle();
-    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, liveInterpretTargetLang: "zh" });
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, readerBilingualTargetLang: "zh" });
 
     const nativeOutcome = expectStarted(module.ensureSecondarySubtitleForCurrentClip());
     await expect(nativeOutcome.settled).resolves.toEqual({ error: null, fallbackStarted: false });
@@ -721,12 +739,18 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     clipState.setSubtitleBody(BODY as never);
     clipState.setSubtitleFetchState("ready");
     clipState.clearSecondarySubtitle();
-    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: false, liveInterpretTargetLang: "zh" });
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      bilingualSubtitles: false,
+      liveInterpretTargetLang: "zh",
+      readerBilingualTargetLang: "zh"
+    });
 
     const outcome = expectStarted(module.toggleBilingualSubtitles(true));
     await expect(outcome.settled).resolves.toEqual({ error: null, fallbackStarted: false });
 
-    expect(state.settings.liveInterpretTargetLang).toBe("ja");
+    expect(state.settings.readerBilingualTargetLang).toBe("ja");
+    expect(state.settings.liveInterpretTargetLang).toBe("zh");
     expect(lazy.primaryCalls[0]).toEqual([YT_ES.subtitleUrl, "Español", 11, YT_ES.id]);
     expect(lazy.nativeCalls[0]).toEqual([
       "https://www.youtube.com/api/timedtext?v=ytSide00002&lang=es&tlang=ja",
@@ -744,11 +768,11 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     expect(module.regenerateSecondaryTranslation()).toEqual({ kind: "skipped", reason: "no-track" });
 
     seedTranslationClip();
-    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: false, liveInterpretTargetLang: "en" });
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: false, readerBilingualTargetLang: "en" });
     expect(module.resolveBilingualPickerView().canRegenerate).toBe(false);
     expect(module.regenerateSecondaryTranslation()).toEqual({ kind: "skipped", reason: "bilingual-off" });
 
-    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, liveInterpretTargetLang: "en" });
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, readerBilingualTargetLang: "en" });
     clipState.applySecondarySubtitle({
       id: "translate-en",
       url: "",
