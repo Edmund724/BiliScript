@@ -875,8 +875,13 @@ describe("播放器双语字幕叠层升级验收", () => {
     );
     await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(5));
 
-    activeModel = "deepseek-chat-v2";
     emitStorageChange({ activeAiProviderId: { oldValue: "anthropic", newValue: "deepseek" } }, "sync");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(5);
+
+    activeModel = "deepseek-chat-v2";
+    emitStorageChange({ aiProviders: { oldValue: [], newValue: [{ id: "deepseek" }] } }, "sync");
     await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(6));
   });
 });
