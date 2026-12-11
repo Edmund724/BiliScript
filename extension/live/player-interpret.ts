@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import { state } from "../core/state.js";
 import { getSettings } from "../core/runtime.js";
 import { getFullscreenHost } from "../bilibili/fullscreen.js";
@@ -1981,6 +1982,9 @@ function scheduleDebouncedSyncSettingsSave(patch: Record<string, unknown>): void
 }
 
 function shouldShowInterpret(): boolean {
+  if (state.settings?.enableEnhancedPlayerSubtitles === false) {
+    return false;
+  }
   if (!getSiteCapabilities(state.clip.site).supportsAsr) {
     return (
       state.clip.subtitleFetchState === "ready" ||
@@ -2113,6 +2117,18 @@ function bindInterpretLifecycleListeners(): void {
         let appearanceChanged = false;
         let translateConfigChanged = false;
         let nextTargetLang: LiveInterpretTargetLang | null = null;
+        if (changes.enableEnhancedPlayerSubtitles) {
+          const raw = changes.enableEnhancedPlayerSubtitles.newValue;
+          const enabled =
+            raw === undefined ? DEFAULT_SETTINGS.enableEnhancedPlayerSubtitles : Boolean(raw);
+          state.patchSettings({ enableEnhancedPlayerSubtitles: enabled });
+          if (!enabled) {
+            void stopPlayerInterpretSession().catch(() => {});
+            syncPlayerInterpretQuickAction();
+            return;
+          }
+          syncPlayerInterpretQuickAction();
+        }
         if (changes.bilingualSubtitles) {
           state.patchSettings({
             bilingualSubtitles: changes.bilingualSubtitles.newValue === true
@@ -2267,6 +2283,7 @@ function bindInterpretLifecycleListeners(): void {
       },
       {
         sync: [
+          "enableEnhancedPlayerSubtitles",
           "asrProviders",
           "activeAsrProviderId",
           "aiProviders",

@@ -39,6 +39,10 @@ import {
   initEnhancedSubtitleControl
 } from "../bilibili/enhanced-subtitle-control.js";
 import {
+  disposePlayerControlBar,
+  initPlayerControlBar
+} from "./player-control-bar.js";
+import {
   detectBilibiliHostTheme,
   detectSystemTheme,
   watchExternalThemeChanges
@@ -175,12 +179,14 @@ function syncScriptButton(): void {
     anchorGraceBeats = 0;
     setTickInterval(REINJECT_INTERVAL_MS);
     disposeEnhancedSubtitleControl();
+    disposePlayerControlBar();
     removeScriptButton();
     return;
   }
   if (getSiteCapabilities(detectActiveSite()).supportsEnhancedPlayerSubtitles) {
     initEnhancedSubtitleControl();
   }
+  initPlayerControlBar();
   if (!isYoutubeSiteActive()) {
     unwatchYoutubeTheme();
   }

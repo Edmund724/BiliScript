@@ -275,6 +275,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     const { state } = await import("../../extension/core/state.js");
     const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
     const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+    const { startPlayerControlBar, stopPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
     const {
       startEnhancedSubtitleControl,
       stopEnhancedSubtitleControl
@@ -302,9 +303,11 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
       state.setSettings({
         ...DEFAULT_SETTINGS,
         enablePlayerAiQuickAction: true,
+        enablePlayerLiveQuickAction: true,
         enableEnhancedPlayerSubtitles: true
       });
       schedulePlayerAiQuickActionSync(0);
+      startPlayerControlBar();
       startEnhancedSubtitleControl();
       await vi.advanceTimersByTimeAsync(20);
       const snapshot = {
@@ -314,6 +317,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
         liveWrap: document.getElementById("biliscript-player-live-quick-action-wrap")
       };
       stopEnhancedSubtitleControl();
+      stopPlayerControlBar();
       stopPlayerAiQuickAction();
       vi.useRealTimers();
       return snapshot;

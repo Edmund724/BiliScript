@@ -365,6 +365,7 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
     const { state } = await import("../../extension/core/state.js");
     const { injectScriptButton, removeScriptButton } = await import("../../extension/ui/script-button.js");
     const { startPlayerAiQuickAction, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+    const { startPlayerControlBar, stopPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
 
     const replayPhase = resolveYoutubeBroadcastPhase({
       isLiveContent: true,
@@ -407,7 +408,9 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
     injectScriptButton();
     expect(document.getElementById("biliscript-script-button")).toBeNull();
     startPlayerAiQuickAction();
+    startPlayerControlBar();
     expect(document.getElementById("biliscript-player-interpret-quick-action-wrap")).toBeNull();
+    stopPlayerControlBar();
     stopPlayerAiQuickAction();
 
     state.clip.setYoutubeBroadcastPhase("live-replay");

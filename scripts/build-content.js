@@ -131,6 +131,7 @@ const ALL_GROUPS = {
   "g-buttons": {
     entries: [
       "ui/script-button.ts",
+      "ui/player-control-bar.ts",
       "youtube/host-adapter.ts",
       "ai/player-ai.ts",
       "bilibili/playback-rate.ts",
