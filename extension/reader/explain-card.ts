@@ -20,8 +20,7 @@ import { hydrateMarkdownContent, renderMarkdown } from "../ui/markdown.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { createFocusScope, type FocusScope } from "../ui/focus-scope.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
-import { getSettings } from "../core/runtime.js";
-import { resolveWebSearchRuntime, type WebSearchRuntime } from "../search/search-runtime.js";
+import { resolveWebSearchRuntime } from "../search/search-runtime.js";
 import { logWarn } from "../shared/logging.js";
 import { ids } from "./state.js";
 import { setPendingExplainIntent } from "./explain-intent.js";
@@ -368,18 +367,17 @@ function startExplainRequest(): void {
       const provider = await resolveActiveProvider();
       resolvedPermissionOrigin = toPermissionMatchPattern(provider?.baseUrl);
       const { explainSelection } = await import("../ai/explain.js");
-      const settings = await getSettings();
       if (runId !== card.runId) {
         return;
       }
-      let webSearch: WebSearchRuntime | undefined;
-      if (settings.webSearchEnabled !== false) {
-        const resolved = await resolveWebSearchRuntime({ signal: controller?.signal ?? null, provider });
-        webSearch = resolved.runtime;
-        if (!webSearch && resolved.notice && runId === card.runId) {
-          card.notice = resolved.notice;
-          renderCard();
-        }
+      const resolved = await resolveWebSearchRuntime({ signal: controller?.signal ?? null, provider });
+      if (runId !== card.runId) {
+        return;
+      }
+      const webSearch = resolved.runtime;
+      if (!webSearch && resolved.notice) {
+        card.notice = resolved.notice;
+        renderCard();
       }
       const text = await explainSelection({
         provider,

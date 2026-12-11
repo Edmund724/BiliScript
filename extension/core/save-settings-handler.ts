@@ -1,5 +1,4 @@
 import { withOkResponse } from "./provider-handlers.js";
-import { isSearchOptOut } from "../search/search-opt-out.js";
 import type { SaveSettingsResponse } from "../shared/messaging-protocol.js";
 
 export interface SaveSettingsHandlerDeps {
@@ -9,7 +8,6 @@ export interface SaveSettingsHandlerDeps {
     activeAsrProviderId?: string;
     asrSiliconFlowPaidConfirmed?: boolean;
   }>;
-  onSearchOptOut?: () => Promise<void>;
   onSettingsSaved?: () => Promise<void>;
 }
 
@@ -44,7 +42,6 @@ function applyAsrProviderSwitchReset(
 export function createSaveSettingsHandler({
   saveSettingsWithInvalidate,
   getSettingsSnapshot,
-  onSearchOptOut,
   onSettingsSaved
 }: SaveSettingsHandlerDeps): (
   message: unknown,
@@ -63,15 +60,11 @@ export function createSaveSettingsHandler({
             ? message.settings
             : {};
         const prevSnapshot = await getSettingsSnapshot();
-        const searchOptOut = isSearchOptOut(prevSnapshot.webSearchEnabled === true, rawPayload);
         const effectivePayload = applyAsrProviderSwitchReset(
           rawPayload,
           prevSnapshot.activeAsrProviderId
         );
         await saveSettingsWithInvalidate(effectivePayload);
-        if (searchOptOut && onSearchOptOut) {
-          await onSearchOptOut();
-        }
         await onSettingsSaved?.();
         return { ok: true as const };
       })(),

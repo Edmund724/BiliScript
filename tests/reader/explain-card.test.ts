@@ -338,30 +338,37 @@ describe("面板内解释卡片", () => {
     vi.unstubAllGlobals();
   });
 
-  it("webSearchEnabled 为 false 时：解释请求不带 webSearch（无联网字段）", async () => {
-    vi.stubGlobal("chrome", {
-      runtime: {
-        lastError: null,
-        getURL: (path: string) => `chrome-extension://test/${path}`,
-        sendMessage: (msg: { type?: string }, cb?: (r: unknown) => void) => {
-          const payload =
-            msg?.type === "get-settings"
-              ? { ok: true, settings: { webSearchEnabled: false } }
-              : { ok: true };
-          if (typeof cb === "function") {
-            cb(payload);
-            return undefined;
-          }
-          return Promise.resolve(payload);
-        }
-      }
-    });
+  it("对话联网胶囊关闭（webSearchEnabled: false）时：选区解释卡不受封锁，有可用搜索平台仍带 webSearch", async () => {
+    const sent = stubSearchChrome(false);
 
     selectInItem(1, "工具");
     explainBtn().click();
     await vi.waitFor(() => expect(aiMock.explainSelection.mock.calls.length).toBeGreaterThan(0));
-    const args = aiMock.explainSelection.mock.calls[0][0] as { webSearch?: unknown };
-    expect(args.webSearch).toBeUndefined();
+    const args = aiMock.explainSelection.mock.calls[0][0] as {
+      webSearch?: { maxToolCalls: number; executeSearch: (q: string) => Promise<unknown> };
+    };
+    expect(args.webSearch).toMatchObject({ maxToolCalls: 2 });
+    expect(typeof args.webSearch?.executeSearch).toBe("function");
+    expect(sent.some((m) => m.type === "resolve-search-provider")).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("对话联网胶囊关闭且未配第三方搜索时：支持原生联网的平台仍可启用原生联网解释", async () => {
+    aiMock.resolveActiveProvider.mockResolvedValueOnce({
+      protocol: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      apiKey: "gm-key",
+      model: "gemini-2.5-flash"
+    } as unknown as { baseUrl: string; apiKey: string; model: string });
+    stubSearchChrome(false, null);
+
+    selectInItem(1, "工具");
+    explainBtn().click();
+    await vi.waitFor(() => expect(aiMock.explainSelection.mock.calls.length).toBeGreaterThan(0));
+    const args = aiMock.explainSelection.mock.calls[0][0] as {
+      webSearch?: { nativeOnly?: boolean };
+    };
+    expect(args.webSearch?.nativeOnly).toBe(true);
     vi.unstubAllGlobals();
   });
 

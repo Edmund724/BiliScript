@@ -467,13 +467,16 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       return fn;
     },
-    resolveExtraTools: async ({ msg, provider, signal, webSearch, onNotice }) => {
+    resolveExtraTools: async ({ msg, provider, signal, webSearchEnabled, webSearch, onNotice }) => {
       const { createReadExternalUrlToolDescriptor, bridgeClient, resolveWebSearchRuntime } =
         await externalUrlToolLoader.load();
       const descriptors = [
         createReadExternalUrlToolDescriptor({
           bridgeClient,
           resolveFallbackSearch: async () => {
+            if (!webSearchEnabled || msg.webSearchEnabled !== true) {
+              return null;
+            }
             if (webSearch && !webSearch.nativeOnly) {
               return webSearch.executeSearch;
             }

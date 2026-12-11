@@ -47,6 +47,7 @@ import {
 } from "./analysis-prompts.js";
 import {
   buildYoutubeNativeVideoPart,
+  estimateNativeVideoInputTokens,
   resolveNativeVideoRun,
   type NativeVideoMediaResolution
 } from "./youtube-native-video.js";
@@ -664,6 +665,25 @@ async function executeOverviewRun({
   onProgress
 }: ExecuteOverviewRunArgs): Promise<OverviewAnalysis> {
   const { body, chapterSource, signature } = identity;
+  const guardOverviewCost = async (estimatedCalls: number, estimatedTokens: number): Promise<void> => {
+    if (typeof askCostGuard !== "function") {
+      return;
+    }
+    await runCostGuard({
+      estimatedCalls,
+      estimatedTokens,
+      taskLabel: "当前视频较长，生成「全片概览」",
+      precheck: () => {
+        if (signal?.aborted) {
+          throw makeAbortedError();
+        }
+      },
+      ask: askCostGuard,
+      onDecline: () => {
+        throw makeOverviewCancelledError();
+      }
+    });
+  };
   const caps = getSiteCapabilities(site);
   const includeComments = ctx.summaryIncludeComments === true && caps.supportsHotComments;
   const includeDanmaku = ctx.summaryIncludeDanmaku === true && caps.supportsDanmaku;
@@ -733,6 +753,11 @@ async function executeOverviewRun({
       sections
     );
     const { mode: nativeMode, mediaResolution } = nativeVideoRun.plan;
+    await guardOverviewCost(
+      1,
+      estimateNativeVideoInputTokens(nativeVideoRun.plan, resolvedDuration) +
+        estimateTokensFromChars(provider, built.prompt.length + systemPrompt.length)
+    );
     const userParts: ChatMessagePart[] = [
       buildYoutubeNativeVideoPart(nativeVideoRun.payload.videoUrl, nativeMode),
       { text: built.prompt }
@@ -818,16 +843,21 @@ async function executeOverviewRun({
       ...(hasCommentsContext ? { communityContext } : {}),
       ...(hasDanmakuContext ? { danmakuContext } : {})
     });
+    const systemPrompt = selectOverviewSystemPrompt({
+      chapterPlan,
+      site,
+      sections,
+      includeComments: hasCommentsContext,
+      includeDanmaku: hasDanmakuContext
+    });
+    await guardOverviewCost(
+      1,
+      estimateTokensFromChars(provider, built.prompt.length + systemPrompt.length)
+    );
     const tokenProgress = buildTokenProgressReporter(onProgress);
     const text = await requestStreamedAnalysisText({
       provider,
-      systemPrompt: selectOverviewSystemPrompt({
-        chapterPlan,
-        site,
-        sections,
-        includeComments: hasCommentsContext,
-        includeDanmaku: hasDanmakuContext
-      }),
+      systemPrompt,
       built,
       ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(signal !== undefined ? { signal } : {}),
@@ -858,22 +888,10 @@ async function executeOverviewRun({
   }
 
   const windows = relayDecision.windows;
-  if (typeof askCostGuard === "function") {
-    await runCostGuard({
-      estimatedCalls: windows.length + (sections.summary ? 1 : 0),
-      estimatedTokens: estimateTokensFromChars(provider, relayDecision.totalChars),
-      taskLabel: "当前视频较长，生成「全片概览」",
-      precheck: () => {
-        if (signal?.aborted) {
-          throw makeAbortedError();
-        }
-      },
-      ask: askCostGuard,
-      onDecline: () => {
-        throw makeOverviewCancelledError();
-      }
-    });
-  }
+  await guardOverviewCost(
+    windows.length + (sections.summary ? 1 : 0),
+    estimateTokensFromChars(provider, relayDecision.totalChars)
+  );
 
   const relaySystemPrompt = selectRelaySystemPrompt({ chapterPlan, site, sections });
   const totalWindows = windows.length;
