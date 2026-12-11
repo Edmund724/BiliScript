@@ -879,4 +879,139 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     expect(crossClipExport.ok).toBe(true);
     expect(crossClipExport.markdown).not.toContain("## 历史对话兜底笔记");
   });
+
+  it("noteExportTarget 为 obsidian 时隐藏态 noteDownloadSubdir 被严格忽略，切回 download 后恢复生效", async () => {
+    realm = createDetachedRealm();
+    const activeHost = await import("../../extension/shared/active-host.js");
+    const coreState = await import("../../extension/core/state.js");
+    const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
+    const exportActions = await import("../../extension/notes/export-actions.js");
+
+    const clip = coreState.state.clip as unknown as {
+      site: "bilibili" | "youtube";
+      title: string;
+      bvid: string;
+      currentUrl: string;
+      subtitleBody: Array<{ from: number; to: number; content: string }>;
+    };
+    clip.site = "bilibili";
+    clip.title = "隐藏子目录隔离测试";
+    clip.bvid = "BV1subdir01";
+    clip.currentUrl = "https://www.bilibili.com/video/BV1subdir01/";
+    clip.subtitleBody = [{ from: 10, to: 15, content: "字幕" }];
+
+    let configuredTarget: "obsidian" | "download" = "obsidian";
+    const downloadMsgs: Array<{ type: string; subdir?: string }> = [];
+    vi.stubGlobal("chrome", {
+      runtime: {
+        lastError: null,
+        sendMessage: vi.fn((msg: { type: string; subdir?: string }, callback?: (res: unknown) => void) => {
+          if (msg.type === "get-settings") {
+            callback?.({
+              ok: true,
+              settings: {
+                ...DEFAULT_SETTINGS,
+                noteExportTarget: configuredTarget,
+                noteDownloadSubdir: "HiddenLegacySubdir"
+              }
+            });
+            return;
+          }
+          if (msg.type === "download-note-artifact") {
+            downloadMsgs.push(msg);
+            callback?.({ ok: true, downloadId: 91 });
+            return;
+          }
+          callback?.({ ok: true });
+        })
+      }
+    });
+
+    const createObjectURL = vi.fn(() => "blob:hidden-subdir");
+    const revokeObjectURL = vi.fn();
+    (realm.win as unknown as { URL: unknown }).URL = { createObjectURL, revokeObjectURL };
+    vi.spyOn(
+      (realm.win as unknown as { HTMLAnchorElement: typeof HTMLAnchorElement }).HTMLAnchorElement.prototype,
+      "click"
+    ).mockImplementation(() => {});
+    activeHost.setActiveReaderHost(realm.doc, realm.win);
+
+    expect(
+      exportActions.resolveEffectiveNoteDownloadSubdir({
+        noteExportTarget: "obsidian",
+        noteDownloadSubdir: "HiddenLegacySubdir"
+      })
+    ).toBe("");
+    expect(
+      exportActions.resolveEffectiveNoteDownloadSubdir({
+        noteExportTarget: "download",
+        noteDownloadSubdir: "HiddenLegacySubdir"
+      })
+    ).toBe("HiddenLegacySubdir");
+
+    const explicitManualDownload = await exportActions.dispatchNoteExport({
+      target: "download",
+      aiNoteMarkdown: "显式本地下载 [00:10]"
+    });
+    expect(explicitManualDownload).toMatchObject({
+      ok: true,
+      target: "download",
+      method: "blob-download",
+      usedBlobFallback: false
+    });
+    expect(downloadMsgs).toHaveLength(0);
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+
+    const explicitAutoDownload = await exportActions.dispatchNoteExport({
+      target: "download",
+      autoTrigger: true,
+      aiNoteMarkdown: "自动触发本地下载 [00:10]"
+    });
+    expect(explicitAutoDownload).toMatchObject({
+      ok: true,
+      target: "download",
+      method: "background-download",
+      downloadId: 91
+    });
+    expect(downloadMsgs).toHaveLength(1);
+    expect(downloadMsgs[0]?.subdir).toBeUndefined();
+
+    configuredTarget = "download";
+    const restoredDownload = await exportActions.dispatchNoteExport({
+      target: "download",
+      aiNoteMarkdown: "切回下载模式 [00:10]"
+    });
+    expect(restoredDownload).toMatchObject({
+      ok: true,
+      target: "download",
+      method: "background-download",
+      downloadId: 91
+    });
+    expect(downloadMsgs).toHaveLength(2);
+    expect(downloadMsgs[1]?.subdir).toBe("HiddenLegacySubdir");
+  });
+
+  it("copyNoteDraftMarkdown 直接格式化草稿正文（剥离 think、转写关键帧、时刻深链）且不套用模板", async () => {
+    realm = createDetachedRealm();
+    const activeHost = await import("../../extension/shared/active-host.js");
+    const exportActions = await import("../../extension/notes/export-actions.js");
+    activeHost.setActiveReaderHost(realm.doc, realm.win);
+
+    const ok = await exportActions.copyNoteDraftMarkdown({
+      markdown: "<think>内部思考</think>\n## 节选\n- `01:05` 核心观点 [02:10]\n\n{{frame:02:10 | 关键图示}}",
+      site: "youtube",
+      bvid: "dQw4w9WgXcQ",
+      pageUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123"
+    });
+    expect(ok).toBe(true);
+    expect(realm.clipboardWriteText).toHaveBeenCalledTimes(1);
+    expect(realm.clipboardWriteText.mock.calls[0][0]).toBe(
+      [
+        "## 节选",
+        "- [01:05](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=65s) 核心观点 [02:10](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s)",
+        "",
+        "*▲ [02:10](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s) 关键图示*"
+      ].join("\n")
+    );
+  });
 });

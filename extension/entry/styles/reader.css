@@ -1653,7 +1653,7 @@
 
   .biliscript-md-graphic-card {
     position: relative;
-    margin: 8px 0 var(--biliscript-chat-paragraph-spacing, 12px);
+    margin: 8px 0 12px;
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-md);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));

@@ -13,9 +13,11 @@ import type {
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { ChatNoteToolRequestEvent } from "./protocol.js";
 import { createVideoNotesToolExecutor } from "../notes/video-notes-tool-executor.js";
+import { resolveEffectiveNoteDownloadSubdir } from "../notes/export-actions.js";
 import type { HostPermissionResult, ProviderOriginsProxyResult } from "../core/host-permissions.js";
 import type { ClipState } from "../core/state.js";
 import type { NoteExportTarget, Settings } from "../core/defaults.js";
+import { normalizeNoteExportTarget } from "../core/validators.js";
 import {
   createInProcessContextFetch,
   createInProcessPinnedContextResolver,
@@ -523,9 +525,19 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
     ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     ...(deps.getNoteExportTarget !== undefined ? { getNoteExportTarget: deps.getNoteExportTarget } : {}),
-    ...(deps.getNoteDownloadSubdir !== undefined
-      ? { getNoteDownloadSubdir: deps.getNoteDownloadSubdir }
-      : { getNoteDownloadSubdir: () => String(deps.settings().noteDownloadSubdir || "").trim() }),
+    getNoteDownloadSubdir: () => {
+      const currentSettings = deps.settings();
+      const configuredTarget =
+        deps.getNoteExportTarget !== undefined
+          ? normalizeNoteExportTarget(deps.getNoteExportTarget())
+          : normalizeNoteExportTarget(currentSettings.noteExportTarget);
+      if (configuredTarget !== "download") {
+        return "";
+      }
+      return deps.getNoteDownloadSubdir !== undefined
+        ? String(deps.getNoteDownloadSubdir() || "").trim()
+        : resolveEffectiveNoteDownloadSubdir(currentSettings);
+    },
     executeNoteTool: deps.executeNoteTool ?? defaultExecuteNoteTool,
     ensureCommunitySignals: deps.ensureCommunitySignals ?? defaultEnsureCommunitySignals,
     ...(deps.onTurnCommitted !== undefined ? { onTurnCommitted: deps.onTurnCommitted } : {}),

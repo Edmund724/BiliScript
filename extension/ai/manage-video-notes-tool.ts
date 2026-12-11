@@ -165,7 +165,9 @@ export function resolveManageVideoNotesApproval(
   if (resolveEffectiveExportTarget(normalizeManageVideoNotesExportTarget(parsedArgs.target), options.defaultExportTarget) !== "download") {
     return null;
   }
-  const subdir = String(options.downloadSubdir || "").trim();
+  const configuredTarget: NoteExportTarget =
+    options.defaultExportTarget === "obsidian" ? "obsidian" : "download";
+  const subdir = configuredTarget === "download" ? String(options.downloadSubdir || "").trim() : "";
   return {
     toolName: MANAGE_VIDEO_NOTES_TOOL_NAME,
     approvalKey: MANAGE_VIDEO_NOTES_EXPORT_DOWNLOAD_APPROVAL_KEY,

@@ -116,7 +116,7 @@
 
   .markdown-body .biliscript-md-code {
     position: relative;
-    margin: 8px 0 var(--biliscript-chat-paragraph-spacing, 12px);
+    margin: 8px 0 12px;
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
@@ -194,7 +194,7 @@
   }
 
   .markdown-body pre {
-    margin: 8px 0 var(--biliscript-chat-paragraph-spacing, 12px);
+    margin: 8px 0 12px;
     padding: 12px 12px;
     background: var(--biliscript-reader-surface);
     border: 1px solid var(--biliscript-reader-border);
@@ -1900,6 +1900,12 @@
   .chat-msg-assistant ol {
     margin: 4px 0 var(--biliscript-chat-paragraph-spacing, 12px);
     padding-left: 20px;
+  }
+
+  .chat-msg-assistant .biliscript-md-code,
+  .chat-msg-assistant pre,
+  .chat-msg-assistant .biliscript-md-graphic-card {
+    margin: 8px 0 var(--biliscript-chat-paragraph-spacing, 12px);
   }
 
   .chat-msg-assistant ul.contains-task-list {

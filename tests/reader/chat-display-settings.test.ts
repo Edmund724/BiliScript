@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
@@ -188,5 +190,32 @@ describe("reader/chat-display-settings 接口行为", () => {
     expect(isChatDisplaySliderAvailable("speechVoiceVolume")).toBe(true);
     ctrl.syncVisibility();
     expect(surface.slots.speechVoiceVolume.row!.hidden).toBe(false);
+  });
+
+  it("CSS 契约：对话行高与段间距变量严格收口于 AI 对话消息与消息编辑框，不波及底部输入框、概览与笔记草稿预览", () => {
+    const gateCss = readFileSync(resolve(process.cwd(), "extension/entry/styles/reader-gate.css"), "utf8");
+    const readerCss = readFileSync(resolve(process.cwd(), "extension/entry/styles/reader.css"), "utf8");
+    const chatCss = readFileSync(resolve(process.cwd(), "extension/entry/styles/reader-chat.css"), "utf8");
+
+    expect(gateCss).toMatch(/--chat-input-line-height:\s*1\.6\s*;/);
+    expect(gateCss).not.toMatch(/--chat-input-line-height:\s*var\(--biliscript-chat-line-height/);
+
+    expect(readerCss).not.toContain("--biliscript-chat-line-height");
+    expect(readerCss).not.toContain("--biliscript-chat-paragraph-spacing");
+
+    const chatVarRules = Array.from(
+      chatCss.matchAll(/([^{}@]+)\{([^{}]*--biliscript-chat-(?:line-height|paragraph-spacing)[^{}]*)\}/g)
+    ).map((match) => match[1].trim());
+    expect(chatVarRules.length).toBeGreaterThan(0);
+
+    const leakedSelectors = chatVarRules
+      .flatMap((selectorList) => selectorList.split(",").map((s) => s.trim()))
+      .filter(
+        (selector) =>
+          !selector.includes(".chat-msg") &&
+          !selector.includes(".chat-msg-assistant") &&
+          !selector.includes(".chat-msg-edit-")
+      );
+    expect(leakedSelectors).toEqual([]);
   });
 });
