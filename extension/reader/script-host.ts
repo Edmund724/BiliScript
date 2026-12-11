@@ -349,7 +349,7 @@ export function openScriptHost(): void {
     },
     onDragClose: () => {
       void ensureReaderShell()
-        .then((shell) => shell.exitReaderShell({ skipTransition: true }))
+        .then((shell) => shell.exitReaderShell({ skipTransition: true, reason: "manual" }))
         .catch((error) => {
           splitLayout.clear(null, { doc: document, notifyResize: false });
           logWarn("[BILISCRIPT] drag close reading view failed", error);

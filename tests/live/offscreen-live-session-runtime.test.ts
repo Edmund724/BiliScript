@@ -333,6 +333,60 @@ describe("OffscreenLiveSessionRuntime + FakeWireAdapter seam contract", () => {
     runtime.handleAction({ action: "set_output_muted", muted: false });
     expect(gainNode.gain.value).toBe(0.75);
   });
+
+  it("excludes silent tool wait periods and blank output turns from speaking_state while deferring context updates", () => {
+    const adapter = new FakeWireAdapter();
+    const events: MossLiveServerEvent[] = [];
+    const runtime = new OffscreenLiveSessionRuntime(adapter, {
+      videoContext: sampleContext,
+      onEvent: (ev) => events.push(ev)
+    });
+
+    runtime.connect();
+    const ws = FakeWebSocket.instances[0];
+    ws.simulateOpen();
+    ws.simulateMessage(JSON.stringify({ type: "ready", sessionId: "silent-tool-sess" }));
+
+    adapter.callbacks!.startPageToolCall({
+      call: { callId: "tool-1", name: "search_video_subtitles", arguments: { query: "重点" } },
+      runId: "r-tool",
+      turnId: "t-tool"
+    });
+    expect(runtime.isSpeaking()).toBe(false);
+    expect(events.filter((ev) => ev.type === "speaking_state")).toEqual([]);
+
+    const updatedContext: MossLiveSessionContext = {
+      ...sampleContext,
+      title: "工具调用期间更新"
+    };
+    runtime.updateVideoContext(updatedContext);
+    expect(adapter.contextUpdates).toHaveLength(0);
+
+    expect(runtime.sendToolResult("tool-1", { ok: true, matches: [] })).toBe(true);
+    expect(runtime.isSpeaking()).toBe(false);
+    expect(events.filter((ev) => ev.type === "speaking_state")).toEqual([]);
+    expect(adapter.contextUpdates).toEqual([updatedContext]);
+
+    adapter.callbacks!.emitTranscript({
+      kind: "output.updated",
+      text: "   ",
+      runId: "r-blank",
+      turnId: "t-blank"
+    });
+    expect(runtime.isSpeaking()).toBe(false);
+    expect(events.filter((ev) => ev.type === "speaking_state")).toEqual([]);
+
+    adapter.callbacks!.enqueueAudioContext({ chunkId: "c-aud", runId: "r-aud", turnId: "t-aud" });
+    expect(runtime.isSpeaking()).toBe(true);
+    expect(
+      events
+        .filter((ev): ev is Extract<MossLiveServerEvent, { type: "speaking_state" }> => ev.type === "speaking_state")
+        .map((ev) => ev.speaking)
+    ).toEqual([true]);
+
+    runtime.interrupt();
+    expect(runtime.isSpeaking()).toBe(false);
+  });
 });
 
 describe("Unified runtime behavior across Gemini and MOSS", () => {

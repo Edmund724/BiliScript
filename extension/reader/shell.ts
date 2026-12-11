@@ -37,7 +37,12 @@ import {
 } from "../core/detached-bounds-store.js";
 import { normalizeDetachedWindowMode } from "../core/validators.js";
 import { state, getReaderShellState, transitionReaderShell } from "../core/state.js";
-import { ids, isReaderViewOpen } from "./state.js";
+import {
+  clearAutoOpenSuppression,
+  ids,
+  isReaderViewOpen,
+  rememberAutoOpenSuppression
+} from "./state.js";
 import { isReaderShellIntact } from "./shell-intact.js";
 import { requestUiCommand } from "./reader-bus.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
@@ -80,8 +85,11 @@ export { isReaderShellIntact };
 
 export type ReaderShellIntent = "open" | "restore" | "chat" | "overview";
 
+export type ReaderShellExitReason = "manual" | "navigation";
+
 export interface ExitReaderShellOptions {
   skipTransition?: boolean;
+  reason?: ReaderShellExitReason;
 }
 
 export interface EnterReaderShellOptions {
@@ -537,6 +545,7 @@ export function enterReaderShell(options: EnterReaderShellOptions): Promise<void
 
   const alreadyDetached = isReaderViewOpen() && isReaderDetached();
 
+  clearAutoOpenSuppression();
   suppressUntil(Date.now() + 2500);
 
   if (
@@ -831,6 +840,8 @@ export function switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<
 }
 
 export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<void> {
+  const exitReason: ReaderShellExitReason = options.reason ?? "manual";
+  const exitUrl = location.href;
   return runReaderEntryExclusive(async () => {
     if (getReaderShellState() !== "closed") {
       transitionReaderShell("exiting");
@@ -854,6 +865,9 @@ export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<v
       preserveFocusRestore
     });
     removeReaderStyles();
+    if (exitReason === "manual") {
+      rememberAutoOpenSuppression(exitUrl);
+    }
     contentEventBus.emit("reader:closed");
     reader.restoreReadingViewFocus();
   }).catch((error) => {

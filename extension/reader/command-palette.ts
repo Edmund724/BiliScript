@@ -421,7 +421,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       ...shortcutKbdProp(shortcuts, "toggleReader"),
       run: async () => {
         const shell = await ensureReaderShell();
-        await shell.exitReaderShell();
+        await shell.exitReaderShell({ reason: "manual" });
       }
     }
   ];

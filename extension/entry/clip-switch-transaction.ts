@@ -62,6 +62,11 @@ export interface ClipSwitchTransactionDeps {
     nextSignature: string;
     nextUrl: string;
   }): boolean;
+  onClipSwitch?(context: {
+    previousSignature: string;
+    nextSignature: string;
+    nextUrl: string;
+  }): void;
   readRunId(): number;
   writeRunId(runId: number): void;
   enforceNormalPageStateIfNeeded(url: string): void;
@@ -139,6 +144,11 @@ export function createClipSwitchTransaction(deps: ClipSwitchTransactionDeps): Cl
 
     resetClipScope();
     deps.writeIdentity(nextUrl, nextSignature);
+    deps.onClipSwitch?.({
+      previousSignature,
+      nextSignature,
+      nextUrl
+    });
     const nextRunId = deps.readRunId() + 1;
     deps.writeRunId(nextRunId);
     contentEventBus.emit("clip:switch-start", {

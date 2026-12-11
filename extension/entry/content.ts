@@ -32,7 +32,8 @@ import {
 import {
   clearReaderModePageState,
   bindNormalPageStateGuard,
-  consumeReaderReloadRestoreState
+  consumeReaderReloadRestoreState,
+  isAutoOpenSuppressedForUrl
 } from "../reader/state.js";
 import {
   hydrateReaderStateFromSettings,
@@ -186,7 +187,11 @@ function init(): void {
           playerAiFeature.stop();
         }
       }
-      let isAutoOpen = Boolean(settings.autoOpenReader && isAutoOpenEligible(location.href));
+      let isAutoOpen = Boolean(
+        settings.autoOpenReader &&
+          isAutoOpenEligible(location.href) &&
+          !isAutoOpenSuppressedForUrl(location.href)
+      );
       if (activeSite === "youtube" && (isYoutubeLiveRoute || isAutoOpen)) {
         if (await (await ensureSummarizeChain()).handleYoutubeLiveRoute?.("startup")) {
           isAutoOpen = false;
