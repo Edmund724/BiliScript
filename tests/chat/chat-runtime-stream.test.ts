@@ -794,7 +794,7 @@ describe("notice 与 cost-guard 分派（流中非终态）", () => {
 
   it("cost-guard：面板内确认弹层确认 → 回执 ok:true；取消/缺省文案 → ok:false，流不终止", async () => {
     const { runtime, session } = await makeRuntime();
-    document.body.innerHTML = '<div id="biliscript-reading-view"></div>';
+    document.body.innerHTML = '<div id="biliscript-reading-view" class="open"></div>';
 
     feed(runtime, { type: "cost-guard", data: { message: "预计 3 次调用" } });
     let confirmBtn = document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!;
