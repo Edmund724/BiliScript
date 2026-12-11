@@ -401,9 +401,9 @@ describe("设置页三处折叠卡片接入与静态 CSS 契约", () => {
     expect(css).toContain('html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-shell');
     expect(css).toContain('#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-shell');
 
-    expect(css).toContain('#biliscript-reading-view[data-palette="editorial"] .biliscript-collapsible-content');
-    expect(css).toContain('#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-collapsible-content');
-    expect(css).toContain("@media (prefers-reduced-transparency: reduce)");
+    expect(css).not.toContain('#biliscript-reading-view[data-palette="editorial"] .biliscript-collapsible-content');
+    expect(css).not.toContain('#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-collapsible-content');
+    expect(css).toContain('html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-content');
     expect(css).toContain("@media (forced-colors: active)");
     expect(css).toMatch(
       /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*#biliscript-reading-view\s+\.biliscript-collapsible-shell,[\s\S]*?transition:\s*none;[\s\S]*?#biliscript-reading-view\s+\.biliscript-collapsible-content\s*\{\s*transform:\s*none;\s*filter:\s*none;/

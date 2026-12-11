@@ -923,7 +923,7 @@ describe("顶层 Popover 浮层定位", () => {
     expect(dropdown.hidden).toBe(false);
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(created.length).toBe(1);
-    expect(created[0]!.keyframes[0]!.filter).toBeUndefined();
+    expect(created[0]!.keyframes[0]!.filter).toBe("blur(3px)");
 
     fireClick(trigger);
     expect(dropdown.hidden).toBe(true);
