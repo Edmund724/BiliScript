@@ -2,6 +2,7 @@ import { createLiquidGlassLens } from "./liquid-glass-lens.js";
 import type { LiveAudioSettingsPatch } from "./live-audio-settings.js";
 import type { LiveChatController, LiveChatState } from "./live-chat-controller.js";
 import type { LiveFailureKind } from "./live-session-tracker.js";
+import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { createLiveOverlayTranscriptMerger } from "./live-transcript-merger.js";
 import type { MossLiveSessionContext, MossLiveTranscriptEvent } from "./moss-live-protocol.js";
 import { LIVE_VOICE_SPEED_STEPS, normalizeLiveVoiceSpeed } from "../core/live-voice-speed.js";
@@ -251,6 +252,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
 
   function updateScrollFollowState(): void {
     if (!messagesEl) return;
+    syncScrollTopRecedeState(messagesEl);
     const distFromBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
     const atBottom = distFromBottom <= SCROLL_THRESHOLD;
     if (smoothScrollingToBottom) {
@@ -270,6 +272,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     if (!messagesEl) return;
     if (force || isScrolledToBottom) {
       messagesEl.scrollTop = messagesEl.scrollHeight;
+      syncScrollTopRecedeState(messagesEl);
       smoothScrollingToBottom = false;
       isScrolledToBottom = true;
       setScrollBottomButtonHidden(true);
@@ -471,6 +474,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     interpretNoticeEl = overlay.querySelector(".live-overlay-interpret-notice");
     messagesStageEl = overlay.querySelector(".live-overlay-messages-stage");
     messagesEl = overlay.querySelector(".live-overlay-messages");
+    bindScrollTopRecede(messagesEl);
     interruptBtnEl = overlay.querySelector(".live-overlay-interrupt-btn");
     scrollBottomBtnEl = overlay.querySelector(".live-overlay-scroll-bottom-btn");
     composerEl = overlay.querySelector(".live-overlay-composer");
@@ -1193,6 +1197,8 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
   function clearMessages(): void {
     if (messagesEl) {
       messagesEl.innerHTML = "";
+      messagesEl.scrollTop = 0;
+      syncScrollTopRecedeState(messagesEl);
     }
     aiSpeaking = false;
     syncInterruptButton();

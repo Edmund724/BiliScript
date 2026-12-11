@@ -73,6 +73,7 @@ import {
   findSubtitleItem,
   indexSubtitleItems
 } from "./subtitle-item-dom.js";
+import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { subtitleScrollFollow } from "./subtitle-scroll-follow.js";
 import {
   findLiteralMatches,
@@ -822,6 +823,7 @@ function resetSubtitleSurface(listEl: HTMLElement, mode: SubtitleSurfaceMode): v
     stage2RenderedRows.delete(listEl);
   }
   surfaceModes.set(listEl, mode);
+  syncScrollTopRecedeState(listEl);
 }
 
 export function projectSubtitleList(options?: { searchQuery?: string }): void {
