@@ -52,7 +52,7 @@ async function loadPlayerInterpret(): Promise<PlayerInterpretModule> {
   return mod;
 }
 
-function shouldSyncPlayerInterpretOnMount(button: HTMLButtonElement): boolean {
+export function shouldSyncPlayerInterpretOnMount(button: HTMLButtonElement): boolean {
   if (playerInterpretLoader.isLoaded()) {
     return true;
   }
@@ -66,8 +66,7 @@ function shouldSyncPlayerInterpretOnMount(button: HTMLButtonElement): boolean {
   const hasSettledSubtitles =
     state.clip.subtitleFetchState === "ready" || state.clip.subtitleFetchState === "empty";
   const hasConfiguredInterpretMode = Boolean(
-    state.settings?.bilingualSubtitles ||
-      (state.settings?.liveInterpretDisplayMode && state.settings.liveInterpretDisplayMode !== "auto")
+    state.settings?.liveInterpretDisplayMode && state.settings.liveInterpretDisplayMode !== "auto"
   );
   return hasSettledSubtitles && hasConfiguredInterpretMode;
 }

@@ -64,7 +64,11 @@ import {
 } from "../asr/chunker.js";
 import { loadActiveAsrFallback } from "../asr/active-fallback.js";
 import { resolveActiveAsrRuntimeState, type AsrProviderListEntry } from "../asr/asr-setup.js";
-import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
+import {
+  SILICONFLOW_MANUAL_CONFIRM_MESSAGE,
+  SILICONFLOW_MANUAL_CONFIRM_TITLE,
+  shouldRequireSiliconFlowManualConfirm
+} from "../asr/siliconflow-billing-guard.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "../asr/site-session.js";
 import { buildAsrSubtitleLabel, resolveSubtitleTrackLabel } from "../subtitle/labels.js";
 import type { translateSubtitleTrack } from "../ai/subtitle-translate.js";
@@ -83,7 +87,7 @@ import {
   type SubtitleChunkRunMeta,
   type SubtitleChunkScheduler
 } from "../subtitle/chunk-scheduler.js";
-import { notifyReaderPresenter } from "../reader/reader-bus.js";
+import { confirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 
 const asrPipelineLoader = createLazyLoader(() => import("../asr/pipeline.js"));
 const subtitleTranslateLoader = createLazyLoader(() => import("../ai/subtitle-translate.js"));
@@ -142,6 +146,7 @@ export interface InterpretOverlayPort {
   clear: () => void;
   clearForSeek?: () => void;
   showNotice?: (message: string, autoHideMs?: number) => void;
+  confirmDialog?: (options: ConfirmDialogOptions) => Promise<boolean>;
   syncAppearance?: () => void;
   setSessionGeneration?: (generation: number) => void;
   onStateChange?: (snapshot: InterpretSessionSnapshot) => void;
@@ -150,7 +155,10 @@ export interface InterpretOverlayPort {
 }
 
 export type InterpretSettingsPatch = Partial<
-  Pick<KnownSettings, "liveInterpretTargetLang" | "liveInterpretDisplayMode">
+  Pick<
+    KnownSettings,
+    "liveInterpretTargetLang" | "liveInterpretDisplayMode" | "asrSiliconFlowPaidConfirmed"
+  >
 >;
 
 export interface InterpretStoragePort {
@@ -167,7 +175,11 @@ export interface InterpretMediaPort {
   loadAsrProviders?: () => Promise<readonly AsrProviderListEntry[]>;
   probeYoutubeAudioTrack?: YoutubeAudioTrackProber;
   loadNativePrimaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
-  loadNativeSecondaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
+  loadNativeSecondaryTrack?: (track: {
+    id: string;
+    url: string;
+    lang: string;
+  }) => Promise<readonly SubtitleBodyItem[] | void>;
 }
 
 export interface InterpretSessionControllerPorts {
@@ -203,11 +215,13 @@ export function createInterpretSessionController(
   const clearSubtitles = overlay?.clear ?? (() => {});
   const clearSubtitlesOnSeek = overlay?.clearForSeek ?? clearSubtitles;
   const showNotice = overlay?.showNotice ?? (() => {});
+  const confirmModal = overlay?.confirmDialog ?? confirmDialog;
   const syncAppearance = overlay?.syncAppearance ?? (() => {});
 
   const loadCache = ports.storage?.loadCache ?? loadSubtitleFromCache;
   const saveCache = ports.storage?.saveCache ?? saveSubtitleToCache;
   const clearTranslatedCache = ports.storage?.clearTranslatedCache ?? clearTranslatedSubtitleCache;
+  const hasCustomSaveSettings = Boolean(ports.storage?.saveSettings);
   const saveSettings =
     ports.storage?.saveSettings ??
     ((patch: InterpretSettingsPatch) =>
@@ -223,6 +237,7 @@ export function createInterpretSessionController(
   const loadAsrProviders = ports.media?.loadAsrProviders;
   const probeYoutubeAudioTrack = ports.media?.probeYoutubeAudioTrack;
   const hasCustomLoadNativePrimary = Boolean(ports.media?.loadNativePrimaryTrack);
+  const hasCustomLoadNativeSecondary = Boolean(ports.media?.loadNativeSecondaryTrack);
   const loadNativePrimaryTrack =
     ports.media?.loadNativePrimaryTrack ??
     (async (target) => {
@@ -241,7 +256,10 @@ export function createInterpretSessionController(
     ports.media?.loadNativeSecondaryTrack ??
     (async (target) => {
       const chain = await ensureSummarizeChain();
-      await chain.loadSecondarySubtitle({
+      if (!chain.fetchSubtitleTrackBody) {
+        return [];
+      }
+      return chain.fetchSubtitleTrackBody({
         url: target.url,
         lang: target.lang,
         runId: clipState.fetchRunId,
@@ -290,6 +308,107 @@ export function createInterpretSessionController(
   let needsTranslatedCacheInvalidation = false;
   let lastOverlayOriginal: string | null = null;
   let lastOverlayTranslation: string | null = null;
+  let playerSecondarySlot: {
+    state: "idle" | "loading" | "ready" | "error";
+    id: string;
+    url: string;
+    body: SubtitleBodyItem[];
+  } = {
+    state: "idle",
+    id: "",
+    url: "",
+    body: []
+  };
+
+  function clearPlayerSecondarySlot(): void {
+    playerSecondarySlot = {
+      state: "idle",
+      id: "",
+      url: "",
+      body: []
+    };
+  }
+
+  function applyPlayerSecondarySlot(params: {
+    id: string;
+    url: string;
+    body: readonly SubtitleBodyItem[];
+  }): void {
+    const nextBody = params.body.slice();
+    playerSecondarySlot = {
+      state: nextBody.length > 0 ? "ready" : "idle",
+      id: params.id,
+      url: params.url,
+      body: nextBody
+    };
+  }
+
+  async function ensurePlayerNativeSecondaryLoaded(
+    target: { id: string; url: string; lang: string },
+    currentGeneration: number
+  ): Promise<boolean> {
+    if (
+      playerSecondarySlot.state === "ready" &&
+      playerSecondarySlot.id === target.id &&
+      playerSecondarySlot.url === target.url &&
+      playerSecondarySlot.body.length > 0
+    ) {
+      return true;
+    }
+    const clipSecondary = state.clip.secondarySubtitle;
+    if (
+      !hasCustomLoadNativeSecondary &&
+      clipSecondary.state === "ready" &&
+      String(clipSecondary.id || "") === target.id &&
+      String(clipSecondary.url || "") === target.url &&
+      clipSecondary.body.length > 0
+    ) {
+      applyPlayerSecondarySlot({
+        id: target.id,
+        url: target.url,
+        body: clipSecondary.body
+      });
+      return true;
+    }
+    playerSecondarySlot = {
+      state: "loading",
+      id: target.id,
+      url: target.url,
+      body: []
+    };
+    const loaded = await loadNativeSecondaryTrack(target);
+    if (isSessionStale(currentGeneration)) {
+      return false;
+    }
+    if (Array.isArray(loaded) && loaded.length > 0) {
+      applyPlayerSecondarySlot({
+        id: target.id,
+        url: target.url,
+        body: loaded
+      });
+      return true;
+    }
+    if (
+      loaded === undefined &&
+      state.clip.secondarySubtitle.state === "ready" &&
+      String(state.clip.secondarySubtitle.id || "") === target.id &&
+      state.clip.secondarySubtitle.body.length > 0
+    ) {
+      applyPlayerSecondarySlot({
+        id: target.id,
+        url: target.url,
+        body: state.clip.secondarySubtitle.body
+      });
+      return true;
+    }
+    playerSecondarySlot = {
+      state: "error",
+      id: target.id,
+      url: target.url,
+      body: []
+    };
+    return false;
+  }
 
   function currentVideoKey(): string {
     return buildBilingualVideoKey(state.clip.site, state.clip.bvid, state.clip.cid);
@@ -457,8 +576,7 @@ export function createInterpretSessionController(
   function isSessionStale(expectedGeneration = generation): boolean {
     return (
       expectedGeneration !== generation ||
-      sessionAcquisitionVersion !== clipState.acquisitionVersion ||
-      sessionProcessingVersion !== clipState.processingVersion
+      sessionAcquisitionVersion !== clipState.acquisitionVersion
     );
   }
 
@@ -487,16 +605,12 @@ export function createInterpretSessionController(
       return [];
     }
     if (activeSessionKind === "native-pair") {
-      return Array.isArray(state.clip.secondarySubtitle?.body)
-        ? state.clip.secondarySubtitle.body
-        : [];
+      return playerSecondarySlot.body;
     }
     if (activeTrackSession) {
       return activeTrackSession.getSecondaryItems();
     }
-    return Array.isArray(state.clip.secondarySubtitle?.body)
-      ? state.clip.secondarySubtitle.body
-      : [];
+    return playerSecondarySlot.body;
   }
 
   function updateState(next: InterpretSessionState): void {
@@ -743,9 +857,7 @@ export function createInterpretSessionController(
     if (activeSessionKind === "native-single") {
       translationText = "";
     } else if (activeSessionKind === "native-pair") {
-      const secondaryBody = Array.isArray(state.clip.secondarySubtitle?.body)
-        ? state.clip.secondarySubtitle.body
-        : [];
+      const secondaryBody = playerSecondarySlot.body;
       const secondaryIdx = findActiveSubtitleIndexInItems(secondaryBody, currentTime);
       translationText =
         secondaryIdx >= 0 && secondaryIdx < secondaryBody.length
@@ -870,6 +982,16 @@ export function createInterpretSessionController(
         ...(customTranslateTrack ? { translateTrack: customTranslateTrack } : {}),
         ...(hasCustomLoadCache ? { loadCustomCache: loadCache } : {}),
         ...(hasCustomSaveCache ? { saveCustomCache: saveCache } : {}),
+        acceptSecondary: ({ body, subtitleId, subtitleUrl }) => {
+          if (isSessionStale(currentGeneration)) {
+            return;
+          }
+          applyPlayerSecondarySlot({
+            id: subtitleId,
+            url: subtitleUrl,
+            body
+          });
+        },
         onStreamingUpdate: ({ cue }) => {
           overlay?.onTrackSync?.();
           const video = boundVideo || getVideoElement();
@@ -880,13 +1002,11 @@ export function createInterpretSessionController(
         onAfterStreamingAccept: () => {
           if (!isSessionStale(currentGeneration) && stateVal === "connected") {
             overlay?.onTrackSync?.();
-            notifyReaderPresenter({ kind: "rerender" });
           }
         },
         onBeforePersistChunk: () => persistPrimaryIfAsr(currentGeneration),
         onAfterPersistChunk: ({ chunkIndex, updatedRange }) => {
           overlay?.onTrackSync?.();
-          notifyReaderPresenter({ kind: "rerender" });
           const video = boundVideo || getVideoElement();
           if (!video) {
             return;
@@ -1016,7 +1136,7 @@ export function createInterpretSessionController(
                   acceptOnHit: true
                 });
                 if (switched.cacheHit) {
-                  notifyReaderPresenter({ kind: "rerender" });
+                  overlay?.onTrackSync?.();
                   const video = boundVideo || getVideoElement();
                   if (video) {
                     syncCurrentSubtitles(video.currentTime, currentGeneration);
@@ -1144,6 +1264,7 @@ export function createInterpretSessionController(
     activeAsrLabel = buildAsrSubtitleLabel(undefined);
     lastOverlayOriginal = null;
     lastOverlayTranslation = null;
+    clearPlayerSecondarySlot();
   }
 
   function abortAndResetSynchronously(scope: "both" | "processing" = "both"): void {
@@ -1270,16 +1391,11 @@ export function createInterpretSessionController(
         if (partnerResolution.kind === "target") {
           const secondaryTarget = partnerResolution.target;
           preferredNativeSecondaryId = secondaryTarget.id;
-          if (
-            state.clip.secondarySubtitle.state !== "ready" ||
-            String(state.clip.secondarySubtitle.id || "") !== secondaryTarget.id ||
-            state.clip.secondarySubtitle.body.length === 0
-          ) {
-            await loadNativeSecondaryTrack(secondaryTarget);
-            if (isSessionStale(currentGeneration)) return false;
-          }
+          await ensurePlayerNativeSecondaryLoaded(secondaryTarget, currentGeneration);
+          if (isSessionStale(currentGeneration)) return false;
         } else {
           preferredNativeSecondaryId = "";
+          clearPlayerSecondarySlot();
         }
         updateState("connected");
         bindVideoLifecycle();
@@ -1346,25 +1462,21 @@ export function createInterpretSessionController(
           const official =
             officialPlan.kind === "youtube-official" ? officialPlan.official : null;
           if (official) {
-            let officialReady =
-              state.clip.secondarySubtitle.state === "ready" &&
-              String(state.clip.secondarySubtitle.id || "") === official.target.id &&
-              state.clip.secondarySubtitle.body.length > 0;
-            if (!officialReady) {
-              try {
-                await loadNativeSecondaryTrack(official.target);
-                if (isSessionStale(currentGeneration)) return false;
-                officialReady =
-                  state.clip.secondarySubtitle.state === "ready" &&
-                  state.clip.secondarySubtitle.body.length > 0;
-              } catch (officialErr) {
-                if (isSessionStale(currentGeneration)) return false;
-                logWarn(
-                  "[BILISCRIPT] YouTube official secondary subtitle failed, falling back to AI translation",
-                  officialErr
-                );
-                officialReady = false;
-              }
+            let officialReady = false;
+            try {
+              officialReady = await ensurePlayerNativeSecondaryLoaded(
+                official.target,
+                currentGeneration
+              );
+              if (isSessionStale(currentGeneration)) return false;
+            } catch (officialErr) {
+              if (isSessionStale(currentGeneration)) return false;
+              clearPlayerSecondarySlot();
+              logWarn(
+                "[BILISCRIPT] YouTube official secondary subtitle failed, falling back to AI translation",
+                officialErr
+              );
+              officialReady = false;
             }
             if (officialReady) {
               activeSessionKind = "native-pair";
@@ -1413,7 +1525,7 @@ export function createInterpretSessionController(
         });
         if (hydrated.status === "aborted" || isSessionStale(currentGeneration)) return false;
         if (hydrated.secondaryItems.length === 0) {
-          clipState.clearSecondarySubtitle();
+          clearPlayerSecondarySlot();
         }
 
         startScheduledTranslation(currentGeneration, session);
@@ -1508,10 +1620,52 @@ export function createInterpretSessionController(
         return false;
       }
 
-      if (shouldBlockSiliconFlowAutoFallback(asrTarget.runtime.activeProvider, asrSettings)) {
-        showNotice("硅基流动语音转写模型已转为按量计费，已阻止转写", 6000);
-        await stopInternal();
-        return false;
+      if (shouldRequireSiliconFlowManualConfirm(asrTarget.runtime.activeProvider, asrSettings)) {
+        const confirmed = await confirmModal({
+          title: SILICONFLOW_MANUAL_CONFIRM_TITLE,
+          message: SILICONFLOW_MANUAL_CONFIRM_MESSAGE,
+          confirmText: "确认继续转写",
+          cancelText: "取消",
+          danger: true,
+          allowHostPortal: true
+        });
+        if (isSessionStale(currentGeneration)) return false;
+        if (!confirmed) {
+          await stopInternal();
+          return false;
+        }
+        if (hasCustomSaveSettings) {
+          const customSaveResp = await saveSettings({ asrSiliconFlowPaidConfirmed: true });
+          if (isSessionStale(currentGeneration)) return false;
+          if (
+            customSaveResp &&
+            typeof customSaveResp === "object" &&
+            "ok" in customSaveResp &&
+            customSaveResp.ok === false
+          ) {
+            const errMsg =
+              "error" in customSaveResp &&
+              typeof customSaveResp.error === "string" &&
+              customSaveResp.error
+                ? customSaveResp.error
+                : "保存按量计费确认状态失败";
+            throw new Error(errMsg);
+          }
+        } else {
+          const resp = await sendRuntimeMessage({
+            type: "save-settings",
+            settings: { asrSiliconFlowPaidConfirmed: true }
+          });
+          if (isSessionStale(currentGeneration)) return false;
+          if (!resp?.ok) {
+            const errMsg =
+              resp && typeof resp === "object" && "error" in resp && typeof resp.error === "string" && resp.error
+                ? resp.error
+                : "保存按量计费确认状态失败";
+            throw new Error(errMsg);
+          }
+        }
+        state.patchSettings({ asrSiliconFlowPaidConfirmed: true });
       }
 
       const runAsr = customRunAsr ?? (await asrPipelineLoader.load()).runAsrPipeline;
@@ -1794,19 +1948,21 @@ export function createInterpretSessionController(
   }
 
   const unregisterBoundaryHooks = registerSubtitleSessionBoundaryHooks({
-    flush: () => flush(),
+    flush: (reason) => (reason === "processing-switch" ? undefined : flush()),
     onAbortAndClear: (snapshot) => {
       sessionAcquisitionVersion = snapshot.acquisitionVersion;
       sessionProcessingVersion = snapshot.processingVersion;
-      if (snapshot.reason !== "processing-switch") {
-        setAiRefineMode("off");
-        preferredNativePrimaryId = "";
-        preferredNativeSecondaryId = "";
+      if (snapshot.reason === "processing-switch") {
+        return;
       }
+      setAiRefineMode("off");
+      preferredNativePrimaryId = "";
+      preferredNativeSecondaryId = "";
       if (stateVal === "connecting" || stateVal === "connected") {
-        abortAndResetSynchronously(snapshot.reason === "processing-switch" ? "processing" : "both");
+        abortAndResetSynchronously("both");
       } else {
-        abortSessionControllers(snapshot.reason === "processing-switch" ? "processing" : "both");
+        abortSessionControllers("both");
+        clearPlayerSecondarySlot();
         clearSubtitles();
         lastOverlayOriginal = null;
         lastOverlayTranslation = null;

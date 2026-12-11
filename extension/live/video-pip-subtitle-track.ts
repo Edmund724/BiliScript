@@ -841,7 +841,9 @@ export function createVideoPipSubtitleCoordinator(
     const secondaryItems = awaitingSourceTrackReady
       ? []
       : controllerActive
-        ? (activeTrackItems?.secondaryItems ?? clip.secondarySubtitleBody)
+        ? sessionKind === "native-single"
+          ? []
+          : (activeTrackItems?.secondaryItems ?? [])
         : sessionKind === "native-single" || externalBilingualOff
           ? []
           : clip.secondarySubtitleBody;
@@ -1054,10 +1056,16 @@ export function createVideoPipSubtitleCoordinator(
         boundarySnapshot.reason === "processing-switch" ||
         boundarySnapshot.reason === "source-track-switch"
       ) {
+        const snapshot = ports.getInterpretSnapshot();
+        const controllerActive =
+          snapshot?.state === "connecting" || snapshot?.state === "connected";
+        if (boundarySnapshot.reason === "processing-switch" && controllerActive) {
+          return;
+        }
         const prevSessionKind =
           lastActiveSessionKind !== "idle"
             ? lastActiveSessionKind
-            : ports.getInterpretSnapshot()?.sessionKind;
+            : snapshot?.sessionKind;
         if (prevSessionKind && prevSessionKind !== "idle") {
           externalSessionKind = prevSessionKind;
         } else if (externalSyncMode === "none") {

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { state, clipState } from "../../extension/core/state.js";
+import { state, clipState, triggerSubtitleSessionBoundary } from "../../extension/core/state.js";
 import { acceptSecondarySubtitle, acceptSubtitle } from "../../extension/subtitle/commit.js";
 import {
   buildTranslationSignature,
@@ -18,11 +18,16 @@ import {
   createInterpretSessionController,
   PAUSE_TIMEOUT_MS,
   type InterpretMediaPort,
+  type InterpretOverlayPort,
   type InterpretStoragePort
 } from "../../extension/live/interpret-session-controller.js";
 import type { SubtitleBodyItem } from "../../extension/core/state.js";
 import { runAsrPipeline, type RunAsrPipelineArgs } from "../../extension/asr/pipeline.js";
-import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../extension/asr/siliconflow-billing-guard.js";
+import {
+  SILICONFLOW_BILLING_CUTOFF_MS,
+  SILICONFLOW_MANUAL_CONFIRM_MESSAGE,
+  SILICONFLOW_MANUAL_CONFIRM_TITLE
+} from "../../extension/asr/siliconflow-billing-guard.js";
 import { resolveAsrProvider } from "../../extension/entry/offscreen-asr.js";
 import type {
   TranslateSubtitleTrackResult,
@@ -30,6 +35,7 @@ import type {
 } from "../../extension/ai/subtitle-translate.js";
 import type { LiveInterpretTargetLang } from "../../extension/live/interpret-subtitle-preferences.js";
 import { contentEventBus } from "../../extension/shared/content-event-bus.js";
+import { subscribeReaderPresenter } from "../../extension/reader/reader-bus.js";
 
 type OnCueReady = NonNullable<Parameters<typeof translateSubtitleTrack>[0]["onCueReady"]>;
 
@@ -69,7 +75,8 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
     loadAsrProviders?: InterpretMediaPort["loadAsrProviders"];
     probeYoutubeAudioTrack?: InterpretMediaPort["probeYoutubeAudioTrack"];
     loadNativePrimaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
-    loadNativeSecondaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
+    loadNativeSecondaryTrack?: InterpretMediaPort["loadNativeSecondaryTrack"];
+    confirmDialog?: InterpretOverlayPort["confirmDialog"];
     currentTime?: number;
     paused?: boolean;
   } = {}) {
@@ -157,6 +164,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         clear,
         clearForSeek,
         showNotice,
+        ...(overrides.confirmDialog !== undefined ? { confirmDialog: overrides.confirmDialog } : {}),
         syncAppearance,
         setSessionGeneration,
         onStateChange,
@@ -348,13 +356,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
 
       const { controller, translateItems, setSubtitle } = setupTest({
         currentTime: 2,
-        loadNativeSecondaryTrack: async (target) => {
-          await acceptSecondarySubtitle({
-            body: [{ from: 0, to: 10, content: "原生中文" }],
-            subtitleId: target.id,
-            subtitleUrl: target.url
-          });
-        }
+        loadNativeSecondaryTrack: async () => [{ from: 0, to: 10, content: "原生中文" }]
       });
 
       expect(controller.getSnapshot().nativePairAvailable).toBe(true);
@@ -364,6 +366,10 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       expect(controller.getSnapshot().state).toBe("connected");
       expect(translateItems).not.toHaveBeenCalled();
       expect(setSubtitle).toHaveBeenLastCalledWith("Hello world", "原生中文", expect.any(Number));
+      expect(state.clip.secondarySubtitle.state).toBe("idle");
+      expect(controller.getActiveSecondaryItems?.()).toEqual([
+        { from: 0, to: 10, content: "原生中文" }
+      ]);
 
       expect(await controller.applyMode({ kind: "ai-refine", refineMode: "manual-refine" })).toBe(true);
       expect(controller.getSnapshot().aiRefineMode).toBe("manual-refine");
@@ -427,7 +433,8 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       expect(translateItems).not.toHaveBeenCalled();
 
       expect(state.clip.subtitleBody).toEqual(primaryMock);
-      expect(state.clip.secondarySubtitle.body).toEqual(secondaryMock);
+      expect(state.clip.secondarySubtitle.body).toEqual([]);
+      expect(controller.getActiveSecondaryItems?.()).toEqual(secondaryMock);
       expect(state.clip.selectedSubtitleId).toBe("asr");
       expect(setSubtitle).toHaveBeenCalledWith("Hello chunk 0", "你好 分片 0", expect.any(Number));
     });
@@ -737,7 +744,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         callOrder.push("clearTranslatedCache");
         return [];
       });
-      const { startTranslate, runAsr } = setupTest({
+      const { controller, startTranslate, runAsr } = setupTest({
         saveCache,
         clearTranslatedCache,
         runAsr: vi.fn(async (args) => {
@@ -756,7 +763,8 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       });
 
       expect(state.clip.subtitleBody).toEqual([{ from: 0, to: 10, content: "Chunk 0 ASR" }]);
-      expect(state.clip.secondarySubtitle.body).toEqual([
+      expect(state.clip.secondarySubtitle.body).toEqual([]);
+      expect(controller.getActiveSecondaryItems?.()).toEqual([
         { from: 0, to: 10, content: "译: Chunk 0 ASR" }
       ]);
       expect(saveCache).toHaveBeenCalledTimes(2);
@@ -1111,13 +1119,9 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       clipState.setSubtitleBody([{ from: 0, to: 10, content: "Hello world" }]);
       clipState.setSubtitleFetchState("ready");
 
-      const loadNativeSecondaryTrack = vi.fn(async (target: { id: string; url: string; lang: string }) => {
-        await acceptSecondarySubtitle({
-          body: [{ from: 0, to: 10, content: "你好世界（官方原生中文）" }],
-          subtitleId: target.id,
-          subtitleUrl: target.url
-        });
-      });
+      const loadNativeSecondaryTrack = vi.fn(async () => [
+        { from: 0, to: 10, content: "你好世界（官方原生中文）" }
+      ]);
 
       const { controller, startTranslate, translateItems, setSubtitle, syncAppearance } = setupTest({
         currentTime: 2,
@@ -1174,13 +1178,9 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       clipState.setSubtitleBody([{ from: 0, to: 10, content: "Welcome back" }]);
       clipState.setSubtitleFetchState("ready");
 
-      const loadNativeSecondaryTrack = vi.fn(async (target: { id: string; url: string; lang: string }) => {
-        await acceptSecondarySubtitle({
-          body: [{ from: 0, to: 10, content: "欢迎回来（YouTube 自动翻译）" }],
-          subtitleId: target.id,
-          subtitleUrl: target.url
-        });
-      });
+      const loadNativeSecondaryTrack = vi.fn(async () => [
+        { from: 0, to: 10, content: "欢迎回来（YouTube 自动翻译）" }
+      ]);
 
       const { controller, startTranslate, translateItems, setSubtitle } = setupTest({
         currentTime: 2,
@@ -1782,7 +1782,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       }
     });
 
-    it("命中硅基流动按量计费拦截时阻断且不触发 ASR；确认按量计费后按 manual 正常放行", async () => {
+    it("硅基流动按量计费生效后未确认时弹出宿主页轻 DOM 确认框：Escape 取消中止且不扣费，全屏态确认持久化并立即启动转写", async () => {
       vi.spyOn(Date, "now").mockReturnValue(SILICONFLOW_BILLING_CUTOFF_MS + 1000);
       state.setSettings({
         ...DEFAULT_SETTINGS,
@@ -1793,7 +1793,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       clipState.setSubtitleBody([]);
       clipState.setSubtitles([]);
 
-      const settingsSpy = mockSettingsMessage({
+      mockSettingsMessage({
         asrAutoFallback: false,
         activeAsrProviderId: "p-sf",
         asrLanguage: "auto",
@@ -1801,7 +1801,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       });
 
       const runAsr = vi.fn(async () => []);
-      const { controller, showNotice } = setupTest({
+      const { controller, saveSettings } = setupTest({
         loadAsrProviders: vi.fn(async () => [
           {
             id: "p-sf",
@@ -1817,40 +1817,166 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         runAsr
       });
 
-      try {
-        expect(
-          await controller.applyMode({ kind: "translate", displayMode: "translation", targetLang: "zh" })
-        ).toBe(false);
-        expect(runAsr).not.toHaveBeenCalled();
-        expect(controller.getSnapshot().state).toBe("idle");
-        expect(showNotice).toHaveBeenCalledWith(
-          "硅基流动语音转写模型已转为按量计费，已阻止转写",
-          6000
-        );
+      const player = document.createElement("div");
+      player.className = "bpx-player-container";
+      document.body.appendChild(player);
 
-        settingsSpy.mockImplementation((message: unknown, callback?: (res: unknown) => void) => {
-          const msg = message as { type?: string } | null;
-          if (msg?.type === "get-settings") {
-            callback?.({
-              ok: true,
-              settings: {
-                asrAutoFallback: false,
-                activeAsrProviderId: "p-sf",
-                asrLanguage: "auto",
-                asrSiliconFlowPaidConfirmed: true
-              }
-            });
-            return undefined;
-          }
-          callback?.({ ok: true });
-          return undefined;
+      try {
+        const cancelPromise = controller.applyMode({
+          kind: "translate",
+          displayMode: "translation",
+          targetLang: "zh"
         });
 
-        expect(
-          await controller.applyMode({ kind: "translate", displayMode: "bilingual", targetLang: "zh" })
-        ).toBe(true);
+        await vi.waitFor(() => {
+          expect(document.getElementById("biliscript-host-confirm-portal")).not.toBeNull();
+        });
+        const cancelPortal = document.getElementById("biliscript-host-confirm-portal")!;
+        expect(cancelPortal.shadowRoot).toBeNull();
+        expect(cancelPortal.querySelector(".confirm-dialog-title")?.textContent).toBe(
+          SILICONFLOW_MANUAL_CONFIRM_TITLE
+        );
+        expect(cancelPortal.querySelector(".confirm-dialog-message")?.textContent).toBe(
+          SILICONFLOW_MANUAL_CONFIRM_MESSAGE
+        );
+
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+        );
+        expect(await cancelPromise).toBe(false);
+        expect(runAsr).not.toHaveBeenCalled();
+        expect(controller.getSnapshot().state).toBe("idle");
+        expect(state.settings.asrSiliconFlowPaidConfirmed).toBe(false);
+        expect(saveSettings).not.toHaveBeenCalledWith({ asrSiliconFlowPaidConfirmed: true });
+        expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+
+        Object.defineProperty(document, "fullscreenElement", {
+          configurable: true,
+          get: () => player
+        });
+
+        const confirmPromise = controller.applyMode({
+          kind: "translate",
+          displayMode: "bilingual",
+          targetLang: "zh"
+        });
+
+        await vi.waitFor(() => {
+          expect(document.getElementById("biliscript-host-confirm-portal")).not.toBeNull();
+        });
+        const fsPortal = document.getElementById("biliscript-host-confirm-portal")!;
+        expect(fsPortal.parentElement).toBe(player);
+        const cancelBtn = fsPortal.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!;
+        const confirmBtn = fsPortal.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!;
+        expect(document.activeElement).toBe(cancelBtn);
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })
+        );
+        expect(document.activeElement).toBe(confirmBtn);
+
+        confirmBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(await confirmPromise).toBe(true);
+        expect(saveSettings).toHaveBeenCalledWith({ asrSiliconFlowPaidConfirmed: true });
+        expect(state.settings.asrSiliconFlowPaidConfirmed).toBe(true);
         expect(runAsr).toHaveBeenCalledWith(expect.objectContaining({ trigger: "manual" }));
+        expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
       } finally {
+        Object.defineProperty(document, "fullscreenElement", {
+          configurable: true,
+          get: () => null
+        });
+        player.remove();
+        controller.dispose();
+      }
+    });
+  });
+
+  describe("播放器独立副轨槽位与文摘面板双语完全隔离（#192）", () => {
+    it("播放器运行中文实时翻译时不覆盖/不清空文摘副轨、不触发面板重绘；文摘切换语种触发 processing-switch 也不中断播放器，且双方共享 IDB 译文缓存", async () => {
+      const idbStore = createSubtitleIdbStore({ indexedDB: null });
+      configureSubtitleCacheStoreForTests(idbStore);
+
+      clipState.setSubtitles([
+        {
+          id: "cc-en",
+          lan: "en-US",
+          lanDoc: "English",
+          subtitleUrl: "https://sub.test/en.json",
+          source: "player"
+        }
+      ]);
+      clipState.setSelectedSubtitleId("cc-en");
+      clipState.setSelectedSubtitleUrl("https://sub.test/en.json");
+      clipState.setSelectedSubtitleLang("English");
+      clipState.setSubtitleBody([{ from: 0, to: 10, content: "Hello world" }]);
+      clipState.setSubtitleFetchState("ready");
+
+      await acceptSecondarySubtitle({
+        body: [{ from: 0, to: 10, content: "Reader Japanese Line" }],
+        subtitleId: "reader-ja",
+        subtitleUrl: ""
+      });
+
+      const presenterEvents: string[] = [];
+      const unsubscribePresenter = subscribeReaderPresenter((event) => {
+        presenterEvents.push(event.kind);
+      });
+
+      const { controller, startTranslate, translateItems, setSubtitle, video } = setupTest({
+        currentTime: 2
+      });
+
+      try {
+        expect(await startTranslate("zh", "bilingual")).toBe(true);
+        await vi.waitFor(() => expect(translateItems).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() =>
+          expect(setSubtitle).toHaveBeenCalledWith("Hello world", "译: Hello world", expect.any(Number))
+        );
+
+        expect(state.clip.secondarySubtitle.id).toBe("reader-ja");
+        expect(state.clip.secondarySubtitle.body).toEqual([
+          { from: 0, to: 10, content: "Reader Japanese Line" }
+        ]);
+        expect(presenterEvents).toEqual([]);
+        expect(controller.getActiveSecondaryItems?.()).toEqual([
+          { from: 0, to: 10, content: "译: Hello world" }
+        ]);
+
+        const genBeforeReaderSwitch = controller.getSnapshot().generation;
+        await triggerSubtitleSessionBoundary("processing-switch");
+        await acceptSecondarySubtitle({
+          body: [{ from: 0, to: 10, content: "Reader French Line" }],
+          subtitleId: "reader-fr",
+          subtitleUrl: ""
+        });
+
+        expect(controller.getSnapshot().state).toBe("connected");
+        expect(controller.getSnapshot().generation).toBe(genBeforeReaderSwitch);
+        expect(controller.getSnapshot().targetLang).toBe("zh");
+        expect(translateItems).toHaveBeenCalledTimes(1);
+        expect(controller.getActiveSecondaryItems?.()).toEqual([
+          { from: 0, to: 10, content: "译: Hello world" }
+        ]);
+
+        video.currentTime = 3;
+        video.dispatchEvent(new Event("timeupdate"));
+        expect(setSubtitle).toHaveBeenLastCalledWith("Hello world", "译: Hello world", expect.any(Number));
+
+        await controller.applyMode("off");
+        expect(state.clip.secondarySubtitle.id).toBe("reader-fr");
+        expect(state.clip.secondarySubtitle.body).toEqual([
+          { from: 0, to: 10, content: "Reader French Line" }
+        ]);
+
+        const cachedInIdb = await loadTranslatedSubtitleTrack({
+          bvid: "BV1test000000",
+          cid: "123456",
+          sourceTrackKey: "id_cc-en",
+          targetLang: "zh-CN"
+        });
+        expect(cachedInIdb).toEqual([{ from: 0, to: 10, content: "译: Hello world" }]);
+      } finally {
+        unsubscribePresenter();
         controller.dispose();
       }
     });

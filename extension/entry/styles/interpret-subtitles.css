@@ -146,18 +146,17 @@
   text-shadow: 2px 2px 2px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.92);
 }
 
-.biliscript-interpret-subtitle-original[data-subtitle-role="secondary"],
 .biliscript-interpret-subtitle-translation[data-subtitle-role="secondary"] {
   font-size: calc(var(--biliscript-font-size-interpret) * 0.86);
 }
 
-.biliscript-interpret-subtitle-overlay[data-blur-secondary="true"] [data-subtitle-role="secondary"] {
+.biliscript-interpret-subtitle-overlay[data-blur-secondary="true"] .biliscript-interpret-subtitle-translation[data-subtitle-role="secondary"] {
   filter: blur(6px);
   transition: filter 0.18s ease;
 }
 
-.biliscript-interpret-subtitle-overlay[data-blur-secondary="true"]:hover [data-subtitle-role="secondary"],
-.biliscript-interpret-subtitle-overlay[data-blur-secondary="true"] [data-subtitle-role="secondary"]:hover {
+.biliscript-interpret-subtitle-overlay[data-blur-secondary="true"]:hover .biliscript-interpret-subtitle-translation[data-subtitle-role="secondary"],
+.biliscript-interpret-subtitle-overlay[data-blur-secondary="true"] .biliscript-interpret-subtitle-translation[data-subtitle-role="secondary"]:hover {
   filter: none;
 }
 
@@ -196,7 +195,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .biliscript-interpret-subtitle-overlay,
-  .biliscript-interpret-subtitle-overlay[data-blur-secondary="true"] [data-subtitle-role="secondary"],
+  .biliscript-interpret-subtitle-overlay[data-blur-secondary="true"] .biliscript-interpret-subtitle-translation[data-subtitle-role="secondary"],
   .biliscript-interpret-notice {
     transition: none;
   }
