@@ -148,8 +148,24 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     expect(increaseBtn.disabled).toBe(false);
   });
 
-  it("视频源变化时自动恢复 1.0x，但保留上次倍速供单击一键恢复", async () => {
+  it("已有非 1.0x 倍速下开启面板、切换清晰度 blob 或切分P时保持原倍速，并同步记忆槽、按钮与滑块", async () => {
+    video.playbackRate = 1.5;
+    nativeResult.textContent = "1.5x";
     startPlaybackRateButtons();
+
+    const valueEl = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-value")!;
+    const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
+
+    expect(video.playbackRate).toBe(1.5);
+    expect(nativeResult.textContent).toBe("1.5x");
+    expect(valueEl.textContent).toBe("1.50x");
+    expect(slider.value).toBe("1.5");
+
+    video.src = "blob:https://www.bilibili.com/quality-switch-1";
+    video.dispatchEvent(new Event("loadedmetadata"));
+    expect(video.playbackRate).toBe(1.5);
+    expect(nativeResult.textContent).toBe("1.5x");
+    expect(slider.value).toBe("1.5");
 
     const preset3 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="3"]')!;
     preset3.click();
@@ -157,15 +173,58 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
 
     video.src = "https://example.com/video2.mp4";
     video.dispatchEvent(new Event("loadedmetadata"));
+    expect(video.playbackRate).toBe(3);
+    expect(nativeResult.textContent).toBe("3.0x");
+    expect(slider.value).toBe("3");
+
+    video.setAttribute("src", "https://example.com/video3.mp4");
+    await Promise.resolve();
+    expect(video.playbackRate).toBe(3);
+    expect(nativeResult.textContent).toBe("3.0x");
+
+    nativeRateBtn.click();
     expect(video.playbackRate).toBe(1);
     expect(nativeResult.textContent).toBe("倍速");
 
     nativeRateBtn.click();
     expect(video.playbackRate).toBe(3);
+  });
 
-    video.setAttribute("src", "https://example.com/video3.mp4");
-    await Promise.resolve();
+  it("关闭增强倍速开关时：超出 B 站原生档位的倍速收敛回 1.0x，原生档位原样保留", () => {
+    video.playbackRate = 1.5;
+    nativeResult.textContent = "1.5x";
+    startPlaybackRateButtons();
+
+    const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
+    slider.value = "3.5";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(video.playbackRate).toBe(3.5);
+
+    stopPlaybackRateButtons();
     expect(video.playbackRate).toBe(1);
+    expect(nativeResult.textContent).toBe("倍速");
+
+    startPlaybackRateButtons();
+    const nextSlider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
+    nextSlider.value = "0.35";
+    nextSlider.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(video.playbackRate).toBe(0.35);
+
+    stopPlaybackRateButtons();
+    expect(video.playbackRate).toBe(1);
+    expect(nativeResult.textContent).toBe("倍速");
+
+    for (const nativeRate of [0.5, 0.75, 1, 1.25, 1.5, 2]) {
+      video.playbackRate = nativeRate;
+      startPlaybackRateButtons();
+      stopPlaybackRateButtons();
+      expect(video.playbackRate).toBe(nativeRate);
+    }
+
+    video.playbackRate = 1.5004;
+    startPlaybackRateButtons();
+    stopPlaybackRateButtons();
+    expect(video.playbackRate).toBeCloseTo(1.5004, 4);
   });
 
   it("悬停展开面板并带关闭延时；拖拽滑块期间指针离开不关闭面板", () => {

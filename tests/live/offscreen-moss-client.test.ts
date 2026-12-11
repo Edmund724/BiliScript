@@ -1828,7 +1828,7 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
       })
     );
 
-    expect(client.isSpeaking()).toBe(true);
+    expect(client.isSpeaking()).toBe(false);
     expect(collector.ofType("tool_call").map((ev) => ev.call)).toEqual([{
       callId: "call-sum-1",
       name: "summarize_video",
@@ -1870,7 +1870,7 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
       })
     );
 
-    expect(client.isSpeaking()).toBe(true);
+    expect(client.isSpeaking()).toBe(false);
     expect(collector.ofType("tool_call").map((ev) => ev.call)).toEqual([{
       callId: "call-sum-2",
       name: "summarize_video",
@@ -1910,11 +1910,11 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
           }
         })
       );
-      expect(client.isSpeaking()).toBe(true);
+      expect(client.isSpeaking()).toBe(false);
 
       vi.advanceTimersByTime(501);
       expect(toolErrors).toHaveLength(0);
-      expect(client.isSpeaking()).toBe(true);
+      expect(client.isSpeaking()).toBe(false);
       expect(ws.sentData).toHaveLength(0);
 
       vi.advanceTimersByTime(2000);
@@ -1941,7 +1941,7 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
         data: { call_id: "call-sum-cancel", name: "summarize_video", arguments: {} }
       })
     );
-    expect(client.isSpeaking()).toBe(true);
+    expect(client.isSpeaking()).toBe(false);
 
     client.interrupt();
     expect(client.isSpeaking()).toBe(false);
@@ -2350,7 +2350,7 @@ describe("OffscreenMossLiveClient web search tools", () => {
 });
 
 describe("OffscreenMossLiveClient unified page tool lifecycle & interruption", () => {
-  it("keeps isSpeaking() true during in-flight page tool calls and cancels timeout on response.interrupted or manual interrupt", () => {
+  it("keeps isSpeaking() false during silent in-flight page tool calls and cancels timeout on response.interrupted or manual interrupt", () => {
     vi.useFakeTimers();
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({
@@ -2369,8 +2369,8 @@ describe("OffscreenMossLiveClient unified page tool lifecycle & interruption", (
         data: { call_id: "page-call-1", name: "search_video_subtitles", arguments: { query: "测试" } }
       })
     );
-    expect(client.isSpeaking()).toBe(true);
-    expect(collector.ofType("speaking_state").map((ev) => ev.speaking)).toEqual([true]);
+    expect(client.isSpeaking()).toBe(false);
+    expect(collector.ofType("speaking_state")).toEqual([]);
 
     ws.simulateMessage(
       JSON.stringify({
@@ -2379,7 +2379,7 @@ describe("OffscreenMossLiveClient unified page tool lifecycle & interruption", (
       })
     );
     expect(client.isSpeaking()).toBe(false);
-    expect(collector.ofType("speaking_state").map((ev) => ev.speaking)).toEqual([true, false]);
+    expect(collector.ofType("speaking_state")).toEqual([]);
 
     expect(client.sendToolResult("page-call-1", { ok: true, items: [] })).toBe(false);
     vi.advanceTimersByTime(10000);
@@ -2398,7 +2398,7 @@ describe("OffscreenMossLiveClient unified page tool lifecycle & interruption", (
         }
       })
     );
-    expect(client.isSpeaking()).toBe(true);
+    expect(client.isSpeaking()).toBe(false);
     client.interrupt();
     expect(client.isSpeaking()).toBe(false);
     expect(client.sendToolResult("page-call-2", { ok: true })).toBe(false);

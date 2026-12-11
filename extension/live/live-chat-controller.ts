@@ -236,17 +236,65 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   let micVadActive = false;
   let isDucked = false;
   let originalVideoVolume: number | null = null;
+  let duckedVideo: HTMLVideoElement | null = null;
+  let expectedDuckedVolume: number | null = null;
+  let applyingDuckVolumeWrite = false;
   let currentVideoAudioStatus: VideoAudioTrackStatus = "未开启";
   const effectiveDuckRatio = Number.isFinite(duckRatio) && duckRatio >= 0 && duckRatio <= 1 ? duckRatio : DEFAULT_LIVE_DUCK_RATIO;
   const resolveVideoElement = getVideoElement ?? getRuntimeVideoElement;
   let volume = Number.isFinite(initialVolume) ? Math.max(0, Math.min(2, initialVolume)) : 1;
   let speed = normalizeLiveVoiceSpeed(initialSpeed);
   let currentGeneration = 0;
+
   function shouldDuck(): boolean {
     if (!voicePriority) return false;
     if (stateSnapshot.kind !== "connected") return false;
     const userTalking = !muted && micVadActive;
-    return Boolean(userTalking || speaking);
+    const aiAudiblySpeaking = speaking && !outputMuted && volume > 0;
+    return Boolean(userTalking || aiAudiblySpeaking);
+  }
+
+  function handleDuckedVideoVolumeChange(): void {
+    if (!isDucked || applyingDuckVolumeWrite || !duckedVideo) return;
+    const currentVol = duckedVideo.volume;
+    if (!Number.isFinite(currentVol)) return;
+    if (expectedDuckedVolume !== null && Math.abs(currentVol - expectedDuckedVolume) < 1e-3) {
+      return;
+    }
+    originalVideoVolume = null;
+    expectedDuckedVolume = null;
+  }
+
+  function detachDuckedVideoListener(): void {
+    if (duckedVideo && typeof duckedVideo.removeEventListener === "function") {
+      try {
+        duckedVideo.removeEventListener("volumechange", handleDuckedVideoVolumeChange);
+      } catch {}
+    }
+    duckedVideo = null;
+    expectedDuckedVolume = null;
+  }
+
+  function attachDuckedVideoListener(video: HTMLVideoElement): void {
+    if (duckedVideo === video) return;
+    detachDuckedVideoListener();
+    duckedVideo = video;
+    if (typeof video.addEventListener === "function") {
+      try {
+        video.addEventListener("volumechange", handleDuckedVideoVolumeChange);
+      } catch {}
+    }
+  }
+
+  function writeDuckedVideoVolume(video: HTMLVideoElement, targetVol: number): void {
+    expectedDuckedVolume = targetVol;
+    applyingDuckVolumeWrite = true;
+    try {
+      video.volume = targetVol;
+    } catch {
+    } finally {
+      applyingDuckVolumeWrite = false;
+    }
   }
 
   function syncVideoDucking(): void {
@@ -255,22 +303,24 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
     const video = resolveVideoElement();
     if (targetShouldDuck) {
+      isDucked = true;
       if (video) {
         originalVideoVolume = video.volume;
         const targetVol = Math.max(0, Math.min(1, originalVideoVolume * effectiveDuckRatio));
-        try {
-          video.volume = targetVol;
-        } catch {}
+        attachDuckedVideoListener(video);
+        writeDuckedVideoVolume(video, targetVol);
       }
-      isDucked = true;
     } else {
-      if (video && originalVideoVolume !== null) {
-        try {
-          video.volume = originalVideoVolume;
-        } catch {}
-      }
+      const restoreTarget = video ?? duckedVideo;
+      const restoreVolume = originalVideoVolume;
+      detachDuckedVideoListener();
       originalVideoVolume = null;
       isDucked = false;
+      if (restoreTarget && restoreVolume !== null) {
+        try {
+          restoreTarget.volume = restoreVolume;
+        } catch {}
+      }
     }
   }
 
@@ -290,9 +340,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     if (isDucked) {
       originalVideoVolume = clamped;
       const targetVol = Math.max(0, Math.min(1, clamped * effectiveDuckRatio));
-      try {
-        video.volume = targetVol;
-      } catch {}
+      attachDuckedVideoListener(video);
+      writeDuckedVideoVolume(video, targetVol);
     } else {
       try {
         video.volume = clamped;
@@ -1074,6 +1123,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
             : Math.round(volume * 100);
           volume = volumePercent / 100;
           speed = Number.isFinite(msg.speed) ? normalizeLiveVoiceSpeed(msg.speed) : speed;
+          syncVideoDucking();
           onServerOutputConfigured?.({
             liveVoiceVolume: volumePercent,
             liveVoiceSpeed: speed
@@ -1271,6 +1321,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     const next = Boolean(nextMuted);
     if (outputMuted === next) return;
     outputMuted = next;
+    syncVideoDucking();
     if (activePort) {
       try {
         activePort.postMessage({ action: "set_output_muted", muted: outputMuted });
@@ -1284,6 +1335,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
   function setVolume(nextVolume: number): void {
     volume = Number.isFinite(nextVolume) ? Math.max(0, Math.min(2, nextVolume)) : 1;
+    syncVideoDucking();
     if (!activePort) return;
     try {
       activePort.postMessage({ action: "set_volume", volume });

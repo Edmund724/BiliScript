@@ -48,7 +48,7 @@ import {
   retryAsync
 } from "../shared/error-helpers.js";
 import { logInfo, logWarn, shouldDebugLog } from "../shared/logging.js";
-import { isReaderViewOpen } from "../reader/state.js";
+import { isAutoOpenSuppressedForUrl, isReaderViewOpen } from "../reader/state.js";
 import { readVideoTitle, readVideoAuthor, readUploadDate, readVideoDescription, invalidateDerived } from "./core.js";
 import { resolveClipChapters } from "./chapters.js";
 import {
@@ -227,7 +227,12 @@ export async function handleYoutubeLiveRoute(
   if (mode === "startup" || state.clip.currentClipSignature !== expectedSig) {
     return false;
   }
-  if (!isReaderViewOpen() && state.settings?.autoOpenReader && isYoutubeAutoOpenEligible(url)) {
+  if (
+    !isReaderViewOpen() &&
+    state.settings?.autoOpenReader &&
+    isYoutubeAutoOpenEligible(url) &&
+    !isAutoOpenSuppressedForUrl(url)
+  ) {
     await (await ensureReaderShell()).enterReaderShellOnUrlNavigation({ readerUrl: url });
     return false;
   }

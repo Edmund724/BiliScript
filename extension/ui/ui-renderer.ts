@@ -604,7 +604,9 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     if (shortcuts.toggleReader && matchShortcutEvent(event, shortcuts.toggleReader)) {
       event.preventDefault();
       event.stopPropagation();
-      exitReaderShell().catch((error) => logWarn("[BILISCRIPT] toggle reader shortcut failed", error));
+      exitReaderShell({ reason: "manual" }).catch((error) =>
+        logWarn("[BILISCRIPT] toggle reader shortcut failed", error)
+      );
       return;
     }
     if (shortcuts.generateOverview && matchShortcutEvent(event, shortcuts.generateOverview)) {
@@ -719,7 +721,9 @@ export function bindUiEvents(): void {
   });
   readingCloseBtn?.addEventListener("click", (event) => {
     if (consumeOverlayClick(event)) return;
-    exitReaderShell().catch((error) => logWarn("[BILISCRIPT] close reading view failed", error));
+    exitReaderShell({ reason: "manual" }).catch((error) =>
+      logWarn("[BILISCRIPT] close reading view failed", error)
+    );
   });
   if (readingThemeSelect) {
     readingThemeSelect.addEventListener("click", (event) => {

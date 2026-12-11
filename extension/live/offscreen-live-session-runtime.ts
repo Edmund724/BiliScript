@@ -396,11 +396,7 @@ export class OffscreenLiveSessionRuntime {
 
   isSpeaking(): boolean {
     if (this.state !== "connected") return false;
-    return (
-      this.activeTurnKey !== null ||
-      this.activeToolCalls.size > 0 ||
-      this.audioPlayer.isPlaying()
-    );
+    return this.activeTurnKey !== null || this.audioPlayer.isPlaying();
   }
 
   protected syncSpeakingState(): void {
@@ -429,6 +425,7 @@ export class OffscreenLiveSessionRuntime {
       this.state === "connected" &&
       !this.isSpeaking() &&
       this.activeTurnKey === null &&
+      this.activeToolCalls.size === 0 &&
       !this.audioPlayer.isPlaying()
     ) {
       const context = this.pendingVideoContext;
@@ -759,7 +756,9 @@ export class OffscreenLiveSessionRuntime {
           case "output.done": {
             const key = this.getTurnKey(event.runId, event.turnId);
             if (this.discardedTurnKeys.has(key) || this.interruptedTurnKeys.has(key)) return;
-            this.activateTurn(event.runId, event.turnId);
+            if (event.text.trim().length > 0) {
+              this.activateTurn(event.runId, event.turnId);
+            }
             break;
           }
           case "response.ended": {
@@ -996,7 +995,6 @@ export class OffscreenLiveSessionRuntime {
     } else {
       clearTimeout(call.timer);
     }
-    this.syncSpeakingState();
     this.flushPendingVideoContextIfIdle();
   }
 
@@ -1060,7 +1058,6 @@ export class OffscreenLiveSessionRuntime {
         if (this.disposed || this.socketGeneration !== generation) return;
         if (this.activeToolCalls.get(call.callId) !== entry) return;
         this.activeToolCalls.delete(call.callId);
-        this.syncSpeakingState();
         this.flushPendingVideoContextIfIdle();
         const error = "页面工具执行超时，请稍后重试";
         this.adapter.sendToolResponse(
@@ -1073,7 +1070,6 @@ export class OffscreenLiveSessionRuntime {
     };
 
     this.activeToolCalls.set(call.callId, entry);
-    this.syncSpeakingState();
     this.emit({ type: "tool_call", call });
   }
 
@@ -1126,7 +1122,6 @@ export class OffscreenLiveSessionRuntime {
       controller
     };
     this.activeToolCalls.set(callId, call);
-    this.syncSpeakingState();
     this.emit({
       type: "tool_status",
       event: { tool: "web_search", status: "searching", query }
@@ -1187,7 +1182,6 @@ export class OffscreenLiveSessionRuntime {
     } finally {
       if (this.activeToolCalls.get(call.callId) === call) {
         this.activeToolCalls.delete(call.callId);
-        this.syncSpeakingState();
         this.flushPendingVideoContextIfIdle();
       }
     }
@@ -1259,7 +1253,7 @@ export class OffscreenLiveSessionRuntime {
     if (this.disposed || this.state !== "connected") return false;
     const trimmed = typeof text === "string" ? text.trim() : "";
     if (!trimmed) return false;
-    if (this.isSpeaking()) {
+    if (this.isSpeaking() || this.activeToolCalls.size > 0) {
       this.interrupt();
     }
     if (jpegBase64) {
@@ -1313,7 +1307,12 @@ export class OffscreenLiveSessionRuntime {
       this.flushVideoContext(context);
       return;
     }
-    if (this.isSpeaking() || this.activeTurnKey !== null || this.audioPlayer.isPlaying()) {
+    if (
+      this.isSpeaking() ||
+      this.activeTurnKey !== null ||
+      this.activeToolCalls.size > 0 ||
+      this.audioPlayer.isPlaying()
+    ) {
       this.pendingVideoContext = context;
       this.hasPendingContext = true;
       return;
@@ -1328,7 +1327,6 @@ export class OffscreenLiveSessionRuntime {
     }
     clearTimeout(active.timer);
     this.activeToolCalls.delete(callId);
-    this.syncSpeakingState();
     this.flushPendingVideoContextIfIdle();
     return this.adapter.sendToolResponse(
       { callId, name: active.name },
@@ -1344,9 +1342,6 @@ export class OffscreenLiveSessionRuntime {
       this.activeTurnKey !== null ||
       (this.adapter.hasActiveOutputTurn?.() ?? false);
     if (!hasActiveOutput) {
-      if (this.isSpeaking()) {
-        this.emit({ type: "speaking_state", speaking: true });
-      }
       return false;
     }
 
