@@ -415,35 +415,35 @@ describe("Phase 4.1：顶层三标签与笔记草稿双态视图交叠转场与�
     }
   });
 
-  it("editorial 色板、减少透明、强制配色下瞬态模糊严格为 0；减少动效与面板缩放时瞬时落定无位移", () => {
+  it("editorial 色板与减少透明保留前景瞬态模糊，强制配色下瞬态模糊严格为 0；减少动效与面板缩放时瞬时落定无位移", () => {
     const records = installFakeWaapi();
 
     const { view, overviewBody, chatBody } = mountOpenReader({ palette: "editorial", theme: "light" });
     uiRenderer.setReaderScriptTab("overview");
     const editorialLightEnter = records.find((r) => r.target === overviewBody);
-    expect(editorialLightEnter?.keyframes[0]?.filter).toBeUndefined();
-    expect(editorialLightEnter?.keyframes[1]?.filter).toBeUndefined();
+    expect(editorialLightEnter?.keyframes[0]?.filter).toBe("blur(2px)");
+    expect(editorialLightEnter?.keyframes[1]?.filter).toBe("blur(0px)");
     records.forEach((r) => r.finish());
     records.length = 0;
 
     view.setAttribute("data-theme", "dark");
     uiRenderer.setReaderScriptTab("chat");
     const editorialDarkEnter = records.find((r) => r.target === chatBody);
-    expect(editorialDarkEnter?.keyframes[0]?.filter).toBeUndefined();
+    expect(editorialDarkEnter?.keyframes[0]?.filter).toBe("blur(2px)");
     records.forEach((r) => r.finish());
     records.length = 0;
 
     view.setAttribute("data-palette", "flyme");
     view.setAttribute("data-biliscript-reduce-transparency", "1");
     uiRenderer.setReaderScriptTab("overview");
-    expect(records.find((r) => r.target === overviewBody)?.keyframes[0]?.filter).toBeUndefined();
+    expect(records.find((r) => r.target === overviewBody)?.keyframes[0]?.filter).toBe("blur(2px)");
     records.forEach((r) => r.finish());
     records.length = 0;
 
     view.removeAttribute("data-biliscript-reduce-transparency");
     mockMatchMedia({ "(prefers-reduced-transparency: reduce)": true });
     uiRenderer.setReaderScriptTab("chat");
-    expect(records.find((r) => r.target === chatBody)?.keyframes[0]?.filter).toBeUndefined();
+    expect(records.find((r) => r.target === chatBody)?.keyframes[0]?.filter).toBe("blur(2px)");
     records.forEach((r) => r.finish());
     records.length = 0;
 
