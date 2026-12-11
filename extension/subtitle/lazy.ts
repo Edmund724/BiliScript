@@ -1,5 +1,6 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { createLazyLoader } from "../shared/lazy-import.js";
+import type { SubtitleBodyItem } from "../core/state.js";
 import type {
   AsrTranslationArgs,
   AsrTranslationResult
@@ -18,6 +19,7 @@ export interface SummarizeChain {
     allowTranscribe?: boolean;
     force?: boolean;
   }): Promise<void>;
+  fetchSubtitleTrackBody?(args: LoadSubtitleArgs): Promise<SubtitleBodyItem[]>;
   loadSecondarySubtitle(args: LoadSubtitleArgs): Promise<void>;
   isYoutubeCoarseTranscriptLoaded?(videoId: string, url: string): Promise<boolean>;
   handleYoutubeLiveRoute?(mode?: "startup" | "nav"): Promise<boolean>;
@@ -42,6 +44,7 @@ async function loadSummarizeChain(): Promise<SummarizeChain> {
     refreshClip: fetcher.refreshClip,
     loadSubtitle: fetcher.loadSubtitle,
     loadAsrSubtitle: fetcher.loadAsrSubtitle,
+    fetchSubtitleTrackBody: fetcher.fetchSubtitleTrackBody,
     loadSecondarySubtitle: fetcher.loadSecondarySubtitle,
     isYoutubeCoarseTranscriptLoaded: fetcher.isYoutubeCoarseTranscriptLoaded,
     handleYoutubeLiveRoute: fetcher.handleYoutubeLiveRoute,

@@ -707,4 +707,63 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
       }
     }
   });
+
+  it("播放器控制栏挂载判据不耦合文摘面板 bilingualSubtitles 开关，仅依据播放器自身显示模式或活跃态同步", async () => {
+    const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
+    const { state, clipState } = await import("../../extension/core/state.js");
+    const { shouldSyncPlayerInterpretOnMount } = await import(
+      "../../extension/ui/player-control-bar.js"
+    );
+
+    const button = document.createElement("button");
+    clipState.setSubtitleFetchState("ready");
+
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      bilingualSubtitles: true,
+      liveInterpretDisplayMode: "auto"
+    });
+    expect(shouldSyncPlayerInterpretOnMount(button)).toBe(false);
+
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      bilingualSubtitles: false,
+      liveInterpretDisplayMode: "bilingual"
+    });
+    expect(shouldSyncPlayerInterpretOnMount(button)).toBe(true);
+  });
+
+  it("字幕菜单打开期间弹出宿主页轻 DOM 确认框时，Escape 仅取消确认框而不被菜单捕获吞掉", async () => {
+    const { confirmDialog, isConfirmDialogOpen } = await import(
+      "../../extension/ui/confirm-dialog.js"
+    );
+    const { closeInterpretSubtitleMenu } = await import("../../extension/live/player-interpret.js");
+
+    const { deps } = createMenuDeps();
+    await openMenu(deps);
+
+    const pending = confirmDialog({
+      title: "确认使用硅基流动按量计费转写",
+      message: "测试按量计费确认",
+      confirmText: "确认继续转写",
+      cancelText: "取消",
+      danger: true,
+      allowHostPortal: true
+    });
+
+    await vi.waitFor(() => {
+      expect(document.getElementById("biliscript-host-confirm-portal")).not.toBeNull();
+    });
+    expect(isConfirmDialogOpen()).toBe(true);
+
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    );
+    expect(await pending).toBe(false);
+    expect(isConfirmDialogOpen()).toBe(false);
+    expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+    expect(document.getElementById("biliscript-interpret-menu")).not.toBeNull();
+
+    closeInterpretSubtitleMenu();
+  });
 });

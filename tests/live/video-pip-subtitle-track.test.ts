@@ -833,4 +833,57 @@ describe("VideoPipSubtitleCoordinator（原生视频画中画字幕会话协调�
     await Promise.resolve();
     expect(liveHarness.applyResumeChoice).not.toHaveBeenCalled();
   });
+
+  it("播放器实时字幕活跃时 PiP 仅消费独立副轨槽位不回退或混入 clip.secondarySubtitleBody，且活跃态忽略 processing-switch", async () => {
+    const { video, tracks } = createPipMockVideo();
+    const harness = createCoordinatorHarness({
+      video,
+      snapshot: { state: "connected", sessionKind: "cc-translate", targetLang: "zh", displayMode: "bilingual" },
+      activePrimaryItems: [{ from: 0, to: 4, content: "Hello PiP" }],
+      activeSecondaryItems: null,
+      clip: {
+        subtitleFetchState: "ready",
+        selectedSubtitleId: "en",
+        subtitleBody: [{ from: 0, to: 4, content: "Hello PiP" }],
+        secondarySubtitleBody: [{ from: 0, to: 4, content: "文摘面板日文副轨" }]
+      },
+      settings: {
+        bilingualSubtitles: true,
+        liveInterpretTargetLang: "zh",
+        liveInterpretDisplayMode: "bilingual",
+        bilingualDisplayOrder: "original-first"
+      }
+    });
+    track(harness.coordinator);
+
+    harness.coordinator.onUserModeApplied({ kind: "bilingual", targetLang: "zh" });
+    harness.coordinator.onInterpretStateChange(
+      harness.setSnapshot({ state: "connected", sessionKind: "cc-translate" })
+    );
+
+    setDocumentPipState(true, video);
+    video.dispatchEvent(new Event("enterpictureinpicture"));
+
+    const managed = tracks[0]!;
+    expect(managed.getCueSnapshot().map((c) => c.text)).toEqual(["Hello PiP"]);
+
+    harness.setActiveItems(
+      [{ from: 0, to: 4, content: "Hello PiP" }],
+      [{ from: 0, to: 4, content: "播放器独立中文译文" }]
+    );
+    harness.coordinator.sync();
+    expect(managed.getCueSnapshot().map((c) => c.text)).toEqual(["Hello PiP\n播放器独立中文译文"]);
+
+    await triggerSubtitleSessionBoundary("processing-switch");
+    harness.setClip({
+      secondarySubtitleBody: [{ from: 0, to: 4, content: "文摘面板切换法文副轨" }]
+    });
+    harness.coordinator.onPresenterEvent({ kind: "secondary-subtitle-ready" });
+
+    expect(harness.coordinator.getExternalFollowState()).toEqual({
+      active: false,
+      sessionKind: "idle"
+    });
+    expect(managed.getCueSnapshot().map((c) => c.text)).toEqual(["Hello PiP\n播放器独立中文译文"]);
+  });
 });

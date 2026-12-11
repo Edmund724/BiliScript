@@ -59,7 +59,8 @@ import {
   isLoadableNativeTrack,
   normalizeSubtitleTracks,
   pickPreferredSubtitle,
-  resolveTrackTarget
+  resolveTrackTarget,
+  sortSubtitleBodyByFrom
 } from "./selection.js";
 import {
   clearSubtitleCacheByKey,
@@ -1262,6 +1263,59 @@ export async function loadAsrSubtitle({
     throw new Error("语音转写未识别到有效字幕内容。");
   }
   throw new Error("语音转写字幕加载失败。");
+}
+
+export async function fetchSubtitleTrackBody({
+  url,
+  lang,
+  runId = state.clip.fetchRunId,
+  subtitleId = "",
+  forceRefresh = false,
+  preferTimedtextPot = false
+}: LoadSubtitleArgs): Promise<SubtitleBodyItem[]> {
+  if (!url) {
+    throw new Error("字幕 URL 为空。");
+  }
+  if (runId !== undefined) {
+    ensureRunActive(runId, state.clip.fetchRunId);
+  }
+  const activeSite = state.clip.site;
+  const activeVideoId = state.clip.bvid;
+  const clipRef = readClipVideoRef(state.clip);
+  const fetchBody = createTrackBodyLoader({
+    videoRef: clipRef,
+    site: activeSite,
+    videoId: activeVideoId,
+    url,
+    lang,
+    ...(preferTimedtextPot ? { preferTimedtextPot: true } : {})
+  });
+  const body = await loadTrackBody<SubtitleBodyItem>(
+    {
+      ...(clipRef !== null ? { videoRef: clipRef } : {}),
+      site: activeSite,
+      bvid: activeVideoId,
+      cid: state.clip.cid,
+      videoDuration: state.clip.videoDuration,
+      url,
+      lang,
+      subtitleId,
+      forceRefresh,
+      ...(state.clip.isPreview ? { isPreview: true } : {}),
+      transport: contentFetchJson,
+      ...(fetchBody !== undefined ? { fetchBody } : {}),
+      ...(runId !== undefined ? { checkActive: () => ensureRunActive(runId, state.clip.fetchRunId) } : {}),
+      onCacheSaveFailed: notifyCacheSaveFailed
+    },
+    {
+      log: {
+        cacheHit: "[BILISCRIPT] using cached secondary subtitle",
+        cacheMismatch: "[BILISCRIPT] cached secondary subtitle duration mismatch, clearing cache"
+      }
+    }
+  );
+  const sortedBody = sortSubtitleBodyByFrom(body);
+  return Array.isArray(sortedBody) ? sortedBody : [];
 }
 
 export async function loadSecondarySubtitle({
