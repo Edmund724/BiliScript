@@ -128,7 +128,7 @@ describe("stream-tail-reveal：流式尾部文字柔化浮现与 DOM 清理", ()
     await rafCallbacks.shift()!();
     const editorialSpan = editorial.messages.querySelector(`span.${STREAM_REVEAL_CLASS}`);
     expect(editorialSpan).toBeTruthy();
-    expect(editorialSpan?.hasAttribute("data-soft-blur")).toBe(false);
+    expect(editorialSpan?.getAttribute("data-soft-blur")).toBe("1");
     tEditorial.finish();
     rafCallbacks.length = 0;
 
@@ -147,7 +147,7 @@ describe("stream-tail-reveal：流式尾部文字柔化浮现与 DOM 清理", ()
     await rafCallbacks.shift()!();
     const rtSpan = rt.messages.querySelector(`span.${STREAM_REVEAL_CLASS}`);
     expect(rtSpan).toBeTruthy();
-    expect(rtSpan?.hasAttribute("data-soft-blur")).toBe(false);
+    expect(rtSpan?.getAttribute("data-soft-blur")).toBe("1");
     tRt.finish();
     rafCallbacks.length = 0;
 
