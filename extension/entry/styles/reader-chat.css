@@ -1234,6 +1234,7 @@
   .chat-thinking,
   .chat-thought-chain {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: max-content 1fr;
     transition: grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
     margin-bottom: 12px;
@@ -1259,6 +1260,7 @@
     align-items: center;
     gap: 8px;
     width: 100%;
+    min-width: 0;
     padding: 0;
     border: 0;
     background: none;
@@ -1637,6 +1639,7 @@
 
   .chat-thought-step-panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1fr;
     padding-left: 24px;
     opacity: 1;
