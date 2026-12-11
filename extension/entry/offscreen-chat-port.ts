@@ -1214,10 +1214,15 @@ export function attachOffscreenChatPort(
         return;
       }
       const isNativeVideoActive = nativeVideoRun.status === "active";
+      let extraToolsMsg: OffscreenChatMessage = msg;
+      if (msg.turnKind && msg.turnKind !== "user" && msg.mcpSelection !== undefined) {
+        const { mcpSelection: _omitted, ...rest } = msg;
+        extraToolsMsg = rest;
+      }
       const [extraToolsFromDeps, crossVideoBundle] = await Promise.all([
         deps.resolveExtraTools
           ? deps.resolveExtraTools({
-              msg,
+              msg: extraToolsMsg,
               provider,
               signal: turn.signal,
               webSearchEnabled: webSearchRequested,

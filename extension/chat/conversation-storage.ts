@@ -4,6 +4,7 @@ import { normalizeChatHistoryMaxCount } from "../core/validators.js";
 import { isLiveTextToolHistoryEntry } from "../live/live-text-tool-history.js";
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { logWarn } from "../shared/logging.js";
+import { contentEventBus } from "../shared/content-event-bus.js";
 import { parseConversationId, type ConversationId } from "../shared/brand.js";
 import {
   extractYoutubeVideoId,
@@ -873,10 +874,16 @@ export async function pruneConversationHistoryToLimit(
     const removedSet = new Set<string>(removedIds);
     const nextMemory = chatSessionState.savedConversations.filter((item) => !removedSet.has(item.id));
     setSavedConversations(nextMemory);
+    let detachedCurrent = false;
     if (chatSessionState.currentConversationId && removedSet.has(chatSessionState.currentConversationId)) {
       detachConversationIdentity();
       applyLiveContextToMain();
+      detachedCurrent = true;
     }
+    contentEventBus.emit("chat:history-pruned", {
+      removedIds,
+      detachedCurrent
+    });
     await emitConversationSyncSignal(targetStorage, {
       op: "delete",
       originClientId: options.clientId || TAB_CLIENT_ID,

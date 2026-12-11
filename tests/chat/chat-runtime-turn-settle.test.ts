@@ -481,3 +481,37 @@ describe("W3 现状 characterization（动机证据，非新行为）", () => {
     expect(deps.store.persistCurrent).not.toHaveBeenCalled();
   });
 });
+
+describe("外部 MCP 选择仅挂载于普通用户对话回合（turnKind=user）", () => {
+  it("turnKind=user 携带 mcpSelection；video-note 与 player-ai 回合一律不携带 mcpSelection", async () => {
+    const selection = { enabled: true as const, serverNames: ["obsidian"], revision: 3 };
+    const getMcpSelection = vi.fn(() => selection);
+
+    const userDeps = makeDeps();
+    userDeps.getMcpSelection = getMcpSelection;
+    const userRuntime = createChatRuntime(userDeps);
+    await expect(userRuntime.sendTurn("普通问题", { turnKind: "user" })).resolves.toBe("accepted");
+    expect(userDeps.ports[0].port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        turnKind: "user",
+        mcpSelection: selection
+      })
+    );
+
+    const noteDeps = makeDeps();
+    noteDeps.getMcpSelection = getMcpSelection;
+    const noteRuntime = createChatRuntime(noteDeps);
+    await expect(noteRuntime.sendTurn("生成视频笔记", { turnKind: "video-note" })).resolves.toBe("accepted");
+    const notePosted = noteDeps.ports[0].port.postMessage.mock.calls[0][0] as Record<string, unknown>;
+    expect(notePosted.turnKind).toBe("video-note");
+    expect(notePosted.mcpSelection).toBeUndefined();
+
+    const quickDeps = makeDeps();
+    quickDeps.getMcpSelection = getMcpSelection;
+    const quickRuntime = createChatRuntime(quickDeps);
+    await expect(quickRuntime.sendTurn("当场总结", { turnKind: "player-ai" })).resolves.toBe("accepted");
+    const quickPosted = quickDeps.ports[0].port.postMessage.mock.calls[0][0] as Record<string, unknown>;
+    expect(quickPosted.turnKind).toBe("player-ai");
+    expect(quickPosted.mcpSelection).toBeUndefined();
+  });
+});

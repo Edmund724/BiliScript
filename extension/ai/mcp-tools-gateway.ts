@@ -43,6 +43,7 @@ export interface ConversationMcpSnapshot {
 export interface ResolveMcpToolsInput {
   conversationId?: string;
   selection?: ChatMcpSelection | null;
+  bridgeEnabled?: boolean;
   signal?: AbortSignal;
   onNotice?: (text: string) => void;
 }
@@ -808,6 +809,10 @@ export function createMcpToolsGatewayManager(options: {
   return {
     async resolveTools(input: ResolveMcpToolsInput): Promise<ResolveMcpToolsResult> {
       const conversationId = String(input.conversationId || "").trim();
+      if (input.bridgeEnabled === false) {
+        snapshots.clear();
+        return { mode: "none", fromCache: false, toolCount: 0, descriptors: [] };
+      }
       const selection = input.selection;
       if (!selection || !selection.enabled) {
         if (conversationId) {
@@ -849,6 +854,9 @@ export function createMcpToolsGatewayManager(options: {
       } catch (error) {
         if (isAbortedMarkerError(error) || isAbortNamedError(error) || input.signal?.aborted) {
           throw error;
+        }
+        if (conversationId) {
+          snapshots.delete(conversationId);
         }
         const reason = readErrorMessage(error, "本地 Agent 未连接");
         input.onNotice?.(`外部 MCP 不可用（${reason}），已按内置工具继续对话`);

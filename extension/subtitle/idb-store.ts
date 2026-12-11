@@ -1460,11 +1460,11 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     );
     const chatMetas = metas.filter((m) => m.kind !== LIVE_TEXT_TOOL_HISTORY_KIND);
     if (!Number.isFinite(limit) || limit <= 0 || chatMetas.length <= limit) {
-      return { removedIds: [], keptCount: metas.length };
+      return { removedIds: [], keptCount: chatMetas.length };
     }
     const removedIds = chatMetas.slice(limit).map((m) => m.id);
     await deleteConvsAndImgsInTx(tx, removedIds, ts);
-    return { removedIds, keptCount: metas.length - removedIds.length };
+    return { removedIds, keptCount: chatMetas.length - removedIds.length };
   }
 
   async function prepareChatImages(
@@ -2474,9 +2474,14 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
 
     countConversations: () =>
       enqueue(() =>
-        withTx(CONVERSATION_META_IDB_STORE, "readonly", async (tx) =>
-          Number(await idbReq(tx.objectStore(CONVERSATION_META_IDB_STORE).count())) || 0
-        )
+        withTx(CONVERSATION_META_IDB_STORE, "readonly", async (tx) => {
+          const metas = await collectCursor(
+            tx.objectStore(CONVERSATION_META_IDB_STORE),
+            undefined,
+            normalizeConversationMetaRecord
+          );
+          return metas.filter((m) => m.kind !== LIVE_TEXT_TOOL_HISTORY_KIND).length;
+        })
       ),
 
     putConversation: (record) => putConversationsBatch(record && typeof record === "object" ? [record] : []),

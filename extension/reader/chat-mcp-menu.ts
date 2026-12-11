@@ -36,6 +36,8 @@ import { renderUiIcon } from "../ui/icon-registry.js";
 import { READING_CHEVRON_DOWN_ICON } from "../ui/reading-icons.js";
 import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
 
+export const ENABLE_AGENT_BRIDGE_STORAGE_KEY = "enableAgentBridge";
+
 export interface ChatMcpBridgeStatus {
   connected: boolean;
   paired?: boolean;
@@ -45,6 +47,7 @@ export interface ChatMcpBridgeStatus {
 export interface ChatMcpMenuDeps {
   container: HTMLElement | null;
   storage?: StorageArea | null;
+  syncStorage?: StorageArea | null;
   hostClient?: AgentBridgeHostClient;
   checkBridgeStatus?: () => Promise<boolean | ChatMcpBridgeStatus>;
   onOpenSettings: () => void;
@@ -120,6 +123,8 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
   let disposed = false;
   let prefs: ChatMcpLocalPrefs = { ...DEFAULT_CHAT_MCP_LOCAL_PREFS };
   let committedPrefs: ChatMcpLocalPrefs = { ...DEFAULT_CHAT_MCP_LOCAL_PREFS };
+  let bridgeEnabled = false;
+  let bridgeEnabledLoaded = false;
   let bridgeConnected = false;
   let bridgePaired = false;
   let bridgeChecked = false;
@@ -159,6 +164,24 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     shell.expandBtn.hidden = !hasBodyContent;
     shell.accordion.classList.toggle("is-open", expanded);
     shell.collapsible.setExpanded(expanded, { immediate });
+  }
+
+  async function readBridgeEnabled(): Promise<boolean> {
+    const syncArea =
+      deps.syncStorage !== undefined
+        ? deps.syncStorage
+        : typeof chrome !== "undefined"
+          ? chrome.storage?.sync ?? null
+          : null;
+    if (!syncArea || typeof syncArea.get !== "function") {
+      return false;
+    }
+    try {
+      const raw = await syncArea.get([ENABLE_AGENT_BRIDGE_STORAGE_KEY]);
+      return raw?.[ENABLE_AGENT_BRIDGE_STORAGE_KEY] === true;
+    } catch {
+      return false;
+    }
   }
 
   async function resolveBridgeStatus(): Promise<{ connected: boolean; paired: boolean; needsPairing: boolean }> {
@@ -318,6 +341,9 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
   }
 
   function shouldRenderSection(): boolean {
+    if (!bridgeEnabled) {
+      return false;
+    }
     if (bridgeConnected) {
       if (snapshot) {
         return snapshot.servers.length > 0;
@@ -611,6 +637,23 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       return;
     }
     const gen = ++refreshGeneration;
+    if (!bridgeEnabledLoaded) {
+      const nextEnabled = await readBridgeEnabled();
+      if (disposed || gen !== refreshGeneration) {
+        return;
+      }
+      bridgeEnabledLoaded = true;
+      bridgeEnabled = nextEnabled;
+    }
+    if (!bridgeEnabled) {
+      bridgeChecked = true;
+      bridgeConnected = false;
+      snapshot = null;
+      discoveredServers.clear();
+      loading = false;
+      render();
+      return;
+    }
     loading = true;
     render();
     let shouldCloseMenu = false;
@@ -690,14 +733,31 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
   }
 
   async function reloadPrefs(): Promise<void> {
-    const [loaded, token] = await Promise.all([
+    const [loaded, token, nextBridgeEnabled] = await Promise.all([
       loadChatMcpLocalPrefs(deps.storage),
-      getStoredAgentBridgeToken(deps.storage ?? undefined)
+      getStoredAgentBridgeToken(deps.storage ?? undefined),
+      readBridgeEnabled()
     ]);
     if (disposed) {
       return;
     }
+    bridgeEnabledLoaded = true;
+    bridgeEnabled = nextBridgeEnabled;
     bridgePaired = Boolean(token);
+    if (!bridgeEnabled) {
+      refreshGeneration += 1;
+      loading = false;
+      bridgeConnected = false;
+      bridgeChecked = true;
+      snapshot = null;
+      discoveredServers.clear();
+      persistGeneration += 1;
+      committedPersistGeneration = persistGeneration;
+      prefs = loaded;
+      committedPrefs = clonePrefs(loaded);
+      render();
+      return;
+    }
     if (!bridgePaired && (loaded.everConfiguredExternalMcp || loaded.enabled)) {
       await persistPrefs({
         ...loaded,
@@ -716,6 +776,25 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
   function applyStorageChanges(changes: Record<string, chrome.storage.StorageChange>): void {
     if (disposed) {
       return;
+    }
+    if (ENABLE_AGENT_BRIDGE_STORAGE_KEY in changes) {
+      const nextEnabled = changes[ENABLE_AGENT_BRIDGE_STORAGE_KEY]?.newValue === true;
+      const prevEnabled = bridgeEnabled;
+      bridgeEnabledLoaded = true;
+      bridgeEnabled = nextEnabled;
+      if (!nextEnabled) {
+        refreshGeneration += 1;
+        loading = false;
+        bridgeConnected = false;
+        bridgeChecked = true;
+        snapshot = null;
+        discoveredServers.clear();
+        render();
+      } else if (!prevEnabled) {
+        bridgeChecked = false;
+        render();
+        void refresh({ discoverTools: prefs.enabled });
+      }
     }
     if (AGENT_BRIDGE_TOKEN_STORAGE_KEY in changes) {
       const nextToken = changes[AGENT_BRIDGE_TOKEN_STORAGE_KEY]?.newValue;
@@ -758,13 +837,16 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
         return;
       }
       render();
-      if (prefs.configRevision !== prevRevision && bridgeConnected) {
+      if (bridgeEnabled && prefs.configRevision !== prevRevision && bridgeConnected) {
         void refresh({ discoverTools: prefs.enabled });
       }
     }
   }
 
   function getSelection(): ChatMcpSelection | null {
+    if (!bridgeEnabled) {
+      return null;
+    }
     if (bridgeChecked && !bridgeConnected) {
       return null;
     }

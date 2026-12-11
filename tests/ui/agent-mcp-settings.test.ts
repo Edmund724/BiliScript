@@ -7,7 +7,7 @@ import {
   type McpServerToggleResult
 } from "../../extension/agent-bridge/host-protocol.js";
 import { CHAT_MCP_PREFS_STORAGE_KEY } from "../../extension/chat/mcp-prefs.js";
-import { createChatMcpMenu } from "../../extension/reader/chat-mcp-menu.js";
+import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "../../extension/reader/chat-mcp-menu.js";
 import type { StorageArea } from "../../extension/shared/storage-area.js";
 import { bindAgentMcpSettings, type AgentMcpSettingsElements } from "../../extension/ui/agent-mcp-settings.js";
 
@@ -307,9 +307,12 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
       fetchPublicVideoSubtitles: vi.fn()
     };
 
+    const { storage: syncStorage, data: syncData } = createMemoryStorage();
+    syncData[ENABLE_AGENT_BRIDGE_STORAGE_KEY] = true;
     const menu = createChatMcpMenu({
       container,
       storage,
+      syncStorage,
       hostClient,
       checkBridgeStatus: async () => connected,
       onOpenSettings,
@@ -705,9 +708,12 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
       fetchPublicVideoSubtitles: vi.fn()
     };
 
+    const { storage: syncStorage, data: syncData } = createMemoryStorage();
+    syncData[ENABLE_AGENT_BRIDGE_STORAGE_KEY] = true;
     const menu = createChatMcpMenu({
       container,
       storage,
+      syncStorage,
       hostClient,
       checkBridgeStatus: async () => true,
       onOpenSettings: vi.fn(),
@@ -753,6 +759,103 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
     expect(restoredCheckbox.checked).toBe(true);
     expect(onNotice).toHaveBeenCalledTimes(2);
     expect(onNotice).toHaveBeenLastCalledWith(expect.stringContaining("Storage write failed"), 4000);
+
+    menu.dispose();
+  });
+
+  it("enableAgentBridge 关闭态停用菜单并返回空选区、保留本地勾选偏好、不请求列举，重新开启后自动恢复", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const { storage, data, setSpy } = createMemoryStorage();
+    const { storage: syncStorage, data: syncData } = createMemoryStorage();
+    const validToken = "b".repeat(64);
+    data[AGENT_BRIDGE_TOKEN_STORAGE_KEY] = validToken;
+    data[CHAT_MCP_PREFS_STORAGE_KEY] = {
+      enabled: true,
+      selectedServers: ["obsidian"],
+      configRevision: 2,
+      everConfiguredExternalMcp: true
+    };
+    syncData[ENABLE_AGENT_BRIDGE_STORAGE_KEY] = false;
+
+    const checkBridgeStatus = vi.fn(async () => true);
+    const getMcpConfig = vi.fn(async () => makeSnapshot());
+    const listMcpTools = vi.fn(async () => ({
+      tools: [],
+      servers: [{ name: "obsidian", transport: "stdio", status: "connected" as const, toolCount: 4 }]
+    }));
+    const hostClient: AgentBridgeHostClient = {
+      getCapabilities: vi.fn(),
+      getMcpConfig,
+      importMcpConfig: vi.fn(),
+      upsertMcpServer: vi.fn(),
+      deleteMcpServer: vi.fn(),
+      toggleMcpServer: vi.fn(),
+      checkMcpHealth: vi.fn(),
+      listMcpTools,
+      callMcpTool: vi.fn(),
+      fetchExternalWebPage: vi.fn(),
+      fetchPublicVideoSubtitles: vi.fn()
+    };
+
+    const menu = createChatMcpMenu({
+      container,
+      storage,
+      syncStorage,
+      hostClient,
+      checkBridgeStatus,
+      onOpenSettings: vi.fn()
+    });
+
+    await menu.reloadPrefs();
+    expect(container.hidden).toBe(true);
+    expect(menu.getSelection()).toBeNull();
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(data[CHAT_MCP_PREFS_STORAGE_KEY]).toEqual({
+      enabled: true,
+      selectedServers: ["obsidian"],
+      configRevision: 2,
+      everConfiguredExternalMcp: true
+    });
+
+    await menu.refresh({ discoverTools: true });
+    expect(checkBridgeStatus).not.toHaveBeenCalled();
+    expect(getMcpConfig).not.toHaveBeenCalled();
+    expect(listMcpTools).not.toHaveBeenCalled();
+    expect(container.hidden).toBe(true);
+    expect(menu.getSelection()).toBeNull();
+
+    syncData[ENABLE_AGENT_BRIDGE_STORAGE_KEY] = true;
+    menu.applyStorageChanges({
+      [ENABLE_AGENT_BRIDGE_STORAGE_KEY]: { oldValue: false, newValue: true }
+    });
+    await flushMicrotasks();
+
+    expect(checkBridgeStatus).toHaveBeenCalledTimes(1);
+    expect(getMcpConfig).toHaveBeenCalledTimes(1);
+    expect(listMcpTools).toHaveBeenCalledTimes(1);
+    expect(container.hidden).toBe(false);
+    expect(menu.getSelection()).toEqual({
+      enabled: true,
+      serverNames: ["obsidian"],
+      revision: 2
+    });
+
+    syncData[ENABLE_AGENT_BRIDGE_STORAGE_KEY] = false;
+    menu.applyStorageChanges({
+      [ENABLE_AGENT_BRIDGE_STORAGE_KEY]: { oldValue: true, newValue: false }
+    });
+    await flushMicrotasks();
+
+    expect(container.hidden).toBe(true);
+    expect(container.innerHTML).toBe("");
+    expect(menu.getSelection()).toBeNull();
+    expect(data[CHAT_MCP_PREFS_STORAGE_KEY]).toEqual({
+      enabled: true,
+      selectedServers: ["obsidian"],
+      configRevision: 2,
+      everConfiguredExternalMcp: true
+    });
 
     menu.dispose();
   });
