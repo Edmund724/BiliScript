@@ -168,7 +168,8 @@ body[data-biliscript-reader-mode="1"],
 .biliscript-screenshot-overlay,
 #biliscript-reading-view {
 
-  --biliscript-reader-font-scale: 1;  --biliscript-font-size-sm: calc(var(--biliscript-primitive-font-size-12) * var(--biliscript-reader-font-scale, 1));
+  --biliscript-reader-font-scale: 1;
+  --biliscript-font-size-sm: calc(var(--biliscript-primitive-font-size-12) * var(--biliscript-reader-font-scale, 1));
   --biliscript-font-size-base: calc(var(--biliscript-primitive-font-size-14) * var(--biliscript-reader-font-scale, 1));
   --biliscript-font-size-md: calc(var(--biliscript-primitive-font-size-16) * var(--biliscript-reader-font-scale, 1));
   --biliscript-font-size-lg: calc(var(--biliscript-primitive-font-size-18) * var(--biliscript-reader-font-scale, 1));
@@ -193,7 +194,10 @@ body[data-biliscript-reader-mode="1"],
   --biliscript-radius-circle: var(--biliscript-primitive-radius-circle);
   --biliscript-corner-shape: var(--biliscript-primitive-corner-shape-continuous);
 
-  --biliscript-space-xs: var(--biliscript-primitive-space-4);  --biliscript-space-sm: var(--biliscript-primitive-space-8);  --biliscript-space-md: var(--biliscript-primitive-space-12);  --biliscript-space-lg: var(--biliscript-primitive-space-16);
+  --biliscript-space-xs: var(--biliscript-primitive-space-4);
+  --biliscript-space-sm: var(--biliscript-primitive-space-8);
+  --biliscript-space-md: var(--biliscript-primitive-space-12);
+  --biliscript-space-lg: var(--biliscript-primitive-space-16);
   --biliscript-space-xl: var(--biliscript-primitive-space-20);
   --biliscript-space-2xl: var(--biliscript-primitive-space-24);
   --biliscript-space-3xl: var(--biliscript-primitive-space-28);
@@ -263,6 +267,14 @@ body[data-biliscript-reader-mode="1"],
   --biliscript-motion-duration-spring-bouncy: var(--biliscript-primitive-duration-spring-bouncy);
   --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-transient-sm);
   --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-transient-md);
+  --biliscript-scroll-exit-band: var(--biliscript-primitive-scroll-recede-band);
+  --biliscript-scroll-exit-mask: var(--biliscript-primitive-scroll-recede-mask);
+  --biliscript-scroll-exit-scale: var(--biliscript-primitive-scroll-recede-scale);
+  --biliscript-scroll-exit-opacity: var(--biliscript-primitive-scroll-recede-opacity);
+  --biliscript-scroll-exit-blur: var(--biliscript-primitive-blur-recede-sm);
+  --biliscript-scroll-exit-blur-compact: var(--biliscript-primitive-blur-recede-xs);
+  --bs-exit-blur: var(--biliscript-scroll-exit-blur);
+  --bs-exit-anim: biliscript-top-recede;
   --biliscript-reader-press-scale: 0.97;
   --biliscript-reader-overlay-bg: rgba(var(--biliscript-primitive-color-white-rgb), 0.8);
   --biliscript-reader-topbar-bg: rgba(var(--biliscript-primitive-color-blue-mist-top-light-rgb), 0.96);
@@ -562,8 +574,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"
   --biliscript-reader-mist-line: var(--biliscript-primitive-color-paper-250);
   --biliscript-reader-mist-filter: none;
   --biliscript-reader-glass-filter: none;
-  --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
-  --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);
   --pill-track-bg: var(--biliscript-reader-pill-bg);
   --pill-track-border: var(--biliscript-reader-border);
   --pill-indicator-glass-bg: var(--biliscript-reader-surface);
@@ -616,8 +626,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   --biliscript-reader-mist-line: var(--biliscript-primitive-color-charcoal-750);
   --biliscript-reader-mist-filter: none;
   --biliscript-reader-glass-filter: none;
-  --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
-  --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);
   --pill-track-bg: var(--biliscript-reader-surface-2);
   --pill-track-border: var(--biliscript-reader-border);
   --pill-indicator-glass-bg: var(--biliscript-reader-pill-bg);
@@ -1489,8 +1497,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   --biliscript-reader-mist-blobs: none;
   --biliscript-reader-mist-filter: none;
   --biliscript-reader-glass-filter: none;
-  --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
-  --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);
   --biliscript-reader-glass-solid-bg: var(--biliscript-reader-card);
   --biliscript-quote-mask-bg: var(--biliscript-primitive-color-black);
   --biliscript-quote-deco-display: none;
@@ -1568,8 +1574,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     --biliscript-reader-mist-blobs: none;
     --biliscript-reader-mist-filter: none;
     --biliscript-reader-glass-filter: none;
-    --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
-    --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);
     --biliscript-reader-glass-solid-bg: var(--biliscript-reader-card);
     --biliscript-quote-mask-bg: var(--biliscript-primitive-color-black);
     --biliscript-quote-deco-display: none;
@@ -1664,6 +1668,10 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   #biliscript-reading-view#biliscript-reading-view {
     --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
     --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);
+    --biliscript-scroll-exit-scale: 1;
+    --biliscript-scroll-exit-blur: var(--biliscript-primitive-blur-none);
+    --biliscript-scroll-exit-blur-compact: var(--biliscript-primitive-blur-none);
+    --bs-exit-anim: none;
     --biliscript-reader-disabled-bg: Canvas;
     --biliscript-reader-disabled-text: GrayText;
     --btn-disabled-border: GrayText;
@@ -1708,6 +1716,10 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   #biliscript-reading-view#biliscript-reading-view {
     --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
     --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);
+    --biliscript-scroll-exit-scale: 1;
+    --biliscript-scroll-exit-blur: var(--biliscript-primitive-blur-none);
+    --biliscript-scroll-exit-blur-compact: var(--biliscript-primitive-blur-none);
+    --bs-exit-anim: none;
   }
 
   #biliscript-reading-view:not([data-palette="editorial"]) :is(.biliscript-reading-ov-fill, .biliscript-reading-asr-fill) {
@@ -2470,4 +2482,13 @@ html[data-biliscript-split-layout="1"][data-biliscript-split-site="youtube"]:not
   max-width: var(--biliscript-split-page-width, 100%) !important;
   min-width: 0 !important;
   box-sizing: border-box !important;
+}
+
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) {
+  --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
+  --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);
+  --biliscript-scroll-exit-scale: 1;
+  --biliscript-scroll-exit-blur: var(--biliscript-primitive-blur-none);
+  --biliscript-scroll-exit-blur-compact: var(--biliscript-primitive-blur-none);
+  --bs-exit-anim: none;
 }
