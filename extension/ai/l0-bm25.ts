@@ -1,3 +1,4 @@
+import { stripCommunityFlagsFromContextSignature } from "../core/context-payload.js";
 import { parseClock } from "../shared/clock-text.js";
 import { fnv1a32, getSharedZhWordSegmenter } from "../shared/text-primitives.js";
 import { STOP_WORDS } from "./stop-words.js";
@@ -994,22 +995,7 @@ export interface ResolvedL0SubtitleLines {
   lines: readonly L0SubtitleLine[];
 }
 
-export function stripCommunityFlagsFromContextSignature(signature: unknown): string {
-  const raw = String(signature ?? "").trim();
-  if (!raw) {
-    return "";
-  }
-  const parts = raw.split("|");
-  if (parts.length !== 12) {
-    return raw;
-  }
-  const cVal = parts[9];
-  const dVal = parts[10];
-  if ((cVal !== "0" && cVal !== "1") || (dVal !== "0" && dVal !== "1")) {
-    return raw;
-  }
-  return [...parts.slice(0, 9), parts[11]].join("|");
-}
+export { stripCommunityFlagsFromContextSignature };
 
 function computeL0SubtitleCacheKey(
   rawLines: ReadonlyArray<{ from?: unknown; to?: unknown; content?: unknown }> | null | undefined,

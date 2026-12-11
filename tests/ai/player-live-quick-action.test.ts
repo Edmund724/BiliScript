@@ -428,7 +428,10 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     await vi.advanceTimersByTimeAsync(20);
     expect(document.getElementById("biliscript-player-interpret-quick-action")).not.toBeNull();
 
+    mockStopPlayerInterpretSession.mockClear();
     disposePlayerControlBar();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(mockStopPlayerInterpretSession).toHaveBeenCalledTimes(1);
   });
 
   it("页面加载期仅有空控制栏骨架或无原生按钮时，不提前挂载伴看按钮，待原生按钮出现后再挂载并随卸载清理", async () => {

@@ -300,6 +300,38 @@ export const SIGNATURE_EXCLUDED_FIELDS: readonly string[] = Object.freeze([
   "noSubtitleReason"
 ]);
 
+const COMMUNITY_FLAG_FIELD_NAMES = new Set<keyof ReaderContextPayload>([
+  "summaryIncludeComments",
+  "summaryIncludeDanmaku"
+]);
+
+const COMMUNITY_FLAG_FIELD_INDICES: readonly number[] = Object.freeze(
+  SIGNATURE_FIELD_PROJECTIONS.reduce<number[]>((indices, [name], index) => {
+    if (COMMUNITY_FLAG_FIELD_NAMES.has(name)) {
+      indices.push(index);
+    }
+    return indices;
+  }, [])
+);
+
 export function computeContextStateSignature(snapshot: ReaderContextSignatureInput): string {
   return SIGNATURE_FIELD_PROJECTIONS.map(([, project]) => String(project(snapshot))).join("|");
+}
+
+export function stripCommunityFlagsFromContextSignature(signature: unknown): string {
+  const raw = String(signature ?? "").trim();
+  if (!raw) {
+    return "";
+  }
+  const parts = raw.split("|");
+  if (parts.length !== SIGNATURE_FIELD_PROJECTIONS.length) {
+    return raw;
+  }
+  for (const index of COMMUNITY_FLAG_FIELD_INDICES) {
+    const val = parts[index];
+    if (val !== "0" && val !== "1") {
+      return raw;
+    }
+  }
+  return parts.filter((_, index) => !COMMUNITY_FLAG_FIELD_INDICES.includes(index)).join("|");
 }

@@ -182,6 +182,66 @@ describe("runVideoBackendTask", () => {
     expect(options.onError).not.toHaveBeenCalled();
     expect(options.onSpokenResult).not.toHaveBeenCalled();
   });
+
+  it("优先消费固定 auto 策略的 aiSubtitleBody，而不受阅读轨 subtitleBody 影响", async () => {
+    const calls: ChatCompletionInput[] = [];
+    const overviewBodies: unknown[] = [];
+    const dualTrackClip = makeClip({
+      subtitleBody: [{ from: 0, to: 10, content: "阅读轨合并后文案" }],
+      aiSubtitleBody: [{ from: 0, to: 10, content: "AI 轨固定分段原文" }]
+    });
+
+    await runVideoBackendTask(
+      makeOptions({ objective: "总结全片核心内容", scope: "full" }),
+      makeDeps({
+        getClip: () => dualTrackClip,
+        runOverviewAnalysis: async (input) => {
+          overviewBodies.push(input.context.subtitleBody);
+          return ANALYSIS;
+        }
+      })
+    );
+    expect(overviewBodies).toHaveLength(1);
+    expect(JSON.stringify(overviewBodies[0])).toContain("AI 轨固定分段原文");
+    expect(JSON.stringify(overviewBodies[0])).not.toContain("阅读轨合并后文案");
+
+    await runVideoBackendTask(
+      makeOptions({ objective: "检索视频细节", scope: "query" }),
+      makeDeps({
+        getClip: () => dualTrackClip,
+        chatCompletion: async (input) => {
+          calls.push(input);
+          input.onEvent?.({ type: "token", data: "已找到细节。" });
+          return { done: true, finishReason: "stop" };
+        }
+      })
+    );
+    expect(calls).toHaveLength(1);
+    expect(String(calls[0].messages[1].content)).toContain("AI 轨固定分段原文");
+    expect(String(calls[0].messages[1].content)).not.toContain("阅读轨合并后文案");
+  });
+
+  it("文本模型任务在达到高 token 阈值时触发注入的 askCostGuard，拒绝后不发起 chatCompletion", async () => {
+    const longSubtitle = [{ from: 0, to: 100, content: "长字幕正文".repeat(42_000) }];
+    const askCostGuard = vi.fn<(message: string) => Promise<boolean>>(async () => false);
+    const chatCompletion = vi.fn();
+    const options = makeOptions({ objective: "查找细节", scope: "query" });
+
+    const result = await runVideoBackendTask(
+      options,
+      makeDeps({
+        getClip: () => makeClip({ aiSubtitleBody: longSubtitle }),
+        askCostGuard,
+        chatCompletion
+      })
+    );
+
+    expect(result).toBeNull();
+    expect(askCostGuard).toHaveBeenCalledTimes(1);
+    expect(askCostGuard.mock.calls[0]?.[0]).toContain("token");
+    expect(chatCompletion).not.toHaveBeenCalled();
+    expect(options.onError).toHaveBeenCalledWith(expect.stringContaining("取消"));
+  });
 });
 
 describe("VideoBackendTaskManager", () => {

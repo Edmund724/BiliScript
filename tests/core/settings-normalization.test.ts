@@ -780,4 +780,57 @@ describe("timestampSeekAutoPlay：默认值、归一化与配置备份恢复", (
     await importConfigBackup(parsed, { mode: "merge", storage: targetStorage });
     expect(targetSync.timestampSeekAutoPlay).toBe(false);
   });
+
+  it("merge 模式导入备份时，缺少 noteIncludeDateInFilename 仍继承旧键 includeDateInFilename=false", async () => {
+    const {
+      importConfigBackup,
+      parseAndValidateConfigBackup,
+      serializeConfigBackup
+    } = await import("../../extension/core/config-backup.js");
+    const makeArea = (store: Record<string, unknown>) => ({
+      get: async (keys?: string | string[] | Record<string, unknown> | null) => {
+        if (keys === null || keys === undefined) return { ...store };
+        if (typeof keys === "string") return keys in store ? { [keys]: store[keys] } : {};
+        if (Array.isArray(keys)) {
+          const out: Record<string, unknown> = {};
+          for (const key of keys) {
+            if (key in store) out[key] = store[key];
+          }
+          return out;
+        }
+        const out: Record<string, unknown> = {};
+        for (const [key, fallback] of Object.entries(keys)) {
+          out[key] = key in store ? store[key] : fallback;
+        }
+        return out;
+      },
+      set: async (items: Record<string, unknown>) => {
+        Object.assign(store, items);
+      },
+      remove: async (keys: string | string[]) => {
+        for (const key of Array.isArray(keys) ? keys : [keys]) {
+          delete store[key];
+        }
+      }
+    });
+
+    const parsed = parseAndValidateConfigBackup(
+      serializeConfigBackup({
+        app: "biliscript",
+        schemaVersion: 1,
+        exportedAt: "2026-04-01T00:00:00.000Z",
+        includesSecrets: false,
+        settings: { includeDateInFilename: false }
+      })
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const targetSync: Record<string, unknown> = { includeDateInFilename: false };
+    const targetLocal: Record<string, unknown> = {};
+    const targetStorage = { sync: makeArea(targetSync), local: makeArea(targetLocal) };
+    const result = await importConfigBackup(parsed, { mode: "merge", storage: targetStorage });
+    expect(result.settings.includeDateInFilename).toBe(false);
+    expect(result.settings.noteIncludeDateInFilename).toBe(false);
+  });
 });

@@ -697,7 +697,7 @@ export function initPlayerControlBar(): void {
 
 export function disposePlayerControlBar(): void {
   initGeneration += 1;
-  stopPlayerControlBar();
+  stopPlayerControlBar({ stopInterpretSession: true });
   storageUnwatch?.();
   storageUnwatch = null;
   featureInitialized = false;

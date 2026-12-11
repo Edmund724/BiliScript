@@ -31,6 +31,13 @@ let commitUi: CommitUiCallbacks | null = null;
 let lastReadingRawBodyRef: readonly SubtitleBodyItem[] | null = null;
 let lastReadingStrategy: SubtitleSegmentationStrategy | null = null;
 
+export function resetSubtitleCommitCache(): void {
+  lastReadingRawBodyRef = null;
+  lastReadingStrategy = null;
+}
+
+slot.onClear(resetSubtitleCommitCache);
+
 export function configureCommitUi({ setStatus }: CommitUiCallbacks) {
   commitUi = { setStatus };
 }

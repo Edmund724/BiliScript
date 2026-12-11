@@ -489,6 +489,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   }) =>
     ensureContextCommunitySignals({
       ...options,
+      activeClip: deps.clip(),
       refresh: false,
       notifyPresenter: false
     });

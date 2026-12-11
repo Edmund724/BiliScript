@@ -44,6 +44,21 @@ export function updateReadingTrack(body: SubtitleBodyItem[]): void {
   clipState.setSubtitleBody(body);
 }
 
+const clearHooks = new Set<() => void>();
+
+export function onSlotClear(hook: () => void): () => void {
+  clearHooks.add(hook);
+  return () => {
+    clearHooks.delete(hook);
+  };
+}
+
+function runClearHooks(): void {
+  for (const hook of clearHooks) {
+    hook();
+  }
+}
+
 export function clearToEmpty(reason?: NoSubtitleReason): void {
   clipState.setSelectedSubtitleId("");
   clipState.setSelectedSubtitleUrl("");
@@ -57,6 +72,7 @@ export function clearToEmpty(reason?: NoSubtitleReason): void {
   if (reason !== undefined) {
     clipState.setNoSubtitleReason(reason);
   }
+  runClearHooks();
 }
 
 export function installSecondary(identity: SecondarySubtitleTrackIdentity, body: SubtitleBodyItem[]): void {
@@ -99,6 +115,7 @@ export function clearAllForVideoSwitch(options?: ClearAllOptions): void {
   }
   clipState.setNoSubtitleReason(null);
   clipState.setNoSubtitleDetail("");
+  runClearHooks();
 }
 
 export const slot = {
@@ -109,5 +126,6 @@ export const slot = {
   markSecondaryLoading,
   markSecondaryError,
   clearSecondary,
-  clearAllForVideoSwitch
+  clearAllForVideoSwitch,
+  onClear: onSlotClear
 };

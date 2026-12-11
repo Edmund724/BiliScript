@@ -1,14 +1,17 @@
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { chatCompletion } from "../ai/completion.js";
+import { runCostGuard } from "../ai/cost-guard.js";
 import { buildSubtitlePrompt } from "../ai/subtitle-prompt.js";
 import type { AiProvider, ChatMessage } from "../ai/types.js";
 import type { OverviewAnalysis } from "../ai/analysis.js";
+import { estimateTokensFromChars } from "../ai/usage-stats.js";
 import { state, type ClipState } from "../core/state.js";
 import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
 import {
   getErrorMessage,
   isAbortedMarkerError,
   isAbortNamedError,
+  isCancelledError,
   makeAbortedError
 } from "../shared/error-helpers.js";
 import { formatLiveOverviewMarkdown } from "./live-text-tool-records.js";
@@ -50,6 +53,7 @@ export interface VideoBackendTaskDeps {
   resolveProvider?: () => Promise<AiProvider>;
   chatCompletion?: typeof chatCompletion;
   runOverviewAnalysis?: RunOverviewAnalysisFn;
+  askCostGuard?: (message: string) => Promise<unknown>;
 }
 
 interface PreparedTask {
@@ -173,11 +177,24 @@ function shouldUseFullOverview(options: VideoBackendTaskOptions): boolean {
   return /总结|概览|归纳|摘要|summar/i.test(options.objective);
 }
 
+async function defaultAskCostGuard(message: string, title: string): Promise<boolean> {
+  if (state.settings?.enableCostGuard !== true) {
+    return true;
+  }
+  const { confirmDialog } = await import("../ui/confirm-dialog.js");
+  return confirmDialog({
+    title,
+    message,
+    confirmText: "继续",
+    allowHostPortal: true
+  });
+}
+
 async function runTextModelTask(
   options: VideoBackendTaskOptions,
   clip: Partial<ClipState>,
   items: ReadingSubtitleItem[],
-  deps: Required<Pick<VideoBackendTaskDeps, "resolveProvider" | "chatCompletion">>
+  deps: Required<Pick<VideoBackendTaskDeps, "resolveProvider" | "chatCompletion" | "askCostGuard">>
 ): Promise<PreparedTask> {
   const provider = await deps.resolveProvider();
   throwIfAborted(options.signal);
@@ -191,20 +208,31 @@ async function runTextModelTask(
   const rangeText = options.timeRange
     ? `只分析 ${options.timeRange.startSec ?? 0} 秒到 ${options.timeRange.endSec === undefined ? "视频结束" : `${options.timeRange.endSec} 秒`}的字幕。`
     : "分析范围为当前视频全片字幕。";
+  const systemContent = [
+    "你是视频内容分析助手。只能依据给定字幕和对话上下文回答，不得编造视频中没有的信息。",
+    "用简体中文先给核心结论，再补必要细节；需要定位或列举细节时，用带真实时间戳的 Markdown 分章节笔记。",
+    contextText ? `近期对话上下文摘录：\n${contextText}` : ""
+  ].filter(Boolean).join("\n\n");
+  const userContent = `任务目标：${options.objective.trim()}\n${rangeText}\n\n视频标题：${String(clip.title || "未知")}\n\n${subtitleText}`;
   const messages: ChatMessage[] = [
-    {
-      role: "system",
-      content: [
-        "你是视频内容分析助手。只能依据给定字幕和对话上下文回答，不得编造视频中没有的信息。",
-        "用简体中文先给核心结论，再补必要细节；需要定位或列举细节时，用带真实时间戳的 Markdown 分章节笔记。",
-        contextText ? `近期对话上下文摘录：\n${contextText}` : ""
-      ].filter(Boolean).join("\n\n")
-    },
-    {
-      role: "user",
-      content: `任务目标：${options.objective.trim()}\n${rangeText}\n\n视频标题：${String(clip.title || "未知")}\n\n${subtitleText}`
-    }
+    { role: "system", content: systemContent },
+    { role: "user", content: userContent }
   ];
+
+  const estimatedTokens = estimateTokensFromChars(provider, systemContent.length + userContent.length);
+  await runCostGuard({
+    estimatedCalls: 1,
+    estimatedTokens,
+    taskLabel: "当前视频较长，执行后台视频分析",
+    precheck: () => {
+      throwIfAborted(options.signal);
+    },
+    ask: deps.askCostGuard,
+    onDecline: () => {
+      throw Object.assign(new Error("费用确认已取消，未执行后台视频分析"), { cancelled: true as const });
+    }
+  });
+  throwIfAborted(options.signal);
 
   let text = "";
   await deps.chatCompletion({
@@ -239,20 +267,25 @@ async function runFullOverviewTask(
   options: VideoBackendTaskOptions,
   clip: Partial<ClipState>,
   items: ReadingSubtitleItem[],
-  deps: Required<Pick<VideoBackendTaskDeps, "resolveProvider" | "runOverviewAnalysis">>
+  deps: Required<Pick<VideoBackendTaskDeps, "resolveProvider" | "runOverviewAnalysis" | "askCostGuard">>
 ): Promise<PreparedTask> {
   const provider = await deps.resolveProvider();
   throwIfAborted(options.signal);
-  const analysis = await deps.runOverviewAnalysis({
-    provider,
-    context: {
-      ...clip,
-      subtitleBody: items,
-      videoDescription: String(clip.description || "")
+  const analysis = await deps.runOverviewAnalysis(
+    {
+      provider,
+      context: {
+        ...clip,
+        subtitleBody: items,
+        videoDescription: String(clip.description || "")
+      },
+      signal: options.signal,
+      thinkingLevel: "off"
     },
-    signal: options.signal,
-    thinkingLevel: "off"
-  });
+    {
+      askCostGuard: deps.askCostGuard
+    }
+  );
   throwIfAborted(options.signal);
   const spokenCore = overviewSpokenCore(analysis);
   if (!spokenCore) throw new Error("概览没有生成可播报的核心内容，请重试。");
@@ -268,15 +301,18 @@ export async function runVideoBackendTask(
   options: VideoBackendTaskOptions,
   overrides: VideoBackendTaskDeps = {}
 ): Promise<VideoBackendTaskResult | null> {
-  const defaultRunOverviewAnalysis: RunOverviewAnalysisFn = async (args) => {
+  const defaultRunOverviewAnalysis: RunOverviewAnalysisFn = async (args, analysisDeps) => {
     const analysis = await import("../ai/analysis.js");
-    return analysis.runOverviewAnalysis(args);
+    return analysis.runOverviewAnalysis(args, analysisDeps);
   };
+  const useFullOverview = shouldUseFullOverview(options);
+  const defaultTitle = useFullOverview ? "确认生成全片概览" : "确认执行后台视频分析";
   const deps = {
     getClip: overrides.getClip ?? (() => state.clip),
     resolveProvider: overrides.resolveProvider ?? resolveActiveProvider,
     chatCompletion: overrides.chatCompletion ?? chatCompletion,
-    runOverviewAnalysis: overrides.runOverviewAnalysis ?? defaultRunOverviewAnalysis
+    runOverviewAnalysis: overrides.runOverviewAnalysis ?? defaultRunOverviewAnalysis,
+    askCostGuard: overrides.askCostGuard ?? ((message: string) => defaultAskCostGuard(message, defaultTitle))
   };
 
   try {
@@ -284,12 +320,13 @@ export async function runVideoBackendTask(
     if (!options.objective.trim()) throw new Error("后台视频任务缺少 objective。");
     throwIfAborted(options.signal);
     const clip = deps.getClip();
-    const allItems = getReadingSubtitleItems(clip.subtitleBody || []);
+    const aiBody = clip.aiSubtitleBody?.length ? clip.aiSubtitleBody : (clip.subtitleBody || []);
+    const allItems = getReadingSubtitleItems(aiBody);
     if (allItems.length === 0) throw subtitleError(clip);
     const items = sliceSubtitleItems(allItems, options.timeRange);
     if (items.length === 0) throw new Error("指定时间范围内没有可用字幕。");
 
-    const prepared = shouldUseFullOverview(options)
+    const prepared = useFullOverview
       ? await runFullOverviewTask(options, clip, items, deps)
       : await runTextModelTask(options, clip, items, deps);
     throwIfAborted(options.signal);
@@ -310,6 +347,11 @@ export async function runVideoBackendTask(
     };
   } catch (error) {
     if (options.signal.aborted || isAbortedMarkerError(error) || isAbortNamedError(error)) return null;
+    if (isCancelledError(error)) {
+      const errText = getErrorMessage(error, "费用确认已取消，未执行后台视频分析");
+      options.onError?.(errText === "已取消" ? "费用确认已取消，未生成全片概览" : errText);
+      return null;
+    }
     const errText = getErrorMessage(error, "后台视频任务失败");
     options.onError?.(errText);
     return null;

@@ -1349,6 +1349,8 @@ async function loadAsrFallbackOrNull() {
 
 export { refreshHotComments } from "./core.js";
 export {
+  createEphemeralCommunityLedger,
+  doesCommunityTargetMatchClip,
   ensureSiteCommunitySignals,
   fetchSiteDanmakuWithLedger,
   fetchSiteHotCommentsWithLedger

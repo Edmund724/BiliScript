@@ -80,7 +80,6 @@ function mountHostConfirmPortal(): { portal: HTMLElement; cleanup: () => void } 
   if (readerState.settings?.reduceTransparency === true) {
     portal.dataset.biliscriptReduceTransparency = "1";
   }
-  void ensureReaderStyles();
   parent.appendChild(portal);
 
   const onFullscreenChange = () => {
@@ -152,40 +151,16 @@ export async function confirmDialog(options: ConfirmDialogOptions): Promise<bool
   return (await confirmDialogWithResult(options)) === "confirmed";
 }
 
-export function confirmDialogWithResult(options: ConfirmDialogOptions): Promise<ConfirmDialogResult> {
-  settle(state.generation, "cancelled");
-  let mountHost: HTMLElement | null = options.mountHost || null;
-  let portalCleanup: (() => void) | null = null;
-  if (!mountHost) {
-    const readingView = activeById(ids.readingView);
-    const readingViewUsable =
-      readingView !== null &&
-      readingView.isConnected &&
-      (options.allowHostPortal !== true ||
-        readingView.dataset.biliscriptDetached === "1" ||
-        (readingView.classList.contains("open") &&
-          !isHostFullscreenActive(readingView.ownerDocument || getOpenerDocument())));
-    if (readingViewUsable && readingView) {
-      mountHost = readingView;
-    } else if (options.allowHostPortal === true) {
-      const mounted = mountHostConfirmPortal();
-      if (mounted) {
-        mountHost = mounted.portal;
-        portalCleanup = mounted.cleanup;
-      }
-    }
-  }
-  if (!mountHost) {
-    return Promise.resolve("cancelled");
-  }
+function attachConfirmDialogShell(
+  generation: number,
+  mountHost: HTMLElement,
+  portalCleanup: (() => void) | null,
+  options: ConfirmDialogOptions
+): void {
   const confirmText = options.confirmText || "确定";
   const cancelText = options.cancelText?.trim() || "取消";
   const title = options.title?.trim() || "请确认";
   const dialogId = `confirm-dialog-${++nextDialogId}`;
-  const generation = state.generation + 1;
-  state.generation = generation;
-  state.open = true;
-
   const isHostPortal = portalCleanup !== null;
   const shell = mountPanelModalShell({
     mountHost,
@@ -220,8 +195,58 @@ export function confirmDialogWithResult(options: ConfirmDialogOptions): Promise<
       settle(generation, "cancelled");
     }
   });
+}
 
-  return new Promise<ConfirmDialogResult>((resolve) => {
+export function confirmDialogWithResult(options: ConfirmDialogOptions): Promise<ConfirmDialogResult> {
+  settle(state.generation, "cancelled");
+  let mountHost: HTMLElement | null = options.mountHost || null;
+  let useHostPortal = false;
+  if (!mountHost) {
+    const readingView = activeById(ids.readingView);
+    const readingViewUsable =
+      readingView !== null &&
+      readingView.isConnected &&
+      (options.allowHostPortal !== true ||
+        readingView.dataset.biliscriptDetached === "1" ||
+        (readingView.classList.contains("open") &&
+          !isHostFullscreenActive(readingView.ownerDocument || getOpenerDocument())));
+    if (readingViewUsable && readingView) {
+      mountHost = readingView;
+    } else if (options.allowHostPortal === true) {
+      useHostPortal = true;
+    }
+  }
+  if (!mountHost && !useHostPortal) {
+    return Promise.resolve("cancelled");
+  }
+  const generation = state.generation + 1;
+  state.generation = generation;
+  state.open = true;
+
+  const pending = new Promise<ConfirmDialogResult>((resolve) => {
     resolvePending = resolve;
   });
+
+  if (mountHost) {
+    attachConfirmDialogShell(generation, mountHost, null, options);
+    return pending;
+  }
+
+  void (async () => {
+    try {
+      await ensureReaderStyles();
+    } catch {
+    }
+    if (generation !== state.generation || !state.open) {
+      return;
+    }
+    const mounted = mountHostConfirmPortal();
+    if (!mounted) {
+      settle(generation, "cancelled");
+      return;
+    }
+    attachConfirmDialogShell(generation, mounted.portal, mounted.cleanup, options);
+  })();
+
+  return pending;
 }

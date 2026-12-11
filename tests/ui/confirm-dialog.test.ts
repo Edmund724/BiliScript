@@ -284,6 +284,9 @@ describe("confirm-dialog：面板内二次确认弹层", () => {
       allowHostPortal: true
     });
 
+    await vi.waitFor(() => {
+      expect(document.getElementById("biliscript-host-confirm-portal")).not.toBeNull();
+    });
     const portal = document.getElementById("biliscript-host-confirm-portal");
     expect(portal).not.toBeNull();
     expect(portal?.shadowRoot).toBeNull();
@@ -332,6 +335,9 @@ describe("confirm-dialog：面板内二次确认弹层", () => {
         allowHostPortal: true
       });
 
+      await vi.waitFor(() => {
+        expect(document.getElementById("biliscript-host-confirm-portal")).not.toBeNull();
+      });
       const portal = document.getElementById("biliscript-host-confirm-portal");
       expect(portal?.parentElement).toBe(player);
       expect(player.lastElementChild).toBe(portal);
@@ -363,6 +369,9 @@ describe("confirm-dialog：面板内二次确认弹层", () => {
       allowHostPortal: true
     });
 
+    await vi.waitFor(() => {
+      expect(document.getElementById("biliscript-host-confirm-portal")).not.toBeNull();
+    });
     const portal = document.getElementById("biliscript-host-confirm-portal");
     expect(portal?.parentElement).toBe(document.body);
     expect(readingView.querySelector(".confirm-dialog-host")).toBeNull();
@@ -370,5 +379,53 @@ describe("confirm-dialog：面板内二次确认弹层", () => {
     fireClick(portal!.querySelector(".confirm-dialog-mask")!);
     await expect(pending).resolves.toBe(false);
     expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+  });
+
+  it("allowHostPortal：等待样式就绪后再挂载宿主弹层；样式加载期间取消不残留孤儿节点", async () => {
+    const styleResolvers: Array<(value: unknown) => void> = [];
+    const sendMessageSpy = vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(((msg: unknown, cb?: unknown) => {
+      if (msg && typeof msg === "object" && (msg as { type?: string }).type === "content-style-insert") {
+        return new Promise((resolve) => {
+          styleResolvers.push((val) => {
+            if (typeof cb === "function") cb(val);
+            resolve(val);
+          });
+        });
+      }
+      if (typeof cb === "function") cb({ ok: true });
+      return Promise.resolve({ ok: true });
+    }) as typeof chrome.runtime.sendMessage);
+
+    try {
+      const { confirmDialog, closeConfirmDialog, isConfirmDialogOpen } = await loadDialog();
+      const first = confirmDialog({ message: "等待样式", allowHostPortal: true });
+      expect(isConfirmDialogOpen()).toBe(true);
+      expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+
+      closeConfirmDialog();
+      await expect(first).resolves.toBe(false);
+      for (const resolveStyle of styleResolvers) {
+        resolveStyle({ ok: true });
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+    } finally {
+      sendMessageSpy.mockRestore();
+    }
+  });
+
+  it("reader-gate.css 为 #biliscript-host-confirm-portal 覆盖降低透明度规则", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), "extension/entry/styles/reader-gate.css"),
+      "utf8"
+    );
+    expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"]');
+    expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"]:not([data-theme="dark"]):not([data-palette="editorial"])');
+    expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"][data-theme="dark"]:not([data-palette="editorial"])');
+    expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal:not([data-theme="dark"]):not([data-palette="editorial"])');
+    expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-theme="dark"]:not([data-palette="editorial"])');
   });
 });

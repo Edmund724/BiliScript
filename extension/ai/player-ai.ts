@@ -15,7 +15,6 @@ import { isReaderDetached } from "../shared/active-host.js";
 import { state } from "../core/state.js";
 import { playerAiState } from "./player-ai-state.js";
 import { logInfoAlways } from "../shared/logging.js";
-import { ensurePlayerAiStyles } from "../shared/style-injector.js";
 import {
   DEFAULT_PLAYER_CONTAINER_SELECTOR,
   observePlayerContainer
@@ -26,8 +25,6 @@ import { YOUTUBE_PLAYER_SELECTORS, isYoutubeWatchDocument } from "../youtube/hos
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
 
 const STYLE_OWNER = "player-ai";
-
-ensurePlayerAiStyles();
 
 const PLAYER_AI_FRAME_RETRY_BUDGET = 20;
 let playerAiQuickActionRetryCount = 0;
