@@ -1063,7 +1063,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             confirmDialog({
               title: "确认 AI 对话长视频分析",
               message,
-              confirmText: "继续"
+              confirmText: "继续",
+              allowHostPortal: true
             }));
         const replyPort = port;
         const guardMessage =

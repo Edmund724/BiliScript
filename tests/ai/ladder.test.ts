@@ -571,4 +571,106 @@ describe("L0+L1 混合路径与无 L0 行回退", () => {
     expect(calls.streamChat).toHaveLength(0);
     expect(calls.mapReduce).toHaveLength(1);
   });
+
+  it("YouTube 原生看片单次对话预计达 20 万+ Token 时先弹成本护栏；取消中止、确认放行", async () => {
+    const signal = new AbortController().signal;
+    const provider = {
+      protocol: "gemini" as const,
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      apiKey: "gm-key",
+      model: "gemini-2.5-flash"
+    };
+    const nativeMsg = {
+      context: {
+        site: "youtube" as const,
+        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        title: "超长原生看片对话",
+        videoDuration: 2400
+      },
+      nativeVideo: {
+        enabled: true,
+        videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        durationSeconds: 2400,
+        mode: "STATIC" as const,
+        mediaResolution: "MEDIA_RESOLUTION_LOW" as const
+      },
+      prompt: "总结全片核心观点",
+      history: []
+    };
+
+    const cancelPort = makePort();
+    const cancelHarness = makeDeps({ askCostGuard: vi.fn(async () => false) });
+    await runLadderChat({ msg: nativeMsg, provider, port: cancelPort, signal }, cancelHarness.deps);
+    expect(cancelHarness.deps.askCostGuard).toHaveBeenCalledTimes(1);
+    expect(cancelHarness.deps.askCostGuard).toHaveBeenCalledWith(
+      cancelPort,
+      expect.stringContaining("1 次调用")
+    );
+    expect(cancelHarness.calls.streamChat).toHaveLength(0);
+    expect(cancelPort.messages).toEqual([{ type: "stopped", reason: "已取消" }]);
+
+    const okPort = makePort();
+    const okHarness = makeDeps({ askCostGuard: vi.fn(async () => true) });
+    await runLadderChat({ msg: nativeMsg, provider, port: okPort, signal }, okHarness.deps);
+    expect(okHarness.deps.askCostGuard).toHaveBeenCalledTimes(1);
+    expect(okHarness.calls.streamChat).toHaveLength(1);
+  });
+
+  it("单发流式对话遇上下文溢出回落多轮分段归并前：达标时先经成本护栏，取消优雅停止、确认放行", async () => {
+    const signal = new AbortController().signal;
+    const cancelPort = makePort();
+    const cancelAsk = vi
+      .fn<NonNullable<RunLadderChatDeps["askCostGuard"]>>()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    const cancelHarness = makeDeps({
+      buildBudgetPlan: () =>
+        makeBudgetPlan({ mode: "single", totalChars: 200000, estimatedTokens: 200000 }),
+      streamChat: vi.fn(async () => {
+        throw makeOverflowError();
+      }),
+      askCostGuard: cancelAsk
+    });
+
+    await runLadderChat(
+      {
+        msg: { ...makeMsg(), history: [], prompt: "总结一下" },
+        provider: { id: "p" },
+        port: cancelPort,
+        signal
+      },
+      cancelHarness.deps
+    );
+
+    expect(cancelHarness.deps.streamChat).toHaveBeenCalledTimes(1);
+    expect(cancelAsk).toHaveBeenCalledTimes(2);
+    expect(cancelAsk.mock.calls[1]?.[1]).toContain("分段归并分析");
+    expect(cancelHarness.calls.mapReduce).toHaveLength(0);
+    expect(cancelPort.messages).toEqual([{ type: "stopped", reason: "已取消" }]);
+
+    const okPort = makePort();
+    const okAsk = vi.fn<NonNullable<RunLadderChatDeps["askCostGuard"]>>(async () => true);
+    const okHarness = makeDeps({
+      buildBudgetPlan: () =>
+        makeBudgetPlan({ mode: "single", totalChars: 200000, estimatedTokens: 200000 }),
+      streamChat: vi.fn(async () => {
+        throw makeOverflowError();
+      }),
+      askCostGuard: okAsk
+    });
+
+    await runLadderChat(
+      {
+        msg: { ...makeMsg(), history: [], prompt: "总结一下" },
+        provider: { id: "p" },
+        port: okPort,
+        signal
+      },
+      okHarness.deps
+    );
+
+    expect(okAsk).toHaveBeenCalledTimes(2);
+    expect(okHarness.calls.mapReduce).toHaveLength(1);
+    expect(okHarness.calls.mapReduce[0].plan).toBeNull();
+  });
 });

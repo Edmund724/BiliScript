@@ -1463,4 +1463,105 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
       code: "subtitle-body-missing"
     }));
   });
+
+  it("关闭对话联网胶囊（webSearchEnabled: false）时，read_external_url 严禁静默调用第三方搜索引擎回退；开启时放行", async () => {
+    const toolOutcomes: Array<{ webSearchEnabled: boolean; content: string }> = [];
+    const resolveSearchCalls: unknown[] = [];
+    const searchHttpCalls: unknown[] = [];
+    const targetArgs = JSON.stringify({ url: "https://example.org/post" });
+
+    vi.resetModules();
+    vi.doMock("../../extension/ai/ladder.js", () => ({
+      runLadderChat: runLadderChatMock
+    }));
+    runLadderChatMock.mockImplementation(async ({ msg, extraTools, signal, port }: RunLadderChatArgs) => {
+      const extTool = (extraTools ?? []).find((t) => t.name === "read_external_url");
+      const outcome = await extTool!.execute({
+        call: { id: "c1", type: "function", function: { name: "read_external_url", arguments: targetArgs } },
+        rawArguments: targetArgs,
+        parsedArgs: { url: "https://example.org/post" },
+        signal: signal ?? null,
+        hopIndex: 0,
+        emitStatus: () => {},
+        emitNotice: () => {}
+      });
+      toolOutcomes.push({ webSearchEnabled: msg.webSearchEnabled === true, content: outcome.content });
+      port.postMessage({ type: "done" });
+      return {};
+    });
+
+    setupEnvironment();
+    const host = installMinimalChromeHost({
+      preserveExisting: true,
+      onConnect: true,
+      offscreen: true,
+      replyStyle: "both",
+      replies: {
+        "check-provider-origin": { ok: true, granted: true, status: "granted" },
+        "resolve-ai-provider": defaultProviderReply,
+        "search-cache": () => ({ ok: true, hit: false }),
+        "search-health": () => ({ ok: true }),
+        "provider-http": (msg: unknown) => {
+          searchHttpCalls.push(msg);
+          return {
+            ok: true,
+            status: 200,
+            statusText: "OK",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              results: [{ title: "Example Page", url: "https://example.org/post", content: "摘要正文" }]
+            })
+          };
+        },
+        "resolve-search-provider": (msg: unknown) => {
+          resolveSearchCalls.push(msg);
+          return {
+            ok: true,
+            chain: [
+              {
+                provider: { id: "tavily_1", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com" },
+                apiKey: "tvly-key"
+              }
+            ],
+            maxToolCalls: 3
+          };
+        },
+        "agent-bridge-host-request": () => ({
+          ok: false,
+          code: "bridge-offline",
+          error: "本机 Agent Bridge 未连接"
+        })
+      }
+    });
+    await import("../../extension/entry/offscreen.js");
+    const session = connectOffscreenPort(host);
+
+    session.send({
+      action: "chat",
+      providerId: "p1",
+      contextKey: "video:BVext0|1",
+      webSearchEnabled: false,
+      context: { title: "外链测试", subtitleBody: [{ from: 0, to: 5, content: "视频简介含外链" }] },
+      prompt: "帮我看下这个网页"
+    });
+    await vi.waitFor(() => expect(toolOutcomes).toHaveLength(1));
+    expect(toolOutcomes[0]).toMatchObject({ webSearchEnabled: false });
+    expect(toolOutcomes[0]!.content).toContain("未配置可用的搜索引擎回退");
+    expect(resolveSearchCalls).toHaveLength(0);
+    expect(searchHttpCalls).toHaveLength(0);
+
+    session.send({
+      action: "chat",
+      providerId: "p1",
+      contextKey: "video:BVext0|1",
+      webSearchEnabled: true,
+      context: { title: "外链测试", subtitleBody: [{ from: 0, to: 5, content: "视频简介含外链" }] },
+      prompt: "开启联网后再看下这个网页"
+    });
+    await vi.waitFor(() => expect(toolOutcomes).toHaveLength(2));
+    expect(toolOutcomes[1]).toMatchObject({ webSearchEnabled: true });
+    expect(toolOutcomes[1]!.content).toContain("摘要正文");
+    expect(resolveSearchCalls.length).toBeGreaterThan(0);
+    expect(searchHttpCalls).toHaveLength(1);
+  });
 });

@@ -183,8 +183,8 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   resolveProvider: () => resolveActiveProvider(),
   loadAnalysis: () => import("../ai/analysis.js"),
   confirm: (options) =>
-    state.reader.readingViewOpen && state.settings?.enableCostGuard === true
-      ? confirmDialog(options)
+    state.settings?.enableCostGuard === true
+      ? confirmDialog({ ...options, allowHostPortal: true })
       : Promise.resolve(true),
   registerUiActions: (actions) => registerOverviewUiActions(actions),
   setupResume: {

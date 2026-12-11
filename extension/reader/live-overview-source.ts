@@ -78,8 +78,8 @@ async function ensureDefaultOverviewSource(): Promise<ReaderOverviewSource> {
       resolveProvider: () => resolveActiveProvider(),
       loadAnalysis: () => import("../ai/analysis.js"),
       confirm: (options) =>
-        state.reader.readingViewOpen && state.settings?.enableCostGuard === true
-          ? confirmDialog(options)
+        state.settings?.enableCostGuard === true
+          ? confirmDialog({ ...options, allowHostPortal: true })
           : Promise.resolve(true),
       registerUiActions: () => {},
       now: () => Date.now(),

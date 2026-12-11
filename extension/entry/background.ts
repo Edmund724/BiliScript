@@ -63,7 +63,6 @@ import { deleteSearchProviderAndClearCache } from "../search/search-provider-del
 import { createSearchCacheHandler } from "../search/search-cache-handler.js";
 import { createSearchHealthHandler } from "../search/search-health-handler.js";
 import { createResolveSearchProviderHandler } from "../search/resolve-search-provider-handler.js";
-import { createSearchOptOutHook } from "../search/search-opt-out.js";
 import { handleProviderHttpRequest } from "../core/provider-http.js";
 import {
   createProviderMessageHandlers,
@@ -303,7 +302,6 @@ function handleAgentBridgeHostRequest(
 const handleSaveSettings = createSaveSettingsHandler({
   saveSettingsWithInvalidate,
   getSettingsSnapshot,
-  onSearchOptOut: createSearchOptOutHook({ logWarn }),
   onSettingsSaved: async () => {
     const settings = await getSettingsSnapshot();
     defaultSubtitleIdbStore.syncVideoCacheMaxBytes(videoCacheMaxMbToBytes(settings.videoCacheMaxMb));

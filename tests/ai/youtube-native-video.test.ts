@@ -554,4 +554,39 @@ describe("native video overview orchestration and cache reuse", () => {
 
     expect(fakeCompletion).not.toHaveBeenCalled();
   });
+
+  it("triggers cost guard on single-call 200k+ token long native video overview and aborts on decline", async () => {
+    const fakeCompletion = vi.fn(async () => ({ done: true as const, finishReason: "stop" }));
+    const askCostGuard = vi.fn(async (_message: string) => false);
+
+    await expect(
+      analysisMod.runOverviewAnalysis(
+        {
+          provider: OFFICIAL_GEMINI_PROVIDER,
+          context: {
+            site: "youtube",
+            bvid: `yt~${VALID_VIDEO_ID}`,
+            cid: "yt",
+            url: CANONICAL_URL,
+            title: "40 分钟长视频原生看片",
+            videoDuration: 2400,
+            nativeVideo: {
+              enabled: true,
+              videoUrl: CANONICAL_URL,
+              durationSeconds: 2400,
+              mode: "STATIC",
+              mediaResolution: "MEDIA_RESOLUTION_LOW"
+            }
+          },
+          forceRefresh: true,
+          thinkingLevel: "off"
+        },
+        { chatCompletion: fakeCompletion, askCostGuard }
+      )
+    ).rejects.toMatchObject({ cancelled: true });
+
+    expect(askCostGuard).toHaveBeenCalledTimes(1);
+    expect(askCostGuard.mock.calls[0]?.[0]).toContain("1 次调用");
+    expect(fakeCompletion).not.toHaveBeenCalled();
+  });
 });

@@ -85,6 +85,7 @@ export interface AttachOffscreenChatPortDeps {
     msg: OffscreenChatMessage;
     provider: AiProvider;
     signal: AbortSignal;
+    webSearchEnabled: boolean;
     webSearch?: WebSearchRuntime;
     onNotice?: (text: string) => void;
   }) => Promise<readonly ToolDescriptor<ToolStatusPayload>[]> | readonly ToolDescriptor<ToolStatusPayload>[];
@@ -1219,6 +1220,7 @@ export function attachOffscreenChatPort(
               msg,
               provider,
               signal: turn.signal,
+              webSearchEnabled: webSearchRequested,
               ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {}),
               onNotice: (text) => safePostMessage(ackedPort, { type: "notice", data: text })
             })

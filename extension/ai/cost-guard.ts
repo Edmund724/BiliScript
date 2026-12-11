@@ -4,7 +4,7 @@ export const COST_GUARD_HIGH_TOKENS = 200_000;
 
 export function shouldPromptCostGuard(estimatedCalls: unknown, estimatedTokens?: unknown): boolean {
   const calls = Number(estimatedCalls);
-  if (!Number.isFinite(calls) || calls < 2) {
+  if (!Number.isFinite(calls) || calls < 1) {
     return false;
   }
   if (estimatedTokens === undefined || estimatedTokens === null || estimatedTokens === "") {
