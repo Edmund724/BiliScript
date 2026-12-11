@@ -362,6 +362,47 @@ describe("模型选择变化只落本地对话键，不覆写 defaultModel", () 
       )
     ).toBe(false);
   });
+
+  it("跟随默认模型时，外部 chrome.storage.sync 变更 defaultModel 后自动切换生效模型", async () => {
+    let defaultModel = "p1";
+    let defaultAiModel = "m1";
+    providerList = [
+      { id: "p1", name: "平台一", models: ["m1", "m1b"], enabled: true },
+      { id: "p2", name: "平台二", models: ["m2"], enabled: true }
+    ];
+    const chromeStub = window.chrome as unknown as { runtime: { sendMessage: Sendstub } };
+    chromeStub.runtime.sendMessage = callbackStyleSendMessage({
+      "ai-providers-list": () => ({ ok: true, providers: providerList }),
+      "get-settings": () => ({ ok: true, settings: { defaultModel, defaultAiModel } }),
+      "subtitle-cache": () => ({ handled: false })
+    });
+
+    seedReadyContext();
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    expect(chatSessionState.selectedModelValue).toBe("p1\u0001m1");
+    expect(
+      document.querySelector(`#${ids.readingChatModelChip} .chat-model-chip-model`)?.textContent
+    ).toBe("平台一·m1");
+
+    defaultModel = "p2";
+    defaultAiModel = "m2";
+    fireStorageChange(
+      {
+        defaultModel: { oldValue: "p1", newValue: "p2" },
+        defaultAiModel: { oldValue: "m1", newValue: "m2" }
+      },
+      "sync"
+    );
+
+    await vi.waitFor(() => {
+      expect(chatSessionState.selectedModelValue).toBe("p2\u0001m2");
+      expect(
+        document.querySelector(`#${ids.readingChatModelChip} .chat-model-chip-model`)?.textContent
+      ).toBe("平台二·m2");
+    });
+  });
 });
 
 describe("explain 意图消费（自动发送 + consume 一次）", () => {

@@ -113,6 +113,7 @@ import {
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { createMessageRouter } from "../core/message-router.js";
 import {
+  type AgentBridgeEnabledChangedBroadcast,
   type BackgroundMessage,
   type BackgroundMessageHandler,
   type BackgroundMessageHandlers,
@@ -879,12 +880,11 @@ const syncVideoCacheQuotaFromSettings = (): void => {
 watchStorageKeys(
   (changes) => {
     if ("enableAgentBridge" in changes) {
-      void Promise.resolve(
-        chrome.runtime.sendMessage({
-          type: "agent-bridge-enabled-changed",
-          enabled: changes.enableAgentBridge?.newValue === true
-        })
-      ).catch(() => {});
+      const broadcast: AgentBridgeEnabledChangedBroadcast = {
+        type: "agent-bridge-enabled-changed",
+        enabled: changes.enableAgentBridge?.newValue === true
+      };
+      void Promise.resolve(chrome.runtime.sendMessage(broadcast)).catch(() => {});
     }
     void agentBridge.sync();
   },

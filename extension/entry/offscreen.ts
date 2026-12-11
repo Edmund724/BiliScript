@@ -21,6 +21,7 @@ import type {
   AgentBridgeOffscreenCollectionsMessage,
   AgentBridgeOffscreenFrameMessage
 } from "../agent-bridge/protocol.js";
+import type { AgentBridgeEnabledChangedBroadcast } from "../shared/messaging-protocol.js";
 
 type AgentBridgeOffscreenAsrRequest = AgentBridgeOffscreenAsrMessage;
 
@@ -102,6 +103,16 @@ function isAgentBridgeOffscreenCollectionsMessage(
   );
 }
 
+function isAgentBridgeEnabledChangedBroadcast(
+  value: unknown
+): value is AgentBridgeEnabledChangedBroadcast {
+  return (
+    isRecord(value) &&
+    value.type === "agent-bridge-enabled-changed" &&
+    typeof value.enabled === "boolean"
+  );
+}
+
 let debugGateEnabled = false;
 let agentBridgeEnabledHint: boolean | null = null;
 registerDebugGate(() => debugGateEnabled);
@@ -110,8 +121,8 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown) => {
   if (!isRecord(rawMessage)) return false;
   if (rawMessage.type === "debug-log-gate-changed") {
     debugGateEnabled = Boolean(rawMessage.enabled);
-  } else if (rawMessage.type === "agent-bridge-enabled-changed") {
-    const enabled = rawMessage.enabled === true;
+  } else if (isAgentBridgeEnabledChangedBroadcast(rawMessage)) {
+    const enabled = rawMessage.enabled;
     agentBridgeEnabledHint = enabled;
     if (!enabled && mcpGatewayLoader.isLoaded()) {
       void mcpGatewayLoader
@@ -510,7 +521,7 @@ chrome.runtime.onConnect.addListener((port) => {
         }
         return descriptors;
       }
-      let bridgeEnabled: boolean | undefined = agentBridgeEnabledHint === false ? false : undefined;
+      let bridgeEnabled = agentBridgeEnabledHint === true;
       try {
         const settingsResp = await sendRuntimeMessage({ type: "get-settings" });
         if (
@@ -523,7 +534,7 @@ chrome.runtime.onConnect.addListener((port) => {
         }
       } catch {
       }
-      if (bridgeEnabled === false) {
+      if (!bridgeEnabled) {
         if (mcpGatewayLoader.isLoaded()) {
           const gateway = await mcpGatewayLoader.load();
           gateway.clear();
@@ -534,7 +545,7 @@ chrome.runtime.onConnect.addListener((port) => {
       const resolved = await gateway.resolveTools({
         ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
         selection,
-        ...(bridgeEnabled !== undefined ? { bridgeEnabled } : {}),
+        bridgeEnabled,
         signal,
         ...(onNotice ? { onNotice } : {})
       });

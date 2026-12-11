@@ -81,7 +81,6 @@ import {
 } from "../chat/chat-input-attachments.js";
 import { createChatAtMentionsUi } from "./chat-at-mentions-ui.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
-import { setSavedConversations } from "../chat/chat-state.js";
 import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../agent-bridge/auth.js";
 import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "./chat-mcp-menu.js";
 import { CHAT_MCP_PREFS_STORAGE_KEY } from "../chat/mcp-prefs.js";
@@ -1185,21 +1184,10 @@ function activateSessionTriggers(): void {
     local: [CUSTOM_SLASH_SKILLS_STORAGE_KEY, CHAT_MCP_PREFS_STORAGE_KEY, AGENT_BRIDGE_TOKEN_STORAGE_KEY]
   });
   scope.track(contentEventBus.on("chat:history-pruned", (event) => {
-    const removedSet = new Set<string>(event.removedIds);
-    const nextSaved = chatSessionState.savedConversations.filter((item) => !removedSet.has(item.id));
-    if (nextSaved.length !== chatSessionState.savedConversations.length) {
-      setSavedConversations(nextSaved);
-    }
-    let detachedCurrent = event.detachedCurrent;
-    if (chatSessionState.currentConversationId && removedSet.has(chatSessionState.currentConversationId)) {
-      detachConversationIdentity();
-      applyLiveContextToMain();
-      detachedCurrent = true;
-    }
     for (const id of event.removedIds) {
       invalidateReaderUndoAction({ kind: "chat-session", targetKey: id });
     }
-    if (detachedCurrent) {
+    if (event.detachedCurrent) {
       if (chatDomain.isTurnActive()) {
         chatDomain.stopActiveStream();
       }

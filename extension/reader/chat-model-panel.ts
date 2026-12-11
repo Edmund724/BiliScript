@@ -184,6 +184,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   let selectedValue = "";
   let followingDefault = false;
   let explicitlyCleared = false;
+  let legacyDefaultNormalized = false;
   let lastCatalogKey: string | null = null;
 
   let chipLevelLabel: string | null = null;
@@ -316,14 +317,18 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
 
     const optionValues = buildOptionValues(groups);
     const defaultOptionValue = resolveDefaultOptionValue(groups, optionValues);
+    const trimmedPreferred = String(preferredProviderId || "").trim();
     let resolvedStored = resolveOptionValue(storedSelectedProviderId, groups, optionValues);
-    if (normalizeStoredDefault && storedSelectedProviderId && resolvedStored === defaultOptionValue) {
-      setSelectedProvider("");
-      resolvedStored = "";
+    if (normalizeStoredDefault && !legacyDefaultNormalized && !trimmedPreferred) {
+      legacyDefaultNormalized = true;
+      if (storedSelectedProviderId && resolvedStored === defaultOptionValue) {
+        setSelectedProvider("");
+        resolvedStored = "";
+      }
     }
 
     const explicit =
-      resolveOptionValue(String(preferredProviderId || "").trim(), groups, optionValues) ||
+      resolveOptionValue(trimmedPreferred, groups, optionValues) ||
       resolvedStored;
     syncSelectedValueState(explicit || defaultOptionValue);
     followingDefault = !explicit;
@@ -471,6 +476,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   }
 
   function commitSelection(value: string, follow: boolean, persisted: string, cleared: boolean): void {
+    legacyDefaultNormalized = true;
     explicitlyCleared = cleared;
     followingDefault = follow;
     setSelectedProvider(persisted);

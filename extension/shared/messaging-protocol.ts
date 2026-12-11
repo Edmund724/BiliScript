@@ -1022,6 +1022,11 @@ export type DebugLogGateChangedBroadcast = {
   enabled: boolean;
 };
 
+export type AgentBridgeEnabledChangedBroadcast = {
+  type: "agent-bridge-enabled-changed";
+  enabled: boolean;
+};
+
 export type OffscreenChatMessage = Pick<
   ChatMsg,
   "context" | "history" | "prompt" | "thinkingLevel"

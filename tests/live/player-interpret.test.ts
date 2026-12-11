@@ -766,4 +766,150 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
 
     closeInterpretSubtitleMenu();
   });
+
+  it("自定义 AI 翻译源下切换主对话 activeAiProviderId 不重启实时字幕，变更 aiProviders 才触发重启", async () => {
+    const storageListeners: Array<
+      (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void
+    > = [];
+    let resolveTranslateCount = 0;
+
+    const chromeStub = globalThis.chrome as unknown as {
+      runtime: { sendMessage: ReturnType<typeof vi.fn> };
+      storage: {
+        onChanged: {
+          addListener: ReturnType<typeof vi.fn>;
+          removeListener: ReturnType<typeof vi.fn>;
+        };
+      };
+    };
+    chromeStub.storage.onChanged.addListener = vi.fn((fn) => {
+      storageListeners.push(fn);
+    });
+    chromeStub.storage.onChanged.removeListener = vi.fn((fn) => {
+      const idx = storageListeners.indexOf(fn);
+      if (idx >= 0) storageListeners.splice(idx, 1);
+    });
+    chromeStub.runtime.sendMessage = vi.fn(
+      (message: { type?: string }, callback?: (resp: unknown) => void) => {
+        const respond = (resp: unknown) => {
+          callback?.(resp);
+          return Promise.resolve(resp);
+        };
+        if (message?.type === "resolve-subtitle-translate-provider") {
+          resolveTranslateCount += 1;
+          return respond({
+            ok: true,
+            provider: {
+              id: "ai_custom_translate",
+              presetId: "custom",
+              name: "Custom Translate AI",
+              baseUrl: "https://translate-ai.example.com/v1",
+              model: "gpt-4o-mini",
+              enabled: true
+            },
+            apiKey: "sk-translate"
+          });
+        }
+        if (message?.type === "check-provider-origin") {
+          return respond({ ok: true, granted: true, status: "granted" });
+        }
+        if (message?.type === "subtitle-cache") {
+          return respond({ handled: false });
+        }
+        if (message?.type === "get-settings") {
+          return respond({
+            ok: true,
+            settings: { subtitleTranslateProviderId: "ai_custom_translate" }
+          });
+        }
+        return respond({ ok: true });
+      }
+    );
+
+    const video = document.createElement("video");
+    Object.defineProperty(video, "currentTime", { value: 1, writable: true, configurable: true });
+    Object.defineProperty(video, "getBoundingClientRect", {
+      value: () => ({ width: 800, height: 450, top: 0, left: 0, right: 800, bottom: 450 })
+    });
+    const videoWrap = document.createElement("div");
+    videoWrap.className = "bpx-player-video-wrap";
+    videoWrap.appendChild(video);
+    playerHost.appendChild(videoWrap);
+
+    const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
+    const { state, clipState } = await import("../../extension/core/state.js");
+    const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
+    const { applyInterpretMenuChoice, disposePlayerInterpret, getInterpretSessionState } =
+      await import("../../extension/live/player-interpret.js");
+
+    const emitSyncChange = (changes: Record<string, chrome.storage.StorageChange>): void => {
+      storageListeners.slice().forEach((listener) => listener(changes, "sync"));
+    };
+
+    try {
+      state.setSettings({
+        ...DEFAULT_SETTINGS,
+        subtitleTranslateProviderId: "ai_custom_translate",
+        activeAiProviderId: "ai_chat_1",
+        liveInterpretDisplayMode: "bilingual",
+        liveInterpretTargetLang: "zh"
+      });
+      clipState.setSite("bilibili");
+      clipState.setBvid("BV1customAiNoRestart");
+      clipState.setCid("202");
+      clipState.setSubtitles([
+        {
+          id: "en-1",
+          lan: "en-US",
+          lanDoc: "English",
+          subtitleUrl: "https://sub.test/en.json",
+          source: "player"
+        }
+      ]);
+      await acceptSubtitle({
+        body: [{ from: 0, to: 5, content: "Hello world" }],
+        selectedSubtitleId: "en-1",
+        selectedSubtitleUrl: "https://sub.test/en.json",
+        selectedSubtitleLang: "English",
+        skipHotComments: true
+      });
+
+      await applyInterpretMenuChoice({ kind: "bilingual", targetLang: "zh" });
+      await vi.waitFor(() => {
+        expect(getInterpretSessionState()).toBe("connected");
+        expect(playerHost.hasAttribute("data-biliscript-subtitle-takeover")).toBe(true);
+      });
+      const afterStartResolveCount = resolveTranslateCount;
+      const removeAttrSpy = vi.spyOn(playerHost, "removeAttribute");
+
+      emitSyncChange({
+        activeAiProviderId: { oldValue: "ai_chat_1", newValue: "ai_chat_2" }
+      });
+      await vi.waitFor(() => {
+        expect(resolveTranslateCount).toBe(afterStartResolveCount + 1);
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(state.settings.activeAiProviderId).toBe("ai_chat_2");
+      expect(getInterpretSessionState()).toBe("connected");
+      expect(removeAttrSpy).not.toHaveBeenCalledWith("data-biliscript-subtitle-takeover");
+      expect(resolveTranslateCount).toBe(afterStartResolveCount + 1);
+
+      emitSyncChange({
+        aiProviders: {
+          oldValue: [],
+          newValue: [{ id: "ai_custom_translate", model: "gpt-4.1-mini" }]
+        }
+      });
+
+      await vi.waitFor(() => {
+        expect(removeAttrSpy).toHaveBeenCalledWith("data-biliscript-subtitle-takeover");
+        expect(resolveTranslateCount).toBeGreaterThanOrEqual(afterStartResolveCount + 3);
+        expect(getInterpretSessionState()).toBe("connected");
+      });
+    } finally {
+      disposePlayerInterpret();
+    }
+  });
 });

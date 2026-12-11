@@ -2242,7 +2242,7 @@ function bindInterpretLifecycleListeners(): void {
             changes.subtitleTranslateProviderId ||
             changes.subtitleTranslateModel ||
             changes.subtitleTranslateGlossary ||
-            (usesCustomAi && (changes.activeAiProviderId || changes.aiProviders)) ||
+            (usesCustomAi && changes.aiProviders) ||
             (usesSiliconFlow && (changes.asrProviders || changes.activeAsrProviderId))
           ) {
             translateConfigChanged = true;

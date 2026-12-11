@@ -680,6 +680,81 @@ describe("renderPanel", () => {
     expect(hDiff.modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p2", "m2"));
   });
 
+  it("先锁定 B 后将设置默认改为 B 再触发 reload，仍保持锁定 B 且不清空 SELECTED_PROVIDER_KEY", async () => {
+    let defaultModel = "p1";
+    let defaultAiModel = "m1a";
+    mockRuntimeReplies({
+      providers: {
+        providers: [
+          { id: "p1", name: "平台一", models: ["m1a", "m1b"], enabled: true },
+          { id: "p2", name: "平台二", models: ["m2"], enabled: true }
+        ]
+      },
+      settings: async () => ({
+        ok: true,
+        settings: { defaultModel, defaultAiModel }
+      })
+    });
+    const storage = makeStorageFake();
+    const { panelList, modelPanel } = makeHarness({ seedProviders: false, storage });
+    const targetB = buildModelOptionValue("p2", "m2");
+
+    await modelPanel.reload();
+    modelPanel.renderPanel();
+    click(panelList.querySelector<HTMLButtonElement>(`.chat-model-option[data-value="${targetB}"]`)!);
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(targetB);
+
+    defaultModel = "p2";
+    defaultAiModel = "m2";
+    await modelPanel.reload({ preferredProviderId: targetB });
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(targetB);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(targetB);
+
+    await modelPanel.reload();
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(targetB);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(targetB);
+  });
+
+  it("跟随默认态显式点击与默认相同的模型后触发 reload，仍保持显式锁定且不清空 SELECTED_PROVIDER_KEY", async () => {
+    mockRuntimeReplies({
+      providers: {
+        providers: [
+          { id: "p1", name: "平台一", models: ["m1a", "m1b"], enabled: true },
+          { id: "p2", name: "平台二", models: ["m2"], enabled: true }
+        ]
+      },
+      settings: async () => ({
+        ok: true,
+        settings: { defaultModel: "p1", defaultAiModel: "m1a" }
+      })
+    });
+    const storage = makeStorageFake();
+    const { panelList, modelPanel } = makeHarness({ seedProviders: false, storage });
+    const defaultA = buildModelOptionValue("p1", "m1a");
+
+    await modelPanel.reload();
+    expect(modelPanel.isFollowingDefault()).toBe(true);
+
+    modelPanel.renderPanel();
+    click(panelList.querySelector<HTMLButtonElement>(`.chat-model-option[data-value="${defaultA}"]`)!);
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(defaultA);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(defaultA);
+
+    await modelPanel.reload({ preferredProviderId: defaultA });
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(defaultA);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(defaultA);
+
+    await modelPanel.reload();
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(defaultA);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(defaultA);
+  });
+
   it("无平台空态提供前往设置并隐藏思考强度行", () => {
     const { panelList, thinkingRow, hidePanel, openSettings, modelPanel } = makeHarness({ seedProviders: false });
     chatSessionStateForTests.providers = [];

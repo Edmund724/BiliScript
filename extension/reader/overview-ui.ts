@@ -270,8 +270,8 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
   const skeletonHtml = skeleton ? buildChapterSkeletonSectionHtml(skeleton) : "";
   switch (snapshot.phase) {
     case "empty":
-      if (!hasAnyAi && skeletonHtml) {
-        return buildAllAiDisabledStripHtml() + skeletonHtml;
+      if (!hasAnyAi) {
+        return buildAllAiDisabledStripHtml() + (skeletonHtml || buildEmptyStateHtml(snapshot));
       }
       return nativeNoticeStrip + buildEmptyStateHtml(snapshot) + skeletonHtml;
     case "generating":

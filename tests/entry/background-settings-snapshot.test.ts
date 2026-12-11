@@ -716,10 +716,18 @@ describe("save-settings 去重连风暴与 enableAgentBridge 变更广播", () =
       }
     });
 
+    const flushMicrotasks = async (): Promise<void> => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
     const listener = await importBackground();
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(wsCalls.length).toBeGreaterThanOrEqual(1));
     const initialWsCount = wsCalls.length;
-    expect(initialWsCount).toBeGreaterThanOrEqual(1);
 
     await callHandler(listener, {
       type: "save-settings",
@@ -729,7 +737,7 @@ describe("save-settings 去重连风暴与 enableAgentBridge 变更广播", () =
       type: "save-settings",
       settings: { readerLineHeight: 1.8 }
     });
-    await new Promise((r) => setTimeout(r, 20));
+    await flushMicrotasks();
 
     expect(wsCalls.length).toBe(initialWsCount);
 
