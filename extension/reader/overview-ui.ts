@@ -251,16 +251,12 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
   const sections = normalizeOverviewAiSections(snapshot.sections);
   const hasAnyAi = hasAnyOverviewAiSection(sections);
   const nativeNoticeStrip = hasAnyAi ? buildNativeVideoActiveNoticeHtml(snapshot) : "";
-  const hotNotice =
-    getSiteCapabilities(state.clip.site).supportsHotComments &&
-    state.settings?.summaryIncludeComments === true
-      ? String(state.clip.hotCommentsNotice || "").trim()
-      : "";
-  const danmakuNotice =
-    getSiteCapabilities(state.clip.site).supportsDanmaku &&
-    state.settings?.summaryIncludeDanmaku === true
-      ? String(state.clip.danmakuNotice || "").trim()
-      : "";
+  const hotNotice = getSiteCapabilities(state.clip.site).supportsHotComments
+    ? String(state.clip.hotCommentsNotice || "").trim()
+    : "";
+  const danmakuNotice = getSiteCapabilities(state.clip.site).supportsDanmaku
+    ? String(state.clip.danmakuNotice || "").trim()
+    : "";
   const communityNoticeStrips = hasAnyAi
     ? [hotNotice, danmakuNotice]
         .filter(Boolean)

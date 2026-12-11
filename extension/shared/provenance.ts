@@ -3,6 +3,7 @@ import {
   normalizeHotCommentsStatus,
   normalizeVideoTags,
   normalizeVideoTagsStatus,
+  type DanmakuStatus,
   type HotCommentsStatus,
   type SubtitleTrack,
   type VideoTagsStatus
@@ -15,6 +16,10 @@ export type EvidenceCommentsStatus =
   | "empty"
   | "fetch_failed"
   | "disabled"
+  | "unsupported";
+
+export type EvidenceDanmakuStatus =
+  | DanmakuStatus
   | "unsupported";
 
 export interface EvidenceProvenance {
@@ -427,4 +432,10 @@ export function formatCommentsToolProvenanceLine(
   status: EvidenceCommentsStatus | HotCommentsStatus
 ): string {
   return `证据状态：commentsStatus=${status}`;
+}
+
+export function formatDanmakuToolProvenanceLine(
+  status: EvidenceDanmakuStatus | DanmakuStatus
+): string {
+  return `证据状态：danmakuStatus=${status}`;
 }

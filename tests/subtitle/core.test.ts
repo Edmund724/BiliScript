@@ -377,7 +377,7 @@ describe("refreshHotComments：不受笔记导出设置门控", () => {
     await refreshHotComments({ refreshComments: true });
 
     expect(state.clip.hotComments).toEqual([]);
-    expect(state.clip.hotCommentsNotice).toContain("热评没拿到");
+    expect(state.clip.hotCommentsNotice).toContain("评论区获取失败");
     expect(state.clip.hotCommentsNotice).toContain("B 站风控校验失败（-352）");
   });
 

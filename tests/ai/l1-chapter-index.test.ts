@@ -304,7 +304,7 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
       expect(fromClipState.finalKey).toBe(
         buildAnalysisFinalCacheKey(
           { bvid: "BV1id001", cid: "888", selectedSubtitleId: "sub-id", subtitleLang: "zh-CN" },
-          fromClipState.signature
+          `${fromClipState.signature}_cm1_dm1`
         )
       );
 

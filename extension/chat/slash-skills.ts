@@ -479,6 +479,7 @@ export function buildBuiltinSlashSkillTemplate(
   const platformVideo = site === "youtube" ? "YouTube 视频" : "B 站视频";
   const creatorLabel = site === "youtube" ? "频道作者" : "UP 主";
   const supportsHotComments = ctx.supportsHotComments ?? getSiteCapabilities(site).supportsHotComments;
+  const supportsDanmaku = ctx.supportsDanmaku ?? getSiteCapabilities(site).supportsDanmaku;
 
   switch (command) {
     case "note":
@@ -487,9 +488,9 @@ export function buildBuiltinSlashSkillTemplate(
         customPrompt: ctx.noteCustomPrompt,
         site,
         supportsHotComments,
-        ...(ctx.includeComments !== undefined ? { includeComments: ctx.includeComments } : {}),
-        ...(ctx.supportsDanmaku !== undefined ? { supportsDanmaku: ctx.supportsDanmaku } : {}),
-        ...(ctx.includeDanmaku !== undefined ? { includeDanmaku: ctx.includeDanmaku } : {}),
+        includeComments: ctx.includeComments ?? supportsHotComments,
+        supportsDanmaku,
+        includeDanmaku: ctx.includeDanmaku ?? supportsDanmaku,
         includeKeyframes: Boolean(ctx.noteIncludeKeyframes)
       });
     case "fact-check":
@@ -511,9 +512,11 @@ export function buildBuiltinSlashSkillTemplate(
       return [
         `请对当前${platformVideo}进行客观的正反方深度审视：`,
         `1. **核心主张与支持依据**：简明梳理${creatorLabel}的主要论点、证据链与亮点（附时间戳 ` + "`MM:SS`" + "）。",
-        supportsHotComments
-          ? "2. **评论区反响与高赞质疑**：结合置顶评论与高赞评论（如上下文未附带且有评论工具请主动调用），提炼观众共鸣点、事实纠错与主要反方意见，并明确区分作者观点与观众评论。"
-          : "2. **反方视角与质疑点**：从对立或审慎立场拆解该观点的争议点、反例与潜在盲区。",
+        supportsHotComments && supportsDanmaku
+          ? "2. **评论区与弹幕反响、高赞质疑**：结合置顶评论、高赞评论与高权精选/UP 主弹幕（如上下文未附带且有对应评论或弹幕工具请主动调用），提炼观众共鸣点、事实纠错与主要反方意见，并明确区分作者观点与观众评论/弹幕。"
+          : supportsHotComments
+            ? "2. **评论区反响与高赞质疑**：结合置顶评论与高赞评论（如上下文未附带且有评论工具请主动调用），提炼观众共鸣点、事实纠错与主要反方意见，并明确区分作者观点与观众评论。"
+            : "2. **反方视角与质疑点**：从对立或审慎立场拆解该观点的争议点、反例与潜在盲区。",
         "3. **隐含前提与适用边界**：指出论证依赖的前提假设、局限性及不成立的场景。",
         "4. **综合判断**：给出平衡、可验证的结论建议。"
       ].join("\n");

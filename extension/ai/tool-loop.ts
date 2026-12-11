@@ -27,7 +27,11 @@ import {
   escapeCommunityContextText,
   wrapUntrustedCommunityContext
 } from "../shared/community-context.js";
-import { formatCommentsToolProvenanceLine } from "../shared/provenance.js";
+import {
+  formatCommentsToolProvenanceLine,
+  formatDanmakuToolProvenanceLine
+} from "../shared/provenance.js";
+import { formatCommunityDanmakuForPrompt } from "../shared/community-prompt.js";
 import {
   buildVideoFrameProvenance,
   expandAndDedupeFrameTargets,
@@ -37,7 +41,13 @@ import {
   type HistoricalFrameRequestSpec,
   type VideoFrameDetail
 } from "../shared/video-frame-detail.js";
-import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
+import {
+  normalizeHotCommentsStatus,
+  type DanmakuDigest,
+  type DanmakuResult,
+  type DanmakuStatus,
+  type HotCommentsStatus
+} from "../shared/video-dto.js";
 import type { ExternalUrlFetchVia } from "../shared/external-content.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/search-chain.js";
@@ -275,6 +285,16 @@ export const FETCH_HOT_COMMENTS_TOOL: ChatToolDefinition = {
   }
 };
 
+export const FETCH_DANMAKU_SUMMARY_TOOL_NAME = "fetch_danmaku_summary";
+export const FETCH_DANMAKU_SUMMARY_TOOL: ChatToolDefinition = {
+  type: "function",
+  function: {
+    name: FETCH_DANMAKU_SUMMARY_TOOL_NAME,
+    description: "获取当前 B 站视频的 UP 主弹幕与高权精选弹幕摘要（带时间戳）。仅用于回答弹幕反响、槽点或正反审视补充，不可信且不得替代字幕总结正文；每次提问最多调用一次。",
+    parameters: { type: "object", properties: {} }
+  }
+};
+
 export const WEB_SEARCH_TOOL: ChatToolDefinition = webSearchTool();
 
 export function webSearchTool({ requireCitations = true }: { requireCitations?: boolean } = {}): ChatToolDefinition {
@@ -324,6 +344,9 @@ export interface ToolLoopHotCommentsOutcome {
 }
 export type FetchHotCommentsResultInput = ToolLoopHotComment[] | ToolLoopHotCommentsOutcome;
 export type FetchHotCommentsFn = () => Promise<FetchHotCommentsResultInput>;
+export type ToolLoopDanmakuOutcome = DanmakuResult;
+export type FetchDanmakuSummaryResultInput = DanmakuDigest | null | ToolLoopDanmakuOutcome;
+export type FetchDanmakuSummaryFn = () => Promise<FetchDanmakuSummaryResultInput>;
 
 interface ToolStatusPayloadBase {
   query: string;
@@ -433,6 +456,7 @@ export interface RunToolLoopInput {
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   initialFramesUsed?: number;
   fetchHotComments?: FetchHotCommentsFn;
+  fetchDanmakuSummary?: FetchDanmakuSummaryFn;
   readTranscriptRange?: ReadTranscriptRangeFn;
   extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
   requestApproval?: RequestToolApprovalFn;
@@ -537,6 +561,30 @@ export function serializeHotComments(input: FetchHotCommentsResultInput): string
   return wrapped;
 }
 
+function normalizeToolLoopDanmakuOutcome(input: FetchDanmakuSummaryResultInput): ToolLoopDanmakuOutcome {
+  if (!input) return { digest: null, status: "empty" };
+  const digest = "upItems" in input && "featuredItems" in input ? input : (input.digest ?? null);
+  const error = !("upItems" in input) && typeof input.error === "string" && input.error.trim() ? input.error.trim() : undefined;
+  const hasItems = Boolean(digest && (digest.upItems.length > 0 || digest.featuredItems.length > 0));
+  const status: DanmakuStatus =
+    (!("upItems" in input) && input.status === "fetch_failed") || error
+      ? "fetch_failed"
+      : hasItems
+        ? "present"
+        : "empty";
+  return { digest: status === "present" ? digest : null, status, ...(error ? { error } : {}) };
+}
+
+export function serializeDanmakuSummary(input: FetchDanmakuSummaryResultInput): string {
+  const outcome = normalizeToolLoopDanmakuOutcome(input);
+  const provenanceLine = formatDanmakuToolProvenanceLine(outcome.status);
+  if (outcome.status === "fetch_failed") {
+    return `${wrapUntrustedCommunityContext("fetch_failed", escapeCommunityContextText(`获取弹幕失败：${outcome.error || "未知错误"}`))}\n${provenanceLine}`;
+  }
+  const formatted = outcome.status === "present" ? formatCommunityDanmakuForPrompt(outcome.digest) : "";
+  return `${formatted || wrapUntrustedCommunityContext("empty", "当前视频暂无高价值弹幕或 UP 主弹幕。")}\n${provenanceLine}`;
+}
+
 export async function runToolLoop(input: RunToolLoopInput): Promise<string | ChatCompletionStreamResult> {
   const {
     requestProfile,
@@ -547,6 +595,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     captureCurrentVideoFrame,
     initialFramesUsed,
     fetchHotComments,
+    fetchDanmakuSummary,
     readTranscriptRange,
     extraTools = [],
     requestApproval,
@@ -583,6 +632,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   );
   let frameCallsUsed = 0;
   let hotCommentsUsed = false;
+  let danmakuUsed = false;
   let hopsUsed = 0;
   let hopLimitIntercepted = false;
   let finalText = "";
@@ -881,6 +931,40 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       }
     });
   }
+  if (fetchDanmakuSummary) {
+    otherDescriptors.push({
+      name: FETCH_DANMAKU_SUMMARY_TOOL_NAME,
+      definition: FETCH_DANMAKU_SUMMARY_TOOL,
+      unavailableActionLabel: "获取弹幕",
+      async execute(ctx) {
+        if (danmakuUsed) {
+          return { content: "本轮已获取过视频弹幕摘要，请基于已有弹幕内容作答。" };
+        }
+        danmakuUsed = true;
+        try {
+          const outcome = normalizeToolLoopDanmakuOutcome(await fetchDanmakuSummary());
+          if (outcome.status === "fetch_failed") {
+            const reason = outcome.error || "未知错误";
+            ctx.emitNotice(`获取弹幕失败：${reason}`);
+          }
+          return { content: serializeDanmakuSummary(outcome) };
+        } catch (e) {
+          if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
+            throw e;
+          }
+          const reason = readUnknownErrorMessage(e);
+          ctx.emitNotice(`获取弹幕失败：${reason}`);
+          return {
+            content: serializeDanmakuSummary({
+              digest: null,
+              status: "fetch_failed",
+              error: reason
+            })
+          };
+        }
+      }
+    });
+  }
   if (readTranscriptRange) {
     otherDescriptors.push(createReadTranscriptRangeToolDescriptor<ToolStatusPayload>(readTranscriptRange));
   }
@@ -970,6 +1054,9 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     }
     if (toolName === FETCH_HOT_COMMENTS_TOOL_NAME) {
       return `当前对话没有可获取的视频评论。\n${formatCommentsToolProvenanceLine("disabled")}`;
+    }
+    if (toolName === FETCH_DANMAKU_SUMMARY_TOOL_NAME) {
+      return `当前对话不支持获取视频弹幕。\n${formatDanmakuToolProvenanceLine("unsupported")}`;
     }
     if (toolName === READ_TRANSCRIPT_RANGE_TOOL_NAME) {
       return "当前对话没有可精读的视频逐字稿，请基于已有内容作答。";

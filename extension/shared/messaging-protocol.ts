@@ -38,6 +38,7 @@ import type {
   VideoCacheUsage
 } from "../subtitle/idb-store.js";
 import type { TextAttachmentPart } from "./text-attachments.js";
+import type { DanmakuDigest, DanmakuStatus, HotComment, HotCommentsStatus } from "./video-dto.js";
 import type {
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
@@ -1098,6 +1099,25 @@ export type OffscreenNoteToolResultMessage = {
   error?: string;
 };
 
+export type OffscreenCommunityFetchResultMessage =
+  | {
+      action: "community-fetch-result";
+      requestId: string;
+      kind: "hot-comments";
+      comments: HotComment[];
+      status: HotCommentsStatus;
+      error?: string;
+      disabled?: boolean;
+    }
+  | {
+      action: "community-fetch-result";
+      requestId: string;
+      kind: "danmaku";
+      digest: DanmakuDigest | null;
+      status: DanmakuStatus;
+      error?: string;
+    };
+
 export type OffscreenChatPortMessage =
   | OffscreenChatMessage
   | OffscreenCompactHistoryMessage
@@ -1106,7 +1126,8 @@ export type OffscreenChatPortMessage =
   | OffscreenVideoFrameResultMessage
   | OffscreenToolApprovalResultMessage
   | OffscreenPlayerControlResultMessage
-  | OffscreenNoteToolResultMessage;
+  | OffscreenNoteToolResultMessage
+  | OffscreenCommunityFetchResultMessage;
 
 export type OffscreenAsrPortMessage =
   | {

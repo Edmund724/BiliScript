@@ -230,6 +230,22 @@ export interface ChatNoteToolCancelEvent {
   requestId: string;
 }
 
+export interface ChatCommunityFetchRequestEvent {
+  type: "community-fetch-request";
+  requestId: string;
+  kind: "hot-comments" | "danmaku";
+  videoId?: string;
+  cid?: string;
+  durationSeconds?: number;
+  authorMid?: string;
+  limit?: number;
+}
+
+export interface ChatCommunityFetchCancelEvent {
+  type: "community-fetch-cancel";
+  requestId: string;
+}
+
 export interface ChatToolTurnEvent {
   type: "tool-turn";
   messages: ChatMessage[];
@@ -267,6 +283,8 @@ export type ChatPortMessage =
   | (ChatPlayerControlCancelEvent & ChatReceipt)
   | (ChatNoteToolRequestEvent & ChatReceipt)
   | (ChatNoteToolCancelEvent & ChatReceipt)
+  | (ChatCommunityFetchRequestEvent & ChatReceipt)
+  | (ChatCommunityFetchCancelEvent & ChatReceipt)
   | (StreamDoneEvent & ChatReceipt)
   | (StreamStoppedEvent & ChatReceipt)
   | (PortErrorEvent & ChatReceipt)
@@ -289,6 +307,8 @@ const CHAT_PORT_MESSAGE_TYPES: Record<ChatPortMessage["type"], true> = {
   "player-control-cancel": true,
   "note-tool-request": true,
   "note-tool-cancel": true,
+  "community-fetch-request": true,
+  "community-fetch-cancel": true,
   done: true,
   stopped: true,
   error: true,

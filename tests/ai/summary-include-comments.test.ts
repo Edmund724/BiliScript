@@ -147,7 +147,7 @@ describe("Issue #121 评论区总结开关、作者识别与确定性注入", ()
     ]);
   });
 
-  it("关闭态不影响置顶评论章节目录，但阻断概览与 AI 对话中的评论正文注入", async () => {
+  it("关闭态仅阻止普通 AI 对话首轮静态预注入，不阻断置顶评论章节目录与视频概览自动纳入评论", async () => {
     const comments: HotComment[] = [
       {
         uname: "目录君",
@@ -229,9 +229,9 @@ describe("Issue #121 评论区总结开关、作者识别与确定性注入", ()
     const overviewSystem = String(capturedMessages[0]?.content || "");
     const overviewUser = String(capturedMessages[1]?.content || "");
     expect(overviewUser).toContain("0:00 开场介绍");
-    expect(overviewUser).not.toContain("SECRET_COMMENT");
-    expect(overviewUser).not.toContain(UNTRUSTED_COMMUNITY_CONTEXT_TAG);
-    expect(overviewSystem).not.toContain("communitySupplement");
+    expect(overviewUser).toContain("SECRET_COMMENT");
+    expect(overviewUser).toContain(UNTRUSTED_COMMUNITY_CONTEXT_TAG);
+    expect(overviewSystem).toContain("communitySupplement");
   });
 
   it("开启态在概览、AI 对话与时间戳笔记中确定性注入不可信边界包裹的评论并附带分层规则", async () => {
@@ -342,6 +342,7 @@ describe("Issue #121 评论区总结开关、作者识别与确定性注入", ()
       site: "bilibili",
       supportsHotComments: true,
       includeComments: false,
+      includeDanmaku: false,
       includeKeyframes: false
     });
     expect(notePromptOff).not.toContain("社区补充");
@@ -468,7 +469,7 @@ describe("Issue #121 评论区总结开关、作者识别与确定性注入", ()
     ).toBe("弹幕获取失败（HTTP 412）");
   });
 
-  it("概览缓存键随 summaryIncludeComments 开关切换隔离", () => {
+  it("概览缓存键按站点能力恒定包含社区后缀，不随对话预注入开关切换分裂", () => {
     const base = {
       site: "bilibili",
       bvid: "BV1cache00000",
@@ -478,7 +479,8 @@ describe("Issue #121 评论区总结开关、作者识别与确定性注入", ()
     };
     const offIdentity = buildClipOverviewIdentity({ ...base, summaryIncludeComments: false });
     const onIdentity = buildClipOverviewIdentity({ ...base, summaryIncludeComments: true });
-    expect(offIdentity.finalKey).not.toBe(onIdentity.finalKey);
+    expect(offIdentity.finalKey).toBe(onIdentity.finalKey);
+    expect(offIdentity.finalKey).toContain("_cm1_dm1");
     expect(offIdentity.l1Key).toBe(onIdentity.l1Key);
   });
 });

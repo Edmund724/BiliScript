@@ -3,6 +3,8 @@ import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestam
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
 import type { TextAttachmentPart } from "../shared/text-attachments.js";
+import type { SiteId } from "../shared/site.js";
+import type { DanmakuResult, HotCommentsResult } from "../shared/video-dto.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type {
   VideoPlayerControlCommand,
@@ -17,6 +19,7 @@ import type { NoteExportTarget, Settings } from "../core/defaults.js";
 import {
   createInProcessContextFetch,
   createInProcessPinnedContextResolver,
+  ensureContextCommunitySignals,
   type ContextFetch
 } from "../core/context-assembly.js";
 import { resolveAiConversationContext, resolveAiConversationPageRef } from "../ai/context-resolver.js";
@@ -160,6 +163,16 @@ export interface CreateChatTabDomainDeps {
     request: ChatNoteToolRequestEvent,
     signal?: AbortSignal
   ) => Promise<ManageVideoNotesExecutionResult>;
+  ensureCommunitySignals?: (options: {
+    site: SiteId;
+    videoId?: string;
+    cid?: string;
+    durationSeconds?: number;
+    authorMid?: string;
+    limit?: number;
+    includeComments: boolean;
+    includeDanmaku: boolean;
+  }) => Promise<{ hotComments?: HotCommentsResult; danmaku?: DanmakuResult }>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
@@ -464,6 +477,21 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.startManualAsr !== undefined ? { startManualAsr: deps.startManualAsr } : {})
   });
   const defaultExecuteNoteTool = createVideoNotesToolExecutor();
+  const defaultEnsureCommunitySignals = async (options: {
+    site: SiteId;
+    videoId?: string;
+    cid?: string;
+    durationSeconds?: number;
+    authorMid?: string;
+    limit?: number;
+    includeComments: boolean;
+    includeDanmaku: boolean;
+  }) =>
+    ensureContextCommunitySignals({
+      ...options,
+      refresh: false,
+      notifyPresenter: false
+    });
   const runtime = createChatRuntime({
     messages: deps.messages,
     input: deps.input,
@@ -498,6 +526,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       ? { getNoteDownloadSubdir: deps.getNoteDownloadSubdir }
       : { getNoteDownloadSubdir: () => String(deps.settings().noteDownloadSubdir || "").trim() }),
     executeNoteTool: deps.executeNoteTool ?? defaultExecuteNoteTool,
+    ensureCommunitySignals: deps.ensureCommunitySignals ?? defaultEnsureCommunitySignals,
     ...(deps.onTurnCommitted !== undefined ? { onTurnCommitted: deps.onTurnCommitted } : {}),
     ...(deps.expandSlashSkill !== undefined ? { expandSlashSkill: deps.expandSlashSkill } : {}),
     ...(deps.getAvailableSlashSkills !== undefined ? { getAvailableSlashSkills: deps.getAvailableSlashSkills } : {}),

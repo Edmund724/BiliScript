@@ -295,3 +295,22 @@ export function createInProcessPinnedContextResolver(
     return resolveNetwork(contextRef);
   };
 }
+
+export async function ensureContextCommunitySignals(options: {
+  site: ReturnType<typeof normalizeSiteId>;
+  videoId?: string;
+  cid?: string;
+  durationSeconds?: number;
+  authorMid?: string;
+  limit?: number;
+  includeComments: boolean;
+  includeDanmaku: boolean;
+  refresh?: boolean;
+  notifyPresenter?: boolean;
+}): Promise<{ hotComments: HotCommentsResult; danmaku: DanmakuResult }> {
+  const { ensureSiteCommunitySignals } = await import("../subtitle/fetcher.js");
+  return ensureSiteCommunitySignals({
+    ...options,
+    includeHighLikedReplies: true
+  });
+}

@@ -91,7 +91,7 @@ async function ensureDefaultOverviewSource(): Promise<ReaderOverviewSource> {
       getSnapshot: () => coordinator.getSnapshot(),
       subscribe: (listener) => coordinator.subscribe(listener),
       ensureOverview: async (options) => {
-        await coordinator.trigger(options);
+        await coordinator.trigger({ ...options, manual: true });
         return coordinator.getSnapshot();
       },
       cancel: () => coordinator.cancel()

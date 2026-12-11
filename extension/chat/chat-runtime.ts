@@ -5,6 +5,8 @@ import {
   formatDanmakuIssueNotice,
   formatHotCommentsIssueNotice
 } from "../shared/community-prompt.js";
+import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
+import type { DanmakuResult, HotCommentsResult } from "../shared/video-dto.js";
 import {
   getHostPermissionGateStatus,
   toPermissionMatchPattern,
@@ -209,6 +211,16 @@ export interface CreateChatRuntimeDeps {
     request: ChatNoteToolRequestEvent,
     signal?: AbortSignal
   ) => Promise<ManageVideoNotesExecutionResult>;
+  ensureCommunitySignals?: (options: {
+    site: SiteId;
+    videoId?: string;
+    cid?: string;
+    durationSeconds?: number;
+    authorMid?: string;
+    limit?: number;
+    includeComments: boolean;
+    includeDanmaku: boolean;
+  }) => Promise<{ hotComments?: HotCommentsResult; danmaku?: DanmakuResult }>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
@@ -289,6 +301,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   const pendingVideoFrames = new Map<string, AbortController>();
   const pendingPlayerControls = new Map<string, AbortController>();
   const pendingNoteTools = new Map<string, AbortController>();
+  const pendingHotComments = new Map<string, AbortController>();
   const pendingApprovalIds = new Set<string>();
   const activeToolCalls = new Set<string>();
   const inFlightCompactions = new Set<string>();
@@ -527,6 +540,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const controllers = [...pendingNoteTools.values()];
     pendingNoteTools.clear();
     for (const controller of controllers) controller.abort();
+    const commentControllers = [...pendingHotComments.values()];
+    pendingHotComments.clear();
+    for (const controller of commentControllers) controller.abort();
   }
   const speech = createChatSpeechController({
     ...(deps.speechEngine !== undefined ? { engine: deps.speechEngine } : {}),
@@ -633,6 +649,95 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         const controller = pendingNoteTools.get(msg.requestId);
         pendingNoteTools.delete(msg.requestId);
         controller?.abort();
+        return;
+      }
+      case "community-fetch-cancel": {
+        const controller = pendingHotComments.get(msg.requestId);
+        pendingHotComments.delete(msg.requestId);
+        controller?.abort();
+        return;
+      }
+      case "community-fetch-request": {
+        if (!port) return;
+        const requestPort = port;
+        const controller = new AbortController();
+        pendingHotComments.get(msg.requestId)?.abort();
+        pendingHotComments.set(msg.requestId, controller);
+        void (async () => {
+          try {
+            if (!deps.ensureCommunitySignals) {
+              throw new Error("当前页面不支持按需拉取社区内容");
+            }
+            const isDanmaku = msg.kind === "danmaku";
+            const signals = await deps.ensureCommunitySignals({
+              site: isDanmaku ? "bilibili" : "youtube",
+              ...(msg.videoId ? { videoId: msg.videoId } : {}),
+              ...(msg.cid ? { cid: msg.cid } : {}),
+              ...(msg.durationSeconds !== undefined ? { durationSeconds: msg.durationSeconds } : {}),
+              ...(msg.authorMid ? { authorMid: msg.authorMid } : {}),
+              ...(msg.limit !== undefined ? { limit: msg.limit } : {}),
+              includeComments: !isDanmaku,
+              includeDanmaku: isDanmaku
+            });
+            if (
+              controller.signal.aborted ||
+              pendingHotComments.get(msg.requestId) !== controller ||
+              activePort !== requestPort
+            ) {
+              return;
+            }
+            if (isDanmaku) {
+              const dm = signals.danmaku ?? { digest: null, status: "empty" as const };
+              requestPort.postMessage({
+                action: "community-fetch-result",
+                requestId: msg.requestId,
+                kind: "danmaku",
+                digest: dm.digest,
+                status: dm.status,
+                ...(dm.error ? { error: dm.error } : {})
+              });
+            } else {
+              const cm = signals.hotComments ?? { comments: [], status: "empty" as const };
+              requestPort.postMessage({
+                action: "community-fetch-result",
+                requestId: msg.requestId,
+                kind: "hot-comments",
+                comments: Array.isArray(cm.comments) ? cm.comments : [],
+                status: cm.status,
+                ...(cm.error ? { error: cm.error } : {}),
+                ...(cm.disabled === true ? { disabled: true } : {})
+              });
+            }
+          } catch (error) {
+            if (controller.signal.aborted || activePort !== requestPort) return;
+            try {
+              const errMsg = readErrorMessage(error, String(error));
+              requestPort.postMessage(
+                msg.kind === "danmaku"
+                  ? {
+                      action: "community-fetch-result",
+                      requestId: msg.requestId,
+                      kind: "danmaku",
+                      digest: null,
+                      status: "fetch_failed",
+                      error: errMsg
+                    }
+                  : {
+                      action: "community-fetch-result",
+                      requestId: msg.requestId,
+                      kind: "hot-comments",
+                      comments: [],
+                      status: "fetch_failed",
+                      error: errMsg
+                    }
+              );
+            } catch {}
+          } finally {
+            if (pendingHotComments.get(msg.requestId) === controller) {
+              pendingHotComments.delete(msg.requestId);
+            }
+          }
+        })();
         return;
       }
       case "note-tool-request": {
@@ -1551,7 +1656,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const sameLiveVideo = !livePageKey || !contextKey || contextKey === livePageKey;
       const contextMismatched = Boolean(effectiveContextOverride?.contextMismatched);
       const liveSnapshot = !contextMismatched && sameLiveVideo ? chatSessionState.liveContextData : null;
-      const context = {
+      const isVideoNoteTurn = activeTurnKind === "video-note";
+      const context: AiContext = {
         ...baseContext,
         ...(liveSnapshot && liveSnapshot.summaryIncludeComments !== baseContext?.summaryIncludeComments
           ? {
@@ -1570,10 +1676,61 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
               danmakuError: liveSnapshot.danmakuError
             }
           : {}),
-        aiSystemPrompt: chatSessionState.aiPrefs.aiSystemPrompt
+        aiSystemPrompt: isVideoNoteTurn ? "" : chatSessionState.aiPrefs.aiSystemPrompt
       };
+      const turnSite = normalizeSiteId(
+        context.site ?? (context.url ? detectSiteFromUrl(context.url) : undefined)
+      );
+      const turnCaps = getSiteCapabilities(turnSite);
+      if (isVideoNoteTurn && !contextMismatched && sameLiveVideo && deps.ensureCommunitySignals) {
+        const needNoteComments =
+          turnCaps.supportsHotComments &&
+          (!Array.isArray(context.hotComments) ||
+            context.hotComments.length === 0 ||
+            context.hotCommentsStatus !== "present");
+        const needNoteDanmaku =
+          turnCaps.supportsDanmaku &&
+          (!context.danmakuDigest || context.danmakuStatus !== "present");
+        if (needNoteComments || needNoteDanmaku) {
+          const signals = await deps
+            .ensureCommunitySignals({
+              site: turnSite,
+              ...(context.bvid ? { videoId: String(context.bvid) } : {}),
+              ...(context.cid ? { cid: String(context.cid) } : {}),
+              ...(typeof context.videoDuration === "number" && context.videoDuration > 0
+                ? { durationSeconds: context.videoDuration }
+                : {}),
+              ...(context.authorMid ? { authorMid: String(context.authorMid) } : {}),
+              includeComments: needNoteComments,
+              includeDanmaku: needNoteDanmaku
+            })
+            .catch(() => null);
+          if (epoch !== acceptanceEpoch) {
+            try { port.disconnect(); } catch {}
+            if (activePort === port) {
+              activePort = null;
+            }
+            return "blocked";
+          }
+          if (signals?.hotComments) {
+            context.hotComments = signals.hotComments.comments;
+            context.hotCommentsStatus = signals.hotComments.status;
+            context.hotCommentsError = signals.hotComments.error || "";
+            context.hotCommentsDisabled = signals.hotComments.disabled === true;
+          }
+          if (signals?.danmaku) {
+            context.danmakuDigest = signals.danmaku.digest;
+            context.danmakuStatus = signals.danmaku.status;
+            context.danmakuError = signals.danmaku.error || "";
+          }
+        }
+      }
+      const includeCommentsNotice =
+        turnCaps.supportsHotComments && (isVideoNoteTurn || context.summaryIncludeComments === true);
+      const includeDanmakuNotice =
+        turnCaps.supportsDanmaku && (isVideoNoteTurn || context.summaryIncludeDanmaku === true);
       const communityNotices: string[] = [];
-      if (context.summaryIncludeComments === true) {
+      if (includeCommentsNotice) {
         const commentsIssueNotice = formatHotCommentsIssueNotice({
           ...(context.hotCommentsStatus !== undefined ? { status: context.hotCommentsStatus } : {}),
           ...(context.hotCommentsError ? { error: context.hotCommentsError } : {}),
@@ -1584,7 +1741,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           communityNotices.push(commentsIssueNotice);
         }
       }
-      if (context.summaryIncludeDanmaku === true && context.site !== "youtube") {
+      if (includeDanmakuNotice) {
         const danmakuIssueNotice = formatDanmakuIssueNotice({
           ...(context.danmakuStatus !== undefined ? { status: context.danmakuStatus } : {}),
           ...(context.danmakuError ? { error: context.danmakuError } : {}),

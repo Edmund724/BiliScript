@@ -465,8 +465,6 @@ export function createOverviewCoordinator(
     return resolveOverviewClipIdentity(
       {
         ...clip,
-        includeComments: config.includeComments === true,
-        includeDanmaku: config.includeDanmaku === true,
         ...(nativeVideo ? { nativeVideo } : {})
       },
       config.sections
@@ -487,13 +485,12 @@ export function createOverviewCoordinator(
 
   function buildOverviewContext(): AiContext {
     const clip = deps.getClip();
-    const config = currentOverviewConfig();
     const { externalBvid: bvid, cid, site } = currentClipIdentity(clip);
     const caps = getSiteCapabilities(site);
     const supportsHotComments = caps.supportsHotComments;
     const supportsDanmaku = caps.supportsDanmaku;
-    const includeComments = supportsHotComments && config.includeComments === true;
-    const includeDanmaku = supportsDanmaku && config.includeDanmaku === true;
+    const includeComments = supportsHotComments;
+    const includeDanmaku = supportsDanmaku;
     const nativeVideoPayload = deps.nativeVideo?.getActivePayload() ?? null;
     const resolvedUrl = nativeVideoPayload?.videoUrl || clip.currentUrl || "";
     const hotCommentsError =
@@ -884,18 +881,15 @@ export function createOverviewCoordinator(
   ): Promise<void> {
     const preClip = deps.getClip();
     const preSite = currentClipIdentity(preClip).site;
-    const preConfig = currentOverviewConfig();
     if (typeof deps.ensureCommunitySignals === "function") {
       const preCaps = getSiteCapabilities(preSite);
       const needHotComments =
-        preConfig.includeComments === true &&
         preCaps.supportsHotComments &&
         (forceRefresh ||
           !Array.isArray(preClip.hotComments) ||
           preClip.hotComments.length === 0 ||
           preClip.hotCommentsStatus !== "present");
       const needDanmaku =
-        preConfig.includeDanmaku === true &&
         preCaps.supportsDanmaku &&
         (forceRefresh || preClip.danmakuDigest == null || preClip.danmakuStatus !== "present");
       if (needHotComments || needDanmaku) {
