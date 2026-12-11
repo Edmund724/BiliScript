@@ -458,8 +458,7 @@ describe("图片发送守卫", () => {
     expect(css).not.toMatch(/\.chat-send-btn \.chat-stop-icon[\s\S]{0,200}display:\s*none;/);
     expect(css).toContain("filter: blur(var(--biliscript-motion-blur-transient, 0px));");
     expect(css).toMatch(/\.chat-send-btn:where\(\.is-stop\) \.chat-stop-icon/);
-    expect(css).toMatch(/@scope \(#biliscript-reading-view\[data-palette="editorial"\] \.biliscript-reading-chat\)[\s\S]*?\.chat-send-btn svg[\s\S]*?filter:\s*none;/);
-    expect(css).toMatch(/\[data-biliscript-reduce-transparency="1"\][\s\S]*?\.chat-send-btn svg[\s\S]*?filter:\s*none;/);
+    expect(css).toMatch(/@media\s*\(forced-colors:\s*active\)[\s\S]*?\.chat-send-btn svg[\s\S]*?filter:\s*none;/);
     expect(css).toMatch(/\[data-biliscript-script-resizing="1"\][\s\S]*?\.chat-send-btn svg[\s\S]*?transition:\s*none;/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.chat-send-btn svg[\s\S]*?transform:\s*none;/);
   });

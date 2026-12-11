@@ -49,6 +49,7 @@ import { subscribeQuickPromptsChange } from "../chat/quick-prompt-cache.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
 import { isReaderTranscribing } from "./transcribe-banner.js";
+import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { requestReaderManualAsr } from "./manual-asr-trigger.js";
 import { createExplainIntentController } from "./explain-intent.js";
 import { createReaderChatLists } from "./chat-lists.js";
@@ -1313,6 +1314,8 @@ function activateSessionTriggers(): void {
     detachConversationIdentity();
     if (els.messages) {
       els.messages.innerHTML = "";
+      els.messages.scrollTop = 0;
+      syncScrollTopRecedeState(els.messages);
     }
   };
   boundWin.addEventListener("keydown", onWindowEscapeKey);

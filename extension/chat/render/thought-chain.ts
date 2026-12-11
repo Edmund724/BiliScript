@@ -4,7 +4,7 @@ import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import { createNumberFlow, type NumberFlowController } from "../../ui/number-flow.js";
 import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "../../ui/source-site-icons.js";
-import { isPanelResizing, prefersReducedMotion } from "../../ui/spring-motion.js";
+import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "../../ui/spring-motion.js";
 import { formatClock } from "../../shared/clock-text.js";
 import { formatExternalUrlViaLabel } from "../../shared/external-content.js";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "../../ai/tool-registry.js";
@@ -17,7 +17,7 @@ import type {
 } from "../protocol.js";
 import type { ChatSearchSource, HistorySearchTurn, HistoryTimelineStep } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
-import type { ThinkingBufferController } from "./thinking-buffer.js";
+import { renderThinkingTextLines, type ThinkingBufferController } from "./thinking-buffer.js";
 import { createToolApprovalCard, type ToolApprovalCardHandle } from "./tool-approval-card.js";
 
 const THINKING_ICON_SVG = renderUiIcon("sparkle");
@@ -1178,7 +1178,7 @@ function createThoughtStep(
   if (kind === "thinking") {
     bodyEl.className = "chat-thinking-text";
     if (opts.thinkingText) {
-      bodyEl.textContent = opts.thinkingText;
+      renderThinkingTextLines(bodyEl, opts.thinkingText);
     }
   } else {
     bodyEl.className = "chat-thought-step-body";
@@ -1775,6 +1775,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           chain.thinkingElapsedMs = (chain.thinkingElapsedMs ?? 0) + elapsed;
           applyStepStatus(step, "done", `${formatThinkingSeconds(elapsed)}s`, "思考已完成");
         }
+        step.bodyEl.scrollTop = 0;
+        syncScrollTopRecedeState(step.bodyEl);
         if (opts.autoCollapse && !step.userToggled) {
           setStepCollapsed(step, true);
         }

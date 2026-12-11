@@ -353,7 +353,7 @@ describe("页内提示渲染（renderUnsupportedPageToast）", () => {
       const opaqueToast = document.getElementById("biliscript-unsupported-toast")!;
       expect(opaqueToast.style.background).toBe("rgb(24, 25, 28)");
       vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_DURATION_MS);
-      expect(opaqueToast.style.filter).toBe("none");
+      expect(opaqueToast.style.filter).toBe("blur(3px)");
       vi.advanceTimersByTime(UNSUPPORTED_PAGE_TOAST_EXIT_MS);
       expect(document.getElementById("biliscript-unsupported-toast")).toBeNull();
 

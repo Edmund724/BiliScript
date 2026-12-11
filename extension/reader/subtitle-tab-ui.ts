@@ -58,6 +58,7 @@ import { READING_COPY_ICON, READING_DOWNLOAD_ICON, READING_RESET_ICON } from "..
 import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
 import {
   canUseTransientBlur,
+  syncScrollTopRecedeState,
   getSpringLinearPreset,
   isPanelResizing,
   prefersReducedMotion
@@ -1255,9 +1256,11 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
     },
     { passive: true }
   );
+  syncScrollTopRecedeState(subtitleList);
   subtitleList.addEventListener(
     "scroll",
     () => {
+      syncScrollTopRecedeState(subtitleList);
       if (subtitleScrollFollow.handleScroll({ scrollTop: subtitleList.scrollTop })) {
         syncManualFollowUi();
       }

@@ -278,13 +278,13 @@ describe("Phase 4.4 (#175): 实时首条发送建议区退场与用户气泡上�
     view.setAttribute("data-palette", "editorial");
     const liveEditorial = renderer.messageArea.appendUserMessage("刊物提问", { source: "live" }) as HTMLDivElement;
     expect(liveEditorial.dataset.liveEnter).toBe("1");
-    expect(liveEditorial.dataset.softBlur).toBeUndefined();
+    expect(liveEditorial.dataset.softBlur).toBe("1");
 
     view.setAttribute("data-palette", "flyme");
     view.setAttribute("data-biliscript-reduce-transparency", "1");
     const liveReduceTrans = renderer.messageArea.appendUserMessage("降透明", { source: "live" }) as HTMLDivElement;
     expect(liveReduceTrans.dataset.liveEnter).toBe("1");
-    expect(liveReduceTrans.dataset.softBlur).toBeUndefined();
+    expect(liveReduceTrans.dataset.softBlur).toBe("1");
 
     view.removeAttribute("data-biliscript-reduce-transparency");
     const restoreForced = mockMatchMedia({ "(forced-colors: active)": true });

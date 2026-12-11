@@ -518,8 +518,8 @@
     overflow-x: hidden;
     overflow-y: auto;
     pointer-events: auto;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--bs-top-mask, 10px), #000 calc(100% - 10px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--bs-top-mask, 10px), #000 calc(100% - 10px), transparent 100%);
   }
 
   .biliscript-reading-item {
@@ -2513,8 +2513,8 @@
     overflow-x: hidden;
     overflow-y: auto;
     pointer-events: auto;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--bs-top-mask, 10px), #000 calc(100% - 10px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--bs-top-mask, 10px), #000 calc(100% - 10px), transparent 100%);
   }
 
   .biliscript-reading-ov-toolbar {
@@ -3370,7 +3370,7 @@
     }
   }
 
-  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  @media (forced-colors: active) {
     .biliscript-reading-explain-pop,
     .biliscript-copy-icon-check,
     .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
@@ -3605,21 +3605,7 @@
     font-style: normal;
   }
 
-  .biliscript-reading-explain-pop {
-    filter: none;
-  }
 
-  .biliscript-copy-icon-layer {
-    filter: none;
-    transition:
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
-  }
-
-  .biliscript-copy-icon-check,
-  .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
-    filter: none;
-  }
 
   .is-copy-sweeping::before {
     background: var(--biliscript-reader-accent-soft);
@@ -3639,17 +3625,7 @@
   }
 }
 
-#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-copy-icon-layer {
-  filter: none;
-  transition:
-    opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-    transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
-}
 
-#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-copy-icon-check,
-#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
-  filter: none;
-}
 
 #biliscript-reading-view[data-biliscript-reduce-transparency="1"] .is-copy-sweeping::before {
   background: var(--biliscript-reader-accent-soft);
@@ -5164,5 +5140,51 @@ body:has(#movie_player.ytp-fullscreen) #biliscript-reading-view:not([data-bilisc
     .confirm-dialog-confirm:active {
       transform: none;
     }
+  }
+}
+
+#biliscript-reading-view .biliscript-reading-ov-strip.is-native-video {
+  --bs-exit-blur: var(--biliscript-scroll-exit-blur-compact, 0px);
+}
+
+@supports not ((animation-timeline: view()) and (animation-range: exit-crossing 0% exit-crossing 100%)) {
+  #biliscript-reading-view :is(.biliscript-reading-subtitle, .biliscript-reading-overview)[data-scroll-top="1"] {
+    --bs-top-mask: var(--biliscript-scroll-exit-mask, 32px);
+  }
+
+  #biliscript-reading-view .biliscript-reading-explain-card-content[data-scroll-top="1"] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--biliscript-scroll-exit-mask, 32px));
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--biliscript-scroll-exit-mask, 32px));
+  }
+}
+
+@keyframes biliscript-top-recede {
+  from {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+  to {
+    transform: scale(var(--biliscript-scroll-exit-scale, 0.96));
+    opacity: var(--biliscript-scroll-exit-opacity, 0.12);
+    filter: blur(var(--bs-exit-blur, 0px));
+  }
+}
+
+@supports (animation-timeline: view()) and (animation-range: exit-crossing 0% exit-crossing 100%) {
+  #biliscript-reading-view :is(
+    .biliscript-reading-subtitle[data-scroll-top="1"] > .biliscript-reading-item,
+    .biliscript-reading-overview[data-scroll-top="1"] > :not(.biliscript-reading-ov-section, .biliscript-reading-ov-track),
+    .biliscript-reading-overview[data-scroll-top="1"] > .biliscript-reading-ov-section > :not(ul),
+    .biliscript-reading-overview[data-scroll-top="1"] .biliscript-reading-ov-community-item,
+    .biliscript-reading-explain-card-content[data-scroll-top="1"] > :not(.markdown-body),
+    :is(.biliscript-reading-explain-card-content, .chat-messages)[data-scroll-top="1"] .markdown-body > :is(p, h1, h2, h3, h4, h5, h6):not(:has(.biliscript-md-math-block, .biliscript-md-mermaid, .biliscript-md-svg, .biliscript-md-widget, .biliscript-md-native, .biliscript-md-code, .biliscript-md-table, pre, table)),
+    :is(.biliscript-reading-explain-card-content, .chat-messages)[data-scroll-top="1"] .markdown-body blockquote > :is(p, h1, h2, h3, h4, h5, h6):not(:has(.biliscript-md-math-block, .biliscript-md-mermaid, .biliscript-md-svg, .biliscript-md-widget, .biliscript-md-native, .biliscript-md-code, .biliscript-md-table, pre, table)),
+    :is(.biliscript-reading-explain-card-content, .chat-messages)[data-scroll-top="1"] .markdown-body :is(ul, ol) > li:not(:has(li, blockquote, .biliscript-md-math-block, .biliscript-md-mermaid, .biliscript-md-svg, .biliscript-md-widget, .biliscript-md-native, .biliscript-md-code, .biliscript-md-table, pre, table))
+  ) {
+    transform-origin: 50% 100%;
+    animation: var(--bs-exit-anim, none) linear both;
+    animation-timeline: view(block);
+    animation-range: exit-crossing max(0%, calc(100% - var(--biliscript-scroll-exit-band, 36px))) exit-crossing 100%;
   }
 }

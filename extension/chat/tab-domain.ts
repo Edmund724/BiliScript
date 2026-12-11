@@ -1,4 +1,5 @@
 import { resolveNodeDocument } from "../shared/cross-doc.js";
+import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
@@ -603,6 +604,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     replay.invalidate();
     detachConversationIdentity();
     deps.messages.innerHTML = "";
+    deps.messages.scrollTop = 0;
+    syncScrollTopRecedeState(deps.messages);
     sendGate.refreshAsrNotice();
   }
 

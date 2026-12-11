@@ -371,8 +371,8 @@ describe("trigger-motion", () => {
 
     animateTriggerEnter({ target, fallbackOrigin: "top left" });
     expect(calls.length).toBe(1);
-    expect(calls[0]!.keyframes[0]!.filter).toBeUndefined();
-    expect(calls[0]!.keyframes[1]!.filter).toBeUndefined();
+    expect(calls[0]!.keyframes[0]!.filter).toBe("blur(3px)");
+    expect(calls[0]!.keyframes[1]!.filter).toBe("blur(0px)");
 
     readingView.setAttribute("data-palette", "flyme");
     window.matchMedia = vi.fn((query: string) => ({
@@ -382,7 +382,7 @@ describe("trigger-motion", () => {
     calls.length = 0;
     animateTriggerEnter({ target, fallbackOrigin: "top left" });
     expect(calls.length).toBe(1);
-    expect(calls[0]!.keyframes[0]!.filter).toBeUndefined();
+    expect(calls[0]!.keyframes[0]!.filter).toBe("blur(3px)");
 
     window.matchMedia = vi.fn((query: string) => ({
       matches: query.includes("forced-colors"),

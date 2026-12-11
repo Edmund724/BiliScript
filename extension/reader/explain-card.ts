@@ -22,6 +22,7 @@ import { createFocusScope, type FocusScope } from "../ui/focus-scope.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { resolveWebSearchRuntime } from "../search/search-runtime.js";
 import { logWarn } from "../shared/logging.js";
+import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { ids } from "./state.js";
 import { setPendingExplainIntent } from "./explain-intent.js";
 import { registerExplainCardClickHandler } from "./explain-pop-ui.js";
@@ -256,6 +257,8 @@ function renderCard(): void {
     contentEl.dataset.explainPhase = card.phase;
     contentEl.innerHTML = `${bodyHtml}${noticeHtml}`;
     hydrateMarkdownContent(contentEl);
+    bindScrollTopRecede(contentEl);
+    syncScrollTopRecedeState(contentEl);
   }
   const existingFooter = dialog.querySelector<HTMLElement>(".biliscript-reading-explain-card-foot");
   let newlyAddedFooter: HTMLElement | null = null;

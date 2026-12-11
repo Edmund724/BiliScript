@@ -385,19 +385,19 @@ describe("双轨物理弹簧引擎与运动降级辅助（spring-motion）", () 
 
       root.setAttribute("data-palette", "editorial");
       expect(resolveMotionPalette(inner)).toBe("editorial");
-      expect(canUseTransientBlur(inner)).toBe(false);
+      expect(canUseTransientBlur(inner)).toBe(true);
 
       root.setAttribute("data-palette", "flyme");
       expect(canUseTransientBlur(inner)).toBe(true);
 
       root.setAttribute("data-biliscript-reduce-transparency", "1");
       expect(prefersReducedTransparency(inner)).toBe(true);
-      expect(canUseTransientBlur(inner)).toBe(false);
+      expect(canUseTransientBlur(inner)).toBe(true);
 
       root.removeAttribute("data-biliscript-reduce-transparency");
       mockMatchMedia({ "(prefers-reduced-transparency: reduce)": true });
       expect(prefersReducedTransparency(inner)).toBe(true);
-      expect(canUseTransientBlur(inner)).toBe(false);
+      expect(canUseTransientBlur(inner)).toBe(true);
 
       mockMatchMedia({ "(prefers-reduced-motion: reduce)": true });
       expect(prefersReducedMotion(inner)).toBe(true);

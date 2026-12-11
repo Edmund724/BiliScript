@@ -9,6 +9,7 @@ import { ensureReaderChatTab } from "./lazy-chat-tab.js";
 import { activateScriptTab } from "./script-tab-activation.js";
 import { createSerialQueue } from "./serial-queue.js";
 import { ensureUiReady } from "../ui/lazy-ui.js";
+import { SCROLL_TOP_ACTIVE_ATTR, syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { loadPlayerAi, isPlayerAiLoaded } from "../ai/lazy-player-ai.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
 import {
@@ -264,7 +265,7 @@ function captureScrollPositions(readingView: HTMLElement | null): ScrollSnapshot
   const entries: ScrollSnapshotEntry[] = [];
   const candidates = [readingView, ...Array.from(readingView.querySelectorAll<HTMLElement>("*"))];
   for (const element of candidates) {
-    if (element.scrollTop > 0 || element.scrollLeft > 0) {
+    if (element.scrollTop > 0 || element.scrollLeft > 0 || element.hasAttribute(SCROLL_TOP_ACTIVE_ATTR)) {
       entries.push({ element, top: element.scrollTop, left: element.scrollLeft });
     }
   }
@@ -282,6 +283,9 @@ function restoreScrollPositions(entries: ScrollSnapshotEntry[], targetWin: Windo
       }
       element.scrollTop = top;
       element.scrollLeft = left;
+      if (element.hasAttribute(SCROLL_TOP_ACTIVE_ATTR)) {
+        syncScrollTopRecedeState(element);
+      }
     }
   };
   apply();

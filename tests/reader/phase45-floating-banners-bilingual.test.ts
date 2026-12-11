@@ -272,7 +272,7 @@ describe("Phase 4.5 (#177): 悬浮回位按钮对称入退场与撤销胶囊同�
     projectReaderFollowUi("manual", 5);
     const editorialCall = waapi.calls.find((c) => c.target === followBtn);
     expect(editorialCall).toBeTruthy();
-    expect(editorialCall!.keyframes.every((frame) => frame.filter === undefined)).toBe(true);
+    expect(editorialCall!.keyframes[0]?.filter).toContain("blur(");
 
     projectReaderFollowUi("auto");
     expect(followBtn.getAttribute("data-biliscript-closing")).toBe("1");
@@ -743,7 +743,7 @@ describe("Phase 4.5 (#177): 双语字幕下拉清理旧规则冲突与右缘锚�
     expect(view.getAttribute("data-palette")).toBe("editorial");
     const editorialSubCall = waapi.calls.find((c) => c.target === subCol);
     expect(editorialSubCall).toBeTruthy();
-    expect(editorialSubCall!.keyframes.every((frame) => frame.filter === undefined)).toBe(true);
+    expect(editorialSubCall!.keyframes[0]?.filter).toBe("blur(2px)");
 
     waapi.calls.length = 0;
     view.setAttribute("data-biliscript-script-resizing", "1");

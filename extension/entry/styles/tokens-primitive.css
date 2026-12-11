@@ -1,4 +1,5 @@
-:root {  --biliscript-primitive-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+:root {
+  --biliscript-primitive-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --biliscript-primitive-font-serif: Georgia, "Times New Roman", "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif CN", "LXGW Neo ZhiSong", "Songti SC", "STSong", "STZhongsong", "SimSun", serif;
   --biliscript-primitive-font-mono: "SF Mono", "Cascadia Mono", Consolas, Menlo, "Liberation Mono", ui-monospace, "PingFang SC", "Microsoft YaHei UI", monospace;
 
@@ -7,7 +8,11 @@
   --biliscript-primitive-font-size-16: 16px;
   --biliscript-primitive-font-size-18: 18px;
   --biliscript-primitive-font-size-20: 20px;
-  --biliscript-primitive-font-size-base: var(--biliscript-primitive-font-size-14);  --biliscript-primitive-radius-4: 4px;  --biliscript-primitive-radius-8: 8px;  --biliscript-primitive-radius-12: 12px;  --biliscript-primitive-radius-16: 16px;
+  --biliscript-primitive-font-size-base: var(--biliscript-primitive-font-size-14);
+  --biliscript-primitive-radius-4: 4px;
+  --biliscript-primitive-radius-8: 8px;
+  --biliscript-primitive-radius-12: 12px;
+  --biliscript-primitive-radius-16: 16px;
   --biliscript-primitive-radius-20: 20px;
   --biliscript-primitive-radius-24: 24px;
   --biliscript-primitive-radius-28: 28px;
@@ -16,7 +21,10 @@
   --biliscript-primitive-radius-circle: 50%;
   --biliscript-primitive-corner-shape-continuous: superellipse(1.25);
 
-  --biliscript-primitive-space-4: 4px;  --biliscript-primitive-space-8: 8px;  --biliscript-primitive-space-12: 12px;  --biliscript-primitive-space-16: 16px;
+  --biliscript-primitive-space-4: 4px;
+  --biliscript-primitive-space-8: 8px;
+  --biliscript-primitive-space-12: 12px;
+  --biliscript-primitive-space-16: 16px;
   --biliscript-primitive-space-20: 20px;
   --biliscript-primitive-space-24: 24px;
   --biliscript-primitive-space-28: 28px;
@@ -208,6 +216,13 @@
   --biliscript-primitive-duration-spring-bouncy: 480ms;
 
   --biliscript-primitive-blur-none: 0px;
+  --biliscript-primitive-blur-recede-xs: 0.35px;
+  --biliscript-primitive-blur-recede-sm: 0.8px;
   --biliscript-primitive-blur-transient-sm: 2px;
   --biliscript-primitive-blur-transient-md: 4px;
+
+  --biliscript-primitive-scroll-recede-band: 36px;
+  --biliscript-primitive-scroll-recede-mask: 32px;
+  --biliscript-primitive-scroll-recede-scale: 0.96;
+  --biliscript-primitive-scroll-recede-opacity: 0.12;
 }

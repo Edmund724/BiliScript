@@ -529,7 +529,7 @@ describe("createModelCombobox：可搜索模型组合框", () => {
     expect(dropdown.hidden).toBe(false);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(created.length).toBe(1);
-    expect(created[0]!.keyframes[0]!.filter).toBeUndefined();
+    expect(created[0]!.keyframes[0]!.filter).toBe("blur(3px)");
 
     combobox.close(true);
     expect(dropdown.hidden).toBe(true);

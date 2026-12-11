@@ -32,6 +32,7 @@ import { renderUiIcon } from "../ui/icon-registry.js";
 import { READING_COPY_ICON, READING_PLAY_ICON, READING_RESET_ICON, READING_SHARE_ICON } from "../ui/reading-icons.js";
 import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
 import { collapseBanner } from "../ui/banner-motion.js";
+import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { ids } from "./state.js";
 import { isReaderTranscribing } from "./transcribe-banner.js";
 import { jumpReadingTarget, syncReadingOverviewActiveChapter } from "./sync.js";
@@ -154,6 +155,7 @@ export function buildOverviewTabBodyHtml(): string {
 
 export function bindReadingOverviewEvents(): void {
   const readingOverviewBody = requireActiveById(ids.readingOverviewBody);
+  bindScrollTopRecede(readingOverviewBody);
   readingOverviewBody.addEventListener("pointerdown", () => {
     markOverviewPointerDownSelection();
   });
@@ -214,6 +216,8 @@ export function renderReadingOverview(snapshot: ReaderOverviewSnapshot): void {
   const prevPhase = lastOverviewPhaseByBody.get(body);
   lastOverviewPhaseByBody.set(body, snapshot.phase);
   body.innerHTML = buildOverviewBodyHtml(snapshot);
+  bindScrollTopRecede(body);
+  syncScrollTopRecedeState(body);
   if (
     prevPhase &&
     prevPhase !== snapshot.phase &&

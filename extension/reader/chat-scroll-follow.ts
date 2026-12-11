@@ -1,7 +1,7 @@
 import { getActiveReaderWindow, onActiveHostChange } from "../shared/active-host.js";
 import { isEditableTarget, isHtmlElement, isNode, scheduleMigratingFrame } from "../shared/cross-doc.js";
 import { isScrollbarPointerEvent } from "../chat/render/smooth-scroll-follow.js";
-import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
+import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import {
   animateTriggerEnter,
   animateTriggerExit,
@@ -228,6 +228,7 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
   }
 
   function notifyScrolled(): void {
+    syncScrollTopRecedeState(deps.messages);
     if (cancelScheduledFrame !== null) {
       return;
     }
@@ -282,12 +283,14 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
   function reset(): void {
     userInterrupted = false;
     lastObservedScrollTop = deps.messages.scrollTop;
+    syncScrollTopRecedeState(deps.messages);
     cancelPendingFrame();
     releaseScrollBottomHold();
     setScrollBottomVisible(false, true);
   }
 
   function bind(): void {
+    syncScrollTopRecedeState(deps.messages);
     deps.messages.addEventListener("scroll", notifyScrolled);
     deps.messages.addEventListener("wheel", onWheel, { passive: true });
     deps.messages.addEventListener("touchmove", onTouchMove, { passive: true });
