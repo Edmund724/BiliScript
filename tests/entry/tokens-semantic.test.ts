@@ -252,7 +252,7 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(gateCss).not.toContain(".biliscript-reading-ov-badge");
     });
 
-    it("三层动效与瞬态柔焦令牌保持向后兼容，并在 Editorial、减少透明度与减少动态模式下自动归零", () => {
+    it("三层动效、瞬态柔焦与顶边退隐令牌保持向后兼容，Editorial 与减少透明度保留前景微模糊，减少动态与强制配色自动归零", () => {
       const primitiveCss = readStyleFile("extension/entry/styles/tokens-primitive.css");
       const gateCss = readStyleFile(GATE_CSS);
       const baseBlock = FLYME_LIGHT();
@@ -272,8 +272,14 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
         "--biliscript-primitive-duration-spring-gentle:",
         "--biliscript-primitive-duration-spring-bouncy:",
         "--biliscript-primitive-blur-none: 0px;",
+        "--biliscript-primitive-blur-recede-xs: 0.35px;",
+        "--biliscript-primitive-blur-recede-sm: 0.8px;",
         "--biliscript-primitive-blur-transient-sm:",
-        "--biliscript-primitive-blur-transient-md:"
+        "--biliscript-primitive-blur-transient-md:",
+        "--biliscript-primitive-scroll-recede-band: 36px;",
+        "--biliscript-primitive-scroll-recede-mask: 32px;",
+        "--biliscript-primitive-scroll-recede-scale: 0.96;",
+        "--biliscript-primitive-scroll-recede-opacity: 0.12;"
       ]) {
         expect(primitiveCss, `tokens-primitive.css 缺少 ${token}`).toContain(token);
       }
@@ -291,25 +297,26 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(baseBlock).toContain("--biliscript-motion-duration-spring-bouncy: var(--biliscript-primitive-duration-spring-bouncy);");
       expect(baseBlock).toContain("--biliscript-motion-blur-transient: var(--biliscript-primitive-blur-transient-sm);");
       expect(baseBlock).toContain("--biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-transient-md);");
+      expect(baseBlock).toContain("--biliscript-scroll-exit-band: var(--biliscript-primitive-scroll-recede-band);");
+      expect(baseBlock).toContain("--biliscript-scroll-exit-mask: var(--biliscript-primitive-scroll-recede-mask);");
+      expect(baseBlock).toContain("--biliscript-scroll-exit-scale: var(--biliscript-primitive-scroll-recede-scale);");
+      expect(baseBlock).toContain("--biliscript-scroll-exit-blur: var(--biliscript-primitive-blur-recede-sm);");
+      expect(baseBlock).toContain("--biliscript-scroll-exit-blur-compact: var(--biliscript-primitive-blur-recede-xs);");
 
       for (const [label, block] of [
         ["Editorial Light", editorialLight],
         ["Editorial Dark", editorialDark]
       ] as const) {
-        expect(block, `${label} 必须归零瞬态柔焦`).toContain(
-          "--biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);"
-        );
-        expect(block, `${label} 必须归零强瞬态柔焦`).toContain(
-          "--biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);"
-        );
+        expect(block, `${label} 不得覆盖归零前景瞬态柔焦`).not.toContain("--biliscript-motion-blur-transient:");
+        expect(block, `${label} 不得覆盖归零顶边退隐模糊`).not.toContain("--biliscript-scroll-exit-blur:");
       }
 
       const reduceAttrBlock = extractBlock(
         gateCss,
         '#biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"]'
       );
-      expect(reduceAttrBlock).toContain("--biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);");
-      expect(reduceAttrBlock).toContain("--biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);");
+      expect(reduceAttrBlock).not.toContain("--biliscript-motion-blur-transient:");
+      expect(reduceAttrBlock).toContain("--biliscript-reader-glass-filter: none;");
 
       const extractMediaBody = (header: string): string => {
         const idx = gateCss.indexOf(header);
@@ -326,8 +333,11 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
         return "";
       };
 
+      const prtBody = extractMediaBody("@media (prefers-reduced-transparency: reduce)");
+      expect(prtBody).not.toContain("--biliscript-motion-blur-transient:");
+      expect(prtBody).toContain("--biliscript-reader-glass-filter: none;");
+
       for (const mediaHeader of [
-        "@media (prefers-reduced-transparency: reduce)",
         "@media (prefers-reduced-motion: reduce)",
         "@media (forced-colors: active)"
       ]) {
@@ -338,6 +348,10 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
         expect(mediaBody, `${mediaHeader} 必须归零强瞬态柔焦`).toContain(
           "--biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);"
         );
+        expect(mediaBody, `${mediaHeader} 必须归零顶边退隐模糊`).toContain(
+          "--biliscript-scroll-exit-blur: var(--biliscript-primitive-blur-none);"
+        );
+        expect(mediaBody, `${mediaHeader} 必须关闭顶边退隐动画`).toContain("--bs-exit-anim: none;");
       }
     });
   });
