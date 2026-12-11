@@ -136,6 +136,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "bilingualSubtitles",
   "secondarySubtitleLang",
   "bilingualDisplayOrder",
+  "subtitleSegmentationStrategy",
   "liveInterpretTargetLang",
   "readerFontSizeScale",
   "chatLineHeight",

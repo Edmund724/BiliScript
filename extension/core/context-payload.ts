@@ -33,6 +33,7 @@ export type ReaderContextPayload = {
   pageIndex: number;
   pageCount: number;
   pageTitle: string;
+  rawSubtitleBody: SubtitleBodyItem[];
   subtitleBody: SubtitleBodyItem[];
   videoDuration: number;
   subtitleFetchState: SubtitleFetchState;
@@ -68,6 +69,7 @@ export const READER_CONTEXT_PAYLOAD_FIELDS: readonly (keyof ReaderContextPayload
   "pageIndex",
   "pageCount",
   "pageTitle",
+  "rawSubtitleBody",
   "subtitleBody",
   "videoDuration",
   "subtitleFetchState",
@@ -100,7 +102,15 @@ export function createReaderContextPayload({
   const c = clip || {};
   const rawSite = typeof c.site === "string" && c.site.trim() ? c.site : detectSiteFromUrl(url);
   const site = normalizeSiteId(rawSite);
-  const body = c.subtitleBody || [];
+  const readingBody = Array.isArray(c.subtitleBody) ? c.subtitleBody : [];
+  const rawBody =
+    Array.isArray(c.rawSubtitleBody) && c.rawSubtitleBody.length > 0
+      ? c.rawSubtitleBody
+      : readingBody;
+  const aiBody =
+    Array.isArray(c.aiSubtitleBody) && c.aiSubtitleBody.length > 0
+      ? c.aiSubtitleBody
+      : readingBody;
   const tags = site === "youtube" ? [] : normalizeVideoTags(c.tags);
   const tagsStatus = normalizeVideoTagsStatus(c.tagsStatus, site, tags);
   const payload: ReaderContextPayload = {
@@ -118,7 +128,8 @@ export function createReaderContextPayload({
     pageIndex: Number(c.pageIndex) > 0 ? Number(c.pageIndex) : 1,
     pageCount: Number(c.pageCount) > 0 ? Number(c.pageCount) : 0,
     pageTitle: c.pageTitle || "",
-    subtitleBody: body,
+    rawSubtitleBody: rawBody,
+    subtitleBody: aiBody,
     videoDuration: Number(c.videoDuration || 0) || 0,
     subtitleFetchState: c.subtitleFetchState || "idle",
     noSubtitleReason: c.noSubtitleReason || null,
@@ -156,6 +167,7 @@ export interface FetchedContextFacts {
   pageCount: number;
   pageTitle: string;
   duration: number;
+  rawSubtitleBody?: SubtitleBodyItem[];
   subtitleBody: SubtitleBodyItem[];
   selectedSubtitleId: string;
   selectedSubtitleUrl: string;
@@ -181,6 +193,7 @@ export function createFetchedContextPayload({
   pageCount,
   pageTitle,
   duration,
+  rawSubtitleBody,
   subtitleBody,
   selectedSubtitleId,
   selectedSubtitleUrl,
@@ -190,6 +203,7 @@ export function createFetchedContextPayload({
   settings
 }: FetchedContextFacts): ReaderContextPayload {
   const body = Array.isArray(subtitleBody) ? subtitleBody : [];
+  const rawBody = Array.isArray(rawSubtitleBody) && rawSubtitleBody.length > 0 ? rawSubtitleBody : body;
   const resolvedSite = normalizeSiteId(
     typeof site === "string" && site.trim() ? site : detectSiteFromUrl(url)
   );
@@ -210,8 +224,10 @@ export function createFetchedContextPayload({
     pageCount,
     pageTitle,
     videoDuration: duration,
+    rawSubtitleBody: rawBody,
     subtitleBody: body,
-    subtitleFetchState: body.length > 0 ? "ready" : "idle",
+    aiSubtitleBody: body,
+    subtitleFetchState: body.length > 0 || rawBody.length > 0 ? "ready" : "idle",
     noSubtitleReason: null,
     selectedSubtitleLang: subtitleLang,
     selectedSubtitleId,
@@ -238,7 +254,16 @@ const SIGNATURE_FIELD_PROJECTIONS: readonly SignatureProjection[] = Object.freez
   ["cid", (s: ReaderContextSignatureInput) => String(s.cid || "").trim() || String(s.aid || "").trim()],
   ["pageIndex", (s: ReaderContextSignatureInput) => (Number(s.pageIndex) > 0 ? Number(s.pageIndex) : 1)],
   ["subtitleFetchState", (s: ReaderContextSignatureInput) => String(s.subtitleFetchState || "idle")],
-  ["subtitleBody", (s: ReaderContextSignatureInput) => (Array.isArray(s.subtitleBody) ? s.subtitleBody : []).length],
+  [
+    "rawSubtitleBody",
+    (s: ReaderContextSignatureInput) =>
+      (Array.isArray(s.rawSubtitleBody) && s.rawSubtitleBody.length > 0
+        ? s.rawSubtitleBody
+        : Array.isArray(s.subtitleBody)
+          ? s.subtitleBody
+          : []
+      ).length
+  ],
   ["selectedSubtitleId", (s: ReaderContextSignatureInput) => String(s.selectedSubtitleId || "").trim()],
   ["subtitleOptions", (s: ReaderContextSignatureInput) => (Array.isArray(s.subtitleOptions) ? s.subtitleOptions : []).length],
   ["chapters", (s: ReaderContextSignatureInput) => (Array.isArray(s.chapters) ? s.chapters : []).length],
@@ -251,7 +276,7 @@ export const SIGNATURE_PARTICIPATING_FIELDS: readonly string[] = Object.freeze(
   SIGNATURE_FIELD_PROJECTIONS.map(([name]) => name)
 );
 
-export const SIGNATURE_INDIRECT_FIELDS: readonly string[] = Object.freeze(["aid"]);
+export const SIGNATURE_INDIRECT_FIELDS: readonly string[] = Object.freeze(["aid", "subtitleBody"]);
 
 export const SIGNATURE_EXCLUDED_FIELDS: readonly string[] = Object.freeze([
   "hotComments",

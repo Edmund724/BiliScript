@@ -774,7 +774,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       }
 
       if (force && Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0) {
+        clipState.setRawSubtitleBody([]);
         clipState.setSubtitleBody([]);
+        clipState.setAiSubtitleBody([]);
       }
       if (force) {
         clipState.setAsrPreviewSession(null);

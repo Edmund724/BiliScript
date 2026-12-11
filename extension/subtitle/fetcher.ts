@@ -1,3 +1,4 @@
+export { resegmentCurrentSubtitles } from "./commit.js";
 import { setStatus } from "../core/ui-status.js";
 import {
   state,
@@ -555,9 +556,11 @@ export async function refreshClip(options?: { forceRefresh?: boolean; manualAsr?
       subtitleUrl: state.clip.selectedSubtitleUrl
     };
   const prevSelectedWasAsr = isAsrSubtitleTrack(prevSelectedTrack);
+  const prevAsrSourceBody =
+    state.clip.rawSubtitleBody.length > 0 ? state.clip.rawSubtitleBody : state.clip.subtitleBody;
   const prevAsrBody: SubtitleBodyItem[] | null =
-    prevSelectedWasAsr && state.clip.subtitleBody.length > 0
-      ? state.clip.subtitleBody.map((item) => ({ ...item }))
+    prevSelectedWasAsr && prevAsrSourceBody.length > 0
+      ? prevAsrSourceBody.map((item) => ({ ...item }))
       : null;
 
   try {

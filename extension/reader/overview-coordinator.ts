@@ -158,7 +158,9 @@ interface OverviewClipSource {
   selectedSubtitleLang: string;
   selectedSubtitleId: string;
   selectedSubtitleUrl: string;
+  rawSubtitleBody?: SubtitleBodyItem[];
   subtitleBody: SubtitleBodyItem[];
+  aiSubtitleBody?: SubtitleBodyItem[];
   subtitleFetchState?: SubtitleFetchState;
   noSubtitleReason?: NoSubtitleReason;
   chapters: ChapterItem[];
@@ -433,8 +435,21 @@ export function createOverviewCoordinator(
   }
 
   function getClipBody(): { from: number; to: number; content: string }[] {
-    const body = deps.getClip().subtitleBody;
+    const clip = deps.getClip();
+    const body =
+      Array.isArray(clip.aiSubtitleBody) && clip.aiSubtitleBody.length > 0
+        ? clip.aiSubtitleBody
+        : clip.subtitleBody;
     return Array.isArray(body) ? body : [];
+  }
+
+  function getClipRawBody(): { from: number; to: number; content: string }[] {
+    const clip = deps.getClip();
+    const raw =
+      Array.isArray(clip.rawSubtitleBody) && clip.rawSubtitleBody.length > 0
+        ? clip.rawSubtitleBody
+        : clip.subtitleBody;
+    return Array.isArray(raw) ? raw : [];
   }
 
   function currentOverviewConfig(): OverviewGenerationConfig {
@@ -526,6 +541,7 @@ export function createOverviewCoordinator(
       subtitleLang: clip.selectedSubtitleLang,
       selectedSubtitleId: clip.selectedSubtitleId,
       selectedSubtitleUrl: clip.selectedSubtitleUrl,
+      rawSubtitleBody: getClipRawBody(),
       subtitleBody: getClipBody(),
       chapters: Array.isArray(clip.chapters) ? clip.chapters : [],
       ...(nativeVideoPayload ? { nativeVideo: nativeVideoPayload } : {})

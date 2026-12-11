@@ -62,6 +62,7 @@ const EXPECTED_PAYLOAD_FIELDS: (keyof ReaderContextPayload)[] = [
   "pageIndex",
   "pageCount",
   "pageTitle",
+  "rawSubtitleBody",
   "subtitleBody",
   "videoDuration",
   "subtitleFetchState",
@@ -130,6 +131,7 @@ const EXPECTED_FULL_PAYLOAD: ReaderContextPayload = {
   pageIndex: 3,
   pageCount: 12,
   pageTitle: "第三话",
+  rawSubtitleBody: FULL_CLIP.subtitleBody!,
   subtitleBody: FULL_CLIP.subtitleBody!,
   videoDuration: 754.5,
   subtitleFetchState: "ready",
@@ -234,12 +236,27 @@ describe("context-payload 形状快照与签名三分类对账", () => {
     }
   });
 
-  it("间接字段 aid：cid 在场时签名不变；cid 缺席时经回退投影生效", () => {
+  it("间接字段 aid 与 subtitleBody：主字段在场时签名不变；主字段缺席时经回退投影生效", () => {
     const base = computeContextStateSignature(makeFullPayload());
     expect(computeContextStateSignature({ ...makeFullPayload(), aid: "100" })).toBe(base);
     const withoutCid = { ...makeFullPayload(), cid: "" };
     const byAid99 = computeContextStateSignature(withoutCid);
     expect(computeContextStateSignature({ ...withoutCid, aid: "100" })).not.toBe(byAid99);
+
+    expect(
+      computeContextStateSignature({
+        ...makeFullPayload(),
+        subtitleBody: [{ from: 0, to: 9, content: "合并后的单句" }]
+      })
+    ).toBe(base);
+    const withoutRaw = { ...makeFullPayload(), rawSubtitleBody: [] };
+    const bySubLen2 = computeContextStateSignature(withoutRaw);
+    expect(
+      computeContextStateSignature({
+        ...withoutRaw,
+        subtitleBody: [{ from: 0, to: 9, content: "仅剩一句" }]
+      })
+    ).not.toBe(bySubLen2);
   });
 
   it("参与字段逐字段机械遍历：按投影语义扰动 → 签名变化", () => {
@@ -251,7 +268,7 @@ describe("context-payload 形状快照与签名三分类对账", () => {
       cid: "202",
       pageIndex: 4,
       subtitleFetchState: "loading",
-      subtitleBody: [...full.subtitleBody, { from: 9, to: 12, content: "第三句" }],
+      rawSubtitleBody: [...full.rawSubtitleBody, { from: 9, to: 12, content: "第三句" }],
       selectedSubtitleId: "s10",
       subtitleOptions: [...full.subtitleOptions, { id: "s7" }],
       chapters: [...full.chapters, { title: "高潮", from: 60, to: 120 }],
@@ -314,6 +331,7 @@ describe("createReaderContextPayload 组装映射", () => {
       pageIndex: 1,
       pageCount: 0,
       pageTitle: "",
+      rawSubtitleBody: [],
       subtitleBody: [],
       videoDuration: 0,
       subtitleFetchState: "idle",

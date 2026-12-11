@@ -51,6 +51,7 @@ export interface CollectAtMentionCandidatesDeps {
   currentCid?: string;
   currentPageIndex?: number;
   currentTitle?: string;
+  subtitleSegmentationStrategy?: string;
   listPageRecords?: () => Promise<SubtitlePageRecord[]>;
   listConversationMetas?: () => Promise<ConversationMetaRecord[]>;
   listNoteHighlights?: () => Promise<NoteHighlightBucketRecord[]>;
@@ -422,12 +423,13 @@ export async function collectAtMentionCandidates(
     }
   }
 
+  const strategyOff = String(deps.subtitleSegmentationStrategy ?? "").trim().toLowerCase() === "off";
   const seenCached = new Set<string>();
   const sortedPages = pages.slice().sort((a, b) => Number(b.lastUsed || b.updatedAt || 0) - Number(a.lastUsed || a.updatedAt || 0));
   for (const page of sortedPages) {
     const hasTracks =
       Object.keys(page.rawTracks || {}).length > 0 ||
-      Object.keys(page.segmentedTracks || {}).length > 0;
+      (!strategyOff && Object.keys(page.segmentedTracks || {}).length > 0);
     if (!hasTracks) continue;
     const site: SiteId = isEncodedYoutubeStorageBvid(page.bvid) || page.cid === YOUTUBE_UNIT_CID ? "youtube" : "bilibili";
     if (isSameVideoIdentity({ site, bvid: page.bvid, cid: page.cid }, currentIdentity)) {

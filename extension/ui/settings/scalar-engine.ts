@@ -362,7 +362,8 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   defineSelectBinding({
     key: "subtitleSegmentationStrategy",
-    getElement: (el) => el.subtitleSegmentationStrategy
+    getElement: (el) => el.subtitleSegmentationStrategy,
+    watchSync: true
   }),
   defineSelectBinding({
     key: "bilingualDisplayOrder",
