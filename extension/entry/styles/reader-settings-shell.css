@@ -978,15 +978,9 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-fo
   transition: none;
 }
 
-#biliscript-reading-view[data-palette="editorial"] .biliscript-collapsible-content,
-#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-collapsible-content {
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-content,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-content {
   filter: none;
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  #biliscript-reading-view .biliscript-collapsible-content {
-    filter: none;
-  }
 }
 
 @media (forced-colors: active) {

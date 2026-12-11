@@ -2382,3 +2382,44 @@
     transition: none;
   }
 }
+
+.biliscript-fullscreen-live-overlay {
+  --bs-live-anim: biliscript-live-recede;
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .biliscript-fullscreen-live-overlay {
+    --bs-live-anim: none;
+  }
+}
+
+html[data-biliscript-panel-resizing="1"] .biliscript-fullscreen-live-overlay {
+  --bs-live-anim: none;
+}
+
+.live-overlay-messages[data-scroll-top="1"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--biliscript-primitive-scroll-recede-mask, 32px));
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--biliscript-primitive-scroll-recede-mask, 32px));
+}
+
+@keyframes biliscript-live-recede {
+  from {
+    transform: scale(1);
+    opacity: 1;
+    filter: blur(0px);
+  }
+  to {
+    transform: scale(var(--biliscript-primitive-scroll-recede-scale, 0.96));
+    opacity: var(--biliscript-primitive-scroll-recede-opacity, 0.12);
+    filter: blur(var(--biliscript-primitive-blur-recede-xs, 0.35px));
+  }
+}
+
+@supports (animation-timeline: view()) and (animation-range: exit-crossing 0% exit-crossing 100%) {
+  .live-overlay-messages[data-scroll-top="1"] > .live-overlay-bubble {
+    transform-origin: 50% 100%;
+    animation: var(--bs-live-anim, none) linear both;
+    animation-timeline: view(block);
+    animation-range: exit-crossing calc(100% - var(--biliscript-primitive-scroll-recede-band, 36px)) exit-crossing 100%;
+  }
+}
