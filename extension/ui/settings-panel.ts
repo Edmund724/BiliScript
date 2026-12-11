@@ -285,7 +285,7 @@ function applySiteSettingsGating(
 
   const enhancedSubtitlesRow =
     elements.enableEnhancedPlayerSubtitles.closest<HTMLElement>(".biliscript-toggle-row");
-  setElementGated(enhancedSubtitlesRow, !siteCaps.supportsEnhancedPlayerSubtitles);
+  setElementGated(enhancedSubtitlesRow, !siteCaps.supportsPlayerInterpretOverlay);
 }
 
 async function syncLiveVoiceFallbackHint(

@@ -216,11 +216,13 @@ export async function handleYoutubeLiveRoute(
   const restricted = await probeYoutubeBroadcastRestricted(url);
   if (restricted) {
     void import("../ui/script-button.js").then((m) => m.removeScriptButton()).catch(() => {});
+    void import("../ui/player-control-bar.js").then((m) => m.schedulePlayerControlBarSync(0)).catch(() => {});
     if (isPlayerAiLoaded()) {
       void loadPlayerAi().then((m) => m.schedulePlayerAiQuickActionSync(0)).catch(() => {});
     }
     return true;
   }
+  void import("../ui/player-control-bar.js").then((m) => m.schedulePlayerControlBarSync(0)).catch(() => {});
   if (mode === "startup" || state.clip.currentClipSignature !== expectedSig) {
     return false;
   }

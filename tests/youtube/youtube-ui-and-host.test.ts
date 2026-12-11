@@ -458,6 +458,14 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
     expect(document.getElementById("openAgentSettingsBtn")!.hidden).toBe(false);
     expect(host.querySelector<HTMLElement>('[data-settings-item="player-ai-quick-action"]')!.hidden).toBe(false);
     expect(host.querySelector<HTMLElement>('[data-settings-item="extra-playback-rates"]')!.hidden).toBe(true);
+    const ytEnhancedSubRow = host.querySelector<HTMLElement>('[data-settings-item="enhanced-player-subtitles"]')!;
+    expect(ytEnhancedSubRow.hidden).toBe(false);
+    expect(ytEnhancedSubRow.querySelector(".biliscript-toggle-text")?.textContent?.trim()).toBe(
+      "增强播放器字幕与实时翻译入口"
+    );
+    expect(host.querySelector<HTMLInputElement>("#enableEnhancedPlayerSubtitles")?.getAttribute("aria-label")).toBe(
+      "增强播放器字幕与实时翻译入口"
+    );
 
     expect(host.querySelector<HTMLElement>("#autoOpenReader")!.closest<HTMLElement>(".biliscript-toggle-row")!.hidden).toBe(false);
     expect(document.getElementById("openSubtitleSettingsBtn")!.hidden).toBe(false);
@@ -548,6 +556,11 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
     expect(document.getElementById("openAgentSettingsBtn")!.hidden).toBe(false);
     expect(host.querySelector<HTMLElement>('[data-settings-item="player-ai-quick-action"]')!.hidden).toBe(false);
     expect(host.querySelector<HTMLElement>('[data-settings-item="extra-playback-rates"]')!.hidden).toBe(false);
+    const biliEnhancedSubRow = host.querySelector<HTMLElement>('[data-settings-item="enhanced-player-subtitles"]')!;
+    expect(biliEnhancedSubRow.hidden).toBe(false);
+    expect(biliEnhancedSubRow.querySelector(".biliscript-toggle-text")?.textContent?.trim()).toBe(
+      "增强播放器字幕与实时翻译入口"
+    );
   });
 });
 
@@ -821,19 +834,21 @@ describe("YouTube 视频绑定、PageContext、独立窗口 SPA 换片保持与�
   });
 });
 
-describe("YouTube player-ai 快捷按钮挂载、隔离、点击总结与 SPA 卸载", () => {
-  it("在 #movie_player 挂载 AI 快捷按钮且不挂载 live/interpret，支持悬停显隐、防双击冒泡、退全屏并发送 player-ai-quick-action", async () => {
+describe("YouTube player-ai 与控制栏按钮独立挂载、隔离、点击总结与 SPA 卸载", () => {
+  it("在 #movie_player 独立挂载悬浮 AI 按钮与底部控制栏翻译按钮，互不连坐且支持悬停显隐、防双击冒泡、退全屏与 SPA 卸载", async () => {
     const { clipState, state } = await import("../../extension/core/state.js");
     const playerAi = await import("../../extension/ai/player-ai.js");
+    const playerControlBar = await import("../../extension/ui/player-control-bar.js");
     const { player, video } = makeYoutubeWatchDom();
     mockElementRect(player, makeRect(24, 56, 960, 540));
     mockElementRect(video, makeRect(24, 56, 960, 540));
-    stubSettingsChromeMessages({ enablePlayerAiQuickAction: true });
+    stubSettingsChromeMessages({ enablePlayerAiQuickAction: true, enableEnhancedPlayerSubtitles: true });
 
     clipState.setSite("youtube");
     state.setSettings({
       ...state.settings,
-      enablePlayerAiQuickAction: true
+      enablePlayerAiQuickAction: true,
+      enableEnhancedPlayerSubtitles: true
     });
 
     const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
@@ -875,6 +890,9 @@ describe("YouTube player-ai 快捷按钮挂载、隔离、点击总结与 SPA �
       expect(wrap).not.toBeNull();
       expect(wrap?.parentElement).toBe(player);
       expect(document.getElementById("biliscript-player-live-quick-action")).toBeNull();
+      expect(document.getElementById("biliscript-player-interpret-quick-action")).toBeNull();
+
+      playerControlBar.startPlayerControlBar();
       const interpretWrap = document.getElementById("biliscript-player-interpret-quick-action-wrap");
       const interpretBtn = document.getElementById("biliscript-player-interpret-quick-action");
       expect(interpretWrap?.parentElement).toBe(rightControls);
@@ -897,20 +915,31 @@ describe("YouTube player-ai 快捷按钮挂载、隔离、点击总结与 SPA �
       expect(playerClickSpy).not.toHaveBeenCalled();
       expect(exitFullscreenMock).toHaveBeenCalledTimes(1);
 
+      playerAi.removePlayerAiQuickActionButton();
+      expect(document.getElementById("biliscript-player-ai-quick-action")).toBeNull();
+      expect(document.getElementById("biliscript-player-interpret-quick-action")).toBe(interpretBtn);
+
       setTestUrl(YOUTUBE_HOME);
       playerAi.schedulePlayerAiQuickActionSync(0);
+      playerControlBar.schedulePlayerControlBarSync(0);
       expect(document.getElementById("biliscript-player-ai-quick-action")).toBeNull();
+      expect(document.getElementById("biliscript-player-interpret-quick-action")).toBeNull();
 
       setTestUrl(YOUTUBE_WATCH_B);
       player.closest("ytd-watch-flexy")!.setAttribute("hidden", "");
       playerAi.schedulePlayerAiQuickActionSync(0);
+      playerControlBar.schedulePlayerControlBarSync(0);
       expect(document.getElementById("biliscript-player-ai-quick-action")).toBeNull();
+      expect(document.getElementById("biliscript-player-interpret-quick-action")).toBeNull();
 
       player.closest("ytd-watch-flexy")!.removeAttribute("hidden");
       playerAi.schedulePlayerAiQuickActionSync(0);
+      playerControlBar.schedulePlayerControlBarSync(0);
       expect(document.getElementById("biliscript-player-ai-quick-action")).not.toBeNull();
+      expect(document.getElementById("biliscript-player-interpret-quick-action")).not.toBeNull();
     } finally {
       playerAi.stopPlayerAiQuickAction();
+      playerControlBar.stopPlayerControlBar();
       Object.defineProperty(document, "fullscreenElement", {
         configurable: true,
         get: () => null

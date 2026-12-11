@@ -94,9 +94,11 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
     const { stopReadingViewSync } = await import("../../extension/reader/sync.js");
     const { removeScriptButton } = await import("../../extension/ui/script-button.js");
     const { stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+    const { stopPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
     setShortsOverlaySessionEnabled(false);
     stopReadingViewSync();
     removeScriptButton();
+    stopPlayerControlBar();
     stopPlayerAiQuickAction();
     setTestUrl(NORMAL_PAGE_URL);
     resetModuleState();
@@ -114,6 +116,7 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
     } = await import("../../extension/youtube/host-adapter.js");
     const { injectScriptButton } = await import("../../extension/ui/script-button.js");
     const { startPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+    const { startPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
     const { state } = await import("../../extension/core/state.js");
 
     state.clip.setSite("youtube");
@@ -149,6 +152,7 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
     expect(narrowAnchor.anchor).toBeNull();
 
     startPlayerAiQuickAction();
+    startPlayerControlBar();
     expect(document.getElementById("biliscript-player-interpret-quick-action-wrap")).toBeNull();
   });
 

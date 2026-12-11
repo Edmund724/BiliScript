@@ -9,7 +9,8 @@ import { state } from "../core/state.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import { getSiteCapabilities } from "../shared/site.js";
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
-import { ensureInterpretSubtitleStyles, ensurePlayerAiStyles } from "../shared/style-injector.js";
+import { ensureInterpretSubtitleStyles } from "../shared/style-injector.js";
+import { releasePlayerAiStyles, retainPlayerAiStyles } from "../ui/player-host-probe.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 
 const ENHANCED_ATTR = "data-biliscript-subtitle-enhanced";
@@ -331,7 +332,7 @@ export function startEnhancedSubtitleControl(): void {
   const scope = createDisposableContext();
   runtimeScope = scope;
 
-  ensurePlayerAiStyles();
+  retainPlayerAiStyles("enhanced-subtitle");
   ensureInterpretSubtitleStyles();
   syncHosts();
 
@@ -373,6 +374,7 @@ export function stopEnhancedSubtitleControl(): void {
 
   runtimeScope?.dispose();
   runtimeScope = null;
+  releasePlayerAiStyles("enhanced-subtitle");
 
   if (playerInterpretLoader.isLoaded()) {
     void loadPlayerInterpret()
