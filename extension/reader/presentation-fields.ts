@@ -133,6 +133,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "noteExportTarget",
   "noteDownloadSubdir",
   "noteIncludeKeyframes",
+  "noteIncludeDateInFilename",
   "bilingualSubtitles",
   "secondarySubtitleLang",
   "bilingualDisplayOrder",

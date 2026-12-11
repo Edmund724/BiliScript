@@ -292,6 +292,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     outgoingPrompt?: string;
     forceWebSearch?: boolean;
     turnKind?: ChatTurnKind;
+    expectedClipSignature?: string;
     overrideContext?: TurnContextOverride;
     clearSummaryAnchorOnCommit?: boolean;
   } | null = null;
@@ -1377,6 +1378,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       outgoingPrompt?: string;
       forceWebSearch?: boolean;
       turnKind?: ChatTurnKind;
+      expectedClipSignature?: string;
       overrideContext?: TurnContextOverride;
       clearSummaryAnchorOnCommit?: boolean;
     }
@@ -1393,6 +1395,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       ...(extra?.outgoingPrompt !== undefined ? { outgoingPrompt: extra.outgoingPrompt } : {}),
       ...(extra?.forceWebSearch ? { forceWebSearch: true } : {}),
       ...(extra?.turnKind ? { turnKind: extra.turnKind } : {}),
+      ...(extra?.expectedClipSignature ? { expectedClipSignature: extra.expectedClipSignature } : {}),
       ...(extra?.overrideContext ? { overrideContext: extra.overrideContext } : {}),
       ...(extra?.clearSummaryAnchorOnCommit ? { clearSummaryAnchorOnCommit: true } : {})
     };
@@ -1420,6 +1423,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       outgoingPrompt?: string;
       forceWebSearch?: boolean;
       turnKind?: ChatTurnKind;
+      expectedClipSignature?: string;
       overrideContext?: TurnContextOverride;
       clearSummaryAnchorOnCommit?: boolean;
     }
@@ -1604,7 +1608,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ? (sendOptions?.turnKind ?? "user")
         : (sendOptions?.turnKind ?? retryDraft?.turnKind ?? "user");
       activeTurnWasNativeVideo = false;
-      activeExpectedClipSignature = branch ? "" : String(sendOptions?.expectedClipSignature || "");
+      activeExpectedClipSignature = branch
+        ? ""
+        : String(sendOptions?.expectedClipSignature || retryDraft?.expectedClipSignature || "");
       pendingToolMessages = [];
       turnTruncatedNotice = "";
       if (!chatSessionState.currentConversationId) {
@@ -2186,6 +2192,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const failedUserInput = activeUserInput;
     const failedForceWebSearch = activeForceWebSearch;
     const failedTurnKind = activeTurnKind;
+    const failedExpectedClipSignature = activeExpectedClipSignature;
     const failedClearSummaryAnchor = activeClearSummaryAnchorOnCommit;
     const failedContextOverride = activeContextOverride;
     const failedImages = activeUserImages.map((img) => ({ ...img }));
@@ -2210,6 +2217,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       ...(failedOutgoingPrompt ? { outgoingPrompt: failedOutgoingPrompt } : {}),
       ...(failedForceWebSearch ? { forceWebSearch: true } : {}),
       ...(failedTurnKind !== "user" ? { turnKind: failedTurnKind } : {}),
+      ...(failedExpectedClipSignature ? { expectedClipSignature: failedExpectedClipSignature } : {}),
       ...(failedContextOverride ? { overrideContext: failedContextOverride } : {}),
       ...(failedClearSummaryAnchor ? { clearSummaryAnchorOnCommit: true } : {})
     };

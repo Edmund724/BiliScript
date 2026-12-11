@@ -30,6 +30,19 @@ export function applySubtitleTranslateDefaultMigration(
   return syncCurrent;
 }
 
+export function applyNoteIncludeDateMigration(
+  syncCurrent: Record<string, unknown>
+): Record<string, unknown> {
+  if (
+    (syncCurrent.noteIncludeDateInFilename === undefined ||
+      syncCurrent.noteIncludeDateInFilename === null) &&
+    typeof syncCurrent.includeDateInFilename === "boolean"
+  ) {
+    syncCurrent.noteIncludeDateInFilename = syncCurrent.includeDateInFilename;
+  }
+  return syncCurrent;
+}
+
 export interface SearchPresetAutoRecord {
   id: string;
   presetId: string;

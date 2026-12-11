@@ -21,6 +21,7 @@ import {
   captureLiveClipSignature,
   handleCommittedChatTurnForNotes
 } from "../notes/auto-export-controller.js";
+import { isVideoNoteTurn } from "../chat/protocol.js";
 import { syncSaveNoteButtons } from "../chat/render/message-actions.js";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,
@@ -538,7 +539,10 @@ const composer = createReaderChatComposer({
           userInput: displayUserInput,
           outgoingPrompt,
           turnKind: expanded.turnKind,
-          forceWebSearch: expanded.forceWebSearch
+          forceWebSearch: expanded.forceWebSearch,
+          ...(isVideoNoteTurn(expanded.turnKind)
+            ? { expectedClipSignature: captureLiveClipSignature() }
+            : {})
         }
       };
     }

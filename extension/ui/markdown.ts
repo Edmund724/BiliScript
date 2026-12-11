@@ -6,6 +6,10 @@ import {
   writeActiveClipboardText,
 } from "../shared/cross-doc.js";
 import { decodeHtmlEntities, escapeHtml } from "../shared/string-utils.js";
+import {
+  parseNoteKeyframeMarkerLine,
+  parseStreamingNoteKeyframeMarkerLine
+} from "../notes/keyframe-marker.js";
 import { flashCopySuccess } from "./copy-feedback.js";
 import { READING_COPY_ICON } from "./reading-icons.js";
 import { enhanceMarkdownTables, TABLE_SHELL_CLASS } from "./markdown-table.js";
@@ -577,6 +581,26 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
       continue;
     }
 
+    const frameMarker = parseNoteKeyframeMarkerLine(line);
+    if (frameMarker) {
+      flushPara();
+      closeList();
+      out.push(`<p><em>▲ ${frameMarker.clock} ${inline(frameMarker.caption)}</em></p>`);
+      continue;
+    }
+
+    if (streaming && index === lines.length - 1) {
+      const streamingFrame = parseStreamingNoteKeyframeMarkerLine(line);
+      if (streamingFrame) {
+        flushPara();
+        closeList();
+        if (streamingFrame.kind === "caption") {
+          out.push(`<p><em>▲ ${streamingFrame.clock} ${inline(streamingFrame.caption)}</em></p>`);
+        }
+        continue;
+      }
+    }
+
     paraBuf.push(line);
   }
 
@@ -1077,6 +1101,7 @@ export interface MarkdownStreamFlushOptions {
 
 export interface MarkdownStreamSessionOptions extends MarkdownRenderOptions {
   renderMarkdown?: (text: string, options?: MarkdownRenderOptions) => string;
+  onCommitNodes?: (nodes: HTMLElement[]) => void;
 }
 
 export interface MarkdownStreamSession {
@@ -1197,6 +1222,7 @@ export function createMarkdownStreamSession(
         hydrateNativeWidgets(newNode);
         hydrateMath(newNode);
       }
+      options.onCommitNodes?.(newNodes);
       committedCut = toCut;
     } else if (toCut < fromCut) {
       stableEl.innerHTML = "";
@@ -1218,6 +1244,7 @@ export function createMarkdownStreamSession(
           hydrateNativeWidgets(newNode);
           hydrateMath(newNode);
         }
+        options.onCommitNodes?.(newNodes);
       }
       committedCut = toCut;
     } else if (toCut === 0 && stableEl.innerHTML !== "") {

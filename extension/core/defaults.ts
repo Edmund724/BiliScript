@@ -103,6 +103,7 @@ export interface KnownSettings {
   noteExportTarget: NoteExportTarget;
   noteDownloadSubdir: string;
   noteIncludeKeyframes: boolean;
+  noteIncludeDateInFilename: boolean;
   autoGenerateOverview: boolean;
   overviewAiSummary: boolean;
   overviewAiChapters: boolean;
@@ -199,6 +200,7 @@ export const DEFAULT_SETTINGS: Settings = {
   noteExportTarget: "download",
   noteDownloadSubdir: "",
   noteIncludeKeyframes: false,
+  noteIncludeDateInFilename: true,
   autoGenerateOverview: true,
   overviewAiSummary: true,
   overviewAiChapters: true,
