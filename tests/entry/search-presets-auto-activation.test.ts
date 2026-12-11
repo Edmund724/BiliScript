@@ -180,7 +180,10 @@ describe("onInstalled 免 Key 预设自动激活接线", () => {
     expect(records.filter((record) => record.presetId === "tavily")).toEqual([
       { id: "tavily-picked", presetId: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", enabled: true }
     ]);
-    expect(records.map((record) => record.id)).toEqual(["tavily-picked"]);
+    expect(records.map((record) => record.id)).toEqual([
+      "tavily-picked",
+      "search_firecrawl"
+    ]);
   });
 
   it("flag 最后写：记录写入失败 → flag 不写；下一次 onInstalled 重试整段", async () => {

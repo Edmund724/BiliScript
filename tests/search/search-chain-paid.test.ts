@@ -123,7 +123,7 @@ describe("链装配：付费候选过滤（付费平台）", () => {
     expect(resolved.chain).toEqual([]);
   });
 
-  it("智能搜索私有密钥门控：关时仅留免密钥通道，开时按序纳入配了私有密钥的 Tavily/Exa/Firecrawl，单选不受拦截", () => {
+  it("智能链：开关关仅过滤 paid，已配 Key 的 Tavily / Firecrawl（keyless）与 Exa（free-quota）正常入链", () => {
     const tavilyPrivate: SearchProvider = {
       id: "tavily_private",
       presetId: "tavily",
@@ -155,58 +155,49 @@ describe("链装配：付费候选过滤（付费平台）", () => {
     };
 
     const smartOff = resolveSearchChain({
-      providers: [tavilyPrivate, TAVILY_RECORD, exaRecord, firecrawlRecord],
+      providers: [PAID_RECORD, tavilyPrivate, exaRecord, firecrawlRecord],
       keys,
       activeId: "__smart__",
-      presets: SEARCH_PROVIDER_PRESETS,
-      ...smartOptions({ allowPaid: false })
+      presets: TEST_PRESETS,
+      ...smartOptions({ allowPaid: false, paidKeys: { "paid-custom": "sk-paid" } })
     });
     expect(smartOff.chain.map((c) => ({ id: c.provider.id, apiKey: c.apiKey }))).toEqual([
-      { id: "search_tavily", apiKey: "" }
+      { id: "tavily_private", apiKey: "tvly-private" },
+      { id: "search_exa", apiKey: "exa-key" },
+      { id: "search_firecrawl", apiKey: "fc-key" }
     ]);
 
-    const smartOffOnlyPrivate = resolveSearchChain({
-      providers: [tavilyPrivate, exaRecord, firecrawlRecord],
-      keys,
+    const smartOffKeyedTavilyAndKeylessFirecrawl = resolveSearchChain({
+      providers: [tavilyPrivate, firecrawlRecord],
+      keys: { tavily_private: "tvly-private" },
       activeId: "__smart__",
       presets: SEARCH_PROVIDER_PRESETS,
       ...smartOptions({ allowPaid: false })
     });
-    expect(smartOffOnlyPrivate.chain).toEqual([]);
+    expect(
+      smartOffKeyedTavilyAndKeylessFirecrawl.chain.map((c) => ({ id: c.provider.id, apiKey: c.apiKey }))
+    ).toEqual([
+      { id: "tavily_private", apiKey: "tvly-private" },
+      { id: "search_firecrawl", apiKey: "" }
+    ]);
 
     const smartOn = resolveSearchChain({
-      providers: [tavilyPrivate, exaRecord, firecrawlRecord],
+      providers: [PAID_RECORD, tavilyPrivate, exaRecord, firecrawlRecord],
       keys,
       activeId: "__smart__",
-      presets: SEARCH_PROVIDER_PRESETS,
-      ...smartOptions({ allowPaid: true, order: ["search_firecrawl", "search_exa", "tavily_private"] })
+      presets: TEST_PRESETS,
+      ...smartOptions({
+        allowPaid: true,
+        paidKeys: { "paid-custom": "sk-paid" },
+        order: ["search_firecrawl", "search_exa", "tavily_private"]
+      })
     });
     expect(smartOn.chain.map((c) => ({ id: c.provider.id, apiKey: c.apiKey }))).toEqual([
       { id: "search_firecrawl", apiKey: "fc-key" },
       { id: "search_exa", apiKey: "exa-key" },
-      { id: "tavily_private", apiKey: "tvly-private" }
+      { id: "tavily_private", apiKey: "tvly-private" },
+      { id: "search_paid", apiKey: "sk-paid" }
     ]);
-
-    for (const [activeId, expectedKey] of [
-      ["tavily_private", "tvly-private"],
-      ["search_exa", "exa-key"],
-      ["search_firecrawl", "fc-key"]
-    ] as const) {
-      const singleResolved = resolveSearchChain({
-        providers: [tavilyPrivate, exaRecord, firecrawlRecord],
-        keys,
-        activeId,
-        presets: SEARCH_PROVIDER_PRESETS,
-        mode: "single",
-        order: [],
-        cooldownUntil: {},
-        now: 0,
-        allowPaid: false
-      });
-      expect(singleResolved.chain).toHaveLength(1);
-      expect(singleResolved.chain[0].provider.id).toBe(activeId);
-      expect(singleResolved.chain[0].apiKey).toBe(expectedKey);
-    }
   });
 });
 

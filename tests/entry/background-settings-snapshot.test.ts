@@ -291,7 +291,6 @@ describe("写后读失效：写消息落盘后读 handler 拿新值", () => {
     stubStorage({
       syncFixture: {
         activeSearchProviderId: "",
-        allowPaidSearchProviders: true,
         webSearchMaxToolCalls: 3,
         searchProviders: []
       },
@@ -421,7 +420,6 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     stubStorage({
       syncFixture: {
         activeSearchProviderId: "",
-        allowPaidSearchProviders: true,
         webSearchMaxToolCalls: 3,
         searchProviders: [SEARCH_PROVIDER]
       },
@@ -533,7 +531,6 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
     stubStorage({
       syncFixture: {
         activeSearchProviderId: "",
-        allowPaidSearchProviders: true,
         webSearchMaxToolCalls: 3,
         searchProviders: [SEARCH_PROVIDER, EXA],
         searchProviderOrder: ["tavily", "exa"]

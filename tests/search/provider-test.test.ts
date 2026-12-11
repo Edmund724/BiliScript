@@ -92,9 +92,13 @@ describe("testSearchConnection", () => {
     );
   });
 
-  it("Firecrawl 预设默认要求填写 API Key，提供 Key 后发起带 Key 测试", async () => {
+  it("Firecrawl 支持免 Key 测试，提供 Key 后发起带 Key 测试", async () => {
     const { testSearchConnection } = await loadModule();
     mocks.resolveDraftApiKey.mockResolvedValueOnce("");
+    mocks.executeWebSearch.mockResolvedValueOnce({
+      results: [{ title: "0", url: "https://fc.example.com/keyless", snippet: "ok" }],
+      platform: "Firecrawl"
+    });
     await expect(
       testSearchConnection({
         id: "search_firecrawl",
@@ -104,10 +108,13 @@ describe("testSearchConnection", () => {
         apiKey: ""
       })
     ).resolves.toEqual({
-      ok: false,
-      error: "请先填写 API Key"
+      ok: true,
+      message: "连接成功 · 1 条结果"
     });
-    expect(mocks.executeWebSearch).not.toHaveBeenCalled();
+    expect(mocks.executeWebSearch).toHaveBeenCalledWith(
+      { type: "firecrawl", baseUrl: "https://api.firecrawl.dev", apiKey: "" },
+      "联网搜索测试"
+    );
 
     mocks.resolveDraftApiKey.mockResolvedValueOnce("fc-test-key");
     mocks.executeWebSearch.mockResolvedValueOnce({

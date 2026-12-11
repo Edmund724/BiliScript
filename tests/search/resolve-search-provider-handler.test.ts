@@ -51,9 +51,9 @@ const FIRECRAWL_CANDIDATE = {
     name: "Firecrawl",
     type: "firecrawl",
     baseUrl: "https://api.firecrawl.dev",
-    access: "free-quota"
+    access: "keyless"
   },
-  apiKey: "fc-key"
+  apiKey: ""
 };
 
 interface Fixture {
@@ -111,9 +111,8 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
   it("智能（哨兵 / 空串）：chain 顺序 = 内置默认序（非预设表序）", async () => {
     for (const activeId of [SMART_SEARCH_ACTIVE_ID, ""]) {
       const { handler } = makeHandler({
-        settings: { activeSearchProviderId: activeId, allowPaidSearchProviders: true },
-        providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY],
-        keys: { search_firecrawl: "fc-key" }
+        settings: { activeSearchProviderId: activeId },
+        providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY]
       });
 
       const response = await call(handler);
@@ -124,10 +123,9 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
 
   it("智能：searchProviderOrder 归一序优先于内置默认序（§10 第 60 行）", async () => {
     const { handler } = makeHandler({
-      settings: { activeSearchProviderId: "", allowPaidSearchProviders: true },
+      settings: { activeSearchProviderId: "" },
       order: ["search_firecrawl", "tavily"],
-      providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY],
-      keys: { search_firecrawl: "fc-key" }
+      providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY]
     });
 
     const response = await call(handler);
@@ -137,10 +135,9 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
 
   it("智能：脏 order（含未知 id）整体作废 → 回落内置默认序", async () => {
     const { handler } = makeHandler({
-      settings: { activeSearchProviderId: "", allowPaidSearchProviders: true },
+      settings: { activeSearchProviderId: "" },
       order: ["search_ghost", "search_firecrawl"],
-      providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY],
-      keys: { search_firecrawl: "fc-key" }
+      providers: [FIRECRAWL_ENTRY, PROVIDER_ENTRY]
     });
 
     const response = await call(handler);
@@ -183,20 +180,20 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
 
   it("free-quota 无 Key 不进链（同批 keyless 记录仍在链）", async () => {
     const { handler } = makeHandler({
-      settings: { activeSearchProviderId: "", allowPaidSearchProviders: true },
+      settings: { activeSearchProviderId: "" },
       providers: [EXA_ENTRY, FIRECRAWL_ENTRY, PROVIDER_ENTRY]
     });
 
     const response = await call(handler);
 
-    expect(response.chain).toEqual([TAVILY_CANDIDATE]);
+    expect(response.chain).toEqual([TAVILY_CANDIDATE, FIRECRAWL_CANDIDATE]);
   });
 
-  it("free-quota 有 Key 进链（需开启允许付费/私有密钥），顺序按内置默认序（Tavily → Exa → Firecrawl）", async () => {
+  it("free-quota 有 Key 进链（无需开启付费开关），顺序按内置默认序（Tavily → Exa → Firecrawl）", async () => {
     const { handler } = makeHandler({
-      settings: { activeSearchProviderId: "", allowPaidSearchProviders: true },
+      settings: { activeSearchProviderId: "" },
       providers: [FIRECRAWL_ENTRY, EXA_ENTRY, PROVIDER_ENTRY],
-      keys: { exa: "exa-key", search_firecrawl: "fc-key" }
+      keys: { exa: "exa-key" }
     });
 
     const response = await call(handler);

@@ -45,9 +45,9 @@ const FIRECRAWL_CANDIDATE = {
     name: "Firecrawl",
     type: "firecrawl",
     baseUrl: "https://api.firecrawl.dev",
-    access: "free-quota"
+    access: "keyless"
   },
-  apiKey: "fc-key"
+  apiKey: ""
 };
 
 const TAB_SENDER: MessageSender = { tab: { id: 7 }, url: "https://www.bilibili.com/video/BV1/" };
@@ -172,16 +172,12 @@ beforeEach(() => {
 });
 
 describe("resolve 路由消费冷却图（§12.4 第 5–6 条 / §10 第 66–67 行）", () => {
-  const FIRECRAWL_KEYS = { searchProviderKeys: { search_firecrawl: "fc-key" } };
-
   it("连败触发后 resolve 跳过冷却中的引擎（inline 失效保证写后读）", async () => {
     stubStorage({
       syncSeed: {
         activeSearchProviderId: "",
-        allowPaidSearchProviders: true,
         searchProviders: [TAVILY_ENTRY, FIRECRAWL_ENTRY]
-      },
-      localSeed: FIRECRAWL_KEYS
+      }
     });
     const listener = await importBackground();
 
@@ -198,8 +194,8 @@ describe("resolve 路由消费冷却图（§12.4 第 5–6 条 / §10 第 66–6
 
   it("cooldownUntil ≤ now（到期）→ 引擎回链，按内置默认序排", async () => {
     stubStorage({
-      syncSeed: { activeSearchProviderId: "", allowPaidSearchProviders: true, searchProviders: [FIRECRAWL_ENTRY, TAVILY_ENTRY] },
-      localSeed: { ...FIRECRAWL_KEYS, [SEARCH_HEALTH_KEY]: cooled("tavily", Date.now() - 1) }
+      syncSeed: { activeSearchProviderId: "", searchProviders: [FIRECRAWL_ENTRY, TAVILY_ENTRY] },
+      localSeed: { [SEARCH_HEALTH_KEY]: cooled("tavily", Date.now() - 1) }
     });
     const listener = await importBackground();
 
@@ -211,8 +207,8 @@ describe("resolve 路由消费冷却图（§12.4 第 5–6 条 / §10 第 66–6
 
   it("部分引擎冷却 → chain = 未冷却记录，回包不带 chainEmptyReason", async () => {
     stubStorage({
-      syncSeed: { activeSearchProviderId: "", allowPaidSearchProviders: true, searchProviders: [TAVILY_ENTRY, FIRECRAWL_ENTRY] },
-      localSeed: { ...FIRECRAWL_KEYS, [SEARCH_HEALTH_KEY]: cooled("tavily", Date.now() + 600_000) }
+      syncSeed: { activeSearchProviderId: "", searchProviders: [TAVILY_ENTRY, FIRECRAWL_ENTRY] },
+      localSeed: { [SEARCH_HEALTH_KEY]: cooled("tavily", Date.now() + 600_000) }
     });
     const listener = await importBackground();
 
@@ -224,9 +220,8 @@ describe("resolve 路由消费冷却图（§12.4 第 5–6 条 / §10 第 66–6
 
   it("全部引擎冷却 → chain 缺省 + chainEmptyReason:'cooldown'（专属文案，不误报未配置）", async () => {
     stubStorage({
-      syncSeed: { activeSearchProviderId: "", allowPaidSearchProviders: true, searchProviders: [TAVILY_ENTRY, FIRECRAWL_ENTRY] },
+      syncSeed: { activeSearchProviderId: "", searchProviders: [TAVILY_ENTRY, FIRECRAWL_ENTRY] },
       localSeed: {
-        ...FIRECRAWL_KEYS,
         [SEARCH_HEALTH_KEY]: { ...cooled("tavily", Date.now() + 600_000), ...cooled("firecrawl", Date.now() + 600_000) }
       }
     });
@@ -257,8 +252,8 @@ describe("resolve 路由消费冷却图（§12.4 第 5–6 条 / §10 第 66–6
     for (const dirty of ["junk", { tavily: "junk" }, null]) {
       resetModuleState();
       stubStorage({
-        syncSeed: { activeSearchProviderId: "", allowPaidSearchProviders: true, searchProviders: [TAVILY_ENTRY, FIRECRAWL_ENTRY] },
-        localSeed: { ...FIRECRAWL_KEYS, [SEARCH_HEALTH_KEY]: dirty }
+        syncSeed: { activeSearchProviderId: "", searchProviders: [TAVILY_ENTRY, FIRECRAWL_ENTRY] },
+        localSeed: { [SEARCH_HEALTH_KEY]: dirty }
       });
       const listener = await importBackground();
 
@@ -270,8 +265,7 @@ describe("resolve 路由消费冷却图（§12.4 第 5–6 条 / §10 第 66–6
 
   it("健康度读失败（storage.get 抛）→ 按无冷却，不拦链也不报错", async () => {
     stubStorage({
-      syncSeed: { activeSearchProviderId: "", allowPaidSearchProviders: true, searchProviders: [TAVILY_ENTRY, FIRECRAWL_ENTRY] },
-      localSeed: FIRECRAWL_KEYS
+      syncSeed: { activeSearchProviderId: "", searchProviders: [TAVILY_ENTRY, FIRECRAWL_ENTRY] }
     });
     const listener = await importBackground();
     const get = vi.mocked(chrome.storage.local.get);

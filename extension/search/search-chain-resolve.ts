@@ -124,10 +124,7 @@ export function resolveSearchChain({
       if (mode === "smart" && options.allowPaid !== true) return null;
       apiKey = paidKeysByPreset.get(presetId) ?? apiKey;
       if (!apiKey) return null;
-    } else if (preset.access === "free-quota") {
-      if (!apiKey) return null;
-      if (mode === "smart" && options.allowPaid !== true) return null;
-    } else if (apiKey && mode === "smart" && options.allowPaid !== true) {
+    } else if (preset.access === "free-quota" && !apiKey) {
       return null;
     }
     return {
