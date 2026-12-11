@@ -994,11 +994,28 @@ export interface ResolvedL0SubtitleLines {
   lines: readonly L0SubtitleLine[];
 }
 
+export function stripCommunityFlagsFromContextSignature(signature: unknown): string {
+  const raw = String(signature ?? "").trim();
+  if (!raw) {
+    return "";
+  }
+  const parts = raw.split("|");
+  if (parts.length !== 12) {
+    return raw;
+  }
+  const cVal = parts[9];
+  const dVal = parts[10];
+  if ((cVal !== "0" && cVal !== "1") || (dVal !== "0" && dVal !== "1")) {
+    return raw;
+  }
+  return [...parts.slice(0, 9), parts[11]].join("|");
+}
+
 function computeL0SubtitleCacheKey(
   rawLines: ReadonlyArray<{ from?: unknown; to?: unknown; content?: unknown }> | null | undefined,
   meta?: L0SubtitleCacheKeyMeta
 ): string {
-  const sig = String(meta?.signature ?? "").trim();
+  const sig = stripCommunityFlagsFromContextSignature(meta?.signature);
   const bvid = String(meta?.bvid ?? "").trim();
   const cid = String(meta?.cid ?? "").trim();
   const count = Array.isArray(rawLines) ? rawLines.length : 0;

@@ -859,31 +859,28 @@ describe("自动生成开关与本地缓存复用", () => {
     });
 
     await coordinator.trigger();
-    expect(ensureCommunitySignals).not.toHaveBeenCalled();
-    expect(runOverviewAnalysis).toHaveBeenCalledTimes(1);
-    const firstKey = coordinator.getSnapshot().generatedFor;
-    expect(firstKey).not.toContain("_dm1");
-
-    includeDanmaku = true;
-    expect(coordinator.getPhase()).toBe("idle");
-    await coordinator.trigger();
     expect(ensureCommunitySignals).toHaveBeenCalledTimes(1);
     expect(ensureCommunitySignals).toHaveBeenCalledWith({
       site: "bilibili",
       videoId: clip.bvid,
       cid: clip.cid,
       durationSeconds: clip.videoDuration,
-      includeComments: false,
+      includeComments: true,
       includeDanmaku: true,
       refresh: false
     });
-    expect(runOverviewAnalysis).toHaveBeenCalledTimes(2);
-    const secondKey = coordinator.getSnapshot().generatedFor;
-    expect(secondKey).toContain("_dm1");
-    expect(secondKey).not.toBe(firstKey);
-    const secondCall = runOverviewAnalysis.mock.calls[1]?.[0];
-    expect(secondCall?.context?.summaryIncludeDanmaku).toBe(true);
-    expect(secondCall?.context?.danmakuStatus).toBe("present");
+    expect(runOverviewAnalysis).toHaveBeenCalledTimes(1);
+    const firstKey = coordinator.getSnapshot().generatedFor;
+    expect(firstKey).toContain("_cm1_dm1");
+    const firstCall = runOverviewAnalysis.mock.calls[0]?.[0];
+    expect(firstCall?.context?.summaryIncludeDanmaku).toBe(true);
+    expect(firstCall?.context?.danmakuStatus).toBe("present");
+
+    includeDanmaku = true;
+    expect(coordinator.getPhase()).toBe("ready");
+    await coordinator.trigger();
+    expect(runOverviewAnalysis).toHaveBeenCalledTimes(1);
+    expect(coordinator.getSnapshot().generatedFor).toBe(firstKey);
 
     clip.site = "youtube";
     clip.bvid = "yt_abc12345678";
@@ -891,8 +888,18 @@ describe("自动生成开关与本地缓存复用", () => {
     clip.danmakuDigest = null;
     clip.danmakuStatus = "empty";
     await coordinator.trigger();
-    expect(ensureCommunitySignals).toHaveBeenCalledTimes(1);
+    expect(ensureCommunitySignals).toHaveBeenCalledTimes(2);
+    expect(ensureCommunitySignals).toHaveBeenNthCalledWith(2, {
+      site: "youtube",
+      videoId: clip.bvid,
+      cid: clip.cid,
+      durationSeconds: clip.videoDuration,
+      includeComments: true,
+      includeDanmaku: false,
+      refresh: false
+    });
     const thirdKey = coordinator.getSnapshot().generatedFor;
+    expect(thirdKey).toContain("_cm1");
     expect(thirdKey).not.toContain("_dm1");
   });
 
@@ -982,14 +989,12 @@ describe("自动生成开关与本地缓存复用", () => {
     expect(runOverviewAnalysis.mock.calls[2]?.[0]?.context?.hotCommentsError).toBe("HTTP 429");
   });
 
-  it("优先走统一 ensureCommunitySignals 回调并在开关全关时零调用", async () => {
+  it("优先走统一 ensureCommunitySignals 回调，按站点能力恒定拉取不受对话开关门控", async () => {
     const clip = {
       ...seedClip(),
       site: "bilibili" as const,
       authorMid: "42"
     };
-    let includeComments = false;
-    let includeDanmaku = false;
     const runOverviewAnalysis = vi.fn(async (_args: RunArgs) => SAMPLE_ANALYSIS);
     const ensureCommunitySignals = vi.fn(async () => {});
     const coordinator = createOverviewCoordinator({
@@ -997,8 +1002,8 @@ describe("自动生成开关与本地缓存复用", () => {
       getOverviewConfig: () => ({
         autoGenerate: true,
         sections: { summary: true, chapters: true, quotes: true },
-        includeComments,
-        includeDanmaku
+        includeComments: false,
+        includeDanmaku: false
       }),
       ensureCommunitySignals,
       isReadingViewOpen: () => true,
@@ -1016,13 +1021,21 @@ describe("自动生成开关与本地缓存复用", () => {
     });
 
     await coordinator.trigger();
-    expect(ensureCommunitySignals).not.toHaveBeenCalled();
-
-    includeComments = true;
-    includeDanmaku = true;
-    await coordinator.trigger({ manual: true, forceRefresh: true });
     expect(ensureCommunitySignals).toHaveBeenCalledTimes(1);
-    expect(ensureCommunitySignals).toHaveBeenCalledWith({
+    expect(ensureCommunitySignals).toHaveBeenNthCalledWith(1, {
+      site: "bilibili",
+      videoId: clip.bvid,
+      cid: clip.cid,
+      durationSeconds: clip.videoDuration,
+      authorMid: "42",
+      includeComments: true,
+      includeDanmaku: true,
+      refresh: false
+    });
+
+    await coordinator.trigger({ manual: true, forceRefresh: true });
+    expect(ensureCommunitySignals).toHaveBeenCalledTimes(2);
+    expect(ensureCommunitySignals).toHaveBeenNthCalledWith(2, {
       site: "bilibili",
       videoId: clip.bvid,
       cid: clip.cid,

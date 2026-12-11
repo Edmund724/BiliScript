@@ -45,17 +45,23 @@ export function buildContentPagesHtml(): string {
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">总结纳入评论区</span>
+        </div>
+      </section>
+
+      <section class="biliscript-set-group" data-settings-section="chat">
+        <div class="biliscript-set-h">AI 对话</div>
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带评论区参考；关闭时 AI 仍可在需要时按需调用评论工具查询">
+            <span class="biliscript-toggle-text">对话初始上下文附带评论区</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeComments}" type="checkbox" class="biliscript-toggle-input" aria-label="总结纳入评论区" />
+              <input id="${ids.summaryIncludeComments}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带评论区" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">总结纳入弹幕（精选 + UP 主，仅 B 站生效）</span>
+          <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带 UP 主与精选弹幕（仅 B 站生效）；关闭时 AI 仍可在需要时按需调用弹幕工具查询">
+            <span class="biliscript-toggle-text">对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="总结纳入弹幕（精选 + UP 主，仅 B 站生效）" />
+              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>

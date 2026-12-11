@@ -97,7 +97,16 @@ describe("notes/note-prompts 站点感知视频笔记提示词预设", () => {
       supportsHotComments: true,
       includeKeyframes: false
     });
-    expect(omittedIncludeComments).not.toContain("评论补充");
+    expect(omittedIncludeComments).toContain("评论补充");
+
+    const explicitFalseIncludeComments = buildVideoNotePrompt({
+      preset: "general",
+      site: "youtube",
+      supportsHotComments: true,
+      includeComments: false,
+      includeKeyframes: false
+    });
+    expect(explicitFalseIncludeComments).not.toContain("评论补充");
 
     const withoutHotComments = buildVideoNotePrompt({
       preset: "general",

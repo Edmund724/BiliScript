@@ -440,9 +440,9 @@ function expandSlashSkillForCurrentContext(skill: SlashSkillMeta, userInput: str
   return expandSlashSkillTurn(skill, userInput, {
     site,
     supportsHotComments: caps.supportsHotComments,
-    includeComments: state.settings?.summaryIncludeComments === true,
+    includeComments: caps.supportsHotComments,
     supportsDanmaku: caps.supportsDanmaku,
-    includeDanmaku: state.settings?.summaryIncludeDanmaku === true,
+    includeDanmaku: caps.supportsDanmaku,
     notePromptPreset: state.settings?.notePromptPreset,
     noteCustomPrompt: state.settings?.noteCustomPrompt,
     noteIncludeKeyframes: Boolean(state.settings?.noteIncludeKeyframes),
@@ -1482,9 +1482,9 @@ export async function runVideoNotePrompt(): Promise<boolean> {
     customPrompt: state.settings?.noteCustomPrompt,
     site,
     supportsHotComments: caps.supportsHotComments,
-    includeComments: state.settings?.summaryIncludeComments === true,
+    includeComments: caps.supportsHotComments,
     supportsDanmaku: caps.supportsDanmaku,
-    includeDanmaku: state.settings?.summaryIncludeDanmaku === true,
+    includeDanmaku: caps.supportsDanmaku,
     includeKeyframes: Boolean(state.settings?.noteIncludeKeyframes)
   });
   return runQuickActionPrompt(prompt, { turnKind: "video-note" });

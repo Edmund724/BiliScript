@@ -15,6 +15,17 @@ vi.mock("../../extension/ai/analysis.js", async (importActual) => {
   return { ...actual, runOverviewAnalysis: vi.fn(), loadCachedOverviewAnalysis: vi.fn(async () => null) };
 });
 
+vi.mock("../../extension/subtitle/fetcher.js", async (importActual) => {
+  const actual = await importActual<typeof import("../../extension/subtitle/fetcher.js")>();
+  return {
+    ...actual,
+    ensureSiteCommunitySignals: vi.fn(async () => ({
+      hotComments: { comments: [], status: "empty" as const },
+      danmaku: { digest: null, status: "empty" as const }
+    }))
+  };
+});
+
 vi.mock("../../extension/subtitle/lazy.js", async (importActual) => {
   const actual = await importActual<typeof import("../../extension/subtitle/lazy.js")>();
   return {
@@ -244,7 +255,7 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
 
     state.settings.summaryIncludeComments = false;
     reader.renderReadingOverview();
-    expect(overviewBody().querySelector(".biliscript-reading-ov-strip")).toBeNull();
+    expect(overviewBody().querySelector(".biliscript-reading-ov-strip")).not.toBeNull();
   });
 
   it("热评提示条：字段为空（拉取成功）时 ready 产物不挂顶部提示条，文末保留重新生成入口且 Tab 导出按钮可见", async () => {
@@ -1433,22 +1444,14 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     expect(overviewText()).toContain("弹幕补充：实测需要关闭缓存再试。");
 
     state.settings.summaryIncludeDanmaku = false;
+    state.settings.summaryIncludeComments = false;
     reader.renderReadingOverview();
     const afterDisable = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-strip-text")).map(
       (el) => el.textContent || ""
     );
     expect(afterDisable).toContain("评论区获取失败（触发风控）");
-    expect(afterDisable).not.toContain("弹幕获取失败（接口风控 -352）");
+    expect(afterDisable).toContain("弹幕获取失败（接口风控 -352）");
 
-    state.settings.summaryIncludeComments = false;
-    reader.renderReadingOverview();
-    const afterDisableComments = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-strip-text")).map(
-      (el) => el.textContent || ""
-    );
-    expect(afterDisableComments).not.toContain("评论区获取失败（触发风控）");
-
-    state.settings.summaryIncludeComments = true;
-    state.settings.summaryIncludeDanmaku = true;
     state.clip.site = "youtube";
     reader.renderReadingOverview();
     const onYoutube = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-strip-text")).map(

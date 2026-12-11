@@ -662,7 +662,7 @@ describe("AI 产物、segment 缓存、L1 索引与跨站 LRU 淘汰（零串扰
     expect(identityFromRaw.bvid).toBe(YT_ENCODED_A);
     expect(identityFromRaw.cid).toBe("yt");
     expect(identityFromRaw.finalKey).toBe(
-      buildAnalysisFinalCacheKey(ytContext, identityFromRaw.signature)
+      buildAnalysisFinalCacheKey(ytContext, `${identityFromRaw.signature}_cm1`)
     );
     expect(identityFromSiteOnly).toEqual(identityFromRaw);
 

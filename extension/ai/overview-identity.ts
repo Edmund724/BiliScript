@@ -103,12 +103,8 @@ export function resolveOverviewClipIdentity(
     chapterOutline: chapterSource.chapters
   });
   const communitySuffix = overviewCommunityCacheSuffix({
-    includeComments:
-      (input?.includeComments === true || input?.summaryIncludeComments === true) &&
-      caps.supportsHotComments,
-    includeDanmaku:
-      (input?.includeDanmaku === true || input?.summaryIncludeDanmaku === true) &&
-      caps.supportsDanmaku
+    includeComments: caps.supportsHotComments,
+    includeDanmaku: caps.supportsDanmaku
   });
   const sectionSuffix = sections
     ? overviewSectionsCacheSuffix(normalizeOverviewAiSections(sections))

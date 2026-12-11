@@ -10,6 +10,7 @@ import {
 } from "./completion.js";
 import {
   runToolLoop,
+  type FetchDanmakuSummaryFn,
   type FetchHotCommentsFn,
   type ReadTranscriptRangeFn,
   type RequestToolApprovalFn,
@@ -24,7 +25,7 @@ import {
 } from "./youtube-native-video.js";
 import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, ResolvedAiProvider, StreamChatEvent } from "./types.js";
 import type { TextAttachmentPart } from "../shared/text-attachments.js";
-import type { ChatEventSink, ChatPortMessage } from "../chat/protocol.js";
+import type { ChatEventSink, ChatPortMessage, ChatTurnKind } from "../chat/protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { TokenBatcher } from "./token-batcher.js";
 import { DEFAULT_MAX_TOKENS, isOverflowError } from "./output-budget.js";
@@ -40,6 +41,7 @@ interface StreamChatInput {
   agenticUnsupportedModels?: Set<string>;
   playbackCursorSeconds?: number;
   userPrompt?: string;
+  turnKind?: ChatTurnKind;
   history?: unknown[];
   summaryAnchor?: SummaryAnchorLike | null;
   userImages?: ImagePart[];
@@ -57,6 +59,7 @@ interface StreamChatInput {
     executeSearch: (query: string) => Promise<ToolLoopSearchOutcome>;
   };
   fetchHotComments?: FetchHotCommentsFn;
+  fetchDanmakuSummary?: FetchDanmakuSummaryFn;
   readTranscriptRange?: ReadTranscriptRangeFn;
   extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
   requestApproval?: RequestToolApprovalFn;
@@ -66,7 +69,7 @@ interface StreamChatInput {
   onApprovalResume?: () => void;
 }
 
-export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, readTranscriptRange, extraTools, requestApproval, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, requestApproval, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!port) return;
 
   let resolvedProvider: ResolvedAiProvider;
@@ -99,6 +102,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   const effectiveIncludeHistoricalFrameTool =
     !activeNativeVideo && capabilities.supportsHistoricalFrameCapture;
   const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
+  const effectiveFetchDanmakuSummary = capabilities.supportsDanmaku ? fetchDanmakuSummary : undefined;
   const effectiveReadTranscriptRange = !activeNativeVideo ? readTranscriptRange : undefined;
   const effectiveExtraTools = Array.isArray(extraTools) && extraTools.length > 0 ? extraTools : undefined;
 
@@ -108,12 +112,13 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       ...(nativePayload ? { nativeVideo: nativePayload } : {}),
       ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
       ...(userPrompt !== undefined ? { userPrompt } : {}),
+      ...(turnKind !== undefined ? { turnKind } : {}),
       ...(history !== undefined ? { history } : {}),
       ...(summaryAnchor !== undefined ? { summaryAnchor } : {}),
       ...(userImages !== undefined ? { images: userImages } : {}),
       ...(userAttachments !== undefined ? { attachments: userAttachments } : {}),
       ...(context?.aiSystemPrompt !== undefined ? { systemPrompt: context.aiSystemPrompt } : {}),
-      includeToolHistory: Boolean(webSearch || effectiveFetchHotComments || effectiveReadTranscriptRange || effectiveExtraTools)
+      includeToolHistory: Boolean(webSearch || effectiveFetchHotComments || effectiveFetchDanmakuSummary || effectiveReadTranscriptRange || effectiveExtraTools)
     });
   };
 
@@ -133,7 +138,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   let emittedNoText = true;
   let emittedAnyStreamEvent = false;
   const hasToolLoop = Boolean(
-    webSearch || effectiveCaptureFrame || effectiveFetchHotComments || effectiveReadTranscriptRange || effectiveExtraTools
+    webSearch || effectiveCaptureFrame || effectiveFetchHotComments || effectiveFetchDanmakuSummary || effectiveReadTranscriptRange || effectiveExtraTools
   );
   let toolGeneration = 0;
   const emitStreamReset = () => {
@@ -245,6 +250,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
             ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
             ...(initialFramesUsed !== undefined ? { initialFramesUsed } : {}),
             ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+            ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
             ...(effectiveReadTranscriptRange !== undefined ? { readTranscriptRange: effectiveReadTranscriptRange } : {}),
             ...(effectiveExtraTools !== undefined ? { extraTools: effectiveExtraTools } : {}),
             ...(requestApproval !== undefined

@@ -223,7 +223,7 @@ export async function fetchSiteHotCommentsWithLedger(
   ledger.setHotComments(comments);
   ledger.setHotCommentsStatus(status);
   if (notifyPresenter) {
-    const inc = options.includeComments ?? state.settings?.summaryIncludeComments === true;
+    const inc = options.includeComments ?? getSiteCapabilities(site).supportsHotComments;
     if (status === "fetch_failed") {
       logWarn("[BILISCRIPT] failed to fetch hot comments", error || "未知错误");
     }

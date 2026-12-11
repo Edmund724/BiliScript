@@ -516,7 +516,7 @@ async function runGenerateOverviewShortcut(): Promise<void> {
     const { activateScriptTab } = await import("../reader/script-tab-activation.js");
     await activateScriptTab("overview", { consumeIntent: false });
     withReader("generate overview shortcut", (reader) => {
-      void reader.triggerReaderOverviewGeneration({ forceRefresh: false });
+      void reader.triggerReaderOverviewGeneration({ forceRefresh: false, manual: true });
     });
   } catch (error) {
     logWarn("[BILISCRIPT] generate overview shortcut failed", error);

@@ -104,7 +104,7 @@ describe("① 风控 -352（真 x/v2/reply/main 报文）→ 出声，不静默�
     expect(stub.sentUrls).toEqual([FIXTURE.risk352._provenance.source]);
     expect(core.clipState.hotComments).toEqual([]);
     expect(core.clipState.hotCommentsNotice).toBe(
-      "热评没拿到（B 站风控校验失败（-352），拿不到热评目录 (code: -352)）：本次概览没有评论目录。"
+      "评论区获取失败（B 站风控校验失败（-352），拿不到热评目录 (code: -352)）"
     );
   });
 });

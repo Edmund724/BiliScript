@@ -48,6 +48,7 @@ import type {
 } from "./types.js";
 import {
   createTranscriptRangeReader,
+  type FetchDanmakuSummaryFn,
   type FetchHotCommentsFn,
   type ReadTranscriptRangeFn,
   type RequestToolApprovalFn,
@@ -91,6 +92,7 @@ export interface RunLadderChatArgs {
   webSearch?: WebSearchRuntime;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   fetchHotComments?: FetchHotCommentsFn;
+  fetchDanmakuSummary?: FetchDanmakuSummaryFn;
   readTranscriptRange?: ReadTranscriptRangeFn;
   extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
   requestApproval?: RequestToolApprovalFn;
@@ -269,6 +271,7 @@ export async function runLadderChat(
     webSearch,
     captureCurrentVideoFrame,
     fetchHotComments,
+    fetchDanmakuSummary,
     readTranscriptRange: customReadTranscriptRange,
     extraTools,
     requestApproval,
@@ -297,6 +300,7 @@ export async function runLadderChat(
     const capabilities = getSiteCapabilities(site);
     const effectiveCaptureFrame = capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
     const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
+    const effectiveFetchDanmakuSummary = capabilities.supportsDanmaku ? fetchDanmakuSummary : undefined;
 
     const userImages = normalizeImageParts(msg.images);
     const userAttachments = normalizeTextAttachmentParts(msg.attachments);
@@ -343,6 +347,7 @@ export async function runLadderChat(
           : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         userPrompt,
+        ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
         history: rawHistory,
         ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
         ...(userImages !== undefined ? { userImages } : {}),
@@ -353,6 +358,7 @@ export async function runLadderChat(
         ...(onActivity !== undefined ? { onActivity } : {}),
         ...(webSearch !== undefined ? { webSearch } : {}),
         ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+        ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
         ...sharedAgentToolOpts
       });
       return {};
@@ -392,6 +398,7 @@ export async function runLadderChat(
           provider,
           context: msg.context || {},
           userPrompt,
+          ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
           history: rawHistory,
           ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
           ...(userImages !== undefined ? { userImages } : {}),
@@ -403,6 +410,7 @@ export async function runLadderChat(
           ...(webSearch !== undefined ? { webSearch } : {}),
           ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
           ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+          ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
           ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
           ...sharedAgentToolOpts
         });
@@ -514,6 +522,7 @@ export async function runLadderChat(
           provider,
           context: hybridContext,
           userPrompt,
+          ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
           history: rawHistory,
           ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
           ...(visual.finalUserImages !== undefined ? { userImages: visual.finalUserImages } : {}),
@@ -526,6 +535,7 @@ export async function runLadderChat(
           ...(visual.remainingCaptureFn !== undefined ? { captureCurrentVideoFrame: visual.remainingCaptureFn } : {}),
           ...(visual.initialFramesUsed > 0 ? { initialFramesUsed: visual.initialFramesUsed } : {}),
           ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+          ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
           ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
           ...sharedAgentToolOpts
         });

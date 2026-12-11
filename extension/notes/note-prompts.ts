@@ -109,10 +109,10 @@ export function buildVideoNotePrompt(input: BuildVideoNotePromptInput): string {
     "- 关键时间锚点统一使用普通文本 `[MM:SS]`（超过 1 小时用 `[HH:MM:SS]`），不要用反引号包裹，便于自动转为可跳转深链。"
   ];
 
-  const includeComments = input.supportsHotComments === true && input.includeComments === true;
+  const includeComments = input.supportsHotComments === true && input.includeComments !== false;
   const includeDanmaku =
     (input.supportsDanmaku ?? getSiteCapabilities(site).supportsDanmaku) === true &&
-    input.includeDanmaku === true;
+    input.includeDanmaku !== false;
   if (includeComments && includeDanmaku) {
     rules.push(
       `- 若上下文包含${creatorLabel}评论（含置顶或楼中楼中的作者回复）或 UP 主弹幕，视为作者官方补充或勘误，直接融入对应章节正文并显式标注（如「${creatorLabel}补充/勘误」或「UP 主弹幕补充」）。`,

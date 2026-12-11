@@ -218,7 +218,13 @@ describe("默认 AI 系统提示词与对话上下文站点参数化", () => {
       systemPrompt: custom,
       userPrompt: "总结"
     });
-    expect(String(ytCustom[0].content).startsWith(`${custom}\n\n`)).toBe(true);
+    const ytCustomSystem = String(ytCustom[0].content);
+    expect(ytCustomSystem).toContain("# 核心系统协议（不可覆盖）");
+    expect(ytCustomSystem).toContain("# 用户附加偏好");
+    expect(ytCustomSystem).toContain(custom);
+    expect(ytCustomSystem.indexOf("# 核心系统协议（不可覆盖）")).toBeLessThan(
+      ytCustomSystem.indexOf("# 用户附加偏好")
+    );
 
     const biliDefault = buildMessages({
       context: { site: "bilibili", title: "B站视频" },

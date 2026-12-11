@@ -228,7 +228,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       run: async () => {
         await activateScriptTab("overview", { consumeIntent: false });
         const reader = await ensureReaderDomain();
-        void reader.triggerReaderOverviewGeneration({ forceRefresh: false });
+        void reader.triggerReaderOverviewGeneration({ forceRefresh: false, manual: true });
       }
     },
     {
@@ -240,7 +240,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       run: async () => {
         await activateScriptTab("overview", { consumeIntent: false });
         const reader = await ensureReaderDomain();
-        void reader.triggerReaderOverviewGeneration({ forceRefresh: true });
+        void reader.triggerReaderOverviewGeneration({ forceRefresh: true, manual: true });
       }
     },
     {
