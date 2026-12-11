@@ -5,7 +5,7 @@ import type { ToolApprovalDecision, ToolApprovalRequest } from "../ai/tool-regis
 import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import { createChatImageViewer } from "./chat-image-viewer.js";
 import { createChatTextViewer } from "./chat-text-viewer.js";
-import type { SlashSkillMeta } from "./conversation-types.js";
+import type { ChatMessageQuote, SlashSkillMeta } from "./conversation-types.js";
 import type { ChatToolStatusEvent } from "./protocol.js";
 import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
@@ -62,6 +62,7 @@ export interface AppendUserMessageOptions {
   attachments?: TextAttachmentPart[];
   slashSkill?: SlashSkillMeta;
   userInput?: string;
+  quote?: ChatMessageQuote;
   historyIndex?: number;
 }
 
@@ -504,12 +505,13 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const messageArea: ChatMessageArea = {
     appendUserMessage(
       text,
-      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, historyIndex } = {}
+      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, quote, historyIndex } = {}
     ) {
       return messageActions.appendUserMessageNode(text, source, messageId, images, {
         ...(attachments.length ? { attachments } : {}),
         ...(slashSkill ? { slashSkill } : {}),
         ...(userInput !== undefined ? { userInput } : {}),
+        ...(quote ? { quote } : {}),
         ...(historyIndex !== undefined ? { historyIndex } : {})
       });
     },

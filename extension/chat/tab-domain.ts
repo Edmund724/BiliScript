@@ -3,6 +3,7 @@ import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestam
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
 import type { TextAttachmentPart } from "../shared/text-attachments.js";
+import type { ChatMessageQuote } from "./message-quote.js";
 import type { SiteId } from "../shared/site.js";
 import type { DanmakuResult, HotCommentsResult } from "../shared/video-dto.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
@@ -134,6 +135,8 @@ export interface CreateChatTabDomainDeps {
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
   getInputAttachments?: () => TextAttachmentPart[];
   takeInputAttachments?: (snapshot: TextAttachmentPart[]) => TextAttachmentPart[];
+  getInputQuote?: () => ChatMessageQuote | null;
+  takeInputQuote?: (snapshot: ChatMessageQuote) => boolean;
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   canUsePlayerControlTool?: () => boolean;
@@ -511,6 +514,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.takeInputImages !== undefined ? { takeInputImages: deps.takeInputImages } : {}),
     ...(deps.getInputAttachments !== undefined ? { getInputAttachments: deps.getInputAttachments } : {}),
     ...(deps.takeInputAttachments !== undefined ? { takeInputAttachments: deps.takeInputAttachments } : {}),
+    ...(deps.getInputQuote !== undefined ? { getInputQuote: deps.getInputQuote } : {}),
+    ...(deps.takeInputQuote !== undefined ? { takeInputQuote: deps.takeInputQuote } : {}),
     ...(deps.canUseVideoFrameTool !== undefined ? { canUseVideoFrameTool: deps.canUseVideoFrameTool } : {}),
     ...(deps.captureCurrentVideoFrame !== undefined ? { captureCurrentVideoFrame: deps.captureCurrentVideoFrame } : {}),
     ...(deps.canUsePlayerControlTool !== undefined ? { canUsePlayerControlTool: deps.canUsePlayerControlTool } : {}),

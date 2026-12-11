@@ -44,6 +44,11 @@ import {
 } from "./tool-approval-state.js";
 import type { ChatMcpSelection } from "./mcp-prefs.js";
 import type { SlashSkillMeta } from "./conversation-types.js";
+import {
+  buildQuoteInjectedOutgoingPrompt,
+  quotesEqual,
+  type ChatMessageQuote
+} from "./message-quote.js";
 import type { ExpandedSlashSkillTurn, SlashSkillDefinition } from "./slash-skills.js";
 import {
   createUserMessageEditController,
@@ -104,6 +109,7 @@ export interface SendTurnOptions {
   expectedClipSignature?: string;
   slashSkill?: SlashSkillMeta;
   userInput?: string;
+  quote?: ChatMessageQuote;
   outgoingPrompt?: string;
   forceWebSearch?: boolean;
   overrideImages?: ImagePart[];
@@ -147,6 +153,7 @@ export interface ChatRuntimeUi {
     wasNativeVideoTurn?: boolean;
     slashSkill?: SlashSkillMeta;
     userInput?: string;
+    quote?: ChatMessageQuote;
   }) => void;
   onSetupRequired?: (errorClass: OverviewSetupErrorClass, providerId: string) => void;
 }
@@ -175,6 +182,8 @@ export interface CreateChatRuntimeDeps {
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
   getInputAttachments?: () => TextAttachmentPart[];
   takeInputAttachments?: (snapshot: TextAttachmentPart[]) => TextAttachmentPart[];
+  getInputQuote?: () => ChatMessageQuote | null;
+  takeInputQuote?: (snapshot: ChatMessageQuote) => boolean;
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   canUsePlayerControlTool?: () => boolean;
@@ -260,6 +269,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let activeOutgoingPrompt = "";
   let activeUserSlashSkill: SlashSkillMeta | undefined = undefined;
   let activeUserInput = "";
+  let activeUserQuote: ChatMessageQuote | undefined = undefined;
   let activeForceWebSearch = false;
   let activeClearSummaryAnchorOnCommit = false;
   let activeContextOverride: TurnContextOverride | undefined = undefined;
@@ -289,6 +299,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     attachments: TextAttachmentPart[];
     slashSkill?: SlashSkillMeta;
     userInput?: string;
+    quote?: ChatMessageQuote;
     outgoingPrompt?: string;
     forceWebSearch?: boolean;
     turnKind?: ChatTurnKind;
@@ -1198,16 +1209,20 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const branchUser = originalHistory[userIndex];
     if (
       (kind === "regenerate" || kind === "continue-empty") &&
-      branchUser?.role === "user" &&
-      branchUser.slashSkill &&
-      deps.expandSlashSkill
+      branchUser?.role === "user"
     ) {
-      const expanded = deps.expandSlashSkill(branchUser.slashSkill, branchUser.userInput ?? "");
-      pendingSendOptions = {
-        outgoingPrompt: expanded.outgoingPrompt,
-        forceWebSearch: expanded.forceWebSearch,
-        turnKind: expanded.turnKind
-      };
+      if (branchUser.slashSkill && deps.expandSlashSkill) {
+        const expanded = deps.expandSlashSkill(branchUser.slashSkill, branchUser.userInput ?? "");
+        pendingSendOptions = {
+          outgoingPrompt: buildQuoteInjectedOutgoingPrompt(expanded.outgoingPrompt, branchUser.quote),
+          forceWebSearch: expanded.forceWebSearch,
+          turnKind: expanded.turnKind
+        };
+      } else if (branchUser.quote) {
+        pendingSendOptions = {
+          outgoingPrompt: buildQuoteInjectedOutgoingPrompt(userPrompt, branchUser.quote)
+        };
+      }
     }
     void sendTurnInternal(sendPrompt).then((verdict) => {
       pendingSendOptions = null;
@@ -1314,6 +1329,15 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
     }
 
+    if (payload.quote) {
+      const baseOutgoing = sendOpts.outgoingPrompt ?? historyContent;
+      sendOpts = {
+        ...sendOpts,
+        quote: { ...payload.quote },
+        outgoingPrompt: buildQuoteInjectedOutgoingPrompt(baseOutgoing, payload.quote)
+      };
+    }
+
     if (!historyContent) {
       return false;
     }
@@ -1376,6 +1400,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     extra?: {
       slashSkill?: SlashSkillMeta;
       userInput?: string;
+      quote?: ChatMessageQuote;
       outgoingPrompt?: string;
       forceWebSearch?: boolean;
       turnKind?: ChatTurnKind;
@@ -1393,6 +1418,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       attachments: attachments.map((att) => ({ ...att })),
       ...(extra?.slashSkill ? { slashSkill: extra.slashSkill } : {}),
       ...(extra?.userInput !== undefined ? { userInput: extra.userInput } : {}),
+      ...(extra?.quote ? { quote: { ...extra.quote } } : {}),
       ...(extra?.outgoingPrompt !== undefined ? { outgoingPrompt: extra.outgoingPrompt } : {}),
       ...(extra?.forceWebSearch ? { forceWebSearch: true } : {}),
       ...(extra?.turnKind ? { turnKind: extra.turnKind } : {}),
@@ -1421,6 +1447,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     extra?: {
       slashSkill?: SlashSkillMeta;
       userInput?: string;
+      quote?: ChatMessageQuote;
       outgoingPrompt?: string;
       forceWebSearch?: boolean;
       turnKind?: ChatTurnKind;
@@ -1506,6 +1533,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       deps.ui.removeSuggestions();
       const effectiveSlashSkill = branched ? undefined : (sendOptions?.slashSkill ?? retryDraft?.slashSkill);
       const effectiveUserInput = branched ? "" : String(sendOptions?.userInput ?? retryDraft?.userInput ?? "");
+      const effectiveQuote = branched ? undefined : (sendOptions?.quote ?? retryDraft?.quote);
       const effectiveOutgoingPrompt = sendOptions?.outgoingPrompt ?? retryDraft?.outgoingPrompt ?? text;
       const effectiveForceWebSearch = Boolean(sendOptions?.forceWebSearch ?? retryDraft?.forceWebSearch);
       const effectiveClearSummaryAnchorOnCommit = Boolean(
@@ -1519,7 +1547,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           source: "live",
           images: imageSnapshot,
           ...(attachmentSnapshot.length ? { attachments: attachmentSnapshot } : {}),
-          ...(effectiveSlashSkill ? { slashSkill: effectiveSlashSkill, userInput: effectiveUserInput } : {})
+          ...(effectiveSlashSkill ? { slashSkill: effectiveSlashSkill, userInput: effectiveUserInput } : {}),
+          ...(effectiveQuote ? { quote: effectiveQuote } : {})
         });
         activeUserNode = isTagElement(appendedUserNode, "div") ? appendedUserNode : null;
         if (preserveInputDraft) {
@@ -1533,6 +1562,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           } else if (effectiveSlashSkill && deps.input.value.trim() === "") {
             deps.consumeAttachedSlashSkill?.(effectiveSlashSkill.id);
             deps.ui.autosizeInput();
+          }
+          if (retryDraft.quote && deps.getInputQuote && deps.takeInputQuote) {
+            const currentQuote = deps.getInputQuote();
+            if (quotesEqual(currentQuote, retryDraft.quote)) {
+              deps.takeInputQuote(retryDraft.quote);
+            }
           }
           if (retryDraft.images.length > 0 && deps.getInputImages && deps.takeInputImages) {
             const currentImages = deps.getInputImages();
@@ -1592,6 +1627,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       activeOutgoingPrompt = effectiveOutgoingPrompt;
       activeUserSlashSkill = effectiveSlashSkill;
       activeUserInput = effectiveUserInput;
+      activeUserQuote = effectiveQuote ? { ...effectiveQuote } : undefined;
       activeForceWebSearch = effectiveForceWebSearch;
       activeClearSummaryAnchorOnCommit = effectiveClearSummaryAnchorOnCommit;
       activeContextOverride = effectiveContextOverride
@@ -1895,6 +1931,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeOutgoingPrompt = "";
     activeUserSlashSkill = undefined;
     activeUserInput = "";
+    activeUserQuote = undefined;
     activeForceWebSearch = false;
     activeClearSummaryAnchorOnCommit = false;
     activeContextOverride = undefined;
@@ -2130,6 +2167,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           role: "user",
           content: activeUserPrompt,
           ...(activeUserSlashSkill ? { slashSkill: activeUserSlashSkill, userInput: activeUserInput } : {}),
+          ...(activeUserQuote ? { quote: { ...activeUserQuote } } : {}),
           ...(activeUserImages.length ? { images: activeUserImages } : {}),
           ...(activeUserAttachments.length ? { attachments: activeUserAttachments } : {}),
           ...(activeUserContextKey ? { contextKey: activeUserContextKey } : {})
@@ -2191,6 +2229,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const failedOutgoingPrompt = activeOutgoingPrompt;
     const failedSlashSkill = activeUserSlashSkill;
     const failedUserInput = activeUserInput;
+    const failedQuote = activeUserQuote ? { ...activeUserQuote } : undefined;
     const failedForceWebSearch = activeForceWebSearch;
     const failedTurnKind = activeTurnKind;
     const failedExpectedClipSignature = activeExpectedClipSignature;
@@ -2215,6 +2254,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const isNativeVideoRuntimeFailure = wasNativeVideoTurn && !isSetupError && hostPermissionStatus === null;
     const retryExtra = {
       ...(failedSlashSkill ? { slashSkill: failedSlashSkill, userInput: failedUserInput } : {}),
+      ...(failedQuote ? { quote: failedQuote } : {}),
       ...(failedOutgoingPrompt ? { outgoingPrompt: failedOutgoingPrompt } : {}),
       ...(failedForceWebSearch ? { forceWebSearch: true } : {}),
       ...(failedTurnKind !== "user" ? { turnKind: failedTurnKind } : {}),
@@ -2260,7 +2300,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             ...(failedAttachments.length ? { attachments: failedAttachments } : {}),
             isSetupError,
             ...(wasNativeVideoTurn ? { wasNativeVideoTurn: true } : {}),
-            ...(failedSlashSkill ? { slashSkill: failedSlashSkill, userInput: failedUserInput } : {})
+            ...(failedSlashSkill ? { slashSkill: failedSlashSkill, userInput: failedUserInput } : {}),
+            ...(failedQuote ? { quote: failedQuote } : {})
           });
         }
       }
@@ -2407,6 +2448,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeOutgoingPrompt = "";
     activeUserSlashSkill = undefined;
     activeUserInput = "";
+    activeUserQuote = undefined;
     activeForceWebSearch = false;
     activeClearSummaryAnchorOnCommit = false;
     activeContextOverride = undefined;

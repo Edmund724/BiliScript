@@ -43,6 +43,10 @@ import {
   type TextAttachmentPart
 } from "../shared/text-attachments.js";
 import {
+  formatChatQuotePromptBlock,
+  normalizeChatMessageQuote
+} from "../chat/message-quote.js";
+import {
   buildSubtitlePrompt,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
 } from "./subtitle-prompt.js";
@@ -285,10 +289,16 @@ function projectHistoryMessage(raw: unknown, includeToolHistory: boolean): ChatM
   if (role === "assistant" && !item.content && item.tool_calls != null) return null;
   if (role === "user" && typeof item.content === "string") {
     const attachedBlock = formatAttachedFilesXml(normalizeTextAttachmentParts(item.attachments));
+    const quote = normalizeChatMessageQuote(item.quote);
+    const quoteBlock = quote ? formatChatQuotePromptBlock(quote) : "";
     const trimmedContent = item.content.trim();
-    const content = attachedBlock
-      ? (trimmedContent ? `${attachedBlock}\n\n${item.content}` : attachedBlock)
-      : item.content;
+    const parts: string[] = [];
+    if (attachedBlock) parts.push(attachedBlock);
+    if (quoteBlock) parts.push(quoteBlock);
+    if (trimmedContent || parts.length === 0) {
+      parts.push(item.content);
+    }
+    const content = parts.join("\n\n");
     return {
       role: "user",
       content,

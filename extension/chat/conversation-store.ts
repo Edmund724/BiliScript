@@ -52,6 +52,7 @@ import {
 } from "./chat-state.js";
 import {
   isLiveTextToolSummary,
+  normalizeChatMessageQuote,
   normalizeSlashSkillMeta,
   toConversationSummaryItem,
   type ChatSessionAssistantMessage,
@@ -144,6 +145,10 @@ function normalizeHistoryMessage(item: ChatSessionMessage): ChatSessionMessage {
         if (typeof item.userInput === "string") {
           userMsg.userInput = item.userInput;
         }
+      }
+      const quote = normalizeChatMessageQuote(item.quote);
+      if (quote) {
+        userMsg.quote = quote;
       }
       const attachments = normalizeTextAttachmentParts(item.attachments);
       if (attachments) {

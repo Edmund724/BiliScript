@@ -3323,7 +3323,7 @@
     overflow: visible;
   }
 
-  .chat-composer-strip > .chat-composer-strip-inner > :is(.chat-subtitle-wait, .chat-mention-bar, .chat-image-strip, .chat-file-strip) {
+  .chat-composer-strip > .chat-composer-strip-inner > :is(.chat-subtitle-wait, .chat-quote-bar, .chat-mention-bar, .chat-image-strip, .chat-file-strip) {
     margin-bottom: var(--biliscript-space-sm, 8px);
   }
 
@@ -3336,9 +3336,134 @@
     display: flex;
   }
 
-  .chat-composer-strip[data-collapsible-state="collapsing"] > .chat-composer-strip-inner > :is(.chat-mention-bar, .chat-image-strip, .chat-file-strip)[hidden] {
+  .chat-composer-strip[data-collapsible-state="collapsing"] > .chat-composer-strip-inner > :is(.chat-quote-bar, .chat-mention-bar, .chat-image-strip, .chat-file-strip)[hidden] {
     display: flex;
     min-height: var(--biliscript-strip-collapse-height, 0px);
+  }
+
+  .chat-selection-quote-pop {
+    position: absolute;
+    z-index: 8;
+    display: inline-flex;
+    align-items: center;
+    padding: 4px;
+    max-width: calc(100% - 16px);
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-card));
+    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(18px) saturate(160%));
+    backdrop-filter: var(--biliscript-reader-glass-filter, blur(18px) saturate(160%));
+    box-shadow:
+      0 10px 28px rgba(var(--biliscript-primitive-color-black-rgb), 0.18),
+      var(--biliscript-reader-fine-border, inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-black-rgb), 0.12));
+    transform-origin: bottom center;
+  }
+
+  .chat-selection-quote-pop[hidden]:not([data-biliscript-closing="1"]) {
+    display: none;
+  }
+
+  .chat-selection-quote-pop[data-biliscript-closing="1"] {
+    pointer-events: none;
+  }
+
+  .chat-selection-quote-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    background: transparent;
+    color: var(--biliscript-reader-text);
+    padding: 4px 10px;
+    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    font-size: var(--biliscript-font-size-sm);
+    font-family: var(--biliscript-reader-font-sans);
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: none;
+    transition: transform 100ms ease-out, background 120ms ease, color 120ms ease;
+  }
+
+  .chat-selection-quote-btn:hover {
+    background: var(--biliscript-reader-fill-hover);
+  }
+
+  .chat-selection-quote-btn:active {
+    transform: scale(0.97);
+  }
+
+  .chat-selection-quote-btn:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 1px;
+  }
+
+  .chat-selection-quote-icon {
+    flex: 0 0 auto;
+    color: var(--biliscript-reader-muted);
+  }
+
+  .chat-quote-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 7px 8px 7px 12px;
+    border-radius: var(--chat-input-inner-radius);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    font-size: var(--biliscript-font-size-base);
+    line-height: 1.4;
+  }
+
+  .chat-quote-bar[hidden] {
+    display: none;
+  }
+
+  .chat-quote-bar-icon {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--biliscript-reader-muted);
+  }
+
+  .chat-quote-bar-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--biliscript-reader-text);
+  }
+
+  .chat-quote-bar-remove {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--biliscript-radius-circle);
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+    cursor: pointer;
+    transition: background 120ms ease-out, color 120ms ease-out;
+  }
+
+  .chat-quote-bar-remove:hover,
+  .chat-quote-bar-remove:focus-visible {
+    background: var(--biliscript-reader-danger-soft);
+    color: var(--biliscript-reader-danger);
+  }
+
+  .chat-quote-bar-remove:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 1px;
   }
 
   .chat-subtitle-wait {
@@ -5192,6 +5317,52 @@
     outline-offset: 2px;
   }
 
+  .chat-msg-user-body.has-quote {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    white-space: normal;
+  }
+
+  .chat-msg-user-quote {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    padding: 6px 10px;
+    border-radius: var(--biliscript-radius-md);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-fill);
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.45;
+    user-select: none;
+  }
+
+  .chat-msg-user-quote-icon {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    margin-top: 2px;
+    color: var(--biliscript-reader-faint);
+  }
+
+  .chat-msg-user-quote-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    word-break: break-word;
+  }
+
+  .chat-msg-user-content {
+    white-space: pre-wrap;
+    word-wrap: break-word;
+  }
+
   .chat-msg-user-body.has-slash-skill {
     white-space: pre-wrap;
     word-wrap: break-word;
@@ -5238,6 +5409,67 @@
 
   .chat-msg-edit-bubble:focus-within {
     border-color: var(--biliscript-reader-accent);
+  }
+
+  .chat-msg-edit-quote[hidden] {
+    display: none;
+  }
+
+  .chat-msg-edit-quote {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-bottom: 8px;
+    padding: 5px 6px 5px 10px;
+    border-radius: var(--biliscript-radius-md);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-fill);
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.4;
+  }
+
+  .chat-msg-edit-quote-icon {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    color: var(--biliscript-reader-faint);
+  }
+
+  .chat-msg-edit-quote-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-msg-edit-quote-remove {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--biliscript-radius-circle);
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+    cursor: pointer;
+    transition: background 120ms ease-out, color 120ms ease-out;
+  }
+
+  .chat-msg-edit-quote-remove:hover,
+  .chat-msg-edit-quote-remove:focus-visible {
+    background: var(--biliscript-reader-danger-soft);
+    color: var(--biliscript-reader-danger);
+  }
+
+  .chat-msg-edit-quote-remove:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 1px;
   }
 
   .chat-msg-edit-backdrop {
@@ -5501,6 +5733,8 @@
     .chat-live-status[hidden],
     .chat-scroll-bottom,
     .chat-scroll-bottom[hidden],
+    .chat-selection-quote-pop,
+    .chat-selection-quote-pop[hidden],
     .chat-composer-strip,
     .chat-composer-strip-inner,
     .chat-notice-shell,
@@ -5549,6 +5783,9 @@
     .chat-note-draft-btn,
     .chat-msg-edit-cancel-btn,
     .chat-msg-edit-submit-btn,
+    .chat-msg-edit-quote-remove,
+    .chat-quote-bar-remove,
+    .chat-selection-quote-btn,
     .chat-live-status-actions button,
     .chat-subtitle-wait-cancel,
     .chat-tool-approval-badge,
@@ -5847,7 +6084,7 @@
   filter: none;
 }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat :is(.chat-composer-strip, .chat-composer-strip-inner) {
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat :is(.chat-composer-strip, .chat-composer-strip-inner, .chat-selection-quote-pop) {
   transition: none;
   transform: none;
 }

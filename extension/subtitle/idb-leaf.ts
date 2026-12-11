@@ -521,6 +521,10 @@ export interface PersistedConversationMessage {
     source: "builtin" | "custom";
   };
   userInput?: string;
+  quote?: {
+    text: string;
+    sourceRole: "assistant" | "user";
+  };
   attachments?: PersistedTextAttachmentEntry[];
   thinking?: string;
   thinkingBlocks?: ThinkingBlock[];

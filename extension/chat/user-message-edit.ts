@@ -19,11 +19,14 @@ import {
   createSuggestionMenuMotion,
   type SuggestionNavSource
 } from "../ui/suggestion-menu-motion.js";
+import { renderUiIcon } from "../ui/icon-registry.js";
 import type {
+  ChatMessageQuote,
   ChatSessionMessage,
   ChatSessionUserMessage,
   SlashSkillMeta
 } from "./conversation-types.js";
+import { formatChatQuoteSingleLine } from "./message-quote.js";
 import {
   detectLeadingSlashQuery,
   filterSlashSkills,
@@ -71,6 +74,7 @@ export interface UserMessageEditSubmitPayload {
   node: HTMLDivElement;
   text: string;
   slashSkill: SlashSkillMeta | null;
+  quote: ChatMessageQuote | null;
   images: ImagePart[];
 }
 
@@ -455,6 +459,7 @@ export function createUserMessageEditController(
     let draftImages: ImagePart[] = Array.isArray(message.images)
       ? message.images.map((img) => ({ ...img }))
       : [];
+    let draftQuote: ChatMessageQuote | null = message.quote ? { ...message.quote } : null;
     const initialText = message.slashSkill
       ? (() => {
           const supplement = String(message.userInput ?? "");
@@ -478,6 +483,10 @@ export function createUserMessageEditController(
     bubble.setAttribute("role", "region");
     bubble.setAttribute("aria-label", "编辑消息");
 
+    const quoteRow = doc.createElement("div");
+    quoteRow.className = "chat-msg-edit-quote";
+    quoteRow.hidden = true;
+
     const editor = doc.createElement("div");
     editor.className = "chat-input-editor chat-msg-edit-editor";
 
@@ -493,7 +502,7 @@ export function createUserMessageEditController(
     textarea.setAttribute("aria-label", "编辑提问内容");
 
     editor.append(backdrop, textarea);
-    bubble.appendChild(editor);
+    bubble.append(quoteRow, editor);
 
     const slashMenuId = `biliscript-chat-msg-edit-slash-menu-${++slashMenuSeq}`;
     const slashMenu = doc.createElement("div");
@@ -829,6 +838,38 @@ export function createUserMessageEditController(
       textarea.disabled = session.submitting;
     };
 
+    const renderQuoteRow = (): void => {
+      quoteRow.innerHTML = "";
+      if (!draftQuote) {
+        quoteRow.hidden = true;
+        return;
+      }
+      quoteRow.hidden = false;
+      const icon = doc.createElement("span");
+      icon.className = "chat-msg-edit-quote-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = renderUiIcon("cornerDownRight", { size: 14 });
+
+      const textSpan = doc.createElement("span");
+      textSpan.className = "chat-msg-edit-quote-text";
+      textSpan.textContent = formatChatQuoteSingleLine(draftQuote.text);
+
+      const removeBtn = doc.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "chat-msg-edit-quote-remove";
+      removeBtn.setAttribute("aria-label", "移除引用");
+      removeBtn.setAttribute("title", "移除引用");
+      removeBtn.innerHTML = renderUiIcon("close", { size: 12 });
+      removeBtn.addEventListener("click", () => {
+        if (session.submitting) return;
+        draftQuote = null;
+        renderQuoteRow();
+        textarea.focus({ preventScroll: true });
+      });
+
+      quoteRow.append(icon, textSpan, removeBtn);
+    };
+
     const renderImageRow = (): void => {
       imageRow.innerHTML = "";
       if (!draftImages.length) {
@@ -880,6 +921,7 @@ export function createUserMessageEditController(
           node,
           text,
           slashSkill,
+          quote: draftQuote ? { ...draftQuote } : null,
           images: draftImages.map((img) => ({ ...img }))
         });
         if (activeSession === session) {
@@ -1009,6 +1051,7 @@ export function createUserMessageEditController(
 
     doc.addEventListener("mousedown", onDocMouseDown);
 
+    renderQuoteRow();
     renderImageRow();
     syncInputAria();
     syncControls();

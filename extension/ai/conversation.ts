@@ -33,6 +33,7 @@ import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 import { isSummaryAnchorValidForMessages } from "./compaction.js";
 import {
   isThinkingBlock,
+  normalizeChatMessageQuote,
   normalizeChatToolCall,
   normalizeSlashSkillMeta,
   type ChatSessionAssistantMessage,
@@ -220,6 +221,10 @@ export function normalizeConversations(
                   if (typeof msg.userInput === "string") {
                     userMsg.userInput = msg.userInput;
                   }
+                }
+                const quote = normalizeChatMessageQuote(msg.quote);
+                if (quote) {
+                  userMsg.quote = quote;
                 }
                 const attachments = normalizeTextAttachmentParts(msg.attachments);
                 if (attachments) {
