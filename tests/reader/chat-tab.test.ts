@@ -1151,6 +1151,12 @@ describe("新建会话风险确认", () => {
     applyConversationIdentity({ id: mustConversationId("conv-keep") });
     const messagesBefore = messages.innerHTML;
     const sendMessage = (window.chrome as unknown as { runtime: { sendMessage: Sendstub } }).runtime.sendMessage;
+    await waitFor(() =>
+      sendMessage.mock.calls.some(([msg]) => {
+        const record = msg as { type?: string; op?: string } | undefined;
+        return record?.type === "subtitle-cache" && record?.op === "get-ai-artifact";
+      })
+    );
     const messageCallsBefore = sendMessage.mock.calls.length;
 
     clickOnce(newBtn);

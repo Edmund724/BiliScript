@@ -178,7 +178,11 @@ function ensureLiveCredentialWatcher(): void {
     return;
   }
   unwatchLiveCredentialReady = watchLiveCredentialReady((ready) => {
+    const changed = liveCredentialReady !== ready;
     liveCredentialReady = ready;
+    if (!changed) {
+      return;
+    }
     if (ready && isPlayerLiveQuickActionEnabled() && !controlBarRuntimeScope) {
       startControlBarRuntime();
     }
@@ -584,7 +588,7 @@ export function stopPlayerControlBar(options: { stopInterpretSession?: boolean }
   }
 }
 
-function syncRuntimeAfterSettingsChange(): void {
+function syncRuntimeAfterSettingsChange(options: { fromInit?: boolean } = {}): void {
   const isFirefox = typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox";
   const siteCaps = getActivePlayerSiteCapabilities();
   const wantsLiveWatch =
@@ -600,6 +604,9 @@ function syncRuntimeAfterSettingsChange(): void {
   if ((wantsLiveWatch && liveCredentialReady) || wantsInterpret) {
     startControlBarRuntime();
     schedulePlayerControlBarSync(0);
+    return;
+  }
+  if (options.fromInit && controlBarRuntimeScope === null) {
     return;
   }
   stopControlBarRuntime();
@@ -678,12 +685,12 @@ export function initPlayerControlBar(): void {
         enablePlayerLiveQuickAction: liveEnabled,
         enableEnhancedPlayerSubtitles: subtitlesEnabled
       });
-      syncRuntimeAfterSettingsChange();
+      syncRuntimeAfterSettingsChange({ fromInit: true });
     } catch {
       if (generation !== initGeneration) {
         return;
       }
-      syncRuntimeAfterSettingsChange();
+      syncRuntimeAfterSettingsChange({ fromInit: true });
     }
   })();
 }
