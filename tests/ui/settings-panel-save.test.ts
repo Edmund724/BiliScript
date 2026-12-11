@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { DEFAULT_AI_SYSTEM_PROMPT, DEFAULT_PLAYER_AI_QUICK_PROMPT } from "../../extension/core/default-prompts.js";
+import { DEFAULT_AI_SYSTEM_PROMPT } from "../../extension/core/default-prompts.js";
 
 vi.mock("../../extension/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
@@ -399,26 +399,55 @@ describe("恢复默认偏好按钮", () => {
     return button;
   }
 
-  it("面板内确认弹层：点「恢复默认」后把偏好键面写回默认值，平台域键不参与", async () => {
+  it("面板内确认弹层：点「恢复默认」豁免用户创作资产与外部路径配额，重置偏好并立即刷新当前页外观", async () => {
     const sent = installMessageBus();
     const host = await mountPanel();
-    const preferenceKeys = [
-      "chatLineHeight",
-      "chatParagraphSpacing",
-      "speechVoiceVolume",
-      "liveVoiceVolume",
-      "liveVoiceSpeed",
-      "liveShareVideoAudio",
-      "liveVoicePriority"
-    ] as const;
+    const readingView = document.getElementById("biliscript-reading-view")!;
+    state.reader.setThemeMode("dark");
+    state.reader.setTheme("dark");
+    state.reader.setPalette("editorial");
+    readingView.dataset.theme = "dark";
+    readingView.dataset.palette = "editorial";
+    readingView.dataset.chatInputGlow = "0";
+    readingView.dataset.biliscriptReduceTransparency = "1";
+
     state.patchSettings({
+      readerTheme: "dark",
+      readerThemeUserSet: true,
+      readerPalette: "editorial",
+      chatInputGlow: false,
+      reduceTransparency: true,
+      customPanelWidthEnabled: true,
+      customPanelWidth: 680,
+      readerFontSizeScale: 120,
       chatLineHeight: 190,
       chatParagraphSpacing: 20,
       speechVoiceVolume: 45,
       liveVoiceVolume: 65,
       liveVoiceSpeed: 1.25,
       liveShareVideoAudio: true,
-      liveVoicePriority: false
+      liveVoicePriority: false,
+      liveInterpretDisplayMode: "translation",
+      liveInterpretFontScale: 130,
+      liveInterpretBlurSecondary: true,
+      liveInterpretTextColor: "#ffe135",
+      liveInterpretStrokeStyle: "heavy",
+      liveInterpretBgOpacity: 40,
+      liveInterpretPositionPreset: "top-center",
+      liveInterpretProportionalScale: false,
+      liveInterpretFadeTransition: true,
+      aiSystemPrompt: "我的专属系统提示词",
+      noteExportTemplate: "# 自定义模板 {{title}}",
+      noteCustomPrompt: "自定义笔记指令",
+      playerAiQuickPrompt: "我的快捷总结提示词",
+      subtitleTranslateGlossary: "LLM -> 大语言模型",
+      obsidianVaultName: "MyVault",
+      obsidianFolder: "BiliNotes",
+      noteDownloadSubdir: "Videos/Notes",
+      shortcuts: { toggleReader: "Alt+Shift+R" },
+      enableAgentBridge: true,
+      chatHistoryMaxCount: 200,
+      videoCacheMaxMb: 1024
     });
 
     fireClick(host.querySelector("#biliscriptSettingsResetBtn")!);
@@ -430,19 +459,52 @@ describe("恢复默认偏好按钮", () => {
       const payloads = sent
         .filter((message) => message.type === "save-settings")
         .map((message) => message.settings);
-      expect(payloads.some((settings) => settings?.aiSystemPrompt === DEFAULT_AI_SYSTEM_PROMPT)).toBe(true);
+      expect(payloads.some((settings) => settings?.readerTheme === DEFAULT_SETTINGS.readerTheme)).toBe(true);
     });
-    const payloads = sent
+    const resetPayload = sent
       .filter((message) => message.type === "save-settings")
-      .map((message) => message.settings);
-    const resetPayload = payloads.find((settings) => settings?.aiSystemPrompt === DEFAULT_AI_SYSTEM_PROMPT)!;
+      .map((message) => message.settings)
+      .find((settings) => settings?.readerTheme === DEFAULT_SETTINGS.readerTheme)!;
     expect(resetPayload).toBeDefined();
-    expect(resetPayload.playerAiQuickPrompt).toBe(DEFAULT_PLAYER_AI_QUICK_PROMPT);
-    expect(resetPayload.enablePlayerAiQuickAction).toBe(DEFAULT_SETTINGS.enablePlayerAiQuickAction);
-    for (const key of preferenceKeys) {
-      expect(resetPayload[key]).toBe(DEFAULT_SETTINGS[key]);
-    }
-    expect(resetPayload.readerTheme).toBe(DEFAULT_SETTINGS.readerTheme);
+    expect(resetPayload).toMatchObject({
+      readerTheme: DEFAULT_SETTINGS.readerTheme,
+      readerThemeUserSet: DEFAULT_SETTINGS.readerThemeUserSet,
+      readerPalette: DEFAULT_SETTINGS.readerPalette,
+      chatInputGlow: DEFAULT_SETTINGS.chatInputGlow,
+      reduceTransparency: DEFAULT_SETTINGS.reduceTransparency,
+      customPanelWidthEnabled: DEFAULT_SETTINGS.customPanelWidthEnabled,
+      customPanelWidth: DEFAULT_SETTINGS.customPanelWidth,
+      enablePlayerAiQuickAction: DEFAULT_SETTINGS.enablePlayerAiQuickAction,
+      chatLineHeight: DEFAULT_SETTINGS.chatLineHeight,
+      chatParagraphSpacing: DEFAULT_SETTINGS.chatParagraphSpacing,
+      speechVoiceVolume: DEFAULT_SETTINGS.speechVoiceVolume,
+      liveVoiceVolume: DEFAULT_SETTINGS.liveVoiceVolume,
+      liveVoiceSpeed: DEFAULT_SETTINGS.liveVoiceSpeed,
+      liveShareVideoAudio: DEFAULT_SETTINGS.liveShareVideoAudio,
+      liveVoicePriority: DEFAULT_SETTINGS.liveVoicePriority,
+      liveInterpretDisplayMode: DEFAULT_SETTINGS.liveInterpretDisplayMode,
+      liveInterpretFontScale: DEFAULT_SETTINGS.liveInterpretFontScale,
+      liveInterpretBlurSecondary: DEFAULT_SETTINGS.liveInterpretBlurSecondary,
+      liveInterpretTextColor: DEFAULT_SETTINGS.liveInterpretTextColor,
+      liveInterpretStrokeStyle: DEFAULT_SETTINGS.liveInterpretStrokeStyle,
+      liveInterpretBgOpacity: DEFAULT_SETTINGS.liveInterpretBgOpacity,
+      liveInterpretPositionPreset: DEFAULT_SETTINGS.liveInterpretPositionPreset,
+      liveInterpretProportionalScale: DEFAULT_SETTINGS.liveInterpretProportionalScale,
+      liveInterpretFadeTransition: DEFAULT_SETTINGS.liveInterpretFadeTransition
+    });
+
+    expect(resetPayload).not.toHaveProperty("aiSystemPrompt");
+    expect(resetPayload).not.toHaveProperty("noteExportTemplate");
+    expect(resetPayload).not.toHaveProperty("noteCustomPrompt");
+    expect(resetPayload).not.toHaveProperty("playerAiQuickPrompt");
+    expect(resetPayload).not.toHaveProperty("subtitleTranslateGlossary");
+    expect(resetPayload).not.toHaveProperty("obsidianVaultName");
+    expect(resetPayload).not.toHaveProperty("obsidianFolder");
+    expect(resetPayload).not.toHaveProperty("noteDownloadSubdir");
+    expect(resetPayload).not.toHaveProperty("shortcuts");
+    expect(resetPayload).not.toHaveProperty("enableAgentBridge");
+    expect(resetPayload).not.toHaveProperty("chatHistoryMaxCount");
+    expect(resetPayload).not.toHaveProperty("videoCacheMaxMb");
     expect(resetPayload).not.toHaveProperty("liveLowBandwidth");
     expect(resetPayload).not.toHaveProperty("defaultModel");
     expect(resetPayload).not.toHaveProperty("activeAsrProviderId");
@@ -450,22 +512,36 @@ describe("恢复默认偏好按钮", () => {
     expect(resetPayload).not.toHaveProperty("liveGeminiNativeSearch");
     expect(resetPayload).not.toHaveProperty("asrLanguage");
     expect(resetPayload).not.toHaveProperty("aiBtnDefaultOnMigrated");
-    for (const key of [
-      "tags",
-      "includeHotCommentsInNote",
-      "includePlayerEmbedInNote",
-      "frontmatterFields",
-      "fixedFrontmatterProperties",
-      "notePlaceholderSections"
-    ]) {
-      expect(resetPayload, `${key} 不应出现在重置载荷里`).not.toHaveProperty(key);
-    }
+
     await waitForFast(() => {
       expect(lastStatus(host).textContent).toContain("已恢复默认设置");
     });
-    for (const key of preferenceKeys) {
-      expect(state.settings?.[key]).toBe(DEFAULT_SETTINGS[key]);
-    }
+
+    expect(state.reader.readingPalette).toBe(DEFAULT_SETTINGS.readerPalette);
+    expect(state.reader.readingThemeMode).toBe(DEFAULT_SETTINGS.readerTheme);
+    expect(state.reader.readingTheme).toBe("light");
+    expect(readingView.dataset.theme).toBe("light");
+    expect(readingView.dataset.palette).toBe(DEFAULT_SETTINGS.readerPalette);
+    expect(readingView.dataset.chatInputGlow).toBeUndefined();
+    expect(readingView.dataset.biliscriptReduceTransparency).toBeUndefined();
+    expect(readingView.style.getPropertyValue("--biliscript-reader-font-scale")).toBe("1");
+    expect(readingView.style.getPropertyValue("--biliscript-chat-line-height")).toBe(
+      String(DEFAULT_SETTINGS.chatLineHeight / 100)
+    );
+    expect(state.settings?.customPanelWidthEnabled).toBe(false);
+    expect(state.settings?.customPanelWidth).toBe(DEFAULT_SETTINGS.customPanelWidth);
+    expect(state.settings?.aiSystemPrompt).toBe("我的专属系统提示词");
+    expect(state.settings?.noteExportTemplate).toBe("# 自定义模板 {{title}}");
+    expect(state.settings?.noteCustomPrompt).toBe("自定义笔记指令");
+    expect(state.settings?.playerAiQuickPrompt).toBe("我的快捷总结提示词");
+    expect(state.settings?.subtitleTranslateGlossary).toBe("LLM -> 大语言模型");
+    expect(state.settings?.obsidianVaultName).toBe("MyVault");
+    expect(state.settings?.obsidianFolder).toBe("BiliNotes");
+    expect(state.settings?.noteDownloadSubdir).toBe("Videos/Notes");
+    expect(state.settings?.shortcuts).toEqual({ toggleReader: "Alt+Shift+R" });
+    expect(state.settings?.enableAgentBridge).toBe(true);
+    expect(state.settings?.chatHistoryMaxCount).toBe(200);
+    expect(state.settings?.videoCacheMaxMb).toBe(1024);
   });
 
   it("重置载荷键面 ⊆ DEFAULT_SETTINGS 键面（readerTheme 在内）", async () => {

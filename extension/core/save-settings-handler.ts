@@ -22,7 +22,11 @@ function applyAsrProviderSwitchReset(
   }
   if (
     !("activeAsrProviderId" in payload) ||
-    Object.hasOwn(payload, "asrSiliconFlowPaidConfirmed")
+    !Object.hasOwn(payload, "activeAsrProviderId") ||
+    payload.activeAsrProviderId === undefined ||
+    ("asrSiliconFlowPaidConfirmed" in payload &&
+      Object.hasOwn(payload, "asrSiliconFlowPaidConfirmed") &&
+      payload.asrSiliconFlowPaidConfirmed !== undefined)
   ) {
     return payload;
   }

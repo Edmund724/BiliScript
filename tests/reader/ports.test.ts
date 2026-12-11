@@ -73,13 +73,17 @@ describe("reader 显式端口", () => {
 });
 
 describe("常驻能力槽", () => {
-  it("注册后 persist 槽可路由", () => {
+  it("注册后 persist 槽可路由并透传最小增量补丁，空补丁静默跳过", () => {
     const caps = validCapabilities();
     bus.registerContentCapabilities(caps);
 
-    bus.persistReaderSettingsThroughSeam();
+    bus.persistReaderSettingsThroughSeam({});
+    expect(caps.persistSettings).not.toHaveBeenCalled();
+
+    bus.persistReaderSettingsThroughSeam({ readerTheme: "dark", readerThemeUserSet: true });
 
     expect(caps.persistSettings).toHaveBeenCalledTimes(1);
+    expect(caps.persistSettings).toHaveBeenCalledWith({ readerTheme: "dark", readerThemeUserSet: true });
   });
 
   it("缺方法 / 含未知方法 / 重复注册即抛错", () => {
@@ -113,6 +117,6 @@ describe("缺失策略", () => {
   });
 
   it("能力槽缺失为 no-op，持久化路径不抛", () => {
-    expect(() => bus.persistReaderSettingsThroughSeam()).not.toThrow();
+    expect(() => bus.persistReaderSettingsThroughSeam({ readerTheme: "dark" })).not.toThrow();
   });
 });

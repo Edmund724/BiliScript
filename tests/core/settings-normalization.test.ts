@@ -115,11 +115,34 @@ describe("normalizeSettings 纯函数", () => {
     expect(normalizeSettingField("enableDebugLogs", undefined)).toBe(false);
 
     const patchA = buildDefaultPreferencePatch();
-    expect(patchA.aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
-    expect(patchA.playerAiQuickPrompt).toBe(DEFAULT_PLAYER_AI_QUICK_PROMPT);
+    expect(patchA).not.toHaveProperty("aiSystemPrompt");
+    expect(patchA).not.toHaveProperty("playerAiQuickPrompt");
+    expect(patchA).not.toHaveProperty("noteExportTemplate");
+    expect(patchA).not.toHaveProperty("noteCustomPrompt");
+    expect(patchA).not.toHaveProperty("subtitleTranslateGlossary");
+    expect(patchA).not.toHaveProperty("obsidianVaultName");
+    expect(patchA).not.toHaveProperty("obsidianFolder");
+    expect(patchA).not.toHaveProperty("noteDownloadSubdir");
+    expect(patchA).not.toHaveProperty("shortcuts");
+    expect(patchA).not.toHaveProperty("enableAgentBridge");
+    expect(patchA).not.toHaveProperty("chatHistoryMaxCount");
+    expect(patchA).not.toHaveProperty("videoCacheMaxMb");
     expect(patchA).not.toHaveProperty("defaultModel");
     expect(patchA).not.toHaveProperty("liveLowBandwidth");
     expect(patchA).not.toHaveProperty("asrAutoFallback");
+
+    expect(patchA.readerThemeUserSet).toBe(DEFAULT_SETTINGS.readerThemeUserSet);
+    expect(patchA.customPanelWidthEnabled).toBe(DEFAULT_SETTINGS.customPanelWidthEnabled);
+    expect(patchA.customPanelWidth).toBe(DEFAULT_SETTINGS.customPanelWidth);
+    expect(patchA.liveInterpretDisplayMode).toBe(DEFAULT_SETTINGS.liveInterpretDisplayMode);
+    expect(patchA.liveInterpretFontScale).toBe(DEFAULT_SETTINGS.liveInterpretFontScale);
+    expect(patchA.liveInterpretBlurSecondary).toBe(DEFAULT_SETTINGS.liveInterpretBlurSecondary);
+    expect(patchA.liveInterpretTextColor).toBe(DEFAULT_SETTINGS.liveInterpretTextColor);
+    expect(patchA.liveInterpretStrokeStyle).toBe(DEFAULT_SETTINGS.liveInterpretStrokeStyle);
+    expect(patchA.liveInterpretBgOpacity).toBe(DEFAULT_SETTINGS.liveInterpretBgOpacity);
+    expect(patchA.liveInterpretPositionPreset).toBe(DEFAULT_SETTINGS.liveInterpretPositionPreset);
+    expect(patchA.liveInterpretProportionalScale).toBe(DEFAULT_SETTINGS.liveInterpretProportionalScale);
+    expect(patchA.liveInterpretFadeTransition).toBe(DEFAULT_SETTINGS.liveInterpretFadeTransition);
 
     expect(
       normalizeSettings({ ...DEFAULT_SETTINGS, customPanelWidth: 460, customPanelWidthEnabled: false })
@@ -655,9 +678,9 @@ describe("视频笔记与统一导出 7 个设置字段归一化与重置（#22�
     expect(resetPatch.playerAiActionMode).toBe("summary");
     expect(resetPatch.playerAiAutoExportNote).toBe(false);
     expect(resetPatch.notePromptPreset).toBe("general");
-    expect(resetPatch.noteCustomPrompt).toBe("");
+    expect(resetPatch).not.toHaveProperty("noteCustomPrompt");
     expect(resetPatch.noteExportTarget).toBe("download");
-    expect(resetPatch.noteDownloadSubdir).toBe("");
+    expect(resetPatch).not.toHaveProperty("noteDownloadSubdir");
     expect(resetPatch.noteIncludeKeyframes).toBe(false);
   });
 });

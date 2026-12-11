@@ -108,6 +108,47 @@ describe("createSaveSettingsHandler（save-settings 编排）", () => {
       asrSiliconFlowPaidConfirmed: false
     });
   });
+
+  it("增量补丁未显式修改联网或 ASR 平台字段（或值为 undefined）时，不触发撤回钩子与计费确认重置", async () => {
+    const onSearchOptOut = vi.fn(async () => {});
+    const saveSettingsWithInvalidate = vi.fn(async () => {});
+    const handler = createSaveSettingsHandler({
+      saveSettingsWithInvalidate,
+      getSettingsSnapshot: async () => ({
+        webSearchEnabled: true,
+        activeAsrProviderId: "sf_1",
+        asrSiliconFlowPaidConfirmed: true
+      }),
+      onSearchOptOut
+    });
+
+    await callSave(handler, {
+      type: "save-settings",
+      settings: { readerTheme: "dark", readerThemeUserSet: true }
+    });
+    await callSave(handler, {
+      type: "save-settings",
+      settings: { bilingualSubtitles: true, secondarySubtitleLang: "en-US" }
+    });
+    await callSave(handler, {
+      type: "save-settings",
+      settings: { activeAsrProviderId: undefined, webSearchEnabled: undefined }
+    });
+
+    expect(onSearchOptOut).not.toHaveBeenCalled();
+    expect(saveSettingsWithInvalidate).toHaveBeenNthCalledWith(1, {
+      readerTheme: "dark",
+      readerThemeUserSet: true
+    });
+    expect(saveSettingsWithInvalidate).toHaveBeenNthCalledWith(2, {
+      bilingualSubtitles: true,
+      secondarySubtitleLang: "en-US"
+    });
+    expect(saveSettingsWithInvalidate).toHaveBeenNthCalledWith(3, {
+      activeAsrProviderId: undefined,
+      webSearchEnabled: undefined
+    });
+  });
 });
 
 describe("createSearchOptOutHook（撤回钩子）", () => {

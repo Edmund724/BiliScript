@@ -801,6 +801,35 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
         "列举划词高亮失败"
       ),
 
+    getNoteDraft: (draftKey) =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "get-note-draft", draftKey },
+        (response) => response.noteDraft ?? null,
+        (fallbackStore) => fallbackStore.getNoteDraft(draftKey),
+        "读取笔记草稿失败"
+      ),
+    putNoteDraft: (record) =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "put-note-draft", noteDraft: record },
+        () => undefined,
+        (fallbackStore) => fallbackStore.putNoteDraft(record),
+        "保存笔记草稿失败"
+      ),
+    deleteNoteDraft: (draftKey) =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "delete-note-draft", draftKey },
+        (response) => Boolean(response.deleted),
+        (fallbackStore) => fallbackStore.deleteNoteDraft(draftKey),
+        "删除笔记草稿失败"
+      ),
+    listNoteDrafts: () =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "list-note-drafts" },
+        (response) => response.noteDraftsList ?? [],
+        (fallbackStore) => fallbackStore.listNoteDrafts(),
+        "列举笔记草稿失败"
+      ),
+
     getStoreMeta: <T = unknown>(key: string) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-store-meta", key },

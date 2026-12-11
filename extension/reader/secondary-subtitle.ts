@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
+import { DEFAULT_SETTINGS, type KnownSettings, type Settings } from "../core/defaults.js";
 import {
   clipState,
   registerSubtitleSessionBoundaryHooks,
@@ -379,8 +379,9 @@ function startYoutubeOfficialSecondaryLoad(
       if (!mainRestored) {
         logWarn("[BILISCRIPT] failed to restore native YouTube main subtitle for bilingual mode", failure);
         if (state.clip.fetchRunId === expectedRunId && state.settings.bilingualSubtitles === true) {
-          state.setSettings({ ...state.settings, bilingualSubtitles: false });
-          persistReaderSettingsThroughSeam();
+          const patch: Partial<KnownSettings> = { bilingualSubtitles: false };
+          state.patchSettings(patch);
+          persistReaderSettingsThroughSeam(patch);
         }
       } else {
         logWarn("[BILISCRIPT] YouTube official secondary subtitle failed, falling back to AI translation", failure);
@@ -621,12 +622,12 @@ async function activateAiTranslationRefineInternal(options?: {
     ? "zh"
     : resolveTargetLang(sourceLan, state.settings.liveInterpretTargetLang);
 
-  state.setSettings({
-    ...state.settings,
+  const patch: Partial<KnownSettings> = {
     bilingualSubtitles: true,
     liveInterpretTargetLang: nextTargetLang
-  });
-  persistReaderSettingsThroughSeam();
+  };
+  state.patchSettings(patch);
+  persistReaderSettingsThroughSeam(patch);
 
   if (
     foreignTrack &&
@@ -803,7 +804,7 @@ export function toggleBilingualSubtitles(
   enabled: boolean = state.settings.bilingualSubtitles !== true
 ): SecondaryEnsureOutcome {
   const tracks = currentTracks();
-  let nextSettings: Settings = { ...state.settings, bilingualSubtitles: enabled };
+  const patch: Partial<KnownSettings> = { bilingualSubtitles: enabled };
   if (enabled && isCurrentMainTrackYoutubeTlang()) {
     setAiRefineOverride(false);
     youtubeOfficialFallbackKeys.clear();
@@ -815,11 +816,11 @@ export function toggleBilingualSubtitles(
       state.clip.selectedSubtitleUrl
     );
     if (sourceTrack && parsedLang && !isSameLangFamily(parsedLang, sourceTrack.lan)) {
-      nextSettings = { ...nextSettings, liveInterpretTargetLang: parsedLang };
+      patch.liveInterpretTargetLang = parsedLang;
     }
   }
-  state.setSettings(nextSettings);
-  persistReaderSettingsThroughSeam();
+  state.patchSettings(patch);
+  persistReaderSettingsThroughSeam(patch);
   if (isTranslationSecondaryScenario(tracks)) {
     if (enabled) {
       const ytOfficial = ensureYoutubeOfficialSecondary();
@@ -846,8 +847,9 @@ export function selectSecondaryOption(selection: SecondaryOptionSelection): Seco
   if (isTranslationSecondaryScenario(currentTracks())) {
     const rawValue = selection.value ?? selection.lang;
     const lang = resolveTargetLang(resolveCurrentMainTrackLan(), rawValue);
-    state.setSettings({ ...state.settings, liveInterpretTargetLang: lang });
-    persistReaderSettingsThroughSeam();
+    const patch: Partial<KnownSettings> = { liveInterpretTargetLang: lang };
+    state.patchSettings(patch);
+    persistReaderSettingsThroughSeam(patch);
     youtubeOfficialFallbackKeys.delete(buildYoutubeFallbackKey(lang));
     cancelTranslationInternal({ notify: false });
     void triggerSubtitleSessionBoundary("processing-switch");
@@ -872,8 +874,9 @@ export function selectSecondaryOption(selection: SecondaryOptionSelection): Seco
   setAiRefineOverride(false);
   cancelTranslationInternal({ notify: false });
   const lang = String(selection.lang || "");
-  state.setSettings({ ...state.settings, secondarySubtitleLang: lang });
-  persistReaderSettingsThroughSeam();
+  const patch: Partial<KnownSettings> = { secondarySubtitleLang: lang };
+  state.patchSettings(patch);
+  persistReaderSettingsThroughSeam(patch);
   const resolution = resolveSecondaryTarget({
     ...(selection.id !== undefined ? { id: selection.id } : {}),
     url,

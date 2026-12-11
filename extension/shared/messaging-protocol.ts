@@ -30,6 +30,7 @@ import type {
   ChatImageRecord,
   ConversationMetaRecord,
   ConversationSummaryAnchor,
+  NoteDraftStoreRecord,
   NoteHighlightBucketRecord,
   PersistedConversationRecord,
   PutChatImageInput,
@@ -504,6 +505,10 @@ export type SubtitleCacheRequestPayloadMap = {
   };
   "delete-note-highlights": { videoKey: string };
   "list-note-highlights": Record<never, never>;
+  "get-note-draft": { draftKey: string };
+  "put-note-draft": { noteDraft: NoteDraftStoreRecord };
+  "delete-note-draft": { draftKey: string };
+  "list-note-drafts": Record<never, never>;
   "get-store-meta": { key: string };
   "put-store-meta": { key: string; metaValue?: unknown };
   "delete-store-meta": { key: string };
@@ -568,6 +573,10 @@ export type SubtitleCacheResponsePayloadMap = {
   "put-note-highlights-many": Record<never, never>;
   "delete-note-highlights": { deleted: boolean };
   "list-note-highlights": { noteHighlightsList: NoteHighlightBucketRecord[] };
+  "get-note-draft": { noteDraft: NoteDraftStoreRecord | null };
+  "put-note-draft": Record<never, never>;
+  "delete-note-draft": { deleted: boolean };
+  "list-note-drafts": { noteDraftsList: NoteDraftStoreRecord[] };
   "get-store-meta": { metaValue: unknown };
   "put-store-meta": Record<never, never>;
   "delete-store-meta": Record<never, never>;

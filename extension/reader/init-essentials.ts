@@ -62,12 +62,15 @@ export function bindSettingsWatcher() {
       const next = await getSettings();
       state.setSettings(next);
       if (isReaderViewOpen()) {
-        const splitChanged = Object.prototype.hasOwnProperty.call(changes, "readerSplitLayout");
+        const layoutChanged =
+          Object.prototype.hasOwnProperty.call(changes, "readerSplitLayout") ||
+          Object.prototype.hasOwnProperty.call(changes, "customPanelWidthEnabled") ||
+          Object.prototype.hasOwnProperty.call(changes, "customPanelWidth");
         void (async () => {
           try {
             await hydrateReaderStateFromSettings(next);
             await applyReadingViewPresentation();
-            if (splitChanged) {
+            if (layoutChanged) {
               const reader = await ensureReaderDomain();
               reader.relayoutScriptHost();
             }

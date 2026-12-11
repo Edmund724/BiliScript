@@ -565,11 +565,13 @@ describe("偏好落盘与跨上下文收敛", () => {
 
     switchButton().click();
     expect(persist).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenNthCalledWith(1, { bilingualSubtitles: true });
     expect(state.settings.bilingualSubtitles).toBe(true);
     await vi.waitFor(() => expect(secondarySelect().disabled).toBe(false));
 
     clickSubOption("日本語");
     expect(persist).toHaveBeenCalledTimes(2);
+    expect(persist).toHaveBeenNthCalledWith(2, { secondarySubtitleLang: "ai-ja" });
     expect(state.settings.secondarySubtitleLang).toBe("ai-ja");
   });
 

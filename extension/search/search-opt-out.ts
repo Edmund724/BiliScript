@@ -6,7 +6,9 @@ export function isSearchOptOut(prevEnabled: boolean, payload: unknown): boolean 
     prevEnabled === true &&
     typeof payload === "object" &&
     payload !== null &&
+    !Array.isArray(payload) &&
     "webSearchEnabled" in payload &&
+    Object.hasOwn(payload, "webSearchEnabled") &&
     payload.webSearchEnabled === false
   );
 }

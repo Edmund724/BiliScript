@@ -24,9 +24,9 @@ async function loadReaderModules() {
   ids = (await import("../../extension/reader/state.js")).ids;
   chromeStub = globalThis.chrome as unknown as ChromeRuntimeStub;
   presenter.registerContentCapabilities({
-    persistSettings: () => {
+    persistSettings: (patch) => {
       chromeStub.runtime.sendMessage(
-        { type: "save-settings", settings: state.settings },
+        { type: "save-settings", settings: patch },
         () => {}
       );
     }
@@ -179,7 +179,17 @@ describe("设置变更与 data-attribute", () => {
     expect(themeButton.innerHTML).not.toBe(darkIconHtml);
   });
 
-  it("updateReaderPreferences：变更主题并持久化到 chrome.runtime", () => {
+  it("updateReaderPreferences：仅持久化最小增量主题补丁，不回写无关陈旧配置", () => {
+    state.patchSettings({
+      defaultModel: "stale-provider",
+      aiThinkingLevel: "low",
+      webSearchEnabled: false,
+      aiSystemPrompt: "stale-prompt",
+      subtitleTranslateGlossary: "stale->term",
+      obsidianVaultName: "StaleVault",
+      activeAsrProviderId: "stale-asr"
+    });
+
     lifecycle.updateReaderPreferences({ readerTheme: "dark" }, { persist: true });
 
     expect(state.reader.readingTheme).toBe("dark");
@@ -188,7 +198,7 @@ describe("设置变更与 data-attribute", () => {
     expect(readingView.dataset.theme).toBe("dark");
 
     expect(chromeStub.runtime.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "save-settings" }),
+      { type: "save-settings", settings: { readerTheme: "dark", readerThemeUserSet: true } },
       expect.any(Function)
     );
   });

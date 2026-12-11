@@ -1,4 +1,4 @@
-import type { Settings } from "../core/defaults.js";
+import type { KnownSettings, Settings } from "../core/defaults.js";
 import { getReaderShellState, state, transitionReaderShell } from "../core/state.js";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -781,11 +781,11 @@ export function updateReaderPreferences(next: Partial<Settings>, { persist = tru
   const resolved = resolveEffectiveTheme(mode);
   state.reader.setThemeMode(mode);
   state.reader.setTheme(resolved);
-  state.setSettings({
-    ...state.settings,
+  const patch: Partial<KnownSettings> = {
     readerTheme: mode,
     readerThemeUserSet: true
-  });
+  };
+  state.patchSettings(patch);
   writeThemeSnapshot({
     mode,
     palette: state.reader.readingPalette || "flyme",
@@ -794,7 +794,7 @@ export function updateReaderPreferences(next: Partial<Settings>, { persist = tru
   applyReadingViewPresentation();
   renderReaderPanels();
   if (persist) {
-    persistReaderSettingsThroughSeam();
+    persistReaderSettingsThroughSeam(patch);
   }
 }
 

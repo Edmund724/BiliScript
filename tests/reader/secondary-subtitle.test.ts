@@ -457,6 +457,7 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     expect(state.settings.secondarySubtitleLang).toBe(ZH_TRACK.lan);
     expect(state.clip.secondarySubtitle.state).toBe("idle");
     expect(persist).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenCalledWith({ secondarySubtitleLang: ZH_TRACK.lan });
     expect(notify).toHaveBeenCalledWith({ kind: "rerender" });
     expect(lazy.nativeCalls).toHaveLength(0);
 
@@ -568,6 +569,7 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     const opened = expectStarted(module.toggleBilingualSubtitles(true));
     expect(state.settings.bilingualSubtitles).toBe(true);
     expect(persist).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenCalledWith({ bilingualSubtitles: true });
     expect(notify).toHaveBeenCalledWith({ kind: "rerender" });
     await opened.settled;
     expect(lazy.nativeCalls).toHaveLength(1);

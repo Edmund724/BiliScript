@@ -336,6 +336,14 @@ export function createSubtitleCacheHandler(
       },
       "delete-note-highlights": async (m) => ok({ deleted: await store.deleteNoteHighlights(str(m.videoKey)) }),
       "list-note-highlights": async () => ok({ noteHighlightsList: await store.listNoteHighlights() }),
+      "get-note-draft": async (m) => ok({ noteDraft: await store.getNoteDraft(str(m.draftKey)) }),
+      "put-note-draft": async (m) => {
+        if (!m.noteDraft || typeof m.noteDraft !== "object") return fail("缺少笔记草稿写入参数");
+        await store.putNoteDraft(m.noteDraft);
+        return ok();
+      },
+      "delete-note-draft": async (m) => ok({ deleted: await store.deleteNoteDraft(str(m.draftKey)) }),
+      "list-note-drafts": async () => ok({ noteDraftsList: await store.listNoteDrafts() }),
       "get-store-meta": async (m) => ok({ metaValue: await store.getStoreMeta(str(m.key)) }),
       "put-store-meta": async (m) => {
         await store.putStoreMeta(str(m.key), m.metaValue);

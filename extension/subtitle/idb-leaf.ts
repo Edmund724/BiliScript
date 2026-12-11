@@ -25,7 +25,7 @@ import {
 import type { PersistedTextAttachmentEntry } from "../shared/text-attachments.js";
 
 export const SUBTITLE_IDB_NAME = "biliscript-subtitle-store";
-export const SUBTITLE_IDB_VERSION = 4;
+export const SUBTITLE_IDB_VERSION = 5;
 
 export const SUBTITLE_IDB_STORE = "subtitle_pages";
 export const SUBTITLE_IDB_LAST_USED_INDEX = "by_lastUsed";
@@ -50,6 +50,10 @@ export const CONVERSATION_MESSAGES_IDB_STORE = "conversation_messages";
 
 export const NOTE_HIGHLIGHTS_IDB_STORE = "note_highlights";
 export const NOTE_HIGHLIGHTS_INDEX_UPDATED_AT = "by_updatedAt";
+
+export const NOTE_DRAFTS_IDB_STORE = "note_drafts";
+export const NOTE_DRAFTS_INDEX_UPDATED_AT = "by_updatedAt";
+export const NOTE_DRAFTS_INDEX_BVID = "by_bvid";
 
 export const STORE_META_IDB_STORE = "store_meta";
 export const VIDEO_CACHE_LEDGER_META_KEY = "video_cache_ledger";
@@ -637,6 +641,16 @@ export interface NoteHighlightBucketRecord {
   items: NoteHighlightRecordItem[];
 }
 
+export interface NoteDraftStoreRecord {
+  draftKey: string;
+  site: SiteId;
+  bvid: string;
+  cid: string;
+  contextKey: string;
+  markdown: string;
+  updatedAt: number;
+}
+
 export interface StoreMetaRecord<T = unknown> {
   key: string;
   value?: T;
@@ -712,6 +726,11 @@ export interface SubtitleIdbStore {
   putNoteHighlightsMany(records: readonly NoteHighlightBucketRecord[], markMetaKey?: string, markMetaValue?: unknown): Promise<void>;
   deleteNoteHighlights(videoKey: string): Promise<boolean>;
   listNoteHighlights(): Promise<NoteHighlightBucketRecord[]>;
+
+  getNoteDraft(draftKey: string): Promise<NoteDraftStoreRecord | null>;
+  putNoteDraft(record: NoteDraftStoreRecord): Promise<void>;
+  deleteNoteDraft(draftKey: string): Promise<boolean>;
+  listNoteDrafts(): Promise<NoteDraftStoreRecord[]>;
 
   getStoreMeta<T = unknown>(key: string): Promise<T | null>;
   putStoreMeta<T = unknown>(key: string, value: T): Promise<void>;

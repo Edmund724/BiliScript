@@ -26,6 +26,9 @@ import {
   CONVERSATIONS_V1_MIGRATED_META_KEY,
   DEFAULT_SUBTITLE_CACHE_MAX_BYTES,
   DEFAULT_SUBTITLE_CACHE_MAX_ENTRIES,
+  NOTE_DRAFTS_IDB_STORE,
+  NOTE_DRAFTS_INDEX_BVID,
+  NOTE_DRAFTS_INDEX_UPDATED_AT,
   NOTE_HIGHLIGHTS_IDB_STORE,
   NOTE_HIGHLIGHTS_INDEX_UPDATED_AT,
   STORE_META_IDB_STORE,
@@ -76,6 +79,7 @@ import {
   type DeleteConversationAtomicResult,
   type MigrateLegacyConversationsInput,
   type MigrateLegacyConversationsResult,
+  type NoteDraftStoreRecord,
   type NoteHighlightBucketRecord,
   type NoteHighlightRecordItem,
   type PatchConversationSummaryAnchorInput,
@@ -649,6 +653,23 @@ function normalizeNoteHighlightBucket(raw: unknown): NoteHighlightBucketRecord |
   };
 }
 
+function normalizeNoteDraftRecord(raw: unknown): NoteDraftStoreRecord | null {
+  if (!isPlainObject(raw)) return null;
+  const draftKey = typeof raw.draftKey === "string" ? raw.draftKey.trim() : "";
+  if (!draftKey || typeof raw.markdown !== "string") return null;
+  const bvid = typeof raw.bvid === "string" ? raw.bvid.trim() : "";
+  const cid = typeof raw.cid === "string" ? raw.cid.trim() : "";
+  return {
+    draftKey,
+    site: inferStorageSite(bvid || draftKey, cid, raw.site),
+    bvid,
+    cid,
+    contextKey: typeof raw.contextKey === "string" ? raw.contextKey.trim() : "",
+    markdown: raw.markdown,
+    updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0
+  };
+}
+
 type MemStoreState = SharedMemStoreState;
 type MemDbState = SharedMemDbState;
 
@@ -976,10 +997,11 @@ const IDB_STORE_SCHEMAS: ReadonlyArray<readonly [string, string, ReadonlyArray<r
   [CONVERSATION_META_IDB_STORE, "id", [[CONVERSATION_META_INDEX_UPDATED_AT, "updatedAt"], [CONVERSATION_META_INDEX_CONTEXT_KEY, "contextKey"]]],
   [CONVERSATION_MESSAGES_IDB_STORE, "id", []],
   [NOTE_HIGHLIGHTS_IDB_STORE, "videoKey", [[NOTE_HIGHLIGHTS_INDEX_UPDATED_AT, "updatedAt"]]],
+  [NOTE_DRAFTS_IDB_STORE, "draftKey", [[NOTE_DRAFTS_INDEX_UPDATED_AT, "updatedAt"], [NOTE_DRAFTS_INDEX_BVID, "bvid"]]],
   [STORE_META_IDB_STORE, "key", []]
 ];
 
-function migrateToV4OnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: number): void {
+function migrateSchemaOnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: number): void {
   const stores = new Map<string, IDBObjectStore>();
   for (const [name, keyPath, indexes] of IDB_STORE_SCHEMAS) {
     const store = db.objectStoreNames.contains(name)
@@ -997,6 +1019,16 @@ function migrateToV4OnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: n
     return store;
   };
 
+  const metaStore = requireStore(STORE_META_IDB_STORE);
+  const nowTs = Date.now();
+  if (oldVersion === 0) {
+    metaStore.put(createEmptyLedger(nowTs));
+    return;
+  }
+  if (oldVersion >= 4) {
+    return;
+  }
+
   const aiStore = requireStore(AI_ARTIFACTS_IDB_STORE);
   if (aiStore.indexNames.contains(LEGACY_AI_ARTIFACTS_INDEX_FAMILY_LAST_USED) && typeof aiStore.deleteIndex === "function") {
     aiStore.deleteIndex(LEGACY_AI_ARTIFACTS_INDEX_FAMILY_LAST_USED);
@@ -1004,13 +1036,6 @@ function migrateToV4OnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: n
   const chatImgStore = requireStore(CHAT_IMAGES_IDB_STORE);
   if (chatImgStore.indexNames.contains(LEGACY_CHAT_IMAGES_INDEX_LAST_USED) && typeof chatImgStore.deleteIndex === "function") {
     chatImgStore.deleteIndex(LEGACY_CHAT_IMAGES_INDEX_LAST_USED);
-  }
-
-  const metaStore = requireStore(STORE_META_IDB_STORE);
-  const nowTs = Date.now();
-  if (oldVersion === 0) {
-    metaStore.put(createEmptyLedger(nowTs));
-    return;
   }
 
   let subtitleBytes = 0;
@@ -1175,7 +1200,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const oldVersion = Number(ev?.oldVersion) || 0;
         const upgradeTx = req.transaction;
         if (oldVersion < SUBTITLE_IDB_VERSION && upgradeTx) {
-          migrateToV4OnUpgrade(req.result, upgradeTx, oldVersion);
+          migrateSchemaOnUpgrade(req.result, upgradeTx, oldVersion);
         }
       };
       req.onsuccess = () => {
@@ -2794,6 +2819,45 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(() =>
         withTx(NOTE_HIGHLIGHTS_IDB_STORE, "readonly", async (tx) =>
           (await collectCursor(tx.objectStore(NOTE_HIGHLIGHTS_IDB_STORE), undefined, normalizeNoteHighlightBucket)).sort(
+            (a, b) => b.updatedAt - a.updatedAt
+          )
+        )
+      ),
+
+    getNoteDraft: (draftKey) =>
+      enqueue(async () => {
+        const key = String(draftKey || "").trim();
+        if (!key) return null;
+        return normalizeNoteDraftRecord(
+          await withTx(NOTE_DRAFTS_IDB_STORE, "readonly", (tx) => idbReq(tx.objectStore(NOTE_DRAFTS_IDB_STORE).get(key)))
+        );
+      }),
+
+    putNoteDraft: (record) =>
+      enqueue(async () => {
+        const norm = normalizeNoteDraftRecord(record);
+        if (!norm) return;
+        await withTx(NOTE_DRAFTS_IDB_STORE, "readwrite", async (tx) => {
+          tx.objectStore(NOTE_DRAFTS_IDB_STORE).put(norm);
+        });
+      }),
+
+    deleteNoteDraft: (draftKey) =>
+      enqueue(async () => {
+        const key = String(draftKey || "").trim();
+        if (!key) return false;
+        return withTx(NOTE_DRAFTS_IDB_STORE, "readwrite", async (tx) => {
+          const s = tx.objectStore(NOTE_DRAFTS_IDB_STORE);
+          const existed = Boolean(await idbReq(s.get(key)));
+          if (existed) s.delete(key);
+          return existed;
+        });
+      }),
+
+    listNoteDrafts: () =>
+      enqueue(() =>
+        withTx(NOTE_DRAFTS_IDB_STORE, "readonly", async (tx) =>
+          (await collectCursor(tx.objectStore(NOTE_DRAFTS_IDB_STORE), undefined, normalizeNoteDraftRecord)).sort(
             (a, b) => b.updatedAt - a.updatedAt
           )
         )

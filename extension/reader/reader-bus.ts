@@ -1,6 +1,9 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { logWarn } from "../shared/logging.js";
+import type { KnownSettings } from "../core/defaults.js";
 import type { ReaderScriptTab } from "./state.js";
+
+export type ReaderSettingsPatch = Partial<KnownSettings>;
 
 export type ReaderPresenterEvent =
   | { kind: "reset" }
@@ -34,7 +37,7 @@ export type UiCommandName = UiCommandArgs[0];
 export type UiCommandHandler = (...args: UiCommandDispatchArgs) => void;
 
 type SubtitleRefreshHandler = (options?: { forceRefresh?: boolean; manualAsr?: boolean }) => unknown;
-type SettingsPersistHandler = () => void;
+type SettingsPersistHandler = (patch: ReaderSettingsPatch) => void;
 type TabIntentHandler = (tab: ReaderScriptTab) => void;
 type ChatTabOutsideClickHandler = (event: MouseEvent) => void;
 type SessionStopHandler = (reason?: "takeover") => void;
@@ -259,13 +262,16 @@ export function requestSubtitleRefresh(options?: { forceRefresh?: boolean; manua
   }
 }
 
-export function persistReaderSettingsThroughSeam() {
+export function persistReaderSettingsThroughSeam(patch: ReaderSettingsPatch) {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch) || Object.keys(patch).length === 0) {
+    return;
+  }
   const handler = resolveSeamHandler("persistSettings");
   if (!handler) {
     return;
   }
   try {
-    handler();
+    handler(patch);
   } catch (error) {
     logWarn("[BILISCRIPT] reader settings persist handler failed", { error });
   }

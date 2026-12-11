@@ -124,8 +124,11 @@ function init(): void {
   bindRuntimeEvents();
   bindSettingsWatcher();
   registerContentCapabilities({
-    persistSettings: () => {
-      sendRuntimeMessage({ type: "save-settings", settings: state.settings }).catch((error) => {
+    persistSettings: (patch) => {
+      if (!patch || typeof patch !== "object" || Array.isArray(patch) || Object.keys(patch).length === 0) {
+        return;
+      }
+      sendRuntimeMessage({ type: "save-settings", settings: patch }).catch((error) => {
         logWarn("[BILISCRIPT] failed to persist reader settings", error);
       });
     }

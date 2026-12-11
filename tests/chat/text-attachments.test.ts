@@ -245,7 +245,7 @@ describe("前缀缓存安全的上下文组装与滚动摘要", () => {
 
 describe("IDB v4 零升库 Blob 持久化、级联回收与字节账本", () => {
   it("以原生 Blob 复用 chat_images 表持久化、支持与图片并存水合，并在截断/删除/undo/清空中精确维护字节账本", async () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(4);
+    expect(SUBTITLE_IDB_VERSION).toBe(5);
     const fakeIdb = createFakeIdbEnvironment();
     const store = createSubtitleIdbStore({ indexedDB: fakeIdb.factory, dbName: "test-text-att-idb" });
     configureSubtitleCacheStoreForTests(store);
