@@ -12,6 +12,11 @@ on:
       - 'scripts/build-docs.mjs'
       - 'scripts/docs-site/**'
       - 'extension/entry/styles/tokens-primitive.css'
+      - 'extension/ui/segmented-control.ts'
+      - 'extension/ui/segmented-glass-gl.ts'
+      - 'extension/ui/spring-motion.ts'
+      - 'extension/shared/cross-doc.ts'
+      - 'extension/shared/active-host.ts'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

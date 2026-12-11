@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as esbuild from "esbuild";
 import {
   HOME_REFERENCED_ASSETS,
   REPO_BLOB_BASE,
@@ -730,7 +731,25 @@ function verifyBuiltSite(outDir) {
   return files;
 }
 
-function buildDocs() {
+async function bundleSiteScript() {
+  const result = await esbuild.build({
+    entryPoints: [SITE_JS_PATH],
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: ["chrome120", "firefox128", "safari17.4"],
+    write: false,
+    minify: true,
+    legalComments: "none"
+  });
+  const output = result.outputFiles?.[0];
+  if (!output) {
+    throw new Error("Failed to bundle docs-site script");
+  }
+  return output.text;
+}
+
+async function buildDocs() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const version = String(pkg.version || "0.0.0");
 
@@ -792,7 +811,7 @@ function buildDocs() {
   const tokensCss = fs.readFileSync(TOKENS_CSS_PATH, "utf8");
   const siteCss = fs.readFileSync(SITE_CSS_PATH, "utf8");
   const bundledCss = `${tokensCss}\n\n${siteCss}`;
-  const siteJs = fs.readFileSync(SITE_JS_PATH, "utf8");
+  const siteJs = await bundleSiteScript();
 
   fs.writeFileSync(path.join(OUT_DIR, "assets/docs.css"), bundledCss, "utf8");
   fs.writeFileSync(path.join(OUT_DIR, "assets/docs.js"), siteJs, "utf8");
@@ -811,4 +830,4 @@ function buildDocs() {
   console.log(`Total output files: ${outputFiles.length}`);
 }
 
-buildDocs();
+await buildDocs();
