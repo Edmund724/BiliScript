@@ -92,6 +92,53 @@ describe("testSearchConnection", () => {
     );
   });
 
+  it("Firecrawl 支持免 Key 测试，提供 Key 后发起带 Key 测试", async () => {
+    const { testSearchConnection } = await loadModule();
+    mocks.resolveDraftApiKey.mockResolvedValueOnce("");
+    mocks.executeWebSearch.mockResolvedValueOnce({
+      results: [{ title: "0", url: "https://fc.example.com/keyless", snippet: "ok" }],
+      platform: "Firecrawl"
+    });
+    await expect(
+      testSearchConnection({
+        id: "search_firecrawl",
+        presetId: "firecrawl",
+        type: "firecrawl",
+        baseUrl: "https://api.firecrawl.dev",
+        apiKey: ""
+      })
+    ).resolves.toEqual({
+      ok: true,
+      message: "连接成功 · 1 条结果"
+    });
+    expect(mocks.executeWebSearch).toHaveBeenCalledWith(
+      { type: "firecrawl", baseUrl: "https://api.firecrawl.dev", apiKey: "" },
+      "联网搜索测试"
+    );
+
+    mocks.resolveDraftApiKey.mockResolvedValueOnce("fc-test-key");
+    mocks.executeWebSearch.mockResolvedValueOnce({
+      results: [{ title: "1", url: "https://fc.example.com", snippet: "ok" }],
+      platform: "Firecrawl"
+    });
+    await expect(
+      testSearchConnection({
+        id: "search_firecrawl",
+        presetId: "firecrawl",
+        type: "firecrawl",
+        baseUrl: "https://api.firecrawl.dev",
+        apiKey: "fc-test-key"
+      })
+    ).resolves.toEqual({
+      ok: true,
+      message: "连接成功 · 1 条结果"
+    });
+    expect(mocks.executeWebSearch).toHaveBeenCalledWith(
+      { type: "firecrawl", baseUrl: "https://api.firecrawl.dev", apiKey: "fc-test-key" },
+      "联网搜索测试"
+    );
+  });
+
   it("映射 0 结果 / quota / auth / 其余失败五态", async () => {
     const { testSearchConnection } = await loadModule();
 

@@ -158,7 +158,9 @@ interface OverviewClipSource {
   selectedSubtitleLang: string;
   selectedSubtitleId: string;
   selectedSubtitleUrl: string;
+  rawSubtitleBody?: SubtitleBodyItem[];
   subtitleBody: SubtitleBodyItem[];
+  aiSubtitleBody?: SubtitleBodyItem[];
   subtitleFetchState?: SubtitleFetchState;
   noSubtitleReason?: NoSubtitleReason;
   chapters: ChapterItem[];
@@ -199,6 +201,7 @@ export interface CreateOverviewCoordinatorDeps {
   };
   openTranscribeSettings?: () => void;
   openOverviewSettings?: () => void;
+  onAllAiSectionsDisabled?: () => void;
   isOverviewTabActive?: () => boolean;
   requestHostPermissions?: (origins: string[]) => Promise<ProviderOriginsProxyResult>;
   checkHostPermission?: (origin: string) => Promise<HostPermissionResult>;
@@ -433,8 +436,21 @@ export function createOverviewCoordinator(
   }
 
   function getClipBody(): { from: number; to: number; content: string }[] {
-    const body = deps.getClip().subtitleBody;
+    const clip = deps.getClip();
+    const body =
+      Array.isArray(clip.aiSubtitleBody) && clip.aiSubtitleBody.length > 0
+        ? clip.aiSubtitleBody
+        : clip.subtitleBody;
     return Array.isArray(body) ? body : [];
+  }
+
+  function getClipRawBody(): { from: number; to: number; content: string }[] {
+    const clip = deps.getClip();
+    const raw =
+      Array.isArray(clip.rawSubtitleBody) && clip.rawSubtitleBody.length > 0
+        ? clip.rawSubtitleBody
+        : clip.subtitleBody;
+    return Array.isArray(raw) ? raw : [];
   }
 
   function currentOverviewConfig(): OverviewGenerationConfig {
@@ -465,8 +481,6 @@ export function createOverviewCoordinator(
     return resolveOverviewClipIdentity(
       {
         ...clip,
-        includeComments: config.includeComments === true,
-        includeDanmaku: config.includeDanmaku === true,
         ...(nativeVideo ? { nativeVideo } : {})
       },
       config.sections
@@ -487,13 +501,12 @@ export function createOverviewCoordinator(
 
   function buildOverviewContext(): AiContext {
     const clip = deps.getClip();
-    const config = currentOverviewConfig();
     const { externalBvid: bvid, cid, site } = currentClipIdentity(clip);
     const caps = getSiteCapabilities(site);
     const supportsHotComments = caps.supportsHotComments;
     const supportsDanmaku = caps.supportsDanmaku;
-    const includeComments = supportsHotComments && config.includeComments === true;
-    const includeDanmaku = supportsDanmaku && config.includeDanmaku === true;
+    const includeComments = supportsHotComments;
+    const includeDanmaku = supportsDanmaku;
     const nativeVideoPayload = deps.nativeVideo?.getActivePayload() ?? null;
     const resolvedUrl = nativeVideoPayload?.videoUrl || clip.currentUrl || "";
     const hotCommentsError =
@@ -526,6 +539,7 @@ export function createOverviewCoordinator(
       subtitleLang: clip.selectedSubtitleLang,
       selectedSubtitleId: clip.selectedSubtitleId,
       selectedSubtitleUrl: clip.selectedSubtitleUrl,
+      rawSubtitleBody: getClipRawBody(),
       subtitleBody: getClipBody(),
       chapters: Array.isArray(clip.chapters) ? clip.chapters : [],
       ...(nativeVideoPayload ? { nativeVideo: nativeVideoPayload } : {})
@@ -783,6 +797,20 @@ export function createOverviewCoordinator(
     ) {
       return overview.inflight;
     }
+    if (!hasAnyOverviewAiSection(config.sections)) {
+      pendingManualOverview = false;
+      if (getClipBody().length === 0 && !nativeActive) {
+        markEmptyPhase();
+      } else if (overview.phase !== "idle") {
+        dropOverviewProduct();
+      }
+      renderIfOpen();
+      notifyOverviewChanged();
+      if (manual) {
+        deps.onAllAiSectionsDisabled?.();
+      }
+      return Promise.resolve();
+    }
     if (getClipBody().length === 0 && !nativeActive) {
       const identity = currentClipIdentity();
       const clipKey = identity.coordinatorKey;
@@ -824,12 +852,6 @@ export function createOverviewCoordinator(
     }
     if (overview.generatedFor !== clipKey) {
       dropOverviewProduct();
-    }
-
-    if (!hasAnyOverviewAiSection(config.sections)) {
-      renderIfOpen();
-      notifyOverviewChanged();
-      return Promise.resolve();
     }
 
     if (!effectiveManual && !forceRefresh && !config.autoGenerate) {
@@ -884,18 +906,15 @@ export function createOverviewCoordinator(
   ): Promise<void> {
     const preClip = deps.getClip();
     const preSite = currentClipIdentity(preClip).site;
-    const preConfig = currentOverviewConfig();
     if (typeof deps.ensureCommunitySignals === "function") {
       const preCaps = getSiteCapabilities(preSite);
       const needHotComments =
-        preConfig.includeComments === true &&
         preCaps.supportsHotComments &&
         (forceRefresh ||
           !Array.isArray(preClip.hotComments) ||
           preClip.hotComments.length === 0 ||
           preClip.hotCommentsStatus !== "present");
       const needDanmaku =
-        preConfig.includeDanmaku === true &&
         preCaps.supportsDanmaku &&
         (forceRefresh || preClip.danmakuDigest == null || preClip.danmakuStatus !== "present");
       if (needHotComments || needDanmaku) {

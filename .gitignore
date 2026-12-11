@@ -9,11 +9,6 @@ node_modules/
 /dist-firefox/
 /coverage/
 /.pages-dist/
-
-# Generated extension files（经典 IIFE 常驻壳 + 分组 chunk）
-/extension/entry/content-resident.iife.js
-/extension/entry/content-resident.iife.js.map
-/extension/entry/chunks/
 __pycache__/
 
 # Local / agent / IDE（例外：release skill 入库）

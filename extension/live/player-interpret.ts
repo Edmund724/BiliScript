@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import { state } from "../core/state.js";
 import { getSettings } from "../core/runtime.js";
 import { getFullscreenHost } from "../bilibili/fullscreen.js";
@@ -82,8 +83,27 @@ import {
   animateTriggerExit,
   cancelTriggerExit
 } from "../ui/trigger-motion.js";
+import {
+  CHROME_TRANSLATOR_PROVIDER_ID,
+  INDEX_TRANSLATE_PROVIDER_ID,
+  SILICONFLOW_TRANSLATE_KEY_STORAGE,
+  SILICONFLOW_TRANSLATE_PROVIDER_ID
+} from "../ai/subtitle-translate-config.js";
+import { isConfirmDialogOpen } from "../ui/confirm-dialog.js";
 
 ensureInterpretSubtitleStyles();
+
+function getActiveTranslateProviderRole(): { usesCustomAi: boolean; usesSiliconFlow: boolean } {
+  const id = String(state.settings?.subtitleTranslateProviderId || "").trim();
+  return {
+    usesCustomAi:
+      id !== "" &&
+      id !== INDEX_TRANSLATE_PROVIDER_ID &&
+      id !== CHROME_TRANSLATOR_PROVIDER_ID &&
+      id !== SILICONFLOW_TRANSLATE_PROVIDER_ID,
+    usesSiliconFlow: id === SILICONFLOW_TRANSLATE_PROVIDER_ID
+  };
+}
 
 export type { InterpretSubtitleDisplayMode } from "./interpret-subtitle-preferences.js";
 
@@ -812,8 +832,8 @@ export function createInterpretSubtitleOverlay(
 
     const isBilingualLineMode = lines.showOriginal && lines.showTranslation;
     const blurSecondary = Boolean(deps.getBlurSecondary?.());
-    expectedFirst.setAttribute("data-subtitle-role", "primary");
-    expectedSecond.setAttribute(
+    originalEl.setAttribute("data-subtitle-role", "primary");
+    translationEl.setAttribute(
       "data-subtitle-role",
       isBilingualLineMode ? "secondary" : "primary"
     );
@@ -1740,12 +1760,14 @@ async function choose(choice: InterpretSubtitleMenuChoice): Promise<void> {
 }
 
 function handleDocumentPointerDown(event: PointerEvent): void {
+  if (isConfirmDialogOpen()) return;
   if (!menuEl || !anchorEl) return;
   if (event.target instanceof Node && (menuEl.contains(event.target) || anchorEl.contains(event.target))) return;
   closeInterpretSubtitleMenu();
 }
 
 function handleDocumentKeyDown(event: KeyboardEvent): void {
+  if (isConfirmDialogOpen()) return;
   if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
@@ -1981,6 +2003,9 @@ function scheduleDebouncedSyncSettingsSave(patch: Record<string, unknown>): void
 }
 
 function shouldShowInterpret(): boolean {
+  if (state.settings?.enableEnhancedPlayerSubtitles === false) {
+    return false;
+  }
   if (!getSiteCapabilities(state.clip.site).supportsAsr) {
     return (
       state.clip.subtitleFetchState === "ready" ||
@@ -2095,7 +2120,7 @@ function bindInterpretLifecycleListeners(): void {
   }
   if (!unsubscribeStorageWatcher) {
     unsubscribeStorageWatcher = watchStorageKeys(
-      (changes) => {
+      (changes, areaName) => {
         const prevSnapshot = interpretController?.getSnapshot();
         const prevIsActiveSession =
           prevSnapshot?.state === "connecting" || prevSnapshot?.state === "connected";
@@ -2113,111 +2138,124 @@ function bindInterpretLifecycleListeners(): void {
         let appearanceChanged = false;
         let translateConfigChanged = false;
         let nextTargetLang: LiveInterpretTargetLang | null = null;
-        if (changes.bilingualSubtitles) {
-          state.patchSettings({
-            bilingualSubtitles: changes.bilingualSubtitles.newValue === true
-          });
-          appearanceChanged = true;
-        }
-        if (changes.bilingualDisplayOrder && typeof changes.bilingualDisplayOrder.newValue === "string") {
-          state.patchSettings({
-            bilingualDisplayOrder:
+        if (areaName === "sync") {
+          if (changes.enableEnhancedPlayerSubtitles) {
+            const raw = changes.enableEnhancedPlayerSubtitles.newValue;
+            const enabled =
+              raw === undefined ? DEFAULT_SETTINGS.enableEnhancedPlayerSubtitles : Boolean(raw);
+            state.patchSettings({ enableEnhancedPlayerSubtitles: enabled });
+            if (!enabled) {
+              void stopPlayerInterpretSession().catch(() => {});
+              syncPlayerInterpretQuickAction();
+              return;
+            }
+            syncPlayerInterpretQuickAction();
+          }
+          const patch: Partial<typeof state.settings> = {};
+          const setAppearance = <K extends keyof typeof state.settings>(
+            key: K,
+            value: (typeof state.settings)[K]
+          ): void => {
+            patch[key] = value;
+            appearanceChanged = true;
+          };
+          if (changes.bilingualSubtitles) {
+            setAppearance("bilingualSubtitles", changes.bilingualSubtitles.newValue === true);
+          }
+          if (changes.bilingualDisplayOrder && typeof changes.bilingualDisplayOrder.newValue === "string") {
+            setAppearance(
+              "bilingualDisplayOrder",
               changes.bilingualDisplayOrder.newValue === "translation-first"
                 ? "translation-first"
                 : "original-first"
-          });
-          appearanceChanged = true;
-        }
-        if (changes.liveInterpretDisplayMode && typeof changes.liveInterpretDisplayMode.newValue === "string") {
-          state.patchSettings({
-            liveInterpretDisplayMode: normalizeInterpretDisplayMode(changes.liveInterpretDisplayMode.newValue)
-          });
-          appearanceChanged = true;
-        }
-        if (changes.liveInterpretTargetLang && typeof changes.liveInterpretTargetLang.newValue === "string") {
-          nextTargetLang = normalizeLiveInterpretTargetLang(changes.liveInterpretTargetLang.newValue);
-          state.patchSettings({ liveInterpretTargetLang: nextTargetLang });
-          appearanceChanged = true;
-        }
-        if (changes.secondarySubtitleLang && typeof changes.secondarySubtitleLang.newValue === "string") {
-          state.patchSettings({ secondarySubtitleLang: changes.secondarySubtitleLang.newValue });
-          appearanceChanged = true;
-        }
-        if (
-          changes.subtitleTranslateProviderId ||
-          changes.subtitleTranslateModel ||
-          changes.activeAiProviderId
-        ) {
-          const patch: Partial<typeof state.settings> = {};
-          if (changes.subtitleTranslateProviderId && typeof changes.subtitleTranslateProviderId.newValue === "string") {
-            patch.subtitleTranslateProviderId = changes.subtitleTranslateProviderId.newValue;
+            );
           }
-          if (changes.subtitleTranslateModel && typeof changes.subtitleTranslateModel.newValue === "string") {
-            patch.subtitleTranslateModel = changes.subtitleTranslateModel.newValue;
+          if (changes.liveInterpretDisplayMode && typeof changes.liveInterpretDisplayMode.newValue === "string") {
+            setAppearance(
+              "liveInterpretDisplayMode",
+              normalizeInterpretDisplayMode(changes.liveInterpretDisplayMode.newValue)
+            );
+          }
+          if (changes.liveInterpretTargetLang && typeof changes.liveInterpretTargetLang.newValue === "string") {
+            nextTargetLang = normalizeLiveInterpretTargetLang(changes.liveInterpretTargetLang.newValue);
+            setAppearance("liveInterpretTargetLang", nextTargetLang);
+          }
+          if (changes.secondarySubtitleLang && typeof changes.secondarySubtitleLang.newValue === "string") {
+            setAppearance("secondarySubtitleLang", changes.secondarySubtitleLang.newValue);
+          }
+          if (changes.liveInterpretFontScale) {
+            setAppearance("liveInterpretFontScale", normalizeInterpretFontScale(changes.liveInterpretFontScale.newValue));
+          }
+          if (changes.liveInterpretBlurSecondary) {
+            setAppearance("liveInterpretBlurSecondary", changes.liveInterpretBlurSecondary.newValue === true);
+          }
+          if (changes.liveInterpretTextColor) {
+            setAppearance("liveInterpretTextColor", normalizeInterpretTextColor(changes.liveInterpretTextColor.newValue));
+          }
+          if (changes.liveInterpretStrokeStyle) {
+            setAppearance("liveInterpretStrokeStyle", normalizeInterpretStrokeStyle(changes.liveInterpretStrokeStyle.newValue));
+          }
+          if (changes.liveInterpretBgOpacity) {
+            setAppearance("liveInterpretBgOpacity", normalizeInterpretBgOpacity(changes.liveInterpretBgOpacity.newValue));
+          }
+          if (changes.liveInterpretPositionPreset) {
+            setAppearance(
+              "liveInterpretPositionPreset",
+              normalizeInterpretPositionPreset(changes.liveInterpretPositionPreset.newValue)
+            );
+          }
+          if (changes.liveInterpretProportionalScale) {
+            setAppearance("liveInterpretProportionalScale", changes.liveInterpretProportionalScale.newValue !== false);
+          }
+          if (changes.liveInterpretFadeTransition) {
+            setAppearance("liveInterpretFadeTransition", changes.liveInterpretFadeTransition.newValue === true);
+          }
+          if (changes.subtitleTranslateProviderId) {
+            patch.subtitleTranslateProviderId =
+              typeof changes.subtitleTranslateProviderId.newValue === "string"
+                ? changes.subtitleTranslateProviderId.newValue
+                : DEFAULT_SETTINGS.subtitleTranslateProviderId;
+          }
+          if (changes.subtitleTranslateModel) {
+            patch.subtitleTranslateModel =
+              typeof changes.subtitleTranslateModel.newValue === "string"
+                ? changes.subtitleTranslateModel.newValue
+                : "";
+          }
+          if (changes.subtitleTranslateGlossary) {
+            patch.subtitleTranslateGlossary =
+              typeof changes.subtitleTranslateGlossary.newValue === "string"
+                ? changes.subtitleTranslateGlossary.newValue
+                : "";
           }
           if (changes.activeAiProviderId && typeof changes.activeAiProviderId.newValue === "string") {
             patch.activeAiProviderId = changes.activeAiProviderId.newValue;
           }
+          if (changes.activeAsrProviderId && typeof changes.activeAsrProviderId.newValue === "string") {
+            patch.activeAsrProviderId = changes.activeAsrProviderId.newValue;
+          }
           if (Object.keys(patch).length > 0) {
             state.patchSettings(patch);
           }
+          const { usesCustomAi, usesSiliconFlow } = getActiveTranslateProviderRole();
           if (
             changes.subtitleTranslateProviderId ||
             changes.subtitleTranslateModel ||
-            !String(state.settings?.subtitleTranslateProviderId || "").trim()
+            changes.subtitleTranslateGlossary ||
+            (usesCustomAi && changes.aiProviders) ||
+            (usesSiliconFlow && (changes.asrProviders || changes.activeAsrProviderId))
           ) {
             translateConfigChanged = true;
           }
-        }
-        if (changes.liveInterpretFontScale) {
-          state.patchSettings({
-            liveInterpretFontScale: normalizeInterpretFontScale(changes.liveInterpretFontScale.newValue)
-          });
-          appearanceChanged = true;
-        }
-        if (changes.liveInterpretBlurSecondary) {
-          state.patchSettings({
-            liveInterpretBlurSecondary: changes.liveInterpretBlurSecondary.newValue === true
-          });
-          appearanceChanged = true;
-        }
-        if (changes.liveInterpretTextColor) {
-          state.patchSettings({
-            liveInterpretTextColor: normalizeInterpretTextColor(changes.liveInterpretTextColor.newValue)
-          });
-          appearanceChanged = true;
-        }
-        if (changes.liveInterpretStrokeStyle) {
-          state.patchSettings({
-            liveInterpretStrokeStyle: normalizeInterpretStrokeStyle(changes.liveInterpretStrokeStyle.newValue)
-          });
-          appearanceChanged = true;
-        }
-        if (changes.liveInterpretBgOpacity) {
-          state.patchSettings({
-            liveInterpretBgOpacity: normalizeInterpretBgOpacity(changes.liveInterpretBgOpacity.newValue)
-          });
-          appearanceChanged = true;
-        }
-        if (changes.liveInterpretPositionPreset) {
-          state.patchSettings({
-            liveInterpretPositionPreset: normalizeInterpretPositionPreset(
-              changes.liveInterpretPositionPreset.newValue
-            )
-          });
-          appearanceChanged = true;
-        }
-        if (changes.liveInterpretProportionalScale) {
-          state.patchSettings({
-            liveInterpretProportionalScale: changes.liveInterpretProportionalScale.newValue !== false
-          });
-          appearanceChanged = true;
-        }
-        if (changes.liveInterpretFadeTransition) {
-          state.patchSettings({
-            liveInterpretFadeTransition: changes.liveInterpretFadeTransition.newValue === true
-          });
-          appearanceChanged = true;
+        } else if (areaName === "local") {
+          const { usesCustomAi, usesSiliconFlow } = getActiveTranslateProviderRole();
+          if (
+            (usesSiliconFlow &&
+              (changes[SILICONFLOW_TRANSLATE_KEY_STORAGE] || changes.asrProviderKeys)) ||
+            (usesCustomAi && changes.aiProviderKeys)
+          ) {
+            translateConfigChanged = true;
+          }
         }
         if (appearanceChanged) {
           interpretSubtitleOverlay.syncAppearance();
@@ -2267,12 +2305,14 @@ function bindInterpretLifecycleListeners(): void {
       },
       {
         sync: [
+          "enableEnhancedPlayerSubtitles",
           "asrProviders",
           "activeAsrProviderId",
           "aiProviders",
           "activeAiProviderId",
           "subtitleTranslateProviderId",
           "subtitleTranslateModel",
+          "subtitleTranslateGlossary",
           "bilingualSubtitles",
           "secondarySubtitleLang",
           "liveInterpretTargetLang",
@@ -2287,7 +2327,7 @@ function bindInterpretLifecycleListeners(): void {
           "liveInterpretProportionalScale",
           "liveInterpretFadeTransition"
         ],
-        local: ["asrProviderKeys", "aiProviderKeys"]
+        local: ["asrProviderKeys", "aiProviderKeys", SILICONFLOW_TRANSLATE_KEY_STORAGE]
       }
     );
   }
@@ -2463,32 +2503,29 @@ export async function applyInterpretMenuChoice(
   ensureVideoPipCoordinator().onUserModeApplied(choice);
   lastQuickSubtitleChoice = choice;
 
+  let applied = false;
   if (choice.kind === "native-single") {
-    await controller.applyMode({ kind: "native-single", trackId: choice.trackId });
-    return;
-  }
-
-  if (choice.kind === "native-bilingual") {
-    await controller.applyMode({
+    applied = await controller.applyMode({ kind: "native-single", trackId: choice.trackId });
+  } else if (choice.kind === "native-bilingual") {
+    applied = await controller.applyMode({
       kind: "native-bilingual",
       ...(choice.primaryTrackId !== undefined ? { primaryTrackId: choice.primaryTrackId } : {}),
       ...(choice.secondaryTrackId !== undefined ? { secondaryTrackId: choice.secondaryTrackId } : {})
     });
-    return;
+  } else if (choice.kind === "ai-refine") {
+    applied = await controller.applyMode({ kind: "ai-refine", refineMode: choice.refineMode });
+  } else {
+    const sourceTrackId = choice.kind === "bilingual" ? choice.sourceTrackId : undefined;
+    applied = await controller.applyMode({
+      kind: "translate",
+      displayMode: choice.kind === "bilingual" ? "bilingual" : "translation",
+      targetLang: choice.targetLang,
+      ...(sourceTrackId !== undefined ? { sourceTrackId } : {})
+    });
   }
-
-  if (choice.kind === "ai-refine") {
-    await controller.applyMode({ kind: "ai-refine", refineMode: choice.refineMode });
-    return;
+  if (!applied && controller.getSnapshot().state === "idle") {
+    videoPipCoordinator?.onOverlayStopped();
   }
-
-  const sourceTrackId = choice.kind === "bilingual" ? choice.sourceTrackId : undefined;
-  await controller.applyMode({
-    kind: "translate",
-    displayMode: choice.kind === "bilingual" ? "bilingual" : "translation",
-    targetLang: choice.targetLang,
-    ...(sourceTrackId !== undefined ? { sourceTrackId } : {})
-  });
 }
 
 function buildPlayerInterpretMenuDeps(): InterpretSubtitleMenuDeps {

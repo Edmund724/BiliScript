@@ -1,6 +1,6 @@
 import { streamChat as _streamChat } from "./client.js";
 import { chatCompletion as _chatCompletion } from "./completion.js";
-import { buildBudgetPlan as _buildBudgetPlan, MATERIAL_BUDGET_CHARS } from "./budgeter.js";
+import { buildBudgetPlan as _buildBudgetPlan, MATERIAL_BUDGET_CHARS, SEGMENT_INPUT_CHARS } from "./budgeter.js";
 import { orchestrateMapReduce as _orchestrateMapReduce } from "./map-reduce.js";
 import { resolveFollowupContext as _resolveFollowupContext } from "./followup-context.js";
 import {
@@ -33,7 +33,11 @@ import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers
 import { isOverflowError } from "./output-budget.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
-import { resolveNativeVideoRun, type NativeVideoContextPayload } from "./youtube-native-video.js";
+import {
+  estimateNativeVideoInputTokens,
+  resolveNativeVideoRun,
+  type NativeVideoContextPayload
+} from "./youtube-native-video.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import type {
@@ -48,6 +52,7 @@ import type {
 } from "./types.js";
 import {
   createTranscriptRangeReader,
+  type FetchDanmakuSummaryFn,
   type FetchHotCommentsFn,
   type ReadTranscriptRangeFn,
   type RequestToolApprovalFn,
@@ -91,6 +96,7 @@ export interface RunLadderChatArgs {
   webSearch?: WebSearchRuntime;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   fetchHotComments?: FetchHotCommentsFn;
+  fetchDanmakuSummary?: FetchDanmakuSummaryFn;
   readTranscriptRange?: ReadTranscriptRangeFn;
   extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
   requestApproval?: RequestToolApprovalFn;
@@ -269,6 +275,7 @@ export async function runLadderChat(
     webSearch,
     captureCurrentVideoFrame,
     fetchHotComments,
+    fetchDanmakuSummary,
     readTranscriptRange: customReadTranscriptRange,
     extraTools,
     requestApproval,
@@ -297,6 +304,7 @@ export async function runLadderChat(
     const capabilities = getSiteCapabilities(site);
     const effectiveCaptureFrame = capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
     const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
+    const effectiveFetchDanmakuSummary = capabilities.supportsDanmaku ? fetchDanmakuSummary : undefined;
 
     const userImages = normalizeImageParts(msg.images);
     const userAttachments = normalizeTextAttachmentParts(msg.attachments);
@@ -307,6 +315,26 @@ export async function runLadderChat(
         : undefined;
     const rawHistory = Array.isArray(msg.history) ? msg.history : [];
     const userPrompt = msg.prompt || "";
+    const promptAndHistoryChars =
+      userPrompt.length +
+      rawHistory.reduce((sum, item) => sum + String(item?.content ?? "").length, 0);
+    const guardChatCost = (estimatedCalls: number, estimatedTokens: number, taskLabel: string) =>
+      runCostGuard({
+        estimatedCalls,
+        estimatedTokens,
+        taskLabel,
+        ask: async (message) => {
+          pauseIdleTimeout?.();
+          const ok = Boolean(await askCostGuard(port, message));
+          if (ok) {
+            onActivity?.();
+          }
+          return ok;
+        },
+        onDecline: () => {
+          port.postMessage({ type: "stopped", reason: "已取消" });
+        }
+      });
 
     const nativeVideoRun = resolveNativeVideoRun({
       purpose: "chat",
@@ -334,6 +362,18 @@ export async function runLadderChat(
     };
 
     if (nativeVideoRun.status === "active") {
+      const nativeTokens = estimateNativeVideoInputTokens(
+        nativeVideoRun.plan,
+        nativeVideoRun.payload.durationSeconds ?? msg.context?.videoDuration
+      );
+      const nativeDeclined = await guardChatCost(
+        1,
+        nativeTokens + estimateTokensFromChars(provider, promptAndHistoryChars),
+        "当前视频较长，进行「AI 对话」原生看片分析"
+      );
+      if (nativeDeclined) {
+        return {};
+      }
       await streamChat({
         provider,
         context: msg.context || {},
@@ -343,6 +383,7 @@ export async function runLadderChat(
           : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         userPrompt,
+        ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
         history: rawHistory,
         ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
         ...(userImages !== undefined ? { userImages } : {}),
@@ -353,6 +394,7 @@ export async function runLadderChat(
         ...(onActivity !== undefined ? { onActivity } : {}),
         ...(webSearch !== undefined ? { webSearch } : {}),
         ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+        ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
         ...sharedAgentToolOpts
       });
       return {};
@@ -386,12 +428,21 @@ export async function runLadderChat(
         (explicitTranscriptMode === undefined && historyStartedWithMacroSummary));
 
     const runFullStreamTurn = async (): Promise<RunLadderChatResult> => {
+      const singleTurnDeclined = await guardChatCost(
+        1,
+        estimateTokensFromChars(provider, plan.totalChars + promptAndHistoryChars),
+        "当前视频较长，进行「AI 对话」全片分析"
+      );
+      if (singleTurnDeclined) {
+        return {};
+      }
       const mode = reportTranscriptMode("full");
       try {
         await streamChat({
           provider,
           context: msg.context || {},
           userPrompt,
+          ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
           history: rawHistory,
           ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
           ...(userImages !== undefined ? { userImages } : {}),
@@ -403,12 +454,27 @@ export async function runLadderChat(
           ...(webSearch !== undefined ? { webSearch } : {}),
           ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
           ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+          ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
           ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
           ...sharedAgentToolOpts
         });
       } catch (e) {
         if (!isOverflowError(e)) {
           throw e;
+        }
+        const overflowEstimatedCalls =
+          plan.estimatedCalls > 1
+            ? plan.estimatedCalls
+            : plan.totalChars > 0
+              ? Math.max(2, Math.ceil(plan.totalChars / SEGMENT_INPUT_CHARS) + 1)
+              : 1;
+        const overflowDeclined = await guardChatCost(
+          overflowEstimatedCalls,
+          estimateTokensFromChars(provider, plan.totalChars),
+          "当前内容超出模型上下文，转入「AI 对话」分段归并分析"
+        );
+        if (overflowDeclined) {
+          return {};
         }
         pauseIdleTimeout?.();
         if (webSearch) {
@@ -514,6 +580,7 @@ export async function runLadderChat(
           provider,
           context: hybridContext,
           userPrompt,
+          ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
           history: rawHistory,
           ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
           ...(visual.finalUserImages !== undefined ? { userImages: visual.finalUserImages } : {}),
@@ -526,6 +593,7 @@ export async function runLadderChat(
           ...(visual.remainingCaptureFn !== undefined ? { captureCurrentVideoFrame: visual.remainingCaptureFn } : {}),
           ...(visual.initialFramesUsed > 0 ? { initialFramesUsed: visual.initialFramesUsed } : {}),
           ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+          ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
           ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
           ...sharedAgentToolOpts
         });
@@ -582,18 +650,11 @@ export async function runLadderChat(
         }
       }
 
-      const declined = await runCostGuard({
-        estimatedCalls: plan.estimatedCalls,
-        estimatedTokens: estimateTokensFromChars(provider, plan.totalChars),
-        taskLabel: "当前视频较长，进行「AI 对话」全片分析",
-        ask: async (message) => {
-          pauseIdleTimeout?.();
-          return askCostGuard(port, message);
-        },
-        onDecline: () => {
-          port.postMessage({ type: "stopped", reason: "已取消" });
-        }
-      });
+      const declined = await guardChatCost(
+        plan.estimatedCalls,
+        estimateTokensFromChars(provider, plan.totalChars),
+        "当前视频较长，进行「AI 对话」全片分析"
+      );
       if (declined) {
         return {};
       }

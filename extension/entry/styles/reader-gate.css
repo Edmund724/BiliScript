@@ -166,6 +166,7 @@ html[data-biliscript-reader-mode="1"],
 body[data-biliscript-reader-mode="1"],
 :root[data-biliscript-onboarding="1"],
 .biliscript-screenshot-overlay,
+#biliscript-host-confirm-portal,
 #biliscript-reading-view {
 
   --biliscript-reader-font-scale: 1;
@@ -375,7 +376,7 @@ body[data-biliscript-reader-mode="1"],
   --chat-input-inner-radius: max(0px, calc(var(--chat-input-radius) - var(--biliscript-space-md) - 1px));
   --chat-input-pad: 12px 12px 8px;
   --chat-input-font-size: var(--biliscript-font-size-base);
-  --chat-input-line-height: var(--biliscript-chat-line-height, 1.6);
+  --chat-input-line-height: 1.6;
   --chat-input-focus-border: var(--biliscript-reader-accent);
   --chat-input-focus-ring: 0 0 0 2px var(--biliscript-reader-accent-soft);
   --chat-input-action-shadow: var(--biliscript-reader-card-highlight);
@@ -425,6 +426,7 @@ body[data-biliscript-reader-mode="1"],
   body[data-biliscript-reader-mode="1"],
   :root[data-biliscript-onboarding="1"],
   .biliscript-screenshot-overlay,
+  #biliscript-host-confirm-portal,
   #biliscript-reading-view {
     --biliscript-radius-xs: calc(var(--biliscript-primitive-radius-4) * 0.86);
     --biliscript-radius-sm: calc(var(--biliscript-primitive-radius-8) * 0.86);
@@ -442,6 +444,7 @@ body[data-biliscript-reader-mode="1"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
 .biliscript-screenshot-overlay[data-theme="dark"],
+#biliscript-host-confirm-portal[data-theme="dark"],
 #biliscript-reading-view[data-theme="dark"] {
   color-scheme: dark;
   --biliscript-reader-surface: var(--biliscript-primitive-color-dark-gray-950);
@@ -536,6 +539,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"],
 .biliscript-screenshot-overlay[data-palette="editorial"],
+#biliscript-host-confirm-portal[data-palette="editorial"],
 #biliscript-reading-view[data-palette="editorial"] {
   color-scheme: light;
   --biliscript-reader-surface: var(--biliscript-primitive-color-paper-50);
@@ -585,6 +589,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-biliscript-reader-palette="editorial"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-biliscript-reader-palette="editorial"],
 .biliscript-screenshot-overlay[data-theme="dark"][data-palette="editorial"],
+#biliscript-host-confirm-portal[data-theme="dark"][data-palette="editorial"],
 #biliscript-reading-view[data-theme="dark"][data-palette="editorial"] {
   color-scheme: dark;
   --biliscript-reader-surface: var(--biliscript-primitive-color-charcoal-950);
@@ -1478,7 +1483,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     letter-spacing: 0.02em;
   }
 
-  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .custom-select-dropdown, .biliscript-reading-chat-more-menu, .biliscript-reading-explain-card-dialog, .confirm-dialog, .agent-bridge-install-dialog, .biliscript-md-table-dialog, .biliscript-md-svg-dialog),
+  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .chat-selection-quote-pop, .custom-select-dropdown, .biliscript-reading-chat-more-menu, .biliscript-reading-explain-card-dialog, .confirm-dialog, .agent-bridge-install-dialog, .biliscript-md-table-dialog, .biliscript-md-svg-dialog),
   :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown {
     --select-option-radius: max(0px, calc(var(--select-dropdown-radius, var(--biliscript-radius-panel)) - var(--biliscript-space-sm) - 1px));
     background: var(--biliscript-surface-elevated);
@@ -1492,6 +1497,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 }
 
+#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"],
 #biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"] {
   --biliscript-reader-overlay-bg: var(--biliscript-reader-surface);
   --biliscript-reader-mist-blobs: none;
@@ -1503,6 +1509,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   --biliscript-quote-card-solid-bg: var(--biliscript-primitive-color-dark-gray-800);
 }
 
+#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"]:not([data-theme="dark"]):not([data-palette="editorial"]),
 #biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"]:not([data-theme="dark"]):not([data-palette="editorial"]) {
   --biliscript-reader-mist-surface: var(--biliscript-reader-surface-2);
   --biliscript-reader-overlay-bg: var(--biliscript-reader-surface-2);
@@ -1520,6 +1527,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   --pill-indicator-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.08);
 }
 
+#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"][data-theme="dark"]:not([data-palette="editorial"]),
 #biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"][data-theme="dark"]:not([data-palette="editorial"]) {
   --biliscript-reader-mist-surface: var(--biliscript-reader-surface);
   --biliscript-reader-overlay-bg: var(--biliscript-reader-surface);
@@ -1569,6 +1577,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   html[data-biliscript-reader-mode="1"],
   body[data-biliscript-reader-mode="1"],
   :root[data-biliscript-onboarding="1"],
+  #biliscript-host-confirm-portal#biliscript-host-confirm-portal,
   #biliscript-reading-view#biliscript-reading-view {
     --biliscript-reader-overlay-bg: var(--biliscript-reader-surface);
     --biliscript-reader-mist-blobs: none;
@@ -1583,6 +1592,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   html[data-biliscript-reader-mode="1"]:not([data-biliscript-reader-theme="dark"]):not([data-biliscript-reader-palette="editorial"]),
   body[data-biliscript-reader-mode="1"]:not([data-biliscript-reader-theme="dark"]):not([data-biliscript-reader-palette="editorial"]),
   :root[data-biliscript-onboarding="1"]:not([data-theme="dark"]):not([data-palette="editorial"]),
+  #biliscript-host-confirm-portal#biliscript-host-confirm-portal:not([data-theme="dark"]):not([data-palette="editorial"]),
   #biliscript-reading-view#biliscript-reading-view:not([data-theme="dark"]):not([data-palette="editorial"]) {
     --biliscript-reader-mist-surface: var(--biliscript-reader-surface-2);
     --biliscript-reader-overlay-bg: var(--biliscript-reader-surface-2);
@@ -1603,6 +1613,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"]:not([data-biliscript-reader-palette="editorial"]),
   body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"]:not([data-biliscript-reader-palette="editorial"]),
   :root[data-biliscript-onboarding="1"][data-theme="dark"]:not([data-palette="editorial"]),
+  #biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-theme="dark"]:not([data-palette="editorial"]),
   #biliscript-reading-view#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) {
     --biliscript-reader-mist-surface: var(--biliscript-reader-surface);
     --biliscript-reader-overlay-bg: var(--biliscript-reader-surface);
@@ -1648,7 +1659,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 }
 
 @scope (#biliscript-reading-view[data-biliscript-script-scrolling="1"]) {
-  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .custom-select-dropdown, .provider-editor-dialog, .provider-editor-fetch-dialog, .biliscript-reading-explain-card-dialog, .biliscript-reading-chat-more-menu, .confirm-dialog, .agent-bridge-install-dialog, .biliscript-md-table-dialog, .biliscript-md-svg-dialog),
+  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .chat-selection-quote-pop, .custom-select-dropdown, .provider-editor-dialog, .provider-editor-fetch-dialog, .biliscript-reading-explain-card-dialog, .biliscript-reading-chat-more-menu, .confirm-dialog, .agent-bridge-install-dialog, .biliscript-md-table-dialog, .biliscript-md-svg-dialog),
   :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown,
   :scope#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-follow-btn,
   :scope#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-explain-btn,
@@ -1665,6 +1676,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   body[data-biliscript-reader-mode="1"],
   :root[data-biliscript-onboarding="1"],
   .biliscript-screenshot-overlay,
+  #biliscript-host-confirm-portal,
   #biliscript-reading-view#biliscript-reading-view {
     --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
     --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);
@@ -1684,11 +1696,13 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   #biliscript-reading-view .biliscript-reading-chat .chat-input-card,
   #biliscript-reading-view .biliscript-reading-chat .chat-msg-user-body,
   #biliscript-reading-view .chat-model-panel,
+  #biliscript-reading-view .chat-selection-quote-pop,
   #biliscript-reading-view .chat-tools-menu,
   #biliscript-reading-view .chat-note-preset-menu,
   #biliscript-reading-view .custom-select-dropdown,
   #biliscript-reading-view .provider-editor-dialog,
   #biliscript-reading-view .confirm-dialog,
+  #biliscript-host-confirm-portal .confirm-dialog,
   #biliscript-reading-view .agent-bridge-install-dialog,
   #biliscript-reading-view .biliscript-md-table-dialog,
   #biliscript-reading-view .biliscript-md-svg-dialog,
@@ -1702,7 +1716,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     display: none;
   }
 
-  #biliscript-reading-view :focus-visible {
+  #biliscript-reading-view :focus-visible,
+  #biliscript-host-confirm-portal :focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
@@ -1713,6 +1728,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   body[data-biliscript-reader-mode="1"],
   :root[data-biliscript-onboarding="1"],
   .biliscript-screenshot-overlay,
+  #biliscript-host-confirm-portal,
   #biliscript-reading-view#biliscript-reading-view {
     --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
     --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);

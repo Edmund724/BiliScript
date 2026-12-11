@@ -229,7 +229,7 @@ describe("resolve 路由消费冷却图（§12.4 第 5–6 条 / §10 第 66–6
 
     const response = await resolveProvider(listener);
 
-    expect(response).toEqual({ ok: true, chainEmptyReason: "cooldown" });
+    expect(response).toEqual({ ok: true, chainEmptyReason: "cooldown", maxToolCalls: 5 });
     expect(response.chain).toBeUndefined();
   });
 

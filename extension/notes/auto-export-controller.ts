@@ -1,4 +1,5 @@
 import type { CommittedChatTurnInfo } from "../chat/chat-runtime.js";
+import { isVideoNoteTurn } from "../chat/protocol.js";
 import { chatSessionState } from "../chat/chat-state.js";
 import { state } from "../core/state.js";
 import { stripThinkBlocks } from "../ui/markdown.js";
@@ -67,7 +68,7 @@ export async function handleCommittedChatTurnForNotes(
       contextKey: currentContextKey,
       markdown: info.raw,
       capturedFrames: info.capturedFrames,
-      isVideoNote: info.turnKind === "video-note"
+      isVideoNote: isVideoNoteTurn(info.turnKind)
     });
   }
 
@@ -80,7 +81,7 @@ export async function handleCommittedChatTurnForNotes(
     || info.stopped
     || !cleaned
     || deps.isSessionClosed()
-    || (info.turnKind !== "player-ai" && info.turnKind !== "video-note")
+    || !isVideoNoteTurn(info.turnKind)
   ) {
     return null;
   }

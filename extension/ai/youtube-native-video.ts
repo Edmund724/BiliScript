@@ -16,6 +16,8 @@ import { isOfficialNativeSearchEndpoint } from "./native-web-search.js";
 export const YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS = 3600;
 export const YOUTUBE_NATIVE_VIDEO_AGENTIC_THRESHOLD_SECONDS = 300;
 export const YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION = "MEDIA_RESOLUTION_LOW" as const;
+export const YOUTUBE_NATIVE_VIDEO_LOW_RES_TOKENS_PER_SECOND = 100;
+export const YOUTUBE_NATIVE_VIDEO_STANDARD_TOKENS_PER_SECOND = 300;
 
 const NATIVE_VIDEO_OFFICIAL_ONLY_ERROR = "原生看片仅支持官方 Gemini 接口";
 const NATIVE_VIDEO_MISSING_URL_ERROR = "暂未获取到当前 YouTube 视频地址";
@@ -185,6 +187,21 @@ export function evaluateYoutubeNativeVideoEligibility(input: {
     videoUrl,
     ...(validDuration !== undefined ? { durationSeconds: validDuration } : {})
   };
+}
+
+export function estimateNativeVideoInputTokens(
+  plan: Pick<NativeVideoProcessingPlan, "mediaResolution">,
+  durationSeconds?: unknown
+): number {
+  const seconds = Number(durationSeconds);
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return 0;
+  }
+  const tokensPerSecond =
+    plan.mediaResolution === YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+      ? YOUTUBE_NATIVE_VIDEO_LOW_RES_TOKENS_PER_SECOND
+      : YOUTUBE_NATIVE_VIDEO_STANDARD_TOKENS_PER_SECOND;
+  return Math.round(seconds * tokensPerSecond);
 }
 
 export function buildYoutubeNativeVideoPart(

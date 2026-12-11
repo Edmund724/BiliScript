@@ -24,7 +24,7 @@ import {
   saveTranslatedSubtitleTrack,
   scheduleTranslatedTrackWrite
 } from "./cache.js";
-import { acceptSecondarySubtitle } from "./commit.js";
+import { acceptSecondarySubtitle, type AcceptSecondarySubtitleArgs } from "./commit.js";
 import { classifySubtitleTrack, findTrackByRef, toCanonicalTargetLangBcp47 } from "./selection.js";
 import { isSubtitleWord } from "./signature.js";
 import type { SubtitleTrackCandidate } from "./track-selection-core.js";
@@ -181,6 +181,7 @@ export interface TranslatedTrackSessionOptions {
 export interface TranslatedTrackSessionDeps {
   resolveProtocolMode?: ResolveTranslationProtocolFn;
   translateTrack?: TranslateTrackFn;
+  acceptSecondary?: ((args: AcceptSecondarySubtitleArgs) => Promise<void> | void) | null;
   loadCustomCache?: (cacheKey: string) => Promise<unknown[] | null>;
   saveCustomCache?: (cacheKey: string, items: SubtitleBodyItem[]) => Promise<unknown>;
   onStreamingUpdate?: (update: {
@@ -418,6 +419,8 @@ export function createTranslatedTrackSession(
 
   let resolveProtocolFn = deps.resolveProtocolMode;
   let translateTrackFn = deps.translateTrack;
+  const commitSecondary =
+    deps.acceptSecondary === undefined ? acceptSecondarySubtitle : deps.acceptSecondary;
   let resolvedModel = String(
     options.model || state.settings?.subtitleTranslateModel || DEFAULT_TRANSLATION_MODEL
   );
@@ -512,6 +515,7 @@ export function createTranslatedTrackSession(
       model: resolvedModel,
       protocolVersion: protocol,
       targetLang: canonicalTargetLang,
+      segmentationStrategy: state.settings?.subtitleSegmentationStrategy,
       ...(activeGlossary !== undefined ? { glossary: activeGlossary } : {}),
       ...(sourceText !== undefined ? { sourceText } : {})
     });
@@ -556,6 +560,8 @@ export function createTranslatedTrackSession(
   }
 
   async function loadCachedInternal(): Promise<SubtitleBodyItem[]> {
+    const segRaw = String(state.settings?.subtitleSegmentationStrategy ?? "auto").trim().toLowerCase();
+    const useLegacy = segRaw !== "rule" && segRaw !== "stats" && segRaw !== "off";
     const raw = deps.loadCustomCache
       ? await deps.loadCustomCache(legacyCacheKey)
       : await loadTranslatedSubtitleTrack({
@@ -564,7 +570,7 @@ export function createTranslatedTrackSession(
           sourceTrackKey: sourceKey,
           targetLang: canonicalTargetLang,
           translationSig,
-          legacyCacheKey
+          ...(useLegacy ? { legacyCacheKey } : {})
         });
     return Array.isArray(raw) ? sortSubtitleItemsByFrom(raw.filter(isUsableSubtitleItem)) : [];
   }
@@ -597,10 +603,10 @@ export function createTranslatedTrackSession(
 
   async function acceptCurrentSecondaryInternal(): Promise<void> {
     const current = getDisplaySecondary();
-    if (current.length === 0) {
+    if (current.length === 0 || !commitSecondary) {
       return;
     }
-    await acceptSecondarySubtitle({
+    await commitSecondary({
       body: current.slice(),
       subtitleId: slotId,
       subtitleUrl: "",
@@ -656,8 +662,8 @@ export function createTranslatedTrackSession(
     cacheBodyToSave?: SubtitleBodyItem[],
     replaceRange?: { from: number; to: number }
   ): Promise<void> {
-    if (displayBody.length > 0) {
-      await acceptSecondarySubtitle({
+    if (displayBody.length > 0 && commitSecondary) {
+      await commitSecondary({
         body: displayBody,
         subtitleId: slotId,
         subtitleUrl: "",
@@ -1104,12 +1110,14 @@ export function createTranslatedTrackSession(
               }
               deps.onStreamingUpdate?.({ items: previewBody, cue: cueItem });
               void enqueuePersist(async () => {
-                await acceptSecondarySubtitle({
-                  body: previewBody,
-                  subtitleId: slotId,
-                  subtitleUrl: "",
-                  ...(runId !== undefined ? { runId } : {})
-                });
+                if (commitSecondary) {
+                  await commitSecondary({
+                    body: previewBody,
+                    subtitleId: slotId,
+                    subtitleUrl: "",
+                    ...(runId !== undefined ? { runId } : {})
+                  });
+                }
                 if (!isStale()) {
                   deps.onAfterStreamingAccept?.();
                 }
@@ -1219,12 +1227,14 @@ export function createTranslatedTrackSession(
                 await rollbackChunkCacheRange(chunkIndex, chunkFromSec, chunkToSec);
               }
             }
-            await acceptSecondarySubtitle({
-              body: rolledBack,
-              subtitleId: slotId,
-              subtitleUrl: "",
-              ...(runId !== undefined ? { runId } : {})
-            });
+            if (commitSecondary) {
+              await commitSecondary({
+                body: rolledBack,
+                subtitleId: slotId,
+                subtitleUrl: "",
+                ...(runId !== undefined ? { runId } : {})
+              });
+            }
           }).catch((rollbackErr) => {
             warnUnlessStaleRun(
               "[BILISCRIPT] failed to rollback translated subtitle chunk",

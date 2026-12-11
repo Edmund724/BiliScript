@@ -105,6 +105,7 @@ export function collectElements(host: HTMLElement) {
     notePromptPreset: byIdIn<HTMLSelectElement>(dom.notePromptPreset),
     noteCustomPrompt: byIdIn<HTMLTextAreaElement>(dom.noteCustomPrompt),
     noteIncludeKeyframes: byIdIn<HTMLInputElement>(dom.noteIncludeKeyframes),
+    noteIncludeDateInFilename: byIdIn<HTMLInputElement>(dom.noteIncludeDateInFilename),
     obsidianVaultName: byIdIn<HTMLInputElement>(dom.obsidianVaultName),
     obsidianFolder: byIdIn<HTMLInputElement>(dom.obsidianFolder),
     readerTheme: byIdIn<HTMLSelectElement>(dom.readerTheme),

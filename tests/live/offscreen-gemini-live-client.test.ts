@@ -926,7 +926,7 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
       })
     );
 
-    expect(client.isSpeaking()).toBe(true);
+    expect(client.isSpeaking()).toBe(false);
     expect(toolCalls()).toEqual([
       {
         callId: "call-sub-1",
@@ -956,7 +956,7 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
       expect.any(AbortSignal),
       0
     );
-    expect(client.isSpeaking()).toBe(true);
+    expect(client.isSpeaking()).toBe(false);
 
     client.handleAction({
       action: "tool_result",
@@ -1296,7 +1296,7 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
         }
       })
     );
-    expect(client.isSpeaking()).toBe(true);
+    expect(client.isSpeaking()).toBe(false);
 
     vi.advanceTimersByTime(501);
 
@@ -1602,7 +1602,7 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
         }
       })
     );
-    expect(client.isSpeaking()).toBe(true);
+    expect(client.isSpeaking()).toBe(false);
 
     ws.simulateMessage(serverContent({ interrupted: true }));
 

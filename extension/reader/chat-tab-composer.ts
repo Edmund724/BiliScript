@@ -26,6 +26,7 @@ export const IMAGE_PROCESSING_NOTICE = "图片处理中…";
 export const IMAGE_TEXT_REQUIRED_NOTICE = "图片需随文字一起发送";
 export const ATTACHMENT_PROCESSING_NOTICE = "文件读取中…";
 export const ATTACHMENT_TEXT_REQUIRED_NOTICE = "附件需随文字一起发送";
+export const QUOTE_TEXT_REQUIRED_NOTICE = "引用需随提问文字一起发送";
 
 export interface ReaderChatComposerEls {
   input: HTMLTextAreaElement;
@@ -71,6 +72,7 @@ export interface ReaderChatComposerBaseDeps {
   onInputKeyDown?: (event: KeyboardEvent) => boolean;
   isAttachmentProcessing?: () => boolean;
   hasInputAttachments?: () => boolean;
+  hasInputQuote?: () => boolean;
   prepareManualPrompt?: (text: string) => string;
   prepareManualSend?: (text: string) => { text: string; options?: SendTurnOptions } | null;
   getManualPromptAnchor?: () => InteractionAnchorHint | undefined;
@@ -184,9 +186,10 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     const canSend = hasText || hasSkill;
     const hasImages = deps.hasInputImages?.() ?? false;
     const hasAttachments = deps.hasInputAttachments?.() ?? false;
+    const hasQuote = deps.hasInputQuote?.() ?? false;
     const imageProcessing = deps.isImageProcessing?.() ?? false;
     const attachmentProcessing = deps.isAttachmentProcessing?.() ?? false;
-    const anyMedia = hasImages || hasAttachments;
+    const anyMedia = hasImages || hasAttachments || hasQuote;
     const anyProcessing = imageProcessing || attachmentProcessing;
     const liveState = deps.getLiveState?.() ?? "idle";
 
@@ -233,8 +236,10 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       sendBtn.setAttribute("title", "发送");
     } else {
       sendBtn.disabled = true;
-      if (hasImages && !hasAttachments) {
+      if (hasImages && !hasAttachments && !hasQuote) {
         sendBtn.setAttribute("title", IMAGE_TEXT_REQUIRED_NOTICE);
+      } else if (hasQuote && !hasImages && !hasAttachments) {
+        sendBtn.setAttribute("title", QUOTE_TEXT_REQUIRED_NOTICE);
       } else if (anyMedia) {
         sendBtn.setAttribute("title", ATTACHMENT_TEXT_REQUIRED_NOTICE);
       } else {
@@ -257,7 +262,8 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       const hasDraft =
         Boolean(input.value.trim()) ||
         Boolean(deps.hasInputImages?.()) ||
-        Boolean(deps.hasInputAttachments?.());
+        Boolean(deps.hasInputAttachments?.()) ||
+        Boolean(deps.hasInputQuote?.());
       deps.onNotice?.(hasDraft ? "已取消等待，草稿与图片已保留" : "已取消等待", 3000);
       input.focus({ preventScroll: true });
       input.setSelectionRange(input.value.length, input.value.length);
@@ -440,10 +446,14 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     if (!text.trim() && !(deps.hasAttachedSkill?.() ?? false)) {
       const hasImages = Boolean(deps.hasInputImages?.());
       const hasAttachments = Boolean(deps.hasInputAttachments?.());
-      if (hasImages && !hasAttachments) {
+      const hasQuote = Boolean(deps.hasInputQuote?.());
+      if (hasImages && !hasAttachments && !hasQuote) {
         return IMAGE_TEXT_REQUIRED_NOTICE;
       }
-      if (hasImages || hasAttachments) {
+      if (hasQuote && !hasImages && !hasAttachments) {
+        return QUOTE_TEXT_REQUIRED_NOTICE;
+      }
+      if (hasImages || hasAttachments || hasQuote) {
         return ATTACHMENT_TEXT_REQUIRED_NOTICE;
       }
     }
@@ -455,7 +465,8 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     const hasDraft =
       Boolean(prevValue.trim()) ||
       Boolean(deps.hasInputImages?.()) ||
-      Boolean(deps.hasInputAttachments?.());
+      Boolean(deps.hasInputAttachments?.()) ||
+      Boolean(deps.hasInputQuote?.());
     if (options.preserveDraft && hasDraft) {
       deps.onNotice?.("已保留未发送草稿，本次未自动发送。", 4000);
       input.focus?.();

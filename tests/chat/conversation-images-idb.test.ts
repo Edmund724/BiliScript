@@ -155,8 +155,8 @@ afterEach(() => {
 });
 
 describe("对话图片外置、单会话懒迁移与原子回收", () => {
-  it("使用 SUBTITLE_IDB_VERSION v4 且保留 ai/conversation.ts 同步数据结构契约", () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(4);
+  it("使用 SUBTITLE_IDB_VERSION v5 且保留 ai/conversation.ts 同步数据结构契约", () => {
+    expect(SUBTITLE_IDB_VERSION).toBe(5);
     const conv = makeConversation("conv-sync", {
       messages: [
         { role: "user", content: "看图", images: [IMG_A] },

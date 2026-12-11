@@ -12,6 +12,14 @@ import type { ShortcutBindings } from "../shared/shortcuts.js";
 export type { SubtitleSegmentationStrategy, BilingualDisplayOrder, ShortcutBindings };
 
 export type DetachedWindowMode = "pip" | "popup";
+export type DownloadFormat =
+  | "srt"
+  | "srt-bilingual"
+  | "vtt"
+  | "vtt-bilingual"
+  | "vtt-secondary"
+  | "txt"
+  | "txt-bilingual";
 export type PlayerAiActionMode = "summary" | "note" | "overview";
 export type NotePromptPreset = "general" | "tutorial" | "course" | "opinion" | "custom";
 export type NoteExportTarget = "download" | "obsidian";
@@ -23,7 +31,7 @@ export { BILISCRIPT_VERSION } from "./version.js";
 export const AI_PROVIDER_MODELS_LOCAL_KEY = "biliscript_ai_provider_models_v1";
 
 export interface KnownSettings {
-  downloadFormat: string;
+  downloadFormat: DownloadFormat;
   includeDateInFilename: boolean;
   enablePlayerAiQuickAction: boolean;
   aiBtnDefaultOnMigrated: boolean;
@@ -76,6 +84,7 @@ export interface KnownSettings {
   searchPresetsAutoActivated: boolean;
   bilingualSubtitles: boolean;
   secondarySubtitleLang: string;
+  readerBilingualTargetLang: LiveInterpretTargetLang;
   bilingualDisplayOrder: BilingualDisplayOrder;
   subtitleSegmentationStrategy: SubtitleSegmentationStrategy;
   readerFontSizeScale: number;
@@ -103,6 +112,7 @@ export interface KnownSettings {
   noteExportTarget: NoteExportTarget;
   noteDownloadSubdir: string;
   noteIncludeKeyframes: boolean;
+  noteIncludeDateInFilename: boolean;
   autoGenerateOverview: boolean;
   overviewAiSummary: boolean;
   overviewAiChapters: boolean;
@@ -172,6 +182,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searchPresetsAutoActivated: false,
   bilingualSubtitles: false,
   secondarySubtitleLang: "en-US",
+  readerBilingualTargetLang: "zh",
   bilingualDisplayOrder: "original-first",
   subtitleSegmentationStrategy: "auto",
   readerFontSizeScale: 100,
@@ -199,6 +210,7 @@ export const DEFAULT_SETTINGS: Settings = {
   noteExportTarget: "download",
   noteDownloadSubdir: "",
   noteIncludeKeyframes: false,
+  noteIncludeDateInFilename: true,
   autoGenerateOverview: true,
   overviewAiSummary: true,
   overviewAiChapters: true,

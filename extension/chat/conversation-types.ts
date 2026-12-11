@@ -14,9 +14,19 @@ import {
 } from "../shared/brand.js";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import type { ConversationSummaryAnchor } from "../subtitle/idb-store.js";
+import {
+  normalizeChatMessageQuote,
+  type ChatMessageQuote,
+  type ChatMessageQuoteSourceRole
+} from "./message-quote.js";
 import type { ChatTranscriptMode } from "./protocol.js";
 
 export type { ConversationSummaryAnchor } from "../subtitle/idb-store.js";
+export {
+  normalizeChatMessageQuote,
+  type ChatMessageQuote,
+  type ChatMessageQuoteSourceRole
+};
 
 export type SlashSkillSource = "builtin" | "custom";
 
@@ -36,6 +46,7 @@ export type ChatSessionUserMessage = Omit<UserChatMessage, "parts"> &
   ChatSessionMessageMeta & {
     slashSkill?: SlashSkillMeta;
     userInput?: string;
+    quote?: ChatMessageQuote;
   };
 export type ChatSessionAssistantMessage = Omit<AssistantChatMessage, "parts"> & ChatSessionMessageMeta;
 export type ChatSessionToolMessage = ToolChatMessage & ChatSessionMessageMeta;

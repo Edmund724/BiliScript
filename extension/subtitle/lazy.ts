@@ -1,9 +1,11 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { createLazyLoader } from "../shared/lazy-import.js";
+import type { SubtitleBodyItem } from "../core/state.js";
 import type {
   AsrTranslationArgs,
   AsrTranslationResult
 } from "./asr-translation.js";
+import type { SubtitleSegmentationStrategy } from "./segmentation.js";
 import type { LoadSubtitleArgs } from "./fetcher.js";
 
 export type { LoadSubtitleArgs };
@@ -17,6 +19,7 @@ export interface SummarizeChain {
     allowTranscribe?: boolean;
     force?: boolean;
   }): Promise<void>;
+  fetchSubtitleTrackBody?(args: LoadSubtitleArgs): Promise<SubtitleBodyItem[]>;
   loadSecondarySubtitle(args: LoadSubtitleArgs): Promise<void>;
   isYoutubeCoarseTranscriptLoaded?(videoId: string, url: string): Promise<boolean>;
   handleYoutubeLiveRoute?(mode?: "startup" | "nav"): Promise<boolean>;
@@ -24,6 +27,10 @@ export interface SummarizeChain {
   ensureAsrTranslation(args: AsrTranslationArgs): Promise<AsrTranslationResult>;
   copySubtitleTranscript(): Promise<boolean>;
   downloadSubtitle(options?: { format?: string }): Promise<boolean>;
+  resegmentCurrentSubtitles?(options?: {
+    strategy?: SubtitleSegmentationStrategy;
+    notify?: boolean;
+  }): Promise<boolean>;
 }
 
 async function loadSummarizeChain(): Promise<SummarizeChain> {
@@ -37,13 +44,15 @@ async function loadSummarizeChain(): Promise<SummarizeChain> {
     refreshClip: fetcher.refreshClip,
     loadSubtitle: fetcher.loadSubtitle,
     loadAsrSubtitle: fetcher.loadAsrSubtitle,
+    fetchSubtitleTrackBody: fetcher.fetchSubtitleTrackBody,
     loadSecondarySubtitle: fetcher.loadSecondarySubtitle,
     isYoutubeCoarseTranscriptLoaded: fetcher.isYoutubeCoarseTranscriptLoaded,
     handleYoutubeLiveRoute: fetcher.handleYoutubeLiveRoute,
     resetClipState: fetcher.resetClipState,
     ensureAsrTranslation: asrTranslation.ensureAsrSecondarySubtitle,
     copySubtitleTranscript: chainUi.copySubtitleTranscript,
-    downloadSubtitle: chainUi.downloadSubtitle
+    downloadSubtitle: chainUi.downloadSubtitle,
+    resegmentCurrentSubtitles: fetcher.resegmentCurrentSubtitles
   };
 }
 

@@ -295,3 +295,43 @@ export function createInProcessPinnedContextResolver(
     return resolveNetwork(contextRef);
   };
 }
+
+export async function ensureContextCommunitySignals(options: {
+  site: ReturnType<typeof normalizeSiteId>;
+  videoId?: string;
+  cid?: string;
+  durationSeconds?: number;
+  authorMid?: string;
+  limit?: number;
+  includeComments: boolean;
+  includeDanmaku: boolean;
+  refresh?: boolean;
+  notifyPresenter?: boolean;
+  activeClip?: Partial<ClipState>;
+}): Promise<{ hotComments: HotCommentsResult; danmaku: DanmakuResult }> {
+  const {
+    createEphemeralCommunityLedger,
+    doesCommunityTargetMatchClip,
+    ensureSiteCommunitySignals
+  } = await import("../subtitle/fetcher.js");
+  const { activeClip, ...requestOptions } = options;
+  const matchesActiveClip =
+    activeClip && typeof doesCommunityTargetMatchClip === "function"
+      ? doesCommunityTargetMatchClip(requestOptions, activeClip)
+      : true;
+  if (!matchesActiveClip) {
+    return ensureSiteCommunitySignals(
+      {
+        ...requestOptions,
+        refresh: true,
+        notifyPresenter: false,
+        includeHighLikedReplies: true
+      },
+      { clipState: createEphemeralCommunityLedger() }
+    );
+  }
+  return ensureSiteCommunitySignals({
+    ...requestOptions,
+    includeHighLikedReplies: true
+  });
+}

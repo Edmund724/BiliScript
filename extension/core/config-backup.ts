@@ -49,7 +49,7 @@ import {
 } from "./host-permissions.js";
 import { normalizeBaseUrl } from "./presets.js";
 import type { ProviderKeys } from "./provider-store.js";
-import { normalizeSettings, normalizeSettingsPatch } from "./settings-store.js";
+import { mergeSettingsWithDefaults, normalizeSettingsPatch } from "./settings-store.js";
 
 export const CONFIG_BACKUP_APP = "biliscript" as const;
 export const CONFIG_BACKUP_SCHEMA_VERSION = 1 as const;
@@ -154,7 +154,7 @@ function readKeysMap(raw: unknown): ProviderKeys {
 }
 
 function pickKnownSettings(merged: Record<string, unknown>): Partial<KnownSettings> {
-  const normalized = normalizeSettings({ ...DEFAULT_SETTINGS, ...merged });
+  const normalized = mergeSettingsWithDefaults(merged);
   const out: Record<string, unknown> = {};
   for (const key of KNOWN_SETTING_KEYS) {
     const value = normalized[key];
@@ -764,7 +764,7 @@ export async function importConfigBackup(
 
   let finalSettings: Settings;
   if (mode === "overwrite") {
-    finalSettings = normalizeSettings({ ...DEFAULT_SETTINGS, ...backup.settings });
+    finalSettings = mergeSettingsWithDefaults(backup.settings);
     for (const key of KNOWN_SETTING_KEYS) {
       syncWrite[key] = finalSettings[key];
     }
@@ -775,7 +775,7 @@ export async function importConfigBackup(
         syncWrite[key] = value;
       }
     }
-    finalSettings = normalizeSettings({ ...DEFAULT_SETTINGS, ...(currentSync || {}), ...syncWrite });
+    finalSettings = mergeSettingsWithDefaults({ ...(currentSync || {}), ...syncWrite });
   }
 
   const existingLocalAiModels = normalizeLocalModelsMap(currentLocal?.[AI_PROVIDER_MODELS_LOCAL_KEY]);

@@ -2,7 +2,7 @@ import {
   CHROME_TRANSLATOR_PROVIDER_ID,
   CHROME_TRANSLATOR_PROVIDER_NAME
 } from "../../ai/subtitle-translate-config.js";
-import { DEFAULT_SETTINGS } from "../../core/defaults.js";
+import { DEFAULT_SETTINGS, type DownloadFormat } from "../../core/defaults.js";
 import { getNotePromptPresetLabel } from "../../notes/note-prompts.js";
 import {
   normalizeDownloadFormat,
@@ -24,6 +24,16 @@ import type { AgentBridgeSettingsState } from "../agent-bridge-settings.js";
 import type { ProviderRowItem } from "../provider-row.js";
 import type { ProviderSummarySnapshot } from "../provider-settings-host.js";
 import { resolveSettingsCapabilities, type SettingsCapabilities, type SettingsElements } from "./elements.js";
+
+const DOWNLOAD_FORMAT_LABELS: Readonly<Record<DownloadFormat, string>> = {
+  srt: "SRT（仅主轨）",
+  "srt-bilingual": "SRT（双语）",
+  vtt: "VTT（仅主轨）",
+  "vtt-bilingual": "VTT（双语）",
+  "vtt-secondary": "VTT（仅副轨）",
+  txt: "TXT（仅主轨）",
+  "txt-bilingual": "TXT（双语）"
+};
 
 export interface SettingsSummaryContext {
   providerSnapshot: ProviderSummarySnapshot | null;
@@ -184,7 +194,7 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
   const aiPrompt = promptParts.join(" · ");
 
   const normalizedFormat = normalizeDownloadFormat(form.downloadFormat);
-  const formatLabel = normalizedFormat === "vtt-secondary" ? "VTT（仅副轨）" : normalizedFormat.toUpperCase();
+  const formatLabel = DOWNLOAD_FORMAT_LABELS[normalizedFormat];
   const subtitleParts = [
     form.subtitleTranslateModelLabel,
     !form.subtitleTranslateModelLabel || normalizedFormat !== DEFAULT_SETTINGS.downloadFormat ? formatLabel : ""

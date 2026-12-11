@@ -15,6 +15,7 @@ import {
   CONVERSATION_META_IDB_STORE,
   CONVERSATION_META_INDEX_CONTEXT_KEY,
   CONVERSATION_META_INDEX_UPDATED_AT,
+  NOTE_DRAFTS_IDB_STORE,
   NOTE_HIGHLIGHTS_IDB_STORE,
   NOTE_HIGHLIGHTS_INDEX_UPDATED_AT,
   STORE_META_IDB_STORE,
@@ -87,7 +88,7 @@ afterEach(() => {
 
 describe("IndexedDB v3 -> v4 全域原子升级与数据无损迁移", () => {
   it("无损拆写 chat 与 live-text-tool 会话、拆出 subtitle_tracks、Base64 附图转原生 Blob 并精确初始化 ledger", async () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(4);
+    expect(SUBTITLE_IDB_VERSION).toBe(5);
     const { factory, databases } = createFakeIdbEnvironment();
     const dbName = "biliscript-v3-to-v4-test";
 
@@ -268,12 +269,13 @@ describe("IndexedDB v3 -> v4 全域原子升级与数据无损迁移", () => {
     const usage = await store.getVideoCacheUsage();
     const dbState = databases.get(dbName)!;
 
-    expect(dbState.version).toBe(4);
+    expect(dbState.version).toBe(5);
     expect(dbState.stores.has("conversations")).toBe(false);
     expect(dbState.stores.has(CONVERSATION_META_IDB_STORE)).toBe(true);
     expect(dbState.stores.has(CONVERSATION_MESSAGES_IDB_STORE)).toBe(true);
     expect(dbState.stores.has(SUBTITLE_TRACKS_IDB_STORE)).toBe(true);
     expect(dbState.stores.has(NOTE_HIGHLIGHTS_IDB_STORE)).toBe(true);
+    expect(dbState.stores.has(NOTE_DRAFTS_IDB_STORE)).toBe(true);
     expect(dbState.stores.has(STORE_META_IDB_STORE)).toBe(true);
 
     const aiStore = dbState.stores.get(AI_ARTIFACTS_IDB_STORE)!;

@@ -50,7 +50,8 @@ describe("设置抽屉：视频笔记 7 项控件读写、联动与摘要", () =
           noteDownloadSubdir: "",
           notePromptPreset: "general",
           noteCustomPrompt: "",
-          noteIncludeKeyframes: false
+          noteIncludeKeyframes: false,
+          noteIncludeDateInFilename: true
         }
       }),
       "save-settings": (msg) => {
@@ -76,6 +77,13 @@ describe("设置抽屉：视频笔记 7 项控件读写、联动与摘要", () =
     const customPrompt = host.querySelector<HTMLTextAreaElement>("#noteCustomPrompt")!;
     const customPromptRow = customPrompt.closest<HTMLElement>(".biliscript-set-row")!;
     const keyframes = host.querySelector<HTMLInputElement>("#noteIncludeKeyframes")!;
+    const noteDateToggle = host.querySelector<HTMLInputElement>("#noteIncludeDateInFilename")!;
+    const noteDateRow = noteDateToggle.closest<HTMLElement>(".biliscript-toggle-row")!;
+    const noteExportSection = host.querySelector<HTMLElement>("[data-settings-section='note-export']")!;
+
+    expect(noteExportSection.contains(noteDateToggle)).toBe(true);
+    expect(noteDateToggle.checked).toBe(true);
+    expect(noteDateRow.hidden).toBe(false);
 
     expect(host.querySelector("#noteExportCopyBtn")).toBeNull();
     expect(host.querySelector("#noteExportObsidianBtn")).toBeNull();
@@ -122,9 +130,12 @@ describe("设置抽屉：视频笔记 7 项控件读写、联动与摘要", () =
     customPrompt.dispatchEvent(new Event("change", { bubbles: true }));
 
     keyframes.click();
+    noteDateToggle.click();
 
     exportTarget.value = "obsidian";
     exportTarget.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(noteDateRow.hidden).toBe(false);
+    expect(noteDateToggle.disabled).toBe(false);
     expect(subdir.disabled).toBe(true);
     expect(subdirRow.hidden).toBe(true);
     expect(obsidianVault.disabled).toBe(false);
@@ -141,8 +152,10 @@ describe("设置抽屉：视频笔记 7 项控件读写、联动与摘要", () =
     expect(savedPatches).toContainEqual({ notePromptPreset: "custom" });
     expect(savedPatches).toContainEqual({ noteCustomPrompt: "按大纲与例子整理" });
     expect(savedPatches).toContainEqual({ noteIncludeKeyframes: true });
+    expect(savedPatches).toContainEqual({ noteIncludeDateInFilename: false });
     expect(savedPatches).toContainEqual({ noteExportTarget: "obsidian" });
     expect(state.settings.noteIncludeKeyframes).toBe(true);
+    expect(state.settings.noteIncludeDateInFilename).toBe(false);
   });
 
   it("填写非空下载子目录或开启自动导出时在用户手势内同步直发权限申请且拒绝提示不被已保存覆盖", async () => {

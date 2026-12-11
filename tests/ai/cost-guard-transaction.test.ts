@@ -87,4 +87,36 @@ describe("runCostGuard 护栏事务", () => {
     expect(ask).not.toHaveBeenCalled();
     expect(onDecline).not.toHaveBeenCalled();
   });
+
+  it("⑤ 单次调用达 20 万+ Token 阈值照常拦截；低于阈值或 0 次调用不触发", async () => {
+    const ask = makeAsk(false);
+    const onDecline = vi.fn();
+
+    const belowSingle = await runCostGuard({
+      estimatedCalls: 1,
+      estimatedTokens: COST_GUARD_HIGH_TOKENS - 1,
+      ask,
+      onDecline
+    });
+    const zeroCalls = await runCostGuard({
+      estimatedCalls: 0,
+      estimatedTokens: COST_GUARD_HIGH_TOKENS,
+      ask,
+      onDecline
+    });
+    const singleHigh = await runCostGuard({
+      estimatedCalls: 1,
+      estimatedTokens: COST_GUARD_HIGH_TOKENS,
+      taskLabel: "当前视频较长，生成「全片概览」",
+      ask,
+      onDecline
+    });
+
+    expect(belowSingle).toBe(false);
+    expect(zeroCalls).toBe(false);
+    expect(singleHigh).toBe(true);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls[0][0]).toBe("当前视频较长，生成「全片概览」预计约 1 次调用 / 约 200,000 token，可取消");
+    expect(onDecline).toHaveBeenCalledTimes(1);
+  });
 });

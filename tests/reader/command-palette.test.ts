@@ -265,7 +265,7 @@ describe("command-palette 交互与高频动作", () => {
           ok: true,
           settings: {
             ...DEFAULT_SETTINGS,
-            noteExportTarget: "obsidian",
+            noteExportTarget: "download",
             noteDownloadSubdir: "CmdNotes",
             obsidianVaultName: "CmdVault",
             obsidianFolder: "Videos",
@@ -297,7 +297,13 @@ describe("command-palette 交互与高频动作", () => {
       const copyNotice = await copyItem.run();
       expect(copyNotice).toBe("已复制模板笔记");
       expect(clipboardWriteText).toHaveBeenCalledTimes(1);
-      expect(clipboardWriteText.mock.calls[0][0]).toContain("核心流程见 [02:20]。");
+      expect(clipboardWriteText.mock.calls[0][0]).toContain(
+        "核心流程见 [02:20](https://www.bilibili.com/video/BV1cmdexp001/?p=2&t=140)。"
+      );
+      expect(clipboardWriteText.mock.calls[0][0]).toContain(
+        "*▲ [02:20](https://www.bilibili.com/video/BV1cmdexp001/?p=2&t=140) 核心流程*"
+      );
+      expect(clipboardWriteText.mock.calls[0][0]).not.toContain("{{frame:");
       expect(clipboardWriteText.mock.calls[0][0]).not.toContain("内部思考");
 
       const downloadItem = resolveCommandPaletteItems("下载 Markdown").find((item) => item.id === "note-download")!;

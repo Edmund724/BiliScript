@@ -29,6 +29,16 @@ function getTargetDefine(platform = "chromium") {
   };
 }
 
+function getDistDirName(platform = "chromium") {
+  getEsbuildTarget(platform);
+  return platform === "firefox" ? "dist-firefox" : "dist";
+}
+
+function shouldEnforceSizeBudget(argv = process.argv, env = process.env) {
+  if (env.BILISCRIPT_ALLOW_SIZE_OVERFLOW === "1") return false;
+  return argv.includes("--check-budget") || env.BILISCRIPT_ENFORCE_SIZE_BUDGET === "1";
+}
+
 function createLocalImportGuard(extensionRoot) {
   const extensionRootAbs = path.resolve(extensionRoot) + path.sep;
   return {
@@ -123,4 +133,6 @@ module.exports = {
   resolveTargetPlatform,
   getEsbuildTarget,
   getTargetDefine,
+  getDistDirName,
+  shouldEnforceSizeBudget,
 };

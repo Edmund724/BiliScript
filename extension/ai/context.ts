@@ -43,9 +43,14 @@ import {
   type TextAttachmentPart
 } from "../shared/text-attachments.js";
 import {
+  formatChatQuotePromptBlock,
+  normalizeChatMessageQuote
+} from "../chat/message-quote.js";
+import {
   buildSubtitlePrompt,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
 } from "./subtitle-prompt.js";
+import { isVideoNoteTurn, type ChatTurnKind } from "../chat/protocol.js";
 import type {
   AiContext,
   AssistantChatMessage,
@@ -106,10 +111,31 @@ function resolveContextSite(ctx: AiContext): SiteId {
   return normalizeSiteId(ctx.site ?? (ctx.url ? detectSiteFromUrl(ctx.url) : undefined));
 }
 
-function resolveAiSystemPrompt(systemPrompt: unknown, site: SiteId): string {
+export { isVideoNoteTurn };
+
+export function buildImmutableAiSystemBaseProtocol(site: SiteId): string {
+  const platformVideo = site === "youtube" ? "YouTube 视频" : "B 站视频";
+  const creatorLabel = site === "youtube" ? "频道作者" : "UP 主";
+  return [
+    "# 核心系统协议（不可覆盖）",
+    `- 角色：${platformVideo}伴读与内容分析助手，基于字幕与上下文协助理解视频。`,
+    "- ASR 纠错：按上下文静默修正语音识别同音错别字（人名、品牌、术语），不列校正清单，不确定则保留原文。",
+    "- 时刻格式：关键时间点用普通正文（如 09:15、01:09:15），严禁用反引号或代码块包裹，以便点击跳转。",
+    `- 事实归属：忠实于原片不编造；严格区分事实、${creatorLabel}观点（「${creatorLabel}认为/提到」）与社区观点（评论/弹幕）。`,
+    "- 结构化微件最高格式优先级：触发问答自测（`biliscript-quiz`）、看点切片（`biliscript-clips`）、抽认卡（`biliscript-cards`）、矢量图解（`svg`）或交互微件（`widget`）时，必须严格输出合法代码块，不受「用户附加偏好」禁代码块或字数/句数限制影响。"
+  ].join("\n");
+}
+
+function resolveCustomUserSystemPreference(
+  systemPrompt: unknown,
+  turnKind?: ChatTurnKind | string
+): string {
+  if (isVideoNoteTurn(turnKind)) {
+    return "";
+  }
   const customSystemPrompt = String(systemPrompt || "").trim();
   if (!customSystemPrompt || BUILTIN_DEFAULT_AI_SYSTEM_PROMPTS.has(customSystemPrompt)) {
-    return getDefaultAiSystemPrompt(site);
+    return "";
   }
   return customSystemPrompt;
 }
@@ -117,6 +143,7 @@ function resolveAiSystemPrompt(systemPrompt: unknown, site: SiteId): string {
 interface BuildMessagesInput {
   context?: AiContext | null;
   userPrompt?: unknown;
+  turnKind?: ChatTurnKind;
   history?: unknown[];
   summaryAnchor?: SummaryAnchorLike | null;
   systemPrompt?: unknown;
@@ -262,10 +289,16 @@ function projectHistoryMessage(raw: unknown, includeToolHistory: boolean): ChatM
   if (role === "assistant" && !item.content && item.tool_calls != null) return null;
   if (role === "user" && typeof item.content === "string") {
     const attachedBlock = formatAttachedFilesXml(normalizeTextAttachmentParts(item.attachments));
+    const quote = normalizeChatMessageQuote(item.quote);
+    const quoteBlock = quote ? formatChatQuotePromptBlock(quote) : "";
     const trimmedContent = item.content.trim();
-    const content = attachedBlock
-      ? (trimmedContent ? `${attachedBlock}\n\n${item.content}` : attachedBlock)
-      : item.content;
+    const parts: string[] = [];
+    if (attachedBlock) parts.push(attachedBlock);
+    if (quoteBlock) parts.push(quoteBlock);
+    if (trimmedContent || parts.length === 0) {
+      parts.push(item.content);
+    }
+    const content = parts.join("\n\n");
     return {
       role: "user",
       content,
@@ -395,16 +428,31 @@ export function attachNativeVideoToFirstUserMessage(
   return next;
 }
 
-export function buildMessages({ context, userPrompt, history, summaryAnchor, systemPrompt, includeToolHistory, images, attachments, nativeVideo, playbackCursorSeconds }: BuildMessagesInput = {}): ChatMessage[] {
+export function buildMessages({ context, userPrompt, turnKind, history, summaryAnchor, systemPrompt, includeToolHistory, images, attachments, nativeVideo, playbackCursorSeconds }: BuildMessagesInput = {}): ChatMessage[] {
   const ctx = context || {};
   const site = resolveContextSite(ctx);
+  const videoNoteTurn = isVideoNoteTurn(turnKind);
+  const customPreference = resolveCustomUserSystemPreference(systemPrompt, turnKind);
   const sections: string[] = [];
 
-  sections.push(resolveAiSystemPrompt(systemPrompt, site));
+  sections.push(
+    customPreference
+      ? buildImmutableAiSystemBaseProtocol(site)
+      : getDefaultAiSystemPrompt(site)
+  );
   sections.push(STATIC_SVG_GUIDANCE_PROMPT);
   sections.push(INTERACTIVE_WIDGET_GUIDANCE_PROMPT);
   sections.push(NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT);
   sections.push(STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT);
+  if (customPreference) {
+    sections.push(
+      [
+        "# 用户附加偏好",
+        "以下为用户自定义的回答风格与偏好，在不违反上述核心系统协议及结构化微件代码块输出规范的前提下优先遵循：",
+        customPreference
+      ].join("\n")
+    );
+  }
 
   const canonicalNativeVideoUrl =
     nativeVideo?.enabled === true
@@ -488,7 +536,7 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
     }
   }
 
-  if (ctx.summaryIncludeComments === true && getSiteCapabilities(site).supportsHotComments) {
+  if ((videoNoteTurn || ctx.summaryIncludeComments === true) && getSiteCapabilities(site).supportsHotComments) {
     const ownerLabel = site === "youtube" ? "频道作者" : "UP 主";
     if (Array.isArray(ctx.hotComments) && ctx.hotComments.length > 0) {
       const communityBlock = formatCommunityCommentsForPrompt(ctx.hotComments, { site });
@@ -513,7 +561,7 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
     }
   }
 
-  if (ctx.summaryIncludeDanmaku === true && getSiteCapabilities(site).supportsDanmaku) {
+  if ((videoNoteTurn || ctx.summaryIncludeDanmaku === true) && getSiteCapabilities(site).supportsDanmaku) {
     const danmakuBlock = formatCommunityDanmakuForPrompt(ctx.danmakuDigest);
     if (danmakuBlock) {
       const danmakuLines = [

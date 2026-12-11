@@ -20,6 +20,8 @@ export const PLAYBACK_RATE_MAX = 8;
 export const PLAYBACK_RATE_STEP = 0.05;
 export const PLAYBACK_RATE_PRESETS = [1, 1.25, 1.5, 2, 3, 4, 8] as const;
 
+const NATIVE_BILI_PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+const NATIVE_RATE_EPSILON = 1e-3;
 const DEFAULT_QUICK_TOGGLE_RATE = 2;
 const CLOSE_DELAY_MS = 180;
 const RATE_EPSILON = 0.005;
@@ -55,7 +57,6 @@ interface HostBinding {
 }
 
 let isRunning = false;
-let lastVideoSrc = "";
 let lastNonOneRate = DEFAULT_QUICK_TOGGLE_RATE;
 let lastPersistedRate: number | null = null;
 let rememberedRateRevision = 0;
@@ -75,6 +76,10 @@ function clampAndSnapRate(raw: number): number {
 
 function isNormalRate(rate: number): boolean {
   return Math.abs(rate - 1) < RATE_EPSILON;
+}
+
+function isNativeBiliPlaybackRate(rate: number): boolean {
+  return NATIVE_BILI_PLAYBACK_RATES.some((native) => Math.abs(rate - native) < NATIVE_RATE_EPSILON);
 }
 
 function formatPanelRate(rate: number): string {
@@ -658,7 +663,9 @@ function bindHost(host: HTMLElement): HostBinding | null {
   const scope = runtimeScope.createChild();
   const resultEl = host.querySelector<HTMLElement>(`.${RATE_RESULT_CLASS}`);
   const originalTitle = host.getAttribute("title");
-  const originalResultText = resultEl?.textContent || "倍速";
+  const rawResultText = (resultEl?.textContent || "").trim();
+  const originalResultText =
+    rawResultText && !/^\d+(?:\.\d+)?x$/i.test(rawResultText) ? rawResultText : "倍速";
 
   const { popover, valueEl, sliderEl, decreaseBtn, increaseBtn, presetBtns } = createPopoverDom();
   const valueFlow = createNumberFlow(valueEl);
@@ -903,18 +910,11 @@ function syncHosts(): void {
 function checkVideoChange(): void {
   const v = getVideo();
   if (!v) return;
-  const src = v.src || v.currentSrc;
-  if (src && src !== lastVideoSrc) {
-    lastVideoSrc = src;
-    if (!isNormalRate(v.playbackRate)) {
-      saveRememberedRate(v.playbackRate);
-      v.playbackRate = 1;
-    }
-  }
-  updateAllBindings();
+  updateAllBindings(true);
 }
 
 function handleRateChange(): void {
+  if (!isRunning) return;
   updateAllBindings();
 }
 
@@ -1041,15 +1041,23 @@ export function stopPlaybackRateButtons(): void {
   fullscreenTimer = 0;
   lastPersistedRate = null;
 
+  unbindCurrentVideo();
+  const v = getVideo();
+  if (
+    v &&
+    Number.isFinite(v.playbackRate) &&
+    v.playbackRate > 0 &&
+    !isNativeBiliPlaybackRate(v.playbackRate)
+  ) {
+    v.playbackRate = 1;
+  }
+
   Array.from(hostBindings.values()).forEach((binding) => {
     unbindHost(binding);
   });
 
   runtimeScope?.dispose();
   runtimeScope = null;
-  videoScope = null;
-  currentBoundVideo = null;
-  lastVideoSrc = "";
 
   removePlaybackRateStyles();
 }

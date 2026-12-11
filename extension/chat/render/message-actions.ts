@@ -34,7 +34,8 @@ import {
 } from "../../ui/reading-icons.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../../ui/timestamp-nav.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
-import type { SlashSkillMeta } from "../conversation-types.js";
+import type { ChatMessageQuote, SlashSkillMeta } from "../conversation-types.js";
+import { formatChatQuoteSingleLine } from "../message-quote.js";
 import type { ChatTextViewer } from "../chat-text-viewer.js";
 import { createUserTextAttachmentsStrip } from "./user-attachments.js";
 import type { ChatSearchSource } from "../search-sources.js";
@@ -121,6 +122,7 @@ export interface AppendUserMessageNodeExtra {
   attachments?: TextAttachmentPart[];
   slashSkill?: SlashSkillMeta;
   userInput?: string;
+  quote?: ChatMessageQuote;
   historyIndex?: number;
 }
 
@@ -574,23 +576,53 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     }
     const body = doc.createElement("div");
     body.className = "chat-msg-user-body";
+    if (extra.quote) {
+      body.classList.add("has-quote");
+      const quoteBlock = doc.createElement("div");
+      quoteBlock.className = "chat-msg-user-quote";
+      quoteBlock.setAttribute(
+        "aria-label",
+        extra.quote.sourceRole === "user" ? "引用用户历史消息" : "引用 AI 回复"
+      );
+      const quoteIcon = doc.createElement("span");
+      quoteIcon.className = "chat-msg-user-quote-icon";
+      quoteIcon.setAttribute("aria-hidden", "true");
+      quoteIcon.innerHTML = renderUiIcon("cornerDownRight", { size: 14 });
+      const quoteText = doc.createElement("span");
+      quoteText.className = "chat-msg-user-quote-text";
+      quoteText.textContent = formatChatQuoteSingleLine(extra.quote.text);
+      quoteBlock.append(quoteIcon, quoteText);
+      body.appendChild(quoteBlock);
+    }
     if (extra.slashSkill) {
       body.classList.add("has-slash-skill");
+      const contentHost = extra.quote ? doc.createElement("div") : body;
+      if (extra.quote) {
+        contentHost.className = "chat-msg-user-content";
+      }
       const cmd = doc.createElement("span");
       cmd.className = "chat-msg-user-skill-cmd";
       cmd.dataset.slashSkillId = extra.slashSkill.id;
       cmd.dataset.slashCommand = extra.slashSkill.command;
       cmd.textContent = `/${extra.slashSkill.command}`;
-      body.appendChild(cmd);
+      contentHost.appendChild(cmd);
 
       const supplement = String(extra.userInput ?? "").trim();
       if (supplement) {
-        body.appendChild(doc.createTextNode(" "));
+        contentHost.appendChild(doc.createTextNode(" "));
         const textNode = doc.createElement("span");
         textNode.className = "chat-msg-user-text";
         textNode.textContent = supplement;
-        body.appendChild(textNode);
+        contentHost.appendChild(textNode);
       }
+      if (extra.quote) {
+        body.appendChild(contentHost);
+      }
+    } else if (extra.quote) {
+      const textNode = doc.createElement("div");
+      textNode.className = "chat-msg-user-text";
+      textNode.textContent = text;
+      body.appendChild(textNode);
     } else {
       body.textContent = text;
     }

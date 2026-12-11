@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { getDistDirName } from "./build-guards.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,12 +54,15 @@ export function normalizeOutputName(rawOutKey, cwd, workDir, distDirName) {
     return { name: rel.slice("extension/entry/".length), absPath: abs, aggregate: false };
   }
   const distEntryPrefix = `${distDirName}/entry/`;
-  if (rel.startsWith(distEntryPrefix) && rel.endsWith(".js")) {
+  if (rel.startsWith(distEntryPrefix)) {
     const sub = rel.slice(distEntryPrefix.length);
-    if (sub.startsWith("offscreen-chunks/")) {
-      return { name: "offscreen-chunks/*", absPath: abs, aggregate: true };
+    if (sub.startsWith("chunks/") && (sub.endsWith(".js") || sub.endsWith(".mjs"))) {
+      return { name: sub, absPath: abs, aggregate: false };
     }
-    if (!sub.startsWith("chunks/") && sub !== "content-resident.iife.js") {
+    if (sub.endsWith(".js")) {
+      if (sub.startsWith("offscreen-chunks/")) {
+        return { name: "offscreen-chunks/*", absPath: abs, aggregate: true };
+      }
       return { name: sub, absPath: abs, aggregate: false };
     }
   }
@@ -96,7 +100,7 @@ export function normalizeInputPath(rawInputKey, cwd, workDir) {
 }
 
 export function parseMetaLog(jsonlText, workDir, target = "chromium", statSizeFn = null) {
-  const distDirName = target === "firefox" ? "dist-firefox" : "dist";
+  const distDirName = getDistDirName(target);
   const bundles = {};
   const lines = jsonlText.split(/\r?\n/).filter((line) => line.trim().length > 0);
   for (const line of lines) {

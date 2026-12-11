@@ -266,4 +266,166 @@ describe("confirm-dialog：面板内二次确认弹层", () => {
     fireClick(document.querySelector(".confirm-dialog-confirm")!);
     await expect(reopened).resolves.toBe("confirmed");
   });
+
+  it("allowHostPortal：文摘面板未展开时挂载宿主页轻 DOM 弹层（无 Shadow DOM），支持四象限主题、焦点圈禁与 Escape 取消且不弹开面板", async () => {
+    const { state } = await import("../../extension/core/state.js");
+    state.setSettings({
+      ...state.settings,
+      readerTheme: "dark",
+      readerThemeUserSet: true,
+      readerPalette: "editorial"
+    });
+    const { confirmDialog, isConfirmDialogOpen } = await loadDialog();
+
+    const pending = confirmDialog({
+      title: "确认生成全片概览",
+      message: "预计约 12 次调用 / 约 200,000 token，可取消",
+      confirmText: "继续",
+      allowHostPortal: true
+    });
+
+    await vi.waitFor(() => {
+      expect(document.getElementById("biliscript-host-confirm-portal")).not.toBeNull();
+    });
+    const portal = document.getElementById("biliscript-host-confirm-portal");
+    expect(portal).not.toBeNull();
+    expect(portal?.shadowRoot).toBeNull();
+    expect(portal?.dataset.theme).toBe("dark");
+    expect(portal?.dataset.palette).toBe("editorial");
+    expect(document.getElementById("biliscript-reading-view")).toBeNull();
+    expect(isConfirmDialogOpen()).toBe(true);
+
+    const cancelBtn = portal!.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!;
+    const confirmBtn = portal!.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!;
+    expect(document.activeElement).toBe(cancelBtn);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(confirmBtn);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await expect(pending).resolves.toBe(false);
+    expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+    expect(document.getElementById("biliscript-reading-view")).toBeNull();
+  });
+
+  it("allowHostPortal：系统全屏态挂载于 fullscreenElement 内且位于伴看浮窗之后，点击确认后清理弹层", async () => {
+    const player = document.createElement("div");
+    player.className = "bpx-player-container";
+    const liveOverlay = document.createElement("div");
+    liveOverlay.id = "biliscript-fullscreen-live-overlay";
+    player.appendChild(liveOverlay);
+    document.body.appendChild(player);
+
+    const readingView = document.createElement("div");
+    readingView.id = "biliscript-reading-view";
+    readingView.classList.add("open");
+    document.body.appendChild(readingView);
+
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      get: () => player
+    });
+
+    try {
+      const { confirmDialog } = await loadDialog();
+      const pending = confirmDialog({
+        title: "确认生成全片概览",
+        message: "预计约 1 次调用 / 约 240,000 token，可取消",
+        confirmText: "继续",
+        allowHostPortal: true
+      });
+
+      await vi.waitFor(() => {
+        expect(document.getElementById("biliscript-host-confirm-portal")).not.toBeNull();
+      });
+      const portal = document.getElementById("biliscript-host-confirm-portal");
+      expect(portal?.parentElement).toBe(player);
+      expect(player.lastElementChild).toBe(portal);
+      expect(readingView.querySelector(".confirm-dialog-host")).toBeNull();
+
+      fireClick(portal!.querySelector(".confirm-dialog-confirm")!);
+      await expect(pending).resolves.toBe(true);
+      expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+    } finally {
+      Object.defineProperty(document, "fullscreenElement", {
+        configurable: true,
+        get: () => null
+      });
+    }
+  });
+
+  it("allowHostPortal：网页全屏隐藏文摘面板时也改走宿主轻 DOM 弹层而非挂进不可见面板", async () => {
+    const player = document.createElement("div");
+    player.className = "bpx-player-container bpx-state-web-fullscreen";
+    document.body.appendChild(player);
+    const readingView = document.createElement("div");
+    readingView.id = "biliscript-reading-view";
+    readingView.classList.add("open");
+    document.body.appendChild(readingView);
+
+    const { confirmDialog } = await loadDialog();
+    const pending = confirmDialog({
+      message: "预计约 12 次调用 / 约 180,000 token，可取消",
+      allowHostPortal: true
+    });
+
+    await vi.waitFor(() => {
+      expect(document.getElementById("biliscript-host-confirm-portal")).not.toBeNull();
+    });
+    const portal = document.getElementById("biliscript-host-confirm-portal");
+    expect(portal?.parentElement).toBe(document.body);
+    expect(readingView.querySelector(".confirm-dialog-host")).toBeNull();
+
+    fireClick(portal!.querySelector(".confirm-dialog-mask")!);
+    await expect(pending).resolves.toBe(false);
+    expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+  });
+
+  it("allowHostPortal：等待样式就绪后再挂载宿主弹层；样式加载期间取消不残留孤儿节点", async () => {
+    const styleResolvers: Array<(value: unknown) => void> = [];
+    const sendMessageSpy = vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(((msg: unknown, cb?: unknown) => {
+      if (msg && typeof msg === "object" && (msg as { type?: string }).type === "content-style-insert") {
+        return new Promise((resolve) => {
+          styleResolvers.push((val) => {
+            if (typeof cb === "function") cb(val);
+            resolve(val);
+          });
+        });
+      }
+      if (typeof cb === "function") cb({ ok: true });
+      return Promise.resolve({ ok: true });
+    }) as typeof chrome.runtime.sendMessage);
+
+    try {
+      const { confirmDialog, closeConfirmDialog, isConfirmDialogOpen } = await loadDialog();
+      const first = confirmDialog({ message: "等待样式", allowHostPortal: true });
+      expect(isConfirmDialogOpen()).toBe(true);
+      expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+
+      closeConfirmDialog();
+      await expect(first).resolves.toBe(false);
+      for (const resolveStyle of styleResolvers) {
+        resolveStyle({ ok: true });
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+    } finally {
+      sendMessageSpy.mockRestore();
+    }
+  });
+
+  it("reader-gate.css 为 #biliscript-host-confirm-portal 覆盖降低透明度规则", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), "extension/entry/styles/reader-gate.css"),
+      "utf8"
+    );
+    expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"]');
+    expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"]:not([data-theme="dark"]):not([data-palette="editorial"])');
+    expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"][data-theme="dark"]:not([data-palette="editorial"])');
+    expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal:not([data-theme="dark"]):not([data-palette="editorial"])');
+    expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-theme="dark"]:not([data-palette="editorial"])');
+  });
 });

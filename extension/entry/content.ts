@@ -34,6 +34,7 @@ import {
   bindNormalPageStateGuard,
   consumeReaderReloadRestoreState
 } from "../reader/state.js";
+import { isAutoOpenSuppressedForUrl } from "../reader/auto-open-suppression.js";
 import {
   hydrateReaderStateFromSettings,
   applyReadingViewPresentation,
@@ -124,8 +125,11 @@ function init(): void {
   bindRuntimeEvents();
   bindSettingsWatcher();
   registerContentCapabilities({
-    persistSettings: () => {
-      sendRuntimeMessage({ type: "save-settings", settings: state.settings }).catch((error) => {
+    persistSettings: (patch) => {
+      if (!patch || typeof patch !== "object" || Array.isArray(patch) || Object.keys(patch).length === 0) {
+        return;
+      }
+      sendRuntimeMessage({ type: "save-settings", settings: patch }).catch((error) => {
         logWarn("[BILISCRIPT] failed to persist reader settings", error);
       });
     }
@@ -138,25 +142,6 @@ function init(): void {
   }
   if (siteCaps.supportsPlayerQuickAiButton) {
     playerAiFeature.bindWatcher();
-    watchStorageKeys(
-      (changes) => {
-        const change = changes.enablePlayerLiveQuickAction;
-        if (!change) return;
-        const enabled =
-          change.newValue === undefined
-            ? DEFAULT_SETTINGS.enablePlayerLiveQuickAction
-            : Boolean(change.newValue);
-        state.patchSettings({ enablePlayerLiveQuickAction: enabled });
-        if (isPlayerAiLoaded()) {
-          void loadPlayerAi()
-            .then((mod) => mod.schedulePlayerAiQuickActionSync(0))
-            .catch((error) => {
-              logWarn("[BILISCRIPT] player-ai live quick action sync failed", error);
-            });
-        }
-      },
-      { sync: ["enablePlayerLiveQuickAction"] }
-    );
   }
   if (siteCaps.supportsExtraPlaybackRates) {
     playbackRateFeature.bindWatcher();
@@ -167,19 +152,12 @@ function init(): void {
   if (siteCaps.supportsPlayerQuickAiButton) {
     (async () => {
       try {
-        const data = await chrome.storage.sync.get([
-          "enablePlayerAiQuickAction",
-          "enablePlayerLiveQuickAction"
-        ]);
+        const data = await chrome.storage.sync.get("enablePlayerAiQuickAction");
         quickActionStartupDecided = true;
         const raw = data?.enablePlayerAiQuickAction;
         const enabled = raw === undefined ? DEFAULT_SETTINGS.enablePlayerAiQuickAction : Boolean(raw);
-        const rawLive = data?.enablePlayerLiveQuickAction;
-        const liveEnabled =
-          rawLive === undefined ? DEFAULT_SETTINGS.enablePlayerLiveQuickAction : Boolean(rawLive);
         state.patchSettings({
-          enablePlayerAiQuickAction: enabled,
-          enablePlayerLiveQuickAction: liveEnabled
+          enablePlayerAiQuickAction: enabled
         });
         if (
           enabled &&
@@ -209,7 +187,11 @@ function init(): void {
           playerAiFeature.stop();
         }
       }
-      let isAutoOpen = Boolean(settings.autoOpenReader && isAutoOpenEligible(location.href));
+      let isAutoOpen = Boolean(
+        settings.autoOpenReader &&
+          isAutoOpenEligible(location.href) &&
+          !isAutoOpenSuppressedForUrl(location.href)
+      );
       if (activeSite === "youtube" && (isYoutubeLiveRoute || isAutoOpen)) {
         if (await (await ensureSummarizeChain()).handleYoutubeLiveRoute?.("startup")) {
           isAutoOpen = false;

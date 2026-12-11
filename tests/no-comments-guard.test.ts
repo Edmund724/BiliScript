@@ -287,13 +287,16 @@ describe("no-comments guard", () => {
       fs.mkdirSync(path.resolve(tmpDir, "dist"));
       fs.writeFileSync(path.resolve(tmpDir, "dist", "ignored.html"), "<!-- ignored -->\n");
       fs.mkdirSync(path.resolve(tmpDir, "extension", "entry", "chunks"), { recursive: true });
-      fs.writeFileSync(path.resolve(tmpDir, "extension", "entry", "chunks", "c.js"), "// ignored\n");
+      fs.writeFileSync(path.resolve(tmpDir, "extension", "entry", "chunks", "c.js"), "// scanned\n");
+      fs.writeFileSync(path.resolve(tmpDir, "extension", "entry", "content-resident.iife.js"), "// scanned\n");
       fs.mkdirSync(path.resolve(tmpDir, "eval"), { recursive: true });
       fs.writeFileSync(path.resolve(tmpDir, "eval", "run.mjs"), "// ignored\n");
 
       const result = checkNoComments(tmpDir);
-      expect(result.filesChecked).toBe(4);
+      expect(result.filesChecked).toBe(6);
       expect(result.violations.map((v) => `${v.file}:${v.line}`).sort()).toEqual([
+        "extension/entry/chunks/c.js:1",
+        "extension/entry/content-resident.iife.js:1",
         "icon.svg:1",
         "page.html:1",
         "tool.py:2",

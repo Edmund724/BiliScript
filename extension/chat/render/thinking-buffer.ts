@@ -106,6 +106,7 @@ export function createThinkingBufferController(deps: ThinkingBufferDeps): Thinki
     if (!textNode) {
       return;
     }
+    cancelFrame(textNode);
     const state = thinkingDisplayStates.get(textNode);
     if (state) {
       flushThinkingText(textNode, state);

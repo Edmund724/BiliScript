@@ -1,8 +1,18 @@
-import { activeById } from "../shared/active-host.js";
-import { isElementNode } from "../shared/cross-doc.js";
+import { getFullscreenHost, isPlayerFullscreen } from "../bilibili/fullscreen.js";
+import { state as readerState } from "../core/state.js";
+import { activeById, getOpenerDocument } from "../shared/active-host.js";
+import { isElementNode, safeRemoveListener } from "../shared/cross-doc.js";
 import { ids } from "../shared/dom-ids.js";
+import {
+  normalizeReaderPalette,
+  resolveEffectiveTheme,
+  resolveReaderThemeMode
+} from "../shared/host-theme.js";
 import { escapeHtml } from "../shared/string-utils.js";
+import { ensureReaderStyles } from "../shared/style-injector.js";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
+
+const HOST_CONFIRM_PORTAL_ID = "biliscript-host-confirm-portal";
 
 export interface ConfirmDialogOptions {
   message: string;
@@ -11,6 +21,7 @@ export interface ConfirmDialogOptions {
   cancelText?: string;
   danger?: boolean;
   mountHost?: HTMLElement;
+  allowHostPortal?: boolean;
 }
 
 export type ConfirmDialogResult = "confirmed" | "cancelled" | "view-destroyed";
@@ -18,18 +29,86 @@ export type ConfirmDialogResult = "confirmed" | "cancelled" | "view-destroyed";
 interface ConfirmState {
   open: boolean;
   shell: PanelModalShell | null;
+  portalCleanup: (() => void) | null;
   generation: number;
 }
 
 const state: ConfirmState = {
   open: false,
   shell: null,
+  portalCleanup: null,
   generation: 0
 };
 
 let nextDialogId = 0;
 let viewGeneration = 0;
 let resolvePending: (result: ConfirmDialogResult) => void = () => {};
+
+function isHostFullscreenActive(doc: Document): boolean {
+  if (isPlayerFullscreen()) {
+    return true;
+  }
+  try {
+    return Boolean(doc.querySelector("ytd-watch-flexy[fullscreen], #movie_player.ytp-fullscreen"));
+  } catch {
+    return false;
+  }
+}
+
+function resolveHostPortalParent(doc: Document): HTMLElement | null {
+  const fullscreenHost = getFullscreenHost();
+  if (fullscreenHost && fullscreenHost.ownerDocument === doc) {
+    return fullscreenHost;
+  }
+  return doc.body || doc.documentElement || null;
+}
+
+function mountHostConfirmPortal(): { portal: HTMLElement; cleanup: () => void } | null {
+  const doc = getOpenerDocument();
+  const parent = resolveHostPortalParent(doc);
+  if (!parent) {
+    return null;
+  }
+  doc.getElementById(HOST_CONFIRM_PORTAL_ID)?.remove();
+  const portal = doc.createElement("div");
+  portal.id = HOST_CONFIRM_PORTAL_ID;
+  portal.className = "biliscript-host-confirm-portal";
+  portal.setAttribute("data-biliscript-extension-node", "host-confirm-portal");
+  const mode = resolveReaderThemeMode(readerState.settings);
+  portal.dataset.theme = resolveEffectiveTheme(mode, doc);
+  portal.dataset.palette = normalizeReaderPalette(readerState.settings?.readerPalette);
+  if (readerState.settings?.reduceTransparency === true) {
+    portal.dataset.biliscriptReduceTransparency = "1";
+  }
+  parent.appendChild(portal);
+
+  const onFullscreenChange = () => {
+    if (!portal.isConnected) {
+      return;
+    }
+    const nextParent = resolveHostPortalParent(doc);
+    if (nextParent && portal.parentElement !== nextParent) {
+      nextParent.appendChild(portal);
+      portal
+        .querySelector<HTMLElement>(".confirm-dialog-cancel, .confirm-dialog")
+        ?.focus({ preventScroll: true });
+    }
+  };
+  doc.addEventListener("fullscreenchange", onFullscreenChange);
+  doc.addEventListener("webkitfullscreenchange", onFullscreenChange);
+
+  return {
+    portal,
+    cleanup: () => {
+      safeRemoveListener(doc, "fullscreenchange", onFullscreenChange);
+      safeRemoveListener(doc, "webkitfullscreenchange", onFullscreenChange);
+      try {
+        portal.remove();
+      } catch {
+      }
+    }
+  };
+}
 
 export function isConfirmDialogOpen(): boolean {
   return state.open;
@@ -41,13 +120,16 @@ function settle(generation: number, result: ConfirmDialogResult): void {
   }
   state.open = false;
   const shell = state.shell;
+  const portalCleanup = state.portalCleanup;
   state.shell = null;
+  state.portalCleanup = null;
   const cb = resolvePending;
   resolvePending = () => {};
   try {
     shell?.dispose();
   } catch {
   } finally {
+    portalCleanup?.();
     cb(result);
   }
 }
@@ -69,25 +151,23 @@ export async function confirmDialog(options: ConfirmDialogOptions): Promise<bool
   return (await confirmDialogWithResult(options)) === "confirmed";
 }
 
-export function confirmDialogWithResult(options: ConfirmDialogOptions): Promise<ConfirmDialogResult> {
-  settle(state.generation, "cancelled");
-  const mountHost = options.mountHost || activeById(ids.readingView);
-  if (!mountHost) {
-    return Promise.resolve("cancelled");
-  }
+function attachConfirmDialogShell(
+  generation: number,
+  mountHost: HTMLElement,
+  portalCleanup: (() => void) | null,
+  options: ConfirmDialogOptions
+): void {
   const confirmText = options.confirmText || "确定";
   const cancelText = options.cancelText?.trim() || "取消";
   const title = options.title?.trim() || "请确认";
   const dialogId = `confirm-dialog-${++nextDialogId}`;
-  const generation = state.generation + 1;
-  state.generation = generation;
-  state.open = true;
-
+  const isHostPortal = portalCleanup !== null;
   const shell = mountPanelModalShell({
     mountHost,
     hostClassName: "confirm-dialog-host",
     dialogSelector: ".confirm-dialog",
     initialFocusSelector: ".confirm-dialog-cancel",
+    ...(isHostPortal ? { isolateSiblings: false, closeOnSettingsHidden: false } : {}),
     html: `
     <div class="confirm-dialog-mask" data-confirm-dialog-action="cancel"></div>
     <section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="${dialogId}-title" aria-describedby="${dialogId}-message" tabindex="-1">
@@ -103,6 +183,7 @@ export function confirmDialogWithResult(options: ConfirmDialogOptions): Promise<
     onForceDismiss: () => settle(generation, "cancelled")
   });
   state.shell = shell;
+  state.portalCleanup = portalCleanup;
 
   shell.host.addEventListener("click", (event) => {
     const action = isElementNode(event.target)
@@ -114,8 +195,58 @@ export function confirmDialogWithResult(options: ConfirmDialogOptions): Promise<
       settle(generation, "cancelled");
     }
   });
+}
 
-  return new Promise<ConfirmDialogResult>((resolve) => {
+export function confirmDialogWithResult(options: ConfirmDialogOptions): Promise<ConfirmDialogResult> {
+  settle(state.generation, "cancelled");
+  let mountHost: HTMLElement | null = options.mountHost || null;
+  let useHostPortal = false;
+  if (!mountHost) {
+    const readingView = activeById(ids.readingView);
+    const readingViewUsable =
+      readingView !== null &&
+      readingView.isConnected &&
+      (options.allowHostPortal !== true ||
+        readingView.dataset.biliscriptDetached === "1" ||
+        (readingView.classList.contains("open") &&
+          !isHostFullscreenActive(readingView.ownerDocument || getOpenerDocument())));
+    if (readingViewUsable && readingView) {
+      mountHost = readingView;
+    } else if (options.allowHostPortal === true) {
+      useHostPortal = true;
+    }
+  }
+  if (!mountHost && !useHostPortal) {
+    return Promise.resolve("cancelled");
+  }
+  const generation = state.generation + 1;
+  state.generation = generation;
+  state.open = true;
+
+  const pending = new Promise<ConfirmDialogResult>((resolve) => {
     resolvePending = resolve;
   });
+
+  if (mountHost) {
+    attachConfirmDialogShell(generation, mountHost, null, options);
+    return pending;
+  }
+
+  void (async () => {
+    try {
+      await ensureReaderStyles();
+    } catch {
+    }
+    if (generation !== state.generation || !state.open) {
+      return;
+    }
+    const mounted = mountHostConfirmPortal();
+    if (!mounted) {
+      settle(generation, "cancelled");
+      return;
+    }
+    attachConfirmDialogShell(generation, mounted.portal, mounted.cleanup, options);
+  })();
+
+  return pending;
 }

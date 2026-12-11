@@ -43,6 +43,41 @@ describe("bundle-size-diff", () => {
     });
     expect(
       normalizeOutputName("dist/entry/content-resident.iife.js", workDir, workDir, "dist")
+    ).toEqual({
+      name: "content-resident.iife.js",
+      absPath: path.resolve(workDir, "dist/entry/content-resident.iife.js"),
+      aggregate: false,
+    });
+    expect(
+      normalizeOutputName("dist/entry/chunks/g-core.iife.js", workDir, workDir, "dist")
+    ).toEqual({
+      name: "chunks/g-core.iife.js",
+      absPath: path.resolve(workDir, "dist/entry/chunks/g-core.iife.js"),
+      aggregate: false,
+    });
+    expect(
+      normalizeOutputName("dist/entry/chunks/pcm-capture-worklet.mjs", workDir, workDir, "dist")
+    ).toEqual({
+      name: "chunks/pcm-capture-worklet.mjs",
+      absPath: path.resolve(workDir, "dist/entry/chunks/pcm-capture-worklet.mjs"),
+      aggregate: false,
+    });
+    expect(
+      normalizeOutputName("dist-firefox/entry/content-resident.iife.js", workDir, workDir, "dist-firefox")
+    ).toEqual({
+      name: "content-resident.iife.js",
+      absPath: path.resolve(workDir, "dist-firefox/entry/content-resident.iife.js"),
+      aggregate: false,
+    });
+    expect(
+      normalizeOutputName("dist-firefox/entry/chunks/g-core.iife.js", workDir, workDir, "dist-firefox")
+    ).toEqual({
+      name: "chunks/g-core.iife.js",
+      absPath: path.resolve(workDir, "dist-firefox/entry/chunks/g-core.iife.js"),
+      aggregate: false,
+    });
+    expect(
+      normalizeOutputName("dist/entry/content-resident.iife.js.map", workDir, workDir, "dist")
     ).toBeNull();
     expect(
       normalizeOutputName("tmp/probe.js", workDir, workDir, "dist")
@@ -110,6 +145,49 @@ describe("bundle-size-diff", () => {
     });
     expect(snap.bundles["background.js"].bytes).toBe(10000);
     expect(snap.bundles["background.js"].overheadBytes).toBe(500);
+
+    const distJsonl = [
+      JSON.stringify({
+        cwd: workDir,
+        outputs: {
+          "dist/entry/content-resident.iife.js": {
+            bytes: 4000,
+            inputs: {
+              "extension/shared/site.ts": 1500,
+              "extension/entry/content.ts": 2200,
+            },
+          },
+          "dist/entry/chunks/g-core.iife.js": {
+            bytes: 9000,
+            inputs: {
+              "extension/core/defaults.ts": 8400,
+            },
+          },
+        },
+      }),
+    ].join("\n");
+    const distSizes = new Map([
+      [path.resolve(workDir, "dist/entry/content-resident.iife.js"), 4180],
+      [path.resolve(workDir, "dist/entry/chunks/g-core.iife.js"), 9120],
+    ]);
+    const distSnap = parseMetaLog(distJsonl, workDir, "chromium", (p) => distSizes.get(p) ?? null);
+    expect(distSnap.bundles["content-resident.iife.js"]).toEqual({
+      bytes: 4180,
+      attributedBytes: 3700,
+      overheadBytes: 480,
+      modules: {
+        "extension/shared/site.ts": 1500,
+        "extension/entry/content.ts": 2200,
+      },
+    });
+    expect(distSnap.bundles["chunks/g-core.iife.js"]).toEqual({
+      bytes: 9120,
+      attributedBytes: 8400,
+      overheadBytes: 720,
+      modules: {
+        "extension/core/defaults.ts": 8400,
+      },
+    });
   });
 
   it("computes module diffs sorted by absolute delta and flags over-limit bundles", () => {

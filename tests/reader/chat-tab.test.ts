@@ -362,6 +362,47 @@ describe("模型选择变化只落本地对话键，不覆写 defaultModel", () 
       )
     ).toBe(false);
   });
+
+  it("跟随默认模型时，外部 chrome.storage.sync 变更 defaultModel 后自动切换生效模型", async () => {
+    let defaultModel = "p1";
+    let defaultAiModel = "m1";
+    providerList = [
+      { id: "p1", name: "平台一", models: ["m1", "m1b"], enabled: true },
+      { id: "p2", name: "平台二", models: ["m2"], enabled: true }
+    ];
+    const chromeStub = window.chrome as unknown as { runtime: { sendMessage: Sendstub } };
+    chromeStub.runtime.sendMessage = callbackStyleSendMessage({
+      "ai-providers-list": () => ({ ok: true, providers: providerList }),
+      "get-settings": () => ({ ok: true, settings: { defaultModel, defaultAiModel } }),
+      "subtitle-cache": () => ({ handled: false })
+    });
+
+    seedReadyContext();
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    expect(chatSessionState.selectedModelValue).toBe("p1\u0001m1");
+    expect(
+      document.querySelector(`#${ids.readingChatModelChip} .chat-model-chip-model`)?.textContent
+    ).toBe("平台一·m1");
+
+    defaultModel = "p2";
+    defaultAiModel = "m2";
+    fireStorageChange(
+      {
+        defaultModel: { oldValue: "p1", newValue: "p2" },
+        defaultAiModel: { oldValue: "m1", newValue: "m2" }
+      },
+      "sync"
+    );
+
+    await vi.waitFor(() => {
+      expect(chatSessionState.selectedModelValue).toBe("p2\u0001m2");
+      expect(
+        document.querySelector(`#${ids.readingChatModelChip} .chat-model-chip-model`)?.textContent
+      ).toBe("平台二·m2");
+    });
+  });
 });
 
 describe("explain 意图消费（自动发送 + consume 一次）", () => {
@@ -1151,6 +1192,12 @@ describe("新建会话风险确认", () => {
     applyConversationIdentity({ id: mustConversationId("conv-keep") });
     const messagesBefore = messages.innerHTML;
     const sendMessage = (window.chrome as unknown as { runtime: { sendMessage: Sendstub } }).runtime.sendMessage;
+    await waitFor(() =>
+      sendMessage.mock.calls.some(([msg]) => {
+        const record = msg as { type?: string; op?: string } | undefined;
+        return record?.type === "subtitle-cache" && record?.op === "get-ai-artifact";
+      })
+    );
     const messageCallsBefore = sendMessage.mock.calls.length;
 
     clickOnce(newBtn);
@@ -2395,8 +2442,14 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     chip.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     const names = optionTexts(panelList);
     const values = optionValues(panelList);
-    expect(names).toEqual(["DeepSeek-V4.1-Flash", "Qwen3-32B", "glm-4.6"]);
+    expect(names).toEqual([
+      "跟随默认模型 · ModelScope·DeepSeek-V4.1-Flash",
+      "DeepSeek-V4.1-Flash",
+      "Qwen3-32B",
+      "glm-4.6"
+    ]);
     expect(values).toEqual([
+      "",
       `modelscope${SEP}${PREFIXED}`,
       `modelscope${SEP}Qwen/Qwen3-32B`,
       `modelscope${SEP}glm-4.6`
@@ -2701,5 +2754,89 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
       getContextSpy.mockRestore();
       toBlobSpy.mockRestore();
     }
+  });
+});
+
+describe("本页历史保留条数裁剪同步与活跃会话界面重置（#196）", () => {
+  it("同标签页裁剪掉当前展示的早期会话时，立即清空消息气泡、解绑会话并刷新历史列表", async () => {
+    const { pruneConversationHistoryToLimit, saveConversationEntry } = await import(
+      "../../extension/chat/conversation-storage.js"
+    );
+    const { createSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { configureSubtitleCacheStoreForTests } = await import("../../extension/subtitle/store-client.js");
+    configureSubtitleCacheStoreForTests(createSubtitleIdbStore({ indexedDB: null }));
+
+    const oldConv = {
+      id: mustConversationId("conv-old-active"),
+      kind: "chat" as const,
+      title: "早期历史会话",
+      contextKey: "video:BV1old000000|101",
+      contextTitle: "早期视频",
+      contextUrl: "https://www.bilibili.com/video/BV1old000000/",
+      isVideoContext: true,
+      createdAt: 1000,
+      updatedAt: 1000,
+      contextRef: {
+        bvid: "BV1old000000",
+        cid: "101",
+        url: "https://www.bilibili.com/video/BV1old000000/",
+        title: "早期视频"
+      },
+      messages: [
+        { role: "user" as const, content: "早期会话旧问题" },
+        { role: "assistant" as const, content: "早期会话旧回答" }
+      ]
+    };
+    const newerConv = {
+      id: mustConversationId("conv-newer-kept"),
+      kind: "chat" as const,
+      title: "较新历史会话",
+      contextKey: "video:BV1test000000|101",
+      contextTitle: "测试视频",
+      contextUrl: "https://www.bilibili.com/video/BV1test000000/",
+      isVideoContext: true,
+      createdAt: 2000,
+      updatedAt: 2000,
+      contextRef: {
+        bvid: "BV1test000000",
+        cid: "101",
+        url: "https://www.bilibili.com/video/BV1test000000/",
+        title: "测试视频"
+      },
+      messages: [
+        { role: "user" as const, content: "较新问题" },
+        { role: "assistant" as const, content: "较新回答" }
+      ]
+    };
+    await saveConversationEntry(oldConv, { maxCount: 0 });
+    await saveConversationEntry(newerConv, { maxCount: 0 });
+
+    seedReadyContext();
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    const historyBtn = document.getElementById(ids.readingChatHistoryBtn) as HTMLButtonElement;
+    const historyList = document.getElementById(ids.readingChatHistoryList) as HTMLElement;
+    const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
+
+    historyBtn.click();
+    const openOldBtn = historyList.querySelector<HTMLButtonElement>('.chat-history-open[data-id="conv-old-active"]');
+    expect(openOldBtn).not.toBeNull();
+    openOldBtn!.click();
+
+    await waitFor(() => chatSessionState.currentConversationId === "conv-old-active");
+    await waitFor(() => messages.textContent?.includes("早期会话旧问题") === true);
+
+    const pruned = await pruneConversationHistoryToLimit(1);
+    expect(pruned.removedIds).toEqual(["conv-old-active"]);
+    expect(pruned.keptCount).toBe(1);
+
+    await waitFor(() => chatSessionState.currentConversationId === "");
+    expect(chatSessionState.chatHistory).toEqual([]);
+    expect(chatSessionState.currentContextKey).toBe(chatSessionState.liveContextKey);
+    expect(messages.querySelectorAll(".chat-msg")).toHaveLength(0);
+    expect(messages.textContent).not.toContain("早期会话旧问题");
+    expect(historyList.querySelector('.chat-history-open[data-id="conv-old-active"]')).toBeNull();
+    expect(historyList.querySelector('.chat-history-open[data-id="conv-newer-kept"]')).not.toBeNull();
   });
 });

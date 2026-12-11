@@ -4,7 +4,7 @@ import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import { createNumberFlow, type NumberFlowController } from "../../ui/number-flow.js";
 import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "../../ui/source-site-icons.js";
-import { isPanelResizing, prefersReducedMotion } from "../../ui/spring-motion.js";
+import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "../../ui/spring-motion.js";
 import { formatClock } from "../../shared/clock-text.js";
 import { formatExternalUrlViaLabel } from "../../shared/external-content.js";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "../../ai/tool-registry.js";
@@ -1775,6 +1775,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           chain.thinkingElapsedMs = (chain.thinkingElapsedMs ?? 0) + elapsed;
           applyStepStatus(step, "done", `${formatThinkingSeconds(elapsed)}s`, "思考已完成");
         }
+        step.bodyEl.scrollTop = 0;
+        syncScrollTopRecedeState(step.bodyEl);
         if (opts.autoCollapse && !step.userToggled) {
           setStepCollapsed(step, true);
         }

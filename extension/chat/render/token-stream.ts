@@ -12,6 +12,7 @@ import {
   type MarkdownRenderOptions,
   type MarkdownStreamSession
 } from "../../ui/markdown.js";
+import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../../ui/timestamp-nav.js";
 import {
   applyStreamTailReveal,
   clearStreamTailReveal,
@@ -37,6 +38,7 @@ export interface TokenStreamDeps {
   isSmoothStream: () => boolean;
   scrollToBottom: (force?: boolean, opts?: { instant?: boolean; smoothFollow?: boolean }) => void;
   onBodyStart: (node: HTMLDivElement) => void;
+  getTimestampNavDeps?: () => TimestampNavDeps;
 }
 
 export interface TokenStreamController {
@@ -116,7 +118,20 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     state.tailEl = tailEl;
     const session = createMarkdownStreamSession(stableEl, tailEl, {
       ...CHAT_MARKDOWN_OPTIONS,
-      renderMarkdown: renderMarkdownStripped
+      renderMarkdown: renderMarkdownStripped,
+      ...(deps.getTimestampNavDeps
+        ? {
+            onCommitNodes: (nodes) => {
+              const navDeps = deps.getTimestampNavDeps?.();
+              if (!navDeps) {
+                return;
+              }
+              for (const committedNode of nodes) {
+                linkifyAssistantTimestamps(committedNode, navDeps);
+              }
+            }
+          }
+        : {})
     });
     state.session = session;
     return session;

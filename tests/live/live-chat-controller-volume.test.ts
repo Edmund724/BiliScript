@@ -458,4 +458,97 @@ describe("LiveChatController voice priority and ducking", () => {
     expect(controller.getVideoAudioStatus()).toBe("未开启");
     expect(onStatusChange).toHaveBeenCalledWith("未开启");
   });
+
+  it("skips ducking during AI speech when output is muted or volume is zero, and restores immediately when toggled", async () => {
+    const { controller, port, video, emitVad } = await setupWithVideo({ videoVolume: 0.8 });
+
+    controller.setOutputMuted(true);
+    port.emit({ type: "speaking_state", speaking: true });
+    expect(video.volume).toBeCloseTo(0.8, 5);
+
+    emitVad(true);
+    expect(video.volume).toBeCloseTo(0.16, 5);
+    emitVad(false);
+    expect(video.volume).toBeCloseTo(0.8, 5);
+
+    controller.setOutputMuted(false);
+    expect(video.volume).toBeCloseTo(0.16, 5);
+
+    controller.setOutputMuted(true);
+    expect(video.volume).toBeCloseTo(0.8, 5);
+
+    controller.setOutputMuted(false);
+    expect(video.volume).toBeCloseTo(0.16, 5);
+
+    controller.setVolume(0);
+    expect(video.volume).toBeCloseTo(0.8, 5);
+
+    controller.setVolume(0.5);
+    expect(video.volume).toBeCloseTo(0.16, 5);
+
+    port.emit({ type: "speaking_state", speaking: false });
+    expect(video.volume).toBeCloseTo(0.8, 5);
+
+    controller.setVolume(0);
+    port.emit({ type: "speaking_state", speaking: true });
+    expect(video.volume).toBeCloseTo(0.8, 5);
+  });
+
+  it("follows manual native video volume changes during ducking without reverting on speech end", async () => {
+    const videoEl = document.createElement("video");
+    videoEl.volume = 0.8;
+    const port = new FakePort();
+    const controller = createLiveChatController({
+      initialVolume: 1,
+      initialVoicePriority: true,
+      getVideoElement: () => videoEl,
+      connectPort: () => port,
+      requestOrigins: async () => ({ ok: true }),
+      sendRuntimeMessage: makeRuntimeSender((message) =>
+        message.type === "live-session-prepare"
+          ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
+          : { ok: true }
+      ),
+      startAudioCapture: async () => ({
+        setMuted: () => {},
+        isMuted: () => false,
+        stop: () => {},
+        setShareVideoAudio: () => {},
+        isSharingVideoAudio: () => false,
+        getVideoAudioStatus: () => "未开启",
+        isMicVadActive: () => false,
+        isVoiceRecentlyActive: () => true
+      }),
+      startVideoCapture: () => ({ stop: () => {}, configure: () => {} })
+    });
+
+    await controller.start();
+    port.emit({ type: "connected" });
+
+    port.emit({ type: "speaking_state", speaking: true });
+    expect(videoEl.volume).toBeCloseTo(0.16, 5);
+
+    videoEl.dispatchEvent(new Event("volumechange"));
+    expect(controller.getVideoBaseVolume()).toBeCloseTo(0.8, 5);
+
+    videoEl.muted = true;
+    videoEl.dispatchEvent(new Event("volumechange"));
+    expect(controller.getVideoBaseVolume()).toBeCloseTo(0.8, 5);
+    videoEl.muted = false;
+
+    videoEl.volume = 0.55;
+    videoEl.dispatchEvent(new Event("volumechange"));
+    expect(videoEl.volume).toBeCloseTo(0.55, 5);
+    expect(controller.getVideoBaseVolume()).toBeCloseTo(0.55, 5);
+
+    port.emit({ type: "speaking_state", speaking: false });
+    expect(videoEl.volume).toBeCloseTo(0.55, 5);
+
+    port.emit({ type: "speaking_state", speaking: true });
+    expect(videoEl.volume).toBeCloseTo(0.11, 5);
+    port.emit({ type: "speaking_state", speaking: false });
+    expect(videoEl.volume).toBeCloseTo(0.55, 5);
+
+    await controller.stop();
+  });
 });

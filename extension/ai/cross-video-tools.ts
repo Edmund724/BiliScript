@@ -185,10 +185,15 @@ export function createCrossVideoToolRuntime(deps: CreateCrossVideoToolRuntimeDep
         callId: ctx.call.id
       });
       try {
+        const strategy =
+          typeof deps.subtitleSegmentationStrategy === "function"
+            ? await deps.subtitleSegmentationStrategy()
+            : deps.subtitleSegmentationStrategy;
         const result = await searchWatchedLibrary(query, deps.store, {
           ...(limit !== undefined ? { limit } : {}),
           includeHighlights,
-          ...(videoFilter ? { videoFilter } : {})
+          ...(videoFilter ? { videoFilter } : {}),
+          ...(strategy !== undefined ? { subtitleSegmentationStrategy: strategy } : {})
         });
         ctx.emitStatus({
           tool: "custom_tool",

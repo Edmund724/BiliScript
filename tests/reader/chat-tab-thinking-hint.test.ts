@@ -345,7 +345,9 @@ describe("内联思考强度滑块端到端走查", () => {
     expect(requireThinkingBtn("max").classList.contains("is-active")).toBe(true);
     snap("2 点 Max 选档（面板保持打开）");
 
-    const nextModelOption = list.querySelectorAll<HTMLButtonElement>(".chat-model-option")[1];
+    const nextModelOption = list.querySelector<HTMLButtonElement>(
+      `.chat-model-option[data-value="${modelOptionValue("p2", "qwen3.8-max")}"]`
+    )!;
     click(nextModelOption);
     expect(panel.hidden).toBe(false);
     expect(chip.getAttribute("aria-expanded")).toBe("true");

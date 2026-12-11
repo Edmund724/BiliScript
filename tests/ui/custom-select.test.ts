@@ -50,7 +50,15 @@ describe("custom-select 键盘语义（settings-ui-coherence/04）", () => {
     const dropdown = wrapper.querySelector<HTMLElement>(".custom-select-dropdown")!;
     const options = Array.from(dropdown.querySelectorAll<HTMLElement>(".custom-select-option"));
 
-    expect(options.map((option) => option.textContent)).toEqual(["SRT", "TXT", "VTT", "VTT（仅副轨）"]);
+    expect(options.map((option) => option.textContent)).toEqual([
+      "SRT（仅主轨）",
+      "SRT（双语）",
+      "VTT（仅主轨）",
+      "VTT（双语）",
+      "VTT（仅副轨）",
+      "TXT（仅主轨）",
+      "TXT（双语）"
+    ]);
 
     expect(trigger.getAttribute("aria-haspopup")).toBe("listbox");
     expect(trigger.getAttribute("aria-controls")).toBe(dropdown.id);
@@ -73,13 +81,13 @@ describe("custom-select 键盘语义（settings-ui-coherence/04）", () => {
     expect(document.activeElement).toBe(options[1]);
 
     keydown(options[1], "Enter");
-    expect(select.value).toBe("txt");
+    expect(select.value).toBe("srt-bilingual");
     expect(changeEvents).toHaveLength(1);
     expect(changeEvents[0].bubbles).toBe(true);
     expect(dropdown.hidden).toBe(true);
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(trigger);
-    expect(trigger.textContent).toContain("TXT");
+    expect(trigger.textContent).toContain("SRT（双语）");
     expect(options[1].getAttribute("aria-selected")).toBe("true");
     expect(options[0].getAttribute("aria-selected")).toBe("false");
   });
@@ -131,7 +139,7 @@ describe("custom-select 无障碍接线", () => {
     expect(select.getAttribute("aria-hidden")).toBeNull();
 
     fireClick(options[1]);
-    expect(select.value).toBe("txt");
+    expect(select.value).toBe("srt-bilingual");
   });
 
   it("trigger / listbox 的可访问名 = 字段标签 + 当前值，随值重算", async () => {
@@ -143,7 +151,7 @@ describe("custom-select 无障碍接线", () => {
     const dropdown = wrapper.querySelector<HTMLElement>(".custom-select-dropdown")!;
     const options = Array.from(dropdown.querySelectorAll<HTMLElement>(".custom-select-option"));
 
-    expect(labelledbyText(trigger)).toBe("下载格式 SRT");
+    expect(labelledbyText(trigger)).toBe("下载格式 SRT（仅主轨）");
     expect(trigger.getAttribute("aria-label")).toBeNull();
     expect(labelledbyText(dropdown)).toBe("下载格式");
     const fieldLabel = document.getElementById(trigger.getAttribute("aria-labelledby")!.split(" ")[0])!;
@@ -151,7 +159,7 @@ describe("custom-select 无障碍接线", () => {
     expect(fieldLabel.getAttribute("for")).toBe(trigger.id);
 
     fireClick(options[1]);
-    expect(labelledbyText(trigger)).toBe("下载格式 TXT");
+    expect(labelledbyText(trigger)).toBe("下载格式 SRT（双语）");
   });
 
   it("label 没有 for 时按同级前置 label 认名（Modal 预设/协议下拉的形态）", async () => {

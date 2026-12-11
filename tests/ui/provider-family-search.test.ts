@@ -102,12 +102,18 @@ describe("搜索平台行：Key 状态点第三态（spec §6.1）", () => {
     const { listNode, emptyNode } = makeContainer();
     const rows = renderPresets(listNode, emptyNode, [
       { ...ITEMS[0], hasSavedKey: false },
-      { ...ITEMS[0], id: "search_firecrawl_keyed", hasSavedKey: true }
+      { ...ITEMS[0], id: "search_firecrawl_keyed", hasSavedKey: true },
+      { ...ITEMS[1], hasSavedKey: false },
+      { ...ITEMS[1], id: "search_tavily_keyed", hasSavedKey: true }
     ]);
     expect(dotOf(rows[0]).dataset.state).toBe("keyless");
     expect(dotOf(rows[0]).title).toBe("免 Key 可用");
     expect(dotOf(rows[1]).dataset.state).toBe("saved");
     expect(dotOf(rows[1]).title).toBe("已保存 API Key");
+    expect(dotOf(rows[2]).dataset.state).toBe("keyless");
+    expect(dotOf(rows[2]).title).toBe("免 Key 可用");
+    expect(dotOf(rows[3]).dataset.state).toBe("saved");
+    expect(dotOf(rows[3]).title).toBe("已保存 API Key");
   });
 
   it("free-quota 无 Key 恒 missing（不享第三态）；有 Key → saved", () => {

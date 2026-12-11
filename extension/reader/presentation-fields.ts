@@ -133,9 +133,12 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "noteExportTarget",
   "noteDownloadSubdir",
   "noteIncludeKeyframes",
+  "noteIncludeDateInFilename",
   "bilingualSubtitles",
   "secondarySubtitleLang",
+  "readerBilingualTargetLang",
   "bilingualDisplayOrder",
+  "subtitleSegmentationStrategy",
   "liveInterpretTargetLang",
   "readerFontSizeScale",
   "chatLineHeight",
@@ -143,6 +146,9 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "speechVoiceVolume",
   "chatInputGlow",
   "reduceTransparency",
+  "readerThemeUserSet",
+  "customPanelWidthEnabled",
+  "customPanelWidth",
   "readerSplitLayout",
   "showReaderThemeButton",
   "showReaderDetachButton",
@@ -150,6 +156,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "timestampSeekAutoPlay",
   "summaryIncludeComments",
   "summaryIncludeDanmaku",
+  "enableCostGuard",
   "shortcuts"
 ]);
 

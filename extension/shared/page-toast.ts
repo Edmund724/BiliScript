@@ -36,7 +36,7 @@ export function renderUnsupportedPageToast(message: string, durationMs: number):
   const reducedMotion = queryMatch("(prefers-reduced-motion: reduce)");
   const reducedTransparency = queryMatch("(prefers-reduced-transparency: reduce)");
   const forcedColors = queryMatch("(forced-colors: active)");
-  const useBlur = !reducedMotion && !reducedTransparency && !forcedColors;
+  const useBlur = !reducedMotion && !forcedColors;
 
   const applySurfaceStyle = (el: HTMLElement): void => {
     if (forcedColors) {

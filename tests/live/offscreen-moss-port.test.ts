@@ -437,7 +437,7 @@ describe("attachMossLivePort subtitle tool bridge", () => {
     return { port, client: client!, ws };
   }
 
-  it("relays context updates and tool call/result in both directions while tracking speaking_state", async () => {
+  it("relays context updates and tool call/result in both directions without falsely emitting speaking_state", async () => {
     const { port, client, ws } = await setup();
 
     const nextContext = {
@@ -461,8 +461,8 @@ describe("attachMossLivePort subtitle tool bridge", () => {
       })
     );
 
-    expect(client.isSpeaking()).toBe(true);
-    expect(port.postedMessages).toContainEqual({ type: "speaking_state", speaking: true });
+    expect(client.isSpeaking()).toBe(false);
+    expect(port.postedMessages).not.toContainEqual({ type: "speaking_state", speaking: true });
     expect(port.postedMessages).toContainEqual({
       type: "tool_call",
       call: {
@@ -475,7 +475,6 @@ describe("attachMossLivePort subtitle tool bridge", () => {
 
     port.simulateMessage({ action: "tool_result", callId: "call-1", result: { ok: true, items: [] } });
     expect(client.isSpeaking()).toBe(false);
-    expect(port.postedMessages).toContainEqual({ type: "speaking_state", speaking: false });
     expect(ws.sentData).toHaveLength(0);
   });
 
@@ -491,7 +490,7 @@ describe("attachMossLivePort subtitle tool bridge", () => {
       })
     );
 
-    expect(client.isSpeaking()).toBe(true);
+    expect(client.isSpeaking()).toBe(false);
     expect(port.postedMessages).toContainEqual({
       type: "tool_call",
       call: {
@@ -526,7 +525,7 @@ describe("attachMossLivePort subtitle tool bridge", () => {
           data: { call_id: "call-timeout", name: "search_video_subtitles", arguments: {} }
         })
       );
-      expect(client.isSpeaking()).toBe(true);
+      expect(client.isSpeaking()).toBe(false);
       vi.advanceTimersByTime(10000);
       expect(client.isSpeaking()).toBe(false);
       expect(ws.sentData).toHaveLength(0);

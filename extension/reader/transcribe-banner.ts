@@ -823,7 +823,6 @@ function resetSubtitleSurface(listEl: HTMLElement, mode: SubtitleSurfaceMode): v
     stage2RenderedRows.delete(listEl);
   }
   surfaceModes.set(listEl, mode);
-  syncScrollTopRecedeState(listEl);
 }
 
 export function projectSubtitleList(options?: { searchQuery?: string }): void {
@@ -868,6 +867,8 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
             TRANSCRIBING_SEARCH_EMPTY_TEXT
           )}</div>`;
         }
+        subtitleList.scrollTop = 0;
+        syncScrollTopRecedeState(subtitleList);
         subtitleScrollFollow.guardLayoutReset();
         return;
       }
@@ -968,6 +969,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
             restoreStage2ScrollAnchor(subtitleList, scrollAnchor, stage2Items);
             subtitleScrollFollow.guardLayoutReset();
           }
+          syncScrollTopRecedeState(subtitleList);
           return;
         }
 
@@ -981,7 +983,10 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
         stage2RenderedRows.set(subtitleList, nextRows);
         if (scrollAnchor) {
           restoreStage2ScrollAnchor(subtitleList, scrollAnchor, stage2Items);
+        } else {
+          subtitleList.scrollTop = 0;
         }
+        syncScrollTopRecedeState(subtitleList);
         subtitleScrollFollow.guardLayoutReset();
         return;
       }
@@ -990,6 +995,8 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
         videoDuration: Number(state.clip.videoDuration) || 0,
         withHours
       });
+      subtitleList.scrollTop = 0;
+      syncScrollTopRecedeState(subtitleList);
       return;
     }
 
@@ -1035,6 +1042,8 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
     subtitleList.innerHTML = `<div class="biliscript-reading-empty"><div class="biliscript-reading-placeholder-title">${escapeHtml(
       emptyTitle
     )}</div>${copyHtml}${detailHtml}${actionsWrap}</div>`;
+    subtitleList.scrollTop = 0;
+    syncScrollTopRecedeState(subtitleList);
     if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
       void syncOfflineAsrBanner();
     }
@@ -1069,7 +1078,10 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
       anchorItem,
       prevSurfaceMode === "transcribe-stage2"
     );
+  } else {
+    subtitleList.scrollTop = 0;
   }
+  syncScrollTopRecedeState(subtitleList);
   subtitleScrollFollow.guardLayoutReset();
   calibrateReadingSubtitleItemEstimate(subtitleList, {
     onBeforeScrollAdjust: () => subtitleScrollFollow.guardLayoutReset()
@@ -1258,6 +1270,8 @@ export function clearSubtitleListSurface(listEl: HTMLElement | null): void {
   stage2RenderedRows.delete(listEl);
   clearSubtitleItemIndex(listEl);
   listEl.textContent = "";
+  listEl.scrollTop = 0;
+  syncScrollTopRecedeState(listEl);
 }
 
 let bannerStatusBound = false;

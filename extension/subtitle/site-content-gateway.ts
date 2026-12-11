@@ -3,7 +3,11 @@ import {
   type FetchBiliDanmakuOptions
 } from "../bilibili/danmaku.js";
 import {
+  contentFetchJson,
+  DEFAULT_REPLY_TYPE,
   fetchHotCommentsResult,
+  fetchHotCommentsResultJson,
+  fetchVideoMeta,
   type HotComment,
   type HotCommentsResult,
   type HotCommentsStatus
@@ -60,6 +64,7 @@ export interface SiteHotCommentsLedgerDeps {
 
 export interface SiteDanmakuLedgerOptions {
   site: SiteId;
+  videoId?: string;
   cid?: string;
   durationSeconds?: number;
   authorMid?: string;
@@ -114,6 +119,80 @@ export interface SiteCommunitySignalsResult {
   danmaku: DanmakuResult;
 }
 
+export function createEphemeralCommunityLedger(): SiteCommunityLedgerPort {
+  let hotComments: HotComment[] = [];
+  let hotCommentsStatus: HotCommentsStatus = "empty";
+  let hotCommentsNotice = "";
+  let danmakuDigest: DanmakuDigest | null = null;
+  let danmakuStatus: DanmakuStatus = "empty";
+  let danmakuNotice = "";
+  return {
+    get hotComments() {
+      return hotComments;
+    },
+    get hotCommentsStatus() {
+      return hotCommentsStatus;
+    },
+    get hotCommentsNotice() {
+      return hotCommentsNotice;
+    },
+    setHotComments(comments: HotComment[]) {
+      hotComments = comments;
+    },
+    setHotCommentsStatus(status: HotCommentsStatus) {
+      hotCommentsStatus = status;
+    },
+    setHotCommentsNotice(notice: string) {
+      hotCommentsNotice = notice;
+    },
+    get danmakuDigest() {
+      return danmakuDigest;
+    },
+    get danmakuStatus() {
+      return danmakuStatus;
+    },
+    get danmakuNotice() {
+      return danmakuNotice;
+    },
+    setDanmakuDigest(digest: DanmakuDigest | null) {
+      danmakuDigest = digest;
+    },
+    setDanmakuStatus(status: DanmakuStatus) {
+      danmakuStatus = status;
+    },
+    setDanmakuNotice(notice: string) {
+      danmakuNotice = notice;
+    }
+  };
+}
+
+export function doesCommunityTargetMatchClip(
+  target: { site: SiteId; videoId?: string; cid?: string },
+  activeClip: { site?: SiteId; bvid?: string; cid?: string; aid?: string }
+): boolean {
+  const targetSite = normalizeSiteId(target.site);
+  const activeSite = normalizeSiteId(activeClip.site);
+  if (targetSite !== activeSite) {
+    return false;
+  }
+  const reqVideoId = String(target.videoId || "").trim();
+  const reqCid = String(target.cid || "").trim();
+  const activeBvid = String(activeClip.bvid || "").trim();
+  const activeCid = String(activeClip.cid || "").trim();
+  const activeAid = String(activeClip.aid || "").trim();
+  if (reqVideoId) {
+    const matchesBvid = Boolean(activeBvid) && reqVideoId === activeBvid;
+    const matchesAid = Boolean(activeAid) && reqVideoId === activeAid;
+    if (!matchesBvid && !matchesAid) {
+      return false;
+    }
+  }
+  if (reqCid && (!activeCid || reqCid !== activeCid)) {
+    return false;
+  }
+  return true;
+}
+
 function normalizeDanmakuOutcome(raw: DanmakuResult): DanmakuResult {
   const digest = raw.digest ?? null;
   const hasItems = Boolean(
@@ -140,9 +219,21 @@ export async function fetchSiteHotCommentsWithLedger(
 ): Promise<HotCommentsResult> {
   const site = normalizeSiteId(options.site);
   const limit = options.limit ?? 20;
-  const refresh = options.refresh !== false;
-  const notifyPresenter = options.notifyPresenter === true;
-  const ledger: SiteHotCommentsLedgerPort = deps.clipState ?? clipState;
+  const targetMatchesGlobalClip = doesCommunityTargetMatchClip(
+    {
+      site,
+      ...(options.videoId !== undefined ? { videoId: options.videoId } : {})
+    },
+    state.clip
+  );
+  const isolatedDefaultLedger = !deps.clipState && !targetMatchesGlobalClip;
+  const refresh = isolatedDefaultLedger ? true : options.refresh !== false;
+  const notifyPresenter = isolatedDefaultLedger ? false : options.notifyPresenter === true;
+  const ledger: SiteHotCommentsLedgerPort = deps.clipState
+    ? deps.clipState
+    : isolatedDefaultLedger
+      ? createEphemeralCommunityLedger()
+      : clipState;
   const triggerRerender =
     deps.notifyPresenter ?? (() => notifyReaderPresenter({ kind: "rerender" }));
 
@@ -195,11 +286,26 @@ export async function fetchSiteHotCommentsWithLedger(
                 ...(options.authorMid !== undefined ? { authorMid: options.authorMid } : {})
               }
             : undefined;
-        outcome = deps.fetchBiliHotComments
-          ? await (biliOpts
-              ? deps.fetchBiliHotComments(limit, biliOpts)
-              : deps.fetchBiliHotComments(limit))
-          : await fetchHotCommentsResult(limit, biliOpts);
+        if (deps.fetchBiliHotComments) {
+          outcome = await (biliOpts
+            ? deps.fetchBiliHotComments(limit, biliOpts)
+            : deps.fetchBiliHotComments(limit));
+        } else if (targetMatchesGlobalClip) {
+          outcome = await fetchHotCommentsResult(limit, biliOpts);
+        } else {
+          const reqVideoId = String(options.videoId || "").trim();
+          let targetOid = /^\d+$/.test(reqVideoId) ? Number(reqVideoId) : 0;
+          if (!targetOid && /^BV/i.test(reqVideoId)) {
+            const meta = await fetchVideoMeta(contentFetchJson, reqVideoId);
+            targetOid = Number(meta?.aid) || 0;
+          }
+          outcome = targetOid
+            ? await fetchHotCommentsResultJson(contentFetchJson, targetOid, limit, {
+                replyType: DEFAULT_REPLY_TYPE,
+                ...(biliOpts || {})
+              })
+            : { comments: [], status: "fetch_failed", error: "无法获取目标视频 aid" };
+        }
         break;
       }
       default: {
@@ -223,7 +329,7 @@ export async function fetchSiteHotCommentsWithLedger(
   ledger.setHotComments(comments);
   ledger.setHotCommentsStatus(status);
   if (notifyPresenter) {
-    const inc = options.includeComments ?? state.settings?.summaryIncludeComments === true;
+    const inc = options.includeComments ?? getSiteCapabilities(site).supportsHotComments;
     if (status === "fetch_failed") {
       logWarn("[BILISCRIPT] failed to fetch hot comments", error || "未知错误");
     }
@@ -251,8 +357,22 @@ export async function fetchSiteDanmakuWithLedger(
   deps: SiteDanmakuLedgerDeps = {}
 ): Promise<DanmakuResult> {
   const site = normalizeSiteId(options.site);
-  const ledger: SiteDanmakuLedgerPort = deps.clipState ?? clipState;
-  const notifyPresenter = options.notifyPresenter === true;
+  const isolatedDefaultLedger =
+    !deps.clipState &&
+    !doesCommunityTargetMatchClip(
+      {
+        site,
+        ...(options.videoId !== undefined ? { videoId: options.videoId } : {}),
+        ...(options.cid !== undefined ? { cid: options.cid } : {})
+      },
+      state.clip
+    );
+  const ledger: SiteDanmakuLedgerPort = deps.clipState
+    ? deps.clipState
+    : isolatedDefaultLedger
+      ? createEphemeralCommunityLedger()
+      : clipState;
+  const notifyPresenter = isolatedDefaultLedger ? false : options.notifyPresenter === true;
   const triggerRerender =
     deps.notifyPresenter ?? (() => notifyReaderPresenter({ kind: "rerender" }));
 
@@ -272,7 +392,7 @@ export async function fetchSiteDanmakuWithLedger(
     return { digest: null, status: "empty" };
   }
 
-  const refresh = options.refresh !== false;
+  const refresh = isolatedDefaultLedger ? true : options.refresh !== false;
   if (!refresh && ledger.danmakuDigest !== null && ledger.danmakuStatus === "present") {
     return {
       digest: ledger.danmakuDigest,
@@ -320,7 +440,20 @@ export async function ensureSiteCommunitySignals(
   deps: EnsureSiteCommunitySignalsDeps = {}
 ): Promise<SiteCommunitySignalsResult> {
   const site = normalizeSiteId(options.site);
-  const notifyPresenter = options.notifyPresenter === true;
+  const isolatedDefaultLedger =
+    !deps.clipState &&
+    !doesCommunityTargetMatchClip(
+      {
+        site,
+        ...(options.videoId !== undefined ? { videoId: options.videoId } : {}),
+        ...(options.cid !== undefined ? { cid: options.cid } : {})
+      },
+      state.clip
+    );
+  const effectiveClipState =
+    deps.clipState ?? (isolatedDefaultLedger ? createEphemeralCommunityLedger() : undefined);
+  const effectiveRefresh = isolatedDefaultLedger ? true : options.refresh;
+  const notifyPresenter = isolatedDefaultLedger ? false : options.notifyPresenter === true;
   const triggerRerender =
     deps.notifyPresenter ?? (() => notifyReaderPresenter({ kind: "rerender" }));
   let shouldNotify = false;
@@ -336,13 +469,13 @@ export async function ensureSiteCommunitySignals(
             ...(options.videoId !== undefined ? { videoId: options.videoId } : {}),
             ...(options.authorMid !== undefined ? { authorMid: options.authorMid } : {}),
             ...(options.limit !== undefined ? { limit: options.limit } : {}),
-            ...(options.refresh !== undefined ? { refresh: options.refresh } : {}),
+            ...(effectiveRefresh !== undefined ? { refresh: effectiveRefresh } : {}),
             ...(options.includeHighLikedReplies ? { includeHighLikedReplies: true } : {}),
             includeComments: true,
             notifyPresenter
           },
           {
-            ...(deps.clipState ? { clipState: deps.clipState } : {}),
+            ...(effectiveClipState ? { clipState: effectiveClipState } : {}),
             ...(deps.fetchBiliHotComments
               ? { fetchBiliHotComments: deps.fetchBiliHotComments }
               : {}),
@@ -357,17 +490,18 @@ export async function ensureSiteCommunitySignals(
       ? fetchSiteDanmakuWithLedger(
           {
             site,
+            ...(options.videoId !== undefined ? { videoId: options.videoId } : {}),
             ...(options.cid !== undefined ? { cid: options.cid } : {}),
             ...(options.durationSeconds !== undefined
               ? { durationSeconds: options.durationSeconds }
               : {}),
             ...(options.authorMid !== undefined ? { authorMid: options.authorMid } : {}),
-            ...(options.refresh !== undefined ? { refresh: options.refresh } : {}),
+            ...(effectiveRefresh !== undefined ? { refresh: effectiveRefresh } : {}),
             includeDanmaku: true,
             notifyPresenter
           },
           {
-            ...(deps.clipState ? { clipState: deps.clipState } : {}),
+            ...(effectiveClipState ? { clipState: effectiveClipState } : {}),
             ...(deps.fetchDanmaku ? { fetchDanmaku: deps.fetchDanmaku } : {}),
             ...(notifyPresenter ? { notifyPresenter: markNotify } : {})
           }

@@ -1,4 +1,3 @@
-import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import { PRESETS, ASR_PROVIDER_PRESETS } from "../core/presets.js";
 import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "../core/validators.js";
@@ -14,7 +13,11 @@ import {
   clearUnsupportedPageFeedback,
   showUnsupportedPageToast
 } from "./unsupported-page-feedback.js";
-import { normalizeSettings, saveSettings } from "../core/settings-store.js";
+import {
+  SYNC_SETTINGS_READ_DEFAULTS,
+  mergeSettingsWithDefaults,
+  saveSettings
+} from "../core/settings-store.js";
 import { createSaveSettingsHandler } from "../core/save-settings-handler.js";
 import {
   getSettingsSnapshot,
@@ -27,6 +30,7 @@ import {
   PROVIDER_FAMILY_STORAGE_KEYS
 } from "../core/settings-snapshot.js";
 import {
+  applyNoteIncludeDateMigration,
   applyPlayerAiQuickActionDefaultOnMigration,
   applySubtitleTranslateDefaultMigration,
   planSearchPresetsAutoActivation
@@ -63,7 +67,6 @@ import { deleteSearchProviderAndClearCache } from "../search/search-provider-del
 import { createSearchCacheHandler } from "../search/search-cache-handler.js";
 import { createSearchHealthHandler } from "../search/search-health-handler.js";
 import { createResolveSearchProviderHandler } from "../search/resolve-search-provider-handler.js";
-import { createSearchOptOutHook } from "../search/search-opt-out.js";
 import { handleProviderHttpRequest } from "../core/provider-http.js";
 import {
   createProviderMessageHandlers,
@@ -110,6 +113,7 @@ import {
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { createMessageRouter } from "../core/message-router.js";
 import {
+  type AgentBridgeEnabledChangedBroadcast,
   type BackgroundMessage,
   type BackgroundMessageHandler,
   type BackgroundMessageHandlers,
@@ -303,11 +307,18 @@ function handleAgentBridgeHostRequest(
 const handleSaveSettings = createSaveSettingsHandler({
   saveSettingsWithInvalidate,
   getSettingsSnapshot,
-  onSearchOptOut: createSearchOptOutHook({ logWarn }),
-  onSettingsSaved: async () => {
-    const settings = await getSettingsSnapshot();
-    defaultSubtitleIdbStore.syncVideoCacheMaxBytes(videoCacheMaxMbToBytes(settings.videoCacheMaxMb));
-    await agentBridge.sync();
+  onSettingsSaved: async ({ prevSnapshot, payload }) => {
+    if (
+      payload &&
+      typeof payload === "object" &&
+      !Array.isArray(payload) &&
+      Object.hasOwn(payload, "videoCacheMaxMb")
+    ) {
+      const settings = await getSettingsSnapshot();
+      if (settings.videoCacheMaxMb !== prevSnapshot.videoCacheMaxMb) {
+        defaultSubtitleIdbStore.syncVideoCacheMaxBytes(videoCacheMaxMbToBytes(settings.videoCacheMaxMb));
+      }
+    }
   }
 });
 
@@ -867,7 +878,16 @@ const syncVideoCacheQuotaFromSettings = (): void => {
 };
 
 watchStorageKeys(
-  () => void agentBridge.sync(),
+  (changes) => {
+    if ("enableAgentBridge" in changes) {
+      const broadcast: AgentBridgeEnabledChangedBroadcast = {
+        type: "agent-bridge-enabled-changed",
+        enabled: changes.enableAgentBridge?.newValue === true
+      };
+      void Promise.resolve(chrome.runtime.sendMessage(broadcast)).catch(() => {});
+    }
+    void agentBridge.sync();
+  },
   { sync: ["enableAgentBridge", "agentBridgeUrl"], local: [AGENT_BRIDGE_TOKEN_STORAGE_KEY] }
 );
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
@@ -935,10 +955,11 @@ chrome.runtime.onMessage.addListener((rawMessage, rawSender, sendResponse) => {
 });
 
 async function initializeSettingsStorage() {
-  const syncCurrent = await chrome.storage.sync.get(DEFAULT_SETTINGS);
+  const syncCurrent = await chrome.storage.sync.get(SYNC_SETTINGS_READ_DEFAULTS);
   applyPlayerAiQuickActionDefaultOnMigration(syncCurrent);
   applySubtitleTranslateDefaultMigration(syncCurrent);
-  await writeSnapshotKeys(normalizeSettings({ ...DEFAULT_SETTINGS, ...syncCurrent }));
+  applyNoteIncludeDateMigration(syncCurrent);
+  await writeSnapshotKeys(mergeSettingsWithDefaults(syncCurrent));
 }
 
 async function autoActivateSearchPresets(): Promise<void> {

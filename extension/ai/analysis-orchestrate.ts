@@ -47,6 +47,7 @@ import {
 } from "./analysis-prompts.js";
 import {
   buildYoutubeNativeVideoPart,
+  estimateNativeVideoInputTokens,
   resolveNativeVideoRun,
   type NativeVideoMediaResolution
 } from "./youtube-native-video.js";
@@ -462,7 +463,7 @@ function normalizeOverviewContext(context: AiContext | undefined | null): { ctx:
     ...(caps.supportsHotComments ? {} : { hotComments: [] }),
     ...(caps.supportsDanmaku
       ? {}
-      : { danmakuDigest: null, danmakuStatus: "empty", summaryIncludeDanmaku: false })
+      : { danmakuDigest: null, danmakuStatus: "empty" })
   };
   return { ctx, site };
 }
@@ -516,8 +517,15 @@ export async function loadCachedOverviewAnalysis(
       return null;
     }
     const result = expectsChapterSummaries ? flagMissingChapterSummaries(shaped) : shaped;
-    if (isFullOverviewAiSections(sections) && l0Lines.length > 0) {
-      await ensureL1IndexOnCacheHit({ identity, videoDuration: ctx.videoDuration, l0Lines, analysis: result });
+    if (canPersistL1IndexForOverview(sections, result.chapters) && l0Lines.length > 0) {
+      await ensureL1IndexOnCacheHit({
+        identity,
+        videoDuration: ctx.videoDuration,
+        l0Lines,
+        analysis: result,
+        sections,
+        fallbackGlobalSummary: String(ctx.title || "").trim()
+      });
     }
     return result;
   };
@@ -532,11 +540,23 @@ export async function loadCachedOverviewAnalysis(
   return null;
 }
 
+function canPersistL1IndexForOverview(
+  sections: OverviewAiSections,
+  chapters: ReadonlyArray<{ title?: unknown }> | null | undefined
+): boolean {
+  return (
+    sections.chapters === true &&
+    Array.isArray(chapters) &&
+    chapters.some((chapter) => Boolean(chapter && String(chapter.title ?? "").trim()))
+  );
+}
+
 async function persistL1IndexForOverview({
   identity,
   videoDuration,
   l0Lines,
   analysis,
+  sections,
   l1Chapters,
   l1Quotes,
   fallbackGlobalSummary
@@ -545,14 +565,26 @@ async function persistL1IndexForOverview({
   videoDuration: unknown;
   l0Lines: readonly L0SubtitleLine[];
   analysis: OverviewAnalysis;
+  sections: OverviewAiSections;
   l1Chapters?: readonly L1ChapterNode[];
   l1Quotes?: readonly L1QuoteRef[];
   fallbackGlobalSummary?: string;
 }): Promise<void> {
-  if (!identity.bvid || !identity.cid) {
+  if (!identity.bvid || !identity.cid || !sections.chapters) {
     return;
   }
-  const globalSummary = String(analysis.summary || fallbackGlobalSummary || "").trim();
+  const effectiveChapters = sections.quotes
+    ? (l1Chapters ?? analysis.chapters)
+    : l1Chapters
+      ? l1Chapters.map((chapter) => ({ ...chapter, quoteLineNumbers: [] }))
+      : analysis.chapters;
+  if (!canPersistL1IndexForOverview(sections, effectiveChapters)) {
+    return;
+  }
+  const globalSummary =
+    (sections.summary ? String(analysis.summary || "").trim() : "") ||
+    String(fallbackGlobalSummary || "").trim();
+  const effectiveQuotes = sections.quotes ? (l1Quotes ?? analysis.quotes) : [];
   const duration = Number(videoDuration);
   const record = buildL1VideoIndex({
     bvid: identity.bvid,
@@ -564,9 +596,12 @@ async function persistL1IndexForOverview({
     ...(duration ? { videoDuration: duration } : {}),
     globalSummary,
     lines: l0Lines,
-    chapters: l1Chapters ?? analysis.chapters,
-    quotes: l1Quotes ?? analysis.quotes
+    chapters: effectiveChapters,
+    quotes: effectiveQuotes
   });
+  if (record.chapters.length === 0) {
+    return;
+  }
   await saveL1Index(identity.l1Key, record);
 }
 
@@ -574,19 +609,30 @@ async function ensureL1IndexOnCacheHit({
   identity,
   videoDuration,
   l0Lines,
-  analysis
+  analysis,
+  sections,
+  fallbackGlobalSummary
 }: {
   identity: ClipOverviewIdentity;
   videoDuration: unknown;
   l0Lines: readonly L0SubtitleLine[];
   analysis: OverviewAnalysis;
+  sections: OverviewAiSections;
+  fallbackGlobalSummary?: string;
 }): Promise<void> {
-  if (!identity.bvid || !identity.cid) {
+  if (!identity.bvid || !identity.cid || !canPersistL1IndexForOverview(sections, analysis.chapters)) {
     return;
   }
   const existing = await loadL1Index(identity.l1Key);
   if (!existing) {
-    await persistL1IndexForOverview({ identity, videoDuration, l0Lines, analysis });
+    await persistL1IndexForOverview({
+      identity,
+      videoDuration,
+      l0Lines,
+      analysis,
+      sections,
+      ...(fallbackGlobalSummary ? { fallbackGlobalSummary } : {})
+    });
   }
 }
 
@@ -664,9 +710,28 @@ async function executeOverviewRun({
   onProgress
 }: ExecuteOverviewRunArgs): Promise<OverviewAnalysis> {
   const { body, chapterSource, signature } = identity;
+  const guardOverviewCost = async (estimatedCalls: number, estimatedTokens: number): Promise<void> => {
+    if (typeof askCostGuard !== "function") {
+      return;
+    }
+    await runCostGuard({
+      estimatedCalls,
+      estimatedTokens,
+      taskLabel: "当前视频较长，生成「全片概览」",
+      precheck: () => {
+        if (signal?.aborted) {
+          throw makeAbortedError();
+        }
+      },
+      ask: askCostGuard,
+      onDecline: () => {
+        throw makeOverviewCancelledError();
+      }
+    });
+  };
   const caps = getSiteCapabilities(site);
-  const includeComments = ctx.summaryIncludeComments === true && caps.supportsHotComments;
-  const includeDanmaku = ctx.summaryIncludeDanmaku === true && caps.supportsDanmaku;
+  const includeComments = caps.supportsHotComments;
+  const includeDanmaku = caps.supportsDanmaku;
   const communityContext =
     includeComments && Array.isArray(ctx.hotComments) && ctx.hotComments.length > 0
       ? formatCommunityCommentsForPrompt(ctx.hotComments, { site })
@@ -733,6 +798,11 @@ async function executeOverviewRun({
       sections
     );
     const { mode: nativeMode, mediaResolution } = nativeVideoRun.plan;
+    await guardOverviewCost(
+      1,
+      estimateNativeVideoInputTokens(nativeVideoRun.plan, resolvedDuration) +
+        estimateTokensFromChars(provider, built.prompt.length + systemPrompt.length)
+    );
     const userParts: ChatMessagePart[] = [
       buildYoutubeNativeVideoPart(nativeVideoRun.payload.videoUrl, nativeMode),
       { text: built.prompt }
@@ -768,12 +838,14 @@ async function executeOverviewRun({
       throw makeEmptyAnalysisError();
     }
     await saveAnalysisFinal(effectiveFinalKey, analysis);
-    if (isFullOverviewAiSections(sections) && l0Lines.length > 0) {
+    if (canPersistL1IndexForOverview(sections, analysis.chapters) && l0Lines.length > 0) {
       await persistL1IndexForOverview({
         identity,
         videoDuration: effectiveDuration || ctx.videoDuration,
         l0Lines,
-        analysis
+        analysis,
+        sections,
+        fallbackGlobalSummary: String(ctx.title || "").trim()
       });
     }
     return analysis;
@@ -818,16 +890,21 @@ async function executeOverviewRun({
       ...(hasCommentsContext ? { communityContext } : {}),
       ...(hasDanmakuContext ? { danmakuContext } : {})
     });
+    const systemPrompt = selectOverviewSystemPrompt({
+      chapterPlan,
+      site,
+      sections,
+      includeComments: hasCommentsContext,
+      includeDanmaku: hasDanmakuContext
+    });
+    await guardOverviewCost(
+      1,
+      estimateTokensFromChars(provider, built.prompt.length + systemPrompt.length)
+    );
     const tokenProgress = buildTokenProgressReporter(onProgress);
     const text = await requestStreamedAnalysisText({
       provider,
-      systemPrompt: selectOverviewSystemPrompt({
-        chapterPlan,
-        site,
-        sections,
-        includeComments: hasCommentsContext,
-        includeDanmaku: hasDanmakuContext
-      }),
+      systemPrompt,
       built,
       ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(signal !== undefined ? { signal } : {}),
@@ -851,29 +928,24 @@ async function executeOverviewRun({
       throw makeEmptyAnalysisError();
     }
     await saveAnalysisFinal(effectiveFinalKey, analysis);
-    if (isFullOverviewAiSections(sections)) {
-      await persistL1IndexForOverview({ identity, videoDuration: ctx.videoDuration, l0Lines, analysis });
+    if (canPersistL1IndexForOverview(sections, analysis.chapters)) {
+      await persistL1IndexForOverview({
+        identity,
+        videoDuration: ctx.videoDuration,
+        l0Lines,
+        analysis,
+        sections,
+        fallbackGlobalSummary: String(ctx.title || "").trim()
+      });
     }
     return analysis;
   }
 
   const windows = relayDecision.windows;
-  if (typeof askCostGuard === "function") {
-    await runCostGuard({
-      estimatedCalls: windows.length + (sections.summary ? 1 : 0),
-      estimatedTokens: estimateTokensFromChars(provider, relayDecision.totalChars),
-      taskLabel: "当前视频较长，生成「全片概览」",
-      precheck: () => {
-        if (signal?.aborted) {
-          throw makeAbortedError();
-        }
-      },
-      ask: askCostGuard,
-      onDecline: () => {
-        throw makeOverviewCancelledError();
-      }
-    });
-  }
+  await guardOverviewCost(
+    windows.length + (sections.summary ? 1 : 0),
+    estimateTokensFromChars(provider, relayDecision.totalChars)
+  );
 
   const relaySystemPrompt = selectRelaySystemPrompt({ chapterPlan, site, sections });
   const totalWindows = windows.length;
@@ -1041,16 +1113,20 @@ async function executeOverviewRun({
   }
 
   await saveAnalysisFinal(effectiveFinalKey, analysis);
-  if (isFullOverviewAiSections(sections)) {
-    const fallbackGlobalSummary = merged.finalStateCard?.rollingSummary;
+  const chaptersForL1 = merged.l1Chapters.length > 0 ? merged.l1Chapters : analysis.chapters;
+  if (canPersistL1IndexForOverview(sections, chaptersForL1)) {
+    const fallbackGlobalSummary =
+      String(merged.finalStateCard?.rollingSummary || "").trim() ||
+      String(ctx.title || "").trim();
     await persistL1IndexForOverview({
       identity,
       videoDuration: ctx.videoDuration,
       l0Lines,
       analysis,
+      sections,
       l1Chapters: merged.l1Chapters,
-      l1Quotes: merged.l1Quotes,
-      ...(fallbackGlobalSummary !== undefined ? { fallbackGlobalSummary } : {})
+      l1Quotes: sections.quotes ? merged.l1Quotes : [],
+      ...(fallbackGlobalSummary ? { fallbackGlobalSummary } : {})
     });
   }
   return analysis;

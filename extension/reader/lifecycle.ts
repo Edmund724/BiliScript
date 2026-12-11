@@ -1,4 +1,4 @@
-import type { Settings } from "../core/defaults.js";
+import type { KnownSettings, Settings } from "../core/defaults.js";
 import { getReaderShellState, state, transitionReaderShell } from "../core/state.js";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -19,7 +19,10 @@ import { getErrorMessage } from "../shared/error-helpers.js";
 import { requestSubtitleRefresh, persistReaderSettingsThroughSeam, subscribeReaderPresenter, notifyReaderPresenter, registerReaderPorts, readerPorts } from "./reader-bus.js";
 import type { ReaderPresenterEvent } from "./reader-bus.js";
 import { logWarn } from "../shared/logging.js";
-import { ensureSecondarySubtitleForCurrentClip } from "./secondary-subtitle.js";
+import {
+  ensureSecondarySubtitleForCurrentClip,
+  refreshSecondaryForSegmentationChange
+} from "./secondary-subtitle.js";
 
 import {
   hydrateReaderStateFromSettings,
@@ -52,6 +55,7 @@ import {
   closeReaderSettingsMode,
   focusWithoutScroll
 } from "./settings-mode.js";
+import { renderUnsupportedPageToast } from "../shared/page-toast.js";
 import { resolveOverviewConfigFromSettings } from "../shared/overview-sections.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../ui/settings/dom-ids.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
@@ -180,8 +184,8 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   resolveProvider: () => resolveActiveProvider(),
   loadAnalysis: () => import("../ai/analysis.js"),
   confirm: (options) =>
-    state.reader.readingViewOpen && state.settings?.enableCostGuard === true
-      ? confirmDialog(options)
+    state.settings?.enableCostGuard === true
+      ? confirmDialog({ ...options, allowHostPortal: true })
       : Promise.resolve(true),
   registerUiActions: (actions) => registerOverviewUiActions(actions),
   setupResume: {
@@ -218,6 +222,9 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   openOverviewSettings: () => {
     openReaderSettingsMode();
     activeById(SETTINGS_PANEL_DOM_IDS.openAiPromptBtn, "button")?.click();
+  },
+  onAllAiSectionsDisabled: () => {
+    renderUnsupportedPageToast("已关闭全部 AI 概览内容，请前往设置开启", 4000);
   },
   now: () => Date.now(),
   setInterval: (...args) => setInterval(...args),
@@ -380,7 +387,9 @@ function syncReaderWithCurrentClipState() {
 }
 
 function warmUpReaderQuickPrompts() {
-  if (!state.clip.subtitleBody.length) {
+  const aiBody =
+    state.clip.aiSubtitleBody.length > 0 ? state.clip.aiSubtitleBody : state.clip.subtitleBody;
+  if (!aiBody.length) {
     return;
   }
   void warmUpInitialQuickPrompts({
@@ -389,7 +398,7 @@ function warmUpReaderQuickPrompts() {
     cid: state.clip.cid,
     aid: state.clip.aid,
     title: state.clip.title,
-    subtitleBody: state.clip.subtitleBody
+    subtitleBody: aiBody
   });
 }
 
@@ -442,6 +451,16 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       if (state.reader.readingViewOpen) {
         renderReadingView();
         void syncNoteDraftTriggerIndicator();
+        if (getRenderableSubtitleItems().length > 0) {
+          state.reader.setNextScrollBehavior("auto");
+          syncReadingViewPlayback(true);
+        }
+      }
+      return;
+    case "segmentation-updated":
+      refreshSecondaryForSegmentationChange();
+      if (state.reader.readingViewOpen) {
+        renderReadingView();
         if (getRenderableSubtitleItems().length > 0) {
           state.reader.setNextScrollBehavior("auto");
           syncReadingViewPlayback(true);
@@ -781,11 +800,11 @@ export function updateReaderPreferences(next: Partial<Settings>, { persist = tru
   const resolved = resolveEffectiveTheme(mode);
   state.reader.setThemeMode(mode);
   state.reader.setTheme(resolved);
-  state.setSettings({
-    ...state.settings,
+  const patch: Partial<KnownSettings> = {
     readerTheme: mode,
     readerThemeUserSet: true
-  });
+  };
+  state.patchSettings(patch);
   writeThemeSnapshot({
     mode,
     palette: state.reader.readingPalette || "flyme",
@@ -794,7 +813,7 @@ export function updateReaderPreferences(next: Partial<Settings>, { persist = tru
   applyReadingViewPresentation();
   renderReaderPanels();
   if (persist) {
-    persistReaderSettingsThroughSeam();
+    persistReaderSettingsThroughSeam(patch);
   }
 }
 

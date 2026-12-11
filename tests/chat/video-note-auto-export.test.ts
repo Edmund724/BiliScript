@@ -91,7 +91,7 @@ afterEach(() => {
 });
 
 describe("流式结束自动导出笔记闭环 (playerAiAutoExportNote)", () => {
-  it("video-note / player-ai 轮次正常完成且 clipSignature 匹配时自动导出一次并给出非阻塞提示", async () => {
+  it("仅显式 video-note 轮次正常完成且 clipSignature 匹配时自动导出一次并给出非阻塞提示", async () => {
     const dispatchExport = vi.fn<() => Promise<DispatchNoteExportResult>>(async () => ({
       ok: true,
       target: "download",
@@ -144,6 +144,44 @@ describe("流式结束自动导出笔记闭环 (playerAiAutoExportNote)", () => 
     expect(saved?.markdown).toContain("核心要点");
   });
 
+  it("播放器 AI 快捷按钮当场总结 (player-ai) 回合完成时彻底抑制自动导出", async () => {
+    const dispatchExport = vi.fn<() => Promise<DispatchNoteExportResult>>(async () => ({
+      ok: true,
+      target: "obsidian",
+      method: "obsidian",
+      fileName: "视频笔记.md"
+    }));
+    const onNotice = vi.fn();
+    let capturedInfo: CommittedChatTurnInfo | null = null;
+    const deps = makeRuntimeDeps((info) => {
+      capturedInfo = info;
+    });
+    const runtime = createChatRuntime(deps);
+    const expectedSig = captureLiveClipSignature();
+
+    await runtime.sendTurn("请用 3 句话总结当前视频", {
+      preserveInputDraft: true,
+      turnKind: "player-ai",
+      expectedClipSignature: expectedSig
+    });
+    deps.ports.at(-1)!.emitMessage({ type: "token", data: "## 快速总结\n- 结论一 [00:15]" });
+    deps.ports.at(-1)!.emitMessage({ type: "done" });
+
+    expect(capturedInfo).not.toBeNull();
+    expect(capturedInfo!.turnKind).toBe("player-ai");
+    expect(capturedInfo!.stopped).toBe(false);
+
+    const result = await handleCommittedChatTurnForNotes(capturedInfo!, {
+      isSessionClosed: () => false,
+      dispatchExport,
+      onNotice
+    });
+
+    expect(result).toBeNull();
+    expect(dispatchExport).not.toHaveBeenCalled();
+    expect(onNotice).not.toHaveBeenCalled();
+  });
+
   it("手动停止 (stopped) 或中途报错 (error) 时严格抑制自动导出", async () => {
     const dispatchExport = vi.fn();
     const onNotice = vi.fn();
@@ -193,7 +231,7 @@ describe("流式结束自动导出笔记闭环 (playerAiAutoExportNote)", () => 
       message: { role: "assistant", content: "## 笔记正文" },
       stopped: false,
       capturedFrames: [],
-      turnKind: "player-ai",
+      turnKind: "video-note",
       expectedClipSignature: expectedSig
     };
 

@@ -19,6 +19,7 @@ const TOGGLE_IDS = [
   "enablePlayerAiQuickAction",
   "playerAiAutoExportNote",
   "noteIncludeKeyframes",
+  "noteIncludeDateInFilename",
   "autoOpenReader",
   "timestampSeekAutoPlay",
   "enableExtraPlaybackRates",

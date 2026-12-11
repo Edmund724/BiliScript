@@ -2385,6 +2385,11 @@
 
 .biliscript-fullscreen-live-overlay {
   --bs-live-anim: biliscript-live-recede;
+  --bs-live-exit-band: var(--biliscript-scroll-exit-band, var(--biliscript-primitive-scroll-recede-band, 36px));
+  --bs-live-exit-mask: var(--biliscript-scroll-exit-mask, var(--biliscript-primitive-scroll-recede-mask, 32px));
+  --bs-live-exit-scale: var(--biliscript-scroll-exit-scale, var(--biliscript-primitive-scroll-recede-scale, 0.96));
+  --bs-live-exit-opacity: var(--biliscript-scroll-exit-opacity, var(--biliscript-primitive-scroll-recede-opacity, 0.12));
+  --bs-live-exit-blur: var(--biliscript-scroll-exit-blur-compact, var(--biliscript-primitive-blur-recede-xs, 0.35px));
 }
 
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
@@ -2393,25 +2398,29 @@
   }
 }
 
-html[data-biliscript-panel-resizing="1"] .biliscript-fullscreen-live-overlay {
+html[data-biliscript-panel-resizing="1"] .biliscript-fullscreen-live-overlay,
+html:has(#biliscript-reading-view[data-biliscript-script-resizing="1"]) .biliscript-fullscreen-live-overlay,
+.biliscript-fullscreen-live-overlay.is-dragging {
   --bs-live-anim: none;
 }
 
-.live-overlay-messages[data-scroll-top="1"] {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--biliscript-primitive-scroll-recede-mask, 32px));
-  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--biliscript-primitive-scroll-recede-mask, 32px));
+@supports not ((animation-timeline: view()) and (animation-range: exit-crossing 0% exit-crossing 100%)) {
+  .live-overlay-messages[data-scroll-top="1"] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--bs-live-exit-mask, 32px));
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--bs-live-exit-mask, 32px));
+  }
 }
 
 @keyframes biliscript-live-recede {
   from {
-    transform: scale(1);
+    transform: none;
     opacity: 1;
-    filter: blur(0px);
+    filter: none;
   }
   to {
-    transform: scale(var(--biliscript-primitive-scroll-recede-scale, 0.96));
-    opacity: var(--biliscript-primitive-scroll-recede-opacity, 0.12);
-    filter: blur(var(--biliscript-primitive-blur-recede-xs, 0.35px));
+    transform: scale(var(--bs-live-exit-scale, 0.96));
+    opacity: var(--bs-live-exit-opacity, 0.12);
+    filter: blur(var(--bs-live-exit-blur, 0.35px));
   }
 }
 
@@ -2420,6 +2429,6 @@ html[data-biliscript-panel-resizing="1"] .biliscript-fullscreen-live-overlay {
     transform-origin: 50% 100%;
     animation: var(--bs-live-anim, none) linear both;
     animation-timeline: view(block);
-    animation-range: exit-crossing calc(100% - var(--biliscript-primitive-scroll-recede-band, 36px)) exit-crossing 100%;
+    animation-range: exit-crossing max(0%, calc(100% - var(--bs-live-exit-band, 36px))) exit-crossing 100%;
   }
 }

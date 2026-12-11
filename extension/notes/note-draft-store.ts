@@ -19,6 +19,7 @@ export interface VideoNoteDraftTarget {
 
 export interface ResolvedVideoNoteDraftKey {
   key: string;
+  legacyKey: string;
   family: AiArtifactFamily;
   bvid: string;
   cid: string;
@@ -165,7 +166,8 @@ export function resolveVideoNoteDraftKey(target: VideoNoteDraftTarget | null | u
     buildContextKey({ site: id.site, bvid, cid: cid || id.cid, aid: target.aid, url: rawUrl }) ||
     `video:${id.site}:${id.bvid}:${resolvedCid}`;
   return {
-    key: `${VIDEO_NOTE_DRAFT_FAMILY}${id.bvid}_${resolvedCid}_${VIDEO_NOTE_DRAFT_SUFFIX}`,
+    key: `${id.bvid}:${resolvedCid}`,
+    legacyKey: `${VIDEO_NOTE_DRAFT_FAMILY}${id.bvid}_${resolvedCid}_${VIDEO_NOTE_DRAFT_SUFFIX}`,
     family: VIDEO_NOTE_DRAFT_FAMILY,
     bvid: id.bvid,
     cid: resolvedCid,
@@ -177,11 +179,46 @@ export function resolveVideoNoteDraftKey(target: VideoNoteDraftTarget | null | u
 export async function loadVideoNoteDraft(target: VideoNoteDraftTarget | null | undefined): Promise<VideoNoteDraftRecord | null> {
   const r = resolveVideoNoteDraftKey(target);
   if (!r) return null;
+  const store = resolveActiveSubtitleStore();
   try {
-    const hit = await resolveActiveSubtitleStore().getAiArtifact<VideoNoteDraftRecord>(r.key);
-    if (!hit || !isVideoNoteDraftRecord(hit.payload)) return null;
-    const md = hit.payload.markdown.trim();
-    return md ? { kind: "video-note-draft", version: 1, contextKey: hit.payload.contextKey || r.contextKey, markdown: md, updatedAt: hit.payload.updatedAt } : null;
+    const hit = await store.getNoteDraft(r.key);
+    if (hit) {
+      const md = hit.markdown.trim();
+      return md
+        ? {
+            kind: "video-note-draft",
+            version: 1,
+            contextKey: hit.contextKey || r.contextKey,
+            markdown: md,
+            updatedAt: hit.updatedAt
+          }
+        : null;
+    }
+    const legacyHit = await store.getAiArtifact<VideoNoteDraftRecord>(r.legacyKey);
+    if (!legacyHit || !isVideoNoteDraftRecord(legacyHit.payload)) return null;
+    const md = legacyHit.payload.markdown.trim();
+    if (!md) return null;
+    const record: VideoNoteDraftRecord = {
+      kind: "video-note-draft",
+      version: 1,
+      contextKey: legacyHit.payload.contextKey || r.contextKey,
+      markdown: md,
+      updatedAt: legacyHit.payload.updatedAt
+    };
+    try {
+      await store.putNoteDraft({
+        draftKey: r.key,
+        site: r.site,
+        bvid: r.bvid,
+        cid: r.cid,
+        contextKey: record.contextKey,
+        markdown: record.markdown,
+        updatedAt: record.updatedAt
+      });
+      await store.deleteAiArtifact(r.legacyKey).catch(() => {});
+    } catch {
+    }
+    return record;
   } catch {
     return null;
   }
@@ -193,15 +230,24 @@ export async function saveVideoNoteDraft(target: VideoNoteDraftTarget | null | u
   const n = normMd(markdown);
   const store = resolveActiveSubtitleStore();
   if (!n.markdown) {
-    await store.deleteAiArtifact(r.key).catch(() => {});
+    await store.deleteNoteDraft(r.key).catch(() => {});
+    await store.deleteAiArtifact(r.legacyKey).catch(() => {});
     emit({ key: r.key, contextKey: r.contextKey, record: null });
     return { ok: true, record: null, charCount: 0 };
   }
   const now = Date.now();
   const record: VideoNoteDraftRecord = { kind: "video-note-draft", version: 1, contextKey: r.contextKey, markdown: n.markdown, updatedAt: now };
   try {
-    const res = await store.putAiArtifact({ key: r.key, family: r.family, bvid: r.bvid, cid: r.cid, payload: record, updatedAt: now, lastUsedAt: now });
-    if (!res.ok) return { ok: false, record: null, charCount: 0, error: res.error?.message || "写入失败" };
+    await store.putNoteDraft({
+      draftKey: r.key,
+      site: r.site,
+      bvid: r.bvid,
+      cid: r.cid,
+      contextKey: r.contextKey,
+      markdown: n.markdown,
+      updatedAt: now
+    });
+    await store.deleteAiArtifact(r.legacyKey).catch(() => {});
     emit({ key: r.key, contextKey: r.contextKey, record });
     return { ok: true, record, charCount: record.markdown.length, ...(n.truncated ? { truncated: true } : {}) };
   } catch (e) {
@@ -212,8 +258,10 @@ export async function saveVideoNoteDraft(target: VideoNoteDraftTarget | null | u
 export async function clearVideoNoteDraft(target: VideoNoteDraftTarget | null | undefined): Promise<boolean> {
   const r = resolveVideoNoteDraftKey(target);
   if (!r) return false;
+  const store = resolveActiveSubtitleStore();
   try {
-    await resolveActiveSubtitleStore().deleteAiArtifact(r.key);
+    await store.deleteNoteDraft(r.key);
+    await store.deleteAiArtifact(r.legacyKey).catch(() => {});
   } catch {
     return false;
   }

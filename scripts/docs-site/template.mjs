@@ -42,10 +42,21 @@ const ICONS = {
   play: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
   arrowRight: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`,
   info: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>`,
-  globe: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
-  share: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>`,
-  send: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>`,
-  chevronDown: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`
+  share: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>`,
+  send: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>`,
+  chevronDown: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`,
+  popout: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
+  settings: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  plus: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
+  download: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  moreVertical: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>`,
+  fileDown: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>`,
+  edit: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`,
+  notePen: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  volume: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
+  refresh: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`,
+  arrowUp: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>`,
+  arrowDown: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>`
 };
 
 export function renderCopyControl(targetId, label) {
@@ -56,14 +67,15 @@ export function renderCalloutIcon() {
   return ICONS.info;
 }
 
-function renderPaletteSwitch() {
-  return `<div class="palette-switch" role="group" aria-label="界面色板">
-    <button type="button" class="palette-btn" data-palette-option="flyme" aria-pressed="true">蓝雾</button>
-    <button type="button" class="palette-btn" data-palette-option="editorial" aria-pressed="false">刊物</button>
+function renderPaletteSwitch(extraClass = "") {
+  const cls = extraClass ? `palette-switch ${extraClass}` : "palette-switch";
+  return `<div class="${cls}" role="tablist" aria-label="界面色板" data-seg-group="palette">
+    <button type="button" class="palette-btn" role="tab" data-palette-option="flyme" aria-selected="true" tabindex="0">蓝雾</button>
+    <button type="button" class="palette-btn" role="tab" data-palette-option="editorial" aria-selected="false" tabindex="-1">刊物</button>
   </div>`;
 }
 
-function renderTopHeader({ pages, currentOut, activeNavOut, siteUrl, basePath }) {
+function renderTopHeader({ pages, activeNavOut, siteUrl, basePath }) {
   const logoUrl = `${basePath}assets/biliscript-logo.svg`;
   const homeUrl = siteUrl("index.html");
   const navLinks = pages
@@ -118,7 +130,7 @@ function renderMobileDrawer({ pages, activeNavOut, siteUrl }) {
     <nav class="drawer-nav" aria-label="移动端导航">${navLinks}</nav>
     <div class="drawer-palette">
       <div class="drawer-section-label">界面色板</div>
-      ${renderPaletteSwitch()}
+      ${renderPaletteSwitch("palette-switch--drawer")}
     </div>
     <div class="drawer-links">
       <a href="${escapeAttr(CHROME_STORE_URL)}" target="_blank" rel="noopener noreferrer">Chrome 应用商店</a>
@@ -150,68 +162,82 @@ function renderFooter({ page, version, siteUrl }) {
 function renderInteractiveWorkbench(img) {
   const chapters = [
     {
-      time: "00:00",
-      pct: "8%",
+      time: "0:00",
+      pct: "6%",
       title: "长上下文：更大的空间，不等于更好的理解",
-      summary: "区分上下文容量与有效推理能力，先看问题边界再谈窗口长度。",
+      summary: "从上下文窗口的增长谈起，区分单纯的信息容量与真正有效的跨段推理能力。",
       en: "A longer context window expands workspace, not necessarily reasoning accuracy.",
-      zh: "更长的上下文扩展了工作空间，却并不自动带来更准确的推理。"
+      zh: "真正的进步，不只是模型记住了更多内容，更在于能否保持清晰推理。"
     },
     {
-      time: "04:18",
-      pct: "34%",
-      title: "压缩率与智能：模型为何必须学会取舍",
-      summary: "当关键线索被次要信息淹没时，筛选、压缩与结构化组织决定了回答上限。",
+      time: "2:00",
+      pct: "28%",
+      title: "压缩率与智能：模型为什么必须学会取舍",
+      summary: "当关键线索被次要信息稀释，注意力分配、筛选与结构化压缩直接决定回答质量。",
       en: "When key evidence is buried in noise, compression determines reasoning quality.",
-      zh: "当关键线索被大量噪声淹没，信息压缩率直接决定推理质量。"
+      zh: "当关键线索被大量噪声淹没，压缩率与筛选策略直接决定回答上限。"
     },
     {
-      time: "11:05",
-      pct: "74%",
-      title: "从章节到追问：把视频变成连续阅读路径",
-      summary: "先通过概览建立全片骨架，再顺着时间戳回到原句并带着具体问题追问。",
-      en: "Start with chapter structure, jump to exact moments, then ask focused follow-ups.",
-      zh: "先建立章节骨架，再沿时间戳回到原句，带着明确问题继续追问。"
+      time: "4:05",
+      pct: "56%",
+      title: "证据锚定：让每次总结都能回到原始语境",
+      summary: "利用时间戳定位与区间逐字稿回查，避免长视频摘要脱离原片细节产生幻觉。",
+      en: "Timestamp anchors let every summary trace straight back to the original transcript.",
+      zh: "利用时间戳定位与区间逐字稿回查，让每次总结都能回到原始语境。"
+    },
+    {
+      time: "6:00",
+      pct: "82%",
+      title: "从阅读到追问：把被动观看变成主动探索",
+      summary: "先用章节建立全局骨架，再用金句与笔记沉淀重点，最后围绕疑点连续追问。",
+      en: "Build the chapter skeleton first, capture key notes, then ask focused follow-ups.",
+      zh: "先通过章节建立全局骨架，再定向精读目标区间逐字稿并持续追问。"
     }
   ];
 
   const subtitleLines = [
     {
-      time: "00:00",
-      pct: "8%",
-      en: "A longer context window expands workspace, not necessarily reasoning accuracy.",
-      zh: "更长的上下文扩展了工作空间，却并不自动带来更准确的推理。"
+      time: "0:00",
+      pct: "6%",
+      zh: "真正的进步，不只是模型记住了更多内容。",
+      en: "Real progress is not just memorizing more tokens."
     },
     {
-      time: "00:19",
-      pct: "14%",
-      en: "Space alone helps little if the model loses track of earlier constraints.",
-      zh: "如果模型在后半段遗忘前置约束，再大的空间也无济于事。"
+      time: "0:04",
+      pct: "10%",
+      zh: "长上下文给了我们更大的工作空间，但空间越大信息组织越重要。",
+      en: "Longer context expands the workspace, making structure even more critical."
     },
     {
-      time: "04:18",
-      pct: "34%",
-      en: "When key evidence is buried in noise, compression determines reasoning quality.",
-      zh: "当关键线索被大量噪声淹没，信息压缩率直接决定推理质量。"
+      time: "1:36",
+      pct: "22%",
+      zh: "好的工具应当帮我们找到重点，而不是制造更多噪声。",
+      en: "Good tools should surface what matters instead of adding more noise."
     },
     {
-      time: "07:42",
-      pct: "54%",
-      en: "Structured chapters let readers verify claims without rewatching forty minutes.",
-      zh: "结构化章节让读者不必重看四十分钟，就能直接回到原话核验。"
+      time: "2:00",
+      pct: "28%",
+      zh: "当关键线索被大量次要内容稀释，压缩率与筛选决定推理质量。",
+      en: "When key evidence is buried in noise, compression determines reasoning quality."
     },
     {
-      time: "11:05",
-      pct: "74%",
-      en: "Start with chapter structure, jump to exact moments, then ask focused follow-ups.",
-      zh: "先建立章节骨架，再沿时间戳回到原句，带着明确问题继续追问。"
+      time: "4:05",
+      pct: "56%",
+      zh: "利用时间戳定位与区间逐字稿回查，让每个观点都能回到原始语境。",
+      en: "Timestamp anchors and interval reads bring every claim back to source context."
+    },
+    {
+      time: "6:00",
+      pct: "82%",
+      zh: "先通过章节建立全局骨架，再定向精读目标区间，在长窗口下仍能保持高位召回。",
+      en: "Route by chapters first, then read target intervals to keep high recall at 256K–1M."
     }
   ];
 
   const chaptersHtml = chapters
     .map(
-      (c, idx) => `<button type="button" class="wb-chapter-item${idx === 0 ? " is-active" : ""}" data-wb-seek data-time="${escapeAttr(c.time)}" data-pct="${escapeAttr(c.pct)}" data-en="${escapeAttr(c.en)}" data-zh="${escapeAttr(c.zh)}" data-chapter="${escapeAttr(c.title)}">
-        <span class="wb-time">${escapeHtml(c.time)}</span>
+      (c, idx) => `<button type="button" class="wb-chapter-item${idx === 1 ? " is-active" : ""}" data-wb-seek data-time="${escapeAttr(c.time)}" data-pct="${escapeAttr(c.pct)}" data-en="${escapeAttr(c.en)}" data-zh="${escapeAttr(c.zh)}" data-chapter="${escapeAttr(c.title)}">
+        <span class="wb-time-pill">${escapeHtml(c.time)}</span>
         <span class="wb-chapter-copy">
           <span class="wb-chapter-title">${escapeHtml(c.title)}</span>
           <span class="wb-chapter-summary">${escapeHtml(c.summary)}</span>
@@ -222,8 +248,8 @@ function renderInteractiveWorkbench(img) {
 
   const subtitlesHtml = subtitleLines
     .map(
-      (line, idx) => `<button type="button" class="wb-sub-item${idx === 0 ? " is-active" : ""}" data-wb-seek data-time="${escapeAttr(line.time)}" data-pct="${escapeAttr(line.pct)}" data-en="${escapeAttr(line.en)}" data-zh="${escapeAttr(line.zh)}" data-chapter="${escapeAttr(line.zh)}">
-        <span class="wb-time">${escapeHtml(line.time)}</span>
+      (line, idx) => `<button type="button" class="wb-sub-item${idx === 3 ? " is-active" : ""}" data-wb-seek data-time="${escapeAttr(line.time)}" data-pct="${escapeAttr(line.pct)}" data-en="${escapeAttr(line.en)}" data-zh="${escapeAttr(line.zh)}" data-chapter="${escapeAttr(line.zh)}">
+        <span class="wb-sub-time">${escapeHtml(line.time)}</span>
         <span class="wb-sub-copy">
           <span class="wb-sub-zh">${escapeHtml(line.zh)}</span>
           <span class="wb-sub-en">${escapeHtml(line.en)}</span>
@@ -234,34 +260,34 @@ function renderInteractiveWorkbench(img) {
 
   const realShots = [
     {
-      label: "概览",
-      src: img("demo-overview.png"),
-      alt: "BiliScript 概览标签页真机截图",
-      caption: "AI 章节分段、重点金句与时间戳跳播"
-    },
-    {
       label: "字幕",
       src: img("demo-subtitle.png"),
       alt: "BiliScript 字幕标签页真机截图",
       caption: "逐句时间轴跟随、搜索过滤与多格式导出"
     },
     {
-      label: "对话",
+      label: "概览",
+      src: img("demo-overview.png"),
+      alt: "BiliScript 概览标签页真机截图",
+      caption: "AI 章节分段、重点金句与时间戳跳播"
+    },
+    {
+      label: "AI 对话",
       src: img("demo-ai-chat.png"),
       alt: "BiliScript AI 对话标签页真机截图",
       caption: "围绕当前视频内容的多轮问答与证据溯源"
-    },
-    {
-      label: "思考强度",
-      src: img("demo-model-thinking.png"),
-      alt: "BiliScript 模型与思考强度选择弹层真机截图",
-      caption: "随时切换模型并调节思考深度"
     },
     {
       label: "交互图解",
       src: img("demo-generative-ui.png"),
       alt: "BiliScript AI 对话交互图解真机截图",
       caption: "对话内直接渲染交互式图解并联动原片时间戳"
+    },
+    {
+      label: "模型与思考强度",
+      src: img("demo-model-thinking.png"),
+      alt: "BiliScript 模型与思考强度选择弹层真机截图",
+      caption: "随时切换模型并调节思考强度"
     }
   ];
 
@@ -277,11 +303,11 @@ function renderInteractiveWorkbench(img) {
         <div class="wb-dots" aria-hidden="true">
           <span></span><span></span><span></span>
         </div>
-        <div class="wb-site-switch" role="group" aria-label="切换演示站点">
-          <button type="button" class="wb-site-btn" data-wb-site-btn="bilibili" aria-pressed="true">bilibili.com</button>
-          <button type="button" class="wb-site-btn" data-wb-site-btn="youtube" aria-pressed="false">youtube.com</button>
+        <div class="wb-site-switch" role="tablist" aria-label="切换演示站点" data-seg-group="site">
+          <button type="button" class="wb-site-btn" role="tab" data-wb-site-btn="bilibili" aria-selected="true" tabindex="0">bilibili.com</button>
+          <button type="button" class="wb-site-btn" role="tab" data-wb-site-btn="youtube" aria-selected="false" tabindex="-1">youtube.com</button>
         </div>
-        <div class="wb-address" id="wb-address-text">bilibili.com/video/BV1zwWh61E8D</div>
+        <div class="wb-address" id="wb-address-text">bilibili.com/video/BV1mAam6tEL8</div>
       </div>
 
       <div class="wb-viewport">
@@ -290,21 +316,22 @@ function renderInteractiveWorkbench(img) {
             <div class="wb-player-screen">
               <div class="wb-player-ambient" aria-hidden="true"></div>
               <div class="wb-player-frame-meta">
-                <span id="wb-player-chapter" class="wb-player-chapter">长上下文：更大的空间，不等于更好的理解</span>
-                <span id="wb-player-clock" class="wb-player-clock">00:00 / 15:00</span>
+                <span id="wb-player-chapter" class="wb-player-chapter">压缩率与智能：模型为什么必须学会取舍</span>
+                <span id="wb-player-clock" class="wb-player-clock">2:00 / 7:41</span>
               </div>
               <div class="wb-player-play" aria-hidden="true">${ICONS.play}</div>
-              <div class="wb-player-caption" id="wb-player-caption">
-                <p id="wb-caption-zh" class="wb-caption-zh">更长的上下文扩展了工作空间，却并不自动带来更准确的推理。</p>
-                <p id="wb-caption-en" class="wb-caption-en">A longer context window expands workspace, not necessarily reasoning accuracy.</p>
+              <div class="wb-player-caption" id="wb-player-caption" data-bilingual="true">
+                <p id="wb-caption-zh" class="wb-caption-zh">当关键线索被大量噪声淹没，压缩率与筛选策略直接决定回答上限。</p>
+                <p id="wb-caption-en" class="wb-caption-en">When key evidence is buried in noise, compression determines reasoning quality.</p>
               </div>
             </div>
 
             <div class="wb-player-controls">
               <div class="wb-progress-track" aria-hidden="true">
-                <div class="wb-progress-fill" id="wb-progress-fill" style="--wb-progress: 8%"></div>
-                <span class="wb-chapter-mark" style="--mark-pos: 34%"></span>
-                <span class="wb-chapter-mark" style="--mark-pos: 74%"></span>
+                <div class="wb-progress-fill" id="wb-progress-fill" style="--wb-progress: 28%"></div>
+                <span class="wb-chapter-mark" style="--mark-pos: 28%"></span>
+                <span class="wb-chapter-mark" style="--mark-pos: 56%"></span>
+                <span class="wb-chapter-mark" style="--mark-pos: 82%"></span>
               </div>
               <div class="wb-control-row">
                 <span class="wb-control-meta" id="wb-control-site-label">B 站播放器 · 双语字幕叠层</span>
@@ -314,76 +341,210 @@ function renderInteractiveWorkbench(img) {
           </div>
 
           <div class="wb-video-meta">
-            <div class="wb-video-title" id="wb-video-title">深度对话：长上下文模型为何仍会遗漏重点，以及多模态推理的边界</div>
+            <div class="wb-video-title" id="wb-video-title">AI 与长上下文：为什么更大的窗口仍会遗漏重点，以及章节路由的检索精度</div>
             <div class="wb-video-sub">
-              <span id="wb-video-author">极客访谈室 · 42.7 万次观看</span>
+              <span id="wb-video-author">复旦赵斌 · 42.7 万次观看</span>
               <span class="wb-video-trigger">文摘面板已展开</span>
             </div>
           </div>
         </div>
 
-        <aside class="wb-panel" aria-label="BiliScript 文摘面板交互预览">
+        <aside class="wb-panel" data-wb-active-tab="chat" aria-label="BiliScript 文摘面板交互预览">
           <div class="wb-panel-head">
-            <span class="wb-panel-author" id="wb-panel-author">UP 主：极客访谈室</span>
+            <span class="wb-panel-author" id="wb-panel-author">UP主：复旦赵斌</span>
             <div class="wb-panel-head-actions">
+              <button type="button" class="wb-mini-icon-btn" data-lightbox-src="${escapeAttr(img("demo-generative-ui.png"))}" data-lightbox-alt="BiliScript AI 对话交互图解真机截图" data-lightbox-caption="对话内直接渲染交互式图解并联动原片时间戳" aria-label="查看真机大图" title="查看真机大图">
+                ${ICONS.popout}
+              </button>
               <button type="button" class="wb-mini-icon-btn" data-theme-toggle aria-label="切换明暗模式" title="切换明暗模式">
                 ${ICONS.sun}${ICONS.moon}
+              </button>
+              <button type="button" class="wb-mini-icon-btn" data-palette-toggle aria-label="切换蓝雾与刊物色板" title="切换蓝雾 / 刊物色板">
+                ${ICONS.settings}
               </button>
             </div>
           </div>
 
-          <div class="wb-tabs" role="tablist" aria-label="文摘面板视图">
-            <button type="button" id="wb-tab-overview" class="wb-tab" role="tab" aria-selected="true" tabindex="0" data-wb-tab="overview">概览</button>
-            <button type="button" id="wb-tab-subtitle" class="wb-tab" role="tab" aria-selected="false" tabindex="-1" data-wb-tab="subtitle">字幕</button>
-            <button type="button" id="wb-tab-chat" class="wb-tab" role="tab" aria-selected="false" tabindex="-1" data-wb-tab="chat">AI 对话</button>
+          <div class="wb-tabs-row">
+            <div class="wb-tabs" role="tablist" aria-label="文摘面板视图" data-seg-group="wb-tabs">
+              <button type="button" id="wb-tab-subtitle" class="wb-tab" role="tab" aria-selected="false" tabindex="-1" data-wb-tab="subtitle">字幕</button>
+              <button type="button" id="wb-tab-overview" class="wb-tab" role="tab" aria-selected="false" tabindex="-1" data-wb-tab="overview">概览</button>
+              <button type="button" id="wb-tab-chat" class="wb-tab" role="tab" aria-selected="true" tabindex="0" data-wb-tab="chat">AI 对话</button>
+            </div>
+            <div class="wb-tabs-tools">
+              <button type="button" class="wb-mini-icon-btn wb-tab-tool wb-tab-tool--overview" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 概览标签页真机截图" data-lightbox-caption="AI 章节分段、重点金句与时间戳跳播" aria-label="查看概览真机图" title="查看概览真机图">
+                ${ICONS.fileDown}
+              </button>
+              <button type="button" class="wb-mini-icon-btn wb-tab-tool wb-tab-tool--chat" id="wb-chat-more-btn" data-lightbox-src="${escapeAttr(img("demo-generative-ui.png"))}" data-lightbox-alt="BiliScript AI 对话交互图解真机截图" data-lightbox-caption="对话内直接渲染交互式图解并联动原片时间戳" aria-label="查看对话真机图" title="查看对话真机图">
+                ${ICONS.moreVertical}
+              </button>
+            </div>
           </div>
 
           <div class="wb-panels">
-            <div id="wb-panel-overview" role="tabpanel" aria-labelledby="wb-tab-overview" data-wb-panel="overview">
-              <div class="wb-panel-scroll">
+            <div id="wb-panel-subtitle" role="tabpanel" aria-labelledby="wb-tab-subtitle" data-wb-panel="subtitle" hidden="until-found">
+              <div class="wb-sub-toolbar">
+                <label class="wb-search-box">
+                  <input type="search" id="wb-sub-search" class="wb-search-input" placeholder="搜索字幕..." aria-label="搜索演示字幕" autocomplete="off" />
+                  <span class="wb-search-nav" aria-hidden="true">${ICONS.arrowUp}${ICONS.arrowDown}</span>
+                </label>
+                <button type="button" class="wb-lang-pill" id="wb-sub-lang-btn" aria-pressed="true">
+                  <span id="wb-sub-lang-label">中英双语</span>
+                  ${ICONS.chevronDown}
+                </button>
+                <button type="button" class="wb-mini-icon-btn" data-lightbox-src="${escapeAttr(img("demo-subtitle.png"))}" data-lightbox-alt="BiliScript 字幕标签页真机截图" data-lightbox-caption="逐句时间轴跟随、搜索过滤与多格式导出" aria-label="查看字幕真机图" title="查看字幕真机图">
+                  ${ICONS.download}
+                </button>
+              </div>
+              <div class="wb-panel-scroll wb-sub-scroll">
+                <div class="wb-sub-list" id="wb-sub-list" data-bilingual="true">${subtitlesHtml}</div>
+              </div>
+            </div>
+
+            <div id="wb-panel-overview" role="tabpanel" aria-labelledby="wb-tab-overview" data-wb-panel="overview" hidden="until-found">
+              <div class="wb-panel-scroll wb-overview-scroll">
+                <p class="wb-ov-summary">长上下文的价值不只在容量，更在于模型能否筛出关键信息。真正有效的长文本能力，需要同时提升信息压缩、结构组织与多步推理质量。</p>
+
                 <div class="wb-group-label">章节</div>
                 <div class="wb-chapter-list">${chaptersHtml}</div>
 
                 <div class="wb-group-label">金句</div>
                 <div class="wb-quote-card">
-                  <p class="wb-quote-text">「好的工具应当帮我们找到重点，而不是制造更多噪声。」</p>
+                  <p class="wb-quote-text">好的工具应当帮我们找到重点，而不是制造更多噪声。</p>
                   <div class="wb-quote-foot">
-                    <button type="button" class="wb-time-btn" data-wb-seek data-time="04:18" data-pct="34%" data-en="When key evidence is buried in noise, compression determines reasoning quality." data-zh="当关键线索被大量噪声淹没，信息压缩率直接决定推理质量。" data-chapter="压缩率与智能：模型为何必须学会取舍">
-                      ${ICONS.play}<span>04:18</span>
+                    <button type="button" class="wb-quote-seek" data-wb-seek data-time="1:36" data-pct="22%" data-en="Good tools should surface what matters instead of adding more noise." data-zh="好的工具应当帮我们找到重点，而不是制造更多噪声。" data-chapter="好的工具应当帮我们找到重点">
+                      <span class="wb-quote-play">${ICONS.play}</span>
+                      <span class="wb-time-pill">1:36</span>
                     </button>
-                    <button type="button" class="wb-quote-action" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 章节概览与重点金句" data-lightbox-caption="AI 章节分段、重点金句与时间戳跳播">
-                      ${ICONS.share}<span>查看真机图</span>
-                    </button>
+                    <div class="wb-quote-actions">
+                      <button type="button" class="wb-quote-icon-btn" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 概览标签页真机截图" data-lightbox-caption="AI 章节分段、重点金句与时间戳跳播" aria-label="查看概览真机图">${ICONS.share}</button>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div id="wb-panel-subtitle" role="tabpanel" aria-labelledby="wb-tab-subtitle" data-wb-panel="subtitle" hidden="until-found">
-              <div class="wb-panel-scroll">
-                <div class="wb-sub-list">${subtitlesHtml}</div>
-              </div>
-            </div>
+            <div id="wb-panel-chat" role="tabpanel" aria-labelledby="wb-tab-chat" data-wb-panel="chat">
+              <div class="wb-chat-shell">
+                <div class="wb-panel-scroll wb-chat-scroll">
+                  <div class="wb-user-turn">
+                    <div class="wb-user-msg">/generative_ui 对比长上下文与章节路由的检索精度</div>
+                    <div class="wb-user-actions" aria-hidden="true">
+                      <span>${ICONS.edit}</span>
+                      <span>${ICONS.copy}</span>
+                    </div>
+                  </div>
 
-            <div id="wb-panel-chat" role="tabpanel" aria-labelledby="wb-tab-chat" data-wb-panel="chat" hidden="until-found">
-              <div class="wb-panel-scroll wb-chat-view">
-                <div class="wb-user-msg">长文本为什么反而影响推理判断？</div>
+                  <div class="wb-ai-msg">
+                    <p>拖动滑块可切换上下文窗口规模，直观对比<strong>章节路由 + 区间精读</strong>与<strong>全量逐字稿塞入</strong>的检索精度差异：</p>
 
-                <details class="wb-thinking">
-                  <summary>思考过程 ${ICONS.chevronDown}</summary>
-                  <p>已定位视频 04:18 与 11:05 两处论述，比对容量增长与信息压缩率之间的关系。</p>
-                </details>
+                    <div class="wb-gen-card" id="wb-gen-widget">
+                      <div class="wb-gen-head">
+                        <span class="wb-gen-title">上下文长度与有效检索精度</span>
+                        <div class="wb-gen-seg" role="group" aria-label="图解显示模式">
+                          <button type="button" class="wb-gen-seg-btn" data-gen-mode="both" aria-pressed="true">双曲线对比</button>
+                          <button type="button" class="wb-gen-seg-btn" data-gen-mode="route" aria-pressed="false">仅章节路由</button>
+                        </div>
+                      </div>
 
-                <div class="wb-ai-msg">
-                  <p>核心矛盾在于<strong>窗口容量</strong>与<strong>信息压缩率</strong>的张力：窗口变长后，筛选关键线索的成本同步上升。</p>
-                  <p>主讲人在 <button type="button" class="wb-inline-time" data-wb-seek data-time="04:18" data-pct="34%" data-en="When key evidence is buried in noise, compression determines reasoning quality." data-zh="当关键线索被大量噪声淹没，信息压缩率直接决定推理质量。" data-chapter="压缩率与智能：模型为何必须学会取舍">04:18</button> 指出压缩决定上限，并在 <button type="button" class="wb-inline-time" data-wb-seek data-time="11:05" data-pct="74%" data-en="Start with chapter structure, jump to exact moments, then ask focused follow-ups." data-zh="先建立章节骨架，再沿时间戳回到原句，带着明确问题继续追问。" data-chapter="从章节到追问：把视频变成连续阅读路径">11:05</button> 给出了先章节后追问的方法。</p>
+                      <div class="wb-gen-slider-row">
+                        <span class="wb-gen-slider-label">上下文窗口</span>
+                        <input id="wb-gen-range" class="wb-gen-range" type="range" min="0" max="3" step="1" value="2" aria-label="上下文窗口规模" />
+                        <span id="wb-gen-val" class="wb-gen-val">256K tokens</span>
+                      </div>
+
+                      <div class="wb-gen-kpis">
+                        <div class="wb-gen-kpi">
+                          <span class="wb-gen-kpi-l">章节路由召回</span>
+                          <span id="wb-gen-route" class="wb-gen-kpi-v is-primary">94%</span>
+                        </div>
+                        <div class="wb-gen-kpi">
+                          <span class="wb-gen-kpi-l">全量输入召回</span>
+                          <span id="wb-gen-raw" class="wb-gen-kpi-v is-warn">61%</span>
+                        </div>
+                        <div class="wb-gen-kpi">
+                          <span class="wb-gen-kpi-l">有效信噪比</span>
+                          <span id="wb-gen-snr" class="wb-gen-kpi-v is-success">+3.4×</span>
+                        </div>
+                      </div>
+
+                      <div class="wb-gen-chart">
+                        <div class="wb-gen-legend">
+                          <div class="wb-gen-dots">
+                            <span class="wb-gen-dot"><i class="is-primary"></i>章节路由 + 精读</span>
+                            <span class="wb-gen-dot"><i class="is-warn"></i>全量逐字稿塞入</span>
+                          </div>
+                          <span id="wb-gen-gap" class="wb-gen-gap">精度差 +33%</span>
+                        </div>
+                        <svg id="wb-gen-svg" class="wb-gen-svg" viewBox="0 0 360 124" width="100%" aria-label="上下文检索精度折线图"></svg>
+                      </div>
+
+                      <div class="wb-gen-seeks">
+                        <button type="button" class="wb-gen-seek" data-wb-seek data-time="0:00" data-pct="6%" data-en="A longer context window expands workspace, not necessarily reasoning accuracy." data-zh="真正的进步，不只是模型记住了更多内容，更在于能否保持清晰推理。" data-chapter="长上下文：更大的空间，不等于更好的理解"><b>0:00</b> 窗口边界</button>
+                        <button type="button" class="wb-gen-seek" data-wb-seek data-time="2:00" data-pct="28%" data-en="When key evidence is buried in noise, compression determines reasoning quality." data-zh="当关键线索被大量噪声淹没，压缩率与筛选策略直接决定回答上限。" data-chapter="压缩率与智能：模型为什么必须学会取舍"><b>2:00</b> 压缩取舍</button>
+                        <button type="button" class="wb-gen-seek" data-wb-seek data-time="6:00" data-pct="82%" data-en="Build the chapter skeleton first, capture key notes, then ask focused follow-ups." data-zh="先通过章节建立全局骨架，再定向精读目标区间逐字稿并持续追问。" data-chapter="从阅读到追问：把被动观看变成主动探索"><b>6:00</b> 结构先行</button>
+                      </div>
+                    </div>
+
+                    <ul class="wb-ai-list">
+                      <li><strong>拐点观察</strong>（<button type="button" class="wb-inline-time" data-wb-seek data-time="2:00" data-pct="28%" data-en="When key evidence is buried in noise, compression determines reasoning quality." data-zh="当关键线索被大量噪声淹没，压缩率与筛选策略直接决定回答上限。" data-chapter="压缩率与智能：模型为什么必须学会取舍">2:00</button>）：超过 64K 后全量输入的有效线索迅速被次要内容稀释，精度明显下滑。</li>
+                      <li><strong>实践路径</strong>（<button type="button" class="wb-inline-time" data-wb-seek data-time="6:00" data-pct="82%" data-en="Build the chapter skeleton first, capture key notes, then ask focused follow-ups." data-zh="先通过章节建立全局骨架，再定向精读目标区间逐字稿并持续追问。" data-chapter="从阅读到追问：把被动观看变成主动探索">6:00</button>）：先通过章节建立全局骨架，再定向精读目标区间逐字稿，在 256K–1M 窗口下仍能保持高位召回。</li>
+                    </ul>
+
+                    <div class="wb-ai-actions" aria-hidden="true">
+                      <span>${ICONS.copy}</span>
+                      <span>${ICONS.notePen}</span>
+                      <span>${ICONS.fileDown}</span>
+                      <span>${ICONS.volume}</span>
+                      <span>${ICONS.refresh}</span>
+                    </div>
+                  </div>
                 </div>
 
-                <div class="wb-composer">
-                  <span class="wb-composer-placeholder">继续追问当前视频，@ 引用，/ 技能</span>
-                  <div class="wb-composer-bar">
-                    <span class="wb-composer-meta">${ICONS.globe}<span>免 Key 联网 · ModelScope</span></span>
-                    <span class="wb-send-dot" aria-hidden="true">${ICONS.send}</span>
+                <div class="wb-composer-wrap">
+                  <div class="wb-model-popover" id="wb-model-popover" hidden>
+                    <div class="wb-model-group-label">ModelScope</div>
+                    <button type="button" class="wb-model-option" data-wb-model="ModelScope·DeepSeek-V4.1-Flash-1017" aria-selected="true">
+                      <span>DeepSeek-V4.1-Flash-1017</span>
+                      ${ICONS.check}
+                    </button>
+                    <div class="wb-model-group-label">Gemini</div>
+                    <button type="button" class="wb-model-option" data-wb-model="Gemini·gemini-4-neon" aria-selected="false">
+                      <span>gemini-4-neon</span>
+                      ${ICONS.check}
+                    </button>
+                    <div class="wb-model-group-label">DeepSeek</div>
+                    <button type="button" class="wb-model-option" data-wb-model="DeepSeek·deepseek-flash" aria-selected="false">
+                      <span>deepseek-flash</span>
+                      ${ICONS.check}
+                    </button>
+                    <div class="wb-thinking-box">
+                      <div class="wb-thinking-head">
+                        <span>思考强度</span>
+                        <span id="wb-thinking-val" class="wb-thinking-val">Max</span>
+                      </div>
+                      <div class="wb-thinking-track is-max is-sparkle" id="wb-thinking-track">
+                        <div class="wb-thinking-rail"></div>
+                        <div class="wb-thinking-fill" id="wb-thinking-fill" style="width: 100%">
+                          <span class="wb-thinking-ultra-gradient"></span>
+                          <span class="wb-thinking-energy"></span>
+                        </div>
+                        <input id="wb-thinking-input" class="wb-thinking-input" type="range" min="0" max="4" step="1" value="4" aria-label="调节思考强度" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="wb-composer">
+                    <span class="wb-composer-placeholder">聊聊这个视频，@ 引用，/ 调用技能</span>
+                    <div class="wb-composer-bar">
+                      <span class="wb-plus-dot" aria-hidden="true">${ICONS.plus}</span>
+                      <button type="button" class="wb-model-chip" id="wb-model-trigger" aria-expanded="false" aria-controls="wb-model-popover">
+                        <span class="wb-model-chip-model" id="wb-model-label">ModelScope·DeepSeek-V4.1-Flash-1017</span>
+                        <span class="wb-model-chip-level" id="wb-model-level">Max</span>
+                        ${ICONS.chevronDown}
+                      </button>
+                      <span class="wb-send-dot" aria-hidden="true">${ICONS.send}</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -394,7 +555,7 @@ function renderInteractiveWorkbench(img) {
     </div>
 
     <div class="stage-bar">
-      <span class="stage-bar-label">点击上方章节或时间戳可联动播放器，也可查看扩展真机截图：</span>
+      <span class="stage-bar-label">点击或拖拽上方液态玻璃标签、滑块与时间戳可实时联动，也可查看真机截图：</span>
       <div class="stage-shot-list">${shotLinksHtml}</div>
     </div>
   </div>`;
@@ -411,7 +572,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-intro">
         <h1 id="hero-title" class="hero-title">把长视频读成可追问的知识手稿</h1>
-        <p class="hero-copy">在 B 站与 YouTube 视频页右侧展开文摘面板：免 Key 双语字幕、AI 章节概览、多模态追问与本地 Agent 桥接，全部免费可用。</p>
+        <p class="hero-copy">在 B 站与 YouTube 视频页右侧展开文摘面板：免 Key 双语字幕、AI 章节概览、对话内交互图解与本地 Agent 桥接，全部免费可用。</p>
         <div class="hero-cta-area">
           <a
             id="hero-install-cta"
@@ -439,14 +600,14 @@ export function renderLandingBody({ siteUrl, basePath }) {
     <section class="workflow-section" aria-labelledby="features-heading">
       <div class="section-header">
         <h2 id="features-heading" class="section-title">围绕视频理解的完整工作流</h2>
-        <p class="section-desc">从字幕采集、结构化精读到多模态问答和本地编码 Agent 联动，全部原生融入 B 站与 YouTube 播放页，支持侧边分栏、置顶画中画与双主题切换。</p>
+        <p class="section-desc">从字幕采集、结构化精读、交互式图解到多模态问答和本地编码 Agent 联动，原生融入 B 站与 YouTube 播放页，支持侧边分栏、置顶画中画与蓝雾 / 刊物双主题切换。</p>
       </div>
 
       <div class="workflow-list">
         <article class="workflow-row">
           <div class="workflow-copy">
-            <h3 class="workflow-title">字幕精读、免 Key 双语翻译与流式转写</h3>
-            <p class="workflow-text">逐句时间轴跳播、划词区间复读、关键词搜索与多格式导出（Markdown / SRT / WebVTT / TXT）。内置免 Key <code>Index-Translate</code> 与 Chrome 本地翻译，支持播放器双语叠层及画中画同步跟随；遇到无字幕视频，自动走阿里云百炼、Groq（需国外网络）、腾讯云 ASR、DeepSeek 或本地 Whisper 边转边看。</p>
+            <h3 class="workflow-title">字幕精读、免 Key 双语翻译与无字幕语音转写</h3>
+            <p class="workflow-text">逐句时间轴跳播、划词区间复读、关键词检索与多格式导出（Markdown / SRT / WebVTT / TXT）。内置免 Key <code>Index-Translate</code> 与 Chrome 本地翻译，支持播放器双语叠层及画中画同步跟随；遇到无字幕视频，支持浏览器内置离线 SenseVoice（免 Key）、阿里云百炼、Groq（需国外网络）、腾讯云 ASR 或本地 Whisper 边转边看。</p>
             <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}#语音识别无字幕视频转写">查看翻译与 ASR 配置 ${ICONS.arrowRight}</a>
           </div>
           <div class="workflow-media">
@@ -458,12 +619,12 @@ export function renderLandingBody({ siteUrl, basePath }) {
 
         <article class="workflow-row workflow-row--reverse">
           <div class="workflow-copy">
-            <h3 class="workflow-title">章节概览、金句分享与视频笔记</h3>
-            <p class="workflow-text">优先读取简介时间轴零 Token 构建骨架，按需或自动生成 AI 章节摘要与精选金句，支持纳入评论区与 B 站弹幕，YouTube 公开视频接入 Gemini 官方接口可直接原生看片。内置全标签页常驻的笔记草稿抽屉，一键导出内嵌关键帧的 Markdown 笔记或高清金句 PNG。</p>
+            <h3 class="workflow-title">章节概览、重点金句与时间戳视频笔记</h3>
+            <p class="workflow-text">优先读取简介时间轴零 Token 构建骨架，按需或自动生成 AI 章节摘要与精选金句，可选纳入评论区与 B 站弹幕；YouTube 公开视频接入 Gemini 官方接口可直接原生看片。内置全标签页常驻的笔记草稿抽屉，一键导出内嵌关键帧的 Markdown 笔记。</p>
             <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}#ai-模型平台总结对话与可选翻译">了解模型平台选择 ${ICONS.arrowRight}</a>
           </div>
           <div class="workflow-media">
-            <button type="button" class="shot-figure" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 章节概览与重点金句" data-lightbox-caption="AI 章节分段与重点金句提炼" aria-label="查看大图：章节概览">
+            <button type="button" class="shot-figure" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 章节概览与重点金句" data-lightbox-caption="AI 章节分段、重点金句与时间戳跳播" aria-label="查看大图：章节概览">
               <img src="${escapeAttr(img("demo-overview.png"))}" alt="BiliScript 概览标签页" width="538" height="1098" loading="lazy" />
             </button>
           </div>
@@ -471,13 +632,26 @@ export function renderLandingBody({ siteUrl, basePath }) {
 
         <article class="workflow-row">
           <div class="workflow-copy">
-            <h3 class="workflow-title">长视频多模态追问与交互图解</h3>
-            <p class="workflow-text">长视频走章节路由 + BM25 混合召回与区间逐字稿精读，支持 <code>@</code> 跨视频引用、<code>/</code> 技能指令、划词解释、粘贴图片与多时间点截帧。内置思考强度调节与免 Key 联网搜索，还能在对话中直接渲染交互图解、看点连播单、时间戳自测卡与 Anki 抽认卡。</p>
+            <h3 class="workflow-title">对话内交互图解与视频原生微件</h3>
+            <p class="workflow-text">输入 <code>/generative_ui</code> 即可在沙盒对话流中直接渲染可交互图表、滑块模拟与对比视图，内置主题令牌无缝跟随蓝雾与刊物四象限，点击图解中的时间戳胶囊直接跳回原片时刻；同时支持静态 SVG 与看点连播单、时间戳自测卡、Anki 抽认卡三类视频原生微件。</p>
+            <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}#ai-模型平台总结对话与可选翻译">了解对话技能与模型支持 ${ICONS.arrowRight}</a>
+          </div>
+          <div class="workflow-media">
+            <button type="button" class="shot-figure shot-figure--generative" data-lightbox-src="${escapeAttr(img("demo-generative-ui.png"))}" data-lightbox-alt="BiliScript AI 对话交互图解" data-lightbox-caption="对话内直接渲染交互式图解并联动原片时间戳" aria-label="查看大图：AI 对话交互图解">
+              <img src="${escapeAttr(img("demo-generative-ui.png"))}" alt="BiliScript AI 对话交互图解" width="538" height="1098" loading="lazy" />
+            </button>
+          </div>
+        </article>
+
+        <article class="workflow-row workflow-row--reverse">
+          <div class="workflow-copy">
+            <h3 class="workflow-title">长视频多模态追问、模型与思考强度调节</h3>
+            <p class="workflow-text">长视频走章节路由 + BM25 混合召回与区间逐字稿精读，支持 <code>@</code> 跨视频引用、<code>/</code> 技能指令、划词解释、粘贴图片与多时间点截帧。内置多厂商模型切换、无级思考强度调节与免 Key 联网搜索，所有回答附带可点击溯源时间戳。</p>
             <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}#联网搜索免-key-开箱即用">了解联网搜索与模型能力 ${ICONS.arrowRight}</a>
           </div>
           <div class="workflow-media workflow-media--pair">
-            <button type="button" class="shot-figure" data-lightbox-src="${escapeAttr(img("demo-generative-ui.png"))}" data-lightbox-alt="BiliScript AI 对话交互图解" data-lightbox-caption="对话内直接渲染交互式图解并联动原片时间戳" aria-label="查看大图：AI 对话交互图解">
-              <img src="${escapeAttr(img("demo-generative-ui.png"))}" alt="BiliScript AI 对话交互图解" width="538" height="1098" loading="lazy" />
+            <button type="button" class="shot-figure" data-lightbox-src="${escapeAttr(img("demo-ai-chat.png"))}" data-lightbox-alt="BiliScript 多轮 AI 对话" data-lightbox-caption="围绕视频内容的连续追问与证据溯源" aria-label="查看大图：多轮 AI 对话">
+              <img src="${escapeAttr(img("demo-ai-chat.png"))}" alt="BiliScript AI 对话标签页" width="538" height="1098" loading="lazy" />
             </button>
             <button type="button" class="shot-figure shot-figure--bottom" data-lightbox-src="${escapeAttr(img("demo-model-thinking.png"))}" data-lightbox-alt="BiliScript 模型与思考强度选择弹层" data-lightbox-caption="随时切换模型并调节思考深度" aria-label="查看大图：模型与思考强度调节">
               <img src="${escapeAttr(img("demo-model-thinking.png"))}" alt="BiliScript 模型与思考强度选择弹层" width="538" height="1098" loading="lazy" />
@@ -524,14 +698,14 @@ export function renderLandingBody({ siteUrl, basePath }) {
         <li class="step-item">
           <span class="step-index" aria-hidden="true">2</span>
           <h3 class="step-title">开箱即用，按需填入免费 Key</h3>
-          <p class="step-body">内置 <code>Index-Translate</code> 双语字幕翻译与联网搜索无需任何配置。如需 AI 章节总结、多轮问答或无字幕转写，可在首次安装引导页或面板设置中选用 <a href="https://modelscope.cn/" target="_blank" rel="noopener noreferrer">ModelScope</a>、商汤、AMD、书生·端砚，或阿里云百炼、Groq（需国外网络）、腾讯云 ASR 等免费额度平台，亦支持任意 OpenAI / Anthropic / Gemini 接口。</p>
+          <p class="step-body">内置 <code>Index-Translate</code> 双语字幕翻译与联网搜索无需任何配置。如需 AI 章节总结、多轮问答或无字幕转写，可在首次安装引导页或面板设置中选用 <a href="https://modelscope.cn/" target="_blank" rel="noopener noreferrer">ModelScope</a>、商汤、AMD、书生·端砚，或浏览器内置离线 SenseVoice（免 Key）、阿里云百炼、Groq（需国外网络）、腾讯云 ASR 等免费方案，亦支持任意 OpenAI / Anthropic / Gemini 接口。</p>
         </li>
 
         <li class="step-item">
           <span class="step-index" aria-hidden="true">3</span>
           <h3 class="step-title">按需接入本地 Agent（可选）</h3>
           <div class="cmd-switcher">
-            <div class="cmd-tabs" role="tablist" aria-label="选择接入方式或操作系统">
+            <div class="cmd-tabs" role="tablist" aria-label="选择接入方式或操作系统" data-seg-group="cmd">
               <button type="button" id="cmd-tab-dsh" class="cmd-tab" role="tab" aria-selected="true" tabindex="0" data-cmd-tab="dsh">DSH 插件</button>
               <button type="button" id="cmd-tab-unix" class="cmd-tab" role="tab" aria-selected="false" tabindex="-1" data-cmd-tab="unix">macOS / Linux</button>
               <button type="button" id="cmd-tab-win" class="cmd-tab" role="tab" aria-selected="false" tabindex="-1" data-cmd-tab="win">Windows</button>
@@ -620,7 +794,6 @@ function renderPager(pages, currentPage, siteUrl) {
 export function renderPageHtml({
   pages,
   page,
-  pageIndex,
   version,
   title,
   bodyHtml,
@@ -646,7 +819,7 @@ export function renderPageHtml({
       </div>`;
 
   return `<!doctype html>
-<html lang="zh-CN" data-palette="flyme">
+<html lang="zh-CN" data-palette="flyme" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -654,6 +827,9 @@ export function renderPageHtml({
   <script>
     try {
       var savedTheme = localStorage.getItem("biliscript-docs-theme");
+      var sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      var effectiveTheme = savedTheme === "light" || savedTheme === "dark" ? savedTheme : (sysDark ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", effectiveTheme);
       if (savedTheme === "light" || savedTheme === "dark") {
         document.querySelector('meta[name="color-scheme"]').setAttribute("content", savedTheme);
       }
@@ -672,7 +848,7 @@ export function renderPageHtml({
   <div class="site-backdrop" aria-hidden="true"></div>
   <a class="skip-link" href="#main-content">跳至正文</a>
 
-  ${renderTopHeader({ pages, currentOut: page.out, activeNavOut, siteUrl, basePath })}
+  ${renderTopHeader({ pages, activeNavOut, siteUrl, basePath })}
   ${renderMobileDrawer({ pages, activeNavOut, siteUrl })}
 
   ${mainHtml}

@@ -6,8 +6,11 @@ import {
   countConversationHistory,
   listConversationSummaries,
   pruneConversationHistoryToLimit,
-  saveConversationEntry
+  saveConversationEntry,
+  saveLiveTextToolRecordEntry
 } from "../../extension/chat/conversation-storage.js";
+import { contentEventBus } from "../../extension/shared/content-event-bus.js";
+import { LIVE_TEXT_TOOL_HISTORY_KIND } from "../../extension/live/live-text-tool-history.js";
 import { createConversationStore } from "../../extension/chat/conversation-store.js";
 import type { StorageArea } from "../../extension/shared/storage-area.js";
 import {
@@ -246,5 +249,81 @@ describe("高级设置页：聊天保留条数、视频缓存合并上限与占�
       expect(savedPatches).toContainEqual({ videoCacheMaxMb: 500 });
       expect(usageEl.textContent).toBe(`${formatCacheBytes(narrowed.usage.totalBytes)} / 500 MB`);
     });
+  });
+
+  it("伴看记录与普通对话混存时，预检计数、确认弹窗与 keptCount 均严格排除伴看记录且保留伴看完好", async () => {
+    const idb = createSubtitleIdbStore({ indexedDB: null });
+    configureSubtitleCacheStoreForTests(idb);
+    for (let i = 1; i <= 25; i += 1) {
+      await saveConversationEntry(makeConversation(`chat_${i}`, i * 1000));
+    }
+    for (let i = 1; i <= 4; i += 1) {
+      await saveLiveTextToolRecordEntry({
+        callId: `live_rec_${i}`,
+        source: "gemini",
+        status: "completed",
+        objective: `术语 ${i}`,
+        summary: `解释 ${i}`,
+        markdown: `解释 ${i}`,
+        startedAt: 50_000 + i * 1000,
+        endedAt: 50_500 + i * 1000,
+        video: {
+          bvid: `BV1live${i}`,
+          cid: "100",
+          pageIndex: 1,
+          title: `视频 ${i}`,
+          url: `https://www.bilibili.com/video/BV1live${i}/`
+        }
+      });
+    }
+
+    expect(await countConversationHistory()).toBe(25);
+    const allBefore = await listConversationSummaries();
+    expect(allBefore.filter((item) => item.kind === LIVE_TEXT_TOOL_HISTORY_KIND)).toHaveLength(4);
+
+    const prunedEvents: Array<{ removedIds: readonly string[]; detachedCurrent: boolean }> = [];
+    const unsubscribe = contentEventBus.on("chat:history-pruned", (event) => {
+      prunedEvents.push(event);
+    });
+
+    try {
+      document.body.innerHTML = `<div id="${ids.readingView}"><div id="${ids.readingSettingsPanel}"><div id="${ids.readingSettingsHost}"></div></div></div>`;
+      installSettingsPanelBus({
+        "get-settings": () => ({
+          ok: true,
+          settings: { chatHistoryMaxCount: 0, videoCacheMaxMb: 150, enableDebugLogs: false }
+        }),
+        "save-settings": () => ({ ok: true })
+      });
+
+      await renderReaderSettingsPanel();
+      const chatSelect = document.querySelector<HTMLSelectElement>("#chatHistoryMaxCount")!;
+      chatSelect.value = "20";
+      chatSelect.dispatchEvent(new Event("change", { bubbles: true }));
+
+      await vi.waitFor(() => {
+        expect(document.querySelector(".confirm-dialog-message")).not.toBeNull();
+      });
+      const dialogText = document.querySelector(".confirm-dialog-message")?.textContent ?? "";
+      expect(dialogText).toContain("当前共有 25 条历史记录");
+      expect(dialogText).toContain("将立即删除最早的 5 条记录");
+
+      document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
+      await vi.waitFor(async () => {
+        expect(await countConversationHistory()).toBe(20);
+      });
+
+      const allAfter = await listConversationSummaries();
+      expect(allAfter.filter((item) => item.kind === LIVE_TEXT_TOOL_HISTORY_KIND)).toHaveLength(4);
+      expect(allAfter.filter((item) => item.kind !== LIVE_TEXT_TOOL_HISTORY_KIND)).toHaveLength(20);
+      expect(prunedEvents).toHaveLength(1);
+      expect(prunedEvents[0]?.removedIds).toHaveLength(5);
+
+      const secondPrune = await pruneConversationHistoryToLimit(20);
+      expect(secondPrune.removedIds).toEqual([]);
+      expect(secondPrune.keptCount).toBe(20);
+    } finally {
+      unsubscribe();
+    }
   });
 });

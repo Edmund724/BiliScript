@@ -21,6 +21,7 @@ import type {
   AgentBridgeOffscreenCollectionsMessage,
   AgentBridgeOffscreenFrameMessage
 } from "../agent-bridge/protocol.js";
+import type { AgentBridgeEnabledChangedBroadcast } from "../shared/messaging-protocol.js";
 
 type AgentBridgeOffscreenAsrRequest = AgentBridgeOffscreenAsrMessage;
 
@@ -102,13 +103,33 @@ function isAgentBridgeOffscreenCollectionsMessage(
   );
 }
 
+function isAgentBridgeEnabledChangedBroadcast(
+  value: unknown
+): value is AgentBridgeEnabledChangedBroadcast {
+  return (
+    isRecord(value) &&
+    value.type === "agent-bridge-enabled-changed" &&
+    typeof value.enabled === "boolean"
+  );
+}
+
 let debugGateEnabled = false;
+let agentBridgeEnabledHint: boolean | null = null;
 registerDebugGate(() => debugGateEnabled);
 
 chrome.runtime.onMessage.addListener((rawMessage: unknown) => {
   if (!isRecord(rawMessage)) return false;
   if (rawMessage.type === "debug-log-gate-changed") {
     debugGateEnabled = Boolean(rawMessage.enabled);
+  } else if (isAgentBridgeEnabledChangedBroadcast(rawMessage)) {
+    const enabled = rawMessage.enabled;
+    agentBridgeEnabledHint = enabled;
+    if (!enabled && mcpGatewayLoader.isLoaded()) {
+      void mcpGatewayLoader
+        .load()
+        .then((gateway) => gateway.clear())
+        .catch(() => {});
+    }
   } else if (rawMessage.type === "offscreen-bilibili-tabs-empty") {
     lifetime.notifyAllBilibiliTabsClosed();
   }
@@ -467,13 +488,16 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       return fn;
     },
-    resolveExtraTools: async ({ msg, provider, signal, webSearch, onNotice }) => {
+    resolveExtraTools: async ({ msg, provider, signal, webSearchEnabled, webSearch, onNotice }) => {
       const { createReadExternalUrlToolDescriptor, bridgeClient, resolveWebSearchRuntime } =
         await externalUrlToolLoader.load();
       const descriptors = [
         createReadExternalUrlToolDescriptor({
           bridgeClient,
           resolveFallbackSearch: async () => {
+            if (!webSearchEnabled || msg.webSearchEnabled !== true) {
+              return null;
+            }
             if (webSearch && !webSearch.nativeOnly) {
               return webSearch.executeSearch;
             }
@@ -485,6 +509,10 @@ chrome.runtime.onConnect.addListener((port) => {
           }
         })
       ];
+      const isUserTurn = !msg.turnKind || msg.turnKind === "user";
+      if (!isUserTurn) {
+        return descriptors;
+      }
       const selection = msg.mcpSelection;
       if (!selection?.enabled) {
         if (mcpGatewayLoader.isLoaded() && msg.conversationId) {
@@ -493,10 +521,31 @@ chrome.runtime.onConnect.addListener((port) => {
         }
         return descriptors;
       }
+      let bridgeEnabled = agentBridgeEnabledHint === true;
+      try {
+        const settingsResp = await sendRuntimeMessage({ type: "get-settings" });
+        if (
+          settingsResp?.ok === true &&
+          settingsResp.settings &&
+          typeof settingsResp.settings.enableAgentBridge === "boolean"
+        ) {
+          bridgeEnabled = settingsResp.settings.enableAgentBridge;
+          agentBridgeEnabledHint = bridgeEnabled;
+        }
+      } catch {
+      }
+      if (!bridgeEnabled) {
+        if (mcpGatewayLoader.isLoaded()) {
+          const gateway = await mcpGatewayLoader.load();
+          gateway.clear();
+        }
+        return descriptors;
+      }
       const gateway = await mcpGatewayLoader.load();
       const resolved = await gateway.resolveTools({
         ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
         selection,
+        bridgeEnabled,
         signal,
         ...(onNotice ? { onNotice } : {})
       });

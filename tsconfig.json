@@ -32,8 +32,6 @@
     "node_modules",
     "dist",
     "dist-firefox",
-    "extension/entry/content-resident.iife.js",
-    "extension/entry/chunks/**/*.js",
     "extension/entry/theme-init.js"
   ]
 }

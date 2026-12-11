@@ -29,7 +29,8 @@ import {
   applyReaderHeaderButtonsVisibility,
   applyReadingViewPresentation,
   applyReadingViewTypography,
-  applyReduceTransparency
+  applyReduceTransparency,
+  hydrateReaderStateFromSettings
 } from "../../reader/presentation.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 import {
@@ -342,6 +343,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     watchSync: true
   },
   {
+    kind: "toggle",
+    key: "noteIncludeDateInFilename",
+    getElement: (el) => el.noteIncludeDateInFilename,
+    watchSync: true
+  },
+  {
     kind: "debounced-text",
     key: "noteExportTemplate",
     getElement: (el) => el.noteExportTemplate,
@@ -361,7 +368,8 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   defineSelectBinding({
     key: "subtitleSegmentationStrategy",
-    getElement: (el) => el.subtitleSegmentationStrategy
+    getElement: (el) => el.subtitleSegmentationStrategy,
+    watchSync: true
   }),
   defineSelectBinding({
     key: "bilingualDisplayOrder",
@@ -515,23 +523,13 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     kind: "toggle",
     key: "summaryIncludeComments",
     getElement: (el) => el.summaryIncludeComments,
-    watchSync: true,
-    onApply: () => {
-      if (state.reader.readingViewOpen) {
-        withReader("overview settings change", (reader) => reader.renderReadingOverview());
-      }
-    }
+    watchSync: true
   },
   {
     kind: "toggle",
     key: "summaryIncludeDanmaku",
     getElement: (el) => el.summaryIncludeDanmaku,
-    watchSync: true,
-    onApply: () => {
-      if (state.reader.readingViewOpen) {
-        withReader("overview settings change", (reader) => reader.renderReadingOverview());
-      }
-    }
+    watchSync: true
   },
   {
     kind: "toggle",
@@ -1091,7 +1089,7 @@ async function resetPreferences(
   deps: { reloadSettings: () => Promise<void> }
 ): Promise<void> {
   if (!(await confirmDialog({
-    message: "确定要把偏好设置恢复默认值吗？AI 平台、密钥与语音转写配置不受影响。",
+    message: "确定要把外观与交互偏好恢复默认值吗？AI 平台与密钥、自定义提示词与模板、术语表、导出路径、快捷键及缓存上限不受影响。",
     confirmText: "恢复默认",
     danger: true
   }))) {
@@ -1107,9 +1105,10 @@ async function resetPreferences(
     }
     await resetDetachedWindowBounds();
     state.patchSettings(payload);
-    applyReadingViewTypography();
+    hydrateReaderStateFromSettings(state.settings);
+    applyReadingViewPresentation();
     if (state.reader.readingViewOpen) {
-      withReader("reset split layout", (reader) => reader.relayoutScriptHost());
+      withReader("reset reader layout", (reader) => reader.relayoutScriptHost());
     }
     applyChatDisplaySettings({
       chatLineHeight: payload.chatLineHeight,

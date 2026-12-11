@@ -1,4 +1,5 @@
 import { isHtmlElement } from "../../shared/cross-doc.js";
+import { syncScrollTopRecedeState } from "../../ui/spring-motion.js";
 import type {
   BeginInPlaceTurnOptions,
   ChatAssistantTurn,
@@ -73,6 +74,7 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
         }
       });
       deps.tokenStream.mountCursor(node);
+      syncScrollTopRecedeState(deps.messages);
     } else {
       node.querySelectorAll(".chat-msg-stopped, .chat-msg-truncated, .chat-msg-actions").forEach((el) => el.remove());
 
@@ -116,6 +118,7 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
       following.restore();
       node.classList.toggle("chat-msg-streaming", originalStreaming);
       deps.messages.scrollTop = savedScrollTop;
+      syncScrollTopRecedeState(deps.messages);
     }
 
     const turn: ChatAssistantTurn = {
@@ -134,6 +137,7 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
         }
         settled = true;
         following.remove();
+        syncScrollTopRecedeState(deps.messages);
       },
       restore
     };

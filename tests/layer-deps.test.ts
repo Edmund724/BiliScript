@@ -6,8 +6,7 @@ const EXTENSION_ROOT = join(process.cwd(), "extension");
 
 const LAYERS = ["shared", "core", "agent-bridge", "ai", "asr", "bilibili", "chat", "live", "notes", "reader", "screenshot", "search", "subtitle", "ui", "youtube", "entry"];
 
-const GENERATED_DIRS = new Set(["chunks", "icons"]);
-const GENERATED_FILES = new Set(["content-resident.iife.js"]);
+const GENERATED_DIRS = new Set(["icons"]);
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -18,7 +17,7 @@ function walk(dir: string, out: string[] = []): string[] {
       continue;
     }
     if (/\.d\.ts$/.test(name)) continue;
-    if (/\.(ts|js)$/.test(name) && !GENERATED_FILES.has(name)) out.push(full);
+    if (/\.(ts|js)$/.test(name)) out.push(full);
   }
   return out;
 }

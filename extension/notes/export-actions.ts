@@ -14,6 +14,7 @@ import { logWarn } from "../shared/logging.js";
 import { stripThinkBlocks } from "../ui/markdown.js";
 import { loadVideoHighlights, resolveHighlightVideoKey } from "./highlights-store.js";
 import {
+  formatNoteKeyframeCaptionLines,
   resolveNoteKeyframes,
   type NoteKeyframeCandidate,
   type NoteKeyframeResolveContext,
@@ -38,6 +39,7 @@ export interface RenderCurrentVideoNoteOptions {
   aiNoteMarkdown?: string;
   useActiveSessionNote?: boolean;
   resolveKeyframes?: ResolveNoteKeyframesFn;
+  includeKeyframes?: boolean;
   capturedFrames?: readonly NoteKeyframeCandidate[];
   linkifyTimestamps?: boolean;
 }
@@ -144,13 +146,17 @@ async function renderCurrentVideoNoteWithSettings(
   let markdown = renderNoteTemplate(settings.noteExportTemplate, variables);
   const storageBvid = variables.site === "bilibili" && clip.bvid ? clip.bvid : variables.bvid;
   if (markdown && typeof options?.resolveKeyframes === "function") {
+    const includeKeyframes =
+      options.includeKeyframes !== undefined
+        ? Boolean(options.includeKeyframes)
+        : Boolean(settings.noteIncludeKeyframes);
     markdown = await options.resolveKeyframes(markdown, {
       site: variables.site,
       bvid: storageBvid,
       videoId: variables.videoId,
       cid: clip.cid,
       pageUrl,
-      includeKeyframes: Boolean(settings.noteIncludeKeyframes),
+      includeKeyframes,
       ...(resolvedInput.capturedFrames !== undefined
         ? { capturedFrames: resolvedInput.capturedFrames }
         : {})
@@ -166,7 +172,8 @@ async function renderCurrentVideoNoteWithSettings(
   }
 
   const safeTitle = sanitizeFileName(variables.title || variables.videoId || variables.bvid || "video-note");
-  const dateRaw = settings.includeDateInFilename ? clip.uploadDate || formatLocalDate() : "";
+  const includeNoteDate = settings.noteIncludeDateInFilename ?? settings.includeDateInFilename;
+  const dateRaw = includeNoteDate ? clip.uploadDate || formatLocalDate() : "";
   const datePrefix = dateRaw ? `${sanitizeFileName(dateRaw)}-` : "";
   const fileName = `${datePrefix}${safeTitle}.md`;
 
@@ -191,11 +198,70 @@ export async function renderCurrentVideoNote(
   return renderCurrentVideoNoteWithSettings(settings, options);
 }
 
+export function resolveEffectiveNoteDownloadSubdir(
+  settings: Pick<Partial<KnownSettings>, "noteExportTarget" | "noteDownloadSubdir"> | null | undefined
+): string {
+  return settings && settings.noteExportTarget !== "obsidian"
+    ? String(settings.noteDownloadSubdir || "").trim()
+    : "";
+}
+
+export interface CopyNoteDraftMarkdownOptions {
+  markdown: string;
+  site?: SiteId;
+  bvid?: string;
+  videoId?: string;
+  pageUrl?: string;
+}
+
+export function formatNoteDraftMarkdownForCopy(
+  options: CopyNoteDraftMarkdownOptions
+): string {
+  const cleaned = stripThinkBlocks(String(options.markdown ?? "")).trim();
+  if (!cleaned) return "";
+  const clip = state.clip;
+  const explicitBvid = String(options.bvid || "").trim();
+  const explicitPageUrl = String(options.pageUrl || "").trim();
+  const rawPageUrl =
+    explicitPageUrl ||
+    (!explicitBvid || !clip.bvid || clip.bvid === explicitBvid ? clip.currentUrl : "") ||
+    (!explicitBvid && typeof location !== "undefined" ? location.href : "");
+  const site: SiteId =
+    options.site ?? (explicitPageUrl ? detectSiteFromUrl(explicitPageUrl) : clip.site) ?? "bilibili";
+  const bvid = explicitBvid || String(clip.bvid || "").trim();
+  const linkContext = {
+    site,
+    pageUrl: rawPageUrl ? cleanVideoPageUrl(rawPageUrl) : "",
+    bvid,
+    videoId: String(options.videoId ?? (site === "youtube" ? bvid : "")).trim()
+  };
+  return linkifyNoteTimestamps(formatNoteKeyframeCaptionLines(cleaned, linkContext), linkContext);
+}
+
+export async function copyNoteDraftMarkdown(
+  options: CopyNoteDraftMarkdownOptions
+): Promise<boolean> {
+  try {
+    const text = formatNoteDraftMarkdownForCopy(options);
+    if (!text) return false;
+    await writeActiveClipboardText(text);
+    return true;
+  } catch (error) {
+    logWarn("[BILISCRIPT] copy note draft markdown failed", error);
+    return false;
+  }
+}
+
 export async function copyCurrentVideoNote(
   options?: RenderCurrentVideoNoteOptions
 ): Promise<boolean> {
   try {
-    const rendered = await renderCurrentVideoNote(options);
+    const rendered = await renderCurrentVideoNote({
+      ...options,
+      resolveKeyframes: options?.resolveKeyframes ?? formatNoteKeyframeCaptionLines,
+      includeKeyframes: false,
+      linkifyTimestamps: options?.linkifyTimestamps ?? true
+    });
     if (!rendered.markdown) {
       return false;
     }
@@ -328,6 +394,7 @@ export async function dispatchNoteExport(
   state.setSettings(settings);
   const resolvedTarget = options?.target ?? settings.noteExportTarget;
   const target: NoteExportTarget = resolvedTarget === "obsidian" ? "obsidian" : "download";
+  const allowEmbeddedKeyframes = target === "download";
 
   try {
     const rendered = await renderCurrentVideoNoteWithSettings(
@@ -337,11 +404,16 @@ export async function dispatchNoteExport(
         ...(options?.useActiveSessionNote !== undefined
           ? { useActiveSessionNote: options.useActiveSessionNote }
           : {}),
-        resolveKeyframes: options?.resolveKeyframes ?? resolveNoteKeyframes,
-        ...(options?.capturedFrames !== undefined ? { capturedFrames: options.capturedFrames } : {}),
+        resolveKeyframes:
+          options?.resolveKeyframes ??
+          (allowEmbeddedKeyframes ? resolveNoteKeyframes : formatNoteKeyframeCaptionLines),
+        includeKeyframes: allowEmbeddedKeyframes && Boolean(settings.noteIncludeKeyframes),
+        ...(allowEmbeddedKeyframes && options?.capturedFrames !== undefined
+          ? { capturedFrames: options.capturedFrames }
+          : {}),
         linkifyTimestamps: true
       },
-      true
+      allowEmbeddedKeyframes
     );
     if (!rendered.markdown) {
       return {
@@ -374,7 +446,7 @@ export async function dispatchNoteExport(
       };
     }
 
-    const subdir = String(settings.noteDownloadSubdir || "").trim();
+    const subdir = resolveEffectiveNoteDownloadSubdir(settings);
     const shouldTryBackground = Boolean(subdir) || Boolean(options?.autoTrigger);
 
     if (shouldTryBackground) {

@@ -30,6 +30,7 @@ import type {
   ChatImageRecord,
   ConversationMetaRecord,
   ConversationSummaryAnchor,
+  NoteDraftStoreRecord,
   NoteHighlightBucketRecord,
   PersistedConversationRecord,
   PutChatImageInput,
@@ -38,6 +39,7 @@ import type {
   VideoCacheUsage
 } from "../subtitle/idb-store.js";
 import type { TextAttachmentPart } from "./text-attachments.js";
+import type { DanmakuDigest, DanmakuStatus, HotComment, HotCommentsStatus } from "./video-dto.js";
 import type {
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
@@ -504,6 +506,10 @@ export type SubtitleCacheRequestPayloadMap = {
   };
   "delete-note-highlights": { videoKey: string };
   "list-note-highlights": Record<never, never>;
+  "get-note-draft": { draftKey: string };
+  "put-note-draft": { noteDraft: NoteDraftStoreRecord };
+  "delete-note-draft": { draftKey: string };
+  "list-note-drafts": Record<never, never>;
   "get-store-meta": { key: string };
   "put-store-meta": { key: string; metaValue?: unknown };
   "delete-store-meta": { key: string };
@@ -568,6 +574,10 @@ export type SubtitleCacheResponsePayloadMap = {
   "put-note-highlights-many": Record<never, never>;
   "delete-note-highlights": { deleted: boolean };
   "list-note-highlights": { noteHighlightsList: NoteHighlightBucketRecord[] };
+  "get-note-draft": { noteDraft: NoteDraftStoreRecord | null };
+  "put-note-draft": Record<never, never>;
+  "delete-note-draft": { deleted: boolean };
+  "list-note-drafts": { noteDraftsList: NoteDraftStoreRecord[] };
   "get-store-meta": { metaValue: unknown };
   "put-store-meta": Record<never, never>;
   "delete-store-meta": Record<never, never>;
@@ -1012,6 +1022,11 @@ export type DebugLogGateChangedBroadcast = {
   enabled: boolean;
 };
 
+export type AgentBridgeEnabledChangedBroadcast = {
+  type: "agent-bridge-enabled-changed";
+  enabled: boolean;
+};
+
 export type OffscreenChatMessage = Pick<
   ChatMsg,
   "context" | "history" | "prompt" | "thinkingLevel"
@@ -1098,6 +1113,25 @@ export type OffscreenNoteToolResultMessage = {
   error?: string;
 };
 
+export type OffscreenCommunityFetchResultMessage =
+  | {
+      action: "community-fetch-result";
+      requestId: string;
+      kind: "hot-comments";
+      comments: HotComment[];
+      status: HotCommentsStatus;
+      error?: string;
+      disabled?: boolean;
+    }
+  | {
+      action: "community-fetch-result";
+      requestId: string;
+      kind: "danmaku";
+      digest: DanmakuDigest | null;
+      status: DanmakuStatus;
+      error?: string;
+    };
+
 export type OffscreenChatPortMessage =
   | OffscreenChatMessage
   | OffscreenCompactHistoryMessage
@@ -1106,7 +1140,8 @@ export type OffscreenChatPortMessage =
   | OffscreenVideoFrameResultMessage
   | OffscreenToolApprovalResultMessage
   | OffscreenPlayerControlResultMessage
-  | OffscreenNoteToolResultMessage;
+  | OffscreenNoteToolResultMessage
+  | OffscreenCommunityFetchResultMessage;
 
 export type OffscreenAsrPortMessage =
   | {

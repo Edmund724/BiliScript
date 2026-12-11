@@ -262,6 +262,29 @@ describe("异步段：三档互斥分支的步骤集合", () => {
     expect(times(calls, "startSubtitlePrefetch")).toBe(0);
   });
 
+  it("onClipSwitch 在 shouldAutoOpen 之前同步触发，可动态更新抑制上下文决定是否自动展开", async () => {
+    const { deps, calls } = createDeps();
+    let suppressed = true;
+    deps.onClipSwitch = ({ nextUrl }) => {
+      calls.push(`onClipSwitch ${nextUrl}`);
+      suppressed = false;
+    };
+    deps.shouldAutoOpen = (url) => {
+      calls.push(`shouldAutoOpen ${url}`);
+      return !suppressed;
+    };
+    const transaction = createClipSwitchTransaction(deps);
+    const settled = vi.fn();
+    transaction.subscribeSettled(settled);
+
+    transaction.handleUrlChange();
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+
+    expect(calls.indexOf(`onClipSwitch ${URL}`)).toBeGreaterThan(-1);
+    expect(calls.indexOf(`onClipSwitch ${URL}`)).toBeLessThan(calls.indexOf(`shouldAutoOpen ${URL}`));
+    expect(times(calls, "enterReaderShellOnUrlNavigation")).toBe(1);
+  });
+
   it("player-ai 未加载不起同步步骤；已加载恰起一次", async () => {
     const { deps, calls } = createDeps();
     const transaction = createClipSwitchTransaction(deps);

@@ -45,17 +45,23 @@ export function buildContentPagesHtml(): string {
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">总结纳入评论区</span>
+        </div>
+      </section>
+
+      <section class="biliscript-set-group" data-settings-section="chat">
+        <div class="biliscript-set-h">AI 对话</div>
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带评论区参考；关闭时 AI 仍可在需要时按需调用评论工具查询">
+            <span class="biliscript-toggle-text">对话初始上下文附带评论区</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeComments}" type="checkbox" class="biliscript-toggle-input" aria-label="总结纳入评论区" />
+              <input id="${ids.summaryIncludeComments}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带评论区" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">总结纳入弹幕（精选 + UP 主，仅 B 站生效）</span>
+          <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带 UP 主与精选弹幕（仅 B 站生效）；关闭时 AI 仍可在需要时按需调用弹幕工具查询">
+            <span class="biliscript-toggle-text">对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="总结纳入弹幕（精选 + UP 主，仅 B 站生效）" />
+              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
@@ -220,10 +226,13 @@ export function buildContentPagesHtml(): string {
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.downloadFormat}">下载格式</label>
             <select id="${ids.downloadFormat}" class="biliscript-set-select">
-              <option value="srt">SRT</option>
-              <option value="txt">TXT</option>
-              <option value="vtt">VTT</option>
+              <option value="srt">SRT（仅主轨）</option>
+              <option value="srt-bilingual">SRT（双语）</option>
+              <option value="vtt">VTT（仅主轨）</option>
+              <option value="vtt-bilingual">VTT（双语）</option>
               <option value="vtt-secondary">VTT（仅副轨）</option>
+              <option value="txt">TXT（仅主轨）</option>
+              <option value="txt-bilingual">TXT（双语）</option>
             </select>
           </div>
 
@@ -235,10 +244,10 @@ export function buildContentPagesHtml(): string {
             </label>
           </div>
 
-          <div class="biliscript-set-check biliscript-toggle-row" title="仅影响导出或复制的字幕文本与笔记正文，不影响 AI 对话和总结">
-            <span class="biliscript-toggle-text">导出文本与笔记正文保留时间戳</span>
+          <div class="biliscript-set-check biliscript-toggle-row" title="仅影响导出纯文本字幕与复制字幕，不影响视频笔记与 AI 对话">
+            <span class="biliscript-toggle-text">导出与复制纯文本字幕保留时间戳</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.includeTimestampInBody}" type="checkbox" class="biliscript-toggle-input" aria-label="导出文本与笔记正文保留时间戳" />
+              <input id="${ids.includeTimestampInBody}" type="checkbox" class="biliscript-toggle-input" aria-label="导出与复制纯文本字幕保留时间戳" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
@@ -329,6 +338,14 @@ export function buildContentPagesHtml(): string {
               spellcheck="false"
               placeholder="例如：Clippings/Bilibili"
             />
+          </div>
+
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">导出文件名包含日期</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.noteIncludeDateInFilename}" type="checkbox" class="biliscript-toggle-input" aria-label="导出文件名包含日期" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
           </div>
         </div>
         <div class="biliscript-set-card biliscript-set-collapsible" data-settings-collapsible="note-export-template" data-expanded="false">

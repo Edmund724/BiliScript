@@ -422,7 +422,7 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
 
       await vi.advanceTimersByTimeAsync(220);
       expect(exitReaderShellMock).toHaveBeenCalledTimes(1);
-      expect(exitReaderShellMock).toHaveBeenCalledWith({ skipTransition: true });
+      expect(exitReaderShellMock).toHaveBeenCalledWith({ skipTransition: true, reason: "manual" });
       expect(coreState.state.settings.customPanelWidthEnabled).toBe(true);
       expect(coreState.state.settings.customPanelWidth).toBe(560);
       expect(document.documentElement.getAttribute(SPLIT_ROOT_ATTR)).toBe(null);

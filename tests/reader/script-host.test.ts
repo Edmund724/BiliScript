@@ -1256,7 +1256,7 @@ describe("script-host 左边缘拖拽改宽", () => {
 
       await vi.advanceTimersByTimeAsync(220);
       expect(exitReaderShellMock).toHaveBeenCalledTimes(1);
-      expect(exitReaderShellMock).toHaveBeenCalledWith({ skipTransition: true });
+      expect(exitReaderShellMock).toHaveBeenCalledWith({ skipTransition: true, reason: "manual" });
       expect(coreState.state.settings.customPanelWidthEnabled).toBe(true);
       expect(coreState.state.settings.customPanelWidth).toBe(640);
       expect(sendMessage).not.toHaveBeenCalled();

@@ -17,6 +17,7 @@ import {
   matchChapterByTitle,
   parseL0SecondsValue,
   resolveCachedL0SubtitleLines,
+  stripCommunityFlagsFromContextSignature,
   tokenizeLexicalText,
   type L0ContextualBm25Index,
   type L0ContextualBm25SearchResult
@@ -304,7 +305,7 @@ export function buildLocalFallbackDirectory(
     bvid: String(ctx.bvid ?? "").trim(),
     cid: String(ctx.cid ?? "").trim(),
     sourceKey: validGivenChapters.length >= 2 ? `local-${chapterSource.kind}` : "local-time-buckets",
-    subtitleSignature: String(ctx.signature ?? "").trim(),
+    subtitleSignature: stripCommunityFlagsFromContextSignature(ctx.signature),
     videoDuration: endSeconds,
     lineCount: lines.length,
     globalSummary: title ? `视频标题：${title}` : "",

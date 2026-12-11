@@ -497,7 +497,8 @@ describe("renderPanel", () => {
     const groups = panelList.querySelectorAll(".chat-model-group");
     expect([...groups].map((node) => node.textContent)).toEqual(["平台一", "平台二"]);
     const options = panelList.querySelectorAll(".chat-model-option");
-    expect(options).toHaveLength(3);
+    expect(options).toHaveLength(4);
+    expect(options[0].getAttribute("data-follow-default")).toBe("true");
     const selected = panelList.querySelectorAll(".chat-model-option.is-selected");
     expect(selected).toHaveLength(1);
     expect(selected[0].getAttribute("data-value")).toBe(`p1${SEP}m1b`);
@@ -551,6 +552,7 @@ describe("renderPanel", () => {
   it("点击当前已选项：不重复持久化，不关面板", () => {
     const { panelList, storage, hidePanel, modelPanel } = makeHarness();
 
+    modelPanel.selectValue(`p1${SEP}m1a`);
     modelPanel.renderPanel();
     sendRuntimeMessageMock.mockClear();
     storage.set.mockClear();
@@ -576,19 +578,181 @@ describe("renderPanel", () => {
     key("ArrowDown");
     expect(document.activeElement).toBe(options[1]);
     key("End");
-    expect(document.activeElement).toBe(options[2]);
+    expect(document.activeElement).toBe(options[3]);
     key("Home");
     expect(document.activeElement).toBe(options[0]);
     key("ArrowDown");
     key("ArrowDown");
+    key("ArrowDown");
     key("Enter");
     expect(modelPanel.getSelectedValue()).toBe(`p2${SEP}m2`);
-    expect(document.activeElement).toBe(options[2]);
+    expect(document.activeElement).toBe(options[3]);
     key("ArrowUp");
     key(" ");
     expect(modelPanel.getSelectedValue()).toBe(`p1${SEP}m1b`);
-    expect(document.activeElement).toBe(options[1]);
+    expect(document.activeElement).toBe(options[2]);
     expect(hidePanel).not.toHaveBeenCalled();
+  });
+
+  it("跟随默认模型：初始化不偷写本地覆盖键，设置变更后自动跟随，显式覆盖后可切回跟随默认", async () => {
+    let defaultModel = "p1";
+    let defaultAiModel = "m1a";
+    mockRuntimeReplies({
+      providers: {
+        providers: [
+          { id: "p1", name: "平台一", models: ["m1a", "m1b"], enabled: true },
+          { id: "p2", name: "平台二", models: ["m2"], enabled: true }
+        ]
+      },
+      settings: async () => ({
+        ok: true,
+        settings: { defaultModel, defaultAiModel }
+      })
+    });
+    const storage = makeStorageFake();
+    const { chipModel, panelList, modelPanel } = makeHarness({ seedProviders: false, storage });
+
+    await modelPanel.reload();
+    expect(modelPanel.isFollowingDefault()).toBe(true);
+    expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p1", "m1a"));
+    expect(storage.set).not.toHaveBeenCalled();
+
+    modelPanel.renderPanel();
+    const followBtn = panelList.querySelector<HTMLButtonElement>('[data-follow-default="true"]')!;
+    expect(followBtn.classList.contains("is-selected")).toBe(true);
+    expect(followBtn.textContent).toContain("跟随默认模型 · 平台一·m1a");
+
+    defaultModel = "p2";
+    defaultAiModel = "m2";
+    await modelPanel.reload();
+    expect(modelPanel.isFollowingDefault()).toBe(true);
+    expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p2", "m2"));
+    expect(chipModel.textContent).toBe("平台二·m2");
+    expect(storage.set).not.toHaveBeenCalled();
+
+    modelPanel.renderPanel();
+    const overrideBtn = panelList.querySelector<HTMLButtonElement>(`.chat-model-option[data-value="p1${SEP}m1b"]`)!;
+    click(overrideBtn);
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(buildModelOptionValue("p1", "m1b"));
+
+    defaultModel = "p1";
+    defaultAiModel = "m1a";
+    await modelPanel.reload();
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p1", "m1b"));
+
+    modelPanel.renderPanel();
+    const followBtnAfter = panelList.querySelector<HTMLButtonElement>('[data-follow-default="true"]')!;
+    expect(followBtnAfter.classList.contains("is-selected")).toBe(false);
+    click(followBtnAfter);
+    expect(modelPanel.isFollowingDefault()).toBe(true);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe("");
+    expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p1", "m1a"));
+    expect(followBtnAfter.classList.contains("is-selected")).toBe(true);
+  });
+
+  it("存量平滑归位：本地存储与当前默认模型一致时自动清空归位，不同时保留用户覆盖", async () => {
+    mockRuntimeReplies({
+      providers: {
+        providers: [
+          { id: "p1", name: "平台一", models: ["m1a", "m1b"], enabled: true },
+          { id: "p2", name: "平台二", models: ["m2"], enabled: true }
+        ]
+      },
+      settings: async () => ({
+        ok: true,
+        settings: { defaultModel: "p1", defaultAiModel: "m1a" }
+      })
+    });
+    const sameStorage = makeStorageFake({ [SELECTED_PROVIDER_KEY]: buildModelOptionValue("p1", "m1a") });
+    const hSame = makeHarness({ seedProviders: false, storage: sameStorage });
+    await hSame.modelPanel.reload();
+    expect(hSame.modelPanel.isFollowingDefault()).toBe(true);
+    expect(sameStorage.data.get(SELECTED_PROVIDER_KEY)).toBe("");
+    expect(hSame.modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p1", "m1a"));
+
+    const diffStorage = makeStorageFake({ [SELECTED_PROVIDER_KEY]: buildModelOptionValue("p2", "m2") });
+    const hDiff = makeHarness({ seedProviders: false, storage: diffStorage });
+    await hDiff.modelPanel.reload();
+    expect(hDiff.modelPanel.isFollowingDefault()).toBe(false);
+    expect(diffStorage.data.get(SELECTED_PROVIDER_KEY)).toBe(buildModelOptionValue("p2", "m2"));
+    expect(hDiff.modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p2", "m2"));
+  });
+
+  it("先锁定 B 后将设置默认改为 B 再触发 reload，仍保持锁定 B 且不清空 SELECTED_PROVIDER_KEY", async () => {
+    let defaultModel = "p1";
+    let defaultAiModel = "m1a";
+    mockRuntimeReplies({
+      providers: {
+        providers: [
+          { id: "p1", name: "平台一", models: ["m1a", "m1b"], enabled: true },
+          { id: "p2", name: "平台二", models: ["m2"], enabled: true }
+        ]
+      },
+      settings: async () => ({
+        ok: true,
+        settings: { defaultModel, defaultAiModel }
+      })
+    });
+    const storage = makeStorageFake();
+    const { panelList, modelPanel } = makeHarness({ seedProviders: false, storage });
+    const targetB = buildModelOptionValue("p2", "m2");
+
+    await modelPanel.reload();
+    modelPanel.renderPanel();
+    click(panelList.querySelector<HTMLButtonElement>(`.chat-model-option[data-value="${targetB}"]`)!);
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(targetB);
+
+    defaultModel = "p2";
+    defaultAiModel = "m2";
+    await modelPanel.reload({ preferredProviderId: targetB });
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(targetB);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(targetB);
+
+    await modelPanel.reload();
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(targetB);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(targetB);
+  });
+
+  it("跟随默认态显式点击与默认相同的模型后触发 reload，仍保持显式锁定且不清空 SELECTED_PROVIDER_KEY", async () => {
+    mockRuntimeReplies({
+      providers: {
+        providers: [
+          { id: "p1", name: "平台一", models: ["m1a", "m1b"], enabled: true },
+          { id: "p2", name: "平台二", models: ["m2"], enabled: true }
+        ]
+      },
+      settings: async () => ({
+        ok: true,
+        settings: { defaultModel: "p1", defaultAiModel: "m1a" }
+      })
+    });
+    const storage = makeStorageFake();
+    const { panelList, modelPanel } = makeHarness({ seedProviders: false, storage });
+    const defaultA = buildModelOptionValue("p1", "m1a");
+
+    await modelPanel.reload();
+    expect(modelPanel.isFollowingDefault()).toBe(true);
+
+    modelPanel.renderPanel();
+    click(panelList.querySelector<HTMLButtonElement>(`.chat-model-option[data-value="${defaultA}"]`)!);
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(defaultA);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(defaultA);
+
+    await modelPanel.reload({ preferredProviderId: defaultA });
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(defaultA);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(defaultA);
+
+    await modelPanel.reload();
+    expect(modelPanel.isFollowingDefault()).toBe(false);
+    expect(modelPanel.getSelectedValue()).toBe(defaultA);
+    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(defaultA);
   });
 
   it("无平台空态提供前往设置并隐藏思考强度行", () => {
@@ -1098,10 +1262,17 @@ describe("模型名显示：集合站的 org 前缀只在显示层剥掉", () =>
 
     modelPanel.renderPanel();
 
-    expect(optionNames(panelList)).toEqual(["DeepSeek-V4.1-Flash", "Qwen3-32B", "glm-4.6", "org/"]);
+    expect(optionNames(panelList)).toEqual([
+      "跟随默认模型 · ModelScope·DeepSeek-V4.1-Flash",
+      "DeepSeek-V4.1-Flash",
+      "Qwen3-32B",
+      "glm-4.6",
+      "org/"
+    ]);
     expect(
       [...panelList.querySelectorAll(".chat-model-option")].map((btn) => btn.getAttribute("data-value"))
     ).toEqual([
+      "",
       `modelscope${SEP}deepseek-ai/DeepSeek-V4.1-Flash`,
       `modelscope${SEP}Qwen/Qwen3-32B`,
       `siliconflow${SEP}glm-4.6`,

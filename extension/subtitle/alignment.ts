@@ -79,10 +79,13 @@ export function secondaryAlignmentFor(body: SubtitleBodyItem[]): SecondaryAlignm
   return memoizedSecondaryAlignment;
 }
 
-export function secondaryContentFor(main: AlignableMainSegment): string | null {
-  if (!state.settings.bilingualSubtitles) {
-    return null;
-  }
+export interface ReadySecondarySubtitle {
+  id: string;
+  url: string;
+  body: SubtitleBodyItem[];
+}
+
+export function getReadySecondarySubtitle(): ReadySecondarySubtitle | null {
   const slot = clipState.secondarySubtitle;
   if (!slot || slot.state !== "ready") {
     return null;
@@ -91,7 +94,22 @@ export function secondaryContentFor(main: AlignableMainSegment): string | null {
   if (!Array.isArray(body) || body.length === 0) {
     return null;
   }
-  return secondaryAlignmentFor(body).query(main);
+  return {
+    id: slot.id,
+    url: slot.url,
+    body
+  };
+}
+
+export function secondaryContentFor(main: AlignableMainSegment): string | null {
+  if (!state.settings.bilingualSubtitles) {
+    return null;
+  }
+  const ready = getReadySecondarySubtitle();
+  if (!ready) {
+    return null;
+  }
+  return secondaryAlignmentFor(ready.body).query(main);
 }
 
 export interface SecondaryLineSource {
@@ -100,6 +118,19 @@ export interface SecondaryLineSource {
 }
 
 export type SecondaryLineResolver = (item: SecondaryLineSource) => string | null;
+
+export function createReadySecondaryLineResolver(): SecondaryLineResolver | undefined {
+  const ready = getReadySecondarySubtitle();
+  if (!ready) {
+    return undefined;
+  }
+  const alignment = secondaryAlignmentFor(ready.body);
+  return (item) =>
+    alignment.query({
+      from: Number(item?.from ?? 0) || 0,
+      to: Number(item?.to ?? 0) || 0
+    });
+}
 
 export function createSecondaryLineResolver(): SecondaryLineResolver | undefined {
   if (!state.settings.bilingualSubtitles) {

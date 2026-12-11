@@ -87,7 +87,8 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
           ...(message.images?.length ? { images: message.images } : {}),
           ...(message.attachments?.length ? { attachments: message.attachments } : {}),
           ...(message.slashSkill ? { slashSkill: message.slashSkill } : {}),
-          ...(message.userInput !== undefined ? { userInput: message.userInput } : {})
+          ...(message.userInput !== undefined ? { userInput: message.userInput } : {}),
+          ...(message.quote ? { quote: message.quote } : {})
         });
       } else if (message.role === "tool" || (Array.isArray(message.tool_calls) && message.tool_calls.length && !String(message.content || "").trim())) {
         continue;

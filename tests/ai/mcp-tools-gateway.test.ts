@@ -508,4 +508,44 @@ describe("MCP 自适应工具网关、会话快照锁与审批联动", () => {
     expect(serialized).toContain("结果已截断");
     expect(serialized.length).toBeLessThan(MCP_TOOL_RESULT_MAX_CHARS + 64);
   });
+
+  it("bridgeEnabled=false 时绝不命中缓存、立即清理全部会话快照且不请求主机也不弹警告", async () => {
+    const listMcpTools = vi.fn(async () => ({
+      tools: [makeTool("obsidian", "read_note", { readOnlyHint: true })],
+      servers: [{ name: "obsidian", transport: "stdio", status: "connected" as const, toolCount: 1 }]
+    }));
+    const manager = createMcpToolsGatewayManager({
+      hostClient: makeMockHostClient({ listMcpTools })
+    });
+
+    const firstA = await manager.resolveTools({
+      conversationId: "conv-a",
+      selection: { enabled: true, serverNames: ["obsidian"], revision: 1 },
+      bridgeEnabled: true
+    });
+    const firstB = await manager.resolveTools({
+      conversationId: "conv-b",
+      selection: { enabled: true, serverNames: ["obsidian"], revision: 1 },
+      bridgeEnabled: true
+    });
+    expect(firstA.mode).toBe("direct");
+    expect(firstB.mode).toBe("direct");
+    expect(manager.getSnapshot("conv-a")).toBeDefined();
+    expect(manager.getSnapshot("conv-b")).toBeDefined();
+    expect(listMcpTools).toHaveBeenCalledTimes(2);
+
+    const notices: string[] = [];
+    const disabledRes = await manager.resolveTools({
+      conversationId: "conv-a",
+      selection: { enabled: true, serverNames: ["obsidian"], revision: 1 },
+      bridgeEnabled: false,
+      onNotice: (text) => notices.push(text)
+    });
+
+    expect(disabledRes).toEqual({ mode: "none", fromCache: false, toolCount: 0, descriptors: [] });
+    expect(notices).toEqual([]);
+    expect(listMcpTools).toHaveBeenCalledTimes(2);
+    expect(manager.getSnapshot("conv-a")).toBeUndefined();
+    expect(manager.getSnapshot("conv-b")).toBeUndefined();
+  });
 });

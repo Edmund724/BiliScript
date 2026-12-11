@@ -217,4 +217,49 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     expect(biliHostAdapter.getActiveObserverCount()).toBe(0);
     expect(biliHostAdapter.getSubscriberCount()).toBe(0);
   });
+
+  it("关闭 enableEnhancedPlayerSubtitles 后停止播放器画面字幕叠层，不影响侧边栏双语字幕状态", async () => {
+    vi.useRealTimers();
+    const { state, clipState } = await import("../../extension/core/state.js");
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      enableEnhancedPlayerSubtitles: true,
+      bilingualSubtitles: true,
+      secondarySubtitleLang: "en"
+    });
+    clipState.setBvid("BV1enhancedStop");
+    clipState.setCid("2002");
+    clipState.setSubtitles([
+      {
+        id: "cc-zh",
+        lan: "zh-CN",
+        lanDoc: "中文（简体）",
+        subtitleUrl: "https://sub.test/zh.json",
+        source: "player"
+      }
+    ] as never);
+    clipState.setSubtitleFetchState("ready");
+
+    const { nativeSubtitle } = createBiliControlBarDom({ withNativeSubtitle: true });
+    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    const interpret = await import("../../extension/live/player-interpret.js");
+    const stopSpy = vi.spyOn(interpret, "stopPlayerInterpretSession");
+
+    mod.startEnhancedSubtitleControl();
+    nativeSubtitle!.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    await vi.waitFor(() => {
+      expect(document.getElementById("biliscript-interpret-menu")).not.toBeNull();
+    });
+
+    state.patchSettings({ enableEnhancedPlayerSubtitles: false });
+    mod.stopEnhancedSubtitleControl();
+    await vi.waitFor(() => {
+      expect(stopSpy).toHaveBeenCalledTimes(1);
+    });
+
+    expect(nativeSubtitle!.hasAttribute("data-biliscript-subtitle-enhanced")).toBe(false);
+    expect(document.getElementById("biliscript-interpret-menu")).toBeNull();
+    expect(state.settings.bilingualSubtitles).toBe(true);
+    expect(state.settings.secondarySubtitleLang).toBe("en");
+  });
 });

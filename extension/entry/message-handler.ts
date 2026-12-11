@@ -17,7 +17,14 @@ import { ensureUiReady } from "../ui/lazy-ui.js";
 import { isPlayerAiLoaded } from "../ai/lazy-player-ai.js";
 
 import { ensureReaderShell } from "../reader/lazy-shell.js";
-import { isReaderViewOpen, enforceNormalPageStateIfNeeded } from "../reader/state.js";
+import {
+  isReaderViewOpen,
+  enforceNormalPageStateIfNeeded
+} from "../reader/state.js";
+import {
+  isAutoOpenSuppressedForUrl,
+  reconcileAutoOpenSuppressionForUrl
+} from "../reader/auto-open-suppression.js";
 import { requestLiveCompanionStop, requestSubtitleRefresh } from "../reader/reader-bus.js";
 import { syncPlayerAiQuickAction } from "../reader/init-essentials.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
@@ -132,7 +139,7 @@ const contentMessageHandlerTable = {
   "reader-restore": handleReaderShellEnter,
   "reader-close": (_message, sendResponse) =>
     runAsyncMessage(sendResponse, async () => {
-      await (await ensureReaderShell()).exitReaderShell();
+      await (await ensureReaderShell()).exitReaderShell({ reason: "manual" });
       return { ok: true };
     }),
   "reader-toggle": (message, sendResponse) =>
@@ -141,7 +148,7 @@ const contentMessageHandlerTable = {
       async () => {
         const shell = await ensureReaderShell();
         if (isReaderViewOpen() || getReaderShellState() === "entering") {
-          await shell.exitReaderShell();
+          await shell.exitReaderShell({ reason: "manual" });
           return { ok: true, open: false };
         }
         await shell.enterReaderShell({ readerUrl: String(message.readerUrl || ""), intent: "open" });
@@ -237,6 +244,9 @@ export function bindUrlChangeHandler() {
     },
     isEquivalentClipTransition: ({ previousSignature, nextSignature }) =>
       isIdempotentClipSignatureRewrite(previousSignature, nextSignature, state.clip),
+    onClipSwitch: ({ nextUrl }) => {
+      reconcileAutoOpenSuppressionForUrl(nextUrl);
+    },
     readRunId: () => clipState.fetchRunId,
     writeRunId: (runId) => {
       clipState.setFetchRunId(runId);
@@ -250,7 +260,8 @@ export function bindUrlChangeHandler() {
       Boolean(
         state.settings?.autoOpenReader &&
           isAutoOpenEligible(url) &&
-          parseYoutubeRouteSurface(url)?.surface !== "live"
+          parseYoutubeRouteSurface(url)?.surface !== "live" &&
+          !isAutoOpenSuppressedForUrl(url)
       ),
     isPlayerAiLoaded: () => getSiteCapabilities(state.clip.site).supportsPlayerQuickAiButton && isPlayerAiLoaded(),
     ensureUiReady,
@@ -273,7 +284,7 @@ export function bindUrlChangeHandler() {
     },
     exitReaderShell: async () => {
       const shell = await ensureReaderShell();
-      await shell.exitReaderShell();
+      await shell.exitReaderShell({ reason: "navigation" });
     },
     startSubtitlePrefetch: () => {
       if (parseYoutubeRouteSurface(location.href)?.surface === "live") {

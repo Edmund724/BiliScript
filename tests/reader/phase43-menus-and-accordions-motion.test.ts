@@ -173,8 +173,8 @@ function mockMatchMedia(matchingQueries: readonly string[] = []): void {
   })) as unknown as typeof window.matchMedia;
 }
 
-function createMemoryStorage(): StorageArea {
-  const bag: Record<string, unknown> = {};
+function createMemoryStorage(initial: Record<string, unknown> = {}): StorageArea {
+  const bag: Record<string, unknown> = { ...initial };
   return {
     get: vi.fn(async (keys?: string | string[] | Record<string, unknown> | null) => {
       if (typeof keys === "string") {
@@ -650,6 +650,7 @@ describe("Phase 4.3: / 与 @ 联想菜单、划词胶囊与工具内嵌手风琴
     const mcpMenu = createChatMcpMenu({
       container: mcpHost,
       storage: createMemoryStorage(),
+      syncStorage: createMemoryStorage({ enableAgentBridge: true }),
       hostClient,
       checkBridgeStatus: async () => true,
       onOpenSettings: vi.fn()

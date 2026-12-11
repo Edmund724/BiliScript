@@ -250,8 +250,10 @@ function normalizeBridgeComments(
 }
 
 function readReadySubtitles(): AgentBridgeContentSubtitlesResult | null {
-  if (!isCurrentClip() || !state.clip.subtitleBody.length) return null;
-  const items: AgentBridgeSubtitleItem[] = normalizeSubtitleItems(state.clip.subtitleBody).map((item) => ({
+  const aiBody =
+    state.clip.aiSubtitleBody.length > 0 ? state.clip.aiSubtitleBody : state.clip.subtitleBody;
+  if (!isCurrentClip() || !aiBody.length) return null;
+  const items: AgentBridgeSubtitleItem[] = normalizeSubtitleItems(aiBody).map((item) => ({
     from: Number(item.from) || 0,
     to: Number(item.to) || Number(item.from) || 0,
     content: String(item.content || "").trim()

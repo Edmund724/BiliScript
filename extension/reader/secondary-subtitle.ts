@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
+import { DEFAULT_SETTINGS, type KnownSettings, type Settings } from "../core/defaults.js";
 import {
   clipState,
   registerSubtitleSessionBoundaryHooks,
@@ -9,7 +9,7 @@ import {
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import {
   normalizeBilingualDisplayOrder,
-  normalizeLiveInterpretTargetLang
+  normalizeReaderBilingualTargetLang
 } from "../core/validators.js";
 import type { SubtitleTrack } from "../bilibili/gateway.js";
 import type { LiveInterpretTargetLang } from "../live/interpret-subtitle-preferences.js";
@@ -161,7 +161,7 @@ function resolveCurrentBilingualPlan(options?: {
   const tracks = options?.tracks ?? currentTracks();
   const sourceLan = resolveCurrentMainTrackLan(tracks);
   const targetLang =
-    options?.targetLangOverride ?? resolveTargetLang(sourceLan, state.settings.liveInterpretTargetLang);
+    options?.targetLangOverride ?? resolveTargetLang(sourceLan, state.settings.readerBilingualTargetLang);
   const translationLanguages =
     state.clip.site === "youtube" ? getYoutubeTranslationLanguages(state.clip.bvid) : undefined;
   return resolveBilingualPlan({
@@ -172,7 +172,7 @@ function resolveCurrentBilingualPlan(options?: {
     selectedSubtitleId: state.clip.selectedSubtitleId,
     selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
     asrLanguage: state.settings?.asrLanguage,
-    configuredTargetLang: state.settings.liveInterpretTargetLang,
+    configuredTargetLang: state.settings.readerBilingualTargetLang,
     ...(options?.targetLangOverride !== undefined
       ? { targetLangOverride: options.targetLangOverride }
       : {}),
@@ -379,8 +379,9 @@ function startYoutubeOfficialSecondaryLoad(
       if (!mainRestored) {
         logWarn("[BILISCRIPT] failed to restore native YouTube main subtitle for bilingual mode", failure);
         if (state.clip.fetchRunId === expectedRunId && state.settings.bilingualSubtitles === true) {
-          state.setSettings({ ...state.settings, bilingualSubtitles: false });
-          persistReaderSettingsThroughSeam();
+          const patch: Partial<KnownSettings> = { bilingualSubtitles: false };
+          state.patchSettings(patch);
+          persistReaderSettingsThroughSeam(patch);
         }
       } else {
         logWarn("[BILISCRIPT] YouTube official secondary subtitle failed, falling back to AI translation", failure);
@@ -450,7 +451,7 @@ function isTranslationSecondaryScenario(
 function resolveTranslationLang(
   sourceLan: unknown = resolveCurrentMainTrackLan()
 ): LiveInterpretTargetLang {
-  return resolveTargetLang(sourceLan, state.settings.liveInterpretTargetLang);
+  return resolveTargetLang(sourceLan, state.settings.readerBilingualTargetLang);
 }
 
 let cancelPendingShortsTranslationDwell: (() => void) | null = null;
@@ -619,14 +620,14 @@ async function activateAiTranslationRefineInternal(options?: {
   const sourceLan = foreignTrack ? foreignTrack.lan : resolveCurrentMainTrackLan(tracks);
   const nextTargetLang: LiveInterpretTargetLang = foreignTrack
     ? "zh"
-    : resolveTargetLang(sourceLan, state.settings.liveInterpretTargetLang);
+    : resolveTargetLang(sourceLan, state.settings.readerBilingualTargetLang);
 
-  state.setSettings({
-    ...state.settings,
+  const patch: Partial<KnownSettings> = {
     bilingualSubtitles: true,
-    liveInterpretTargetLang: nextTargetLang
-  });
-  persistReaderSettingsThroughSeam();
+    readerBilingualTargetLang: nextTargetLang
+  };
+  state.patchSettings(patch);
+  persistReaderSettingsThroughSeam(patch);
 
   if (
     foreignTrack &&
@@ -773,6 +774,36 @@ export function ensureSecondarySubtitleForCurrentClip(): SecondaryEnsureOutcome 
   return ensureNativeSecondaryLoaded();
 }
 
+export function refreshSecondaryForSegmentationChange(): SecondaryEnsureOutcome {
+  const plan = resolveCurrentBilingualPlan();
+  if (state.settings.bilingualSubtitles !== true) {
+    if (plan.kind === "ai-translation") {
+      cancelTranslationInternal({ notify: false });
+      clipState.clearSecondarySubtitle();
+    }
+    return { kind: "skipped", reason: "bilingual-off" };
+  }
+  if (plan.kind === "ai-translation") {
+    const slotState = clipState.secondarySubtitle.state;
+    const wasActive =
+      activeAbort !== null ||
+      slotState === "ready" ||
+      slotState === "loading" ||
+      slotState === "error";
+    cancelTranslationInternal({ notify: false });
+    clipState.clearSecondarySubtitle();
+    return {
+      kind: "translation",
+      settled: ensureTranslation(wasActive ? "translate" : "cache-only")
+    };
+  }
+  const ytOfficial = ensureYoutubeOfficialSecondary();
+  if (ytOfficial) {
+    return ytOfficial;
+  }
+  return ensureNativeSecondaryLoaded();
+}
+
 export function handleMainSubtitleSwitched(switched: boolean): SecondaryEnsureOutcome {
   if (!switched) {
     clearSecondarySubtitleIfShadowedByMain();
@@ -803,7 +834,7 @@ export function toggleBilingualSubtitles(
   enabled: boolean = state.settings.bilingualSubtitles !== true
 ): SecondaryEnsureOutcome {
   const tracks = currentTracks();
-  let nextSettings: Settings = { ...state.settings, bilingualSubtitles: enabled };
+  const patch: Partial<KnownSettings> = { bilingualSubtitles: enabled };
   if (enabled && isCurrentMainTrackYoutubeTlang()) {
     setAiRefineOverride(false);
     youtubeOfficialFallbackKeys.clear();
@@ -815,11 +846,11 @@ export function toggleBilingualSubtitles(
       state.clip.selectedSubtitleUrl
     );
     if (sourceTrack && parsedLang && !isSameLangFamily(parsedLang, sourceTrack.lan)) {
-      nextSettings = { ...nextSettings, liveInterpretTargetLang: parsedLang };
+      patch.readerBilingualTargetLang = parsedLang;
     }
   }
-  state.setSettings(nextSettings);
-  persistReaderSettingsThroughSeam();
+  state.patchSettings(patch);
+  persistReaderSettingsThroughSeam(patch);
   if (isTranslationSecondaryScenario(tracks)) {
     if (enabled) {
       const ytOfficial = ensureYoutubeOfficialSecondary();
@@ -846,8 +877,9 @@ export function selectSecondaryOption(selection: SecondaryOptionSelection): Seco
   if (isTranslationSecondaryScenario(currentTracks())) {
     const rawValue = selection.value ?? selection.lang;
     const lang = resolveTargetLang(resolveCurrentMainTrackLan(), rawValue);
-    state.setSettings({ ...state.settings, liveInterpretTargetLang: lang });
-    persistReaderSettingsThroughSeam();
+    const patch: Partial<KnownSettings> = { readerBilingualTargetLang: lang };
+    state.patchSettings(patch);
+    persistReaderSettingsThroughSeam(patch);
     youtubeOfficialFallbackKeys.delete(buildYoutubeFallbackKey(lang));
     cancelTranslationInternal({ notify: false });
     void triggerSubtitleSessionBoundary("processing-switch");
@@ -872,8 +904,9 @@ export function selectSecondaryOption(selection: SecondaryOptionSelection): Seco
   setAiRefineOverride(false);
   cancelTranslationInternal({ notify: false });
   const lang = String(selection.lang || "");
-  state.setSettings({ ...state.settings, secondarySubtitleLang: lang });
-  persistReaderSettingsThroughSeam();
+  const patch: Partial<KnownSettings> = { secondarySubtitleLang: lang };
+  state.patchSettings(patch);
+  persistReaderSettingsThroughSeam(patch);
   const resolution = resolveSecondaryTarget({
     ...(selection.id !== undefined ? { id: selection.id } : {}),
     url,
@@ -957,7 +990,7 @@ export function syncBilingualSettingsFromStorage(
 ): BilingualStorageSyncResult {
   const bilingual = changes["bilingualSubtitles"];
   const lang = changes["secondarySubtitleLang"];
-  const translateLang = changes["liveInterpretTargetLang"];
+  const translateLang = changes["readerBilingualTargetLang"];
   const displayOrder = changes["bilingualDisplayOrder"];
   if (!bilingual && !lang && !translateLang && !displayOrder) {
     return {
@@ -973,7 +1006,7 @@ export function syncBilingualSettingsFromStorage(
     updates.secondarySubtitleLang = lang.newValue;
   }
   if (translateLang && typeof translateLang.newValue === "string") {
-    updates.liveInterpretTargetLang = normalizeLiveInterpretTargetLang(translateLang.newValue);
+    updates.readerBilingualTargetLang = normalizeReaderBilingualTargetLang(translateLang.newValue);
   }
   if (displayOrder && typeof displayOrder.newValue === "string") {
     updates.bilingualDisplayOrder = normalizeBilingualDisplayOrder(displayOrder.newValue);

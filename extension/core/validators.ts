@@ -8,6 +8,7 @@ import {
   DEFAULT_SETTINGS,
   type ChatHistoryMaxCount,
   type DetachedWindowMode,
+  type DownloadFormat,
   type NoteExportTarget,
   type NotePromptPreset,
   type PlayerAiActionMode,
@@ -104,11 +105,18 @@ export const normalizeChatInputGlow = BOOL_TRUE;
 
 export const normalizeReduceTransparency = BOOL_FALSE;
 
-export function normalizeDownloadFormat(value: unknown): string {
-  if (value === "txt") return "txt";
-  if (value === "vtt") return "vtt";
-  if (value === "vtt-secondary") return "vtt-secondary";
-  return "srt";
+export const DOWNLOAD_FORMAT_VALUES: readonly DownloadFormat[] = [
+  "srt",
+  "srt-bilingual",
+  "vtt",
+  "vtt-bilingual",
+  "vtt-secondary",
+  "txt",
+  "txt-bilingual"
+];
+
+export function normalizeDownloadFormat(value: unknown): DownloadFormat {
+  return oneOfString(DOWNLOAD_FORMAT_VALUES, value, DEFAULT_SETTINGS.downloadFormat);
 }
 
 export function truncateUtf8ByBytes(text: string, maxBytes: number): string {
@@ -223,6 +231,7 @@ export function normalizeNoteDownloadSubdir(value: unknown): string {
 }
 
 export const normalizeNoteIncludeKeyframes = booleanField(false);
+export const normalizeNoteIncludeDateInFilename = booleanField(true);
 
 export function parseAgentBridgeUrl(value: unknown): string | null {
   const input = toString(value).trim();
@@ -313,6 +322,10 @@ export function normalizeLiveInterpretTargetLang(value: unknown): LiveInterpretT
   return oneOfString(LIVE_INTERPRET_TARGET_LANG_VALUES, value, DEFAULT_SETTINGS.liveInterpretTargetLang);
 }
 
+export function normalizeReaderBilingualTargetLang(value: unknown): LiveInterpretTargetLang {
+  return oneOfString(LIVE_INTERPRET_TARGET_LANG_VALUES, value, DEFAULT_SETTINGS.readerBilingualTargetLang);
+}
+
 export function normalizeLiveInterpretDisplayMode(value: unknown): InterpretSubtitleDisplayMode {
   return oneOfString(LIVE_INTERPRET_DISPLAY_MODE_VALUES, value, DEFAULT_SETTINGS.liveInterpretDisplayMode);
 }
@@ -345,11 +358,7 @@ export const normalizeWebSearchEnabled = BOOL_TRUE;
 
 export const normalizeSearchPresetsAutoActivated = BOOL_FALSE;
 
-export const normalizeWebSearchMaxToolCalls = clampedIntField({
-  min: 1,
-  max: 20,
-  fallback: DEFAULT_SETTINGS.webSearchMaxToolCalls
-});
+export { normalizeWebSearchMaxToolCalls } from "./search-mode.js";
 
 export const normalizeAllowPaidSearchProviders = BOOL_FALSE;
 

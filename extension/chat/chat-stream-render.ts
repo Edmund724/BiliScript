@@ -5,7 +5,7 @@ import type { ToolApprovalDecision, ToolApprovalRequest } from "../ai/tool-regis
 import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import { createChatImageViewer } from "./chat-image-viewer.js";
 import { createChatTextViewer } from "./chat-text-viewer.js";
-import type { SlashSkillMeta } from "./conversation-types.js";
+import type { ChatMessageQuote, SlashSkillMeta } from "./conversation-types.js";
 import type { ChatToolStatusEvent } from "./protocol.js";
 import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
@@ -63,6 +63,7 @@ export interface AppendUserMessageOptions {
   attachments?: TextAttachmentPart[];
   slashSkill?: SlashSkillMeta;
   userInput?: string;
+  quote?: ChatMessageQuote;
   historyIndex?: number;
 }
 
@@ -190,7 +191,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const tokenStream = createTokenStreamController({
     isSmoothStream: () => Boolean(deps.smoothStream),
     scrollToBottom,
-    onBodyStart: (node) => thoughtChain.collapseOnBodyStart(node)
+    onBodyStart: (node) => thoughtChain.collapseOnBodyStart(node),
+    getTimestampNavDeps: deps.getTimestampNavDeps
   });
   const messageActions = createMessageActionsController({
     messages: deps.messages,
@@ -506,12 +508,13 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const messageArea: ChatMessageArea = {
     appendUserMessage(
       text,
-      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, historyIndex } = {}
+      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, quote, historyIndex } = {}
     ) {
       return messageActions.appendUserMessageNode(text, source, messageId, images, {
         ...(attachments.length ? { attachments } : {}),
         ...(slashSkill ? { slashSkill } : {}),
         ...(userInput !== undefined ? { userInput } : {}),
+        ...(quote ? { quote } : {}),
         ...(historyIndex !== undefined ? { historyIndex } : {})
       });
     },
@@ -528,6 +531,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         cursor.remove();
         cursor = next;
       }
+      syncScrollTopRecedeState(deps.messages);
     },
     appendAssistantMessage({ source = "live", runId, messageId } = {}) {
       return createTurnHandle(messageActions.appendAssistantMessageNode(source, runId, messageId));
@@ -544,6 +548,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     },
     clearUncommittedFailedTurns() {
       deps.messages.querySelectorAll('[data-uncommitted-failed-turn="1"]').forEach((el) => el.remove());
+      syncScrollTopRecedeState(deps.messages);
     },
     closeImageViewer(opts) {
       imageViewer.close(opts?.restoreFocus);
@@ -558,6 +563,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       imageViewer.close(false);
       textViewer.close(false);
       deps.messages.innerHTML = "";
+      deps.messages.scrollTop = 0;
+      syncScrollTopRecedeState(deps.messages);
     }
   };
 

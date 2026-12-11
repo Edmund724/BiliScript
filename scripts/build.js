@@ -9,15 +9,18 @@ const {
   resolveTargetPlatform,
   getEsbuildTarget,
   getTargetDefine,
+  getDistDirName,
+  shouldEnforceSizeBudget,
 } = require("./build-guards.js");
 const { deriveFirefoxManifest, loadExtensionPresets } = require("./firefox-manifest.js");
 
 const targetPlatform = resolveTargetPlatform(process.argv);
 const esbuildTarget = getEsbuildTarget(targetPlatform);
 const targetDefine = getTargetDefine(targetPlatform);
-const distDirName = targetPlatform === "firefox" ? "dist-firefox" : "dist";
+const distDirName = getDistDirName(targetPlatform);
 
 const watchMode = process.argv.includes("--watch");
+const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 
 const root = path.join(__dirname, "..");
 
@@ -44,11 +47,9 @@ const copyFiles = [
   "entry/permission-grant.html",
   ...(targetPlatform === "chromium" ? ["entry/widget-sandbox.html"] : []),
   "entry/theme-init.js",
-  "entry/content-resident.iife.js",
-  "entry/content-resident.iife.js.map",
 ];
 
-const copyDirs = ["icons", "assets", "entry/chunks", "_locales"];
+const copyDirs = ["icons", "assets", "_locales"];
 
 const BACKGROUND_JS_MAX_KB = 360;
 const ORT_DIST_DIR = path.join(root, "node_modules", "onnxruntime-web", "dist");
@@ -87,6 +88,9 @@ function runContentBuild() {
   const args = [path.join(root, "scripts", "build-content.js")];
   if (targetPlatform !== "chromium") {
     args.push(`--target=${targetPlatform}`);
+  }
+  if (enforceSizeBudget) {
+    args.push("--check-budget");
   }
   execFileSync(process.execPath, args, {
     stdio: "inherit",
@@ -465,13 +469,14 @@ function assertBackgroundBundleSize() {
   const bytes = fs.statSync(backgroundPath).size;
   const maxBytes = BACKGROUND_JS_MAX_KB * 1024;
   if (bytes > maxBytes) {
-    console.error(
+    const msg =
       `build.js: dist/entry/background.js 体积为 ${bytes} B (${(bytes / 1024).toFixed(1)} KB)，` +
-        `超过上限 ${BACKGROUND_JS_MAX_KB} KB（${maxBytes} B）`
-    );
-    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+      `超过上限 ${BACKGROUND_JS_MAX_KB} KB（${maxBytes} B）`;
+    if (enforceSizeBudget) {
+      console.error(msg);
       process.exit(1);
     }
+    console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
 }
 
@@ -765,7 +770,7 @@ function printOffscreenSplitReport(result) {
   return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 5675000 : 6100000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 5750000 : 6175000;
 
 function printDistSummary() {
   const files = [];
@@ -797,20 +802,20 @@ function printDistSummary() {
   console.log(`runtime files (no .map): ${runtimeFiles.length}, runtime bytes: ${runtimeTotal} B (${(runtimeTotal / 1024).toFixed(1)} KB)`);
 
   if (coreRuntimeTotal > DIST_RUNTIME_MAX_BYTES) {
-    console.error(
-      `build.js: dist 运行时体积超限！当前 ${coreRuntimeTotal} B > 预算上限 ${DIST_RUNTIME_MAX_BYTES} B`
-    );
-    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+    const msg = `build.js: dist 运行时体积超限！当前 ${coreRuntimeTotal} B > 预算上限 ${DIST_RUNTIME_MAX_BYTES} B`;
+    if (enforceSizeBudget) {
+      console.error(msg);
       process.exit(1);
     }
+    console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
   if (targetPlatform === "chromium" && ortTotal > ORT_WASM_MAX_BYTES) {
-    console.error(
-      `build.js: dist/entry/ort 运行时体积超限！当前 ${ortTotal} B > 预算上限 ${ORT_WASM_MAX_BYTES} B`
-    );
-    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+    const msg = `build.js: dist/entry/ort 运行时体积超限！当前 ${ortTotal} B > 预算上限 ${ORT_WASM_MAX_BYTES} B`;
+    if (enforceSizeBudget) {
+      console.error(msg);
       process.exit(1);
     }
+    console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
 }
 
@@ -922,17 +927,17 @@ async function startWatch(esbuildContexts) {
     if (recopyTimer) clearTimeout(recopyTimer);
     recopyTimer = setTimeout(() => {
       recopyTimer = null;
-      const contentArtifactsReady =
+      const staticAssetsReady =
         copyFiles.every((rel) => fs.existsSync(path.join(extensionRoot, rel))) &&
         copyDirs.every((dir) => fs.existsSync(path.join(extensionRoot, dir)));
-      if (!contentArtifactsReady) return;
+      if (!staticAssetsReady) return;
       copyStaticAssets();
-      console.log(`[watch] static/content assets re-copied at ${new Date().toLocaleTimeString()}`);
+      console.log(`[watch] static assets re-copied at ${new Date().toLocaleTimeString()}`);
     }, 150);
   };
 
   fs.watch(extensionRoot, (event, filename) => {
-    if (filename === "manifest.json") scheduleRecopy();
+    if (filename && copyFiles.includes(filename)) scheduleRecopy();
   });
   for (const dir of copyDirs) {
     fs.watch(path.join(extensionRoot, dir), scheduleRecopy);

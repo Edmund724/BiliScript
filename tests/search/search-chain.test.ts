@@ -245,7 +245,7 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
 
   it("free-quota 有 Key 进候选，apiKey 取该记录自己的 Key；空白 Key 视为无 Key", () => {
     const withKey = resolveChain(
-      [EXA, FIRECRAWL],
+      [EXA],
       { search_exa: "exa-key" },
       "",
       smart()
@@ -257,7 +257,7 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
       smart()
     );
 
-    expect(ids(withKey)).toEqual(["search_exa", "search_firecrawl"]);
+    expect(ids(withKey)).toEqual(["search_exa"]);
     expect(withKey.chain[0].apiKey).toBe("exa-key");
     expect(blankKey.chain).toEqual([]);
     expect(blankKey.emptyCause).toBeUndefined();

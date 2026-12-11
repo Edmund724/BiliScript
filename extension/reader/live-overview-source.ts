@@ -78,8 +78,8 @@ async function ensureDefaultOverviewSource(): Promise<ReaderOverviewSource> {
       resolveProvider: () => resolveActiveProvider(),
       loadAnalysis: () => import("../ai/analysis.js"),
       confirm: (options) =>
-        state.reader.readingViewOpen && state.settings?.enableCostGuard === true
-          ? confirmDialog(options)
+        state.settings?.enableCostGuard === true
+          ? confirmDialog({ ...options, allowHostPortal: true })
           : Promise.resolve(true),
       registerUiActions: () => {},
       now: () => Date.now(),
@@ -91,7 +91,7 @@ async function ensureDefaultOverviewSource(): Promise<ReaderOverviewSource> {
       getSnapshot: () => coordinator.getSnapshot(),
       subscribe: (listener) => coordinator.subscribe(listener),
       ensureOverview: async (options) => {
-        await coordinator.trigger(options);
+        await coordinator.trigger({ ...options, manual: true });
         return coordinator.getSnapshot();
       },
       cancel: () => coordinator.cancel()

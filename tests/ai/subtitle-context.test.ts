@@ -146,7 +146,7 @@ describe("静态视频语境提取：多 P 标题组合与简介清洗截断", (
       chapterOutline: chapterSource.chapters
     });
     const sourceKey = buildSubtitleSourceKey("cc-en", "", "en");
-    const finalKey = `biliscript_lvs_analysis_final_BV1ctx000001_98765_${sourceKey}_${signature}`;
+    const finalKey = `biliscript_lvs_analysis_final_BV1ctx000001_98765_${sourceKey}_${signature}_cm1_dm1`;
 
     await chrome.storage.local.set({
       [finalKey]: {

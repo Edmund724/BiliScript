@@ -81,6 +81,12 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
         <main class="chat-messages" id="${ids.readingChatMessages}">
           <div class="chat-suggestions" id="${ids.readingChatSuggestions}"></div>
         </main>
+        <div id="${ids.readingChatSelectionPop}" class="chat-selection-quote-pop" role="toolbar" aria-label="引用追问" hidden>
+          <button type="button" class="chat-selection-quote-btn" data-chat-quote-action="quote">
+            ${renderUiIcon("cornerDownRight", { className: "chat-selection-quote-icon", size: 14 })}
+            <span>引用追问</span>
+          </button>
+        </div>
         <footer class="chat-footer">
           <button id="${ids.readingChatScrollBottomBtn}" type="button" class="chat-scroll-bottom" title="回到底部" aria-label="回到底部" hidden>
             ${READING_CHEVRON_DOWN_ICON}
@@ -95,6 +101,11 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                   <span class="chat-subtitle-wait-text">正在等待字幕，完成后自动发送</span>
                   <button type="button" class="chat-subtitle-wait-cancel">取消</button>
                 </div>
+              </div>
+            </div>
+            <div class="chat-composer-strip" data-composer-strip="quote" data-expanded="false" data-collapsible-state="collapsed" inert aria-hidden="true">
+              <div class="chat-composer-strip-inner">
+                <div id="${ids.readingChatQuoteBar}" class="chat-quote-bar" hidden></div>
               </div>
             </div>
             <div class="chat-composer-strip" data-composer-strip="mentions" data-expanded="false" data-collapsible-state="collapsed" inert aria-hidden="true">

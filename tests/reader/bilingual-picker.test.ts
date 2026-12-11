@@ -565,11 +565,13 @@ describe("偏好落盘与跨上下文收敛", () => {
 
     switchButton().click();
     expect(persist).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenNthCalledWith(1, { bilingualSubtitles: true });
     expect(state.settings.bilingualSubtitles).toBe(true);
     await vi.waitFor(() => expect(secondarySelect().disabled).toBe(false));
 
     clickSubOption("日本語");
     expect(persist).toHaveBeenCalledTimes(2);
+    expect(persist).toHaveBeenNthCalledWith(2, { secondarySubtitleLang: "ai-ja" });
     expect(state.settings.secondarySubtitleLang).toBe("ai-ja");
   });
 
@@ -736,7 +738,7 @@ describe("YouTube 单语 tlang 自动翻译选择", () => {
     await vi.waitFor(() => expect(state.clip.selectedSubtitleId).toBe("yt-cc-.en"));
     await vi.waitFor(() => expect(lazy.secondaryCalls).toHaveLength(1));
     expect(state.settings.bilingualSubtitles).toBe(true);
-    expect(state.settings.liveInterpretTargetLang).toBe("zh");
+    expect(state.settings.readerBilingualTargetLang).toBe("zh");
     expect(colTexts("main")).toEqual(["英语"]);
     expect(col("main")?.querySelector(".custom-select-group-label")).toBeNull();
     expect(triggerValueText()).toBe("英语");

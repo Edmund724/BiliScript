@@ -88,7 +88,7 @@ function createCapturingCompletion(captured: { messages: ChatMessage[] }[]) {
 }
 
 describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联动", () => {
-  it("overviewCommunityCacheSuffix 与 buildClipOverviewIdentity 按评论与弹幕开关组合隔离缓存键", () => {
+  it("overviewCommunityCacheSuffix 组合语义不变，buildClipOverviewIdentity 恒定按站点能力决定社区后缀", () => {
     expect(overviewCommunityCacheSuffix({ includeComments: false, includeDanmaku: false })).toBe("");
     expect(overviewCommunityCacheSuffix({ includeComments: true, includeDanmaku: false })).toBe("_cm1");
     expect(overviewCommunityCacheSuffix({ includeComments: false, includeDanmaku: true })).toBe("_dm1");
@@ -105,8 +105,8 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
     const idDanmaku = buildClipOverviewIdentity({ ...base, summaryIncludeComments: false, summaryIncludeDanmaku: true });
     const idBoth = buildClipOverviewIdentity({ ...base, summaryIncludeComments: true, summaryIncludeDanmaku: true });
 
-    expect(new Set([idNone.finalKey, idComments.finalKey, idDanmaku.finalKey, idBoth.finalKey]).size).toBe(4);
-    expect(idDanmaku.finalKey).toContain("_dm1");
+    expect(new Set([idNone.finalKey, idComments.finalKey, idDanmaku.finalKey, idBoth.finalKey]).size).toBe(1);
+    expect(idNone.finalKey).toContain("_cm1_dm1");
     expect(idBoth.finalKey).toContain("_cm1_dm1");
 
     const ytOff = buildClipOverviewIdentity({
@@ -124,10 +124,11 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
       summaryIncludeDanmaku: true
     });
     expect(ytOn.finalKey).toBe(ytOff.finalKey);
+    expect(ytOn.finalKey).toContain("_cm1");
     expect(ytOn.finalKey).not.toContain("_dm1");
   });
 
-  it("仅开启弹幕开关时，B 站概览总结注入不可信边界包裹的弹幕与分层指令并保留 communitySupplement", async () => {
+  it("仅存在弹幕数据时，B 站概览总结注入不可信边界包裹的弹幕与分层指令并保留 communitySupplement", async () => {
     const captured: { messages: ChatMessage[] }[] = [];
     const chatCompletion = createCapturingCompletion(captured);
 
@@ -142,11 +143,11 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
           author: "技术UP",
           videoDuration: 45,
           subtitleBody: SAMPLE_SUBTITLES,
-          hotComments: SAMPLE_COMMENTS,
+          hotComments: [],
           summaryIncludeComments: false,
           danmakuDigest: SAMPLE_DANMAKU,
           danmakuStatus: "present",
-          summaryIncludeDanmaku: true
+          summaryIncludeDanmaku: false
         },
         forceRefresh: true
       },
@@ -215,7 +216,7 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
     expect(userPrompt).toContain("实测 Node 22 需要额外开实验标志");
   });
 
-  it("弹幕开关关闭或非 B 站站点时，概览总结不注入弹幕内容与弹幕指令", async () => {
+  it("B 站即使对话弹幕开关关闭也恒定纳入弹幕，非 B 站站点则不注入弹幕内容与指令", async () => {
     const capturedClosed: { messages: ChatMessage[] }[] = [];
     await runOverviewAnalysis(
       {
@@ -240,9 +241,9 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
 
     const closedUser = String(capturedClosed[0]?.messages.find((m) => m.role === "user")?.content || "");
     const closedSystem = String(capturedClosed[0]?.messages.find((m) => m.role === "system")?.content || "");
-    expect(closedUser).not.toContain("视频弹幕参考");
-    expect(closedUser).not.toContain("--minify");
-    expect(closedSystem).not.toContain("高权精选弹幕");
+    expect(closedUser).toContain("视频弹幕参考");
+    expect(closedUser).toContain("--minify");
+    expect(closedSystem).toContain("高权精选弹幕");
 
     const capturedYoutube: { messages: ChatMessage[] }[] = [];
     await runOverviewAnalysis(

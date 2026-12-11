@@ -27,12 +27,22 @@ export function buildOffscreenCrossVideoRuntime(input: {
   const hostClient = createRuntimeAgentBridgeHostClient((message) =>
     sendRuntimeMessagePromise(message as Parameters<typeof sendRuntimeMessagePromise>[0])
   );
+  let strategyPromise: Promise<string> | null = null;
+  const readSegmentationStrategy = (): Promise<string> => {
+    if (!strategyPromise) {
+      strategyPromise = sendRuntimeMessagePromise({ type: "get-settings" })
+        .then((resp) => String(resp?.ok ? resp.settings?.subtitleSegmentationStrategy ?? "auto" : "auto"))
+        .catch(() => "auto");
+    }
+    return strategyPromise;
+  };
 
   const crossVideo = createCrossVideoToolRuntime({
     store: defaultSubtitleIdbStore,
     biliTransport: bgFetchJson,
     hostClient,
     provider: input.provider,
+    subtitleSegmentationStrategy: readSegmentationStrategy,
     ...(input.signal ? { signal: input.signal } : {}),
     currentSite: site,
     ...(ctx?.bvid ? { currentBvid: ctx.bvid } : {}),

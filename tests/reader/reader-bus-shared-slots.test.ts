@@ -26,13 +26,14 @@ describe("reader-bus 槽表跨实例共享", () => {
     expect(lazy).not.toBe(resident);
   });
 
-  it("settings persist：常驻实例注册，懒加载区实例调用命中", () => {
+  it("settings persist：常驻实例注册，懒加载区实例调用命中并透传补丁", () => {
     const persist = vi.fn();
     registerCapabilities(resident, { persistSettings: persist });
 
-    lazy.persistReaderSettingsThroughSeam();
+    lazy.persistReaderSettingsThroughSeam({ readerTheme: "dark", readerThemeUserSet: true });
 
     expect(persist).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenCalledWith({ readerTheme: "dark", readerThemeUserSet: true });
   });
 
   it("tabIntent 反向槽（ui→reader）：一侧实例注册，另一侧实例上报命中", () => {
@@ -67,6 +68,6 @@ describe("reader-bus 槽表跨实例共享", () => {
   });
 
   it("未注册时消费端静默（不抛）", () => {
-    expect(() => lazy.persistReaderSettingsThroughSeam()).not.toThrow();
+    expect(() => lazy.persistReaderSettingsThroughSeam({ readerTheme: "dark" })).not.toThrow();
   });
 });

@@ -127,6 +127,9 @@ function pickSegmentedTrackForSource(
   settings: Partial<Settings>
 ): SegmentedSubtitleTrackRecord | null {
   const strategy = normalizeSubtitleSegmentationStrategy(settings.subtitleSegmentationStrategy);
+  if (strategy === "off") {
+    return null;
+  }
   const segSig = buildSegmentationSignature({ strategy, lang });
   const exactKey = buildSegmentedTrackMapKey(trackKey, segSig);
   const exact = pageRecord.segmentedTracks?.[exactKey];
@@ -270,17 +273,21 @@ async function resolveYoutubeCachedContext(ref: AiContext, videoRef: YoutubeVide
     ? buildSubtitleSourceKey(ref.selectedSubtitleId, ref.selectedSubtitleUrl, ref.subtitleLang)
     : "";
   const preferredLang = String(ref.subtitleLang || "").trim().toLowerCase();
+  const strategy = normalizeSubtitleSegmentationStrategy(settings.subtitleSegmentationStrategy);
   const rawTracks = nonEmptyTracks(pageRecord.rawTracks);
-  const segmentedTracks = nonEmptyTracks(pageRecord.segmentedTracks);
+  const segmentedTracks = strategy === "off" ? [] : nonEmptyTracks(pageRecord.segmentedTracks);
   const chosenRaw = pickPreferredRawTrack(rawTracks, preferredSourceKey, preferredLang);
 
   let subtitleBody: SubtitleBodyItem[] = [];
+  let rawSubtitleBody: SubtitleBodyItem[] = [];
   let matchedTrackKey = "";
   let matchedLang = "";
 
   if (chosenRaw) {
     matchedTrackKey = chosenRaw.trackKey;
     matchedLang = String(chosenRaw.lang || "").trim();
+    const touchedRaw = await store.getRawTrack(storageKey.bvid, storageKey.cid, chosenRaw.trackKey);
+    rawSubtitleBody = Array.isArray(touchedRaw) && touchedRaw.length > 0 ? touchedRaw : chosenRaw.items;
     const chosenSegmented = pickSegmentedTrackForSource(
       pageRecord,
       segmentedTracks,
@@ -297,8 +304,7 @@ async function resolveYoutubeCachedContext(ref: AiContext, videoRef: YoutubeVide
       );
       subtitleBody = Array.isArray(touched) && touched.length > 0 ? touched : chosenSegmented.items;
     } else {
-      const touched = await store.getRawTrack(storageKey.bvid, storageKey.cid, chosenRaw.trackKey);
-      subtitleBody = Array.isArray(touched) && touched.length > 0 ? touched : chosenRaw.items;
+      subtitleBody = rawSubtitleBody;
     }
   } else if (segmentedTracks.length > 0) {
     const sortedSeg = [...segmentedTracks].sort((a, b) => {
@@ -319,6 +325,7 @@ async function resolveYoutubeCachedContext(ref: AiContext, videoRef: YoutubeVide
         chosenSegmented.segmentationSig
       );
       subtitleBody = Array.isArray(touched) && touched.length > 0 ? touched : chosenSegmented.items;
+      rawSubtitleBody = subtitleBody;
     }
   }
 
@@ -383,6 +390,7 @@ async function resolveYoutubeCachedContext(ref: AiContext, videoRef: YoutubeVide
     pageCount: 1,
     pageTitle: String(ref.pageTitle || "").trim(),
     duration: Number(ref.videoDuration) > 0 ? Number(ref.videoDuration) : 0,
+    rawSubtitleBody,
     subtitleBody,
     selectedSubtitleId,
     selectedSubtitleUrl,

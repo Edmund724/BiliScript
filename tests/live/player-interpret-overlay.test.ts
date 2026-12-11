@@ -632,4 +632,256 @@ describe("播放器双语字幕叠层升级验收", () => {
     overlay.dispose();
     expect(state.clip.site).toBe("youtube");
   });
+
+  it("7) 译文在上时「模糊副字幕」始终锚定译文节点而不误模糊原文，且局部 reset-style 不重置全局双语语序", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const { state, clipState } = await import("../../extension/core/state.js");
+    const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
+    const interpret = await import("../../extension/live/player-interpret.js");
+
+    const sendMessageSpy = vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
+      (rawMessage: unknown, callback?: (res: unknown) => void) => {
+        const message = rawMessage as { type?: string } | null;
+        if (message?.type === "resolve-subtitle-translate-provider") {
+          callback?.({
+            ok: true,
+            provider: {
+              id: "bilibili-index-translate",
+              name: "Index-Translate",
+              baseUrl: "https://index-translate.bilibili.com/v1",
+              models: ["Index-Translate-35B-A3B"],
+              enabled: true
+            },
+            apiKey: "",
+            model: "Index-Translate-35B-A3B",
+            isFallback: false
+          });
+          return undefined;
+        }
+        callback?.({ ok: true });
+        return undefined;
+      }
+    );
+
+    const { videoWrap, actionWrap, video } = buildBiliPlayerDom({ controlsHidden: true });
+    video.currentTime = 1.0;
+
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      bilingualDisplayOrder: "translation-first",
+      liveInterpretTargetLang: "zh",
+      liveInterpretBlurSecondary: true,
+      liveInterpretFontScale: 120,
+      liveInterpretTextColor: "#ffe135"
+    });
+    clipState.setBvid("BV1blurSemantic");
+    clipState.setCid("3003");
+    clipState.setSubtitles([
+      {
+        id: "cc-en",
+        lan: "en-US",
+        lanDoc: "English",
+        subtitleUrl: "https://sub.test/en.json",
+        source: "player"
+      }
+    ]);
+    await acceptSubtitle({
+      body: [{ from: 0, to: 5, content: "Hello semantic blur" }],
+      selectedSubtitleId: "cc-en",
+      selectedSubtitleUrl: "https://sub.test/en.json",
+      selectedSubtitleLang: "English",
+      skipHotComments: true
+    });
+
+    await interpret.applyInterpretMenuChoice({ kind: "bilingual", targetLang: "zh" });
+    await vi.waitFor(() => {
+      const root = videoWrap.querySelector<HTMLElement>("#biliscript-interpret-subtitle-overlay");
+      expect(root).not.toBeNull();
+      expect(root!.hidden).toBe(false);
+    });
+
+    const overlayRoot = videoWrap.querySelector<HTMLElement>("#biliscript-interpret-subtitle-overlay")!;
+    const originalEl = overlayRoot.querySelector<HTMLElement>(".biliscript-interpret-subtitle-original")!;
+    const translationEl = overlayRoot.querySelector<HTMLElement>(".biliscript-interpret-subtitle-translation")!;
+
+    expect(overlayRoot.firstElementChild).toBe(translationEl);
+    expect(overlayRoot.lastElementChild).toBe(originalEl);
+    expect(overlayRoot.getAttribute("data-blur-secondary")).toBe("true");
+    expect(translationEl.getAttribute("data-subtitle-role")).toBe("secondary");
+    expect(originalEl.getAttribute("data-subtitle-role")).toBe("primary");
+
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), "extension/entry/styles/interpret-subtitles.css"),
+      "utf8"
+    );
+    expect(css).toContain(
+      '.biliscript-interpret-subtitle-overlay[data-blur-secondary="true"] .biliscript-interpret-subtitle-translation[data-subtitle-role="secondary"]'
+    );
+    expect(css).not.toContain('.biliscript-interpret-subtitle-original[data-subtitle-role="secondary"]');
+
+    await interpret.togglePlayerInterpretMenu(actionWrap);
+    const menu = document.getElementById("biliscript-interpret-menu")!;
+    menu.querySelector<HTMLButtonElement>('[data-action="open-settings"]')!.click();
+    await vi.waitFor(() =>
+      expect(menu.querySelector<HTMLButtonElement>('[data-action="reset-style"]')).not.toBeNull()
+    );
+
+    vi.useFakeTimers();
+    sendMessageSpy.mockClear();
+    menu.querySelector<HTMLButtonElement>('[data-action="reset-style"]')!.click();
+    await vi.advanceTimersByTimeAsync(350);
+
+    expect(state.settings.bilingualDisplayOrder).toBe("translation-first");
+    expect(overlayRoot.firstElementChild).toBe(translationEl);
+    expect(overlayRoot.getAttribute("data-blur-secondary")).toBe("false");
+    const saveCalls = sendMessageSpy.mock.calls
+      .map(([msg]) => msg as { type?: string; settings?: Record<string, unknown> })
+      .filter((m) => m.type === "save-settings");
+    expect(saveCalls).toHaveLength(1);
+    expect(saveCalls[0]?.settings).not.toHaveProperty("bilingualDisplayOrder");
+    vi.useRealTimers();
+  });
+
+  it("8) 存储变更监听：默认免密钥与硅基流动源下切主对话 AI 不中断实时字幕；术语表、硅基流动密钥与自定义 AI 变更按需刷新", async () => {
+    const { state, clipState } = await import("../../extension/core/state.js");
+    const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
+    const interpret = await import("../../extension/live/player-interpret.js");
+    const {
+      INDEX_TRANSLATE_PROVIDER_ID,
+      SILICONFLOW_TRANSLATE_KEY_STORAGE,
+      SILICONFLOW_TRANSLATE_PROVIDER_ID
+    } = await import("../../extension/ai/subtitle-translate-config.js");
+
+    const storageListeners: Array<
+      (changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void
+    > = [];
+    vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
+      storageListeners.push(fn);
+    });
+    const emitStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: chrome.storage.AreaName
+    ) => {
+      for (const listener of [...storageListeners]) {
+        listener(changes, areaName);
+      }
+    };
+
+    let activeModel = "Index-Translate-35B-A3B";
+    vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
+      (rawMessage: unknown, callback?: (res: unknown) => void) => {
+        const message = rawMessage as { type?: string } | null;
+        if (message?.type === "resolve-subtitle-translate-provider") {
+          callback?.({
+            ok: true,
+            provider: {
+              id: state.settings.subtitleTranslateProviderId || INDEX_TRANSLATE_PROVIDER_ID,
+              name: "Translate Provider",
+              baseUrl: "https://api.test/v1",
+              models: [activeModel],
+              enabled: true
+            },
+            apiKey: "sk-test",
+            model: activeModel,
+            isFallback: false
+          });
+          return undefined;
+        }
+        callback?.({ ok: true });
+        return undefined;
+      }
+    );
+
+    const { video } = buildBiliPlayerDom({ controlsHidden: true });
+    video.currentTime = 1.0;
+
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      subtitleTranslateProviderId: INDEX_TRANSLATE_PROVIDER_ID,
+      subtitleTranslateGlossary: "",
+      liveInterpretTargetLang: "zh"
+    });
+    clipState.setBvid("BV1watchKeys");
+    clipState.setCid("4004");
+    clipState.setSubtitles([
+      {
+        id: "cc-en",
+        lan: "en-US",
+        lanDoc: "English",
+        subtitleUrl: "https://sub.test/en.json",
+        source: "player"
+      }
+    ]);
+    await acceptSubtitle({
+      body: [{ from: 0, to: 5, content: "Hello watch keys" }],
+      selectedSubtitleId: "cc-en",
+      selectedSubtitleUrl: "https://sub.test/en.json",
+      selectedSubtitleLang: "English",
+      skipHotComments: true
+    });
+
+    await interpret.applyInterpretMenuChoice({ kind: "bilingual", targetLang: "zh" });
+    await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(1));
+
+    emitStorageChange({ activeAiProviderId: { oldValue: "openai", newValue: "deepseek" } }, "sync");
+    emitStorageChange({ aiProviders: { oldValue: [], newValue: [{ id: "deepseek" }] } }, "sync");
+    emitStorageChange({ aiProviderKeys: { oldValue: {}, newValue: { deepseek: "sk-1" } } }, "local");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(1);
+
+    emitStorageChange(
+      { subtitleTranslateGlossary: { oldValue: "", newValue: "watch keys => 监听键" } },
+      "sync"
+    );
+    await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(2));
+    expect(state.settings.subtitleTranslateGlossary).toBe("watch keys => 监听键");
+
+    activeModel = "tencent/Hunyuan-MT-7B";
+    emitStorageChange(
+      {
+        subtitleTranslateProviderId: {
+          oldValue: INDEX_TRANSLATE_PROVIDER_ID,
+          newValue: SILICONFLOW_TRANSLATE_PROVIDER_ID
+        }
+      },
+      "sync"
+    );
+    await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(3));
+
+    emitStorageChange({ activeAiProviderId: { oldValue: "deepseek", newValue: "anthropic" } }, "sync");
+    emitStorageChange({ aiProviderKeys: { oldValue: {}, newValue: { anthropic: "sk-2" } } }, "local");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(3);
+
+    activeModel = "tencent/Hunyuan-MT-7B-v2";
+    emitStorageChange(
+      { [SILICONFLOW_TRANSLATE_KEY_STORAGE]: { oldValue: "sk-old", newValue: "sk-new" } },
+      "local"
+    );
+    await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(4));
+
+    activeModel = "deepseek-chat";
+    emitStorageChange(
+      {
+        subtitleTranslateProviderId: {
+          oldValue: SILICONFLOW_TRANSLATE_PROVIDER_ID,
+          newValue: "deepseek"
+        }
+      },
+      "sync"
+    );
+    await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(5));
+
+    emitStorageChange({ activeAiProviderId: { oldValue: "anthropic", newValue: "deepseek" } }, "sync");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(5);
+
+    activeModel = "deepseek-chat-v2";
+    emitStorageChange({ aiProviders: { oldValue: [], newValue: [{ id: "deepseek" }] } }, "sync");
+    await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(6));
+  });
 });

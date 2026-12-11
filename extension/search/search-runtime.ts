@@ -1,4 +1,8 @@
 import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
+import {
+  DEFAULT_WEB_SEARCH_MAX_TOOL_CALLS,
+  normalizeWebSearchMaxToolCalls
+} from "../core/search-mode.js";
 import { withTimeout } from "../shared/error-helpers.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type {
@@ -63,12 +67,19 @@ async function writeSearchCache(input: {
   });
 }
 
+function resolveMaxToolCalls(value: unknown): number {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0
+    ? normalizeWebSearchMaxToolCalls(num)
+    : DEFAULT_WEB_SEARCH_MAX_TOOL_CALLS;
+}
+
 function createNativeOnlyWebSearchRuntime(
   fallbackNotice = SEARCH_NOT_CONFIGURED_NOTICE,
-  maxToolCalls = 5
+  maxToolCalls: number = DEFAULT_WEB_SEARCH_MAX_TOOL_CALLS
 ): WebSearchRuntime {
   return {
-    maxToolCalls,
+    maxToolCalls: resolveMaxToolCalls(maxToolCalls),
     nativeOnly: true,
     fallbackNotice,
     executeSearch: async () => {
@@ -96,9 +107,9 @@ export async function resolveWebSearchRuntime(
     : (signalOrOptions ?? null);
   const provider = isResolveOptionsObject(signalOrOptions) ? signalOrOptions.provider : undefined;
 
-  const fallbackForNotice = (notice: string): WebSearchRuntimeResolution =>
+  const fallbackForNotice = (notice: string, maxToolCalls?: number): WebSearchRuntimeResolution =>
     provider && canAttemptNativeWebSearch(provider)
-      ? { runtime: createNativeOnlyWebSearchRuntime(notice) }
+      ? { runtime: createNativeOnlyWebSearchRuntime(notice, maxToolCalls) }
       : { notice };
 
   try {
@@ -108,13 +119,14 @@ export async function resolveWebSearchRuntime(
     if (!resp?.ok) {
       return fallbackForNotice(SEARCH_NOT_CONFIGURED_NOTICE);
     }
+    const maxToolCalls = resolveMaxToolCalls(resp.maxToolCalls);
     const chain = Array.isArray(resp.chain) ? resp.chain : [];
     if (chain.length === 0) {
       return fallbackForNotice(
-        resp.chainEmptyReason === "cooldown" ? SEARCH_COOLDOWN_NOTICE : SEARCH_NOT_CONFIGURED_NOTICE
+        resp.chainEmptyReason === "cooldown" ? SEARCH_COOLDOWN_NOTICE : SEARCH_NOT_CONFIGURED_NOTICE,
+        maxToolCalls
       );
     }
-    const maxToolCalls = Number(resp.maxToolCalls) > 0 ? Number(resp.maxToolCalls) : 5;
     return {
       runtime: {
         maxToolCalls,

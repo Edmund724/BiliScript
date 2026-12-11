@@ -1,16 +1,22 @@
 import { withOkResponse } from "./provider-handlers.js";
-import { isSearchOptOut } from "../search/search-opt-out.js";
 import type { SaveSettingsResponse } from "../shared/messaging-protocol.js";
+
+export interface SaveSettingsSnapshot {
+  webSearchEnabled?: boolean;
+  activeAsrProviderId?: string;
+  asrSiliconFlowPaidConfirmed?: boolean;
+  videoCacheMaxMb?: number;
+}
+
+export interface SaveSettingsCompletedContext {
+  prevSnapshot: SaveSettingsSnapshot;
+  payload: unknown;
+}
 
 export interface SaveSettingsHandlerDeps {
   saveSettingsWithInvalidate: (payload: unknown) => Promise<unknown>;
-  getSettingsSnapshot: () => Promise<{
-    webSearchEnabled?: boolean;
-    activeAsrProviderId?: string;
-    asrSiliconFlowPaidConfirmed?: boolean;
-  }>;
-  onSearchOptOut?: () => Promise<void>;
-  onSettingsSaved?: () => Promise<void>;
+  getSettingsSnapshot: () => Promise<SaveSettingsSnapshot>;
+  onSettingsSaved?: (context: SaveSettingsCompletedContext) => Promise<void>;
 }
 
 function applyAsrProviderSwitchReset(
@@ -22,7 +28,11 @@ function applyAsrProviderSwitchReset(
   }
   if (
     !("activeAsrProviderId" in payload) ||
-    Object.hasOwn(payload, "asrSiliconFlowPaidConfirmed")
+    !Object.hasOwn(payload, "activeAsrProviderId") ||
+    payload.activeAsrProviderId === undefined ||
+    ("asrSiliconFlowPaidConfirmed" in payload &&
+      Object.hasOwn(payload, "asrSiliconFlowPaidConfirmed") &&
+      payload.asrSiliconFlowPaidConfirmed !== undefined)
   ) {
     return payload;
   }
@@ -40,7 +50,6 @@ function applyAsrProviderSwitchReset(
 export function createSaveSettingsHandler({
   saveSettingsWithInvalidate,
   getSettingsSnapshot,
-  onSearchOptOut,
   onSettingsSaved
 }: SaveSettingsHandlerDeps): (
   message: unknown,
@@ -59,16 +68,12 @@ export function createSaveSettingsHandler({
             ? message.settings
             : {};
         const prevSnapshot = await getSettingsSnapshot();
-        const searchOptOut = isSearchOptOut(prevSnapshot.webSearchEnabled === true, rawPayload);
         const effectivePayload = applyAsrProviderSwitchReset(
           rawPayload,
           prevSnapshot.activeAsrProviderId
         );
         await saveSettingsWithInvalidate(effectivePayload);
-        if (searchOptOut && onSearchOptOut) {
-          await onSearchOptOut();
-        }
-        await onSettingsSaved?.();
+        await onSettingsSaved?.({ prevSnapshot, payload: effectivePayload });
         return { ok: true as const };
       })(),
       sendResponse

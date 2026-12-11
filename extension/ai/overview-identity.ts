@@ -33,6 +33,7 @@ export interface OverviewClipIdentityInput {
   selectedSubtitleUrl?: unknown;
   selectedSubtitleLang?: unknown;
   subtitleLang?: unknown;
+  rawSubtitleBody?: unknown;
   subtitleBody?: unknown;
   nativeVideo?: { enabled?: boolean; videoUrl?: string } | null;
 }
@@ -88,6 +89,10 @@ export function resolveOverviewClipIdentity(
       : (input?.subtitleLang ?? input?.selectedSubtitleLang);
   const description = input?.description !== undefined ? input.description : input?.videoDescription;
   const body = Array.isArray(input?.subtitleBody) ? input.subtitleBody : [];
+  const rawBody =
+    Array.isArray(input?.rawSubtitleBody) && input.rawSubtitleBody.length > 0
+      ? input.rawSubtitleBody
+      : body;
   const caps = getSiteCapabilities(site);
   const chapterSource = resolveChapterSource(
     description,
@@ -98,17 +103,13 @@ export function resolveOverviewClipIdentity(
     lang: subtitleLang,
     subtitleId,
     subtitleUrl,
-    body,
+    body: rawBody,
     chapters: chapterSource.signatureChapters,
     chapterOutline: chapterSource.chapters
   });
   const communitySuffix = overviewCommunityCacheSuffix({
-    includeComments:
-      (input?.includeComments === true || input?.summaryIncludeComments === true) &&
-      caps.supportsHotComments,
-    includeDanmaku:
-      (input?.includeDanmaku === true || input?.summaryIncludeDanmaku === true) &&
-      caps.supportsDanmaku
+    includeComments: caps.supportsHotComments,
+    includeDanmaku: caps.supportsDanmaku
   });
   const sectionSuffix = sections
     ? overviewSectionsCacheSuffix(normalizeOverviewAiSections(sections))
@@ -134,7 +135,7 @@ export function resolveOverviewClipIdentity(
     coordinatorKey,
     finalSignature,
     hasCacheIdentity: Boolean(
-      bvid && cid && (body.length > 0 || Boolean(input?.nativeVideo?.enabled))
+      bvid && cid && (rawBody.length > 0 || body.length > 0 || Boolean(input?.nativeVideo?.enabled))
     )
   };
 }

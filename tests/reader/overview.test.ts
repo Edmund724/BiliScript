@@ -15,6 +15,17 @@ vi.mock("../../extension/ai/analysis.js", async (importActual) => {
   return { ...actual, runOverviewAnalysis: vi.fn(), loadCachedOverviewAnalysis: vi.fn(async () => null) };
 });
 
+vi.mock("../../extension/subtitle/fetcher.js", async (importActual) => {
+  const actual = await importActual<typeof import("../../extension/subtitle/fetcher.js")>();
+  return {
+    ...actual,
+    ensureSiteCommunitySignals: vi.fn(async () => ({
+      hotComments: { comments: [], status: "empty" as const },
+      danmaku: { digest: null, status: "empty" as const }
+    }))
+  };
+});
+
 vi.mock("../../extension/subtitle/lazy.js", async (importActual) => {
   const actual = await importActual<typeof import("../../extension/subtitle/lazy.js")>();
   return {
@@ -244,7 +255,7 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
 
     state.settings.summaryIncludeComments = false;
     reader.renderReadingOverview();
-    expect(overviewBody().querySelector(".biliscript-reading-ov-strip")).toBeNull();
+    expect(overviewBody().querySelector(".biliscript-reading-ov-strip")).not.toBeNull();
   });
 
   it("热评提示条：字段为空（拉取成功）时 ready 产物不挂顶部提示条，文末保留重新生成入口且 Tab 导出按钮可见", async () => {
@@ -1341,7 +1352,7 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     expect(overviewText()).toContain("原生三");
   });
 
-  it("关闭全部 AI 概览开关后，有章节视频纯本地展示目录且无 AI 按钮干扰，无章节视频保持原占位", async () => {
+  it("关闭全部 AI 概览开关后，有章节视频在静态骨架上方展示关闭提示条与前往设置按钮，无章节视频保持原占位", async () => {
     seedClip();
     state.settings.overviewAiSummary = false;
     state.settings.overviewAiChapters = false;
@@ -1355,11 +1366,21 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
 
     reader.ensureReaderOverviewTab();
     expect(runOverviewMock).not.toHaveBeenCalled();
-    expect(overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']")?.dataset.chapterSource).toBe("description");
+    const strip = overviewBody().querySelector<HTMLElement>(".biliscript-reading-ov-strip");
+    expect(strip).not.toBeNull();
+    expect(strip?.textContent).toContain("已关闭全部 AI 概览内容");
+    expect(strip?.querySelector("button[data-overview-action='open-overview-settings']")?.textContent).toBe("前往设置");
+    expect(overviewBody().querySelector("button[data-overview-action='generate']")).toBeNull();
+    const skeleton = overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']");
+    expect(skeleton?.dataset.chapterSource).toBe("description");
+    expect(Boolean(strip && skeleton && (strip.compareDocumentPosition(skeleton) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     expect(overviewText()).toContain("简介时间轴");
     expect(overviewText()).toContain("纯本地一");
-    expect(overviewBody().querySelector("button[data-overview-action='generate']")).toBeNull();
-    expect(overviewBody().querySelector("button[data-overview-action='open-overview-settings']")).toBeNull();
+
+    await reader.triggerReaderOverviewGeneration({ manual: true });
+    expect(runOverviewMock).not.toHaveBeenCalled();
+    const toast = document.getElementById("biliscript-unsupported-toast");
+    expect(toast?.textContent).toContain("已关闭全部 AI 概览内容");
 
     state.clip.chapters = [];
     state.clip.subtitleBody = [{ from: 0, to: 10, content: "字幕" }];
@@ -1367,6 +1388,35 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     expect(overviewBody().querySelector("[data-chapter-skeleton='1']")).toBeNull();
     expect(overviewText()).toContain("已关闭全部 AI 概览内容");
     expect(overviewBody().querySelector("button[data-overview-action='open-overview-settings']")).not.toBeNull();
+  });
+
+  it("关闭全部 AI 概览开关且无字幕无章节时，在无字幕空态上方一并展示关闭提示条与前往设置入口", async () => {
+    seedClip();
+    state.settings.overviewAiSummary = false;
+    state.settings.overviewAiChapters = false;
+    state.settings.overviewAiQuotes = false;
+    state.clip.subtitleBody = [];
+    state.clip.subtitleFetchState = "empty";
+    state.clip.chapters = [];
+
+    reader.ensureReaderOverviewTab();
+    expect(runOverviewMock).not.toHaveBeenCalled();
+
+    const strip = overviewBody().querySelector<HTMLElement>(".biliscript-reading-ov-strip");
+    const emptyCard = overviewBody().querySelector<HTMLElement>(".biliscript-reading-ov-empty-card");
+    expect(strip).not.toBeNull();
+    expect(emptyCard).not.toBeNull();
+    expect(strip?.textContent).toContain("已关闭全部 AI 概览内容");
+    expect(strip?.querySelector("button[data-overview-action='open-overview-settings']")?.textContent).toBe("前往设置");
+    expect(emptyCard?.textContent).toContain("该视频没有可用字幕");
+    expect(
+      Boolean(strip && emptyCard && (strip.compareDocumentPosition(emptyCard) & Node.DOCUMENT_POSITION_FOLLOWING))
+    ).toBe(true);
+
+    await reader.triggerReaderOverviewGeneration({ manual: true });
+    expect(runOverviewMock).not.toHaveBeenCalled();
+    const toast = document.getElementById("biliscript-unsupported-toast");
+    expect(toast?.textContent).toContain("已关闭全部 AI 概览内容");
   });
 
   it("开启 AI 概览但视频无字幕时，空态提示下方继续保留零 Token 章节骨架兜底", () => {
@@ -1433,22 +1483,14 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     expect(overviewText()).toContain("弹幕补充：实测需要关闭缓存再试。");
 
     state.settings.summaryIncludeDanmaku = false;
+    state.settings.summaryIncludeComments = false;
     reader.renderReadingOverview();
     const afterDisable = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-strip-text")).map(
       (el) => el.textContent || ""
     );
     expect(afterDisable).toContain("评论区获取失败（触发风控）");
-    expect(afterDisable).not.toContain("弹幕获取失败（接口风控 -352）");
+    expect(afterDisable).toContain("弹幕获取失败（接口风控 -352）");
 
-    state.settings.summaryIncludeComments = false;
-    reader.renderReadingOverview();
-    const afterDisableComments = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-strip-text")).map(
-      (el) => el.textContent || ""
-    );
-    expect(afterDisableComments).not.toContain("评论区获取失败（触发风控）");
-
-    state.settings.summaryIncludeComments = true;
-    state.settings.summaryIncludeDanmaku = true;
     state.clip.site = "youtube";
     reader.renderReadingOverview();
     const onYoutube = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-strip-text")).map(

@@ -1,6 +1,5 @@
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
-  DEFAULT_PLAYER_AI_QUICK_PROMPT,
   isLegacyDefaultAiSystemPrompt
 } from "./current-default-prompts.js";
 import { DEFAULT_SETTINGS, type KnownSettingKey, type KnownSettings, type Settings } from "./defaults.js";
@@ -13,7 +12,6 @@ import {
   normalizeIndexTranslateModel,
   normalizeSiliconFlowTranslateModel
 } from "../ai/subtitle-translate-config.js";
-import { DEFAULT_NOTE_TEMPLATE } from "../notes/template-defaults.js";
 import { withTimeout } from "../shared/error-helpers.js";
 import {
   booleanField,
@@ -28,6 +26,7 @@ import {
   normalizeNoteExportTarget,
   normalizeNoteDownloadSubdir,
   normalizeNoteIncludeKeyframes,
+  normalizeNoteIncludeDateInFilename,
   normalizeAgentBridgeUrl,
   normalizeEnablePlayerAiQuickAction,
   normalizePlayerAiQuickPrompt,
@@ -65,6 +64,7 @@ import {
   normalizeAllowPaidSearchProviders,
   normalizeBilingualSubtitles,
   normalizeSecondarySubtitleLang,
+  normalizeReaderBilingualTargetLang,
   normalizeBilingualDisplayOrder,
   normalizeSubtitleSegmentationStrategy,
   normalizeCustomPanelWidthEnabled,
@@ -122,17 +122,17 @@ const SETTINGS_SCHEMA_SPECS = {
   includeDateInFilename: [null, true],
   enablePlayerAiQuickAction: [normalizeEnablePlayerAiQuickAction, true],
   aiBtnDefaultOnMigrated: [null],
-  playerAiQuickPrompt: [normalizePlayerAiQuickPrompt, DEFAULT_PLAYER_AI_QUICK_PROMPT],
+  playerAiQuickPrompt: [normalizePlayerAiQuickPrompt],
   includeTimestampInBody: [null, true],
   enableDebugLogs: [null, true],
-  enableAgentBridge: [boolFalse, true],
+  enableAgentBridge: [boolFalse],
   agentBridgeUrl: [normalizeAgentBridgeUrl],
   readerTheme: [normalizeReaderTheme, true],
-  readerThemeUserSet: [boolFalse],
+  readerThemeUserSet: [boolFalse, true],
   readerPalette: [normalizeReaderPalette, true],
   chatInputGlow: [normalizeChatInputGlow, true],
   reduceTransparency: [normalizeReduceTransparency, true],
-  aiSystemPrompt: [normalizeStoredAiSystemPrompt, DEFAULT_AI_SYSTEM_PROMPT],
+  aiSystemPrompt: [normalizeStoredAiSystemPrompt],
   defaultModel: [normalizeDefaultModel],
   defaultAiModel: [normalizeDefaultAiModel],
   aiThinkingLevel: [normalizeAiThinkingLevel],
@@ -149,17 +149,17 @@ const SETTINGS_SCHEMA_SPECS = {
   enablePlayerLiveQuickAction: [normalizeEnablePlayerLiveQuickAction, true],
   subtitleTranslateProviderId: [normalizeSubtitleTranslateProviderId],
   subtitleTranslateModel: [normalizeSubtitleTranslateModel],
-  subtitleTranslateGlossary: [normalizeSubtitleTranslateGlossary, true],
+  subtitleTranslateGlossary: [normalizeSubtitleTranslateGlossary],
   liveInterpretTargetLang: [normalizeLiveInterpretTargetLang],
-  liveInterpretDisplayMode: [normalizeLiveInterpretDisplayMode],
-  liveInterpretFontScale: [normalizeLiveInterpretFontScale],
-  liveInterpretBlurSecondary: [normalizeLiveInterpretBlurSecondary],
-  liveInterpretTextColor: [normalizeLiveInterpretTextColor],
-  liveInterpretStrokeStyle: [normalizeLiveInterpretStrokeStyle],
-  liveInterpretBgOpacity: [normalizeLiveInterpretBgOpacity],
-  liveInterpretPositionPreset: [normalizeLiveInterpretPositionPreset],
-  liveInterpretProportionalScale: [normalizeLiveInterpretProportionalScale],
-  liveInterpretFadeTransition: [normalizeLiveInterpretFadeTransition],
+  liveInterpretDisplayMode: [normalizeLiveInterpretDisplayMode, true],
+  liveInterpretFontScale: [normalizeLiveInterpretFontScale, true],
+  liveInterpretBlurSecondary: [normalizeLiveInterpretBlurSecondary, true],
+  liveInterpretTextColor: [normalizeLiveInterpretTextColor, true],
+  liveInterpretStrokeStyle: [normalizeLiveInterpretStrokeStyle, true],
+  liveInterpretBgOpacity: [normalizeLiveInterpretBgOpacity, true],
+  liveInterpretPositionPreset: [normalizeLiveInterpretPositionPreset, true],
+  liveInterpretProportionalScale: [normalizeLiveInterpretProportionalScale, true],
+  liveInterpretFadeTransition: [normalizeLiveInterpretFadeTransition, true],
   asrAutoFallback: [boolFalse],
   asrLanguage: [normalizeAsrLanguage],
   asrSiliconFlowPreBillingDismissed: [boolFalse],
@@ -171,40 +171,42 @@ const SETTINGS_SCHEMA_SPECS = {
   searchPresetsAutoActivated: [normalizeSearchPresetsAutoActivated],
   bilingualSubtitles: [normalizeBilingualSubtitles, true],
   secondarySubtitleLang: [normalizeSecondarySubtitleLang, true],
+  readerBilingualTargetLang: [normalizeReaderBilingualTargetLang, true],
   bilingualDisplayOrder: [normalizeBilingualDisplayOrder, true],
   subtitleSegmentationStrategy: [normalizeSubtitleSegmentationStrategy, true],
   readerFontSizeScale: [normalizeReaderFontSizeScale, true],
   chatLineHeight: [normalizeChatLineHeight, true],
   chatParagraphSpacing: [normalizeChatParagraphSpacing, true],
-  customPanelWidthEnabled: [normalizeCustomPanelWidthEnabled],
-  customPanelWidth: [normalizeCustomPanelWidth],
+  customPanelWidthEnabled: [normalizeCustomPanelWidthEnabled, true],
+  customPanelWidth: [normalizeCustomPanelWidth, true],
   readerSplitLayout: [normalizeReaderSplitLayout, true],
   showReaderThemeButton: [booleanField(true), true],
   showReaderDetachButton: [booleanField(true), true],
   detachedWindowMode: [normalizeDetachedWindowMode, true],
   autoOpenReader: [normalizeAutoOpenReader, true],
   timestampSeekAutoPlay: [booleanField(true), true],
-  chatHistoryMaxCount: [normalizeChatHistoryMaxCount, true],
-  videoCacheMaxMb: [normalizeVideoCacheMaxMb, true],
+  chatHistoryMaxCount: [normalizeChatHistoryMaxCount],
+  videoCacheMaxMb: [normalizeVideoCacheMaxMb],
   enableExtraPlaybackRates: [boolFalse, true],
   enableEnhancedPlayerSubtitles: [booleanField(true), true],
-  noteExportTemplate: [normalizeNoteExportTemplate, DEFAULT_NOTE_TEMPLATE],
-  obsidianVaultName: [normalizeObsidianVaultName, true],
-  obsidianFolder: [normalizeObsidianFolder, true],
+  noteExportTemplate: [normalizeNoteExportTemplate],
+  obsidianVaultName: [normalizeObsidianVaultName],
+  obsidianFolder: [normalizeObsidianFolder],
   playerAiActionMode: [normalizePlayerAiActionMode, true],
   playerAiAutoExportNote: [normalizePlayerAiAutoExportNote, true],
   notePromptPreset: [normalizeNotePromptPreset, true],
-  noteCustomPrompt: [normalizeNoteCustomPrompt, true],
+  noteCustomPrompt: [normalizeNoteCustomPrompt],
   noteExportTarget: [normalizeNoteExportTarget, true],
-  noteDownloadSubdir: [normalizeNoteDownloadSubdir, true],
+  noteDownloadSubdir: [normalizeNoteDownloadSubdir],
   noteIncludeKeyframes: [normalizeNoteIncludeKeyframes, true],
+  noteIncludeDateInFilename: [normalizeNoteIncludeDateInFilename, true],
   autoGenerateOverview: [booleanField(true), true],
   overviewAiSummary: [booleanField(true), true],
   overviewAiChapters: [booleanField(true), true],
   overviewAiQuotes: [booleanField(true), true],
   summaryIncludeComments: [boolFalse, true],
   summaryIncludeDanmaku: [boolFalse, true],
-  shortcuts: [normalizeShortcuts, true]
+  shortcuts: [normalizeShortcuts]
 } as const satisfies { readonly [K in KnownSettingKey]: SettingSchemaTuple<K> };
 
 type SettingsSchemaSpecs = typeof SETTINGS_SCHEMA_SPECS;
@@ -336,9 +338,32 @@ function applySubtitleTranslateModelNormalization(target: Record<string, unknown
   }
 }
 
+export const SYNC_SETTINGS_READ_DEFAULTS: Readonly<Record<string, unknown>> = Object.freeze({
+  ...DEFAULT_SETTINGS,
+  noteIncludeDateInFilename: null,
+  readerBilingualTargetLang: null
+});
+
+function applyLegacySettingFallbacks(
+  target: Record<string, unknown>,
+  source: Record<string, unknown>
+): void {
+  if (source.noteIncludeDateInFilename == null && typeof source.includeDateInFilename === "boolean") {
+    target.noteIncludeDateInFilename = source.includeDateInFilename;
+  }
+  if (
+    source.readerBilingualTargetLang == null &&
+    typeof source.liveInterpretTargetLang === "string" &&
+    source.liveInterpretTargetLang.trim()
+  ) {
+    target.readerBilingualTargetLang = source.liveInterpretTargetLang;
+  }
+}
+
 export function normalizeSettings(merged: Record<string, unknown>): Settings {
   const source: Record<string, unknown> = { ...merged };
-  const normalized: Record<string, unknown> = { ...merged };
+  applyLegacySettingFallbacks(source, source);
+  const normalized: Record<string, unknown> = { ...source };
   for (const [key, normalizeField] of SETTINGS_NORMALIZER_ENTRIES) {
     normalized[key] = normalizeField(source[key]);
   }
@@ -350,6 +375,12 @@ export function normalizeSettings(merged: Record<string, unknown>): Settings {
     normalized.customPanelWidthEnabled = true;
   }
   return normalized as Settings;
+}
+
+export function mergeSettingsWithDefaults(raw: Record<string, unknown>): Settings {
+  const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS, ...raw };
+  applyLegacySettingFallbacks(merged, raw);
+  return normalizeSettings(merged);
 }
 
 function isKnownSettingKey(key: string): key is KnownSettingKey {
@@ -372,12 +403,12 @@ export function normalizeSettingsPatch(settings: unknown): Partial<KnownSettings
 
 export async function getMergedSettings(timeoutMs = 5000): Promise<Settings> {
   const syncSettings = await withTimeout(
-    chrome.storage.sync.get(DEFAULT_SETTINGS),
+    chrome.storage.sync.get(SYNC_SETTINGS_READ_DEFAULTS),
     timeoutMs,
     new Error("storage timeout")
   ).catch((): Record<string, unknown> => ({}));
 
-  return normalizeSettings({ ...DEFAULT_SETTINGS, ...syncSettings });
+  return mergeSettingsWithDefaults(syncSettings);
 }
 
 export async function saveSettings(settings: unknown): Promise<void> {

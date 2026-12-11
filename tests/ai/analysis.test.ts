@@ -858,7 +858,7 @@ describe("缓存键与签名", () => {
       .filter((a) => a.family === "biliscript_lvs_analysis_final_")
       .map((a) => a.key);
     expect(finalKeys).toHaveLength(1);
-    expect(finalKeys[0]).toMatch(/^biliscript_lvs_analysis_final_BV1test_123_id_sub-1_sig[0-9a-z]+$/);
+    expect(finalKeys[0]).toMatch(/^biliscript_lvs_analysis_final_BV1test_123_id_sub-1_sig[0-9a-z]+_cm1_dm1$/);
     const otherTrack = mod.buildAnalysisFinalCacheKey(makeContext({ selectedSubtitleId: "sub-2" }), "sigX");
     expect(otherTrack).not.toBe(finalKeys[0]);
     expect(otherTrack).toContain("id_sub-2");

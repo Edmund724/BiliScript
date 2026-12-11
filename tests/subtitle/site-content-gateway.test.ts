@@ -285,6 +285,93 @@ describe("site-content-gateway：双站社区信号账本与 DOM 元数据收口
     expect(fetchDanmaku).not.toHaveBeenCalled();
   });
 
+  it("跨视频/跨站按需拉取社区信号时隔离全局 clipState，不返回视频 A 缓存且不污染视频 A 状态", async () => {
+    const { clipState } = await import("../../extension/core/state.js");
+    const videoAComments: HotComment[] = [{ uname: "视频A热评", like: 88, message: "A 的评论" }];
+    const videoBComments: HotComment[] = [{ uname: "视频B热评", like: 66, message: "B 的评论" }];
+    const videoADigest: DanmakuDigest = {
+      ...SAMPLE_DANMAKU_DIGEST,
+      upItems: [{ timeSec: 12, content: "A 的 UP 主弹幕", count: 1, weight: 10, isUp: true }]
+    };
+    const videoBDigest: DanmakuDigest = {
+      ...SAMPLE_DANMAKU_DIGEST,
+      upItems: [{ timeSec: 45, content: "B 的 UP 主弹幕", count: 1, weight: 10, isUp: true }]
+    };
+
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1videoA000");
+    clipState.setCid("1001");
+    clipState.setAid("10001");
+    clipState.setHotComments(videoAComments);
+    clipState.setHotCommentsStatus("present");
+    clipState.setHotCommentsNotice("");
+    clipState.setDanmakuDigest(videoADigest);
+    clipState.setDanmakuStatus("present");
+    clipState.setDanmakuNotice("");
+
+    const fetchDanmaku = vi.fn(async (): Promise<DanmakuResult> => ({
+      digest: videoBDigest,
+      status: "present"
+    }));
+    const fetchYoutubeHotComments = vi.fn(async (): Promise<HotCommentsResult> => ({
+      comments: videoBComments,
+      status: "present"
+    }));
+
+    const biliOtherVideo = await ensureSiteCommunitySignals(
+      {
+        site: "bilibili",
+        cid: "2002",
+        durationSeconds: 300,
+        includeComments: false,
+        includeDanmaku: true,
+        refresh: false,
+        notifyPresenter: false
+      },
+      { fetchDanmaku }
+    );
+    expect(fetchDanmaku).toHaveBeenCalledTimes(1);
+    expect(fetchDanmaku).toHaveBeenCalledWith(expect.objectContaining({ cid: "2002" }));
+    expect(biliOtherVideo.danmaku).toEqual({ digest: videoBDigest, status: "present" });
+    expect(clipState.danmakuDigest).toEqual(videoADigest);
+    expect(clipState.danmakuStatus).toBe("present");
+    expect(clipState.danmakuNotice).toBe("");
+
+    const crossSiteYt = await ensureSiteCommunitySignals(
+      {
+        site: "youtube",
+        videoId: "ytVideoB123",
+        includeComments: true,
+        includeDanmaku: false,
+        refresh: false,
+        notifyPresenter: false
+      },
+      { fetchYoutubeHotComments }
+    );
+    expect(fetchYoutubeHotComments).toHaveBeenCalledTimes(1);
+    expect(fetchYoutubeHotComments).toHaveBeenCalledWith(20, { videoId: "ytVideoB123" });
+    expect(crossSiteYt.hotComments).toEqual({ comments: videoBComments, status: "present" });
+    expect(clipState.hotComments).toEqual(videoAComments);
+    expect(clipState.hotCommentsStatus).toBe("present");
+
+    fetchDanmaku.mockRejectedValueOnce(new Error("HTTP 412"));
+    const failedOtherVideo = await ensureSiteCommunitySignals(
+      {
+        site: "bilibili",
+        cid: "3003",
+        includeComments: false,
+        includeDanmaku: true,
+        refresh: false,
+        notifyPresenter: false
+      },
+      { fetchDanmaku }
+    );
+    expect(failedOtherVideo.danmaku.status).toBe("fetch_failed");
+    expect(clipState.danmakuDigest).toEqual(videoADigest);
+    expect(clipState.danmakuStatus).toBe("present");
+    expect(clipState.danmakuNotice).toBe("");
+  });
+
   it("readSitePageMetadata 按站点委托 B 站与 YouTube host-adapter 提取页面元数据", () => {
     document.head.innerHTML = `
       <meta itemprop="uploadDate" content="2026-03-15" />

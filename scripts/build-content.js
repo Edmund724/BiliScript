@@ -9,6 +9,8 @@ const {
   resolveTargetPlatform,
   getEsbuildTarget,
   getTargetDefine,
+  getDistDirName,
+  shouldEnforceSizeBudget,
 } = require("./build-guards.js");
 const {
   collectStaticInputs,
@@ -23,6 +25,7 @@ const targetPlatform = resolveTargetPlatform(process.argv);
 const esbuildTarget = getEsbuildTarget(targetPlatform);
 const targetDefine = getTargetDefine(targetPlatform);
 const watchMode = process.argv.includes("--watch");
+const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 
 const extensionRoot = path.join(__dirname, "..", "extension");
 const vendorMermaidSlimScript = path.join(__dirname, "vendor-mermaid-slim.mjs");
@@ -34,18 +37,22 @@ const slimMermaidEntry = path.join(
   "dist",
   "mermaid.biliscript.mjs"
 );
-const outDir = path.join(extensionRoot, "entry");
+const distDirName = getDistDirName(targetPlatform);
+const outDir = path.join(__dirname, "..", distDirName, "entry");
+const legacyEntryDir = path.join(extensionRoot, "entry");
 const residentOutfile = path.join(outDir, "content-resident.iife.js");
 const chunksDir = path.join(outDir, "chunks");
 const workletEntry = path.join(extensionRoot, "live", "pcm-capture-worklet.ts");
 const workletOutfile = path.join(chunksDir, "pcm-capture-worklet.mjs");
 
 const legacyFiles = [
-  path.join(outDir, "content-classic.js"),
-  path.join(outDir, "content-main.mjs"),
-  path.join(outDir, "content-main.mjs.map"),
-  path.join(outDir, "content-bootstrap.iife.js"),
-  path.join(outDir, "content-bootstrap.iife.js.map"),
+  path.join(legacyEntryDir, "content-classic.js"),
+  path.join(legacyEntryDir, "content-main.mjs"),
+  path.join(legacyEntryDir, "content-main.mjs.map"),
+  path.join(legacyEntryDir, "content-bootstrap.iife.js"),
+  path.join(legacyEntryDir, "content-bootstrap.iife.js.map"),
+  path.join(legacyEntryDir, "content-resident.iife.js"),
+  path.join(legacyEntryDir, "content-resident.iife.js.map"),
 ];
 
 const RESIDENT_RT_EXPORTS = [
@@ -118,6 +125,15 @@ const RESIDENT_RT_EXPORTS = [
     names: ["ensureReaderShell"],
   },
   {
+    id: "reader/auto-open-suppression.ts",
+    names: [
+      "rememberAutoOpenSuppression",
+      "clearAutoOpenSuppression",
+      "isAutoOpenSuppressedForUrl",
+      "reconcileAutoOpenSuppressionForUrl",
+    ],
+  },
+  {
     id: "subtitle/lazy.ts",
     names: ["ensureSummarizeChain"],
   },
@@ -131,6 +147,7 @@ const ALL_GROUPS = {
   "g-buttons": {
     entries: [
       "ui/script-button.ts",
+      "ui/player-control-bar.ts",
       "youtube/host-adapter.ts",
       "ai/player-ai.ts",
       "bilibili/playback-rate.ts",
@@ -526,9 +543,8 @@ function rewriteDynamicImportsInJs(code) {
   });
 }
 
-async function buildClassicWithDynamicRewrite(buildOptions) {
-  const result = await build({ ...buildOptions, write: false });
-  for (const out of result.outputFiles) {
+function writeRewrittenOutputFiles(outputFiles) {
+  for (const out of outputFiles) {
     fs.mkdirSync(path.dirname(out.path), { recursive: true });
     if (out.path.endsWith(".js")) {
       fs.writeFileSync(out.path, rewriteDynamicImportsInJs(out.text), "utf8");
@@ -536,11 +552,44 @@ async function buildClassicWithDynamicRewrite(buildOptions) {
       fs.writeFileSync(out.path, out.contents);
     }
   }
+}
+
+async function buildClassicWithDynamicRewrite(buildOptions) {
+  const result = await build({ ...buildOptions, write: false });
+  writeRewrittenOutputFiles(result.outputFiles);
   return result;
 }
 
+function createWatchDynamicRewriteOptions(buildOptions) {
+  return {
+    ...buildOptions,
+    write: false,
+    plugins: [
+      ...(buildOptions.plugins || []),
+      {
+        name: "b2-watch-dynamic-rewrite",
+        setup(buildApi) {
+          buildApi.onEnd((result) => {
+            if (result.errors.length === 0 && result.outputFiles) {
+              writeRewrittenOutputFiles(result.outputFiles);
+            }
+          });
+        },
+      },
+    ],
+  };
+}
+
+function cleanLegacyOutput() {
+  for (const stale of legacyFiles) {
+    fs.rmSync(stale, { force: true });
+  }
+  fs.rmSync(path.join(legacyEntryDir, "chunks"), { recursive: true, force: true });
+}
+
 function cleanPreviousOutput() {
-  for (const stale of [...legacyFiles, residentOutfile, residentOutfile + ".map"]) {
+  cleanLegacyOutput();
+  for (const stale of [residentOutfile, residentOutfile + ".map"]) {
     fs.rmSync(stale, { force: true });
   }
   fs.rmSync(chunksDir, { recursive: true, force: true });
@@ -1045,13 +1094,13 @@ function assertCoreGuard(groupResults) {
     return false;
   }
   if (coreInfo.bytes > MAX_CORE_BYTES) {
-    console.error(
-      `Self-check failed: g-core 体积超限！当前 ${coreInfo.bytes} B > 预算上限 ${MAX_CORE_BYTES} B`
-    );
-    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+    const msg = `Self-check failed: g-core 体积超限！当前 ${coreInfo.bytes} B > 预算上限 ${MAX_CORE_BYTES} B`;
+    if (enforceSizeBudget) {
+      console.error(msg);
       process.exitCode = 1;
       return false;
     }
+    console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
   return true;
 }
@@ -1068,18 +1117,18 @@ function assertCrossGroupDuplicateGuard(groupResults) {
     `Cross-group duplicate business bytes: ${totalDuplicateBytes} B across ${duplicates.length} module(s) (limit ${MAX_CROSS_GROUP_DUPLICATE_BYTES} B)`
   );
   if (totalDuplicateBytes > MAX_CROSS_GROUP_DUPLICATE_BYTES) {
-    console.error(
-      formatCrossGroupDuplicateReport({
-        totalDuplicateBytes,
-        duplicates,
-        maxBytes: MAX_CROSS_GROUP_DUPLICATE_BYTES,
-        groupMetafiles,
-      })
-    );
-    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+    const report = formatCrossGroupDuplicateReport({
+      totalDuplicateBytes,
+      duplicates,
+      maxBytes: MAX_CROSS_GROUP_DUPLICATE_BYTES,
+      groupMetafiles,
+    });
+    if (enforceSizeBudget) {
+      console.error(report);
       process.exitCode = 1;
       return false;
     }
+    console.warn(`${report}\n（仅提示；发版前 --check-budget 强校验）`);
   }
   return true;
 }
@@ -1414,15 +1463,14 @@ function printReport(groupResults) {
   console.log(`Group chunks total: ${groupsTotalBytes} bytes across ${Object.keys(groupResults).length} file(s)`);
   console.log(`Resident total: ${residentBytes} bytes`);
 
-  const allowSizeOverflow = process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW === "1";
   const MAX_RESIDENT_BYTES = 55296;
   if (residentBytes > MAX_RESIDENT_BYTES) {
-    console.error(
-      `build-content.js: Content 常驻体积超限！当前 ${residentBytes} B > 预算上限 ${MAX_RESIDENT_BYTES} B`
-    );
-    if (!allowSizeOverflow) {
+    const msg = `build-content.js: Content 常驻体积超限！当前 ${residentBytes} B > 预算上限 ${MAX_RESIDENT_BYTES} B`;
+    if (enforceSizeBudget) {
+      console.error(msg);
       process.exit(1);
     }
+    console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
 }
 
@@ -1488,7 +1536,12 @@ async function runOnce(coreModules, coreExportsMap, sharedModules, subtitleExpor
 
 async function main() {
   execFileSync(process.execPath, [vendorMermaidSlimScript], { stdio: "inherit" });
-  cleanPreviousOutput();
+  if (watchMode) {
+    cleanLegacyOutput();
+    fs.mkdirSync(chunksDir, { recursive: true });
+  } else {
+    cleanPreviousOutput();
+  }
 
   const closure = await computeCurrentCoreAndShared();
   const { coreModules, sharedModules } = closure;
@@ -1521,23 +1574,23 @@ async function main() {
   const watchSpecs = [
     {
       name: "resident",
-      options: getResidentOptions(Boolean(coreModuleMap), Boolean(sharedModuleMap), Boolean(subtitleModuleMap)),
+      options: createWatchDynamicRewriteOptions(
+        getResidentOptions(Boolean(coreModuleMap), Boolean(sharedModuleMap), Boolean(subtitleModuleMap))
+      ),
     },
     ...(coreModules.length > 0
-      ? [{ name: "g-core", options: getCoreGroupOptions(coreExportsMap, coreModuleMap).options }]
+      ? [{ name: "g-core", options: createWatchDynamicRewriteOptions(getCoreGroupOptions(coreExportsMap, coreModuleMap).options) }]
       : []),
     ...getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap).map((s) => ({
       name: s.groupName,
-      options: s.options,
+      options: createWatchDynamicRewriteOptions(s.options),
     })),
     ...(sharedModules.length > 0
-      ? [{ name: "g-shared", options: getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap).options }]
+      ? [{ name: "g-shared", options: createWatchDynamicRewriteOptions(getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap).options) }]
       : []),
     ...(targetPlatform !== "firefox" ? [{ name: "worklet", options: workletOptions }] : []),
   ];
   const ctxs = await Promise.all(watchSpecs.map((item) => context(item.options)));
-  await Promise.all(ctxs.map((ctx) => ctx.rebuild()));
-  await runOnce(coreModules, coreExportsMap, sharedModules, subtitleExportsMap);
   await Promise.all(ctxs.map((ctx) => ctx.watch()));
 }
 

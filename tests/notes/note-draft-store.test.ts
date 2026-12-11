@@ -1,7 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import {
+  AI_ARTIFACTS_IDB_STORE,
+  NOTE_DRAFTS_IDB_STORE,
+  STORE_META_IDB_STORE,
+  SUBTITLE_IDB_STORE,
   SUBTITLE_IDB_VERSION,
+  SUBTITLE_TRACKS_IDB_STORE,
+  VIDEO_CACHE_LEDGER_META_KEY,
   createSubtitleIdbStore
 } from "../../extension/subtitle/idb-store.js";
 import {
@@ -24,7 +30,7 @@ import {
 } from "../../extension/notes/note-draft-store.js";
 import { isOverviewShape } from "../../extension/ai/l1-chapter-index.js";
 
-describe("单视频合成笔记草稿存储（IDB v4 零升库与上下文隔离）", () => {
+describe("单视频合成笔记草稿存储（IDB v5 独立永久资产表与幂等迁移）", () => {
   beforeEach(() => {
     const fakeIdb = createFakeIdbEnvironment();
     const store = createSubtitleIdbStore({
@@ -36,14 +42,16 @@ describe("单视频合成笔记草稿存储（IDB v4 零升库与上下文隔离
 
   afterEach(() => {
     resetSubtitleStoreClientForTests();
+    vi.restoreAllMocks();
   });
 
-  it("保持 IDB v4 零升库，草稿持久化至 ai_artifacts 计入视频缓存字节账本且不与概览分析冲突", async () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(4);
+  it("升级至 IDB v5 后草稿持久化至独立 note_drafts 资产表，不进入 ai_artifacts 且零占用视频缓存字节账本", async () => {
+    expect(SUBTITLE_IDB_VERSION).toBe(5);
     const fakeIdb = createFakeIdbEnvironment();
+    const dbName = "biliscript-note-draft-ledger-test";
     const store = createSubtitleIdbStore({
       indexedDB: fakeIdb.factory,
-      dbName: "biliscript-note-draft-ledger-test"
+      dbName
     });
     configureSubtitleCacheStoreForTests(store);
 
@@ -54,6 +62,7 @@ describe("单视频合成笔记草稿存储（IDB v4 零升库与上下文隔离
       url: "https://www.bilibili.com/video/BV1draft0001?p=1"
     };
     const resolved = resolveVideoNoteDraftKey(target);
+    expect(resolved?.key).toBe("BV1draft0001:1001");
     expect(resolved?.family).toBe(VIDEO_NOTE_DRAFT_FAMILY);
 
     const usageBefore = await store.getVideoCacheUsage();
@@ -61,16 +70,247 @@ describe("单视频合成笔记草稿存储（IDB v4 零升库与上下文隔离
     expect(saved.ok).toBe(true);
     expect(saved.charCount).toBe(countVideoNoteDraftChars("## 核心观点\n\n第一条结论 [01:20]"));
 
-    const rawArtifact = await store.getAiArtifact(resolved!.key);
-    expect(rawArtifact?.family).toBe(VIDEO_NOTE_DRAFT_FAMILY);
-    expect(isOverviewShape(rawArtifact?.payload)).toBe(false);
+    expect(await store.getAiArtifact(resolved!.legacyKey)).toBeNull();
+    const storedDraft = await store.getNoteDraft(resolved!.key);
+    expect(storedDraft?.markdown).toBe("## 核心观点\n\n第一条结论 [01:20]");
+    expect(isOverviewShape(storedDraft)).toBe(false);
+    expect(fakeIdb.databases.get(dbName)?.stores.has(NOTE_DRAFTS_IDB_STORE)).toBe(true);
 
     const usageAfter = await store.getVideoCacheUsage();
-    expect(usageAfter.artifactCount).toBe(usageBefore.artifactCount + 1);
-    expect(usageAfter.artifactBytes).toBeGreaterThan(usageBefore.artifactBytes);
+    expect(usageAfter.totalBytes).toBe(usageBefore.totalBytes);
+    expect(usageAfter.artifactCount).toBe(usageBefore.artifactCount);
+    expect(usageAfter.artifactBytes).toBe(usageBefore.artifactBytes);
 
     const loaded = await loadVideoNoteDraft(target);
     expect(loaded?.markdown).toBe("## 核心观点\n\n第一条结论 [01:20]");
+  });
+
+  it("草稿免疫缓存配额调小立即回收、视频页数上限级联淘汰与单视频字幕缓存清理", async () => {
+    const fakeIdb = createFakeIdbEnvironment();
+    const store = createSubtitleIdbStore({
+      indexedDB: fakeIdb.factory,
+      dbName: "biliscript-note-draft-immune-test",
+      maxEntries: 2,
+      maxBytes: 1024 * 1024
+    });
+    configureSubtitleCacheStoreForTests(store);
+
+    const protectedTarget = { site: "bilibili" as const, bvid: "BV1keep0001", cid: "101" };
+    await saveVideoNoteDraft(protectedTarget, "## 未导出珍贵笔记\n\n不要被缓存淘汰");
+
+    await store.putRawTrack({
+      bvid: "BV1keep0001",
+      cid: "101",
+      trackKey: "id_zh",
+      items: [{ from: 0, to: 4, content: "字幕 A".repeat(50) }]
+    });
+    await store.putAiArtifact({
+      key: "biliscript_lvs_analysis_final_BV1keep0001_101_overview",
+      family: "biliscript_lvs_analysis_final_",
+      bvid: "BV1keep0001",
+      cid: "101",
+      payload: { summary: "概览 A" }
+    });
+    await store.putRawTrack({
+      bvid: "BV1next0002",
+      cid: "202",
+      trackKey: "id_zh",
+      items: [{ from: 0, to: 4, content: "字幕 B".repeat(50) }]
+    });
+    await store.putRawTrack({
+      bvid: "BV1next0003",
+      cid: "303",
+      trackKey: "id_zh",
+      items: [{ from: 0, to: 4, content: "字幕 C".repeat(50) }]
+    });
+
+    expect(await store.getPageRecord("BV1keep0001", "101")).toBeNull();
+    expect(await store.getAiArtifact("biliscript_lvs_analysis_final_BV1keep0001_101_overview")).toBeNull();
+    expect((await loadVideoNoteDraft(protectedTarget))?.markdown).toBe("## 未导出珍贵笔记\n\n不要被缓存淘汰");
+
+    await store.setVideoCacheMaxBytes(1);
+    expect((await store.getVideoCacheUsage()).totalBytes).toBe(0);
+    expect((await loadVideoNoteDraft(protectedTarget))?.markdown).toBe("## 未导出珍贵笔记\n\n不要被缓存淘汰");
+
+    await store.putRawTrack({
+      bvid: "BV1keep0001",
+      cid: "101",
+      trackKey: "id_zh",
+      items: [{ from: 0, to: 4, content: "重新拉取字幕" }]
+    });
+    await store.clearVideo("BV1keep0001", "101", "bilibili");
+    expect(await store.getPageRecord("BV1keep0001", "101")).toBeNull();
+    expect((await loadVideoNoteDraft(protectedTarget))?.markdown).toBe("## 未导出珍贵笔记\n\n不要被缓存淘汰");
+  });
+
+  it("v4 升 v5 保留既有字幕轨与账本，首次读取旧 ai_artifacts 草稿执行先写后删幂等懒迁移并扣减账本字节", async () => {
+    const fakeIdb = createFakeIdbEnvironment();
+    const dbName = "biliscript-note-draft-v4-migrate-test";
+    const target = { site: "bilibili" as const, bvid: "BV1leg0001", cid: "77" };
+    const resolved = resolveVideoNoteDraftKey(target)!;
+    const legacyRecord = {
+      key: resolved.legacyKey,
+      family: VIDEO_NOTE_DRAFT_FAMILY,
+      bvid: "BV1leg0001",
+      cid: "77",
+      payload: {
+        kind: "video-note-draft",
+        version: 1,
+        contextKey: resolved.contextKey,
+        markdown: "## 旧表存量草稿\n\n升级后应无损迁移",
+        updatedAt: 1700000001000
+      },
+      estimatedBytes: 320,
+      createdAt: 1700000000000,
+      updatedAt: 1700000001000,
+      lastUsedAt: 1700000001000
+    };
+
+    fakeIdb.databases.set(dbName, {
+      version: 4,
+      stores: new Map([
+        [
+          SUBTITLE_IDB_STORE,
+          {
+            keyPath: "id",
+            indexes: new Map([["by_lastUsed", "lastUsed"], ["by_bvid", "bvid"]]),
+            records: new Map([
+              [
+                "BV1leg0001:77",
+                {
+                  id: "BV1leg0001:77",
+                  bvid: "BV1leg0001",
+                  cid: "77",
+                  trackIndex: { "BV1leg0001:77::raw::id_zh": 128 },
+                  estimatedBytes: 256,
+                  createdAt: 1000,
+                  updatedAt: 1000,
+                  lastUsed: 1000
+                }
+              ]
+            ])
+          }
+        ],
+        [
+          SUBTITLE_TRACKS_IDB_STORE,
+          {
+            keyPath: "trackId",
+            indexes: new Map([["by_pageId", "pageId"]]),
+            records: new Map([
+              [
+                "BV1leg0001:77::raw::id_zh",
+                {
+                  trackId: "BV1leg0001:77::raw::id_zh",
+                  pageId: "BV1leg0001:77",
+                  tier: "raw",
+                  key: "id_zh",
+                  estimatedBytes: 128,
+                  updatedAt: 1000,
+                  data: {
+                    trackKey: "id_zh",
+                    items: [{ from: 0, to: 2, content: "v4 保留字幕" }],
+                    updatedAt: 1000
+                  }
+                }
+              ]
+            ])
+          }
+        ],
+        [
+          AI_ARTIFACTS_IDB_STORE,
+          {
+            keyPath: "key",
+            indexes: new Map<string, string | string[]>([
+              ["by_family_bvid", ["family", "bvid"]],
+              ["by_bvid", "bvid"],
+              ["by_lastUsedAt", "lastUsedAt"]
+            ]),
+            records: new Map([[resolved.legacyKey, legacyRecord]])
+          }
+        ],
+        [
+          STORE_META_IDB_STORE,
+          {
+            keyPath: "key",
+            indexes: new Map(),
+            records: new Map([
+              [
+                VIDEO_CACHE_LEDGER_META_KEY,
+                {
+                  key: VIDEO_CACHE_LEDGER_META_KEY,
+                  totalBytes: 576,
+                  subtitleBytes: 256,
+                  artifactBytes: 320,
+                  pageCount: 1,
+                  artifactCount: 1,
+                  updatedAt: 1000
+                }
+              ]
+            ])
+          }
+        ]
+      ])
+    });
+
+    const store = createSubtitleIdbStore({ indexedDB: fakeIdb.factory, dbName });
+    configureSubtitleCacheStoreForTests(store);
+
+    expect(await store.getRawTrack("BV1leg0001", "77", "id_zh")).toEqual([
+      { from: 0, to: 2, content: "v4 保留字幕" }
+    ]);
+    expect(fakeIdb.databases.get(dbName)?.version).toBe(5);
+    expect(fakeIdb.databases.get(dbName)?.stores.has(NOTE_DRAFTS_IDB_STORE)).toBe(true);
+
+    const usageBefore = await store.getVideoCacheUsage();
+    expect(usageBefore.artifactBytes).toBe(320);
+    expect(usageBefore.artifactCount).toBe(1);
+
+    const firstLoad = await loadVideoNoteDraft(target);
+    expect(firstLoad?.markdown).toBe("## 旧表存量草稿\n\n升级后应无损迁移");
+    expect((await store.getNoteDraft(resolved.key))?.markdown).toBe("## 旧表存量草稿\n\n升级后应无损迁移");
+    expect(await store.getAiArtifact(resolved.legacyKey)).toBeNull();
+
+    const usageAfter = await store.getVideoCacheUsage();
+    expect(usageAfter.artifactBytes).toBe(0);
+    expect(usageAfter.artifactCount).toBe(0);
+    expect(usageAfter.subtitleBytes).toBe(256);
+
+    const secondLoad = await loadVideoNoteDraft(target);
+    expect(secondLoad?.markdown).toBe("## 旧表存量草稿\n\n升级后应无损迁移");
+  });
+
+  it("懒迁移写入新表失败时绝不删除旧表记录且仍无损返回草稿", async () => {
+    const fakeIdb = createFakeIdbEnvironment();
+    const store = createSubtitleIdbStore({
+      indexedDB: fakeIdb.factory,
+      dbName: "biliscript-note-draft-migrate-fail-test"
+    });
+    configureSubtitleCacheStoreForTests(store);
+
+    const target = { site: "bilibili" as const, bvid: "BV1fail0001", cid: "88" };
+    const resolved = resolveVideoNoteDraftKey(target)!;
+    await store.putAiArtifact({
+      key: resolved.legacyKey,
+      family: VIDEO_NOTE_DRAFT_FAMILY,
+      bvid: "BV1fail0001",
+      cid: "88",
+      payload: {
+        kind: "video-note-draft",
+        version: 1,
+        contextKey: resolved.contextKey,
+        markdown: "写入失败也不可丢失的旧草稿",
+        updatedAt: 1700000002000
+      }
+    });
+
+    const putSpy = vi.spyOn(store, "putNoteDraft").mockRejectedValueOnce(new Error("idb write error"));
+    const deleteSpy = vi.spyOn(store, "deleteAiArtifact");
+
+    const loaded = await loadVideoNoteDraft(target);
+    expect(loaded?.markdown).toBe("写入失败也不可丢失的旧草稿");
+    expect(putSpy).toHaveBeenCalledTimes(1);
+    expect(deleteSpy).not.toHaveBeenCalled();
+    expect(await store.getAiArtifact(resolved.legacyKey)).not.toBeNull();
   });
 
   it("按 B 站分 P 与 YouTube 视频 ID 严格隔离不串片，并支持页面重进无损恢复", async () => {

@@ -164,9 +164,14 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     });
     activeHost.setActiveReaderHost(realm.doc, realm.win);
 
-    const resolveKeyframes = vi.fn(async (md: string) =>
-      md.replace("{{frame:02:25 | 架构图}}", "![02:25 架构图](data:image/webp;base64,AAA)")
-    );
+    const seenContexts: Array<{ includeKeyframes: boolean }> = [];
+    const resolveKeyframes = vi.fn(async (md: string, ctx: { includeKeyframes: boolean }) => {
+      seenContexts.push({ includeKeyframes: ctx.includeKeyframes });
+      return md.replace(
+        "{{frame:02:25 | 架构图}}",
+        "*▲ [02:25](https://www.bilibili.com/video/BV1obroute01/?p=2&t=145) 架构图*"
+      );
+    });
 
     const res = await exportActions.dispatchNoteExport({
       aiNoteMarkdown: "<think>内部推理</think>\n核心结论见 [02:25]。\n\n{{frame:02:25 | 架构图}}",
@@ -178,8 +183,13 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     expect(res.method).toBe("obsidian");
     expect(res.usedClipboardFallback).toBe(false);
     expect(resolveKeyframes).toHaveBeenCalledTimes(1);
+    expect(seenContexts[0]?.includeKeyframes).toBe(false);
     expect(res.markdown).not.toContain("内部推理");
-    expect(res.markdown).toContain("![02:25 架构图](data:image/webp;base64,AAA)");
+    expect(res.markdown).not.toContain("{{frame:");
+    expect(res.markdown).not.toContain("data:image/");
+    expect(res.markdown).toContain(
+      "*▲ [02:25](https://www.bilibili.com/video/BV1obroute01/?p=2&t=145) 架构图*"
+    );
     expect(res.markdown).toContain("[02:25](https://www.bilibili.com/video/BV1obroute01/?p=2&t=145)");
     expect(clickedHrefs[0]).toContain("obsidian://new?vault=Notes");
 
@@ -456,7 +466,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:direct-note");
   });
 
-  it("dispatchNoteExport 默认接入 resolveNoteKeyframes 并在含 Base64 关键帧长文时完整写入 Obsidian 剪贴板", async () => {
+  it("关键帧截图仅在下载本地 .md 时内嵌，Obsidian（含自动导出）与复制笔记统一转为无图深链时刻行", async () => {
     realm = createDetachedRealm();
     const activeHost = await import("../../extension/shared/active-host.js");
     const coreState = await import("../../extension/core/state.js");
@@ -524,6 +534,10 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     );
     vi.spyOn(canvasProto, "toDataURL").mockImplementation(toDataURL);
 
+    const createObjectURL = vi.fn(() => "blob:kf-md");
+    const revokeObjectURL = vi.fn();
+    (realm.win as unknown as { URL: unknown }).URL = { createObjectURL, revokeObjectURL };
+
     const clickedHrefs: string[] = [];
     vi.spyOn(
       (realm.win as unknown as { HTMLAnchorElement: typeof HTMLAnchorElement }).HTMLAnchorElement.prototype,
@@ -537,30 +551,66 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
       { seconds: 196, dataUrl: "data:image/jpeg;base64,AQIDBA==" }
     ]);
 
-    const res = await exportActions.dispatchNoteExport({
+    realm.clipboardWriteText.mockRejectedValueOnce(new Error("Clipboard permission denied"));
+    const obsidianAutoRes = await exportActions.dispatchNoteExport({
+      target: "obsidian",
+      autoTrigger: true,
       aiNoteMarkdown: "参见 [03:15]。\n\n{{frame:03:15 | [核心] 架构图}}"
     });
 
-    expect(res.ok).toBe(true);
-    expect(res.target).toBe("obsidian");
-    expect(res.method).toBe("obsidian-clipboard");
-    expect(res.usedClipboardFallback).toBe(true);
+    expect(obsidianAutoRes.ok).toBe(true);
+    expect(obsidianAutoRes.target).toBe("obsidian");
+    expect(obsidianAutoRes.method).toBe("obsidian");
+    expect(obsidianAutoRes.usedClipboardFallback).toBe(false);
+    expect(createImageBitmapMock).not.toHaveBeenCalled();
+    expect(realm.clipboardWriteText).not.toHaveBeenCalled();
     expect(clickedHrefs[0]).toContain("obsidian://new?vault=Vault");
-    expect(clickedHrefs[0]).toContain("clipboard=true");
-    expect(realm.clipboardWriteText).toHaveBeenCalledTimes(1);
-    const writtenMarkdown = realm.clipboardWriteText.mock.calls[0][0] as string;
-    expect(writtenMarkdown).toContain(`![03:15 核心 架构图](data:image/webp;base64,${largeBase64})`);
-    expect(writtenMarkdown).toContain(
+    expect(clickedHrefs[0]).not.toContain("clipboard=true");
+    expect(obsidianAutoRes.markdown).not.toContain("data:image/");
+    expect(obsidianAutoRes.markdown).not.toContain("{{frame:");
+    expect(obsidianAutoRes.markdown).toContain(
       "*▲ [03:15](https://www.bilibili.com/video/BV1kfexport1/?p=3&t=195) [核心] 架构图*"
     );
-    expect(writtenMarkdown).toContain(
+    expect(obsidianAutoRes.markdown).toContain(
       "参见 [03:15](https://www.bilibili.com/video/BV1kfexport1/?p=3&t=195)。"
     );
-    expect(writtenMarkdown).not.toContain("](https://www.bilibili.com/video/BV1kfexport1/?p=3&t=195)(");
+
+    realm.clipboardWriteText.mockReset();
+    realm.clipboardWriteText.mockResolvedValueOnce(undefined);
+    expect(
+      await exportActions.copyCurrentVideoNote({
+        aiNoteMarkdown: "参见 [03:15]。\n\n{{frame:03:15 | [核心] 架构图}}"
+      })
+    ).toBe(true);
+    expect(createImageBitmapMock).not.toHaveBeenCalled();
+    const copiedMarkdown = realm.clipboardWriteText.mock.calls[0][0] as string;
+    expect(copiedMarkdown).not.toContain("data:image/");
+    expect(copiedMarkdown).not.toContain("{{frame:");
+    expect(copiedMarkdown).toContain(
+      "*▲ [03:15](https://www.bilibili.com/video/BV1kfexport1/?p=3&t=195) [核心] 架构图*"
+    );
+    expect(copiedMarkdown).toContain(
+      "参见 [03:15](https://www.bilibili.com/video/BV1kfexport1/?p=3&t=195)。"
+    );
+
+    const downloadRes = await exportActions.dispatchNoteExport({
+      target: "download",
+      aiNoteMarkdown: "参见 [03:15]。\n\n{{frame:03:15 | [核心] 架构图}}"
+    });
+
+    expect(downloadRes.ok).toBe(true);
+    expect(downloadRes.target).toBe("download");
+    expect(createImageBitmapMock).toHaveBeenCalledTimes(1);
+    expect(downloadRes.markdown).toContain(`![03:15 核心 架构图](data:image/webp;base64,${largeBase64})`);
+    expect(downloadRes.markdown).toContain(
+      "*▲ [03:15](https://www.bilibili.com/video/BV1kfexport1/?p=3&t=195) [核心] 架构图*"
+    );
+    expect(downloadRes.markdown).not.toContain("](https://www.bilibili.com/video/BV1kfexport1/?p=3&t=195)(");
 
     includeKeyframesSetting = false;
     createImageBitmapMock.mockClear();
     const disabledRes = await exportActions.dispatchNoteExport({
+      target: "download",
       aiNoteMarkdown: "{{frame:03:15 | 关闭开关降级}}"
     });
 
@@ -571,6 +621,112 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
       "*▲ [03:15](https://www.bilibili.com/video/BV1kfexport1/?p=3&t=195) 关闭开关降级*"
     );
     clearTurnCapturedFrameCache();
+  });
+
+  it("视频笔记文件名日期前缀由 noteIncludeDateInFilename 独立控制，与字幕导出 includeDateInFilename 解耦", async () => {
+    realm = createDetachedRealm();
+    const activeHost = await import("../../extension/shared/active-host.js");
+    const coreState = await import("../../extension/core/state.js");
+    const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
+    const exportActions = await import("../../extension/notes/export-actions.js");
+    const subtitleUi = await import("../../extension/subtitle/ui.js");
+
+    const clip = coreState.state.clip as unknown as {
+      site: "bilibili" | "youtube";
+      title: string;
+      bvid: string;
+      uploadDate: string;
+      selectedSubtitleLang: string;
+      currentUrl: string;
+      subtitleBody: Array<{ from: number; to: number; content: string }>;
+    };
+    clip.site = "bilibili";
+    clip.title = "独立日期开关测试";
+    clip.bvid = "BV1date0001";
+    clip.uploadDate = "2025-05-01";
+    clip.selectedSubtitleLang = "zh-CN";
+    clip.currentUrl = "https://www.bilibili.com/video/BV1date0001/";
+    clip.subtitleBody = [{ from: 1, to: 4, content: "第一句字幕" }];
+
+    let subtitleDateOn = false;
+    let noteDateOn = true;
+    vi.stubGlobal("chrome", {
+      runtime: {
+        sendMessage: vi.fn((msg: { type: string }, callback?: (res: unknown) => void) => {
+          callback?.(
+            msg.type === "get-settings"
+              ? {
+                  ok: true,
+                  settings: {
+                    ...DEFAULT_SETTINGS,
+                    includeDateInFilename: subtitleDateOn,
+                    noteIncludeDateInFilename: noteDateOn,
+                    obsidianVaultName: "Notes",
+                    obsidianFolder: ""
+                  }
+                }
+              : { ok: true }
+          );
+        }),
+        lastError: null
+      }
+    });
+
+    (realm.win as unknown as { URL: unknown }).URL = {
+      createObjectURL: vi.fn(() => "blob:date-test"),
+      revokeObjectURL: vi.fn()
+    };
+    const downloadedNames: string[] = [];
+    const clickedHrefs: string[] = [];
+    vi.spyOn(
+      (realm.win as unknown as { HTMLAnchorElement: typeof HTMLAnchorElement }).HTMLAnchorElement.prototype,
+      "click"
+    ).mockImplementation(function (this: HTMLAnchorElement) {
+      if (this.download) downloadedNames.push(this.download);
+      if (this.href) clickedHrefs.push(this.href);
+    });
+    activeHost.setActiveReaderHost(realm.doc, realm.win);
+
+    expect(await subtitleUi.downloadSubtitle({ format: "srt" })).toBe(true);
+    expect(downloadedNames.at(-1)).toBe("独立日期开关测试.zh-CN.srt");
+
+    const mdWithDate = await exportActions.dispatchNoteExport({
+      target: "download",
+      aiNoteMarkdown: "笔记正文"
+    });
+    expect(mdWithDate.ok).toBe(true);
+    expect(mdWithDate.fileName).toBe("2025-05-01-独立日期开关测试.md");
+
+    const obWithDate = await exportActions.dispatchNoteExport({
+      target: "obsidian",
+      aiNoteMarkdown: "笔记正文"
+    });
+    expect(obWithDate.ok).toBe(true);
+    expect(obWithDate.fileName).toBe("2025-05-01-独立日期开关测试.md");
+    expect(clickedHrefs.at(-1)).toContain(
+      `name=${encodeURIComponent("2025-05-01-独立日期开关测试")}`
+    );
+
+    subtitleDateOn = true;
+    noteDateOn = false;
+
+    expect(await subtitleUi.downloadSubtitle({ format: "srt" })).toBe(true);
+    expect(downloadedNames.at(-1)).toBe("2025-05-01-独立日期开关测试.zh-CN.srt");
+
+    const mdWithoutDate = await exportActions.dispatchNoteExport({
+      target: "download",
+      aiNoteMarkdown: "笔记正文"
+    });
+    expect(mdWithoutDate.ok).toBe(true);
+    expect(mdWithoutDate.fileName).toBe("独立日期开关测试.md");
+
+    const obWithoutDate = await exportActions.dispatchNoteExport({
+      target: "obsidian",
+      aiNoteMarkdown: "笔记正文"
+    });
+    expect(obWithoutDate.ok).toBe(true);
+    expect(obWithoutDate.fileName).toBe("独立日期开关测试.md");
+    expect(clickedHrefs.at(-1)).toContain(`name=${encodeURIComponent("独立日期开关测试")}`);
   });
 
   it("自动解析活跃视频的会话笔记与对话历史兜底，并支持显式覆盖与关闭自动注入", async () => {
@@ -722,5 +878,140 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     const crossClipExport = await exportActions.dispatchNoteExport({ resolveKeyframes });
     expect(crossClipExport.ok).toBe(true);
     expect(crossClipExport.markdown).not.toContain("## 历史对话兜底笔记");
+  });
+
+  it("noteExportTarget 为 obsidian 时隐藏态 noteDownloadSubdir 被严格忽略，切回 download 后恢复生效", async () => {
+    realm = createDetachedRealm();
+    const activeHost = await import("../../extension/shared/active-host.js");
+    const coreState = await import("../../extension/core/state.js");
+    const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
+    const exportActions = await import("../../extension/notes/export-actions.js");
+
+    const clip = coreState.state.clip as unknown as {
+      site: "bilibili" | "youtube";
+      title: string;
+      bvid: string;
+      currentUrl: string;
+      subtitleBody: Array<{ from: number; to: number; content: string }>;
+    };
+    clip.site = "bilibili";
+    clip.title = "隐藏子目录隔离测试";
+    clip.bvid = "BV1subdir01";
+    clip.currentUrl = "https://www.bilibili.com/video/BV1subdir01/";
+    clip.subtitleBody = [{ from: 10, to: 15, content: "字幕" }];
+
+    let configuredTarget: "obsidian" | "download" = "obsidian";
+    const downloadMsgs: Array<{ type: string; subdir?: string }> = [];
+    vi.stubGlobal("chrome", {
+      runtime: {
+        lastError: null,
+        sendMessage: vi.fn((msg: { type: string; subdir?: string }, callback?: (res: unknown) => void) => {
+          if (msg.type === "get-settings") {
+            callback?.({
+              ok: true,
+              settings: {
+                ...DEFAULT_SETTINGS,
+                noteExportTarget: configuredTarget,
+                noteDownloadSubdir: "HiddenLegacySubdir"
+              }
+            });
+            return;
+          }
+          if (msg.type === "download-note-artifact") {
+            downloadMsgs.push(msg);
+            callback?.({ ok: true, downloadId: 91 });
+            return;
+          }
+          callback?.({ ok: true });
+        })
+      }
+    });
+
+    const createObjectURL = vi.fn(() => "blob:hidden-subdir");
+    const revokeObjectURL = vi.fn();
+    (realm.win as unknown as { URL: unknown }).URL = { createObjectURL, revokeObjectURL };
+    vi.spyOn(
+      (realm.win as unknown as { HTMLAnchorElement: typeof HTMLAnchorElement }).HTMLAnchorElement.prototype,
+      "click"
+    ).mockImplementation(() => {});
+    activeHost.setActiveReaderHost(realm.doc, realm.win);
+
+    expect(
+      exportActions.resolveEffectiveNoteDownloadSubdir({
+        noteExportTarget: "obsidian",
+        noteDownloadSubdir: "HiddenLegacySubdir"
+      })
+    ).toBe("");
+    expect(
+      exportActions.resolveEffectiveNoteDownloadSubdir({
+        noteExportTarget: "download",
+        noteDownloadSubdir: "HiddenLegacySubdir"
+      })
+    ).toBe("HiddenLegacySubdir");
+
+    const explicitManualDownload = await exportActions.dispatchNoteExport({
+      target: "download",
+      aiNoteMarkdown: "显式本地下载 [00:10]"
+    });
+    expect(explicitManualDownload).toMatchObject({
+      ok: true,
+      target: "download",
+      method: "blob-download",
+      usedBlobFallback: false
+    });
+    expect(downloadMsgs).toHaveLength(0);
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+
+    const explicitAutoDownload = await exportActions.dispatchNoteExport({
+      target: "download",
+      autoTrigger: true,
+      aiNoteMarkdown: "自动触发本地下载 [00:10]"
+    });
+    expect(explicitAutoDownload).toMatchObject({
+      ok: true,
+      target: "download",
+      method: "background-download",
+      downloadId: 91
+    });
+    expect(downloadMsgs).toHaveLength(1);
+    expect(downloadMsgs[0]?.subdir).toBeUndefined();
+
+    configuredTarget = "download";
+    const restoredDownload = await exportActions.dispatchNoteExport({
+      target: "download",
+      aiNoteMarkdown: "切回下载模式 [00:10]"
+    });
+    expect(restoredDownload).toMatchObject({
+      ok: true,
+      target: "download",
+      method: "background-download",
+      downloadId: 91
+    });
+    expect(downloadMsgs).toHaveLength(2);
+    expect(downloadMsgs[1]?.subdir).toBe("HiddenLegacySubdir");
+  });
+
+  it("copyNoteDraftMarkdown 直接格式化草稿正文（剥离 think、转写关键帧、时刻深链）且不套用模板", async () => {
+    realm = createDetachedRealm();
+    const activeHost = await import("../../extension/shared/active-host.js");
+    const exportActions = await import("../../extension/notes/export-actions.js");
+    activeHost.setActiveReaderHost(realm.doc, realm.win);
+
+    const ok = await exportActions.copyNoteDraftMarkdown({
+      markdown: "<think>内部思考</think>\n## 节选\n- `01:05` 核心观点 [02:10]\n\n{{frame:02:10 | 关键图示}}",
+      site: "youtube",
+      bvid: "dQw4w9WgXcQ",
+      pageUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123"
+    });
+    expect(ok).toBe(true);
+    expect(realm.clipboardWriteText).toHaveBeenCalledTimes(1);
+    expect(realm.clipboardWriteText.mock.calls[0][0]).toBe(
+      [
+        "## 节选",
+        "- [01:05](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=65s) 核心观点 [02:10](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s)",
+        "",
+        "*▲ [02:10](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s) 关键图示*"
+      ].join("\n")
+    );
   });
 });

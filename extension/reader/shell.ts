@@ -9,6 +9,7 @@ import { ensureReaderChatTab } from "./lazy-chat-tab.js";
 import { activateScriptTab } from "./script-tab-activation.js";
 import { createSerialQueue } from "./serial-queue.js";
 import { ensureUiReady } from "../ui/lazy-ui.js";
+import { SCROLL_TOP_ACTIVE_ATTR, syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { loadPlayerAi, isPlayerAiLoaded } from "../ai/lazy-player-ai.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
 import {
@@ -38,6 +39,10 @@ import {
 import { normalizeDetachedWindowMode } from "../core/validators.js";
 import { state, getReaderShellState, transitionReaderShell } from "../core/state.js";
 import { ids, isReaderViewOpen } from "./state.js";
+import {
+  clearAutoOpenSuppression,
+  rememberAutoOpenSuppression
+} from "./auto-open-suppression.js";
 import { isReaderShellIntact } from "./shell-intact.js";
 import { requestUiCommand } from "./reader-bus.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
@@ -80,8 +85,11 @@ export { isReaderShellIntact };
 
 export type ReaderShellIntent = "open" | "restore" | "chat" | "overview";
 
+export type ReaderShellExitReason = "manual" | "navigation";
+
 export interface ExitReaderShellOptions {
   skipTransition?: boolean;
+  reason?: ReaderShellExitReason;
 }
 
 export interface EnterReaderShellOptions {
@@ -257,7 +265,7 @@ function captureScrollPositions(readingView: HTMLElement | null): ScrollSnapshot
   const entries: ScrollSnapshotEntry[] = [];
   const candidates = [readingView, ...Array.from(readingView.querySelectorAll<HTMLElement>("*"))];
   for (const element of candidates) {
-    if (element.scrollTop > 0 || element.scrollLeft > 0) {
+    if (element.scrollTop > 0 || element.scrollLeft > 0 || element.hasAttribute(SCROLL_TOP_ACTIVE_ATTR)) {
       entries.push({ element, top: element.scrollTop, left: element.scrollLeft });
     }
   }
@@ -275,6 +283,9 @@ function restoreScrollPositions(entries: ScrollSnapshotEntry[], targetWin: Windo
       }
       element.scrollTop = top;
       element.scrollLeft = left;
+      if (element.hasAttribute(SCROLL_TOP_ACTIVE_ATTR)) {
+        syncScrollTopRecedeState(element);
+      }
     }
   };
   apply();
@@ -537,6 +548,7 @@ export function enterReaderShell(options: EnterReaderShellOptions): Promise<void
 
   const alreadyDetached = isReaderViewOpen() && isReaderDetached();
 
+  clearAutoOpenSuppression();
   suppressUntil(Date.now() + 2500);
 
   if (
@@ -831,6 +843,8 @@ export function switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<
 }
 
 export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<void> {
+  const exitReason: ReaderShellExitReason = options.reason ?? "manual";
+  const exitUrl = location.href;
   return runReaderEntryExclusive(async () => {
     if (getReaderShellState() !== "closed") {
       transitionReaderShell("exiting");
@@ -854,6 +868,9 @@ export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<v
       preserveFocusRestore
     });
     removeReaderStyles();
+    if (exitReason === "manual") {
+      rememberAutoOpenSuppression(exitUrl);
+    }
     contentEventBus.emit("reader:closed");
     reader.restoreReadingViewFocus();
   }).catch((error) => {

@@ -4,7 +4,7 @@ import { makeAbortedError } from "../shared/error-helpers.js";
 import { logInfo, shouldDebugLog } from "../shared/logging.js";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
-import { normalizeHotCommentsStatus } from "../shared/video-dto.js";
+import { normalizeHotCommentsStatus, type DanmakuDigest, type DanmakuResult, type HotComment } from "../shared/video-dto.js";
 import { isTextAttachmentPart } from "../shared/text-attachments.js";
 import {
   checkHostPermissionFromOffscreen,
@@ -34,6 +34,7 @@ import type {
   ToolApprovalDecision,
   ToolApprovalRequest,
   ToolDescriptor,
+  ToolLoopHotCommentsOutcome,
   ToolStatusPayload
 } from "../ai/tool-loop.js";
 import { createControlVideoPlayerToolDescriptor } from "../ai/player-control-tool.js";
@@ -54,6 +55,7 @@ import type {
   OffscreenChatMessage,
   OffscreenChatPortMessage,
   OffscreenCompactHistoryMessage,
+  OffscreenCommunityFetchResultMessage,
   OffscreenPlayerControlResultMessage,
   OffscreenNoteToolResultMessage,
   OffscreenToolApprovalResultMessage,
@@ -83,6 +85,7 @@ export interface AttachOffscreenChatPortDeps {
     msg: OffscreenChatMessage;
     provider: AiProvider;
     signal: AbortSignal;
+    webSearchEnabled: boolean;
     webSearch?: WebSearchRuntime;
     onNotice?: (text: string) => void;
   }) => Promise<readonly ToolDescriptor<ToolStatusPayload>[]> | readonly ToolDescriptor<ToolStatusPayload>[];
@@ -277,6 +280,48 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
       };
       return noteResult;
     }
+    case "community-fetch-result": {
+      if (typeof raw.requestId !== "string") {
+        return null;
+      }
+      const error = typeof raw.error === "string" && raw.error.trim() ? raw.error.trim() : undefined;
+      if (raw.kind === "danmaku") {
+        const rawDigest = isRecord(raw.digest) && Array.isArray(raw.digest.upItems) && Array.isArray(raw.digest.featuredItems)
+          ? ({
+              upItems: raw.digest.upItems,
+              featuredItems: raw.digest.featuredItems,
+              sampledSegments: Number(raw.digest.sampledSegments) || 0,
+              totalSegments: Number(raw.digest.totalSegments) || 0,
+              totalRawCount: Number(raw.digest.totalRawCount) || 0
+            } satisfies DanmakuDigest)
+          : null;
+        const hasItems = Boolean(rawDigest && (rawDigest.upItems.length > 0 || rawDigest.featuredItems.length > 0));
+        const status = raw.status === "fetch_failed" || error ? "fetch_failed" : hasItems ? "present" : "empty";
+        return {
+          action: "community-fetch-result",
+          requestId: raw.requestId,
+          kind: "danmaku",
+          digest: status === "present" ? rawDigest : null,
+          status,
+          ...(error ? { error } : {})
+        };
+      }
+      if (raw.kind !== "hot-comments") {
+        return null;
+      }
+      const comments = Array.isArray(raw.comments)
+        ? raw.comments.filter((item): item is HotComment => isRecord(item) && typeof item.message === "string")
+        : [];
+      return {
+        action: "community-fetch-result",
+        requestId: raw.requestId,
+        kind: "hot-comments",
+        comments,
+        status: normalizeHotCommentsStatus(raw.status, comments, error),
+        ...(error ? { error } : {}),
+        ...(raw.disabled === true ? { disabled: true } : {})
+      };
+    }
     case "compact-history": {
       const batchMessages = Array.isArray(raw.batchMessages)
         ? raw.batchMessages.filter(
@@ -433,7 +478,8 @@ interface PendingPortChannelConfig<TResult, TMsg extends { requestId: string }> 
     | "video-frame-cancel"
     | "tool-approval-cancel"
     | "player-control-cancel"
-    | "note-tool-cancel";
+    | "note-tool-cancel"
+    | "community-fetch-cancel";
   pauseIdle?: boolean;
   armIdleOnResolve?: boolean;
   makeUnavailableError: () => Error;
@@ -553,6 +599,17 @@ interface TurnHandle {
     targetPort: PostMessagePort,
     request: ManageVideoNotesExecutionRequest
   ): Promise<ManageVideoNotesExecutionResult>;
+  requestCommunityFetch(
+    targetPort: PostMessagePort,
+    request: {
+      kind: "hot-comments" | "danmaku";
+      videoId?: string;
+      cid?: string;
+      durationSeconds?: number;
+      authorMid?: string;
+      limit?: number;
+    }
+  ): Promise<OffscreenCommunityFetchResultMessage>;
   finish(): void;
 }
 
@@ -634,6 +691,10 @@ class TurnSession {
     ManageVideoNotesExecutionResult,
     OffscreenNoteToolResultMessage
   >;
+  private readonly communityFetchChannel: PendingPortChannel<
+    OffscreenCommunityFetchResultMessage,
+    OffscreenCommunityFetchResultMessage
+  >;
   private readonly channels: readonly { abortAll(): void }[];
 
   constructor(streamIdleTimeoutMs: number) {
@@ -697,11 +758,26 @@ class TurnSession {
       },
       hooks
     );
+    this.communityFetchChannel = new PendingPortChannel<
+      OffscreenCommunityFetchResultMessage,
+      OffscreenCommunityFetchResultMessage
+    >(
+      {
+        mode: "concurrent",
+        cancelType: "community-fetch-cancel",
+        armIdleOnResolve: true,
+        makeUnavailableError: () => new Error("当前无法向宿主页面拉取社区内容"),
+        makeAbortError: makeAbortedError,
+        parseResult: (msg) => ({ ok: true, value: msg })
+      },
+      hooks
+    );
     this.channels = [
       this.videoFrameChannel,
       this.toolApprovalChannel,
       this.playerControlChannel,
-      this.noteToolChannel
+      this.noteToolChannel,
+      this.communityFetchChannel
     ];
   }
 
@@ -722,6 +798,7 @@ class TurnSession {
       requestToolApproval: (targetPort, request) => this.requestToolApproval(generation, targetPort, request),
       requestPlayerControl: (targetPort, command) => this.requestPlayerControl(generation, targetPort, command),
       requestNoteTool: (targetPort, request) => this.requestNoteTool(generation, targetPort, request),
+      requestCommunityFetch: (targetPort, request) => this.requestCommunityFetch(generation, targetPort, request),
       finish: () => this.finish(generation)
     };
   }
@@ -890,6 +967,30 @@ class TurnSession {
     this.noteToolChannel.resolve(msg);
   }
 
+  requestCommunityFetch(
+    generation: number,
+    targetPort: PostMessagePort,
+    request: {
+      kind: "hot-comments" | "danmaku";
+      videoId?: string;
+      cid?: string;
+      durationSeconds?: number;
+      authorMid?: string;
+      limit?: number;
+    }
+  ): Promise<OffscreenCommunityFetchResultMessage> {
+    const requestId = `community-fetch-${generation}-${++this.requestSeq}`;
+    return this.communityFetchChannel.request(generation, targetPort, requestId, {
+      type: "community-fetch-request",
+      requestId,
+      ...request
+    });
+  }
+
+  resolveCommunityFetch(msg: OffscreenCommunityFetchResultMessage): void {
+    this.communityFetchChannel.resolve(msg);
+  }
+
   private finish(generation: number): void {
     this.clearIdleTimeout(generation);
     if (generation === this.activeGeneration) {
@@ -1014,6 +1115,9 @@ export function attachOffscreenChatPort(
       case "note-tool-result":
         session.resolveNoteTool(msg);
         return;
+      case "community-fetch-result":
+        session.resolveCommunityFetch(msg);
+        return;
       case "chat":
         break;
       default: {
@@ -1110,12 +1214,18 @@ export function attachOffscreenChatPort(
         return;
       }
       const isNativeVideoActive = nativeVideoRun.status === "active";
+      let extraToolsMsg: OffscreenChatMessage = msg;
+      if (msg.turnKind && msg.turnKind !== "user" && msg.mcpSelection !== undefined) {
+        const { mcpSelection: _omitted, ...rest } = msg;
+        extraToolsMsg = rest;
+      }
       const [extraToolsFromDeps, crossVideoBundle] = await Promise.all([
         deps.resolveExtraTools
           ? deps.resolveExtraTools({
-              msg,
+              msg: extraToolsMsg,
               provider,
               signal: turn.signal,
+              webSearchEnabled: webSearchRequested,
               ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {}),
               onNotice: (text) => safePostMessage(ackedPort, { type: "notice", data: text })
             })
@@ -1170,6 +1280,41 @@ export function attachOffscreenChatPort(
           : []
       );
 
+      const biliAid = String(chatContext?.aid || "").trim();
+      const biliCid = String(chatContext?.cid || "").trim();
+      const fetchBiliHotCommentsOnDemand = () =>
+        fetchHotCommentsResultJson(bgFetchJson, biliAid, 20, {
+          includeHighLikedReplies: true,
+          ...(chatContext?.authorMid ? { authorMid: chatContext.authorMid } : {})
+        });
+      const fetchBiliDanmakuOnDemand = async (): Promise<DanmakuResult> => {
+        const res = await turn.requestCommunityFetch(ackedPort, {
+          kind: "danmaku",
+          cid: biliCid,
+          ...(typeof chatContext?.videoDuration === "number" && Number.isFinite(chatContext.videoDuration) && chatContext.videoDuration > 0
+            ? { durationSeconds: chatContext.videoDuration }
+            : {}),
+          ...(chatContext?.authorMid ? { authorMid: String(chatContext.authorMid) } : {})
+        });
+        return res.kind === "danmaku"
+          ? { digest: res.digest, status: res.status, ...(res.error ? { error: res.error } : {}) }
+          : { digest: null, status: "fetch_failed", error: "弹幕回执格式异常" };
+      };
+      const hasPreloadedYoutubeComments = Boolean(
+        chatContext &&
+          ((Array.isArray(chatContext.hotComments) && chatContext.hotComments.length > 0) ||
+            chatContext.hotCommentsStatus === "present" ||
+            chatContext.hotCommentsDisabled === true ||
+            chatContext.hotCommentsStatus === "fetch_failed")
+      );
+      const hasPreloadedBiliDanmaku = Boolean(
+        chatContext &&
+          chatContext.danmakuStatus === "present" &&
+          chatContext.danmakuDigest &&
+          (chatContext.danmakuDigest.upItems.length > 0 ||
+            chatContext.danmakuDigest.featuredItems.length > 0)
+      );
+
       await runLadderChat(
         {
           msg,
@@ -1180,24 +1325,45 @@ export function attachOffscreenChatPort(
           ...(!isNativeVideoActive && msg.videoFrameToolEnabled === true && chatCaps.supportsCurrentFrameCapture
             ? { captureCurrentVideoFrame: (request?: VideoFrameCaptureRequest) => turn.requestVideoFrame(ackedPort, request) }
             : {}),
-          ...(chatContext?.summaryIncludeComments === true && chatCaps.supportsHotComments && chatSite === "bilibili" && String(chatContext?.aid || "").trim()
-            ? {
-                fetchHotComments: () =>
-                  fetchHotCommentsResultJson(bgFetchJson, String(chatContext?.aid), 20, {
-                    includeHighLikedReplies: true,
-                    ...(chatContext?.authorMid ? { authorMid: chatContext.authorMid } : {})
-                  })
-              }
-            : chatContext?.summaryIncludeComments === true && chatCaps.supportsHotComments && chatSite === "youtube" && Array.isArray(chatContext?.hotComments)
+          ...(chatCaps.supportsHotComments && chatSite === "bilibili" && biliAid
+            ? { fetchHotComments: fetchBiliHotCommentsOnDemand }
+            : chatCaps.supportsHotComments && chatSite === "youtube" && chatContext?.isVideoContext !== false
               ? {
-                  fetchHotComments: async () => ({
-                    comments: chatContext.hotComments ?? [],
-                    status: normalizeHotCommentsStatus(chatContext.hotCommentsStatus, chatContext.hotComments ?? []),
-                    ...(chatContext.hotCommentsError ? { error: chatContext.hotCommentsError } : {}),
-                    ...(chatContext.hotCommentsDisabled === true ? { disabled: true } : {})
-                  })
+                  fetchHotComments: hasPreloadedYoutubeComments
+                    ? async (): Promise<ToolLoopHotCommentsOutcome> => ({
+                        comments: chatContext?.hotComments ?? [],
+                        status: normalizeHotCommentsStatus(
+                          chatContext?.hotCommentsStatus,
+                          chatContext?.hotComments ?? [],
+                          chatContext?.hotCommentsError
+                        ),
+                        ...(chatContext?.hotCommentsError ? { error: chatContext.hotCommentsError } : {})
+                      })
+                    : async (): Promise<ToolLoopHotCommentsOutcome> => {
+                        const res = await turn.requestCommunityFetch(ackedPort, {
+                          kind: "hot-comments",
+                          ...(String(chatContext?.bvid || "").trim()
+                            ? { videoId: String(chatContext?.bvid || "").trim() }
+                            : {}),
+                          limit: 20
+                        });
+                        return res.kind === "hot-comments"
+                          ? {
+                              comments: res.comments,
+                              status: res.status,
+                              ...(res.error ? { error: res.error } : {})
+                            }
+                          : { comments: [], status: "fetch_failed", error: "评论回执格式异常" };
+                      }
                 }
               : {}),
+          ...(chatCaps.supportsDanmaku && chatSite === "bilibili" && biliCid
+            ? {
+                fetchDanmakuSummary: hasPreloadedBiliDanmaku
+                  ? async () => ({ digest: chatContext?.danmakuDigest ?? null, status: "present" as const })
+                  : fetchBiliDanmakuOnDemand
+              }
+            : {}),
           ...(crossVideoBundle?.readTranscriptRange ? { readTranscriptRange: crossVideoBundle.readTranscriptRange } : {}),
           ...(extraTools.length ? { extraTools } : {}),
           requestApproval: (request) => turn.requestToolApproval(ackedPort, request),

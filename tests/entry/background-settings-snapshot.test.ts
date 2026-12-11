@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setupEnvironment } from "../setup.js";
 import { SMART_SEARCH_ACTIVE_ID } from "../../extension/core/search-mode.js";
+import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../extension/agent-bridge/auth.js";
 
 const AI_PROVIDER = {
   id: "openai",
@@ -298,7 +299,7 @@ describe("写后读失效：写消息落盘后读 handler 拿新值", () => {
     const listener = await importBackground();
 
     const before = await callHandler(listener, { type: "resolve-search-provider" });
-    expect(before).toEqual({ ok: true });
+    expect(before).toEqual({ ok: true, maxToolCalls: 3 });
 
     const EXA = {
       ...SEARCH_PROVIDER,
@@ -445,7 +446,7 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     expect(removed).toEqual({ ok: true, providers: [] });
 
     const after = await callHandler(listener, { type: "resolve-search-provider" });
-    expect(after).toEqual({ ok: true });
+    expect(after).toEqual({ ok: true, maxToolCalls: 3 });
   });
 
   it("search-health record 后 resolve-search-provider 立刻消费新冷却图", async () => {
@@ -470,7 +471,7 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     }
 
     const after = await callHandler(listener, { type: "resolve-search-provider" });
-    expect(after).toEqual({ ok: true, chainEmptyReason: "cooldown" });
+    expect(after).toEqual({ ok: true, chainEmptyReason: "cooldown", maxToolCalls: 3 });
   });
 
   it("onInstalled 迁移写点：自动激活整段跳过（flag 已置位）时 get-settings 仍拿迁移后的值", async () => {
@@ -647,5 +648,106 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
       'extension/entry/background.ts:2: await chrome.storage.sync.set({ defaultModel: "x" });',
       'extension/core/provider-handlers.ts:1: await chrome.storage.local.remove("aiProviderKeys");'
     ]);
+  });
+});
+
+describe("save-settings 去重连风暴与 enableAgentBridge 变更广播", () => {
+  it("本地守护进程未启动时保存无关设置不触发桥接端口重连，且 enableAgentBridge 变更会广播通知", async () => {
+    const wsCalls: string[] = [];
+    class FakeWebSocket {
+      static readonly CONNECTING = 0;
+      static readonly OPEN = 1;
+      static readonly CLOSING = 2;
+      static readonly CLOSED = 3;
+      readyState = 3;
+      url: string;
+      onopen: (() => void) | null = null;
+      onmessage: ((e: { data: unknown }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      constructor(url: string) {
+        this.url = url;
+        wsCalls.push(url);
+        queueMicrotask(() => {
+          this.onerror?.();
+          this.onclose?.();
+        });
+      }
+      send(): void {}
+      close(): void {}
+    }
+
+    const storageListeners: Array<(changes: Record<string, chrome.storage.StorageChange>, area: string) => void> = [];
+    stubStorage({
+      syncFixture: {
+        enableAgentBridge: true,
+        agentBridgeUrl: "ws://127.0.0.1:4390/ws",
+        readerTheme: "light",
+        readerFontSize: 15
+      },
+      localFixture: {
+        [AGENT_BRIDGE_TOKEN_STORAGE_KEY]: "c".repeat(64)
+      }
+    });
+    vi.stubGlobal("WebSocket", FakeWebSocket as unknown as typeof WebSocket);
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      permissions: {
+        contains: vi.fn(async () => true),
+        onAdded: { addListener: vi.fn() },
+        onRemoved: { addListener: vi.fn() }
+      },
+      alarms: {
+        create: vi.fn(),
+        clear: vi.fn(async () => true),
+        onAlarm: { addListener: vi.fn() }
+      },
+      storage: {
+        ...globalThis.chrome.storage,
+        onChanged: {
+          addListener: vi.fn((fn: (changes: Record<string, chrome.storage.StorageChange>, area: string) => void) => {
+            storageListeners.push(fn);
+          }),
+          removeListener: vi.fn()
+        }
+      }
+    });
+
+    const flushMicrotasks = async (): Promise<void> => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    const listener = await importBackground();
+    await vi.waitFor(() => expect(wsCalls.length).toBeGreaterThanOrEqual(1));
+    const initialWsCount = wsCalls.length;
+
+    await callHandler(listener, {
+      type: "save-settings",
+      settings: { readerFontSize: 18, readerTheme: "dark" }
+    });
+    await callHandler(listener, {
+      type: "save-settings",
+      settings: { readerLineHeight: 1.8 }
+    });
+    await flushMicrotasks();
+
+    expect(wsCalls.length).toBe(initialWsCount);
+
+    vi.mocked(chrome.runtime.sendMessage).mockClear();
+    for (const onChanged of storageListeners) {
+      onChanged(
+        { enableAgentBridge: { oldValue: true, newValue: false } },
+        "sync"
+      );
+    }
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: "agent-bridge-enabled-changed",
+      enabled: false
+    });
   });
 });

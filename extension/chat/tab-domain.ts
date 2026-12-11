@@ -1,8 +1,12 @@
 import { resolveNodeDocument } from "../shared/cross-doc.js";
+import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
 import type { TextAttachmentPart } from "../shared/text-attachments.js";
+import type { ChatMessageQuote } from "./message-quote.js";
+import type { SiteId } from "../shared/site.js";
+import type { DanmakuResult, HotCommentsResult } from "../shared/video-dto.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type {
   VideoPlayerControlCommand,
@@ -11,12 +15,15 @@ import type {
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { ChatNoteToolRequestEvent } from "./protocol.js";
 import { createVideoNotesToolExecutor } from "../notes/video-notes-tool-executor.js";
+import { resolveEffectiveNoteDownloadSubdir } from "../notes/export-actions.js";
 import type { HostPermissionResult, ProviderOriginsProxyResult } from "../core/host-permissions.js";
 import type { ClipState } from "../core/state.js";
 import type { NoteExportTarget, Settings } from "../core/defaults.js";
+import { normalizeNoteExportTarget } from "../core/validators.js";
 import {
   createInProcessContextFetch,
   createInProcessPinnedContextResolver,
+  ensureContextCommunitySignals,
   type ContextFetch
 } from "../core/context-assembly.js";
 import { resolveAiConversationContext, resolveAiConversationPageRef } from "../ai/context-resolver.js";
@@ -129,6 +136,8 @@ export interface CreateChatTabDomainDeps {
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
   getInputAttachments?: () => TextAttachmentPart[];
   takeInputAttachments?: (snapshot: TextAttachmentPart[]) => TextAttachmentPart[];
+  getInputQuote?: () => ChatMessageQuote | null;
+  takeInputQuote?: (snapshot: ChatMessageQuote) => boolean;
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   canUsePlayerControlTool?: () => boolean;
@@ -160,6 +169,16 @@ export interface CreateChatTabDomainDeps {
     request: ChatNoteToolRequestEvent,
     signal?: AbortSignal
   ) => Promise<ManageVideoNotesExecutionResult>;
+  ensureCommunitySignals?: (options: {
+    site: SiteId;
+    videoId?: string;
+    cid?: string;
+    durationSeconds?: number;
+    authorMid?: string;
+    limit?: number;
+    includeComments: boolean;
+    includeDanmaku: boolean;
+  }) => Promise<{ hotComments?: HotCommentsResult; danmaku?: DanmakuResult }>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
@@ -464,6 +483,22 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.startManualAsr !== undefined ? { startManualAsr: deps.startManualAsr } : {})
   });
   const defaultExecuteNoteTool = createVideoNotesToolExecutor();
+  const defaultEnsureCommunitySignals = async (options: {
+    site: SiteId;
+    videoId?: string;
+    cid?: string;
+    durationSeconds?: number;
+    authorMid?: string;
+    limit?: number;
+    includeComments: boolean;
+    includeDanmaku: boolean;
+  }) =>
+    ensureContextCommunitySignals({
+      ...options,
+      activeClip: deps.clip(),
+      refresh: false,
+      notifyPresenter: false
+    });
   const runtime = createChatRuntime({
     messages: deps.messages,
     input: deps.input,
@@ -480,6 +515,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.takeInputImages !== undefined ? { takeInputImages: deps.takeInputImages } : {}),
     ...(deps.getInputAttachments !== undefined ? { getInputAttachments: deps.getInputAttachments } : {}),
     ...(deps.takeInputAttachments !== undefined ? { takeInputAttachments: deps.takeInputAttachments } : {}),
+    ...(deps.getInputQuote !== undefined ? { getInputQuote: deps.getInputQuote } : {}),
+    ...(deps.takeInputQuote !== undefined ? { takeInputQuote: deps.takeInputQuote } : {}),
     ...(deps.canUseVideoFrameTool !== undefined ? { canUseVideoFrameTool: deps.canUseVideoFrameTool } : {}),
     ...(deps.captureCurrentVideoFrame !== undefined ? { captureCurrentVideoFrame: deps.captureCurrentVideoFrame } : {}),
     ...(deps.canUsePlayerControlTool !== undefined ? { canUsePlayerControlTool: deps.canUsePlayerControlTool } : {}),
@@ -494,10 +531,21 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
     ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     ...(deps.getNoteExportTarget !== undefined ? { getNoteExportTarget: deps.getNoteExportTarget } : {}),
-    ...(deps.getNoteDownloadSubdir !== undefined
-      ? { getNoteDownloadSubdir: deps.getNoteDownloadSubdir }
-      : { getNoteDownloadSubdir: () => String(deps.settings().noteDownloadSubdir || "").trim() }),
+    getNoteDownloadSubdir: () => {
+      const currentSettings = deps.settings();
+      const configuredTarget =
+        deps.getNoteExportTarget !== undefined
+          ? normalizeNoteExportTarget(deps.getNoteExportTarget())
+          : normalizeNoteExportTarget(currentSettings.noteExportTarget);
+      if (configuredTarget !== "download") {
+        return "";
+      }
+      return deps.getNoteDownloadSubdir !== undefined
+        ? String(deps.getNoteDownloadSubdir() || "").trim()
+        : resolveEffectiveNoteDownloadSubdir(currentSettings);
+    },
     executeNoteTool: deps.executeNoteTool ?? defaultExecuteNoteTool,
+    ensureCommunitySignals: deps.ensureCommunitySignals ?? defaultEnsureCommunitySignals,
     ...(deps.onTurnCommitted !== undefined ? { onTurnCommitted: deps.onTurnCommitted } : {}),
     ...(deps.expandSlashSkill !== undefined ? { expandSlashSkill: deps.expandSlashSkill } : {}),
     ...(deps.getAvailableSlashSkills !== undefined ? { getAvailableSlashSkills: deps.getAvailableSlashSkills } : {}),
@@ -556,6 +604,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     replay.invalidate();
     detachConversationIdentity();
     deps.messages.innerHTML = "";
+    deps.messages.scrollTop = 0;
+    syncScrollTopRecedeState(deps.messages);
     sendGate.refreshAsrNotice();
   }
 

@@ -115,11 +115,34 @@ describe("normalizeSettings 纯函数", () => {
     expect(normalizeSettingField("enableDebugLogs", undefined)).toBe(false);
 
     const patchA = buildDefaultPreferencePatch();
-    expect(patchA.aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
-    expect(patchA.playerAiQuickPrompt).toBe(DEFAULT_PLAYER_AI_QUICK_PROMPT);
+    expect(patchA).not.toHaveProperty("aiSystemPrompt");
+    expect(patchA).not.toHaveProperty("playerAiQuickPrompt");
+    expect(patchA).not.toHaveProperty("noteExportTemplate");
+    expect(patchA).not.toHaveProperty("noteCustomPrompt");
+    expect(patchA).not.toHaveProperty("subtitleTranslateGlossary");
+    expect(patchA).not.toHaveProperty("obsidianVaultName");
+    expect(patchA).not.toHaveProperty("obsidianFolder");
+    expect(patchA).not.toHaveProperty("noteDownloadSubdir");
+    expect(patchA).not.toHaveProperty("shortcuts");
+    expect(patchA).not.toHaveProperty("enableAgentBridge");
+    expect(patchA).not.toHaveProperty("chatHistoryMaxCount");
+    expect(patchA).not.toHaveProperty("videoCacheMaxMb");
     expect(patchA).not.toHaveProperty("defaultModel");
     expect(patchA).not.toHaveProperty("liveLowBandwidth");
     expect(patchA).not.toHaveProperty("asrAutoFallback");
+
+    expect(patchA.readerThemeUserSet).toBe(DEFAULT_SETTINGS.readerThemeUserSet);
+    expect(patchA.customPanelWidthEnabled).toBe(DEFAULT_SETTINGS.customPanelWidthEnabled);
+    expect(patchA.customPanelWidth).toBe(DEFAULT_SETTINGS.customPanelWidth);
+    expect(patchA.liveInterpretDisplayMode).toBe(DEFAULT_SETTINGS.liveInterpretDisplayMode);
+    expect(patchA.liveInterpretFontScale).toBe(DEFAULT_SETTINGS.liveInterpretFontScale);
+    expect(patchA.liveInterpretBlurSecondary).toBe(DEFAULT_SETTINGS.liveInterpretBlurSecondary);
+    expect(patchA.liveInterpretTextColor).toBe(DEFAULT_SETTINGS.liveInterpretTextColor);
+    expect(patchA.liveInterpretStrokeStyle).toBe(DEFAULT_SETTINGS.liveInterpretStrokeStyle);
+    expect(patchA.liveInterpretBgOpacity).toBe(DEFAULT_SETTINGS.liveInterpretBgOpacity);
+    expect(patchA.liveInterpretPositionPreset).toBe(DEFAULT_SETTINGS.liveInterpretPositionPreset);
+    expect(patchA.liveInterpretProportionalScale).toBe(DEFAULT_SETTINGS.liveInterpretProportionalScale);
+    expect(patchA.liveInterpretFadeTransition).toBe(DEFAULT_SETTINGS.liveInterpretFadeTransition);
 
     expect(
       normalizeSettings({ ...DEFAULT_SETTINGS, customPanelWidth: 460, customPanelWidthEnabled: false })
@@ -655,10 +678,44 @@ describe("视频笔记与统一导出 7 个设置字段归一化与重置（#22�
     expect(resetPatch.playerAiActionMode).toBe("summary");
     expect(resetPatch.playerAiAutoExportNote).toBe(false);
     expect(resetPatch.notePromptPreset).toBe("general");
-    expect(resetPatch.noteCustomPrompt).toBe("");
+    expect(resetPatch).not.toHaveProperty("noteCustomPrompt");
     expect(resetPatch.noteExportTarget).toBe("download");
-    expect(resetPatch.noteDownloadSubdir).toBe("");
+    expect(resetPatch).not.toHaveProperty("noteDownloadSubdir");
     expect(resetPatch.noteIncludeKeyframes).toBe(false);
+    expect(resetPatch.noteIncludeDateInFilename).toBe(true);
+  });
+
+  it("noteIncludeDateInFilename 首次读取未落盘时继承 includeDateInFilename，已落盘后彼此独立", async () => {
+    const { getMergedSettings, mergeSettingsWithDefaults } = await loadStoreModule();
+    expect(
+      mergeSettingsWithDefaults({ includeDateInFilename: false }).noteIncludeDateInFilename
+    ).toBe(false);
+    expect(
+      mergeSettingsWithDefaults({
+        includeDateInFilename: false,
+        noteIncludeDateInFilename: true
+      }).noteIncludeDateInFilename
+    ).toBe(true);
+    expect(
+      mergeSettingsWithDefaults({
+        includeDateInFilename: true,
+        noteIncludeDateInFilename: false
+      }).noteIncludeDateInFilename
+    ).toBe(false);
+
+    vi.stubGlobal("chrome", {
+      storage: {
+        sync: {
+          get: vi.fn(async (defaults?: Record<string, unknown>) => ({
+            ...(defaults ?? {}),
+            includeDateInFilename: false
+          }))
+        }
+      }
+    });
+    const migrated = await getMergedSettings();
+    expect(migrated.includeDateInFilename).toBe(false);
+    expect(migrated.noteIncludeDateInFilename).toBe(false);
   });
 });
 
@@ -722,5 +779,125 @@ describe("timestampSeekAutoPlay：默认值、归一化与配置备份恢复", (
     const targetStorage = { sync: makeArea(targetSync), local: makeArea(targetLocal) };
     await importConfigBackup(parsed, { mode: "merge", storage: targetStorage });
     expect(targetSync.timestampSeekAutoPlay).toBe(false);
+  });
+
+  it("merge 模式导入备份时，缺少 noteIncludeDateInFilename 仍继承旧键 includeDateInFilename=false", async () => {
+    const {
+      importConfigBackup,
+      parseAndValidateConfigBackup,
+      serializeConfigBackup
+    } = await import("../../extension/core/config-backup.js");
+    const makeArea = (store: Record<string, unknown>) => ({
+      get: async (keys?: string | string[] | Record<string, unknown> | null) => {
+        if (keys === null || keys === undefined) return { ...store };
+        if (typeof keys === "string") return keys in store ? { [keys]: store[keys] } : {};
+        if (Array.isArray(keys)) {
+          const out: Record<string, unknown> = {};
+          for (const key of keys) {
+            if (key in store) out[key] = store[key];
+          }
+          return out;
+        }
+        const out: Record<string, unknown> = {};
+        for (const [key, fallback] of Object.entries(keys)) {
+          out[key] = key in store ? store[key] : fallback;
+        }
+        return out;
+      },
+      set: async (items: Record<string, unknown>) => {
+        Object.assign(store, items);
+      },
+      remove: async (keys: string | string[]) => {
+        for (const key of Array.isArray(keys) ? keys : [keys]) {
+          delete store[key];
+        }
+      }
+    });
+
+    const parsed = parseAndValidateConfigBackup(
+      serializeConfigBackup({
+        app: "biliscript",
+        schemaVersion: 1,
+        exportedAt: "2026-04-01T00:00:00.000Z",
+        includesSecrets: false,
+        settings: { includeDateInFilename: false }
+      })
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const targetSync: Record<string, unknown> = { includeDateInFilename: false };
+    const targetLocal: Record<string, unknown> = {};
+    const targetStorage = { sync: makeArea(targetSync), local: makeArea(targetLocal) };
+    const result = await importConfigBackup(parsed, { mode: "merge", storage: targetStorage });
+    expect(result.settings.includeDateInFilename).toBe(false);
+    expect(result.settings.noteIncludeDateInFilename).toBe(false);
+  });
+});
+
+describe("readerBilingualTargetLang 与显式单/双语 downloadFormat 归一化", () => {
+  it("downloadFormat 接受全部 7 种显式单/双语与仅副轨枚举值，非法值回退 srt", async () => {
+    const { normalizeSettings, normalizeSettingsPatch } = await loadStoreModule();
+    expect(DEFAULT_SETTINGS.downloadFormat).toBe("srt");
+    expect(normalizeSettings({ downloadFormat: "srt" }).downloadFormat).toBe("srt");
+    expect(normalizeSettings({ downloadFormat: "srt-bilingual" }).downloadFormat).toBe("srt-bilingual");
+    expect(normalizeSettings({ downloadFormat: "vtt" }).downloadFormat).toBe("vtt");
+    expect(normalizeSettings({ downloadFormat: "vtt-bilingual" }).downloadFormat).toBe("vtt-bilingual");
+    expect(normalizeSettings({ downloadFormat: "vtt-secondary" }).downloadFormat).toBe("vtt-secondary");
+    expect(normalizeSettings({ downloadFormat: "txt" }).downloadFormat).toBe("txt");
+    expect(normalizeSettings({ downloadFormat: "txt-bilingual" }).downloadFormat).toBe("txt-bilingual");
+    expect(normalizeSettings({ downloadFormat: "ass" }).downloadFormat).toBe("srt");
+    expect(normalizeSettingsPatch({ downloadFormat: "txt-bilingual" })).toEqual({
+      downloadFormat: "txt-bilingual"
+    });
+  });
+
+  it("readerBilingualTargetLang 首次读取缺省平滑继承 liveInterpretTargetLang，独立保存且纳入恢复默认偏好", async () => {
+    const {
+      normalizeSettings,
+      normalizeSettingsPatch,
+      buildDefaultPreferencePatch,
+      getMergedSettings
+    } = await loadStoreModule();
+    expect(DEFAULT_SETTINGS.readerBilingualTargetLang).toBe("zh");
+    expect(normalizeSettings({}).readerBilingualTargetLang).toBe("zh");
+    expect(normalizeSettings({ liveInterpretTargetLang: "ja" }).readerBilingualTargetLang).toBe("ja");
+    expect(
+      normalizeSettings({ liveInterpretTargetLang: "ja", readerBilingualTargetLang: null }).readerBilingualTargetLang
+    ).toBe("ja");
+    expect(
+      normalizeSettings({ liveInterpretTargetLang: "invalid", readerBilingualTargetLang: null })
+        .readerBilingualTargetLang
+    ).toBe("zh");
+    expect(
+      normalizeSettings({ liveInterpretTargetLang: "ja", readerBilingualTargetLang: "en" })
+    ).toMatchObject({
+      liveInterpretTargetLang: "ja",
+      readerBilingualTargetLang: "en"
+    });
+    expect(normalizeSettingsPatch({ readerBilingualTargetLang: "fr" })).toEqual({
+      readerBilingualTargetLang: "fr"
+    });
+    expect(normalizeSettingsPatch({ readerBilingualTargetLang: "en-US" })).toEqual({
+      readerBilingualTargetLang: "zh"
+    });
+    expect(buildDefaultPreferencePatch().readerBilingualTargetLang).toBe("zh");
+
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      storage: {
+        ...globalThis.chrome?.storage,
+        sync: {
+          ...globalThis.chrome?.storage?.sync,
+          get: vi.fn(async (defaults?: Record<string, unknown>) => ({
+            ...(defaults ?? {}),
+            liveInterpretTargetLang: "ko"
+          }))
+        }
+      }
+    });
+    const migrated = await getMergedSettings();
+    expect(migrated.liveInterpretTargetLang).toBe("ko");
+    expect(migrated.readerBilingualTargetLang).toBe("ko");
   });
 });
