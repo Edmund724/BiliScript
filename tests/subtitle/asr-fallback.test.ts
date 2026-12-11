@@ -649,15 +649,15 @@ describe("maybeRunAsrFallback 整轮自动重试", () => {
     expect(statusCalls.some((s) => s.includes("语音识别完成，已生成 3 条字幕。"))).toBe(true);
   });
 
-  it("自动重试后仍空（failedChunks>0，带 kind）：终态 empty、按 kind 归类、asr-done 只广播一次", async () => {
+  it("自动重试后仍空（failedChunks>0，带可重试 kind）：终态 empty、按 kind 归类、asr-done 只广播一次", async () => {
     deps.runAsrPipeline.mockImplementation(async ({ onAttemptOutcome }) => {
       onAttemptOutcome?.({
         totalChunks: 3,
         failedChunks: 3,
         elapsedMs: 1500,
-        failedKind: "asr-auth",
-        failedStatus: 401,
-        failedDetail: "{\"message\":\"Invalid token\"}"
+        failedKind: "asr-server",
+        failedStatus: 503,
+        failedDetail: "service unavailable"
       });
       return [];
     });
@@ -666,10 +666,8 @@ describe("maybeRunAsrFallback 整轮自动重试", () => {
 
     expect(result).toBe("empty");
     expect(deps.runAsrPipeline).toHaveBeenCalledTimes(2);
-    expect(clipState.noSubtitleReason).toBe("asr-auth");
-    expect(clipState.noSubtitleDetail).toBe(
-      getAsrFailureNotice("asr-auth", { status: 401, detail: "{\"message\":\"Invalid token\"}" }).detail
-    );
+    expect(clipState.noSubtitleReason).toBe("asr-server");
+    expect(clipState.noSubtitleDetail).toBe("");
     expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0])).toEqual([
       "asr-transcribing",
       "asr-done"
@@ -679,6 +677,39 @@ describe("maybeRunAsrFallback 整轮自动重试", () => {
     expect(statusCalls.some((s) => s.includes("正在自动重试"))).toBe(true);
     expect(statusCalls.some((s) => s.includes("片转写未成功"))).toBe(false);
     expect(storageHost.hasEntry(asrCacheKey())).toBe(false);
+  });
+
+  it("确定性失败（asr-auth 密钥无效）：不触发整轮自动重试，直接归类 asr-auth 并保留 HTTP 401 详情", async () => {
+    deps.runAsrPipeline.mockImplementation(async ({ onAttemptOutcome }) => {
+      onAttemptOutcome?.({
+        totalChunks: 1,
+        failedChunks: 1,
+        elapsedMs: 400,
+        failedKind: "asr-auth",
+        failedStatus: 401,
+        failedDetail: '{"code":30014,"data":null,"message":"Token is invalid."}'
+      });
+      return [];
+    });
+
+    const result = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+
+    expect(result).toBe("empty");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+    expect(deps.sleepFor).not.toHaveBeenCalled();
+    expect(clipState.noSubtitleReason).toBe("asr-auth");
+    expect(clipState.noSubtitleDetail).toBe(
+      getAsrFailureNotice("asr-auth", {
+        status: 401,
+        detail: '{"code":30014,"data":null,"message":"Token is invalid."}'
+      }).detail
+    );
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0])).toEqual([
+      "asr-transcribing",
+      "asr-done"
+    ]);
+    const statusCalls = deps.setStatus.mock.calls.map((c) => String(c[0]));
+    expect(statusCalls.some((s) => s.includes("正在自动重试"))).toBe(false);
   });
 
   it("自动重试后仍空（failedChunks>0，无 kind）：归 asr-unknown、detail 清空", async () => {
@@ -941,6 +972,71 @@ describe("loadAsrTrack force: true 强制重新转写原子清空与终态回滚
     ]);
     expect(deps.commitNoSubtitle).toHaveBeenCalledWith({
       noSubtitleReason: "asr-network"
+    });
+  });
+
+  it("无字幕状态手动触发（force: false）遇 HTTP 401 密钥无效：上抛 onFailure、写入 asr-auth 并刷新空态卡片", async () => {
+    clipState.setSubtitleFetchState("empty");
+    clipState.setNoSubtitleReason("asr-disabled");
+    deps.runAsrPipeline.mockImplementation(async ({ onAttemptOutcome }) => {
+      onAttemptOutcome?.({
+        totalChunks: 1,
+        failedChunks: 1,
+        elapsedMs: 350,
+        failedKind: "asr-auth",
+        failedStatus: 401,
+        failedDetail: '{"code":30014,"data":null,"message":"Token is invalid."}'
+      });
+      return [];
+    });
+    const onFailure = vi.fn();
+
+    const outcome = await fallback.loadAsrTrack({
+      runId: RUN_ID,
+      allowTranscribe: true,
+      onFailure
+    });
+
+    expect(outcome).toBe("empty");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+    expect(clipState.noSubtitleReason).toBe("asr-auth");
+    expect(clipState.noSubtitleDetail).toContain("HTTP 401");
+    expect(deps.commitNoSubtitle).toHaveBeenCalledWith({ noSubtitleReason: "asr-auth" });
+    expect(onFailure).toHaveBeenCalledWith({
+      reason: "asr-auth",
+      detail: clipState.noSubtitleDetail
+    });
+  });
+
+  it("已有原生字幕时切换 ASR 轨（force: false）遇 HTTP 401：保留当前字幕不清空，仍通过 onFailure 上报鉴权失败", async () => {
+    clipState.setSubtitleBody([{ from: 0, to: 4, content: "原生字幕" }]);
+    clipState.setSubtitleFetchState("ready");
+    deps.runAsrPipeline.mockImplementation(async ({ onAttemptOutcome }) => {
+      onAttemptOutcome?.({
+        totalChunks: 1,
+        failedChunks: 1,
+        elapsedMs: 350,
+        failedKind: "asr-auth",
+        failedStatus: 401,
+        failedDetail: '{"code":30014,"data":null,"message":"Token is invalid."}'
+      });
+      return [];
+    });
+    const onFailure = vi.fn();
+
+    const outcome = await fallback.loadAsrTrack({
+      runId: RUN_ID,
+      allowTranscribe: true,
+      onFailure
+    });
+
+    expect(outcome).toBe("empty");
+    expect(state.clip.subtitleFetchState).toBe("ready");
+    expect(state.clip.subtitleBody).toEqual([{ from: 0, to: 4, content: "原生字幕" }]);
+    expect(deps.commitNoSubtitle).not.toHaveBeenCalled();
+    expect(onFailure).toHaveBeenCalledWith({
+      reason: "asr-auth",
+      detail: expect.stringContaining("HTTP 401")
     });
   });
 });

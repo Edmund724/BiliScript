@@ -365,3 +365,104 @@ describe("586c61b 回归：refreshClip 错误路径的 fetchState 保持 error",
     expect(clipState.noSubtitleReason).toBe(null);
   });
 });
+
+describe("loadAsrSubtitle 失败原因透传（密钥无效不误报未识别到有效字幕）", () => {
+  it("ASR 返回 HTTP 401（asr-auth）时抛出明确的 API Key 无效提示，而非「语音转写未识别到有效字幕内容。」", async () => {
+    const activeFallbackMod = await import("../../extension/asr/active-fallback.js");
+    const { createAsrFallback } = await import("../../extension/asr/fallback.js");
+    const realFallback = createAsrFallback({
+      getSettings: async () => ({ asrAutoFallback: true, activeAsrProviderId: "p1", asrLanguage: "auto" }),
+      loadProviders: async () => [
+        {
+          id: "p1",
+          presetId: "siliconflow",
+          type: "openai-transcriptions",
+          name: "SiliconFlow 硅基流动",
+          baseUrl: "https://api.siliconflow.cn/v1",
+          model: "FunAudioLLM/SenseVoiceSmall"
+        }
+      ],
+      setStatus: vi.fn(),
+      acceptSubtitle,
+      commitNoSubtitle,
+      runAsrPipeline: async ({ onAttemptOutcome }) => {
+        onAttemptOutcome?.({
+          totalChunks: 1,
+          failedChunks: 1,
+          elapsedMs: 320,
+          failedKind: "asr-auth",
+          failedStatus: 401,
+          failedDetail: '{"code":30014,"data":null,"message":"Token is invalid."}'
+        });
+        return [];
+      },
+      broadcastSubtitleStatus: vi.fn(),
+      sleepFor: async () => {}
+    });
+    const spy = vi.spyOn(activeFallbackMod, "loadActiveAsrFallback").mockResolvedValue(realFallback);
+    try {
+      clipState.setSubtitleFetchState("empty");
+      clipState.setNoSubtitleReason("asr-disabled");
+      clipState.setFetchRunId(1);
+
+      let caught: unknown = null;
+      try {
+        await fetcher.loadAsrSubtitle({ runId: 1, allowTranscribe: true });
+      } catch (err) {
+        caught = err;
+      }
+
+      const msg = caught instanceof Error ? caught.message : String(caught);
+      expect(msg).toContain("API Key 无效");
+      expect(msg).toContain("请到设置页检查或更换 API Key");
+      expect(msg).toContain("HTTP 401");
+      expect(msg).not.toContain("未识别到有效字幕内容");
+      expect(clipState.noSubtitleReason).toBe("asr-auth");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("所有分片均成功但确实无人声（failedChunks=0）时仍抛出「语音转写未识别到有效字幕内容。」", async () => {
+    const activeFallbackMod = await import("../../extension/asr/active-fallback.js");
+    const { createAsrFallback } = await import("../../extension/asr/fallback.js");
+    const realFallback = createAsrFallback({
+      getSettings: async () => ({ asrAutoFallback: true, activeAsrProviderId: "p1", asrLanguage: "auto" }),
+      loadProviders: async () => [
+        {
+          id: "p1",
+          presetId: "siliconflow",
+          type: "openai-transcriptions",
+          name: "SiliconFlow 硅基流动",
+          baseUrl: "https://api.siliconflow.cn/v1",
+          model: "FunAudioLLM/SenseVoiceSmall"
+        }
+      ],
+      setStatus: vi.fn(),
+      acceptSubtitle,
+      commitNoSubtitle,
+      runAsrPipeline: async ({ onAttemptOutcome }) => {
+        onAttemptOutcome?.({
+          totalChunks: 2,
+          failedChunks: 0,
+          elapsedMs: 1200
+        });
+        return [];
+      },
+      broadcastSubtitleStatus: vi.fn(),
+      sleepFor: async () => {}
+    });
+    const spy = vi.spyOn(activeFallbackMod, "loadActiveAsrFallback").mockResolvedValue(realFallback);
+    try {
+      clipState.setSubtitleFetchState("empty");
+      clipState.setFetchRunId(2);
+
+      await expect(fetcher.loadAsrSubtitle({ runId: 2, allowTranscribe: true })).rejects.toThrow(
+        "语音转写未识别到有效字幕内容。"
+      );
+      expect(clipState.noSubtitleReason).toBe("asr-empty");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

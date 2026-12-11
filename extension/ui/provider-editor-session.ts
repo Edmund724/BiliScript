@@ -1,6 +1,7 @@
 import { testAiProviderConnection } from "../ai/provider-test.js";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
+import { formatAsrProbeFailureMessage } from "../core/asr-failure-notice.js";
 import {
   HOST_INVALID_ORIGIN_HINT,
   requestProviderOriginsViaBackground,
@@ -178,7 +179,7 @@ const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = 
         model,
         ...(apiKey ? { apiKey } : {})
       }),
-    formatFailure: (error) => `失败：${error || "未知错误"}`
+    formatFailure: (error) => `失败：${formatAsrProbeFailureMessage(error)}`
   },
   live: {
     preflightOrigin: true,

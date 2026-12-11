@@ -141,6 +141,11 @@ describe("判定次序 0d：无有效状态码时的关键词表", () => {
     expect(classifyAsrFailure(platform(undefined, "余额不足，请降低请求频率"))).toBe("asr-quota");
     expect(classifyAsrFailure(platform(undefined, "限流，格式不支持"))).toBe("asr-ratelimit");
   });
+
+  it("鉴权关键词（Token is invalid / invalid_api_key）无状态码或 200 封装均归 asr-auth", () => {
+    expect(classifyAsrFailure(platform(undefined, '{"code":30014,"message":"Token is invalid."}'))).toBe("asr-auth");
+    expect(classifyAsrFailure(platform(200, '{"error":{"code":"invalid_api_key"}}'))).toBe("asr-auth");
+  });
 });
 
 describe("判定次序 0d：来源与关键词的先后（媒体来源的兜底）", () => {

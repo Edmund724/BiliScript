@@ -306,3 +306,29 @@ export function buildAsrNoSubtitleMessage(
   const notice = getAsrFailureNotice(reason, detail);
   return [base, notice.cause, notice.remedyText, notice.detail].filter(Boolean).join(" ");
 }
+
+export function formatAsrFailureNoticeMessage(
+  reason: NoSubtitleReason,
+  detailLine = ""
+): string {
+  const notice = getAsrFailureNotice(reason);
+  return [notice.cause, notice.remedyText, detailLine].filter(Boolean).join(" ");
+}
+
+const PROBE_AUTH_ALREADY_EXPLAINED_RE = /API\s*Key|密钥|鉴权|未授权|无权限|SecretId|SecretKey|APPID/i;
+const PROBE_AUTH_ERROR_RE =
+  /\bHTTP\s*(?:401|403)\b|\b(?:token\s+is\s+invalid|invalid[_\s-]?token|invalid[_\s-]?api[_\s-]?key|unauthorized|authfailure|authentication\s+failed)\b/i;
+
+export function formatAsrProbeFailureMessage(error?: string | null): string {
+  const trimmed = String(error ?? "").trim();
+  if (!trimmed) {
+    return "未知错误";
+  }
+  if (PROBE_AUTH_ALREADY_EXPLAINED_RE.test(trimmed)) {
+    return trimmed;
+  }
+  if (PROBE_AUTH_ERROR_RE.test(trimmed)) {
+    return `API Key 无效或未授权，请检查或更换（${trimmed}）`;
+  }
+  return trimmed;
+}

@@ -66,7 +66,13 @@ const CONFIG_KEYWORDS = [
   "模型没下载"
 ];
 
-const AUTH_KEYWORDS = ["authfailure", "invalidapikey", "invalid api key"];
+const AUTH_KEYWORDS = [
+  "authfailure",
+  "invalidapikey",
+  "invalid api key",
+  "invalid_api_key",
+  "token is invalid"
+];
 
 const QUOTA_KEYWORDS = [
   "insufficient_quota",

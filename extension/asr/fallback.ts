@@ -40,6 +40,7 @@ import {
 const ASR_RUN_RETRIES = 1;
 const ASR_RETRY_DELAY_MS = 2000;
 const ASR_RETRY_MAX_ELAPSED_MS = 60000;
+const NON_RETRYABLE_FAILURE_KINDS = new Set(["asr-auth", "no-asr-config", "asr-quota"]);
 
 function isAsrSkipError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "asr-skip";
@@ -159,12 +160,18 @@ export interface ActiveAsrTranscribe {
 
 export type AsrFallbackOutcome = "skip" | "done" | "empty" | "error";
 
+export interface AsrTrackFailureInfo {
+  reason: NoSubtitleReason;
+  detail: string;
+}
+
 export interface LoadAsrTrackOptions {
   runId: number;
   allowTranscribe?: boolean;
   force?: boolean;
   sourceLabel?: string;
   fallbackBody?: SubtitleItem[];
+  onFailure?: (failure: AsrTrackFailureInfo) => void;
 }
 
 export interface AsrFallback {
@@ -210,7 +217,8 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     providerType,
     isStale,
     statusMessage,
-    recordNoSubtitleReason
+    recordNoSubtitleReason,
+    onFailure
   }: {
     runId: number;
     bvid: string;
@@ -231,6 +239,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     isStale: () => boolean;
     statusMessage: string;
     recordNoSubtitleReason: boolean;
+    onFailure?: (failure: AsrTrackFailureInfo) => void;
   }): Promise<"done" | "empty"> {
     setStatus(statusMessage);
     broadcastSubtitleStatus("asr-transcribing");
@@ -243,9 +252,12 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         if (isStale()) {
           throw makeStaleRunError();
         }
+        const classified = classifyEmptyOutcome(shared.outcome);
         if (recordNoSubtitleReason) {
-          const { reason, detail } = classifyEmptyOutcome(shared.outcome);
-          setNoSubtitleReasonWithDetail(reason, detail);
+          setNoSubtitleReasonWithDetail(classified.reason, classified.detail);
+        }
+        if (classified.reason !== "asr-empty") {
+          onFailure?.(classified);
         }
         return "empty";
       }
@@ -333,9 +345,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           const attempt = await runAttempt();
           body = attempt.body;
           outcome = attempt.outcome;
+          const failedKind = readAsrFailureSummary(outcome)?.kind;
           const canRetry =
             body.length === 0 &&
             Number(outcome.failedChunks) > 0 &&
+            !(failedKind !== undefined && NON_RETRYABLE_FAILURE_KINDS.has(failedKind)) &&
             Number(outcome.elapsedMs) < ASR_RETRY_MAX_ELAPSED_MS &&
             !isStale() &&
             attemptNo < ASR_RUN_RETRIES;
@@ -364,9 +378,12 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         broadcastSubtitleStatus("asr-done");
         throw makeStaleRunError();
       }
+      const classified = classifyEmptyOutcome(outcome);
       if (recordNoSubtitleReason) {
-        const { reason, detail } = classifyEmptyOutcome(outcome);
-        setNoSubtitleReasonWithDetail(reason, detail);
+        setNoSubtitleReasonWithDetail(classified.reason, classified.detail);
+      }
+      if (classified.reason !== "asr-empty") {
+        onFailure?.(classified);
       }
       broadcastSubtitleStatus("asr-done");
       return "empty";
@@ -426,7 +443,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     cid,
     isStale,
     mode,
-    force = false
+    force = false,
+    commitEmptyState = false,
+    onFailure
   }: {
     error: unknown;
     bvid: string;
@@ -434,6 +453,8 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     isStale: () => boolean;
     mode: "fallback" | "track-load";
     force?: boolean;
+    commitEmptyState?: boolean;
+    onFailure?: (failure: AsrTrackFailureInfo) => void;
   }): Promise<AsrFallbackOutcome> {
     if (isStaleRunError(error)) {
       throw error;
@@ -478,14 +499,28 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         message: getErrorMessage(error)
       });
       setNoSubtitleReasonWithDetail(reason, "");
+      onFailure?.({ reason, detail: "" });
       broadcastSubtitleStatus("asr-failed");
-      if (isFallback) {
+      if (isFallback || commitEmptyState) {
         await commitNoSubtitle({ noSubtitleReason: reason });
       }
       return "error";
     }
     const failureKind = readErrorFailureKind(error);
     const reason = reasonFromFailureKind(failureKind);
+    const errStatus =
+      typeof error === "object" && error !== null && "status" in error ? Number(error.status) : undefined;
+    const errDetail =
+      typeof error === "object" && error !== null && "detail" in error && typeof error.detail === "string"
+        ? error.detail
+        : undefined;
+    const detail =
+      failureKind !== undefined
+        ? getAsrFailureNotice(reason, {
+            ...(errStatus !== undefined && Number.isFinite(errStatus) ? { status: errStatus } : {}),
+            ...(errDetail !== undefined ? { detail: errDetail } : {})
+          }).detail
+        : "";
     logWarn(`[BILISCRIPT] ${label} failed`, {
       bvid,
       cid,
@@ -493,8 +528,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       kind: failureKind,
       message: getErrorMessage(error)
     });
-    if (isFallback || force) {
-      setNoSubtitleReasonWithDetail(reason, "");
+    onFailure?.({ reason, detail });
+    if (isFallback || commitEmptyState) {
+      setNoSubtitleReasonWithDetail(reason, detail);
       broadcastSubtitleStatus("asr-failed");
       await commitNoSubtitle({ noSubtitleReason: reason });
     } else {
@@ -671,11 +707,13 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     allowTranscribe = true,
     force = false,
     sourceLabel: requestedLabel,
-    fallbackBody
+    fallbackBody,
+    onFailure
   }: LoadAsrTrackOptions): Promise<AsrFallbackOutcome> {
     let bvid = "";
     let cid = "";
     let isStale: () => boolean = () => false;
+    const shouldCommitNoSubtitle = force || state.clip.subtitleFetchState !== "ready";
     try {
       ensureRunActive(runId, state.clip.fetchRunId);
 
@@ -806,14 +844,24 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         ...(activeProvider.type ? { providerType: activeProvider.type } : {}),
         isStale,
         statusMessage: "正在使用语音转写生成字幕…",
-        recordNoSubtitleReason: force
+        recordNoSubtitleReason: shouldCommitNoSubtitle,
+        ...(onFailure !== undefined ? { onFailure } : {})
       });
-      if (force && outcome === "empty" && !isStale()) {
+      if (shouldCommitNoSubtitle && outcome === "empty" && !isStale()) {
         await commitNoSubtitle({ noSubtitleReason: clipState.noSubtitleReason });
       }
       return outcome;
     } catch (error) {
-      return handleAsrRunError({ error, bvid, cid, isStale, mode: "track-load", force });
+      return handleAsrRunError({
+        error,
+        bvid,
+        cid,
+        isStale,
+        mode: "track-load",
+        force,
+        commitEmptyState: shouldCommitNoSubtitle,
+        ...(onFailure !== undefined ? { onFailure } : {})
+      });
     }
   }
 

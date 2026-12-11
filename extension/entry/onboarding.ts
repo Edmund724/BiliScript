@@ -2,6 +2,7 @@ import {
   getAiCredentialStatusText,
   resolveAiCredentialReference
 } from "../core/ai-credential-reference.js";
+import { formatAsrProbeFailureMessage } from "../core/asr-failure-notice.js";
 import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
 import {
   ASR_PROVIDER_PRESETS,
@@ -2294,7 +2295,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             apiKey: draft.apiKey
           });
           if (!probeRes.ok) {
-            setStatusLine(asrStatus, probeRes.error || "转写连接验证失败", "error");
+            setStatusLine(
+              asrStatus,
+              probeRes.error ? formatAsrProbeFailureMessage(probeRes.error) : "转写连接验证失败",
+              "error"
+            );
             if (asrSaveDirectBtn) asrSaveDirectBtn.hidden = false;
             shakeFormTarget(skipVerify ? asrSaveDirectBtn : asrSaveBtn);
             return;

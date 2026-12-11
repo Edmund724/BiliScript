@@ -9,6 +9,8 @@ import {
   buildAsrNoSubtitleMessage,
   canRetryNoSubtitleOnSend,
   formatAsrFailureDetail,
+  formatAsrFailureNoticeMessage,
+  formatAsrProbeFailureMessage,
   getAsrFailureNotice,
   reasonFromFailureKind
 } from "../../extension/core/asr-failure-notice.js";
@@ -329,6 +331,36 @@ describe("buildAsrNoSubtitleMessage：两个面各拼自己的前缀", () => {
     const message = buildAsrNoSubtitleMessage("status-line", "asr-empty");
     expect(message).not.toMatch(/\s{2,}/);
     expect(message).toBe(message.trim());
+  });
+});
+
+describe("formatAsrFailureNoticeMessage 与 formatAsrProbeFailureMessage", () => {
+  it("formatAsrFailureNoticeMessage：按单源文案拼出原因、补救与详情", () => {
+    const detail = formatAsrFailureDetail({ status: 401, detail: '{"code":30014,"message":"Token is invalid."}' });
+    expect(formatAsrFailureNoticeMessage("asr-auth", detail)).toBe(
+      `${COPY_TABLE["asr-auth"].cause} ${COPY_TABLE["asr-auth"].remedyText} ${detail}`
+    );
+  });
+
+  it("formatAsrProbeFailureMessage：英文 401/403 或 Token invalid 自动补中文密钥无效提示并保留原详情", () => {
+    expect(
+      formatAsrProbeFailureMessage('HTTP 401: {"code":30014,"data":null,"message":"Token is invalid."}')
+    ).toBe('API Key 无效或未授权，请检查或更换（HTTP 401: {"code":30014,"data":null,"message":"Token is invalid."}）');
+    expect(formatAsrProbeFailureMessage("HTTP 403: Forbidden")).toBe(
+      "API Key 无效或未授权，请检查或更换（HTTP 403: Forbidden）"
+    );
+    expect(formatAsrProbeFailureMessage("Token is invalid.")).toBe(
+      "API Key 无效或未授权，请检查或更换（Token is invalid.）"
+    );
+  });
+
+  it("formatAsrProbeFailureMessage：已有中文鉴权说明与非鉴权错误保持原样", () => {
+    expect(formatAsrProbeFailureMessage("HTTP 401：API Key 无效或未授权")).toBe("HTTP 401：API Key 无效或未授权");
+    expect(formatAsrProbeFailureMessage("阿里云百炼鉴权失败，请确认使用华北2（北京）地域 API Key")).toBe(
+      "阿里云百炼鉴权失败，请确认使用华北2（北京）地域 API Key"
+    );
+    expect(formatAsrProbeFailureMessage("HTTP 503: service unavailable")).toBe("HTTP 503: service unavailable");
+    expect(formatAsrProbeFailureMessage("")).toBe("未知错误");
   });
 });
 

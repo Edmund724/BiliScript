@@ -36,7 +36,10 @@ import {
   type VideoRef
 } from "../shared/video-ref.js";
 import { getSettings } from "../core/runtime.js";
-import { createAsrNotConfiguredError } from "../core/asr-failure-notice.js";
+import {
+  createAsrNotConfiguredError,
+  formatAsrFailureNoticeMessage
+} from "../core/asr-failure-notice.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { ensureReaderShell } from "../reader/lazy-shell.js";
 import { isPlayerAiLoaded, loadPlayerAi } from "../ai/lazy-player-ai.js";
@@ -1244,11 +1247,17 @@ export async function loadAsrSubtitle({
   }
   const { loadActiveAsrFallback } = await import("../asr/active-fallback.js");
   const asrFallback = await loadActiveAsrFallback();
+  const failureBox: { current: { reason: typeof state.clip.noSubtitleReason; detail: string } | null } = {
+    current: null
+  };
   const result = await asrFallback.loadAsrTrack({
     runId,
     sourceLabel,
     allowTranscribe,
-    force
+    force,
+    onFailure: (failure) => {
+      failureBox.current = failure;
+    }
   });
   if (runId !== undefined) {
     ensureRunActive(runId, state.clip.fetchRunId);
@@ -1264,6 +1273,10 @@ export async function loadAsrSubtitle({
       return;
     }
     throw createAsrNotConfiguredError("未配置语音转写服务且无本地缓存，无法切换到语音转写字幕。");
+  }
+  const failure = failureBox.current;
+  if (failure && failure.reason && failure.reason !== "asr-empty") {
+    throw new Error(formatAsrFailureNoticeMessage(failure.reason, failure.detail));
   }
   if (result === "empty") {
     throw new Error("语音转写未识别到有效字幕内容。");
