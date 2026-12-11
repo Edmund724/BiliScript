@@ -57,7 +57,9 @@ import { initCustomSelect, rebuildCustomSelectOptions, setCustomSelectSlots, set
 import { READING_COPY_ICON, READING_DOWNLOAD_ICON, READING_RESET_ICON } from "../ui/reading-icons.js";
 import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
 import {
+  bindScrollTopRecede,
   canUseTransientBlur,
+  syncScrollTopRecedeState,
   getSpringLinearPreset,
   isPanelResizing,
   prefersReducedMotion
@@ -1255,9 +1257,11 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
     },
     { passive: true }
   );
+  bindScrollTopRecede(subtitleList);
   subtitleList.addEventListener(
     "scroll",
     () => {
+      syncScrollTopRecedeState(subtitleList);
       if (subtitleScrollFollow.handleScroll({ scrollTop: subtitleList.scrollTop })) {
         syncManualFollowUi();
       }
