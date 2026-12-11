@@ -338,13 +338,7 @@ export function isPanelResizing(target?: Node | null): boolean {
 }
 
 export function canUseTransientBlur(target?: Node | null): boolean {
-  if (resolveMotionPalette(target) === "editorial") {
-    return false;
-  }
   if (prefersReducedMotion(target)) {
-    return false;
-  }
-  if (prefersReducedTransparency(target)) {
     return false;
   }
   if (isForcedColors(target)) {
@@ -354,6 +348,49 @@ export function canUseTransientBlur(target?: Node | null): boolean {
     return false;
   }
   return true;
+}
+
+export const SCROLL_TOP_ACTIVE_ATTR = "data-scroll-top";
+export const SCROLL_TOP_THRESHOLD_PX = 2;
+
+const scrollTopBound = new WeakSet<Element>();
+
+export function syncScrollTopRecedeState(container: unknown): boolean {
+  if (
+    typeof container !== "object" ||
+    container === null ||
+    !("scrollTop" in container) ||
+    typeof container.scrollTop !== "number" ||
+    !("hasAttribute" in container) ||
+    typeof container.hasAttribute !== "function" ||
+    !("setAttribute" in container) ||
+    typeof container.setAttribute !== "function" ||
+    !("removeAttribute" in container) ||
+    typeof container.removeAttribute !== "function"
+  ) {
+    return false;
+  }
+  const active = container.scrollTop > SCROLL_TOP_THRESHOLD_PX;
+  if (active !== container.hasAttribute(SCROLL_TOP_ACTIVE_ATTR)) {
+    if (active) {
+      container.setAttribute(SCROLL_TOP_ACTIVE_ATTR, "1");
+    } else {
+      container.removeAttribute(SCROLL_TOP_ACTIVE_ATTR);
+    }
+  }
+  return active;
+}
+
+export function bindScrollTopRecede(container: Element | null | undefined): void {
+  if (!container) {
+    return;
+  }
+  syncScrollTopRecedeState(container);
+  if (scrollTopBound.has(container)) {
+    return;
+  }
+  scrollTopBound.add(container);
+  container.addEventListener("scroll", () => syncScrollTopRecedeState(container), { passive: true });
 }
 
 function isLiveWindow(win: Window | null | undefined): win is Window {

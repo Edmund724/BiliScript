@@ -11,6 +11,7 @@ import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
 import { createMessageActionsController, type SaveNoteActionResult } from "./render/message-actions.js";
 import { createSmoothScrollFollower } from "./render/smooth-scroll-follow.js";
+import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { createSourcePreviewController } from "./render/source-preview.js";
 import { createThinkingBufferController } from "./render/thinking-buffer.js";
 import { createThoughtChainController } from "./render/thought-chain.js";
@@ -167,6 +168,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     } else {
       deps.messages.scrollTop = target;
     }
+    syncScrollTopRecedeState(deps.messages);
   }
 
   function setAutoScroll(value: boolean): void {
@@ -176,6 +178,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     }
   }
 
+  bindScrollTopRecede(deps.messages);
   const sourcePreview = createSourcePreviewController({ messages: deps.messages });
   const thinkingBuffer = createThinkingBufferController({ scrollToBottom });
   const thoughtChain = createThoughtChainController({
