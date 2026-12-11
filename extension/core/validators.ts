@@ -223,6 +223,7 @@ export function normalizeNoteDownloadSubdir(value: unknown): string {
 }
 
 export const normalizeNoteIncludeKeyframes = booleanField(false);
+export const normalizeNoteIncludeDateInFilename = booleanField(true);
 
 export function parseAgentBridgeUrl(value: unknown): string | null {
   const input = toString(value).trim();

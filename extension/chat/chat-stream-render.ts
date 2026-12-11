@@ -187,7 +187,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const tokenStream = createTokenStreamController({
     isSmoothStream: () => Boolean(deps.smoothStream),
     scrollToBottom,
-    onBodyStart: (node) => thoughtChain.collapseOnBodyStart(node)
+    onBodyStart: (node) => thoughtChain.collapseOnBodyStart(node),
+    getTimestampNavDeps: deps.getTimestampNavDeps
   });
   const messageActions = createMessageActionsController({
     messages: deps.messages,

@@ -343,6 +343,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     watchSync: true
   },
   {
+    kind: "toggle",
+    key: "noteIncludeDateInFilename",
+    getElement: (el) => el.noteIncludeDateInFilename,
+    watchSync: true
+  },
+  {
     kind: "debounced-text",
     key: "noteExportTemplate",
     getElement: (el) => el.noteExportTemplate,

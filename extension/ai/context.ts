@@ -46,7 +46,7 @@ import {
   buildSubtitlePrompt,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
 } from "./subtitle-prompt.js";
-import type { ChatTurnKind } from "../chat/protocol.js";
+import { isVideoNoteTurn, type ChatTurnKind } from "../chat/protocol.js";
 import type {
   AiContext,
   AssistantChatMessage,
@@ -107,9 +107,7 @@ function resolveContextSite(ctx: AiContext): SiteId {
   return normalizeSiteId(ctx.site ?? (ctx.url ? detectSiteFromUrl(ctx.url) : undefined));
 }
 
-export function isVideoNoteTurn(turnKind?: ChatTurnKind | string | null): boolean {
-  return turnKind === "video-note";
-}
+export { isVideoNoteTurn };
 
 export function buildImmutableAiSystemBaseProtocol(site: SiteId): string {
   const platformVideo = site === "youtube" ? "YouTube 视频" : "B 站视频";

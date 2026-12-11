@@ -682,6 +682,40 @@ describe("视频笔记与统一导出 7 个设置字段归一化与重置（#22�
     expect(resetPatch.noteExportTarget).toBe("download");
     expect(resetPatch).not.toHaveProperty("noteDownloadSubdir");
     expect(resetPatch.noteIncludeKeyframes).toBe(false);
+    expect(resetPatch.noteIncludeDateInFilename).toBe(true);
+  });
+
+  it("noteIncludeDateInFilename 首次读取未落盘时继承 includeDateInFilename，已落盘后彼此独立", async () => {
+    const { getMergedSettings, mergeSettingsWithDefaults } = await loadStoreModule();
+    expect(
+      mergeSettingsWithDefaults({ includeDateInFilename: false }).noteIncludeDateInFilename
+    ).toBe(false);
+    expect(
+      mergeSettingsWithDefaults({
+        includeDateInFilename: false,
+        noteIncludeDateInFilename: true
+      }).noteIncludeDateInFilename
+    ).toBe(true);
+    expect(
+      mergeSettingsWithDefaults({
+        includeDateInFilename: true,
+        noteIncludeDateInFilename: false
+      }).noteIncludeDateInFilename
+    ).toBe(false);
+
+    vi.stubGlobal("chrome", {
+      storage: {
+        sync: {
+          get: vi.fn(async (defaults?: Record<string, unknown>) => ({
+            ...(defaults ?? {}),
+            includeDateInFilename: false
+          }))
+        }
+      }
+    });
+    const migrated = await getMergedSettings();
+    expect(migrated.includeDateInFilename).toBe(false);
+    expect(migrated.noteIncludeDateInFilename).toBe(false);
   });
 });
 

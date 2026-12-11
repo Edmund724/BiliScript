@@ -26,6 +26,7 @@ import {
   normalizeNoteExportTarget,
   normalizeNoteDownloadSubdir,
   normalizeNoteIncludeKeyframes,
+  normalizeNoteIncludeDateInFilename,
   normalizeAgentBridgeUrl,
   normalizeEnablePlayerAiQuickAction,
   normalizePlayerAiQuickPrompt,
@@ -196,6 +197,7 @@ const SETTINGS_SCHEMA_SPECS = {
   noteExportTarget: [normalizeNoteExportTarget, true],
   noteDownloadSubdir: [normalizeNoteDownloadSubdir],
   noteIncludeKeyframes: [normalizeNoteIncludeKeyframes, true],
+  noteIncludeDateInFilename: [normalizeNoteIncludeDateInFilename, true],
   autoGenerateOverview: [booleanField(true), true],
   overviewAiSummary: [booleanField(true), true],
   overviewAiChapters: [booleanField(true), true],
@@ -334,9 +336,20 @@ function applySubtitleTranslateModelNormalization(target: Record<string, unknown
   }
 }
 
+export const SYNC_SETTINGS_READ_DEFAULTS: Readonly<Record<string, unknown>> = Object.freeze({
+  ...DEFAULT_SETTINGS,
+  noteIncludeDateInFilename: null
+});
+
 export function normalizeSettings(merged: Record<string, unknown>): Settings {
   const source: Record<string, unknown> = { ...merged };
-  const normalized: Record<string, unknown> = { ...merged };
+  if (
+    (source.noteIncludeDateInFilename === undefined || source.noteIncludeDateInFilename === null) &&
+    typeof source.includeDateInFilename === "boolean"
+  ) {
+    source.noteIncludeDateInFilename = source.includeDateInFilename;
+  }
+  const normalized: Record<string, unknown> = { ...source };
   for (const [key, normalizeField] of SETTINGS_NORMALIZER_ENTRIES) {
     normalized[key] = normalizeField(source[key]);
   }
@@ -348,6 +361,17 @@ export function normalizeSettings(merged: Record<string, unknown>): Settings {
     normalized.customPanelWidthEnabled = true;
   }
   return normalized as Settings;
+}
+
+export function mergeSettingsWithDefaults(raw: Record<string, unknown>): Settings {
+  const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS, ...raw };
+  if (
+    (raw.noteIncludeDateInFilename === undefined || raw.noteIncludeDateInFilename === null) &&
+    typeof raw.includeDateInFilename === "boolean"
+  ) {
+    merged.noteIncludeDateInFilename = raw.includeDateInFilename;
+  }
+  return normalizeSettings(merged);
 }
 
 function isKnownSettingKey(key: string): key is KnownSettingKey {
@@ -370,12 +394,12 @@ export function normalizeSettingsPatch(settings: unknown): Partial<KnownSettings
 
 export async function getMergedSettings(timeoutMs = 5000): Promise<Settings> {
   const syncSettings = await withTimeout(
-    chrome.storage.sync.get(DEFAULT_SETTINGS),
+    chrome.storage.sync.get(SYNC_SETTINGS_READ_DEFAULTS),
     timeoutMs,
     new Error("storage timeout")
   ).catch((): Record<string, unknown> => ({}));
 
-  return normalizeSettings({ ...DEFAULT_SETTINGS, ...syncSettings });
+  return mergeSettingsWithDefaults(syncSettings);
 }
 
 export async function saveSettings(settings: unknown): Promise<void> {

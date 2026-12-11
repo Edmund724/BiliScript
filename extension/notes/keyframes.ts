@@ -4,7 +4,6 @@ import {
 } from "../chat/historical-video-frame.js";
 import { getActiveReaderDocument, getActiveReaderWindow } from "../shared/active-host.js";
 import { base64ToBytes, bytesToBase64 } from "../shared/bytes.js";
-import { parseClock } from "../shared/clock-text.js";
 import { logWarn } from "../shared/logging.js";
 import {
   extractYoutubeVideoId,
@@ -18,21 +17,24 @@ import {
   toLegacyVideoStoragePair,
   type VideoRef
 } from "../shared/video-ref.js";
+import {
+  DEFAULT_NOTE_KEYFRAME_CAPTION,
+  parseNoteKeyframeMarkerLine,
+  type ParsedNoteKeyframeMarkerLine
+} from "./keyframe-marker.js";
 import { scanMarkdownBodyLines } from "./markdown-scan.js";
 import { buildNoteTimestampDeepLink } from "./template.js";
 import type { NoteKeyframeCandidate } from "./turn-frame-cache.js";
 
 export type { NoteKeyframeCandidate } from "./turn-frame-cache.js";
+export { DEFAULT_NOTE_KEYFRAME_CAPTION, parseNoteKeyframeMarkerLine };
 
 export const MAX_NOTE_KEYFRAMES = 6;
 export const NOTE_KEYFRAME_CACHE_TOLERANCE_SECONDS = 2;
 export const NOTE_KEYFRAME_MAX_WIDTH = 800;
 export const NOTE_KEYFRAME_WEBP_QUALITY = 0.72;
 export const NOTE_KEYFRAME_JPEG_QUALITY = 0.75;
-export const DEFAULT_NOTE_KEYFRAME_CAPTION = "查看原片画面";
 
-const FRAME_MARKER_LINE_RE =
-  /^\s*\{\{\s*frame\s*:\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\|\s*([\s\S]*?))?\s*\}\}\s*$/i;
 const BASE64_DATA_URL_RE = /^data:([^;,]+);base64,([\s\S]+)$/i;
 
 export interface NoteKeyframeResolveContext {
@@ -50,12 +52,8 @@ export type ResolveNoteKeyframesFn = (
   context: NoteKeyframeResolveContext
 ) => Promise<string> | string;
 
-export interface ParsedNoteKeyframeMarker {
+export interface ParsedNoteKeyframeMarker extends ParsedNoteKeyframeMarkerLine {
   lineIndex: number;
-  clock: string;
-  seconds: number;
-  caption: string;
-  rawLine: string;
 }
 
 export interface NoteKeyframeHistoricalSession {
@@ -107,38 +105,6 @@ export function sanitizeKeyframeAlt(text: string): string {
     .replace(/[\[\]\r\n]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-function normalizeCaptionText(rawCaption: string | undefined): string {
-  const cleaned = String(rawCaption ?? "")
-    .replace(/[\r\n]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return cleaned || DEFAULT_NOTE_KEYFRAME_CAPTION;
-}
-
-export function parseNoteKeyframeMarkerLine(
-  line: string
-): Omit<ParsedNoteKeyframeMarker, "lineIndex"> | null {
-  const match = String(line ?? "").match(FRAME_MARKER_LINE_RE);
-  if (!match) {
-    return null;
-  }
-  const rawClock = match[1];
-  if (!rawClock) {
-    return null;
-  }
-  const clock = rawClock.trim();
-  const seconds = parseClock(clock);
-  if (seconds === null) {
-    return null;
-  }
-  return {
-    clock,
-    seconds,
-    caption: normalizeCaptionText(match[2]),
-    rawLine: line
-  };
 }
 
 export function fitKeyframeDimensions(
@@ -276,7 +242,7 @@ function findClosestCandidateWithinTolerance(
 
 function formatCaptionLine(
   marker: ParsedNoteKeyframeMarker,
-  context: NoteKeyframeResolveContext
+  context: Pick<NoteKeyframeResolveContext, "site" | "bvid" | "videoId" | "pageUrl">
 ): string {
   const deepLink = buildNoteTimestampDeepLink(marker.seconds, {
     site: context.site,
@@ -288,6 +254,26 @@ function formatCaptionLine(
     return `*▲ [${marker.clock}](${deepLink}) ${marker.caption}*`;
   }
   return `*▲ ${marker.clock} ${marker.caption}*`;
+}
+
+export function formatNoteKeyframeCaptionLines(
+  markdown: string,
+  context: Pick<NoteKeyframeResolveContext, "site" | "bvid" | "videoId" | "pageUrl">
+): string {
+  const source = String(markdown ?? "");
+  if (!source) {
+    return source;
+  }
+  const lineBreak = source.includes("\r\n") ? "\r\n" : "\n";
+  const lines = source.split(/\r?\n/);
+  const markers = scanKeyframeMarkers(lines);
+  if (markers.length === 0) {
+    return source;
+  }
+  for (const marker of markers) {
+    lines[marker.lineIndex] = formatCaptionLine(marker, context);
+  }
+  return lines.join(lineBreak);
 }
 
 function formatEmbeddedKeyframe(

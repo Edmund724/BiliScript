@@ -150,6 +150,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   notePromptPreset: "notePromptPreset",
   noteCustomPrompt: "noteCustomPrompt",
   noteIncludeKeyframes: "noteIncludeKeyframes",
+  noteIncludeDateInFilename: "noteIncludeDateInFilename",
   obsidianVaultName: "obsidianVaultName",
   obsidianFolder: "obsidianFolder",
   enableDebugLogs: "enableDebugLogs",

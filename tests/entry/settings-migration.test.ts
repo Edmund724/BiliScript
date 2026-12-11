@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
 import {
+  applyNoteIncludeDateMigration,
   applyPlayerAiQuickActionDefaultOnMigration,
   applySubtitleTranslateDefaultMigration
 } from "../../extension/entry/settings-migration.js";
@@ -87,5 +88,34 @@ describe("字幕翻译默认源迁移（applySubtitleTranslateDefaultMigration�
 
     expect(result.subtitleTranslateProviderId).toBe("openai-custom");
     expect(result.subtitleTranslateModel).toBe("gpt-4o-mini");
+  });
+});
+
+describe("视频笔记文件名日期开关首次升级迁移（applyNoteIncludeDateMigration）", () => {
+  it("新键未落盘（undefined/null）时自动继承存量 includeDateInFilename 值", () => {
+    const offLegacy: Record<string, unknown> = {
+      includeDateInFilename: false,
+      noteIncludeDateInFilename: null
+    };
+    expect(applyNoteIncludeDateMigration(offLegacy).noteIncludeDateInFilename).toBe(false);
+
+    const onLegacy: Record<string, unknown> = {
+      includeDateInFilename: true
+    };
+    expect(applyNoteIncludeDateMigration(onLegacy).noteIncludeDateInFilename).toBe(true);
+  });
+
+  it("新键已显式落盘时原样保留，不受字幕日期开关反向影响", () => {
+    const keepOn: Record<string, unknown> = {
+      includeDateInFilename: false,
+      noteIncludeDateInFilename: true
+    };
+    expect(applyNoteIncludeDateMigration(keepOn).noteIncludeDateInFilename).toBe(true);
+
+    const keepOff: Record<string, unknown> = {
+      includeDateInFilename: true,
+      noteIncludeDateInFilename: false
+    };
+    expect(applyNoteIncludeDateMigration(keepOff).noteIncludeDateInFilename).toBe(false);
   });
 });

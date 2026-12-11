@@ -336,6 +336,14 @@ export function buildContentPagesHtml(): string {
               placeholder="例如：Clippings/Bilibili"
             />
           </div>
+
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">导出文件名包含日期</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.noteIncludeDateInFilename}" type="checkbox" class="biliscript-toggle-input" aria-label="导出文件名包含日期" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
         </div>
         <div class="biliscript-set-card biliscript-set-collapsible" data-settings-collapsible="note-export-template" data-expanded="false">
           <button

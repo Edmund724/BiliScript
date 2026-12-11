@@ -1,4 +1,3 @@
-import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import { PRESETS, ASR_PROVIDER_PRESETS } from "../core/presets.js";
 import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "../core/validators.js";
@@ -14,7 +13,11 @@ import {
   clearUnsupportedPageFeedback,
   showUnsupportedPageToast
 } from "./unsupported-page-feedback.js";
-import { normalizeSettings, saveSettings } from "../core/settings-store.js";
+import {
+  SYNC_SETTINGS_READ_DEFAULTS,
+  mergeSettingsWithDefaults,
+  saveSettings
+} from "../core/settings-store.js";
 import { createSaveSettingsHandler } from "../core/save-settings-handler.js";
 import {
   getSettingsSnapshot,
@@ -27,6 +30,7 @@ import {
   PROVIDER_FAMILY_STORAGE_KEYS
 } from "../core/settings-snapshot.js";
 import {
+  applyNoteIncludeDateMigration,
   applyPlayerAiQuickActionDefaultOnMigration,
   applySubtitleTranslateDefaultMigration,
   planSearchPresetsAutoActivation
@@ -933,10 +937,11 @@ chrome.runtime.onMessage.addListener((rawMessage, rawSender, sendResponse) => {
 });
 
 async function initializeSettingsStorage() {
-  const syncCurrent = await chrome.storage.sync.get(DEFAULT_SETTINGS);
+  const syncCurrent = await chrome.storage.sync.get(SYNC_SETTINGS_READ_DEFAULTS);
   applyPlayerAiQuickActionDefaultOnMigration(syncCurrent);
   applySubtitleTranslateDefaultMigration(syncCurrent);
-  await writeSnapshotKeys(normalizeSettings({ ...DEFAULT_SETTINGS, ...syncCurrent }));
+  applyNoteIncludeDateMigration(syncCurrent);
+  await writeSnapshotKeys(mergeSettingsWithDefaults(syncCurrent));
 }
 
 async function autoActivateSearchPresets(): Promise<void> {
