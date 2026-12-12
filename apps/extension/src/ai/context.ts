@@ -8,22 +8,22 @@ import {
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
   getDefaultAiSystemPrompt
-} from "../core/default-prompts.js";
-import { formatClock } from "../shared/clock-text.js";
+} from "@biliscript/core/settings/default-prompts";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
   escapeCommunityContextText,
   wrapUntrustedCommunityContext
-} from "../shared/community-context.js";
+} from "@biliscript/core/shared/community-context";
 import {
   formatCommunityCommentsForPrompt,
   formatCommunityDanmakuForPrompt
-} from "../shared/community-prompt.js";
+} from "@biliscript/core/shared/community-prompt";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
 import {
   formatStaticEvidenceProvenanceLine,
   resolveStaticEvidenceProvenance
-} from "../shared/provenance.js";
-import { normalizeVideoTags } from "../shared/video-dto.js";
+} from "@biliscript/core/shared/provenance";
+import { normalizeVideoTags } from "@biliscript/core/shared/video-dto";
 import {
   buildCanonicalYoutubeWatchUrl,
   buildYoutubeNativeVideoPart,
@@ -41,7 +41,7 @@ import {
   formatAttachedFilesXml,
   normalizeTextAttachmentParts,
   type TextAttachmentPart
-} from "../shared/text-attachments.js";
+} from "@biliscript/core/shared/text-attachments";
 import {
   formatChatQuotePromptBlock,
   normalizeChatMessageQuote

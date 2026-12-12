@@ -6,7 +6,7 @@ import { ASSIGNMENTS, MODEL_ID_ALIASES, VALUESETS } from "../../apps/extension/s
 import { AI_THINKING_LEVELS, UPSTREAM_PROVIDER_BY_PRESET, type ThinkingLevel } from "../../apps/extension/src/ai/thinking-profiles.js";
 import { DEFAULT_MAX_TOKENS } from "../../apps/extension/src/ai/output-budget.js";
 import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
-import { PRESETS } from "../../apps/extension/src/core/presets.js";
+import { PRESETS } from "@biliscript/core/settings/presets";
 
 const MESSAGES: ChatMessage[] = [{ role: "user", content: "hi" }];
 

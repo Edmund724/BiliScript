@@ -8,7 +8,7 @@ let clipState: typeof import("../../apps/extension/src/core/state.js").clipState
 let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
 let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
-let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
+let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 let previewSessionMod: typeof import("../../apps/extension/src/asr/preview-session.js");
 let readerBusMod: typeof import("../../apps/extension/src/reader/reader-bus.js");
 let scrollFollowMod: typeof import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
@@ -147,7 +147,7 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   setLocationUrl(READER_MODE_URL);
 
-  statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
   const stateMod = await import("../../apps/extension/src/core/state.js");
   state = stateMod.state as TestState;
   clipState = stateMod.clipState;

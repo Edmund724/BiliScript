@@ -4,7 +4,7 @@ import {
   transcribeChunk
 } from "../../apps/extension/src/asr/engine.js";
 import type { AsrTranscribeResult, TranscribeChunk } from "../../apps/extension/src/asr/engine.js";
-import * as errorHelpers from "../../apps/extension/src/shared/error-helpers.js";
+import * as errorHelpers from "@biliscript/core/shared/error-helpers";
 
 function makeChunk(index: number, extra: Partial<TranscribeChunk> & { fast?: boolean } = {}): TranscribeChunk {
   return {

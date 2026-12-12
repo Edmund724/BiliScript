@@ -11,9 +11,9 @@ import { ensureOffscreenDocument, withBiliMediaSessionRule } from "../core/offsc
 import {
   parseCid,
   type Cid
-} from "../shared/brand.js";
-import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
-import { createEvidenceProvenance } from "../shared/provenance.js";
+} from "@biliscript/core/shared/brand";
+import { getErrorMessage, withTimeout } from "@biliscript/core/shared/error-helpers";
+import { createEvidenceProvenance } from "@biliscript/core/shared/provenance";
 import {
   buildVideoFrameProvenance,
   expandAndDedupeFrameTargets,
@@ -22,8 +22,8 @@ import {
   isVideoFrameResolution,
   parseVideoFrameDetail,
   type VideoFrameProvenance
-} from "../shared/video-frame-detail.js";
-import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-frame-detail";
+import { normalizeHotCommentsStatus, type HotCommentsStatus } from "@biliscript/core/shared/video-dto";
 import type { ContentScriptMessage, ResponseOf } from "../shared/messaging-protocol.js";
 import {
   detectSiteFromUrl,
@@ -40,7 +40,7 @@ import {
   isSameVideoRef,
   toLegacyVideoStoragePair,
   type YoutubeVideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import { sendMessageToTab } from "../shared/tab-utils.js";
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,

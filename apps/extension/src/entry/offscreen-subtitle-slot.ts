@@ -1,6 +1,6 @@
-import type { SubtitleBodyItem } from "../shared/video-dto.js";
+import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 
-export type { SubtitleBodyItem } from "../shared/video-dto.js";
+export type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 
 export type SubtitleBody = SubtitleBodyItem[];
 

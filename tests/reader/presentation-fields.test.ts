@@ -13,7 +13,7 @@ import {
   READER_READY_ATTR,
   collectAttrsByTarget
 } from "../../apps/extension/src/reader/presentation-fields.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { NORMAL_PAGE_URL, READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mockPlayerRects, mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";

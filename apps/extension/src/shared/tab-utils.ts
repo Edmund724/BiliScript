@@ -1,4 +1,4 @@
-import { sleep } from "./utils.js";
+import { sleep } from "@biliscript/core/shared/utils";
 import type { ContentScriptMessage, ResponseOf } from "./messaging-protocol.js";
 
 interface WaitForTabCompleteOptions {

@@ -13,7 +13,7 @@ import type {
   InterpretSessionController,
   InterpretSessionState
 } from "../../apps/extension/src/live/interpret-session-controller.js";
-import type { LiveInterpretTargetLang } from "../../apps/extension/src/live/interpret-subtitle-preferences.js";
+import type { LiveInterpretTargetLang } from "@biliscript/core/settings/interpret-subtitle-preferences";
 
 let playerHost: HTMLElement;
 
@@ -623,7 +623,7 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     Object.defineProperty(document, "pictureInPictureEnabled", { value: true, configurable: true });
     Object.defineProperty(document, "pictureInPictureElement", { value: null, configurable: true });
 
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const { state, clipState } = await import("../../apps/extension/src/core/state.js");
     const { acceptSubtitle, acceptSecondarySubtitle } = await import(
       "../../apps/extension/src/subtitle/commit.js"
@@ -709,7 +709,7 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
   });
 
   it("播放器控制栏挂载判据不耦合文摘面板 bilingualSubtitles 开关，仅依据播放器自身显示模式或活跃态同步", async () => {
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const { state, clipState } = await import("../../apps/extension/src/core/state.js");
     const { shouldSyncPlayerInterpretOnMount } = await import(
       "../../apps/extension/src/ui/player-control-bar.js"
@@ -836,7 +836,7 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     videoWrap.appendChild(video);
     playerHost.appendChild(videoWrap);
 
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const { state, clipState } = await import("../../apps/extension/src/core/state.js");
     const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
     const { applyInterpretMenuChoice, disposePlayerInterpret, getInterpretSessionState } =

@@ -1,27 +1,27 @@
 import { state, clipState } from "../core/state.js";
 import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
-import { STATUS_LINE_BASE, getAsrFailureNotice } from "../core/asr-failure-notice.js";
-import { normalizeSubtitleSegmentationStrategy } from "../core/validators.js";
+import { STATUS_LINE_BASE, getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
+import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
 import {
   classifySubtitleTrack,
   findTrackByRef,
   resolveSubtitleTrackOrigin,
   sortSubtitleBodyByFrom
-} from "./selection.js";
-import { extractYoutubeTlangFromUrl } from "./youtube-tlang.js";
+} from "@biliscript/core/subtitle/selection";
+import { extractYoutubeTlangFromUrl } from "@biliscript/core/subtitle/youtube-tlang";
 import {
   segmentSubtitles,
   shouldSegmentTrack,
   type SubtitleSegmentationStrategy
-} from "./segmentation.js";
+} from "@biliscript/core/subtitle/segmentation";
 import { buildSegmentationSignature, saveSegmentedSubtitleTrack } from "./cache.js";
-import { subtitleSourceKey, trackIdentity } from "./source-key.js";
+import { subtitleSourceKey, trackIdentity } from "@biliscript/core/subtitle/source-key";
 import { refreshHotComments, invalidateDerived } from "./core.js";
 import { slot } from "./slot.js";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
-import { publishSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
-import { ensureRunActive } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
+import { ensureRunActive } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 
 export interface CommitUiCallbacks {
   setStatus(message: string): void;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { SEARCH_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { createProviderFamilyRows } from "../../apps/extension/src/ui/provider-family.js";
 
 const SMART_ID = "__smart__";

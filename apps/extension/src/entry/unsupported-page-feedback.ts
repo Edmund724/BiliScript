@@ -1,4 +1,4 @@
-import { logWarnAlways } from "../shared/logging.js";
+import { logWarnAlways } from "@biliscript/core/shared/logging";
 import {
   renderUnsupportedPageToast,
   UNSUPPORTED_PAGE_TOAST_DURATION_MS,

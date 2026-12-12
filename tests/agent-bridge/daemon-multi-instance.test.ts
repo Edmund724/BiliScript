@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { parseAgentBridgeUrl } from "../../apps/extension/src/core/validators.js";
+import { parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
 import {
   computeAgentClientProof,
   connectWebSocket,

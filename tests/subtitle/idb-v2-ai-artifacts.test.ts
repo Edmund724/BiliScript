@@ -61,7 +61,7 @@ import {
   loadStoredSegmentSummaries
 } from "../../apps/extension/src/ai/segment-cache.js";
 import { buildLruIndexEntryKey, LRU_MANIFEST_STORAGE_KEY } from "../../apps/extension/src/core/cache-lru.js";
-import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import { trackIdentity } from "@biliscript/core/subtitle/source-key";
 import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 function createVersionedFakeIdbFactory() {

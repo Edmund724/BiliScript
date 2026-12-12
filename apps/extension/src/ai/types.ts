@@ -2,12 +2,12 @@ import type { AiProtocol } from "./protocol-adapter.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { SiteId } from "../shared/site.js";
-import type { TextAttachmentPart } from "../shared/text-attachments.js";
+import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type {
   VideoFrameDetail,
   VideoFrameQualityWarning,
   VideoFrameResolution
-} from "../shared/video-frame-detail.js";
+} from "@biliscript/core/shared/video-frame-detail";
 import type { NativeVideoContextPayload, NativeVideoProcessingMode } from "./youtube-native-video.js";
 import type {
   ChapterItem,
@@ -28,7 +28,7 @@ import type {
   SubtitleOption,
   SubtitleTrack,
   VideoTagsStatus
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 
 export type {
   ChapterItem,
@@ -49,7 +49,7 @@ export type {
   SubtitleOption,
   SubtitleTrack,
   VideoTagsStatus
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 
 export type ChatMessageRole = "user" | "assistant" | "system" | "tool";
 

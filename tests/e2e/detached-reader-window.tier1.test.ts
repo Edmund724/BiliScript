@@ -1323,7 +1323,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
   describe("Feature #22: detachedWindowMode Preference (sync)", () => {
     it("T1-F22-01: DEFAULT_SETTINGS.detachedWindowMode defaults to pip", async () => {
       await bootHarness();
-      const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+      const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
       expect(DEFAULT_SETTINGS.detachedWindowMode).toBe(EXPECTED_DEFAULT_MODE);
     });
 
@@ -1566,7 +1566,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
 
     it("T1-F26-04: deriveFirefoxManifest omits web_accessible_resources, sets strict_min_version >= 153.0, and strips tts/offscreen/live", async () => {
       const { deriveFirefoxManifest } = await import("../../scripts/firefox-manifest.js");
-      const { ASR_PROVIDER_PRESETS, PRESETS } = await import("../../apps/extension/src/core/presets.js");
+      const { ASR_PROVIDER_PRESETS, PRESETS } = await import("@biliscript/core/settings/presets");
       const chromiumManifest = JSON.parse(readFileSync("apps/extension/public/manifest.json", "utf8")) as {
         permissions: string[];
         host_permissions: string[];

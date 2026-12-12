@@ -21,7 +21,7 @@ import {
 } from "../../apps/extension/src/ai/tool-loop.js";
 import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
 import type { ChatToolDefinition } from "../../apps/extension/src/ai/protocol-adapter.js";
-import { isAbortedMarkerError } from "../../apps/extension/src/shared/error-helpers.js";
+import { isAbortedMarkerError } from "@biliscript/core/shared/error-helpers";
 
 const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };
 

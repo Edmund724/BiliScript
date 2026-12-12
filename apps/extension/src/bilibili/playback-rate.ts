@@ -2,7 +2,7 @@ import { getRuntimeVideoElement } from "./video-probe.js";
 import { observePlayerContainer } from "./player-control-mount.js";
 import { PLAYBACK_RATE_CONTAINER_SELECTOR } from "./host-adapter.js";
 import { prefersActiveReducedMotion } from "../shared/cross-doc.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { ensurePlaybackRateStyles, removePlaybackRateStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { renderUiIcon } from "../ui/icon-registry.js";

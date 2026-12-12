@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_INITIAL_QUICK_PROMPTS } from "../../apps/extension/src/core/default-prompts.js";
+import { DEFAULT_INITIAL_QUICK_PROMPTS } from "@biliscript/core/settings/default-prompts";
 
 let createChatSuggestionsSlot: typeof import("../../apps/extension/src/reader/chat-suggestions-slot.js").createChatSuggestionsSlot;
 let state: typeof import("../../apps/extension/src/core/state.js").state;

@@ -46,11 +46,11 @@ import {
 import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import { resolveActiveSubtitleStore } from "../../apps/extension/src/subtitle/store-client.js";
 import { createSegmentCacheHandler } from "../../apps/extension/src/ai/segment-cache-handler.js";
-import { videoCacheMaxMbToBytes } from "../../apps/extension/src/core/validators.js";
+import { videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import {
   isLiveTextToolHistoryEntry,
   normalizeLiveTextToolHistoryEntry
-} from "../../apps/extension/src/live/live-text-tool-history.js";
+} from "@biliscript/core/settings/live-text-tool-history";
 import {
   NOTE_HIGHLIGHTS_MIGRATED_META_KEY,
   NOTE_HIGHLIGHTS_STORAGE_KEY,

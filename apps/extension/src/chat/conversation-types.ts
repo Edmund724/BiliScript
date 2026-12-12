@@ -6,12 +6,12 @@ import type {
   ToolChatMessage,
   UserChatMessage
 } from "../ai/types.js";
-import type { LiveTextToolHistoryEntry, LiveTextToolVideo } from "../live/live-text-tool-history.js";
+import type { LiveTextToolHistoryEntry, LiveTextToolVideo } from "@biliscript/core/settings/live-text-tool-history";
 import {
   isConversationId,
   parseConversationId,
   type ConversationId
-} from "../shared/brand.js";
+} from "@biliscript/core/shared/brand";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import type { ConversationSummaryAnchor } from "../subtitle/idb-store.js";
 import {

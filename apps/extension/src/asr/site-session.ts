@@ -1,8 +1,8 @@
 import { createLazyLoader } from "../shared/lazy-import.js";
 import type { SiteId } from "../shared/site.js";
 import { getSubtitleCacheKey } from "../subtitle/cache.js";
-import { buildAsrSubtitleLabel } from "../subtitle/labels.js";
-import type { TrackIdentity } from "../subtitle/source-key.js";
+import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
+import type { TrackIdentity } from "@biliscript/core/subtitle/source-key";
 import {
   resolveActiveAsrRuntimeState,
   type ActiveAsrRuntimeState,

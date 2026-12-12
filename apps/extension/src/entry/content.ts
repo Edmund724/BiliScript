@@ -1,5 +1,5 @@
 import { state, clipState, getReaderShellState, transitionReaderShell } from "../core/state.js";
-import { BILISCRIPT_VERSION, DEFAULT_SETTINGS } from "../core/defaults.js";
+import { BILISCRIPT_VERSION, DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import {
   detectActiveSite,
   getSiteCapabilities,
@@ -16,7 +16,7 @@ import {
 } from "../bilibili/video-id-shared.js";
 import { getSettings } from "../core/runtime.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { logInfo, logWarn } from "../shared/logging.js";
+import { logInfo, logWarn } from "@biliscript/core/shared/logging";
 
 import { loadPlayerAi, isPlayerAiLoaded } from "../ai/lazy-player-ai.js";
 

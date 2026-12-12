@@ -6,7 +6,7 @@ import {
   TENCENT_ASR_BASE_URL,
   TENCENT_ASR_PRESET_ID,
   TENCENT_ASR_UI_ENGINES
-} from "../../apps/extension/src/core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { normalizeTencentFreeEngine } from "../../apps/extension/src/ui/provider-preset-policy.js";
 import {
   decodeTencentCredentials,

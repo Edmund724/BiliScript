@@ -1,6 +1,6 @@
-import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
-import type { SubtitleBodyItem } from "../shared/video-dto.js";
+import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import type { ChatToolDefinition } from "./protocol-adapter.js";
 import type { ToolDescriptor, ToolExecutionContext, ToolExecutionOutcome } from "./tool-registry.js";
 import type { ToolStatusPayload } from "./tool-loop.js";

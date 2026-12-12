@@ -1,7 +1,7 @@
 import { state } from "../core/state.js";
 import { toPermissionMatchPattern } from "../core/host-permissions.js";
 import { normalizeSettingField } from "../core/settings-store.js";
-import { normalizeNoteExportTarget } from "../core/validators.js";
+import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "../shared/active-host.js";
 import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
 import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
@@ -16,7 +16,7 @@ import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
 import { cancelComposerStripMotion } from "../ui/composer-strip-motion.js";
-import { buildVideoNotePrompt } from "../notes/note-prompts.js";
+import { buildVideoNotePrompt } from "@biliscript/core/notes/note-prompts";
 import {
   captureLiveClipSignature,
   handleCommittedChatTurnForNotes
@@ -30,7 +30,7 @@ import {
   type ChatDisplaySettingsPatch
 } from "./chat-display-settings.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import {
   CONVERSATIONS_STORAGE_KEY,
   CONVERSATIONS_SYNC_SIGNAL_KEY,
@@ -47,7 +47,7 @@ import {
 } from "../chat/tab-domain.js";
 import { subscribeQuickPromptsChange } from "../chat/quick-prompt-cache.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
+import { subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { isReaderTranscribing } from "./transcribe-banner.js";
 import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { requestReaderManualAsr } from "./manual-asr-trigger.js";
@@ -98,7 +98,7 @@ import { createScreenshotCaptureSession } from "../screenshot/capture-session.js
 import { requestSubtitleRefresh, subscribeReaderPresenter, setChatTabOutsideClickHandler } from "./reader-bus.js";
 import { activateScriptTab, consumeNoteDraftReturnTab } from "./script-tab-activation.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { ensureReaderChatStyles } from "../shared/style-injector.js";
 import { ids } from "./state.js";
 import {
@@ -110,7 +110,7 @@ import {
 } from "../live/live-companion-session.js";
 import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
-import { bytesToBase64 } from "../shared/bytes.js";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { VideoFrameCaptureRequest } from "../ai/types.js";
 import { seekReadingTarget } from "./sync.js";

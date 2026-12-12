@@ -4,7 +4,7 @@ import {
   fnv1a32,
   getSharedZhWordSegmenter,
   truncateWithEllipsis
-} from "../../apps/extension/src/shared/text-primitives.js";
+} from "@biliscript/core/shared/text-primitives";
 
 afterEach(() => {
   vi.unstubAllGlobals();

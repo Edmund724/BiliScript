@@ -198,7 +198,7 @@ describe("URL 变化强刷调度（并回组合根后的 120ms 防抖）", () =>
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
     const { ids } = await import("../../apps/extension/src/reader/state.js");
-    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     const chromeStub = window.chrome as unknown as { runtime: { connect: Sendstub } };
 

@@ -12,7 +12,7 @@ import {
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_PRESET_ID,
   VAD_TIMESTAMP_HINT_LABEL
-} from "../../apps/extension/src/core/presets.js";
+} from "@biliscript/core/settings/presets";
 import {
   isKnownTimestamplessAsrModel,
   normalizeAsrProvider,

@@ -1,4 +1,4 @@
-import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "../shared/content-error-sentinels.js";
+import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "@biliscript/core/shared/content-error-sentinels";
 import { parseYoutubeRouteSurface } from "../shared/site.js";
 
 export { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE };

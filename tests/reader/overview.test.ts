@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import { createAsrNotConfiguredError, getAsrFailureNotice } from "../../apps/extension/src/core/asr-failure-notice.js";
-import { makeStaleRunError } from "../../apps/extension/src/shared/error-helpers.js";
+import { createAsrNotConfiguredError, getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
+import { makeStaleRunError } from "@biliscript/core/shared/error-helpers";
 import type { TestState } from "./reader-test-env.d.ts";
 
 const { loadAsrSubtitleMock } = vi.hoisted(() => ({
@@ -41,7 +41,7 @@ let state: TestState;
 let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
 let reader: typeof import("../../apps/extension/src/reader/index.js");
 let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
-let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
+let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 let runOverviewMock: Mock;
 let loadCachedOverviewMock: Mock;
 
@@ -56,7 +56,7 @@ function chromeStub(): ChromeStub {
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
   const stateMod = await import("../../apps/extension/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;

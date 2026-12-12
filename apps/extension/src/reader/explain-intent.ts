@@ -1,4 +1,4 @@
-import { formatClock } from "../shared/clock-text.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import { isElementNode } from "../shared/cross-doc.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
 

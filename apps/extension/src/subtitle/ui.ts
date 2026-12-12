@@ -1,12 +1,12 @@
 import { buildSrt, buildTxt, buildVtt } from "../notes/render.js";
 import { getActiveReaderDocument, getActiveReaderWindow } from "../shared/active-host.js";
 import { writeActiveClipboardText } from "../shared/cross-doc.js";
-import { sanitizeFileName } from "../shared/string-utils.js";
-import { formatLocalDate } from "../shared/utils.js";
+import { sanitizeFileName } from "@biliscript/core/shared/string-utils";
+import { formatLocalDate } from "@biliscript/core/shared/utils";
 import { getSettings } from "../core/runtime.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { state } from "../core/state.js";
-import { normalizeDownloadFormat } from "../core/validators.js";
+import { normalizeDownloadFormat } from "@biliscript/core/settings/validators";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
 import { resolveTimelineExportSubtitleBody } from "./core.js";
 import { resegmentCurrentSubtitles } from "./commit.js";
@@ -15,8 +15,8 @@ import {
   createSecondaryLineResolver,
   getReadySecondarySubtitle
 } from "./alignment.js";
-import { findTrackByRef } from "./selection.js";
-import { extractYoutubeTlangFromUrl } from "./youtube-tlang.js";
+import { findTrackByRef } from "@biliscript/core/subtitle/selection";
+import { extractYoutubeTlangFromUrl } from "@biliscript/core/subtitle/youtube-tlang";
 
 const BILINGUAL_FALLBACK_NOTICE = "当前未加载副字幕，已导出主轨字幕。";
 const SECONDARY_ONLY_MISSING_NOTICE = "当前未加载副字幕，无法导出仅副轨 VTT。";

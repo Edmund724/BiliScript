@@ -1,5 +1,5 @@
 import { resolveNodeDocument } from "../shared/cross-doc.js";
-import { TEXT_ATTACHMENT_MAX_COUNT, type TextAttachmentPart } from "../shared/text-attachments.js";
+import { TEXT_ATTACHMENT_MAX_COUNT, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import {
   createComposerStripMotion,
   type ComposerStripMotion

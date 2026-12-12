@@ -1,4 +1,4 @@
-import { DEFAULT_SEARCH_PROVIDER_ORDER, RETIRED_SEARCH_PRESET_IDS } from "../core/presets.js";
+import { DEFAULT_SEARCH_PROVIDER_ORDER, RETIRED_SEARCH_PRESET_IDS } from "@biliscript/core/settings/presets";
 
 const RETIRED_SEARCH_ORDER_IDS = new Set<string>([
   ...RETIRED_SEARCH_PRESET_IDS,

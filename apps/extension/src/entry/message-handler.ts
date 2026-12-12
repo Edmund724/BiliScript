@@ -9,7 +9,7 @@ import {
 import {
   getErrorMessage,
   isStaleRunError
-} from "../shared/error-helpers.js";
+} from "@biliscript/core/shared/error-helpers";
 
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { ensureUiReady } from "../ui/lazy-ui.js";
@@ -28,7 +28,7 @@ import {
 import { requestLiveCompanionStop, requestSubtitleRefresh } from "../reader/reader-bus.js";
 import { syncPlayerAiQuickAction } from "../reader/init-essentials.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import {
   detectSiteFromUrl,
   getSiteCapabilities,

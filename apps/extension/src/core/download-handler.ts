@@ -1,7 +1,7 @@
 import {
   normalizeNoteDownloadSubdir,
   WINDOWS_RESERVED_PATH_SEGMENT_RE
-} from "./validators.js";
+} from "@biliscript/core/settings/validators";
 import { withOkResponse } from "./provider-handlers.js";
 import type { PermissionApiLike } from "./host-permission-handlers.js";
 import type {

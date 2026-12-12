@@ -6,7 +6,7 @@ import {
   resolveBilingualPlan,
   resolveMainTrackSourceLan,
   resolveNativeSecondaryPartner
-} from "../../apps/extension/src/subtitle/bilingual-policy.js";
+} from "@biliscript/core/subtitle/bilingual-policy";
 
 const BILI_ZH: SubtitleTrack = {
   id: "cc-zh",

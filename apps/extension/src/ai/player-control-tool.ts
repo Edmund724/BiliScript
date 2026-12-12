@@ -1,7 +1,7 @@
 import type { ChatToolDefinition } from "./protocol-adapter.js";
 import type { ToolDescriptor, ToolExecutionContext } from "./tool-registry.js";
 import type { SiteId } from "../shared/site.js";
-import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import {
   CONTROL_VIDEO_PLAYER_TOOL_NAME,
   formatPlayerClock,
@@ -11,7 +11,7 @@ import {
   parseControlVideoPlayerArgs,
   type VideoPlayerControlCommand,
   type VideoPlayerControlResult
-} from "../shared/video-player-control.js";
+} from "@biliscript/core/shared/video-player-control";
 
 export { CONTROL_VIDEO_PLAYER_TOOL_NAME };
 

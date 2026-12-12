@@ -1,4 +1,4 @@
-import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "../core/presets.js";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/presets";
 
 export const SENSEVOICE_SMALL_INT8_MODEL_ID = BUILTIN_OFFLINE_ASR_MODEL_ID;
 

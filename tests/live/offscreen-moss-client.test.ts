@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
+import { registerDebugGate } from "@biliscript/core/shared/logging";
 import {
   DEFAULT_MOSS_OVERVIEW_TOOL_TIMEOUT_MS,
   OffscreenMossLiveClient,

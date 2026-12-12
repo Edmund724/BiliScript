@@ -5,7 +5,7 @@ import type {
   AsrTranslationArgs,
   AsrTranslationResult
 } from "./asr-translation.js";
-import type { SubtitleSegmentationStrategy } from "./segmentation.js";
+import type { SubtitleSegmentationStrategy } from "@biliscript/core/subtitle/segmentation";
 import type { LoadSubtitleArgs } from "./fetcher.js";
 
 export type { LoadSubtitleArgs };

@@ -3,7 +3,7 @@ import {
   parseVideoKey,
   type ConversationId,
   type VideoKey
-} from "../../apps/extension/src/shared/brand.js";
+} from "@biliscript/core/shared/brand";
 
 export function mustConversationId(raw: string): ConversationId {
   const id = parseConversationId(raw);

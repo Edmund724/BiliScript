@@ -20,13 +20,13 @@ import {
   HOST_PERMISSION_HINT,
   type HostPermissionResult
 } from "../../apps/extension/src/core/host-permissions.js";
-import { formatAsrFailureDetail } from "../../apps/extension/src/core/asr-failure-notice.js";
+import { formatAsrFailureDetail } from "@biliscript/core/settings/asr-failure-notice";
 import {
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_AUTO_ENGINE,
   VAD_TIMESTAMP_HINT_LABEL
-} from "../../apps/extension/src/core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
 import type { SileroVadRunner } from "../../apps/extension/src/asr/silero-vad.js";
 import type { OfflineAsrEngine } from "../../apps/extension/src/asr/offline-asr-engine.js";

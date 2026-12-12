@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type CacheEntry, type ChromeHost } from "../helpers/chrome-host.js";
-import { buildSubtitleSourceKey } from "../../apps/extension/src/subtitle/source-key.js";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 
 let mod: typeof import("../../apps/extension/src/ai/segment-cache.js");
 let storage: ChromeHost;

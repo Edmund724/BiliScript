@@ -8,7 +8,7 @@ import type { BiliContentKind } from "../shared/site.js";
 import {
   createTypedEventBus,
   type EventSubscribeOptions
-} from "../shared/typed-event-bus.js";
+} from "@biliscript/core/shared/typed-event-bus";
 
 export interface ClipIdentitySnapshot {
   readonly bvid?: string;

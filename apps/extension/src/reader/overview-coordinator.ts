@@ -1,15 +1,15 @@
-import type { ChapterSource } from "../shared/chapter-outline.js";
+import type { ChapterSource } from "@biliscript/core/shared/chapter-outline";
 import {
   extractDanmakuErrorReason,
   extractHotCommentsErrorReason
-} from "../shared/community-notice.js";
+} from "@biliscript/core/shared/community-notice";
 import {
   DEFAULT_OVERVIEW_GENERATION_CONFIG,
   hasAnyOverviewAiSection,
   normalizeOverviewAiSections,
   type OverviewAiSections,
   type OverviewGenerationConfig
-} from "../shared/overview-sections.js";
+} from "@biliscript/core/shared/overview-sections";
 import {
   resolveOverviewClipIdentity,
   type OverviewClipIdentity
@@ -38,7 +38,7 @@ import type {
 } from "../ai/types.js";
 import type { ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../core/state.js";
-import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
+import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import {
   getHostPermissionGateStatus,
   toPermissionMatchPattern,
@@ -52,7 +52,7 @@ import {
   isAbortedMarkerError,
   isAbortNamedError,
   isCancelledError
-} from "../shared/error-helpers.js";
+} from "@biliscript/core/shared/error-helpers";
 import type { NativeVideoStateSnapshot } from "./native-video-state.js";
 import {
   renderReadingOverview,

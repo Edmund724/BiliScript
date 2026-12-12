@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ASR_PROVIDER_PRESETS,
   BUILTIN_OFFLINE_ASR_PRESET_ID
-} from "../../apps/extension/src/core/presets.js";
+} from "@biliscript/core/settings/presets";
 import {
   SENSEVOICE_SMALL_INT8_MODEL_ID,
   SENSEVOICE_SMALL_INT8_SPEC

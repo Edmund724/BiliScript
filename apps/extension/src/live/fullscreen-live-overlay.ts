@@ -5,7 +5,7 @@ import type { LiveFailureKind } from "./live-session-tracker.js";
 import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { createLiveOverlayTranscriptMerger } from "./live-transcript-merger.js";
 import type { MossLiveSessionContext, MossLiveTranscriptEvent } from "./moss-live-protocol.js";
-import { LIVE_VOICE_SPEED_STEPS, normalizeLiveVoiceSpeed } from "../core/live-voice-speed.js";
+import { LIVE_VOICE_SPEED_STEPS, normalizeLiveVoiceSpeed } from "@biliscript/core/settings/live-voice-speed";
 import {
   applyViewportOffset,
   bindViewportDrag,
@@ -20,7 +20,7 @@ import {
   resolveBpxPlayerContainer,
   type HostObserverHandle
 } from "../bilibili/host-adapter.js";
-import { createDisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import {
   animateTriggerEnter,
   animateTriggerExit,

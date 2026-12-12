@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { withTimeout } from "../../apps/extension/src/shared/error-helpers.js";
+import { withTimeout } from "@biliscript/core/shared/error-helpers";
 
 describe("withTimeout（无 window 的 SW 环境）", () => {
   it("软超时：到点未完成则兑现 undefined", async () => {

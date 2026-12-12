@@ -3,21 +3,21 @@ import {
   createHistoricalVideoFrameSession,
   type HistoricalVideoFrameSession
 } from "../chat/historical-video-frame.js";
-import { bytesToBase64 } from "../shared/bytes.js";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import type { BiliContentKind, SiteId } from "../shared/site.js";
 import {
   fromLegacyVideoStoragePair,
   toLegacyVideoStoragePair,
   toVideoStorageKey,
   type VideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import {
   buildVideoFrameProvenance,
   expandAndDedupeFrameTargets,
   parseVideoFrameDetail,
   type HistoricalFrameRequestSpec,
   type VideoFrameDetail
-} from "../shared/video-frame-detail.js";
+} from "@biliscript/core/shared/video-frame-detail";
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
   type AgentBridgeFrame,

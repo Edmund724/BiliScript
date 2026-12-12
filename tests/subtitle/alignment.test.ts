@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { clipState, state } from "../../apps/extension/src/core/state.js";
 import { buildSecondaryAlignment, secondaryContentFor } from "../../apps/extension/src/subtitle/alignment.js";
 import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";

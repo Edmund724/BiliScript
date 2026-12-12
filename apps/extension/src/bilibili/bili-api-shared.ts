@@ -1,24 +1,24 @@
-import { parseBvid } from "../shared/brand.js";
+import { parseBvid } from "@biliscript/core/shared/brand";
 import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
-import { toReadableText } from "../shared/error-helpers.js";
-import { hasOutlineTimestampLine } from "../shared/chapter-outline.js";
+import { toReadableText } from "@biliscript/core/shared/error-helpers";
+import { hasOutlineTimestampLine } from "@biliscript/core/shared/chapter-outline";
 import {
   normalizeCommentDedupeText,
   rankHotComments
-} from "../shared/community-context.js";
+} from "@biliscript/core/shared/community-context";
 import type {
   HotComment,
   HotCommentSubReply,
   HotCommentsResult,
   HotCommentsStatus
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 
 export type {
   HotComment,
   HotCommentSubReply,
   HotCommentsResult,
   HotCommentsStatus
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

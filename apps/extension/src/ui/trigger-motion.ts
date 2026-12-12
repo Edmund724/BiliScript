@@ -1,6 +1,6 @@
 import { getActiveReaderDocument } from "../shared/active-host.js";
 import { isElementNode, prefersActiveReducedMotion, resolveNodeWindow } from "../shared/cross-doc.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { canUseTransientBlur, getSpringLinearPreset, isPanelResizing } from "./spring-motion.js";
 
 export interface TriggerOffset {

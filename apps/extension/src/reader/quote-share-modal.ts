@@ -15,7 +15,7 @@ import {
   scheduleActiveAnimationFrame,
   type ActiveAnimationFrameHandle,
 } from "../shared/cross-doc.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   READING_CLOSE_ICON,
   READING_COPY_ICON,

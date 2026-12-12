@@ -1,5 +1,5 @@
-import { DEFAULT_SETTINGS } from "./defaults.js";
-import { withTimeout } from "../shared/error-helpers.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { withTimeout } from "@biliscript/core/shared/error-helpers";
 
 export const DETACHED_WINDOW_BOUNDS_KEY = "biliscript_detached_window_bounds_v1";
 export const MIN_DETACHED_WINDOW_WIDTH = 360;

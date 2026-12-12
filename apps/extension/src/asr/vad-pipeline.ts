@@ -7,8 +7,8 @@ import {
   findLowestProbabilityValleyFrame,
   type VadSpeechSegment
 } from "./vad-segmenter.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { ASR_PENDING_CHUNKS_LIMIT_MESSAGE, type TranscriptionResult } from "./protocol.js";
 
 export function hasResultTimestamps(result: TranscriptionResult | null | undefined): boolean {

@@ -1,6 +1,6 @@
 import { consumeRuntimeLastError, sendRuntimeMessage, sendOffloadMessage } from "../shared/messaging.js";
-import { bytesToBase64 } from "../shared/bytes.js";
-import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
+import { getErrorMessage, withTimeout } from "@biliscript/core/shared/error-helpers";
 import {
   ASR_DECODE_PORT_NAME,
   ASR_DECODE_ACTION,

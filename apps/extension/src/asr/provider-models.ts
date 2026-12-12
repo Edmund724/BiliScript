@@ -1,4 +1,4 @@
-import { normalizeBaseUrl } from "../core/presets.js";
+import { normalizeBaseUrl } from "@biliscript/core/settings/presets";
 import { providerFetchViaBackground } from "../core/provider-http.js";
 import { formatProbeHttpError } from "../core/provider-store.js";
 import { asrProviderStore } from "./asr-provider-store.js";

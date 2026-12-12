@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl, setupEnvironment } from "../setup.js";
-import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "../../apps/extension/src/core/default-prompts.js";
+import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/default-prompts";
 import { sendMessageToTab } from "../../apps/extension/src/shared/tab-utils.js";
 import type { MessageSender, SendResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 

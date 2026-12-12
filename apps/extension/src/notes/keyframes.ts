@@ -3,8 +3,8 @@ import {
   type HistoricalVideoFrameSnapshot
 } from "../chat/historical-video-frame.js";
 import { getActiveReaderDocument, getActiveReaderWindow } from "../shared/active-host.js";
-import { base64ToBytes, bytesToBase64 } from "../shared/bytes.js";
-import { logWarn } from "../shared/logging.js";
+import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
+import { logWarn } from "@biliscript/core/shared/logging";
 import {
   extractYoutubeVideoId,
   getSiteCapabilities,
@@ -16,14 +16,14 @@ import {
   fromLegacyVideoStoragePair,
   toLegacyVideoStoragePair,
   type VideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import {
   DEFAULT_NOTE_KEYFRAME_CAPTION,
   parseNoteKeyframeMarkerLine,
   type ParsedNoteKeyframeMarkerLine
-} from "./keyframe-marker.js";
-import { scanMarkdownBodyLines } from "./markdown-scan.js";
-import { buildNoteTimestampDeepLink } from "./template.js";
+} from "@biliscript/core/notes/keyframe-marker";
+import { scanMarkdownBodyLines } from "@biliscript/core/notes/markdown-scan";
+import { buildNoteTimestampDeepLink } from "@biliscript/core/notes/template";
 import type { NoteKeyframeCandidate } from "./turn-frame-cache.js";
 
 export type { NoteKeyframeCandidate } from "./turn-frame-cache.js";

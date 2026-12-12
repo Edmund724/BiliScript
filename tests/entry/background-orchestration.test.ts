@@ -5,12 +5,12 @@ import {
   type BackgroundContentOrchestratorDeps,
   type CommandSettingsSnapshot
 } from "../../apps/extension/src/core/background-content-orchestration.js";
-import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "../../apps/extension/src/core/default-prompts.js";
-import { sleep } from "../../apps/extension/src/shared/utils.js";
+import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/default-prompts";
+import { sleep } from "@biliscript/core/shared/utils";
 import {
   DUPLICATE_CLASSIC_INJECTION_SENTINEL,
   RECEIVING_END_MISSING_SENTINEL
-} from "../../apps/extension/src/shared/content-error-sentinels.js";
+} from "@biliscript/core/shared/content-error-sentinels";
 
 const TAB_ID = 7;
 const EXPECTED_VERSION = "2.0.0";

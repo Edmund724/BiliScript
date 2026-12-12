@@ -11,7 +11,7 @@ import {
 } from "../../apps/extension/src/ai/compat-vocab.js";
 import { resolvePlatformQuirkId } from "../../apps/extension/src/ai/platform-quirk-id.js";
 import { PROTOCOL_ADAPTERS } from "../../apps/extension/src/ai/protocol-adapter.js";
-import { PRESETS } from "../../apps/extension/src/core/presets.js";
+import { PRESETS } from "@biliscript/core/settings/presets";
 import { presetRequestHeaders, sessionIdFor } from "../../apps/extension/src/ai/preset-headers.js";
 
 function adapterConsumes(): Record<AiProtocol, readonly CompatQuirk[]> {

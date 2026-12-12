@@ -1,7 +1,7 @@
 import { testAiProviderConnection } from "../ai/provider-test.js";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
-import { formatAsrProbeFailureMessage } from "../core/asr-failure-notice.js";
+import { formatAsrProbeFailureMessage } from "@biliscript/core/settings/asr-failure-notice";
 import {
   HOST_INVALID_ORIGIN_HINT,
   requestProviderOriginsViaBackground,
@@ -12,9 +12,9 @@ import type { LiveVoice } from "../live/live-provider-store.js";
 import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { isHtmlElement } from "../shared/cross-doc.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
 import type { PanelModalShell } from "./focus-scope.js";
 import {

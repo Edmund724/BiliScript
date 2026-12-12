@@ -1,8 +1,10 @@
 import {
   getAiCredentialStatusText,
-  queryAiCredentialKey
-} from "../core/ai-credential-reference.js";
-import { normalizeBaseUrl } from "../core/presets.js";
+  queryAiCredentialKey,
+  type AiCredentialMessageSender
+} from "@biliscript/core/settings/ai-credential-reference";
+import { sendRuntimeMessage } from "../shared/messaging.js";
+import { normalizeBaseUrl } from "@biliscript/core/settings/presets";
 import { providerFetchViaBackground } from "../core/provider-http.js";
 import { formatProbeHttpError } from "../core/provider-store.js";
 import {
@@ -151,7 +153,11 @@ export async function listLiveModels({
 
   let headers: Record<string, string>;
   if (gemini) {
-    const credential = await queryAiCredentialKey("gemini-live");
+    const sendCredentialMessage: AiCredentialMessageSender = (message) =>
+      message.type === "ai-providers-list"
+        ? sendRuntimeMessage(message)
+        : sendRuntimeMessage(message);
+    const credential = await queryAiCredentialKey("gemini-live", sendCredentialMessage);
     if (!credential.key) {
       return { ok: false, error: getAiCredentialStatusText("gemini-live", credential.status) };
     }

@@ -1,4 +1,4 @@
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import {
   DEFAULT_LIVE_HANDSHAKE_TIMEOUT_MS,
   DEFAULT_LIVE_OVERVIEW_TOOL_TIMEOUT_MS,

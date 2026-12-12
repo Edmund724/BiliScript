@@ -7,8 +7,8 @@ import {
   SILICONFLOW_BILLING_CUTOFF_MS,
   SILICONFLOW_BILLING_PRICE_LABEL
 } from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
-import { SILICONFLOW_ASR_PRESET_ID } from "../../apps/extension/src/core/presets.js";
-import { createAsrNotConfiguredError } from "../../apps/extension/src/core/asr-failure-notice.js";
+import { SILICONFLOW_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
+import { createAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
 import { dismissConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
 import type { TestState } from "./reader-test-env.js";
 
@@ -65,7 +65,7 @@ let state: TestState;
 let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
-let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
+let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
 let contentEventBus: typeof import("../../apps/extension/src/shared/content-event-bus.js").contentEventBus;
 
@@ -158,7 +158,7 @@ beforeEach(async () => {
   ids = (await import("../../apps/extension/src/reader/state.js")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
-  statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
   readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
   contentEventBus = (await import("../../apps/extension/src/shared/content-event-bus.js")).contentEventBus;
 
@@ -236,7 +236,10 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
 
     finishTranscribe();
 
-    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    await vi.waitFor(() => {
+      expect(ports).toHaveLength(1);
+      expect(ports[0].postMessage).toHaveBeenCalledTimes(1);
+    });
     expect((ports[0].postMessage.mock.calls[0][0] as { prompt?: string }).prompt).toBe(prompt);
     expect(asrNotice.hidden).toBe(true);
   });
@@ -256,7 +259,10 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
 
     completeAsrWithSubtitles("其他页签转写完成的字幕");
 
-    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    await vi.waitFor(() => {
+      expect(ports).toHaveLength(1);
+      expect(ports[0].postMessage).toHaveBeenCalledTimes(1);
+    });
     expect((ports[0].postMessage.mock.calls[0][0] as { prompt?: string }).prompt).toBe(prompt);
   });
 
@@ -310,7 +316,10 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
 
     completeAsrWithSubtitles("转写完成的字幕");
 
-    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    await vi.waitFor(() => {
+      expect(ports).toHaveLength(1);
+      expect(ports[0].postMessage).toHaveBeenCalledTimes(1);
+    });
     await flushMicrotasks();
     expect(ports).toHaveLength(1);
     expect((ports[0].postMessage.mock.calls[0][0] as { prompt?: string }).prompt).toBe("我自己想问的新问题");
@@ -388,7 +397,10 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
 
     await vi.waitFor(() => expect(summarizeChainMock.loadAsrSubtitle).toHaveBeenCalledTimes(1));
     expect(saveSettingsCalls).toEqual([{ asrSiliconFlowPaidConfirmed: true }]);
-    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    await vi.waitFor(() => {
+      expect(ports).toHaveLength(1);
+      expect(ports[0].postMessage).toHaveBeenCalledTimes(1);
+    });
     expect((ports[0].postMessage.mock.calls[0][0] as { prompt?: string }).prompt).toBe(prompt);
   });
 });

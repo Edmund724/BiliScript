@@ -49,7 +49,7 @@ describe("typescript-best-practices guard", () => {
     "reports zero violations and exact ratchet baseline across the repository",
     { timeout: 20000 },
     () => {
-      expect(CONSOLE_ALLOWED_FILES.has("apps/extension/src/shared/logging.ts")).toBe(true);
+      expect(CONSOLE_ALLOWED_FILES.has("packages/core/src/shared/logging.ts")).toBe(true);
       expect(RATCHET_METRICS).toEqual(["doubleAs", "literalAs", "otherAs", "nonNull"]);
       const result = checkTsBestPractices({ rootDir: process.cwd() });
       expect(result.filesChecked).toBeGreaterThan(500);
@@ -107,9 +107,9 @@ describe("typescript-best-practices guard", () => {
     ]);
   });
 
-  it("blocks console calls in shipped extension and core code outside apps/extension/src/shared/logging.ts", () => {
+  it("blocks console calls in shipped extension and core code outside packages/core/src/shared/logging.ts", () => {
     const rootDir = createFixtureProject({
-      "apps/extension/src/shared/logging.ts": [
+      "packages/core/src/shared/logging.ts": [
         "export function logInfo(msg: string): void {",
         "  console.info(msg);",
         "}"

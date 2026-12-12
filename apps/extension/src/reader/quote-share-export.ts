@@ -5,8 +5,8 @@ import {
   getOpenerWindow,
 } from "../shared/active-host.js";
 import { isBlobLike } from "../shared/cross-doc.js";
-import { BILISCRIPT_FONT_SANS, BILISCRIPT_FONT_SERIF } from "../shared/font-tokens.js";
-import { logWarn } from "../shared/logging.js";
+import { BILISCRIPT_FONT_SANS, BILISCRIPT_FONT_SERIF } from "@biliscript/core/shared/font-tokens";
+import { logWarn } from "@biliscript/core/shared/logging";
 
 export type QuotePatternId = "none" | "rays" | "contours" | "soundwaves" | "dots" | "lens";
 

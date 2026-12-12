@@ -1,7 +1,7 @@
-import { getErrorMessage, isRetryableNetworkError, retryAsync } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import { getErrorMessage, isRetryableNetworkError, retryAsync } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { ASR_CONCURRENCY } from "../shared/offscreen-constants.js";
-import { sleep } from "../shared/utils.js";
+import { sleep } from "@biliscript/core/shared/utils";
 import {
   ASR_MAX_PENDING_CHUNKS,
   type TranscriptSegment,

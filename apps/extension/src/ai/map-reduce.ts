@@ -1,7 +1,7 @@
-import { makeAbortedError, isAbortedMarkerError, isAbortNamedError, readErrorMessage } from "../shared/error-helpers.js";
-import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
+import { makeAbortedError, isAbortedMarkerError, isAbortNamedError, readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
 import { isOverflowError } from "./output-budget.js";
-import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
+import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provenance";
 import {
   formatSegmentHeading,
   formatSegmentItem,

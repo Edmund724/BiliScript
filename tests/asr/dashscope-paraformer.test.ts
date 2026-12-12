@@ -12,7 +12,7 @@ import {
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,
   BAILIAN_EXTRA_PERMISSION_ORIGINS
-} from "../../apps/extension/src/core/presets.js";
+} from "@biliscript/core/settings/presets";
 
 afterEach(() => {
   vi.useRealTimers();

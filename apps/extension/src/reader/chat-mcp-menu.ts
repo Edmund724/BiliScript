@@ -25,9 +25,9 @@ import {
   type ChatMcpSelection
 } from "../chat/mcp-prefs.js";
 import { resolveNodeDocument } from "../shared/cross-doc.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import type { StorageArea } from "../shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   createCollapsibleController,
   type CollapsibleController

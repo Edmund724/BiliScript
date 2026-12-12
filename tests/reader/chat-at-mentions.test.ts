@@ -10,7 +10,7 @@ import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat-at-
 import { createChatSlashSkillsUi } from "../../apps/extension/src/reader/chat-slash-skills-ui.js";
 import { buildMessages } from "../../apps/extension/src/ai/context.js";
 import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
-import { parseConversationId, parseVideoKey } from "../../apps/extension/src/shared/brand.js";
+import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 
 function dispatchKey(el: HTMLElement, key: string): KeyboardEvent {
   const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });

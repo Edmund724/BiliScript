@@ -1,14 +1,14 @@
 import { type CacheSaveResult } from "../core/cache-lru.js";
-import type { ChapterSource } from "../shared/chapter-outline.js";
+import type { ChapterSource } from "@biliscript/core/shared/chapter-outline";
 import {
   resolvePureVideoStorageIdentity,
   type OverviewAiSections
-} from "../shared/overview-sections.js";
+} from "@biliscript/core/shared/overview-sections";
 import {
   resolveOverviewClipIdentity,
   type OverviewClipIdentityInput
 } from "./overview-identity.js";
-import { logError } from "../shared/logging.js";
+import { logError } from "@biliscript/core/shared/logging";
 import type { SiteId } from "../shared/site.js";
 import {
   createAiArtifactFamily,
@@ -19,7 +19,7 @@ import {
   registerSubtitleStoreResetHookForTests,
   registerVideoCacheClearHook
 } from "../subtitle/store-client.js";
-import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import {
   DEFAULT_L1_MEMORY_MAX_ENTRIES,
   DEFAULT_L1_PROMPT_MAX_CHARS,

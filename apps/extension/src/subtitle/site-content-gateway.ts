@@ -17,16 +17,16 @@ import { notifyReaderPresenter } from "../reader/reader-bus.js";
 import {
   formatDanmakuIssueNotice,
   formatHotCommentsIssueNotice
-} from "../shared/community-notice.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+} from "@biliscript/core/shared/community-notice";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
 import {
   normalizeHotCommentsStatus,
   type DanmakuDigest,
   type DanmakuResult,
   type DanmakuStatus
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 export { readSitePageMetadata, type SitePageMetadata } from "./site-page-metadata.js";
 
 export interface SiteHotCommentsLedgerOptions {

@@ -9,7 +9,7 @@ import {
 import { PROTOCOL_ADAPTERS, resolveAdapter } from "../../apps/extension/src/ai/protocol-adapter.js";
 import type { ChatRequest } from "../../apps/extension/src/ai/protocol-adapter.js";
 import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
-import { isAbortedMarkerError } from "../../apps/extension/src/shared/error-helpers.js";
+import { isAbortedMarkerError } from "@biliscript/core/shared/error-helpers";
 import type { StreamChatEvent } from "../../apps/extension/src/ai/types.js";
 
 interface GeminiPartBody {

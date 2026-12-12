@@ -4,8 +4,8 @@ import { CacheWriteError } from "../../apps/extension/src/core/cache-lru.js";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef
-} from "../../apps/extension/src/shared/video-ref.js";
-import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+} from "@biliscript/core/shared/video-ref";
+import { trackIdentity } from "@biliscript/core/subtitle/source-key";
 import type { JsonTransport } from "../../apps/extension/src/bilibili/gateway-core.js";
 import type { SubtitleTrack } from "../../apps/extension/src/bilibili/video-api.js";
 

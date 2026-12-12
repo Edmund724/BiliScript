@@ -540,7 +540,7 @@ describe("③ 真 pipeline 合并：全局偏移 / 整片降级 / 越界截断�
 
 describe("④ 适配器边界（真平台失败报文回放）", () => {
   async function realProvider() {
-    const presets = await import("../../apps/extension/src/core/presets.js");
+    const presets = await import("@biliscript/core/settings/presets");
     const normalize = await import("../../apps/extension/src/asr/asr-provider-normalize.js");
     const preset = presets.ASR_PROVIDER_PRESETS.find((item) => item.id === "siliconflow-sensevoice");
     if (!preset) throw new Error("生产预设 siliconflow-sensevoice 不存在");

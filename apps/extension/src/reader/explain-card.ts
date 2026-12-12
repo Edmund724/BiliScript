@@ -12,16 +12,16 @@ import {
   toPermissionMatchPattern
 } from "../core/host-permissions.js";
 import { createHostPermissionRecovery } from "./host-permission-recovery.js";
-import { classifyOverviewSetupError } from "../core/overview-setup-error.js";
-import { escapeHtml } from "../shared/string-utils.js";
-import { getErrorMessage, isAbortedMarkerError } from "../shared/error-helpers.js";
+import { classifyOverviewSetupError } from "@biliscript/core/settings/overview-setup-error";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
+import { getErrorMessage, isAbortedMarkerError } from "@biliscript/core/shared/error-helpers";
 import { ensureReaderChatStyles } from "../shared/style-injector.js";
 import { hydrateMarkdownContent, renderMarkdown } from "../ui/markdown.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { createFocusScope, type FocusScope } from "../ui/focus-scope.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { resolveWebSearchRuntime } from "../search/search-runtime.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { ids } from "./state.js";
 import { setPendingExplainIntent } from "./explain-intent.js";

@@ -4,7 +4,7 @@ import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
-import { MISSING_PROVIDER_KEY_MESSAGE } from "../../apps/extension/src/core/overview-setup-error.js";
+import { MISSING_PROVIDER_KEY_MESSAGE } from "@biliscript/core/settings/overview-setup-error";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 import type { TestState } from "./reader-test-env.js";
 

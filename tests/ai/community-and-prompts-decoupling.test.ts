@@ -3,7 +3,7 @@ import { buildContentPagesHtml } from "../../apps/extension/src/ui/settings/temp
 import {
   computeContextStateSignature,
   createReaderContextPayload
-} from "../../apps/extension/src/core/context-payload.js";
+} from "@biliscript/core/settings/context-payload";
 import {
   clearL0Bm25Cache,
   getOrCreateL0ContextualBm25Index,
@@ -24,7 +24,7 @@ import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscree
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import { loadCachedOverviewAnalysis, runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
 import { buildClipOverviewIdentity, clearL1IndexMemoryCache, loadL1Index, removeL1Index } from "../../apps/extension/src/ai/l1-chapter-index.js";
-import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../apps/extension/src/shared/community-context.js";
+import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "@biliscript/core/shared/community-context";
 import type { AiProvider, ChatMessage, DanmakuDigest, HotComment } from "../../apps/extension/src/ai/types.js";
 import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";
 import { buildAnalysisFinalCacheKey } from "../../apps/extension/src/ai/l1-chapter-index.js";

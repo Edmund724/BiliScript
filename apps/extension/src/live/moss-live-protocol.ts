@@ -1,4 +1,4 @@
-import { formatClock } from "../shared/clock-text.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
   MOSS_DOWNSTREAM_SAMPLE_RATE,
   MOSS_FRAME_DURATION_MS,

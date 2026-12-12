@@ -1,10 +1,10 @@
-import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
-import { findNearestTimedLineIndex, truncateWithEllipsis } from "../shared/text-primitives.js";
-import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
+import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
+import { findNearestTimedLineIndex, truncateWithEllipsis } from "@biliscript/core/shared/text-primitives";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { estimateCompactPromptTokens, normalizeL0SubtitleLines, tokenizeLexicalText } from "./l0-bm25.js";
 export { estimateCompactPromptTokens };
 import type { AnalysisChapter, AnalysisQuote, OverviewAnalysis } from "./analysis-validate.js";
-import type { OutlineChapter } from "../shared/chapter-outline.js";
+import type { OutlineChapter } from "@biliscript/core/shared/chapter-outline";
 import type {
   L0SubtitleLine,
   L1ChapterNode,

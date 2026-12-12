@@ -1,6 +1,6 @@
 import { isHtmlElement, resolveCreationDocument } from "../shared/cross-doc.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog } from "./confirm-dialog.js";
 import {
@@ -10,8 +10,8 @@ import {
   captureKeyedFlipSnapshot
 } from "./flip-motion.js";
 import { renderUiIcon } from "./icon-registry.js";
-import type { AsrPresetModelAnnotation, SearchProviderAccess } from "../core/presets.js";
-import type { AiCredentialStatus } from "../core/ai-credential-reference.js";
+import type { AsrPresetModelAnnotation, SearchProviderAccess } from "@biliscript/core/settings/presets";
+import type { AiCredentialStatus } from "@biliscript/core/settings/ai-credential-reference";
 
 export type ProviderRowElement = HTMLElement;
 

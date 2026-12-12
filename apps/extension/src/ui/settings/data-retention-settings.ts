@@ -2,13 +2,13 @@ import {
   countConversationHistory,
   pruneConversationHistoryToLimit
 } from "../../chat/conversation-storage.js";
-import type { ChatHistoryMaxCount, VideoCacheMaxMb } from "../../core/defaults.js";
+import type { ChatHistoryMaxCount, VideoCacheMaxMb } from "@biliscript/core/settings/defaults";
 import { state } from "../../core/state.js";
 import {
   normalizeChatHistoryMaxCount,
   normalizeVideoCacheMaxMb,
   videoCacheMaxMbToBytes
-} from "../../core/validators.js";
+} from "@biliscript/core/settings/validators";
 import type { VideoCacheUsage } from "../../subtitle/idb-store.js";
 import { resolveActiveSubtitleStore } from "../../subtitle/store-client.js";
 import { confirmDialog } from "../confirm-dialog.js";

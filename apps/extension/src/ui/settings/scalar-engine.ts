@@ -1,22 +1,22 @@
 import { AGENT_BRIDGE_ORIGIN_PATTERN } from "../../agent-bridge/protocol.js";
-import { DEFAULT_AI_SYSTEM_PROMPT } from "../../core/default-prompts.js";
+import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
 import {
   DEFAULT_SETTINGS,
   type DetachedWindowMode,
   type KnownSettingKey,
   type KnownSettings,
   type Settings
-} from "../../core/defaults.js";
+} from "@biliscript/core/settings/defaults";
 import { resetDetachedWindowBounds } from "../../core/detached-bounds-store.js";
 import { requestProviderOriginsViaBackground } from "../../core/host-permissions.js";
 import { buildDefaultPreferencePatch, normalizeSettingField } from "../../core/settings-store.js";
 import { state } from "../../core/state.js";
-import { normalizeReaderTheme } from "../../core/validators.js";
+import { normalizeReaderTheme } from "@biliscript/core/settings/validators";
 import {
   applyLiveAudioSettings,
   persistLiveAudioSettings
 } from "../../live/live-audio-settings.js";
-import { DEFAULT_NOTE_TEMPLATE } from "../../notes/template-defaults.js";
+import { DEFAULT_NOTE_TEMPLATE } from "@biliscript/core/notes/template-defaults";
 import {
   CHAT_DISPLAY_SETTING_KEYS,
   CHAT_DISPLAY_SLIDER_SPECS,
@@ -32,7 +32,7 @@ import {
   applyReduceTransparency,
   hydrateReaderStateFromSettings
 } from "../../reader/presentation.js";
-import { getErrorMessage } from "../../shared/error-helpers.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   resolveEffectiveTheme,
   resolveReaderThemeMode,

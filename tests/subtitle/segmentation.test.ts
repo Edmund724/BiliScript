@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { state, clipState } from "../../apps/extension/src/core/state.js";
-import { normalizeSubtitleSegmentationStrategy } from "../../apps/extension/src/core/validators.js";
+import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
 import { acceptSubtitle, configureCommitUi } from "../../apps/extension/src/subtitle/commit.js";
 import {
   toAtomicSubtitleEvents,
@@ -11,7 +11,7 @@ import {
   breakSubtitlesByStats,
   hasNormalPunctuationDensity,
   shouldSegmentTrack
-} from "../../apps/extension/src/subtitle/segmentation.js";
+} from "@biliscript/core/subtitle/segmentation";
 
 vi.mock("../../apps/extension/src/subtitle/core.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/core.js")>();

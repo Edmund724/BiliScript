@@ -4,7 +4,7 @@ import {
   normalizeCustomPanelWidthEnabled,
   normalizeCustomPanelWidth,
   normalizeAutoOpenReader
-} from "../../apps/extension/src/core/validators.js";
+} from "@biliscript/core/settings/validators";
 import { state } from "../../apps/extension/src/core/state.js";
 import { relayoutScriptHost, closeScriptHost } from "../../apps/extension/src/reader/script-host.js";
 

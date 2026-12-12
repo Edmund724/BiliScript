@@ -1,6 +1,6 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
-import { DEFAULT_SETTINGS, type DetachedWindowMode, type Settings } from "./defaults.js";
-import { logWarnAlways } from "../shared/logging.js";
+import { DEFAULT_SETTINGS, type DetachedWindowMode, type Settings } from "@biliscript/core/settings/defaults";
+import { logWarnAlways } from "@biliscript/core/shared/logging";
 import { detectActiveSite, type BiliContentKind, type SiteId, type YoutubeBroadcastPhase } from "../shared/site.js";
 import type {
   ChapterItem,
@@ -15,7 +15,7 @@ import type {
   SubtitleTrack,
   SubtitleTrackOrigin,
   VideoTagsStatus
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 
 export type { BiliContentKind, SiteId, YoutubeBroadcastPhase } from "../shared/site.js";
 
@@ -32,7 +32,7 @@ export type {
   SubtitleTrack,
   SubtitleTrackOrigin,
   VideoTagsStatus
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 
 export type SecondarySubtitleState = "idle" | "loading" | "ready" | "error";
 

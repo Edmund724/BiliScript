@@ -3,7 +3,7 @@ import {
   isAbortedMarkerError,
   isCancelledError,
   isRetryableNetworkError
-} from "../shared/error-helpers.js";
+} from "@biliscript/core/shared/error-helpers";
 
 export const DEFAULT_INDEX_TRANSLATE_MAX_CONCURRENCY = 2;
 export const DEFAULT_INDEX_TRANSLATE_MAX_REQUESTS_PER_WINDOW = 3;

@@ -15,7 +15,7 @@ import {
 import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
 import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 
 export interface CreateChatSuggestionsSlotDeps {
   messages: HTMLElement;

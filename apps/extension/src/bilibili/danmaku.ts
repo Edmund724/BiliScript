@@ -1,5 +1,5 @@
-import { getErrorMessage } from "../shared/error-helpers.js";
-import type { DanmakuResult } from "../shared/video-dto.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import type { DanmakuResult } from "@biliscript/core/shared/video-dto";
 import {
   DEFAULT_DANMAKU_FEATURED_QUOTA,
   DEFAULT_DANMAKU_MAX_SEGMENTS,

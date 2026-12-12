@@ -1,11 +1,11 @@
-import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
-import { hasReliableSubtitleTimestamps } from "../shared/provenance.js";
+import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
+import { hasReliableSubtitleTimestamps } from "@biliscript/core/shared/provenance";
 import {
   buildSubtitleSectionLines,
   shouldShowHoursInNote,
   type NoteRenderMeta,
   type SubtitleBodyItemLike
-} from "../notes/section-lines.js";
+} from "@biliscript/core/notes/section-lines";
 import type { ChapterItem } from "./types.js";
 
 export const UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT = [

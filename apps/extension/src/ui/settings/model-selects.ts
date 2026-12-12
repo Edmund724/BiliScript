@@ -25,8 +25,8 @@ import {
   normalizeProviderModels,
   parseModelOptionValue,
   resolveCatalogModel
-} from "../../shared/selected-provider.js";
-import { escapeHtml } from "../../shared/string-utils.js";
+} from "@biliscript/core/shared/selected-provider";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   initCustomSelect,
   rebuildCustomSelectOptions,

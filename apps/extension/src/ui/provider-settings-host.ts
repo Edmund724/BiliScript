@@ -3,9 +3,10 @@ import {
   annotateAiCredentialRows,
   queryAiCredentialKey,
   resolveAiCredentialReference,
+  type AiCredentialMessageSender,
   type AiCredentialStatus
-} from "../core/ai-credential-reference.js";
-import type { Settings } from "../core/defaults.js";
+} from "@biliscript/core/settings/ai-credential-reference";
+import type { Settings } from "@biliscript/core/settings/defaults";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import {
   ASR_PROVIDER_PRESETS,
@@ -15,9 +16,9 @@ import {
   SEARCH_PROVIDER_PRESETS,
   type AiProviderPreset,
   type AsrProviderPreset
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { getSettings } from "../core/runtime.js";
-import { isSmartSearchActive } from "../core/search-mode.js";
+import { isSmartSearchActive } from "@biliscript/core/settings/search-mode";
 import { state } from "../core/state.js";
 import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
@@ -30,7 +31,7 @@ import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import { LIVE_PROVIDER_PRESETS, resolveActiveLiveProviderId } from "../live/live-provider-store.js";
 import { normalizeSearchProviderOrder, providerOrderRank } from "../search/search-order.js";
 import { SEARCH_PROVIDER_ORDER_STORAGE } from "../search/search-provider-store.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import {
   DEEPSEEK_ASR_ACTIVE_TEXT,
@@ -555,7 +556,11 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       return;
     }
     const request = ++entry.seq;
-    const { status } = await queryAiCredentialKey(target);
+    const sendCredentialMessage: AiCredentialMessageSender = (message) =>
+      message.type === "ai-providers-list"
+        ? sendRuntimeMessage(message)
+        : sendRuntimeMessage(message);
+    const { status } = await queryAiCredentialKey(target, sendCredentialMessage);
     if (disposed || sessionGeneration !== generation || request !== entry.seq) return;
     entry.status = status;
     renderConsumerKind(kind);

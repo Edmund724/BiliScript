@@ -11,7 +11,7 @@ import {
   NO_ACTIVE_MODEL_MESSAGE,
   NO_ACTIVE_PROVIDER_MESSAGE,
   type OverviewSetupErrorClass
-} from "../../apps/extension/src/core/overview-setup-error.js";
+} from "@biliscript/core/settings/overview-setup-error";
 
 const setupMock = vi.hoisted(() => ({
   openReaderAiSetup: vi.fn<

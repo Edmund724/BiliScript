@@ -1,5 +1,5 @@
 import { aiProviderStore } from "../core/ai-provider-store.js";
-import { presetBaseUrlForProtocol } from "../core/presets.js";
+import { presetBaseUrlForProtocol } from "@biliscript/core/settings/presets";
 import { providerFetchViaBackground } from "../core/provider-http.js";
 import { resolveAdapter, type ListModelsResult } from "./protocol-adapter.js";
 

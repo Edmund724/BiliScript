@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASR_PROVIDER_PRESETS, PRESETS } from "../../apps/extension/src/core/presets.js";
+import { ASR_PROVIDER_PRESETS, PRESETS } from "@biliscript/core/settings/presets";
 import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";
 import type { McpConfigSnapshot } from "../../apps/extension/src/agent-bridge/host-protocol.js";
 import { ids } from "../../apps/extension/src/reader/state.js";
-import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { openAgentBridgePairDialog, closeAgentBridgePairDialog } from "../../apps/extension/src/ui/agent-bridge-pair-dialog.js";
 import { bindAgentMcpSettings, type AgentMcpSettingsElements } from "../../apps/extension/src/ui/agent-mcp-settings.js";
 import {

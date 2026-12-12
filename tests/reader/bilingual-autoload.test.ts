@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
 const lazy = vi.hoisted(() => ({
   loadSecondarySubtitle: vi.fn(async () => {})

@@ -3,7 +3,7 @@ import {
   DEDUP_EPSILON_SEC,
   dedupeFrameTargets,
   expandAndDedupeFrameTargets
-} from "../../apps/extension/src/shared/video-frame-detail.js";
+} from "@biliscript/core/shared/video-frame-detail";
 
 describe("video-frame-detail 历史帧目标规划与去重", () => {
   it("默认单帧收敛，显式 spanSeconds 展开 [t-s, t, t+s] 并按视频首尾夹紧", () => {

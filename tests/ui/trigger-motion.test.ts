@@ -17,7 +17,7 @@ import {
 } from "../../apps/extension/src/ui/trigger-motion.js";
 import { closeConfirmDialog, confirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
 import { closeQuoteShareModal, openQuoteShareModal } from "../../apps/extension/src/reader/quote-share-modal.js";
-import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
+import { registerDebugGate } from "@biliscript/core/shared/logging";
 
 function createFakeAnimation(progress?: number) {
   const listeners = new Map<string, Set<() => void>>();

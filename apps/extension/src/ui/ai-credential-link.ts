@@ -6,13 +6,13 @@ import {
   resolveAiCredentialReference,
   type AiCredentialReferenceTarget,
   type AiCredentialStatus
-} from "../core/ai-credential-reference.js";
+} from "@biliscript/core/settings/ai-credential-reference";
 import {
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
   PRESETS,
   effectivePresetBaseUrl
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { isDeepSeekAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
 import type {
   EditorDraftView,

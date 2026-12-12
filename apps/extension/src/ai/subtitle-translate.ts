@@ -1,9 +1,9 @@
 import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
-import type { ProviderStreamTransport } from "../core/provider-http-shared.js";
+import type { ProviderStreamTransport } from "@biliscript/core/settings/provider-http-shared";
 import {
   LIVE_INTERPRET_TARGET_LANG_OPTIONS,
   type LiveInterpretTargetLang
-} from "../live/interpret-subtitle-preferences.js";
+} from "@biliscript/core/settings/interpret-subtitle-preferences";
 import {
   CHROME_TRANSLATOR_BUILTIN_PROVIDER,
   CHROME_TRANSLATOR_DEFAULT_MODEL,
@@ -52,7 +52,7 @@ import {
   isFatalSubtitleTranslateConfigError,
   type RuntimeSubtitleFallbackController
 } from "./subtitle-translate-fallback.js";
-import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
+import type { SubtitleTrackOrigin } from "@biliscript/core/shared/video-dto";
 import type { AiProtocol } from "./protocol-vocab.js";
 import type { ChatMessage, SubtitleBodyItem } from "./types.js";
 import { chatCompletion, type ChatCompletionInput } from "./completion.js";
@@ -61,13 +61,13 @@ import {
   toAtomicSubtitleEvents,
   type AtomicSubtitleEvent,
   type CoarseSubtitleInput
-} from "../subtitle/segmentation.js";
-import { isNonSpeechSegment } from "../subtitle/text-classification.js";
+} from "@biliscript/core/subtitle/segmentation";
+import { isNonSpeechSegment } from "@biliscript/core/subtitle/text-classification";
 import {
   createStreamingSubtitleParser,
   type CreateStreamingSubtitleParserOptions,
   type StreamingSubtitleCue
-} from "../subtitle/streaming-parser.js";
+} from "@biliscript/core/subtitle/streaming-parser";
 import {
   finalizeAiCues,
   formatBoundaryEvents,
@@ -77,7 +77,7 @@ import {
   salvageTruncatedSubtitleJson,
   splitEventsIntoAiChunks,
   type BoundaryCue
-} from "../subtitle/boundary-protocol.js";
+} from "@biliscript/core/subtitle/boundary-protocol";
 
 import {
   buildChunkSubtitleContext,

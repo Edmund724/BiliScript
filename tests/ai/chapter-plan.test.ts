@@ -10,7 +10,7 @@ import {
   flagMissingChapterSummaries,
   type ChapterPlanContext
 } from "../../apps/extension/src/ai/chapter-plan.js";
-import { resolveChapterSource } from "../../apps/extension/src/shared/chapter-outline.js";
+import { resolveChapterSource } from "@biliscript/core/shared/chapter-outline";
 
 const COMMENT_TIMELINE = "00:00 评论区开场\n01:40 评论区正题\n04:20 评论区收尾";
 const MANUSCRIPT_CHAPTERS = [

@@ -3,23 +3,23 @@ import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
-import type { TextAttachmentPart } from "../shared/text-attachments.js";
+import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { ChatMessageQuote } from "./message-quote.js";
 import type { SiteId } from "../shared/site.js";
-import type { DanmakuResult, HotCommentsResult } from "../shared/video-dto.js";
+import type { DanmakuResult, HotCommentsResult } from "@biliscript/core/shared/video-dto";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type {
   VideoPlayerControlCommand,
   VideoPlayerControlResult
-} from "../shared/video-player-control.js";
+} from "@biliscript/core/shared/video-player-control";
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { ChatNoteToolRequestEvent } from "./protocol.js";
 import { createVideoNotesToolExecutor } from "../notes/video-notes-tool-executor.js";
 import { resolveEffectiveNoteDownloadSubdir } from "../notes/export-actions.js";
 import type { HostPermissionResult, ProviderOriginsProxyResult } from "../core/host-permissions.js";
 import type { ClipState } from "../core/state.js";
-import type { NoteExportTarget, Settings } from "../core/defaults.js";
-import { normalizeNoteExportTarget } from "../core/validators.js";
+import type { NoteExportTarget, Settings } from "@biliscript/core/settings/defaults";
+import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import {
   createInProcessContextFetch,
   createInProcessPinnedContextResolver,
@@ -45,7 +45,7 @@ import type { SaveNoteActionResult } from "./render/message-actions.js";
 import type { SlashSkillMeta } from "./conversation-types.js";
 import type { ChatMcpSelection } from "./mcp-prefs.js";
 import type { ExpandedSlashSkillTurn, SlashSkillDefinition } from "./slash-skills.js";
-import type { StorageArea } from "../shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   createConversationStore,
   type ConversationChange,
@@ -75,7 +75,7 @@ export {
   listConversationSummaries,
   readConversationById
 } from "./conversation-storage.js";
-export { parseModelOptionValue } from "../shared/selected-provider.js";
+export { parseModelOptionValue } from "@biliscript/core/shared/selected-provider";
 export { isPinnedContextStrict } from "./context-load.js";
 
 export type { ChatTurnKind, CommittedChatTurnInfo };

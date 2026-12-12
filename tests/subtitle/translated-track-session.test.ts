@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { SubtitleBodyItem } from "../../apps/extension/src/ai/types.js";
 import type { TranslateSubtitleTrackResult } from "../../apps/extension/src/ai/subtitle-translate.js";
 import type { SubtitleIdbStore } from "../../apps/extension/src/subtitle/cache.js";
@@ -559,7 +559,7 @@ describe("TranslatedTrackSession deepened interface", () => {
   });
 
   it("流式 acceptSecondarySubtitle 与回滚持久化：STALE_RUN 静默忽略，非 STALE_RUN 错误记 logWarn", async () => {
-    const logging = await import("../../apps/extension/src/shared/logging.js");
+    const logging = await import("@biliscript/core/shared/logging");
     logging.registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -646,7 +646,7 @@ describe("TranslatedTrackSession deepened interface", () => {
       const freshStateMod = await import("../../apps/extension/src/core/state.js");
       const freshCacheMod = await import("../../apps/extension/src/subtitle/cache.js");
       const freshSessionMod = await import("../../apps/extension/src/subtitle/translated-track-session.js");
-      const freshLogging = await import("../../apps/extension/src/shared/logging.js");
+      const freshLogging = await import("@biliscript/core/shared/logging");
       freshLogging.registerDebugGate(() => true);
 
       freshCacheMod.configureSubtitleCacheStoreForTests(idbStore);

@@ -1,10 +1,10 @@
-import { SEARCH_PROVIDER_PRESETS } from "../core/presets.js";
-import { normalizeWebSearchMaxToolCalls, resolveSearchMode } from "../core/search-mode.js";
+import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
+import { normalizeWebSearchMaxToolCalls, resolveSearchMode } from "@biliscript/core/settings/search-mode";
 import { resolveSearchChain } from "./search-chain-resolve.js";
 import type { SearchProvider } from "./search-provider-normalize.js";
 import type { SearchHealthMap } from "./search-health.js";
 import { cooldownUntilByPresetId } from "./search-health.js";
-import type { AiCredentialRecordLike } from "../core/ai-credential-reference.js";
+import type { AiCredentialRecordLike } from "@biliscript/core/settings/ai-credential-reference";
 import { withOkResponse } from "../core/provider-handlers.js";
 import type { ResolveSearchProviderResponse } from "../shared/messaging-protocol.js";
 

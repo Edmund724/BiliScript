@@ -13,7 +13,7 @@ import {
   type HostPermissionResult,
   type ProviderOriginsProxyResult
 } from "../../apps/extension/src/core/host-permissions.js";
-import { NO_ACTIVE_PROVIDER_MESSAGE } from "../../apps/extension/src/core/overview-setup-error.js";
+import { NO_ACTIVE_PROVIDER_MESSAGE } from "@biliscript/core/settings/overview-setup-error";
 
 const PROVIDER_A = {
   baseUrl: "https://api.alpha.example:8443/v1",

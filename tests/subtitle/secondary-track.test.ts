@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi, type MockedObject } from "vitest"
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 import { getSubtitleCacheKey } from "../../apps/extension/src/subtitle/cache.js";
-import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import { trackIdentity } from "@biliscript/core/subtitle/source-key";
 
 vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
   subscribeSubtitleRefresh: vi.fn(),

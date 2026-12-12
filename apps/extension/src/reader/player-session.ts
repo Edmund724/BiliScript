@@ -2,7 +2,7 @@ import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import { state } from "../core/state.js";
 import { activeById, getOpenerDocument, onActiveHostChange } from "../shared/active-host.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { showSubtitleNotice } from "./subtitle-notice.js";
 import { createPlayerLoopBar, type PlayerLoopBarHandle } from "./player-loop-bar.js";
@@ -19,7 +19,7 @@ import {
   type VideoPlayerController,
   type VideoRangeStopReason
 } from "./video-player-controller.js";
-import type { VideoPlayerControlResult } from "../shared/video-player-control.js";
+import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
 
 function resolvePlayerVideo(): HTMLVideoElement | null {
   const openerDoc = getOpenerDocument();

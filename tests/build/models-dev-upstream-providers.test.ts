@@ -7,7 +7,7 @@ import {
   UPSTREAM_PROVIDERS,
   readPresetCatalogProviders
 } from "../../scripts/models-dev-upstream-providers.mjs";
-import { PRESETS } from "../../apps/extension/src/core/presets.js";
+import { PRESETS } from "@biliscript/core/settings/presets";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "biliscript-presets-parse-"));
 
@@ -22,7 +22,7 @@ function writeFixture(name: string, content: string): string {
 }
 
 describe("models-dev-upstream-providers 编译期 presets.ts 读取", () => {
-  it("读取仓库真实 apps/extension/src/core/presets.ts 与运行时 PRESETS 保持一致", () => {
+  it("读取仓库真实 packages/core/src/settings/presets.ts 与运行时 PRESETS 保持一致", () => {
     const providers = readPresetCatalogProviders();
     expect(providers.size).toBe(PRESETS.length);
     expect(UPSTREAM_PROVIDERS.map((entry) => entry.preset)).toEqual(UPSTREAM_PRESET_ORDER);

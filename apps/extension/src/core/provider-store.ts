@@ -1,4 +1,4 @@
-import { errorText } from "./provider-http-shared.js";
+import { errorText } from "@biliscript/core/settings/provider-http-shared";
 
 export type ProviderKeys = Record<string, string>;
 

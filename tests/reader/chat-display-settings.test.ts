@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { state } from "../../apps/extension/src/core/state.js";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,

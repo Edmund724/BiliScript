@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
-import { createAsrNotConfiguredError } from "../../apps/extension/src/core/asr-failure-notice.js";
-import { makeStaleRunError } from "../../apps/extension/src/shared/error-helpers.js";
+import { createAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
+import { makeStaleRunError } from "@biliscript/core/shared/error-helpers";
 import type { TestState } from "./reader-test-env.js";
 import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
 
@@ -724,7 +724,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
     shell.renderReadingView();
     expect(triggerText()).toBe("抓取中…");
 
-    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
     expect(optionTexts()).toEqual(["转写中…"]);
@@ -748,7 +748,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
     shell.renderReadingView();
     expect(triggerText()).toBe("暂无字幕");
 
-    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
     expect((document.getElementById(ids.readingTranscribeBanner) as HTMLElement).hidden).toBe(false);
@@ -838,7 +838,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
 
     const customSelect = await import("../../apps/extension/src/ui/custom-select.js");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
-    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
 
     statusBus.publishSubtitleStatusPhase("subtitle-ready");
     expect(rebuild).not.toHaveBeenCalled();
@@ -943,7 +943,7 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
 
   it("相位订阅由实例 bindEvents 承载：三相位驱动 render、subtitle-ready 不驱动", async () => {
     const { createSubtitleToolbar } = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
-    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const toolbar = createSubtitleToolbar();
 
     loadTracks([], "");
@@ -968,7 +968,7 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
 
 describe("字幕空态手动转写入口（data-subtitle-action=manual-asr）", () => {
   it("转写中守卫、stale 静默过滤、未配置跳转与按钮忙碌态恢复均经统一编排生效", async () => {
-    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const { projectSubtitleList } = await import("../../apps/extension/src/reader/transcribe-banner.js");
 
     state.clip.setSite("bilibili");

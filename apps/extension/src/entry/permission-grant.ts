@@ -1,4 +1,4 @@
-import type { Settings } from "../core/defaults.js";
+import type { Settings } from "@biliscript/core/settings/defaults";
 import {
   ALL_URLS_MATCH_PATTERN,
   formatOptionalPermissionRequestError,

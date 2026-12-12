@@ -1,5 +1,5 @@
 import { createLazyLoader } from "../shared/lazy-import.js";
-import { logWarnAlways } from "../shared/logging.js";
+import { logWarnAlways } from "@biliscript/core/shared/logging";
 import { MATH_BLOCK_SELECTOR } from "./markdown-block-constants.js";
 import type { MathRenderModule } from "./math-render.js";
 

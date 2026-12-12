@@ -1,6 +1,6 @@
-import { rankHotComments } from "../shared/community-context.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
-import type { HotComment, HotCommentSubReply } from "../shared/video-dto.js";
+import { rankHotComments } from "@biliscript/core/shared/community-context";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import type { HotComment, HotCommentSubReply } from "@biliscript/core/shared/video-dto";
 import {
   getYoutubeSameOriginFetch,
   type YoutubeSameOriginFetch

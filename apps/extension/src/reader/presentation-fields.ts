@@ -1,4 +1,4 @@
-import type { KnownSettingKey } from "../core/defaults.js";
+import type { KnownSettingKey } from "@biliscript/core/settings/defaults";
 import type { ReaderState } from "../core/state.js";
 
 export type ReaderPresentationFieldKind =

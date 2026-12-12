@@ -1,7 +1,7 @@
 import { resolveAsrSetupState } from "../../asr/asr-setup.js";
 import { isSiliconFlowXingChenBillingTarget } from "../../asr/siliconflow-billing-guard.js";
 import { requestOptionalPermissionViaBackground } from "../../core/host-permissions.js";
-import type { OverviewSetupErrorClass } from "../../core/overview-setup-error.js";
+import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { getSettings } from "../../core/runtime.js";
 import { state } from "../../core/state.js";
 import { requestSubtitleRefresh } from "../../reader/reader-bus.js";
@@ -15,7 +15,7 @@ import {
 } from "../../reader/setup-resume.js";
 import { ids } from "../../reader/state.js";
 import { activeById } from "../../shared/active-host.js";
-import { logWarn } from "../../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import { whenReaderSettingsStylesReady } from "../../shared/style-injector.js";
 import { kickSubtitleFetch } from "../../subtitle/kick-subtitle-fetch.js";

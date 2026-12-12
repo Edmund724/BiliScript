@@ -8,7 +8,7 @@ import {
   DEEPSEEK_ASR_PRESET_ID,
   TENCENT_ASR_BASE_URL,
   TENCENT_ASR_PRESET_ID
-} from "../../apps/extension/src/core/presets.js";
+} from "@biliscript/core/settings/presets";
 import {
   packProviderCredentialDraft,
   resolveProviderPermissionOrigins,

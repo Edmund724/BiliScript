@@ -70,7 +70,7 @@ import {
   createFetchedContextPayload,
   computeContextStateSignature,
   type ReaderContextPayload
-} from "../../apps/extension/src/core/context-payload.js";
+} from "@biliscript/core/settings/context-payload";
 import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
 import type { ChatSessionContextSnapshot } from "../../apps/extension/src/chat/chat-state.js";
 import type { ClipState } from "../../apps/extension/src/core/state.js";

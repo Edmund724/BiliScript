@@ -131,7 +131,7 @@ describe("ensureOffscreenDocument", () => {
   });
 
   it("getContexts 抛错 → 显式记录警告日志后仍尝试创建", async () => {
-    const logging = await import("../../apps/extension/src/shared/logging.js");
+    const logging = await import("@biliscript/core/shared/logging");
     logging.registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -483,7 +483,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
   });
 
   it("runtime.getURL 返回空串时静默回退无 initiatorDomains，返回非法非空 URL 时记 logWarn 且不阻断规则注册", async () => {
-    const logging = await import("../../apps/extension/src/shared/logging.js");
+    const logging = await import("@biliscript/core/shared/logging");
     logging.registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {

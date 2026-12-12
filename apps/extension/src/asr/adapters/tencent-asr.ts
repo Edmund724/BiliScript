@@ -3,10 +3,10 @@ import {
   TENCENT_ASR_DEFAULT_HOST,
   TENCENT_ASR_FLASH_BASE_URL,
   TENCENT_ASR_FLASH_HOST
-} from "../../core/presets.js";
-import { bytesToBase64 } from "../../shared/bytes.js";
-import { getErrorMessage } from "../../shared/error-helpers.js";
-import { logWarn } from "../../shared/logging.js";
+} from "@biliscript/core/settings/presets";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { classifyAsrFailure, type AsrFailureKind } from "../failure-kind.js";
 import {
   makeAsrTranscriptionError,

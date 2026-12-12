@@ -19,7 +19,7 @@ import {
   syncStylesToDocument
 } from "../shared/style-injector.js";
 import { applyPrePaintReaderTheme } from "../shared/host-theme.js";
-import { logWarn, logWarnAlways } from "../shared/logging.js";
+import { logWarn, logWarnAlways } from "@biliscript/core/shared/logging";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import {
   activeById,
@@ -36,7 +36,7 @@ import {
   saveDetachedWindowBounds,
   type DetachedWindowBounds
 } from "../core/detached-bounds-store.js";
-import { normalizeDetachedWindowMode } from "../core/validators.js";
+import { normalizeDetachedWindowMode } from "@biliscript/core/settings/validators";
 import { state, getReaderShellState, transitionReaderShell } from "../core/state.js";
 import { ids, isReaderViewOpen } from "./state.js";
 import {
@@ -61,7 +61,7 @@ import {
   type DetachedWindowMode
 } from "./detached-window.js";
 import { closeScriptHost, openScriptHost } from "./script-host.js";
-import type { PlayerAiActionMode } from "../core/defaults.js";
+import type { PlayerAiActionMode } from "@biliscript/core/settings/defaults";
 import { detectActiveSite, extractYoutubeVideoId } from "../shared/site.js";
 import {
   YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,

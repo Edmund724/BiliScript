@@ -18,7 +18,7 @@ import {
   resolveNodeWindow,
   setInnerHtmlPreservingOpenerRealm
 } from "../shared/cross-doc.js";
-import { formatPlayerClock, formatPlayerRangeLabel } from "../shared/video-player-control.js";
+import { formatPlayerClock, formatPlayerRangeLabel } from "@biliscript/core/shared/video-player-control";
 import { renderUiIcon } from "./icon-registry.js";
 import {
   NATIVE_WIDGET_BLOCK_ATTR,

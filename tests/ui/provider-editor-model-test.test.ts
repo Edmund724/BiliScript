@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PRESETS } from "../../apps/extension/src/core/presets.js";
+import { PRESETS } from "@biliscript/core/settings/presets";
 import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_IPC_ERROR_HINT,

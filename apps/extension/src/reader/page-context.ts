@@ -12,7 +12,7 @@ import {
   resolveVideoStorageKey,
   type BiliContentKind
 } from "../shared/site.js";
-import { createYoutubeVideoRef, toLegacyVideoStoragePair } from "../shared/video-ref.js";
+import { createYoutubeVideoRef, toLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
 import { getYoutubeVideoElement } from "../youtube/host-adapter.js";
 
 interface PageItem {

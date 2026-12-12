@@ -11,13 +11,13 @@ import {
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID
-} from "../../apps/extension/src/core/presets.js";
-import { createAsrNotConfiguredError } from "../../apps/extension/src/core/asr-failure-notice.js";
+} from "@biliscript/core/settings/presets";
+import { createAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
 import { clipState, state } from "../../apps/extension/src/core/state.js";
 import { requestReaderManualAsr } from "../../apps/extension/src/reader/manual-asr-trigger.js";
 import { ids } from "../../apps/extension/src/reader/state.js";
-import { makeStaleRunError } from "../../apps/extension/src/shared/error-helpers.js";
-import { publishSubtitleStatusPhase } from "../../apps/extension/src/shared/subtitle-status-bus.js";
+import { makeStaleRunError } from "@biliscript/core/shared/error-helpers";
+import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import {
   READING_ASR_BILLING_WARNING_ID,
   projectSubtitleList,

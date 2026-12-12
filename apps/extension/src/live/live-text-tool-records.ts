@@ -1,44 +1,27 @@
-import type { StorageArea } from "../shared/storage-area.js";
-import { formatClock } from "../shared/clock-text.js";
-import type { LiveTextToolVideo } from "./live-text-tool-history.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
+import { formatClock } from "@biliscript/core/shared/clock-text";
+import type {
+  CompletedLiveTextToolRecord,
+  FailedLiveTextToolRecord,
+  LiveTextToolRecord,
+  LiveTextToolRecordBase,
+  LiveTextToolSource,
+  LiveTextToolStatus,
+  LiveTextToolVideo,
+  RunningLiveTextToolRecord,
+  SettledLiveTextToolRecord
+} from "@biliscript/core/settings/live-text-tool-history";
 
-export type LiveTextToolSource = "gemini" | "moss";
-export type LiveTextToolStatus = "running" | "completed" | "failed";
-
-export interface LiveTextToolRecordBase {
-  callId: string;
-  source: LiveTextToolSource;
-  objective: string;
-  summary: string;
-  markdown: string;
-  startedAt: number;
-  video?: LiveTextToolVideo;
-}
-
-export interface RunningLiveTextToolRecord extends LiveTextToolRecordBase {
-  status: "running";
-}
-
-export interface CompletedLiveTextToolRecord extends LiveTextToolRecordBase {
-  status: "completed";
-  endedAt: number;
-  durationMs?: number;
-}
-
-export interface FailedLiveTextToolRecord extends LiveTextToolRecordBase {
-  status: "failed";
-  endedAt: number;
-  durationMs?: number;
-  error: string;
-}
-
-export type SettledLiveTextToolRecord =
-  | CompletedLiveTextToolRecord
-  | FailedLiveTextToolRecord;
-
-export type LiveTextToolRecord =
-  | RunningLiveTextToolRecord
-  | SettledLiveTextToolRecord;
+export type {
+  CompletedLiveTextToolRecord,
+  FailedLiveTextToolRecord,
+  LiveTextToolRecord,
+  LiveTextToolRecordBase,
+  LiveTextToolSource,
+  LiveTextToolStatus,
+  RunningLiveTextToolRecord,
+  SettledLiveTextToolRecord
+};
 
 export type LiveTextToolRecordEvent =
   | {

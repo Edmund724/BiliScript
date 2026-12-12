@@ -2,9 +2,9 @@ import {
   CHROME_TRANSLATOR_PROVIDER_ID,
   isChromeBuiltInTranslatorSupported
 } from "../../../ai/subtitle-translate-config.js";
-import { SILICONFLOW_API_KEY_URL } from "../../../core/presets.js";
-import { NOTE_PROMPT_PRESET_OPTIONS } from "../../../notes/note-prompts.js";
-import { NOTE_TEMPLATE_VARIABLES_HELP } from "../../../notes/template-defaults.js";
+import { SILICONFLOW_API_KEY_URL } from "@biliscript/core/settings/presets";
+import { NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts";
+import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 import { CHEVRON_DOWN_SVG } from "./shell-and-root.js";
 

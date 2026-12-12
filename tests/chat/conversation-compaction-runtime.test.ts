@@ -9,7 +9,7 @@ import {
   resetChatSessionStateForTests
 } from "../../apps/extension/src/chat/chat-state.js";
 import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
-import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { patchConversationSummaryAnchorEntry, readConversationById } from "../../apps/extension/src/chat/conversation-storage.js";
 import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
@@ -19,7 +19,7 @@ import {
 } from "../../apps/extension/src/subtitle/store-client.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import { isLiveTextToolHistoryEntry } from "../../apps/extension/src/live/live-text-tool-history.js";
+import { isLiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
 import type { ConversationSummaryAnchor } from "../../apps/extension/src/ai/types.js";
 
 function makeMemoryStorage(): StorageArea {

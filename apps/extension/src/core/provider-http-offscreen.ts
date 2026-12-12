@@ -18,7 +18,7 @@ import {
   type ProviderHttpResponseLike,
   type ProviderHttpStreamBody,
   type ProviderStreamTransport
-} from "./provider-http-shared.js";
+} from "@biliscript/core/settings/provider-http-shared";
 import type {
   OffscreenProviderHttpPortMessage,
   OffscreenProviderHttpPortReply

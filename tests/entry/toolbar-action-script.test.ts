@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl, setupEnvironment } from "../setup.js";
 import { sendMessageToTab } from "../../apps/extension/src/shared/tab-utils.js";
 import { buildReaderModeUrl } from "../../apps/extension/src/bilibili/video-id-shared.js";
-import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
+import { registerDebugGate } from "@biliscript/core/shared/logging";
 
 vi.mock("../../apps/extension/src/shared/tab-utils.js", () => ({
   sendMessageToTab: vi.fn(async () => ({ ok: true })),

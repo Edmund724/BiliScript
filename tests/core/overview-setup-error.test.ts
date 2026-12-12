@@ -5,7 +5,7 @@ import {
   NO_ACTIVE_MODEL_MESSAGE,
   NO_ACTIVE_PROVIDER_MESSAGE,
   SELECTED_PROVIDER_NOT_FOUND_MESSAGE
-} from "../../apps/extension/src/core/overview-setup-error.js";
+} from "@biliscript/core/settings/overview-setup-error";
 import {
   NO_ACTIVE_PROVIDER_MESSAGE as HANDLERS_REEXPORT,
   SELECTED_PROVIDER_NOT_FOUND_MESSAGE as HANDLERS_NOT_FOUND_REEXPORT

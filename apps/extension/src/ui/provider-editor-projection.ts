@@ -1,4 +1,4 @@
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_BADGE_LABEL,
@@ -8,7 +8,7 @@ import {
   presetBaseUrlForProtocol,
   resolveAsrPresetModelAnnotation,
   type TencentAsrEngineSetting
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { resolvePresetCredentialMeta } from "./preset-credentials.js";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
 import { buildModelPickerField } from "./model-picker.js";

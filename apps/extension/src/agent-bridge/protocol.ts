@@ -4,16 +4,16 @@ import type {
   CollectionsQueryInput,
   CollectionsQueryResult
 } from "../bilibili/collections-api.js";
-import { DEFAULT_SETTINGS } from "../core/defaults.js";
-import type { EvidenceProvenance, EvidenceSubtitleSource } from "../shared/provenance.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import type { EvidenceProvenance, EvidenceSubtitleSource } from "@biliscript/core/shared/provenance";
 import type { BiliContentKind, SiteId } from "../shared/site.js";
-import type { HotCommentsStatus, VideoTagsStatus } from "../shared/video-dto.js";
+import type { HotCommentsStatus, VideoTagsStatus } from "@biliscript/core/shared/video-dto";
 import type {
   VideoFrameDetail,
   VideoFrameProvenance,
   VideoFrameQualityWarning,
   VideoFrameResolution
-} from "../shared/video-frame-detail.js";
+} from "@biliscript/core/shared/video-frame-detail";
 export {
   AGENT_BRIDGE_CLIENT_PROOF_PREFIX,
   AGENT_BRIDGE_ORIGIN_PATTERN,

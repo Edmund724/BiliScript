@@ -1,4 +1,4 @@
-import { PRESETS } from "../core/presets.js";
+import { PRESETS } from "@biliscript/core/settings/presets";
 import { resolvePlatformId } from "./platform-identity.js";
 import { isPlatformKey, type PlatformKey } from "./platform-identity-vocab.js";
 import { lookupThinkingFact, type ThinkingModelFact } from "./catalog/models-dev-thinking.generated.js";

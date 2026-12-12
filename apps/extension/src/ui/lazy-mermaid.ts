@@ -1,7 +1,7 @@
 import { state } from "../core/state.js";
 import { isElementNode, isNode } from "../shared/cross-doc.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
-import { logWarnAlways } from "../shared/logging.js";
+import { logWarnAlways } from "@biliscript/core/shared/logging";
 import { MERMAID_BLOCK_ATTR, MERMAID_BLOCK_SELECTOR } from "./markdown-block-constants.js";
 import type { HydrateMermaidOptions } from "./mermaid-render.js";
 import {

@@ -10,9 +10,9 @@ import {
   saveLiveTextToolRecordEntry
 } from "../../apps/extension/src/chat/conversation-storage.js";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
-import { LIVE_TEXT_TOOL_HISTORY_KIND } from "../../apps/extension/src/live/live-text-tool-history.js";
+import { LIVE_TEXT_TOOL_HISTORY_KIND } from "@biliscript/core/settings/live-text-tool-history";
 import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
-import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   chatSessionState,
   resetChatSessionStateForTests

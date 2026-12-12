@@ -1,6 +1,6 @@
-import { normalizeAiThinkingLevel } from "../core/validators.js";
-import { DEFAULT_SETTINGS } from "../core/defaults.js";
-import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
+import { normalizeAiThinkingLevel } from "@biliscript/core/settings/validators";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import type { ThinkingLevelInput } from "../ai/thinking-levels.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { ensureSearchChainHostPermissions } from "../search/search-host-permissions.js";
@@ -22,8 +22,8 @@ import {
   type MigratingFrameHandle,
 } from "../shared/cross-doc.js";
 import { trySetPointerCapture } from "../shared/dom-utils.js";
-import { escapeHtml } from "../shared/string-utils.js";
-import type { StorageArea } from "../shared/storage-area.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import {
   SELECTED_PROVIDER_KEY,
@@ -33,7 +33,7 @@ import {
   formatProviderModelLabel,
   normalizeProviderModels,
   parseModelOptionValue
-} from "../shared/selected-provider.js";
+} from "@biliscript/core/shared/selected-provider";
 import {
   applyProviderPrefs,
   chatSessionState,

@@ -32,7 +32,7 @@ import {
 } from "../../apps/extension/src/subtitle/cache.js";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
-import { subtitleSourceKey, trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import { subtitleSourceKey, trackIdentity } from "@biliscript/core/subtitle/source-key";
 import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const BVID = "BV1idb000001";

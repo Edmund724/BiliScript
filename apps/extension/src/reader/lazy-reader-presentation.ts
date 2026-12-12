@@ -1,5 +1,5 @@
 import { createLazyLoader } from "../shared/lazy-import.js";
-import type { Settings } from "../core/defaults.js";
+import type { Settings } from "@biliscript/core/settings/defaults";
 
 interface PresentationDomain {
   hydrateReaderStateFromSettings(settings?: Partial<Settings>): void;

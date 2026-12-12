@@ -4,7 +4,7 @@ import {
   normalizeLiveVoiceSpeed,
   normalizeLiveVoiceVolume,
   normalizeLiveShareVideoAudio
-} from "../core/validators.js";
+} from "@biliscript/core/settings/validators";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import type { LiveChatController } from "./live-chat-controller.js";

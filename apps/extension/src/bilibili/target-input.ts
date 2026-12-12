@@ -1,4 +1,4 @@
-import { parseBvid } from "../shared/brand.js";
+import { parseBvid } from "@biliscript/core/shared/brand";
 import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
 import { isMedialistPage, parseBiliUrlTarget, type BiliResolvedTarget } from "./video-id-shared.js";
 

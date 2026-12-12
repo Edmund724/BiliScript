@@ -1,4 +1,4 @@
-import { makeAbortedError, isRetryableNetworkError, isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { makeAbortedError, isRetryableNetworkError, isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import {
   clampToLearnedMaxTokens,
   classifyBudgetError,
@@ -25,7 +25,7 @@ import {
   type NativeVideoMediaResolution
 } from "./youtube-native-video.js";
 import { isHostPermissionGateError } from "../core/host-permissions.js";
-import type { ProviderHttpResponseLike, ProviderStreamTransport } from "../core/provider-http-shared.js";
+import type { ProviderHttpResponseLike, ProviderStreamTransport } from "@biliscript/core/settings/provider-http-shared";
 
 interface HttpError extends Error {
   status: number;

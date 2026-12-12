@@ -1,4 +1,4 @@
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import type { ReaderScriptTab } from "./state.js";
 
 export const READER_ACTIVE_TAB_KEY = "readerActiveScriptTab";

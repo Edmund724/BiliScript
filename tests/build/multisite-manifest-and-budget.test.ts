@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
-import { ASR_PROVIDER_PRESETS, PRESETS } from "../../apps/extension/src/core/presets.js";
+import { ASR_PROVIDER_PRESETS, PRESETS } from "@biliscript/core/settings/presets";
 import { shouldEnforceSizeBudget } from "../../scripts/build-guards.js";
 import { deriveFirefoxManifest } from "../../scripts/firefox-manifest.js";
 

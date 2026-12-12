@@ -1,5 +1,5 @@
 import { state } from "../core/state.js";
-import { type Settings } from "../core/defaults.js";
+import { type Settings } from "@biliscript/core/settings/defaults";
 import {
   activeById,
   getActiveReaderDocument,
@@ -13,7 +13,7 @@ import {
   normalizeChatParagraphSpacing,
   normalizeChatInputGlow,
   normalizeReduceTransparency
-} from "../core/validators.js";
+} from "@biliscript/core/settings/validators";
 import {
   applyPrePaintReaderTheme,
   resolveEffectiveTheme,

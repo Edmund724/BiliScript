@@ -10,7 +10,7 @@ import {
 } from "./chat-state.js";
 import type { ChatSessionContextSnapshot } from "./chat-state.js";
 import type { ContextFetch, ContextFetchOutcome } from "../core/context-assembly.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { LoadContextStateOptions, StreamInterruptOptions } from "./conversation-store.js";
 
 export const NO_TAB_MESSAGE = "找不到当前标签页。";

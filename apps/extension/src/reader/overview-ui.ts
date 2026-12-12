@@ -9,24 +9,24 @@ import {
   resolveNodeWindow,
   writeActiveClipboardText,
 } from "../shared/cross-doc.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 
 import {
   canOfferManualAsrReason,
   getAsrFailureNotice,
   requiresAsrSetup
-} from "../core/asr-failure-notice.js";
-import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
-import { formatClock } from "../shared/clock-text.js";
+} from "@biliscript/core/settings/asr-failure-notice";
+import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import { getSiteCapabilities } from "../shared/site.js";
-import { normalizeChapterSource, type ChapterSource } from "../shared/video-dto.js";
-import { normalizeChapters } from "../subtitle/chapters.js";
+import { normalizeChapterSource, type ChapterSource } from "@biliscript/core/shared/video-dto";
+import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import {
   hasAnyOverviewAiSection,
   normalizeOverviewAiSections
-} from "../shared/overview-sections.js";
+} from "@biliscript/core/shared/overview-sections";
 import { dispatchNoteExport } from "../notes/export-actions.js";
-import { shouldShowHoursInNote } from "../notes/section-lines.js";
+import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import { getNoteExportActionVisual, syncNoteExportIconButton } from "../ui/note-export-visual.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { READING_COPY_ICON, READING_PLAY_ICON, READING_RESET_ICON, READING_SHARE_ICON } from "../ui/reading-icons.js";

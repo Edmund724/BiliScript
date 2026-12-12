@@ -1,7 +1,7 @@
-import { type Settings } from "../core/defaults.js";
-import { formatTimestamp } from "../shared/string-utils.js";
-import { formatClock, shouldUseHours } from "../shared/clock-text.js";
-import { normalizeChapters } from "../subtitle/chapters.js";
+import { type Settings } from "@biliscript/core/settings/defaults";
+import { formatTimestamp } from "@biliscript/core/shared/string-utils";
+import { formatClock, shouldUseHours } from "@biliscript/core/shared/clock-text";
+import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import {
   buildSubtitleSectionLines,
   shouldShowHoursInNote,
@@ -9,7 +9,7 @@ import {
   type NoteRenderSettings,
   type SecondaryLineResolver,
   type SubtitleBodyItemLike
-} from "./section-lines.js";
+} from "@biliscript/core/notes/section-lines";
 
 function buildChapterLines(chapters: unknown[] | null | undefined, withHours = false): string[] {
   const chapterItems = normalizeChapters(chapters);

@@ -1,4 +1,4 @@
-import type { Settings } from "../../core/defaults.js";
+import type { Settings } from "@biliscript/core/settings/defaults";
 import { state } from "../../core/state.js";
 import {
   DEFAULT_SHORTCUTS,
@@ -15,7 +15,7 @@ import {
   type ShortcutBindings
 } from "../../shared/shortcuts.js";
 import { isElementNode, isNode } from "../../shared/cross-doc.js";
-import { escapeHtml } from "../../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { renderUiIcon } from "../icon-registry.js";
 import { READING_RESET_ICON } from "../reading-icons.js";
 import { SETTINGS_PANEL_DOM_IDS } from "./dom-ids.js";

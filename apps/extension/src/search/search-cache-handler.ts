@@ -1,4 +1,4 @@
-import { defineStorageMessageFamily } from "../core/storage-message-family.js";
+import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-message-family";
 import { getSearchCacheEntry, putSearchCacheEntry } from "./search-cache.js";
 import type {
   SearchCacheMessage,

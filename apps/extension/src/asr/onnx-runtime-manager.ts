@@ -1,6 +1,6 @@
 import type { InferenceSession, Tensor } from "onnxruntime-web";
-import { getErrorMessage } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 
 export type OnnxBackend = "wasm";
 

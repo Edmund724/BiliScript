@@ -4,8 +4,8 @@ import {
   type OpenVideoResult,
   type ParsedOpenVideoInput
 } from "../agent-bridge/open-video.js";
-import { formatClock } from "../shared/clock-text.js";
-import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
+import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import type { ChatToolDefinition } from "./protocol-adapter.js";
 import type { ToolDescriptor, ToolExecutionContext, ToolExecutionOutcome } from "./tool-registry.js";
 import type { ToolStatusPayload } from "./tool-loop.js";

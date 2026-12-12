@@ -2,15 +2,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
-import { DEFAULT_AI_SYSTEM_PROMPT } from "../../apps/extension/src/core/default-prompts.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
 
 vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
 }));
 
 import { state } from "../../apps/extension/src/core/state.js";
-import { buildModelOptionValue } from "../../apps/extension/src/shared/selected-provider.js";
+import { buildModelOptionValue } from "@biliscript/core/shared/selected-provider";
 import { applyChatDisplaySettings } from "../../apps/extension/src/reader/chat-display-settings.js";
 import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
 import { disposeReaderSettingsPanel, renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";

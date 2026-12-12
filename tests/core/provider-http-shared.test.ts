@@ -10,7 +10,7 @@ import {
   normalizeRequestHeaders,
   normalizeResponseStatus,
   resolveRequestTarget
-} from "../../apps/extension/src/core/provider-http-shared.js";
+} from "@biliscript/core/settings/provider-http-shared";
 import { extractOriginFromBaseUrl } from "../../apps/extension/src/core/host-permissions.js";
 
 describe("URL 提取（extractRequestUrl）", () => {
@@ -163,7 +163,7 @@ describe("出向载荷核心（buildProviderRequestPayload）", () => {
 
 describe("叶子纪律（结构用例）", () => {
   const leafSource = (): string =>
-    readFileSync(join(process.cwd(), "apps/extension/src/core/provider-http-shared.ts"), "utf8")
+    readFileSync(join(process.cwd(), "packages/core/src/settings/provider-http-shared.ts"), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^[ \t]*\/\/.*$/gm, "");
 

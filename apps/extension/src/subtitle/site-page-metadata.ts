@@ -1,9 +1,9 @@
 import { readBiliPageMetadata } from "../bilibili/host-adapter.js";
 import type { SiteId } from "../shared/site.js";
-import type { SitePageMetadata } from "../shared/video-dto.js";
+import type { SitePageMetadata } from "@biliscript/core/shared/video-dto";
 import { readYoutubePageMetadata } from "../youtube/host-adapter.js";
 
-export type { SitePageMetadata } from "../shared/video-dto.js";
+export type { SitePageMetadata } from "@biliscript/core/shared/video-dto";
 
 export function readSitePageMetadata(
   site: SiteId,

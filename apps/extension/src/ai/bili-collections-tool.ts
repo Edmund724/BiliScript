@@ -6,8 +6,8 @@ import {
   type CollectionsQueryResult
 } from "../bilibili/collections-api.js";
 import type { JsonTransport } from "../bilibili/gateway-core.js";
-import { formatClock } from "../shared/clock-text.js";
-import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
+import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import type { ChatToolDefinition } from "./protocol-adapter.js";
 import type { ToolDescriptor, ToolExecutionContext, ToolExecutionOutcome } from "./tool-registry.js";
 import type { ToolStatusPayload } from "./tool-loop.js";

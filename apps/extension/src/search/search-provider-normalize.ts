@@ -3,7 +3,7 @@ import {
   RETIRED_SEARCH_PRESET_IDS,
   SEARCH_PROVIDER_PRESETS,
   type SearchProviderType
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 
 const RETIRED_PRESET_SET = new Set<string>(RETIRED_SEARCH_PRESET_IDS);
 

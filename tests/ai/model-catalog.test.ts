@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { staticImportersOf, walkExtensionFiles } from "../helpers/static-imports.js";
-import { NO_CATALOG_PRESETS, PRESETS } from "../../apps/extension/src/core/presets.js";
+import { NO_CATALOG_PRESETS, PRESETS } from "@biliscript/core/settings/presets";
 import { lookupCatalogMeta, resolveCatalogProvider } from "../../apps/extension/src/ai/model-catalog.js";
 import {
   UPSTREAM_CATALOG,

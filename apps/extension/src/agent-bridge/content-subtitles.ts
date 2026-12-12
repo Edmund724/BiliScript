@@ -1,5 +1,5 @@
 import { state } from "../core/state.js";
-import { getAsrFailureNotice } from "../core/asr-failure-notice.js";
+import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import {
   buildCanonicalVideoUrl,
   extractBvid,
@@ -20,23 +20,23 @@ import {
 import {
   findSelectedSubtitleTrack,
   resolveEvidenceSubtitleSource
-} from "../shared/provenance.js";
+} from "@biliscript/core/shared/provenance";
 import {
   normalizeHotCommentsStatus,
   normalizeVideoTags,
   normalizeVideoTagsStatus,
   type HotComment
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 import {
   createYoutubeVideoRef,
   fromLegacyVideoStoragePair,
   isSameVideoRef,
   toLegacyVideoStoragePair,
   type VideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
-import { normalizeSubtitleItems } from "../subtitle/signature.js";
+import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { fetchYoutubeHotCommentsResult, fetchYoutubeVideoBundle } from "../youtube/gateway.js";
 import type {
   AgentBridgeComment,

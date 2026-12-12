@@ -1,5 +1,5 @@
 import { permissionRevokeErrorMessage, revokeOrphanOriginViaBackground } from "../core/host-permissions.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   resolveProviderPermissionOrigins,
   type ProviderEditorKind

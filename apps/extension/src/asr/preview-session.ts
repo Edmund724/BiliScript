@@ -6,9 +6,9 @@ import {
   type ReaderAsrPreviewSession,
   type SubtitleBodyItem
 } from "../core/state.js";
-import { normalizeSubtitleSegmentationStrategy } from "../core/validators.js";
-import { segmentSubtitles } from "../subtitle/segmentation.js";
-import { ASR_SUBTITLE_TRACK_ID, sortSubtitleBodyByFrom } from "../subtitle/selection.js";
+import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
+import { segmentSubtitles } from "@biliscript/core/subtitle/segmentation";
+import { ASR_SUBTITLE_TRACK_ID, sortSubtitleBodyByFrom } from "@biliscript/core/subtitle/selection";
 import { resolveChunkPlan, type AudioChunkPlan, type AudioChunkPlanInput } from "./chunker.js";
 import type { AsrChunkStreamEvent } from "./port-session.js";
 import {

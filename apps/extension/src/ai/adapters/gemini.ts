@@ -1,6 +1,6 @@
-import type { ProviderHttpResponseLike } from "../../core/provider-http-shared.js";
-import { formatClock } from "../../shared/clock-text.js";
-import { makeAbortedError } from "../../shared/error-helpers.js";
+import type { ProviderHttpResponseLike } from "@biliscript/core/settings/provider-http-shared";
+import { formatClock } from "@biliscript/core/shared/clock-text";
+import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
   dedupeNativeSearchSources,

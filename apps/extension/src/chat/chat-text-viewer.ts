@@ -1,4 +1,4 @@
-import { formatAttachmentByteSize, type TextAttachmentPart } from "../shared/text-attachments.js";
+import { formatAttachmentByteSize, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import { onActiveHostChange } from "../shared/active-host.js";
 import { resolveNodeDocument, resolveNodeWindow, safeRemoveListener, writeActiveClipboardText } from "../shared/cross-doc.js";
 import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";

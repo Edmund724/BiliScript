@@ -29,9 +29,9 @@ import {
   configureCommitUi
 } from "../../apps/extension/src/subtitle/commit.js";
 import { subscribeReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
-import { BUILTIN_OFFLINE_ASR_MODEL_ID, BUILTIN_OFFLINE_ASR_PRESET_ID } from "../../apps/extension/src/core/presets.js";
-import { getAsrFailureNotice } from "../../apps/extension/src/core/asr-failure-notice.js";
-import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID, BUILTIN_OFFLINE_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
+import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
+import { registerDebugGate } from "@biliscript/core/shared/logging";
 
 const BVID = "BV1test000000";
 const CID = "101";

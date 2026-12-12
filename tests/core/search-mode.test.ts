@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { SEARCH_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import {
   SMART_SEARCH_ACTIVE_ID,
   isSmartSearchActive,
   resolveSearchMode
-} from "../../apps/extension/src/core/search-mode.js";
+} from "@biliscript/core/settings/search-mode";
 
 describe("搜索模式单源（spec §1 S6 / §12.1）", () => {
   it("哨兵字面量 = __smart__，不以 search_ 开头、≠ 任何 search_<presetId>（§10 第 83 行）", () => {

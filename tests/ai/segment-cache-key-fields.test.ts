@@ -25,7 +25,9 @@ describe("段缓存键位字段叶", () => {
     const source = readFileSync("apps/extension/src/ai/segment-cache-key-fields.ts", "utf8");
     const imports = [...source.matchAll(/^\s*import\s+[\s\S]*?from\s+["']([^"']+)["']/gm)].map((m) => m[1]);
     for (const specifier of imports) {
-      expect(specifier).toMatch(/^\.\.\/shared\/(?:site|video-ref|brand)\.js$/);
+      expect(specifier).toMatch(
+        /^(?:\.\.\/shared\/(?:site|video-ref|brand)\.js|@biliscript\/core\/shared\/(?:site|video-ref|brand))$/
+      );
     }
   });
 

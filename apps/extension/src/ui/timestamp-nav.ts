@@ -1,7 +1,7 @@
 import { getActiveReaderDocument } from "../shared/active-host.js";
-import { formatClock, parseClock } from "../shared/clock-text.js";
+import { formatClock, parseClock } from "@biliscript/core/shared/clock-text";
 import { isTextNode, resolveNodeDocument } from "../shared/cross-doc.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { animateTriggerEnter, animateTriggerExit, cancelTriggerExit } from "./trigger-motion.js";
 
 export interface SubtitlePreviewItem {

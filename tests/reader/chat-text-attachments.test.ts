@@ -6,7 +6,7 @@ import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/
 import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
 import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
 import { applyConversationIdentity, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
-import type { ConversationId } from "../../apps/extension/src/shared/brand.js";
+import type { ConversationId } from "@biliscript/core/shared/brand";
 import type { TestState } from "./reader-test-env.js";
 
 const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({

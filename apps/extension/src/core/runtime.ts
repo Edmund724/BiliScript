@@ -1,7 +1,7 @@
-import { DEFAULT_SETTINGS, type Settings } from "./defaults.js";
+import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import { getErrorMessage, withTimeout } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 
 export async function getSettings(timeoutMs = 5000): Promise<Settings> {
   try {

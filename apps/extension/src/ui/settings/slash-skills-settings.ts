@@ -14,7 +14,7 @@ import {
 } from "../../chat/slash-skills.js";
 import { onActiveHostChange } from "../../shared/active-host.js";
 import { resolveNodeDocument } from "../../shared/cross-doc.js";
-import type { StorageArea } from "../../shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   animateFlipEnter,
   animateFlipExit,

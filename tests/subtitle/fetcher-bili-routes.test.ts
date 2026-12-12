@@ -20,7 +20,7 @@ let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
 let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
 let gateway: MockedObject<typeof import("../../apps/extension/src/bilibili/gateway.js")>;
 let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
-let sourceKey: typeof import("../../apps/extension/src/subtitle/source-key.js");
+let sourceKey: typeof import("@biliscript/core/subtitle/source-key");
 
 beforeEach(async () => {
   resetModuleState();
@@ -32,7 +32,7 @@ beforeEach(async () => {
   state = (await import("../../apps/extension/src/core/state.js")).state;
   gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
   cache = await import("../../apps/extension/src/subtitle/cache.js");
-  sourceKey = await import("../../apps/extension/src/subtitle/source-key.js");
+  sourceKey = await import("@biliscript/core/subtitle/source-key");
 
   gateway.fetchVideoMeta.mockReset();
   gateway.fetchBiliTargetMeta.mockReset();

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setLocationUrl, NORMAL_PAGE_URL } from "../setup.js";
-import { DEFAULT_SETTINGS, type Settings } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 let playerAiState: (typeof import("../../apps/extension/src/ai/player-ai-state.js"))["playerAiState"];
 async function getPlayerAiState() {
   playerAiState = (await import("../../apps/extension/src/ai/player-ai-state.js")).playerAiState;

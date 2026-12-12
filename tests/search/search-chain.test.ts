@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SEARCH_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
-import { SMART_SEARCH_ACTIVE_ID } from "../../apps/extension/src/core/search-mode.js";
+import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
+import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
 import type { SearchProvider } from "../../apps/extension/src/search/search-provider-normalize.js";
 import {
   SEARCH_CHAIN_BUDGET_MS,

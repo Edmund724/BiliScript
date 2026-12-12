@@ -313,7 +313,7 @@ describe("openai-transcriptions 适配器", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
-    const { isRetryableNetworkError } = await import("../../apps/extension/src/shared/error-helpers.js");
+    const { isRetryableNetworkError } = await import("@biliscript/core/shared/error-helpers");
 
     let caught: unknown = null;
     try {
@@ -1285,7 +1285,7 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
   });
 
   it("runAsrPipeline 中 onStreamEvent 抛错时通过 logWarn 记录且后续分片继续交付", async () => {
-    const logging = await import("../../apps/extension/src/shared/logging.js");
+    const logging = await import("@biliscript/core/shared/logging");
     logging.registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const deliveredIndices: number[] = [];

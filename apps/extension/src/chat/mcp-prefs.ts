@@ -1,4 +1,4 @@
-import type { StorageArea } from "../shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 
 export const CHAT_MCP_PREFS_STORAGE_KEY = "biliscriptChatMcpPrefs" as const;
 

@@ -25,8 +25,8 @@ import {
 } from "../bilibili/host-selectors.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { isReaderDetached, onActiveHostChange } from "../shared/active-host.js";
-import { SELF_HEAL_INTERVAL_MS } from "../shared/self-heal.js";
-import { logInfoAlways } from "../shared/logging.js";
+import { SELF_HEAL_INTERVAL_MS } from "@biliscript/core/shared/self-heal";
+import { logInfoAlways } from "@biliscript/core/shared/logging";
 import {
   cleanYoutubeWatchUrl,
   detectActiveSite,

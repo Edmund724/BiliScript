@@ -1,4 +1,4 @@
-import type { DetachedWindowMode } from "../core/defaults.js";
+import type { DetachedWindowMode } from "@biliscript/core/settings/defaults";
 import { state, uiState } from "../core/state.js";
 import {
   activeById,
@@ -10,7 +10,7 @@ import {
 import { isElementNode, isNode } from "../shared/cross-doc.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { detectActiveSite, getSiteCapabilities } from "../shared/site.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   isEditableKeyboardTarget,
   isShortcutRecordingActive,
@@ -34,7 +34,7 @@ import { CHAT_MORE_LABEL_EMPTY_DRAFT } from "../reader/note-draft-header-ui.js";
 import { closeReaderSettingsMode, hasReaderSettingsOverlayOpen, openReaderSettingsMode, stepBackReaderSettings } from "../reader/settings-mode.js";
 import { beginReaderAsrSetupFlow } from "../reader/setup-resume.js";
 import { isReaderScriptTab } from "../reader/script-tab-persistence.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { hasDetachedHostState, teardownDetachedViewHost } from "../reader/detached-window.js";
 import { detachReaderShell, exitReaderShell, redockReaderShell } from "../reader/shell.js";
 import { ensureReaderChatStyles, ensureReaderSettingsStyles } from "../shared/style-injector.js";

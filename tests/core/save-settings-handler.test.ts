@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createSaveSettingsHandler } from "../../apps/extension/src/core/save-settings-handler.js";
+import { createSaveSettingsHandler } from "@biliscript/core/settings/save-settings-handler";
 
 function callSave(
   handler: (message: unknown, sender: unknown, sendResponse: (response: unknown) => void) => void,

@@ -20,7 +20,7 @@ import {
   loadShellContract,
   type DetachedWindowMode
 } from "./detached-contracts.js";
-import type { TypedEventBus } from "../../../apps/extension/src/shared/typed-event-bus.js";
+import type { TypedEventBus } from "@biliscript/core/shared/typed-event-bus";
 import type { ContentEventMap } from "../../../apps/extension/src/shared/content-event-bus.js";
 
 export interface StorageChangeListenerEntry {
@@ -108,7 +108,7 @@ interface WatchStorageKeysSlotSnapshot {
 }
 
 interface WarmedModules {
-  defaults: typeof import("../../../apps/extension/src/core/defaults.js");
+  defaults: typeof import("@biliscript/core/settings/defaults");
   coreState: typeof import("../../../apps/extension/src/core/state.js");
   settingsStore: typeof import("../../../apps/extension/src/core/settings-store.js");
   settingsSnapshot: typeof import("../../../apps/extension/src/core/settings-snapshot.js");
@@ -118,7 +118,7 @@ interface WarmedModules {
   messaging: typeof import("../../../apps/extension/src/shared/messaging.js");
   contentEventBus: typeof import("../../../apps/extension/src/shared/content-event-bus.js");
   watchStorageKeys: typeof import("../../../apps/extension/src/shared/watch-storage-keys.js");
-  typedEventBus: typeof import("../../../apps/extension/src/shared/typed-event-bus.js");
+  typedEventBus: typeof import("@biliscript/core/shared/typed-event-bus");
   shell: typeof import("../../../apps/extension/src/reader/shell.js");
   lifecycle: typeof import("../../../apps/extension/src/reader/lifecycle.js");
   readerState: typeof import("../../../apps/extension/src/reader/state.js");
@@ -377,7 +377,7 @@ export async function warmDetachedE2eRuntime(): Promise<WarmedRuntime> {
     themeButton,
     messageHandler
   ] = await Promise.all([
-    import("../../../apps/extension/src/core/defaults.js"),
+    import("@biliscript/core/settings/defaults"),
     import("../../../apps/extension/src/core/state.js"),
     import("../../../apps/extension/src/core/settings-store.js"),
     import("../../../apps/extension/src/core/settings-snapshot.js"),
@@ -387,7 +387,7 @@ export async function warmDetachedE2eRuntime(): Promise<WarmedRuntime> {
     import("../../../apps/extension/src/shared/messaging.js"),
     import("../../../apps/extension/src/shared/content-event-bus.js"),
     import("../../../apps/extension/src/shared/watch-storage-keys.js"),
-    import("../../../apps/extension/src/shared/typed-event-bus.js"),
+    import("@biliscript/core/shared/typed-event-bus"),
     import("../../../apps/extension/src/reader/shell.js"),
     import("../../../apps/extension/src/reader/lifecycle.js"),
     import("../../../apps/extension/src/reader/state.js"),

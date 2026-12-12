@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
 
 const mockRuntime = vi.hoisted(() => ({
@@ -152,7 +152,7 @@ describe("1. 语种族归一化、轨道分类器与目标语言防自翻", () =
       getLangFamily,
       resolveTargetLang,
       resolveTargetLangBcp47
-    } = await import("../../apps/extension/src/subtitle/selection.js");
+    } = await import("@biliscript/core/subtitle/selection");
 
     expect(
       ["zh-CN", "zh-Hans", "zh-TW", "zh-HK", "zh-Hant", "ai-zh", "asr-zh"].map(getLangFamily)
@@ -226,7 +226,7 @@ describe("3. 矩阵场景 2：仅有单条 zh-CN CC 或 zh-Hans + zh-Hant 繁简
     const { state, clipState } = await import("../../apps/extension/src/core/state.js");
     const secondary = await import("../../apps/extension/src/reader/secondary-subtitle.js");
     const interpret = await import("../../apps/extension/src/live/player-interpret.js");
-    const { isMonolingualNativeTracks, resolveTargetLangBcp47 } = await import("../../apps/extension/src/subtitle/selection.js");
+    const { isMonolingualNativeTracks, resolveTargetLangBcp47 } = await import("@biliscript/core/subtitle/selection");
 
     const playerHost = document.createElement("div");
     playerHost.className = "bpx-player-container";
@@ -327,7 +327,7 @@ describe("5. 矩阵场景 4（场景 C）：同时有人工 en-US + 机器 ai-zh
     const { state, clipState } = await import("../../apps/extension/src/core/state.js");
     const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
     const { formatSubtitleTrackOptionLabel, shouldMarkAiSubtitleTracks } = await import(
-      "../../apps/extension/src/subtitle/labels.js"
+      "@biliscript/core/subtitle/labels"
     );
     const subtitleAsr = await import("../../apps/extension/src/subtitle/asr-translation.js");
     const cache = await import("../../apps/extension/src/subtitle/cache.js");

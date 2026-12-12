@@ -3,7 +3,7 @@ import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
 import type { ProbeChromeTranslatorAvailabilityFn } from "../ai/subtitle-translate-fallback.js";
 import type { SubtitleTranslateProviderResolution } from "../ai/subtitle-translate-config.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { createSubtitleChunkScheduler } from "./chunk-scheduler.js";
 import { clearTranslatedSubtitleCache } from "./cache.js";
 import { slot } from "./slot.js";

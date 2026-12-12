@@ -1,5 +1,5 @@
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
-import { BUILTIN_OFFLINE_ASR_PRESET_ID } from "../core/presets.js";
+import { BUILTIN_OFFLINE_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import {
   OFFLINE_ASR_MODEL_PORT_NAME,
   isOfflineAsrModelPortEvent,
@@ -19,7 +19,7 @@ import {
 } from "../asr/offline-model-registry.js";
 import { testAsrConnection, type AsrProbeResult } from "../asr/provider-test.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
 import { ensureOfflineAsrStyles } from "../shared/style-injector.js";
 

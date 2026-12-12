@@ -857,7 +857,7 @@ describe("Stage 2 同步与生命周期联动闭环（P0/P1）", () => {
 
 describe("转写预览期已到达字幕划词解释 (#116)", () => {
   async function mountTranscribingPreviewSession() {
-    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const previewSessionMod = await import("../../apps/extension/src/asr/preview-session.js");
     const pipelineMod = await import("../../apps/extension/src/asr/pipeline.js");
     const readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");

@@ -1,4 +1,4 @@
-import type { SubtitleBodyItem } from "../shared/video-dto.js";
+import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import type { VideoPlayerRangeSessionState } from "./video-player-controller.js";
 
 export const SUBTITLE_LOOP_TAIL_PAD_SECONDS = 0.2;

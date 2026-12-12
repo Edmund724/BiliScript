@@ -16,7 +16,7 @@ import {
   parseTrackKey,
   parseVideoKey,
   parseYoutubeVideoId
-} from "../../apps/extension/src/shared/brand.js";
+} from "@biliscript/core/shared/brand";
 import {
   YOUTUBE_UNIT_CID,
   encodeVideoStorageBvid,
@@ -37,7 +37,7 @@ import {
   toVideoStorageBvid,
   toVideoStorageIdentity,
   toVideoStorageKey
-} from "../../apps/extension/src/shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import {
   buildSegmentedTrackMapKey,
   buildSubtitlePageId,
@@ -48,7 +48,7 @@ import {
   buildSubtitleSourceKey,
   subtitleSourceKey,
   trackTranslatedSlotId
-} from "../../apps/extension/src/subtitle/source-key.js";
+} from "@biliscript/core/subtitle/source-key";
 import { resolveHighlightVideoKey } from "../../apps/extension/src/notes/highlights-store.js";
 import { buildContextKey, generateConversationId } from "../../apps/extension/src/ai/conversation.js";
 

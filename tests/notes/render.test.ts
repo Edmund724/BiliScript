@@ -10,8 +10,8 @@ import {
 import {
   buildSubtitleSectionLines,
   shouldShowHoursInNote
-} from "../../apps/extension/src/notes/section-lines.js";
-import { DEFAULT_SETTINGS, type Settings } from "../../apps/extension/src/core/defaults.js";
+} from "@biliscript/core/notes/section-lines";
+import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 
 type BodyItem = Partial<{ from: number; to: number; content: string }>;
 

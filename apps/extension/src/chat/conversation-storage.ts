@@ -1,11 +1,11 @@
 import { normalizeConversations } from "../ai/conversation.js";
 import type { ImagePart } from "../ai/types.js";
-import { normalizeChatHistoryMaxCount } from "../core/validators.js";
-import { isLiveTextToolHistoryEntry } from "../live/live-text-tool-history.js";
+import { normalizeChatHistoryMaxCount } from "@biliscript/core/settings/validators";
+import { isLiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { parseConversationId, type ConversationId } from "../shared/brand.js";
+import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
 import {
   extractYoutubeVideoId,
   normalizeSiteId,
@@ -17,19 +17,19 @@ import {
   fromLegacyVideoStoragePair,
   toVideoStorageBvid,
   type VideoRef
-} from "../shared/video-ref.js";
-import { fnv1a32 } from "../shared/text-primitives.js";
+} from "@biliscript/core/shared/video-ref";
+import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
 import {
   computeChatTextAttachmentId,
   decodeTextAttachmentFromBase64,
-  encodeTextAttachmentToBlob,
+  encodeTextAttachmentBytes,
   isPersistedTextAttachmentRef,
   isTextAttachmentPart,
   normalizeTextAttachmentMime,
   sanitizeTextAttachmentName,
   type PersistedTextAttachmentEntry,
   type TextAttachmentPart
-} from "../shared/text-attachments.js";
+} from "@biliscript/core/shared/text-attachments";
 import type {
   ChatImageRecord,
   PatchConversationSummaryAnchorInput,
@@ -53,7 +53,7 @@ import {
   type ConversationSummaryItem,
   type OrdinaryConversation
 } from "./conversation-types.js";
-import type { StorageArea } from "../shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 
 export type StoredConversation = ReturnType<typeof normalizeConversations>[number];
 export const HISTORY_STORAGE_KEY = "biliscript_ai_conversations_v1";
@@ -526,7 +526,8 @@ function extractImagesForAtomicWrite(
           }
           const name = sanitizeTextAttachmentName(att.name);
           const mime = normalizeTextAttachmentMime(name, att.mime);
-          const blob = encodeTextAttachmentToBlob({ name, mime, content: att.content });
+          const encoded = encodeTextAttachmentBytes({ name, mime, content: att.content });
+          const blob = new Blob([encoded.bytes], { type: encoded.type });
           if (blob.size === 0) {
             continue;
           }

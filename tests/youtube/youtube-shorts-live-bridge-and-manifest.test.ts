@@ -8,7 +8,7 @@ import {
   VIDEO_TAB_URL_PATTERNS,
   type OpenVideoHostAdapter
 } from "../../apps/extension/src/agent-bridge/open-video.js";
-import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "../../apps/extension/src/shared/content-error-sentinels.js";
+import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "@biliscript/core/shared/content-error-sentinels";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
 const VIDEO_ID = "dQw4w9WgXcQ";

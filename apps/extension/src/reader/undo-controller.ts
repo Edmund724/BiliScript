@@ -6,7 +6,7 @@ import {
   scheduleMigratingFrame,
   type MigratingFrameHandle
 } from "../shared/cross-doc.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { isConfirmDialogOpen } from "../ui/confirm-dialog.js";
 import {
   UNDO_CAPSULE_DEFAULT_BOTTOM_PX,

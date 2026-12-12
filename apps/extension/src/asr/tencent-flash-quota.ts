@@ -1,4 +1,4 @@
-import { withTimeout } from "../shared/error-helpers.js";
+import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import type { TencentAsrFlashQuotaMessage } from "../shared/messaging-protocol.js";
 
 export const TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE = "tencentAsrFlashExhaustedMonth";

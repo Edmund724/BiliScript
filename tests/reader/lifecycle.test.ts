@@ -339,7 +339,7 @@ describe("reader 生命周期", () => {
     shell.renderReadingView();
 
     const customSelect = await import("../../apps/extension/src/ui/custom-select.js");
-    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 

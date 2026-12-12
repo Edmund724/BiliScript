@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expandAndDedupeFrameTargets,
   type HistoricalFrameRequestSpec
-} from "../../apps/extension/src/shared/video-frame-detail.js";
+} from "@biliscript/core/shared/video-frame-detail";
 
 const { captureCurrent, captureHistorical, closeHistorical, createHistorical } = vi.hoisted(() => ({
   captureCurrent: vi.fn(),

@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type Settings } from "./defaults.js";
+import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 import { getMergedSettings } from "./settings-store.js";
 import type { ProviderBase, ProviderKeys } from "./provider-store.js";
 import {
@@ -18,7 +18,7 @@ import { liveProviderStore, LIVE_PROVIDERS_STORAGE, LIVE_PROVIDER_KEYS_STORAGE, 
 import type { SearchProvider } from "../search/search-provider-normalize.js";
 import { normalizeSearchProviderOrder } from "../search/search-order.js";
 import { SEARCH_HEALTH_KEY, readSearchHealth, type SearchHealthMap } from "../search/search-health.js";
-import { withTimeout } from "../shared/error-helpers.js";
+import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 
 const PROVIDER_FAMILIES = ["ai", "asr", "search", "live"] as const;

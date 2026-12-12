@@ -8,7 +8,7 @@ import {
   isOfficialAiCredentialEndpoint,
   resolveAiCredentialKey,
   type AiCredentialRecordLike
-} from "../core/ai-credential-reference.js";
+} from "@biliscript/core/settings/ai-credential-reference";
 import { hasHostPermission } from "../core/host-permissions.js";
 import { getProviderStore, getSettingsSnapshot } from "../core/settings-snapshot.js";
 import {
@@ -21,7 +21,7 @@ import {
   type LiveProviderType
 } from "./live-protocol-constants.js";
 import type { LiveSessionTakeoverMessage } from "../shared/messaging-protocol.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 
 export const MOSS_LIVE_WS_RULE_ID = 9002;
 

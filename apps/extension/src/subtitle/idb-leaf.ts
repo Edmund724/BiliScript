@@ -1,13 +1,13 @@
-import type { SubtitleBodyItem, SubtitleWord } from "../shared/video-dto.js";
+import type { SubtitleBodyItem, SubtitleWord } from "@biliscript/core/shared/video-dto";
 import type { ChatToolCall, ThinkingBlock } from "../ai/types.js";
-import { base64ToBytes, bytesToBase64 } from "../shared/bytes.js";
+import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
   isTrackKey,
   isVideoKey,
   type ConversationId,
   type TrackKey,
   type VideoKey
-} from "../shared/brand.js";
+} from "@biliscript/core/shared/brand";
 import type { LiveTextToolRecord, SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
 import {
   normalizeSiteId,
@@ -21,8 +21,8 @@ import {
   toVideoStorageIdentity,
   toVideoStorageKey,
   type VideoRef
-} from "../shared/video-ref.js";
-import type { PersistedTextAttachmentEntry } from "../shared/text-attachments.js";
+} from "@biliscript/core/shared/video-ref";
+import type { PersistedTextAttachmentEntry } from "@biliscript/core/shared/text-attachments";
 
 export const SUBTITLE_IDB_NAME = "biliscript-subtitle-store";
 export const SUBTITLE_IDB_VERSION = 5;

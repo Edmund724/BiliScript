@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import * as defaultPrompts from "../../apps/extension/src/core/default-prompts.js";
+import * as defaultPrompts from "@biliscript/core/settings/default-prompts";
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
   DEFAULT_PLAYER_AI_QUICK_PROMPT,
@@ -15,15 +15,15 @@ import {
   LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V3,
   LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V4,
   getDefaultAiSystemPrompt
-} from "../../apps/extension/src/core/default-prompts.js";
+} from "@biliscript/core/settings/default-prompts";
 import {
   isLegacyDefaultAiSystemPrompt,
   isLegacyDefaultPlayerAiQuickPrompt
-} from "../../apps/extension/src/core/current-default-prompts.js";
+} from "@biliscript/core/settings/current-default-prompts";
 import {
   normalizeAiSystemPrompt,
   normalizePlayerAiQuickPrompt
-} from "../../apps/extension/src/core/validators.js";
+} from "@biliscript/core/settings/validators";
 
 describe("default-prompts 键面契约", () => {
   it("导出的键面完整且未增减", () => {

@@ -4,7 +4,7 @@ import {
   type SubtitleSessionBoundarySnapshot
 } from "../core/state.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { buildSecondaryAlignment } from "../subtitle/alignment.js";
 import {
   normalizeInterpretDisplayMode,
@@ -12,7 +12,7 @@ import {
   type BilingualDisplayOrder,
   type InterpretSubtitleDisplayMode,
   type LiveInterpretTargetLang
-} from "./interpret-subtitle-preferences.js";
+} from "@biliscript/core/settings/interpret-subtitle-preferences";
 import { resolveInterpretSubtitleLines } from "./interpret-subtitle-lines.js";
 import type {
   InterpretSessionKind,

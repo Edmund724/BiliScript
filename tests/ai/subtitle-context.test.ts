@@ -2,16 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 import { resetModuleState } from "../setup.js";
 import { clipState, state } from "../../apps/extension/src/core/state.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
 import { buildSubtitleSignature, buildTranslationSignature, saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";
-import { buildSubtitleSourceKey } from "../../apps/extension/src/subtitle/source-key.js";
-import { resolveChapterSource } from "../../apps/extension/src/shared/chapter-outline.js";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
+import { resolveChapterSource } from "@biliscript/core/shared/chapter-outline";
 import {
   filterGlossaryForText as sharedFilterGlossaryForText,
   normalizeModelForSignature,
   parseSubtitleGlossary as sharedParseSubtitleGlossary
-} from "../../apps/extension/src/shared/subtitle-glossary.js";
+} from "@biliscript/core/shared/subtitle-glossary";
 import { buildL1VideoIndex, L1_INDEX_CACHE_PREFIX } from "../../apps/extension/src/ai/l1-directory.js";
 import {
   buildChunkSubtitleContext,

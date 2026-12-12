@@ -1,4 +1,4 @@
-import { hostOf, presetIdForHost } from "../core/preset-host-index.js";
+import { hostOf, presetIdForHost } from "@biliscript/core/settings/preset-host-index";
 import { isPlatformKey, type PlatformKey } from "./platform-identity-vocab.js";
 
 export function resolvePlatformId(presetId?: string, baseUrl?: string): PlatformKey | undefined {

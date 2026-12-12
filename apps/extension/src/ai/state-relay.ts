@@ -1,6 +1,6 @@
-import { formatClock, parseClock } from "../shared/clock-text.js";
-import { truncateWithEllipsis } from "../shared/text-primitives.js";
-import { joinSubtitleText } from "../subtitle/text-classification.js";
+import { formatClock, parseClock } from "@biliscript/core/shared/clock-text";
+import { truncateWithEllipsis } from "@biliscript/core/shared/text-primitives";
+import { joinSubtitleText } from "@biliscript/core/subtitle/text-classification";
 import { MATERIAL_BUDGET_CHARS, SEGMENT_INPUT_CHARS } from "./budgeter.js";
 import { parseLooseJson, stripModelReasoningAndFences } from "./json-repair.js";
 import {

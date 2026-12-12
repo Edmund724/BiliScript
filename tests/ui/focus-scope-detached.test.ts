@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDetachedRealm, type DetachedRealm } from "../helpers/detached-realm.js";
-import { ASR_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import { ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import * as coreState from "../../apps/extension/src/core/state.js";
 import * as activeHost from "../../apps/extension/src/shared/active-host.js";
 import { ids } from "../../apps/extension/src/shared/dom-ids.js";

@@ -1,6 +1,6 @@
 import { state, uiState } from "../core/state.js";
 import { getSettings } from "../core/runtime.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { loadPlayerAi, isPlayerAiLoaded } from "../ai/lazy-player-ai.js";
 import {

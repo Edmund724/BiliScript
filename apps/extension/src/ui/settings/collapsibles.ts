@@ -1,8 +1,8 @@
-import { DEFAULT_AI_SYSTEM_PROMPT } from "../../core/default-prompts.js";
-import { isDefaultNoteTemplate } from "../../notes/template-defaults.js";
+import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
+import { isDefaultNoteTemplate } from "@biliscript/core/notes/template-defaults";
 import { onReaderSettingsClosed } from "../../reader/settings-mode.js";
 import { safeRemoveListener } from "../../shared/cross-doc.js";
-import { parseSubtitleGlossary } from "../../shared/subtitle-glossary.js";
+import { parseSubtitleGlossary } from "@biliscript/core/shared/subtitle-glossary";
 import {
   createCollapsibleController,
   type CollapsibleController

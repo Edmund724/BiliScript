@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type KnownSettings, type Settings } from "../core/defaults.js";
+import { DEFAULT_SETTINGS, type KnownSettings, type Settings } from "@biliscript/core/settings/defaults";
 import {
   clipState,
   registerSubtitleSessionBoundaryHooks,
@@ -10,11 +10,11 @@ import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import {
   normalizeBilingualDisplayOrder,
   normalizeReaderBilingualTargetLang
-} from "../core/validators.js";
+} from "@biliscript/core/settings/validators";
 import type { SubtitleTrack } from "../bilibili/gateway.js";
-import type { LiveInterpretTargetLang } from "../live/interpret-subtitle-preferences.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import type { LiveInterpretTargetLang } from "@biliscript/core/settings/interpret-subtitle-preferences";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { extractYoutubeVideoId } from "../shared/site.js";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
@@ -29,8 +29,8 @@ import {
   type BilingualTranslationOption,
   type NativeSecondaryPartnerMissReason,
   type NativeSecondaryPartnerResolution
-} from "../subtitle/bilingual-policy.js";
-import { resolveSubtitleLangLabel } from "../subtitle/labels.js";
+} from "@biliscript/core/subtitle/bilingual-policy";
+import { resolveSubtitleLangLabel } from "@biliscript/core/subtitle/labels";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import {
   findManualForeignTrackForAiRefine,
@@ -44,13 +44,13 @@ import {
   type SubtitleTrackRef,
   type SubtitleTrackTarget,
   type YoutubeOfficialSecondaryResolution
-} from "../subtitle/selection.js";
+} from "@biliscript/core/subtitle/selection";
 import { clearSecondary } from "../subtitle/slot.js";
 import {
   extractYoutubeTlangFromUrl,
   getYoutubeTranslationLanguages,
   isYoutubeAutoTranslateTrackId
-} from "../subtitle/youtube-tlang.js";
+} from "@biliscript/core/subtitle/youtube-tlang";
 import { notifyReaderPresenter, persistReaderSettingsThroughSeam } from "./reader-bus.js";
 
 export type { BilingualAiRefineAction, BilingualTranslationOption };

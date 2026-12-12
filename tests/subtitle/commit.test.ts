@@ -12,12 +12,12 @@ import {
 import {
   STATUS_LINE_BASE,
   getAsrFailureNotice
-} from "../../apps/extension/src/core/asr-failure-notice.js";
+} from "@biliscript/core/settings/asr-failure-notice";
 import { refreshHotComments, refreshDerivedContent } from "../../apps/extension/src/subtitle/core.js";
 import { saveSegmentedSubtitleTrack } from "../../apps/extension/src/subtitle/cache.js";
 import { notifyReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
-import { getSubtitleStatusPhase } from "../../apps/extension/src/shared/subtitle-status-bus.js";
-import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
+import { getSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
+import { registerDebugGate } from "@biliscript/core/shared/logging";
 
 vi.mock("../../apps/extension/src/subtitle/core.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/core.js")>();

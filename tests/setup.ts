@@ -332,6 +332,7 @@ export function clearSharedSlots() {
   delete slots.__BILISCRIPT_STATE__;
   delete slots.__BILISCRIPT_STYLE_INJECTOR__;
   delete slots.__BILISCRIPT_EVENT_BUS__;
+  delete slots.__BILISCRIPT_SUBTITLE_STATUS_BACKEND__;
   delete slots.__BILISCRIPT_ACTIVE_HOST__;
   delete slots.__BILISCRIPT_WATCH_STORAGE_KEYS__;
   delete slots.__BILISCRIPT_AUTO_OPEN_SUPPRESSION__;

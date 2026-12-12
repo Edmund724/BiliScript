@@ -4,11 +4,11 @@ import {
   normalizeSiteId,
   type SiteId
 } from "../shared/site.js";
-import { fromLegacyVideoStoragePair } from "../shared/video-ref.js";
-import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
-import { normalizeSubtitleItems } from "../subtitle/signature.js";
-import { logError } from "../shared/logging.js";
-import { makeAbortedError, isAbortedMarkerError } from "../shared/error-helpers.js";
+import { fromLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
+import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
+import { logError } from "@biliscript/core/shared/logging";
+import { makeAbortedError, isAbortedMarkerError } from "@biliscript/core/shared/error-helpers";
 import { createAiArtifactFamily } from "../subtitle/ai-artifact-cache.js";
 import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
 import { runCostGuard } from "./cost-guard.js";
@@ -25,14 +25,14 @@ import { validateAnalysis, type AnalysisChapter, type OverviewAnalysis } from ".
 import {
   formatCommunityCommentsForPrompt,
   formatCommunityDanmakuForPrompt
-} from "../shared/community-prompt.js";
+} from "@biliscript/core/shared/community-prompt";
 import {
   buildLocalOutlineChapters,
   hasAnyOverviewAiSection,
   isFullOverviewAiSections,
   normalizeOverviewAiSections,
   type OverviewAiSections
-} from "../shared/overview-sections.js";
+} from "@biliscript/core/shared/overview-sections";
 import {
   buildAnalysisPrompt,
   buildNativeVideoAnalysisPrompt,

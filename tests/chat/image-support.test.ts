@@ -7,7 +7,7 @@ const DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1";
 let mod: typeof import("../../apps/extension/src/chat/image-support.js");
 let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
 let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
-let buildModelOptionValue: typeof import("../../apps/extension/src/shared/selected-provider.js").buildModelOptionValue;
+let buildModelOptionValue: typeof import("@biliscript/core/shared/selected-provider").buildModelOptionValue;
 
 function seedProvider(provider: { id: string; presetId?: string; baseUrl?: string }): void {
   chatSessionStateForTests.providers = [
@@ -59,7 +59,7 @@ beforeEach(async () => {
   mod = await import("../../apps/extension/src/chat/image-support.js");
   chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
   chatSessionStateForTests = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionStateForTests;
-  buildModelOptionValue = (await import("../../apps/extension/src/shared/selected-provider.js")).buildModelOptionValue;
+  buildModelOptionValue = (await import("@biliscript/core/shared/selected-provider")).buildModelOptionValue;
 });
 
 describe("门控：乐观放行（目录明确登记不收图才提示）", () => {

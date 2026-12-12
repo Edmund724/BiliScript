@@ -1,4 +1,4 @@
-import { type DetachedWindowMode } from "../core/defaults.js";
+import { type DetachedWindowMode } from "@biliscript/core/settings/defaults";
 import { clampDetachedWindowBounds, type DetachedWindowBounds } from "../core/detached-bounds-store.js";
 import {
   getActiveReaderDocument,

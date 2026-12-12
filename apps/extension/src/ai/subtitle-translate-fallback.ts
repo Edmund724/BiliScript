@@ -1,5 +1,5 @@
 import { getHostPermissionGateStatus } from "../core/host-permissions.js";
-import { readErrorMessage as readSharedErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage as readSharedErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   getChromeTranslatorErrorCode,
   probeChromeTranslatorPairAvailability,

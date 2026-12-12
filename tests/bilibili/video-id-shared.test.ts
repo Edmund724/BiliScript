@@ -21,7 +21,7 @@ import { parseBiliTargetInput } from "../../apps/extension/src/bilibili/target-i
 import {
   createBiliVideoRef,
   createYoutubeVideoRef
-} from "../../apps/extension/src/shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 
 describe("video-id-shared URL 净化与阅读模式 URL", () => {
   it("普通视频页收敛为规范 /video/BV.../ 并仅保留分 P 参数", () => {

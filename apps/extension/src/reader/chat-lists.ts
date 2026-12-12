@@ -5,7 +5,7 @@ import {
   buildConversationTitleDisplay
 } from "../ai/conversation.js";
 import { onActiveHostChange } from "../shared/active-host.js";
-import { parseConversationId, type ConversationId } from "../shared/brand.js";
+import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
 import { isElementNode, prefersActiveReducedMotion } from "../shared/cross-doc.js";
 import {
   animateFlipEnter,
@@ -16,12 +16,12 @@ import {
 } from "../ui/flip-motion.js";
 import { animateNavFadeIn, NAV_ENTER_EASING, supportsWebAnimations } from "../ui/nav-motion.js";
 import { isPanelResizing } from "../ui/spring-motion.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { chatSessionState } from "../chat/chat-state.js";
 import { readConversationById } from "../chat/conversation-storage.js";
 import { isLiveTextToolSummary, type ConversationSummaryItem } from "../chat/conversation-types.js";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
-import { isLiveTextToolHistoryEntry, type LiveTextToolHistoryEntry } from "../live/live-text-tool-history.js";
+import { isLiveTextToolHistoryEntry, type LiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { renderLiveTextToolRecordHtml } from "./chat-live-text-records.js";
 import { hydrateMarkdownContent } from "../ui/markdown.js";

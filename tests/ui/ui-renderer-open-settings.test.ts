@@ -38,7 +38,7 @@ describe("ui-renderer：open-settings 目标页分发与错误日志留痕", () 
   });
 
   it("统一分发 live / gemini-key / appearance / note-export 目标设置页", async () => {
-    const { registerDebugGate } = await import("../../apps/extension/src/shared/logging.js");
+    const { registerDebugGate } = await import("@biliscript/core/shared/logging");
     registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     await import("../../apps/extension/src/ui/ui-renderer.js");
@@ -82,7 +82,7 @@ describe("ui-renderer：open-settings 目标页分发与错误日志留痕", () 
   });
 
   it("目标设置页打开失败时通过 logWarn 记录错误而非静默吞掉", async () => {
-    const { registerDebugGate } = await import("../../apps/extension/src/shared/logging.js");
+    const { registerDebugGate } = await import("@biliscript/core/shared/logging");
     registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const targetError = new Error("open appearance failed");

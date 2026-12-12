@@ -1,5 +1,5 @@
-import { defineStorageMessageFamily } from "../core/storage-message-family.js";
-import { normalizeLiveTextToolRecord } from "../live/live-text-tool-history.js";
+import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-message-family";
+import { normalizeLiveTextToolRecord } from "@biliscript/core/settings/live-text-tool-history";
 import {
   chatImageToDataUrl,
   defaultSubtitleIdbStore,

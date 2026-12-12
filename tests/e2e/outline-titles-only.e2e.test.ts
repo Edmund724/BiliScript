@@ -7,7 +7,7 @@ import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion
 import type { HotComment as AiHotComment } from "../../apps/extension/src/ai/types.js";
 
 let gateway: typeof import("../../apps/extension/src/bilibili/gateway.js");
-let outline: typeof import("../../apps/extension/src/shared/chapter-outline.js");
+let outline: typeof import("@biliscript/core/shared/chapter-outline");
 let analysis: typeof import("../../apps/extension/src/ai/analysis.js");
 let context: typeof import("../../apps/extension/src/ai/context.js");
 
@@ -16,7 +16,7 @@ async function importModules() {
   resetModuleState();
   installChromeHost();
   gateway = await import("../../apps/extension/src/bilibili/gateway.js");
-  outline = await import("../../apps/extension/src/shared/chapter-outline.js");
+  outline = await import("@biliscript/core/shared/chapter-outline");
   analysis = await import("../../apps/extension/src/ai/analysis.js");
   context = await import("../../apps/extension/src/ai/context.js");
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASR_PROVIDER_PRESETS, PRESETS, SEARCH_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import { ASR_PROVIDER_PRESETS, PRESETS, SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import type { ProviderRowElement, ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
 import type { ProviderEditorSave } from "../../apps/extension/src/ui/provider-editor.js";
 
@@ -595,7 +595,7 @@ describe("6. 模型拉取子视图四态 UX + 快捷键 + 前置定位", () => {
   });
 
   it("跨族凭据 onAction 同步抛错时通过 logWarn 留痕并在状态栏显示错误", async () => {
-    const { registerDebugGate } = await import("../../apps/extension/src/shared/logging.js");
+    const { registerDebugGate } = await import("@biliscript/core/shared/logging");
     registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {

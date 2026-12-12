@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PRESETS } from "../../apps/extension/src/core/presets.js";
+import { PRESETS } from "@biliscript/core/settings/presets";
 import type { ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
 import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { resetProviderEditorState, waitForFast } from "../helpers/reset-provider-editor-state.js";

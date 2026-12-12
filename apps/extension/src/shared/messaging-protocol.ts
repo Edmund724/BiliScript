@@ -1,11 +1,11 @@
-import type { NoteExportTarget, PlayerAiActionMode, Settings } from "../core/defaults.js";
+import type { NoteExportTarget, PlayerAiActionMode, Settings } from "@biliscript/core/settings/defaults";
 import type {
   AiProviderPreset,
   AsrProviderPreset,
   SearchProviderAccess,
   SearchProviderPreset,
   SearchProviderType
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 import type { AiProvider, CapturedVideoFrame, ImagePart, SubtitleBodyItem } from "../ai/types.js";
 import type { ToolApprovalDecision } from "../ai/tool-registry.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
@@ -38,8 +38,8 @@ import type {
   SubtitleTrackStorageKind,
   VideoCacheUsage
 } from "../subtitle/idb-store.js";
-import type { TextAttachmentPart } from "./text-attachments.js";
-import type { DanmakuDigest, DanmakuStatus, HotComment, HotCommentsStatus } from "./video-dto.js";
+import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
+import type { DanmakuDigest, DanmakuStatus, HotComment, HotCommentsStatus } from "@biliscript/core/shared/video-dto";
 import type {
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
@@ -55,9 +55,9 @@ import type {
   VideoFrameDetail,
   VideoFrameQualityWarning,
   VideoFrameResolution
-} from "./video-frame-detail.js";
+} from "@biliscript/core/shared/video-frame-detail";
 import type { BiliContentKind } from "./site.js";
-import type { VideoPlayerControlResult } from "./video-player-control.js";
+import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
 
 export type ReaderEnterChatPayload = {
   prompt?: string;

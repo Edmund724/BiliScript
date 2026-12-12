@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createStreamingSubtitleParser,
   type StreamingSubtitleCue
-} from "../../apps/extension/src/subtitle/streaming-parser.js";
-import type { AtomicSubtitleEvent } from "../../apps/extension/src/subtitle/segmentation.js";
+} from "@biliscript/core/subtitle/streaming-parser";
+import type { AtomicSubtitleEvent } from "@biliscript/core/subtitle/segmentation";
 
 function createDeterministicRng(initialSeed: number): () => number {
   let state = initialSeed >>> 0;

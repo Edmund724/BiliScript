@@ -7,7 +7,7 @@ import {
   parseContextKey,
   type Brand,
   type ContextKey
-} from "../shared/brand.js";
+} from "@biliscript/core/shared/brand";
 import { stripThinkBlocks } from "../ui/markdown.js";
 import {
   getCapturedFramesForMessage,

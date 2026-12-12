@@ -2,7 +2,7 @@ import {
   DEFAULT_SEARCH_PROVIDER_PRESET,
   SEARCH_PROVIDER_PRESETS,
   type SearchProviderType
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { classifySearchFailure } from "./search-chain.js";
 import { executeWebSearch } from "./search-executor.js";
 import { searchProviderStore } from "./search-provider-store.js";

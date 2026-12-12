@@ -33,7 +33,7 @@ describe("normalizeSettings：联网搜索标量", () => {
   it("searchProviderOrder 不在 DEFAULT_SETTINGS 键集，也不在 save-settings 白名单", async () => {
     const setMock = vi.fn(async (_payload: Record<string, unknown>) => {});
     vi.stubGlobal("chrome", { ...globalThis.chrome, storage: { ...globalThis.chrome?.storage, sync: { set: setMock } } });
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const { saveSettings } = await import("../../apps/extension/src/core/settings-store.js");
 
     expect(Object.keys(DEFAULT_SETTINGS)).not.toContain("searchProviderOrder");

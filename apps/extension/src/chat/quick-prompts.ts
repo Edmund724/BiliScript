@@ -1,4 +1,4 @@
-import { DEFAULT_INITIAL_QUICK_PROMPTS, MAX_INITIAL_QUICK_PROMPTS } from "../core/default-prompts.js";
+import { DEFAULT_INITIAL_QUICK_PROMPTS, MAX_INITIAL_QUICK_PROMPTS } from "@biliscript/core/settings/default-prompts";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import type { ChatMessage } from "../ai/types.js";
 

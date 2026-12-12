@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mapChaptersFromPlayerData, mapSubtitleTracks } from "../../apps/extension/src/bilibili/native-payload.js";
 import { getSubtitleCacheKey } from "../../apps/extension/src/subtitle/cache.js";
-import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import { trackIdentity } from "@biliscript/core/subtitle/source-key";
 
 beforeEach(() => {
   resetModuleState();

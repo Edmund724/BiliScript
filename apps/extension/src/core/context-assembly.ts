@@ -6,19 +6,19 @@ import {
   createYoutubeVideoRef,
   fromLegacyVideoStoragePair,
   isSameVideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import {
   normalizeHotCommentsStatus,
   type DanmakuDigest,
   type DanmakuResult,
   type DanmakuStatus,
   type HotCommentsResult
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 import {
   createReaderContextPayload,
   computeContextStateSignature
-} from "./context-payload.js";
-import { DEFAULT_SETTINGS, type Settings } from "./defaults.js";
+} from "@biliscript/core/settings/context-payload";
+import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 import type { ClipState, HotComment } from "./state.js";
 
 export type ContextFetchPayload = AiContext | { unchanged: true };

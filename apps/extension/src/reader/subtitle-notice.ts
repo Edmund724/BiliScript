@@ -3,7 +3,7 @@ import { resolveCreationDocument, resolveNodeWindow } from "../shared/cross-doc.
 import {
   getAsrFailureNotice,
   type AsrFailureDetailInput
-} from "../core/asr-failure-notice.js";
+} from "@biliscript/core/settings/asr-failure-notice";
 import type { NoSubtitleReason } from "../core/state.js";
 import {
   animateBannerTextCrossFade,

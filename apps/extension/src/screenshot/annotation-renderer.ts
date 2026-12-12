@@ -1,4 +1,4 @@
-import { BILISCRIPT_FONT_SANS } from "../shared/font-tokens.js";
+import { BILISCRIPT_FONT_SANS } from "@biliscript/core/shared/font-tokens";
 import {
   TEXT_FONT_SIZE,
   TEXT_FONT_WEIGHT,

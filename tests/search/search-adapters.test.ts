@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SEARCH_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { SEARCH_ADAPTERS, resolveSearchAdapter } from "../../apps/extension/src/search/search-adapters.js";
 
 describe("SEARCH_ADAPTERS 注册表", () => {

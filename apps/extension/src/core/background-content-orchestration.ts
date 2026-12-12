@@ -1,15 +1,15 @@
-import { sleep } from "../shared/utils.js";
-import { logWarn } from "../shared/logging.js";
+import { sleep } from "@biliscript/core/shared/utils";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { buildReaderModeUrl, isSupportedPage } from "../bilibili/video-id-shared.js";
 import { isToastEligibleHostPage } from "../shared/site.js";
-import { DEFAULT_SHORTCUTS } from "../shared/shortcut-defaults.js";
-import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "./current-default-prompts.js";
-import { normalizePlayerAiQuickPrompt } from "./validators.js";
+import { DEFAULT_SHORTCUTS } from "@biliscript/core/shared/shortcut-defaults";
+import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/current-default-prompts";
+import { normalizePlayerAiQuickPrompt } from "@biliscript/core/settings/validators";
 import {
   DUPLICATE_CLASSIC_INJECTION_SENTINEL,
   RECEIVING_END_MISSING_SENTINEL,
   YOUTUBE_BROADCAST_RESTRICTED_MESSAGE
-} from "../shared/content-error-sentinels.js";
+} from "@biliscript/core/shared/content-error-sentinels";
 import type { ContentScriptMessage } from "../shared/messaging-protocol.js";
 
 const READER_TRIGGER_FAILED_TEXT = "阅读模式触发失败，请刷新浏览器网页重试";

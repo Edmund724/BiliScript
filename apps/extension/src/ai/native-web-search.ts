@@ -1,5 +1,5 @@
-import { extractHttpsHost } from "../core/ai-credential-reference.js";
-import type { ProviderStreamTransport } from "../core/provider-http-shared.js";
+import { extractHttpsHost } from "@biliscript/core/settings/ai-credential-reference";
+import type { ProviderStreamTransport } from "@biliscript/core/settings/provider-http-shared";
 import { mapSearchResultRows } from "../search/adapters/rows.js";
 import { SEARCH_SNIPPET_MAX_LENGTH, type NormalizedSearchResult } from "../search/adapters/types.js";
 import { SEARCH_RESULT_COUNT } from "../search/search-executor.js";

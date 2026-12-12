@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
@@ -688,7 +688,7 @@ describe("YouTube 单语 tlang 自动翻译选择", () => {
   }
 
   it("双语关：可翻译 YouTube 轨在主列提供「自动翻译」分组与 tlang 语言，搜索联动分组头，点选直接加载 tlang 轨", async () => {
-    const { setYoutubeTranslationLanguages } = await import("../../apps/extension/src/subtitle/youtube-tlang.js");
+    const { setYoutubeTranslationLanguages } = await import("@biliscript/core/subtitle/youtube-tlang");
     setYoutubeTranslationLanguages("ytSingle001", ["zh-Hans", "ja", "ko", "de", "fr", "es", "ru", "it", "pt"]);
     lazy.bodies["中文"] = ZH_BODY;
     setupYoutubeSingleTrack();
@@ -723,7 +723,7 @@ describe("YouTube 单语 tlang 自动翻译选择", () => {
   });
 
   it("单语已选 tlang 时打开双语：主列切回原生轨且不再含 tlang，副列保持该译文语言", async () => {
-    const { setYoutubeTranslationLanguages } = await import("../../apps/extension/src/subtitle/youtube-tlang.js");
+    const { setYoutubeTranslationLanguages } = await import("@biliscript/core/subtitle/youtube-tlang");
     setYoutubeTranslationLanguages("ytSingle001", ["zh-Hans", "ja", "ko"]);
     lazy.bodies["英语"] = EN_BODY;
     lazy.bodies["中文"] = ZH_BODY;

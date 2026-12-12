@@ -11,14 +11,14 @@ import type {
   StreamTokenEvent
 } from "../ai/types.js";
 import type { ToolApprovalRequest } from "../ai/tool-registry.js";
-import type { ExternalUrlFetchVia } from "../shared/external-content.js";
+import type { ExternalUrlFetchVia } from "@biliscript/core/shared/external-content";
 import type {
   ManageVideoNotesAction,
   ManageVideoNotesExportTarget
 } from "../ai/manage-video-notes-tool.js";
 import type { ChatSearchSource } from "./search-sources.js";
-import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
-import type { VideoPlayerControlCommand } from "../shared/video-player-control.js";
+import type { VideoFrameDetail } from "@biliscript/core/shared/video-frame-detail";
+import type { VideoPlayerControlCommand } from "@biliscript/core/shared/video-player-control";
 
 export type { ExternalUrlFetchVia };
 

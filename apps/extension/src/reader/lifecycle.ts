@@ -1,8 +1,8 @@
-import type { KnownSettings, Settings } from "../core/defaults.js";
+import type { KnownSettings, Settings } from "@biliscript/core/settings/defaults";
 import { getReaderShellState, state, transitionReaderShell } from "../core/state.js";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import {
   activeById,
   getOpenerDocument,
@@ -14,11 +14,11 @@ import {
   syncDetachedWindowHostTitle,
   teardownDetachedViewHost
 } from "./detached-window.js";
-import { normalizeReaderTheme } from "../core/validators.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
+import { normalizeReaderTheme } from "@biliscript/core/settings/validators";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { requestSubtitleRefresh, persistReaderSettingsThroughSeam, subscribeReaderPresenter, notifyReaderPresenter, registerReaderPorts, readerPorts } from "./reader-bus.js";
 import type { ReaderPresenterEvent } from "./reader-bus.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import {
   ensureSecondarySubtitleForCurrentClip,
   refreshSecondaryForSegmentationChange
@@ -56,7 +56,7 @@ import {
   focusWithoutScroll
 } from "./settings-mode.js";
 import { renderUnsupportedPageToast } from "../shared/page-toast.js";
-import { resolveOverviewConfigFromSettings } from "../shared/overview-sections.js";
+import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
 import { SETTINGS_PANEL_DOM_IDS } from "../ui/settings/dom-ids.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
 import { countVideoNoteDraftChars, loadVideoNoteDraft } from "../notes/note-draft-store.js";

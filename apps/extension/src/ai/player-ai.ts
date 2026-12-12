@@ -9,12 +9,12 @@ import {
 } from "../ui/player-host-probe.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { getSettings } from "../core/runtime.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { exitPlayerFullscreenIfNeeded } from "../bilibili/fullscreen.js";
 import { isReaderDetached } from "../shared/active-host.js";
 import { state } from "../core/state.js";
 import { playerAiState } from "./player-ai-state.js";
-import { logInfoAlways } from "../shared/logging.js";
+import { logInfoAlways } from "@biliscript/core/shared/logging";
 import {
   DEFAULT_PLAYER_CONTAINER_SELECTOR,
   observePlayerContainer
@@ -22,7 +22,7 @@ import {
 import { PLAYER_SUBTITLE_CONTROL_ROOTS_SELECTOR } from "../bilibili/host-adapter.js";
 import { isYoutubeBroadcastRestricted, isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { YOUTUBE_PLAYER_SELECTORS, isYoutubeWatchDocument } from "../youtube/host-adapter.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 
 const STYLE_OWNER = "player-ai";
 

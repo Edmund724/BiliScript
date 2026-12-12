@@ -273,7 +273,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
       togglePlayerInterpretMenu: vi.fn()
     }));
     const { state } = await import("../../apps/extension/src/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
     const { startPlayerControlBar, stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
     const {

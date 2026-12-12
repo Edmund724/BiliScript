@@ -1,6 +1,6 @@
-import { BAILIAN_ASR_BASE_URL } from "../../core/presets.js";
-import { getErrorMessage } from "../../shared/error-helpers.js";
-import { logWarn } from "../../shared/logging.js";
+import { BAILIAN_ASR_BASE_URL } from "@biliscript/core/settings/presets";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import type { AsrProvider } from "../asr-provider-normalize.js";
 import { classifyAsrFailure, type AsrFailureKind } from "../failure-kind.js";
 import {

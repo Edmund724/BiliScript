@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
 import {
   CONFIG_BACKUP_APP,
@@ -16,14 +16,14 @@ import { fetchVideoMeta } from "../../apps/extension/src/bilibili/video-api.js";
 import { buildMessages } from "../../apps/extension/src/ai/context.js";
 import { buildClipOverviewIdentity } from "../../apps/extension/src/ai/l1-chapter-index.js";
 import { runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
-import { buildVideoNotePrompt } from "../../apps/extension/src/notes/note-prompts.js";
+import { buildVideoNotePrompt } from "@biliscript/core/notes/note-prompts";
 import {
   formatCommunityCommentsForPrompt,
   formatDanmakuIssueNotice,
   formatHotCommentsIssueNotice
-} from "../../apps/extension/src/shared/community-prompt.js";
-import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../apps/extension/src/shared/community-context.js";
-import { resolveChapterSource } from "../../apps/extension/src/shared/chapter-outline.js";
+} from "@biliscript/core/shared/community-prompt";
+import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "@biliscript/core/shared/community-context";
+import { resolveChapterSource } from "@biliscript/core/shared/chapter-outline";
 import { fetchSiteHotCommentsWithLedger } from "../../apps/extension/src/subtitle/site-content-gateway.js";
 import type { AiProvider, ChatMessage, HotComment, HotCommentsStatus } from "../../apps/extension/src/ai/types.js";
 

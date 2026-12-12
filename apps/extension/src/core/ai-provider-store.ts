@@ -1,6 +1,6 @@
 import { createProviderStore, type ProviderStore } from "./provider-store.js";
-import { AI_PROVIDER_MODELS_LOCAL_KEY } from "./defaults.js";
-import { normalizeBaseUrl } from "./presets.js";
+import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
+import { normalizeBaseUrl } from "@biliscript/core/settings/presets";
 import { AI_PROTOCOLS, type AiProtocol } from "../ai/protocol-vocab.js";
 import type { AiProvider as AiProviderWire } from "../ai/types.js";
 

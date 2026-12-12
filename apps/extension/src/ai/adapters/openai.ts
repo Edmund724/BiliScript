@@ -1,6 +1,6 @@
 import { parseOpenAiUsage, parseSsePayload } from "../sse-parser.js";
-import type { ProviderHttpResponseLike } from "../../core/provider-http-shared.js";
-import { makeAbortedError } from "../../shared/error-helpers.js";
+import type { ProviderHttpResponseLike } from "@biliscript/core/settings/provider-http-shared";
+import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { formatModelListHttpError } from "./http-error.js";
 import type { ThinkingWireOutput } from "../thinking-wire-map.js";
 import type { NormalizedSearchResult } from "../../search/adapters/types.js";

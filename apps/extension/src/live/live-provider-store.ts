@@ -1,4 +1,4 @@
-import { normalizeBaseUrl } from "../core/presets.js";
+import { normalizeBaseUrl } from "@biliscript/core/settings/presets";
 import { createProviderStore } from "../core/provider-store.js";
 import type { LiveProviderType } from "./live-protocol-constants.js";
 

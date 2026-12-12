@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import type { ConversationId } from "../../apps/extension/src/shared/brand.js";
+import type { ConversationId } from "@biliscript/core/shared/brand";
 import type { ChatSessionState } from "../../apps/extension/src/chat/chat-state.js";
 import type { CreateReaderChatListsDeps } from "../../apps/extension/src/reader/chat-lists.js";
 

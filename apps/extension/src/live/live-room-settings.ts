@@ -12,7 +12,7 @@ import { SETTINGS_PANEL_DOM_IDS } from "../ui/settings-panel-html.js";
 import {
   getAiCredentialStatusText,
   type AiCredentialStatus
-} from "../core/ai-credential-reference.js";
+} from "@biliscript/core/settings/ai-credential-reference";
 import {
   animateTriggerEnter,
   animateTriggerExit,

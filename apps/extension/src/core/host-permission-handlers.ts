@@ -14,7 +14,7 @@ import {
   type OptionalApiPermission
 } from "./host-permissions.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
-import { logWarn as defaultLogWarn } from "../shared/logging.js";
+import { logWarn as defaultLogWarn } from "@biliscript/core/shared/logging";
 import { isMessagePortClosedError } from "./background-content-orchestration.js";
 import { withOkResponse } from "./provider-handlers.js";
 

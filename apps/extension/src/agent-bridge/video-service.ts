@@ -26,19 +26,19 @@ import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
 import { normalizeAsrVideoMetadata, type AsrVideoMetadata } from "../asr/protocol.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
 import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   createEvidenceProvenance,
   resolveEvidenceSubtitleSource,
   type EvidenceSubtitleSource
-} from "../shared/provenance.js";
+} from "@biliscript/core/shared/provenance";
 import type { BiliContentKind } from "../shared/site.js";
 import {
   normalizeVideoTags,
   normalizeVideoTagsStatus,
   type HotCommentsStatus
-} from "../shared/video-dto.js";
-import { createBiliVideoRef, type BiliVideoRef } from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-dto";
+import { createBiliVideoRef, type BiliVideoRef } from "@biliscript/core/shared/video-ref";
 import {
   buildDirectSubtitleCacheKey as getSubtitleCacheKey,
   clearDirectSubtitleCacheByKey as clearSubtitleCacheByKey,
@@ -46,10 +46,10 @@ import {
   loadDirectSubtitleFromCache as loadSubtitleFromCache,
   persistDirectAsrSubtitleToCache as persistAsrSubtitleToCache
 } from "../subtitle/direct-subtitle-cache.js";
-import { normalizeSubtitleItems } from "../subtitle/signature.js";
-import { validateSubtitleByDuration } from "../subtitle/duration-validation.js";
-import { buildAsrSubtitleLabel } from "../subtitle/labels.js";
-import type { TrackIdentity } from "../subtitle/source-key.js";
+import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
+import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
+import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
+import type { TrackIdentity } from "@biliscript/core/subtitle/source-key";
 import type {
   AgentBridgeAsrDiagnostics,
   AgentBridgeComment,

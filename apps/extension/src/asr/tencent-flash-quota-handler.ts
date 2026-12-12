@@ -1,5 +1,5 @@
 import { invalidatingWrite } from "../core/settings-snapshot.js";
-import { defineStorageMessageFamily } from "../core/storage-message-family.js";
+import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-message-family";
 import type {
   TencentAsrFlashQuotaMessage,
   TencentAsrFlashQuotaResponse

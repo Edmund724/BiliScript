@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 export const DEFAULT_SOURCE = "https://models.dev/api.json";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PRESETS_MODULE = "apps/extension/src/core/presets.ts";
+const PRESETS_MODULE = "packages/core/src/settings/presets.ts";
 const esbuildEntry = createRequire(import.meta.url).resolve("esbuild");
 const ESBUILD_BUNDLE_SCRIPT = [
   "const { buildSync } = require(process.argv[1]);",

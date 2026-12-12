@@ -2,7 +2,7 @@ import {
   TENCENT_ASR_AUTO_ENGINE,
   TENCENT_ASR_FREE_ENGINES,
   type TencentAsrFreeEngine
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { makeAsrTranscriptionError, type AsrVideoMetadata } from "./protocol.js";
 
 export type TencentFreeEngine = TencentAsrFreeEngine;

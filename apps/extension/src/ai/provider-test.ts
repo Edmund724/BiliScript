@@ -3,7 +3,7 @@ import { resolveAdapter } from "./protocol-adapter.js";
 import { providerFetchViaBackground } from "../core/provider-http.js";
 import { formatProbeConnectionError, stripNetworkErrorPrefix } from "../core/provider-store.js";
 import { aiProviderStore } from "../core/ai-provider-store.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { isOverflowError } from "./output-budget.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

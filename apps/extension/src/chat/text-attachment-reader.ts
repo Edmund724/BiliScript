@@ -4,7 +4,7 @@ import {
   normalizeTextAttachmentMime,
   sanitizeTextAttachmentName,
   type TextAttachmentPart
-} from "../shared/text-attachments.js";
+} from "@biliscript/core/shared/text-attachments";
 
 export type TextAttachmentRejectReason =
   | "too-many"

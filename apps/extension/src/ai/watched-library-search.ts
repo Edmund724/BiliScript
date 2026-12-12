@@ -1,5 +1,5 @@
-import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
-import { fnv1a32 } from "../shared/text-primitives.js";
+import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
+import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
 import {
   decodeVideoStorageBvid,
   formatBiliStorageDisplayId,
@@ -8,7 +8,7 @@ import {
   YOUTUBE_UNIT_CID,
   type SiteId
 } from "../shared/site.js";
-import type { SubtitleBodyItem } from "../shared/video-dto.js";
+import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import type {
   AiArtifactRecord,
   ConversationMetaRecord,

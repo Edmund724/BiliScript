@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { normalizeChapters } from "../../apps/extension/src/subtitle/chapters.js";
+import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import { mapSubtitleTracks } from "../../apps/extension/src/bilibili/native-payload.js";
 import {
   findSecondaryTrackByPreferredLang,
@@ -11,7 +11,7 @@ import {
   pickPreferredSubtitle,
   resolveTrackTarget,
   sortSubtitleBodyByFrom
-} from "../../apps/extension/src/subtitle/selection.js";
+} from "@biliscript/core/subtitle/selection";
 
 beforeEach(() => {
   resetModuleState();

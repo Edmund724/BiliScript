@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_INITIAL_QUICK_PROMPTS } from "../../apps/extension/src/core/default-prompts.js";
+import { DEFAULT_INITIAL_QUICK_PROMPTS } from "@biliscript/core/settings/default-prompts";
 import {
   MAX_INITIAL_QUICK_PROMPTS,
   MAX_QUICK_PROMPT_CHARS,

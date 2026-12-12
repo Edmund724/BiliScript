@@ -5,18 +5,18 @@ import {
   onActiveHostChange,
 } from "../shared/active-host.js";
 import { isElementNode, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   formatShortcutTokens,
   resolveShortcuts,
   type ShortcutActionId,
   type ShortcutBindings
 } from "../shared/shortcuts.js";
-import { formatClock } from "../shared/clock-text.js";
-import { normalizeChapters } from "../subtitle/chapters.js";
-import { shouldShowHoursInNote } from "../notes/section-lines.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
+import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
+import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import {
   copyCurrentVideoNote,
   dispatchNoteExport

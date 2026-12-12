@@ -1,7 +1,7 @@
 import { chatCompletion } from "./completion.js";
 import { runToolLoop, webSearchTool, type ToolLoopSearchOutcome, type ToolStatusPayload } from "./tool-loop.js";
 import { providerFetchViaBackground } from "../core/provider-http.js";
-import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
+import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import type { AiProvider, ChatMessage } from "./types.js";
 

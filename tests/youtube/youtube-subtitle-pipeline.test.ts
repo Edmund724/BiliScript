@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
 import type {
   YoutubePageSnapshot,
@@ -17,16 +17,16 @@ import {
   isMonolingualNativeTracks,
   isPlatformAutoTrack,
   resolveSubtitleTrackOrigin
-} from "../../apps/extension/src/subtitle/selection.js";
+} from "@biliscript/core/subtitle/selection";
 import {
   BILI_AI_TRACK_SUFFIX,
   YOUTUBE_AUTO_TRACK_SUFFIX,
   formatSubtitleTrackOptionLabel,
   resolveSubtitleTrackLabel,
   shouldMarkAiSubtitleTracks
-} from "../../apps/extension/src/subtitle/labels.js";
-import { shouldSegmentTrack } from "../../apps/extension/src/subtitle/segmentation.js";
-import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+} from "@biliscript/core/subtitle/labels";
+import { shouldSegmentTrack } from "@biliscript/core/subtitle/segmentation";
+import { trackIdentity } from "@biliscript/core/subtitle/source-key";
 
 let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
 let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
@@ -1582,7 +1582,7 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     const {
       resolveYoutubeTranslationLangCode,
       buildYoutubeAutoTranslateTrackUrl
-    } = await import("../../apps/extension/src/subtitle/youtube-tlang.js");
+    } = await import("@biliscript/core/subtitle/youtube-tlang");
 
     expect(resolveYoutubeTranslationLangCode("zh", ["en", "zh-Hans", "ja"])).toBe("zh-Hans");
     expect(resolveYoutubeTranslationLangCode("zh-TW", ["en", "zh-Hant", "zh-Hans"])).toBe("zh-Hant");

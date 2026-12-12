@@ -1,5 +1,5 @@
 import { chatSessionState } from "../chat/chat-state.js";
-import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
+import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import type { ChatSetupTarget } from "./chat-model-panel.js";
 import type { ChatNoticeSlot } from "./chat-notices.js";
 import { closeReaderSettingsMode } from "./settings-mode.js";

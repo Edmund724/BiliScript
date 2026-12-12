@@ -1,4 +1,4 @@
-import { normalizeSubtitleItems } from "../subtitle/signature.js";
+import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import {
   ANALYSIS_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
@@ -6,7 +6,7 @@ import {
 } from "./analysis-prompts.js";
 import { MAX_ANALYSIS_CHAPTERS, type AnalysisChapter, type OverviewAnalysis } from "./analysis-validate.js";
 import type { AiContext } from "./types.js";
-import type { ChapterSource, ChapterSourceKind, OutlineChapter } from "../shared/chapter-outline.js";
+import type { ChapterSource, ChapterSourceKind, OutlineChapter } from "@biliscript/core/shared/chapter-outline";
 
 const MAX_OUTLINE_CHAPTERS_WITH_SUMMARIES = 9;
 

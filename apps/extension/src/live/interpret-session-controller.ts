@@ -1,14 +1,14 @@
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { getSiteCapabilities, type SiteId } from "../shared/site.js";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
-import { createDisposableContext } from "../shared/typed-event-bus.js";
-import { getYoutubeTranslationLanguages } from "../subtitle/youtube-tlang.js";
-import { DEFAULT_SETTINGS, type KnownSettings } from "../core/defaults.js";
+import { createDisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { getYoutubeTranslationLanguages } from "@biliscript/core/subtitle/youtube-tlang";
+import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
 import { state, clipState, registerSubtitleSessionBoundaryHooks } from "../core/state.js";
 import type { SubtitleBodyItem } from "../core/state.js";
@@ -21,7 +21,7 @@ import {
   persistAsrSubtitleToCache,
   saveSubtitleToCache
 } from "../subtitle/cache.js";
-import type { TrackIdentity } from "../subtitle/source-key.js";
+import type { TrackIdentity } from "@biliscript/core/subtitle/source-key";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import {
   buildBilingualVideoKey,
@@ -29,7 +29,7 @@ import {
   resolveBilingualPlan,
   resolveMainTrackSourceLan,
   resolveNativeSecondaryPartner
-} from "../subtitle/bilingual-policy.js";
+} from "@biliscript/core/subtitle/bilingual-policy";
 import {
   canUseNativeBilingualPair,
   createAsrPseudoTrack,
@@ -41,7 +41,7 @@ import {
   resolveTargetLang,
   resolveTrackTarget,
   upsertAsrPseudoTrack
-} from "../subtitle/selection.js";
+} from "@biliscript/core/subtitle/selection";
 import {
   TRANSLATION_CHUNK_SEC,
   createTranslatedTrackSession,
@@ -54,7 +54,7 @@ import {
   normalizeLiveInterpretTargetLang,
   type InterpretSubtitleDisplayMode,
   type LiveInterpretTargetLang
-} from "./interpret-subtitle-preferences.js";
+} from "@biliscript/core/settings/interpret-subtitle-preferences";
 import type { RunAsrPipelineArgs } from "../asr/pipeline.js";
 import { normalizeAsrVideoMetadata } from "../asr/protocol.js";
 import {
@@ -70,7 +70,7 @@ import {
   shouldRequireSiliconFlowManualConfirm
 } from "../asr/siliconflow-billing-guard.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "../asr/site-session.js";
-import { buildAsrSubtitleLabel, resolveSubtitleTrackLabel } from "../subtitle/labels.js";
+import { buildAsrSubtitleLabel, resolveSubtitleTrackLabel } from "@biliscript/core/subtitle/labels";
 import type { translateSubtitleTrack } from "../ai/subtitle-translate.js";
 import { readCachedL1VideoIndex } from "../ai/subtitle-context.js";
 import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";

@@ -10,7 +10,7 @@ import {
 } from "../../apps/extension/src/chat/chat-state.js";
 import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
 import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../apps/extension/src/chat/slash-skills.js";
-import type { ConversationId } from "../../apps/extension/src/shared/brand.js";
+import type { ConversationId } from "@biliscript/core/shared/brand";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 
 function createFakePort() {

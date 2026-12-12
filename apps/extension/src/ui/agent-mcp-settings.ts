@@ -12,8 +12,8 @@ import type {
 } from "../agent-bridge/host-protocol.js";
 import { bumpChatMcpConfigRevision } from "../chat/mcp-prefs.js";
 import { resolveNodeDocument } from "../shared/cross-doc.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
-import type { StorageArea } from "../shared/storage-area.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { renderUiIcon } from "./icon-registry.js";
 import {
   cancelFormShake,

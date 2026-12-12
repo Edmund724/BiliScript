@@ -1,4 +1,4 @@
-import { concatByteArrays, concatBytes } from "../shared/bytes.js";
+import { concatByteArrays, concatBytes } from "@biliscript/core/shared/bytes";
 import { ASR_DOWNLOAD_LIMIT_MESSAGE } from "./protocol.js";
 
 export interface AudioSpecificConfig {

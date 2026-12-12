@@ -1,6 +1,6 @@
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { ProviderHttpMessage, ProviderHttpResponse } from "../shared/messaging-protocol.js";
-import { withTimeout } from "../shared/error-helpers.js";
+import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import {
   checkHostPermission,
   extractOriginFromBaseUrl,
@@ -17,7 +17,7 @@ import {
   normalizeResponseStatus,
   resolveRequestTarget,
   type ProviderTransport
-} from "./provider-http-shared.js";
+} from "@biliscript/core/settings/provider-http-shared";
 
 export type ProviderHttpRequestMessage = Omit<ProviderHttpMessage, "type">;
 
@@ -73,7 +73,7 @@ async function providerFetchViaBackgroundImpl(input: RequestInfo | URL, init?: R
   return new Response(resp.body ?? "", { status: normalizeResponseStatus(resp.status) });
 }
 
-export const providerFetchViaBackground: ProviderTransport = Object.assign(
+export const providerFetchViaBackground: ProviderTransport<Response, RequestInfo | URL, RequestInit> = Object.assign(
   providerFetchViaBackgroundImpl,
   { supportsStreaming: false as const }
 );

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
 import type { AiProvider, ImagePart } from "../../apps/extension/src/ai/types.js";
-import { MISSING_PROVIDER_KEY_MESSAGE } from "../../apps/extension/src/core/overview-setup-error.js";
+import { MISSING_PROVIDER_KEY_MESSAGE } from "@biliscript/core/settings/overview-setup-error";
 import type { ClipState, NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../../apps/extension/src/core/state.js";
 import { createChatRuntime, type ChatRuntimePort, type CommittedChatTurnInfo } from "../../apps/extension/src/chat/chat-runtime.js";
 import {

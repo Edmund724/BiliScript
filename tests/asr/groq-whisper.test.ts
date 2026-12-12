@@ -18,8 +18,8 @@ import {
   GROQ_API_KEY_URL,
   GROQ_ASR_BASE_URL,
   GROQ_ASR_PRESET_ID
-} from "../../apps/extension/src/core/presets.js";
-import { isRetryableNetworkError } from "../../apps/extension/src/shared/error-helpers.js";
+} from "@biliscript/core/settings/presets";
+import { isRetryableNetworkError } from "@biliscript/core/shared/error-helpers";
 import { ASR_PRESET_CREDENTIAL_META } from "../../apps/extension/src/ui/preset-credentials.js";
 
 const GROQ_PROVIDER: AsrProvider = {

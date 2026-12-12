@@ -1,5 +1,5 @@
-import { SEARCH_PROVIDER_PRESETS, type SearchProviderPreset, type SearchProviderType } from "../core/presets.js";
-import { SMART_SEARCH_ACTIVE_ID, isSmartSearchActive } from "../core/search-mode.js";
+import { SEARCH_PROVIDER_PRESETS, type SearchProviderPreset, type SearchProviderType } from "@biliscript/core/settings/presets";
+import { SMART_SEARCH_ACTIVE_ID, isSmartSearchActive } from "@biliscript/core/settings/search-mode";
 import {
   INDEX_TRANSLATE_PROVIDER_ID,
   normalizeIndexTranslateModel

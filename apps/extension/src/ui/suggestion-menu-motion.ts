@@ -1,6 +1,6 @@
 import { onActiveHostChange } from "../shared/active-host.js";
 import { resolveNodeDocument } from "../shared/cross-doc.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import {
   createSpringDriver,
   isPanelResizing,

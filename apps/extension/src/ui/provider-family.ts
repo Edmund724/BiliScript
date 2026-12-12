@@ -4,10 +4,10 @@ import {
   DEFAULT_SEARCH_PROVIDER_PRESET,
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_BADGE_LABEL
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { isKnownTimestamplessAsrModel } from "../asr/asr-provider-normalize.js";
-import { SMART_SEARCH_ACTIVE_ID } from "../core/search-mode.js";
-import { validateAiProviders } from "../core/validators.js";
+import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
+import { validateAiProviders } from "@biliscript/core/settings/validators";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
 import {
   SILICONFLOW_PAID_BADGE_LABEL,

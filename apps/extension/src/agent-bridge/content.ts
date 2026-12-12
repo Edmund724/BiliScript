@@ -13,7 +13,7 @@ import {
   fromLegacyVideoStoragePair,
   toLegacyVideoStoragePair,
   type VideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import type { ContentScriptMessage } from "../shared/messaging-protocol.js";
 import type { AgentBridgeTabSnapshot } from "./protocol.js";
 

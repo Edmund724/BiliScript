@@ -3,7 +3,7 @@ import {
   SHORTCUT_ACTION_IDS,
   type ShortcutActionId,
   type ShortcutBindings
-} from "./shortcut-defaults.js";
+} from "@biliscript/core/shared/shortcut-defaults";
 
 export {
   DEFAULT_SHORTCUTS,

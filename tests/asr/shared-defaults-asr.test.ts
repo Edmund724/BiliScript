@@ -16,7 +16,7 @@ import {
   TENCENT_ASR_PRESET_ID,
   TENCENT_EXTRA_PERMISSION_ORIGINS,
   normalizeAsrLanguage
-} from "../../apps/extension/src/core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { SILICONFLOW_TRANSLATE_MODEL_OPTIONS } from "../../apps/extension/src/ai/subtitle-translate-config.js";
 import { PROVIDER_FAMILY_ROWS } from "../../apps/extension/src/ui/provider-family.js";
 import {
@@ -40,7 +40,7 @@ import {
   isSiliconFlowXingChenBillingTarget,
   shouldBlockSiliconFlowAutoFallback
 } from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
 describe("normalizeAsrProvider", () => {
   it("完整 provider 原样保留关键字段并补 enabled 默认 true", () => {

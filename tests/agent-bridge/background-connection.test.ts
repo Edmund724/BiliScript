@@ -18,7 +18,7 @@ import {
   testAgentBridgeConnection
 } from "../../apps/extension/src/agent-bridge/background.js";
 import { AGENT_BRIDGE_ALARM } from "../../apps/extension/src/agent-bridge/protocol.js";
-import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "../../apps/extension/src/core/validators.js";
+import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
 
 const TEST_TOKEN = "a".repeat(64);
 const activeBridges: Array<ReturnType<typeof createRawAgentBridge>> = [];

@@ -33,7 +33,9 @@ describe("双实例纪律守卫（构建期接线）", () => {
     const entries = parseAllowlist();
     expect(entries.length).toBeGreaterThan(0);
     for (const entry of entries) {
-      const rel = `apps/extension/src/${entry.source}`;
+      const rel = entry.source.startsWith("@biliscript/core/")
+        ? `packages/core/src/${entry.source.slice("@biliscript/core/".length)}`
+        : `apps/extension/src/${entry.source}`;
       expect(existsSync(join(ROOT, rel)), `${rel} 不存在`).toBe(true);
       const hasMarker = read(rel).includes(MARKER);
       expect(

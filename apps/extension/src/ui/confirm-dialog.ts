@@ -8,7 +8,7 @@ import {
   resolveEffectiveTheme,
   resolveReaderThemeMode
 } from "../shared/host-theme.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { ensureReaderStyles } from "../shared/style-injector.js";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
 

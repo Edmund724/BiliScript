@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as biliGateway from "../../apps/extension/src/bilibili/gateway.js";
 import { clipState, state } from "../../apps/extension/src/core/state.js";
-import { resolveChapterSource } from "../../apps/extension/src/shared/chapter-outline.js";
+import { resolveChapterSource } from "@biliscript/core/shared/chapter-outline";
 import { refreshHotComments } from "../../apps/extension/src/subtitle/core.js";
 import {
   clearYoutubeGatewayCacheForTests,

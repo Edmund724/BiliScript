@@ -14,7 +14,7 @@ import {
   PRESETS,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_PRESET_ID
-} from "../../apps/extension/src/core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { AI_PRESET_CREDENTIAL_META } from "../../apps/extension/src/ui/preset-credentials.js";
 import { KEY_GUIDE_PROVIDERS, resolveKeyGuideId } from "../../apps/extension/src/ui/onboarding-key-guide.js";
 import { ASR_MSG_PROBE_RESULT, ASR_PROBE_ACTION } from "../../apps/extension/src/asr/protocol.js";

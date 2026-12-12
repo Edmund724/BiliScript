@@ -1,4 +1,4 @@
-import { formatAttachmentByteSize, type TextAttachmentPart } from "../../shared/text-attachments.js";
+import { formatAttachmentByteSize, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import type { ChatTextViewer } from "../chat-text-viewer.js";
 

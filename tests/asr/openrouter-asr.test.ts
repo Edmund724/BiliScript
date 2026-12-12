@@ -11,7 +11,7 @@ import {
 } from "../../apps/extension/src/asr/asr-provider-normalize.js";
 import { encodeWav } from "../../apps/extension/src/asr/chunker.js";
 import { classifyAsrFailure } from "../../apps/extension/src/asr/failure-kind.js";
-import { formatAsrFailureDetail } from "../../apps/extension/src/core/asr-failure-notice.js";
+import { formatAsrFailureDetail } from "@biliscript/core/settings/asr-failure-notice";
 import {
   ASR_PROVIDER_PRESETS,
   GROQ_ASR_BASE_URL,
@@ -21,9 +21,9 @@ import {
   OPENROUTER_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_PRESET_ID
-} from "../../apps/extension/src/core/presets.js";
-import { base64ToBytes, bytesToBase64 } from "../../apps/extension/src/shared/bytes.js";
-import { isRetryableNetworkError } from "../../apps/extension/src/shared/error-helpers.js";
+} from "@biliscript/core/settings/presets";
+import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
+import { isRetryableNetworkError } from "@biliscript/core/shared/error-helpers";
 import { ASR_PRESET_CREDENTIAL_META } from "../../apps/extension/src/ui/preset-credentials.js";
 
 const OPENROUTER_PROVIDER: AsrProvider = {

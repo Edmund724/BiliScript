@@ -1,10 +1,10 @@
 import { repairTruncatedJson } from "../ai/json-repair.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   formatPlayerClock,
   MIN_AB_LOOP_SPAN_SECONDS,
   parsePlayerTimestamp
-} from "../shared/video-player-control.js";
+} from "@biliscript/core/shared/video-player-control";
 
 export type NativeWidgetKind = "clips" | "quiz" | "cards";
 

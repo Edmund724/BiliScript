@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS, type Settings } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 
 const MAIN = [
   { from: 0, to: 10, content: "第一句话" },

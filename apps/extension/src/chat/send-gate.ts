@@ -9,10 +9,10 @@ import {
   canOfferManualAsrReason,
   canRetryNoSubtitleOnSend,
   requiresAsrSetup
-} from "../core/asr-failure-notice.js";
+} from "@biliscript/core/settings/asr-failure-notice";
 import { buildCanonicalVideoUrl } from "../bilibili/video-id-shared.js";
 import { getSiteCapabilities } from "../shared/site.js";
-import { parseVideoRef } from "../shared/video-ref.js";
+import { parseVideoRef } from "@biliscript/core/shared/video-ref";
 import { isPinnedContextStrict } from "./context-load.js";
 import { isPinnedYoutubeCacheEvicted } from "./conversation-store.js";
 import type { ClipState, NoSubtitleReason, SubtitleFetchState } from "../core/state.js";

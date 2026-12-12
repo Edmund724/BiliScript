@@ -1,4 +1,4 @@
-import type { StorageArea } from "../shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 
 export const AGENT_BRIDGE_TOKEN_STORAGE_KEY = "agentBridgeToken" as const;
 export const AGENT_BRIDGE_ORIGIN_PATTERN = "ws://127.0.0.1/*" as const;

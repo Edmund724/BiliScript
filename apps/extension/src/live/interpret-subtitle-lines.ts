@@ -2,7 +2,7 @@ import {
   LIVE_INTERPRET_LATIN_TARGET_LANGS,
   type InterpretSubtitleDisplayMode,
   type LiveInterpretTargetLang
-} from "./interpret-subtitle-preferences.js";
+} from "@biliscript/core/settings/interpret-subtitle-preferences";
 
 export interface InterpretSubtitleLines {
   showOriginal: boolean;

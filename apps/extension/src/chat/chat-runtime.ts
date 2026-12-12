@@ -1,12 +1,12 @@
-import type { NoteExportTarget } from "../core/defaults.js";
+import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
 import {
   formatDanmakuIssueNotice,
   formatHotCommentsIssueNotice
-} from "../shared/community-prompt.js";
+} from "@biliscript/core/shared/community-prompt";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
-import type { DanmakuResult, HotCommentsResult } from "../shared/video-dto.js";
+import type { DanmakuResult, HotCommentsResult } from "@biliscript/core/shared/video-dto";
 import {
   getHostPermissionGateStatus,
   toPermissionMatchPattern,
@@ -15,7 +15,7 @@ import {
 } from "../core/host-permissions.js";
 import { createHostPermissionRecovery } from "../reader/host-permission-recovery.js";
 import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
-import { textAttachmentsEqual, type TextAttachmentPart } from "../shared/text-attachments.js";
+import { textAttachmentsEqual, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
@@ -56,8 +56,8 @@ import {
   type UserMessageEditSubmitPayload
 } from "./user-message-edit.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
-import { logError } from "../shared/logging.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logError } from "@biliscript/core/shared/logging";
 import {
   isChatPortMessage,
   type ChatNoteToolRequestEvent,
@@ -68,10 +68,10 @@ import {
 import type {
   VideoPlayerControlCommand,
   VideoPlayerControlResult
-} from "../shared/video-player-control.js";
+} from "@biliscript/core/shared/video-player-control";
 import type { GateOutcome } from "./send-gate.js";
 import type { ChatNoticeSlot } from "../reader/chat-notices.js";
-import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
+import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { createChatStreamRenderer, type ChatAssistantTurn, type ChatInPlaceSession } from "./chat-stream-render.js";
 import type { SaveNoteActionResult } from "./render/message-actions.js";
 import { imageUnsupportedErrorHint } from "./image-support.js";

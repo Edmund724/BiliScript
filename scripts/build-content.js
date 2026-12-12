@@ -77,7 +77,7 @@ const RESIDENT_RT_EXPORTS = [
     ],
   },
   {
-    id: "shared/logging.ts",
+    id: "@biliscript/core/shared/logging.ts",
     names: [
       "logError",
       "logInfo",
@@ -221,7 +221,7 @@ const ACTIVE_GROUPS = Object.fromEntries(
 );
 
 const manifestPath = path.join(extensionPublicRoot, "manifest.json");
-const versionTsPath = path.join(extensionRoot, "core", "version.ts");
+const versionTsPath = path.join(coreSrcRoot, "settings", "version.ts");
 
 const manifestVersion = JSON.parse(fs.readFileSync(manifestPath, "utf8")).version;
 const versionTsText = fs.readFileSync(versionTsPath, "utf8");
@@ -336,8 +336,20 @@ function resolveCandidates(resolveDir, importPath) {
   return candidates;
 }
 
+function toCanonicalAbsPath(rawPath) {
+  const abs = path.resolve(rawPath);
+  try {
+    return fs.realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
 const residentRtMap = new Map(
-  RESIDENT_RT_EXPORTS.map((item) => [path.join(extensionRoot, item.id), item.id])
+  RESIDENT_RT_EXPORTS.map((item) => [
+    toCanonicalAbsPath(moduleIdToAbsPath(item.id, extensionRoot, coreSrcRoot)),
+    item.id,
+  ])
 );
 
 const targetToGroup = new Map();
@@ -505,7 +517,7 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
           pluginData: { b2BridgeResolved: true },
         });
         if (!resolved.path) return undefined;
-        return matchBridgeCandidates([path.resolve(resolved.path)], args.kind);
+        return matchBridgeCandidates([toCanonicalAbsPath(resolved.path)], args.kind);
       });
       buildApi.onLoad({ filter: /.*/, namespace: "b2-rt-sync" }, (args) => ({
         contents: `module.exports = globalThis.__BILISCRIPT_RT__[${JSON.stringify(args.path)}];`,
@@ -661,21 +673,20 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "shared/active-host.ts", mutable: true },
   { source: "shared/content-event-bus.ts", mutable: true, chromiumOnly: true },
   { source: "shared/lazy-import.ts", mutable: true },
-  { source: "shared/logging.ts", mutable: true },
+  { source: "@biliscript/core/shared/logging.ts", mutable: true },
   { source: "shared/messaging.ts", mutable: true },
   { source: "shared/style-injector.ts", mutable: true },
   { source: "shared/watch-storage-keys.ts", mutable: true, chromiumOnly: true },
   { source: "bilibili/video-id-shared.ts", mutable: false },
-  { source: "core/defaults.ts", mutable: false },
+  { source: "@biliscript/core/settings/defaults.ts", mutable: false },
   { source: "core/runtime.ts", mutable: false },
-  { source: "core/version.ts", mutable: false, chromiumOnly: true },
   { source: "reader/presentation-fields.ts", mutable: false },
-  { source: "shared/brand.ts", mutable: false },
+  { source: "@biliscript/core/shared/brand.ts", mutable: false },
   { source: "shared/dom-ids.ts", mutable: false, firefoxOnly: true },
-  { source: "shared/error-helpers.ts", mutable: false },
+  { source: "@biliscript/core/shared/error-helpers.ts", mutable: false },
   { source: "shared/site.ts", mutable: false },
-  { source: "shared/typed-event-bus.ts", mutable: false },
-  { source: "shared/utils.ts", mutable: false, firefoxOnly: true },
+  { source: "@biliscript/core/shared/site.ts", mutable: false },
+  { source: "@biliscript/core/shared/typed-event-bus.ts", mutable: false },
   { source: "subtitle/subtitle-in-hand.ts", mutable: false },
   { source: "subtitle/kick-subtitle-fetch.ts", mutable: false },
 ];
@@ -948,7 +959,7 @@ async function assertStaticSeedGuards(groupResults) {
 function assertResidentRtExportsComplete() {
   for (const item of RESIDENT_RT_EXPORTS) {
     const res = buildSync({
-      entryPoints: [path.join(extensionRoot, item.id)],
+      entryPoints: [moduleIdToAbsPath(item.id, extensionRoot, coreSrcRoot)],
       bundle: false,
       write: false,
       format: "esm",
@@ -1226,9 +1237,12 @@ async function computeSubtitleOverlapExports({ coreModules, sharedModules, subti
 }
 
 function getResidentOptions(coreGroupActive, sharedGroupActive, subtitleGroupActive) {
-  const rtImports = RESIDENT_RT_EXPORTS.map(
-    (item) => `import { ${item.names.join(", ")} } from "./${item.id}";`
-  ).join("\n");
+  const rtImports = RESIDENT_RT_EXPORTS.map((item) => {
+    const importSpec = item.id.startsWith(CORE_PACKAGE_PREFIX)
+      ? `__b2_module__/${item.id}`
+      : `./${item.id}`;
+    return `import { ${item.names.join(", ")} } from ${JSON.stringify(importSpec)};`;
+  }).join("\n");
   const rtAssignments =
     "const rt = (globalThis.__BILISCRIPT_RT__ = globalThis.__BILISCRIPT_RT__ || {});\n" +
     RESIDENT_RT_EXPORTS.map(
@@ -1506,15 +1520,15 @@ function printReport(groupResults) {
 async function runOnce(coreModules, coreExportsMap, sharedModules, subtitleExportsMap) {
   const coreModuleMap =
     coreModules.length > 0
-      ? new Map(coreModules.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
+      ? new Map(coreModules.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id]))
       : null;
   const sharedModuleMap =
     sharedModules.length > 0
-      ? new Map(sharedModules.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
+      ? new Map(sharedModules.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id]))
       : null;
   const subtitleModuleMap =
     subtitleExportsMap.size > 0
-      ? new Map([...subtitleExportsMap.keys()].map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
+      ? new Map([...subtitleExportsMap.keys()].map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id]))
       : null;
 
   await buildClassicWithDynamicRewrite(
@@ -1590,15 +1604,15 @@ async function main() {
 
   const coreModuleMap =
     coreModules.length > 0
-      ? new Map(coreModules.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
+      ? new Map(coreModules.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id]))
       : null;
   const sharedModuleMap =
     sharedModules.length > 0
-      ? new Map(sharedModules.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
+      ? new Map(sharedModules.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id]))
       : null;
   const subtitleModuleMap =
     subtitleExportsMap.size > 0
-      ? new Map([...subtitleExportsMap.keys()].map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
+      ? new Map([...subtitleExportsMap.keys()].map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id]))
       : null;
   const watchSpecs = [
     {

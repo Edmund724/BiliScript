@@ -1,5 +1,5 @@
-import type { NoteExportTarget } from "../core/defaults.js";
-import { normalizeNoteExportTarget } from "../core/validators.js";
+import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
+import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import { READING_NOTE_DOWNLOAD_ICON, READING_NOTE_OBSIDIAN_ICON } from "./reading-icons.js";
 
 export interface NoteExportActionVisual {

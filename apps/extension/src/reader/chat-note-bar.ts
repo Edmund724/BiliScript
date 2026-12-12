@@ -1,12 +1,12 @@
 import { chatSessionState } from "../chat/chat-state.js";
-import type { NotePromptPreset } from "../core/defaults.js";
+import type { NotePromptPreset } from "@biliscript/core/settings/defaults";
 import { state } from "../core/state.js";
-import { normalizeNotePromptPreset } from "../core/validators.js";
-import { getNotePromptPresetLabel, NOTE_PROMPT_PRESET_OPTIONS } from "../notes/note-prompts.js";
+import { normalizeNotePromptPreset } from "@biliscript/core/settings/validators";
+import { getNotePromptPresetLabel, NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts";
 import { isElementNode, resolveNodeDocument, setInnerHtmlPreservingOpenerRealm } from "../shared/cross-doc.js";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   createCollapsibleController,
   type CollapsibleController

@@ -7,11 +7,11 @@ import {
   type SubtitleBodyItem
 } from "../core/state.js";
 import { getActiveAsrPreviewSession, getRenderableSubtitleItems } from "../core/reader-transcribing.js";
-import type { Settings } from "../core/defaults.js";
-import { getAsrFailureNotice } from "../core/asr-failure-notice.js";
+import type { Settings } from "@biliscript/core/settings/defaults";
+import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import { detectActiveSite, getSiteCapabilities, type SiteId } from "../shared/site.js";
 import { readSitePageMetadata } from "./site-page-metadata.js";
-import { normalizeChapters } from "./chapters.js";
+import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import { createSecondaryLineResolver } from "./alignment.js";
 import {
   buildMarkdown,
@@ -111,44 +111,9 @@ export function getReadingSubtitlePlaceholderText(): string {
   return "当前视频无字幕。";
 }
 
-const ACTIVE_SUBTITLE_BACKWARD_SCAN_LIMIT = 8;
+import { findActiveSubtitleIndexInItems } from "@biliscript/core/subtitle/alignment";
 
-function subtitleActiveRange(item: SubtitleBodyItemLike): { from: number; to: number } {
-  const from = Number(item?.from || 0) || 0;
-  const rawTo = Number(item?.to || 0) || 0;
-  return { from, to: rawTo > from ? rawTo : from + 2 };
-}
-
-export function findActiveSubtitleIndexInItems(
-  items: readonly SubtitleBodyItemLike[],
-  currentTime: number
-): number {
-  if (!Array.isArray(items) || items.length === 0 || !Number.isFinite(currentTime)) {
-    return -1;
-  }
-  let lo = 0;
-  let hi = items.length - 1;
-  let candidate = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if ((Number(items[mid]?.from || 0) || 0) <= currentTime) {
-      candidate = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  if (candidate < 0) {
-    return -1;
-  }
-  for (let i = candidate, scanned = 0; i >= 0 && scanned <= ACTIVE_SUBTITLE_BACKWARD_SCAN_LIMIT; i -= 1, scanned += 1) {
-    const { from, to } = subtitleActiveRange(items[i]);
-    if (currentTime >= from && currentTime < to) {
-      return i;
-    }
-  }
-  return -1;
-}
+export { findActiveSubtitleIndexInItems };
 
 export function findActiveSubtitleIndex(currentTime: number): number {
   const items = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];

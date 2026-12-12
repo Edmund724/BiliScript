@@ -1,4 +1,4 @@
-import type { SubtitleBodyItem, SubtitleTrack, SubtitleWord } from "../shared/video-dto.js";
+import type { SubtitleBodyItem, SubtitleTrack, SubtitleWord } from "@biliscript/core/shared/video-dto";
 import {
   getYoutubeSameOriginFetch,
   type YoutubeCaptionTrackSnapshot,
@@ -12,7 +12,7 @@ import {
   extractYoutubeTlangFromUrl,
   isYoutubeAutoTranslateTrackId,
   resolveYoutubeTranslationLangCode
-} from "../subtitle/youtube-tlang.js";
+} from "@biliscript/core/subtitle/youtube-tlang";
 
 export {
   YOUTUBE_AUTO_TRANSLATE_TRACK_ID_PREFIX,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
 
 describe("同声传译字幕设置归一化", () => {

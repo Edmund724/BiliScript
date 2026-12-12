@@ -1,4 +1,4 @@
-import { parseBvid } from "../shared/brand.js";
+import { parseBvid } from "@biliscript/core/shared/brand";
 import { probeBiliAccountIdentity, type BiliAccountIdentity } from "./account-probe.js";
 import type { JsonTransport } from "./gateway-core.js";
 

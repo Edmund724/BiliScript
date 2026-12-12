@@ -7,8 +7,8 @@ import {
   createReaderContextPayload,
   computeContextStateSignature,
   type ReaderContextPayload
-} from "../../apps/extension/src/core/context-payload.js";
-import { DEFAULT_SETTINGS, type Settings } from "../../apps/extension/src/core/defaults.js";
+} from "@biliscript/core/settings/context-payload";
+import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 import { state, type ClipState } from "../../apps/extension/src/core/state.js";
 
 function seedReadyClip() {

@@ -24,8 +24,8 @@ import {
 import { resolveAsrProviderPermissionOrigins } from "../core/provider-handlers.js";
 import { createFmp4AdtsStream } from "../asr/adts.js";
 import { checkHostPermissionFromOffscreen, type HostPermissionResult } from "../core/host-permissions.js";
-import { base64ToBytes } from "../shared/bytes.js";
-import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
+import { base64ToBytes } from "@biliscript/core/shared/bytes";
+import { getErrorMessage, withTimeout } from "@biliscript/core/shared/error-helpers";
 import { safePostMessage } from "../shared/messaging.js";
 import { extractMediaHost } from "../bilibili/media-cdn.js";
 import {

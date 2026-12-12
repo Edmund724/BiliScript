@@ -4,11 +4,11 @@ import {
   observePlayerContainer
 } from "./player-control-mount.js";
 import { BILI_HOST_SELECTORS, PLAYBACK_RATE_CONTAINER_SELECTOR } from "./host-adapter.js";
-import { DEFAULT_SETTINGS } from "../core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { state } from "../core/state.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import { getSiteCapabilities } from "../shared/site.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { ensureInterpretSubtitleStyles } from "../shared/style-injector.js";
 import { releasePlayerAiStyles, retainPlayerAiStyles } from "../ui/player-host-probe.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";

@@ -1,6 +1,6 @@
 import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
 import type { AsrSetupKind } from "../asr/asr-setup.js";
-import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
+import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 
 export type ReaderAiSetupScope = "overview" | "explain" | "chat";
 export type ReaderSetupScope = "all" | ReaderAiSetupScope | "asr";

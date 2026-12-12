@@ -15,7 +15,7 @@ import type {
 } from "../../apps/extension/src/live/live-chat-controller.js";
 import type { LiveFailureKind } from "../../apps/extension/src/live/live-session-tracker.js";
 import { createChatLiveStatus } from "../../apps/extension/src/reader/chat-live-status.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { state } from "../../apps/extension/src/core/state.js";
 
 type SendRuntimeMessageFn = NonNullable<LiveChatControllerDeps["sendRuntimeMessage"]>;

@@ -26,7 +26,7 @@ import {
   createConversationStore,
   type CreateConversationStoreDeps
 } from "../../apps/extension/src/chat/conversation-store.js";
-import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   chatSessionState,
   resetChatSessionStateForTests

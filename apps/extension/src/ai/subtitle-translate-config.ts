@@ -1,8 +1,8 @@
-import type { Settings } from "../core/defaults.js";
-import { MISSING_PROVIDER_KEY_MESSAGE } from "../core/overview-setup-error.js";
+import type { Settings } from "@biliscript/core/settings/defaults";
+import { MISSING_PROVIDER_KEY_MESSAGE } from "@biliscript/core/settings/overview-setup-error";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { ProviderListEntry } from "../shared/messaging-protocol.js";
-import { resolveCatalogModel } from "../shared/selected-provider.js";
+import { resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
 import {
   INDEX_TRANSLATE_DEFAULT_MODEL,
   INDEX_TRANSLATE_MODELS,
@@ -12,7 +12,7 @@ import {
   type IndexTranslateModelId,
   type SubtitleGlossaryEntry,
   type SubtitleGlossaryInput
-} from "../shared/subtitle-glossary.js";
+} from "@biliscript/core/shared/subtitle-glossary";
 import { isAiProtocol, type AiProtocol } from "./protocol-vocab.js";
 
 export {

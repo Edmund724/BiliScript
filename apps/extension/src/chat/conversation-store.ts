@@ -16,14 +16,14 @@ import {
   YOUTUBE_CACHE_EVICTED_MESSAGE,
   isYoutubeCacheEvictedError
 } from "../ai/context-resolver.js";
-import { isLiveTextToolHistoryEntry } from "../live/live-text-tool-history.js";
-import { parseConversationId, type ConversationId } from "../shared/brand.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { isLiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
+import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
-import { isStorageArea, type StorageArea } from "../shared/storage-area.js";
-import { parseVideoRef } from "../shared/video-ref.js";
-import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
+import { isStorageArea, type StorageArea } from "@biliscript/core/shared/storage-area";
+import { parseVideoRef } from "@biliscript/core/shared/video-ref";
+import { normalizeTextAttachmentParts } from "@biliscript/core/shared/text-attachments";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY,
   HISTORY_STORAGE_KEY,

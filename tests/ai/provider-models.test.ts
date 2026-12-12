@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PRESETS } from "../../apps/extension/src/core/presets.js";
+import { PRESETS } from "@biliscript/core/settings/presets";
 import { resetModuleState } from "../setup.js";
 
 const zhipuPreset = PRESETS.find((p) => p.id === "zhipu")!;

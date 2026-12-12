@@ -1,13 +1,13 @@
 import { buildContextKey } from "../ai/conversation.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { state } from "../core/state.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import {
   fromLegacyVideoStoragePair,
   toLegacyVideoStoragePair,
   type VideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import {
   QUICK_PROMPT_MAX_TOKENS,
   buildQuickPromptExcerpt,

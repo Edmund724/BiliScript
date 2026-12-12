@@ -1,8 +1,8 @@
-import { resolveChapterSource } from "../shared/chapter-outline.js";
-import { formatClock, parseClock, parseTimestampSeconds, shouldUseHoursForRange } from "../shared/clock-text.js";
-import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
-import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
-import { findNearestTimedLineIndex, getSharedZhWordSegmenter, truncateWithEllipsis } from "../shared/text-primitives.js";
+import { resolveChapterSource } from "@biliscript/core/shared/chapter-outline";
+import { formatClock, parseClock, parseTimestampSeconds, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
+import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "@biliscript/core/shared/error-helpers";
+import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provenance";
+import { findNearestTimedLineIndex, getSharedZhWordSegmenter, truncateWithEllipsis } from "@biliscript/core/shared/text-primitives";
 import type { ChatTurnKind } from "../chat/protocol.js";
 import { MATERIAL_BUDGET_CHARS } from "./budgeter.js";
 import { chatCompletion } from "./completion.js";

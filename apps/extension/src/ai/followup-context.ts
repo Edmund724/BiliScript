@@ -1,6 +1,6 @@
 import { formatSegmentHeading } from "./subtitle-prompt.js";
 import { segmentCacheProxy } from "./segment-cache-proxy.js";
-import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
+import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provenance";
 import type { AiContext, BudgetPlan, BudgetPlanSegment } from "./types.js";
 
 export const RECENT_TURNS_DEFAULT = 6;

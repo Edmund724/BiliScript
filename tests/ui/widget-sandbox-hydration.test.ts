@@ -6,7 +6,7 @@ import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech
 import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
 import { appendChatHistory, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
 import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
-import { DEFAULT_AI_SYSTEM_PROMPT } from "../../apps/extension/src/core/default-prompts.js";
+import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
 import { state } from "../../apps/extension/src/core/state.js";
 import {
   mountViewInDetachedHost,

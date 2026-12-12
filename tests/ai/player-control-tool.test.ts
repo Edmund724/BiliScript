@@ -8,7 +8,7 @@ import {
   isVideoPlayerControlResult,
   parseControlVideoPlayerArgs,
   parsePlayerTimestamp
-} from "../../apps/extension/src/shared/video-player-control.js";
+} from "@biliscript/core/shared/video-player-control";
 import {
   CONTROL_VIDEO_PLAYER_TOOL,
   createControlVideoPlayerToolDescriptor,

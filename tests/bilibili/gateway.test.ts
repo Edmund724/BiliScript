@@ -14,7 +14,7 @@ import {
 import { buildSubtitleInfoRequests } from "../../apps/extension/src/bilibili/bili-api-shared.js";
 import { resolveBiliSubtitleAccessBlocker } from "../../apps/extension/src/bilibili/video-api.js";
 import { clipState } from "../../apps/extension/src/core/state.js";
-import { formatLocalDate } from "../../apps/extension/src/shared/utils.js";
+import { formatLocalDate } from "@biliscript/core/shared/utils";
 
 function fakeTransport(routes: [match: string, handler: unknown][]) {
   const calls: string[] = [];

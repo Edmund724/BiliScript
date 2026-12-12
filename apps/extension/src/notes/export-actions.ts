@@ -1,16 +1,16 @@
 import { state } from "../core/state.js";
-import type { KnownSettings, NoteExportTarget } from "../core/defaults.js";
+import type { KnownSettings, NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
 import { getReaderOverviewSource } from "../reader/live-overview-source.js";
 import { getActiveReaderDocument, getActiveReaderWindow } from "../shared/active-host.js";
 import { writeActiveClipboardText } from "../shared/cross-doc.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { createSecondaryLineResolver } from "../subtitle/alignment.js";
-import { sanitizeFileName } from "../shared/string-utils.js";
+import { sanitizeFileName } from "@biliscript/core/shared/string-utils";
 import { cleanYoutubeWatchUrl, detectSiteFromUrl, type SiteId } from "../shared/site.js";
-import { formatLocalDate } from "../shared/utils.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import { formatLocalDate } from "@biliscript/core/shared/utils";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { stripThinkBlocks } from "../ui/markdown.js";
 import { loadVideoHighlights, resolveHighlightVideoKey } from "./highlights-store.js";
 import {
@@ -27,7 +27,7 @@ import {
   buildObsidianUri,
   linkifyNoteTimestamps,
   renderNoteTemplate
-} from "./template.js";
+} from "@biliscript/core/notes/template";
 
 export type {
   NoteKeyframeCandidate,

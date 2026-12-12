@@ -7,22 +7,22 @@ import {
   fromLegacyVideoStoragePair,
   toVideoStorageIdentity,
   type VideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import type { JsonTransport } from "../bilibili/gateway-core.js";
 import { fetchSubtitleBodyJson, type SubtitleTrack } from "../bilibili/video-api.js";
 import type { SubtitleBodyItem } from "../ai/types.js";
-import { validateSubtitleByDuration } from "./duration-validation.js";
+import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { resolveDirectSubtitleStore } from "./direct-store.js";
 import { resolveVideoStorageIdentity, sanitizeMonolingualItems } from "./idb-store.js";
-import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "./legacy-key.js";
-import { buildSubtitleCandidates } from "./signature.js";
-import { subtitleSourceKey, trackIdentity, type TrackIdentity } from "./source-key.js";
+import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "@biliscript/core/subtitle/legacy-key";
+import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
+import { subtitleSourceKey, trackIdentity, type TrackIdentity } from "@biliscript/core/subtitle/source-key";
 import {
   normalizeSubtitleTracks,
   pickPreferredSubtitle,
   resolveTrackTarget,
   type SubtitleTrackCandidate
-} from "./track-selection-core.js";
+} from "@biliscript/core/subtitle/track-selection-core";
 
 export function buildDirectSubtitleCacheKey({
   videoRef,

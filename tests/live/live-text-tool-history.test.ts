@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
 import { resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
-import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   LIVE_TEXT_TOOL_TEXT_LIMITS,
   MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO,
   hasLiveTextToolHistoryKind,
   isLiveTextToolHistoryEntry
-} from "../../apps/extension/src/live/live-text-tool-history.js";
+} from "@biliscript/core/settings/live-text-tool-history";
 import {
   persistLiveTextToolRecord,
   type CompletedLiveTextToolRecord,

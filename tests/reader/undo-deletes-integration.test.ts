@@ -51,7 +51,7 @@ import {
   resetReaderUndoControllerForTests
 } from "../../apps/extension/src/reader/undo-controller.js";
 import { ids } from "../../apps/extension/src/reader/state.js";
-import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,

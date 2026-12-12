@@ -5,7 +5,7 @@ import {
   parseTimestampSeconds,
   shouldUseHours,
   shouldUseHoursForRange
-} from "../../apps/extension/src/shared/clock-text.js";
+} from "@biliscript/core/shared/clock-text";
 
 describe("formatClock：秒 → 时刻文本（不补零）", () => {
   it("never 档（默认）：M:SS，分钟不封顶", () => {

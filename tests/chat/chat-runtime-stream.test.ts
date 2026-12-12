@@ -1461,7 +1461,7 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
   });
 
   it("flush 同步段抛错：catch 收口记 logError，不产生 unhandled rejection", async () => {
-    const { registerDebugGate } = await import("../../apps/extension/src/shared/logging.js");
+    const { registerDebugGate } = await import("@biliscript/core/shared/logging");
     registerDebugGate(() => true);
     try {
       const { deps, runtime } = await makeRuntime();
@@ -1801,7 +1801,7 @@ describe("历史截帧的回合生命周期与慢响应守卫", () => {
   });
 
   it("活动端口非预期断开：收口思考/光标/慢提示并报错，支持原位重试、草稿图片还原与配置错误免重试", async () => {
-    const { MISSING_PROVIDER_KEY_MESSAGE } = await import("../../apps/extension/src/core/overview-setup-error.js");
+    const { MISSING_PROVIDER_KEY_MESSAGE } = await import("@biliscript/core/settings/overview-setup-error");
     const restoredDrafts: Array<{ text: string; images: Array<{ mime: string; data: string }>; isSetupError: boolean }> = [];
     const currentImages: Array<{ mime: string; data: string }> = [{ mime: "image/webp", data: "IMG1" }];
     const deps = makeDeps();

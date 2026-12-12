@@ -31,7 +31,7 @@ import { TRIGGER_ENTER_EASING } from "../../apps/extension/src/ui/trigger-motion
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 import { resetModuleState } from "../setup.js";
 import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";
-import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 
 interface FakeAnimationRecord {
   target: HTMLElement;

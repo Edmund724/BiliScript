@@ -303,7 +303,7 @@ describe("粘贴图片（真实压缩管线 + 组合根接线）", () => {
     dispatchPaste(input, [imageItem()]);
     await waitForImageReady(strip);
 
-    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     state.clip.subtitleFetchState = "ready";
     state.clip.subtitleBody = [{ from: 0, to: 10, content: "大家好" }];
     statusBus.publishSubtitleStatusPhase("asr-done");

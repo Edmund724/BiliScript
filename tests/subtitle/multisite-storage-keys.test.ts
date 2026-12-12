@@ -13,12 +13,12 @@ import {
   resolveVideoStorageIdentity,
   type SubtitleTrackStorageKind
 } from "../../apps/extension/src/subtitle/idb-store.js";
-import { parseSubtitleCacheKeyRef } from "../../apps/extension/src/subtitle/legacy-key.js";
+import { parseSubtitleCacheKeyRef } from "@biliscript/core/subtitle/legacy-key";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef,
   toVideoStorageKey
-} from "../../apps/extension/src/shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import {
   clearVideoCache,
   configureSubtitleCacheStoreForTests,
@@ -37,7 +37,7 @@ import {
 } from "../../apps/extension/src/subtitle/cache.js";
 import { createAiArtifactFamily } from "../../apps/extension/src/subtitle/ai-artifact-cache.js";
 import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
-import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import { trackIdentity } from "@biliscript/core/subtitle/source-key";
 import {
   buildSegmentSummaryCacheKey,
   getSegmentSummaryKey,

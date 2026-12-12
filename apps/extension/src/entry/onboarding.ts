@@ -1,9 +1,9 @@
 import {
   getAiCredentialStatusText,
   resolveAiCredentialReference
-} from "../core/ai-credential-reference.js";
-import { formatAsrProbeFailureMessage } from "../core/asr-failure-notice.js";
-import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
+} from "@biliscript/core/settings/ai-credential-reference";
+import { formatAsrProbeFailureMessage } from "@biliscript/core/settings/asr-failure-notice";
+import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 import {
   ASR_PROVIDER_PRESETS,
   BAILIAN_ASR_PRESET_ID,
@@ -20,12 +20,12 @@ import {
   presetBaseUrlForProtocol,
   type AiProviderPreset,
   type AsrProviderPreset
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { resolvePresetCredentialMeta } from "../ui/preset-credentials.js";
 import {
   normalizeReaderPalette,
   validateAiProviders
-} from "../core/validators.js";
+} from "@biliscript/core/settings/validators";
 import {
   resolveEffectiveTheme,
   resolveReaderThemeMode,
@@ -46,7 +46,7 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isFirefoxRuntime, supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import type { AsrProviderListEntry, ProviderListEntry } from "../shared/messaging-protocol.js";
-import { normalizeProviderModels, resolveCatalogModel } from "../shared/selected-provider.js";
+import { normalizeProviderModels, resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
 import {
   closeAllCustomSelects,
   initCustomSelect,

@@ -1,5 +1,5 @@
-import { BILISCRIPT_FONT_MONO, BILISCRIPT_FONT_SANS } from "../shared/font-tokens.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { BILISCRIPT_FONT_MONO, BILISCRIPT_FONT_SANS } from "@biliscript/core/shared/font-tokens";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 
 export const WIDGET_SANDBOX_META_CSP =
   "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; child-src 'none'; base-uri 'none'; form-action 'none'";

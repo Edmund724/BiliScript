@@ -292,7 +292,7 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
   it("Shorts 笔记导出页头保留 /shorts/<id> 原始链接，正文时间戳深链规范化为 /watch?v=<id>&t=<sec>s", async () => {
     setTestUrl(SHORTS_SHARED_URL);
     const { state } = await import("../../apps/extension/src/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const { renderCurrentVideoNote } = await import("../../apps/extension/src/notes/export-actions.js");
 
     const sendMessage = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;

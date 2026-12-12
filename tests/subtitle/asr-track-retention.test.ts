@@ -10,7 +10,7 @@ import {
   ASR_MSG_CHUNK_RESULT,
   ASR_MSG_DONE
 } from "../../apps/extension/src/asr/protocol.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { AsrProviderListEntry } from "../../apps/extension/src/asr/asr-setup.js";
 
 interface StubMetaConfig {
@@ -76,7 +76,7 @@ function toRawTrack(track: { id: string; lan: string; lanDoc: string; subtitleUr
 let coreState: typeof import("../../apps/extension/src/core/state.js");
 let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
 let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
-let selection: typeof import("../../apps/extension/src/subtitle/selection.js");
+let selection: typeof import("@biliscript/core/subtitle/selection");
 
 let storageHost: ChromeHost;
 let metaConfig: StubMetaConfig;
@@ -229,7 +229,7 @@ beforeEach(async () => {
   coreState = await import("../../apps/extension/src/core/state.js");
   fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
   cache = await import("../../apps/extension/src/subtitle/cache.js");
-  selection = await import("../../apps/extension/src/subtitle/selection.js");
+  selection = await import("@biliscript/core/subtitle/selection");
 
   cache.setSubtitleCacheWriteInterceptorForTests(null);
   coreState.state.setSettings({

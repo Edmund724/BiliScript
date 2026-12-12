@@ -1,11 +1,11 @@
 import { bgFetchJson } from "../bilibili/gateway-core.js";
 import { fetchHotCommentsResultJson } from "../bilibili/hot-comments.js";
-import { makeAbortedError } from "../shared/error-helpers.js";
-import { logInfo, shouldDebugLog } from "../shared/logging.js";
+import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
+import { logInfo, shouldDebugLog } from "@biliscript/core/shared/logging";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
-import { normalizeHotCommentsStatus, type DanmakuDigest, type DanmakuResult, type HotComment } from "../shared/video-dto.js";
-import { isTextAttachmentPart } from "../shared/text-attachments.js";
+import { normalizeHotCommentsStatus, type DanmakuDigest, type DanmakuResult, type HotComment } from "@biliscript/core/shared/video-dto";
+import { isTextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import {
   checkHostPermissionFromOffscreen,
   hostPermissionErrorMessage
@@ -28,7 +28,7 @@ import {
   isVideoFrameQualityWarning,
   isVideoFrameResolution,
   normalizeVideoFrameResolution
-} from "../shared/video-frame-detail.js";
+} from "@biliscript/core/shared/video-frame-detail";
 import type {
   ReadTranscriptRangeFn,
   ToolApprovalDecision,
@@ -42,7 +42,7 @@ import {
   isVideoPlayerControlResult,
   type VideoPlayerControlCommand,
   type VideoPlayerControlResult
-} from "../shared/video-player-control.js";
+} from "@biliscript/core/shared/video-player-control";
 import {
   createManageVideoNotesToolDescriptor,
   MANAGE_VIDEO_NOTES_TOOL_NAME,

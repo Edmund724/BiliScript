@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import type { TrackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import type { TrackIdentity } from "@biliscript/core/subtitle/source-key";
 
 let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
 let idbStore: typeof import("../../apps/extension/src/subtitle/idb-store.js");

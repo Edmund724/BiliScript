@@ -1,5 +1,5 @@
-import { formatClock, parseClock, shouldUseHoursForRange } from "../shared/clock-text.js";
-import type { SubtitleBodyItem } from "../shared/video-dto.js";
+import { formatClock, parseClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
+import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import type { ChatToolDefinition } from "./protocol-adapter.js";
 import type { ToolDescriptor, ToolExecutionContext } from "./tool-registry.js";
 

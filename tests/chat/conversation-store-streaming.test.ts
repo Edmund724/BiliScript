@@ -5,7 +5,7 @@ import { mustConversationId } from "../helpers/brand-fixtures.js";
 import type { ChatSessionState } from "../../apps/extension/src/chat/chat-state.js";
 import type { OrdinaryConversation } from "../../apps/extension/src/chat/conversation-types.js";
 import type { CreateConversationStoreDeps } from "../../apps/extension/src/chat/conversation-store.js";
-import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 

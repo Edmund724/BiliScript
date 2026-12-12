@@ -12,7 +12,7 @@ import {
   type HostPermissionResult,
   type ProviderOriginsProxyResult
 } from "../../apps/extension/src/core/host-permissions.js";
-import { MISSING_PROVIDER_KEY_MESSAGE, NO_ACTIVE_PROVIDER_MESSAGE } from "../../apps/extension/src/core/overview-setup-error.js";
+import { MISSING_PROVIDER_KEY_MESSAGE, NO_ACTIVE_PROVIDER_MESSAGE } from "@biliscript/core/settings/overview-setup-error";
 
 const BODY: SubtitleBodyItem[] = [
   { from: 0, to: 10, content: "大家好" },

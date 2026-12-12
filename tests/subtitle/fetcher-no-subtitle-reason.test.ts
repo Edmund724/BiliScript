@@ -54,7 +54,7 @@ import {
   loadSubtitleFromCache,
   setSubtitleCacheWriteInterceptorForTests
 } from "../../apps/extension/src/subtitle/cache.js";
-import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import { trackIdentity } from "@biliscript/core/subtitle/source-key";
 import { acceptSubtitle, commitNoSubtitle } from "../../apps/extension/src/subtitle/commit.js";
 
 const SUBTITLE_BODY = [

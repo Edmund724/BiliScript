@@ -4,7 +4,7 @@ import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
-import { linkifyNoteTimestamps } from "../../apps/extension/src/notes/template.js";
+import { linkifyNoteTimestamps } from "@biliscript/core/notes/template";
 import {
   DEFAULT_NOTE_KEYFRAME_CAPTION,
   MAX_NOTE_KEYFRAMES,

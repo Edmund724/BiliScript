@@ -3,9 +3,9 @@ import { classifyAsrFailure } from "../failure-kind.js";
 import type { AsrFailureKind } from "../failure-kind.js";
 import type { TranscriptionResult } from "../protocol.js";
 import type { TranscribeArgs } from "./openai-transcriptions.js";
-import { DEEPSEEK_ASR_BASE_URL } from "../../core/presets.js";
-import { logWarn } from "../../shared/logging.js";
-import { getErrorMessage } from "../../shared/error-helpers.js";
+import { DEEPSEEK_ASR_BASE_URL } from "@biliscript/core/settings/presets";
+import { logWarn } from "@biliscript/core/shared/logging";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 
 type AsrTranscriptionError = Error & { status?: number; detail?: string; kind?: AsrFailureKind };
 

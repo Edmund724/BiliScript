@@ -1,5 +1,5 @@
-import { escapeHtml } from "../shared/string-utils.js";
-import { formatClock } from "../shared/clock-text.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import { clipState, state } from "../core/state.js";
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import {

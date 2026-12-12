@@ -40,7 +40,7 @@ import {
   type WavChunk
 } from "../asr/vad-pipeline.js";
 import type { SileroVadRunner } from "../asr/silero-vad.js";
-import { TENCENT_ASR_AUTO_ENGINE, VAD_TIMESTAMP_HINT_LABEL } from "../core/presets.js";
+import { TENCENT_ASR_AUTO_ENGINE, VAD_TIMESTAMP_HINT_LABEL } from "@biliscript/core/settings/presets";
 import { setTencentFlashExhaustedMonthMemory } from "../asr/tencent-flash-quota.js";
 import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
 import {
@@ -49,9 +49,9 @@ import {
   HOST_PERMISSION_HINT,
   type HostPermissionResult
 } from "../core/host-permissions.js";
-import { getErrorMessage, isRetryableNetworkError } from "../shared/error-helpers.js";
+import { getErrorMessage, isRetryableNetworkError } from "@biliscript/core/shared/error-helpers";
 import { consumeRuntimeLastError, safePostMessage } from "../shared/messaging.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import {
   isAsrProviderType,
   isKnownTimestamplessAsrModel,

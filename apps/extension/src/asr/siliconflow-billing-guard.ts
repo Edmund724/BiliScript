@@ -1,4 +1,4 @@
-import { SILICONFLOW_ASR_PRESET_ID } from "../core/presets.js";
+import { SILICONFLOW_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 
 export const SILICONFLOW_BILLING_CUTOFF_MS = Date.UTC(2026, 11, 13, 16, 0, 0);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { concatByteArrays } from "../../apps/extension/src/shared/bytes.js";
+import { concatByteArrays } from "@biliscript/core/shared/bytes";
 import {
   STREAM_PROTECTION_REJECTED,
   UMP_PART_FORMAT_INIT_METADATA,

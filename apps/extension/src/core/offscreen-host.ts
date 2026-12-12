@@ -1,5 +1,5 @@
-import { getErrorMessage } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { OFFSCREEN_CREATE_REASONS, OFFSCREEN_URL } from "../shared/offscreen-constants.js";
 import type { MessageSender } from "../shared/messaging-protocol.js";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";

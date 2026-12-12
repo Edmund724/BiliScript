@@ -18,20 +18,20 @@ import {
   resolveNativeWebSearchPlan
 } from "./native-web-search.js";
 import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, StreamChatEvent } from "./types.js";
-import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
+import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { isOverflowError } from "./output-budget.js";
 import { isAgenticMediaProcessingUnsupportedError } from "./youtube-native-video.js";
-import { formatClock } from "../shared/clock-text.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
   escapeCommunityContextJson,
   escapeCommunityContextText,
   wrapUntrustedCommunityContext
-} from "../shared/community-context.js";
+} from "@biliscript/core/shared/community-context";
 import {
   formatCommentsToolProvenanceLine,
   formatDanmakuToolProvenanceLine
-} from "../shared/provenance.js";
-import { formatCommunityDanmakuForPrompt } from "../shared/community-prompt.js";
+} from "@biliscript/core/shared/provenance";
+import { formatCommunityDanmakuForPrompt } from "@biliscript/core/shared/community-prompt";
 import {
   buildVideoFrameProvenance,
   expandAndDedupeFrameTargets,
@@ -40,15 +40,15 @@ import {
   type ExpandFrameTargetsResult,
   type HistoricalFrameRequestSpec,
   type VideoFrameDetail
-} from "../shared/video-frame-detail.js";
+} from "@biliscript/core/shared/video-frame-detail";
 import {
   normalizeHotCommentsStatus,
   type DanmakuDigest,
   type DanmakuResult,
   type DanmakuStatus,
   type HotCommentsStatus
-} from "../shared/video-dto.js";
-import type { ExternalUrlFetchVia } from "../shared/external-content.js";
+} from "@biliscript/core/shared/video-dto";
+import type { ExternalUrlFetchVia } from "@biliscript/core/shared/external-content";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/search-chain.js";
 import {

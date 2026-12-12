@@ -6,6 +6,14 @@
   "sideEffects": false,
   "exports": {
     "./ports": "./src/ports/index.ts",
-    "./ports/*": "./src/ports/*.ts"
+    "./ports/*": "./src/ports/*.ts",
+    "./shared": "./src/shared/index.ts",
+    "./shared/*": "./src/shared/*.ts",
+    "./settings": "./src/settings/index.ts",
+    "./settings/*": "./src/settings/*.ts",
+    "./notes": "./src/notes/index.ts",
+    "./notes/*": "./src/notes/*.ts",
+    "./subtitle": "./src/subtitle/index.ts",
+    "./subtitle/*": "./src/subtitle/*.ts"
   }
 }

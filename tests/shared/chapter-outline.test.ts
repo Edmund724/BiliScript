@@ -4,7 +4,7 @@ import {
   manuscriptChapterOutline,
   parseChapterOutline,
   resolveChapterSource
-} from "../../apps/extension/src/shared/chapter-outline.js";
+} from "@biliscript/core/shared/chapter-outline";
 
 const MANUSCRIPT = [
   { from: 0, to: 100, title: "官方开场" },

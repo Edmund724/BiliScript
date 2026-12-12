@@ -1,5 +1,5 @@
-import { isStaleRunError } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import { isStaleRunError } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { ensureSummarizeChain, type SummarizeChain } from "./lazy.js";
 import { isSubtitleInHandOrInFlight } from "./subtitle-in-hand.js";
 

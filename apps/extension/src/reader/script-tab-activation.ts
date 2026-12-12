@@ -1,4 +1,4 @@
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { requestUiCommand, subscribeTabIntent } from "./reader-bus.js";
 import { saveReaderScriptTab } from "./script-tab-persistence.js";
 import { createSerialQueue } from "./serial-queue.js";

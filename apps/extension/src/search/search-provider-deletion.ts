@@ -1,6 +1,6 @@
 import { SEARCH_PROVIDER_ORDER_STORAGE, searchProviderStore } from "./search-provider-store.js";
 import { clearSearchCache } from "./search-cache.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import type { SearchProviderListEntry } from "../shared/messaging-protocol.js";
 
 export interface DeleteSearchProviderDeps {

@@ -3,7 +3,7 @@ import { buildDeepSeekAsrUrl, transcribe } from "../../apps/extension/src/asr/ad
 import { normalizeAsrProvider, type AsrProvider } from "../../apps/extension/src/asr/asr-provider-normalize.js";
 import { buildChunkPlan } from "../../apps/extension/src/asr/chunker.js";
 import { classifyAsrFailure } from "../../apps/extension/src/asr/failure-kind.js";
-import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID } from "../../apps/extension/src/core/presets.js";
+import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 
 afterEach(() => {
   vi.unstubAllGlobals();

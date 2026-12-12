@@ -17,7 +17,7 @@ vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
 }));
 
 import { state } from "../../apps/extension/src/core/state.js";
-import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
+import { registerDebugGate } from "@biliscript/core/shared/logging";
 import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import * as settingsPanel from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";

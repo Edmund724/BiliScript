@@ -1,5 +1,5 @@
 import { extractYoutubeVideoId } from "../shared/site.js";
-import { withTimeout } from "../shared/error-helpers.js";
+import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import type { AgentBridgeContentSubtitlesResult } from "../agent-bridge/protocol.js";
 import type { AgentBridgeSubtitlesResponse } from "../shared/messaging-protocol.js";
 

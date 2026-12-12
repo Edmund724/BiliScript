@@ -1,6 +1,6 @@
 import { clipState } from "../core/state.js";
 import { computeCurrentClipSignature, type ClipSignatureEpisodeHint } from "./video-id-shared.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 
 export { buildReaderModeUrl } from "./video-id-shared.js";
 

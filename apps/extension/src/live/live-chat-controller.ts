@@ -22,16 +22,16 @@ import {
   type LiveProvider
 } from "./live-provider-store.js";
 import type { LiveFailureKind } from "./live-session-tracker.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { LiveSessionPrepareResponse } from "../shared/messaging-protocol.js";
 import {
   isOfficialAiCredentialEndpoint,
   queryAiCredentialKey,
   type AiCredentialMessageSender
-} from "../core/ai-credential-reference.js";
+} from "@biliscript/core/settings/ai-credential-reference";
 import { createLiveToolsBridge, type LiveToolResult } from "./live-tools-bridge.js";
 import type { LiveAudioSettingsPatch } from "./live-audio-settings.js";
-import { normalizeLiveVoiceSpeed } from "../core/live-voice-speed.js";
+import { normalizeLiveVoiceSpeed } from "@biliscript/core/settings/live-voice-speed";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
 import {
   LIVE_VOICE_FALLBACK_NOTICE_TEXT,
@@ -48,7 +48,7 @@ import {
   summarizeLiveTextToolMarkdown,
   type LiveTextToolRecord
 } from "./live-text-tool-records.js";
-import { normalizeLiveTextToolVideo } from "./live-text-tool-history.js";
+import { normalizeLiveTextToolVideo } from "@biliscript/core/settings/live-text-tool-history";
 import {
   createPageAudioCapture,
   type PageAudioCaptureOptions,
@@ -65,7 +65,7 @@ import { resolveMossVideoConfig, type MossVideoCaptureConfig } from "./moss-vide
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { formatClock } from "../shared/clock-text.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import { sendRuntimeMessage as defaultSendRuntimeMessage } from "../shared/messaging.js";
 
 export type LiveChatState = "idle" | "connecting" | "connected" | "failure";

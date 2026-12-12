@@ -1,4 +1,4 @@
-import { parseBvid } from "../shared/brand.js";
+import { parseBvid } from "@biliscript/core/shared/brand";
 import {
   YOUTUBE_UNIT_CID,
   cleanYoutubeWatchUrl,
@@ -13,7 +13,7 @@ import {
   type BiliContentKind,
   type SiteId
 } from "../shared/site.js";
-import type { VideoRef } from "../shared/video-ref.js";
+import type { VideoRef } from "@biliscript/core/shared/video-ref";
 
 export type { BiliContentKind } from "../shared/site.js";
 

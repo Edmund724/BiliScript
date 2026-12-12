@@ -13,7 +13,7 @@ import {
   formatAsrProbeFailureMessage,
   getAsrFailureNotice,
   reasonFromFailureKind
-} from "../../apps/extension/src/core/asr-failure-notice.js";
+} from "@biliscript/core/settings/asr-failure-notice";
 import type { NoSubtitleReason } from "../../apps/extension/src/core/state.js";
 import type { diffDualInstanceAllowlist } from "../../scripts/build-guards.js";
 
@@ -366,14 +366,14 @@ describe("formatAsrFailureNoticeMessage 与 formatAsrProbeFailureMessage", () =>
 
 describe("叶子纪律（结构用例）", () => {
   it("模块只有 type import：零运行时依赖，不拖入 asr 域", () => {
-    const source = readModuleSource("../../apps/extension/src/core/asr-failure-notice.ts").replace(/\/\*[\s\S]*?\*\//g, "");
+    const source = readModuleSource("../../packages/core/src/settings/asr-failure-notice.ts").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(source).not.toMatch(/^\s*import\s+(?!type\b)/m);
     expect(source).not.toMatch(/\bimport\s*\(/);
-    expect(source).toContain('import type { NoSubtitleReason } from "./state.js"');
+    expect(source).toContain('import type { NoSubtitleReason } from "../shared/video-dto.js"');
   });
 
   it("模块无模块级可变状态（纯函数库，双实例安全）", () => {
-    const source = readModuleSource("../../apps/extension/src/core/asr-failure-notice.ts").replace(/\/\*[\s\S]*?\*\//g, "");
+    const source = readModuleSource("../../packages/core/src/settings/asr-failure-notice.ts").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(source).not.toContain("BILISCRIPT_DUAL_INSTANCE_STATEFUL");
     expect(source).not.toMatch(/\blet\s+/);
     expect(source).not.toMatch(/\bvar\s+/);

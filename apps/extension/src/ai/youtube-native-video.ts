@@ -1,4 +1,4 @@
-import { isYoutubeVideoId } from "../shared/brand.js";
+import { isYoutubeVideoId } from "@biliscript/core/shared/brand";
 import {
   detectSiteFromUrl,
   extractYoutubeVideoId,

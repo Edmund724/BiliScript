@@ -24,7 +24,7 @@ import {
   requestDaemon,
   startDaemon
 } from "../../skills/biliscript/scripts/biliscript.mjs";
-import { formatClock } from "../../apps/extension/src/shared/clock-text.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import { buildTxt } from "../../apps/extension/src/notes/render.js";
 
 const port = 21000 + Math.floor(Math.random() * 1000);

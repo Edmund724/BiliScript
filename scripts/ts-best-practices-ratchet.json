@@ -152,11 +152,6 @@
     "otherAs": 1
   },
   "apps/extension/src/core/config-backup.ts": {
-    "doubleAs": 2,
-    "otherAs": 3,
-    "nonNull": 1
-  },
-  "apps/extension/src/core/current-default-prompts.ts": {
     "otherAs": 2
   },
   "apps/extension/src/core/host-permission-handlers.ts": {
@@ -177,12 +172,6 @@
   "apps/extension/src/core/state.ts": {
     "literalAs": 5,
     "otherAs": 8
-  },
-  "apps/extension/src/core/storage-message-family.ts": {
-    "otherAs": 1
-  },
-  "apps/extension/src/core/validators.ts": {
-    "otherAs": 1
   },
   "apps/extension/src/core/youtube-scripting-handlers.ts": {
     "doubleAs": 1,
@@ -280,17 +269,11 @@
   "apps/extension/src/search/search-chain.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/shared/bytes.ts": {
-    "doubleAs": 1
-  },
   "apps/extension/src/shared/cross-doc.ts": {
     "otherAs": 6
   },
   "apps/extension/src/shared/dom-utils.ts": {
     "otherAs": 3
-  },
-  "apps/extension/src/shared/external-content.ts": {
-    "otherAs": 1
   },
   "apps/extension/src/shared/messaging-protocol.ts": {
     "otherAs": 1
@@ -309,23 +292,11 @@
     "literalAs": 1,
     "otherAs": 1
   },
-  "apps/extension/src/shared/text-attachments.ts": {
-    "otherAs": 2
-  },
-  "apps/extension/src/shared/typed-event-bus.ts": {
-    "otherAs": 1
-  },
-  "apps/extension/src/shared/video-player-control.ts": {
-    "nonNull": 2
-  },
   "apps/extension/src/subtitle/body.ts": {
-    "otherAs": 2
+    "otherAs": 1
   },
   "apps/extension/src/subtitle/cache.ts": {
     "otherAs": 2
-  },
-  "apps/extension/src/subtitle/chapters.ts": {
-    "nonNull": 2
   },
   "apps/extension/src/subtitle/direct-store.ts": {
     "otherAs": 2
@@ -424,5 +395,32 @@
   },
   "apps/extension/src/youtube/sabr-worker.main.ts": {
     "otherAs": 3
+  },
+  "packages/core/src/settings/current-default-prompts.ts": {
+    "otherAs": 2
+  },
+  "packages/core/src/settings/storage-message-family.ts": {
+    "otherAs": 1
+  },
+  "packages/core/src/settings/validators.ts": {
+    "otherAs": 1
+  },
+  "packages/core/src/shared/bytes.ts": {
+    "doubleAs": 1
+  },
+  "packages/core/src/shared/external-content.ts": {
+    "otherAs": 1
+  },
+  "packages/core/src/shared/text-attachments.ts": {
+    "otherAs": 2
+  },
+  "packages/core/src/shared/typed-event-bus.ts": {
+    "otherAs": 1
+  },
+  "packages/core/src/shared/video-player-control.ts": {
+    "nonNull": 2
+  },
+  "packages/core/src/subtitle/chapters.ts": {
+    "nonNull": 2
   }
 }

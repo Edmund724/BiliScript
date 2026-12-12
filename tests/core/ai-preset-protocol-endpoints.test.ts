@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PRESETS } from "../../apps/extension/src/core/presets.js";
+import { PRESETS } from "@biliscript/core/settings/presets";
 import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
 
 const ANTHROPIC_PRESET_IDS = [

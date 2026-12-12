@@ -1,5 +1,5 @@
-import { normalizeSiteId, resolveVideoStorageKey, type SiteId } from "../shared/site.js";
-import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
+import { normalizeSiteId, resolveVideoStorageKey, type SiteId } from "@biliscript/core/shared/site";
+import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "@biliscript/core/shared/video-ref";
 
 export const SEGMENT_CACHE_KEY_FIELDS = [
   { key: "bvid", context: "bvid" },

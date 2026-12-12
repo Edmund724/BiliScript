@@ -1,4 +1,4 @@
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 
 export const LIVE_ROOM_ORIGIN_PATTERN = "https://live.bilibili.com/*" as const;

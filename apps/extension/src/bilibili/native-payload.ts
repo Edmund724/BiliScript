@@ -1,5 +1,8 @@
-import { normalizeChapters } from "../subtitle/chapters.js";
+import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
+import { normalizeSubtitleUrlForCache } from "@biliscript/core/subtitle/source-key";
 import type { Chapter, SubtitleTrack } from "./gateway.js";
+
+export { normalizeSubtitleUrlForCache };
 
 export interface RawSubtitleTrack {
   id?: string | number | null;
@@ -42,21 +45,6 @@ function normalizeSubtitleUrl(url: unknown): string {
   }
 
   return `https://${text.replace(/^\/+/, "")}`;
-}
-
-export function normalizeSubtitleUrlForCache(url: unknown): string {
-  const text = String(url || "").trim();
-  if (!text) {
-    return "";
-  }
-
-  try {
-    const parsed = new URL(text);
-    const path = parsed.pathname.replace(/[^\w/.-]+/g, "_");
-    return `${parsed.hostname}${path}`;
-  } catch {
-    return text.replace(/[^\w/.-]+/g, "_");
-  }
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

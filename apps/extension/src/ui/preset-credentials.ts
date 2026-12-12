@@ -12,7 +12,7 @@ import {
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_API_KEY_URL,
   TENCENT_ASR_PRESET_ID
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 
 export interface PresetCredentialMeta {
   href: string;

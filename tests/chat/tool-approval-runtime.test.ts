@@ -24,7 +24,7 @@ import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscree
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "../../apps/extension/src/ai/tool-registry.js";
 import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";
-import type { ConversationId } from "../../apps/extension/src/shared/brand.js";
+import type { ConversationId } from "@biliscript/core/shared/brand";
 
 function makeApprovalRequest(overrides: Partial<ToolApprovalRequest> = {}): ToolApprovalRequest {
   return {

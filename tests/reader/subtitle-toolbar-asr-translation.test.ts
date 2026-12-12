@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
 import type { BilingualPickerView } from "../../apps/extension/src/reader/secondary-subtitle.js";
 import type { SubtitleToolbarFacts } from "../../apps/extension/src/reader/subtitle-tab-ui.js";
-import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "../../apps/extension/src/live/interpret-subtitle-preferences.js";
+import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "@biliscript/core/settings/interpret-subtitle-preferences";
 
 const READER_MODE_URL = "https://www.bilibili.com/video/BV1test000000/?biliscript_reader=1";
 

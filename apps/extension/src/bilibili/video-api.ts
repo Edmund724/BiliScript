@@ -1,19 +1,19 @@
-import { parseBvid } from "../shared/brand.js";
+import { parseBvid } from "@biliscript/core/shared/brand";
 import {
   decodeBiliEpisodeStorageKey,
   encodeBiliEpisodeStorageKey,
   type BiliContentKind
 } from "../shared/site.js";
-import { formatLocalDate } from "../shared/utils.js";
-import { getErrorMessage, toReadableText } from "../shared/error-helpers.js";
-import { logInfo, logWarn } from "../shared/logging.js";
+import { formatLocalDate } from "@biliscript/core/shared/utils";
+import { getErrorMessage, toReadableText } from "@biliscript/core/shared/error-helpers";
+import { logInfo, logWarn } from "@biliscript/core/shared/logging";
 import {
   normalizeVideoTags,
   type Chapter,
   type SubtitleTrack,
   type SubtitleTrackOrigin,
   type VideoTagsStatus
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 import type { JsonTransport } from "./gateway-core.js";
 import {
   buildSubtitleInfoRequests,
@@ -795,7 +795,7 @@ export type {
   SubtitleTrack,
   SubtitleTrackOrigin,
   VideoTagsStatus
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 
 export interface SubtitleBundleResult {
   tracks: SubtitleTrack[];

@@ -1,4 +1,4 @@
-import { RETIRED_SEARCH_PRESET_IDS } from "../core/presets.js";
+import { RETIRED_SEARCH_PRESET_IDS } from "@biliscript/core/settings/presets";
 
 const RETIRED_HEALTH_PRESET_SET = new Set<string>(RETIRED_SEARCH_PRESET_IDS);
 

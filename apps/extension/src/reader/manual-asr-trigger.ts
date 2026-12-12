@@ -8,13 +8,13 @@ import {
   SILICONFLOW_MANUAL_CONFIRM_TITLE,
   shouldRequireSiliconFlowManualConfirm
 } from "../asr/siliconflow-billing-guard.js";
-import { isAsrNotConfiguredError } from "../core/asr-failure-notice.js";
-import type { Settings } from "../core/defaults.js";
+import { isAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
+import type { Settings } from "@biliscript/core/settings/defaults";
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import { getSettings } from "../core/runtime.js";
 import { state } from "../core/state.js";
-import { getErrorMessage, isStaleRunError } from "../shared/error-helpers.js";
-import { logWarn } from "../shared/logging.js";
+import { getErrorMessage, isStaleRunError } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { confirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";

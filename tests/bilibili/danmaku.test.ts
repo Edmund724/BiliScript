@@ -16,20 +16,20 @@ import { createInProcessContextFetch } from "../../apps/extension/src/core/conte
 import {
   computeContextStateSignature,
   createReaderContextPayload
-} from "../../apps/extension/src/core/context-payload.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+} from "@biliscript/core/settings/context-payload";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
 import {
   exportConfigBackup,
   parseAndValidateConfigBackup,
   serializeConfigBackup
 } from "../../apps/extension/src/core/config-backup.js";
-import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../apps/extension/src/shared/community-context.js";
+import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "@biliscript/core/shared/community-context";
 import {
   formatCommunityDanmakuForPrompt,
   formatDanmakuIssueNotice
-} from "../../apps/extension/src/shared/community-prompt.js";
-import type { DanmakuDigest } from "../../apps/extension/src/shared/video-dto.js";
+} from "@biliscript/core/shared/community-prompt";
+import type { DanmakuDigest } from "@biliscript/core/shared/video-dto";
 
 function encodeVarint(value: number): number[] {
   const out: number[] = [];

@@ -14,9 +14,9 @@ import type {
   AgentBridgeSubtitlesResult,
   AgentBridgeTabSnapshot
 } from "../agent-bridge/protocol.js";
-import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
-import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "../shared/content-error-sentinels.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
+import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
+import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "@biliscript/core/shared/content-error-sentinels";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   decodeVideoStorageBvid,
   encodeVideoStorageBvid,
@@ -24,10 +24,10 @@ import {
   isEncodedYoutubeStorageBvid,
   YOUTUBE_UNIT_CID
 } from "../shared/site.js";
-import type { ChapterItem, SubtitleBodyItem } from "../shared/video-dto.js";
+import type { ChapterItem, SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import type { SubtitleIdbStore, SubtitlePageRecord } from "../subtitle/idb-store.js";
-import { normalizeSubtitleItems } from "../subtitle/signature.js";
-import { normalizeSubtitleTracks, pickPreferredSubtitle } from "../subtitle/track-selection-core.js";
+import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
+import { normalizeSubtitleTracks, pickPreferredSubtitle } from "@biliscript/core/subtitle/track-selection-core";
 import type { AiProvider } from "./types.js";
 import {
   buildCanonicalYoutubeWatchUrl,

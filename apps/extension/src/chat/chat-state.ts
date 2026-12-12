@@ -3,7 +3,7 @@ import { buildContextKey } from "../ai/conversation.js";
 import type { ThinkingLevelValue } from "../ai/thinking-levels.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
 import { clearSessionToolApprovals } from "./tool-approval-state.js";
-import type { ConversationId } from "../shared/brand.js";
+import type { ConversationId } from "@biliscript/core/shared/brand";
 import {
   toConversationSummaryItem,
   type ChatSessionMessage,

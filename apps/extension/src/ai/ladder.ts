@@ -12,7 +12,7 @@ import { runCostGuard } from "./cost-guard.js";
 import { acquireSwKeepalive as _acquireSwKeepalive, type SwKeepaliveHandle } from "./sw-keepalive.js";
 import { estimateTokensFromChars } from "./usage-stats.js";
 import { normalizeImageParts } from "./conversation.js";
-import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
+import { normalizeTextAttachmentParts } from "@biliscript/core/shared/text-attachments";
 import { loadL1IndexViaProxy } from "./segment-cache-proxy.js";
 import { clearL0Bm25Cache, resolveCachedL0SubtitleLines } from "./l0-bm25.js";
 export { clearL0Bm25Cache };
@@ -28,11 +28,11 @@ import {
 import type { chatCompletion as ChatCompletionFn } from "./completion.js";
 import type { ChatEventSink, ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
 import type { WebSearchRuntime } from "../search/search-runtime.js";
-import { formatClock } from "../shared/clock-text.js";
-import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
+import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import { isOverflowError } from "./output-budget.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
-import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
+import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provenance";
 import {
   estimateNativeVideoInputTokens,
   resolveNativeVideoRun,

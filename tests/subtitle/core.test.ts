@@ -12,7 +12,7 @@ import {
   refreshHotComments,
   readVideoTitle
 } from "../../apps/extension/src/subtitle/core.js";
-import { getAsrFailureNotice } from "../../apps/extension/src/core/asr-failure-notice.js";
+import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
 
 const HOT_COMMENTS = [{ uname: "甲", like: 3, message: "热评一" }];

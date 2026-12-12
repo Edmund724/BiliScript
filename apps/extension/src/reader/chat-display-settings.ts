@@ -1,10 +1,10 @@
-import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
+import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 import { state } from "../core/state.js";
 import {
   normalizeChatLineHeight,
   normalizeChatParagraphSpacing,
   normalizeSpeechVoiceVolume
-} from "../core/validators.js";
+} from "@biliscript/core/settings/validators";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { SaveSettingsResponse } from "../shared/messaging-protocol.js";
 import { supportsTtsSpeech } from "../shared/runtime-capabilities.js";

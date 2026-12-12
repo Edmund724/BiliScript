@@ -1,121 +1,68 @@
+import {
+  createSubtitleSlotController,
+  type ClearAllOptions,
+  type InstallSubtitleOptions,
+  type SecondarySubtitleTrackIdentity,
+  type SubtitleSlotController,
+  type SubtitleSlotStateAdapter,
+  type SubtitleTrackIdentity
+} from "@biliscript/core/subtitle/slot";
 import { clipState } from "../core/state.js";
 import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
 
-export interface SubtitleTrackIdentity {
-  id: string;
-  url: string;
-  lang: string;
-}
+export {
+  createSubtitleSlotController,
+  type ClearAllOptions,
+  type InstallSubtitleOptions,
+  type SecondarySubtitleTrackIdentity,
+  type SubtitleSlotController,
+  type SubtitleSlotStateAdapter,
+  type SubtitleTrackIdentity
+};
 
-export interface SecondarySubtitleTrackIdentity {
-  id: string;
-  url: string;
-}
-
-export interface ClearAllOptions {
-  keepFetchState?: boolean;
-}
-
-export interface InstallSubtitleOptions {
-  rawBody?: SubtitleBodyItem[];
-  aiBody?: SubtitleBodyItem[];
-  isManual?: boolean;
-}
+const defaultSlotController = createSubtitleSlotController(clipState);
 
 export function install(
   identity: SubtitleTrackIdentity,
   body: SubtitleBodyItem[],
   options?: InstallSubtitleOptions
 ): void {
-  clipState.setSelectedSubtitleId(identity.id);
-  clipState.setSelectedSubtitleUrl(identity.url);
-  clipState.setSelectedSubtitleLang(identity.lang);
-  clipState.setSubtitleTrackIsManual(options?.isManual === true);
-  clipState.setRawSubtitleBody(options?.rawBody ?? body);
-  clipState.setSubtitleBody(body);
-  clipState.setAiSubtitleBody(options?.aiBody ?? body);
-  clipState.setAsrPreviewSession(null);
-  clipState.setSubtitleFetchState("ready");
-  clipState.setNoSubtitleReason(null);
-  clipState.setNoSubtitleDetail("");
+  defaultSlotController.install(identity, body, options);
 }
 
 export function updateReadingTrack(body: SubtitleBodyItem[]): void {
-  clipState.setSubtitleBody(body);
+  defaultSlotController.updateReadingTrack(body);
 }
-
-const clearHooks = new Set<() => void>();
 
 export function onSlotClear(hook: () => void): () => void {
-  clearHooks.add(hook);
-  return () => {
-    clearHooks.delete(hook);
-  };
-}
-
-function runClearHooks(): void {
-  for (const hook of clearHooks) {
-    hook();
-  }
+  return defaultSlotController.onClear(hook);
 }
 
 export function clearToEmpty(reason?: NoSubtitleReason): void {
-  clipState.setSelectedSubtitleId("");
-  clipState.setSelectedSubtitleUrl("");
-  clipState.setSelectedSubtitleLang("");
-  clipState.setSubtitleTrackIsManual(false);
-  clipState.setRawSubtitleBody([]);
-  clipState.setSubtitleBody([]);
-  clipState.setAiSubtitleBody([]);
-  clipState.setAsrPreviewSession(null);
-  clipState.setSubtitleFetchState("empty");
-  if (reason !== undefined) {
-    clipState.setNoSubtitleReason(reason);
-  }
-  runClearHooks();
+  defaultSlotController.clearToEmpty(reason);
 }
 
-export function installSecondary(identity: SecondarySubtitleTrackIdentity, body: SubtitleBodyItem[]): void {
-  clipState.applySecondarySubtitle({
-    id: identity.id,
-    url: identity.url,
-    body
-  });
+export function installSecondary(
+  identity: SecondarySubtitleTrackIdentity,
+  body: SubtitleBodyItem[]
+): void {
+  defaultSlotController.installSecondary(identity, body);
 }
 
 export function markSecondaryLoading(target: SecondarySubtitleTrackIdentity): void {
-  clipState.markSecondarySubtitleLoading({
-    id: target.id,
-    url: target.url
-  });
+  defaultSlotController.markSecondaryLoading(target);
 }
 
 export function markSecondaryError(target?: SecondarySubtitleTrackIdentity): void {
-  clipState.markSecondarySubtitleError(
-    target ? { id: target.id, url: target.url } : undefined
-  );
+  defaultSlotController.markSecondaryError(target);
 }
 
 export function clearSecondary(): void {
-  clipState.clearSecondarySubtitle();
+  defaultSlotController.clearSecondary();
 }
 
 export function clearAllForVideoSwitch(options?: ClearAllOptions): void {
-  clipState.setSelectedSubtitleId("");
-  clipState.setSelectedSubtitleUrl("");
-  clipState.setSelectedSubtitleLang("");
-  clipState.setSubtitleTrackIsManual(false);
-  clipState.setRawSubtitleBody([]);
-  clipState.setSubtitleBody([]);
-  clipState.setAiSubtitleBody([]);
-  clipState.setAsrPreviewSession(null);
-  clearSecondary();
-  if (!options?.keepFetchState) {
-    clipState.setSubtitleFetchState("idle");
-  }
-  clipState.setNoSubtitleReason(null);
-  clipState.setNoSubtitleDetail("");
-  runClearHooks();
+  defaultSlotController.clearAllForVideoSwitch(options);
 }
 
 export const slot = {

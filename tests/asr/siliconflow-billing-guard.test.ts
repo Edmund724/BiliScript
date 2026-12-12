@@ -14,8 +14,8 @@ import {
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID
-} from "../../apps/extension/src/core/presets.js";
-import { createSaveSettingsHandler } from "../../apps/extension/src/core/save-settings-handler.js";
+} from "@biliscript/core/settings/presets";
+import { createSaveSettingsHandler } from "@biliscript/core/settings/save-settings-handler";
 import { clipState, state } from "../../apps/extension/src/core/state.js";
 import { configureCommitUi, commitNoSubtitle as realCommitNoSubtitle, acceptSubtitle as realAcceptSubtitle } from "../../apps/extension/src/subtitle/commit.js";
 import { installChromeHost } from "../helpers/chrome-host.js";

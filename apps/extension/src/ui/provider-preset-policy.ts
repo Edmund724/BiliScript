@@ -7,7 +7,7 @@ import { encodeTencentCredentialsDraft } from "../asr/tencent-credentials.js";
 import {
   AI_CREDENTIAL_REFERENCE_SPECS,
   usesAiCredentialReference
-} from "../core/ai-credential-reference.js";
+} from "@biliscript/core/settings/ai-credential-reference";
 import {
   BUILTIN_OFFLINE_ASR_MODEL_ID,
   DEEPSEEK_ASR_BASE_URL,
@@ -15,7 +15,7 @@ import {
   TENCENT_ASR_FREE_ENGINES,
   TENCENT_ASR_PRESET_ID,
   type TencentAsrEngineSetting
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 import { resolveMossLivePermissionOrigins } from "../live/live-protocol-constants.js";
 
 export type ProviderEditorKind = "ai" | "asr" | "search" | "live";

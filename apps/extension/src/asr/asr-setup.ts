@@ -1,4 +1,4 @@
-import type { Settings } from "../core/defaults.js";
+import type { Settings } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "./asr-provider-normalize.js";

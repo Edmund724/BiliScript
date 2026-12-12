@@ -6,8 +6,8 @@ import {
   resolveNodeWindow,
   safeRemoveListener,
 } from "../shared/cross-doc.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import {
   createFloatingDropdownPositioner,

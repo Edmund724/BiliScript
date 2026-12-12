@@ -1,4 +1,4 @@
-import type { SearchProviderType } from "../../core/presets.js";
+import type { SearchProviderType } from "@biliscript/core/settings/presets";
 
 export interface NormalizedSearchResult {
   title: string;

@@ -3,9 +3,9 @@ import { contentFetchJson, type JsonTransport } from "../bilibili/gateway.js";
 import { prioritizeBiliMediaUrls } from "../bilibili/media-cdn.js";
 import { getOpenerDocument } from "../shared/active-host.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import type { YoutubeVideoId } from "../shared/brand.js";
+import type { YoutubeVideoId } from "@biliscript/core/shared/brand";
 import { normalizeSiteId, type BiliContentKind, type SiteId } from "../shared/site.js";
-import { fromLegacyVideoStoragePair, type VideoRef } from "../shared/video-ref.js";
+import { fromLegacyVideoStoragePair, type VideoRef } from "@biliscript/core/shared/video-ref";
 import {
   dedupeFrameTargets,
   expandAndDedupeFrameTargets,
@@ -13,7 +13,7 @@ import {
   type FrameTargetCandidate,
   type HistoricalFrameRequestSpec,
   type VideoFrameDetail
-} from "../shared/video-frame-detail.js";
+} from "@biliscript/core/shared/video-frame-detail";
 import {
   capturePageVideoFrame,
   type PageVideoFrameCaptureOptions,
@@ -75,7 +75,7 @@ interface PlayurlResponse {
   };
 }
 
-export type { ExpandedFrameTarget, HistoricalFrameRequestSpec } from "../shared/video-frame-detail.js";
+export type { ExpandedFrameTarget, HistoricalFrameRequestSpec } from "@biliscript/core/shared/video-frame-detail";
 
 export interface YoutubeCaptureCluster {
   startMs: number;

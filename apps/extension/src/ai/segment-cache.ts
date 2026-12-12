@@ -1,7 +1,7 @@
-import { logError } from "../shared/logging.js";
+import { logError } from "@biliscript/core/shared/logging";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
-import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
-import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
+import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "@biliscript/core/shared/video-ref";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import {
   createAiArtifactFamilyWithStore,
   type AiArtifactTargetMeta

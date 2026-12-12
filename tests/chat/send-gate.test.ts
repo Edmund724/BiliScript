@@ -11,8 +11,8 @@ import {
 } from "../../apps/extension/src/chat/send-gate.js";
 import { chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
 import type { ChatSessionContextSnapshot } from "../../apps/extension/src/chat/chat-state.js";
-import { createReaderContextPayload } from "../../apps/extension/src/core/context-payload.js";
-import { buildAsrNoSubtitleMessage } from "../../apps/extension/src/core/asr-failure-notice.js";
+import { createReaderContextPayload } from "@biliscript/core/settings/context-payload";
+import { buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
 import type { ClipState } from "../../apps/extension/src/core/state.js";
 
 function clip(overrides: Record<string, unknown> = {}): ClipState {

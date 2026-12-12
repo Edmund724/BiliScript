@@ -2,8 +2,8 @@ import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
 import {
   DEFAULT_WEB_SEARCH_MAX_TOOL_CALLS,
   normalizeWebSearchMaxToolCalls
-} from "../core/search-mode.js";
-import { withTimeout } from "../shared/error-helpers.js";
+} from "@biliscript/core/settings/search-mode";
+import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type {
   SearchCacheMessage,

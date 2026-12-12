@@ -7,7 +7,7 @@ import {
   isAbortNamedError,
   isCancelledError,
   readErrorMessage
-} from "../../apps/extension/src/shared/error-helpers.js";
+} from "@biliscript/core/shared/error-helpers";
 
 describe("isAbortedMarkerError：只认 aborted === true", () => {
   it("aborted === true 命中", () => {

@@ -23,7 +23,7 @@ import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";
-import { CONTROL_VIDEO_PLAYER_TOOL_NAME } from "../../apps/extension/src/shared/video-player-control.js";
+import { CONTROL_VIDEO_PLAYER_TOOL_NAME } from "@biliscript/core/shared/video-player-control";
 import type { SiteId } from "../../apps/extension/src/shared/site.js";
 
 function createControllableVideo(options: {

@@ -3,8 +3,8 @@ import {
   isYoutubeWatchPage
 } from "../shared/site.js";
 import { isYoutubeLivePage, isYoutubeShortsPage } from "./broadcast-phase.js";
-import { formatLocalDate } from "../shared/utils.js";
-import type { SitePageMetadata } from "../shared/video-dto.js";
+import { formatLocalDate } from "@biliscript/core/shared/utils";
+import type { SitePageMetadata } from "@biliscript/core/shared/video-dto";
 
 export const YOUTUBE_WATCH_FLEXY_SELECTOR = "ytd-watch-flexy";
 

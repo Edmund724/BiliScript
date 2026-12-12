@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
-import { DEFAULT_SETTINGS, type KnownSettings } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
 import { state } from "../../apps/extension/src/core/state.js";
 import {
   chatSessionStateForTests,

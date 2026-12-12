@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { parseDescriptionChapters, resolveClipChapters } from "../../apps/extension/src/subtitle/chapters.js";
-import { buildNoteTemplateVariables, renderNoteTemplate } from "../../apps/extension/src/notes/template.js";
-import { DEFAULT_NOTE_TEMPLATE } from "../../apps/extension/src/notes/template-defaults.js";
+import { parseDescriptionChapters, resolveClipChapters } from "@biliscript/core/subtitle/chapters";
+import { buildNoteTemplateVariables, renderNoteTemplate } from "@biliscript/core/notes/template";
+import { DEFAULT_NOTE_TEMPLATE } from "@biliscript/core/notes/template-defaults";
 
 describe("parseDescriptionChapters 与 resolveClipChapters", () => {
   it("原生分段非空时始终优先采用原生分段并标记 source 为 native", () => {

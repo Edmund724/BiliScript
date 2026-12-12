@@ -1,4 +1,4 @@
-import { isExtensionContextInvalidated, toReadableText } from "../shared/error-helpers.js";
+import { isExtensionContextInvalidated, toReadableText } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isBiliUrl } from "./gateway-core.js";
 

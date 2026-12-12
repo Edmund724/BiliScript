@@ -1,5 +1,5 @@
 import { extractVideoId } from "../bilibili/video-id-shared.js";
-import { parseBiliStorageId, parseVideoKey, type VideoKey } from "../shared/brand.js";
+import { parseBiliStorageId, parseVideoKey, type VideoKey } from "@biliscript/core/shared/brand";
 import {
   detectSiteFromUrl,
   extractYoutubeVideoId,
@@ -11,7 +11,7 @@ import {
   createYoutubeVideoRef,
   fromLegacyVideoStoragePair,
   toVideoStorageBvid
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import {
   clearSharedMemoryNoteHighlightsForTests,
   type NoteHighlightBucketRecord,
@@ -22,16 +22,12 @@ import {
   resolveActiveSubtitleStore
 } from "../subtitle/store-client.js";
 
-export type NoteHighlightSource = "subtitle" | "overview";
+import type {
+  NoteHighlightItem,
+  NoteHighlightSource
+} from "@biliscript/core/notes/template";
 
-export interface NoteHighlightItem {
-  id: string;
-  text: string;
-  from: number | null;
-  source: NoteHighlightSource;
-  subtitleIndex?: number;
-  createdAt: number;
-}
+export type { NoteHighlightItem, NoteHighlightSource };
 
 export interface AddNoteHighlightInput {
   text: string;

@@ -9,9 +9,9 @@ import {
   resolveYoutubeBroadcastPhase,
   type YoutubeBroadcastPhase
 } from "./broadcast-phase.js";
-import { sleep } from "../shared/utils.js";
-import type { Chapter, VideoTagsStatus } from "../shared/video-dto.js";
-import { normalizeChapters } from "../subtitle/chapters.js";
+import { sleep } from "@biliscript/core/shared/utils";
+import type { Chapter, VideoTagsStatus } from "@biliscript/core/shared/video-dto";
+import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 
 export type {
   YoutubeCaptionTrackSnapshot,

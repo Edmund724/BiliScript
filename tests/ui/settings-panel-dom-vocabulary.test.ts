@@ -6,7 +6,7 @@ import {
 } from "../../apps/extension/src/ui/settings-panel-html.js";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
-import { NOTE_TEMPLATE_VARIABLES_HELP } from "../../apps/extension/src/notes/template-defaults.js";
+import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
 
 beforeEach(() => {
   resetSettingsPanelState();

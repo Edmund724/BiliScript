@@ -1,6 +1,6 @@
-import { stripCommunityFlagsFromContextSignature } from "../core/context-payload.js";
-import { parseClock } from "../shared/clock-text.js";
-import { fnv1a32, getSharedZhWordSegmenter } from "../shared/text-primitives.js";
+import { stripCommunityFlagsFromContextSignature } from "@biliscript/core/settings/context-payload";
+import { parseClock } from "@biliscript/core/shared/clock-text";
+import { fnv1a32, getSharedZhWordSegmenter } from "@biliscript/core/shared/text-primitives";
 import { STOP_WORDS } from "./stop-words.js";
 import type {
   L0ChunkHit,

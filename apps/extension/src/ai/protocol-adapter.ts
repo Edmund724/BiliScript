@@ -1,4 +1,4 @@
-import type { ProviderHttpResponseLike } from "../core/provider-http-shared.js";
+import type { ProviderHttpResponseLike } from "@biliscript/core/settings/provider-http-shared";
 import type { ChatMessage, ChatToolCall, ChatUsage, StreamChatEvent, ThinkingBlock } from "./types.js";
 import type { ThinkingWireOutput } from "./thinking-wire-map.js";
 import type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-search.js";

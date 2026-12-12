@@ -17,7 +17,7 @@ import {
   serializeL1DirectoryPrompt,
   unwrapL1IndexEnvelope
 } from "../../apps/extension/src/ai/l1-chapter-index.js";
-import type { OverviewAiSections } from "../../apps/extension/src/shared/overview-sections.js";
+import type { OverviewAiSections } from "@biliscript/core/shared/overview-sections";
 import { resolveOverviewClipIdentity } from "../../apps/extension/src/ai/overview-identity.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 

@@ -11,7 +11,7 @@ import {
   type SubtitleIdbStore
 } from "../../apps/extension/src/subtitle/cache.js";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
-import { buildSubtitleSourceKey } from "../../apps/extension/src/subtitle/source-key.js";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import {
   createInterpretSessionController,
   type InterpretMediaPort,

@@ -1,7 +1,7 @@
 import type { ChatToolDefinition } from "./protocol-adapter.js";
 import type { ToolApprovalPromptSpec, ToolDescriptor } from "./tool-registry.js";
-import type { NoteExportTarget } from "../core/defaults.js";
-import { formatClock } from "../shared/clock-text.js";
+import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 
 export const MANAGE_VIDEO_NOTES_TOOL_NAME = "manage_video_notes" as const;
 export const MANAGE_VIDEO_NOTES_EXPORT_DOWNLOAD_APPROVAL_KEY = "manage_video_notes:export_download" as const;

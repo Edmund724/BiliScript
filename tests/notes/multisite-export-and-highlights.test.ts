@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { clipState, state } from "../../apps/extension/src/core/state.js";
 import { YOUTUBE_UNIT_CID, encodeVideoStorageBvid } from "../../apps/extension/src/shared/site.js";
 import {
@@ -25,11 +25,11 @@ import {
   DEFAULT_NOTE_TEMPLATE,
   DEFAULT_YOUTUBE_NOTE_TEMPLATE,
   NOTE_TEMPLATE_VARIABLES_HELP
-} from "../../apps/extension/src/notes/template-defaults.js";
+} from "@biliscript/core/notes/template-defaults";
 import {
   buildNoteTemplateVariables,
   renderNoteTemplate
-} from "../../apps/extension/src/notes/template.js";
+} from "@biliscript/core/notes/template";
 import { renderCurrentVideoNote } from "../../apps/extension/src/notes/export-actions.js";
 import { buildMarkdown, buildSrt, buildTxt } from "../../apps/extension/src/notes/render.js";
 import { createSecondaryLineResolver } from "../../apps/extension/src/subtitle/alignment.js";

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASR_PROVIDER_PRESETS, PRESETS } from "../../apps/extension/src/core/presets.js";
+import { ASR_PROVIDER_PRESETS, PRESETS } from "@biliscript/core/settings/presets";
 import { LIVE_PROVIDER_PRESETS } from "../../apps/extension/src/live/live-provider-store.js";
 import type { ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
 

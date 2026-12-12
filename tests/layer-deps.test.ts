@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const EXTENSION_ROOT = join(process.cwd(), "apps", "extension", "src");
+const CORE_ROOT = join(process.cwd(), "packages", "core", "src");
 
 const LAYERS = ["shared", "core", "agent-bridge", "ai", "asr", "bilibili", "chat", "live", "notes", "reader", "screenshot", "search", "subtitle", "ui", "youtube", "entry"];
 
@@ -107,5 +108,42 @@ describe("分层依赖守卫", () => {
       .filter((edge) => layerOf(edge.importer) !== "entry")
       .map((edge) => `${relative(EXTENSION_ROOT, edge.importer)} -> ${edge.spec}`);
     expect(violations, `非 entry 层指向组合根：\n  ${violations.join("\n  ")}`).toEqual([]);
+  });
+
+  it("不变量 C：packages/core 不得反向导入 apps/extension，且不得引用非核心宿主 API", () => {
+    const coreFiles = walk(CORE_ROOT);
+    expect(coreFiles.length).toBeGreaterThan(50);
+
+    const escapeViolations: string[] = [];
+    const hostViolations: string[] = [];
+    const anyImportRe =
+      /(?:^|\n)[ \t]*(?:import|export)\s+[^;]*?\s+from\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+
+    for (const file of coreFiles) {
+      const source = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const relFile = relative(CORE_ROOT, file);
+      for (const match of source.matchAll(anyImportRe)) {
+        const spec = match[1] ?? match[2] ?? "";
+        if (!spec) continue;
+        if (spec.startsWith(".")) {
+          const resolved = resolve(dirname(file), spec);
+          const relFromCore = relative(CORE_ROOT, resolved);
+          if (relFromCore.startsWith("..") || resolve(resolved).startsWith(EXTENSION_ROOT)) {
+            escapeViolations.push(`${relFile} -> ${spec}`);
+          }
+        } else if (spec.includes("apps/extension") || !spec.startsWith("@biliscript/core")) {
+          escapeViolations.push(`${relFile} -> ${spec}`);
+        }
+      }
+      if (/\bchrome\s*\./.test(source)) {
+        hostViolations.push(`${relFile}: references chrome.*`);
+      }
+      if (/\b(?:window|document)\s*\./.test(source)) {
+        hostViolations.push(`${relFile}: references DOM global`);
+      }
+    }
+
+    expect(escapeViolations, `packages/core 反向或越界依赖：\n  ${escapeViolations.join("\n  ")}`).toEqual([]);
+    expect(hostViolations, `packages/core 包含宿主/DOM 全局引用：\n  ${hostViolations.join("\n  ")}`).toEqual([]);
   });
 });

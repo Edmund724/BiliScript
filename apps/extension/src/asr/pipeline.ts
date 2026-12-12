@@ -18,8 +18,8 @@ import type {
 } from "./protocol.js";
 import type { SubtitleItem } from "./fallback.js";
 import type { BiliContentKind, SiteId } from "../shared/site.js";
-import { isNonSpeechSegment, joinSubtitleText } from "../subtitle/text-classification.js";
-import { logWarn } from "../shared/logging.js";
+import { isNonSpeechSegment, joinSubtitleText } from "@biliscript/core/subtitle/text-classification";
+import { logWarn } from "@biliscript/core/shared/logging";
 
 const SENTENCE_DELIMITER_RE = /(?:[。！？!?…]+|\.+(?!\d)(?=\s|$|["'”’」』）\)\]]))["'”’」』）\)\]]*|\r?\n+/g;
 const SENTENCE_END_PUNCT_RE = /[。！？.!?…]["'”’」』）\)\]]*$/;

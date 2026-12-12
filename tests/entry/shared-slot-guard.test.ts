@@ -10,7 +10,7 @@ const BUILD_CONTENT = "scripts/build-content.js";
 const SLOT_KEY_PATTERN = /\b[A-Z_]*SLOT_KEY\s*=\s*"__BILISCRIPT_[A-Z_]+__"/;
 const SLOT_MODULES = [
   "apps/extension/src/shared/messaging.ts",
-  "apps/extension/src/shared/logging.ts",
+  "packages/core/src/shared/logging.ts",
   "apps/extension/src/reader/reader-bus.ts",
   "apps/extension/src/core/state.ts",
   "apps/extension/src/shared/style-injector.ts",

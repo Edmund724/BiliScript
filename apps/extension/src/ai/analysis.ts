@@ -24,7 +24,7 @@ export {
   buildStateRelayStepPrompt,
   buildStateRelayFinalSummaryPrompt,
 } from "./analysis-prompts.js";
-export { parseChapterOutline, resolveChapterSource } from "../shared/chapter-outline.js";
+export { parseChapterOutline, resolveChapterSource } from "@biliscript/core/shared/chapter-outline";
 export {
   buildAnalysisFinalCacheKey,
   buildAnalysisSegmentCacheKey,

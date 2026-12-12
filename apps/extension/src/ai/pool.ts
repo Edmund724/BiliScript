@@ -1,4 +1,4 @@
-import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
+import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { isHostPermissionGateError } from "../core/host-permissions.js";
 import { isOverflowError } from "./output-budget.js";
 

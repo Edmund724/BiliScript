@@ -6,7 +6,7 @@ import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
-import { SELECTED_PROVIDER_KEY } from "../../apps/extension/src/shared/selected-provider.js";
+import { SELECTED_PROVIDER_KEY } from "@biliscript/core/shared/selected-provider";
 import type { TestState } from "./reader-test-env.js";
 
 const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
@@ -62,7 +62,7 @@ let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js
 let chatState: typeof import("../../apps/extension/src/chat/chat-state.js");
 let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
 let setSavedConversations: typeof import("../../apps/extension/src/chat/chat-state.js").setSavedConversations;
-let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
+let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 
 interface FakePort {
   name: string;
@@ -140,7 +140,7 @@ async function loadShell() {
   chatSessionState = chatState.chatSessionState;
   applyConversationIdentity = chatState.applyConversationIdentity;
   setSavedConversations = chatState.setSavedConversations;
-  statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
 }
@@ -772,7 +772,7 @@ describe("发送前主动起跑字幕抓取（抓取未起跑的 idle 窗口不�
   });
 
   it("字幕刷新异步失败时保持 awaitRefresh: false 非阻塞语义，并通过 logWarn 输出失败详情", async () => {
-    const { registerDebugGate } = await import("../../apps/extension/src/shared/logging.js");
+    const { registerDebugGate } = await import("@biliscript/core/shared/logging");
     registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");

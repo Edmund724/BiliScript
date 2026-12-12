@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/chat-runtime.js";
 import { collectHistorySearchTurns } from "../../apps/extension/src/chat/search-sources.js";
-import { wrapUntrustedExternalContent } from "../../apps/extension/src/shared/external-content.js";
+import { wrapUntrustedExternalContent } from "@biliscript/core/shared/external-content";
 
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
 let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;

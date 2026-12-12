@@ -24,12 +24,12 @@ import {
   type NativeVideoContextPayload
 } from "./youtube-native-video.js";
 import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, ResolvedAiProvider, StreamChatEvent } from "./types.js";
-import type { TextAttachmentPart } from "../shared/text-attachments.js";
+import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { ChatEventSink, ChatPortMessage, ChatTurnKind } from "../chat/protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { TokenBatcher } from "./token-batcher.js";
 import { DEFAULT_MAX_TOKENS, isOverflowError } from "./output-budget.js";
-import { isAbortedMarkerError, readErrorMessage } from "../shared/error-helpers.js";
+import { isAbortedMarkerError, readErrorMessage } from "@biliscript/core/shared/error-helpers";
 
 export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
 export { THINKING_DOWNGRADE_EMPTY_BODY_NOTICE };

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setupEnvironment } from "../setup.js";
-import { SMART_SEARCH_ACTIVE_ID } from "../../apps/extension/src/core/search-mode.js";
+import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
 import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../apps/extension/src/agent-bridge/auth.js";
 
 const AI_PROVIDER = {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SEARCH_PROVIDER_ORDER } from "../../apps/extension/src/core/presets.js";
+import { DEFAULT_SEARCH_PROVIDER_ORDER } from "@biliscript/core/settings/presets";
 import {
   normalizeSearchProviderOrder,
   providerOrderRank
@@ -75,16 +75,16 @@ describe("providerOrderRank 排序键（spec §12.2 / §10 第 63–65 行）", 
 });
 
 describe("零依赖叶纪律（票 15 Q1-a）", () => {
-  it("search-order.ts 的运行时相对 import 只有 core/presets.js", () => {
+  it("search-order.ts 的运行时 import 只有 @biliscript/core/settings/presets", () => {
     const source = readFileSync(join(process.cwd(), "apps/extension/src/search/search-order.ts"), "utf8").replace(
       /\/\*[\s\S]*?\*\//g,
       ""
     );
     const specs = [
-      ...source.matchAll(/(?:^|\n)[ \t]*(?:import|export)\s+([^;]*?)\s+from\s*["'](\.[^"']+)["']/g)
+      ...source.matchAll(/(?:^|\n)[ \t]*(?:import|export)\s+([^;]*?)\s+from\s*["']([^"']+)["']/g)
     ]
       .filter((match) => !/^\s*type\b/.test(match[1]) && !/^\{\s*type\s/.test(match[1]))
       .map((match) => match[2]);
-    expect(specs).toEqual(["../core/presets.js"]);
+    expect(specs).toEqual(["@biliscript/core/settings/presets"]);
   });
 });

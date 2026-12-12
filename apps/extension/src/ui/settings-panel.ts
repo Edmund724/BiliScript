@@ -1,9 +1,9 @@
 import { AI_PROVIDERS_STORAGE, AI_PROVIDER_MODELS_LOCAL_KEY } from "../core/ai-provider-store.js";
 import { ASR_PROVIDERS_STORAGE } from "../asr/asr-provider-store.js";
-import type { Settings } from "../core/defaults.js";
+import type { Settings } from "@biliscript/core/settings/defaults";
 import { LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
 import { SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
-import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
+import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { getSettings } from "../core/runtime.js";
 import { state } from "../core/state.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";

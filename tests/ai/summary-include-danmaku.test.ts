@@ -5,10 +5,10 @@ import {
 } from "../../apps/extension/src/ai/context.js";
 import { buildClipOverviewIdentity } from "../../apps/extension/src/ai/l1-chapter-index.js";
 import { runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
-import { buildVideoNotePrompt } from "../../apps/extension/src/notes/note-prompts.js";
+import { buildVideoNotePrompt } from "@biliscript/core/notes/note-prompts";
 import { buildBuiltinSlashSkillTemplate } from "../../apps/extension/src/chat/slash-skills.js";
-import { overviewCommunityCacheSuffix } from "../../apps/extension/src/shared/overview-sections.js";
-import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../apps/extension/src/shared/community-context.js";
+import { overviewCommunityCacheSuffix } from "@biliscript/core/shared/overview-sections";
+import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "@biliscript/core/shared/community-context";
 import type {
   AiProvider,
   ChatMessage,

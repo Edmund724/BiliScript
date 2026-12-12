@@ -3,8 +3,9 @@ import {
   createDisposableContext,
   createTypedEventBus,
   type DisposableContext,
+  type EventSubscribeOptions,
   type TypedEventBus
-} from "./typed-event-bus.js";
+} from "@biliscript/core/shared/typed-event-bus";
 
 export interface ClipSwitchStartEvent {
   url: string;
@@ -47,10 +48,17 @@ interface ContentEventBusSlot {
   clipScope: DisposableContext;
 }
 
+interface SubtitleStatusBusBackendBridge {
+  publish(phase: string): void;
+  getPhase(): string;
+  subscribe(listener: (phase: string) => void, options?: EventSubscribeOptions): () => void;
+}
+
 const CONTENT_EVENT_BUS_SLOT_KEY = "__BILISCRIPT_EVENT_BUS__";
 
 declare global {
   var __BILISCRIPT_EVENT_BUS__: ContentEventBusSlot | undefined;
+  var __BILISCRIPT_SUBTITLE_STATUS_BACKEND__: SubtitleStatusBusBackendBridge | undefined;
 }
 
 function getContentEventBusSlot(): ContentEventBusSlot {
@@ -66,33 +74,65 @@ function getContentEventBusSlot(): ContentEventBusSlot {
   return slot;
 }
 
+const contentSubtitleStatusBackend: SubtitleStatusBusBackendBridge = {
+  publish(phase: string): void {
+    const next = String(phase || "");
+    if (!next) {
+      return;
+    }
+    const slot = getContentEventBusSlot();
+    slot.lastSubtitleStatusPhase = next;
+    slot.bus.emit("subtitle:status-phase", next);
+  },
+  getPhase(): string {
+    return getContentEventBusSlot().lastSubtitleStatusPhase;
+  },
+  subscribe(listener: (phase: string) => void, options?: EventSubscribeOptions): () => void {
+    return getContentEventBusSlot().bus.on("subtitle:status-phase", listener, options);
+  }
+};
+
+function bindSubtitleStatusBackend(): void {
+  globalThis.__BILISCRIPT_SUBTITLE_STATUS_BACKEND__ = contentSubtitleStatusBackend;
+}
+
+bindSubtitleStatusBackend();
+
 export function getContentEventBus(): TypedEventBus<ContentEventMap> {
+  bindSubtitleStatusBackend();
   return getContentEventBusSlot().bus;
 }
 
 export const contentEventBus: TypedEventBus<ContentEventMap> = {
   on(event, listener, options) {
+    bindSubtitleStatusBackend();
     return getContentEventBusSlot().bus.on(event, listener, options);
   },
   once(event, listener, options) {
+    bindSubtitleStatusBackend();
     return getContentEventBusSlot().bus.once(event, listener, options);
   },
   emit(event, ...args) {
+    bindSubtitleStatusBackend();
     return getContentEventBusSlot().bus.emit(event, ...args);
   },
   listenerCount(event) {
+    bindSubtitleStatusBackend();
     return getContentEventBusSlot().bus.listenerCount(event);
   },
   clear() {
+    bindSubtitleStatusBackend();
     getContentEventBusSlot().bus.clear();
   }
 };
 
 export function getLastSubtitleStatusPhase(): string {
+  bindSubtitleStatusBackend();
   return getContentEventBusSlot().lastSubtitleStatusPhase;
 }
 
 export function setLastSubtitleStatusPhase(phase: string): void {
+  bindSubtitleStatusBackend();
   getContentEventBusSlot().lastSubtitleStatusPhase = phase;
 }
 

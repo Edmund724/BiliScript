@@ -5,7 +5,7 @@ import {
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT
 } from "../../apps/extension/src/core/host-permissions.js";
-import { isRetryableNetworkError } from "../../apps/extension/src/shared/error-helpers.js";
+import { isRetryableNetworkError } from "@biliscript/core/shared/error-helpers";
 
 type Reply = { ok: boolean; status?: number; chunk?: string; done?: boolean; error?: string; accepted?: boolean };
 

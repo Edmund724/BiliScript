@@ -1,6 +1,6 @@
-import { NO_ACTIVE_MODEL_MESSAGE } from "../core/overview-setup-error.js";
+import { NO_ACTIVE_MODEL_MESSAGE } from "@biliscript/core/settings/overview-setup-error";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { resolveCatalogModel } from "../shared/selected-provider.js";
+import { resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
 import type { ResolvedAiProvider } from "./types.js";
 import { isAiProtocol } from "./protocol-vocab.js";
 

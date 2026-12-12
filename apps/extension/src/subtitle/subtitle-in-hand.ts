@@ -1,5 +1,5 @@
 import { state } from "../core/state.js";
-import { parseBvid, parseYoutubeVideoId } from "../shared/brand.js";
+import { parseBvid, parseYoutubeVideoId } from "@biliscript/core/shared/brand";
 import { decodeBiliEpisodeStorageKey, detectSiteFromUrl } from "../shared/site.js";
 import { extractPageIndex, extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 

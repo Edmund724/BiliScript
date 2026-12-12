@@ -1,4 +1,4 @@
-import { bytesToBase64 } from "../../shared/bytes.js";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
   isGroqAsrProvider,
   isKnownTimestamplessAsrModel,
@@ -14,8 +14,8 @@ import type {
   TranscriptWord,
   TranscriptionResult
 } from "../protocol.js";
-import { logWarn } from "../../shared/logging.js";
-import { getErrorMessage } from "../../shared/error-helpers.js";
+import { logWarn } from "@biliscript/core/shared/logging";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 
 export { isOpenRouterAsrProvider };
 export type { TranscriptSegment, TranscriptWord, TranscriptionResult } from "../protocol.js";

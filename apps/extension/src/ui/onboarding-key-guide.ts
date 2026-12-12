@@ -7,8 +7,8 @@ import {
   GROQ_API_KEY_URL,
   GROQ_ASR_PRESET_ID,
   MODELSCOPE_API_KEY_URL
-} from "../core/presets.js";
-import { BILISCRIPT_FONT_SANS } from "../shared/font-tokens.js";
+} from "@biliscript/core/settings/presets";
+import { BILISCRIPT_FONT_SANS } from "@biliscript/core/shared/font-tokens";
 
 export type KeyGuideProviderId = "deepseek" | "modelscope" | "bailian" | "groq";
 

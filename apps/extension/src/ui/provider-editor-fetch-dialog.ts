@@ -1,6 +1,6 @@
 import { isElementNode, isTagElement, resolveNodeDocument } from "../shared/cross-doc.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { isConfirmDialogOpen } from "./confirm-dialog.js";
 import { createFocusScope, type FocusScope } from "./focus-scope.js";

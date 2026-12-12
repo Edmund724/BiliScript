@@ -1,5 +1,10 @@
-import { errorText } from "./provider-http-shared.js";
-import { resolveAiCredentialKey } from "./ai-credential-reference.js";
+import {
+  errorText,
+  withOkResponse,
+  type MessageErrorEnvelope
+} from "@biliscript/core/settings/provider-http-shared";
+export { withOkResponse, type MessageErrorEnvelope };
+import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
 import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import {
   isDeepSeekAsrProvider,
@@ -8,7 +13,7 @@ import {
   type AsrProvider
 } from "../asr/asr-provider-normalize.js";
 import { decodeTencentCredentials } from "../asr/tencent-credentials.js";
-import { resolveCatalogModel } from "../shared/selected-provider.js";
+import { resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
 import type {
   AsrProviderListEntry,
   GetAsrRuntimeConfigResponse,
@@ -32,23 +37,6 @@ export interface ProviderHandlersMessage {
   baseUrl?: string;
   model?: string;
   provider?: unknown;
-}
-
-export type MessageErrorEnvelope = { ok: false; error: string };
-
-export function withOkResponse<R>(
-  task: Promise<R>,
-  sendResponse: (response: R | MessageErrorEnvelope) => void,
-  toError: (error: unknown) => string = errorText
-): void {
-  void (async () => {
-    try {
-      const payload = await task;
-      sendResponse(payload);
-    } catch (error) {
-      sendResponse({ ok: false, error: toError(error) });
-    }
-  })();
 }
 
 export type ProviderProvidersResponse<E> =
@@ -259,12 +247,12 @@ export {
   MISSING_PROVIDER_KEY_MESSAGE,
   NO_ACTIVE_PROVIDER_MESSAGE,
   SELECTED_PROVIDER_NOT_FOUND_MESSAGE
-} from "./overview-setup-error.js";
+} from "@biliscript/core/settings/overview-setup-error";
 import {
   MISSING_PROVIDER_KEY_MESSAGE,
   NO_ACTIVE_PROVIDER_MESSAGE,
   SELECTED_PROVIDER_NOT_FOUND_MESSAGE
-} from "./overview-setup-error.js";
+} from "@biliscript/core/settings/overview-setup-error";
 
 export interface AiResolvedProviderHandlerDeps {
   getMergedSettings: () => Promise<{ defaultModel?: unknown; defaultAiModel?: unknown }>;

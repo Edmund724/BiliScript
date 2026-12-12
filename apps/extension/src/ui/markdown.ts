@@ -5,11 +5,11 @@ import {
   resolveNodeWindow,
   writeActiveClipboardText,
 } from "../shared/cross-doc.js";
-import { decodeHtmlEntities, escapeHtml } from "../shared/string-utils.js";
+import { decodeHtmlEntities, escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   parseNoteKeyframeMarkerLine,
   parseStreamingNoteKeyframeMarkerLine
-} from "../notes/keyframe-marker.js";
+} from "@biliscript/core/notes/keyframe-marker";
 import { flashCopySuccess } from "./copy-feedback.js";
 import { READING_COPY_ICON } from "./reading-icons.js";
 import { enhanceMarkdownTables, TABLE_SHELL_CLASS } from "./markdown-table.js";

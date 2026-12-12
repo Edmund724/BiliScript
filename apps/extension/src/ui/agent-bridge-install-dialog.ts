@@ -1,7 +1,7 @@
 import { activeById } from "../shared/active-host.js";
 import { isElementNode, isHtmlButton, resolveNodeWindow, writeActiveClipboardText } from "../shared/cross-doc.js";
 import { ids } from "../shared/dom-ids.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { DEFAULT_COPY_FEEDBACK_MS } from "./copy-feedback.js";
 import { READING_HEADER_ICONS } from "./reading-header-icons.js";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HotComment, HotCommentsResult, HotCommentsStatus } from "../../apps/extension/src/bilibili/gateway.js";
-import type { DanmakuDigest, DanmakuResult, DanmakuStatus } from "../../apps/extension/src/shared/video-dto.js";
+import type { DanmakuDigest, DanmakuResult, DanmakuStatus } from "@biliscript/core/shared/video-dto";
 import {
   ensureSiteCommunitySignals,
   fetchSiteDanmakuWithLedger,

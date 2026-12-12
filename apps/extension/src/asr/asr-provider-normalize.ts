@@ -13,7 +13,7 @@ import {
   TENCENT_ASR_FLASH_HOST,
   TENCENT_ASR_PRESET_ID,
   normalizeBaseUrl
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 import {
   isSiliconFlowAsrProvider,
   isSiliconFlowXingChenBillingTarget

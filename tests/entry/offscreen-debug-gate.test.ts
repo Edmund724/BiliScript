@@ -27,7 +27,7 @@ const OFFSCREEN_SOURCES = [
   "../../apps/extension/src/entry/offscreen-subtitle-slot.ts",
   "../../apps/extension/public/entry/offscreen.html",
   "../../apps/extension/src/core/provider-http-offscreen.ts",
-  "../../apps/extension/src/core/provider-http-shared.ts",
+  "../../packages/core/src/settings/provider-http-shared.ts",
   "../../apps/extension/src/asr/offscreen-bridge.page.ts"
 ];
 
@@ -128,7 +128,7 @@ describe("offscreen 调试日志门：初始读 + 变更广播都走 runtime 消
     );
 
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
-    const logging = await import("../../apps/extension/src/shared/logging.js");
+    const logging = await import("@biliscript/core/shared/logging");
     await vi.waitFor(() => {
       logging.logInfo("[BILISCRIPT] gate on");
       expect(infoSpy).toHaveBeenCalledWith("[BILISCRIPT] gate on");
@@ -142,7 +142,7 @@ describe("offscreen 调试日志门：初始读 + 变更广播都走 runtime 消
     const broadcastListener = onMessageListeners[0];
 
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
-    const logging = await import("../../apps/extension/src/shared/logging.js");
+    const logging = await import("@biliscript/core/shared/logging");
 
     broadcastListener({ type: "debug-log-gate-changed", enabled: true });
     logging.logInfo("[BILISCRIPT] on");
@@ -174,7 +174,7 @@ describe("offscreen 调试日志门：初始读 + 变更广播都走 runtime 消
       await import("../../apps/extension/src/entry/offscreen.js");
 
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const logging = await import("../../apps/extension/src/shared/logging.js");
+      const logging = await import("@biliscript/core/shared/logging");
       await new Promise((resolve) => setTimeout(resolve, 0));
       logging.logWarn("[BILISCRIPT] quiet");
       expect(warnSpy).not.toHaveBeenCalled();

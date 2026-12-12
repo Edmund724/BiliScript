@@ -1,4 +1,4 @@
-import type { DanmakuDigest, DanmakuDigestItem } from "../shared/video-dto.js";
+import type { DanmakuDigest, DanmakuDigestItem } from "@biliscript/core/shared/video-dto";
 
 export const DANMAKU_SEGMENT_DURATION_SEC = 360;
 export const DEFAULT_DANMAKU_MAX_SEGMENTS = 15;

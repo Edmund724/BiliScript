@@ -4,7 +4,7 @@ import type {
   HostWebFetchResult
 } from "../agent-bridge/host-protocol.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
-import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import {
   escapeExternalContentAttr,
   escapeExternalContentText,
@@ -14,7 +14,7 @@ import {
   UNTRUSTED_EXTERNAL_CONTENT_TAG,
   wrapUntrustedExternalContent,
   type ExternalUrlFetchVia
-} from "../shared/external-content.js";
+} from "@biliscript/core/shared/external-content";
 import type { ChatToolDefinition } from "./protocol-adapter.js";
 import type { ToolDescriptor, ToolExecutionContext } from "./tool-registry.js";
 

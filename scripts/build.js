@@ -112,7 +112,7 @@ function writeTargetManifest() {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   if (targetPlatform === "firefox") {
     const chromiumManifest = JSON.parse(fs.readFileSync(src, "utf8"));
-    const presetsData = loadExtensionPresets(path.join(extensionRoot, "core", "presets.ts"));
+    const presetsData = loadExtensionPresets(path.join(coreSrcRoot, "settings", "presets.ts"));
     const firefoxManifest = deriveFirefoxManifest(chromiumManifest, presetsData);
     fs.writeFileSync(dest, JSON.stringify(firefoxManifest, null, 2) + "\n", "utf8");
   } else {
@@ -251,6 +251,15 @@ function restJsOptions() {
   };
 }
 
+function toCanonicalAbsPath(rawPath) {
+  const abs = path.resolve(rawPath);
+  try {
+    return fs.realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
 function createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap) {
   function resolveCandidates(resolveDir, importPath) {
     const resolved = path.resolve(resolveDir, importPath);
@@ -299,7 +308,7 @@ function createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap) {
           pluginData: { b2OnboardingResolved: true },
         });
         if (!resolved.path) return undefined;
-        return matchSharedCandidates([path.resolve(resolved.path)], args.kind);
+        return matchSharedCandidates([toCanonicalAbsPath(resolved.path)], args.kind);
       });
       buildApi.onLoad({ filter: /.*/, namespace: "b2-core-sync" }, (args) => ({
         contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${JSON.stringify(args.path)}];`,
@@ -343,14 +352,14 @@ function onboardingOptions() {
     ? JSON.parse(fs.readFileSync(coreCacheFile, "utf8"))
     : [];
   const coreModuleMap = new Map(
-    coreIds.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id])
+    coreIds.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id])
   );
   const sharedCacheFile = path.join(root, "node_modules", ".b2-shared-modules.json");
   const sharedIds = fs.existsSync(sharedCacheFile)
     ? JSON.parse(fs.readFileSync(sharedCacheFile, "utf8"))
     : [];
   const sharedModuleMap = new Map(
-    sharedIds.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id])
+    sharedIds.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id])
   );
   return {
     entryPoints: [path.join(extensionRoot, "entry/onboarding-entry.ts")],
@@ -527,11 +536,11 @@ const BACKGROUND_FORBIDDEN_STATIC_SOURCES = [
   /(^|\/)asr\/offline-model-store\.ts$/,
   /(^|\/)asr\/sha256-stream\.ts$/,
   /(^|\/)youtube\//,
-  /(^|\/)core\/default-prompts\.ts$/,
+  /(^|\/)(?:core|settings)\/default-prompts\.ts$/,
   /(^|\/)search\/search-executor\.ts$/,
   /(^|\/)search\/adapters\//,
   /(^|\/)shared\/shortcuts\.ts$/,
-  /(^|\/)live\/interpret-subtitle-preferences\.ts$/,
+  /(^|\/)(?:live|settings)\/interpret-subtitle-preferences\.ts$/,
 ];
 const FIREFOX_BACKGROUND_FORBIDDEN_LIVE_SOURCES = [
   /(^|\/)live\/live-session-tracker\.ts$/,
@@ -702,7 +711,9 @@ const LADDER_CHUNK_FORBIDDEN_INPUTS = [
   "notes/render.ts",
   "subtitle/selection.ts",
   "core/validators.ts",
+  "settings/validators.ts",
   "core/cache-lru.ts",
+  "settings/cache-lru.ts",
   "ai/segment-cache.ts",
   "subtitle/cache.ts"
 ];

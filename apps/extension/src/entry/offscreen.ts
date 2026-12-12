@@ -1,5 +1,5 @@
-import { getErrorMessage } from "../shared/error-helpers.js";
-import { logWarn, registerDebugGate } from "../shared/logging.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn, registerDebugGate } from "@biliscript/core/shared/logging";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessage } from "../shared/messaging.js";
 import { createOffscreenLifetime, type OffscreenCloseRequest } from "./offscreen-lifecycle.js";
 import { ASR_DECODE_PORT_NAME, ASR_DECODE_ACTION, ASR_PROBE_ACTION, ASR_MSG_ERROR, ASR_MSG_PROBE_RESULT } from "../asr/protocol.js";

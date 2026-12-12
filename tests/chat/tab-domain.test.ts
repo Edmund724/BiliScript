@@ -70,8 +70,8 @@ interface HarnessOptions {
   confirmResult?: boolean;
   isSessionClosed?: () => boolean;
   syncDebounceMs?: number;
-  settings?: () => Partial<import("../../apps/extension/src/core/defaults.js").Settings>;
-  getNoteExportTarget?: () => import("../../apps/extension/src/core/defaults.js").NoteExportTarget;
+  settings?: () => Partial<import("@biliscript/core/settings/defaults").Settings>;
+  getNoteExportTarget?: () => import("@biliscript/core/settings/defaults").NoteExportTarget;
 }
 
 function makeHarness(options: HarnessOptions = {}) {

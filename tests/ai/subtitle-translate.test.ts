@@ -14,7 +14,7 @@ import {
 } from "../../apps/extension/src/ai/subtitle-translate.js";
 import { clearChromeTranslatorCache } from "../../apps/extension/src/ai/chrome-translator.js";
 import { providerFetchViaOffscreen } from "../../apps/extension/src/core/provider-http-offscreen.js";
-import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "../../apps/extension/src/live/interpret-subtitle-preferences.js";
+import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "@biliscript/core/settings/interpret-subtitle-preferences";
 import {
   INDEX_TRANSLATE_DEFAULT_MODEL,
   INDEX_TRANSLATE_MODELS,
@@ -28,7 +28,7 @@ import {
   INDEX_TRANSLATE_MODELS as SHARED_MODELS,
   isIndexTranslateModelId as sharedIsIndexTranslateModelId,
   normalizeIndexTranslateModel as sharedNormalizeIndexTranslateModel
-} from "../../apps/extension/src/shared/subtitle-glossary.js";
+} from "@biliscript/core/shared/subtitle-glossary";
 import { buildL1VideoIndex } from "../../apps/extension/src/ai/l1-directory.js";
 import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
 import type { ProviderListEntry } from "../../apps/extension/src/shared/messaging-protocol.js";

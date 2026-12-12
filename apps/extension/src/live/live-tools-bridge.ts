@@ -1,9 +1,9 @@
 import { state, type ClipState } from "../core/state.js";
 import { extractBvid, extractPageIndex, isPlaylistPage, parseLiveRoomId } from "../bilibili/video-id-shared.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
-import { formatClock } from "../shared/clock-text.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import { getReadingSubtitleItems, type ReadingSubtitleItem } from "../subtitle/core.js";
-import { normalizeChapters } from "../subtitle/chapters.js";
+import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import type {
   MossLiveOverviewChapter,
   MossLiveOverviewContext,

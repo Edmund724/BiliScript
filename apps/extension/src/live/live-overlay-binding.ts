@@ -3,7 +3,7 @@ import {
   findAnyPlayerHost
 } from "../bilibili/host-selectors.js";
 import { state } from "../core/state.js";
-import { normalizeLiveVoiceSpeed, normalizeLiveVoiceVolume } from "../core/validators.js";
+import { normalizeLiveVoiceSpeed, normalizeLiveVoiceVolume } from "@biliscript/core/settings/validators";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { dispatchLiveAudioChange, watchLiveAudioSettings } from "./live-audio-settings.js";
 import { syncPlayerLiveQuickActionState } from "./player-live-toggle.js";

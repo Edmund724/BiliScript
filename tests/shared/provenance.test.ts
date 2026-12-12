@@ -8,7 +8,7 @@ import {
   resolveEvidenceSubtitleSource,
   resolveStaticEvidenceProvenance,
   resolveTimestampsReliable
-} from "../../apps/extension/src/shared/provenance.js";
+} from "@biliscript/core/shared/provenance";
 
 describe("EvidenceProvenance 跨站点归一化契约", () => {
   it("resolveEvidenceSubtitleSource 精确区分 native_cc / ai_subtitle / offscreen_asr / none", () => {

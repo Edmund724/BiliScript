@@ -6,7 +6,7 @@ import {
   triggerSubtitleSessionBoundary
 } from "../core/state.js";
 import type { SubtitleBodyItem } from "../core/state.js";
-import { parseBvid } from "../shared/brand.js";
+import { parseBvid } from "@biliscript/core/shared/brand";
 import {
   computeCurrentClipSignature,
   isPlaylistPage,
@@ -34,12 +34,12 @@ import {
   isSameVideoRef,
   toLegacyVideoStoragePair,
   type VideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import { getSettings } from "../core/runtime.js";
 import {
   createAsrNotConfiguredError,
   formatAsrFailureNoticeMessage
-} from "../core/asr-failure-notice.js";
+} from "@biliscript/core/settings/asr-failure-notice";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { ensureReaderShell } from "../reader/lazy-shell.js";
 import { isPlayerAiLoaded, loadPlayerAi } from "../ai/lazy-player-ai.js";
@@ -49,12 +49,12 @@ import {
   getErrorMessage,
   toReadableText,
   retryAsync
-} from "../shared/error-helpers.js";
-import { logInfo, logWarn, shouldDebugLog } from "../shared/logging.js";
+} from "@biliscript/core/shared/error-helpers";
+import { logInfo, logWarn, shouldDebugLog } from "@biliscript/core/shared/logging";
 import { isReaderViewOpen } from "../reader/state.js";
 import { isAutoOpenSuppressedForUrl } from "../reader/auto-open-suppression.js";
 import { readVideoTitle, readVideoAuthor, readUploadDate, readVideoDescription, invalidateDerived } from "./core.js";
-import { resolveClipChapters } from "./chapters.js";
+import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
 import {
   ASR_SUBTITLE_TRACK_ID,
   createAsrPseudoTrack,
@@ -65,15 +65,15 @@ import {
   pickPreferredSubtitle,
   resolveTrackTarget,
   sortSubtitleBodyByFrom
-} from "./selection.js";
+} from "@biliscript/core/subtitle/selection";
 import {
   clearSubtitleCacheByKey,
   findCachedAsrSubtitleTrack,
   flushSubtitleCache
 } from "./cache.js";
-import { validateSubtitleByDuration } from "./duration-validation.js";
-import { buildAsrSubtitleLabel } from "./labels.js";
-import { buildSubtitleCandidates } from "./signature.js";
+import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
+import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
+import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
 import { normalizeSubtitleUrlForCache } from "../bilibili/native-payload.js";
 import { resolvePageContext } from "../reader/page-context.js";
 import { notifyReaderPresenter, subscribeSubtitleRefresh } from "../reader/reader-bus.js";
@@ -87,7 +87,7 @@ import {
   contentFetchJson
 } from "../bilibili/gateway.js";
 import type { ResolvedBiliTargetUnit, SubtitleTrack, VideoMeta } from "../bilibili/gateway.js";
-import { normalizeVideoTags, normalizeVideoTagsStatus } from "../shared/video-dto.js";
+import { normalizeVideoTags, normalizeVideoTagsStatus } from "@biliscript/core/shared/video-dto";
 import {
   resolveBiliSubtitleAccessBlocker,
   type BiliSubtitleAccessBlocker

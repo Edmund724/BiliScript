@@ -9,8 +9,8 @@ import {
   resolveNodeWindow,
   safeRemoveListener,
 } from "../shared/cross-doc.js";
-import { logWarn } from "../shared/logging.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { logWarn } from "@biliscript/core/shared/logging";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   DEFAULT_SHORTCUTS,
   getShortcutBinding,
@@ -18,7 +18,7 @@ import {
   isShortcutRecordingActive,
   matchShortcutEvent
 } from "../shared/shortcuts.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { ensureBilingualSubtitleStyles } from "../shared/style-injector.js";
@@ -28,7 +28,7 @@ import {
   formatSubtitleTrackOptionLabel,
   resolveSubtitleTrackLabel,
   shouldMarkAiSubtitleTracks
-} from "../subtitle/labels.js";
+} from "@biliscript/core/subtitle/labels";
 import {
   buildYoutubeSingleLangTlangTracks,
   isLoadableNativeTrack,
@@ -36,11 +36,11 @@ import {
   resolveTrackTarget,
   resolveYoutubeTlangSourceTrack,
   type SubtitleTrackOrigin
-} from "../subtitle/selection.js";
+} from "@biliscript/core/subtitle/selection";
 import {
   getYoutubeTranslationLanguages,
   isYoutubeAutoTranslateTrackId
-} from "../subtitle/youtube-tlang.js";
+} from "@biliscript/core/subtitle/youtube-tlang";
 import type { SubtitleTrack } from "../bilibili/gateway.js";
 import { isReaderViewOpen, isReadingSubtitleBodyVisible, ids } from "./state.js";
 import {
@@ -85,7 +85,7 @@ import {
   TRANSCRIBE_BANNER_COPY,
   isReaderTranscribing
 } from "./transcribe-banner.js";
-import { subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
+import { subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { removeSubtitleItemHighlight } from "./subtitle-highlights-ui.js";
 import { showSubtitleNotice } from "./subtitle-notice.js";
 

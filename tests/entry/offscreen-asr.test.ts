@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bytesToBase64 } from "../../apps/extension/src/shared/bytes.js";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_PERMISSION_HINT

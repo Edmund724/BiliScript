@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS } from "../core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { state } from "../core/state.js";
 import { getSettings } from "../core/runtime.js";
 import { getFullscreenHost } from "../bilibili/fullscreen.js";
@@ -12,12 +12,12 @@ import {
   type HostObserverHandle
 } from "../bilibili/host-adapter.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { detectActiveSite, getSiteCapabilities } from "../shared/site.js";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { findYoutubePlayerHost, getYoutubeVideoElement } from "../youtube/host-adapter.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { ensureInterpretSubtitleStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -48,7 +48,7 @@ import {
   type InterpretSubtitleStrokeStyle,
   type InterpretSubtitleTextColor,
   type LiveInterpretTargetLang
-} from "./interpret-subtitle-preferences.js";
+} from "@biliscript/core/settings/interpret-subtitle-preferences";
 import {
   resolveInterpretSubtitleLines,
   type InterpretSubtitleLines
@@ -61,7 +61,7 @@ import {
   getAvailableTargetLangOptions,
   isLoadableNativeTrack,
   resolveTargetLang
-} from "../subtitle/selection.js";
+} from "@biliscript/core/subtitle/selection";
 import {
   createInterpretSessionController,
   type InterpretAiRefineMode,
@@ -105,7 +105,7 @@ function getActiveTranslateProviderRole(): { usesCustomAi: boolean; usesSiliconF
   };
 }
 
-export type { InterpretSubtitleDisplayMode } from "./interpret-subtitle-preferences.js";
+export type { InterpretSubtitleDisplayMode } from "@biliscript/core/settings/interpret-subtitle-preferences";
 
 const INTERPRET_SUBTITLE_POSITION_RATIO_KEY = "interpretSubtitlePositionRatio";
 const INTERPRET_POSITION_RATIO_MIN = 0.04;

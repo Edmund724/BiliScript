@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMessages } from "../../apps/extension/src/ai/context.js";
 import { planConversationCompaction } from "../../apps/extension/src/ai/compaction.js";
-import { bytesToBase64 } from "../../apps/extension/src/shared/bytes.js";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
   TEXT_ATTACHMENT_MAX_BYTES,
   TEXT_ATTACHMENT_MAX_COUNT,
   computeChatTextAttachmentId,
   type TextAttachmentPart
-} from "../../apps/extension/src/shared/text-attachments.js";
+} from "@biliscript/core/shared/text-attachments";
 import {
   decodeUtf8TextAttachment,
   readTextAttachmentFile
@@ -29,7 +29,7 @@ import {
 } from "../../apps/extension/src/chat/conversation-storage.js";
 import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
 import { resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
-import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { resetModuleState } from "../setup.js";

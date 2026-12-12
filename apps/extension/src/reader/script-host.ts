@@ -7,17 +7,17 @@ import {
   CUSTOM_PANEL_WIDTH_MAX,
   CUSTOM_PANEL_WIDTH_MIN,
   CUSTOM_PANEL_WIDTH_STORAGE_MIN
-} from "../core/validators.js";
+} from "@biliscript/core/settings/validators";
 import { activeById, getOpenerDocument, isReaderDetached } from "../shared/active-host.js";
 import { detectActiveSite, parseYoutubeRouteSurface } from "../shared/site.js";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import {
   findYoutubePlayerHost,
   findYoutubeScriptAnchor,
   getYoutubeWatchFlexy
 } from "../youtube/host-adapter.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { ensureReaderShell } from "./lazy-shell.js";
 import {
   bindPanelResizeHandle,

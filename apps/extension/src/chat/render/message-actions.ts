@@ -1,8 +1,8 @@
 import type { ImagePart } from "../../ai/types.js";
-import type { TextAttachmentPart } from "../../shared/text-attachments.js";
-import type { NoteExportTarget } from "../../core/defaults.js";
+import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
+import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { state } from "../../core/state.js";
-import { normalizeNoteExportTarget } from "../../core/validators.js";
+import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import { getActiveReaderDocument, onActiveHostChange } from "../../shared/active-host.js";
 import {
   resolveNodeDocument,
@@ -10,7 +10,7 @@ import {
   safeRemoveListener,
   writeActiveClipboardText,
 } from "../../shared/cross-doc.js";
-import { getErrorMessage } from "../../shared/error-helpers.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { supportsTtsSpeech } from "../../shared/runtime-capabilities.js";
 import {
   canUseTransientBlur,

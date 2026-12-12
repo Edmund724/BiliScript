@@ -3,7 +3,7 @@ import {
   requestProviderOriginsViaBackground
 } from "../core/host-permissions.js";
 import { LIVE_ROOM_ORIGIN_PATTERN } from "../live/live-room-script-registration.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 
 export interface LiveRoomPermissionSettingsElements {

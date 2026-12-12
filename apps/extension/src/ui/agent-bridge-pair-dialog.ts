@@ -2,8 +2,8 @@ import { normalizeAgentBridgePairingCode } from "../agent-bridge/auth.js";
 import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
 import { ids } from "../shared/dom-ids.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
 import {
   cancelFormShake,

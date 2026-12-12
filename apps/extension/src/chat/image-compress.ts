@@ -1,4 +1,4 @@
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { ImagePart } from "../ai/types.js";
 
 export const IMAGE_MAX_EDGE = 1568;

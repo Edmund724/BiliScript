@@ -4,7 +4,7 @@ import { createCrossVideoToolRuntime, type CrossVideoToolRuntime } from "../ai/c
 import { createOpenVideoToolDescriptor } from "../ai/open-video-tool.js";
 import type { AiProvider } from "../ai/types.js";
 import { bgFetchJson } from "../bilibili/gateway-core.js";
-import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "../shared/content-error-sentinels.js";
+import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "@biliscript/core/shared/content-error-sentinels";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type { OffscreenChatMessage } from "../shared/messaging-protocol.js";
 import { detectSiteFromUrl, normalizeSiteId } from "../shared/site.js";

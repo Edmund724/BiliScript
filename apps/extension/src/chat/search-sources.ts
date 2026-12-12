@@ -1,9 +1,9 @@
-import { formatClock, parseClock, shouldUseHoursForRange } from "../shared/clock-text.js";
+import { formatClock, parseClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
 import {
   extractExternalUrlDisplayDomain,
   parsePersistedExternalUrlReceipt,
   type ExternalUrlFetchVia
-} from "../shared/external-content.js";
+} from "@biliscript/core/shared/external-content";
 import type { ChatMessage } from "../ai/types.js";
 import type { ChatSessionMessage } from "./chat-state.js";
 

@@ -1,4 +1,4 @@
-import { registerDebugGate } from "./logging.js";
+import { registerDebugGate } from "@biliscript/core/shared/logging";
 import { watchStorageKeys } from "./watch-storage-keys.js";
 
 export function registerDebugLogGate(): void {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
@@ -495,7 +495,7 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
 
     const { ids } = await import("../../apps/extension/src/reader/state.js");
     const { state } = await import("../../apps/extension/src/core/state.js");
-    const { publishSubtitleStatusPhase } = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const { publishSubtitleStatusPhase } = await import("@biliscript/core/shared/subtitle-status-bus");
     const { syncTranscribeStatus } = await import("../../apps/extension/src/reader/transcribe-banner.js");
     const {
       READING_OFFLINE_ASR_BANNER_ID,

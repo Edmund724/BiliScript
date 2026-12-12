@@ -1,14 +1,14 @@
 import { state } from "../core/state.js";
 import { getReaderOverviewSource } from "../reader/live-overview-source.js";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
-import { isSameVideoRef, parseVideoRef } from "../shared/video-ref.js";
+import { isSameVideoRef, parseVideoRef } from "@biliscript/core/shared/video-ref";
 import {
   filterGlossaryForText,
   parseSubtitleGlossary,
   type SubtitleGlossaryEntry,
   type SubtitleGlossaryInput
-} from "../shared/subtitle-glossary.js";
-import { truncateWithEllipsis } from "../shared/text-primitives.js";
+} from "@biliscript/core/shared/subtitle-glossary";
+import { truncateWithEllipsis } from "@biliscript/core/shared/text-primitives";
 import {
   findL1ChapterForTime,
   readCachedClipL1Index,

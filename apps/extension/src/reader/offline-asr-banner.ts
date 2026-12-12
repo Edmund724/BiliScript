@@ -22,7 +22,7 @@ import {
   type OfflineModelSourceId,
   type OfflineModelSpec
 } from "../asr/offline-model-registry.js";
-import type { Settings } from "../core/defaults.js";
+import type { Settings } from "@biliscript/core/settings/defaults";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import { getSettings } from "../core/runtime.js";
@@ -30,11 +30,11 @@ import { clipState, state, type NoSubtitleReason, type SubtitleFetchState } from
 import { activeById } from "../shared/active-host.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { isElementNode, resolveCreationDocument } from "../shared/cross-doc.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { getSiteCapabilities } from "../shared/site.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { ensureOfflineAsrStyles } from "../shared/style-injector.js";
 import {
   animateBannerTextCrossFade,

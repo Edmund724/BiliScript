@@ -1,5 +1,5 @@
-import { formatLocalDate } from "../shared/utils.js";
-import type { SitePageMetadata } from "../shared/video-dto.js";
+import { formatLocalDate } from "@biliscript/core/shared/utils";
+import type { SitePageMetadata } from "@biliscript/core/shared/video-dto";
 import {
   ANY_PLAYER_HOST_SELECTOR,
   BILI_HOST_SELECTORS,

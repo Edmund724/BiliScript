@@ -1,6 +1,6 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
-import { logWarn } from "../shared/logging.js";
-import type { KnownSettings } from "../core/defaults.js";
+import { logWarn } from "@biliscript/core/shared/logging";
+import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import type { ReaderScriptTab } from "./state.js";
 
 export type ReaderSettingsPatch = Partial<KnownSettings>;

@@ -1,5 +1,5 @@
-import type { StreamingSubtitleCue } from "../subtitle/streaming-parser.js";
-import { isNonSpeechSegment } from "../subtitle/text-classification.js";
+import type { StreamingSubtitleCue } from "@biliscript/core/subtitle/streaming-parser";
+import { isNonSpeechSegment } from "@biliscript/core/subtitle/text-classification";
 import { isAbortLikeError } from "./index-translate.js";
 import { isChromeBuiltInTranslatorSupported } from "./subtitle-translate-config.js";
 import type { SubtitleBodyItem } from "./types.js";

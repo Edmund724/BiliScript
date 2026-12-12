@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { state, clipState, transitionReaderShell } from "../../apps/extension/src/core/state.js";
-import { resolveClipChapters } from "../../apps/extension/src/subtitle/chapters.js";
+import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests

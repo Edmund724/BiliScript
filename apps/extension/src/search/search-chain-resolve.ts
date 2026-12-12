@@ -1,6 +1,6 @@
-import type { SearchProviderPreset } from "../core/presets.js";
-import type { Brand } from "../shared/brand.js";
-import type { SearchMode } from "../core/search-mode.js";
+import type { SearchProviderPreset } from "@biliscript/core/settings/presets";
+import type { Brand } from "@biliscript/core/shared/brand";
+import type { SearchMode } from "@biliscript/core/settings/search-mode";
 import type { SearchChainCandidate } from "../shared/messaging-protocol.js";
 import { normalizeSearchProviderOrder, providerOrderRank } from "./search-order.js";
 import type { SearchProvider } from "./search-provider-normalize.js";

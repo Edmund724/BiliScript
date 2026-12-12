@@ -2,8 +2,8 @@ import {
   CHROME_TRANSLATOR_PROVIDER_ID,
   CHROME_TRANSLATOR_PROVIDER_NAME
 } from "../../ai/subtitle-translate-config.js";
-import { DEFAULT_SETTINGS, type DownloadFormat } from "../../core/defaults.js";
-import { getNotePromptPresetLabel } from "../../notes/note-prompts.js";
+import { DEFAULT_SETTINGS, type DownloadFormat } from "@biliscript/core/settings/defaults";
+import { getNotePromptPresetLabel } from "@biliscript/core/notes/note-prompts";
 import {
   normalizeDownloadFormat,
   normalizeNoteExportTarget,
@@ -11,14 +11,14 @@ import {
   normalizeReaderPalette,
   normalizeReaderTheme,
   normalizeVideoCacheMaxMb
-} from "../../core/validators.js";
+} from "@biliscript/core/settings/validators";
 import { isTagElement } from "../../shared/cross-doc.js";
 import { formatCacheLimitMb } from "./data-retention-settings.js";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,
   isChatDisplaySliderAvailable
 } from "../../reader/chat-display-settings.js";
-import { formatProviderModelLabel, parseModelOptionValue } from "../../shared/selected-provider.js";
+import { formatProviderModelLabel, parseModelOptionValue } from "@biliscript/core/shared/selected-provider";
 import { countCustomizedShortcuts, normalizeShortcuts, type ShortcutBindings } from "../../shared/shortcuts.js";
 import type { AgentBridgeSettingsState } from "../agent-bridge-settings.js";
 import type { ProviderRowItem } from "../provider-row.js";

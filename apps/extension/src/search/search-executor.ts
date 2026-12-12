@@ -1,6 +1,6 @@
 import { HOST_PERMISSION_HINT, toPermissionMatchPattern } from "../core/host-permissions.js";
 import { providerFetchViaBackground } from "../core/provider-http.js";
-import type { SearchProviderType } from "../core/presets.js";
+import type { SearchProviderType } from "@biliscript/core/settings/presets";
 import { resolveSearchAdapter } from "./search-adapters.js";
 import type { ParsedSearchResponse } from "./adapters/types.js";
 

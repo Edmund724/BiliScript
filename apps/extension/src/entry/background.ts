@@ -1,6 +1,6 @@
-import { PRESETS, ASR_PROVIDER_PRESETS } from "../core/presets.js";
+import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
-import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "../core/validators.js";
+import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { openOnboardingPage, runOnInstalled } from "./on-installed.js";
 import { sendMessageToTab, waitForTabComplete } from "../shared/tab-utils.js";
@@ -18,7 +18,7 @@ import {
   mergeSettingsWithDefaults,
   saveSettings
 } from "../core/settings-store.js";
-import { createSaveSettingsHandler } from "../core/save-settings-handler.js";
+import { createSaveSettingsHandler } from "@biliscript/core/settings/save-settings-handler";
 import {
   getSettingsSnapshot,
   getProviderStore as getProviderStoreSnapshot,
@@ -37,7 +37,7 @@ import {
 } from "./settings-migration.js";
 import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { logWarn, logWarnAlways } from "../shared/logging.js";
+import { logWarn, logWarnAlways } from "@biliscript/core/shared/logging";
 import { createAgentBridge, probeAgentBridgeConnection } from "../agent-bridge/background.js";
 import { createAgentBridgeCommandRouter } from "../agent-bridge/command-router.js";
 import {

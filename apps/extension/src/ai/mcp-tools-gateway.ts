@@ -6,7 +6,7 @@ import type {
   McpToolsListServerSummary
 } from "../agent-bridge/host-protocol.js";
 import { normalizeMcpServerNameList, type ChatMcpSelection } from "../chat/mcp-prefs.js";
-import { isAbortedMarkerError, isAbortNamedError, readErrorMessage } from "../shared/error-helpers.js";
+import { isAbortedMarkerError, isAbortNamedError, readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { ChatToolDefinition } from "./protocol-adapter.js";
 import type { ToolStatusPayload } from "./tool-loop.js";
 import {

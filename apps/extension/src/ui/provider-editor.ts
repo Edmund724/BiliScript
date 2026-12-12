@@ -1,7 +1,7 @@
-import { resolveAsrPresetModelAnnotation } from "../core/presets.js";
+import { resolveAsrPresetModelAnnotation } from "@biliscript/core/settings/presets";
 import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 
 import { ids } from "../reader/state.js";
 import { hasReaderSettingsDropdownOpen } from "../reader/settings-dropdown-open.js";

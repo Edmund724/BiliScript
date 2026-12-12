@@ -6,7 +6,7 @@ import {
   MISSING_PROVIDER_KEY_MESSAGE,
   NO_ACTIVE_MODEL_MESSAGE,
   NO_ACTIVE_PROVIDER_MESSAGE
-} from "../../apps/extension/src/core/overview-setup-error.js";
+} from "@biliscript/core/settings/overview-setup-error";
 
 const aiMock = vi.hoisted(() => ({
   resolveActiveProvider: vi.fn<() => Promise<

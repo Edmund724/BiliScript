@@ -9,7 +9,7 @@ import {
   resolveAiCredentialKey,
   resolveAiCredentialReference,
   usesAiCredentialReference
-} from "../../apps/extension/src/core/ai-credential-reference.js";
+} from "@biliscript/core/settings/ai-credential-reference";
 
 const OFFICIAL_GEMINI = {
   id: "p_gemini",

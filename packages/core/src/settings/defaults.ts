@@ -1,0 +1,221 @@
+import type { ThinkingLevelValue } from "./thinking-levels.js";
+import type {
+  BilingualDisplayOrder,
+  InterpretSubtitleDisplayMode,
+  InterpretSubtitlePositionPreset,
+  InterpretSubtitleStrokeStyle,
+  InterpretSubtitleTextColor,
+  LiveInterpretTargetLang
+} from "./interpret-subtitle-preferences.js";
+import type { SubtitleSegmentationStrategy } from "../subtitle/segmentation.js";
+import type { ShortcutBindings } from "../shared/shortcut-defaults.js";
+export type { SubtitleSegmentationStrategy, BilingualDisplayOrder, ShortcutBindings };
+
+export type DetachedWindowMode = "pip" | "popup";
+export type DownloadFormat =
+  | "srt"
+  | "srt-bilingual"
+  | "vtt"
+  | "vtt-bilingual"
+  | "vtt-secondary"
+  | "txt"
+  | "txt-bilingual";
+export type PlayerAiActionMode = "summary" | "note" | "overview";
+export type NotePromptPreset = "general" | "tutorial" | "course" | "opinion" | "custom";
+export type NoteExportTarget = "download" | "obsidian";
+export type ChatHistoryMaxCount = 0 | 20 | 50 | 100 | 200;
+export type VideoCacheMaxMb = 50 | 150 | 300 | 500 | 1024;
+
+export { BILISCRIPT_VERSION } from "./version.js";
+
+export const AI_PROVIDER_MODELS_LOCAL_KEY = "biliscript_ai_provider_models_v1";
+
+export interface KnownSettings {
+  downloadFormat: DownloadFormat;
+  includeDateInFilename: boolean;
+  enablePlayerAiQuickAction: boolean;
+  aiBtnDefaultOnMigrated: boolean;
+  playerAiQuickPrompt: string;
+  includeTimestampInBody: boolean;
+  enableDebugLogs: boolean;
+  enableAgentBridge: boolean;
+  agentBridgeUrl: string;
+  readerTheme: string;
+  readerThemeUserSet: boolean;
+  readerPalette: string;
+  chatInputGlow: boolean;
+  reduceTransparency: boolean;
+  aiSystemPrompt: string;
+  defaultModel: string;
+  defaultAiModel: string;
+  aiThinkingLevel: ThinkingLevelValue;
+  enableCostGuard: boolean;
+  activeAsrProviderId: string;
+  activeLiveProviderId: string;
+  liveVoiceVolume: number;
+  liveVoiceSpeed: number;
+  speechVoiceVolume: number;
+  liveVoicePriority: boolean;
+  liveShareVideoAudio: boolean;
+  liveGeminiNativeSearch: boolean;
+  liveLowBandwidth: boolean;
+  enablePlayerLiveQuickAction: boolean;
+  subtitleTranslateProviderId: string;
+  subtitleTranslateModel: string;
+  subtitleTranslateGlossary: string;
+  liveInterpretTargetLang: LiveInterpretTargetLang;
+  liveInterpretDisplayMode: InterpretSubtitleDisplayMode;
+  liveInterpretFontScale: number;
+  liveInterpretBlurSecondary: boolean;
+  liveInterpretTextColor: InterpretSubtitleTextColor;
+  liveInterpretStrokeStyle: InterpretSubtitleStrokeStyle;
+  liveInterpretBgOpacity: number;
+  liveInterpretPositionPreset: InterpretSubtitlePositionPreset;
+  liveInterpretProportionalScale: boolean;
+  liveInterpretFadeTransition: boolean;
+  asrAutoFallback: boolean;
+  asrLanguage: string;
+  asrSiliconFlowPreBillingDismissed: boolean;
+  asrSiliconFlowPaidConfirmed: boolean;
+  activeSearchProviderId: string;
+  webSearchEnabled: boolean;
+  webSearchMaxToolCalls: number;
+  allowPaidSearchProviders: boolean;
+  searchPresetsAutoActivated: boolean;
+  bilingualSubtitles: boolean;
+  secondarySubtitleLang: string;
+  readerBilingualTargetLang: LiveInterpretTargetLang;
+  bilingualDisplayOrder: BilingualDisplayOrder;
+  subtitleSegmentationStrategy: SubtitleSegmentationStrategy;
+  readerFontSizeScale: number;
+  chatLineHeight: number;
+  chatParagraphSpacing: number;
+  customPanelWidthEnabled: boolean;
+  customPanelWidth: number;
+  readerSplitLayout: boolean;
+  showReaderThemeButton: boolean;
+  showReaderDetachButton: boolean;
+  detachedWindowMode: DetachedWindowMode;
+  autoOpenReader: boolean;
+  timestampSeekAutoPlay: boolean;
+  chatHistoryMaxCount: ChatHistoryMaxCount;
+  videoCacheMaxMb: VideoCacheMaxMb;
+  enableExtraPlaybackRates: boolean;
+  enableEnhancedPlayerSubtitles: boolean;
+  noteExportTemplate: string;
+  obsidianVaultName: string;
+  obsidianFolder: string;
+  playerAiActionMode: PlayerAiActionMode;
+  playerAiAutoExportNote: boolean;
+  notePromptPreset: NotePromptPreset;
+  noteCustomPrompt: string;
+  noteExportTarget: NoteExportTarget;
+  noteDownloadSubdir: string;
+  noteIncludeKeyframes: boolean;
+  noteIncludeDateInFilename: boolean;
+  autoGenerateOverview: boolean;
+  overviewAiSummary: boolean;
+  overviewAiChapters: boolean;
+  overviewAiQuotes: boolean;
+  summaryIncludeComments: boolean;
+  summaryIncludeDanmaku: boolean;
+  shortcuts: Partial<ShortcutBindings>;
+}
+
+export interface Settings extends KnownSettings {
+  [key: string]: unknown;
+}
+
+export type KnownSettingKey = keyof KnownSettings;
+
+export const DEFAULT_SETTINGS: Settings = {
+  downloadFormat: "srt",
+  includeDateInFilename: true,
+  enablePlayerAiQuickAction: true,
+  aiBtnDefaultOnMigrated: false,
+  playerAiQuickPrompt: "",
+  includeTimestampInBody: true,
+  enableDebugLogs: false,
+  enableAgentBridge: false,
+  agentBridgeUrl: "ws://127.0.0.1:18492",
+  readerTheme: "bilibili",
+  readerThemeUserSet: false,
+  readerPalette: "flyme",
+  chatInputGlow: true,
+  reduceTransparency: false,
+  aiSystemPrompt: "",
+  defaultModel: "",
+  defaultAiModel: "",
+  aiThinkingLevel: "default",
+  enableCostGuard: false,
+  activeAsrProviderId: "",
+  activeLiveProviderId: "",
+  liveVoiceVolume: 100,
+  liveVoiceSpeed: 1,
+  speechVoiceVolume: 100,
+  liveVoicePriority: true,
+  liveShareVideoAudio: false,
+  liveGeminiNativeSearch: false,
+  liveLowBandwidth: false,
+  enablePlayerLiveQuickAction: true,
+  subtitleTranslateProviderId: "bilibili-index-translate",
+  subtitleTranslateModel: "Index-Translate-35B-A3B",
+  subtitleTranslateGlossary: "",
+  liveInterpretTargetLang: "zh",
+  liveInterpretDisplayMode: "auto",
+  liveInterpretFontScale: 100,
+  liveInterpretBlurSecondary: false,
+  liveInterpretTextColor: "#ffffff",
+  liveInterpretStrokeStyle: "shadow",
+  liveInterpretBgOpacity: 68,
+  liveInterpretPositionPreset: "bottom-center",
+  liveInterpretProportionalScale: true,
+  liveInterpretFadeTransition: false,
+  asrAutoFallback: false,
+  asrLanguage: "auto",
+  asrSiliconFlowPreBillingDismissed: false,
+  asrSiliconFlowPaidConfirmed: false,
+  activeSearchProviderId: "",
+  webSearchEnabled: true,
+  webSearchMaxToolCalls: 5,
+  allowPaidSearchProviders: false,
+  searchPresetsAutoActivated: false,
+  bilingualSubtitles: false,
+  secondarySubtitleLang: "en-US",
+  readerBilingualTargetLang: "zh",
+  bilingualDisplayOrder: "original-first",
+  subtitleSegmentationStrategy: "auto",
+  readerFontSizeScale: 100,
+  chatLineHeight: 160,
+  chatParagraphSpacing: 12,
+  customPanelWidthEnabled: false,
+  customPanelWidth: 540,
+  readerSplitLayout: false,
+  showReaderThemeButton: true,
+  showReaderDetachButton: true,
+  detachedWindowMode: "pip",
+  autoOpenReader: false,
+  timestampSeekAutoPlay: true,
+  chatHistoryMaxCount: 0,
+  videoCacheMaxMb: 150,
+  enableExtraPlaybackRates: false,
+  enableEnhancedPlayerSubtitles: true,
+  noteExportTemplate: "",
+  obsidianVaultName: "",
+  obsidianFolder: "",
+  playerAiActionMode: "summary",
+  playerAiAutoExportNote: false,
+  notePromptPreset: "general",
+  noteCustomPrompt: "",
+  noteExportTarget: "download",
+  noteDownloadSubdir: "",
+  noteIncludeKeyframes: false,
+  noteIncludeDateInFilename: true,
+  autoGenerateOverview: true,
+  overviewAiSummary: true,
+  overviewAiChapters: true,
+  overviewAiQuotes: true,
+  summaryIncludeComments: false,
+  summaryIncludeDanmaku: false,
+  shortcuts: {}
+};

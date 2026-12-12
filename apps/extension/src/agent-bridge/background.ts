@@ -1,6 +1,6 @@
 import { hasHostPermission } from "../core/host-permissions.js";
-import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "../core/validators.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
+import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   createAgentBridgeHelloSession,
   createAgentBridgePairingSession,

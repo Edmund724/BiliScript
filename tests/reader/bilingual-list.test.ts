@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
-import { escapeHtml } from "../../apps/extension/src/shared/string-utils.js";
-import { formatClock } from "../../apps/extension/src/shared/clock-text.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
 import type { ReadingSubtitleItem } from "../../apps/extension/src/subtitle/core.js";
 import type { TestState } from "./reader-test-env.js";

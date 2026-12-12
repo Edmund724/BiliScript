@@ -1,8 +1,8 @@
 import { state } from "../core/state.js";
 import { activeById, onActiveHostChange } from "../shared/active-host.js";
-import type { VideoKey } from "../shared/brand.js";
+import type { VideoKey } from "@biliscript/core/shared/brand";
 import { isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import {
   animateFlipEnter,
   animateFlipExit,

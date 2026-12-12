@@ -5,7 +5,7 @@ import {
   CUSTOM_PANEL_WIDTH_MIN,
   CUSTOM_PANEL_WIDTH_STORAGE_MIN,
   normalizeCustomPanelWidth
-} from "../../apps/extension/src/core/validators.js";
+} from "@biliscript/core/settings/validators";
 import {
   SPLIT_PAGE_TIER_ATTR,
   SPLIT_ROOT_ATTR,

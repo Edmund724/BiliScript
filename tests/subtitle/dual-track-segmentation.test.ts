@@ -17,7 +17,7 @@ const { settingsStoreMock, runtimeSettingsMock } = vi.hoisted(() => ({
 vi.mock("../../apps/extension/src/core/settings-store.js", () => settingsStoreMock);
 vi.mock("../../apps/extension/src/core/runtime.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../apps/extension/src/core/runtime.js")>();
-  const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+  const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
   return {
     ...actual,
     getSettings: vi.fn(async () => ({
@@ -31,7 +31,7 @@ import { state, clipState } from "../../apps/extension/src/core/state.js";
 import {
   computeContextStateSignature,
   createReaderContextPayload
-} from "../../apps/extension/src/core/context-payload.js";
+} from "@biliscript/core/settings/context-payload";
 import { resolveOverviewClipIdentity } from "../../apps/extension/src/ai/overview-identity.js";
 import { buildClipOverviewIdentity } from "../../apps/extension/src/ai/l1-chapter-index.js";
 import {
@@ -68,7 +68,7 @@ import {
   resolveTimelineExportSubtitleBody
 } from "../../apps/extension/src/subtitle/core.js";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
-import { buildSubtitleSourceKey } from "../../apps/extension/src/subtitle/source-key.js";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
 import { copySubtitleTranscript, downloadSubtitle } from "../../apps/extension/src/subtitle/ui.js";
 import { YOUTUBE_UNIT_CID, resolveVideoStorageKey } from "../../apps/extension/src/shared/site.js";

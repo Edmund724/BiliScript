@@ -88,7 +88,7 @@ import { L1_INDEX_SCHEMA_VERSION } from "../../apps/extension/src/ai/l1-director
 import {
   createFetchedContextPayload,
   createReaderContextPayload
-} from "../../apps/extension/src/core/context-payload.js";
+} from "@biliscript/core/settings/context-payload";
 import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
 import { state } from "../../apps/extension/src/core/state.js";
 import {
@@ -103,7 +103,7 @@ import {
   needsConversationPageHydration,
   type CreateConversationStoreDeps
 } from "../../apps/extension/src/chat/conversation-store.js";
-import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   YOUTUBE_CACHE_EVICTED_SEND_NOTICE,
   createSendGate
@@ -122,7 +122,7 @@ import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-templ
 import { ids } from "../../apps/extension/src/reader/state.js";
 import { createSubtitleIdbStore, type SubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
-import { buildSubtitleSourceKey } from "../../apps/extension/src/subtitle/source-key.js";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import {
   YOUTUBE_UNIT_CID,
   encodeVideoStorageBvid,

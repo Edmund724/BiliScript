@@ -7,7 +7,7 @@ import {
   parseBvidFromCacheKey
 } from "../core/cache-lru.js";
 import { parseL1VideoIndexCacheRecord } from "../ai/l1-index-schema.js";
-import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
+import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "@biliscript/core/shared/video-ref";
 import {
   defaultSubtitleIdbStore,
   parseAiArtifactKey,
@@ -16,7 +16,7 @@ import {
   type AiArtifactFamily,
   type SubtitleIdbStore
 } from "./idb-store.js";
-import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "./legacy-key.js";
+import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "@biliscript/core/subtitle/legacy-key";
 
 export const STORAGE_TO_IDB_MIGRATION_DONE_KEY = "biliscript_idb_v2_migration_done";
 export const DEFAULT_MIGRATION_BATCH_SIZE = 20;

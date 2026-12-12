@@ -1,6 +1,11 @@
-import { getAiCredentialStatusText, queryAiCredentialKey } from "../core/ai-credential-reference.js";
-import { normalizeAsrLanguage } from "../core/presets.js";
-import { withTimeout } from "../shared/error-helpers.js";
+import {
+  getAiCredentialStatusText,
+  queryAiCredentialKey,
+  type AiCredentialMessageSender
+} from "@biliscript/core/settings/ai-credential-reference";
+import { sendRuntimeMessage } from "../shared/messaging.js";
+import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
+import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { normalizeAsrProviderFields } from "./asr-provider-normalize.js";
 import { asrProviderStore } from "./asr-provider-store.js";
@@ -50,7 +55,11 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
 
   let apiKey = "";
   if (isDeepSeek) {
-    const credential = await queryAiCredentialKey("deepseek-asr");
+    const sendCredentialMessage: AiCredentialMessageSender = (message) =>
+      message.type === "ai-providers-list"
+        ? sendRuntimeMessage(message)
+        : sendRuntimeMessage(message);
+    const credential = await queryAiCredentialKey("deepseek-asr", sendCredentialMessage);
     if (!credential.key) {
       return { ok: false, error: getAiCredentialStatusText("deepseek-asr", credential.status) };
     }

@@ -1,9 +1,9 @@
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
   isLegacyDefaultAiSystemPrompt
-} from "./current-default-prompts.js";
-import { DEFAULT_SETTINGS, type KnownSettingKey, type KnownSettings, type Settings } from "./defaults.js";
-import { normalizeAsrLanguage } from "./presets.js";
+} from "@biliscript/core/settings/current-default-prompts";
+import { DEFAULT_SETTINGS, type KnownSettingKey, type KnownSettings, type Settings } from "@biliscript/core/settings/defaults";
+import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
 import {
   CHROME_TRANSLATOR_DEFAULT_MODEL,
   CHROME_TRANSLATOR_PROVIDER_ID,
@@ -12,7 +12,7 @@ import {
   normalizeIndexTranslateModel,
   normalizeSiliconFlowTranslateModel
 } from "../ai/subtitle-translate-config.js";
-import { withTimeout } from "../shared/error-helpers.js";
+import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import {
   booleanField,
   normalizeDownloadFormat,
@@ -81,7 +81,7 @@ import {
   MAX_AI_SYSTEM_PROMPT_BYTES,
   truncateUtf8ByBytes,
   toString
-} from "./validators.js";
+} from "@biliscript/core/settings/validators";
 
 function normalizeStoredAiSystemPrompt(value: unknown): string {
   const normalized = toString(value).trim();

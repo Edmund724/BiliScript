@@ -11,7 +11,7 @@ import {
   type VideoPlayerControlCommand,
   type VideoPlayerControlResult,
   type VideoPlayerControlStateSnapshot
-} from "../shared/video-player-control.js";
+} from "@biliscript/core/shared/video-player-control";
 
 const LOOP_EDGE_EPSILON = 0.08;
 const SEEK_MATCH_TOLERANCE = 0.75;

@@ -1,5 +1,5 @@
-import { makeAbortError } from "../core/provider-http-shared.js";
-import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { makeAbortError } from "@biliscript/core/settings/provider-http-shared";
+import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import type { SearchChainCandidate, SearchHealthMessage } from "../shared/messaging-protocol.js";
 import { executeWebSearch, isSearchPermissionDeniedError } from "./search-executor.js";
 import type { NormalizedSearchResult } from "./adapters/types.js";

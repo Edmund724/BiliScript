@@ -1,5 +1,5 @@
-import { logWarn, logError } from "../shared/logging.js";
-import { fnv1a32 } from "../shared/text-primitives.js";
+import { logWarn, logError } from "@biliscript/core/shared/logging";
+import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
 import {
   registerSubtitleSessionBoundaryHooks,
   type SubtitleSessionBoundaryHook
@@ -19,15 +19,15 @@ import {
   isAsrVariantSourceKey,
   subtitleSourceKey,
   type TrackIdentity
-} from "./source-key.js";
-import { getLangFamily, toCanonicalTargetLangBcp47 } from "./lang-family.js";
+} from "@biliscript/core/subtitle/source-key";
+import { getLangFamily, toCanonicalTargetLangBcp47 } from "@biliscript/core/subtitle/lang-family";
 import {
   matchesGlossarySourceInText,
   normalizeModelForSignature,
   parseSubtitleGlossary,
   type SubtitleGlossaryEntry,
   type SubtitleGlossaryInput
-} from "../shared/subtitle-glossary.js";
+} from "@biliscript/core/shared/subtitle-glossary";
 import {
   AI_ARTIFACTS_IDB_STORE,
   AI_ARTIFACT_FAMILIES,
@@ -66,7 +66,7 @@ import {
   setSubtitleCacheWriteInterceptorForTests,
   shouldRouteViaBackground
 } from "./store-client.js";
-import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "./legacy-key.js";
+import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "@biliscript/core/subtitle/legacy-key";
 import type { SiteId } from "../shared/site.js";
 import type { SubtitleBodyItem } from "../ai/types.js";
 
@@ -75,7 +75,7 @@ export {
   buildSubtitleSignature,
   normalizeSubtitleItems,
   type SubtitleSignatureInput
-} from "./signature.js";
+} from "@biliscript/core/subtitle/signature";
 
 export {
   AI_ARTIFACTS_IDB_STORE,

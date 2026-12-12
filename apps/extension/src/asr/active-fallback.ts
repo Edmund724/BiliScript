@@ -1,7 +1,7 @@
 import { getSettings } from "../core/runtime.js";
 import { setStatus } from "../core/ui-status.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
-import { publishSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
+import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { acceptSubtitle, commitNoSubtitle } from "../subtitle/commit.js";
 import { loadAsrProviderList } from "./asr-setup.js";
 import type { AsrFallback } from "./fallback.js";

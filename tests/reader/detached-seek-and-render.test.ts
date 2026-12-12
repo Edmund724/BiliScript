@@ -165,7 +165,7 @@ describe("reader 独立宿主：时间戳跳转无抢焦、rAF 批渲染迁移�
     expect(subtitleScrollFollow.isManualPaused()).toBe(true);
     detachedEventTarget.dispatchEvent(new Event("pointerup"));
 
-    const { publishSubtitleStatusPhase } = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const { publishSubtitleStatusPhase } = await import("@biliscript/core/shared/subtitle-status-bus");
     (coreState.state.ui as unknown as { statusText: string }).statusText = "转写进度 50%";
     publishSubtitleStatusPhase("asr-transcribing");
     transcribeBanner.updateReadingTranscribeBanner();

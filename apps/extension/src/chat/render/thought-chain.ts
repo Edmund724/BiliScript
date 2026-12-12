@@ -5,8 +5,8 @@ import { renderUiIcon } from "../../ui/icon-registry.js";
 import { createNumberFlow, type NumberFlowController } from "../../ui/number-flow.js";
 import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "../../ui/source-site-icons.js";
 import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "../../ui/spring-motion.js";
-import { formatClock } from "../../shared/clock-text.js";
-import { formatExternalUrlViaLabel } from "../../shared/external-content.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
+import { formatExternalUrlViaLabel } from "@biliscript/core/shared/external-content";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "../../ai/tool-registry.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
 import type {

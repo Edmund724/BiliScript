@@ -5,7 +5,7 @@ import {
   TENCENT_ASR_FLASH_HOST,
   TENCENT_ASR_PRESET_ID,
   TENCENT_EXTRA_PERMISSION_ORIGINS
-} from "../core/presets.js";
+} from "@biliscript/core/settings/presets";
 
 const BAILIAN_API_HOSTNAME = "dashscope.aliyuncs.com";
 

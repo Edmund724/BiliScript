@@ -32,7 +32,7 @@ import type {
 } from "../../apps/extension/src/subtitle/idb-store.js";
 import type { JsonTransport } from "../../apps/extension/src/bilibili/gateway-core.js";
 import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
-import { parseConversationId, parseVideoKey } from "../../apps/extension/src/shared/brand.js";
+import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 
 function makePageRecord(
   bvid: string,

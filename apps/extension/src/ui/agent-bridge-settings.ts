@@ -1,8 +1,8 @@
 import { AGENT_BRIDGE_ORIGIN_PATTERN } from "../agent-bridge/protocol.js";
-import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
+import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
-import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "../core/validators.js";
-import { readErrorMessage } from "../shared/error-helpers.js";
+import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { openAgentBridgeInstallDialog } from "./agent-bridge-install-dialog.js";
 import { closeAgentBridgePairDialog, openAgentBridgePairDialog } from "./agent-bridge-pair-dialog.js";

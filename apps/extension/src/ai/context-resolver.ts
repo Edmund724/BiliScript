@@ -21,19 +21,19 @@ import {
   type SubtitlePageRecord
 } from "../subtitle/idb-leaf.js";
 import { buildSegmentationSignature } from "../subtitle/cache.js";
-import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
-import { parseBiliStorageId, type BiliStorageId } from "../shared/brand.js";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
+import { parseBiliStorageId, type BiliStorageId } from "@biliscript/core/shared/brand";
 import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
 import {
   parseVideoRef,
   toLegacyVideoStoragePair,
   toVideoStorageIdentity,
   type YoutubeVideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import { getMergedSettings } from "../core/settings-store.js";
-import { createFetchedContextPayload } from "../core/context-payload.js";
-import { normalizeSubtitleSegmentationStrategy } from "../core/validators.js";
-import type { Settings } from "../core/defaults.js";
+import { createFetchedContextPayload } from "@biliscript/core/settings/context-payload";
+import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
+import type { Settings } from "@biliscript/core/settings/defaults";
 import type { ChapterItem, SubtitleBodyItem, SubtitleOption } from "../core/state.js";
 import {
   ANALYSIS_FINAL_PREFIX,

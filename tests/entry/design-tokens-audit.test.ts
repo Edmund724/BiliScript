@@ -5,7 +5,7 @@ import {
   BILISCRIPT_FONT_MONO,
   BILISCRIPT_FONT_SANS,
   BILISCRIPT_FONT_SERIF
-} from "../../apps/extension/src/shared/font-tokens.js";
+} from "@biliscript/core/shared/font-tokens";
 import { readStyleFile, stripCssComments, stripCssCommentsKeepLines } from "./css-token-test-utils.js";
 
 describe("Design Tokens 全局架构与静态审计契约", () => {

@@ -1,5 +1,5 @@
 import { getActiveReaderDocument } from "../../shared/active-host.js";
-import { logError } from "../../shared/logging.js";
+import { logError } from "@biliscript/core/shared/logging";
 import {
   resolveNodeDocument,
   scheduleMigratingFrame,

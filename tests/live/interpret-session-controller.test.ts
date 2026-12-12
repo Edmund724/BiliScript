@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { state, clipState, triggerSubtitleSessionBoundary } from "../../apps/extension/src/core/state.js";
 import { acceptSecondarySubtitle, acceptSubtitle } from "../../apps/extension/src/subtitle/commit.js";
 import {
@@ -33,7 +33,7 @@ import type {
   TranslateSubtitleTrackResult,
   translateSubtitleTrack
 } from "../../apps/extension/src/ai/subtitle-translate.js";
-import type { LiveInterpretTargetLang } from "../../apps/extension/src/live/interpret-subtitle-preferences.js";
+import type { LiveInterpretTargetLang } from "@biliscript/core/settings/interpret-subtitle-preferences";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 import { subscribeReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
 

@@ -7,7 +7,7 @@ import {
   type VideoFrameDetail,
   type VideoFrameQualityWarning,
   type VideoFrameResolution
-} from "../shared/video-frame-detail.js";
+} from "@biliscript/core/shared/video-frame-detail";
 import {
   MOSS_STANDARD_VIDEO_CONFIG,
   type MossVideoCaptureConfig

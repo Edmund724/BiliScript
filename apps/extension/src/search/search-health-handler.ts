@@ -1,5 +1,5 @@
 import { invalidatingWrite } from "../core/settings-snapshot.js";
-import { defineStorageMessageFamily } from "../core/storage-message-family.js";
+import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-message-family";
 import { SEARCH_HEALTH_KEY, recordSearchAttempt } from "./search-health.js";
 import type { SearchHealthMessage, SearchHealthResponse } from "../shared/messaging-protocol.js";
 

@@ -3,7 +3,7 @@ import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
 import type { BilingualPickerView } from "../../apps/extension/src/reader/secondary-subtitle.js";
 import type { SubtitleToolbarFacts } from "../../apps/extension/src/reader/subtitle-tab-ui.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
 const SENTINEL_EMPTY = "暂无字幕";
 const SENTINEL_LOADING = "抓取中…";

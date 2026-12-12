@@ -7,9 +7,9 @@ import {
   LEGACY_DEFAULT_NOTE_TEMPLATE,
   linkifyNoteTimestamps,
   renderNoteTemplate
-} from "../../apps/extension/src/notes/template.js";
-import { NOTE_TEMPLATE_VARIABLES_HELP } from "../../apps/extension/src/notes/template-defaults.js";
-import { normalizeNoteExportTemplate } from "../../apps/extension/src/core/validators.js";
+} from "@biliscript/core/notes/template";
+import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
+import { normalizeNoteExportTemplate } from "@biliscript/core/settings/validators";
 import { encodeVideoStorageBvid } from "../../apps/extension/src/shared/site.js";
 import {
   addVideoHighlight,

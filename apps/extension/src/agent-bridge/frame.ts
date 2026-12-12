@@ -1,7 +1,7 @@
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { state } from "../core/state.js";
 import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
-import { bytesToBase64 } from "../shared/bytes.js";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { detectActiveSite, type SiteId } from "../shared/site.js";
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,

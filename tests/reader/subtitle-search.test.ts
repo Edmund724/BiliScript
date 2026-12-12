@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
@@ -582,7 +582,7 @@ describe("字幕句内搜索条目索引与命中范围复用", () => {
 });
 
 describe("转写预览期感知骨架的面板关键词搜索 (#116)", () => {
-  let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
   let previewSessionMod: typeof import("../../apps/extension/src/asr/preview-session.js");
   let pipelineMod: typeof import("../../apps/extension/src/asr/pipeline.js");
   let readerBusMod: typeof import("../../apps/extension/src/reader/reader-bus.js");
@@ -590,7 +590,7 @@ describe("转写预览期感知骨架的面板关键词搜索 (#116)", () => {
   let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
 
   beforeEach(async () => {
-    statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     previewSessionMod = await import("../../apps/extension/src/asr/preview-session.js");
     pipelineMod = await import("../../apps/extension/src/asr/pipeline.js");
     readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");

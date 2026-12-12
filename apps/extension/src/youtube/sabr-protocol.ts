@@ -1,4 +1,4 @@
-import { concatByteArrays } from "../shared/bytes.js";
+import { concatByteArrays } from "@biliscript/core/shared/bytes";
 
 export {
   YOUTUBE_SABR_CHANNEL,

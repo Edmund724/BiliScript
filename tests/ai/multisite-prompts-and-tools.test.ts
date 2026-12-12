@@ -6,7 +6,7 @@ import {
   DEFAULT_AI_SYSTEM_PROMPT,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
   getDefaultAiSystemPrompt
-} from "../../apps/extension/src/core/default-prompts.js";
+} from "@biliscript/core/settings/default-prompts";
 import {
   buildMessages,
   getDefaultAiSystemPrompt as getContextDefaultAiSystemPrompt,

@@ -1,14 +1,14 @@
-import { parseConversationId, parseVideoKey } from "../shared/brand.js";
+import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 import {
   LIVE_TEXT_TOOL_HISTORY_KIND,
   MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO,
   normalizeLiveTextToolHistoryEntry,
   normalizeLiveTextToolRecord
-} from "../live/live-text-tool-history.js";
+} from "@biliscript/core/settings/live-text-tool-history";
 import type { SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { normalizeSiteId } from "../shared/site.js";
-import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
-import { isAsrVariantSourceKey } from "./source-key.js";
+import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "@biliscript/core/shared/video-ref";
+import { isAsrVariantSourceKey } from "@biliscript/core/subtitle/source-key";
 import {
   AI_ARTIFACTS_IDB_STORE,
   AI_ARTIFACTS_INDEX_BVID,

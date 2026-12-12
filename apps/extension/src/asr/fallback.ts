@@ -1,9 +1,9 @@
-import { ensureRunActive, isStaleRunError, getErrorMessage, makeStaleRunError } from "../shared/error-helpers.js";
-import { logInfo, logWarn } from "../shared/logging.js";
+import { ensureRunActive, isStaleRunError, getErrorMessage, makeStaleRunError } from "@biliscript/core/shared/error-helpers";
+import { logInfo, logWarn } from "@biliscript/core/shared/logging";
 import { state, clipState, registerSubtitleSessionBoundaryHooks } from "../core/state.js";
 import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
 import { buildAsrPreviewClipKey } from "../core/reader-transcribing.js";
-import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "../core/asr-failure-notice.js";
+import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { isPlayurlRestrictedError } from "./audio-source.js";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
 import { buildChunkPlan } from "./chunker.js";
@@ -20,16 +20,16 @@ import {
   clearSubtitleCacheByKey,
   persistAsrSubtitleToCache
 } from "../subtitle/cache.js";
-import type { TrackIdentity } from "../subtitle/source-key.js";
+import type { TrackIdentity } from "@biliscript/core/subtitle/source-key";
 import {
   ASR_SUBTITLE_TRACK_ID,
   createAsrPseudoTrack,
   upsertAsrPseudoTrack
-} from "../subtitle/selection.js";
-import { validateSubtitleByDuration } from "../subtitle/duration-validation.js";
-import { buildAsrSubtitleLabel } from "../subtitle/labels.js";
-import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "../core/presets.js";
-import { sleep } from "../shared/utils.js";
+} from "@biliscript/core/subtitle/selection";
+import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
+import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/presets";
+import { sleep } from "@biliscript/core/shared/utils";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isBuiltinOfflineAsrProvider } from "./asr-provider-normalize.js";
 import {

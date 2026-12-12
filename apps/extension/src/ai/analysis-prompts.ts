@@ -1,6 +1,6 @@
-import { normalizeSubtitleItems } from "../subtitle/signature.js";
-import { formatClock } from "../shared/clock-text.js";
-import type { OutlineChapter } from "../shared/chapter-outline.js";
+import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
+import { formatClock } from "@biliscript/core/shared/clock-text";
+import type { OutlineChapter } from "@biliscript/core/shared/chapter-outline";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import { DEFAULT_MAX_TOKENS } from "./output-budget.js";
 import {

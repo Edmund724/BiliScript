@@ -5,13 +5,13 @@ import {
   type CacheFamilyKeyFields,
   type CacheSaveResult
 } from "../core/cache-lru.js";
-import type { SourceKey } from "../shared/brand.js";
+import type { SourceKey } from "@biliscript/core/shared/brand";
 import type { SiteId } from "../shared/site.js";
 import {
   fromLegacyVideoStoragePair,
   toVideoStorageIdentity,
   type VideoRef
-} from "../shared/video-ref.js";
+} from "@biliscript/core/shared/video-ref";
 import {
   LEGACY_LOCAL_MIGRATION_DONE_META_KEY,
   parseAiArtifactKey,

@@ -1,5 +1,5 @@
 import { state } from "../core/state.js";
-import { DEFAULT_SETTINGS } from "../core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
 import { ensurePlayerAiStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -11,7 +11,7 @@ import {
   findLiveRoomPlayerHost
 } from "../bilibili/host-adapter.js";
 import { observePlayerContainer } from "../bilibili/player-control-mount.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { createLiveOverlayBinding } from "./live-overlay-binding.js";
 import {
   createThrottledLiveToggleHandler,

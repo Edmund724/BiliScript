@@ -22,8 +22,8 @@ import {
 import { activeById } from "../../shared/active-host.js";
 import { isElementNode } from "../../shared/cross-doc.js";
 import { ids as sharedIds } from "../../shared/dom-ids.js";
-import { getErrorMessage } from "../../shared/error-helpers.js";
-import { escapeHtml } from "../../shared/string-utils.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { mountPanelModalShell, type PanelModalShell } from "../focus-scope.js";
 import { initToggleSwitch, syncToggleSwitch } from "../toggle-switch.js";
 import { invalidatePanelUndoAction } from "../undo-capsule.js";

@@ -1,5 +1,5 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
-import type { DetachedWindowMode } from "../core/defaults.js";
+import type { DetachedWindowMode } from "@biliscript/core/settings/defaults";
 
 const ACTIVE_HOST_SLOT_KEY = "__BILISCRIPT_ACTIVE_HOST__";
 

@@ -11,7 +11,7 @@ import {
   mountControlBarLiveToggle,
   syncPlayerLiveToggleButton
 } from "../live/player-live-toggle.js";
-import { DEFAULT_SETTINGS } from "../core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { state } from "../core/state.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
@@ -27,7 +27,7 @@ import {
 } from "../bilibili/player-control-mount.js";
 import { isYoutubeBroadcastRestricted, isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { YOUTUBE_PLAYER_SELECTORS, isYoutubeWatchDocument } from "../youtube/host-adapter.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 
 const STYLE_OWNER = "player-control-bar";
 const CONTROL_BAR_FRAME_RETRY_BUDGET = 20;

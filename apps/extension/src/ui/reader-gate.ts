@@ -1,4 +1,4 @@
-import { logWarn } from "../shared/logging.js";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { ensureReaderDomain, type ReaderDomain } from "../reader/lazy-reader.js";
 
 export async function whenReaderReady(fn: (reader: ReaderDomain) => unknown): Promise<unknown> {

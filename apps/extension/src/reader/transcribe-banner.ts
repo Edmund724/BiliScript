@@ -9,9 +9,9 @@ import {
   SILICONFLOW_PRE_BILLING_NOTICE_TEXT,
   shouldShowSiliconFlowPreBillingNotice
 } from "../asr/siliconflow-billing-guard.js";
-import { canOfferManualAsrReason, getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
-import { VAD_TIMESTAMP_HINT_LABEL } from "../core/presets.js";
-import type { Settings } from "../core/defaults.js";
+import { canOfferManualAsrReason, getAsrFailureNotice, requiresAsrSetup } from "@biliscript/core/settings/asr-failure-notice";
+import { VAD_TIMESTAMP_HINT_LABEL } from "@biliscript/core/settings/presets";
+import type { Settings } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
 import {
   getActiveAsrPreviewSession,
@@ -24,9 +24,9 @@ import {
   type ReaderAsrPreviewIsland,
   type ReaderAsrPreviewSession
 } from "../core/state.js";
-import { shouldShowHoursInNote } from "../notes/section-lines.js";
+import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import { activeById } from "../shared/active-host.js";
-import { formatClock } from "../shared/clock-text.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
   isElementNode,
   isHtmlElement,
@@ -36,8 +36,8 @@ import {
   type MigratingFrameHandle
 } from "../shared/cross-doc.js";
 import { getSiteCapabilities } from "../shared/site.js";
-import { escapeHtml } from "../shared/string-utils.js";
-import { getSubtitleStatusPhase, subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
+import { getSubtitleStatusPhase, subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import {
   animateBannerTextCrossFade,

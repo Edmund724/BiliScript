@@ -25,7 +25,7 @@ import { isReaderExplainCardOpen } from "./explain-card.js";
 import { closestSubtitleItem, findSubtitleItem, SUBTITLE_ITEM_CLASS } from "./subtitle-item-dom.js";
 import { isSubtitleClickOutsideAbLoop } from "./subtitle-loop.js";
 import { getActiveVideoPlayerController } from "./video-player-controller.js";
-import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 
 let syncScope: DisposableContext | null = null;
 let hadSelectionOnPointerDown = false;

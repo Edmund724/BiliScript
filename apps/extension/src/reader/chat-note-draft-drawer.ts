@@ -1,6 +1,6 @@
-import type { NoteExportTarget } from "../core/defaults.js";
+import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { state } from "../core/state.js";
-import { normalizeNoteExportTarget } from "../core/validators.js";
+import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import {
   copyNoteDraftMarkdown,
   dispatchNoteExport,
@@ -33,7 +33,7 @@ import {
   resolveNodeWindow,
   setInnerHtmlPreservingOpenerRealm
 } from "../shared/cross-doc.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   animateFlipEnter,
   animateFlipExit,

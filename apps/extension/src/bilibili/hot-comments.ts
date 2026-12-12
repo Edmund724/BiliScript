@@ -1,4 +1,4 @@
-import { getErrorMessage } from "../shared/error-helpers.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   buildHotCommentsApiError,
   highLikedReplyRootIds,

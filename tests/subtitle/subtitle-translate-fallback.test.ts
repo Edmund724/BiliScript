@@ -4,7 +4,7 @@ import { resetModuleState } from "../setup.js";
 vi.mock("../../apps/extension/src/core/site-video-probe.js", () => ({
   getSiteRuntimeVideoElement: () => null
 }));
-import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { makeHostPermissionGateError } from "../../apps/extension/src/core/host-permissions.js";
 import {
   makeChromeTranslatorError,

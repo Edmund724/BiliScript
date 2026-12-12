@@ -114,7 +114,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     realm = createDetachedRealm();
     const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     const coreState = await import("../../apps/extension/src/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
     const clip = coreState.state.clip as unknown as {
@@ -207,7 +207,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     realm = createDetachedRealm();
     const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     const coreState = await import("../../apps/extension/src/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
     const clip = coreState.state.clip as unknown as {
@@ -332,7 +332,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     realm = createDetachedRealm();
     const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     const coreState = await import("../../apps/extension/src/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
     const clip = coreState.state.clip as unknown as {
@@ -408,7 +408,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     realm = createDetachedRealm();
     const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     const coreState = await import("../../apps/extension/src/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
     const clip = coreState.state.clip as unknown as {
@@ -470,7 +470,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     realm = createDetachedRealm();
     const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     const coreState = await import("../../apps/extension/src/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const {
       clearTurnCapturedFrameCache,
       setLatestCapturedFrames
@@ -627,7 +627,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     realm = createDetachedRealm();
     const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     const coreState = await import("../../apps/extension/src/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
     const subtitleUi = await import("../../apps/extension/src/subtitle/ui.js");
 
@@ -733,7 +733,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     realm = createDetachedRealm();
     const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     const coreState = await import("../../apps/extension/src/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const {
       chatSessionStateForTests,
       resetChatSessionStateForTests
@@ -884,7 +884,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     realm = createDetachedRealm();
     const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     const coreState = await import("../../apps/extension/src/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
     const clip = coreState.state.clip as unknown as {

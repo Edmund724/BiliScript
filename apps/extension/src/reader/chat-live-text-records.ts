@@ -1,6 +1,6 @@
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { isElementNode } from "../shared/cross-doc.js";
-import { escapeHtml } from "../shared/string-utils.js";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { hydrateMarkdownContent, renderMarkdown } from "../ui/markdown.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 

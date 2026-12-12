@@ -1,4 +1,4 @@
-import type { SearchProviderType } from "../core/presets.js";
+import type { SearchProviderType } from "@biliscript/core/settings/presets";
 import { firecrawlAdapter } from "./adapters/firecrawl.js";
 import { tavilyAdapter } from "./adapters/tavily.js";
 import { exaAdapter } from "./adapters/exa.js";

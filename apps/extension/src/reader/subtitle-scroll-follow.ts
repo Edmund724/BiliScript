@@ -1,6 +1,6 @@
 import { state } from "../core/state.js";
 import { activeById, onActiveHostChange } from "../shared/active-host.js";
-import { formatClock } from "../shared/clock-text.js";
+import { formatClock } from "@biliscript/core/shared/clock-text";
 import { resolveNodeWindow } from "../shared/cross-doc.js";
 import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
 import {

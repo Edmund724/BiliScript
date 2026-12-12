@@ -17,7 +17,7 @@ type Modules = {
   isReadingSubtitleBodyVisible: typeof import("../../apps/extension/src/reader/state.js").isReadingSubtitleBodyVisible;
   ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
   ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
-  registerDebugGate: typeof import("../../apps/extension/src/shared/logging.js").registerDebugGate;
+  registerDebugGate: typeof import("@biliscript/core/shared/logging").registerDebugGate;
   state: typeof import("../../apps/extension/src/core/state.js").state;
   transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
 };
@@ -41,7 +41,7 @@ beforeEach(async () => {
   const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
   const readerState = await import("../../apps/extension/src/reader/state.js");
   const coreState = await import("../../apps/extension/src/core/state.js");
-  const logging = await import("../../apps/extension/src/shared/logging.js");
+  const logging = await import("@biliscript/core/shared/logging");
 
   m = {
     activateScriptTab: activation.activateScriptTab,

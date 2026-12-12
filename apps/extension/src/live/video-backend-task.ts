@@ -13,7 +13,7 @@ import {
   isAbortNamedError,
   isCancelledError,
   makeAbortedError
-} from "../shared/error-helpers.js";
+} from "@biliscript/core/shared/error-helpers";
 import { formatLiveOverviewMarkdown } from "./live-text-tool-records.js";
 import { getReadingSubtitleItems, type ReadingSubtitleItem } from "../subtitle/core.js";
 

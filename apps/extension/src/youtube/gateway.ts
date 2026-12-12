@@ -1,4 +1,4 @@
-import { getErrorMessage } from "../shared/error-helpers.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { extractYoutubeVideoId } from "../shared/site.js";
 import { isYoutubeShortsPage } from "./broadcast-phase.js";
 import type {
@@ -7,7 +7,7 @@ import type {
   HotCommentsResult,
   SubtitleBodyItem,
   SubtitleTrack
-} from "../shared/video-dto.js";
+} from "@biliscript/core/shared/video-dto";
 import {
   fetchYoutubeCommentsContinuationFromNext,
   fetchYoutubeHotCommentsFromNext
@@ -34,7 +34,7 @@ import {
   clearYoutubeTranslationLanguagesForTests,
   getYoutubeTranslationLanguages,
   setYoutubeTranslationLanguages
-} from "../subtitle/youtube-tlang.js";
+} from "@biliscript/core/subtitle/youtube-tlang";
 
 export {
   YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE,

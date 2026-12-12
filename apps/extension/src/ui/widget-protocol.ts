@@ -1,6 +1,6 @@
 import { state } from "../core/state.js";
 import { resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
-import { BILISCRIPT_FONT_MONO, BILISCRIPT_FONT_SANS } from "../shared/font-tokens.js";
+import { BILISCRIPT_FONT_MONO, BILISCRIPT_FONT_SANS } from "@biliscript/core/shared/font-tokens";
 
 export type WidgetTheme = "light" | "dark";
 
