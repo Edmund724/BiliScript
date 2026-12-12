@@ -16,7 +16,29 @@ import { describe, expect, it } from "vitest";
 const EXTENSION_ROOT = join(process.cwd(), "apps", "extension", "src");
 const CORE_ROOT = join(process.cwd(), "packages", "core", "src");
 
-const LAYERS = ["shared", "core", "agent-bridge", "ai", "asr", "bilibili", "chat", "live", "notes", "reader", "screenshot", "search", "subtitle", "ui", "youtube", "entry"];
+const LAYERS = [
+  "shared",
+  "core",
+  "agent-bridge",
+  "ai",
+  "asr",
+  "bilibili",
+  "chat",
+  "live",
+  "notes",
+  "reader",
+  "screenshot",
+  "search",
+  "subtitle",
+  "ui",
+  "youtube",
+  "host-adapters",
+  "entry"
+];
+
+const HOST_ADAPTER_ALLOWED_TARGET_LAYERS = new Set(["host-adapters", "shared"]);
+const HOST_ADAPTER_ALLOWED_LEAF_MODULES = new Set(["ai/sw-keepalive"]);
+const HOST_ADAPTER_FORBIDDEN_IMPORTERS = new Set(["shared", "ai"]);
 
 const GENERATED_DIRS = new Set(["icons"]);
 
@@ -86,6 +108,13 @@ function collectEdges(file: string): ImportEdge[] {
 
 function layerOf(file: string): string {
   return relative(EXTENSION_ROOT, file).split(sep)[0];
+}
+
+function normalizedModuleId(file: string): string {
+  return relative(EXTENSION_ROOT, file)
+    .split(sep)
+    .join("/")
+    .replace(/\.(ts|js)$/, "");
 }
 
 const FORBIDDEN_HOST_GLOBALS = new Set(["chrome", "window", "document"]);
@@ -281,6 +310,79 @@ describe("分层依赖守卫", () => {
       .filter((edge) => layerOf(edge.importer) !== "entry")
       .map((edge) => `${relative(EXTENSION_ROOT, edge.importer)} -> ${edge.spec}`);
     expect(violations, `非 entry 层指向组合根：\n  ${violations.join("\n  ")}`).toEqual([]);
+  });
+
+  it("不变量 D：host-adapters 仅可依赖允许下层叶模块且不得形成反向依赖或环", () => {
+    const outboundViolations = edges
+      .filter((edge) => layerOf(edge.importer) === "host-adapters")
+      .filter((edge) => !edge.typeOnly)
+      .filter((edge) => {
+        const targetLayer = layerOf(edge.target);
+        if (HOST_ADAPTER_ALLOWED_TARGET_LAYERS.has(targetLayer)) {
+          return false;
+        }
+        return !HOST_ADAPTER_ALLOWED_LEAF_MODULES.has(normalizedModuleId(edge.target));
+      })
+      .map((edge) => `${relative(EXTENSION_ROOT, edge.importer)} -> ${edge.spec}`);
+    expect(outboundViolations, `host-adapters 越界依赖：\n  ${outboundViolations.join("\n  ")}`).toEqual([]);
+
+    const reverseViolations = edges
+      .filter((edge) => layerOf(edge.target) === "host-adapters")
+      .filter((edge) => HOST_ADAPTER_FORBIDDEN_IMPORTERS.has(layerOf(edge.importer)))
+      .map((edge) => `${relative(EXTENSION_ROOT, edge.importer)} -> ${edge.spec}`);
+    expect(reverseViolations, `下层反向依赖 host-adapters：\n  ${reverseViolations.join("\n  ")}`).toEqual([]);
+
+    const adjacency = new Map<string, Set<string>>();
+    for (const edge of edges) {
+      if (edge.typeOnly) {
+        continue;
+      }
+      const from = normalizedModuleId(edge.importer);
+      const to = normalizedModuleId(edge.target);
+      let next = adjacency.get(from);
+      if (!next) {
+        next = new Set<string>();
+        adjacency.set(from, next);
+      }
+      next.add(to);
+    }
+
+    const cycleViolations: string[] = [];
+    const hostAdapterNodes = files
+      .filter((file) => layerOf(file) === "host-adapters")
+      .map(normalizedModuleId);
+
+    for (const start of hostAdapterNodes) {
+      const stack: string[] = [start];
+      const visiting = new Set<string>([start]);
+      const visited = new Set<string>();
+
+      const dfs = (node: string): void => {
+        const neighbors = adjacency.get(node);
+        if (!neighbors) {
+          return;
+        }
+        for (const next of neighbors) {
+          if (visiting.has(next)) {
+            cycleViolations.push(`${stack.join(" -> ")} -> ${next}`);
+            continue;
+          }
+          if (visited.has(next)) {
+            continue;
+          }
+          visiting.add(next);
+          stack.push(next);
+          dfs(next);
+          stack.pop();
+          visiting.delete(next);
+          visited.add(next);
+        }
+      };
+
+      dfs(start);
+    }
+
+    expect(cycleViolations, `host-adapters 依赖图存在环：\n  ${cycleViolations.join("\n  ")}`).toEqual([]);
   });
 
   it("不变量 C：packages/core 不得反向导入 apps/extension，且不得引用非核心宿主 API", () => {
