@@ -5,6 +5,7 @@ import {
   diffDualInstanceAllowlist,
   sourcesFromMap,
 } from "../../scripts/build-guards.js";
+import { moduleIdToAbsPath, viewModuleId } from "../../scripts/b2-shared-closure.js";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -15,9 +16,9 @@ const MARKER = "BILISCRIPT_DUAL_INSTANCE_STATEFUL";
 function parseAllowlist() {
   const entries = [];
   for (const match of read(BUILD_CONTENT).matchAll(
-    /\{ source: "([^"]+)", mutable: (true|false)(?:, (?:chromiumOnly|firefoxOnly): true)? \}/g
+    /\{ source: (?:viewModuleId\()?"([^"]+)"\)?, mutable: (true|false)(?:, (?:chromiumOnly|firefoxOnly): true)? \}/g
   )) {
-    entries.push({ source: match[1], mutable: match[2] === "true" });
+    entries.push({ source: match[0].includes("viewModuleId(") ? viewModuleId(match[1]) : match[1], mutable: match[2] === "true" });
   }
   return entries;
 }
@@ -33,11 +34,9 @@ describe("双实例纪律守卫（构建期接线）", () => {
     const entries = parseAllowlist();
     expect(entries.length).toBeGreaterThan(0);
     for (const entry of entries) {
-      const rel = entry.source.startsWith("@biliscript/core/")
-        ? `packages/core/src/${entry.source.slice("@biliscript/core/".length)}`
-        : `apps/extension/src/${entry.source}`;
-      expect(existsSync(join(ROOT, rel)), `${rel} 不存在`).toBe(true);
-      const hasMarker = read(rel).includes(MARKER);
+      const file = moduleIdToAbsPath(entry.source, join(ROOT, "apps/extension/src"));
+      expect(existsSync(file), file).toBe(true);
+      const hasMarker = readFileSync(file, "utf8").includes(MARKER);
       expect(
         hasMarker,
         `${entry.source}：mutable=${entry.mutable} 与头注标记（${hasMarker}）不一致`

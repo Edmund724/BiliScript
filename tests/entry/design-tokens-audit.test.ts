@@ -1,17 +1,15 @@
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BILISCRIPT_FONT_MONO,
   BILISCRIPT_FONT_SANS,
   BILISCRIPT_FONT_SERIF
 } from "@biliscript/core/shared/font-tokens";
-import { readStyleFile, stripCssComments, stripCssCommentsKeepLines } from "./css-token-test-utils.js";
+import { listStyleFiles, stylePath, readStyleFile, stripCssComments, stripCssCommentsKeepLines } from "./css-token-test-utils.js";
 
 describe("Design Tokens 全局架构与静态审计契约", () => {
   describe("1. 三层 Token 架构与加载时序完整性", () => {
     it("tokens-primitive.css 作为 Primitive 层仅声明基础调色板与度量阶梯，无上层业务选择器", () => {
-      const primitiveCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/tokens-primitive.css"));
+      const primitiveCss = stripCssComments(readStyleFile("packages/reader/src/styles/tokens-primitive.css"));
       expect(primitiveCss).toMatch(/:root\s*\{/);
       expect(primitiveCss).toContain("--biliscript-primitive-color-blue-500:");
       expect(primitiveCss).toContain("--biliscript-primitive-color-terracotta-500:");
@@ -25,7 +23,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
     });
 
     it("reader-gate.css 作为中枢层统一定义 4 象限 Semantic 语义与 Component 组件层 Token", () => {
-      const gateCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/reader-gate.css"));
+      const gateCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader-gate.css"));
       expect(gateCss).toContain("--biliscript-font-size-base:");
       expect(gateCss).toContain("--biliscript-radius-panel:");
       expect(gateCss).toContain("--biliscript-corner-shape: var(--biliscript-primitive-corner-shape-continuous);");
@@ -102,7 +100,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       const violations: string[] = [];
 
       for (const fileName of [...AUDITED_STYLES, "github-markdown.css"]) {
-        const fullPath = `apps/extension/src/entry/styles/${fileName}`;
+        const fullPath = stylePath(fileName);
         const content = stripCssCommentsKeepLines(readStyleFile(fullPath));
         const lines = content.split("\n");
 
@@ -136,7 +134,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       const INHERIT_SHAPE = /^(?:inherit|superellipse\(1\.25\))$/;
 
       for (const fileName of cornerAuditedStyles) {
-        const fullPath = `apps/extension/src/entry/styles/${fileName}`;
+        const fullPath = stylePath(fileName);
         const content = stripCssCommentsKeepLines(readStyleFile(fullPath));
 
         for (const match of content.matchAll(/\{([^{}]*)\}/g)) {
@@ -200,7 +198,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       ];
 
       for (const fileName of AUDITED_STYLES) {
-        const fullPath = `apps/extension/src/entry/styles/${fileName}`;
+        const fullPath = stylePath(fileName);
         const content = stripCssCommentsKeepLines(readStyleFile(fullPath));
         const lines = content.split("\n");
 
@@ -231,7 +229,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       const violations: string[] = [];
 
       for (const fileName of AUDITED_STYLES) {
-        const fullPath = `apps/extension/src/entry/styles/${fileName}`;
+        const fullPath = stylePath(fileName);
         const content = stripCssCommentsKeepLines(readStyleFile(fullPath));
         const lines = content.split("\n");
         const isReaderQuoteCardPresetLine = createReaderQuoteCardPresetExemption();
@@ -263,7 +261,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       const violations: string[] = [];
 
       for (const fileName of AUDITED_STYLES) {
-        const fullPath = `apps/extension/src/entry/styles/${fileName}`;
+        const fullPath = stylePath(fileName);
         const content = stripCssCommentsKeepLines(readStyleFile(fullPath));
         const lines = content.split("\n");
         const isReaderQuoteCardPresetLine = createReaderQuoteCardPresetExemption();
@@ -294,8 +292,8 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
 
   describe("3. 全局字号缩放联动契约（--biliscript-reader-font-scale）", () => {
     it("tokens-primitive.css 与 reader-gate.css 遵守 4px 栅格、圆角与 12px 最小字号契约", () => {
-      const primitiveCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/tokens-primitive.css"));
-      const gateCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/reader-gate.css"));
+      const primitiveCss = stripCssComments(readStyleFile("packages/reader/src/styles/tokens-primitive.css"));
+      const gateCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader-gate.css"));
       expect(primitiveCss).not.toMatch(/--biliscript-primitive-space-(?:6|10|14)\b/);
       expect(primitiveCss).not.toMatch(/--biliscript-primitive-font-size-(?:10|11)\b/);
       expect(primitiveCss).not.toMatch(/--biliscript-primitive-radius-(?:2|6|10|14)\b/);
@@ -304,7 +302,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
     });
 
     it("所有语义字阶令牌均挂接 --biliscript-reader-font-scale 进行等比缩放", () => {
-      const gateCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/reader-gate.css"));
+      const gateCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader-gate.css"));
       const scaleTokens = ["sm", "base", "md", "lg", "xl"];
 
       for (const token of scaleTokens) {
@@ -314,7 +312,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
     });
 
     it("所有组件级字号令牌均消费可缩放的语义字阶令牌", () => {
-      const gateCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/reader-gate.css"));
+      const gateCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader-gate.css"));
       const componentFontTokens = [
         "--btn-font-size",
         "--chip-font-size",
@@ -334,8 +332,8 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
 
   describe("4. 四象限主题完整性与无悬空 Token 引用", () => {
     it("reader-gate.css 中引用的所有 Primitive Token 均在 tokens-primitive.css 中存在（零悬空引用）", () => {
-      const primitiveCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/tokens-primitive.css"));
-      const gateCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/reader-gate.css"));
+      const primitiveCss = stripCssComments(readStyleFile("packages/reader/src/styles/tokens-primitive.css"));
+      const gateCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader-gate.css"));
 
       const primitiveTokens = new Set<string>();
       for (const m of primitiveCss.matchAll(/(--biliscript-primitive-[a-z0-9-]+)\s*:/g)) {
@@ -358,7 +356,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
     });
 
     it("4 象限主题（Flyme / Editorial x Light / Dark）完整覆盖核心色彩与材质语义 Token", () => {
-      const gateCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/reader-gate.css"));
+      const gateCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader-gate.css"));
       const rules = gateCss.match(/[^{}]+\{[^}]*\}/g) || [];
 
       function getQuadrantBlock(targetSelector: string): string {
@@ -457,15 +455,12 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
         return violations;
       };
 
-      const stylesDir = join(process.cwd(), "apps", "extension", "src", "entry", "styles");
-      const allStyles = readdirSync(stylesDir)
-        .filter((name) => name.endsWith(".css"))
-        .sort()
+      const allStyles = listStyleFiles()
         .map((fileName) => ({
           fileName,
-          css: readStyleFile(`apps/extension/src/entry/styles/${fileName}`)
+          css: readStyleFile(stylePath(fileName))
         }));
-      const gateCss = readStyleFile("apps/extension/src/entry/styles/reader-gate.css");
+      const gateCss = readStyleFile("packages/reader/src/styles/reader-gate.css");
 
       const errorMessage =
         'Stylesheet declares hardcoded backdrop-filter: blur(...) without @media (prefers-reduced-transparency: reduce), or reader-gate.css dropped filter-token reset / [data-chat-input-glow="0"].';
@@ -492,42 +487,42 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
 
   describe("5. 字体令牌单一事实源与硬编码守卫", () => {
     it("tokens-primitive.css 与 font-tokens.ts 的 sans/serif/mono 字体栈保持严格一致", () => {
-      const primitiveCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/tokens-primitive.css"));
+      const primitiveCss = stripCssComments(readStyleFile("packages/reader/src/styles/tokens-primitive.css"));
       expect(primitiveCss).toContain(`--biliscript-primitive-font-sans: ${BILISCRIPT_FONT_SANS};`);
       expect(primitiveCss).toContain(`--biliscript-primitive-font-serif: ${BILISCRIPT_FONT_SERIF};`);
       expect(primitiveCss).toContain(`--biliscript-primitive-font-mono: ${BILISCRIPT_FONT_MONO};`);
     });
 
     it("reader-gate.css 与 github-markdown-theme.css 统一消费字体原语，且移除废弃的 sans-medium", () => {
-      const gateCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/reader-gate.css"));
+      const gateCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader-gate.css"));
       expect(gateCss).toContain("--biliscript-reader-font-sans: var(--biliscript-primitive-font-sans);");
       expect(gateCss).toContain("--biliscript-reader-font-serif: var(--biliscript-primitive-font-serif);");
       expect(gateCss).toContain("--biliscript-reader-font-mono: var(--biliscript-primitive-font-mono);");
       expect(gateCss).not.toContain("--biliscript-reader-font-sans-medium");
 
-      const mdThemeCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/github-markdown-theme.css"));
+      const mdThemeCss = stripCssComments(readStyleFile("packages/reader/src/styles/github-markdown-theme.css"));
       expect(mdThemeCss).toContain("--fontStack-monospace: var(--biliscript-reader-font-mono);");
     });
 
     it("业务样式表不再出现未收口的硬编码 font-family 与废弃 sans-medium", () => {
       const styleFiles = [
-        "apps/extension/src/entry/styles/reader.css",
-        "apps/extension/src/entry/styles/reader-gate.css",
-        "apps/extension/src/entry/styles/reader-chat.css",
+        "packages/reader/src/styles/reader.css",
+        "packages/reader/src/styles/reader-gate.css",
+        "packages/reader/src/styles/reader-chat.css",
         "apps/extension/src/entry/styles/screenshot-overlay.css",
-        "apps/extension/src/entry/styles/reader-settings-shell.css",
-        "apps/extension/src/entry/styles/reader-settings-rows.css",
-        "apps/extension/src/entry/styles/reader-settings-providers.css",
+        "packages/reader/src/styles/reader-settings-shell.css",
+        "packages/reader/src/styles/reader-settings-rows.css",
+        "packages/reader/src/styles/reader-settings-providers.css",
         "apps/extension/src/entry/styles/onboarding.css",
         "apps/extension/src/entry/styles/permission-grant.css",
         "apps/extension/src/entry/styles/player-ai.css",
         "apps/extension/src/entry/styles/playback-rate.css",
-        "apps/extension/src/entry/styles/bilingual-subtitles.css",
+        "packages/reader/src/styles/bilingual-subtitles.css",
         "apps/extension/src/entry/styles/interpret-subtitles.css",
         "apps/extension/src/entry/styles/offline-asr.css",
-        "apps/extension/src/entry/styles/custom-select.css",
-        "apps/extension/src/entry/styles/toggle-switch.css",
-        "apps/extension/src/entry/styles/github-markdown-theme.css"
+        "packages/reader/src/styles/custom-select.css",
+        "packages/reader/src/styles/toggle-switch.css",
+        "packages/reader/src/styles/github-markdown-theme.css"
       ];
 
       const allowedSpecialValues = new Set([

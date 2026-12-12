@@ -651,7 +651,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
 
   it("reader-gate.css 包含通顶直角样式、内层面板直角覆盖、左侧 1px 分割线与 B 站全屏豁免挤压规则", () => {
     const css = readFileSync(
-      resolve(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"),
+      resolve(process.cwd(), "packages/reader/src/styles/reader-gate.css"),
       "utf8"
     );
     expect(css).toContain('#biliscript-reading-view[data-biliscript-script-split="1"]');

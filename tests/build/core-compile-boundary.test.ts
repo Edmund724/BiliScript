@@ -91,11 +91,11 @@ function readRealDirectoryEntries(dirPath: string): FileSystemEntries {
   return { files, directories };
 }
 
-function createCoreVirtualOverlayFs(virtualFilesByBaseName: ReadonlyMap<string, string>): FileSystem {
-  const coreSrcKey = normalizeFsKey(CORE_SRC_DIR);
+function createVirtualOverlayFs(srcDir: string, virtualFilesByBaseName: ReadonlyMap<string, string>): FileSystem {
+  const srcKey = normalizeFsKey(srcDir);
   const virtualContentByKey = new Map<string, string>();
   for (const [baseName, content] of virtualFilesByBaseName.entries()) {
-    virtualContentByKey.set(normalizeFsKey(resolve(CORE_SRC_DIR, baseName)), content);
+    virtualContentByKey.set(normalizeFsKey(resolve(srcDir, baseName)), content);
   }
   const virtualFileNames = [...virtualFilesByBaseName.keys()];
 
@@ -114,10 +114,10 @@ function createCoreVirtualOverlayFs(virtualFilesByBaseName: ReadonlyMap<string, 
       return undefined;
     },
     getAccessibleEntries(directoryName: string): FileSystemEntries | undefined {
-      if (normalizeFsKey(directoryName) !== coreSrcKey) {
+      if (normalizeFsKey(directoryName) !== srcKey) {
         return undefined;
       }
-      const real = readRealDirectoryEntries(CORE_SRC_DIR);
+      const real = readRealDirectoryEntries(srcDir);
       return {
         files: [...new Set([...real.files, ...virtualFileNames])].sort(),
         directories: real.directories.sort()
@@ -166,7 +166,7 @@ describe("@biliscript/core 包契约与编译期无头边界", () => {
     }
     probeApi = new API({
       cwd: ROOT_DIR,
-      fs: createCoreVirtualOverlayFs(virtualFiles)
+      fs: createVirtualOverlayFs(CORE_SRC_DIR, virtualFiles)
     });
     probeSnapshot = probeApi.updateSnapshot({ openProject: CORE_TSCONFIG_PATH });
     const project = probeSnapshot.getProject(CORE_TSCONFIG_PATH);
@@ -272,4 +272,26 @@ describe("@biliscript/core 包契约与编译期无头边界", () => {
       ).toBe(true);
     }
   );
+});
+
+it("reader 可访问 DOM 且无法访问扩展全局对象", () => {
+  const readerDir = resolve(ROOT_DIR, "packages", "reader");
+  const srcDir = resolve(readerDir, "src");
+  const config = resolve(readerDir, "tsconfig.json");
+  const name = "__reader_boundary_probe__.ts";
+  const probe = resolve(srcDir, name);
+  const fs = createVirtualOverlayFs(srcDir, new Map([[name, "document.createElement('div'); chrome.runtime;"]]));
+  const api = new API({ cwd: ROOT_DIR, fs });
+  const snapshot = api.updateSnapshot({ openProject: config });
+  try {
+    const program = snapshot.getProject(config)?.program;
+    expect(program?.getSourceFile(probe)).toBeDefined();
+    expect(program?.getSourceFileNames().some((path) => path.endsWith("chrome-types.d.ts"))).toBe(false);
+    expect(program?.getSemanticDiagnostics(probe).map(({ code, text }) => ({ code, text }))).toEqual([
+      { code: 2304, text: "Cannot find name 'chrome'." }
+    ]);
+  } finally {
+    snapshot.dispose();
+    api.close();
+  }
 });

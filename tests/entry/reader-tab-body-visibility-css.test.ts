@@ -1,8 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { listStyleFiles, readStyleFile, stylePath } from "./css-token-test-utils.js";
 import { describe, expect, it } from "vitest";
 
-const STYLE_DIR = join(process.cwd(), "apps/extension/src/entry/styles");
 const TAB_BODY = ".biliscript-reading-tab-body";
 
 const EXPECTED = [
@@ -40,8 +38,8 @@ function collectHidingSelectors(css: string): string[] {
 describe("tab body 可见性 CSS 源守卫（候选 06）", () => {
   it("能压掉 .biliscript-reading-tab-body 的规则只有登记的三条", () => {
     const found = new Set<string>();
-    for (const file of readdirSync(STYLE_DIR).filter((name) => name.endsWith(".css"))) {
-      for (const selector of collectHidingSelectors(readFileSync(join(STYLE_DIR, file), "utf8"))) {
+    for (const file of listStyleFiles()) {
+      for (const selector of collectHidingSelectors(readStyleFile(stylePath(file)))) {
         found.add(selector);
       }
     }

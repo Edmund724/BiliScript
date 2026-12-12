@@ -115,7 +115,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     await h.openReaderInPage();
     const childWin = await h.detachReader();
     assertMirroredStylesWithoutExtensionLinks(childWin.document);
-    assertZeroUnwrappedScrollbars(["apps/extension/src/entry/styles/reader.css"]);
+    assertZeroUnwrappedScrollbars(["packages/reader/src/styles/reader.css"]);
     childWin.simulateUserClose();
     await h.flushTimersAndMicrotasks(450);
     expect(getMirroredStyleHrefs(childWin.document)).toHaveLength(0);

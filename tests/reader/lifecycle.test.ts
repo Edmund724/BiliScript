@@ -444,7 +444,7 @@ describe("reader 生命周期", () => {
     });
 
     it("reader.css 与 reader-gate.css 的 @starting-style 位于对应 .open 规则之后且独立声明 allow-discrete", () => {
-      const readerCss = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader.css"), "utf8");
+      const readerCss = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader.css"), "utf8");
       const openRuleIdx = readerCss.indexOf("#biliscript-reading-view.open {");
       const startingStyleIdx = readerCss.indexOf("@starting-style {\r\n  #biliscript-reading-view.open {");
       const startingStyleIdxLf = readerCss.indexOf("@starting-style {\n  #biliscript-reading-view.open {");
@@ -455,7 +455,7 @@ describe("reader 生命周期", () => {
       expect(readerCss.slice(openRuleIdx, pinnedStartingIdx)).toContain("transition-behavior: allow-discrete;");
       expect(readerCss.slice(openRuleIdx, pinnedStartingIdx)).not.toContain("display 320ms allow-discrete");
 
-      const gateCss = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"), "utf8");
+      const gateCss = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader-gate.css"), "utf8");
       const belowOpenIdx = gateCss.indexOf(
         'body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-dock="below"].open {'
       );

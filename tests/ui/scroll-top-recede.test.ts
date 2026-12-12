@@ -140,8 +140,8 @@ describe("scroll-top-recede：顶边 36px 缩窄退隐门控、思考流行块�
   });
 
   it("6 处独立滚动容器均声明 view(block) + exit-crossing 顶边退隐、短元素下界钳制与 @supports not 回退遮罩", () => {
-    const readerCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader.css"), "utf8");
-    const chatCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader-chat.css"), "utf8");
+    const readerCss = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader.css"), "utf8");
+    const chatCss = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader-chat.css"), "utf8");
     const liveCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/player-ai.css"), "utf8");
     const docsCss = readFileSync(resolve(process.cwd(), "scripts/docs-site/docs.css"), "utf8");
 

@@ -242,7 +242,7 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
 
   it("真实 onnxruntime-web 纯 WASM ESM 产物（InferenceSession 为 class/function）通过 isOnnxRuntimeModuleLike 校验", async () => {
     const bundleUrl = new URL(
-      "../../node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs",
+      "../../apps/extension/node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs",
       import.meta.url
     ).href;
     const ortModule: Record<string, unknown> = await import(bundleUrl);

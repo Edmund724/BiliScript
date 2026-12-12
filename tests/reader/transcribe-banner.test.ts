@@ -300,7 +300,7 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
     expect(explainPop.hidden).toBe(true);
 
     const readerCss = readFileSync(
-      resolve(process.cwd(), "apps/extension/src/entry/styles/reader.css"),
+      resolve(process.cwd(), "packages/reader/src/styles/reader.css"),
       "utf8"
     );
     expect(readerCss).not.toMatch(/\.biliscript-reading-tab-body\.is-transcribing\s+\.biliscript-reading-main/);

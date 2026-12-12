@@ -671,7 +671,7 @@ describe("Phase 4.5 (#177): 双语字幕下拉清理旧规则冲突与右缘锚�
 
   it("bilingual-subtitles.css 清除冲突的 [hidden] allow-discrete 旧过渡并保留退场态 display: flex", () => {
     const css = readFileSync(
-      resolve(process.cwd(), "apps/extension/src/entry/styles/bilingual-subtitles.css"),
+      resolve(process.cwd(), "packages/reader/src/styles/bilingual-subtitles.css"),
       "utf8"
     );
     expect(css).not.toContain("allow-discrete");

@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
-const READER_CSS = "apps/extension/src/entry/styles/reader.css";
-const CHAT_CSS = "apps/extension/src/entry/styles/reader-chat.css";
+const READER_CSS = "packages/reader/src/styles/reader.css";
+const CHAT_CSS = "packages/reader/src/styles/reader-chat.css";
 const INJECTOR = "apps/extension/src/shared/style-injector.ts";
 const UI_RENDERER = "apps/extension/src/ui/ui-renderer.ts";
 const CHAT_TAB = "apps/extension/src/reader/chat-tab.ts";

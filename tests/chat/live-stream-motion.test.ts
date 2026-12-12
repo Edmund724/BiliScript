@@ -606,7 +606,7 @@ describe("Phase 4.4 (#175): 历史用户消息内联编辑临界阻尼 WAAPI FLI
 });
 
 describe("Phase 4.4 (#175): reader-chat.css 语义令牌与降级守卫静态契约", () => {
-  const css = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader-chat.css"), "utf8");
+  const css = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader-chat.css"), "utf8");
 
   it("思考链与单步折展切换至 --biliscript-motion-spring-crisp 并具备 content-visibility 临时豁免规则", () => {
     expect(css).toContain(

@@ -10,6 +10,7 @@
     "apps/extension/src/**/*.ts",
     "apps/extension/chrome-types.d.ts",
     "packages/core/src/**/*.ts",
+    "packages/reader/src/**/*.ts",
     "eval/**/*.ts",
     "eval/**/*.d.ts"
   ],

@@ -1,8 +1,26 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 
 const ROOT = process.cwd();
+
+const stylePaths = new Map<string, string>();
+for (const dir of ["apps/extension/src/entry/styles", "packages/reader/src/styles"]) {
+  for (const name of readdirSync(join(ROOT, dir)).filter((name) => name.endsWith(".css"))) {
+    if (stylePaths.has(name)) throw new Error("Duplicate style: " + name);
+    stylePaths.set(name, join(dir, name));
+  }
+}
+
+export function listStyleFiles(): string[] {
+  return [...stylePaths.keys()].sort();
+}
+
+export function stylePath(name: string): string {
+  const path = stylePaths.get(name);
+  if (!path) throw new Error("Missing style: " + name);
+  return path;
+}
 
 export function readStyleFile(relPath: string): string {
   return readFileSync(join(ROOT, relPath), "utf8");

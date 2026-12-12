@@ -1,4 +1,4 @@
-import { UI_ICON_PATHS, type UiIconName } from "./ui-icons.generated.js";
+import { UI_ICON_PATHS, type UiIconName } from "@biliscript/reader/ui/ui-icons.generated";
 
 export { UI_ICON_PATHS, type UiIconName };
 

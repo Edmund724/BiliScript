@@ -230,7 +230,7 @@ describe("Tier 3: Pairwise Feature Interactions", () => {
     expect(view.dataset.theme).toBe("dark");
     expect(childWin.document.documentElement.dataset.biliscriptReaderTheme).toBe("dark");
     expect(view.dataset.biliscriptReduceTransparency).toBe("1");
-    assertZeroUnwrappedScrollbars(["apps/extension/src/entry/styles/reader.css"]);
+    assertZeroUnwrappedScrollbars(["packages/reader/src/styles/reader.css"]);
   });
 
   it("T3-14: F12 x F13 - detach -> redock -> detach sequence pauses and resumes script-host anchoring without false restore", async () => {
@@ -416,9 +416,9 @@ describe("Tier 3: Pairwise Feature Interactions", () => {
 
   it("T3-26: F11 x F26 - detached CSS uses @supports (-moz-appearance: none) and shared slot survives chunk reload", async () => {
     assertZeroUnwrappedScrollbars([
-      "apps/extension/src/entry/styles/reader.css",
-      "apps/extension/src/entry/styles/reader-chat.css",
-      "apps/extension/src/entry/styles/reader-settings-shell.css"
+      "packages/reader/src/styles/reader.css",
+      "packages/reader/src/styles/reader-chat.css",
+      "packages/reader/src/styles/reader-settings-shell.css"
     ]);
     const h = await bootHarness();
     const hostA = await loadActiveHostContract();

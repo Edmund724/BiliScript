@@ -549,6 +549,7 @@ function hasRelevantWorkingTreeChanges() {
     "--",
     "apps/extension",
     "packages/core",
+    "packages/reader",
     "scripts/build.js",
     "scripts/build-content.js",
     "scripts/build-guards.js",

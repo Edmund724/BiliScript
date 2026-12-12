@@ -203,7 +203,7 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
     expect(modelBytes.byteLength).toBeGreaterThan(1_500_000);
     expect(modelBytes.byteLength).toBeLessThan(3_000_000);
 
-    const ortDir = resolve(ROOT, "node_modules/onnxruntime-web/dist");
+    const ortDir = resolve(ROOT, "apps/extension/node_modules/onnxruntime-web/dist");
     const ortUrl = toFileUrl(resolve(ortDir, "ort.wasm.bundle.min.mjs"));
     const wasmDirUrl = `${toFileUrl(ortDir)}/`;
 

@@ -120,7 +120,7 @@ describe("双轨物理弹簧引擎与运动降级辅助（spring-motion）", () 
 
     it("tokens-primitive.css 中的 linear() 弹簧令牌与引擎采样值严格对齐", () => {
       const primitiveCss = readFileSync(
-        join(process.cwd(), "apps/extension/src/entry/styles/tokens-primitive.css"),
+        join(process.cwd(), "packages/reader/src/styles/tokens-primitive.css"),
         "utf8"
       );
 

@@ -656,11 +656,11 @@ declare module "*/scripts/b2-shared-closure.js" {
   export const CORE_PACKAGE_PREFIX: string;
   export const CORE_SRC_META_PREFIX: string;
   export const EXTENSION_SRC_META_PREFIX: string;
+  export function viewModuleId(rel: string): string;
   export function metaInputToModuleId(rawInputPath: string): string | null;
   export function moduleIdToAbsPath(
     moduleId: string,
-    extensionRoot: string,
-    coreSrcRoot?: string
+    extensionRoot: string
   ): string;
   export function isCoreForbiddenModule(relPath: string): boolean;
   export function findCoreForbiddenSources(sources: readonly string[]): string[];

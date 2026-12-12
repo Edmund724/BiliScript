@@ -193,9 +193,9 @@ describe("reader/chat-display-settings 接口行为", () => {
   });
 
   it("CSS 契约：对话行高与段间距变量严格收口于 AI 对话消息与消息编辑框，不波及底部输入框、概览与笔记草稿预览", () => {
-    const gateCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"), "utf8");
-    const readerCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader.css"), "utf8");
-    const chatCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader-chat.css"), "utf8");
+    const gateCss = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader-gate.css"), "utf8");
+    const readerCss = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader.css"), "utf8");
+    const chatCss = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader-chat.css"), "utf8");
 
     expect(gateCss).toMatch(/--chat-input-line-height:\s*1\.6\s*;/);
     expect(gateCss).not.toMatch(/--chat-input-line-height:\s*var\(--biliscript-chat-line-height/);

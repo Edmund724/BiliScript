@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-const CUSTOM_SELECT_CSS = "apps/extension/src/entry/styles/custom-select.css";
+const CUSTOM_SELECT_CSS = "packages/reader/src/styles/custom-select.css";
 
 function injectComponentStyles(): void {
   document.head.querySelectorAll('link[href$="entry/styles/custom-select.css"]').forEach((link) => link.remove());

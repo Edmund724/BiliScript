@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { extractBlock, readStyleFile, stripCssComments } from "./css-token-test-utils.js";
 
-const GATE_CSS = "apps/extension/src/entry/styles/reader-gate.css";
-const CUSTOM_SELECT_CSS = "apps/extension/src/entry/styles/custom-select.css";
-const TOGGLE_SWITCH_CSS = "apps/extension/src/entry/styles/toggle-switch.css";
+const GATE_CSS = "packages/reader/src/styles/reader-gate.css";
+const CUSTOM_SELECT_CSS = "packages/reader/src/styles/custom-select.css";
+const TOGGLE_SWITCH_CSS = "packages/reader/src/styles/toggle-switch.css";
 
 function getGateBlock(tailSelector: string, headStartsWith?: string): string {
   return extractBlock(readStyleFile(GATE_CSS), tailSelector, headStartsWith);
@@ -167,7 +167,7 @@ describe("Component Tokens: 组件层契约测试", () => {
 
   describe("6. 文摘壳层、双语短标、批注徽章、原生看片开关与标题断行契约", () => {
     it("双语轨道只读短标退为无彩底中性样式", () => {
-      const css = stripCssComments(readStyleFile("apps/extension/src/entry/styles/bilingual-subtitles.css"));
+      const css = stripCssComments(readStyleFile("packages/reader/src/styles/bilingual-subtitles.css"));
       const badgeBlock = css.match(/#biliscript-reading-view \.biliscript-reading-track-picker \.biliscript-bilingual-badge\s*\{[^}]*\}/);
       expect(badgeBlock).not.toBeNull();
       expect(badgeBlock![0]).toContain("background: transparent;");
@@ -176,7 +176,7 @@ describe("Component Tokens: 组件层契约测试", () => {
     });
 
     it("字幕批注计数徽章常态中性灰、悬停与聚焦切危险红，原生看片开启态无实线强调色外框", () => {
-      const readerCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/reader.css"));
+      const readerCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader.css"));
       const noteRest = readerCss.match(/\.biliscript-reading-note-badge\s*\{[^}]*\}/);
       expect(noteRest).not.toBeNull();
       expect(noteRest![0]).toContain("background: var(--biliscript-reader-surface-2);");
@@ -192,8 +192,8 @@ describe("Component Tokens: 组件层契约测试", () => {
     });
 
     it("短标题使用 balance 与 -0.015em，窄栏左对齐概览与 Markdown h1–h3 使用 pretty", () => {
-      const readerCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/reader.css"));
-      const mdThemeCss = stripCssComments(readStyleFile("apps/extension/src/entry/styles/github-markdown-theme.css"));
+      const readerCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader.css"));
+      const mdThemeCss = stripCssComments(readStyleFile("packages/reader/src/styles/github-markdown-theme.css"));
 
       for (const selector of [".confirm-dialog-title", ".biliscript-quote-share-title", ".biliscript-reading-explain-card-title"]) {
         const block = readerCss.match(new RegExp(`${selector.replace(".", "\\.")}\\s*\\{[^}]*\\}`));

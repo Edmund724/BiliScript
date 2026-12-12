@@ -755,7 +755,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
 
     const onboardingCss = readFileSync(join(process.cwd(), "apps", "extension", "src", "entry", "styles", "onboarding.css"), "utf8");
     const shellCss = readFileSync(
-      join(process.cwd(), "apps", "extension", "src", "entry", "styles", "reader-settings-shell.css"),
+      join(process.cwd(), "packages", "reader", "src", "styles", "reader-settings-shell.css"),
       "utf8"
     );
     expect(onboardingCss).not.toMatch(/linear-gradient\(45deg,/);

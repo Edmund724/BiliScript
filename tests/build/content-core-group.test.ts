@@ -97,12 +97,14 @@ describe("g-core 分组加载顺序与两道构建守卫", () => {
       "ai/models-dev-snapshot.ts",
       "live/player-live-toggle.ts",
       "ui/provider-editor.ts",
+      "@biliscript/reader/ui/provider-editor.ts",
     ]);
 
     expect(hits).toEqual([
       "@biliscript/core/ai/adapters/openai.ts",
       "@biliscript/core/ai/catalog/models-dev-catalog.generated.ts",
       "@biliscript/core/ai/model-catalog.ts",
+      "@biliscript/reader/ui/provider-editor.ts",
       "ai/catalog/models-dev-catalog.generated.ts",
       "ai/models-dev-snapshot.ts",
       "live/player-live-toggle.ts",
@@ -110,7 +112,7 @@ describe("g-core 分组加载顺序与两道构建守卫", () => {
     ]);
   });
 
-  it("跨组重复字节守卫排除桥接 shim 与合成入口，准确汇总跨 g-* 业务模块及 @biliscript/core 重复字节", () => {
+  it("跨组重复字节守卫排除桥接 shim 与合成入口，汇总扩展与两个工作区包的重复字节", () => {
     const { totalDuplicateBytes, duplicates } = computeCrossGroupDuplicateBytes({
       "g-core": {
         outputs: {
@@ -129,6 +131,7 @@ describe("g-core 分组加载顺序与两道构建守卫", () => {
               "b2-core-sync:shared/utils.ts": { bytesInOutput: 80 },
               "apps/extension/src/live/player-live-toggle.ts": { bytesInOutput: 1700 },
               "packages/core/src/ports/storage.ts": { bytesInOutput: 300 },
+              "packages/reader/src/ui/icon-registry.ts": { bytesInOutput: 150 },
             },
           },
         },
@@ -140,16 +143,18 @@ describe("g-core 分组加载顺序与两道构建守卫", () => {
               "b2-core-sync:shared/utils.ts": { bytesInOutput: 80 },
               "apps/extension/src/live/player-live-toggle.ts": { bytesInOutput: 1750 },
               "packages/core/src/ports/storage.ts": { bytesInOutput: 320 },
+              "node_modules/@biliscript/reader/src/ui/icon-registry.ts": { bytesInOutput: 180 },
             },
           },
         },
       },
     });
 
-    expect(totalDuplicateBytes).toBe(2000);
-    expect(duplicates).toHaveLength(2);
+    expect(totalDuplicateBytes).toBe(2150);
+    expect(duplicates).toHaveLength(3);
     expect(duplicates[0]?.moduleId).toBe("live/player-live-toggle.ts");
     expect(duplicates[1]?.moduleId).toBe("@biliscript/core/ports/storage.ts");
+    expect(duplicates[2]?.moduleId).toBe("@biliscript/reader/ui/icon-registry.ts");
   });
 
   it("跨组重复字节超限诊断输出超出字节数及各分组最短静态引入链（跳过动态 import 与已 tree-shake 路径）", () => {

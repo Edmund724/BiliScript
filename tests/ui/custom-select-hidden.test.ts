@@ -4,10 +4,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const read = (rel: string): string => readFileSync(join(process.cwd(), rel), "utf8");
 
-const SHELL_CSS = "apps/extension/src/entry/styles/reader-settings-shell.css";
-const ROWS_CSS = "apps/extension/src/entry/styles/reader-settings-rows.css";
-const PROVIDERS_CSS = "apps/extension/src/entry/styles/reader-settings-providers.css";
-const CUSTOM_SELECT_CSS = "apps/extension/src/entry/styles/custom-select.css";
+const SHELL_CSS = "packages/reader/src/styles/reader-settings-shell.css";
+const ROWS_CSS = "packages/reader/src/styles/reader-settings-rows.css";
+const PROVIDERS_CSS = "packages/reader/src/styles/reader-settings-providers.css";
+const CUSTOM_SELECT_CSS = "packages/reader/src/styles/custom-select.css";
 
 function mountStyles(): void {
   document.head.innerHTML = "";
@@ -85,7 +85,7 @@ describe("接管后隐藏 select 的回归守卫（两个宿主上下文）", ()
   });
 });
 
-describe("组件表（apps/extension/src/entry/styles/custom-select.css，2026-10 从设置三件套抽出）", () => {
+describe("组件表（packages/reader/src/styles/custom-select.css，2026-10 从设置三件套抽出）", () => {
   it("收起规则与度量规则都在组件表内（漏带即列表常开 / 弹层裸奔）", () => {
     const css = read(CUSTOM_SELECT_CSS);
     expect(css).toMatch(

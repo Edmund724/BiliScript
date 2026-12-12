@@ -25,6 +25,7 @@
     "apps/extension/src/**/*.ts",
     "apps/extension/chrome-types.d.ts",
     "packages/core/src/**/*.ts",
+    "packages/reader/src/**/*.ts",
     "tests/**/*.ts",
     "tests/**/*.d.ts",
     "eval/**/*.ts"
