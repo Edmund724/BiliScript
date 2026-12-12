@@ -1,19 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { stripCssComments } from "./css-token-test-utils.js";
+import { listStyleFiles, readStyleFile, stylePath, stripCssComments } from "./css-token-test-utils.js";
 
-const STYLES_DIR = join(process.cwd(), "apps/extension/src/entry/styles");
 const MOZ_SUPPORTS_HEADER = "@supports (-moz-appearance: none)";
 
-function listStyleFiles(): string[] {
-  return readdirSync(STYLES_DIR)
-    .filter((name) => name.endsWith(".css"))
-    .sort();
-}
-
 function readStyle(fileName: string): string {
-  return stripCssComments(readFileSync(join(STYLES_DIR, fileName), "utf8"));
+  return stripCssComments(readStyleFile(stylePath(fileName)));
 }
 
 function findUnscopedScrollbarProps(fileName: string): string[] {

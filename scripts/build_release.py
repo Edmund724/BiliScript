@@ -28,7 +28,7 @@ SOURCE_INCLUDED_ROOT_FILES = {
     "pnpm-workspace.yaml",
     "tsconfig.json",
 }
-SOURCE_INCLUDED_DIR_PREFIXES = ("apps/extension/", "packages/core/")
+SOURCE_INCLUDED_DIR_PREFIXES = ("apps/extension/", "packages/core/", "packages/reader/")
 SOURCE_INCLUDED_FILES = {
     "scripts/b2-shared-closure.js",
     "scripts/build.js",
@@ -178,6 +178,9 @@ def build_source_zip(version: str) -> tuple[Path, int]:
             "apps/extension/package.json",
             "apps/extension/public/manifest.json",
             "packages/core/package.json",
+            "packages/reader/package.json",
+            "packages/reader/tsconfig.json",
+            "packages/reader/src/styles/reader.css",
         }
     )
     with zipfile.ZipFile(zip_path, "r") as archive:

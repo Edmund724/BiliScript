@@ -526,7 +526,7 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
 
   it("reader.css 通过 #biliscript-reading-view .markdown-body 覆盖 --base-size-* 并隔离 YouTube 根字号", () => {
     const readerCss = readFileSync(
-      join(process.cwd(), "apps/extension/src/entry/styles/reader.css"),
+      join(process.cwd(), "packages/reader/src/styles/reader.css"),
       "utf8"
     );
     expect(readerCss).toMatch(

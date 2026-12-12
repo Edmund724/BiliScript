@@ -662,17 +662,17 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       expect(detachedView.classList.contains("open")).toBe(true);
       assertStyleLinksPresent(childWin.document, ["reader.css", "reader-gate.css"]);
       const cssRulesText =
-        readFileSync("apps/extension/src/entry/styles/reader.css", "utf8") +
-        readFileSync("apps/extension/src/entry/styles/reader-gate.css", "utf8");
+        readFileSync("packages/reader/src/styles/reader.css", "utf8") +
+        readFileSync("packages/reader/src/styles/reader-gate.css", "utf8");
       expect(cssRulesText).toMatch(/detached/i);
     });
 
     it("T1-F11-03: reader stylesheets wrap scrollbar-width and scrollbar-color in @supports (-moz-appearance: none)", () => {
       assertZeroUnwrappedScrollbars([
-        "apps/extension/src/entry/styles/reader.css",
-        "apps/extension/src/entry/styles/reader-chat.css",
-        "apps/extension/src/entry/styles/reader-settings-shell.css",
-        "apps/extension/src/entry/styles/bilingual-subtitles.css"
+        "packages/reader/src/styles/reader.css",
+        "packages/reader/src/styles/reader-chat.css",
+        "packages/reader/src/styles/reader-settings-shell.css",
+        "packages/reader/src/styles/bilingual-subtitles.css"
       ]);
     });
 

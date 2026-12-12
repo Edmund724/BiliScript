@@ -316,7 +316,7 @@ export function checkTsBestPractices(options = {}) {
       const sf = program.getSourceFile(fileName);
       if (!sf) continue;
       const isShipped =
-        rel.startsWith("apps/extension/src/") || rel.startsWith("packages/core/src/");
+        rel.startsWith("apps/extension/src/") || rel.startsWith("packages/core/src/") || rel.startsWith("packages/reader/src/");
       const lineStarts = computeLineStarts(sf.text);
       const lineOf = (node) => lineNumberAt(lineStarts, skipTrivia(sf.text, node.pos));
       const fileCounts = { doubleAs: 0, literalAs: 0, otherAs: 0, nonNull: 0 };

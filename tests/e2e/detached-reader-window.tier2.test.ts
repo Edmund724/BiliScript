@@ -597,12 +597,12 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
   });
 
   describe("Feature #11: Detached Viewport CSS & Firefox Scrollbars (Boundary & Negative)", () => {
-    it("T2-F11-01: all apps/extension/src/entry/styles/*.css files contain zero bare scrollbar-width/color declarations", () => {
+    it("T2-F11-01: reader and extension stylesheets contain zero bare scrollbar-width/color declarations", () => {
       assertZeroUnwrappedScrollbars([
-        "apps/extension/src/entry/styles/reader.css",
-        "apps/extension/src/entry/styles/reader-chat.css",
-        "apps/extension/src/entry/styles/reader-settings-shell.css",
-        "apps/extension/src/entry/styles/bilingual-subtitles.css",
+        "packages/reader/src/styles/reader.css",
+        "packages/reader/src/styles/reader-chat.css",
+        "packages/reader/src/styles/reader-settings-shell.css",
+        "packages/reader/src/styles/bilingual-subtitles.css",
         "apps/extension/src/entry/styles/player-ai.css",
         "apps/extension/src/entry/styles/onboarding.css",
         "apps/extension/src/entry/styles/permission-grant.css"

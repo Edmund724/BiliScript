@@ -108,7 +108,7 @@ describe("设置子页导航", () => {
     expect(element(ids.readingSettingsBtn).getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(back);
 
-    const css = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader-settings-shell.css"), "utf8");
+    const css = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader-settings-shell.css"), "utf8");
     expect(css).toMatch(/data-biliscript-settings-open="1"[^\{]*\.biliscript-reading-header\s*\{[^}]*opacity:\s*0\.65/s);
   });
 

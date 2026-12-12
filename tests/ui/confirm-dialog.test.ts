@@ -419,7 +419,7 @@ describe("confirm-dialog：面板内二次确认弹层", () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
     const css = fs.readFileSync(
-      path.resolve(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"),
+      path.resolve(process.cwd(), "packages/reader/src/styles/reader-gate.css"),
       "utf8"
     );
     expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"]');

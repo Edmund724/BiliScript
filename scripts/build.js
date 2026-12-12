@@ -12,7 +12,7 @@ const {
   getDistDirName,
   shouldEnforceSizeBudget,
 } = require("./build-guards.js");
-const { moduleIdToAbsPath } = require("./b2-shared-closure.js");
+const { moduleIdToAbsPath, workspaceSourceRoots } = require("./b2-shared-closure.js");
 const { deriveFirefoxManifest, loadExtensionPresets } = require("./firefox-manifest.js");
 
 const targetPlatform = resolveTargetPlatform(process.argv);
@@ -29,7 +29,6 @@ const extensionDir = path.join(root, "apps", "extension");
 const extensionRoot = path.join(extensionDir, "src");
 const extensionPublicRoot = path.join(extensionDir, "public");
 const coreSrcRoot = path.join(root, "packages", "core", "src");
-const workspaceSourceRoots = [{ prefix: "@biliscript/core/", root: coreSrcRoot }];
 const distDir = path.join(root, distDirName);
 
 const jsEntries = [
@@ -37,13 +36,12 @@ const jsEntries = [
   "entry/permission-grant.ts",
 ];
 
-const stylesDir = path.join(extensionRoot, "entry/styles");
-const cssEntries = fs
-  .readdirSync(stylesDir)
-  .filter((name) => name.endsWith(".css"))
-  .filter((name) => !(targetPlatform === "firefox" && name === "offline-asr.css"))
-  .sort()
-  .map((name) => `entry/styles/${name}`);
+const cssEntries = [path.join(extensionRoot, "entry/styles"), path.join(root, "packages/reader/src/styles")]
+  .flatMap((dir) => fs.readdirSync(dir)
+    .filter((name) => name.endsWith(".css"))
+    .filter((name) => !(targetPlatform === "firefox" && name === "offline-asr.css"))
+    .sort()
+    .map((name) => ({ in: path.join(dir, name), out: `entry/styles/${path.basename(name, ".css")}` })));
 
 const copyFiles = [
   "manifest.json",
@@ -57,7 +55,7 @@ const copyFiles = [
 const copyDirs = ["icons", "assets", "_locales"];
 
 const BACKGROUND_JS_MAX_KB = 360;
-const ORT_DIST_DIR = path.join(root, "node_modules", "onnxruntime-web", "dist");
+const ORT_DIST_DIR = path.join(extensionDir, "node_modules", "onnxruntime-web", "dist");
 const ORT_WASM_ASSETS = [
   "ort.wasm.bundle.min.mjs",
   "ort-wasm-simd-threaded.wasm",
@@ -299,7 +297,7 @@ function createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap) {
       buildApi.onResolve({ filter: /^\.\.?\// }, (args) =>
         matchSharedCandidates(resolveCandidates(args.resolveDir, args.path), args.kind)
       );
-      buildApi.onResolve({ filter: /^@biliscript\/core\// }, async (args) => {
+      buildApi.onResolve({ filter: /^@biliscript\/(?:core|reader)(?:\/|$)/ }, async (args) => {
         if (args.pluginData?.b2OnboardingResolved) return undefined;
         const resolved = await buildApi.resolve(args.path, {
           resolveDir: args.resolveDir,
@@ -352,14 +350,14 @@ function onboardingOptions() {
     ? JSON.parse(fs.readFileSync(coreCacheFile, "utf8"))
     : [];
   const coreModuleMap = new Map(
-    coreIds.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id])
+    coreIds.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id])
   );
   const sharedCacheFile = path.join(root, "node_modules", ".b2-shared-modules.json");
   const sharedIds = fs.existsSync(sharedCacheFile)
     ? JSON.parse(fs.readFileSync(sharedCacheFile, "utf8"))
     : [];
   const sharedModuleMap = new Map(
-    sharedIds.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id])
+    sharedIds.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id])
   );
   return {
     entryPoints: [path.join(extensionRoot, "entry/onboarding-entry.ts")],
@@ -400,8 +398,7 @@ function offscreenOptions() {
 
 function cssOptions() {
   return {
-    entryPoints: cssEntries.map((rel) => path.join(extensionRoot, rel)),
-    outbase: extensionRoot,
+    entryPoints: cssEntries,
     outdir: distDir,
     bundle: true,
     minify: true,

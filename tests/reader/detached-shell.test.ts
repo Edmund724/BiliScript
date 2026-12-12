@@ -743,7 +743,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
   });
 
   it("reader-gate.css 全屏规则豁免独立窗口且无多余溢出/裸写滚动条", () => {
-    const gateCss = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"), "utf8");
+    const gateCss = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader-gate.css"), "utf8");
     expect(gateCss).toContain('#biliscript-reading-view:not([data-biliscript-detached="1"])');
     expect(gateCss).toContain('html[data-biliscript-detached="1"]');
     expect(gateCss).toContain("--biliscript-script-width: 100vw;");

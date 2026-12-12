@@ -454,7 +454,7 @@ describe("图片发送守卫", () => {
     expect(sendBtn.querySelector(".chat-send-icon")).toBe(sendIcon);
     expect(sendBtn.querySelector(".chat-stop-icon")).toBe(stopIcon);
 
-    const css = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader-chat.css"), "utf8");
+    const css = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader-chat.css"), "utf8");
     expect(css).not.toMatch(/\.chat-send-btn \.chat-stop-icon[\s\S]{0,200}display:\s*none;/);
     expect(css).toContain("filter: blur(var(--biliscript-motion-blur-transient, 0px));");
     expect(css).toMatch(/\.chat-send-btn:where\(\.is-stop\) \.chat-stop-icon/);

@@ -491,7 +491,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
 
   it("reader-gate.css 包含 YouTube 挤压、固定顶栏收窄、剧场容器限宽与全屏兜底撤除规则", () => {
     const css = readFileSync(
-      resolve(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"),
+      resolve(process.cwd(), "packages/reader/src/styles/reader-gate.css"),
       "utf8"
     );
     const ytStart = css.indexOf(

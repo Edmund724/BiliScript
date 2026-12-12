@@ -5,7 +5,7 @@ import { resetModuleState } from "../setup.js";
 import type { ThinkingView } from "../../apps/extension/src/chat/thinking-picker.js";
 
 const ROOT = process.cwd();
-const CHAT_CSS_PATH = "apps/extension/src/entry/styles/reader-chat.css";
+const CHAT_CSS_PATH = "packages/reader/src/styles/reader-chat.css";
 
 function readCss(path: string): string {
   return readFileSync(join(ROOT, path), "utf8");

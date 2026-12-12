@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
-const PROVIDERS_CSS = read("apps/extension/src/entry/styles/reader-settings-providers.css");
-const READER_CSS = read("apps/extension/src/entry/styles/reader.css");
+const PROVIDERS_CSS = read("packages/reader/src/styles/reader-settings-providers.css");
+const READER_CSS = read("packages/reader/src/styles/reader.css");
 
 function ruleBlock(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -79,9 +79,9 @@ describe("平台编辑 Modal：矮容器滚动与窄面板折行", () => {
 });
 
 describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适配", () => {
-  const ROWS_CSS = read("apps/extension/src/entry/styles/reader-settings-rows.css");
-  const SHELL_CSS = read("apps/extension/src/entry/styles/reader-settings-shell.css");
-  const GATE_CSS = read("apps/extension/src/entry/styles/reader-gate.css");
+  const ROWS_CSS = read("packages/reader/src/styles/reader-settings-rows.css");
+  const SHELL_CSS = read("packages/reader/src/styles/reader-settings-shell.css");
+  const GATE_CSS = read("packages/reader/src/styles/reader-gate.css");
 
   it("错误文案/边框/图标统一使用 --biliscript-reader-danger，不误用 --biliscript-reader-accent", () => {
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-field-error")).toContain(

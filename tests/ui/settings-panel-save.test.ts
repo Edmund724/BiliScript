@@ -103,7 +103,7 @@ describe("设置分区渲染隔离与外点关闭委托（M15 INP）", () => {
 
   it("分区含展开中的下拉时整区抬升（:has 配对 layout containment 的堆叠上下文）", () => {
     const css = readFileSync(
-      join(process.cwd(), "apps/extension/src/entry/styles/reader-settings-rows.css"),
+      join(process.cwd(), "packages/reader/src/styles/reader-settings-rows.css"),
       "utf8"
     ).replace(/\/\*[\s\S]*?\*\//g, "");
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({

@@ -5,13 +5,13 @@ import { describe, expect, it } from "vitest";
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
-const READER_CSS = "apps/extension/src/entry/styles/reader.css";
+const READER_CSS = "packages/reader/src/styles/reader.css";
 const SETTINGS_CSS_FILES = [
-  "apps/extension/src/entry/styles/reader-settings-shell.css",
-  "apps/extension/src/entry/styles/reader-settings-rows.css",
-  "apps/extension/src/entry/styles/reader-settings-providers.css"
+  "packages/reader/src/styles/reader-settings-shell.css",
+  "packages/reader/src/styles/reader-settings-rows.css",
+  "packages/reader/src/styles/reader-settings-providers.css"
 ];
-const COMPONENT_CSS = "apps/extension/src/entry/styles/custom-select.css";
+const COMPONENT_CSS = "packages/reader/src/styles/custom-select.css";
 const INJECTOR = "apps/extension/src/shared/style-injector.ts";
 const SETTINGS_PANEL = "apps/extension/src/ui/settings-panel.ts";
 const COMPONENT_MODULE = "apps/extension/src/ui/custom-select.ts";
@@ -140,8 +140,8 @@ describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
   it("所有 ::-webkit-scrollbar 规则保持在 @scope 外部，防止作用域错放或失效", () => {
     const cssFiles = [
       READER_CSS,
-      "apps/extension/src/entry/styles/reader-chat.css",
-      "apps/extension/src/entry/styles/reader-gate.css",
+      "packages/reader/src/styles/reader-chat.css",
+      "packages/reader/src/styles/reader-gate.css",
       ...SETTINGS_CSS_FILES
     ];
     const violations: string[] = [];
@@ -170,7 +170,7 @@ describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
   });
 
   it("reader-gate.css 的 @scope 覆写规则统一带 #biliscript-reading-view 保持 ID 特指度优势", () => {
-    const gate = read("apps/extension/src/entry/styles/reader-gate.css");
+    const gate = read("packages/reader/src/styles/reader-gate.css");
     const bareScopes = gate
       .split("\n")
       .map((line, idx) => ({ line: line.trim(), num: idx + 1 }))

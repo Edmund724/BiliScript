@@ -11,12 +11,12 @@ on:
       - 'PRIVACY.md'
       - 'scripts/build-docs.mjs'
       - 'scripts/docs-site/**'
-      - 'apps/extension/src/entry/styles/tokens-primitive.css'
-      - 'apps/extension/src/ui/segmented-control.ts'
-      - 'apps/extension/src/ui/segmented-glass-gl.ts'
-      - 'apps/extension/src/ui/spring-motion.ts'
-      - 'apps/extension/src/shared/cross-doc.ts'
-      - 'apps/extension/src/shared/active-host.ts'
+      - 'packages/reader/src/styles/tokens-primitive.css'
+      - 'packages/reader/src/ui/segmented-control.ts'
+      - 'packages/reader/src/ui/segmented-glass-gl.ts'
+      - 'packages/reader/src/ui/spring-motion.ts'
+      - 'packages/reader/src/shared/cross-doc.ts'
+      - 'packages/reader/src/shared/active-host.ts'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -45,6 +45,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Build static docs site
         run: pnpm run build:docs

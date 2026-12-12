@@ -11,7 +11,7 @@
 
 ## 2. 源码包工作区结构
 
-源码归档包（`BiliScript-v<version>-Source.zip`）按 pnpm monorepo 工作区组织，收录根目录配置与构建脚本（`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`tsconfig.json`、`scripts/`）、浏览器扩展宿主 `apps/extension/` 与共享核心包 `@biliscript/core`（`packages/core/`）；排除独立插件包 `packages/dsh-plugin/` 等非扩展构建目录。
+源码归档包（`BiliScript-v<version>-Source.zip`）按 pnpm monorepo 工作区组织，收录根目录配置与构建脚本（`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`tsconfig.json`、`scripts/`）、浏览器扩展宿主 `apps/extension/`、共享核心包 `@biliscript/core`（`packages/core/`）与伴读视图包 `@biliscript/reader`（`packages/reader/`）。排除独立插件包 `packages/dsh-plugin/` 等非扩展构建目录。
 
 ## 3. 复现 Firefox 构建
 

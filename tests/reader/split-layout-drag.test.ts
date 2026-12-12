@@ -542,11 +542,11 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
 
   it("reader-gate.css 与 reader.css 不渲染左侧拖拽伪元素竖条并保留拖拽热区与位移动画", () => {
     const gateCss = readFileSync(
-      resolve(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"),
+      resolve(process.cwd(), "packages/reader/src/styles/reader-gate.css"),
       "utf8"
     );
     const readerCss = readFileSync(
-      resolve(process.cwd(), "apps/extension/src/entry/styles/reader.css"),
+      resolve(process.cwd(), "packages/reader/src/styles/reader.css"),
       "utf8"
     );
 

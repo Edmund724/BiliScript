@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@biliscript/core": "workspace:*"
+    "@biliscript/core": "workspace:*",
+    "@biliscript/reader": "workspace:*",
+    "onnxruntime-web": "^1.31.1"
   }
 }

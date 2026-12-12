@@ -1,0 +1,27 @@
+{
+  "name": "@biliscript/reader",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./ui": "./src/ui/index.ts",
+    "./ui/*": "./src/ui/*.ts",
+    "./reader/*": "./src/reader/*.ts",
+    "./chat/*": "./src/chat/*.ts",
+    "./notes/*": "./src/notes/*.ts",
+    "./subtitle/*": "./src/subtitle/*.ts",
+    "./core/*": "./src/core/*.ts",
+    "./shared/*": "./src/shared/*.ts",
+    "./host/*": "./src/host/*.ts",
+    "./styles/*": "./src/styles/*"
+  },
+  "dependencies": {
+    "@biliscript/core": "workspace:*",
+    "katex": "^0.16.47",
+    "mermaid": "^12.0.0"
+  }
+}

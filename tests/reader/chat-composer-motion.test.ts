@@ -610,7 +610,7 @@ describe("Phase 4.2 附属条带 Grid 0fr <-> 1fr 折展与芯片 FLIP 重排", 
   });
 
   it("reader-chat.css 对四类条带、零延迟打字与全量降级规则满足契约且不引入瞬态模糊", () => {
-    const css = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader-chat.css"), "utf8");
+    const css = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader-chat.css"), "utf8");
     expect(css).toMatch(/\.chat-composer-strip\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-rows:\s*0fr;/);
     expect(css).toMatch(/\.chat-composer-strip\[data-expanded="true"\]\s*\{[\s\S]*?grid-template-rows:\s*1fr;/);
     expect(css).toMatch(/\.chat-composer-strip\[data-collapsible-state="expanded"\]\s*>\s*\.chat-composer-strip-inner\s*\{[\s\S]*?overflow:\s*visible;/);

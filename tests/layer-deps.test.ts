@@ -118,7 +118,33 @@ function normalizedModuleId(file: string): string {
 }
 
 const FORBIDDEN_HOST_GLOBALS = new Set(["chrome", "window", "document"]);
-const CORE_TSCONFIG_PATH = join(process.cwd(), "packages", "core", "tsconfig.json");
+const READER_ROOT = join(process.cwd(), "packages", "reader", "src");
+
+function packageImports(sf: SourceFile): string[] {
+  const specs: string[] = [];
+  function add(node: Node | undefined): void {
+    if (node && tsIs.isStringLiteralLikeNode(node)) specs.push(node.text);
+  }
+  function visit(node: Node): void {
+    if (tsIs.isImportDeclaration(node) || tsIs.isExportDeclaration(node)) add(node.moduleSpecifier);
+    if (tsIs.isExternalModuleReference(node)) add(node.expression);
+    if (tsIs.isImportTypeNode(node) && tsIs.isLiteralTypeNode(node.argument)) add(node.argument.literal);
+    if (tsIs.isCallExpression(node) && (node.expression.kind === SyntaxKind.ImportKeyword ||
+        (tsIs.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      add(node.arguments[0]);
+    }
+    node.forEachChild(visit);
+  }
+  visit(sf);
+  return specs;
+}
+
+function allowedImport(root: string, file: string, spec: string): boolean {
+  if (spec.startsWith(".")) return resolve(dirname(file), spec).startsWith(root + sep);
+  if (spec.split("/").includes("..")) return false;
+  if (/^@biliscript\/core(?:\/|$)/.test(spec)) return true;
+  return root === READER_ROOT && (/^@biliscript\/reader(?:\/|$)/.test(spec) || spec === "katex" || spec === "mermaid");
+}
 
 function collectBindingNames(name: BindingName | undefined, out: Set<string>): void {
   if (!name) return;
@@ -385,55 +411,32 @@ describe("分层依赖守卫", () => {
     expect(cycleViolations, `host-adapters 依赖图存在环：\n  ${cycleViolations.join("\n  ")}`).toEqual([]);
   });
 
-  it("不变量 C：packages/core 不得反向导入 apps/extension，且不得引用非核心宿主 API", () => {
-    const coreFiles = walk(CORE_ROOT);
-    expect(coreFiles.length).toBeGreaterThan(50);
-
-    const escapeViolations: string[] = [];
-    const hostViolations: string[] = [];
-    const anyImportRe =
-      /(?:^|\n)[ \t]*(?:import|export)\s+[^;]*?\s+from\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
-
+  it.each([CORE_ROOT, READER_ROOT])("只允许扩展依赖 reader、reader 依赖 core，且不得访问受限宿主全局符号（%s）", (root) => {
+    const sources = walk(root);
+    expect(sources.length).toBeGreaterThan(root === CORE_ROOT ? 50 : 0);
+    const config = join(root, "..", "tsconfig.json");
+    const violations: string[] = [];
     const api = new API();
-    const snap = api.updateSnapshot({ openProject: CORE_TSCONFIG_PATH });
+    const snapshot = api.updateSnapshot({ openProject: config });
     try {
-      const project = snap.getProject(CORE_TSCONFIG_PATH);
-      if (!project) {
-        throw new Error(`无法打开 ${CORE_TSCONFIG_PATH}`);
-      }
-      const program = project.program;
-
-      for (const file of coreFiles) {
-        const source = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-        const relFile = relative(CORE_ROOT, file);
-        for (const match of source.matchAll(anyImportRe)) {
-          const spec = match[1] ?? match[2] ?? "";
-          if (!spec) continue;
-          if (spec.startsWith(".")) {
-            const resolved = resolve(dirname(file), spec);
-            const relFromCore = relative(CORE_ROOT, resolved);
-            if (relFromCore.startsWith("..") || resolve(resolved).startsWith(EXTENSION_ROOT)) {
-              escapeViolations.push(`${relFile} -> ${spec}`);
-            }
-          } else if (spec.includes("apps/extension") || !spec.startsWith("@biliscript/core")) {
-            escapeViolations.push(`${relFile} -> ${spec}`);
-          }
-        }
+      const program = snapshot.getProject(config)?.program;
+      if (!program) throw new Error("无法加载 " + config);
+      for (const file of sources) {
         const sf = program.getSourceFile(file);
-        if (!sf) {
-          throw new Error(`packages/core/tsconfig.json 未包含源文件 ${relFile}`);
+        if (!sf) throw new Error(config + " 未包含源码 " + file);
+        const rel = relative(root, file);
+        for (const spec of packageImports(sf)) {
+          if (!allowedImport(root, file, spec)) violations.push(rel + " -> " + spec);
         }
-        const unboundGlobals = findUnboundHostGlobals(sf);
-        if (unboundGlobals.length > 0) {
-          hostViolations.push(`${relFile}: references ${unboundGlobals.join(", ")}`);
-        }
+        const forbidden = findUnboundHostGlobals(sf).filter((name) =>
+          root === CORE_ROOT || name === "chrome" || name === "globalThis.chrome"
+        );
+        if (forbidden.length) violations.push(rel + ": " + forbidden.join(", "));
       }
     } finally {
-      snap.dispose();
+      snapshot.dispose();
       api.close();
     }
-
-    expect(escapeViolations, `packages/core 反向或越界依赖：\n  ${escapeViolations.join("\n  ")}`).toEqual([]);
-    expect(hostViolations, `packages/core 包含宿主/DOM 全局引用：\n  ${hostViolations.join("\n  ")}`).toEqual([]);
+    expect(violations).toEqual([]);
   });
 });

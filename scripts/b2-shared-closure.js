@@ -3,8 +3,21 @@ const path = require("path");
 const { build, transformSync } = require("esbuild");
 
 const EXTENSION_SRC_META_PREFIX = "apps/extension/src/";
-const CORE_SRC_META_PREFIX = "packages/core/src/";
 const CORE_PACKAGE_PREFIX = "@biliscript/core/";
+const READER_PACKAGE_PREFIX = "@biliscript/reader/";
+const workspaceSourceRoots = [CORE_PACKAGE_PREFIX, READER_PACKAGE_PREFIX].map((prefix) => {
+  const metaPrefix = "packages/" + prefix.slice("@biliscript/".length) + "src/";
+  return { prefix, metaPrefix, root: path.join(__dirname, "..", metaPrefix) };
+});
+
+function viewModuleId(rel) {
+  const id = READER_PACKAGE_PREFIX + rel;
+  return fs.existsSync(moduleIdToAbsPath(id)) ? id : rel;
+}
+
+function workspaceOwner(id) {
+  return workspaceSourceRoots.find(({ prefix }) => id.startsWith(prefix) || id === prefix.slice(0, -1));
+}
 
 function normalizeMetaPath(rawPath) {
   return String(rawPath || "").replace(/\\/g, "/");
@@ -18,26 +31,18 @@ function metaInputToModuleId(rawInputPath) {
   if (norm.startsWith(EXTENSION_SRC_META_PREFIX)) {
     return norm.slice(EXTENSION_SRC_META_PREFIX.length);
   }
-  if (norm.startsWith(CORE_SRC_META_PREFIX)) {
-    return CORE_PACKAGE_PREFIX + norm.slice(CORE_SRC_META_PREFIX.length);
-  }
-  const coreMarker = "/" + CORE_SRC_META_PREFIX;
-  const coreIdx = norm.lastIndexOf(coreMarker);
-  if (coreIdx !== -1) {
-    return CORE_PACKAGE_PREFIX + norm.slice(coreIdx + coreMarker.length);
-  }
-  const nmCoreMarker = "node_modules/@biliscript/core/src/";
-  const nmIdx = norm.lastIndexOf(nmCoreMarker);
-  if (nmIdx !== -1) {
-    return CORE_PACKAGE_PREFIX + norm.slice(nmIdx + nmCoreMarker.length);
+  for (const { prefix, metaPrefix } of workspaceSourceRoots) {
+    for (const marker of [metaPrefix, "node_modules/" + prefix + "src/"]) {
+      const start = ("/" + norm).lastIndexOf("/" + marker);
+      if (start !== -1) return prefix + norm.slice(start + marker.length);
+    }
   }
   return null;
 }
 
-function moduleIdToAbsPath(moduleId, extensionRoot, coreSrcRoot) {
-  if (coreSrcRoot && moduleId.startsWith(CORE_PACKAGE_PREFIX)) {
-    return path.join(coreSrcRoot, moduleId.slice(CORE_PACKAGE_PREFIX.length));
-  }
+function moduleIdToAbsPath(moduleId, extensionRoot) {
+  const owner = workspaceOwner(moduleId);
+  if (owner) return path.join(owner.root, moduleId.slice(owner.prefix.length));
   return path.join(extensionRoot, moduleId);
 }
 
@@ -45,7 +50,7 @@ async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esb
   const code =
     entries
       .map((f, i) => {
-        const spec = f.startsWith(CORE_PACKAGE_PREFIX) ? f.replace(/\.ts$/, "") : `./${f}`;
+        const spec = workspaceOwner(f) ? f.replace(/\.ts$/, "") : `./${f}`;
         return `import * as m_${i} from ${JSON.stringify(spec)};`;
       })
       .join("\n") +
@@ -65,7 +70,7 @@ async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esb
       {
         name: "b2-probe-ext-dyn",
         setup(b) {
-          b.onResolve({ filter: /^(?:\.\.?\/|@biliscript\/core\/)/ }, (a) =>
+          b.onResolve({ filter: /^(?:\.\.?\/|@biliscript\/(?:core|reader)(?:\/|$))/ }, (a) =>
             a.kind === "dynamic-import" ? { path: "b2-dyn:" + a.path, external: true } : undefined
           );
         },
@@ -139,50 +144,22 @@ async function computeSharedModules({
   return [...shared].sort();
 }
 
-function resolveCoreSubpathToModuleId(coreSrcRoot, specifier) {
-  if (!coreSrcRoot || !specifier.startsWith(CORE_PACKAGE_PREFIX)) return null;
-  const subpath = specifier.slice(CORE_PACKAGE_PREFIX.length);
-  if (!subpath) return null;
-  const candidates = [];
-  if (subpath.endsWith(".ts")) {
-    candidates.push(subpath);
-  } else if (subpath.endsWith(".js")) {
-    candidates.push(subpath.slice(0, -3) + ".ts");
-  } else {
-    candidates.push(subpath + ".ts", path.posix.join(subpath, "index.ts"));
+function resolveImportToModuleId(fromRel, specifier) {
+  const imported = workspaceOwner(specifier);
+  const owner = imported ?? workspaceOwner(fromRel);
+  const rel = imported
+    ? specifier.slice(imported.prefix.length)
+    : path.posix.join(path.posix.dirname(fromRel.slice(owner?.prefix.length ?? 0)), specifier);
+  const prefix = owner?.prefix ?? "";
+  if (rel.endsWith(".ts")) return prefix + rel;
+  if (rel.endsWith(".js")) return prefix + rel.slice(0, -3) + ".ts";
+  if (owner && (!rel || !fs.existsSync(path.join(owner.root, rel + ".ts")))) {
+    return prefix + path.posix.join(rel, "index.ts");
   }
-  for (const rel of candidates) {
-    if (fs.existsSync(path.join(coreSrcRoot, rel))) {
-      return CORE_PACKAGE_PREFIX + rel;
-    }
-  }
-  return CORE_PACKAGE_PREFIX + candidates[0];
+  return prefix + rel + ".ts";
 }
 
-function resolveImportToModuleId(extensionRoot, coreSrcRoot, fromRel, specifier) {
-  if (specifier.startsWith(CORE_PACKAGE_PREFIX)) {
-    return resolveCoreSubpathToModuleId(coreSrcRoot, specifier);
-  }
-  if (coreSrcRoot && fromRel.startsWith(CORE_PACKAGE_PREFIX)) {
-    const fromAbs = path.join(coreSrcRoot, fromRel.slice(CORE_PACKAGE_PREFIX.length));
-    const resolved = path.resolve(path.dirname(fromAbs), specifier);
-    const tsPath = resolved.endsWith(".js")
-      ? resolved.slice(0, -3) + ".ts"
-      : resolved.endsWith(".ts")
-        ? resolved
-        : resolved + ".ts";
-    return CORE_PACKAGE_PREFIX + path.relative(coreSrcRoot, tsPath).split(path.sep).join("/");
-  }
-  const resolved = path.resolve(path.dirname(path.join(extensionRoot, fromRel)), specifier);
-  const tsPath = resolved.endsWith(".js")
-    ? resolved.slice(0, -3) + ".ts"
-    : resolved.endsWith(".ts")
-      ? resolved
-      : resolved + ".ts";
-  return path.relative(extensionRoot, tsPath).split(path.sep).join("/");
-}
-
-function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot, coreSrcRoot }) {
+function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot }) {
   const used = new Map();
   const addSymbol = (target, sym) => {
     if (!target || !targetSet.has(target)) return;
@@ -193,15 +170,15 @@ function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot
     }
     set.add(sym);
   };
-  const reStatic = /(?:import|export)\s+(?:(\*\s+as\s+\w+|\*)|(?:\{([^}]+)\})|(\w+)(?:\s*,\s*\{([^}]+)\})?)\s+from\s+["']((?:\.\.?\/|@biliscript\/core\/)[^"']+)["']/g;
-  const reDynamic = /import\(\s*["']((?:\.\.?\/|@biliscript\/core\/)[^"']+)["']\s*\)/g;
+  const reStatic = /(?:import|export)\s+(?:(\*\s+as\s+\w+|\*)|(?:\{([^}]+)\})|(\w+)(?:\s*,\s*\{([^}]+)\})?)\s+from\s+["']((?:\.\.?\/[^"']+|@biliscript\/(?:core|reader)(?:\/[^"']+)?))["']/g;
+  const reDynamic = /import\(\s*["']((?:\.\.?\/[^"']+|@biliscript\/(?:core|reader)(?:\/[^"']+)?))["']\s*\)/g;
 
   for (const rel of consumerFiles) {
-    const absPath = moduleIdToAbsPath(rel, extensionRoot, coreSrcRoot);
+    const absPath = moduleIdToAbsPath(rel, extensionRoot);
     const src = fs.readFileSync(absPath, "utf8");
     const js = transformSync(src, { loader: "ts" }).code;
     for (const match of js.matchAll(reStatic)) {
-      const target = resolveImportToModuleId(extensionRoot, coreSrcRoot, rel, match[5]);
+      const target = resolveImportToModuleId(rel, match[5]);
       if (!target || !targetSet.has(target)) continue;
       if (match[1]) {
         addSymbol(target, "*");
@@ -218,7 +195,7 @@ function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot
       }
     }
     for (const match of js.matchAll(reDynamic)) {
-      const target = resolveImportToModuleId(extensionRoot, coreSrcRoot, rel, match[1]);
+      const target = resolveImportToModuleId(rel, match[1]);
       addSymbol(target, "*");
     }
   }
@@ -226,19 +203,17 @@ function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot
 }
 
 const CORE_FORBIDDEN_PATTERNS = [
-  /^(?:@biliscript\/core\/)?ai\/catalog(?:\/|$|-)/,
-  /^(?:@biliscript\/core\/)?ai\/adapters\//,
-  /^(?:@biliscript\/core\/)?ai\/models-dev-/,
-  /^(?:@biliscript\/core\/)?ai\/model-catalog(?:\.ts)?$/,
+  /^(?:@biliscript\/(?:core|reader)\/)?ai\/catalog(?:\/|$|-)/,
+  /^(?:@biliscript\/(?:core|reader)\/)?ai\/adapters\//,
+  /^(?:@biliscript\/(?:core|reader)\/)?ai\/models-dev-/,
+  /^(?:@biliscript\/(?:core|reader)\/)?ai\/model-catalog(?:\.ts)?$/,
   /^live\//,
   /^ui\/provider-editor/,
 ];
 
 function isCoreForbiddenModule(relPath) {
   const raw = relPath.split(path.sep).join("/");
-  const norm = raw.startsWith(CORE_PACKAGE_PREFIX)
-    ? raw.slice(CORE_PACKAGE_PREFIX.length)
-    : raw;
+  const norm = raw.slice(workspaceOwner(raw)?.prefix.length ?? 0);
   return CORE_FORBIDDEN_PATTERNS.some((re) => re.test(norm));
 }
 
@@ -291,13 +266,8 @@ function computeCrossGroupDuplicateBytes(groupMetafiles) {
 }
 
 function formatMetaDisplayPath(normPath) {
-  if (normPath.startsWith(EXTENSION_SRC_META_PREFIX)) {
-    return normPath.slice(EXTENSION_SRC_META_PREFIX.length);
-  }
-  if (normPath.startsWith(CORE_SRC_META_PREFIX)) {
-    return CORE_PACKAGE_PREFIX + normPath.slice(CORE_SRC_META_PREFIX.length);
-  }
-  return normPath;
+  if (normPath.startsWith(EXTENSION_SRC_META_PREFIX)) return normPath.slice(EXTENSION_SRC_META_PREFIX.length);
+  return metaInputToModuleId(normPath) ?? normPath;
 }
 
 function bfsStaticImportChain(inputsMap, startNodes, targetNode, allowedNodes) {
@@ -337,12 +307,13 @@ function findShortestStaticImportChain(metafile, moduleId) {
   if (!metafile || !metafile.inputs) return null;
   const normId = normalizeMetaPath(moduleId);
   let targetNorm;
-  if (normId.startsWith(EXTENSION_SRC_META_PREFIX) || normId.startsWith(CORE_SRC_META_PREFIX)) {
+  const owner = workspaceOwner(normId);
+  if (owner) {
+    targetNorm = owner.metaPrefix + normId.slice(owner.prefix.length);
+  } else if (normId.startsWith(EXTENSION_SRC_META_PREFIX) || workspaceSourceRoots.some(({ metaPrefix }) => normId.startsWith(metaPrefix))) {
     targetNorm = normId;
-  } else if (normId.startsWith(CORE_PACKAGE_PREFIX)) {
-    targetNorm = CORE_SRC_META_PREFIX + normId.slice(CORE_PACKAGE_PREFIX.length);
   } else {
-    targetNorm = `${EXTENSION_SRC_META_PREFIX}${normId}`;
+    targetNorm = EXTENSION_SRC_META_PREFIX + normId;
   }
   const inputsMap = new Map();
   const incomingCount = new Map();
@@ -501,7 +472,11 @@ async function computeCoreAndSharedModules({
 module.exports = {
   CORE_FORBIDDEN_PATTERNS,
   CORE_PACKAGE_PREFIX,
-  CORE_SRC_META_PREFIX,
+  READER_PACKAGE_PREFIX,
+  workspaceSourceRoots,
+  workspaceOwner,
+  viewModuleId,
+  CORE_SRC_META_PREFIX: workspaceSourceRoots[0].metaPrefix,
   EXTENSION_SRC_META_PREFIX,
   metaInputToModuleId,
   moduleIdToAbsPath,

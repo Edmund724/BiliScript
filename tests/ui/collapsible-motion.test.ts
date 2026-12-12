@@ -381,7 +381,7 @@ describe("设置页三处折叠卡片接入与静态 CSS 契约", () => {
 
   it("reader-settings-shell.css 遵守 Grid 0fr->1fr 过渡、语义令牌消费、调宽直通、减少动态与 Editorial/减透零模糊契约", () => {
     const css = readFileSync(
-      join(process.cwd(), "apps/extension/src/entry/styles/reader-settings-shell.css"),
+      join(process.cwd(), "packages/reader/src/styles/reader-settings-shell.css"),
       "utf8"
     );
 
