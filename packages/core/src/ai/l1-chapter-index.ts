@@ -34,7 +34,10 @@ import {
   type L1QuoteInput,
   type SerializeL1PromptOptions
 } from "./l1-directory.js";
-import { segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
+import {
+  formatAiArtifactCacheKey,
+  segmentCacheKeyStringFields
+} from "./segment-cache-key-fields.js";
 import type { OverviewAnalysis } from "./analysis-validate.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 
@@ -81,7 +84,13 @@ export function buildAnalysisFinalCacheKey(
   const fields = segmentCacheKeyStringFields(context);
   const resolved = resolvePureVideoStorageIdentity(fields.bvid, fields.cid, context?.site);
   const sourceKey = buildSubtitleSourceKey(fields.subtitleId, fields.subtitleUrl, fields.lang);
-  return `${ANALYSIS_FINAL_PREFIX}${resolved.bvid}_${resolved.cid}_${sourceKey}_${String(signature ?? "")}`;
+  return formatAiArtifactCacheKey(
+    ANALYSIS_FINAL_PREFIX,
+    resolved.bvid,
+    resolved.cid,
+    sourceKey,
+    signature ?? ""
+  );
 }
 
 export interface L1IndexKeyInput {
@@ -97,7 +106,13 @@ export interface L1IndexKeyInput {
 export function buildL1IndexCacheKey(input: L1IndexKeyInput): string {
   const resolved = resolvePureVideoStorageIdentity(input.bvid, input.cid, input.site);
   const sourceKey = buildSubtitleSourceKey(input.subtitleId, input.subtitleUrl, input.subtitleLang);
-  return `${L1_INDEX_CACHE_PREFIX}${resolved.bvid}_${resolved.cid}_${sourceKey}_${String(input.subtitleSignature || "").trim()}`;
+  return formatAiArtifactCacheKey(
+    L1_INDEX_CACHE_PREFIX,
+    resolved.bvid,
+    resolved.cid,
+    sourceKey,
+    String(input.subtitleSignature || "").trim()
+  );
 }
 
 export type ClipOverviewIdentityInput = OverviewClipIdentityInput;

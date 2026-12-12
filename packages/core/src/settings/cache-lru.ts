@@ -336,6 +336,8 @@ export interface CacheLruBackingStore {
   putRecord(key: string, record: CacheLruBackingRecord): Promise<void>;
   deleteRecords(keys: readonly string[]): Promise<void>;
   listMetadata(): Promise<readonly CacheEntryMetadata[]>;
+  getMetadata?(key: string): Promise<CacheEntryMetadata | undefined>;
+  updateMetadata?(key: string, metadata: CacheEntryMetadata): Promise<void>;
 }
 
 export interface CacheLruStoreOptions {
@@ -459,19 +461,38 @@ export function createCacheLruStore(
   }
 
   async function getCacheEntryMetadata(key: string): Promise<CacheEntryMetadata | undefined> {
+    if (typeof backing.getMetadata === "function") {
+      const metadata = await backing.getMetadata(key);
+      return metadata ? cloneEntryMetadata(metadata) : undefined;
+    }
     const record = await backing.getRecord(key);
     return record ? cloneEntryMetadata(record.metadata) : undefined;
   }
 
   async function touchCacheEntry(key: string, nowMs?: number): Promise<boolean> {
-    const record = await backing.getRecord(key);
-    if (!record) {
-      return false;
-    }
     const timestamp =
       typeof nowMs === "number" && Number.isFinite(nowMs)
         ? Math.max(0, Math.floor(nowMs))
         : Math.max(0, Math.floor(now()));
+    if (typeof backing.updateMetadata === "function") {
+      const existingMetadata =
+        typeof backing.getMetadata === "function"
+          ? await backing.getMetadata(key)
+          : (await backing.getRecord(key))?.metadata;
+      if (!existingMetadata) {
+        return false;
+      }
+      const nextMetadata: CacheEntryMetadata = {
+        ...cloneEntryMetadata(existingMetadata),
+        lastUsedAtMs: Math.max(existingMetadata.lastUsedAtMs, timestamp)
+      };
+      await backing.updateMetadata(key, nextMetadata);
+      return true;
+    }
+    const record = await backing.getRecord(key);
+    if (!record) {
+      return false;
+    }
     const nextMetadata: CacheEntryMetadata = {
       ...record.metadata,
       lastUsedAtMs: Math.max(record.metadata.lastUsedAtMs, timestamp)

@@ -1,6 +1,5 @@
 import {
   ANALYSIS_SEGMENT_PREFIX,
-  buildAnalysisSegmentCacheKey as coreBuildAnalysisSegmentCacheKey,
   loadCachedOverviewAnalysis as coreLoadCachedOverviewAnalysis,
   runOverviewAnalysis as coreRunOverviewAnalysis,
   type BuildAnalysisSegmentCacheKeyInput,
@@ -64,7 +63,7 @@ export function buildAnalysisSegmentCacheKey(
   return analysisSegmentFamily.key(
     { ...segmentCacheKeyStringFields(context), site: context?.site },
     `${segmentIndex}${budgetScaleSuffix(budgetScale)}_${String(signature ?? "")}`
-  ) || coreBuildAnalysisSegmentCacheKey(input);
+  );
 }
 
 export function loadCachedOverviewAnalysis(

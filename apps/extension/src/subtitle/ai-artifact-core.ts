@@ -5,6 +5,7 @@ import {
   type CacheFamilyKeyFields,
   type CacheSaveResult
 } from "../core/cache-lru.js";
+import { formatAiArtifactCacheKey } from "@biliscript/core/ai/segment-cache-key-fields";
 import type { SourceKey } from "@biliscript/core/shared/brand";
 import type { SiteId } from "../shared/site.js";
 import {
@@ -278,7 +279,13 @@ export function createAiArtifactFamilyWithStore<TValue>(
         ? toVideoStorageIdentity(fields.videoRef)
         : resolveVideoStorageIdentity(fields.bvid, fields.cid, fields.site);
       const sourceKey = toSourceKey(fields.subtitleId, fields.subtitleUrl, fields.lang);
-      const builtKey = `${family}${resolved.bvid}_${resolved.cid}_${sourceKey}_${String(tail)}`;
+      const builtKey = formatAiArtifactCacheKey(
+        family,
+        resolved.bvid,
+        resolved.cid,
+        sourceKey,
+        tail
+      );
       rememberGeneratedKeyMeta(builtKey, { bvid: resolved.bvid, cid: resolved.cid });
       return builtKey;
     },

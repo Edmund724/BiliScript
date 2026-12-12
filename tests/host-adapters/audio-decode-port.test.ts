@@ -313,4 +313,95 @@ describe("host-adapters/audio-decode-port", () => {
     await webDecoder.close();
     expect(closeSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("URL 音源透传 AbortSignal：source.signal 中止时立即中止在途 http.request 且不重试备用地址", async () => {
+    const observedSignals: Array<AbortSignal | undefined> = [];
+    let releaseGetRequest: (() => void) | null = null;
+    const getEntered = new Promise<void>((resolve) => {
+      releaseGetRequest = resolve;
+    });
+
+    const http: HttpStreamPort = {
+      supportsStreaming: true,
+      async request(req: HttpStreamRequest): Promise<HttpStreamResponse> {
+        observedSignals.push(req.signal);
+        if (req.method === "HEAD") {
+          return makeStreamResponse({ status: 200, headers: { "content-length": "64" } });
+        }
+        releaseGetRequest?.();
+        return new Promise<HttpStreamResponse>((_resolve, reject) => {
+          req.signal?.addEventListener(
+            "abort",
+            () => {
+              const err = new Error("aborted");
+              err.name = "AbortError";
+              reject(err);
+            },
+            { once: true }
+          );
+        });
+      }
+    };
+
+    const port = createExtensionAudioDecodePort({ http });
+    const sourceController = new AbortController();
+    const iter = port.openAudioSource(
+      {
+        kind: "url",
+        urls: ["https://primary.bilivideo.com/a.m4s", "https://backup.bilivideo.com/a.m4s"],
+        signal: sourceController.signal
+      },
+      () => false
+    );
+
+    const nextPromise = iter.next();
+    await getEntered;
+    sourceController.abort(new Error("user-cancelled"));
+
+    const step = await nextPromise;
+    expect(step.done).toBe(true);
+    expect(observedSignals).toHaveLength(2);
+    expect(observedSignals[0]?.aborted).toBe(true);
+    expect(observedSignals[1]?.aborted).toBe(true);
+  });
+
+  it("URL 音源生成器提前 return() 时中止传给 http.request 的 AbortSignal 并取消底层响应流", async () => {
+    const observedSignals: Array<AbortSignal | undefined> = [];
+    const onCancel = vi.fn();
+
+    const http: HttpStreamPort = {
+      supportsStreaming: true,
+      async request(req: HttpStreamRequest): Promise<HttpStreamResponse> {
+        observedSignals.push(req.signal);
+        if (req.method === "HEAD") {
+          return makeStreamResponse({ status: 200, headers: { "content-length": "16" } });
+        }
+        return makeStreamResponse({
+          status: 200,
+          headers: { "content-type": "audio/wav" },
+          chunks: [new Uint8Array([1, 2, 3, 4]), new Uint8Array([5, 6, 7, 8])],
+          onCancel
+        });
+      }
+    };
+
+    const port = createExtensionAudioDecodePort({ http, extractFmp4Adts: false });
+    const iter = port.openAudioSource(
+      {
+        kind: "url",
+        urls: ["https://cdn.example.com/audio.wav"]
+      },
+      () => false
+    );
+
+    const first = await iter.next();
+    expect(first.done).toBe(false);
+    expect([...(first.value?.segment ?? [])]).toEqual([1, 2, 3, 4]);
+
+    const ret = await iter.return?.();
+    expect(ret?.done).toBe(true);
+    expect(observedSignals).toHaveLength(2);
+    expect(observedSignals[1]?.aborted).toBe(true);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
 });

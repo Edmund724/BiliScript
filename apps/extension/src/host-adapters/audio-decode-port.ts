@@ -199,7 +199,8 @@ async function probeAudioContentLength(
   url: string,
   headers: Readonly<Record<string, string>> | undefined,
   maxAudioBytes: number,
-  timeoutMs: number
+  timeoutMs: number,
+  signal: AbortSignal
 ): Promise<boolean> {
   let response: HttpStreamResponse;
   try {
@@ -207,7 +208,8 @@ async function probeAudioContentLength(
       url,
       method: "HEAD",
       ...(headers !== undefined ? { headers } : {}),
-      timeoutMs
+      timeoutMs,
+      signal
     });
   } catch {
     return false;
@@ -262,6 +264,29 @@ export function createExtensionAudioDecodePort(
       throw new Error("音频源 URL 列表为空");
     }
 
+    const controller = new AbortController();
+    const sourceSignal = source.signal;
+    const onSourceAbort = (): void => {
+      if (!controller.signal.aborted) {
+        controller.abort(sourceSignal?.reason);
+      }
+    };
+    if (sourceSignal) {
+      if (sourceSignal.aborted) {
+        controller.abort(sourceSignal.reason);
+      } else {
+        sourceSignal.addEventListener("abort", onSourceAbort, { once: true });
+      }
+    }
+
+    const shouldAbort = (): boolean => isAborted() || controller.signal.aborted;
+    const abortInflight = (): void => {
+      if (!controller.signal.aborted) {
+        controller.abort();
+      }
+    };
+
+    let completed = false;
     let headDone = false;
     let totalBytes = 0;
     let yieldedIndex = 0;
@@ -272,147 +297,175 @@ export function createExtensionAudioDecodePort(
       }
     };
 
-    for (const url of urls) {
-      if (isAborted()) {
-        return;
-      }
-      if (!headDone) {
-        headDone = await probeAudioContentLength(
-          http,
-          url,
-          source.headers,
-          maxAudioBytes,
-          headProbeTimeoutMs
-        );
-      }
-      if (isAborted()) {
-        return;
-      }
+    try {
+      for (const url of urls) {
+        if (shouldAbort()) {
+          abortInflight();
+          return;
+        }
+        if (!headDone) {
+          headDone = await probeAudioContentLength(
+            http,
+            url,
+            source.headers,
+            maxAudioBytes,
+            headProbeTimeoutMs,
+            controller.signal
+          );
+        }
+        if (shouldAbort()) {
+          abortInflight();
+          return;
+        }
 
-      let response: HttpStreamResponse;
-      try {
-        response = await http.request({
-          url,
-          method: "GET",
-          ...(source.headers !== undefined ? { headers: source.headers } : {})
-        });
-      } catch (error) {
-        recordFailure(url, getErrorMessage(error));
-        continue;
-      }
-
-      if (!response.ok) {
-        const status = Number(response.status);
-        recordFailure(url, Number.isFinite(status) && status > 0 ? `HTTP ${status}` : "HTTP error");
-        await cancelResponseQuietly(response);
-        continue;
-      }
-
-      const contentType = response.headers["content-type"] ?? source.mimeType;
-      const forceExtract = options.extractFmp4Adts === true;
-      const forcePassthrough =
-        options.extractFmp4Adts === false ||
-        (!forceExtract && isExplicitNonMp4MimeType(contentType));
-      const preferExtractFromMime = !forcePassthrough && isMp4MimeType(contentType);
-
-      let fmp4Stream =
-        forceExtract || preferExtractFromMime
-          ? createFmp4AdtsStream({
-              maxBytes: Math.max(0, downloadCapBytes - totalBytes),
-              requireFmp4Header: forceExtract,
-              ...(options.moofsPerSegment !== undefined
-                ? { moofsPerSegment: options.moofsPerSegment }
-                : {})
-            })
-          : null;
-      let autoDetectedMode: "pending" | "fmp4" | "passthrough" = fmp4Stream
-        ? "fmp4"
-        : forcePassthrough
-          ? "passthrough"
-          : "pending";
-      let yieldedAny = false;
-      let receivedBytes = 0;
-
-      try {
-        for await (const chunk of response.stream) {
-          if (isAborted()) {
-            await cancelResponseQuietly(response);
+        let response: HttpStreamResponse;
+        try {
+          response = await http.request({
+            url,
+            method: "GET",
+            ...(source.headers !== undefined ? { headers: source.headers } : {}),
+            signal: controller.signal
+          });
+        } catch (error) {
+          if (shouldAbort()) {
+            abortInflight();
             return;
           }
-          if (!(chunk instanceof Uint8Array) || chunk.byteLength === 0) {
-            continue;
-          }
-          receivedBytes += chunk.byteLength;
-          totalBytes += chunk.byteLength;
-          if (totalBytes > downloadCapBytes) {
-            throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
-          }
+          recordFailure(url, getErrorMessage(error));
+          continue;
+        }
 
-          if (autoDetectedMode === "pending") {
-            if (isFragmentedMp4(chunk)) {
-              autoDetectedMode = "fmp4";
-              fmp4Stream = createFmp4AdtsStream({
-                maxBytes: Math.max(0, downloadCapBytes - (totalBytes - chunk.byteLength)),
-                requireFmp4Header: false,
-                headProbeBytes: 0,
+        if (!response.ok) {
+          const status = Number(response.status);
+          recordFailure(url, Number.isFinite(status) && status > 0 ? `HTTP ${status}` : "HTTP error");
+          await cancelResponseQuietly(response);
+          continue;
+        }
+
+        const contentType = response.headers["content-type"] ?? source.mimeType;
+        const forceExtract = options.extractFmp4Adts === true;
+        const forcePassthrough =
+          options.extractFmp4Adts === false ||
+          (!forceExtract && isExplicitNonMp4MimeType(contentType));
+        const preferExtractFromMime = !forcePassthrough && isMp4MimeType(contentType);
+
+        let fmp4Stream =
+          forceExtract || preferExtractFromMime
+            ? createFmp4AdtsStream({
+                maxBytes: Math.max(0, downloadCapBytes - totalBytes),
+                requireFmp4Header: forceExtract,
                 ...(options.moofsPerSegment !== undefined
                   ? { moofsPerSegment: options.moofsPerSegment }
                   : {})
-              });
-            } else {
-              autoDetectedMode = "passthrough";
+              })
+            : null;
+        let autoDetectedMode: "pending" | "fmp4" | "passthrough" = fmp4Stream
+          ? "fmp4"
+          : forcePassthrough
+            ? "passthrough"
+            : "pending";
+        let yieldedAny = false;
+        let receivedBytes = 0;
+        let streamCompleted = false;
+
+        try {
+          for await (const chunk of response.stream) {
+            if (shouldAbort()) {
+              abortInflight();
+              await cancelResponseQuietly(response);
+              return;
             }
+            if (!(chunk instanceof Uint8Array) || chunk.byteLength === 0) {
+              continue;
+            }
+            receivedBytes += chunk.byteLength;
+            totalBytes += chunk.byteLength;
+            if (totalBytes > downloadCapBytes) {
+              throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
+            }
+
+            if (autoDetectedMode === "pending") {
+              if (isFragmentedMp4(chunk)) {
+                autoDetectedMode = "fmp4";
+                fmp4Stream = createFmp4AdtsStream({
+                  maxBytes: Math.max(0, downloadCapBytes - (totalBytes - chunk.byteLength)),
+                  requireFmp4Header: false,
+                  headProbeBytes: 0,
+                  ...(options.moofsPerSegment !== undefined
+                    ? { moofsPerSegment: options.moofsPerSegment }
+                    : {})
+                });
+              } else {
+                autoDetectedMode = "passthrough";
+              }
+            }
+
+            if (fmp4Stream) {
+              for (const segment of fmp4Stream.push(chunk)) {
+                if (shouldAbort()) {
+                  abortInflight();
+                  await cancelResponseQuietly(response);
+                  return;
+                }
+                yieldedAny = true;
+                yield { segment, index: yieldedIndex };
+                yieldedIndex += 1;
+              }
+            } else {
+              yieldedAny = true;
+              yield { segment: chunk, index: yieldedIndex };
+              yieldedIndex += 1;
+            }
+          }
+          streamCompleted = true;
+
+          if (receivedBytes === 0) {
+            recordFailure(url, "空响应");
+            continue;
           }
 
           if (fmp4Stream) {
-            for (const segment of fmp4Stream.push(chunk)) {
-              if (isAborted()) {
-                await cancelResponseQuietly(response);
+            for (const segment of fmp4Stream.flush()) {
+              if (shouldAbort()) {
+                abortInflight();
                 return;
               }
               yieldedAny = true;
               yield { segment, index: yieldedIndex };
               yieldedIndex += 1;
             }
-          } else {
-            yieldedAny = true;
-            yield { segment: chunk, index: yieldedIndex };
-            yieldedIndex += 1;
           }
-        }
-
-        if (receivedBytes === 0) {
-          recordFailure(url, "空响应");
-          continue;
-        }
-
-        if (fmp4Stream) {
-          for (const segment of fmp4Stream.flush()) {
-            if (isAborted()) {
-              return;
-            }
-            yieldedAny = true;
-            yield { segment, index: yieldedIndex };
-            yieldedIndex += 1;
-          }
-        }
-        return;
-      } catch (error) {
-        await cancelResponseQuietly(response);
-        if (isAborted()) {
+          completed = true;
           return;
+        } catch (error) {
+          await cancelResponseQuietly(response);
+          if (shouldAbort()) {
+            abortInflight();
+            return;
+          }
+          if (yieldedAny || isNonRetryableAudioError(error)) {
+            throw error;
+          }
+          recordFailure(url, getErrorMessage(error));
+          continue;
+        } finally {
+          if (!streamCompleted) {
+            await cancelResponseQuietly(response);
+          }
         }
-        if (yieldedAny || isNonRetryableAudioError(error)) {
-          throw error;
-        }
-        recordFailure(url, getErrorMessage(error));
-        continue;
+      }
+
+      throw new Error(
+        failures.length > 0 ? `音频下载失败（${failures.join("；")}）` : "音频下载失败"
+      );
+    } finally {
+      if (!completed || shouldAbort()) {
+        abortInflight();
+      }
+      if (sourceSignal) {
+        sourceSignal.removeEventListener("abort", onSourceAbort);
       }
     }
-
-    throw new Error(
-      failures.length > 0 ? `音频下载失败（${failures.join("；")}）` : "音频下载失败"
-    );
   }
 
   async function* openChunksSource(

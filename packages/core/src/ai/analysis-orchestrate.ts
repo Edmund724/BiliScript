@@ -15,7 +15,11 @@ import {
 } from "./completion.js";
 import { parseLooseJson } from "./json-repair.js";
 import { buildProgressNotice } from "./map-reduce.js";
-import { budgetScaleSuffix, segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
+import {
+  budgetScaleSuffix,
+  formatAiArtifactCacheKey,
+  segmentCacheKeyStringFields
+} from "./segment-cache-key-fields.js";
 import { estimateTokensFromChars } from "./usage-stats.js";
 import { validateAnalysis, type AnalysisChapter, type OverviewAnalysis } from "./analysis-validate.js";
 import {
@@ -212,7 +216,13 @@ export function buildAnalysisSegmentCacheKey({
   const fields = segmentCacheKeyStringFields(context);
   const resolved = resolvePureVideoStorageIdentity(fields.bvid, fields.cid, context?.site);
   const sourceKey = buildSubtitleSourceKey(fields.subtitleId, fields.subtitleUrl, fields.lang);
-  return `${ANALYSIS_SEGMENT_PREFIX}${resolved.bvid}_${resolved.cid}_${sourceKey}_${segmentIndex}${budgetScaleSuffix(budgetScale)}_${String(signature ?? "")}`;
+  return formatAiArtifactCacheKey(
+    ANALYSIS_SEGMENT_PREFIX,
+    resolved.bvid,
+    resolved.cid,
+    sourceKey,
+    `${segmentIndex}${budgetScaleSuffix(budgetScale)}_${String(signature ?? "")}`
+  );
 }
 
 type ChatCompletionFn = typeof _chatCompletion;

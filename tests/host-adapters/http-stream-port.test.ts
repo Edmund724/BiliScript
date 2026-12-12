@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createExtensionHttpStreamPort } from "../../apps/extension/src/host-adapters/http-stream-port.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 
 async function collectChunks(stream: AsyncIterable<Uint8Array>): Promise<Uint8Array[]> {
   const chunks: Uint8Array[] = [];
@@ -159,5 +160,173 @@ describe("host-adapters/http-stream-port", () => {
 
     await expect(port.request({ url: "   " })).rejects.toThrow("URL");
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("真实 WHATWG ReadableStream 在 for await 循环体内调用 cancel 不抛 locked 错误且触发底层 cancel 回调", async () => {
+    const encoder = new TextEncoder();
+    const cancelReasons: unknown[] = [];
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode("chunk-1"));
+        controller.enqueue(encoder.encode("chunk-2"));
+      },
+      cancel(reason) {
+        cancelReasons.push(reason);
+      }
+    });
+
+    const fetchImpl: typeof fetch = vi.fn(
+      async () =>
+        new Response(body, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" }
+        })
+    );
+    const port = createBrowserHttpStreamPort({ fetchImpl });
+    const res = await port.request({ url: "https://example.com/live" });
+
+    const received: string[] = [];
+    for await (const chunk of res.stream) {
+      received.push(new TextDecoder().decode(chunk));
+      await expect(res.cancel("stop")).resolves.toBeUndefined();
+    }
+
+    expect(received).toEqual(["chunk-1"]);
+    expect(cancelReasons).toEqual(["stop"]);
+    expect(body.locked).toBe(false);
+  });
+
+  it("真实 WHATWG ReadableStream 在 for await 提前 break 退出时触发底层 cancel 并释放锁", async () => {
+    const encoder = new TextEncoder();
+    const onCancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode("chunk-1"));
+        controller.enqueue(encoder.encode("chunk-2"));
+      },
+      cancel(reason) {
+        onCancel(reason);
+      }
+    });
+
+    const fetchImpl: typeof fetch = vi.fn(
+      async () =>
+        new Response(body, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" }
+        })
+    );
+    const port = createBrowserHttpStreamPort({ fetchImpl });
+    const res = await port.request({ url: "https://example.com/break" });
+
+    const received: string[] = [];
+    for await (const chunk of res.stream) {
+      received.push(new TextDecoder().decode(chunk));
+      break;
+    }
+
+    expect(received).toEqual(["chunk-1"]);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(body.locked).toBe(false);
+  });
+
+  it("响应头先返回但正文挂起超时时在 text() 与 bytes() 阶段均抛出 TimeoutError", async () => {
+    vi.useFakeTimers();
+
+    const textFetchImpl: typeof fetch = vi.fn(async (_input, init) => {
+      const fakeResponse = {
+        status: 200,
+        ok: true,
+        url: "https://example.com/slow-text",
+        headers: new Headers({ "Content-Type": "text/plain" }),
+        body: null,
+        text: () =>
+          new Promise<string>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                const abortErr = new Error("aborted");
+                abortErr.name = "AbortError";
+                reject(abortErr);
+              },
+              { once: true }
+            );
+          }),
+        json: async () => ({}),
+        arrayBuffer: async () => new ArrayBuffer(0)
+      };
+      return fakeResponse as unknown as Response;
+    });
+
+    const textPort = createExtensionHttpStreamPort({ fetchImpl: textFetchImpl });
+    const textResponse = await textPort.request({
+      url: "https://example.com/slow-text",
+      timeoutMs: 300
+    });
+    const textPending = textResponse.text();
+    const textAssertion = expect(textPending).rejects.toMatchObject({
+      name: "TimeoutError",
+      message: "请求超时（300ms）"
+    });
+    await vi.advanceTimersByTimeAsync(300);
+    await textAssertion;
+    expect(vi.getTimerCount()).toBe(0);
+
+    const bytesFetchImpl: typeof fetch = vi.fn(async () => {
+      const fakeResponse = {
+        status: 200,
+        ok: true,
+        url: "https://example.com/slow-bytes",
+        headers: new Headers({ "Content-Type": "application/octet-stream" }),
+        body: null,
+        text: async () => "",
+        json: async () => ({}),
+        arrayBuffer: () => new Promise<ArrayBuffer>(() => {})
+      };
+      return fakeResponse as unknown as Response;
+    });
+
+    const bytesPort = createExtensionHttpStreamPort({ fetchImpl: bytesFetchImpl });
+    const bytesResponse = await bytesPort.request({
+      url: "https://example.com/slow-bytes",
+      timeoutMs: 400
+    });
+    const bytesPending = bytesResponse.bytes();
+    const bytesAssertion = expect(bytesPending).rejects.toMatchObject({
+      name: "TimeoutError",
+      message: "请求超时（400ms）"
+    });
+    await vi.advanceTimersByTimeAsync(400);
+    await bytesAssertion;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("正常读完正文或调用 cancel 后及时清理超时定时器无泄漏", async () => {
+    vi.useFakeTimers();
+
+    const fetchImpl: typeof fetch = vi.fn(
+      async () =>
+        new Response("hello-body", {
+          status: 200,
+          headers: { "Content-Type": "text/plain" }
+        })
+    );
+    const port = createExtensionHttpStreamPort({ fetchImpl });
+
+    const res1 = await port.request({
+      url: "https://example.com/fast-1",
+      timeoutMs: 1_000
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    expect(await res1.text()).toBe("hello-body");
+    expect(vi.getTimerCount()).toBe(0);
+
+    const res2 = await port.request({
+      url: "https://example.com/fast-2",
+      timeoutMs: 1_000
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    await res2.cancel("done");
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

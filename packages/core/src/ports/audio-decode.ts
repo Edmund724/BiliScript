@@ -4,6 +4,7 @@ export type AudioSourceDescriptor =
       readonly urls: readonly string[];
       readonly headers?: Readonly<Record<string, string>>;
       readonly mimeType?: string;
+      readonly signal?: AbortSignal;
     }
   | {
       readonly kind: "chunks";

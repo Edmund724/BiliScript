@@ -1,8 +1,6 @@
 import {
   ANALYSIS_FINAL_PREFIX,
-  buildAnalysisFinalCacheKey as coreBuildAnalysisFinalCacheKey,
   buildClipOverviewIdentity,
-  buildL1IndexCacheKey as coreBuildL1IndexCacheKey,
   buildL1VideoIndex,
   createL1IndexCacheStore as coreCreateL1IndexCacheStore,
   DEFAULT_L1_MEMORY_MAX_ENTRIES,
@@ -105,7 +103,7 @@ export function buildAnalysisFinalCacheKey(
   return analysisFinalFamily.key(
     { ...fields, site: context?.site },
     String(signature ?? "")
-  ) || coreBuildAnalysisFinalCacheKey(context, signature);
+  );
 }
 
 export const loadAnalysisFinal = (key: string): Promise<OverviewAnalysis | null> =>
@@ -129,7 +127,7 @@ export function buildL1IndexCacheKey(input: L1IndexKeyInput): string {
       lang: input.subtitleLang
     },
     String(input.subtitleSignature || "").trim()
-  ) || coreBuildL1IndexCacheKey(input);
+  );
 }
 
 export function createL1IndexCacheStore(

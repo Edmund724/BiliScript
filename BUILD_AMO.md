@@ -9,7 +9,11 @@
 - **包管理器**：`pnpm 12.x`（`>= 12.0.0 < 13.0.0`，`package.json` 的 `devEngines` 已锁定，禁用 `npm`）
 - **Python**：`3.10+`（仅在本地重新打包全部三份发布压缩包时需要）
 
-## 2. 复现 Firefox 构建
+## 2. 源码包工作区结构
+
+源码归档包（`BiliScript-v<version>-Source.zip`）按 pnpm monorepo 工作区组织，收录根目录配置与构建脚本（`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`tsconfig.json`、`scripts/`）、浏览器扩展宿主 `apps/extension/` 与共享核心包 `@biliscript/core`（`packages/core/`）；排除独立插件包 `packages/dsh-plugin/` 等非扩展构建目录。
+
+## 3. 复现 Firefox 构建
 
 解压源码包后，在仓库根目录执行：
 
@@ -17,7 +21,7 @@
 pnpm install --frozen-lockfile && pnpm build:firefox
 ```
 
-## 3. 产物目录与核验
+## 4. 产物目录与核验
 
 - **输出目录**：`dist-firefox/`（包含 `manifest.json`、`onboarding.html`、`entry/`、`icons/` 与 `_locales/`）。
 - **源码映射说明**：`dist-firefox/` 中生成的 `.map` 文件仅用于本地调试，不包含在提交至 AMO 的扩展包（`BiliScript-v<version>-Firefox.zip`）中。

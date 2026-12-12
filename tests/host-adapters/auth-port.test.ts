@@ -154,4 +154,81 @@ describe("host-adapters/auth-port", () => {
     expect(ytHeaders.Referer).toBe(YOUTUBE_DEFAULT_REFERRER);
     expect(ytHeaders.Cookie).toBe("CONSENT=YES; SAPISID=yt-token");
   });
+
+  it("非白名单域名或非 HTTPS 的 YouTube 地址严禁注入 Cookie、Referer、extraHeaders 且零调用 readCookies/ticketProvider", async () => {
+    const readCookies = vi.fn(async () => "SESSDATA=secret; SAPISID=yt-secret");
+    const getCookieHeader = vi.fn(async () => "bili_ticket=secret-ticket");
+    const getTicket = vi.fn();
+    const peek = vi.fn(() => null);
+    const invalidate = vi.fn();
+
+    const http: HttpStreamPort = {
+      supportsStreaming: true,
+      async request(): Promise<HttpStreamResponse> {
+        return createJsonResponse({});
+      }
+    };
+
+    const port = createExtensionAuthPort({
+      http,
+      readCookies,
+      biliTicketProvider: {
+        getTicket,
+        getCookieHeader,
+        peek,
+        invalidate
+      },
+      extraHeaders: {
+        bilibili: { "X-Bili-Extra": "bili-only" },
+        youtube: { "X-YouTube-Extra": "yt-only" }
+      }
+    });
+
+    const biliBlocked = await port.getRequestHeaders({
+      site: "bilibili",
+      url: "https://evil.example.com/api",
+      includeAnonymousTicket: true
+    });
+    expect(biliBlocked).toEqual({ Accept: "application/json, text/plain, */*" });
+    expect(biliBlocked.Cookie).toBeUndefined();
+    expect(biliBlocked.Referer).toBeUndefined();
+    expect(biliBlocked["X-Bili-Extra"]).toBeUndefined();
+
+    const ytEvil = await port.getRequestHeaders({
+      site: "youtube",
+      url: "https://evil.example.com/api"
+    });
+    const ytLookalike = await port.getRequestHeaders({
+      site: "youtube",
+      url: "https://notyoutube.com/"
+    });
+    const ytHttp = await port.getRequestHeaders({
+      site: "youtube",
+      url: "http://www.youtube.com/"
+    });
+    const ytSuffixSpoof = await port.getRequestHeaders({
+      site: "youtube",
+      url: "https://youtube.com.evil.com/youtubei/v1/player"
+    });
+
+    for (const headers of [ytEvil, ytLookalike, ytHttp, ytSuffixSpoof]) {
+      expect(headers).toEqual({ Accept: "application/json, text/plain, */*" });
+      expect(headers.Cookie).toBeUndefined();
+      expect(headers.Referer).toBeUndefined();
+      expect(headers["X-YouTube-Extra"]).toBeUndefined();
+    }
+
+    expect(readCookies).not.toHaveBeenCalled();
+    expect(getCookieHeader).not.toHaveBeenCalled();
+    expect(getTicket).not.toHaveBeenCalled();
+
+    const ytRootAllowed = await port.getRequestHeaders({
+      site: "youtube",
+      url: "https://youtube.com/watch?v=abc"
+    });
+    expect(ytRootAllowed.Referer).toBe(YOUTUBE_DEFAULT_REFERRER);
+    expect(ytRootAllowed.Cookie).toBe("SESSDATA=secret; SAPISID=yt-secret");
+    expect(ytRootAllowed["X-YouTube-Extra"]).toBe("yt-only");
+    expect(readCookies).toHaveBeenCalledTimes(1);
+  });
 });

@@ -22,6 +22,13 @@ export const EXTENSION_CACHE_DATA_PREFIX = "biliscript:host:cache:data:" as cons
 export const EXTENSION_CACHE_META_PREFIX = "biliscript:host:cache:meta:" as const;
 export const EXTENSION_USER_ASSET_PREFIX = "biliscript:host:user-asset:" as const;
 
+const EXTENSION_HOST_STORAGE_DB_NAME = "biliscript_host_storage";
+const EXTENSION_HOST_STORAGE_DB_VERSION = 1;
+const IDB_STORE_CACHE = "cache";
+const IDB_STORE_USER_ASSET = "user-asset";
+
+type HostIdbStoreName = typeof IDB_STORE_CACHE | typeof IDB_STORE_USER_ASSET;
+
 export interface ExtensionStorageAreaLike {
   get(keys?: string | string[] | Record<string, unknown> | null): Promise<Record<string, unknown>>;
   getKeys?(): Promise<string[]>;
@@ -108,6 +115,155 @@ function inferCacheFamilyAndClipKey(key: string): { family: string; clipKey: str
   };
 }
 
+function resolveGlobalIndexedDb(): IDBFactory | null {
+  if (typeof globalThis.indexedDB === "undefined" || globalThis.indexedDB === null) {
+    return null;
+  }
+  if (typeof globalThis.indexedDB.open !== "function") {
+    return null;
+  }
+  return globalThis.indexedDB;
+}
+
+function openHostStorageDatabase(factory: IDBFactory, dbName: string): Promise<IDBDatabase> {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = factory.open(dbName, EXTENSION_HOST_STORAGE_DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(IDB_STORE_CACHE)) {
+        db.createObjectStore(IDB_STORE_CACHE);
+      }
+      if (!db.objectStoreNames.contains(IDB_STORE_USER_ASSET)) {
+        db.createObjectStore(IDB_STORE_USER_ASSET);
+      }
+    };
+    request.onsuccess = () => {
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      reject(request.error ?? new Error("IndexedDB 打开失败"));
+    };
+    request.onblocked = () => {
+      reject(new Error("IndexedDB 被阻塞"));
+    };
+  });
+}
+
+function awaitIdbRequest<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => {
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      reject(request.error ?? new Error("IndexedDB 请求失败"));
+    };
+  });
+}
+
+function awaitIdbTransaction(tx: IDBTransaction): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => {
+      resolve();
+    };
+    tx.onerror = () => {
+      reject(tx.error ?? new Error("IndexedDB 事务失败"));
+    };
+    tx.onabort = () => {
+      reject(tx.error ?? new Error("IndexedDB 事务已中止"));
+    };
+  });
+}
+
+function createIndexedDbStorageArea(
+  getDb: () => Promise<IDBDatabase>,
+  storeName: HostIdbStoreName
+): ExtensionStorageAreaLike {
+  return {
+    async get(
+      keys?: string | string[] | Record<string, unknown> | null
+    ): Promise<Record<string, unknown>> {
+      const db = await getDb();
+      const tx = db.transaction(storeName, "readonly");
+      const store = tx.objectStore(storeName);
+
+      if (keys === null || keys === undefined) {
+        const allKeysPromise = awaitIdbRequest(store.getAllKeys());
+        const allValuesPromise = awaitIdbRequest<unknown[]>(store.getAll());
+        const [rawKeys, rawValues] = await Promise.all([allKeysPromise, allValuesPromise]);
+        const out: Record<string, unknown> = {};
+        for (let i = 0; i < rawKeys.length; i += 1) {
+          const rawKey = rawKeys[i];
+          if (typeof rawKey === "string") {
+            out[rawKey] = rawValues[i];
+          }
+        }
+        return out;
+      }
+
+      const wantKeys =
+        typeof keys === "string"
+          ? [keys]
+          : Array.isArray(keys)
+            ? keys
+            : Object.keys(keys);
+      const defaults = isPlainRecord(keys) ? keys : undefined;
+      if (wantKeys.length === 0) {
+        return {};
+      }
+      const requests = wantKeys.map((key) => ({
+        key,
+        valuePromise: awaitIdbRequest<unknown>(store.get(key)),
+        existsPromise: awaitIdbRequest(store.getKey(key))
+      }));
+      const out: Record<string, unknown> = {};
+      for (const req of requests) {
+        const [value, foundKey] = await Promise.all([req.valuePromise, req.existsPromise]);
+        if (foundKey !== undefined) {
+          out[req.key] = value;
+        } else if (defaults && Object.prototype.hasOwnProperty.call(defaults, req.key)) {
+          out[req.key] = defaults[req.key];
+        }
+      }
+      return out;
+    },
+    async getKeys(): Promise<string[]> {
+      const db = await getDb();
+      const tx = db.transaction(storeName, "readonly");
+      const store = tx.objectStore(storeName);
+      const rawKeys = await awaitIdbRequest(store.getAllKeys());
+      return rawKeys.filter((key): key is string => typeof key === "string");
+    },
+    async set(items: Record<string, unknown>): Promise<void> {
+      const pairs = Object.entries(items ?? {});
+      if (pairs.length === 0) {
+        return;
+      }
+      const db = await getDb();
+      const tx = db.transaction(storeName, "readwrite");
+      const store = tx.objectStore(storeName);
+      const txDone = awaitIdbTransaction(tx);
+      for (const [key, value] of pairs) {
+        store.put(value, key);
+      }
+      await txDone;
+    },
+    async remove(keys: string | string[]): Promise<void> {
+      const keyList = typeof keys === "string" ? [keys] : keys;
+      if (keyList.length === 0) {
+        return;
+      }
+      const db = await getDb();
+      const tx = db.transaction(storeName, "readwrite");
+      const store = tx.objectStore(storeName);
+      const txDone = awaitIdbTransaction(tx);
+      for (const key of keyList) {
+        store.delete(key);
+      }
+      await txDone;
+    }
+  };
+}
+
 export function createExtensionStoragePort(
   options: ExtensionStoragePortOptions = {}
 ): StoragePort {
@@ -115,10 +271,68 @@ export function createExtensionStoragePort(
   const cacheMetaPrefix = options.cacheMetaPrefix ?? EXTENSION_CACHE_META_PREFIX;
   const userAssetPrefix = options.userAssetPrefix ?? EXTENSION_USER_ASSET_PREFIX;
 
+  const isSharedWithLocal = (area: ExtensionStorageAreaLike | undefined): boolean => {
+    if (!area) {
+      return false;
+    }
+    const local = options.localArea ?? globalThis.chrome?.storage?.local;
+    return local !== undefined && area === local;
+  };
+
+  const sharesCacheWithLocal = isSharedWithLocal(options.cacheArea);
+  const sharesUserAssetWithLocal = isSharedWithLocal(options.userAssetArea);
+
   const isReservedLocalKey = (key: string): boolean =>
-    key.startsWith(cacheDataPrefix) ||
-    key.startsWith(cacheMetaPrefix) ||
-    key.startsWith(userAssetPrefix);
+    (sharesCacheWithLocal &&
+      (key.startsWith(cacheDataPrefix) || key.startsWith(cacheMetaPrefix))) ||
+    (sharesUserAssetWithLocal && key.startsWith(userAssetPrefix));
+
+  const changeListeners = new Set<StorageChangeListener>();
+  const emitDirectScopeChange = (
+    scope: "cache" | "user-asset",
+    changedKeys: readonly string[]
+  ): void => {
+    if (changedKeys.length === 0 || changeListeners.size === 0) {
+      return;
+    }
+    const event: StorageChangeEvent = {
+      scope,
+      changedKeys: [...changedKeys]
+    };
+    for (const listener of [...changeListeners]) {
+      listener(event);
+    }
+  };
+
+  let hostDbPromise: Promise<IDBDatabase> | null = null;
+  let lazyIdbCacheArea: ExtensionStorageAreaLike | null = null;
+  let lazyIdbUserAssetArea: ExtensionStorageAreaLike | null = null;
+
+  const getHostDb = (): Promise<IDBDatabase> => {
+    const factory = resolveGlobalIndexedDb();
+    if (!factory) {
+      return Promise.reject(new Error("扩展源 IndexedDB 不可用"));
+    }
+    if (!hostDbPromise) {
+      hostDbPromise = openHostStorageDatabase(factory, EXTENSION_HOST_STORAGE_DB_NAME).then(
+        (db) => {
+          db.onversionchange = () => {
+            db.close();
+            hostDbPromise = null;
+          };
+          db.onclose = () => {
+            hostDbPromise = null;
+          };
+          return db;
+        },
+        (error: unknown) => {
+          hostDbPromise = null;
+          throw error;
+        }
+      );
+    }
+    return hostDbPromise;
+  };
 
   const requireSyncArea = (): ExtensionStorageAreaLike => {
     const area = options.syncArea ?? globalThis.chrome?.storage?.sync;
@@ -136,10 +350,35 @@ export function createExtensionStoragePort(
     return area;
   };
 
-  const requireCacheArea = (): ExtensionStorageAreaLike => options.cacheArea ?? requireLocalArea();
+  const requireCacheArea = (): ExtensionStorageAreaLike => {
+    if (options.cacheArea) {
+      return options.cacheArea;
+    }
+    if (!resolveGlobalIndexedDb()) {
+      throw new Error(
+        "cache 作用域需要扩展源 IndexedDB 或显式注入 cacheArea，禁止回落至 chrome.storage.local"
+      );
+    }
+    if (!lazyIdbCacheArea) {
+      lazyIdbCacheArea = createIndexedDbStorageArea(getHostDb, IDB_STORE_CACHE);
+    }
+    return lazyIdbCacheArea;
+  };
 
-  const requireUserAssetArea = (): ExtensionStorageAreaLike =>
-    options.userAssetArea ?? requireLocalArea();
+  const requireUserAssetArea = (): ExtensionStorageAreaLike => {
+    if (options.userAssetArea) {
+      return options.userAssetArea;
+    }
+    if (!resolveGlobalIndexedDb()) {
+      throw new Error(
+        "user-asset 作用域需要扩展源 IndexedDB 或显式注入 userAssetArea，禁止回落至 chrome.storage.local"
+      );
+    }
+    if (!lazyIdbUserAssetArea) {
+      lazyIdbUserAssetArea = createIndexedDbStorageArea(getHostDb, IDB_STORE_USER_ASSET);
+    }
+    return lazyIdbUserAssetArea;
+  };
 
   const cacheBacking: CacheLruBackingStore = {
     async getRecord(key: string): Promise<CacheLruBackingRecord | undefined> {
@@ -159,11 +398,27 @@ export function createExtensionStoragePort(
         metadata: meta
       };
     },
+    async getMetadata(key: string): Promise<CacheEntryMetadata | undefined> {
+      const area = requireCacheArea();
+      const metaKey = `${cacheMetaPrefix}${key}`;
+      const raw = (await area.get([metaKey])) ?? {};
+      const meta = raw[metaKey];
+      return isCacheEntryMetadata(meta) ? meta : undefined;
+    },
     async putRecord(key: string, record: CacheLruBackingRecord): Promise<void> {
       const area = requireCacheArea();
       await area.set({
         [`${cacheDataPrefix}${key}`]: record.value,
         [`${cacheMetaPrefix}${key}`]: record.metadata
+      });
+      if (!sharesCacheWithLocal) {
+        emitDirectScopeChange("cache", [key]);
+      }
+    },
+    async updateMetadata(key: string, metadata: CacheEntryMetadata): Promise<void> {
+      const area = requireCacheArea();
+      await area.set({
+        [`${cacheMetaPrefix}${key}`]: metadata
       });
     },
     async deleteRecords(keys: readonly string[]): Promise<void> {
@@ -176,6 +431,9 @@ export function createExtensionStoragePort(
         physicalKeys.push(`${cacheDataPrefix}${key}`, `${cacheMetaPrefix}${key}`);
       }
       await area.remove(physicalKeys);
+      if (!sharesCacheWithLocal) {
+        emitDirectScopeChange("cache", keys);
+      }
     },
     async listMetadata(): Promise<readonly CacheEntryMetadata[]> {
       const area = requireCacheArea();
@@ -208,37 +466,27 @@ export function createExtensionStoragePort(
   async function readSingleKey(
     area: ExtensionStorageAreaLike,
     physicalKey: string
-  ): Promise<{ found: true; record: object } | { found: false }> {
+  ): Promise<unknown> {
     const raw = (await area.get([physicalKey])) ?? {};
     if (!Object.prototype.hasOwnProperty.call(raw, physicalKey)) {
-      return { found: false };
+      return undefined;
     }
-    return { found: true, record: raw };
+    return raw[physicalKey];
   }
 
-  async function get<T = unknown>(scope: StorageScope, key: string): Promise<T | undefined> {
+  async function get(scope: StorageScope, key: string): Promise<unknown> {
     switch (scope) {
-      case "sync": {
-        const res = await readSingleKey(requireSyncArea(), key);
-        return res.found ? Reflect.get(res.record, key) : undefined;
-      }
-      case "local": {
+      case "sync":
+        return readSingleKey(requireSyncArea(), key);
+      case "local":
         if (isReservedLocalKey(key)) {
           return undefined;
         }
-        const res = await readSingleKey(requireLocalArea(), key);
-        return res.found ? Reflect.get(res.record, key) : undefined;
-      }
-      case "cache": {
-        const physicalKey = `${cacheDataPrefix}${key}`;
-        const res = await readSingleKey(requireCacheArea(), physicalKey);
-        return res.found ? Reflect.get(res.record, physicalKey) : undefined;
-      }
-      case "user-asset": {
-        const physicalKey = `${userAssetPrefix}${key}`;
-        const res = await readSingleKey(requireUserAssetArea(), physicalKey);
-        return res.found ? Reflect.get(res.record, physicalKey) : undefined;
-      }
+        return readSingleKey(requireLocalArea(), key);
+      case "cache":
+        return readSingleKey(requireCacheArea(), `${cacheDataPrefix}${key}`);
+      case "user-asset":
+        return readSingleKey(requireUserAssetArea(), `${userAssetPrefix}${key}`);
       default: {
         const _exhaustive: never = scope;
         return _exhaustive;
@@ -338,6 +586,9 @@ export function createExtensionStoragePort(
         return;
       case "user-asset":
         await requireUserAssetArea().set({ [`${userAssetPrefix}${key}`]: value });
+        if (!sharesUserAssetWithLocal) {
+          emitDirectScopeChange("user-asset", [key]);
+        }
         return;
       default: {
         const _exhaustive: never = scope;
@@ -376,10 +627,15 @@ export function createExtensionStoragePort(
         return;
       case "user-asset": {
         const payload: Record<string, unknown> = {};
+        const changedKeys: string[] = [];
         for (const [key, value] of pairs) {
           payload[`${userAssetPrefix}${key}`] = value;
+          changedKeys.push(key);
         }
         await requireUserAssetArea().set(payload);
+        if (!sharesUserAssetWithLocal) {
+          emitDirectScopeChange("user-asset", changedKeys);
+        }
         return;
       }
       default: {
@@ -410,6 +666,9 @@ export function createExtensionStoragePort(
         return;
       case "user-asset":
         await requireUserAssetArea().remove(keyList.map((key) => `${userAssetPrefix}${key}`));
+        if (!sharesUserAssetWithLocal) {
+          emitDirectScopeChange("user-asset", keyList);
+        }
         return;
       default: {
         const _exhaustive: never = scope;
@@ -458,6 +717,7 @@ export function createExtensionStoragePort(
     value: unknown,
     writeOptions: CacheWriteOptions
   ): Promise<void> {
+    requireCacheArea();
     await cacheStore.writeCacheEntry(key, value, writeOptions);
   }
 
@@ -486,10 +746,9 @@ export function createExtensionStoragePort(
   }
 
   function subscribe(listener: StorageChangeListener): () => void {
+    changeListeners.add(listener);
     const emitter = options.onChanged ?? globalThis.chrome?.storage?.onChanged;
-    if (!emitter || typeof emitter.addListener !== "function") {
-      return () => {};
-    }
+    const hasEmitter = Boolean(emitter && typeof emitter.addListener === "function");
 
     const handleChanged = (
       changes: Record<string, chrome.storage.StorageChange>,
@@ -510,15 +769,19 @@ export function createExtensionStoragePort(
       if (areaName !== "local") {
         return;
       }
+      if (!sharesCacheWithLocal && !sharesUserAssetWithLocal) {
+        listener({ scope: "local", changedKeys: rawKeys });
+        return;
+      }
       const localKeys: string[] = [];
       const cacheKeys: string[] = [];
       const userAssetKeys: string[] = [];
       for (const rawKey of rawKeys) {
-        if (rawKey.startsWith(cacheDataPrefix)) {
+        if (sharesCacheWithLocal && rawKey.startsWith(cacheDataPrefix)) {
           cacheKeys.push(rawKey.slice(cacheDataPrefix.length));
-        } else if (rawKey.startsWith(cacheMetaPrefix)) {
+        } else if (sharesCacheWithLocal && rawKey.startsWith(cacheMetaPrefix)) {
           continue;
-        } else if (rawKey.startsWith(userAssetPrefix)) {
+        } else if (sharesUserAssetWithLocal && rawKey.startsWith(userAssetPrefix)) {
           userAssetKeys.push(rawKey.slice(userAssetPrefix.length));
         } else {
           localKeys.push(rawKey);
@@ -535,14 +798,19 @@ export function createExtensionStoragePort(
       }
     };
 
-    emitter.addListener(handleChanged);
+    if (hasEmitter && emitter) {
+      emitter.addListener(handleChanged);
+    }
     let active = true;
     return () => {
       if (!active) {
         return;
       }
       active = false;
-      emitter.removeListener(handleChanged);
+      changeListeners.delete(listener);
+      if (hasEmitter && emitter) {
+        emitter.removeListener(handleChanged);
+      }
     };
   }
 

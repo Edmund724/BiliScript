@@ -105,6 +105,16 @@ export function budgetScaleSuffix(budgetScale: unknown): string {
   return Number.isFinite(scale) && scale !== 1 ? `_b${Math.round(scale * 100)}` : "";
 }
 
+export function formatAiArtifactCacheKey(
+  family: string,
+  bvid: string,
+  cid: string,
+  sourceKey: string,
+  tail: unknown
+): string {
+  return `${family}${bvid}_${cid}_${sourceKey}_${String(tail)}`;
+}
+
 export interface SegmentCacheOps {
   loadSummary(input: {
     context?: SegmentCacheContextFields | null;

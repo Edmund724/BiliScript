@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CacheWriteError,
   DEFAULT_CACHE_LRU_MAX_BYTES,
@@ -12,7 +12,9 @@ import {
   planCacheEviction,
   queryCacheEntriesReadOnly,
   withActiveClipEvictionLock,
-  type CacheEntryMetadata
+  type CacheEntryMetadata,
+  type CacheLruBackingRecord,
+  type CacheLruBackingStore
 } from "@biliscript/core/settings/cache-lru";
 import type { StoragePort, StorageScope } from "@biliscript/core/ports/storage";
 
@@ -274,5 +276,60 @@ describe("cache-lru core: active clip eviction lock and pure LRU planning", () =
 
     const filtered = await listStorageKeysByPrefixFromPort(port, "biliscript_lvs_raw_");
     expect(filtered).toEqual(["biliscript_lvs_raw_1"]);
+  });
+
+  it("uses getMetadata and updateMetadata on touchCacheEntry without rewriting record via putRecord", async () => {
+    const records = new Map<string, CacheLruBackingRecord>();
+    const getRecord = vi.fn(async (key: string) => records.get(key));
+    const putRecord = vi.fn(async (key: string, record: CacheLruBackingRecord) => {
+      records.set(key, record);
+    });
+    const getMetadata = vi.fn(async (key: string) => records.get(key)?.metadata);
+    const updateMetadata = vi.fn(async (key: string, metadata: CacheEntryMetadata) => {
+      const existing = records.get(key);
+      if (existing) {
+        records.set(key, { value: existing.value, metadata });
+      }
+    });
+    const backing: CacheLruBackingStore = {
+      getRecord,
+      putRecord,
+      getMetadata,
+      updateMetadata,
+      async deleteRecords(keys) {
+        for (const key of keys) {
+          records.delete(key);
+        }
+      },
+      async listMetadata() {
+        return [...records.values()].map((entry) => entry.metadata);
+      }
+    };
+
+    const store = createCacheLruStore(backing, { autoEvictOnWrite: false });
+    await store.writeCacheEntry(
+      "sub:large",
+      { payload: "huge-blob" },
+      { family: "biliscript_subtitle_cache_", clipKey: "clip-1", bytes: 4096, nowMs: 1000 }
+    );
+
+    putRecord.mockClear();
+    getRecord.mockClear();
+
+    const metaBefore = await store.getCacheEntryMetadata("sub:large");
+    expect(metaBefore?.lastUsedAtMs).toBe(1000);
+    expect(getMetadata).toHaveBeenCalledWith("sub:large");
+    expect(getRecord).not.toHaveBeenCalled();
+
+    const touched = await store.touchCacheEntry("sub:large", 8000);
+    expect(touched).toBe(true);
+    expect(updateMetadata).toHaveBeenCalledTimes(1);
+    expect(updateMetadata).toHaveBeenCalledWith(
+      "sub:large",
+      expect.objectContaining({ key: "sub:large", lastUsedAtMs: 8000 })
+    );
+    expect(putRecord).not.toHaveBeenCalled();
+    expect(getRecord).not.toHaveBeenCalled();
+    expect(await store.readCacheEntryReadOnly("sub:large")).toEqual({ payload: "huge-blob" });
   });
 });

@@ -38,7 +38,7 @@ export interface StorageChangeEvent {
 export type StorageChangeListener = (event: StorageChangeEvent) => void;
 
 export interface StoragePort {
-  get<T = unknown>(scope: StorageScope, key: string): Promise<T | undefined>;
+  get(scope: StorageScope, key: string): Promise<unknown>;
   getMany(
     scope: StorageScope,
     keys: readonly string[]

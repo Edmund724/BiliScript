@@ -68,10 +68,45 @@ function normalizeTimeoutMs(value: number | undefined): number | undefined {
   return Math.floor(value);
 }
 
+interface WrapResponseCleanupOptions {
+  readonly cleanup: () => void;
+  readonly signal: AbortSignal;
+  readonly getAbortError: () => Error;
+}
+
+function raceWithTimeoutSignal<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+  getAbortError: () => Error
+): Promise<T> {
+  if (signal.aborted) {
+    work.catch(() => {});
+    return Promise.reject(getAbortError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      work.catch(() => {});
+      reject(getAbortError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(signal.aborted ? getAbortError() : error);
+      }
+    );
+  });
+}
+
 function wrapResponseCleanup(
   response: HttpStreamResponse,
-  cleanup: () => void
+  options: WrapResponseCleanupOptions
 ): HttpStreamResponse {
+  const { cleanup, signal, getAbortError } = options;
   let cleaned = false;
   const finish = (): void => {
     if (cleaned) {
@@ -83,11 +118,35 @@ function wrapResponseCleanup(
 
   const stream: AsyncIterable<Uint8Array> = {
     async *[Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
+      if (signal.aborted) {
+        finish();
+        throw getAbortError();
+      }
+      const iterator = response.stream[Symbol.asyncIterator]();
+      let completed = false;
       try {
-        for await (const chunk of response.stream) {
-          yield chunk;
+        while (true) {
+          const step = await raceWithTimeoutSignal(iterator.next(), signal, getAbortError);
+          if (step.done) {
+            if (signal.aborted) {
+              throw getAbortError();
+            }
+            completed = true;
+            break;
+          }
+          yield step.value;
         }
       } finally {
+        if (!completed) {
+          if (signal.aborted) {
+            void response.cancel(getAbortError()).catch(() => {});
+          } else if (typeof iterator.return === "function") {
+            try {
+              await iterator.return();
+            } catch {
+            }
+          }
+        }
         finish();
       }
     }
@@ -100,22 +159,34 @@ function wrapResponseCleanup(
     headers: response.headers,
     stream,
     async text(): Promise<string> {
+      if (signal.aborted) {
+        finish();
+        throw getAbortError();
+      }
       try {
-        return await response.text();
+        return await raceWithTimeoutSignal(response.text(), signal, getAbortError);
       } finally {
         finish();
       }
     },
     async json(): Promise<unknown> {
+      if (signal.aborted) {
+        finish();
+        throw getAbortError();
+      }
       try {
-        return await response.json();
+        return await raceWithTimeoutSignal(response.json(), signal, getAbortError);
       } finally {
         finish();
       }
     },
     async bytes(): Promise<Uint8Array> {
+      if (signal.aborted) {
+        finish();
+        throw getAbortError();
+      }
       try {
-        return await response.bytes();
+        return await raceWithTimeoutSignal(response.bytes(), signal, getAbortError);
       } finally {
         finish();
       }
@@ -208,19 +279,26 @@ export function createExtensionHttpStreamPort(
         }
       };
 
+      const cleanup = (): void => {
+        clearTimeout(timer);
+        detachCallerSignal();
+      };
+
+      const getAbortError = (): Error =>
+        timedOut ? timeoutError : createAbortError(callerSignal);
+
       try {
         const response = await basePort.request({
           ...baseRequest,
           signal: controller.signal
         });
-        clearTimeout(timer);
-        if (!callerSignal) {
-          return response;
-        }
-        return wrapResponseCleanup(response, detachCallerSignal);
+        return wrapResponseCleanup(response, {
+          cleanup,
+          signal: controller.signal,
+          getAbortError
+        });
       } catch (error) {
-        clearTimeout(timer);
-        detachCallerSignal();
+        cleanup();
         if (timedOut) {
           throw timeoutError;
         }

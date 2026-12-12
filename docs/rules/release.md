@@ -10,7 +10,7 @@
 
 ## 版本同步与体积门禁
 
-- **版本同步演进**：当前桌面扩展发版同步三源版本号——根 `package.json`、`apps/extension/public/manifest.json` 与 `apps/extension/src/core/version.ts`——并保持严格一致；引入移动端宿主后，演进为以根 `package.json` 为单一派发源的四源版本同步（同步校验移动端版本声明与版本码派生口径）。
+- **版本同步演进**：当前桌面扩展发版同步三源版本号——根 `package.json`、`apps/extension/public/manifest.json` 与 `packages/core/src/settings/version.ts`——并保持严格一致；引入移动端宿主后，演进为以根 `package.json` 为单一派发源的四源版本同步（同步校验移动端版本声明与版本码派生口径）。
 - **体积预算守卫**：常驻壳、后台、共享分块、跨分组重复字节、双端运行时总包体与三份发布归档的字节级体积预算统一在发版打包（`build:release`）阶段强校验，日常功能构建仅报告当前体积不阻断；触达上限时先排查意外膨胀与跨包重复，仅当确认属于合法功能增长后方可小幅上调预算并重新校验，不得绕过守卫。
 
 ## 人工审批门禁

@@ -24,6 +24,19 @@ export const YOUTUBE_DEFAULT_REFERRER = "https://www.youtube.com/" as const;
 
 const YOUTUBE_AUTH_COOKIE_RE = /(?:^|;\s*)(?:SAPISID|SID|__Secure-3PAPISID|LOGIN_INFO)=/;
 
+export function isYouTubeUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    return hostname === "youtube.com" || hostname.endsWith(".youtube.com");
+  } catch {
+    return false;
+  }
+}
+
 export interface ExtensionAuthPortOptions {
   readonly http?: HttpStreamPort;
   readonly biliTicketProvider?: BiliTicketProvider;
@@ -152,14 +165,15 @@ export function createExtensionAuthPort(options: ExtensionAuthPortOptions = {}):
     const url = typeof requestOptions.url === "string" ? requestOptions.url.trim() : "";
     switch (requestOptions.site) {
       case "bilibili": {
-        const headers: Record<string, string> = isBiliUrl(url)
-          ? {
-              ...BILI_JSON_REQUEST_HEADERS,
-              Referer: bilibiliReferrer
-            }
-          : {
-              Accept: BILI_JSON_REQUEST_HEADERS.Accept ?? "application/json, text/plain, */*"
-            };
+        if (!isBiliUrl(url)) {
+          return {
+            Accept: BILI_JSON_REQUEST_HEADERS.Accept ?? "application/json, text/plain, */*"
+          };
+        }
+        const headers: Record<string, string> = {
+          ...BILI_JSON_REQUEST_HEADERS,
+          Referer: bilibiliReferrer
+        };
         if (options.extraHeaders?.bilibili) {
           Object.assign(headers, options.extraHeaders.bilibili);
         }
@@ -181,6 +195,11 @@ export function createExtensionAuthPort(options: ExtensionAuthPortOptions = {}):
         return headers;
       }
       case "youtube": {
+        if (!isYouTubeUrl(url)) {
+          return {
+            Accept: "application/json, text/plain, */*"
+          };
+        }
         const headers: Record<string, string> = {
           Accept: "application/json, text/plain, */*",
           Referer: youtubeReferrer

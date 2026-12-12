@@ -64,25 +64,72 @@ function toFetchHeaders(
   return { ...headers };
 }
 
-function toAsyncChunkIterable(response: Response): AsyncIterable<Uint8Array> {
+interface StreamReadControl {
+  activeReader: ReadableStreamDefaultReader<Uint8Array> | null;
+  activeReaderCancelled: boolean;
+  cancelled: boolean;
+  cancelReason: unknown;
+}
+
+function toAsyncChunkIterable(
+  response: Response,
+  control: StreamReadControl
+): AsyncIterable<Uint8Array> {
   return {
     async *[Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
       const body = response.body;
       if (body && typeof body.getReader === "function") {
         const reader = body.getReader();
+        control.activeReader = reader;
+        control.activeReaderCancelled = false;
+        let completed = false;
+        const cancelReaderQuietly = async (): Promise<void> => {
+          if (control.activeReaderCancelled || typeof reader.cancel !== "function") {
+            return;
+          }
+          control.activeReaderCancelled = true;
+          try {
+            await reader.cancel(control.cancelReason);
+          } catch {
+          }
+        };
         try {
+          if (control.cancelled) {
+            await cancelReaderQuietly();
+            return;
+          }
           while (true) {
             const { done, value } = await reader.read();
             if (done) {
+              completed = true;
               break;
             }
             if (value && value.byteLength > 0) {
               yield value;
             }
+            if (control.cancelled) {
+              break;
+            }
           }
         } finally {
-          reader.releaseLock();
+          const isStillActive = control.activeReader === reader;
+          if (isStillActive) {
+            control.activeReader = null;
+          }
+          if (!completed) {
+            await cancelReaderQuietly();
+          }
+          if (isStillActive) {
+            control.activeReaderCancelled = false;
+          }
+          try {
+            reader.releaseLock();
+          } catch {
+          }
         }
+        return;
+      }
+      if (control.cancelled) {
         return;
       }
       if (typeof response.arrayBuffer === "function") {
@@ -134,13 +181,19 @@ export function createBrowserHttpStreamPort(
 
       const response = await fetchFn(request.url, init);
       const responseHeaders = normalizeResponseHeaders(response.headers);
+      const control: StreamReadControl = {
+        activeReader: null,
+        activeReaderCancelled: false,
+        cancelled: false,
+        cancelReason: undefined
+      };
 
       return {
         status: response.status,
         ok: response.ok,
         url: response.url || request.url,
         headers: responseHeaders,
-        stream: toAsyncChunkIterable(response),
+        stream: toAsyncChunkIterable(response, control),
         text: () => response.text(),
         json: () => response.json(),
         async bytes(): Promise<Uint8Array> {
@@ -151,7 +204,21 @@ export function createBrowserHttpStreamPort(
           return new TextEncoder().encode(text);
         },
         async cancel(reason?: unknown): Promise<void> {
-          if (response.body && typeof response.body.cancel === "function") {
+          control.cancelled = true;
+          control.cancelReason = reason;
+          const reader = control.activeReader;
+          if (reader !== null) {
+            if (!control.activeReaderCancelled && typeof reader.cancel === "function") {
+              control.activeReaderCancelled = true;
+              await reader.cancel(reason);
+            }
+            return;
+          }
+          if (
+            response.body &&
+            !response.body.locked &&
+            typeof response.body.cancel === "function"
+          ) {
             await response.body.cancel(reason);
           }
         }
