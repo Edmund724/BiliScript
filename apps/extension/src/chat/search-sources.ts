@@ -5,14 +5,10 @@ import {
   type ExternalUrlFetchVia
 } from "@biliscript/core/shared/external-content";
 import type { ChatMessage } from "@biliscript/core/ai/types";
+import type { ChatSearchSource } from "@biliscript/core/ai/chat-protocol";
 import type { ChatSessionMessage } from "./chat-state.js";
 
-export interface ChatSearchSource {
-  title: string;
-  url: string;
-  snippet: string;
-  paid?: boolean;
-}
+export type { ChatSearchSource };
 
 export const SEARCH_PREVIEW_MAX_CHARS = 200;
 

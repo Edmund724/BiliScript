@@ -107,7 +107,7 @@ describe("orchestrateMapReduce 切片→小结→成稿编排", () => {
     const port = makePort();
 
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -158,7 +158,7 @@ describe("orchestrateMapReduce 切片→小结→成稿编排", () => {
     vi.stubGlobal("fetch", fetchMock);
     const port = makePort();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -180,7 +180,7 @@ describe("orchestrateMapReduce 切片→小结→成稿编排", () => {
     vi.stubGlobal("fetch", fetchMock);
     const port = makePort();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -215,7 +215,7 @@ describe("orchestrateMapReduce 切片→小结→成稿编排", () => {
     vi.stubGlobal("fetch", fetchMock);
     const port = makePort();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -240,7 +240,7 @@ describe("orchestrateMapReduce 切片→小结→成稿编排", () => {
     vi.stubGlobal("fetch", fetchMock);
     const port = makePort();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -258,7 +258,7 @@ describe("orchestrateMapReduce 中止", () => {
     const port = makePort();
     const controller = new AbortController();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -303,7 +303,7 @@ describe("orchestrateMapReduce 中止", () => {
     const port = makePort();
     const controller = new AbortController();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -343,7 +343,7 @@ describe("orchestrateMapReduce 中止", () => {
     const controller = new AbortController();
     controller.abort();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -368,14 +368,14 @@ describe("orchestrateMapReduce 中止", () => {
 
 describe("plan.mode==='map-reduce' 才编排（不归并/超预算判定）", () => {
   it("预算内 body（100k）→ mode=single，不进入编排", async () => {
-    const { buildBudgetPlan } = await import("../../apps/extension/src/ai/budgeter.js");
+    const { buildBudgetPlan } = await import("@biliscript/core/ai/budgeter");
     const plan = buildBudgetPlan({ body: makeSubtitleBody(100000) });
     expect(plan.mode).toBe("single");
     expect(plan.segments).toEqual([]);
   });
 
   it("200k 边界一越 → mode=map-reduce 且 needsReduce=false；500k 段数=10 不归并", async () => {
-    const { buildBudgetPlan } = await import("../../apps/extension/src/ai/budgeter.js");
+    const { buildBudgetPlan } = await import("@biliscript/core/ai/budgeter");
     const single = buildBudgetPlan({ body: makeSubtitleBody(200000) });
     expect(single.mode).toBe("single");
 
@@ -401,7 +401,7 @@ describe("缓存写入最终失败的上浮（LRU 淘汰后重试仍失败）", 
     const port = makePort();
 
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -454,7 +454,7 @@ describe("溢出放宽预算重跑（context-length 溢出的编排级兜底）"
     vi.stubGlobal("fetch", fetchMock);
     const port = makePort();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -481,7 +481,7 @@ describe("溢出放宽预算重跑（context-length 溢出的编排级兜底）"
     vi.stubGlobal("fetch", fetchMock);
     const port = makePort();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -501,7 +501,7 @@ describe("溢出放宽预算重跑（context-length 溢出的编排级兜底）"
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500, text: async () => "server error" })));
     const port = makePort();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -520,7 +520,7 @@ describe("溢出放宽预算重跑（context-length 溢出的编排级兜底）"
     vi.stubGlobal("fetch", fetchMock);
     const port = makePort();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -541,7 +541,7 @@ describe("溢出放宽预算重跑（context-length 溢出的编排级兜底）"
     const port = makePort();
     const controller = new AbortController();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -567,7 +567,7 @@ describe("presetId 穿线（概览 Map-Reduce 链 → 请求体）", () => {
     vi.stubGlobal("fetch", fetchMock);
     const port = makePort();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -601,7 +601,7 @@ describe("溢出重跑预算档隔离：_b50 不串常态档内容", () => {
 
     const provider = makeProvider();
     const context = makeContext();
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: context.subtitleBody,
       chapters: []
     });
@@ -885,14 +885,14 @@ describe("Map-Reduce 分段局部容错、缺失时间窗归并与缓存续跑�
   });
 
   it("timestampsReliable=false 时分段与成稿均注入降级禁令且不拼接伪时间戳，timestampsReliable=true 时保持原样", async () => {
-    const { UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT } = await import("../../apps/extension/src/ai/subtitle-prompt.js");
+    const { UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT } = await import("@biliscript/core/ai/subtitle-prompt");
     const unreliableCalls: Array<{ system: string; user: string }> = [];
     const unreliableContext = {
       ...makeContext(),
       bvid: "BV1unreliable_mr",
       timestampsReliable: false
     };
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({
       body: unreliableContext.subtitleBody,
       chapters: []
     });

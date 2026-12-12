@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
+import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import { renderMarkdown } from "../../apps/extension/src/ui/markdown.js";
 import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 

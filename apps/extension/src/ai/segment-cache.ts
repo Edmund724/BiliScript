@@ -14,9 +14,10 @@ import {
   isL1VideoIndexRecordShape,
   parseL1VideoIndexCacheRecord,
   type RawL1VideoIndexRecord
-} from "./l1-index-schema.js";
+} from "@biliscript/core/ai/l1-index-schema";
 import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import {
+  budgetScaleSuffix,
   segmentCacheKeyFields,
   segmentCacheKeyStringFields,
   type SegmentCacheContextFields
@@ -56,12 +57,7 @@ interface SegmentKeyOptions {
   budgetScale?: number | string | unknown;
 }
 
-export function budgetScaleSuffix(budgetScale: unknown): string {
-  const scale = Number(budgetScale);
-  return Number.isFinite(scale) && scale !== 1 ? `_b${Math.round(scale * 100)}` : "";
-}
-
-export { segmentCacheKeyFields, segmentCacheKeyStringFields };
+export { budgetScaleSuffix, segmentCacheKeyFields, segmentCacheKeyStringFields };
 
 type SaveResult = EvictionResult | EvictionFailure;
 

@@ -6,8 +6,8 @@ import type { L0SubtitleLine, StateRelayCard } from "@biliscript/core/ai/long-vi
 
 let analysisMod: typeof import("../../apps/extension/src/ai/analysis.js");
 let l1Mod: typeof import("../../apps/extension/src/ai/l1-chapter-index.js");
-let l0Mod: typeof import("../../apps/extension/src/ai/l0-bm25.js");
-let relayMod: typeof import("../../apps/extension/src/ai/state-relay.js");
+let l0Mod: typeof import("@biliscript/core/ai/l0-bm25");
+let relayMod: typeof import("@biliscript/core/ai/state-relay");
 let storage: ChromeHost;
 
 async function importModules() {
@@ -16,8 +16,8 @@ async function importModules() {
   storage = installChromeHost();
   analysisMod = await import("../../apps/extension/src/ai/analysis.js");
   l1Mod = await import("../../apps/extension/src/ai/l1-chapter-index.js");
-  l0Mod = await import("../../apps/extension/src/ai/l0-bm25.js");
-  relayMod = await import("../../apps/extension/src/ai/state-relay.js");
+  l0Mod = await import("@biliscript/core/ai/l0-bm25");
+  relayMod = await import("@biliscript/core/ai/state-relay");
 }
 
 beforeEach(async () => {

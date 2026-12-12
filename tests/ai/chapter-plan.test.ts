@@ -4,12 +4,12 @@ import {
   ANALYSIS_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
   OUTLINE_QUOTES_SYSTEM_PROMPT
-} from "../../apps/extension/src/ai/analysis-prompts.js";
+} from "@biliscript/core/ai/analysis-prompts";
 import {
   resolveChapterPlan,
   flagMissingChapterSummaries,
   type ChapterPlanContext
-} from "../../apps/extension/src/ai/chapter-plan.js";
+} from "@biliscript/core/ai/chapter-plan";
 import { resolveChapterSource } from "@biliscript/core/shared/chapter-outline";
 
 const COMMENT_TIMELINE = "00:00 评论区开场\n01:40 评论区正题\n04:20 评论区收尾";

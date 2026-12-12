@@ -1,20 +1,22 @@
-import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
-import { findNearestTimedLineIndex, truncateWithEllipsis } from "@biliscript/core/shared/text-primitives";
-import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
+import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
+import { findNearestTimedLineIndex, truncateWithEllipsis } from "../shared/text-primitives.js";
+import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
 import { estimateCompactPromptTokens, normalizeL0SubtitleLines, tokenizeLexicalText } from "./l0-bm25.js";
 export { estimateCompactPromptTokens };
 import type { AnalysisChapter, AnalysisQuote, OverviewAnalysis } from "./analysis-validate.js";
-import type { OutlineChapter } from "@biliscript/core/shared/chapter-outline";
+import type { OutlineChapter } from "../shared/chapter-outline.js";
 import type {
   L0SubtitleLine,
   L1ChapterNode,
   L1QuoteRef,
   L1VideoIndexCacheRecord
-} from "@biliscript/core/ai/long-video-hybrid-types";
+} from "./long-video-hybrid-types.js";
 
 import {
+  DEFAULT_L1_MEMORY_MAX_ENTRIES,
   L1_INDEX_CACHE_PREFIX,
   L1_INDEX_SCHEMA_VERSION,
+  findL1ChapterForTime,
   isL1ChapterNode,
   isL1QuoteRef,
   isL1VideoIndexCacheRecord,
@@ -24,8 +26,10 @@ import {
   type RawL1VideoIndexRecord
 } from "./l1-index-schema.js";
 export {
+  DEFAULT_L1_MEMORY_MAX_ENTRIES,
   L1_INDEX_CACHE_PREFIX,
   L1_INDEX_SCHEMA_VERSION,
+  findL1ChapterForTime,
   isL1ChapterNode,
   isL1QuoteRef,
   isL1VideoIndexCacheRecord,
@@ -35,7 +39,6 @@ export {
 };
 export type { RawL1VideoIndexRecord };
 
-export const DEFAULT_L1_MEMORY_MAX_ENTRIES = 16;
 export const DEFAULT_L1_PROMPT_MAX_TOKENS = 1200;
 export const DEFAULT_L1_PROMPT_MAX_CHARS = 1200;
 
@@ -170,33 +173,6 @@ function findOwnerChapterIndex(chapters: readonly L1ChapterNode[], seconds: numb
     }
   }
   return owner;
-}
-
-export function findL1ChapterForTime(
-  chapters: readonly L1ChapterNode[] | null | undefined,
-  seconds: number
-): L1ChapterNode | null {
-  if (!Array.isArray(chapters) || chapters.length === 0 || !Number.isFinite(seconds)) {
-    return null;
-  }
-  const target = Math.max(0, seconds);
-  for (let i = 0; i < chapters.length; i += 1) {
-    const ch = chapters[i];
-    if (!ch) continue;
-    const isLast = i === chapters.length - 1;
-    if (target >= ch.from && (isLast ? target <= Math.max(ch.to, ch.from) : target < ch.to)) {
-      return ch;
-    }
-  }
-  let candidate: L1ChapterNode | null = null;
-  for (const ch of chapters) {
-    if (ch.from <= target) {
-      candidate = ch;
-    } else {
-      break;
-    }
-  }
-  return candidate;
 }
 
 export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCacheRecord {

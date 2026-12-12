@@ -6,14 +6,22 @@ import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
 import { providerFetchViaBackground } from "../core/provider-http.js";
 import { executeWebSearch, isSearchPermissionDeniedError } from "@biliscript/core/search/search-executor";
 import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
-import type { SearchChainCandidate } from "@biliscript/core/search/search-chain-resolve";
+import {
+  formatPaidFallbackNotice,
+  type PaidFallbackReason,
+  type PaidSearchFallback,
+  type SearchChainCandidate
+} from "@biliscript/core/search/search-chain-resolve";
 
 export {
+  formatPaidFallbackNotice,
   isSearchPresetId,
   isSearchProviderId,
   parseSearchPresetId,
   parseSearchProviderId,
   resolveSearchChain,
+  type PaidFallbackReason,
+  type PaidSearchFallback,
   type ResolveSearchChainInput,
   type SearchChainCandidate,
   type SearchChainOptions,
@@ -38,34 +46,6 @@ export interface SearchChainOutcome {
   downgradedFrom?: string;
   paid?: boolean;
   paidFallback?: PaidSearchFallback;
-}
-
-export interface PaidSearchFallback {
-  platform: string;
-  reason: PaidFallbackReason;
-  fallbackTo: string;
-}
-
-export type PaidFallbackReason = "balance" | "rate-limit" | "timeout";
-
-export function formatPaidFallbackNotice(fallback: PaidSearchFallback): string {
-  let reasonText: string;
-  switch (fallback.reason) {
-    case "balance":
-      reasonText = "余额不足";
-      break;
-    case "rate-limit":
-      reasonText = "已达限速";
-      break;
-    case "timeout":
-      reasonText = "请求超时";
-      break;
-    default: {
-      const _exhaustive: never = fallback.reason;
-      return _exhaustive;
-    }
-  }
-  return `${fallback.platform} 搜索不可用（${reasonText}），已回退至 ${fallback.fallbackTo}`;
 }
 
 function isErrorRecord(value: unknown): value is Record<string, unknown> {

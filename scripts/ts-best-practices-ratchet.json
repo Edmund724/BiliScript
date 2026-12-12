@@ -14,44 +14,8 @@
   "apps/extension/src/agent-bridge/open-video.ts": {
     "otherAs": 2
   },
-  "apps/extension/src/ai/analysis-prompts.ts": {
-    "otherAs": 1
-  },
-  "apps/extension/src/ai/analysis-validate.ts": {
-    "literalAs": 1,
-    "otherAs": 4
-  },
-  "apps/extension/src/ai/budgeter.ts": {
-    "otherAs": 5
-  },
-  "apps/extension/src/ai/chapter-plan.ts": {
-    "otherAs": 1
-  },
-  "apps/extension/src/ai/chat-hybrid-retrieval.ts": {
-    "otherAs": 3
-  },
   "apps/extension/src/ai/chrome-translator.ts": {
     "otherAs": 4
-  },
-  "apps/extension/src/ai/completion.ts": {
-    "otherAs": 1
-  },
-  "apps/extension/src/ai/conversation.ts": {
-    "literalAs": 1,
-    "otherAs": 5
-  },
-  "apps/extension/src/ai/cross-video-fetcher.ts": {
-    "literalAs": 2
-  },
-  "apps/extension/src/ai/external-url-tool.ts": {
-    "literalAs": 3,
-    "nonNull": 7
-  },
-  "apps/extension/src/ai/l1-chapter-index.ts": {
-    "otherAs": 3
-  },
-  "apps/extension/src/ai/ladder.ts": {
-    "otherAs": 1
   },
   "apps/extension/src/ai/manage-video-notes-tool.ts": {
     "literalAs": 4,
@@ -63,16 +27,6 @@
   },
   "apps/extension/src/ai/segment-cache-proxy.ts": {
     "otherAs": 1
-  },
-  "apps/extension/src/ai/subtitle-context.ts": {
-    "otherAs": 1
-  },
-  "apps/extension/src/ai/subtitle-prompt.ts": {
-    "otherAs": 2
-  },
-  "apps/extension/src/ai/transcript-range-tool.ts": {
-    "literalAs": 3,
-    "nonNull": 8
   },
   "apps/extension/src/ai/watched-library-search.ts": {
     "literalAs": 5
@@ -104,9 +58,6 @@
   },
   "apps/extension/src/chat/conversation-store.ts": {
     "otherAs": 2
-  },
-  "apps/extension/src/chat/conversation-types.ts": {
-    "literalAs": 1
   },
   "apps/extension/src/chat/historical-video-frame.ts": {
     "otherAs": 1
@@ -372,14 +323,63 @@
   "apps/extension/src/youtube/sabr-worker.main.ts": {
     "otherAs": 3
   },
+  "packages/core/src/ai/analysis-prompts.ts": {
+    "otherAs": 1
+  },
+  "packages/core/src/ai/analysis-validate.ts": {
+    "literalAs": 1,
+    "otherAs": 4
+  },
+  "packages/core/src/ai/budgeter.ts": {
+    "otherAs": 5
+  },
+  "packages/core/src/ai/chapter-plan.ts": {
+    "otherAs": 1
+  },
+  "packages/core/src/ai/chat-hybrid-retrieval.ts": {
+    "otherAs": 3
+  },
   "packages/core/src/ai/compat-vocab.ts": {
     "otherAs": 2
+  },
+  "packages/core/src/ai/completion.ts": {
+    "otherAs": 1
+  },
+  "packages/core/src/ai/conversation-types.ts": {
+    "literalAs": 1
+  },
+  "packages/core/src/ai/conversation.ts": {
+    "literalAs": 1,
+    "otherAs": 5
+  },
+  "packages/core/src/ai/cross-video-fetcher.ts": {
+    "literalAs": 2
+  },
+  "packages/core/src/ai/external-url-tool.ts": {
+    "literalAs": 3,
+    "nonNull": 7
+  },
+  "packages/core/src/ai/l1-chapter-index.ts": {
+    "otherAs": 2
+  },
+  "packages/core/src/ai/ladder.ts": {
+    "otherAs": 1
   },
   "packages/core/src/ai/native-web-search.ts": {
     "otherAs": 3
   },
+  "packages/core/src/ai/subtitle-context.ts": {
+    "otherAs": 1
+  },
+  "packages/core/src/ai/subtitle-prompt.ts": {
+    "otherAs": 2
+  },
   "packages/core/src/ai/thinking-wire-map.ts": {
     "otherAs": 1
+  },
+  "packages/core/src/ai/transcript-range-tool.ts": {
+    "literalAs": 3,
+    "nonNull": 8
   },
   "packages/core/src/bilibili/video-api.ts": {
     "otherAs": 1

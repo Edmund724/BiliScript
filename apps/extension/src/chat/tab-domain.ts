@@ -7,7 +7,7 @@ import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachment
 import type { ChatMessageQuote } from "./message-quote.js";
 import type { SiteId } from "../shared/site.js";
 import type { DanmakuResult, HotCommentsResult } from "@biliscript/core/shared/video-dto";
-import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
+import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import type {
   VideoPlayerControlCommand,
   VideoPlayerControlResult

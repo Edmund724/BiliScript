@@ -8,22 +8,22 @@ import {
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
   getDefaultAiSystemPrompt
-} from "@biliscript/core/settings/default-prompts";
-import { formatClock } from "@biliscript/core/shared/clock-text";
+} from "../settings/default-prompts.js";
+import { formatClock } from "../shared/clock-text.js";
 import {
   escapeCommunityContextText,
   wrapUntrustedCommunityContext
-} from "@biliscript/core/shared/community-context";
+} from "../shared/community-context.js";
 import {
   formatCommunityCommentsForPrompt,
   formatCommunityDanmakuForPrompt
-} from "@biliscript/core/shared/community-prompt";
+} from "../shared/community-prompt.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
 import {
   formatStaticEvidenceProvenanceLine,
   resolveStaticEvidenceProvenance
-} from "@biliscript/core/shared/provenance";
-import { normalizeVideoTags } from "@biliscript/core/shared/video-dto";
+} from "../shared/provenance.js";
+import { normalizeVideoTags } from "../shared/video-dto.js";
 import {
   buildCanonicalYoutubeWatchUrl,
   buildYoutubeNativeVideoPart,
@@ -41,16 +41,17 @@ import {
   formatAttachedFilesXml,
   normalizeTextAttachmentParts,
   type TextAttachmentPart
-} from "@biliscript/core/shared/text-attachments";
+} from "../shared/text-attachments.js";
 import {
   formatChatQuotePromptBlock,
-  normalizeChatMessageQuote
-} from "../chat/message-quote.js";
+  isVideoNoteTurn,
+  normalizeChatMessageQuote,
+  type ChatTurnKind
+} from "./chat-protocol.js";
 import {
   buildSubtitlePrompt,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
 } from "./subtitle-prompt.js";
-import { isVideoNoteTurn, type ChatTurnKind } from "../chat/protocol.js";
 import type {
   AiContext,
   AssistantChatMessage,
@@ -60,7 +61,7 @@ import type {
   ImagePart,
   ThinkingBlock,
   UserChatMessage
-} from "@biliscript/core/ai/types";
+} from "./types.js";
 
 export { getDefaultAiSystemPrompt, UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT };
 

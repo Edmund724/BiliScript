@@ -1,4 +1,4 @@
-import { normalizeConversations } from "../ai/conversation.js";
+import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import type { ImagePart } from "@biliscript/core/ai/types";
 import { normalizeChatHistoryMaxCount } from "@biliscript/core/settings/validators";
 import { isLiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";

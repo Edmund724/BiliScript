@@ -1,5 +1,5 @@
 import type { SendTurnOptions, SendVerdict } from "../chat/chat-runtime.js";
-import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
+import type { InteractionAnchorHint } from "@biliscript/core/ai/chat-hybrid-retrieval";
 import { onActiveHostChange } from "../shared/active-host.js";
 import {
   dispatchCrossDocEvent,

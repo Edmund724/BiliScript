@@ -12,7 +12,7 @@ import {
   normalizeModelForSignature,
   parseSubtitleGlossary as sharedParseSubtitleGlossary
 } from "@biliscript/core/shared/subtitle-glossary";
-import { buildL1VideoIndex, L1_INDEX_CACHE_PREFIX } from "../../apps/extension/src/ai/l1-directory.js";
+import { buildL1VideoIndex, L1_INDEX_CACHE_PREFIX } from "@biliscript/core/ai/l1-directory";
 import {
   buildChunkSubtitleContext,
   buildSubtitleContextPromptBlock,

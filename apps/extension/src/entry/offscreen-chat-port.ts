@@ -10,7 +10,7 @@ import {
   checkHostPermissionFromOffscreen,
   hostPermissionErrorMessage
 } from "../core/host-permissions.js";
-import { resolveNativeVideoRun } from "../ai/youtube-native-video.js";
+import { resolveNativeVideoRun } from "@biliscript/core/ai/youtube-native-video";
 import {
   resolveWebSearchRuntime,
   SEARCH_NOT_CONFIGURED_NOTICE,

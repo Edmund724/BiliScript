@@ -1,8 +1,8 @@
-import { formatClock, parseClock } from "@biliscript/core/shared/clock-text";
-import { truncateWithEllipsis } from "@biliscript/core/shared/text-primitives";
-import { joinSubtitleText } from "@biliscript/core/subtitle/text-classification";
+import { formatClock, parseClock } from "../shared/clock-text.js";
+import { truncateWithEllipsis } from "../shared/text-primitives.js";
+import { joinSubtitleText } from "../subtitle/text-classification.js";
 import { MATERIAL_BUDGET_CHARS, SEGMENT_INPUT_CHARS } from "./budgeter.js";
-import { parseLooseJson, stripModelReasoningAndFences } from "@biliscript/core/ai/json-repair";
+import { parseLooseJson, stripModelReasoningAndFences } from "./json-repair.js";
 import {
   computeLocalTextSimilarity,
   estimateCompactPromptTokens,
@@ -19,7 +19,7 @@ import {
   type L1QuoteRef,
   type RelayActiveTopic,
   type StateRelayCard
-} from "@biliscript/core/ai/long-video-hybrid-types";
+} from "./long-video-hybrid-types.js";
 
 export const OVERVIEW_RELAY_DURATION_THRESHOLD_SECONDS = LONG_VIDEO_DURATION_THRESHOLD_SECONDS;
 export const OVERVIEW_RELAY_CHARS_THRESHOLD = MATERIAL_BUDGET_CHARS;

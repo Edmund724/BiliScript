@@ -21,7 +21,7 @@ import {
   parseTranscriptRangeArgs,
   READ_TRANSCRIPT_RANGE_TOOL_NAME,
   readTranscriptRangeFromBody
-} from "../../apps/extension/src/ai/transcript-range-tool.js";
+} from "@biliscript/core/ai/transcript-range-tool";
 import { runToolLoop, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
 import type { ChatMessage } from "@biliscript/core/ai/types";
 import type {

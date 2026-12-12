@@ -1,14 +1,14 @@
-import { stripCommunityFlagsFromContextSignature } from "@biliscript/core/settings/context-payload";
-import { parseClock } from "@biliscript/core/shared/clock-text";
-import { fnv1a32, getSharedZhWordSegmenter } from "@biliscript/core/shared/text-primitives";
-import { STOP_WORDS } from "@biliscript/core/ai/stop-words";
+import { stripCommunityFlagsFromContextSignature } from "../settings/context-payload.js";
+import { parseClock } from "../shared/clock-text.js";
+import { fnv1a32, getSharedZhWordSegmenter } from "../shared/text-primitives.js";
+import { STOP_WORDS } from "./stop-words.js";
 import type {
   L0ChunkHit,
   L0ContextWindow,
   L0SemanticChunk,
   L0SubtitleLine,
   RetrievalTimeRange
-} from "@biliscript/core/ai/long-video-hybrid-types";
+} from "./long-video-hybrid-types.js";
 
 const DEFAULT_BM25_K1 = 1.2;
 const DEFAULT_BM25_B = 0.75;

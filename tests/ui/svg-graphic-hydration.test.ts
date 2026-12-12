@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMessages, STATIC_SVG_GUIDANCE_PROMPT } from "../../apps/extension/src/ai/context.js";
+import { buildMessages, STATIC_SVG_GUIDANCE_PROMPT } from "@biliscript/core/ai/context";
 import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech.js";
 import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
 import { appendChatHistory, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";

@@ -1,4 +1,4 @@
-import { buildContextKey } from "../ai/conversation.js";
+import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import { chatSessionState } from "../chat/chat-state.js";
 import { state } from "../core/state.js";

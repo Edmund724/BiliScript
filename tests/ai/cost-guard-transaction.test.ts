@@ -4,7 +4,7 @@ import {
   COST_GUARD_MIN_CALLS,
   COST_GUARD_MIN_TOKENS,
   runCostGuard
-} from "../../apps/extension/src/ai/cost-guard.js";
+} from "@biliscript/core/ai/cost-guard";
 
 function makeAsk(confirmed: boolean) {
   return vi.fn(async (_message: string) => confirmed);

@@ -1,6 +1,6 @@
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { isElementNode } from "../shared/cross-doc.js";
-import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
+import type { InteractionAnchorHint } from "@biliscript/core/ai/chat-hybrid-retrieval";
 
 const ACTIVE_TURN_INTENT_NOTICE = "当前对话正在生成，待本轮结束后可继续追问或发送。";
 

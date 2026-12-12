@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildMessages,
   STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT
-} from "../../apps/extension/src/ai/context.js";
+} from "@biliscript/core/ai/context";
 import {
   createReadBiliCollectionsToolDescriptor,
   READ_BILI_COLLECTIONS_TOOL_NAME

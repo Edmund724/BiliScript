@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildAiContextRef,
   buildContextPlaceholder
-} from "../../apps/extension/src/ai/conversation.js";
+} from "@biliscript/core/ai/conversation";
 
 const FULL_INPUT = {
   site: "bilibili",

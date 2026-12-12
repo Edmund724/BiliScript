@@ -17,17 +17,17 @@ import { createHostPermissionRecovery } from "../reader/host-permission-recovery
 import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "@biliscript/core/ai/types";
 import { textAttachmentsEqual, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
-import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
+import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import { formatNativeVideoRuntimeError } from "@biliscript/core/ai/native-video-error";
-import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
+import type { InteractionAnchorHint } from "@biliscript/core/ai/chat-hybrid-retrieval";
 import {
   isCompleteUserTurnBoundary,
   isSummaryAnchorValidForMessages,
   planConversationCompaction,
   shouldInvalidateSummaryAnchor,
   type SummaryAnchorLike
-} from "../ai/compaction.js";
-import { buildContextKey, generateConversationId } from "../ai/conversation.js";
+} from "@biliscript/core/ai/compaction";
+import { buildContextKey, generateConversationId } from "@biliscript/core/ai/conversation";
 import { confirmDialog } from "../ui/confirm-dialog.js";
 import {
   appendChatHistory,

@@ -4,7 +4,7 @@ import {
   type NativeVideoContextPayload,
   type NativeVideoEligibility,
   type YoutubeNativeVideoMeta
-} from "../ai/youtube-native-video.js";
+} from "@biliscript/core/ai/youtube-native-video";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import {
   animateBannerTextCrossFade,

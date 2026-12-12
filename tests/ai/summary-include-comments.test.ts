@@ -13,7 +13,7 @@ import {
 } from "@biliscript/core/bilibili/bili-api-shared";
 import { fetchHotCommentsResultJson } from "@biliscript/core/bilibili/hot-comments";
 import { fetchVideoMeta } from "@biliscript/core/bilibili/video-api";
-import { buildMessages } from "../../apps/extension/src/ai/context.js";
+import { buildMessages } from "@biliscript/core/ai/context";
 import { buildClipOverviewIdentity } from "../../apps/extension/src/ai/l1-chapter-index.js";
 import { runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
 import { buildVideoNotePrompt } from "@biliscript/core/notes/note-prompts";

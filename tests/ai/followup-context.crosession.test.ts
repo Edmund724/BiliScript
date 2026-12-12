@@ -146,7 +146,7 @@ describe("会话内路径：plan.segments 存在时走批量 load-summaries", ()
       to: i * 5 + 5,
       content: "x".repeat(1000)
     }));
-    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({ body, chapters: [] });
+    const plan = (await import("@biliscript/core/ai/budgeter")).buildBudgetPlan({ body, chapters: [] });
     const result = (await followup.resolveFollowupContext({
       context: { ...context, subtitleBody: body },
       plan,

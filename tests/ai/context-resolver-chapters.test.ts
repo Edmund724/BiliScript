@@ -53,7 +53,7 @@ vi.mock("../../apps/extension/src/subtitle/cache.js", async (importOriginal) => 
   };
 });
 
-import { buildMessages } from "../../apps/extension/src/ai/context.js";
+import { buildMessages } from "@biliscript/core/ai/context";
 import { resolveAiConversationContext } from "../../apps/extension/src/ai/context-resolver.js";
 import { fetchSubtitleBundle, type Chapter } from "@biliscript/core/bilibili/video-api";
 import { bgFetchJson } from "../../apps/extension/src/bilibili/bg-transport.js";

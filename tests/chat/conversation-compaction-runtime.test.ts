@@ -11,7 +11,7 @@ import {
 import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { patchConversationSummaryAnchorEntry, readConversationById } from "../../apps/extension/src/chat/conversation-storage.js";
-import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
+import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,

@@ -26,7 +26,7 @@ import {
 import {
   computeIndexTranslateBackoffMs,
   runWithIndexTranslateRetry
-} from "../../apps/extension/src/ai/index-translate.js";
+} from "@biliscript/core/ai/index-translate";
 import {
   INDEX_TRANSLATE_DOMAIN,
   INDEX_TRANSLATE_ORIGIN_HEADER,

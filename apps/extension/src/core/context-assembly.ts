@@ -1,4 +1,4 @@
-import { buildAiContextRef } from "../ai/conversation.js";
+import { buildAiContextRef } from "@biliscript/core/ai/conversation";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { extractVideoId } from "../bilibili/video-id-shared.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";

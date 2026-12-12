@@ -893,6 +893,7 @@ const PLAYER_AI_FORBIDDEN_INPUTS = [
   "live/player-interpret.ts",
   "subtitle/cache.ts",
   "ai/l0-bm25.ts",
+  "@biliscript/core/ai/l0-bm25.ts",
 ];
 
 async function assertStaticSeedGuards(groupResults) {
@@ -928,9 +929,13 @@ async function assertStaticSeedGuards(groupResults) {
     }),
   ]);
 
-  if (readerInputs.has("ai/analysis.ts")) {
+  if (
+    readerInputs.has("ai/analysis.ts") ||
+    readerInputs.has("@biliscript/core/ai/analysis.ts") ||
+    readerInputs.has("@biliscript/core/ai/analysis-orchestrate.ts")
+  ) {
     console.error(
-      "build-content.js: reader/lifecycle.ts 静态图含 ai/analysis.ts——概览管线必须经 startOverviewRun 动态 import 按需装载"
+      "build-content.js: reader/lifecycle.ts 静态图含 ai/analysis.ts 或 @biliscript/core/ai/analysis*——概览管线必须经 startOverviewRun 动态 import 按需装载"
     );
     process.exit(1);
   }

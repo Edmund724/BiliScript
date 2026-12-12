@@ -3,13 +3,17 @@ import { dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const EXTENSION_ROOT = join(process.cwd(), "apps", "extension", "src");
+const CORE_ROOT = join(process.cwd(), "packages", "core", "src");
+const CORE_PREFIX = "@biliscript/core/";
 
 const STATIC_IMPORT_RE =
-  /(?:^|\n)[ \t]*(?:import|export)\s+([^;]*?)\s+from\s*["'](\.[^"']+)["']/g;
-const SIDE_EFFECT_IMPORT_RE = /(?:^|\n)[ \t]*import\s*["'](\.[^"']+)["']/g;
+  /(?:^|\n)[ \t]*(?:import|export)\s+([^;]*?)\s+from\s*["']((?:\.|@biliscript\/core\/)[^"']+)["']/g;
+const SIDE_EFFECT_IMPORT_RE = /(?:^|\n)[ \t]*import\s*["']((?:\.|@biliscript\/core\/)[^"']+)["']/g;
 
 function resolveTsTarget(fromFile: string, spec: string): string | null {
-  let target = resolve(dirname(fromFile), spec);
+  let target = spec.startsWith(CORE_PREFIX)
+    ? resolve(CORE_ROOT, spec.slice(CORE_PREFIX.length))
+    : resolve(dirname(fromFile), spec);
   if (target.endsWith(".js")) {
     target = target.slice(0, -3) + ".ts";
   }
@@ -17,6 +21,18 @@ function resolveTsTarget(fromFile: string, spec: string): string | null {
     target += ".ts";
   }
   return existsSync(target) ? target : null;
+}
+
+function toClosureModuleId(file: string): string {
+  const relExt = relative(EXTENSION_ROOT, file);
+  if (!relExt.startsWith("..")) {
+    return relExt.replace(/\\/g, "/");
+  }
+  const relCore = relative(CORE_ROOT, file);
+  if (!relCore.startsWith("..")) {
+    return `${CORE_PREFIX}${relCore.replace(/\\/g, "/")}`;
+  }
+  return file.replace(/\\/g, "/");
 }
 
 function collectStaticClosure(entryRel: string): Set<string> {
@@ -41,9 +57,7 @@ function collectStaticClosure(entryRel: string): Set<string> {
     }
   }
 
-  return new Set(
-    [...visited].map((file) => relative(EXTENSION_ROOT, file).replace(/\\/g, "/"))
-  );
+  return new Set([...visited].map(toClosureModuleId));
 }
 
 describe("live / player-ai 静态耦合与内容侧密钥隔离守卫", () => {
@@ -57,8 +71,11 @@ describe("live / player-ai 静态耦合与内容侧密钥隔离守卫", () => {
       "live/player-interpret.ts",
       "subtitle/cache.ts",
       "ai/l0-bm25.ts",
+      "@biliscript/core/ai/l0-bm25.ts",
       "ai/subtitle-translate.ts",
+      "@biliscript/core/ai/subtitle-translate.ts",
       "ai/completion.ts",
+      "@biliscript/core/ai/completion.ts",
       "asr/pipeline.ts",
       "asr/asr-provider-store.ts"
     ];
@@ -88,7 +105,9 @@ describe("live / player-ai 静态耦合与内容侧密钥隔离守卫", () => {
     const closure = collectStaticClosure("live/interpret-session-controller.ts");
     const forbidden = [
       "ai/subtitle-translate.ts",
+      "@biliscript/core/ai/subtitle-translate.ts",
       "ai/completion.ts",
+      "@biliscript/core/ai/completion.ts",
       "asr/pipeline.ts",
       "asr/asr-provider-store.ts"
     ];

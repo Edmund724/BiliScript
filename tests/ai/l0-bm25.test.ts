@@ -19,7 +19,7 @@ import {
   tokenizeDualGranularity,
   tokenizeLexicalText,
   WORD_TOKEN_WEIGHT
-} from "../../apps/extension/src/ai/l0-bm25.js";
+} from "@biliscript/core/ai/l0-bm25";
 import type { L0SubtitleLine } from "@biliscript/core/ai/long-video-hybrid-types";
 
 describe("L0 词法分词与 BM25 检索引擎", () => {

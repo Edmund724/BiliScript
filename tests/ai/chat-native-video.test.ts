@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildMessages,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
-} from "../../apps/extension/src/ai/context.js";
+} from "@biliscript/core/ai/context";
 import { buildGeminiRequestBody } from "@biliscript/core/ai/adapters/gemini";
 import { streamChat } from "../../apps/extension/src/ai/client.js";
 import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";

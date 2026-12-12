@@ -9,8 +9,8 @@ import {
   type ParsedTranscriptRangeArgs,
   type ReadTranscriptRangeFn,
   type ReadTranscriptRangeResult
-} from "./transcript-range-tool.js";
-import { buildYoutubeNativeVideoPart } from "./youtube-native-video.js";
+} from "@biliscript/core/ai/transcript-range-tool";
+import { buildYoutubeNativeVideoPart } from "@biliscript/core/ai/youtube-native-video";
 import {
   createCrossVideoFetcher,
   formatCrossVideoContextForTool,

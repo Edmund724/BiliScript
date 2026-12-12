@@ -13,8 +13,8 @@ import {
   planConversationCompaction,
   sliceActiveHistoryWithFallback,
   synthesizeCompactedSummary
-} from "../../apps/extension/src/ai/compaction.js";
-import { buildMessages } from "../../apps/extension/src/ai/context.js";
+} from "@biliscript/core/ai/compaction";
+import { buildMessages } from "@biliscript/core/ai/context";
 import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 import { anthropicAdapter } from "@biliscript/core/ai/adapters/anthropic";
 import { geminiAdapter } from "@biliscript/core/ai/adapters/gemini";

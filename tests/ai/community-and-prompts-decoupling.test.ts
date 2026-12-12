@@ -9,12 +9,12 @@ import {
   getOrCreateL0ContextualBm25Index,
   resolveCachedL0SubtitleLines,
   stripCommunityFlagsFromContextSignature
-} from "../../apps/extension/src/ai/l0-bm25.js";
+} from "@biliscript/core/ai/l0-bm25";
 import {
   buildImmutableAiSystemBaseProtocol,
   buildMessages,
   isVideoNoteTurn
-} from "../../apps/extension/src/ai/context.js";
+} from "@biliscript/core/ai/context";
 import {
   FETCH_DANMAKU_SUMMARY_TOOL_NAME,
   runToolLoop,

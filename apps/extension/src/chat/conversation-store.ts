@@ -9,7 +9,7 @@ import {
   resolveConversationStorageKey,
   normalizeConversationTitle,
   doesConversationMatchCurrentContext
-} from "../ai/conversation.js";
+} from "@biliscript/core/ai/conversation";
 import { extractPageIndexFromUrl } from "../bilibili/video-id-shared.js";
 import {
   YOUTUBE_CACHE_EVICTED,
@@ -37,7 +37,7 @@ import {
   saveConversationEntry,
   type ConversationSyncSignal
 } from "./conversation-storage.js";
-import { isSummaryAnchorValidForMessages } from "../ai/compaction.js";
+import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { confirmDialog } from "../ui/confirm-dialog.js";
 import {

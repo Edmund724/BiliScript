@@ -1,9 +1,15 @@
 import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "@biliscript/core/shared/content-error-sentinels";
+import {
+  isYoutubeBroadcastRestricted,
+  type YoutubeBroadcastPhase
+} from "@biliscript/core/shared/site";
 import { parseYoutubeRouteSurface } from "../shared/site.js";
 
-export { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE };
-
-export type YoutubeBroadcastPhase = "vod" | "live-replay" | "live-now" | "upcoming";
+export {
+  YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
+  isYoutubeBroadcastRestricted,
+  type YoutubeBroadcastPhase
+};
 
 export function isYoutubeShortsPage(url?: unknown): boolean {
   const target = arguments.length === 0 ? (typeof location !== "undefined" ? location.href : "") : url;
@@ -58,10 +64,4 @@ export function resolveYoutubeBroadcastPhase(
     return "live-replay";
   }
   return "vod";
-}
-
-export function isYoutubeBroadcastRestricted(
-  phase: YoutubeBroadcastPhase | null | undefined
-): boolean {
-  return phase === "live-now" || phase === "upcoming";
 }

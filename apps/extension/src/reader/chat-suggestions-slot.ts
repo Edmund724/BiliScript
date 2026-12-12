@@ -1,4 +1,4 @@
-import { buildContextKey } from "../ai/conversation.js";
+import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 import { chatSessionState } from "../chat/chat-state.js";
 import { readCachedQuickPrompts } from "../chat/quick-prompt-cache.js";

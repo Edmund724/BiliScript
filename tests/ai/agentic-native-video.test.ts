@@ -4,7 +4,7 @@ import {
   isAgenticMediaProcessingUnsupportedError,
   resetSessionAgenticUnsupportedModels,
   resolveNativeVideoRun
-} from "../../apps/extension/src/ai/youtube-native-video.js";
+} from "@biliscript/core/ai/youtube-native-video";
 import { drainGeminiSseStream, parseGeminiResponse } from "@biliscript/core/ai/adapters/gemini";
 import { streamChat } from "../../apps/extension/src/ai/client.js";
 import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";

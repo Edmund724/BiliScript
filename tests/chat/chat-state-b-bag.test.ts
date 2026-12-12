@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { buildContextKey } from "../../apps/extension/src/ai/conversation.js";
+import { buildContextKey } from "@biliscript/core/ai/conversation";
 import {
   applyLiveContextSnapshot,
   applyProviderPrefs,

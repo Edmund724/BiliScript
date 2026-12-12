@@ -5,7 +5,7 @@ import {
   noteUsageSample,
   resetUsageStatsForTests
 } from "@biliscript/core/ai/usage-stats";
-import { CHAR_PER_TOKEN } from "../../apps/extension/src/ai/budgeter.js";
+import { CHAR_PER_TOKEN } from "@biliscript/core/ai/budgeter";
 
 const SCOPE = { baseUrl: "https://api.example.com/v1", model: "test-model" };
 const OTHER_MODEL = { baseUrl: SCOPE.baseUrl, model: "other-model" };

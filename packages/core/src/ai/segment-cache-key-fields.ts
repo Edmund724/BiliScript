@@ -99,3 +99,36 @@ export function projectSegmentCacheContext(context?: SegmentCacheContextFields |
   }
   return fields;
 }
+
+export function budgetScaleSuffix(budgetScale: unknown): string {
+  const scale = Number(budgetScale);
+  return Number.isFinite(scale) && scale !== 1 ? `_b${Math.round(scale * 100)}` : "";
+}
+
+export interface SegmentCacheOps {
+  loadSummary(input: {
+    context?: SegmentCacheContextFields | null;
+    segmentIndex?: number | string;
+    budgetScale?: unknown;
+  }): Promise<string | null>;
+  loadSummaries(input: {
+    context?: SegmentCacheContextFields | null;
+    segmentIndexes?: Array<number | string>;
+    budgetScale?: unknown;
+  }): Promise<(string | null)[]>;
+  loadStoredSummaries(input: {
+    context?: SegmentCacheContextFields | null;
+    budgetScale?: unknown;
+  }): Promise<string[]>;
+  saveSummary(input: {
+    context?: SegmentCacheContextFields | null;
+    segmentIndex?: number | string;
+    budgetScale?: unknown;
+    summary: string;
+  }): Promise<{ ok: boolean; error?: unknown }>;
+}
+
+export type SegmentCacheReadOps = Pick<
+  SegmentCacheOps,
+  "loadSummary" | "loadSummaries" | "loadStoredSummaries"
+>;

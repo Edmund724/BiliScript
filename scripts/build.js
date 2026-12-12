@@ -719,6 +719,16 @@ const LADDER_CHUNK_FORBIDDEN_INPUTS = [
 ];
 
 function assertLadderChunkSlim(meta) {
+  const outputs = (meta && meta.outputs) || {};
+  const hasSeedOutput = Object.entries(outputs).some(
+    ([file, out]) =>
+      file.endsWith(".js") &&
+      Object.keys((out && out.inputs) || {}).some((input) => input.includes("ai/ladder.ts"))
+  );
+  if (!hasSeedOutput) {
+    console.error("build.js: ladder chunk 守卫未匹配到任何含 ai/ladder.ts 的输出（守卫空转）");
+    process.exit(1);
+  }
   const violations = findForbiddenInputs(meta, {
     seed: "ai/ladder.ts",
     forbidden: LADDER_CHUNK_FORBIDDEN_INPUTS,

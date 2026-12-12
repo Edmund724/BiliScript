@@ -72,7 +72,7 @@ import {
   buildAiContextRef,
   buildContextKey,
   doesTabMatchContextUrl
-} from "../../apps/extension/src/ai/conversation.js";
+} from "@biliscript/core/ai/conversation";
 import {
   YOUTUBE_CACHE_EVICTED,
   YOUTUBE_CACHE_EVICTED_MESSAGE,
@@ -84,7 +84,7 @@ import {
   ANALYSIS_FINAL_PREFIX,
   L1_INDEX_CACHE_PREFIX
 } from "../../apps/extension/src/ai/l1-chapter-index.js";
-import { L1_INDEX_SCHEMA_VERSION } from "../../apps/extension/src/ai/l1-directory.js";
+import { L1_INDEX_SCHEMA_VERSION } from "@biliscript/core/ai/l1-directory";
 import {
   createFetchedContextPayload,
   createReaderContextPayload

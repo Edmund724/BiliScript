@@ -1,22 +1,20 @@
-import { isYoutubeVideoId } from "@biliscript/core/shared/brand";
+import { isYoutubeVideoId } from "../shared/brand.js";
+import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "../shared/content-error-sentinels.js";
 import {
   detectSiteFromUrl,
   extractYoutubeVideoId,
   isEncodedYoutubeStorageBvid,
-  normalizeSiteId,
-  type SiteId
-} from "../shared/site.js";
-import {
-  YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
   isYoutubeBroadcastRestricted,
+  normalizeSiteId,
+  type SiteId,
   type YoutubeBroadcastPhase
-} from "../youtube/broadcast-phase.js";
-import { isOfficialNativeSearchEndpoint } from "@biliscript/core/ai/native-web-search";
+} from "../shared/site.js";
+import { isOfficialNativeSearchEndpoint } from "./native-web-search.js";
 import type {
   NativeVideoContextPayload,
   NativeVideoMediaResolution,
   NativeVideoProcessingMode
-} from "@biliscript/core/ai/types";
+} from "./types.js";
 
 export type {
   NativeVideoContextPayload,

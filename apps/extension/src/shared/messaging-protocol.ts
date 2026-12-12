@@ -6,7 +6,7 @@ import type {
 } from "@biliscript/core/settings/presets";
 import type { AiProvider, CapturedVideoFrame, ImagePart, ProviderListEntry, SubtitleBodyItem } from "@biliscript/core/ai/types";
 import type { ToolApprovalDecision } from "@biliscript/core/ai/tool-registry";
-import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
+import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import type { ChatMsg } from "../ai/ladder.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
 import type { ChatMcpSelection } from "../chat/mcp-prefs.js";

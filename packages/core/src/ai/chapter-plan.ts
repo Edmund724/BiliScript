@@ -1,12 +1,12 @@
-import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
+import { normalizeSubtitleItems } from "../subtitle/signature.js";
 import {
   ANALYSIS_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
   OUTLINE_QUOTES_SYSTEM_PROMPT
 } from "./analysis-prompts.js";
 import { MAX_ANALYSIS_CHAPTERS, type AnalysisChapter, type OverviewAnalysis } from "./analysis-validate.js";
-import type { AiContext } from "@biliscript/core/ai/types";
-import type { ChapterSource, ChapterSourceKind, OutlineChapter } from "@biliscript/core/shared/chapter-outline";
+import type { AiContext } from "./types.js";
+import type { ChapterSource, ChapterSourceKind, OutlineChapter } from "../shared/chapter-outline.js";
 
 const MAX_OUTLINE_CHAPTERS_WITH_SUMMARIES = 9;
 

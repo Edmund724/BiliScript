@@ -1,7 +1,7 @@
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { chatCompletion } from "../ai/completion.js";
-import { runCostGuard } from "../ai/cost-guard.js";
-import { buildSubtitlePrompt } from "../ai/subtitle-prompt.js";
+import { runCostGuard } from "@biliscript/core/ai/cost-guard";
+import { buildSubtitlePrompt } from "@biliscript/core/ai/subtitle-prompt";
 import type { AiProvider, ChatMessage } from "@biliscript/core/ai/types";
 import type { OverviewAnalysis } from "../ai/analysis.js";
 import { estimateTokensFromChars } from "@biliscript/core/ai/usage-stats";

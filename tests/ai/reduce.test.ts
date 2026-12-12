@@ -5,8 +5,8 @@ import {
   buildReducePrompt,
   reduceSummaries,
   REDUCE_CONCURRENCY
-} from "../../apps/extension/src/ai/reduce.js";
-import { REDUCE_GROUP_INPUT_CHARS } from "../../apps/extension/src/ai/budgeter.js";
+} from "@biliscript/core/ai/reduce";
+import { REDUCE_GROUP_INPUT_CHARS } from "@biliscript/core/ai/budgeter";
 import type { BudgetPlan } from "@biliscript/core/ai/types";
 
 function makeSummaries(count: number, chars: number) {

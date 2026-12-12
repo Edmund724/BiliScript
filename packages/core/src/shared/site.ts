@@ -13,6 +13,12 @@ export type SiteId = "bilibili" | "youtube";
 export type BiliContentKind = "ugc" | "bangumi" | "cheese";
 export type YoutubeBroadcastPhase = "vod" | "live-replay" | "live-now" | "upcoming";
 
+export function isYoutubeBroadcastRestricted(
+  phase: YoutubeBroadcastPhase | null | undefined
+): boolean {
+  return phase === "live-now" || phase === "upcoming";
+}
+
 export type YoutubeRouteSurface =
   | { surface: "watch"; videoId: string }
   | { surface: "shorts"; videoId: string }

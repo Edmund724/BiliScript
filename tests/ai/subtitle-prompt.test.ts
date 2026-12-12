@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSubtitlePrompt, formatSegmentItem } from "../../apps/extension/src/ai/subtitle-prompt.js";
+import { buildSubtitlePrompt, formatSegmentItem } from "@biliscript/core/ai/subtitle-prompt";
 
 const BODY = [
   { from: 0, to: 5, content: "第一句" },

@@ -26,7 +26,7 @@ import {
 } from "../youtube/shorts-swipe-coordinator.js";
 import type { OverviewAnalysis } from "../ai/analysis.js";
 import { formatNativeVideoRuntimeError } from "@biliscript/core/ai/native-video-error";
-import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
+import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import type {
   AiContext,
   AiProvider,

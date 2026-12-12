@@ -1,7 +1,7 @@
 import {
   shouldInvalidateSummaryAnchor,
   type SummaryAnchorLike
-} from "../ai/compaction.js";
+} from "@biliscript/core/ai/compaction";
 import type { ImagePart } from "@biliscript/core/ai/types";
 import { onActiveHostChange } from "../shared/active-host.js";
 import { isElementNode, isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";

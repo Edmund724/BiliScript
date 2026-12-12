@@ -6,7 +6,7 @@ import {
   listStorageKeysByPrefix,
   parseBvidFromCacheKey
 } from "../core/cache-lru.js";
-import { parseL1VideoIndexCacheRecord } from "../ai/l1-index-schema.js";
+import { parseL1VideoIndexCacheRecord } from "@biliscript/core/ai/l1-index-schema";
 import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "@biliscript/core/shared/video-ref";
 import {
   defaultSubtitleIdbStore,

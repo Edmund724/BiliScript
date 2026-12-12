@@ -4,7 +4,7 @@ import {
   buildBudgetPlan,
   estimateTokens,
   REDUCE_GROUP_INPUT_CHARS
-} from "../../apps/extension/src/ai/budgeter.js";
+} from "@biliscript/core/ai/budgeter";
 
 describe("estimateTokens", () => {
   it("非字符串返回 0", () => {

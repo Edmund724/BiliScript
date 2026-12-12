@@ -4,7 +4,7 @@ import {
   loadSegmentSummaries,
   resolveFollowupContext
 } from "../../apps/extension/src/ai/followup-context.js";
-import { buildBudgetPlan } from "../../apps/extension/src/ai/budgeter.js";
+import { buildBudgetPlan } from "@biliscript/core/ai/budgeter";
 
 const body = Array.from({ length: 210 }, (_, i) => ({
   from: i * 5,

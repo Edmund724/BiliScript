@@ -1,0 +1,764 @@
+import { makeAbortedError, isRetryableNetworkError, isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import {
+  clampToLearnedMaxTokens,
+  classifyBudgetError,
+  CONSERVATIVE_MAX_TOKENS,
+  makeOverflowError,
+  noteLearnedMaxTokens,
+  resolveEmptyBodyRecoveryStep
+} from "./output-budget.js";
+import { resolveAdapter } from "./protocol-adapter.js";
+import { planThinkingWire } from "./plan-thinking.js";
+import { normalizeThinkingLevel, resolveThinkingProfile } from "./thinking-profiles.js";
+import { presetRequestHeaders } from "./preset-headers.js";
+import { noteUsageSample } from "./usage-stats.js";
+import type {
+  ChatToolDefinition,
+  DrainResult,
+  NativeWebSearchConfig,
+  NativeWebSearchResult
+} from "./protocol-adapter.js";
+import type { ChatMessage, ChatToolCall, ChatUsage, ProviderRequest, ResolvedAiProvider, StreamChatEvent, ThinkingBlock } from "./types.js";
+import type { ThinkingLevelInput } from "./thinking-levels.js";
+import {
+  isAgenticMediaProcessingUnsupportedError,
+  type NativeVideoMediaResolution
+} from "./youtube-native-video.js";
+import { isHostPermissionGateError } from "../shared/host-permission-errors.js";
+import type { HttpMethod, HttpStreamPort, HttpStreamResponse } from "../ports/http-stream.js";
+import {
+  extractRequestUrl,
+  normalizeRequestHeaders,
+  type ProviderHttpResponseLike,
+  type ProviderHttpStreamBody,
+  type ProviderHttpStreamReader,
+  type ProviderStreamTransport
+} from "../settings/provider-http-shared.js";
+
+function toHttpMethod(raw: string | undefined): HttpMethod {
+  const upper = String(raw || "GET").trim().toUpperCase();
+  switch (upper) {
+    case "POST":
+    case "PUT":
+    case "PATCH":
+    case "DELETE":
+    case "HEAD":
+    case "GET":
+      return upper;
+    default:
+      return "POST";
+  }
+}
+
+function createAsyncIterableStreamBody(response: HttpStreamResponse): ProviderHttpStreamBody {
+  let locked = false;
+  return {
+    get locked(): boolean {
+      return locked;
+    },
+    getReader(): ProviderHttpStreamReader {
+      if (locked) {
+        throw new TypeError("Stream body is already locked");
+      }
+      locked = true;
+      const iterator = response.stream[Symbol.asyncIterator]();
+      return {
+        async read() {
+          const next = await iterator.next();
+          if (next.done) {
+            return { done: true, value: undefined };
+          }
+          return { done: false, value: next.value };
+        },
+        async cancel(reason?: unknown) {
+          locked = false;
+          await response.cancel(reason);
+          if (typeof iterator.return === "function") {
+            await iterator.return();
+          }
+        },
+        releaseLock() {
+          locked = false;
+        }
+      };
+    },
+    async cancel(reason?: unknown) {
+      await response.cancel(reason);
+    }
+  };
+}
+
+export function httpStreamPortToProviderTransport(http: HttpStreamPort): ProviderStreamTransport {
+  const transport = async (
+    input: string | URL,
+    init?: { method?: string; headers?: Record<string, string> | [string, string][]; body?: string | null; signal?: AbortSignal | null }
+  ): Promise<ProviderHttpResponseLike> => {
+    const url = extractRequestUrl(input);
+    const headers = init?.headers ? normalizeRequestHeaders(init.headers) : undefined;
+    const response = await http.request({
+      url,
+      method: toHttpMethod(init?.method),
+      ...(headers ? { headers } : {}),
+      ...(typeof init?.body === "string" ? { body: init.body } : {}),
+      ...(init?.signal ? { signal: init.signal } : {})
+    });
+    let bodyUsed = false;
+    const body = createAsyncIterableStreamBody(response);
+    return {
+      status: response.status,
+      ok: response.ok,
+      body,
+      get bodyUsed(): boolean {
+        return bodyUsed;
+      },
+      async text(): Promise<string> {
+        bodyUsed = true;
+        return await response.text();
+      },
+      async json(): Promise<unknown> {
+        bodyUsed = true;
+        return await response.json();
+      }
+    };
+  };
+  Object.defineProperty(transport, "supportsStreaming", {
+    value: http.supportsStreaming,
+    enumerable: true,
+    configurable: true
+  });
+  return transport;
+}
+
+interface HttpError extends Error {
+  status: number;
+  retryable: boolean;
+}
+
+function makeHttpError(status: number, detail: string): HttpError {
+  const error = Object.assign(new Error(`HTTP ${status}${detail ? `: ${detail}` : ""}`), {
+    status,
+    retryable: false
+  });
+  error.retryable = isRetryableNetworkError(error);
+  return error;
+}
+
+interface NetworkError extends Error {
+  cause: unknown;
+  retryable: boolean;
+}
+
+function readCauseText(cause: unknown): unknown {
+  if (cause instanceof Error && cause.message) {
+    return cause.message;
+  }
+  if (typeof cause === "object" && cause !== null && "message" in cause && cause.message) {
+    return cause.message;
+  }
+  return cause;
+}
+
+function makeNetworkError(cause: unknown): NetworkError {
+  const error = Object.assign(new Error(`网络错误：${readCauseText(cause)}`), {
+    cause,
+    retryable: false
+  });
+  error.retryable = isRetryableNetworkError(error);
+  return error;
+}
+
+export const EMPTY_STREAM_ERROR_MESSAGE = "模型未返回任何内容";
+
+export const THINKING_PARAM_UNSUPPORTED_NOTICE = "当前模型不支持思考控制参数，已自动略过";
+
+export const THINKING_DOWNGRADE_EMPTY_BODY_NOTICE = "思考过程占满输出上限，已临时关闭思考重试";
+
+const unsupportedThinkingModels = new Set<string>();
+
+function normalizeThinkingScopeBaseUrl(value: unknown): string {
+  return String(value ?? "").trim().replace(/\/+$/, "");
+}
+
+export function thinkingScopeKey(scope: { protocol?: unknown; baseUrl?: unknown; model?: unknown }): string {
+  return `${String(scope.protocol ?? "")}|${normalizeThinkingScopeBaseUrl(scope.baseUrl)}|${String(scope.model ?? "")}`;
+}
+
+export function isThinkingUnsupportedForScope(scope: { protocol?: unknown; baseUrl?: unknown; model?: unknown }): boolean {
+  return unsupportedThinkingModels.has(thinkingScopeKey(scope));
+}
+
+export function resetUnsupportedThinkingForTests(): void {
+  unsupportedThinkingModels.clear();
+}
+
+const AUTH_OR_QUOTA_ERROR_RE =
+  /(unauthorized|invalid_api_key|api key|authentication|forbidden|insufficient_quota|quota|billing|balance|payment required|rate limit)/i;
+
+const ANTHROPIC_THINKING_SIGNATURE_RE =
+  /(preserved\s*thinking|thinking\s*blocks?\s*.*(?:signature|must|required|missing|invalid|modified)|(?:missing|invalid|required)\s+.*signature|signature\s*.*(?:thinking|required|invalid|missing)|redacted_thinking|must\s+start\s+with\s+a?\s*thinking)/i;
+
+const THINKING_PARAM_REJECT_RE =
+  /(unknown|unrecognized|unsupported|not\s+supported|not\s+allowed|unexpected|extra_forbidden|extra\s+inputs|invalid|not\s+valid|cannot\s+be\s+used|does\s+not\s+support|not\s+permitted|disallowed|ignored|forbidden\s+field|不支持|无效|未知|不允许|多余参数|非法参数)/i;
+
+const THINKING_PARAM_SUBJECT_RE = /(thinking|reasoning|effort|思考|推理)/i;
+
+export function isAnthropicThinkingSignatureError(detailOrError: unknown): boolean {
+  const text =
+    detailOrError instanceof Error
+      ? detailOrError.message
+      : typeof detailOrError === "object" && detailOrError !== null && "message" in detailOrError
+        ? String(detailOrError.message ?? "")
+        : String(detailOrError ?? "");
+  if (!text) return false;
+  return ANTHROPIC_THINKING_SIGNATURE_RE.test(text);
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isThinkingParamUnsupportedError(detail: string, fieldKeys: readonly string[]): boolean {
+  if (!detail || fieldKeys.length === 0) {
+    return false;
+  }
+  if (classifyBudgetError(detail) !== "none") {
+    return false;
+  }
+  if (isAgenticMediaProcessingUnsupportedError(detail)) {
+    return false;
+  }
+  if (AUTH_OR_QUOTA_ERROR_RE.test(detail)) {
+    return false;
+  }
+  if (isAnthropicThinkingSignatureError(detail)) {
+    return false;
+  }
+  if (!THINKING_PARAM_REJECT_RE.test(detail)) {
+    return false;
+  }
+  const lower = detail.toLowerCase();
+  for (const key of fieldKeys) {
+    const normalizedKey = key.trim().toLowerCase();
+    if (normalizedKey && new RegExp(`\\b${escapeRegExp(normalizedKey)}\\b`, "i").test(lower)) {
+      return true;
+    }
+  }
+  return THINKING_PARAM_SUBJECT_RE.test(detail);
+}
+
+function canDowngradeThinkingForEmptyBody({
+  provider,
+  thinkingLevel,
+  stream = true
+}: {
+  provider: ProviderRequest;
+  thinkingLevel?: ThinkingLevelInput;
+  stream?: boolean;
+}): boolean {
+  const currentLevel = normalizeThinkingLevel(thinkingLevel);
+  if (currentLevel === "off") {
+    return false;
+  }
+  const baseUrl = normalizeThinkingScopeBaseUrl(provider.baseUrl);
+  const model = String(provider.model ?? "");
+  if (!model) {
+    return false;
+  }
+  const adapter = resolveAdapter(provider.protocol);
+  if (isThinkingUnsupportedForScope({ protocol: adapter.protocol, baseUrl, model })) {
+    return false;
+  }
+  const profile = resolveThinkingProfile({
+    ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
+    baseUrl,
+    model,
+    level: currentLevel,
+    stream
+  });
+  if (profile.thinkingClass === "never" || profile.effectiveLevel === "off") {
+    return false;
+  }
+  const currentWire = planThinkingWire({
+    protocol: adapter.protocol,
+    model,
+    ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
+    baseUrl,
+    level: currentLevel,
+    stream,
+    probe: false
+  });
+  const offWire = planThinkingWire({
+    protocol: adapter.protocol,
+    model,
+    ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
+    baseUrl,
+    level: "off",
+    stream,
+    probe: false
+  });
+  return JSON.stringify(currentWire.fields) !== JSON.stringify(offWire.fields);
+}
+
+export interface EmptyBodyRecoveryAttemptOptions {
+  maxTokens?: number;
+  thinkingLevel?: ThinkingLevelInput;
+}
+
+export type EmptyBodyRecoveryTrigger = "length-empty" | "empty-or-truncated";
+
+export interface RunWithEmptyBodyRecoveryInput<TResult extends ChatCompletionResult = ChatCompletionResult> {
+  provider: ProviderRequest;
+  baseBudget: number;
+  thinkingLevel?: ThinkingLevelInput;
+  stream?: boolean;
+  trigger?: EmptyBodyRecoveryTrigger;
+  runAttempt: (options: EmptyBodyRecoveryAttemptOptions) => Promise<TResult>;
+  hasBody: () => boolean;
+  onReset?: () => void;
+  onNotice?: (notice: string) => void;
+}
+
+export interface EmptyBodyRecoveryResult<TResult extends ChatCompletionResult = ChatCompletionResult> {
+  result: TResult;
+  finishReason: string | null;
+}
+
+function extractFinishReason(result: ChatCompletionResult): string | null {
+  return typeof result === "object" && result !== null ? result.finishReason : null;
+}
+
+export async function runWithEmptyBodyRecovery<TResult extends ChatCompletionResult = ChatCompletionResult>({
+  provider,
+  baseBudget,
+  thinkingLevel,
+  stream = true,
+  trigger = "length-empty",
+  runAttempt,
+  hasBody,
+  onReset,
+  onNotice
+}: RunWithEmptyBodyRecoveryInput<TResult>): Promise<EmptyBodyRecoveryResult<TResult>> {
+  let activeMaxTokens: number | undefined;
+  let alreadyRaisedBudget = false;
+  let alreadyDowngradedThinking = false;
+
+  let result = await runAttempt({});
+  for (;;) {
+    const finishReason = extractFinishReason(result);
+    const step = resolveEmptyBodyRecoveryStep({
+      scope: provider,
+      baseBudget,
+      hasBody: hasBody(),
+      ...(trigger === "empty-or-truncated"
+        ? { truncated: finishReason === "length" }
+        : { finishReason }),
+      canDowngradeThinking: canDowngradeThinkingForEmptyBody({
+        provider,
+        ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+        stream
+      }),
+      alreadyRaisedBudget,
+      alreadyDowngradedThinking
+    });
+    if (step.action === "raise-budget") {
+      alreadyRaisedBudget = true;
+      activeMaxTokens = step.nextMaxTokens;
+      onReset?.();
+      result = await runAttempt({ maxTokens: activeMaxTokens });
+      continue;
+    }
+    if (step.action === "downgrade-thinking") {
+      alreadyDowngradedThinking = true;
+      onReset?.();
+      onNotice?.(THINKING_DOWNGRADE_EMPTY_BODY_NOTICE);
+      result = await runAttempt({
+        ...(activeMaxTokens !== undefined ? { maxTokens: activeMaxTokens } : {}),
+        thinkingLevel: step.nextThinkingLevel
+      });
+      continue;
+    }
+    return { result, finishReason };
+  }
+}
+
+function defaultRetries(stream: boolean): number {
+  return stream ? 3 : 0;
+}
+
+function computeRetryDelayMs(baseDelayMs: number, attempt: number): number {
+  return baseDelayMs * (2 * attempt - 1);
+}
+
+function waitRetryDelay(delayMs: number, signal?: AbortSignal | null): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(makeAbortedError());
+  }
+  if (delayMs <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(makeAbortedError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+interface RetryPayload {
+  attempt: number;
+  maxRetries: number;
+  kind: "fetch" | "http" | "stream" | "empty";
+  error: Error;
+}
+
+export interface ChatCompletionStreamResult {
+  done: true;
+  finishReason: string | null;
+}
+
+export interface ChatCompletionToolResult {
+  done: true;
+  finishReason: string | null;
+  assistantContent: string;
+  toolCalls: ChatToolCall[];
+  thoughtSignature?: string;
+  thinkingBlocks?: ThinkingBlock[];
+}
+
+export type ChatCompletionResult = string | ChatCompletionStreamResult | ChatCompletionToolResult;
+
+export interface ChatCompletionInput {
+  provider: ProviderRequest;
+  messages: ChatMessage[];
+  stream?: boolean;
+  signal?: AbortSignal | null;
+  thinkingLevel?: ThinkingLevelInput;
+  retries?: number;
+  probe?: boolean;
+  maxTokens?: number | null;
+  temperature?: number;
+  extraBody?: Record<string, unknown>;
+  headers?: Record<string, string>;
+  tools?: ChatToolDefinition[];
+  nativeWebSearch?: NativeWebSearchConfig;
+  mediaResolution?: NativeVideoMediaResolution;
+  onNativeSearch?: (result: NativeWebSearchResult) => void;
+  onEvent?: (event: StreamChatEvent) => void;
+  onRetry?: (payload: RetryPayload) => void;
+  onStreamReset?: () => void;
+  onNotice?: (notice: string) => void;
+  omitThinkingFields?: boolean;
+  retryDelayMs?: number;
+  fetchImpl?: ProviderStreamTransport;
+  http?: HttpStreamPort;
+}
+
+export function validateProviderBasics(
+  provider?: (Omit<ProviderRequest, "baseUrl" | "model"> & { baseUrl?: unknown; model?: unknown }) | null
+): ResolvedAiProvider {
+  const baseUrl = String(provider?.baseUrl || "").trim().replace(/\/+$/, "");
+  if (!baseUrl) {
+    throw new Error("baseUrl 未配置");
+  }
+  const model = provider?.model;
+  if (!model) {
+    throw new Error("模型未配置");
+  }
+  return {
+    ...(provider ?? {}),
+    baseUrl,
+    model: String(model)
+  };
+}
+
+export async function chatCompletion({
+  provider,
+  messages,
+  stream = false,
+  signal,
+  thinkingLevel,
+  retries,
+  probe = false,
+  maxTokens,
+  temperature,
+  extraBody,
+  headers: extraHeaders,
+  tools,
+  nativeWebSearch,
+  mediaResolution,
+  onNativeSearch,
+  onEvent,
+  onRetry,
+  onStreamReset,
+  onNotice,
+  omitThinkingFields = false,
+  retryDelayMs = 1000,
+  fetchImpl,
+  http
+}: ChatCompletionInput): Promise<ChatCompletionResult> {
+  const { baseUrl, model } = validateProviderBasics(provider);
+
+  const transport = fetchImpl ?? (http ? httpStreamPortToProviderTransport(http) : undefined);
+  if (!transport) {
+    throw new Error("chatCompletion 缺少网络传输实现（请提供 fetchImpl 或 http）");
+  }
+
+  if (stream && transport.supportsStreaming === false) {
+    throw new Error("当前传输通道不支持流式响应");
+  }
+
+  const adapter = resolveAdapter(provider.protocol);
+
+  const plannedThinkingWire = planThinkingWire({
+    protocol: adapter.protocol,
+    model,
+    ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
+    baseUrl,
+    ...(thinkingLevel !== undefined ? { level: thinkingLevel } : {}),
+    stream,
+    probe
+  });
+  const thinkingScope = thinkingScopeKey({ protocol: adapter.protocol, baseUrl, model });
+  let thinkingWire =
+    omitThinkingFields || unsupportedThinkingModels.has(thinkingScope)
+      ? { fields: {}, tokenParam: plannedThinkingWire.tokenParam }
+      : plannedThinkingWire;
+
+  const maxRetries = retries ?? defaultRetries(stream);
+
+  const headers: Record<string, string> = {
+    ...adapter.authHeaders(provider.apiKey),
+    ...presetRequestHeaders(provider),
+    ...extraHeaders,
+    "Content-Type": "application/json"
+  };
+
+  const budgetScope = { baseUrl, model };
+  let effectiveMaxTokens = clampToLearnedMaxTokens(
+    probe ? (maxTokens ?? 1) : (maxTokens ?? adapter.defaultMaxTokens ?? null),
+    budgetScope
+  );
+
+  const buildBody = (): Record<string, unknown> => {
+    const built = adapter.buildBody({
+      model,
+      messages,
+      stream,
+      thinkingWire,
+      maxTokens: effectiveMaxTokens,
+      ...(temperature !== undefined ? { temperature } : {}),
+      ...(tools !== undefined ? { tools } : {}),
+      ...(nativeWebSearch ? { nativeWebSearch } : {}),
+      ...(mediaResolution !== undefined ? { mediaResolution } : {})
+    });
+    if (extraBody) {
+      Object.assign(built, extraBody);
+    }
+    return built;
+  };
+  let body = buildBody();
+
+  const noteResponseUsage = (usage: ChatUsage | undefined): void => {
+    if (!usage) {
+      return;
+    }
+    const payloadChars = (Array.isArray(messages) ? messages : []).reduce(
+      (sum, message) => sum + (typeof message?.content === "string" ? message.content.length : 0),
+      0
+    );
+    noteUsageSample(budgetScope, {
+      payloadChars,
+      ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {})
+    });
+  };
+
+  const errorDetail = (bodyText: string): string => {
+    const extracted = adapter.extractErrorDetail(bodyText);
+    return extracted ? `[${adapter.protocol}] ${extracted}`.slice(0, 200) : "";
+  };
+
+  const sendOnce = async (): Promise<{ response: ProviderHttpResponseLike; bodyText: string }> => {
+    let sentBudget = effectiveMaxTokens;
+    let retreatedTo: number | null = null;
+    let strippedThinking = false;
+    for (;;) {
+      const response = await transport(adapter.endpoint(baseUrl, { model, stream }), {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        ...(signal !== undefined ? { signal } : {})
+      });
+      if (response.ok) {
+        if (retreatedTo != null) {
+          noteLearnedMaxTokens(budgetScope, retreatedTo);
+        }
+        return { response, bodyText: "" };
+      }
+      let bodyText = "";
+      try {
+        bodyText = await response.text();
+      } catch {}
+      const detail = errorDetail(bodyText);
+      if (
+        sentBudget != null &&
+        sentBudget > CONSERVATIVE_MAX_TOKENS &&
+        classifyBudgetError(detail) === "output-budget-too-large"
+      ) {
+        sentBudget = CONSERVATIVE_MAX_TOKENS;
+        retreatedTo = sentBudget;
+        effectiveMaxTokens = sentBudget;
+        body = buildBody();
+        continue;
+      }
+      const fieldKeys = Object.keys(thinkingWire.fields);
+      if (
+        response.status === 400 &&
+        !strippedThinking &&
+        fieldKeys.length > 0 &&
+        isThinkingParamUnsupportedError(detail, fieldKeys)
+      ) {
+        unsupportedThinkingModels.add(thinkingScope);
+        thinkingWire = { fields: {}, tokenParam: thinkingWire.tokenParam };
+        strippedThinking = true;
+        body = buildBody();
+        onNotice?.(THINKING_PARAM_UNSUPPORTED_NOTICE);
+        continue;
+      }
+      return { response, bodyText };
+    }
+  };
+
+  let lastFailure: { kind: "fetch" | "http" | "stream" | "empty"; error: Error } | null = null;
+  for (let attempt = 0; ; attempt++) {
+    if (lastFailure) {
+      onRetry?.({ attempt, maxRetries, kind: lastFailure.kind, error: lastFailure.error });
+      if (stream && (lastFailure.kind === "stream" || lastFailure.kind === "empty")) {
+        onStreamReset?.();
+      }
+      await waitRetryDelay(computeRetryDelayMs(retryDelayMs, attempt), signal);
+      lastFailure = null;
+    }
+
+    let response: ProviderHttpResponseLike;
+    let bodyText = "";
+    try {
+      ({ response, bodyText } = await sendOnce());
+    } catch (e) {
+      if (signal?.aborted || isAbortedMarkerError(e) || isAbortNamedError(e)) {
+        throw makeAbortedError();
+      }
+      if (isHostPermissionGateError(e)) {
+        throw e instanceof Error ? e : new Error(String(readCauseText(e)));
+      }
+      const error = makeNetworkError(e);
+      if (attempt >= maxRetries) {
+        throw error;
+      }
+      lastFailure = { kind: "fetch", error };
+      continue;
+    }
+
+    if (!response.ok) {
+      const detail = errorDetail(bodyText);
+      if (classifyBudgetError(detail) === "context-overflow") {
+        throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
+      }
+      const error = makeHttpError(response.status, detail);
+      if (!error.retryable || isAgenticMediaProcessingUnsupportedError(error)) {
+        throw error;
+      }
+      if (attempt >= maxRetries) {
+        throw error;
+      }
+      lastFailure = { kind: "http", error };
+      continue;
+    }
+
+    if (probe) {
+      return "";
+    }
+
+    if (stream) {
+      let streamResult: DrainResult;
+      try {
+        streamResult = await adapter.drainStream(response, {
+          ...(signal !== undefined ? { signal } : {}),
+          ...(onEvent !== undefined ? { onEvent } : {})
+        });
+      } catch (e) {
+        if (isAbortedMarkerError(e) || signal?.aborted) {
+          throw makeAbortedError();
+        }
+        const error =
+          e instanceof Error
+            ? e
+            : new Error(
+                String(
+                  typeof e === "object" && e !== null && "message" in e && e.message !== undefined && e.message !== null
+                    ? e.message
+                    : e
+                )
+              );
+        if (isAgenticMediaProcessingUnsupportedError(error)) {
+          throw error;
+        }
+        if (attempt >= maxRetries) {
+          throw error;
+        }
+        lastFailure = { kind: "stream", error };
+        continue;
+      }
+      noteResponseUsage(streamResult.usage);
+      if (streamResult.nativeSearch) {
+        onNativeSearch?.(streamResult.nativeSearch);
+      }
+      if (streamResult.toolCalls.length) {
+        return {
+          done: true,
+          finishReason: streamResult.finishReason,
+          assistantContent: streamResult.content,
+          toolCalls: streamResult.toolCalls,
+          ...(streamResult.thoughtSignature ? { thoughtSignature: streamResult.thoughtSignature } : {}),
+          ...(streamResult.thinkingBlocks?.length ? { thinkingBlocks: streamResult.thinkingBlocks } : {})
+        };
+      }
+      if (!streamResult.content.trim() && streamResult.finishReason !== "length") {
+        const error = new Error(EMPTY_STREAM_ERROR_MESSAGE);
+        if (attempt >= maxRetries) {
+          throw error;
+        }
+        lastFailure = { kind: "empty", error };
+        continue;
+      }
+      return { done: true, finishReason: streamResult.finishReason };
+    }
+
+    let json = null;
+    try {
+      json = await response.json();
+    } catch (e) {
+      throw new Error(`响应解析失败：${(e as { message?: unknown })?.message || e}`);
+    }
+    const parsed = adapter.parseResponse(json);
+    noteResponseUsage(parsed.usage);
+    if (parsed.nativeSearch) {
+      onNativeSearch?.(parsed.nativeSearch);
+    }
+    if (parsed.toolCalls.length) {
+      return {
+        done: true,
+        finishReason: parsed.finishReason,
+        assistantContent: parsed.content,
+        toolCalls: parsed.toolCalls,
+        ...(parsed.thoughtSignature ? { thoughtSignature: parsed.thoughtSignature } : {}),
+        ...(parsed.thinkingBlocks?.length ? { thinkingBlocks: parsed.thinkingBlocks } : {})
+      };
+    }
+    return parsed.content;
+  }
+}

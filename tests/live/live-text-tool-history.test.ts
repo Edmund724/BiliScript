@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
+import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import { resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {

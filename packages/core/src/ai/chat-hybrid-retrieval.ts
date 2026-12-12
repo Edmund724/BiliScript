@@ -1,12 +1,14 @@
-import { resolveChapterSource } from "@biliscript/core/shared/chapter-outline";
-import { formatClock, parseClock, parseTimestampSeconds, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
-import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "@biliscript/core/shared/error-helpers";
-import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provenance";
-import { findNearestTimedLineIndex, getSharedZhWordSegmenter, truncateWithEllipsis } from "@biliscript/core/shared/text-primitives";
-import type { ChatTurnKind } from "../chat/protocol.js";
+import { resolveChapterSource } from "../shared/chapter-outline.js";
+import { formatClock, parseClock, parseTimestampSeconds, shouldUseHoursForRange } from "../shared/clock-text.js";
+import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
+import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
+import { findNearestTimedLineIndex, getSharedZhWordSegmenter, truncateWithEllipsis } from "../shared/text-primitives.js";
+import type { HttpStreamPort } from "../ports/http-stream.js";
+import type { ProviderStreamTransport } from "../settings/provider-http-shared.js";
+import type { ChatTurnKind } from "./chat-protocol.js";
 import { MATERIAL_BUDGET_CHARS } from "./budgeter.js";
 import { chatCompletion } from "./completion.js";
-import { parseLooseJson, stripModelReasoningAndFences } from "@biliscript/core/ai/json-repair";
+import { parseLooseJson, stripModelReasoningAndFences } from "./json-repair.js";
 import {
   computeLocalTextSimilarity,
   DEFAULT_QUERY_EXPANSION_WEIGHT,
@@ -41,8 +43,8 @@ import {
   type L1ChapterNode,
   type L1VideoIndexCacheRecord,
   type RetrievalTimeRange
-} from "@biliscript/core/ai/long-video-hybrid-types";
-import type { ChatMessage, ProviderRequest } from "@biliscript/core/ai/types";
+} from "./long-video-hybrid-types.js";
+import type { ChatMessage, ProviderRequest } from "./types.js";
 
 export const DEFAULT_ROUTER_TIMEOUT_MS = 10_000;
 export const ROUTER_MAX_TOKENS = 256;
@@ -1463,6 +1465,8 @@ export interface ResolveLongVideoHybridContextInput {
   signal?: AbortSignal | null;
   routeChatCompletion?: typeof chatCompletion;
   routerTimeoutMs?: number;
+  fetchImpl?: ProviderStreamTransport;
+  http?: HttpStreamPort;
 }
 
 export type HybridDegradeReason =
@@ -1584,7 +1588,9 @@ export async function resolveLongVideoHybridContext(
     provider,
     signal = null,
     routeChatCompletion = chatCompletion,
-    routerTimeoutMs = DEFAULT_ROUTER_TIMEOUT_MS
+    routerTimeoutMs = DEFAULT_ROUTER_TIMEOUT_MS,
+    fetchImpl,
+    http
   } = input;
 
   const rawBody = Array.isArray(context.subtitleBody)
@@ -1766,7 +1772,9 @@ export async function resolveLongVideoHybridContext(
       maxTokens: ROUTER_MAX_TOKENS,
       temperature: 0,
       retries: 0,
-      signal: routerController.signal
+      signal: routerController.signal,
+      ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+      ...(http !== undefined ? { http } : {})
     });
     if (signal?.aborted) {
       throw makeAbortedError();

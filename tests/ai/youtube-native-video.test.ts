@@ -10,7 +10,7 @@ import {
   evaluateYoutubeNativeVideoEligibility,
   isOfficialGeminiNativeEndpoint,
   resolveNativeVideoRun
-} from "../../apps/extension/src/ai/youtube-native-video.js";
+} from "@biliscript/core/ai/youtube-native-video";
 import { buildGeminiRequestBody } from "@biliscript/core/ai/adapters/gemini";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
 import type { ChatMessage, ProviderRequest } from "@biliscript/core/ai/types";

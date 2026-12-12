@@ -1,4 +1,4 @@
-import { buildContextKey } from "../ai/conversation.js";
+import { buildContextKey } from "@biliscript/core/ai/conversation";
 import {
   applyContextSnapshot,
   applyLiveContextSnapshot,

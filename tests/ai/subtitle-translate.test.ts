@@ -29,7 +29,7 @@ import {
   isIndexTranslateModelId as sharedIsIndexTranslateModelId,
   normalizeIndexTranslateModel as sharedNormalizeIndexTranslateModel
 } from "@biliscript/core/shared/subtitle-glossary";
-import { buildL1VideoIndex } from "../../apps/extension/src/ai/l1-directory.js";
+import { buildL1VideoIndex } from "@biliscript/core/ai/l1-directory";
 import { planThinkingWire } from "@biliscript/core/ai/plan-thinking";
 import type { ProviderListEntry } from "../../apps/extension/src/shared/messaging-protocol.js";
 

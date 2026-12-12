@@ -3,16 +3,14 @@ import type {
   SegmentCacheResponseMap
 } from "../shared/messaging-protocol.js";
 import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
-import { projectSegmentCacheContext, type SegmentCacheContextFields } from "@biliscript/core/ai/segment-cache-key-fields";
+import {
+  projectSegmentCacheContext,
+  type SegmentCacheContextFields,
+  type SegmentCacheOps,
+  type SegmentCacheReadOps
+} from "@biliscript/core/ai/segment-cache-key-fields";
 
-export interface SegmentCacheOps {
-  loadSummary(input: { context?: SegmentCacheContextFields | null; segmentIndex?: number | string; budgetScale?: unknown }): Promise<string | null>;
-  loadSummaries(input: { context?: SegmentCacheContextFields | null; segmentIndexes?: Array<number | string>; budgetScale?: unknown }): Promise<(string | null)[]>;
-  loadStoredSummaries(input: { context?: SegmentCacheContextFields | null; budgetScale?: unknown }): Promise<string[]>;
-  saveSummary(input: { context?: SegmentCacheContextFields | null; segmentIndex?: number | string; budgetScale?: unknown; summary: string }): Promise<{ ok: boolean; error?: unknown }>;
-}
-
-export type SegmentCacheReadOps = Pick<SegmentCacheOps, "loadSummary" | "loadSummaries" | "loadStoredSummaries">;
+export type { SegmentCacheOps, SegmentCacheReadOps };
 
 async function segmentCacheRequest<M extends SegmentCacheMessage>(
   message: M

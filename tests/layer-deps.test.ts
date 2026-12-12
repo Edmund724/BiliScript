@@ -1,5 +1,16 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { API } from "typescript/unstable/sync";
+import {
+  SyntaxKind,
+  type BindingName,
+  type Identifier,
+  type Node,
+  type NodeArray,
+  type SourceFile,
+  type Statement
+} from "typescript/unstable/ast";
+import * as tsIs from "typescript/unstable/ast/is";
 import { describe, expect, it } from "vitest";
 
 const EXTENSION_ROOT = join(process.cwd(), "apps", "extension", "src");
@@ -77,6 +88,168 @@ function layerOf(file: string): string {
   return relative(EXTENSION_ROOT, file).split(sep)[0];
 }
 
+const FORBIDDEN_HOST_GLOBALS = new Set(["chrome", "window", "document"]);
+const CORE_TSCONFIG_PATH = join(process.cwd(), "packages", "core", "tsconfig.json");
+
+function collectBindingNames(name: BindingName | undefined, out: Set<string>): void {
+  if (!name) return;
+  if (tsIs.isIdentifier(name)) {
+    out.add(name.text);
+    return;
+  }
+  for (const el of name.elements) {
+    if (tsIs.isBindingElement(el)) {
+      collectBindingNames(el.name, out);
+    }
+  }
+}
+
+function collectStatementDeclarations(statements: NodeArray<Statement>, out: Set<string>): void {
+  for (const stmt of statements) {
+    if (tsIs.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        collectBindingNames(decl.name, out);
+      }
+    } else if (tsIs.isFunctionDeclaration(stmt) && stmt.name) {
+      out.add(stmt.name.text);
+    } else if (tsIs.isClassDeclaration(stmt) && stmt.name) {
+      out.add(stmt.name.text);
+    } else if (tsIs.isEnumDeclaration(stmt)) {
+      out.add(stmt.name.text);
+    } else if (
+      tsIs.isImportDeclaration(stmt) &&
+      stmt.importClause &&
+      stmt.importClause.phaseModifier !== SyntaxKind.TypeKeyword
+    ) {
+      if (stmt.importClause.name) {
+        out.add(stmt.importClause.name.text);
+      }
+      const bindings = stmt.importClause.namedBindings;
+      if (bindings && tsIs.isNamespaceImport(bindings)) {
+        out.add(bindings.name.text);
+      } else if (bindings && tsIs.isNamedImports(bindings)) {
+        for (const spec of bindings.elements) {
+          if (!spec.isTypeOnly) {
+            out.add(spec.name.text);
+          }
+        }
+      }
+    }
+  }
+}
+
+function isNonValueIdentifierPosition(node: Identifier): boolean {
+  const parent = node.parent;
+  if (!parent) return false;
+  if (tsIs.isPropertyAccessExpression(parent) && parent.name === node) return true;
+  if (tsIs.isPropertyAssignment(parent) && parent.name === node) return true;
+  if (tsIs.isMethodDeclaration(parent) && parent.name === node) return true;
+  if (tsIs.isPropertyDeclaration(parent) && parent.name === node) return true;
+  if (tsIs.isGetAccessorDeclaration(parent) && parent.name === node) return true;
+  if (tsIs.isSetAccessorDeclaration(parent) && parent.name === node) return true;
+  if (tsIs.isParameterDeclaration(parent) && parent.name === node) return true;
+  if (tsIs.isVariableDeclaration(parent) && parent.name === node) return true;
+  if (tsIs.isBindingElement(parent) && (parent.name === node || parent.propertyName === node)) return true;
+  if (tsIs.isFunctionDeclaration(parent) && parent.name === node) return true;
+  if (tsIs.isFunctionExpression(parent) && parent.name === node) return true;
+  if (tsIs.isClassDeclaration(parent) && parent.name === node) return true;
+  if (tsIs.isClassExpression(parent) && parent.name === node) return true;
+  if (tsIs.isEnumDeclaration(parent) && parent.name === node) return true;
+  if (tsIs.isEnumMember(parent) && parent.name === node) return true;
+  if (tsIs.isImportClause(parent) || tsIs.isNamespaceImport(parent) || tsIs.isImportSpecifier(parent)) return true;
+  if (tsIs.isExportSpecifier(parent) && parent.name === node && parent.propertyName !== undefined) return true;
+  if (tsIs.isLabeledStatement(parent) && parent.label === node) return true;
+  if (tsIs.isBreakOrContinueStatement(parent) && parent.label === node) return true;
+  return false;
+}
+
+function findUnboundHostGlobals(sf: SourceFile): string[] {
+  const hits = new Set<string>();
+  const scopeStack: Set<string>[] = [];
+
+  const isBound = (name: string): boolean => scopeStack.some((scope) => scope.has(name));
+
+  const visit = (node: Node): void => {
+    if (
+      tsIs.isTypeNode(node) ||
+      tsIs.isInterfaceDeclaration(node) ||
+      tsIs.isTypeAliasDeclaration(node) ||
+      tsIs.isTypeParameterDeclaration(node)
+    ) {
+      return;
+    }
+
+    let pushed = false;
+    const pushScope = (): Set<string> => {
+      const next = new Set<string>();
+      scopeStack.push(next);
+      pushed = true;
+      return next;
+    };
+
+    if (tsIs.isSourceFile(node) || tsIs.isBlock(node) || tsIs.isModuleBlock(node)) {
+      const scope = pushScope();
+      collectStatementDeclarations(node.statements, scope);
+    } else if (tsIs.isCaseClause(node) || tsIs.isDefaultClause(node)) {
+      const scope = pushScope();
+      collectStatementDeclarations(node.statements, scope);
+    } else if (
+      tsIs.isFunctionDeclaration(node) ||
+      tsIs.isFunctionExpression(node) ||
+      tsIs.isArrowFunction(node) ||
+      tsIs.isMethodDeclaration(node) ||
+      tsIs.isGetAccessorDeclaration(node) ||
+      tsIs.isSetAccessorDeclaration(node) ||
+      tsIs.isConstructorDeclaration(node)
+    ) {
+      const scope = pushScope();
+      if (tsIs.isFunctionExpression(node) && node.name) {
+        scope.add(node.name.text);
+      }
+      for (const param of node.parameters) {
+        collectBindingNames(param.name, scope);
+      }
+    } else if (tsIs.isCatchClause(node) && node.variableDeclaration) {
+      const scope = pushScope();
+      collectBindingNames(node.variableDeclaration.name, scope);
+    } else if (
+      (tsIs.isForStatement(node) || tsIs.isForInStatement(node) || tsIs.isForOfStatement(node)) &&
+      node.initializer &&
+      tsIs.isVariableDeclarationList(node.initializer)
+    ) {
+      const scope = pushScope();
+      for (const decl of node.initializer.declarations) {
+        collectBindingNames(decl.name, scope);
+      }
+    }
+
+    if (
+      tsIs.isPropertyAccessExpression(node) &&
+      tsIs.isIdentifier(node.expression) &&
+      node.expression.text === "globalThis" &&
+      !isBound("globalThis") &&
+      FORBIDDEN_HOST_GLOBALS.has(node.name.text)
+    ) {
+      hits.add(`globalThis.${node.name.text}`);
+    } else if (
+      tsIs.isIdentifier(node) &&
+      FORBIDDEN_HOST_GLOBALS.has(node.text) &&
+      !isNonValueIdentifierPosition(node) &&
+      !isBound(node.text)
+    ) {
+      hits.add(node.text);
+    }
+
+    node.forEachChild(visit);
+    if (pushed) {
+      scopeStack.pop();
+    }
+  };
+
+  visit(sf);
+  return [...hits].sort();
+}
+
 describe("分层依赖守卫", () => {
   const files = walk(EXTENSION_ROOT);
   const edges = files.flatMap(collectEdges);
@@ -119,28 +292,43 @@ describe("分层依赖守卫", () => {
     const anyImportRe =
       /(?:^|\n)[ \t]*(?:import|export)\s+[^;]*?\s+from\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
 
-    for (const file of coreFiles) {
-      const source = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-      const relFile = relative(CORE_ROOT, file);
-      for (const match of source.matchAll(anyImportRe)) {
-        const spec = match[1] ?? match[2] ?? "";
-        if (!spec) continue;
-        if (spec.startsWith(".")) {
-          const resolved = resolve(dirname(file), spec);
-          const relFromCore = relative(CORE_ROOT, resolved);
-          if (relFromCore.startsWith("..") || resolve(resolved).startsWith(EXTENSION_ROOT)) {
+    const api = new API();
+    const snap = api.updateSnapshot({ openProject: CORE_TSCONFIG_PATH });
+    try {
+      const project = snap.getProject(CORE_TSCONFIG_PATH);
+      if (!project) {
+        throw new Error(`无法打开 ${CORE_TSCONFIG_PATH}`);
+      }
+      const program = project.program;
+
+      for (const file of coreFiles) {
+        const source = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+        const relFile = relative(CORE_ROOT, file);
+        for (const match of source.matchAll(anyImportRe)) {
+          const spec = match[1] ?? match[2] ?? "";
+          if (!spec) continue;
+          if (spec.startsWith(".")) {
+            const resolved = resolve(dirname(file), spec);
+            const relFromCore = relative(CORE_ROOT, resolved);
+            if (relFromCore.startsWith("..") || resolve(resolved).startsWith(EXTENSION_ROOT)) {
+              escapeViolations.push(`${relFile} -> ${spec}`);
+            }
+          } else if (spec.includes("apps/extension") || !spec.startsWith("@biliscript/core")) {
             escapeViolations.push(`${relFile} -> ${spec}`);
           }
-        } else if (spec.includes("apps/extension") || !spec.startsWith("@biliscript/core")) {
-          escapeViolations.push(`${relFile} -> ${spec}`);
+        }
+        const sf = program.getSourceFile(file);
+        if (!sf) {
+          throw new Error(`packages/core/tsconfig.json 未包含源文件 ${relFile}`);
+        }
+        const unboundGlobals = findUnboundHostGlobals(sf);
+        if (unboundGlobals.length > 0) {
+          hostViolations.push(`${relFile}: references ${unboundGlobals.join(", ")}`);
         }
       }
-      if (/\bchrome\s*\./.test(source)) {
-        hostViolations.push(`${relFile}: references chrome.*`);
-      }
-      if (/\b(?:window|document)\s*\./.test(source)) {
-        hostViolations.push(`${relFile}: references DOM global`);
-      }
+    } finally {
+      snap.dispose();
+      api.close();
     }
 
     expect(escapeViolations, `packages/core 反向或越界依赖：\n  ${escapeViolations.join("\n  ")}`).toEqual([]);

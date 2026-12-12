@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMessages } from "../../apps/extension/src/ai/context.js";
-import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
+import { buildMessages } from "@biliscript/core/ai/context";
+import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import {
   buildQuoteInjectedOutgoingPrompt,
   CHAT_QUOTE_MAX_CHARS,

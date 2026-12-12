@@ -10,7 +10,7 @@ import {
   parseConversationId,
   type Bvid,
   type ConversationId
-} from "@biliscript/core/shared/brand";
+} from "../shared/brand.js";
 import {
   detectSiteFromUrl,
   encodeBiliEpisodeStorageKey,
@@ -25,11 +25,11 @@ import {
   toLegacyVideoStoragePair,
   type VideoRef,
   type YoutubeVideoRef
-} from "@biliscript/core/shared/video-ref";
-import type { AiContext } from "@biliscript/core/ai/types";
+} from "../shared/video-ref.js";
+import type { AiContext } from "./types.js";
 export type { AiContext };
-import type { ChapterItem, HotComment, ImagePart } from "@biliscript/core/ai/types";
-import { normalizeTextAttachmentParts } from "@biliscript/core/shared/text-attachments";
+import type { ChapterItem, HotComment, ImagePart } from "./types.js";
+import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 import { isSummaryAnchorValidForMessages } from "./compaction.js";
 import {
   isThinkingBlock,
@@ -42,12 +42,12 @@ import {
   type ChatSessionToolMessage,
   type ChatSessionUserMessage,
   type OrdinaryConversation
-} from "../chat/conversation-types.js";
+} from "./conversation-types.js";
 import {
   hasLiveTextToolHistoryKind,
   normalizeLiveTextToolHistoryEntry,
   type LiveTextToolHistoryEntry
-} from "@biliscript/core/settings/live-text-tool-history";
+} from "../settings/live-text-tool-history.js";
 
 export interface NormalizeConversationsOptions {
   maxCount?: number;

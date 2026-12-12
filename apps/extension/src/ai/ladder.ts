@@ -1,694 +1,90 @@
-import { streamChat as _streamChat } from "./client.js";
-import { chatCompletion as _chatCompletion } from "./completion.js";
-import { buildBudgetPlan as _buildBudgetPlan, MATERIAL_BUDGET_CHARS, SEGMENT_INPUT_CHARS } from "./budgeter.js";
-import { orchestrateMapReduce as _orchestrateMapReduce } from "./map-reduce.js";
-import { resolveFollowupContext as _resolveFollowupContext } from "./followup-context.js";
 import {
-  synthesizeCompactedSummary,
-  type CompactionPlan,
-  type SummaryAnchorLike
-} from "./compaction.js";
-import { runCostGuard } from "./cost-guard.js";
-import { acquireSwKeepalive as _acquireSwKeepalive, type SwKeepaliveHandle } from "./sw-keepalive.js";
-import { estimateTokensFromChars } from "@biliscript/core/ai/usage-stats";
-import { normalizeImageParts } from "./conversation.js";
-import { normalizeTextAttachmentParts } from "@biliscript/core/shared/text-attachments";
-import { loadL1IndexViaProxy } from "./segment-cache-proxy.js";
-import { clearL0Bm25Cache, resolveCachedL0SubtitleLines } from "./l0-bm25.js";
-export { clearL0Bm25Cache };
-import {
-  detectInteractionAnchorPlan,
-  doesPromptNeedVisualFrame,
-  isLongVideoForHybridChat,
-  isMacroSummaryTurn,
-  LOCAL_HYBRID_MIN_CHARS,
-  resolveLongVideoHybridContext,
-  type InteractionAnchorHint
-} from "./chat-hybrid-retrieval.js";
-import type { chatCompletion as ChatCompletionFn } from "./completion.js";
-import type { ChatEventSink, ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
+  clearL0Bm25Cache,
+  MAX_TURN_IMAGES,
+  runConversationCompaction as coreRunConversationCompaction,
+  runLadderChat as coreRunLadderChat,
+  type BudgetPlan,
+  type ChatContext,
+  type ChatEventSink,
+  type ChatMsg,
+  type ChatProvider,
+  type ChatTranscriptMode,
+  type ChatTurnKind,
+  type OrchestrateMapReduceFn,
+  type ResolveFollowupContextFn,
+  type RunLadderChatArgs,
+  type RunLadderChatDeps,
+  type RunLadderChatResult,
+  type StreamChatArgs,
+  type StreamChatFn,
+  type SwKeepaliveHandle
+} from "@biliscript/core/ai/ladder";
+import type { CompactionPlan } from "@biliscript/core/ai/compaction";
+import type { AiProvider, ConversationSummaryAnchor } from "@biliscript/core/ai/types";
+import type { ProviderStreamTransport } from "@biliscript/core/settings/provider-http-shared";
+import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { WebSearchRuntime } from "../search/search-runtime.js";
-import { formatClock } from "@biliscript/core/shared/clock-text";
-import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
-import { isOverflowError } from "@biliscript/core/ai/output-budget";
-import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
-import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provenance";
-import {
-  estimateNativeVideoInputTokens,
-  resolveNativeVideoRun,
-  type NativeVideoContextPayload
-} from "./youtube-native-video.js";
-import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
-import type { ThinkingLevelInput } from "@biliscript/core/ai/thinking-levels";
-import type {
-  AiContext,
-  AiProvider,
+import { streamChat } from "./client.js";
+import { chatCompletion } from "./completion.js";
+import { resolveFollowupContext } from "./followup-context.js";
+import { orchestrateMapReduce } from "./map-reduce.js";
+import { loadL1IndexViaProxy, segmentCacheProxy } from "./segment-cache-proxy.js";
+import { acquireSwKeepalive } from "./sw-keepalive.js";
+
+export { clearL0Bm25Cache, MAX_TURN_IMAGES };
+
+export type {
   BudgetPlan,
-  CaptureCurrentVideoFrame,
-  CapturedVideoFrame,
-  ChatMessage,
-  ConversationSummaryAnchor,
-  ImagePart
-} from "@biliscript/core/ai/types";
-import {
-  createTranscriptRangeReader,
-  type FetchDanmakuSummaryFn,
-  type FetchHotCommentsFn,
-  type ReadTranscriptRangeFn,
-  type RequestToolApprovalFn,
-  type ToolDescriptor,
-  type ToolStatusPayload
-} from "./tool-loop.js";
-
-export type ChatContext = AiContext;
-
-export interface ChatMsg {
-  context?: AiContext;
-  history?: ChatMessage[];
-  summaryAnchor?: SummaryAnchorLike | null;
-  prompt?: string;
-  thinkingLevel?: ThinkingLevelInput;
-  turnKind?: ChatTurnKind;
-  transcriptMode?: ChatTranscriptMode;
-  nativeVideo?: NativeVideoContextPayload;
-  images?: unknown;
-  attachments?: unknown;
-  [key: string]: unknown;
-}
-
-export interface RunLadderChatResult {
-  transcriptMode?: ChatTranscriptMode;
-}
-
-export type ChatProvider = AiProvider;
-export type { ChatEventSink, ChatTranscriptMode, ChatTurnKind, BudgetPlan, WebSearchRuntime };
-
-export type StreamChatFn = typeof _streamChat;
-export type StreamChatArgs = Parameters<typeof _streamChat>[0];
-export type OrchestrateMapReduceFn = typeof _orchestrateMapReduce;
-export type ResolveFollowupContextFn = typeof _resolveFollowupContext;
-
-export interface RunLadderChatArgs {
-  msg: ChatMsg;
-  provider: AiProvider;
-  port: ChatEventSink;
-  signal: AbortSignal | null;
-  webSearch?: WebSearchRuntime;
-  captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
-  fetchHotComments?: FetchHotCommentsFn;
-  fetchDanmakuSummary?: FetchDanmakuSummaryFn;
-  readTranscriptRange?: ReadTranscriptRangeFn;
-  extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
-  requestApproval?: RequestToolApprovalFn;
-  sessionApprovedKeys?: Set<string>;
-  maxToolHops?: number;
-}
-
-export interface RunLadderChatDeps {
-  streamChat?: typeof _streamChat;
-  orchestrateMapReduce?: typeof _orchestrateMapReduce;
-  resolveFollowupContext?: typeof _resolveFollowupContext;
-  buildBudgetPlan?: typeof _buildBudgetPlan;
-  askCostGuard: (port: ChatEventSink, message: string) => Promise<unknown>;
-  onTranscriptMode?: (mode: ChatTranscriptMode) => void;
-  onActivity?: () => void;
-  pauseIdleTimeout?: () => void;
-  acquireSwKeepalive?: () => SwKeepaliveHandle | null;
-  loadL1Index?: (context: AiContext) => Promise<L1VideoIndexCacheRecord | null>;
-  routeChatCompletion?: typeof ChatCompletionFn;
-  routerTimeoutMs?: number;
-  agenticUnsupportedModels?: Set<string>;
-}
-
-function defaultLoadL1Index(context: AiContext): Promise<L1VideoIndexCacheRecord | null> {
-  if (context?.l1Index && typeof context.l1Index === "object") {
-    return Promise.resolve(context.l1Index);
-  }
-  if (!context?.bvid || !context?.cid) {
-    return Promise.resolve(null);
-  }
-  return loadL1IndexViaProxy({ context }).catch(() => null);
-}
-
-function asInteractionAnchorHint(raw: unknown): InteractionAnchorHint | null {
-  if (!raw || typeof raw !== "object") {
-    return null;
-  }
-  const obj = raw as Record<string, unknown>;
-  if (obj.kind !== "explain-selection") {
-    return null;
-  }
-  const from = Number(obj.from);
-  if (!Number.isFinite(from) || from < 0) {
-    return null;
-  }
-  return {
-    kind: "explain-selection",
-    from,
-    ...(typeof obj.lineContent === "string" ? { lineContent: obj.lineContent } : {}),
-    ...(typeof obj.selection === "string" ? { selection: obj.selection } : {})
-  };
-}
-
-export const MAX_TURN_IMAGES = 8;
-
-async function preCaptureVisualFramesIfNeeded(input: {
-  userPrompt: string;
-  coreTimestamp?: number;
-  captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
-  userImages?: ImagePart[];
-  port: ChatEventSink;
-  signal: AbortSignal | null;
-  onActivity?: () => void;
-}): Promise<{
-  finalUserImages?: ImagePart[];
-  frameContextNote?: string;
-  remainingCaptureFn?: CaptureCurrentVideoFrame;
-  initialFramesUsed: number;
-}> {
-  const { userPrompt, coreTimestamp, captureCurrentVideoFrame, userImages, port, signal, onActivity } = input;
-  if (
-    !captureCurrentVideoFrame ||
-    coreTimestamp === undefined ||
-    !Number.isFinite(coreTimestamp) ||
-    coreTimestamp < 0 ||
-    !doesPromptNeedVisualFrame(userPrompt)
-  ) {
-    return {
-      ...(userImages !== undefined ? { finalUserImages: userImages } : {}),
-      ...(captureCurrentVideoFrame !== undefined ? { remainingCaptureFn: captureCurrentVideoFrame } : {}),
-      initialFramesUsed: 0
-    };
-  }
-
-  const targetTime = Math.floor(coreTimestamp);
-  const query = formatClock(targetTime, { hours: "auto" });
-  const callId = `hybrid-frame-${Date.now()}`;
-  onActivity?.();
-  port.postMessage({
-    type: "tool-status",
-    status: "searching",
-    tool: "capture_video_frame_at_time",
-    query,
-    callId,
-    targetTime,
-    targetTimes: [targetTime],
-    generation: 0
-  });
-
-  try {
-    const rawResult = await captureCurrentVideoFrame(
-      { times: [targetTime], spanSeconds: 0, maxFrames: 1 },
-      signal ?? undefined
-    );
-    const frames: CapturedVideoFrame[] = (Array.isArray(rawResult) ? rawResult : [rawResult]).slice(0, 1);
-    if (frames.length === 0) {
-      throw new Error("未截取到有效画面");
-    }
-    onActivity?.();
-    port.postMessage({
-      type: "tool-status",
-      status: "done",
-      tool: "capture_video_frame_at_time",
-      query,
-      callId,
-      targetTime,
-      targetTimes: [targetTime],
-      resultCount: frames.length,
-      expectedCount: 1,
-      frames,
-      generation: 0
-    });
-    const actualTimes = frames.map((f) => formatClock(f.currentTime, { hours: "auto" })).join("、");
-    const frameImages = frames.map((f) => f.image);
-    const mergedImages = [...(userImages ?? []), ...frameImages].slice(0, MAX_TURN_IMAGES);
-    const frameContextNote = `[已联动视频关键帧采样：目标时间点 ${query}，实际截图时间依次为 ${actualTimes}。图片已附带在当前消息中，请结合画面与字幕作答，不要将实际截图时间误述为目标时间点。]`;
-    return {
-      ...(mergedImages.length > 0 ? { finalUserImages: mergedImages } : {}),
-      frameContextNote,
-      remainingCaptureFn: captureCurrentVideoFrame,
-      initialFramesUsed: frameImages.length
-    };
-  } catch (e) {
-    if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
-      throw e;
-    }
-    onActivity?.();
-    port.postMessage({
-      type: "tool-status",
-      status: "failed",
-      tool: "capture_video_frame_at_time",
-      query,
-      callId,
-      targetTime,
-      targetTimes: [targetTime],
-      generation: 0
-    });
-    return {
-      ...(userImages !== undefined ? { finalUserImages: userImages } : {}),
-      remainingCaptureFn: captureCurrentVideoFrame,
-      initialFramesUsed: 0
-    };
-  }
-}
+  ChatContext,
+  ChatEventSink,
+  ChatMsg,
+  ChatProvider,
+  ChatTranscriptMode,
+  ChatTurnKind,
+  OrchestrateMapReduceFn,
+  ResolveFollowupContextFn,
+  RunLadderChatArgs,
+  RunLadderChatDeps,
+  RunLadderChatResult,
+  StreamChatArgs,
+  StreamChatFn,
+  SwKeepaliveHandle,
+  WebSearchRuntime
+};
 
 export function runConversationCompaction(input: {
   provider: AiProvider;
   plan: CompactionPlan;
   signal?: AbortSignal | null;
-  complete?: typeof ChatCompletionFn;
+  complete?: typeof chatCompletion;
+  fetchImpl?: ProviderStreamTransport;
+  http?: HttpStreamPort;
 }): Promise<ConversationSummaryAnchor | null> {
-  return synthesizeCompactedSummary({
-    provider: input.provider,
-    plan: input.plan,
-    complete: input.complete ?? _chatCompletion,
-    ...(input.signal !== undefined ? { signal: input.signal } : {})
+  return coreRunConversationCompaction({
+    ...input,
+    complete: input.complete ?? chatCompletion
   });
 }
 
-export async function runLadderChat(
-  {
-    msg,
-    provider,
-    port,
-    signal,
-    webSearch,
-    captureCurrentVideoFrame,
-    fetchHotComments,
-    fetchDanmakuSummary,
-    readTranscriptRange: customReadTranscriptRange,
-    extraTools,
-    requestApproval,
-    sessionApprovedKeys,
-    maxToolHops
-  }: RunLadderChatArgs,
+export function runLadderChat(
+  args: RunLadderChatArgs,
   deps: RunLadderChatDeps
 ): Promise<RunLadderChatResult> {
-  const streamChat = deps.streamChat ?? _streamChat;
-  const orchestrateMapReduce = deps.orchestrateMapReduce ?? _orchestrateMapReduce;
-  const resolveFollowupContext = deps.resolveFollowupContext ?? _resolveFollowupContext;
-  const buildBudgetPlan = deps.buildBudgetPlan ?? _buildBudgetPlan;
-  const loadL1Index = deps.loadL1Index ?? defaultLoadL1Index;
-  const { askCostGuard, onActivity, pauseIdleTimeout, onTranscriptMode } = deps;
-
-  const reportTranscriptMode = (mode: ChatTranscriptMode): ChatTranscriptMode => {
-    onTranscriptMode?.(mode);
-    return mode;
-  };
-
-  const keepalive = (deps.acquireSwKeepalive ?? _acquireSwKeepalive)();
-  try {
-    const site = normalizeSiteId(
-      msg.context?.site ?? (msg.context?.url ? detectSiteFromUrl(msg.context.url) : undefined)
-    );
-    const capabilities = getSiteCapabilities(site);
-    const effectiveCaptureFrame = capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
-    const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
-    const effectiveFetchDanmakuSummary = capabilities.supportsDanmaku ? fetchDanmakuSummary : undefined;
-
-    const userImages = normalizeImageParts(msg.images);
-    const userAttachments = normalizeTextAttachmentParts(msg.attachments);
-    const interactionAnchor = asInteractionAnchorHint(msg.interactionAnchor);
-    const playbackCursorSeconds =
-      typeof msg.playbackCursorSeconds === "number" && Number.isFinite(msg.playbackCursorSeconds) && msg.playbackCursorSeconds >= 0
-        ? msg.playbackCursorSeconds
-        : undefined;
-    const rawHistory = Array.isArray(msg.history) ? msg.history : [];
-    const userPrompt = msg.prompt || "";
-    const promptAndHistoryChars =
-      userPrompt.length +
-      rawHistory.reduce((sum, item) => sum + String(item?.content ?? "").length, 0);
-    const guardChatCost = (estimatedCalls: number, estimatedTokens: number, taskLabel: string) =>
-      runCostGuard({
-        estimatedCalls,
-        estimatedTokens,
-        taskLabel,
-        ask: async (message) => {
-          pauseIdleTimeout?.();
-          const ok = Boolean(await askCostGuard(port, message));
-          if (ok) {
-            onActivity?.();
-          }
-          return ok;
-        },
-        onDecline: () => {
-          port.postMessage({ type: "stopped", reason: "已取消" });
+  return coreRunLadderChat(args, {
+    ...deps,
+    streamChat: deps.streamChat ?? streamChat,
+    orchestrateMapReduce: deps.orchestrateMapReduce ?? orchestrateMapReduce,
+    resolveFollowupContext: deps.resolveFollowupContext ?? resolveFollowupContext,
+    acquireSwKeepalive: deps.acquireSwKeepalive ?? acquireSwKeepalive,
+    loadL1Index:
+      deps.loadL1Index ??
+      ((context) => {
+        if (context?.l1Index && typeof context.l1Index === "object") {
+          return Promise.resolve(context.l1Index);
         }
-      });
-
-    const nativeVideoRun = resolveNativeVideoRun({
-      purpose: "chat",
-      site,
-      provider,
-      ...(msg.nativeVideo !== undefined ? { nativeVideo: msg.nativeVideo } : {}),
-      contextUrl: msg.context?.url,
-      durationSeconds: msg.context?.videoDuration,
-      ...(deps.agenticUnsupportedModels !== undefined
-        ? { agenticUnsupportedModels: deps.agenticUnsupportedModels }
-        : {})
-    });
-    if (nativeVideoRun.status === "rejected") {
-      port.postMessage({ type: "error", error: nativeVideoRun.error });
-      return {};
-    }
-
-    const sharedAgentToolOpts = {
-      ...(extraTools?.length ? { extraTools } : {}),
-      ...(requestApproval !== undefined ? { requestApproval } : {}),
-      ...(sessionApprovedKeys !== undefined ? { sessionApprovedKeys } : {}),
-      ...(maxToolHops !== undefined ? { maxToolHops } : {}),
-      ...(pauseIdleTimeout !== undefined ? { onApprovalPause: pauseIdleTimeout } : {}),
-      ...(onActivity !== undefined ? { onApprovalResume: onActivity } : {})
-    };
-
-    if (nativeVideoRun.status === "active") {
-      const nativeTokens = estimateNativeVideoInputTokens(
-        nativeVideoRun.plan,
-        nativeVideoRun.payload.durationSeconds ?? msg.context?.videoDuration
-      );
-      const nativeDeclined = await guardChatCost(
-        1,
-        nativeTokens + estimateTokensFromChars(provider, promptAndHistoryChars),
-        "当前视频较长，进行「AI 对话」原生看片分析"
-      );
-      if (nativeDeclined) {
-        return {};
-      }
-      await streamChat({
-        provider,
-        context: msg.context || {},
-        nativeVideo: nativeVideoRun.payload,
-        ...(deps.agenticUnsupportedModels !== undefined
-          ? { agenticUnsupportedModels: deps.agenticUnsupportedModels }
-          : {}),
-        ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
-        userPrompt,
-        ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
-        history: rawHistory,
-        ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
-        ...(userImages !== undefined ? { userImages } : {}),
-        ...(userAttachments !== undefined ? { userAttachments } : {}),
-        ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
-        port,
-        ...(signal !== undefined ? { signal } : {}),
-        ...(onActivity !== undefined ? { onActivity } : {}),
-        ...(webSearch !== undefined ? { webSearch } : {}),
-        ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
-        ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
-        ...sharedAgentToolOpts
-      });
-      return {};
-    }
-
-    const rawBody = Array.isArray(msg.context?.subtitleBody) ? msg.context.subtitleBody : [];
-    const readTranscriptRange =
-      customReadTranscriptRange ?? (rawBody.length > 0 ? createTranscriptRangeReader(rawBody) : undefined);
-    const plan = buildBudgetPlan({
-      body: rawBody,
-      chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
-    });
-
-    const isFirstTurn = rawHistory.length === 0;
-    const explicitTranscriptMode: ChatTranscriptMode | undefined =
-      msg.transcriptMode === "full" || msg.transcriptMode === "hybrid" ? msg.transcriptMode : undefined;
-    const firstUserMsg = rawHistory.find((m) => m?.role === "user");
-    const historyStartedWithMacroSummary =
-      !isFirstTurn &&
-      Boolean(firstUserMsg && isMacroSummaryTurn({ userPrompt: firstUserMsg.content, isFirstTurn: true }));
-    const currentIsMacroSummary = isMacroSummaryTurn({
-      ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
-      userPrompt,
-      isFirstTurn
-    });
-    const withinFullBudget = plan.mode !== "map-reduce" && plan.totalChars <= MATERIAL_BUDGET_CHARS;
-    const isProtectedFullSession =
-      withinFullBudget &&
-      (currentIsMacroSummary ||
-        explicitTranscriptMode === "full" ||
-        (explicitTranscriptMode === undefined && historyStartedWithMacroSummary));
-
-    const runFullStreamTurn = async (): Promise<RunLadderChatResult> => {
-      const singleTurnDeclined = await guardChatCost(
-        1,
-        estimateTokensFromChars(provider, plan.totalChars + promptAndHistoryChars),
-        "当前视频较长，进行「AI 对话」全片分析"
-      );
-      if (singleTurnDeclined) {
-        return {};
-      }
-      const mode = reportTranscriptMode("full");
-      try {
-        await streamChat({
-          provider,
-          context: msg.context || {},
-          userPrompt,
-          ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
-          history: rawHistory,
-          ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
-          ...(userImages !== undefined ? { userImages } : {}),
-          ...(userAttachments !== undefined ? { userAttachments } : {}),
-          ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
-          port,
-          ...(signal !== undefined ? { signal } : {}),
-          ...(onActivity !== undefined ? { onActivity } : {}),
-          ...(webSearch !== undefined ? { webSearch } : {}),
-          ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
-          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
-          ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
-          ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
-          ...sharedAgentToolOpts
-        });
-      } catch (e) {
-        if (!isOverflowError(e)) {
-          throw e;
-        }
-        const overflowEstimatedCalls =
-          plan.estimatedCalls > 1
-            ? plan.estimatedCalls
-            : plan.totalChars > 0
-              ? Math.max(2, Math.ceil(plan.totalChars / SEGMENT_INPUT_CHARS) + 1)
-              : 1;
-        const overflowDeclined = await guardChatCost(
-          overflowEstimatedCalls,
-          estimateTokensFromChars(provider, plan.totalChars),
-          "当前内容超出模型上下文，转入「AI 对话」分段归并分析"
-        );
-        if (overflowDeclined) {
-          return {};
-        }
-        pauseIdleTimeout?.();
-        if (webSearch) {
-          port.postMessage({ type: "notice", data: "超长内容归约中，本轮不联网" });
-        }
-        await orchestrateMapReduce({
-          provider,
-          context: msg.context || {},
-          plan: null,
-          port,
-          ...(signal !== undefined ? { signal } : {}),
-          ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
-          onProgress: function (notice: string) {
-            port.postMessage({ type: "notice", data: notice });
-          }
-        });
-      }
-      return { transcriptMode: mode };
-    };
-
-    if (isProtectedFullSession) {
-      return await runFullStreamTurn();
-    }
-
-    const { subtitleKey: subtitleCacheKey, lines: l0Lines } = resolveCachedL0SubtitleLines(rawBody, {
-      signature: msg.context?.signature ?? msg.context?.l1Index?.subtitleSignature,
-      bvid: msg.context?.bvid ?? msg.context?.l1Index?.bvid,
-      cid: msg.context?.cid ?? msg.context?.l1Index?.cid
-    });
-    const l0TotalChars = l0Lines.reduce((sum, line) => sum + line.content.length, 0);
-    const isLongVideo = plan.mode === "map-reduce" || isLongVideoForHybridChat(l0Lines, msg.context);
-    const isLocalHybridCandidate =
-      plan.totalChars >= LOCAL_HYBRID_MIN_CHARS ||
-      l0TotalChars >= LOCAL_HYBRID_MIN_CHARS ||
-      explicitTranscriptMode === "hybrid";
-
-    const runHybridStreamTurn = async (args: {
-      baseContext: ChatContext;
-      l1Index: L1VideoIndexCacheRecord | null;
-      compressedSummaryMarkdown?: string;
-    }): Promise<RunLadderChatResult> => {
-      const mode = reportTranscriptMode("hybrid");
-      const staticProvenance = resolveStaticEvidenceProvenance(
-        Array.isArray(args.baseContext.subtitleBody) && args.baseContext.subtitleBody.length > 0
-          ? args.baseContext
-          : msg.context ?? args.baseContext
-      );
-      const resolution = await resolveLongVideoHybridContext({
-        context: {
-          ...args.baseContext,
-          subtitleSource: staticProvenance.subtitleSource,
-          timestampsReliable: staticProvenance.timestampsReliable
-        },
-        userPrompt,
-        history: rawHistory,
-        l1Index: args.l1Index,
-        preNormalizedLines: l0Lines,
-        subtitleCacheKey,
-        ...(args.compressedSummaryMarkdown !== undefined ? { compressedSummaryMarkdown: args.compressedSummaryMarkdown } : {}),
-        ...(interactionAnchor !== undefined ? { interactionAnchor } : {}),
-        ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
-        provider,
-        ...(signal !== undefined ? { signal } : {}),
-        ...(deps.routeChatCompletion !== undefined ? { routeChatCompletion: deps.routeChatCompletion } : {}),
-        ...(deps.routerTimeoutMs !== undefined ? { routerTimeoutMs: deps.routerTimeoutMs } : {})
-      });
-      const coreTimestamp =
-        resolution.mode === "direct-answer" || !staticProvenance.timestampsReliable
-          ? undefined
-          : resolution.coreTimestamp;
-      const visual = capabilities.supportsHistoricalFrameCapture
-        ? await preCaptureVisualFramesIfNeeded({
-            userPrompt,
-            ...(coreTimestamp !== undefined ? { coreTimestamp } : {}),
-            ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
-            ...(userImages !== undefined ? { userImages } : {}),
-            port,
-            signal: signal ?? null,
-            ...(onActivity !== undefined ? { onActivity } : {})
-          })
-        : {
-            ...(userImages !== undefined ? { finalUserImages: userImages } : {}),
-            ...(effectiveCaptureFrame !== undefined ? { remainingCaptureFn: effectiveCaptureFrame } : {}),
-            initialFramesUsed: 0
-          };
-      const resolvedContextSite = args.baseContext.site ?? msg.context?.site;
-      const { compressedSummaryMarkdown: existingSummary, ...baseWithoutSummary } = args.baseContext;
-      const hybridContext: ChatContext = {
-        ...baseWithoutSummary,
-        ...(resolvedContextSite !== undefined ? { site: resolvedContextSite } : {}),
-        subtitleSource: staticProvenance.subtitleSource,
-        timestampsReliable: staticProvenance.timestampsReliable,
-        ...(resolution.staticDirectoryMarkdown ? { staticDirectoryMarkdown: resolution.staticDirectoryMarkdown } : {}),
-        hybridRetrievalMarkdown: resolution.hybridRetrievalMarkdown,
-        ...(visual.frameContextNote ? { frameContextNote: visual.frameContextNote } : {}),
-        ...(!resolution.hybridRetrievalMarkdown && existingSummary !== undefined
-          ? { compressedSummaryMarkdown: existingSummary }
-          : {}),
-        subtitleBody: []
-      };
-      try {
-        await streamChat({
-          provider,
-          context: hybridContext,
-          userPrompt,
-          ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
-          history: rawHistory,
-          ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
-          ...(visual.finalUserImages !== undefined ? { userImages: visual.finalUserImages } : {}),
-          ...(userAttachments !== undefined ? { userAttachments } : {}),
-          ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
-          port,
-          ...(signal !== undefined ? { signal } : {}),
-          ...(onActivity !== undefined ? { onActivity } : {}),
-          ...(webSearch !== undefined ? { webSearch } : {}),
-          ...(visual.remainingCaptureFn !== undefined ? { captureCurrentVideoFrame: visual.remainingCaptureFn } : {}),
-          ...(visual.initialFramesUsed > 0 ? { initialFramesUsed: visual.initialFramesUsed } : {}),
-          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
-          ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
-          ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
-          ...sharedAgentToolOpts
-        });
-      } catch (e) {
-        if (!isOverflowError(e)) {
-          throw e;
-        }
-        port.postMessage({ type: "error", error: "追问内容仍超出上下文预算，请换个更具体的问题重试" });
-      }
-      return { transcriptMode: mode };
-    };
-
-    if ((isLongVideo || isLocalHybridCandidate) && l0Lines.length > 0) {
-      const fastPathPlan = detectInteractionAnchorPlan({
-        userPrompt,
-        ...(interactionAnchor !== undefined ? { interactionAnchor } : {}),
-        ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
-        chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
-      });
-      if (fastPathPlan) {
-        const l1Index = await loadL1Index(msg.context || {}).catch(() => null);
-        return await runHybridStreamTurn({
-          baseContext: msg.context || {},
-          l1Index
-        });
-      }
-    }
-
-    if (plan.mode === "map-reduce") {
-      if (l0Lines.length > 0) {
-        const [l1Index, followupContext] = await Promise.all([
-          loadL1Index(msg.context || {}).catch(() => null),
-          rawHistory.length > 0
-            ? resolveFollowupContext({
-                context: msg.context || {},
-                plan,
-                history: rawHistory
-              })
-            : Promise.resolve(null)
-        ]);
-        if (
-          l1Index ||
-          followupContext ||
-          explicitTranscriptMode === "hybrid" ||
-          (!currentIsMacroSummary && l0TotalChars > MATERIAL_BUDGET_CHARS)
-        ) {
-          return await runHybridStreamTurn({
-            baseContext: followupContext ?? (msg.context || {}),
-            l1Index,
-            compressedSummaryMarkdown: followupContext
-              ? String(followupContext.compressedSummaryMarkdown || "")
-              : ""
-          });
-        }
-      }
-
-      const declined = await guardChatCost(
-        plan.estimatedCalls,
-        estimateTokensFromChars(provider, plan.totalChars),
-        "当前视频较长，进行「AI 对话」全片分析"
-      );
-      if (declined) {
-        return {};
-      }
-
-      pauseIdleTimeout?.();
-      if (webSearch) {
-        port.postMessage({ type: "notice", data: "超长内容归约中，本轮不联网" });
-      }
-      await orchestrateMapReduce({
-        provider,
-        context: msg.context || {},
-        plan,
-        port,
-        ...(signal !== undefined ? { signal } : {}),
-        ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
-        onProgress: function (notice: string) {
-          port.postMessage({ type: "notice", data: notice });
-        }
-      });
-      return {};
-    }
-
-    if ((isLongVideo || isLocalHybridCandidate) && l0Lines.length > 0) {
-      const l1Index = await loadL1Index(msg.context || {}).catch(() => null);
-      if (l1Index || isLocalHybridCandidate) {
-        return await runHybridStreamTurn({
-          baseContext: msg.context || {},
-          l1Index
-        });
-      }
-    }
-
-    return await runFullStreamTurn();
-  } finally {
-    keepalive?.release();
-  }
+        return loadL1IndexViaProxy({ context });
+      }),
+    routeChatCompletion: deps.routeChatCompletion ?? chatCompletion,
+    segmentCache: deps.segmentCache ?? segmentCacheProxy
+  });
 }

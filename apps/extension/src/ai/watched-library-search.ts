@@ -21,8 +21,8 @@ import {
   buildL0SemanticChunks,
   normalizeL0SubtitleLines,
   tokenizeDualGranularity
-} from "./l0-bm25.js";
-import { unwrapL1IndexEnvelope } from "./l1-index-schema.js";
+} from "@biliscript/core/ai/l0-bm25";
+import { unwrapL1IndexEnvelope } from "@biliscript/core/ai/l1-index-schema";
 
 export type WatchedLibraryStoreLike = Pick<
   SubtitleIdbStore,

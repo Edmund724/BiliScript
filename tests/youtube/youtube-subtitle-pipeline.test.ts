@@ -1522,7 +1522,7 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     expect(state.clip.subtitleBody.length).toBeGreaterThan(0);
 
     const { resolveAiConversationContext } = await import("../../apps/extension/src/ai/context-resolver.js");
-    const { buildAiContextRef } = await import("../../apps/extension/src/ai/conversation.js");
+    const { buildAiContextRef } = await import("@biliscript/core/ai/conversation");
     const ref = buildAiContextRef({
       site: "youtube",
       bvid: rawId,

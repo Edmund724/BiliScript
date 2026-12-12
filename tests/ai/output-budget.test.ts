@@ -12,7 +12,7 @@ import {
   resetLearnedBudgetsForTests,
   resolveEmptyTextRetryBudget
 } from "@biliscript/core/ai/output-budget";
-import { estimateOutputTokens } from "../../apps/extension/src/ai/analysis-prompts.js";
+import { estimateOutputTokens } from "@biliscript/core/ai/analysis-prompts";
 
 const SCOPE = { baseUrl: "https://api.example.com/v1", model: "test-model" };
 

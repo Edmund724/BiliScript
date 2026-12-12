@@ -1,4 +1,4 @@
-import { buildContextKey } from "../ai/conversation.js";
+import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { state } from "../core/state.js";
 import { logWarn } from "@biliscript/core/shared/logging";

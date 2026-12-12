@@ -3,7 +3,7 @@ import {
   doesTabMatchContextUrl,
   formatConversationTimestamp,
   buildConversationTitleDisplay
-} from "../ai/conversation.js";
+} from "@biliscript/core/ai/conversation";
 import { onActiveHostChange } from "../shared/active-host.js";
 import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
 import { isElementNode, prefersActiveReducedMotion } from "../shared/cross-doc.js";

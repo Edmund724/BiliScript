@@ -11,7 +11,7 @@ import {
   buildMessages,
   getDefaultAiSystemPrompt as getContextDefaultAiSystemPrompt,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
-} from "../../apps/extension/src/ai/context.js";
+} from "@biliscript/core/ai/context";
 import {
   ANALYSIS_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
@@ -23,7 +23,7 @@ import {
   buildStateRelayStepPrompt,
   getOverviewSystemPrompt,
   getStateRelaySystemPrompt
-} from "../../apps/extension/src/ai/analysis-prompts.js";
+} from "@biliscript/core/ai/analysis-prompts";
 import { runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
 import { buildExplainMessages } from "../../apps/extension/src/ai/explain.js";
 import {
@@ -46,7 +46,7 @@ import { createInProcessContextFetch } from "../../apps/extension/src/core/conte
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
 import { createOverviewCoordinator } from "../../apps/extension/src/reader/overview-coordinator.js";
-import { buildL1VideoIndex } from "../../apps/extension/src/ai/l1-directory.js";
+import { buildL1VideoIndex } from "@biliscript/core/ai/l1-directory";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 
 const PROVIDER = {

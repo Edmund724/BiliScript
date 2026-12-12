@@ -18,11 +18,11 @@ import {
   RRF_WEIGHT_BM25,
   RRF_WEIGHT_L1,
   STAGE_B_TOTAL_SUBTITLE_MAX_CHARS
-} from "../../apps/extension/src/ai/chat-hybrid-retrieval.js";
-import { buildMessages, formatDynamicTurnUserContent } from "../../apps/extension/src/ai/context.js";
-import { buildL1VideoIndex } from "../../apps/extension/src/ai/l1-directory.js";
-import * as l0Bm25 from "../../apps/extension/src/ai/l0-bm25.js";
-import { clearL0Bm25Cache, normalizeL0SubtitleLines } from "../../apps/extension/src/ai/l0-bm25.js";
+} from "@biliscript/core/ai/chat-hybrid-retrieval";
+import { buildMessages, formatDynamicTurnUserContent } from "@biliscript/core/ai/context";
+import { buildL1VideoIndex } from "@biliscript/core/ai/l1-directory";
+import * as l0Bm25 from "@biliscript/core/ai/l0-bm25";
+import { clearL0Bm25Cache, normalizeL0SubtitleLines } from "@biliscript/core/ai/l0-bm25";
 import { MAX_TURN_IMAGES, runLadderChat, type RunLadderChatDeps } from "../../apps/extension/src/ai/ladder.js";
 import { createExplainIntentController, setPendingExplainIntent } from "../../apps/extension/src/reader/explain-intent.js";
 import type { L0ContextWindow, L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
@@ -187,7 +187,7 @@ describe("交互锚点免路由直通（Fast Path）", () => {
       createdAt: Date.now()
     });
     const sendPrompt = vi.fn<
-      (text: string, options?: { interactionAnchor?: import("../../apps/extension/src/ai/chat-hybrid-retrieval.js").InteractionAnchorHint }) => Promise<boolean>
+      (text: string, options?: { interactionAnchor?: import("@biliscript/core/ai/chat-hybrid-retrieval").InteractionAnchorHint }) => Promise<boolean>
     >(async () => true);
     const controller = createExplainIntentController({
       card: null,

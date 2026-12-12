@@ -1,4 +1,4 @@
-import { buildContextKey } from "../ai/conversation.js";
+import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { detectSiteFromUrl, extractYoutubeVideoId, normalizeSiteId, type SiteId } from "../shared/site.js";
 import { resolveVideoStorageIdentity, type AiArtifactFamily } from "../subtitle/idb-leaf.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";

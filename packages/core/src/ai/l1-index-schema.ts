@@ -1,7 +1,8 @@
-import type { L1ChapterNode, L1QuoteRef, L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
+import type { L1ChapterNode, L1QuoteRef, L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 
 export const L1_INDEX_CACHE_PREFIX = "biliscript_lvs_l1_index_";
 export const L1_INDEX_SCHEMA_VERSION = 1;
+export const DEFAULT_L1_MEMORY_MAX_ENTRIES = 16;
 
 export interface RawL1VideoIndexRecord {
   schemaVersion: number;
@@ -129,4 +130,31 @@ export function unwrapL1IndexEnvelope(raw: unknown): L1VideoIndexCacheRecord | n
     return null;
   }
   return parseL1VideoIndexCacheRecord(raw.index);
+}
+
+export function findL1ChapterForTime(
+  chapters: readonly L1ChapterNode[] | null | undefined,
+  seconds: number
+): L1ChapterNode | null {
+  if (!Array.isArray(chapters) || chapters.length === 0 || !Number.isFinite(seconds)) {
+    return null;
+  }
+  const target = Math.max(0, seconds);
+  for (let i = 0; i < chapters.length; i += 1) {
+    const ch = chapters[i];
+    if (!ch) continue;
+    const isLast = i === chapters.length - 1;
+    if (target >= ch.from && (isLast ? target <= Math.max(ch.to, ch.from) : target < ch.to)) {
+      return ch;
+    }
+  }
+  let candidate: L1ChapterNode | null = null;
+  for (const ch of chapters) {
+    if (ch.from <= target) {
+      candidate = ch;
+    } else {
+      break;
+    }
+  }
+  return candidate;
 }

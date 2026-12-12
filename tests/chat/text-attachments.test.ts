@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMessages } from "../../apps/extension/src/ai/context.js";
-import { planConversationCompaction } from "../../apps/extension/src/ai/compaction.js";
+import { buildMessages } from "@biliscript/core/ai/context";
+import { planConversationCompaction } from "@biliscript/core/ai/compaction";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
   TEXT_ATTACHMENT_MAX_BYTES,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { foldHistoricalToolResults, FOLDED_TOOL_RESULT_PLACEHOLDER } from "../../apps/extension/src/ai/compaction.js";
+import { foldHistoricalToolResults, FOLDED_TOOL_RESULT_PLACEHOLDER } from "@biliscript/core/ai/compaction";
 import {
   classifyExternalUrl,
   createReadExternalUrlToolDescriptor,

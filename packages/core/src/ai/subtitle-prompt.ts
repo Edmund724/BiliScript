@@ -1,12 +1,12 @@
-import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
-import { hasReliableSubtitleTimestamps } from "@biliscript/core/shared/provenance";
+import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
+import { hasReliableSubtitleTimestamps } from "../shared/provenance.js";
 import {
   buildSubtitleSectionLines,
   shouldShowHoursInNote,
   type NoteRenderMeta,
   type SubtitleBodyItemLike
-} from "@biliscript/core/notes/section-lines";
-import type { ChapterItem } from "@biliscript/core/ai/types";
+} from "../notes/section-lines.js";
+import type { ChapterItem } from "./types.js";
 
 export const UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT = [
   "# 时间戳不可用降级规则（最高优先级）",

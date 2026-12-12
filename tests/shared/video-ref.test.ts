@@ -50,7 +50,7 @@ import {
   trackTranslatedSlotId
 } from "@biliscript/core/subtitle/source-key";
 import { resolveHighlightVideoKey } from "../../apps/extension/src/notes/highlights-store.js";
-import { buildContextKey, generateConversationId } from "../../apps/extension/src/ai/conversation.js";
+import { buildContextKey, generateConversationId } from "@biliscript/core/ai/conversation";
 
 const BILI_BVID = "BV1xx411c7mD";
 const BILI_CID = "987654321";

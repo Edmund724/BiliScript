@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildMessages,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
-} from "../../apps/extension/src/ai/context.js";
+} from "@biliscript/core/ai/context";
 import { buildClipOverviewIdentity } from "../../apps/extension/src/ai/l1-chapter-index.js";
 import { runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
 import { buildVideoNotePrompt } from "@biliscript/core/notes/note-prompts";

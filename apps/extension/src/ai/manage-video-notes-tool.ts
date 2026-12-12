@@ -1,20 +1,16 @@
 import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
 import type { ToolApprovalPromptSpec, ToolDescriptor } from "@biliscript/core/ai/tool-registry";
+import type {
+  ManageVideoNotesAction,
+  ManageVideoNotesExportTarget
+} from "@biliscript/core/ai/chat-protocol";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 
+export type { ManageVideoNotesAction, ManageVideoNotesExportTarget };
+
 export const MANAGE_VIDEO_NOTES_TOOL_NAME = "manage_video_notes" as const;
 export const MANAGE_VIDEO_NOTES_EXPORT_DOWNLOAD_APPROVAL_KEY = "manage_video_notes:export_download" as const;
-
-export type ManageVideoNotesAction =
-  | "add_highlight"
-  | "read_draft"
-  | "append_draft"
-  | "replace_section"
-  | "replace_draft"
-  | "export_note";
-
-export type ManageVideoNotesExportTarget = "default" | NoteExportTarget;
 
 export interface ManageVideoNotesExecutionRequest {
   action: ManageVideoNotesAction;

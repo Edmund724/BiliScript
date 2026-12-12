@@ -9,7 +9,7 @@ import type { HotComment as AiHotComment } from "@biliscript/core/ai/types";
 let gateway: typeof import("../../apps/extension/src/bilibili/gateway.js");
 let outline: typeof import("@biliscript/core/shared/chapter-outline");
 let analysis: typeof import("../../apps/extension/src/ai/analysis.js");
-let context: typeof import("../../apps/extension/src/ai/context.js");
+let context: typeof import("@biliscript/core/ai/context");
 
 async function importModules() {
   vi.resetModules();
@@ -18,7 +18,7 @@ async function importModules() {
   gateway = await import("../../apps/extension/src/bilibili/gateway.js");
   outline = await import("@biliscript/core/shared/chapter-outline");
   analysis = await import("../../apps/extension/src/ai/analysis.js");
-  context = await import("../../apps/extension/src/ai/context.js");
+  context = await import("@biliscript/core/ai/context");
 }
 
 beforeEach(async () => {

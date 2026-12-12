@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
-import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
+import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import {
   CHAT_IMAGES_IDB_STORE,
   CHAT_IMAGES_INDEX_CONVERSATION_ID,
