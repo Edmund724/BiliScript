@@ -1,11 +1,10 @@
 import { state } from "../core/state.js";
-import { seekReadingTarget, shouldAutoPlayOnTimestampSeek } from "../reader/sync.js";
 import {
-  getActiveVideoPlayerController,
+  widgetHost,
   type VideoPlayerController,
   type VideoPlayerRangeSessionState,
   type VideoRangeSegment
-} from "../reader/video-player-controller.js";
+} from "./widget-player.js";
 import {
   getActiveReaderWindow,
   isReaderDetached,
@@ -117,13 +116,13 @@ function setAlertText(alertEl: HTMLElement, message: string): void {
 }
 
 async function seekAndPlayVideo(seconds: number): Promise<string | null> {
-  const controller = getActiveVideoPlayerController();
+  const controller = widgetHost?.getController?.() ?? null;
   if (controller) {
     const res = await controller.executeCommand({ action: "seek", time: seconds });
     if (!res.ok) {
       return res.error;
     }
-    if (shouldAutoPlayOnTimestampSeek() && res.state.paused) {
+    if (state.settings.timestampSeekAutoPlay !== false && res.state.paused) {
       await controller.executeCommand({ action: "play" });
     }
     if (isReaderDetached()) {
@@ -131,8 +130,8 @@ async function seekAndPlayVideo(seconds: number): Promise<string | null> {
     }
     return null;
   }
-  const sought = seekReadingTarget(seconds, { scrollBehavior: "smooth" });
-  return sought === null ? "当前页面没有找到可联动的视频播放器。" : null;
+  const sought = await widgetHost?.seek?.(seconds);
+  return !sought ? "当前页面没有找到可联动的视频播放器。" : null;
 }
 
 function triggerCrossDocTsvDownload(triggerEl: Element, tsvContent: string, filename: string): void {
@@ -211,7 +210,8 @@ function renderClipsWidget(block: Element, data: NativeClipsData): void {
   exitBtn.append(exitLabel);
 
   actions.append(playAllBtn, pauseResumeBtn, exitBtn);
-  header.append(titleWrap, actions);
+  header.append(titleWrap);
+  if (widgetHost?.getController) header.append(actions);
   stage.appendChild(header);
 
   const progressBar = doc.createElement("div");
@@ -311,7 +311,7 @@ function renderClipsWidget(block: Element, data: NativeClipsData): void {
   };
 
   const ensureSubscription = (): VideoPlayerController | null => {
-    const latest = getActiveVideoPlayerController();
+    const latest = widgetHost?.getController?.() ?? null;
     if (latest !== boundController) {
       disposeWidgetBlock(block);
       if (latest) {
@@ -457,7 +457,8 @@ function renderClipsWidget(block: Element, data: NativeClipsData): void {
       }
     });
 
-    item.append(playBtn, loopBtn);
+    item.append(playBtn);
+    if (widgetHost?.getController) item.append(loopBtn);
     list.appendChild(item);
     rowRefs.push({ item, playBtn, loopBtn, loopLabel, from: clip.from, to: clip.to });
   });

@@ -5,10 +5,11 @@ import {
   getOpenerDocument,
   getOpenerWindow,
   isReaderDetached,
+  notifyDetachedDocumentCleanup,
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../shared/active-host.js";
-import { isElementNode, isHtmlElement } from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/active-host";
+import { isElementNode, isHtmlElement } from "@biliscript/reader/shared/cross-doc";
 import { clearMirroredStyles } from "../shared/style-injector.js";
 
 export type { DetachedWindowMode, DetachedWindowBounds };
@@ -79,7 +80,6 @@ let activeInstance: DetachedWindowInstance | null = null;
 let mountedDetachedDoc: Document | null = null;
 let nextInstanceId = 0;
 let latestOpenToken = 0;
-const detachedDocCleanups = new Set<(targetDoc: Document) => void>();
 const openerRealmWrapperGuard = new Set<Element>();
 
 export function pinOpenerRealmWrappers(root: ParentNode | Iterable<Element> | null | undefined): void {
@@ -102,14 +102,7 @@ export function pinOpenerRealmWrappers(root: ParentNode | Iterable<Element> | nu
   }
 }
 
-export function registerDetachedDocumentCleanup(
-  listener: (targetDoc: Document) => void
-): () => void {
-  detachedDocCleanups.add(listener);
-  return () => {
-    detachedDocCleanups.delete(listener);
-  };
-}
+export { registerDetachedDocumentCleanup } from "@biliscript/reader/shared/active-host";
 
 export function isDetachedWindowClosed(win: Window | null | undefined): boolean {
   if (!win) {
@@ -588,12 +581,7 @@ export function clearDetachedHostDocument(targetDoc: Document): void {
   }
   clearMirroredStyles(targetDoc);
   openerRealmWrapperGuard.clear();
-  for (const cleanup of [...detachedDocCleanups]) {
-    try {
-      cleanup(targetDoc);
-    } catch {
-    }
-  }
+  notifyDetachedDocumentCleanup(targetDoc);
 }
 
 export function blurActiveFocusInside(container: HTMLElement | null): boolean {

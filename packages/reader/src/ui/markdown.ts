@@ -17,7 +17,7 @@ import { hydrateMermaid } from "./lazy-mermaid.js";
 import { hydrateMath } from "./lazy-math.js";
 import { hydrateNativeWidgets } from "./lazy-native-widget.js";
 import { hydrateSvg } from "./lazy-svg.js";
-import { hydrateWidget } from "./lazy-widget.js";
+import { widgetHost } from "./widget-player.js";
 import { NATIVE_WIDGET_FENCE_MAP, type NativeWidgetKind } from "./native-widget-schema.js";
 import {
   MATH_BLOCK_ATTR,
@@ -356,6 +356,10 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
         continue;
       }
       if (fenceLang === WIDGET_FENCE_LANG) {
+        if (!widgetHost?.hydrateWidget) {
+          out.push("<p>当前设备无法展示交互微件，请在桌面扩展中查看。</p>");
+          continue;
+        }
         if (fence.unclosed) {
           out.push(
             `<div class="biliscript-md-widget biliscript-md-graphic-card" ${WIDGET_BLOCK_ATTR}="streaming" data-streaming-open="true" role="status" aria-live="polite" aria-label="正在生成交互微件">` +
@@ -1175,7 +1179,7 @@ export function hydrateMarkdownContent(root: ParentNode): void {
   enhanceMarkdownTables(root);
   hydrateMermaid(root);
   hydrateSvg(root);
-  hydrateWidget(root);
+  widgetHost?.hydrateWidget?.(root);
   hydrateNativeWidgets(root);
   hydrateMath(root);
 }
@@ -1218,7 +1222,7 @@ export function createMarkdownStreamSession(
       for (const newNode of newNodes) {
         hydrateMermaid(newNode);
         hydrateSvg(newNode);
-        hydrateWidget(newNode);
+        widgetHost?.hydrateWidget?.(newNode);
         hydrateNativeWidgets(newNode);
         hydrateMath(newNode);
       }
@@ -1240,7 +1244,7 @@ export function createMarkdownStreamSession(
         for (const newNode of newNodes) {
           hydrateMermaid(newNode);
           hydrateSvg(newNode);
-          hydrateWidget(newNode);
+          widgetHost?.hydrateWidget?.(newNode);
           hydrateNativeWidgets(newNode);
           hydrateMath(newNode);
         }
