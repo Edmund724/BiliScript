@@ -328,5 +328,13 @@ describe("host-adapters/http-stream-port", () => {
     expect(vi.getTimerCount()).toBe(1);
     await res2.cancel("done");
     expect(vi.getTimerCount()).toBe(0);
+
+    const headRes = await port.request({
+      url: "https://example.com/head-probe",
+      method: "HEAD",
+      timeoutMs: 8_000
+    });
+    expect(headRes.ok).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

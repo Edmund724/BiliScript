@@ -24,6 +24,18 @@ export const YOUTUBE_DEFAULT_REFERRER = "https://www.youtube.com/" as const;
 
 const YOUTUBE_AUTH_COOKIE_RE = /(?:^|;\s*)(?:SAPISID|SID|__Secure-3PAPISID|LOGIN_INFO)=/;
 
+export function isHttpsBiliUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") {
+      return false;
+    }
+    return isBiliUrl(url);
+  } catch {
+    return false;
+  }
+}
+
 export function isYouTubeUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -165,7 +177,7 @@ export function createExtensionAuthPort(options: ExtensionAuthPortOptions = {}):
     const url = typeof requestOptions.url === "string" ? requestOptions.url.trim() : "";
     switch (requestOptions.site) {
       case "bilibili": {
-        if (!isBiliUrl(url)) {
+        if (!isHttpsBiliUrl(url)) {
           return {
             Accept: BILI_JSON_REQUEST_HEADERS.Accept ?? "application/json, text/plain, */*"
           };

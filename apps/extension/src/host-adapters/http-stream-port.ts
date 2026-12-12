@@ -287,11 +287,16 @@ export function createExtensionHttpStreamPort(
       const getAbortError = (): Error =>
         timedOut ? timeoutError : createAbortError(callerSignal);
 
+      const normalizedMethod = (baseRequest.method ?? "GET").toUpperCase();
       try {
         const response = await basePort.request({
           ...baseRequest,
           signal: controller.signal
         });
+        if (normalizedMethod === "HEAD" || response.status === 204 || response.status === 304) {
+          cleanup();
+          return response;
+        }
         return wrapResponseCleanup(response, {
           cleanup,
           signal: controller.signal,

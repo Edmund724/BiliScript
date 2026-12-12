@@ -189,10 +189,17 @@ describe("host-adapters/auth-port", () => {
       url: "https://evil.example.com/api",
       includeAnonymousTicket: true
     });
-    expect(biliBlocked).toEqual({ Accept: "application/json, text/plain, */*" });
-    expect(biliBlocked.Cookie).toBeUndefined();
-    expect(biliBlocked.Referer).toBeUndefined();
-    expect(biliBlocked["X-Bili-Extra"]).toBeUndefined();
+    const biliHttp = await port.getRequestHeaders({
+      site: "bilibili",
+      url: "http://api.bilibili.com/x/web-interface/nav",
+      includeAnonymousTicket: true
+    });
+    for (const headers of [biliBlocked, biliHttp]) {
+      expect(headers).toEqual({ Accept: "application/json, text/plain, */*" });
+      expect(headers.Cookie).toBeUndefined();
+      expect(headers.Referer).toBeUndefined();
+      expect(headers["X-Bili-Extra"]).toBeUndefined();
+    }
 
     const ytEvil = await port.getRequestHeaders({
       site: "youtube",

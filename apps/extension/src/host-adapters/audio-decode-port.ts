@@ -214,15 +214,19 @@ async function probeAudioContentLength(
   } catch {
     return false;
   }
-  if (!response.ok) {
-    return false;
+  try {
+    if (!response.ok) {
+      return false;
+    }
+    const rawLength = response.headers["content-length"];
+    const length = Number(rawLength);
+    if (Number.isFinite(length) && length > 0 && length > maxAudioBytes) {
+      throw new Error("视频过长");
+    }
+    return true;
+  } finally {
+    await cancelResponseQuietly(response);
   }
-  const rawLength = response.headers["content-length"];
-  const length = Number(rawLength);
-  if (Number.isFinite(length) && length > 0 && length > maxAudioBytes) {
-    throw new Error("视频过长");
-  }
-  return true;
 }
 
 async function cancelResponseQuietly(response: HttpStreamResponse): Promise<void> {
