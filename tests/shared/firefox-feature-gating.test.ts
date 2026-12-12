@@ -61,12 +61,26 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
   it("moz-extension:// 判定为 Firefox 且按 speechSynthesis 决定 TTS 可用性、Live 禁用；chrome-extension:// 保持全量可用", async () => {
     const caps = await import("../../apps/extension/src/shared/runtime-capabilities.js");
 
+    const desktop = {
+      hasEmbeddedPlayer: true,
+      supportsHoverExplain: true,
+      supportsPanelResize: true,
+      supportsSplitLayout: true,
+      supportsDetachedWindow: true,
+      supportsShortcuts: true,
+      supportsHostPermissionRecovery: true,
+      supportsAgentBridge: true,
+      supportsMcp: true,
+      supportsScreenshot: true,
+      supportsVideoFrames: true
+    };
     stubRuntimeScheme("chrome-extension");
     expect(caps.isFirefoxRuntime()).toBe(false);
     expect(caps.supportsTtsSpeech()).toBe(true);
     expect(caps.supportsLiveCompanion()).toBe(true);
     expect(caps.supportsBuiltinOfflineAsr()).toBe(true);
     expect(caps.getRuntimeCapabilities()).toEqual({
+      ...desktop,
       isFirefox: false,
       supportsTts: true,
       supportsLiveCompanion: true,
@@ -79,6 +93,7 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.supportsLiveCompanion()).toBe(false);
     expect(caps.supportsBuiltinOfflineAsr()).toBe(false);
     expect(caps.getRuntimeCapabilities()).toEqual({
+      ...desktop,
       isFirefox: true,
       supportsTts: false,
       supportsLiveCompanion: false,
@@ -94,6 +109,7 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.supportsLiveCompanion()).toBe(false);
     expect(caps.supportsBuiltinOfflineAsr()).toBe(false);
     expect(caps.getRuntimeCapabilities()).toEqual({
+      ...desktop,
       isFirefox: true,
       supportsTts: true,
       supportsLiveCompanion: false,

@@ -1,9 +1,6 @@
-export interface RuntimeCapabilities {
-  readonly isFirefox: boolean;
-  readonly supportsTts: boolean;
-  readonly supportsLiveCompanion: boolean;
-  readonly supportsBuiltinOfflineAsr: boolean;
-}
+import type { RuntimeCapabilities } from "@biliscript/reader";
+
+export type { RuntimeCapabilities } from "@biliscript/reader";
 
 export function isFirefoxRuntime(): boolean {
   try {
@@ -51,6 +48,17 @@ export function getRuntimeCapabilities(): RuntimeCapabilities {
   const isFirefox = isFirefoxRuntime();
   return {
     isFirefox,
+    hasEmbeddedPlayer: true,
+    supportsHoverExplain: true,
+    supportsPanelResize: true,
+    supportsSplitLayout: true,
+    supportsDetachedWindow: true,
+    supportsShortcuts: true,
+    supportsHostPermissionRecovery: true,
+    supportsAgentBridge: true,
+    supportsMcp: true,
+    supportsScreenshot: true,
+    supportsVideoFrames: true,
     supportsTts: supportsTtsSpeech(),
     supportsLiveCompanion: !isFirefox,
     supportsBuiltinOfflineAsr: supportsBuiltinOfflineAsr()
