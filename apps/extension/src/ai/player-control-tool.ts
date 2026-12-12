@@ -1,5 +1,5 @@
-import type { ChatToolDefinition } from "./protocol-adapter.js";
-import type { ToolDescriptor, ToolExecutionContext } from "./tool-registry.js";
+import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
+import type { ToolDescriptor, ToolExecutionContext } from "@biliscript/core/ai/tool-registry";
 import type { SiteId } from "../shared/site.js";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import {

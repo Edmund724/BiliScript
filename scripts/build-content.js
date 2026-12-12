@@ -196,7 +196,7 @@ const ALL_GROUPS = {
       "agent-bridge/frame.ts",
       "ui/settings-panel.ts",
       "ui/provider-editor.ts",
-      "ai/model-catalog.ts",
+      "@biliscript/core/ai/model-catalog.ts",
     ],
   },
   "g-mermaid": {
@@ -210,7 +210,7 @@ const ALL_GROUPS = {
       "live/live-room-entry.ts",
       "live/live-room-settings.ts",
       "ui/provider-editor.ts",
-      "ai/model-catalog.ts",
+      "@biliscript/core/ai/model-catalog.ts",
     ],
     chromiumOnly: true,
   },
@@ -355,7 +355,7 @@ const residentRtMap = new Map(
 const targetToGroup = new Map();
 for (const [groupName, cfg] of Object.entries(ACTIVE_GROUPS)) {
   for (const rel of cfg.entries) {
-    const key = path.join(extensionRoot, rel);
+    const key = toCanonicalAbsPath(moduleIdToAbsPath(rel, extensionRoot, coreSrcRoot));
     if (!targetToGroup.has(key)) {
       targetToGroup.set(key, { group: groupName, id: rel });
     }
@@ -1431,7 +1431,10 @@ function getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap
     const entryCode = `
 const fac = (globalThis.__BILISCRIPT_CHUNK_FACTORIES__ = globalThis.__BILISCRIPT_CHUNK_FACTORIES__ || {});
 ${cfg.entries
-  .map((rel) => `if (!fac[${JSON.stringify(rel)}]) fac[${JSON.stringify(rel)}] = () => require(${JSON.stringify("./" + rel)});`)
+  .map((rel) => {
+    const reqSpec = rel.startsWith(CORE_PACKAGE_PREFIX) ? rel.replace(/\.ts$/, "") : `./${rel}`;
+    return `if (!fac[${JSON.stringify(rel)}]) fac[${JSON.stringify(rel)}] = () => require(${JSON.stringify(reqSpec)});`;
+  })
   .join("\n")}
 ${subtitleExportsSnippet}`;
     const useCore = coreGroupActive;

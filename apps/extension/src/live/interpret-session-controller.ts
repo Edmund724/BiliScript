@@ -73,7 +73,7 @@ import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "../asr/site-
 import { buildAsrSubtitleLabel, resolveSubtitleTrackLabel } from "@biliscript/core/subtitle/labels";
 import type { translateSubtitleTrack } from "../ai/subtitle-translate.js";
 import { readCachedL1VideoIndex } from "../ai/subtitle-context.js";
-import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import {
   isChromeTranslatorProvider,
   resolveSubtitleTranslateProvider,

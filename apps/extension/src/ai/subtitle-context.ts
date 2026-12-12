@@ -14,9 +14,9 @@ import {
   readCachedClipL1Index,
   readCachedClipOverviewArtifacts
 } from "./l1-chapter-index.js";
-import type { L1ChapterNode, L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
+import type { L1ChapterNode, L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import { resolveSubtitleTranslateGlossary } from "./subtitle-translate-config.js";
-import type { SubtitleBodyItem } from "./types.js";
+import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 
 export type { SubtitleGlossaryEntry, SubtitleGlossaryInput };
 export { filterGlossaryForText, parseSubtitleGlossary, resolveSubtitleTranslateGlossary };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { presetRequestHeaders, sessionIdFor } from "../../apps/extension/src/ai/preset-headers.js";
+import { presetRequestHeaders, sessionIdFor } from "@biliscript/core/ai/preset-headers";
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 

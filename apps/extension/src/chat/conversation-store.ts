@@ -38,7 +38,7 @@ import {
   type ConversationSyncSignal
 } from "./conversation-storage.js";
 import { isSummaryAnchorValidForMessages } from "../ai/compaction.js";
-import type { AiContext } from "../ai/types.js";
+import type { AiContext } from "@biliscript/core/ai/types";
 import { confirmDialog } from "../ui/confirm-dialog.js";
 import {
   applyContextToMain,

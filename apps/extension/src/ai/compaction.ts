@@ -1,5 +1,5 @@
 import type { chatCompletion as ChatCompletionFn } from "./completion.js";
-import type { ChatMessage, ConversationSummaryAnchor, ProviderRequest } from "./types.js";
+import type { ChatMessage, ConversationSummaryAnchor, ProviderRequest } from "@biliscript/core/ai/types";
 import { formatAttachedFilesXml, normalizeTextAttachmentParts } from "@biliscript/core/shared/text-attachments";
 
 export const COMPACT_TRIGGER_TURNS = 12;

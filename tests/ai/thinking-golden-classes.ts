@@ -1,11 +1,11 @@
-import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
-import { geminiAdapter } from "../../apps/extension/src/ai/adapters/gemini.js";
-import { buildChatRequestBody } from "../../apps/extension/src/ai/adapters/openai.js";
-import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
-import { ASSIGNMENTS, MODEL_ID_ALIASES, VALUESETS } from "../../apps/extension/src/ai/catalog/models-dev-thinking.generated.js";
-import { AI_THINKING_LEVELS, UPSTREAM_PROVIDER_BY_PRESET, type ThinkingLevel } from "../../apps/extension/src/ai/thinking-profiles.js";
-import { DEFAULT_MAX_TOKENS } from "../../apps/extension/src/ai/output-budget.js";
-import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
+import { anthropicAdapter } from "@biliscript/core/ai/adapters/anthropic";
+import { geminiAdapter } from "@biliscript/core/ai/adapters/gemini";
+import { buildChatRequestBody } from "@biliscript/core/ai/adapters/openai";
+import { planThinkingWire } from "@biliscript/core/ai/plan-thinking";
+import { ASSIGNMENTS, MODEL_ID_ALIASES, VALUESETS } from "@biliscript/core/ai/catalog/models-dev-thinking.generated";
+import { AI_THINKING_LEVELS, UPSTREAM_PROVIDER_BY_PRESET, type ThinkingLevel } from "@biliscript/core/ai/thinking-profiles";
+import { DEFAULT_MAX_TOKENS } from "@biliscript/core/ai/output-budget";
+import type { ChatMessage } from "@biliscript/core/ai/types";
 import { PRESETS } from "@biliscript/core/settings/presets";
 
 const MESSAGES: ChatMessage[] = [{ role: "user", content: "hi" }];

@@ -112,7 +112,7 @@ import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
-import type { VideoFrameCaptureRequest } from "../ai/types.js";
+import type { VideoFrameCaptureRequest } from "@biliscript/core/ai/types";
 import { seekReadingTarget } from "./sync.js";
 import { nativeVideoState, syncNativeVideoToggleBar } from "./native-video-state.js";
 import {

@@ -28,7 +28,7 @@ import type { ChapterItem, SubtitleBodyItem } from "@biliscript/core/shared/vide
 import type { SubtitleIdbStore, SubtitlePageRecord } from "../subtitle/idb-store.js";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { normalizeSubtitleTracks, pickPreferredSubtitle } from "@biliscript/core/subtitle/track-selection-core";
-import type { AiProvider } from "./types.js";
+import type { AiProvider } from "@biliscript/core/ai/types";
 import {
   buildCanonicalYoutubeWatchUrl,
   isOfficialGeminiNativeEndpoint
@@ -42,7 +42,7 @@ import {
   type CrossVideoRecord,
   type CurrentVideoAnchorHint,
   type ParsedCrossVideoTarget
-} from "./cross-video-types.js";
+} from "@biliscript/core/ai/cross-video-types";
 import { unwrapL1IndexEnvelope } from "./l1-index-schema.js";
 
 export type CrossVideoStoreLike = Pick<

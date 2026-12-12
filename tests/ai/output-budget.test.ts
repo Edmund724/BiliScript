@@ -11,7 +11,7 @@ import {
   noteLearnedMaxTokens,
   resetLearnedBudgetsForTests,
   resolveEmptyTextRetryBudget
-} from "../../apps/extension/src/ai/output-budget.js";
+} from "@biliscript/core/ai/output-budget";
 import { estimateOutputTokens } from "../../apps/extension/src/ai/analysis-prompts.js";
 
 const SCOPE = { baseUrl: "https://api.example.com/v1", model: "test-model" };

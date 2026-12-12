@@ -5,8 +5,8 @@ import {
   extractVideoId,
   type BiliResolvedTarget
 } from "../bilibili/video-id-shared.js";
-import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
-import { parseBiliStorageId, parseBvid, parseCid, parseYoutubeVideoId } from "@biliscript/core/shared/brand";
+import { buildUrlFromBiliTarget, parseBiliTargetInput } from "../bilibili/target-input.js";
+import { parseBiliStorageId, parseBvid, parseCid, parseYoutubeVideoId } from "../shared/brand.js";
 import {
   decodeBiliEpisodeStorageKey,
   decodeVideoStorageBvid,
@@ -19,8 +19,8 @@ import {
   YOUTUBE_UNIT_CID,
   type SiteId
 } from "../shared/site.js";
-import type { ChapterItem, SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
-import type { NativeVideoProcessingMode } from "./youtube-native-video.js";
+import type { ChapterItem, SubtitleBodyItem } from "../shared/video-dto.js";
+import type { NativeVideoProcessingMode } from "./types.js";
 
 export type CrossVideoSourceKind =
   | "cache"

@@ -3,7 +3,7 @@ import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
 import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
-import type { AiProvider, ChapterItem } from "../../apps/extension/src/ai/types.js";
+import type { AiProvider, ChapterItem } from "@biliscript/core/ai/types";
 import type { OverviewUiActions } from "../../apps/extension/src/reader/overview-ui.js";
 import type { AiSetupSession, AiSetupTarget } from "../../apps/extension/src/ui/settings-panel.js";
 import {

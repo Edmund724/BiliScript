@@ -1,4 +1,4 @@
-import type { L1ChapterNode, L1QuoteRef, L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
+import type { L1ChapterNode, L1QuoteRef, L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 
 export const L1_INDEX_CACHE_PREFIX = "biliscript_lvs_l1_index_";
 export const L1_INDEX_SCHEMA_VERSION = 1;

@@ -1,7 +1,7 @@
-import type { ProviderHttpResponseLike } from "@biliscript/core/settings/provider-http-shared";
-import { formatClock } from "@biliscript/core/shared/clock-text";
-import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
-import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
+import type { ProviderHttpResponseLike } from "../../settings/provider-http-shared.js";
+import { formatClock } from "../../shared/clock-text.js";
+import { makeAbortedError } from "../../shared/error-helpers.js";
+import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
   dedupeNativeSearchSources,
   NATIVE_SEARCH_PLATFORM_LABELS,
@@ -11,8 +11,14 @@ import {
 import { formatModelListHttpError } from "./http-error.js";
 import { parseToolArgs } from "./openai.js";
 import type { ChatRequest, ChatToolDefinition, DrainContext, DrainResult, ListModelsInput, ListModelsResult, ProtocolAdapter } from "../protocol-adapter.js";
-import type { ChatMessage, ChatToolCall, ChatUsage, StreamVideoNavigationEvent, VideoNavigationPhase } from "../types.js";
-import type { NativeVideoProcessingMode } from "../youtube-native-video.js";
+import type {
+  ChatMessage,
+  ChatToolCall,
+  ChatUsage,
+  NativeVideoProcessingMode,
+  StreamVideoNavigationEvent,
+  VideoNavigationPhase
+} from "../types.js";
 
 export { parseToolArgs };
 
@@ -1068,19 +1074,28 @@ export function parseGeminiResponse(json: unknown): DrainResult {
   };
 }
 
-export async function listGeminiModels({ baseUrl, apiKey, fetchImpl }: ListModelsInput): Promise<ListModelsResult> {
+export async function listGeminiModels({ baseUrl, apiKey, fetchImpl, http }: ListModelsInput): Promise<ListModelsResult> {
   const modelsBaseUrl = String(baseUrl || "")
     .trim()
     .replace(/\/+$/, "")
     .replace(/\/v1beta$/i, "")
     .replace(/\/v1$/i, "");
   const headers: Record<string, string> = { Accept: "application/json", ...geminiAdapter.authHeaders(apiKey) };
-  const doFetch = fetchImpl ?? fetch;
+  if (!http && !fetchImpl) {
+    throw new Error("listModels 缺少网络传输实现（请提供 http 或 fetchImpl）");
+  }
   const models: string[] = [];
   let pageToken = "";
   for (let page = 0; page < 10; page++) {
     const url = `${modelsBaseUrl}/v1beta/models${pageToken ? `?pageToken=${encodeURIComponent(pageToken)}` : ""}`;
-    const resp = await doFetch(url, { headers, method: "GET" });
+    let resp: { readonly ok: boolean; readonly status: number; text(): Promise<string>; json(): Promise<unknown> };
+    if (http) {
+      resp = await http.request({ url, headers, method: "GET" });
+    } else if (fetchImpl) {
+      resp = await fetchImpl(url, { headers, method: "GET" });
+    } else {
+      throw new Error("listModels 缺少网络传输实现（请提供 http 或 fetchImpl）");
+    }
     if (!resp.ok) {
       const text = await resp.text();
       return { ok: false, error: formatModelListHttpError(resp.status, text) };

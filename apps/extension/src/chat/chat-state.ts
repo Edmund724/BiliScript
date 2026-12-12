@@ -1,6 +1,6 @@
-import type { AiContext } from "../ai/types.js";
+import type { AiContext } from "@biliscript/core/ai/types";
 import { buildContextKey } from "../ai/conversation.js";
-import type { ThinkingLevelValue } from "../ai/thinking-levels.js";
+import type { ThinkingLevelValue } from "@biliscript/core/ai/thinking-levels";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
 import { clearSessionToolApprovals } from "./tool-approval-state.js";
 import type { ConversationId } from "@biliscript/core/shared/brand";

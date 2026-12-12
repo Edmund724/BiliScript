@@ -1,4 +1,4 @@
-import type { ImagePart } from "../ai/types.js";
+import type { ImagePart } from "@biliscript/core/ai/types";
 import { resolveNodeDocument } from "../shared/cross-doc.js";
 import {
   createComposerStripMotion,

@@ -32,7 +32,7 @@ import {
   computeContextStateSignature,
   createReaderContextPayload
 } from "@biliscript/core/settings/context-payload";
-import { resolveOverviewClipIdentity } from "../../apps/extension/src/ai/overview-identity.js";
+import { resolveOverviewClipIdentity } from "@biliscript/core/ai/overview-identity";
 import { buildClipOverviewIdentity } from "../../apps/extension/src/ai/l1-chapter-index.js";
 import {
   YOUTUBE_CACHE_EVICTED,

@@ -1,5 +1,5 @@
-import type { ChatToolDefinition } from "./protocol-adapter.js";
-import type { ToolApprovalPromptSpec, ToolDescriptor } from "./tool-registry.js";
+import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
+import type { ToolApprovalPromptSpec, ToolDescriptor } from "@biliscript/core/ai/tool-registry";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ASSIGNMENTS, lookupThinkingFact } from "../../apps/extension/src/ai/catalog/models-dev-thinking.generated.js";
-import { hasPlatformQuirk } from "../../apps/extension/src/ai/compat-vocab.js";
+import { ASSIGNMENTS, lookupThinkingFact } from "@biliscript/core/ai/catalog/models-dev-thinking.generated";
+import { hasPlatformQuirk } from "@biliscript/core/ai/compat-vocab";
 import {
   AI_THINKING_LEVELS,
   NO_FIELDS,
@@ -13,9 +13,9 @@ import {
   resolveThinkingProfile,
   thinkingType,
   type ThinkingVocabulary
-} from "../../apps/extension/src/ai/thinking-profiles.js";
-import { PLATFORM_IDENTITY_KEYS, isPlatformKey } from "../../apps/extension/src/ai/platform-identity-vocab.js";
-import { AI_PROTOCOLS } from "../../apps/extension/src/ai/protocol-vocab.js";
+} from "@biliscript/core/ai/thinking-profiles";
+import { PLATFORM_IDENTITY_KEYS, isPlatformKey } from "@biliscript/core/ai/platform-identity-vocab";
+import { AI_PROTOCOLS } from "@biliscript/core/ai/protocol-vocab";
 import {
   MESSAGES_OFF_EXIT,
   MESSAGES_ON_EXIT,
@@ -31,7 +31,7 @@ import {
   type MessagesOnExitKind,
   type MessagesTierExitKind,
   type OpenAiWireInput
-} from "../../apps/extension/src/ai/thinking-wire-map.js";
+} from "@biliscript/core/ai/thinking-wire-map";
 
 function anthropicWire(overrides: Partial<AnthropicWireInput> = {}) {
   return THINKING_WIRE_MAPS.anthropic({
@@ -207,10 +207,10 @@ describe("三层无重叠主人对账（验收第 4 条，静态判据）", () =
   const stripComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   const read = (rel: string) => stripComments(readFileSync(rel, "utf8"));
 
-  const ADAPTERS = ["apps/extension/src/ai/adapters/openai.ts", "apps/extension/src/ai/adapters/anthropic.ts"];
-  const LINEAGE = "apps/extension/src/ai/thinking-profiles.ts";
-  const WIRE_MAP = "apps/extension/src/ai/thinking-wire-map.ts";
-  const AI_MODULES = [...ADAPTERS, LINEAGE, WIRE_MAP, "apps/extension/src/ai/compat-vocab.ts", "apps/extension/src/ai/protocol-adapter.ts"];
+  const ADAPTERS = ["packages/core/src/ai/adapters/openai.ts", "packages/core/src/ai/adapters/anthropic.ts"];
+  const LINEAGE = "packages/core/src/ai/thinking-profiles.ts";
+  const WIRE_MAP = "packages/core/src/ai/thinking-wire-map.ts";
+  const AI_MODULES = [...ADAPTERS, LINEAGE, WIRE_MAP, "packages/core/src/ai/compat-vocab.ts", "packages/core/src/ai/protocol-adapter.ts"];
 
   const MESSAGES_LITERALS = ["output_config"];
 

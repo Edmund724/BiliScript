@@ -16,11 +16,11 @@ import {
   chatCompletion as _chatCompletion,
   runWithEmptyBodyRecovery
 } from "./completion.js";
-import { parseLooseJson } from "./json-repair.js";
+import { parseLooseJson } from "@biliscript/core/ai/json-repair";
 import { buildProgressNotice } from "./map-reduce.js";
 import { budgetScaleSuffix } from "./segment-cache.js";
-import { segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
-import { estimateTokensFromChars } from "./usage-stats.js";
+import { segmentCacheKeyStringFields } from "@biliscript/core/ai/segment-cache-key-fields";
+import { estimateTokensFromChars } from "@biliscript/core/ai/usage-stats";
 import { validateAnalysis, type AnalysisChapter, type OverviewAnalysis } from "./analysis-validate.js";
 import {
   formatCommunityCommentsForPrompt,
@@ -74,9 +74,9 @@ import {
   parseStateRelayOutput,
   type RawRelayStepData
 } from "./state-relay.js";
-import type { L0SubtitleLine, L1ChapterNode, L1QuoteRef, StateRelayCard } from "./long-video-hybrid-types.js";
-import type { AiContext, ChatMessage, ChatMessagePart, ProviderRequest, StreamChatEvent } from "./types.js";
-import type { ThinkingLevelInput } from "./thinking-levels.js";
+import type { L0SubtitleLine, L1ChapterNode, L1QuoteRef, StateRelayCard } from "@biliscript/core/ai/long-video-hybrid-types";
+import type { AiContext, ChatMessage, ChatMessagePart, ProviderRequest, StreamChatEvent } from "@biliscript/core/ai/types";
+import type { ThinkingLevelInput } from "@biliscript/core/ai/thinking-levels";
 
 const ANALYSIS_SEGMENT_PREFIX = "biliscript_lvs_analysis_";
 

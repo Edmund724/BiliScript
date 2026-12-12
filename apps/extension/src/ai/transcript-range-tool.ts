@@ -1,7 +1,7 @@
 import { formatClock, parseClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
-import type { ChatToolDefinition } from "./protocol-adapter.js";
-import type { ToolDescriptor, ToolExecutionContext } from "./tool-registry.js";
+import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
+import type { ToolDescriptor, ToolExecutionContext } from "@biliscript/core/ai/tool-registry";
 
 export const READ_TRANSCRIPT_RANGE_TOOL_NAME = "read_transcript_range";
 export const MAX_TRANSCRIPT_RANGE_CALLS_PER_TURN = 2;

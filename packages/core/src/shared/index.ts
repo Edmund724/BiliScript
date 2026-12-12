@@ -19,6 +19,7 @@ export * from "./content-error-sentinels.js";
 export * from "./error-helpers.js";
 export * from "./external-content.js";
 export * from "./font-tokens.js";
+export * from "./host-permission-errors.js";
 export * from "./logging.js";
 export * from "./overview-sections.js";
 export * from "./provenance.js";

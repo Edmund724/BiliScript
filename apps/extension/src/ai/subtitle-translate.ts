@@ -53,8 +53,8 @@ import {
   type RuntimeSubtitleFallbackController
 } from "./subtitle-translate-fallback.js";
 import type { SubtitleTrackOrigin } from "@biliscript/core/shared/video-dto";
-import type { AiProtocol } from "./protocol-vocab.js";
-import type { ChatMessage, SubtitleBodyItem } from "./types.js";
+import type { AiProtocol } from "@biliscript/core/ai/protocol-vocab";
+import type { ChatMessage, SubtitleBodyItem } from "@biliscript/core/ai/types";
 import { chatCompletion, type ChatCompletionInput } from "./completion.js";
 import {
   shouldSegmentTrack,
@@ -92,7 +92,7 @@ import {
   type SubtitleTimeItemHint,
   type SubtitleTranslatePromptContext
 } from "./subtitle-context.js";
-import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 
 export type {
   ChromeTranslatorDownloadProgress,

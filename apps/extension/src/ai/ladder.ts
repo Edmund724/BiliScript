@@ -10,7 +10,7 @@ import {
 } from "./compaction.js";
 import { runCostGuard } from "./cost-guard.js";
 import { acquireSwKeepalive as _acquireSwKeepalive, type SwKeepaliveHandle } from "./sw-keepalive.js";
-import { estimateTokensFromChars } from "./usage-stats.js";
+import { estimateTokensFromChars } from "@biliscript/core/ai/usage-stats";
 import { normalizeImageParts } from "./conversation.js";
 import { normalizeTextAttachmentParts } from "@biliscript/core/shared/text-attachments";
 import { loadL1IndexViaProxy } from "./segment-cache-proxy.js";
@@ -30,7 +30,7 @@ import type { ChatEventSink, ChatTranscriptMode, ChatTurnKind } from "../chat/pr
 import type { WebSearchRuntime } from "../search/search-runtime.js";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
-import { isOverflowError } from "./output-budget.js";
+import { isOverflowError } from "@biliscript/core/ai/output-budget";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provenance";
 import {
@@ -38,8 +38,8 @@ import {
   resolveNativeVideoRun,
   type NativeVideoContextPayload
 } from "./youtube-native-video.js";
-import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
-import type { ThinkingLevelInput } from "./thinking-levels.js";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
+import type { ThinkingLevelInput } from "@biliscript/core/ai/thinking-levels";
 import type {
   AiContext,
   AiProvider,
@@ -49,7 +49,7 @@ import type {
   ChatMessage,
   ConversationSummaryAnchor,
   ImagePart
-} from "./types.js";
+} from "@biliscript/core/ai/types";
 import {
   createTranscriptRangeReader,
   type FetchDanmakuSummaryFn,

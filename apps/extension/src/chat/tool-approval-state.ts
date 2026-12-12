@@ -1,4 +1,4 @@
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../ai/tool-registry.js";
+import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
 
 export interface SessionToolApprovalStore {
   isAllowed(conversationId: string, approvalKey: string): boolean;

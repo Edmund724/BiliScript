@@ -12,8 +12,8 @@ import {
   type WebSearchRuntime
 } from "../../apps/extension/src/ai/ladder.js";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
-import { makeOverflowError } from "../../apps/extension/src/ai/output-budget.js";
-import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
+import { makeOverflowError } from "@biliscript/core/ai/output-budget";
+import type { ChatMessage } from "@biliscript/core/ai/types";
 
 type MapReduceResult = Awaited<ReturnType<OrchestrateMapReduceFn>>;
 

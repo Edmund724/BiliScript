@@ -2,7 +2,7 @@ import { isHtmlElement } from "../shared/cross-doc.js";
 import { stripNetworkErrorPrefix } from "../core/provider-store.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import type { CatalogModelMeta } from "../ai/model-catalog.js";
+import type { CatalogModelMeta } from "@biliscript/core/ai/model-catalog";
 import { renderUiIcon } from "./icon-registry.js";
 import { loadedModelCatalog } from "./lazy-model-catalog.js";
 import type { EditorDraftView } from "./provider-editor-projection.js";

@@ -7,7 +7,7 @@ import {
 import {
   resolveOverviewClipIdentity,
   type OverviewClipIdentityInput
-} from "./overview-identity.js";
+} from "@biliscript/core/ai/overview-identity";
 import { logError } from "@biliscript/core/shared/logging";
 import type { SiteId } from "../shared/site.js";
 import {
@@ -42,9 +42,9 @@ import {
   type RawL1VideoIndexRecord,
   type SerializeL1PromptOptions
 } from "./l1-directory.js";
-import { segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
+import { segmentCacheKeyStringFields } from "@biliscript/core/ai/segment-cache-key-fields";
 import type { OverviewAnalysis } from "./analysis-validate.js";
-import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 
 export {
   DEFAULT_L1_MEMORY_MAX_ENTRIES,

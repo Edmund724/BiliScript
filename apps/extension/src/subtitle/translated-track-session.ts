@@ -25,7 +25,7 @@ import {
   type TranslatedTrackTranslatorConfigCore,
   type TranslationProtocolMode
 } from "@biliscript/core/subtitle/translated-track-session";
-import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import {
   extractPreviousBilingualLinesBeforeTime,
   resolveL1ChapterTranslateContext,

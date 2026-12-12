@@ -6,7 +6,7 @@ import { findNearestTimedLineIndex, getSharedZhWordSegmenter, truncateWithEllips
 import type { ChatTurnKind } from "../chat/protocol.js";
 import { MATERIAL_BUDGET_CHARS } from "./budgeter.js";
 import { chatCompletion } from "./completion.js";
-import { parseLooseJson, stripModelReasoningAndFences } from "./json-repair.js";
+import { parseLooseJson, stripModelReasoningAndFences } from "@biliscript/core/ai/json-repair";
 import {
   computeLocalTextSimilarity,
   DEFAULT_QUERY_EXPANSION_WEIGHT,
@@ -41,8 +41,8 @@ import {
   type L1ChapterNode,
   type L1VideoIndexCacheRecord,
   type RetrievalTimeRange
-} from "./long-video-hybrid-types.js";
-import type { ChatMessage, ProviderRequest } from "./types.js";
+} from "@biliscript/core/ai/long-video-hybrid-types";
+import type { ChatMessage, ProviderRequest } from "@biliscript/core/ai/types";
 
 export const DEFAULT_ROUTER_TIMEOUT_MS = 10_000;
 export const ROUTER_MAX_TOKENS = 256;

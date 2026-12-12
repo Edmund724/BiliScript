@@ -1,5 +1,5 @@
 import { state, clipState } from "../core/state.js";
-import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import type { ProbeChromeTranslatorAvailabilityFn } from "../ai/subtitle-translate-fallback.js";
 import type { SubtitleTranslateProviderResolution } from "../ai/subtitle-translate-config.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";

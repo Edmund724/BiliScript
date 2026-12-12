@@ -1,6 +1,6 @@
 import { createLazyLoader } from "../shared/lazy-import.js";
 
-const loader = createLazyLoader(() => import("../ai/model-catalog.js"));
+const loader = createLazyLoader(() => import("@biliscript/core/ai/model-catalog"));
 
 export type ModelCatalogModule = Awaited<ReturnType<typeof loader.load>>;
 

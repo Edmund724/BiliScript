@@ -43,7 +43,12 @@ function moduleIdToAbsPath(moduleId, extensionRoot, coreSrcRoot) {
 
 async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esbuildTarget, targetDefine, plugins = [] }) {
   const code =
-    entries.map((f, i) => `import * as m_${i} from "./${f}";`).join("\n") +
+    entries
+      .map((f, i) => {
+        const spec = f.startsWith(CORE_PACKAGE_PREFIX) ? f.replace(/\.ts$/, "") : `./${f}`;
+        return `import * as m_${i} from ${JSON.stringify(spec)};`;
+      })
+      .join("\n") +
     `\nglobalThis.__B2_PROBE__ = [${entries.map((_, i) => `m_${i}`).join(",")}];`;
   const res = await build({
     stdin: { contents: code, resolveDir: extensionRoot, loader: "ts", sourcefile: "b2-probe.ts" },
@@ -221,9 +226,10 @@ function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot
 }
 
 const CORE_FORBIDDEN_PATTERNS = [
-  /^ai\/catalog(?:\/|$|-)/,
-  /^ai\/adapters\//,
-  /^ai\/models-dev-/,
+  /^(?:@biliscript\/core\/)?ai\/catalog(?:\/|$|-)/,
+  /^(?:@biliscript\/core\/)?ai\/adapters\//,
+  /^(?:@biliscript\/core\/)?ai\/models-dev-/,
+  /^(?:@biliscript\/core\/)?ai\/model-catalog(?:\.ts)?$/,
   /^live\//,
   /^ui\/provider-editor/,
 ];

@@ -1,4 +1,4 @@
-import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
+import { canAttemptNativeWebSearch } from "@biliscript/core/ai/native-web-search";
 import {
   DEFAULT_WEB_SEARCH_MAX_TOOL_CALLS,
   normalizeWebSearchMaxToolCalls

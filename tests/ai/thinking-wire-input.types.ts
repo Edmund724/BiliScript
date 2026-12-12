@@ -1,5 +1,5 @@
-import { THINKING_WIRE_MAPS, type AnthropicWireInput, type OpenAiWireInput } from "../../apps/extension/src/ai/thinking-wire-map.js";
-import { enableThinking, reasoningEffort } from "../../apps/extension/src/ai/thinking-profiles.js";
+import { THINKING_WIRE_MAPS, type AnthropicWireInput, type OpenAiWireInput } from "@biliscript/core/ai/thinking-wire-map";
+import { enableThinking, reasoningEffort } from "@biliscript/core/ai/thinking-profiles";
 
 export function assertThinkingWireInputSplit(): void {
   // @ts-expect-error stream 是死字段（写法层全文无人读；档位规则的 streamOnly 在 resolver 侧消费）

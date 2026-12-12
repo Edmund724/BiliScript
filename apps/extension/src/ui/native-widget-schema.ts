@@ -1,4 +1,4 @@
-import { repairTruncatedJson } from "../ai/json-repair.js";
+import { repairTruncatedJson } from "@biliscript/core/ai/json-repair";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   formatPlayerClock,

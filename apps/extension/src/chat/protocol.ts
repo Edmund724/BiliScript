@@ -9,8 +9,8 @@ import type {
   StreamResetEvent,
   StreamStoppedEvent,
   StreamTokenEvent
-} from "../ai/types.js";
-import type { ToolApprovalRequest } from "../ai/tool-registry.js";
+} from "@biliscript/core/ai/types";
+import type { ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
 import type { ExternalUrlFetchVia } from "@biliscript/core/shared/external-content";
 import type {
   ManageVideoNotesAction,

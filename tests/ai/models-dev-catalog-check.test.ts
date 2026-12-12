@@ -12,9 +12,9 @@ const FIXTURE_ALIASES = "tests/fixtures/models-dev/check-aliases.json";
 const FIXTURE_MODELS = 14;
 const FIXTURE_COUNTS = "14/12/10/2/6";
 
-const REPO_CATALOG = "apps/extension/src/ai/catalog/models-dev-catalog.generated.ts";
-const REPO_ASSIGNMENTS = "apps/extension/src/ai/catalog/models-dev-thinking.generated.ts";
-const REPO_PROFILES = "apps/extension/src/ai/thinking-profiles.ts";
+const REPO_CATALOG = "packages/core/src/ai/catalog/models-dev-catalog.generated.ts";
+const REPO_ASSIGNMENTS = "packages/core/src/ai/catalog/models-dev-thinking.generated.ts";
+const REPO_PROFILES = "packages/core/src/ai/thinking-profiles.ts";
 const DEFAULT_REPORT = ".scratch/tickets/upstream-model-facts/artifacts/03-catalog-check.md";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "catalog-check-"));

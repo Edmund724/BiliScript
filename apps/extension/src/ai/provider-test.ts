@@ -1,10 +1,10 @@
 import { chatCompletion } from "./completion.js";
-import { resolveAdapter } from "./protocol-adapter.js";
+import { resolveAdapter } from "@biliscript/core/ai/protocol-adapter";
 import { providerFetchViaBackground } from "../core/provider-http.js";
 import { formatProbeConnectionError, stripNetworkErrorPrefix } from "../core/provider-store.js";
 import { aiProviderStore } from "../core/ai-provider-store.js";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { isOverflowError } from "./output-budget.js";
+import { isOverflowError } from "@biliscript/core/ai/output-budget";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

@@ -7,18 +7,18 @@ import {
   THINKING_PARAM_UNSUPPORTED_NOTICE,
   type EmptyBodyRecoveryAttemptOptions
 } from "../../apps/extension/src/ai/completion.js";
-import { buildChatRequestBody, OPENAI_CHAT_PATH } from "../../apps/extension/src/ai/adapters/openai.js";
-import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
-import { normalizeThinkingLevel } from "../../apps/extension/src/ai/thinking-profiles.js";
+import { buildChatRequestBody, OPENAI_CHAT_PATH } from "@biliscript/core/ai/adapters/openai";
+import { planThinkingWire } from "@biliscript/core/ai/plan-thinking";
+import { normalizeThinkingLevel } from "@biliscript/core/ai/thinking-profiles";
 import {
   DEFAULT_MAX_TOKENS,
   isContextLengthOverflow,
   makeOverflowError,
   noteLearnedMaxTokens,
   resetLearnedBudgetsForTests
-} from "../../apps/extension/src/ai/output-budget.js";
-import type { ChatToolDefinition } from "../../apps/extension/src/ai/protocol-adapter.js";
-import type { StreamChatEvent } from "../../apps/extension/src/ai/types.js";
+} from "@biliscript/core/ai/output-budget";
+import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
+import type { StreamChatEvent } from "@biliscript/core/ai/types";
 
 const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };
 

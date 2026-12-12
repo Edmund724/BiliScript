@@ -7,7 +7,7 @@ import {
   REDUCE_CONCURRENCY
 } from "../../apps/extension/src/ai/reduce.js";
 import { REDUCE_GROUP_INPUT_CHARS } from "../../apps/extension/src/ai/budgeter.js";
-import type { BudgetPlan } from "../../apps/extension/src/ai/types.js";
+import type { BudgetPlan } from "@biliscript/core/ai/types";
 
 function makeSummaries(count: number, chars: number) {
   return Array.from({ length: count }, (_, i) => `s${i}`.padEnd(chars, "x"));

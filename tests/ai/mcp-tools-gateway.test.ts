@@ -11,8 +11,8 @@ import {
   serializeMcpToolCallResult
 } from "../../apps/extension/src/ai/mcp-tools-gateway.js";
 import { runToolLoop, type ToolApprovalRequest, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
-import type { ChatToolDefinition } from "../../apps/extension/src/ai/protocol-adapter.js";
-import type { AiProvider } from "../../apps/extension/src/ai/types.js";
+import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
+import type { AiProvider } from "@biliscript/core/ai/types";
 
 function makeTool(
   serverName: string,

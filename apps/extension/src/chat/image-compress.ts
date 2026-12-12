@@ -1,5 +1,5 @@
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
-import type { ImagePart } from "../ai/types.js";
+import type { ImagePart } from "@biliscript/core/ai/types";
 
 export const IMAGE_MAX_EDGE = 1568;
 export const IMAGE_WEBP_QUALITY = 0.9;

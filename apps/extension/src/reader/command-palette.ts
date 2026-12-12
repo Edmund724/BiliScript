@@ -24,7 +24,7 @@ import {
 import {
   normalizeThinkingLevel,
   type ThinkingLevelValue
-} from "../ai/thinking-levels.js";
+} from "@biliscript/core/ai/thinking-levels";
 import { ids, isReaderViewOpen } from "./state.js";
 import { activateScriptTab } from "./script-tab-activation.js";
 import { requestUiCommand } from "./reader-bus.js";

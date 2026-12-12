@@ -1,8 +1,9 @@
-import { extractHttpsHost } from "@biliscript/core/settings/ai-credential-reference";
-import type { ProviderStreamTransport } from "@biliscript/core/settings/provider-http-shared";
-import { mapSearchResultRows } from "@biliscript/core/search/adapters/rows";
-import { SEARCH_SNIPPET_MAX_LENGTH, type NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
-import { SEARCH_RESULT_COUNT } from "@biliscript/core/search/search-executor";
+import type { HttpStreamPort } from "../ports/http-stream.js";
+import { extractHttpsHost } from "../settings/ai-credential-reference.js";
+import type { ProviderHttpResponseLike } from "../settings/provider-http-shared.js";
+import { mapSearchResultRows } from "../search/adapters/rows.js";
+import { SEARCH_SNIPPET_MAX_LENGTH, type NormalizedSearchResult } from "../search/adapters/types.js";
+import { SEARCH_RESULT_COUNT } from "../search/search-executor.js";
 import { isAiProtocol, type AiProtocol } from "./protocol-vocab.js";
 
 export type NativeWebSearchProvider = AiProtocol | "deepseek";
@@ -179,11 +180,26 @@ export function dedupeNativeSearchSources(
   return Array.from(byUrl.values());
 }
 
+export interface NativeSearchFetchInit {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal | null;
+}
+
+export type NativeSearchResponseLike = Pick<ProviderHttpResponseLike, "ok" | "status" | "json">;
+
+export type NativeSearchFetchImpl = (
+  input: string,
+  init?: NativeSearchFetchInit
+) => Promise<NativeSearchResponseLike>;
+
 export interface ExecuteDeepSeekNativeSearchInput {
   apiKey: string;
   query: string;
   count?: number;
-  fetchImpl?: ProviderStreamTransport | typeof fetch;
+  fetchImpl?: NativeSearchFetchImpl;
+  http?: HttpStreamPort;
   signal?: AbortSignal | null;
 }
 
@@ -206,26 +222,42 @@ export async function executeDeepSeekNativeSearch({
   apiKey,
   query,
   count = SEARCH_RESULT_COUNT,
-  fetchImpl = globalThis.fetch,
+  fetchImpl,
+  http,
   signal
 }: ExecuteDeepSeekNativeSearchInput): Promise<{ results: NormalizedSearchResult[]; platform: string }> {
   const key = String(apiKey || "").trim();
   if (!key) {
     throw new Error("DeepSeek API Key 未配置");
   }
-  const response = await fetchImpl(DEEPSEEK_NATIVE_SEARCH_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${key}`
-    },
-    body: JSON.stringify({
-      query,
-      count,
-      need_content: false
-    }),
-    ...(signal ? { signal } : {})
+  const headers = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${key}`
+  };
+  const body = JSON.stringify({
+    query,
+    count,
+    need_content: false
   });
+  let response: NativeSearchResponseLike;
+  if (http) {
+    response = await http.request({
+      url: DEEPSEEK_NATIVE_SEARCH_URL,
+      method: "POST",
+      headers,
+      body,
+      ...(signal ? { signal } : {})
+    });
+  } else if (fetchImpl) {
+    response = await fetchImpl(DEEPSEEK_NATIVE_SEARCH_URL, {
+      method: "POST",
+      headers,
+      body,
+      ...(signal ? { signal } : {})
+    });
+  } else {
+    throw new Error("executeDeepSeekNativeSearch 缺少网络传输实现（请提供 http 或 fetchImpl）");
+  }
   if (!response.ok) {
     throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
   }

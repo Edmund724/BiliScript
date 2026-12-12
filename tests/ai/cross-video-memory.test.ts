@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildVideoDeepLink,
   parseCrossVideoTarget
-} from "../../apps/extension/src/ai/cross-video-types.js";
+} from "@biliscript/core/ai/cross-video-types";
 import {
   clearWatchedLibraryVectorCacheForTests,
   searchWatchedLibrary,
@@ -23,7 +23,7 @@ import {
   readTranscriptRangeFromBody
 } from "../../apps/extension/src/ai/transcript-range-tool.js";
 import { runToolLoop, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
-import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
+import type { ChatMessage } from "@biliscript/core/ai/types";
 import type {
   AiArtifactRecord,
   ConversationMetaRecord,

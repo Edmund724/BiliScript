@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
-import type { BudgetPlan } from "../../apps/extension/src/ai/types.js";
+import type { BudgetPlan } from "@biliscript/core/ai/types";
 
 let segCache: typeof import("../../apps/extension/src/ai/segment-cache.js");
 let followup: typeof import("../../apps/extension/src/ai/followup-context.js");

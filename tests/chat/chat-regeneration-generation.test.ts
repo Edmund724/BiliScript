@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { AiContext, ImagePart } from "../../apps/extension/src/ai/types.js";
+import type { AiContext, ImagePart } from "@biliscript/core/ai/types";
 import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 

@@ -3,7 +3,7 @@ import { resetModuleState } from "../setup.js";
 import {
   SEGMENT_CACHE_KEY_FIELDS,
   type SegmentCacheContextFields
-} from "../../apps/extension/src/ai/segment-cache-key-fields.js";
+} from "@biliscript/core/ai/segment-cache-key-fields";
 
 type ProxyModule = typeof import("../../apps/extension/src/ai/segment-cache-proxy.js");
 

@@ -10,7 +10,7 @@ import type {
   L1ChapterNode,
   L1QuoteRef,
   L1VideoIndexCacheRecord
-} from "./long-video-hybrid-types.js";
+} from "@biliscript/core/ai/long-video-hybrid-types";
 
 import {
   L1_INDEX_CACHE_PREFIX,

@@ -4,7 +4,7 @@ import {
   parsePersistedExternalUrlReceipt,
   type ExternalUrlFetchVia
 } from "@biliscript/core/shared/external-content";
-import type { ChatMessage } from "../ai/types.js";
+import type { ChatMessage } from "@biliscript/core/ai/types";
 import type { ChatSessionMessage } from "./chat-state.js";
 
 export interface ChatSearchSource {

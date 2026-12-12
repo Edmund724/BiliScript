@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { streamChat, THINKING_DOWNGRADE_EMPTY_BODY_NOTICE, TRUNCATED_NOTICE } from "../../apps/extension/src/ai/client.js";
-import { noteLearnedMaxTokens, resetLearnedBudgetsForTests } from "../../apps/extension/src/ai/output-budget.js";
+import { noteLearnedMaxTokens, resetLearnedBudgetsForTests } from "@biliscript/core/ai/output-budget";
 import { resetUnsupportedThinkingForTests } from "../../apps/extension/src/ai/completion.js";
 
 beforeEach(() => {

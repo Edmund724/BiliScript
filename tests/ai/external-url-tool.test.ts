@@ -14,7 +14,7 @@ import {
   type ExternalUrlBridgeClient
 } from "../../apps/extension/src/ai/external-url-tool.js";
 import { runToolLoop, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
-import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
+import type { ChatMessage } from "@biliscript/core/ai/types";
 
 function toBase64Utf8(text: string): string {
   const bytes = new TextEncoder().encode(text);

@@ -1,14 +1,13 @@
 import type { AiProtocol } from "./protocol-adapter.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
-import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { SiteId } from "../shared/site.js";
-import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
+import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import type {
+  HistoricalFrameRequestSpec,
   VideoFrameDetail,
   VideoFrameQualityWarning,
   VideoFrameResolution
-} from "@biliscript/core/shared/video-frame-detail";
-import type { NativeVideoContextPayload, NativeVideoProcessingMode } from "./youtube-native-video.js";
+} from "../shared/video-frame-detail.js";
 import type {
   ChapterItem,
   DanmakuDigest,
@@ -28,7 +27,32 @@ import type {
   SubtitleOption,
   SubtitleTrack,
   VideoTagsStatus
-} from "@biliscript/core/shared/video-dto";
+} from "../shared/video-dto.js";
+
+export type NativeVideoProcessingMode = "STATIC" | "AGENTIC";
+
+export type NativeVideoMediaResolution =
+  | "MEDIA_RESOLUTION_LOW"
+  | "MEDIA_RESOLUTION_MEDIUM"
+  | "MEDIA_RESOLUTION_HIGH";
+
+export interface NativeVideoContextPayload {
+  enabled: boolean;
+  videoUrl: string;
+  durationSeconds?: number;
+  mode?: NativeVideoProcessingMode;
+  mediaResolution?: NativeVideoMediaResolution;
+}
+
+export interface ConversationSummaryAnchor {
+  coveredMessageCount: number;
+  text?: string;
+  summaryText?: string;
+  upToIndex?: number;
+  updatedAt?: number;
+  coveredMessageIds?: string[];
+  boundaryHash?: string;
+}
 
 export type {
   ChapterItem,
@@ -49,7 +73,7 @@ export type {
   SubtitleOption,
   SubtitleTrack,
   VideoTagsStatus
-} from "@biliscript/core/shared/video-dto";
+} from "../shared/video-dto.js";
 
 export type ChatMessageRole = "user" | "assistant" | "system" | "tool";
 
@@ -92,8 +116,6 @@ export type CaptureCurrentVideoFrame = (
 export type ThinkingBlock =
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
-
-export type { ConversationSummaryAnchor } from "../subtitle/idb-store.js";
 
 export type ChatMessagePart =
   | { text: string; thought?: boolean; thoughtSignature?: string }
@@ -163,6 +185,8 @@ export interface AiProvider {
   enabled?: boolean;
   protocol?: AiProtocol;
 }
+
+export type ProviderListEntry = AiProvider & { hasSavedKey: boolean };
 
 export type ProviderRequest = Pick<
   AiProvider,

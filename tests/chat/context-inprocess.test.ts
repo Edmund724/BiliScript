@@ -4,7 +4,7 @@ import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
-import type { AiContext, HotComment } from "../../apps/extension/src/ai/types.js";
+import type { AiContext, HotComment } from "@biliscript/core/ai/types";
 import type { ClipState } from "../../apps/extension/src/core/state.js";
 
 const { siteGatewayMock } = vi.hoisted(() => ({

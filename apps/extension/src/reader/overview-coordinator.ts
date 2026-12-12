@@ -13,7 +13,7 @@ import {
 import {
   resolveOverviewClipIdentity,
   type OverviewClipIdentity
-} from "../ai/overview-identity.js";
+} from "@biliscript/core/ai/overview-identity";
 import {
   extractYoutubeVideoId,
   getSiteCapabilities,
@@ -25,7 +25,7 @@ import {
   type ShortsSwipeCoordinator
 } from "../youtube/shorts-swipe-coordinator.js";
 import type { OverviewAnalysis } from "../ai/analysis.js";
-import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
+import { formatNativeVideoRuntimeError } from "@biliscript/core/ai/native-video-error";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type {
   AiContext,
@@ -35,7 +35,7 @@ import type {
   DanmakuStatus,
   HotComment,
   HotCommentsStatus
-} from "../ai/types.js";
+} from "@biliscript/core/ai/types";
 import type { ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../core/state.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";

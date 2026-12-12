@@ -19,8 +19,8 @@ import {
   type ToolLoopRequestProfile,
   type ToolStatusPayload
 } from "../../apps/extension/src/ai/tool-loop.js";
-import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
-import type { ChatToolDefinition } from "../../apps/extension/src/ai/protocol-adapter.js";
+import type { ChatMessage } from "@biliscript/core/ai/types";
+import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
 import { isAbortedMarkerError } from "@biliscript/core/shared/error-helpers";
 
 const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };

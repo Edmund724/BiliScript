@@ -1,7 +1,7 @@
 import { normalizeAiThinkingLevel } from "@biliscript/core/settings/validators";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
-import type { ThinkingLevelInput } from "../ai/thinking-levels.js";
+import type { ThinkingLevelInput } from "@biliscript/core/ai/thinking-levels";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { ensureSearchChainHostPermissions } from "../search/search-host-permissions.js";
 import type { GetSettingsResponse } from "../shared/messaging-protocol.js";

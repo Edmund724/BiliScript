@@ -18,7 +18,7 @@ import {
   isIndexTranslateProvider,
   type SubtitleTranslateProviderResolution
 } from "./subtitle-translate-config.js";
-import type { SubtitleBodyItem } from "./types.js";
+import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 
 export type SubtitleTranslateFallbackReason =
   | "chrome-unavailable"

@@ -7,11 +7,11 @@ import {
   isOfficialNativeSearchEndpoint,
   resolveNativeWebSearchPlan,
   supportsOpenAiChatWebSearch
-} from "../../apps/extension/src/ai/native-web-search.js";
+} from "@biliscript/core/ai/native-web-search";
 import { runToolLoop, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
-import { openaiAdapter } from "../../apps/extension/src/ai/adapters/openai.js";
-import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
-import { geminiAdapter } from "../../apps/extension/src/ai/adapters/gemini.js";
+import { openaiAdapter } from "@biliscript/core/ai/adapters/openai";
+import { anthropicAdapter } from "@biliscript/core/ai/adapters/anthropic";
+import { geminiAdapter } from "@biliscript/core/ai/adapters/gemini";
 
 type FetchImpl = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 

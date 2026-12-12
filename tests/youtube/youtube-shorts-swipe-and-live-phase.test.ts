@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import type { AiProvider, ChapterItem } from "../../apps/extension/src/ai/types.js";
+import type { AiProvider, ChapterItem } from "@biliscript/core/ai/types";
 import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
 import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
 

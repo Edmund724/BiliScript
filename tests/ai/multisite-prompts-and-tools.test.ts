@@ -39,8 +39,8 @@ import { runLadderChat, type ChatEventSink, type StreamChatArgs } from "../../ap
 import { buildQuickPromptMessages } from "../../apps/extension/src/chat/quick-prompts.js";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
-import type { L1VideoIndexCacheRecord } from "../../apps/extension/src/ai/long-video-hybrid-types.js";
-import type { ChapterItem } from "../../apps/extension/src/ai/types.js";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
+import type { ChapterItem } from "@biliscript/core/ai/types";
 import { clipState } from "../../apps/extension/src/core/state.js";
 import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";

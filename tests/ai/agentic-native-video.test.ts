@@ -5,10 +5,10 @@ import {
   resetSessionAgenticUnsupportedModels,
   resolveNativeVideoRun
 } from "../../apps/extension/src/ai/youtube-native-video.js";
-import { drainGeminiSseStream, parseGeminiResponse } from "../../apps/extension/src/ai/adapters/gemini.js";
+import { drainGeminiSseStream, parseGeminiResponse } from "@biliscript/core/ai/adapters/gemini";
 import { streamChat } from "../../apps/extension/src/ai/client.js";
 import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";
-import type { AiProvider, StreamChatEvent } from "../../apps/extension/src/ai/types.js";
+import type { AiProvider, StreamChatEvent } from "@biliscript/core/ai/types";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";

@@ -1,4 +1,4 @@
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../ai/tool-registry.js";
+import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
 import { onActiveHostChange } from "../../shared/active-host.js";
 import { isHtmlElement, resolveNodeDocument, resolveNodeWindow } from "../../shared/cross-doc.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";

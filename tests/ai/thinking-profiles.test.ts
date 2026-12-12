@@ -9,8 +9,8 @@ import {
   resolveThinkingProfile,
   validateThinkingTables,
   type ResolveThinkingInput
-} from "../../apps/extension/src/ai/thinking-profiles.js";
-import { openaiVocabularyFields } from "../../apps/extension/src/ai/thinking-wire-map.js";
+} from "@biliscript/core/ai/thinking-profiles";
+import { openaiVocabularyFields } from "@biliscript/core/ai/thinking-wire-map";
 
 const OPENAI_URL = "https://api.openai.com/v1";
 const DEEPSEEK_URL = "https://api.deepseek.com/v1";

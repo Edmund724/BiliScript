@@ -8,7 +8,7 @@ import {
 import { isKnownTimestamplessAsrModel } from "@biliscript/core/asr/asr-provider-normalize";
 import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
 import { validateAiProviders } from "@biliscript/core/settings/validators";
-import type { AiProtocol } from "../ai/protocol-vocab.js";
+import type { AiProtocol } from "@biliscript/core/ai/protocol-vocab";
 import {
   SILICONFLOW_PAID_BADGE_LABEL,
   isSiliconFlowAsrProvider

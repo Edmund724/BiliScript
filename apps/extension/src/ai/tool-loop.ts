@@ -5,21 +5,21 @@ import {
   type ChatCompletionResult,
   type ChatCompletionStreamResult
 } from "./completion.js";
-import { parseToolArgs } from "./adapters/openai.js";
+import { parseToolArgs } from "@biliscript/core/ai/adapters/openai";
 import {
   resolveAdapter,
   type ChatToolDefinition,
   type NativeWebSearchConfig,
   type NativeWebSearchResult
-} from "./protocol-adapter.js";
+} from "@biliscript/core/ai/protocol-adapter";
 import {
   canUseDeepSeekOfficialSearchEndpoint,
   executeDeepSeekNativeSearch,
   resolveNativeWebSearchPlan
-} from "./native-web-search.js";
-import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, StreamChatEvent } from "./types.js";
+} from "@biliscript/core/ai/native-web-search";
+import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, StreamChatEvent } from "@biliscript/core/ai/types";
 import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "@biliscript/core/shared/error-helpers";
-import { isOverflowError } from "./output-budget.js";
+import { isOverflowError } from "@biliscript/core/ai/output-budget";
 import { isAgenticMediaProcessingUnsupportedError } from "./youtube-native-video.js";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
@@ -67,7 +67,7 @@ import {
   type ToolExecutionContext,
   type ToolExecutionOutcome,
   type ToolRegistry
-} from "./tool-registry.js";
+} from "@biliscript/core/ai/tool-registry";
 import {
   createReadTranscriptRangeToolDescriptor,
   createTranscriptRangeReader,
@@ -647,7 +647,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         return await executeDeepSeekNativeSearch({
           apiKey: String(provider.apiKey || ""),
           query,
-          ...(requestProfile.fetchImpl ? { fetchImpl: requestProfile.fetchImpl } : {}),
+          fetchImpl: requestProfile.fetchImpl ?? globalThis.fetch,
           ...(signal !== undefined ? { signal } : {})
         });
       } catch (error) {

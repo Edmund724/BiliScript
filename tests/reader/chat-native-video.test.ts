@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiProvider, ImagePart } from "../../apps/extension/src/ai/types.js";
+import type { AiProvider, ImagePart } from "@biliscript/core/ai/types";
 import {
   NATIVE_VIDEO_ACTIVE_NOTICE,
   createNativeVideoStateStore,

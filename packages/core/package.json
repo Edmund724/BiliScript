@@ -22,6 +22,9 @@
     "./search/adapters/*": "./src/search/adapters/*.ts",
     "./asr": "./src/asr/index.ts",
     "./asr/*": "./src/asr/*.ts",
-    "./asr/adapters/*": "./src/asr/adapters/*.ts"
+    "./asr/adapters/*": "./src/asr/adapters/*.ts",
+    "./ai/*": "./src/ai/*.ts",
+    "./ai/adapters/*": "./src/ai/adapters/*.ts",
+    "./ai/catalog/*": "./src/ai/catalog/*.ts"
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PRESETS } from "@biliscript/core/settings/presets";
-import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
+import { anthropicAdapter } from "@biliscript/core/ai/adapters/anthropic";
 
 const ANTHROPIC_PRESET_IDS = [
   "modelscope",

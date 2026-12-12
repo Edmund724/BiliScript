@@ -22,7 +22,7 @@ import type {
   ConversationSummaryAnchor,
   ImagePart,
   VideoFrameCaptureRequest
-} from "../ai/types.js";
+} from "@biliscript/core/ai/types";
 import {
   isVideoFrameDetail,
   isVideoFrameQualityWarning,

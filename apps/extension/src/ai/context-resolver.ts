@@ -41,10 +41,10 @@ import {
   isOverviewShape,
   parseL1VideoIndexCacheRecord
 } from "./l1-chapter-index.js";
-import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import type { OverviewAnalysis } from "./analysis-validate.js";
 import { buildAiContextRef } from "./conversation.js";
-import type { AiContext } from "./types.js";
+import type { AiContext } from "@biliscript/core/ai/types";
 
 export const YOUTUBE_CACHE_EVICTED = "YOUTUBE_CACHE_EVICTED";
 export const YOUTUBE_CACHE_EVICTED_MESSAGE =

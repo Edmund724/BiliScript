@@ -3,7 +3,7 @@ import { runToolLoop, webSearchTool, type ToolLoopSearchOutcome, type ToolStatus
 import { providerFetchViaBackground } from "../core/provider-http.js";
 import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
-import type { AiProvider, ChatMessage } from "./types.js";
+import type { AiProvider, ChatMessage } from "@biliscript/core/ai/types";
 
 interface ExplainSubtitleItem {
   from?: unknown;

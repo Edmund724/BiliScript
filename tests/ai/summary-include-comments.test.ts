@@ -25,7 +25,7 @@ import {
 import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "@biliscript/core/shared/community-context";
 import { resolveChapterSource } from "@biliscript/core/shared/chapter-outline";
 import { fetchSiteHotCommentsWithLedger } from "../../apps/extension/src/subtitle/site-content-gateway.js";
-import type { AiProvider, ChatMessage, HotComment, HotCommentsStatus } from "../../apps/extension/src/ai/types.js";
+import type { AiProvider, ChatMessage, HotComment, HotCommentsStatus } from "@biliscript/core/ai/types";
 
 describe("Issue #121 评论区总结开关、作者识别与确定性注入", () => {
   it("summaryIncludeComments 默认 false，支持归一化与配置备份恢复", () => {

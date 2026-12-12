@@ -8,8 +8,8 @@ import {
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
-import type { ChatToolDefinition } from "./protocol-adapter.js";
-import type { ToolDescriptor, ToolExecutionContext, ToolExecutionOutcome } from "./tool-registry.js";
+import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
+import type { ToolDescriptor, ToolExecutionContext, ToolExecutionOutcome } from "@biliscript/core/ai/tool-registry";
 import type { ToolStatusPayload } from "./tool-loop.js";
 
 export const READ_BILI_COLLECTIONS_TOOL_NAME = "read_bili_collections";

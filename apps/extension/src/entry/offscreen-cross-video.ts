@@ -2,7 +2,7 @@ import { createRuntimeAgentBridgeHostClient } from "../agent-bridge/host-client.
 import { createReadBiliCollectionsToolDescriptor } from "../ai/bili-collections-tool.js";
 import { createCrossVideoToolRuntime, type CrossVideoToolRuntime } from "../ai/cross-video-tools.js";
 import { createOpenVideoToolDescriptor } from "../ai/open-video-tool.js";
-import type { AiProvider } from "../ai/types.js";
+import type { AiProvider } from "@biliscript/core/ai/types";
 import { bgFetchJson } from "../bilibili/bg-transport.js";
 import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "@biliscript/core/shared/content-error-sentinels";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";

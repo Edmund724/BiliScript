@@ -22,7 +22,7 @@ import {
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../apps/extension/src/ai/tool-registry.js";
+import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
 import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";
 import type { ConversationId } from "@biliscript/core/shared/brand";
 

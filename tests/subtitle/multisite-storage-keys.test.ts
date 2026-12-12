@@ -46,7 +46,7 @@ import {
   saveSegmentSummary,
   segmentCacheKeyStringFields
 } from "../../apps/extension/src/ai/segment-cache.js";
-import { projectSegmentCacheContext } from "../../apps/extension/src/ai/segment-cache-key-fields.js";
+import { projectSegmentCacheContext } from "@biliscript/core/ai/segment-cache-key-fields";
 import { createSegmentCacheHandler } from "../../apps/extension/src/ai/segment-cache-handler.js";
 import { loadL1IndexViaProxy, segmentCacheProxy } from "../../apps/extension/src/ai/segment-cache-proxy.js";
 import {

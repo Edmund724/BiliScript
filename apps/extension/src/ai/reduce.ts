@@ -1,7 +1,7 @@
 import { REDUCE_GROUP_INPUT_CHARS, REDUCE_TRIGGER_CHARS } from "./budgeter.js";
 import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
-import { runMapBounded } from "./pool.js";
-import type { BudgetPlan, ChatMessage } from "./types.js";
+import { runMapBounded } from "@biliscript/core/ai/pool";
+import type { BudgetPlan, ChatMessage } from "@biliscript/core/ai/types";
 
 export const REDUCE_CONCURRENCY = 2;
 

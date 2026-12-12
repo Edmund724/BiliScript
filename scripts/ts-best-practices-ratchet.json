@@ -33,9 +33,6 @@
   "apps/extension/src/ai/chrome-translator.ts": {
     "otherAs": 4
   },
-  "apps/extension/src/ai/compat-vocab.ts": {
-    "otherAs": 2
-  },
   "apps/extension/src/ai/completion.ts": {
     "otherAs": 1
   },
@@ -61,9 +58,6 @@
     "otherAs": 3,
     "nonNull": 2
   },
-  "apps/extension/src/ai/native-web-search.ts": {
-    "otherAs": 3
-  },
   "apps/extension/src/ai/player-control-tool.ts": {
     "literalAs": 1
   },
@@ -75,12 +69,6 @@
   },
   "apps/extension/src/ai/subtitle-prompt.ts": {
     "otherAs": 2
-  },
-  "apps/extension/src/ai/subtitle-translate-config.ts": {
-    "otherAs": 2
-  },
-  "apps/extension/src/ai/thinking-wire-map.ts": {
-    "otherAs": 1
   },
   "apps/extension/src/ai/transcript-range-tool.ts": {
     "literalAs": 3,
@@ -147,9 +135,6 @@
   },
   "apps/extension/src/core/host-permission-handlers.ts": {
     "doubleAs": 1
-  },
-  "apps/extension/src/core/host-permissions.ts": {
-    "otherAs": 1
   },
   "apps/extension/src/core/message-router.ts": {
     "otherAs": 1
@@ -386,6 +371,15 @@
   },
   "apps/extension/src/youtube/sabr-worker.main.ts": {
     "otherAs": 3
+  },
+  "packages/core/src/ai/compat-vocab.ts": {
+    "otherAs": 2
+  },
+  "packages/core/src/ai/native-web-search.ts": {
+    "otherAs": 3
+  },
+  "packages/core/src/ai/thinking-wire-map.ts": {
+    "otherAs": 1
   },
   "packages/core/src/bilibili/video-api.ts": {
     "otherAs": 1

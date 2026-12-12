@@ -3,18 +3,20 @@ import { relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { staticImportersOf, walkExtensionFiles } from "../helpers/static-imports.js";
 import { NO_CATALOG_PRESETS, PRESETS } from "@biliscript/core/settings/presets";
-import { lookupCatalogMeta, resolveCatalogProvider } from "../../apps/extension/src/ai/model-catalog.js";
+import { lookupCatalogMeta, resolveCatalogProvider } from "@biliscript/core/ai/model-catalog";
 import {
   UPSTREAM_CATALOG,
   UPSTREAM_CATALOG_SOURCE,
   lookupUpstreamModelMeta
-} from "../../apps/extension/src/ai/catalog/models-dev-catalog.generated.js";
-import { MODEL_ID_ALIASES } from "../../apps/extension/src/ai/catalog/models-dev-thinking.generated.js";
+} from "@biliscript/core/ai/catalog/models-dev-catalog.generated";
+import { MODEL_ID_ALIASES } from "@biliscript/core/ai/catalog/models-dev-thinking.generated";
 
-const CATALOG_CONSUMER = "ai/model-catalog.ts";
+const CATALOG_CONSUMER = "@biliscript/core/ai/model-catalog.ts";
 const EXTENSION_SRC_DIR = "apps/extension/src";
-const UPSTREAM_GENERATED_MODULE = "apps/extension/src/ai/catalog/models-dev-catalog.generated.ts";
-const THINKING_GENERATED_MODULE = "apps/extension/src/ai/catalog/models-dev-thinking.generated.ts";
+const CORE_SRC_DIR = "packages/core/src";
+const UPSTREAM_GENERATED_MODULE = "packages/core/src/ai/catalog/models-dev-catalog.generated.ts";
+const THINKING_GENERATED_MODULE = "packages/core/src/ai/catalog/models-dev-thinking.generated.ts";
+const MODEL_CATALOG_MODULE = "packages/core/src/ai/model-catalog.ts";
 
 const EXPECTED_CATALOG_PROVIDERS: ReadonlyArray<readonly [string, string]> = [
   ["modelscope", "modelscope"],
@@ -32,11 +34,20 @@ const EXPECTED_CATALOG_PROVIDERS: ReadonlyArray<readonly [string, string]> = [
   ["openrouter", "openrouter"]
 ];
 
-function extensionFilesReferencing(pattern: RegExp): string[] {
-  return walkExtensionFiles(EXTENSION_SRC_DIR)
-    .filter((file) => pattern.test(readFileSync(file, "utf8")))
-    .map((file) => relative(EXTENSION_SRC_DIR, file).split(sep).join("/"))
-    .sort();
+function sourceFilesReferencing(pattern: RegExp): string[] {
+  const roots: ReadonlyArray<{ dir: string; prefix: string }> = [
+    { dir: EXTENSION_SRC_DIR, prefix: "" },
+    { dir: CORE_SRC_DIR, prefix: "@biliscript/core/" }
+  ];
+  const matches: string[] = [];
+  for (const { dir, prefix } of roots) {
+    for (const file of walkExtensionFiles(dir)) {
+      if (pattern.test(readFileSync(file, "utf8"))) {
+        matches.push(prefix + relative(dir, file).split(sep).join("/"));
+      }
+    }
+  }
+  return matches.sort();
 }
 
 describe("models.dev 上游目录产物（10 号票起的 UI 数据源）", () => {
@@ -62,7 +73,7 @@ describe("models.dev 上游目录产物（10 号票起的 UI 数据源）", () =
 
   it("只准懒加载：产物只被 ai/model-catalog.ts 静态引用，且它自己不被人静态引用", () => {
     expect(staticImportersOf("models-dev-catalog.generated")).toEqual([CATALOG_CONSUMER]);
-    expect(staticImportersOf("/model-catalog.js")).toEqual([]);
+    expect(staticImportersOf("/model-catalog")).toEqual([]);
   });
 
   it("SW 静态图守卫：scripts/build.js 的禁区清单点名本产物（与新产物路径一起守）", () => {
@@ -173,15 +184,15 @@ describe("查表（10 号票：精确 → 折叠大小写 → 别名表）", () 
     expect(lookupCatalogMeta("moonshot", "", "kimi-k2.6")).toBeNull();
   });
 
-  it("别名表唯一一份：声明只在 02 产物里，apps/extension/src/ 里只有它和消费方提到它", () => {
-    expect(extensionFilesReferencing(/export const MODEL_ID_ALIASES\b/)).toEqual([
-      relative(EXTENSION_SRC_DIR, THINKING_GENERATED_MODULE).split(sep).join("/")
+  it("别名表唯一一份：声明只在 02 产物里，源码中只有它和消费方提到它", () => {
+    expect(sourceFilesReferencing(/export const MODEL_ID_ALIASES\b/)).toEqual([
+      "@biliscript/core/" + relative(CORE_SRC_DIR, THINKING_GENERATED_MODULE).split(sep).join("/")
     ]);
-    expect(extensionFilesReferencing(/MODEL_ID_ALIASES/)).toEqual([
-      "ai/catalog/models-dev-thinking.generated.ts",
-      "ai/model-catalog.ts"
+    expect(sourceFilesReferencing(/MODEL_ID_ALIASES/)).toEqual([
+      "@biliscript/core/ai/catalog/models-dev-thinking.generated.ts",
+      "@biliscript/core/ai/model-catalog.ts"
     ]);
-    const consumer = readFileSync("apps/extension/src/ai/model-catalog.ts", "utf8");
+    const consumer = readFileSync(MODEL_CATALOG_MODULE, "utf8");
     expect(consumer).toMatch(/import \{ MODEL_ID_ALIASES \} from "\.\/catalog\/models-dev-thinking\.generated\.js"/);
     expect(consumer).not.toMatch(/localId\s*:/);
     const keys = MODEL_ID_ALIASES.map((alias) => `${alias.provider}\u0000${alias.localId}`);

@@ -3,7 +3,7 @@ import {
   classifyNativeVideoRuntimeError,
   formatNativeVideoRuntimeError,
   type NativeVideoRuntimeErrorKind
-} from "../../apps/extension/src/ai/native-video-error.js";
+} from "@biliscript/core/ai/native-video-error";
 
 describe("classifyNativeVideoRuntimeError", () => {
   it.each([

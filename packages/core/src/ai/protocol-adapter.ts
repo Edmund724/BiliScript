@@ -1,8 +1,15 @@
-import type { ProviderHttpResponseLike } from "@biliscript/core/settings/provider-http-shared";
-import type { ChatMessage, ChatToolCall, ChatUsage, StreamChatEvent, ThinkingBlock } from "./types.js";
+import type { HttpStreamPort } from "../ports/http-stream.js";
+import type { ProviderHttpResponseLike } from "../settings/provider-http-shared.js";
+import type {
+  ChatMessage,
+  ChatToolCall,
+  ChatUsage,
+  NativeVideoMediaResolution,
+  StreamChatEvent,
+  ThinkingBlock
+} from "./types.js";
 import type { ThinkingWireOutput } from "./thinking-wire-map.js";
 import type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-search.js";
-import type { NativeVideoMediaResolution } from "./youtube-native-video.js";
 
 export type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-search.js";
 
@@ -51,10 +58,23 @@ export interface DrainContext {
   onEvent?: (event: StreamChatEvent) => void;
 }
 
+export type ModelListResponseLike = Pick<ProviderHttpResponseLike, "ok" | "status" | "text" | "json">;
+
+export interface ModelListFetchInit {
+  method?: string;
+  headers?: Record<string, string>;
+}
+
+export type ModelListFetchImpl = (
+  input: string,
+  init?: ModelListFetchInit
+) => Promise<ModelListResponseLike>;
+
 export interface ListModelsInput {
   baseUrl: string;
   apiKey?: string;
-  fetchImpl?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  fetchImpl?: ModelListFetchImpl;
+  http?: HttpStreamPort;
 }
 
 export type ListModelsResult =

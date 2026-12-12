@@ -15,8 +15,8 @@ import {
   type ToolLoopRequestProfile,
   type ToolStatusPayload
 } from "../../apps/extension/src/ai/tool-loop.js";
-import type { ChatMessage, VideoFrameCaptureRequest } from "../../apps/extension/src/ai/types.js";
-import type { ChatToolDefinition } from "../../apps/extension/src/ai/protocol-adapter.js";
+import type { ChatMessage, VideoFrameCaptureRequest } from "@biliscript/core/ai/types";
+import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
 import {
   executeSearchChain,
   SEARCH_QUOTA_MESSAGE,

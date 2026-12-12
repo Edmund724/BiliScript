@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { SubtitleBodyItem } from "../../apps/extension/src/ai/types.js";
+import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 import { loadAiArtifactsBatch } from "../../apps/extension/src/subtitle/ai-artifact-cache.js";
 import {
   clearVideoCache,

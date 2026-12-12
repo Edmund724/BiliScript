@@ -1,6 +1,6 @@
-import type { ProviderHttpResponseLike } from "@biliscript/core/settings/provider-http-shared";
-import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
-import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
+import type { ProviderHttpResponseLike } from "../../settings/provider-http-shared.js";
+import { makeAbortedError } from "../../shared/error-helpers.js";
+import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
   dedupeNativeSearchSources,
   NATIVE_SEARCH_PLATFORM_LABELS,

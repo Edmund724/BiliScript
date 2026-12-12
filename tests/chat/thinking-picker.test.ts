@@ -16,8 +16,8 @@ import {
   type ResolveThinkingInput,
   type ThinkingLevel,
   type ThinkingLevelValue
-} from "../../apps/extension/src/ai/thinking-profiles.js";
-import { openaiVocabularyFields } from "../../apps/extension/src/ai/thinking-wire-map.js";
+} from "@biliscript/core/ai/thinking-profiles";
+import { openaiVocabularyFields } from "@biliscript/core/ai/thinking-wire-map";
 
 function input(
   availableLevels: readonly ThinkingLevel[],

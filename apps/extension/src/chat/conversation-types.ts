@@ -5,7 +5,7 @@ import type {
   ThinkingBlock,
   ToolChatMessage,
   UserChatMessage
-} from "../ai/types.js";
+} from "@biliscript/core/ai/types";
 import type { LiveTextToolHistoryEntry, LiveTextToolVideo } from "@biliscript/core/settings/live-text-tool-history";
 import {
   isConversationId,

@@ -4,7 +4,7 @@ import {
   learnedCharsPerToken,
   noteUsageSample,
   resetUsageStatsForTests
-} from "../../apps/extension/src/ai/usage-stats.js";
+} from "@biliscript/core/ai/usage-stats";
 import { CHAR_PER_TOKEN } from "../../apps/extension/src/ai/budgeter.js";
 
 const SCOPE = { baseUrl: "https://api.example.com/v1", model: "test-model" };

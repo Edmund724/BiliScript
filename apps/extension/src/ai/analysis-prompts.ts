@@ -2,14 +2,14 @@ import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import type { OutlineChapter } from "@biliscript/core/shared/chapter-outline";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
-import { DEFAULT_MAX_TOKENS } from "./output-budget.js";
+import { DEFAULT_MAX_TOKENS } from "@biliscript/core/ai/output-budget";
 import {
   renderL0LinesWithNumbers,
   serializeStateRelayCard,
   type StateRelayWindow
 } from "./state-relay.js";
-import type { L1ChapterNode, StateRelayCard } from "./long-video-hybrid-types.js";
-import type { SubtitleBodyItem } from "./types.js";
+import type { L1ChapterNode, StateRelayCard } from "@biliscript/core/ai/long-video-hybrid-types";
+import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 
 interface AnalysisSiteLabels {
   videoLabel: string;

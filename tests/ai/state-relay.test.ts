@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
-import type { L0SubtitleLine, StateRelayCard } from "../../apps/extension/src/ai/long-video-hybrid-types.js";
+import type { L0SubtitleLine, StateRelayCard } from "@biliscript/core/ai/long-video-hybrid-types";
 
 let analysisMod: typeof import("../../apps/extension/src/ai/analysis.js");
 let l1Mod: typeof import("../../apps/extension/src/ai/l1-chapter-index.js");

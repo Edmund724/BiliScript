@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, makeSubtitleBody } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import type { ProviderRequest } from "../../apps/extension/src/ai/types.js";
+import type { ProviderRequest } from "@biliscript/core/ai/types";
 
 let mod: typeof import("../../apps/extension/src/ai/analysis.js");
-let jsonRepairMod: typeof import("../../apps/extension/src/ai/json-repair.js");
+let jsonRepairMod: typeof import("@biliscript/core/ai/json-repair");
 let cacheMod: typeof import("../../apps/extension/src/subtitle/cache.js");
 let storage: ChromeHost;
 
@@ -20,7 +20,7 @@ async function importModules() {
   storage = installChromeHost();
   mod = await import("../../apps/extension/src/ai/analysis.js");
   cacheMod = await import("../../apps/extension/src/subtitle/cache.js");
-  jsonRepairMod = await import("../../apps/extension/src/ai/json-repair.js");
+  jsonRepairMod = await import("@biliscript/core/ai/json-repair");
 }
 
 beforeEach(async () => {
@@ -470,7 +470,7 @@ describe("截断重跑", () => {
   });
 
   it("平台学到的上限已到顶 → 不重跑（加倍请求会与首发完全相同，白花一次调用）", async () => {
-    const learned = await import("../../apps/extension/src/ai/output-budget.js");
+    const learned = await import("@biliscript/core/ai/output-budget");
     learned.noteLearnedMaxTokens({ baseUrl: "https://api.example.com/v1", model: "test-model" }, 8192);
     const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
       emitTokens(input, GOOD);
@@ -1546,7 +1546,7 @@ describe("概览空正文末次降档救回", () => {
       model: "gpt-5.1",
       apiKey: "sk-test"
     };
-    const { noteLearnedMaxTokens, resetLearnedBudgetsForTests } = await import("../../apps/extension/src/ai/output-budget.js");
+    const { noteLearnedMaxTokens, resetLearnedBudgetsForTests } = await import("@biliscript/core/ai/output-budget");
     resetLearnedBudgetsForTests();
     noteLearnedMaxTokens(provider, 2048);
 

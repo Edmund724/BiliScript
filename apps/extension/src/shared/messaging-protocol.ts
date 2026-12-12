@@ -4,8 +4,8 @@ import type {
   AsrProviderPreset,
   SearchProviderPreset
 } from "@biliscript/core/settings/presets";
-import type { AiProvider, CapturedVideoFrame, ImagePart, SubtitleBodyItem } from "../ai/types.js";
-import type { ToolApprovalDecision } from "../ai/tool-registry.js";
+import type { AiProvider, CapturedVideoFrame, ImagePart, ProviderListEntry, SubtitleBodyItem } from "@biliscript/core/ai/types";
+import type { ToolApprovalDecision } from "@biliscript/core/ai/tool-registry";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type { ChatMsg } from "../ai/ladder.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
@@ -20,8 +20,8 @@ import type { SearchProvider } from "@biliscript/core/search/search-provider-nor
 import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import type { SearchChainCandidate } from "@biliscript/core/search/search-chain-resolve";
 import type { SearchCacheEntryView } from "../search/search-cache.js";
-import type { SegmentCacheContextFields } from "../ai/segment-cache-key-fields.js";
-import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
+import type { SegmentCacheContextFields } from "@biliscript/core/ai/segment-cache-key-fields";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import type {
   AiArtifactFamily,
   AiArtifactRecord,
@@ -250,7 +250,7 @@ export type FetchJsonResponse =
   | { ok: true; data: unknown }
   | { ok: false; error?: string };
 
-export type ProviderListEntry = AiProvider & { hasSavedKey: boolean };
+export type { ProviderListEntry };
 export type AsrProviderListEntry = AsrProvider & { hasSavedKey: boolean; tencentAppId?: string };
 export type SearchProviderListEntry = SearchProvider & { hasSavedKey: boolean };
 

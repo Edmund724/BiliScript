@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CatalogModelMeta } from "../../apps/extension/src/ai/model-catalog.js";
-import * as realModelCatalog from "../../apps/extension/src/ai/model-catalog.js";
-import { UPSTREAM_CATALOG_SOURCE } from "../../apps/extension/src/ai/catalog/models-dev-catalog.generated.js";
+import type { CatalogModelMeta } from "@biliscript/core/ai/model-catalog";
+import * as realModelCatalog from "@biliscript/core/ai/model-catalog";
+import { UPSTREAM_CATALOG_SOURCE } from "@biliscript/core/ai/catalog/models-dev-catalog.generated";
 
 type CatalogModule = typeof realModelCatalog;
 

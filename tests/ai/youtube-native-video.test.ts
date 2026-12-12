@@ -11,9 +11,9 @@ import {
   isOfficialGeminiNativeEndpoint,
   resolveNativeVideoRun
 } from "../../apps/extension/src/ai/youtube-native-video.js";
-import { buildGeminiRequestBody } from "../../apps/extension/src/ai/adapters/gemini.js";
+import { buildGeminiRequestBody } from "@biliscript/core/ai/adapters/gemini";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
-import type { ChatMessage, ProviderRequest } from "../../apps/extension/src/ai/types.js";
+import type { ChatMessage, ProviderRequest } from "@biliscript/core/ai/types";
 
 const OFFICIAL_GEMINI_PROVIDER: ProviderRequest = {
   protocol: "gemini",

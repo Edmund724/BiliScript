@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TokenBatcher } from "../../apps/extension/src/ai/token-batcher.js";
+import { TokenBatcher } from "@biliscript/core/ai/token-batcher";
 
 describe("TokenBatcher 合帧窗口", () => {
   beforeEach(() => {

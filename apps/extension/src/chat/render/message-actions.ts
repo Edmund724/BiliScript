@@ -1,4 +1,4 @@
-import type { ImagePart } from "../../ai/types.js";
+import type { ImagePart } from "@biliscript/core/ai/types";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { state } from "../../core/state.js";

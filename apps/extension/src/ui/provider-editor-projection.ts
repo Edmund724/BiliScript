@@ -10,7 +10,7 @@ import {
   type TencentAsrEngineSetting
 } from "@biliscript/core/settings/presets";
 import { resolvePresetCredentialMeta } from "./preset-credentials.js";
-import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
+import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "@biliscript/core/ai/protocol-adapter";
 import { buildModelPickerField } from "./model-picker.js";
 import { rebuildCustomSelectOptions, setCustomSelectValue } from "./custom-select.js";
 import {

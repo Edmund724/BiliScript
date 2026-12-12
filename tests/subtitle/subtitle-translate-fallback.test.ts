@@ -26,7 +26,7 @@ import {
   shouldFallbackSubtitleTranslateError,
   resolveNextFreeFallbackProvider
 } from "../../apps/extension/src/ai/subtitle-translate-fallback.js";
-import type { SubtitleBodyItem } from "../../apps/extension/src/ai/types.js";
+import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 import type { SubtitleIdbStore } from "../../apps/extension/src/subtitle/cache.js";
 import type { TranslatedTrackTranslateInput } from "../../apps/extension/src/subtitle/translated-track-session.js";
 

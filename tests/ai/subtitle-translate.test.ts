@@ -30,7 +30,7 @@ import {
   normalizeIndexTranslateModel as sharedNormalizeIndexTranslateModel
 } from "@biliscript/core/shared/subtitle-glossary";
 import { buildL1VideoIndex } from "../../apps/extension/src/ai/l1-directory.js";
-import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
+import { planThinkingWire } from "@biliscript/core/ai/plan-thinking";
 import type { ProviderListEntry } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 describe("字幕翻译平台与模型解析 resolveSubtitleTranslateProviderConfig", () => {

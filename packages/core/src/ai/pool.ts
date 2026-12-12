@@ -1,5 +1,5 @@
-import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "@biliscript/core/shared/error-helpers";
-import { isHostPermissionGateError } from "../core/host-permissions.js";
+import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
+import { isHostPermissionGateError } from "../shared/host-permission-errors.js";
 import { isOverflowError } from "./output-budget.js";
 
 export const DEFAULT_MAP_CONCURRENCY = 3;

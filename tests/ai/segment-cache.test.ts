@@ -196,7 +196,7 @@ describe("上下文键位构造器：与原手拼键逐字节一致（预热缓�
 
   it("键位字段从零依赖叶派生：上下文按单源表映射为键位入参，且只挑键位字段", async () => {
     const { SEGMENT_CACHE_KEY_FIELDS, segmentCacheKeyFields: leafKeyFields } = await import(
-      "../../apps/extension/src/ai/segment-cache-key-fields.js"
+      "@biliscript/core/ai/segment-cache-key-fields"
     );
     expect(mod.segmentCacheKeyFields).toBe(leafKeyFields);
     expect(mod.segmentCacheKeyFields(context)).toEqual(

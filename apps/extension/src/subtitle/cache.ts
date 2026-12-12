@@ -68,7 +68,7 @@ import {
 } from "./store-client.js";
 import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "@biliscript/core/subtitle/legacy-key";
 import type { SiteId } from "../shared/site.js";
-import type { SubtitleBodyItem } from "../ai/types.js";
+import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 
 export {
   buildSubtitleCandidates,

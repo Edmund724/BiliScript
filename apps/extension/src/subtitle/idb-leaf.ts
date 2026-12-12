@@ -1,5 +1,7 @@
 import type { SubtitleBodyItem, SubtitleWord } from "@biliscript/core/shared/video-dto";
-import type { ChatToolCall, ThinkingBlock } from "../ai/types.js";
+import type { ChatToolCall, ConversationSummaryAnchor, ThinkingBlock } from "@biliscript/core/ai/types";
+
+export type { ConversationSummaryAnchor };
 import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
   isTrackKey,
@@ -487,16 +489,6 @@ export interface ConversationMetaRecord {
   recordCount: number;
   hasImages: boolean;
   transcriptMode?: "full" | "hybrid";
-}
-
-export interface ConversationSummaryAnchor {
-  coveredMessageCount: number;
-  text?: string;
-  summaryText?: string;
-  upToIndex?: number;
-  updatedAt?: number;
-  coveredMessageIds?: string[];
-  boundaryHash?: string;
 }
 
 export interface PersistedConversationImageEntry {

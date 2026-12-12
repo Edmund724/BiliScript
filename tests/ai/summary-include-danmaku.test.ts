@@ -14,7 +14,7 @@ import type {
   ChatMessage,
   DanmakuDigest,
   HotComment
-} from "../../apps/extension/src/ai/types.js";
+} from "@biliscript/core/ai/types";
 
 const SAMPLE_PROVIDER: AiProvider = {
   id: "test-provider",

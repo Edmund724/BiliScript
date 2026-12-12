@@ -7,7 +7,7 @@ import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "../../ui/s
 import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "../../ui/spring-motion.js";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { formatExternalUrlViaLabel } from "@biliscript/core/shared/external-content";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../ai/tool-registry.js";
+import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
 import type {
   ChatToolStatusEvent,

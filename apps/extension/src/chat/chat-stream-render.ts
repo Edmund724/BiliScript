@@ -1,7 +1,7 @@
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
-import type { ImagePart } from "../ai/types.js";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../ai/tool-registry.js";
+import type { ImagePart } from "@biliscript/core/ai/types";
+import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import { createChatImageViewer } from "./chat-image-viewer.js";
 import { createChatTextViewer } from "./chat-text-viewer.js";

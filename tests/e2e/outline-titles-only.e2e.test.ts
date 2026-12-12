@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, makeSubtitleBody } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
-import type { HotComment as AiHotComment } from "../../apps/extension/src/ai/types.js";
+import type { HotComment as AiHotComment } from "@biliscript/core/ai/types";
 
 let gateway: typeof import("../../apps/extension/src/bilibili/gateway.js");
 let outline: typeof import("@biliscript/core/shared/chapter-outline");

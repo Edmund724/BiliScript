@@ -13,7 +13,7 @@ import {
   type ToolApprovalRequest,
   type ToolStatusPayload
 } from "../../apps/extension/src/ai/tool-loop.js";
-import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
+import type { ChatMessage } from "@biliscript/core/ai/types";
 import { createVideoNotesToolExecutor } from "../../apps/extension/src/notes/video-notes-tool-executor.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";

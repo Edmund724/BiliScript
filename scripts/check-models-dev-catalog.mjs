@@ -6,9 +6,9 @@ import { DEFAULT_SOURCE, UPSTREAM_PROVIDERS } from "./models-dev-upstream-provid
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const CATALOG_MODULE = "apps/extension/src/ai/catalog/models-dev-catalog.generated.ts";
-const ASSIGNMENTS_MODULE = "apps/extension/src/ai/catalog/models-dev-thinking.generated.ts";
-const PROFILES_MODULE = "apps/extension/src/ai/thinking-profiles.ts";
+const CATALOG_MODULE = "packages/core/src/ai/catalog/models-dev-catalog.generated.ts";
+const ASSIGNMENTS_MODULE = "packages/core/src/ai/catalog/models-dev-thinking.generated.ts";
+const PROFILES_MODULE = "packages/core/src/ai/thinking-profiles.ts";
 const REPORT_FILE = ".scratch/tickets/upstream-model-facts/artifacts/03-catalog-check.md";
 
 const KEEP_FIELDS = ["name", "reasoning", "input", "contextWindow", "maxTokens"];
@@ -950,7 +950,7 @@ function renderReport(context) {
   );
   lines.push(
     `- 分歧单元 = ${UPSTREAM_PROVIDERS.length} 家 × 每个 \`reasoning: true\` 模型（逐格）。上游侧事实取 02 产物的值集指派` +
-      "（含 canonical_model_id 借词与别名表结论）；手写侧事实取 `apps/extension/src/ai/thinking-profiles.ts` 的" +
+      "（含 canonical_model_id 借词与别名表结论）；手写侧事实取 `packages/core/src/ai/thinking-profiles.ts` 的" +
       "**文本解析**（本命令不执行仓库代码），解析顺序与 `resolveThinkingProfile` 同：" +
       "`PROVIDERS[preset].override` 短路 >> EXCEPTIONS >> TAXONOMY >> unknownClass >> 无结论。"
   );

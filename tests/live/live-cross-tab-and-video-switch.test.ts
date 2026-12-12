@@ -8,7 +8,7 @@ import type { MossLiveVideoContext } from "../../apps/extension/src/live/moss-li
 import { createContextLoad } from "../../apps/extension/src/chat/context-load.js";
 import { chatSessionState, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
 import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
-import type { AiContext } from "../../apps/extension/src/ai/types.js";
+import type { AiContext } from "@biliscript/core/ai/types";
 import type { ContextFetchOutcome } from "../../apps/extension/src/core/context-assembly.js";
 import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
 

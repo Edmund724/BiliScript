@@ -2,8 +2,8 @@ import {
   resolveThinkingAdjustment,
   type ResolveThinkingInput,
   type ThinkingLevelAdjustment
-} from "../ai/thinking-profiles.js";
-import { THINKING_DEFAULT_LEVEL, type ThinkingLevel, type ThinkingLevelValue } from "../ai/thinking-levels.js";
+} from "@biliscript/core/ai/thinking-profiles";
+import { THINKING_DEFAULT_LEVEL, type ThinkingLevel, type ThinkingLevelValue } from "@biliscript/core/ai/thinking-levels";
 
 export const THINKING_LEVEL_LABELS: Record<string, string> = {
   off: "Off",

@@ -1,4 +1,4 @@
-import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
+import { fnv1a32 } from "../shared/text-primitives.js";
 import { quirkWireValue } from "./compat-vocab.js";
 import { resolvePlatformQuirkId } from "./platform-quirk-id.js";
 

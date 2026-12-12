@@ -6,20 +6,20 @@ import {
   makeOverflowError,
   noteLearnedMaxTokens,
   resolveEmptyBodyRecoveryStep
-} from "./output-budget.js";
-import { resolveAdapter } from "./protocol-adapter.js";
-import { planThinkingWire } from "./plan-thinking.js";
-import { normalizeThinkingLevel, resolveThinkingProfile } from "./thinking-profiles.js";
-import { presetRequestHeaders } from "./preset-headers.js";
-import { noteUsageSample } from "./usage-stats.js";
+} from "@biliscript/core/ai/output-budget";
+import { resolveAdapter } from "@biliscript/core/ai/protocol-adapter";
+import { planThinkingWire } from "@biliscript/core/ai/plan-thinking";
+import { normalizeThinkingLevel, resolveThinkingProfile } from "@biliscript/core/ai/thinking-profiles";
+import { presetRequestHeaders } from "@biliscript/core/ai/preset-headers";
+import { noteUsageSample } from "@biliscript/core/ai/usage-stats";
 import type {
   ChatToolDefinition,
   DrainResult,
   NativeWebSearchConfig,
   NativeWebSearchResult
-} from "./protocol-adapter.js";
-import type { ChatMessage, ChatToolCall, ChatUsage, ProviderRequest, ResolvedAiProvider, StreamChatEvent, ThinkingBlock } from "./types.js";
-import type { ThinkingLevelInput } from "./thinking-levels.js";
+} from "@biliscript/core/ai/protocol-adapter";
+import type { ChatMessage, ChatToolCall, ChatUsage, ProviderRequest, ResolvedAiProvider, StreamChatEvent, ThinkingBlock } from "@biliscript/core/ai/types";
+import type { ThinkingLevelInput } from "@biliscript/core/ai/thinking-levels";
 import {
   isAgenticMediaProcessingUnsupportedError,
   type NativeVideoMediaResolution

@@ -60,7 +60,7 @@ import type {
   ImagePart,
   ThinkingBlock,
   UserChatMessage
-} from "./types.js";
+} from "@biliscript/core/ai/types";
 
 export { getDefaultAiSystemPrompt, UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT };
 

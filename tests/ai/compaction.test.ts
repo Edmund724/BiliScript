@@ -16,11 +16,11 @@ import {
 } from "../../apps/extension/src/ai/compaction.js";
 import { buildMessages } from "../../apps/extension/src/ai/context.js";
 import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
-import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
-import { geminiAdapter } from "../../apps/extension/src/ai/adapters/gemini.js";
-import { openaiAdapter } from "../../apps/extension/src/ai/adapters/openai.js";
-import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
-import type { ChatMessage, ConversationSummaryAnchor } from "../../apps/extension/src/ai/types.js";
+import { anthropicAdapter } from "@biliscript/core/ai/adapters/anthropic";
+import { geminiAdapter } from "@biliscript/core/ai/adapters/gemini";
+import { openaiAdapter } from "@biliscript/core/ai/adapters/openai";
+import { planThinkingWire } from "@biliscript/core/ai/plan-thinking";
+import type { ChatMessage, ConversationSummaryAnchor } from "@biliscript/core/ai/types";
 import { createOffscreenLifetime, DEFAULT_LIGHT_IDLE_MS } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";

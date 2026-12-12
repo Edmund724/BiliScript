@@ -20,7 +20,7 @@ import {
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { isLiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
-import type { ConversationSummaryAnchor } from "../../apps/extension/src/ai/types.js";
+import type { ConversationSummaryAnchor } from "@biliscript/core/ai/types";
 
 function makeMemoryStorage(): StorageArea {
   const map = new Map<string, unknown>();

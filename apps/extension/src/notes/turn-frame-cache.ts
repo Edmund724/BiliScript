@@ -1,4 +1,4 @@
-import type { CapturedVideoFrame } from "../ai/types.js";
+import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
 import type { ChatSessionMessage } from "../chat/conversation-types.js";
 
 export interface NoteKeyframeCandidate {

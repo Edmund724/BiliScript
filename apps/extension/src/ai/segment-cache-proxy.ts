@@ -2,8 +2,8 @@ import type {
   SegmentCacheMessage,
   SegmentCacheResponseMap
 } from "../shared/messaging-protocol.js";
-import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
-import { projectSegmentCacheContext, type SegmentCacheContextFields } from "./segment-cache-key-fields.js";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
+import { projectSegmentCacheContext, type SegmentCacheContextFields } from "@biliscript/core/ai/segment-cache-key-fields";
 
 export interface SegmentCacheOps {
   loadSummary(input: { context?: SegmentCacheContextFields | null; segmentIndex?: number | string; budgetScale?: unknown }): Promise<string | null>;

@@ -1,5 +1,5 @@
 import type { AgentBridgeTabSnapshot } from "../agent-bridge/protocol.js";
-import { buildVideoDeepLink, extractYoutubeIdFromAnyInput } from "../ai/cross-video-types.js";
+import { buildVideoDeepLink, extractYoutubeIdFromAnyInput } from "@biliscript/core/ai/cross-video-types";
 import { extractVideoId } from "../bilibili/video-id-shared.js";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import {

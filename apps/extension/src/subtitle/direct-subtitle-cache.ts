@@ -10,7 +10,7 @@ import {
 } from "@biliscript/core/shared/video-ref";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { fetchSubtitleBodyJson, type SubtitleTrack } from "@biliscript/core/bilibili/video-api";
-import type { SubtitleBodyItem } from "../ai/types.js";
+import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { resolveDirectSubtitleStore } from "./direct-store.js";
 import { resolveVideoStorageIdentity, sanitizeMonolingualItems } from "./idb-store.js";

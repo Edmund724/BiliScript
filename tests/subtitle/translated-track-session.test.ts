@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import type { SubtitleBodyItem } from "../../apps/extension/src/ai/types.js";
+import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 import type { TranslateSubtitleTrackResult } from "../../apps/extension/src/ai/subtitle-translate.js";
 import type { SubtitleIdbStore } from "../../apps/extension/src/subtitle/cache.js";
 import type {

@@ -16,7 +16,7 @@ import type {
   SubtitleIdbStore,
   SubtitlePageRecord
 } from "../subtitle/idb-store.js";
-import { buildVideoDeepLink, extractYoutubeIdFromAnyInput } from "./cross-video-types.js";
+import { buildVideoDeepLink, extractYoutubeIdFromAnyInput } from "@biliscript/core/ai/cross-video-types";
 import {
   buildL0SemanticChunks,
   normalizeL0SubtitleLines,

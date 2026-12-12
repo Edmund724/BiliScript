@@ -25,9 +25,9 @@ import * as l0Bm25 from "../../apps/extension/src/ai/l0-bm25.js";
 import { clearL0Bm25Cache, normalizeL0SubtitleLines } from "../../apps/extension/src/ai/l0-bm25.js";
 import { MAX_TURN_IMAGES, runLadderChat, type RunLadderChatDeps } from "../../apps/extension/src/ai/ladder.js";
 import { createExplainIntentController, setPendingExplainIntent } from "../../apps/extension/src/reader/explain-intent.js";
-import type { L0ContextWindow, L1VideoIndexCacheRecord } from "../../apps/extension/src/ai/long-video-hybrid-types.js";
+import type { L0ContextWindow, L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
-import type { ChatMessage, VideoFrameCaptureRequest } from "../../apps/extension/src/ai/types.js";
+import type { ChatMessage, VideoFrameCaptureRequest } from "@biliscript/core/ai/types";
 
 function buildLongVideoFixture() {
   const rawBody: Array<{ from: number; to: number; content: string }> = [];

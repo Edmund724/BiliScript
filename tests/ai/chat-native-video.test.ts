@@ -3,12 +3,12 @@ import {
   buildMessages,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
 } from "../../apps/extension/src/ai/context.js";
-import { buildGeminiRequestBody } from "../../apps/extension/src/ai/adapters/gemini.js";
+import { buildGeminiRequestBody } from "@biliscript/core/ai/adapters/gemini";
 import { streamChat } from "../../apps/extension/src/ai/client.js";
 import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
-import type { AiProvider, ChatMessage, ImagePart } from "../../apps/extension/src/ai/types.js";
+import type { AiProvider, ChatMessage, ImagePart } from "@biliscript/core/ai/types";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";

@@ -1,5 +1,5 @@
-import { PRESETS, type AiProviderPreset } from "@biliscript/core/settings/presets";
-import { hostOf, presetIdForHost } from "@biliscript/core/settings/preset-host-index";
+import { PRESETS, type AiProviderPreset } from "../settings/presets.js";
+import { hostOf, presetIdForHost } from "../settings/preset-host-index.js";
 import {
   UPSTREAM_CATALOG,
   lookupUpstreamModelMeta,

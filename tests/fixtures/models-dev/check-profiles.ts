@@ -5,7 +5,7 @@ import {
   type ClassRule,
   type ProviderRule as UpstreamProviderRule,
   type TaxonomyEntry
-} from "../../../apps/extension/src/ai/thinking-profiles.js";
+} from "@biliscript/core/ai/thinking-profiles";
 
 interface FixtureOverrideRule {
   thinkingClass: "always" | "hybrid" | "never";

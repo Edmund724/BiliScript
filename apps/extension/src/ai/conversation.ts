@@ -26,9 +26,9 @@ import {
   type VideoRef,
   type YoutubeVideoRef
 } from "@biliscript/core/shared/video-ref";
-import type { AiContext } from "./types.js";
+import type { AiContext } from "@biliscript/core/ai/types";
 export type { AiContext };
-import type { ChapterItem, HotComment, ImagePart } from "./types.js";
+import type { ChapterItem, HotComment, ImagePart } from "@biliscript/core/ai/types";
 import { normalizeTextAttachmentParts } from "@biliscript/core/shared/text-attachments";
 import { isSummaryAnchorValidForMessages } from "./compaction.js";
 import {

@@ -2,9 +2,9 @@ import { resolveActiveProvider } from "../ai/active-provider.js";
 import { chatCompletion } from "../ai/completion.js";
 import { runCostGuard } from "../ai/cost-guard.js";
 import { buildSubtitlePrompt } from "../ai/subtitle-prompt.js";
-import type { AiProvider, ChatMessage } from "../ai/types.js";
+import type { AiProvider, ChatMessage } from "@biliscript/core/ai/types";
 import type { OverviewAnalysis } from "../ai/analysis.js";
-import { estimateTokensFromChars } from "../ai/usage-stats.js";
+import { estimateTokensFromChars } from "@biliscript/core/ai/usage-stats";
 import { state, type ClipState } from "../core/state.js";
 import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
 import {

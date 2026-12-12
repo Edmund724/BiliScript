@@ -1,9 +1,9 @@
 import { parseOpenAiUsage, parseSsePayload } from "../sse-parser.js";
-import type { ProviderHttpResponseLike } from "@biliscript/core/settings/provider-http-shared";
-import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
+import type { ProviderHttpResponseLike } from "../../settings/provider-http-shared.js";
+import { makeAbortedError } from "../../shared/error-helpers.js";
 import { formatModelListHttpError } from "./http-error.js";
 import type { ThinkingWireOutput } from "../thinking-wire-map.js";
-import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
+import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
   dedupeNativeSearchSources,
   NATIVE_SEARCH_PLATFORM_LABELS,
@@ -259,14 +259,21 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
   };
 }
 
-export async function listOpenAiCompatibleModels({ baseUrl, apiKey, fetchImpl }: ListModelsInput): Promise<ListModelsResult> {
+export async function listOpenAiCompatibleModels({ baseUrl, apiKey, fetchImpl, http }: ListModelsInput): Promise<ListModelsResult> {
   const normalizedBaseUrl = String(baseUrl || "").trim().replace(/\/+$/, "").replace(/\/v1$/i, "");
   const headers: Record<string, string> = { Accept: "application/json" };
   if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
   }
-  const doFetch = fetchImpl ?? fetch;
-  const resp = await doFetch(`${normalizedBaseUrl}/v1/models`, { headers, method: "GET" });
+  const url = `${normalizedBaseUrl}/v1/models`;
+  let resp: { readonly ok: boolean; readonly status: number; text(): Promise<string>; json(): Promise<unknown> };
+  if (http) {
+    resp = await http.request({ url, headers, method: "GET" });
+  } else if (fetchImpl) {
+    resp = await fetchImpl(url, { headers, method: "GET" });
+  } else {
+    throw new Error("listModels 缺少网络传输实现（请提供 http 或 fetchImpl）");
+  }
   if (!resp.ok) {
     const text = await resp.text();
     return { ok: false, error: formatModelListHttpError(resp.status, text) };

@@ -25,7 +25,7 @@ import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen
 import { loadCachedOverviewAnalysis, runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
 import { buildClipOverviewIdentity, clearL1IndexMemoryCache, loadL1Index, removeL1Index } from "../../apps/extension/src/ai/l1-chapter-index.js";
 import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "@biliscript/core/shared/community-context";
-import type { AiProvider, ChatMessage, DanmakuDigest, HotComment } from "../../apps/extension/src/ai/types.js";
+import type { AiProvider, ChatMessage, DanmakuDigest, HotComment } from "@biliscript/core/ai/types";
 import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";
 import { buildAnalysisFinalCacheKey } from "../../apps/extension/src/ai/l1-chapter-index.js";
 

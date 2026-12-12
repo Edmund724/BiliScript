@@ -91,6 +91,8 @@ describe("g-core 分组加载顺序与两道构建守卫", () => {
       "core/live-voice-speed.ts",
       "subtitle/interpret-subtitle-values.ts",
       "ai/catalog/models-dev-catalog.generated.ts",
+      "@biliscript/core/ai/catalog/models-dev-catalog.generated.ts",
+      "@biliscript/core/ai/model-catalog.ts",
       "@biliscript/core/ai/adapters/openai.ts",
       "ai/models-dev-snapshot.ts",
       "live/player-live-toggle.ts",
@@ -99,6 +101,8 @@ describe("g-core 分组加载顺序与两道构建守卫", () => {
 
     expect(hits).toEqual([
       "@biliscript/core/ai/adapters/openai.ts",
+      "@biliscript/core/ai/catalog/models-dev-catalog.generated.ts",
+      "@biliscript/core/ai/model-catalog.ts",
       "ai/catalog/models-dev-catalog.generated.ts",
       "ai/models-dev-snapshot.ts",
       "live/player-live-toggle.ts",

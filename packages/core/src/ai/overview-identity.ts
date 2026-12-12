@@ -1,19 +1,19 @@
-import { resolveChapterSource, type ChapterSource } from "@biliscript/core/shared/chapter-outline";
+import { resolveChapterSource, type ChapterSource } from "../shared/chapter-outline.js";
 import {
   normalizeOverviewAiSections,
   overviewCommunityCacheSuffix,
   overviewSectionsCacheSuffix,
   resolvePureVideoStorageIdentity,
   type OverviewAiSections
-} from "@biliscript/core/shared/overview-sections";
+} from "../shared/overview-sections.js";
 import {
   extractYoutubeVideoId,
   getSiteCapabilities,
   resolveVideoStorageKey,
   type SiteId
 } from "../shared/site.js";
-import { fromLegacyVideoStoragePair, toLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
-import { buildSubtitleSignature } from "@biliscript/core/subtitle/signature";
+import { fromLegacyVideoStoragePair, toLegacyVideoStoragePair } from "../shared/video-ref.js";
+import { buildSubtitleSignature } from "../subtitle/signature.js";
 
 export interface OverviewClipIdentityInput {
   bvid?: unknown;

@@ -1,3 +1,5 @@
+export const CHAR_PER_TOKEN = 1.0;
+
 export const DEFAULT_MAX_TOKENS = 32768;
 
 export const CONSERVATIVE_MAX_TOKENS = 8192;

@@ -6,7 +6,7 @@ import {
   segmentCacheKeyFields,
   segmentCacheKeyStringFields,
   type SegmentCacheContextFields
-} from "../../apps/extension/src/ai/segment-cache-key-fields.js";
+} from "@biliscript/core/ai/segment-cache-key-fields";
 
 function probe(field: { key: string }): string {
   return `kf-${field.key}`;
@@ -22,7 +22,7 @@ function probeContext(): SegmentCacheContextFields {
 
 describe("段缓存键位字段叶", () => {
   it("纯叶：仅依赖 shared 纯值模块（offscreen 侧不会拖入 storage 层）", () => {
-    const source = readFileSync("apps/extension/src/ai/segment-cache-key-fields.ts", "utf8");
+    const source = readFileSync("packages/core/src/ai/segment-cache-key-fields.ts", "utf8");
     const imports = [...source.matchAll(/^\s*import\s+[\s\S]*?from\s+["']([^"']+)["']/gm)].map((m) => m[1]);
     for (const specifier of imports) {
       expect(specifier).toMatch(

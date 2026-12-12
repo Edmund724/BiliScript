@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import type { AiProvider } from "../../apps/extension/src/ai/types.js";
+import type { AiProvider } from "@biliscript/core/ai/types";
 import {
   createNativeVideoStateStore,
   type NativeVideoClipLike,

@@ -7,7 +7,7 @@ import type {
 } from "../agent-bridge/host-protocol.js";
 import { normalizeMcpServerNameList, type ChatMcpSelection } from "../chat/mcp-prefs.js";
 import { isAbortedMarkerError, isAbortNamedError, readErrorMessage } from "@biliscript/core/shared/error-helpers";
-import type { ChatToolDefinition } from "./protocol-adapter.js";
+import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
 import type { ToolStatusPayload } from "./tool-loop.js";
 import {
   formatToolArgsPreview,
@@ -15,7 +15,7 @@ import {
   type ToolDescriptor,
   type ToolExecutionContext,
   type ToolExecutionOutcome
-} from "./tool-registry.js";
+} from "@biliscript/core/ai/tool-registry";
 
 export const MCP_DIRECT_TOOL_LIMIT = 12;
 export const MCP_LIST_TOOLS_NAME = "mcp_list_tools" as const;

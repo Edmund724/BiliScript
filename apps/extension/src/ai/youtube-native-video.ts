@@ -11,7 +11,18 @@ import {
   isYoutubeBroadcastRestricted,
   type YoutubeBroadcastPhase
 } from "../youtube/broadcast-phase.js";
-import { isOfficialNativeSearchEndpoint } from "./native-web-search.js";
+import { isOfficialNativeSearchEndpoint } from "@biliscript/core/ai/native-web-search";
+import type {
+  NativeVideoContextPayload,
+  NativeVideoMediaResolution,
+  NativeVideoProcessingMode
+} from "@biliscript/core/ai/types";
+
+export type {
+  NativeVideoContextPayload,
+  NativeVideoMediaResolution,
+  NativeVideoProcessingMode
+};
 
 export const YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS = 3600;
 export const YOUTUBE_NATIVE_VIDEO_AGENTIC_THRESHOLD_SECONDS = 300;
@@ -29,13 +40,6 @@ const GEMINI_AGENTIC_VIDEO_MODEL_PREFIXES = [
   "gemini-3.6-flash",
   "gemini-3.5-flash-lite"
 ] as const;
-
-export type NativeVideoProcessingMode = "STATIC" | "AGENTIC";
-
-export type NativeVideoMediaResolution =
-  | "MEDIA_RESOLUTION_LOW"
-  | "MEDIA_RESOLUTION_MEDIUM"
-  | "MEDIA_RESOLUTION_HIGH";
 
 export interface NativeVideoProcessingPlan {
   mode: NativeVideoProcessingMode;
@@ -72,14 +76,6 @@ export interface YoutubeNativeVideoMeta {
   isUnlisted?: boolean;
   playabilityStatus?: string;
   playabilityReason?: string;
-}
-
-export interface NativeVideoContextPayload {
-  enabled: boolean;
-  videoUrl: string;
-  durationSeconds?: number;
-  mode?: NativeVideoProcessingMode;
-  mediaResolution?: NativeVideoMediaResolution;
 }
 
 export interface YoutubeNativeVideoPart {

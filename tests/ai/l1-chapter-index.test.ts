@@ -18,7 +18,7 @@ import {
   unwrapL1IndexEnvelope
 } from "../../apps/extension/src/ai/l1-chapter-index.js";
 import type { OverviewAiSections } from "@biliscript/core/shared/overview-sections";
-import { resolveOverviewClipIdentity } from "../../apps/extension/src/ai/overview-identity.js";
+import { resolveOverviewClipIdentity } from "@biliscript/core/ai/overview-identity";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 
 describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {

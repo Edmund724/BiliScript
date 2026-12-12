@@ -1,6 +1,7 @@
-import type { BudgetPlan, BudgetPlanSegment, ChapterItem, SubtitleBodyItem } from "./types.js";
+import type { BudgetPlan, BudgetPlanSegment, ChapterItem, SubtitleBodyItem } from "@biliscript/core/ai/types";
+import { CHAR_PER_TOKEN } from "@biliscript/core/ai/output-budget";
 
-export const CHAR_PER_TOKEN = 1.0;
+export { CHAR_PER_TOKEN };
 export const MATERIAL_BUDGET_CHARS = 200000;
 export const SEGMENT_INPUT_CHARS = 50000;
 export const SEGMENT_SUMMARY_CHARS = 10000;

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSubtitleBody } from "../setup.js";
 import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";
 import { runOverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import { noteUsageSample, resetUsageStatsForTests } from "../../apps/extension/src/ai/usage-stats.js";
+import { noteUsageSample, resetUsageStatsForTests } from "@biliscript/core/ai/usage-stats";
 
 const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };
 const OTHER_MODEL = { baseUrl: PROVIDER.baseUrl, model: "other-model", apiKey: "sk-test" };

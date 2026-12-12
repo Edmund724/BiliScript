@@ -2,7 +2,7 @@ import { formatClock, parseClock } from "@biliscript/core/shared/clock-text";
 import { truncateWithEllipsis } from "@biliscript/core/shared/text-primitives";
 import { joinSubtitleText } from "@biliscript/core/subtitle/text-classification";
 import { MATERIAL_BUDGET_CHARS, SEGMENT_INPUT_CHARS } from "./budgeter.js";
-import { parseLooseJson, stripModelReasoningAndFences } from "./json-repair.js";
+import { parseLooseJson, stripModelReasoningAndFences } from "@biliscript/core/ai/json-repair";
 import {
   computeLocalTextSimilarity,
   estimateCompactPromptTokens,
@@ -19,7 +19,7 @@ import {
   type L1QuoteRef,
   type RelayActiveTopic,
   type StateRelayCard
-} from "./long-video-hybrid-types.js";
+} from "@biliscript/core/ai/long-video-hybrid-types";
 
 export const OVERVIEW_RELAY_DURATION_THRESHOLD_SECONDS = LONG_VIDEO_DURATION_THRESHOLD_SECONDS;
 export const OVERVIEW_RELAY_CHARS_THRESHOLD = MATERIAL_BUDGET_CHARS;

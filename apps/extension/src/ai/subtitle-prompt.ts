@@ -6,7 +6,7 @@ import {
   type NoteRenderMeta,
   type SubtitleBodyItemLike
 } from "@biliscript/core/notes/section-lines";
-import type { ChapterItem } from "./types.js";
+import type { ChapterItem } from "@biliscript/core/ai/types";
 
 export const UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT = [
   "# 时间戳不可用降级规则（最高优先级）",

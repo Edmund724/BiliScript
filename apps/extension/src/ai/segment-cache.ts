@@ -15,12 +15,12 @@ import {
   parseL1VideoIndexCacheRecord,
   type RawL1VideoIndexRecord
 } from "./l1-index-schema.js";
-import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
+import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import {
   segmentCacheKeyFields,
   segmentCacheKeyStringFields,
   type SegmentCacheContextFields
-} from "./segment-cache-key-fields.js";
+} from "@biliscript/core/ai/segment-cache-key-fields";
 
 const SEGMENT_SUMMARY_PREFIX = "biliscript_lvs_summary_";
 

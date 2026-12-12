@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { openaiAdapter } from "../../apps/extension/src/ai/adapters/openai.js";
-import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
+import { openaiAdapter } from "@biliscript/core/ai/adapters/openai";
+import { anthropicAdapter } from "@biliscript/core/ai/adapters/anthropic";
 import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 
 function sseResponse(chunks: string[]): Response {

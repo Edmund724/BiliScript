@@ -20,7 +20,7 @@ import {
   tokenizeLexicalText,
   WORD_TOKEN_WEIGHT
 } from "../../apps/extension/src/ai/l0-bm25.js";
-import type { L0SubtitleLine } from "../../apps/extension/src/ai/long-video-hybrid-types.js";
+import type { L0SubtitleLine } from "@biliscript/core/ai/long-video-hybrid-types";
 
 describe("L0 词法分词与 BM25 检索引擎", () => {
   describe("tokenizeLexicalText（原生 Intl.Segmenter 分词与停用词过滤）", () => {

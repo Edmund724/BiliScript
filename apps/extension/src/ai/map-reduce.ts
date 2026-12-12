@@ -1,6 +1,6 @@
 import { makeAbortedError, isAbortedMarkerError, isAbortNamedError, readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
-import { isOverflowError } from "./output-budget.js";
+import { isOverflowError } from "@biliscript/core/ai/output-budget";
 import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provenance";
 import {
   formatSegmentHeading,
@@ -9,7 +9,7 @@ import {
 } from "./subtitle-prompt.js";
 import { buildBudgetPlan, FINAL_OUTPUT_CHARS, SEGMENT_SUMMARY_CHARS, SEGMENT_INPUT_CHARS, REDUCE_GROUP_INPUT_CHARS } from "./budgeter.js";
 import { chatCompletion } from "./completion.js";
-import { runCachedMap, type MapItemOutcome } from "./pool.js";
+import { runCachedMap, type MapItemOutcome } from "@biliscript/core/ai/pool";
 import { shouldReduce, reduceSummaries } from "./reduce.js";
 import { segmentCacheProxy, type SegmentCacheOps } from "./segment-cache-proxy.js";
 import type {
@@ -18,8 +18,8 @@ import type {
   BudgetPlanSegment,
   ProviderRequest,
   SubtitleBodyItem
-} from "./types.js";
-import type { ThinkingLevelInput } from "./thinking-levels.js";
+} from "@biliscript/core/ai/types";
+import type { ThinkingLevelInput } from "@biliscript/core/ai/thinking-levels";
 import type { ChatEventSink, ChatPortMessage } from "../chat/protocol.js";
 
 const MAX_ITEM_CHARS = 4000;

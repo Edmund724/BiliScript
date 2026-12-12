@@ -14,11 +14,11 @@ import {
   type ProviderOriginsProxyResult
 } from "../core/host-permissions.js";
 import { createHostPermissionRecovery } from "../reader/host-permission-recovery.js";
-import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
+import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "@biliscript/core/ai/types";
 import { textAttachmentsEqual, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
-import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
+import { formatNativeVideoRuntimeError } from "@biliscript/core/ai/native-video-error";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
 import {
   isCompleteUserTurnBoundary,

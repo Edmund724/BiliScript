@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
-import { learnedCharsPerToken, resetUsageStatsForTests } from "../../apps/extension/src/ai/usage-stats.js";
-import { resetLearnedBudgetsForTests } from "../../apps/extension/src/ai/output-budget.js";
-import type { ChatToolDefinition } from "../../apps/extension/src/ai/protocol-adapter.js";
-import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
+import { learnedCharsPerToken, resetUsageStatsForTests } from "@biliscript/core/ai/usage-stats";
+import { resetLearnedBudgetsForTests } from "@biliscript/core/ai/output-budget";
+import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
+import type { ChatMessage } from "@biliscript/core/ai/types";
 
 const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };
 const OTHER = { baseUrl: "https://api.other.com/v1", model: "test-model", apiKey: "sk-test" };
