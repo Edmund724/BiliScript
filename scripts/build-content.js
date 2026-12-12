@@ -16,6 +16,7 @@ const {
   CORE_PACKAGE_PREFIX,
   metaInputToModuleId,
   moduleIdToAbsPath,
+  isCoreForbiddenModule,
   collectStaticInputs,
   computeCoreAndSharedModules,
   collectNamedImportsForTargets,
@@ -1586,6 +1587,106 @@ async function runOnce(coreModules, coreExportsMap, sharedModules, subtitleExpor
   printReport(groupResults);
 }
 
+function collectActualBundleInputs(metafile) {
+  const result = new Set();
+  for (const [outFile, outMeta] of Object.entries(metafile?.outputs || {})) {
+    if (!outFile.endsWith(".js") || !outMeta?.inputs) continue;
+    for (const [inp, info] of Object.entries(outMeta.inputs)) {
+      if (!info || Number(info.bytesInOutput || 0) <= 0) continue;
+      const moduleId = metaInputToModuleId(inp);
+      if (moduleId) {
+        result.add(moduleId);
+      }
+    }
+  }
+  return result;
+}
+
+async function expandCoreAndSharedByActualBundles(closure, initialCoreExportsMap) {
+  const excludeSet = new Set([
+    ...RESIDENT_RT_EXPORTS.map((item) => item.id),
+    ...DUAL_INSTANCE_ALLOWLIST.map((item) => item.source),
+  ]);
+  const coreSet = new Set(closure.coreModules);
+  const sharedSet = new Set(closure.sharedModules);
+  let coreExportsMap = initialCoreExportsMap;
+
+  if (coreSet.size > 0) {
+    const initCoreMap = new Map(
+      [...coreSet].map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id])
+    );
+    const coreProbe = await build({
+      ...getCoreGroupOptions(coreExportsMap, initCoreMap).options,
+      write: false,
+    });
+    const actualCoreInputs = collectActualBundleInputs(coreProbe.metafile);
+    let addedCore = false;
+    for (const id of actualCoreInputs) {
+      if (
+        !id.startsWith(CORE_PACKAGE_PREFIX) ||
+        coreSet.has(id) ||
+        sharedSet.has(id) ||
+        excludeSet.has(id) ||
+        isCoreForbiddenModule(id)
+      ) {
+        continue;
+      }
+      if (
+        closure.appSet.has(id) ||
+        closure.buttonsSet.has(id) ||
+        closure.subtitleSet.has(id) ||
+        closure.onbSet.has(id) ||
+        closure.liveSet.has(id)
+      ) {
+        coreSet.add(id);
+        addedCore = true;
+      }
+    }
+    if (addedCore) {
+      coreExportsMap = computeCoreExportsMap({
+        ...closure,
+        coreModules: [...coreSet].sort(),
+      });
+    }
+  }
+
+  const coreModules = [...coreSet].sort();
+
+  if (sharedSet.size > 0) {
+    const nextCoreMap =
+      coreModules.length > 0
+        ? new Map(coreModules.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id]))
+        : null;
+    const initSharedMap = new Map(
+      [...sharedSet].map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot, coreSrcRoot)), id])
+    );
+    const sharedProbe = await build({
+      ...getSharedGroupOptions([...sharedSet].sort(), initSharedMap, nextCoreMap).options,
+      write: false,
+    });
+    const actualSharedInputs = collectActualBundleInputs(sharedProbe.metafile);
+    for (const id of actualSharedInputs) {
+      if (
+        !id.startsWith(CORE_PACKAGE_PREFIX) ||
+        coreSet.has(id) ||
+        sharedSet.has(id) ||
+        excludeSet.has(id)
+      ) {
+        continue;
+      }
+      if (closure.appSet.has(id) || closure.onbSet.has(id) || closure.liveSet.has(id)) {
+        sharedSet.add(id);
+      }
+    }
+  }
+
+  return {
+    coreModules,
+    sharedModules: [...sharedSet].sort(),
+    coreExportsMap,
+  };
+}
+
 async function main() {
   execFileSync(process.execPath, [vendorMermaidSlimScript], { stdio: "inherit" });
   if (watchMode) {
@@ -1596,9 +1697,14 @@ async function main() {
   }
 
   const closure = await computeCurrentCoreAndShared();
-  const { coreModules, sharedModules } = closure;
-  const coreExportsMap = computeCoreExportsMap(closure);
-  const subtitleExportsMap = await computeSubtitleOverlapExports(closure);
+  const initialCoreExportsMap = computeCoreExportsMap(closure);
+  const { coreModules, sharedModules, coreExportsMap } =
+    await expandCoreAndSharedByActualBundles(closure, initialCoreExportsMap);
+  const subtitleExportsMap = await computeSubtitleOverlapExports({
+    ...closure,
+    coreModules,
+    sharedModules,
+  });
 
   const coreCacheFile = path.join(__dirname, "..", "node_modules", ".b2-core-modules.json");
   const sharedCacheFile = path.join(__dirname, "..", "node_modules", ".b2-shared-modules.json");

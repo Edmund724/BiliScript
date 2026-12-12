@@ -177,15 +177,17 @@ describe("bili-ticket: parseBiliTicketResponse 与 fetchBiliTicket", () => {
     );
   });
 
-  it("fetchBiliTicket 通过 HttpStreamPort 发送 POST 并携带签名、referrer、csrf 与 credentials", async () => {
+  it("fetchBiliTicket 通过 HttpStreamPort 发送 POST 并携带签名、referrer、csrf、signal 与 credentials", async () => {
     const requestMock = vi.fn<(req: HttpStreamRequest) => Promise<HttpStreamResponse>>(async () =>
       makeJsonResponse(makeTicketPayload({ ticket: "fetched-ticket", created_at: 1700000000, ttl: 1000 }))
     );
+    const controller = new AbortController();
 
     const record = await fetchBiliTicket({
       http: makeHttpPort(requestMock),
       csrf: "bili-jct-123",
       credentials: "include",
+      signal: controller.signal,
       nowMs: () => 1700000000_750
     });
 
@@ -198,7 +200,8 @@ describe("bili-ticket: parseBiliTicketResponse 与 fetchBiliTicket", () => {
         Accept: "application/json, text/plain, */*"
       },
       referrer: BILI_DEFAULT_REFERRER,
-      credentials: "include"
+      credentials: "include",
+      signal: controller.signal
     });
   });
 

@@ -177,6 +177,53 @@ describe("cache-lru core: active clip eviction lock and pure LRU planning", () =
     expect(await store.getCacheTotalBytes()).toBe(0);
   });
 
+  it("protects early chunks of an active transcribing clip while streaming writes exceed budget", async () => {
+    const store = createCacheLruStore(createInMemoryCacheLruBackingStore(), {
+      defaultMaxBytes: 500,
+      autoEvictOnWrite: true
+    });
+
+    await store.writeCacheEntry("other:seg0", "idle-0", {
+      family: "biliscript_lvs_raw_",
+      clipKey: "bilibili|BV1idle|1",
+      bytes: 200,
+      nowMs: 100
+    });
+
+    const lease = store.acquireActiveClipLock("bilibili|BV1long|1");
+    await store.writeCacheEntry("long:seg0", "part-0", {
+      family: "biliscript_lvs_raw_",
+      clipKey: "bilibili|BV1long|1",
+      bytes: 220,
+      nowMs: 200
+    });
+    await store.writeCacheEntry("long:seg1", "part-1", {
+      family: "biliscript_lvs_raw_",
+      clipKey: "bilibili|BV1long|1",
+      bytes: 220,
+      nowMs: 300
+    });
+    await store.writeCacheEntry("long:seg2", "part-2", {
+      family: "biliscript_lvs_raw_",
+      clipKey: "bilibili|BV1long|1",
+      bytes: 220,
+      nowMs: 400
+    });
+
+    expect(await store.readCacheEntryReadOnly("other:seg0")).toBeUndefined();
+    expect(await store.readCacheEntryReadOnly("long:seg0")).toBe("part-0");
+    expect(await store.readCacheEntryReadOnly("long:seg1")).toBe("part-1");
+    expect(await store.readCacheEntryReadOnly("long:seg2")).toBe("part-2");
+    expect(await store.getCacheTotalBytes()).toBe(660);
+
+    lease.release();
+    const report = await store.evictCacheToBudget(500);
+    expect(report.evictedKeys).toEqual(["long:seg0"]);
+    expect(await store.readCacheEntryReadOnly("long:seg0")).toBeUndefined();
+    expect(await store.readCacheEntryReadOnly("long:seg1")).toBe("part-1");
+    expect(await store.readCacheEntryReadOnly("long:seg2")).toBe("part-2");
+  });
+
   it("wraps backing store write failure in CacheWriteError and supports pure helpers", async () => {
     const failingStore = createCacheLruStore({
       async getRecord() {

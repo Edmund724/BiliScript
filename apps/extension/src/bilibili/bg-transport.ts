@@ -11,17 +11,29 @@ import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
 
 export { isBiliUrl, type JsonTransport };
 
-const bgJsonHttpPort = createBrowserHttpStreamPort({
-  cache: "no-store",
-  referrerPolicy: "strict-origin-when-cross-origin",
-  useHeadersObject: true
-});
+let bgJsonTransport: JsonTransport | null = null;
+let bgDanmakuTransport: DanmakuBinaryTransport | null = null;
 
-const bgDanmakuHttpPort = createBrowserHttpStreamPort({
-  cache: "no-store"
-});
+export const bgFetchJson: JsonTransport = (url) => {
+  if (!bgJsonTransport) {
+    bgJsonTransport = createHttpStreamJsonTransport(
+      createBrowserHttpStreamPort({
+        cache: "no-store",
+        referrerPolicy: "strict-origin-when-cross-origin",
+        useHeadersObject: true
+      })
+    );
+  }
+  return bgJsonTransport(url);
+};
 
-export const bgFetchJson: JsonTransport = createHttpStreamJsonTransport(bgJsonHttpPort);
-
-export const fetchDanmakuSegmentBytes: DanmakuBinaryTransport =
-  createHttpStreamDanmakuTransport(bgDanmakuHttpPort);
+export const fetchDanmakuSegmentBytes: DanmakuBinaryTransport = (url, signal) => {
+  if (!bgDanmakuTransport) {
+    bgDanmakuTransport = createHttpStreamDanmakuTransport(
+      createBrowserHttpStreamPort({
+        cache: "no-store"
+      })
+    );
+  }
+  return bgDanmakuTransport(url, signal);
+};

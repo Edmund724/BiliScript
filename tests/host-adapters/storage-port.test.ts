@@ -111,8 +111,12 @@ describe("host-adapters/storage-port", () => {
     expect(await port.listKeys("cache", "sub:")).toEqual(["sub:1"]);
     expect(await port.getCacheTotalBytes()).toBe(500);
     const listedBeforeTouch = await port.listCacheEntries();
+    const filteredBeforeTouch = await port.listCacheEntries("biliscript_subtitle_cache_");
 
     expect(localArea.set).not.toHaveBeenCalled();
+    expect(filteredBeforeTouch.map((item) => ({ key: item.key, lastUsedAtMs: item.lastUsedAtMs }))).toEqual([
+      { key: "sub:1", lastUsedAtMs: 1000 }
+    ]);
     expect(listedBeforeTouch.map((item) => ({ key: item.key, lastUsedAtMs: item.lastUsedAtMs }))).toEqual([
       { key: "sum:2", lastUsedAtMs: 2000 },
       { key: "sub:1", lastUsedAtMs: 1000 }
