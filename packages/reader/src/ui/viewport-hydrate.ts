@@ -1,5 +1,4 @@
-import { registerDetachedDocumentCleanup } from "../reader/detached-window.js";
-import { onActiveHostChange } from "../shared/active-host.js";
+import { onActiveHostChange, registerDetachedDocumentCleanup } from "../shared/active-host.js";
 import { resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
 
 export interface ViewportHydrator {
@@ -37,34 +36,23 @@ export function createViewportHydrator(
 ): ViewportHydrator {
   let visibilityObserver: IntersectionObserver | null = null;
   let observerDoc: Document | null = null;
+  let stopHostWatch: (() => void) | undefined;
+  let stopDocumentWatch: (() => void) | undefined;
 
   function reset(): void {
-    if (!visibilityObserver) {
-      observerDoc = null;
-      return;
-    }
+    stopHostWatch?.();
+    stopHostWatch = undefined;
+    stopDocumentWatch?.();
+    stopDocumentWatch = undefined;
     try {
-      visibilityObserver.disconnect();
+      visibilityObserver?.disconnect();
     } catch {
     }
     visibilityObserver = null;
     observerDoc = null;
   }
 
-  const handleHostChange = (): void => {
-    reset();
-  };
-
-  onActiveHostChange(handleHostChange);
-
-  registerDetachedDocumentCleanup((targetDoc) => {
-    if (observerDoc === targetDoc) {
-      reset();
-    }
-  });
-
   function observe(block: Element): void {
-    onActiveHostChange(handleHostChange);
     const doc = resolveNodeDocument(block);
     if (visibilityObserver && observerDoc !== doc) {
       reset();
@@ -76,15 +64,21 @@ export function createViewportHydrator(
         return;
       }
       observerDoc = doc;
-      visibilityObserver = new Obs((entries) => {
+      stopHostWatch = onActiveHostChange(reset);
+      stopDocumentWatch = registerDetachedDocumentCleanup((targetDoc) => {
+        if (targetDoc === doc) reset();
+      });
+      const observer = new Obs((entries) => {
+        if (visibilityObserver !== observer) return;
         for (const entry of entries) {
           if (!entry.isIntersecting) {
             continue;
           }
-          visibilityObserver?.unobserve(entry.target);
+          observer.unobserve(entry.target);
           onVisible(entry.target);
         }
       });
+      visibilityObserver = observer;
     }
     visibilityObserver.observe(block);
   }

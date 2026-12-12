@@ -1,5 +1,4 @@
-import { getActiveReaderDocument, onActiveHostChange } from "../shared/active-host.js";
-import { registerDetachedDocumentCleanup } from "../reader/detached-window.js";
+import { getActiveReaderDocument, onActiveHostChange, registerDetachedDocumentCleanup } from "../shared/active-host.js";
 import {
   dispatchCrossDocEvent,
   isElementNode,
@@ -10,7 +9,6 @@ import {
   resolveNodeWindow,
   safeRemoveListener,
 } from "../shared/cross-doc.js";
-import { ensureCustomSelectStyles } from "../shared/style-injector.js";
 import { READING_CHEVRON_DOWN_ICON } from "./reading-icons.js";
 import {
   animateTriggerEnter,
@@ -19,8 +17,6 @@ import {
   cancelTriggerExit,
   TRIGGER_EXIT_DURATION_MS
 } from "./trigger-motion.js";
-
-ensureCustomSelectStyles();
 
 let customSelectSeq = 0;
 

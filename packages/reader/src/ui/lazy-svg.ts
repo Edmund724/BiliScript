@@ -37,7 +37,8 @@ export function hydrateSvg(
   if (pendingBlocks.length === 0) {
     return;
   }
-  onActiveHostChange(handleSvgHostChange);
+  stopHostWatch();
+  stopHostWatch = onActiveHostChange(handleSvgHostChange);
   viewportHydrator.schedule(pendingBlocks);
 }
 
@@ -45,4 +46,4 @@ const handleSvgHostChange = ({ doc }: { doc: Document }): void => {
   hydrateSvg(doc);
 };
 
-onActiveHostChange(handleSvgHostChange);
+let stopHostWatch = onActiveHostChange(handleSvgHostChange);

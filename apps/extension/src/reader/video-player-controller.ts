@@ -1,4 +1,4 @@
-import type { SiteId } from "../shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 import {
   formatPlayerClock,
   formatPlayerCommandSummary,
@@ -12,6 +12,21 @@ import {
   type VideoPlayerControlResult,
   type VideoPlayerControlStateSnapshot
 } from "@biliscript/core/shared/video-player-control";
+import type {
+  StartRangeSequenceOptions,
+  VideoPlayerController,
+  VideoPlayerRangeSessionState,
+  VideoRangeSegment,
+  VideoRangeStopReason
+} from "@biliscript/reader/ui/widget-player";
+
+export type {
+  StartRangeSequenceOptions,
+  VideoPlayerController,
+  VideoPlayerRangeSessionState,
+  VideoRangeSegment,
+  VideoRangeStopReason
+} from "@biliscript/reader/ui/widget-player";
 
 const LOOP_EDGE_EPSILON = 0.08;
 const SEEK_MATCH_TOLERANCE = 0.75;
@@ -19,70 +34,12 @@ const OUT_OF_RANGE_TOLERANCE = 0.5;
 const PROGRAMMATIC_SEEK_WINDOW_MS = 1500;
 const NOT_READY_ERROR = "当前视频播放器尚未就绪，请等待视频加载完成后再试。";
 
-export interface VideoRangeSegment {
-  from: number;
-  to: number;
-  label?: string;
-  id?: string;
-}
-
-export type VideoRangeStopReason =
-  | "user-exit"
-  | "user-seek"
-  | "video-change"
-  | "panel-close"
-  | "replaced"
-  | "completed"
-  | "command-clear"
-  | "seek-outside"
-  | "video-unavailable";
-
-export type VideoPlayerRangeSessionState =
-  | { mode: "idle" }
-  | { mode: "ab-loop"; from: number; to: number; label?: string; rangeLabel: string; videoKey: string }
-  | {
-      mode: "sequence";
-      segments: readonly VideoRangeSegment[];
-      activeIndex: number;
-      from: number;
-      to: number;
-      label?: string;
-      rangeLabel: string;
-      paused: boolean;
-      videoKey: string;
-    };
-
-export interface StartRangeSequenceOptions {
-  startIndex?: number;
-  onSegmentChange?: (index: number, segment: VideoRangeSegment) => void;
-  onComplete?: () => void;
-  onStop?: (reason: VideoRangeStopReason) => void;
-}
-
 export interface CreateVideoPlayerControllerDeps {
   getVideo: () => HTMLVideoElement | null;
   getSite: () => SiteId;
   getVideoKey?: () => string;
   onAfterSeek?: (seconds: number) => void;
   now?: () => number;
-}
-
-export interface VideoPlayerController {
-  executeCommand(command: VideoPlayerControlCommand): Promise<VideoPlayerControlResult>;
-  startAbLoop(range: { from: number; to: number; label?: string; minSpanSeconds?: number }): Promise<VideoPlayerControlResult>;
-  clearAbLoop(reason?: VideoRangeStopReason): boolean;
-  startRangeSequence(
-    segments: readonly VideoRangeSegment[],
-    options?: StartRangeSequenceOptions
-  ): Promise<VideoPlayerControlResult>;
-  jumpToSequenceIndex(index: number): Promise<VideoPlayerControlResult>;
-  stopRangeSession(reason?: VideoRangeStopReason): boolean;
-  getRangeState(): VideoPlayerRangeSessionState;
-  subscribeRangeState(
-    listener: (state: VideoPlayerRangeSessionState, reason?: VideoRangeStopReason) => void
-  ): () => void;
-  handleVideoContextChanged(nextVideoKey?: string): void;
-  dispose(reason?: VideoRangeStopReason): void;
 }
 
 interface ActiveRangeSession {
