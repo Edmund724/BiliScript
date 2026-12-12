@@ -3,8 +3,9 @@ import {
   getActiveReaderDocument,
   getActiveReaderWindow,
   getOpenerDocument,
+  registerDetachedDocumentCleanup,
 } from "../shared/active-host.js";
-import { registerDetachedDocumentCleanup } from "./detached-window.js";
+import type { ReaderClient } from "../host/session.js";
 import {
   isElementNode,
   isHtmlButton,
@@ -36,6 +37,7 @@ import {
   getQuoteShareNoiseDataUrl,
   getQuoteSharePatternSvg,
   layoutQuoteCardText,
+  renderQuoteCardBase64,
   renderQuoteCardBlob,
   copyQuoteCardBlobToClipboard,
   downloadQuoteCardBlob
@@ -48,6 +50,7 @@ export interface OpenQuoteShareModalOptions {
   preset?: string;
   pattern?: QuotePatternId;
   triggerEl?: HTMLElement | null;
+  exportImage?: (mode: "clipboard" | "download") => Promise<boolean>;
 }
 
 interface SpringPoint2D {
@@ -367,7 +370,7 @@ export function openQuoteShareModal(options: OpenQuoteShareModalOptions): void {
   state.shell = shell;
   state.host = host;
 
-  bindModalEvents(host);
+  bindModalEvents(host, options.exportImage);
   setupMotionAndParallax(host);
   fitQuoteCardText(host);
   observeCardResize(host);
@@ -649,7 +652,27 @@ function setupToolbarKeyboardFallback(host: HTMLElement): void {
   });
 }
 
-function bindModalEvents(host: HTMLElement): void {
+export function openReaderQuote(content: string, client: ReaderClient, clipKey: string, triggerEl: HTMLElement): void {
+  openQuoteShareModal({
+    content,
+    triggerEl,
+    async exportImage(mode) {
+      const epoch = state.sessionEpoch;
+      const pngBase64 = await renderQuoteCardBase64(buildExportOptions());
+      if (epoch !== state.sessionEpoch) return false;
+      const result = await client.host.exportArtifact({
+        kind: "quote",
+        clipKey,
+        fileName: `biliscript-quote-${Date.now()}.png`,
+        mode,
+        pngBase64
+      });
+      return result.ok;
+    }
+  });
+}
+
+function bindModalEvents(host: HTMLElement, exportImage: OpenQuoteShareModalOptions["exportImage"]): void {
   setupToolbarKeyboardFallback(host);
   host.addEventListener("click", async (event) => {
     event.stopPropagation();
@@ -668,13 +691,13 @@ function bindModalEvents(host: HTMLElement): void {
     }
     if (action === "copy-image") {
       if (isHtmlButton(target)) {
-        await handleCopyImageAction(target);
+        await handleCopyImageAction(target, exportImage);
       }
       return;
     }
     if (action === "download-image") {
       if (isHtmlButton(target)) {
-        await handleDownloadImageAction(target);
+        await handleDownloadImageAction(target, exportImage);
       }
       return;
     }
@@ -791,12 +814,16 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
   }
 }
 
-async function handleCopyImageAction(btn: HTMLButtonElement): Promise<void> {
+async function handleCopyImageAction(
+  btn: HTMLButtonElement,
+  exportImage: OpenQuoteShareModalOptions["exportImage"]
+): Promise<void> {
   await runAsyncButtonAction({
     btn,
     busyKey: "copying",
     loadingText: "生成中...",
     action: async () => {
+      if (exportImage) return exportImage("clipboard");
       let renderError: unknown = null;
       const blobPromise = renderQuoteCardBlob(buildExportOptions()).catch((err) => {
         renderError = err;
@@ -817,17 +844,22 @@ async function handleCopyImageAction(btn: HTMLButtonElement): Promise<void> {
   });
 }
 
-async function handleDownloadImageAction(btn: HTMLButtonElement): Promise<void> {
+async function handleDownloadImageAction(
+  btn: HTMLButtonElement,
+  exportImage: OpenQuoteShareModalOptions["exportImage"]
+): Promise<void> {
   await runAsyncButtonAction({
     btn,
     busyKey: "downloading",
     loadingText: "导出中...",
     action: async () => {
+      if (exportImage) return exportImage("download");
       const blob = await renderQuoteCardBlob(buildExportOptions());
       const filename = `biliscript-quote-${Date.now()}.png`;
       downloadQuoteCardBlob(blob, filename);
     },
     successText: "已保存 ✓",
+    failureText: "导出失败，请重试",
     errorText: "导出失败",
     successDuration: 1500,
     failureDuration: 2000

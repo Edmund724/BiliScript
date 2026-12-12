@@ -11,7 +11,6 @@ import {
   writeActiveClipboardText,
 } from "../../shared/cross-doc.js";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { supportsTtsSpeech } from "../../shared/runtime-capabilities.js";
 import {
   canUseTransientBlur,
   isPanelResizing,
@@ -338,7 +337,8 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     });
 
     if (stopped && !content) {
-      actions.append(regenerateBtn, createContinueButton(node, historyIndex));
+      if (deps.onRegenerate) actions.appendChild(regenerateBtn);
+      if (deps.onContinue) actions.appendChild(createContinueButton(node, historyIndex));
       return actions;
     }
 
@@ -348,7 +348,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     }
     actions.appendChild(createSaveNoteButton(historyIndex, () => cleanedRaw, doc));
 
-    if (supportsTtsSpeech()) {
+    if (deps.onSpeak) {
       const speakBtn = createActionButton("chat-msg-speak-btn", "朗读回答", READING_SPEAKER_ICON, doc);
       speakBtn.disabled = !hasSpeakableContent || !deps.onSpeak;
       speakBtn.setAttribute("aria-pressed", "false");
@@ -359,9 +359,9 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
       });
       actions.appendChild(speakBtn);
     }
-    actions.appendChild(regenerateBtn);
+    if (deps.onRegenerate) actions.appendChild(regenerateBtn);
 
-    if (stopped) {
+    if (stopped && deps.onContinue) {
       actions.appendChild(createContinueButton(node, historyIndex));
     }
 
@@ -725,7 +725,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
 
   function markTruncated(node: HTMLDivElement, text: string, historyIndex?: number): void {
     const actions = node.querySelector(".chat-msg-actions");
-    if (actions && !actions.querySelector(".chat-msg-continue-btn")) {
+    if (actions && deps.onContinue && !actions.querySelector(".chat-msg-continue-btn")) {
       actions.appendChild(createContinueButton(node, historyIndex));
     }
     appendBadge(node, "chat-msg-truncated", text);

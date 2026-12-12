@@ -949,6 +949,14 @@ async function canvasToBlob(
   return dataUrlToBlob(dataUrl);
 }
 
+export async function renderQuoteCardBase64(options: QuoteCardExportOptions): Promise<string> {
+  const canvas = await renderQuoteCardToCanvas(options);
+  const data = canvas.toDataURL("image/png");
+  const prefix = "data:image/png;base64,";
+  if (!data.startsWith(prefix) || data.length === prefix.length) throw new Error("无法导出金句图片");
+  return data.slice(prefix.length);
+}
+
 export async function renderQuoteCardBlob(
   options: QuoteCardExportOptions
 ): Promise<Blob> {

@@ -1,3 +1,6 @@
+import { supportsTtsSpeech } from "../shared/runtime-capabilities.js";
+import type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
+export type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
@@ -19,7 +22,6 @@ import { textAttachmentsEqual, type TextAttachmentPart } from "@biliscript/core/
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import { formatNativeVideoRuntimeError } from "@biliscript/core/ai/native-video-error";
-import type { InteractionAnchorHint } from "@biliscript/core/ai/chat-hybrid-retrieval";
 import {
   isCompleteUserTurnBoundary,
   isSummaryAnchorValidForMessages,
@@ -88,34 +90,10 @@ import {
 const STREAM_SLOW_NOTICE_MS = 15000;
 export const STREAM_SLOW_NOTICE_TAG = "stream-slow";
 
-export type SendVerdict = "accepted" | "blocked" | "ignored";
-
 export type { ChatTurnKind, ChatTranscriptMode };
 
 export const TURN_SETTLE_FALLBACK_MS = 4000;
 export const CHAT_PERMISSION_READY_TEXT = "权限已就绪，点击重试";
-
-export interface TurnContextOverride {
-  context: AiContext | null;
-  contextKey: string;
-  contextMismatched: boolean;
-}
-
-export interface SendTurnOptions {
-  preserveInputDraft?: boolean;
-  interactionAnchor?: InteractionAnchorHint;
-  turnKind?: ChatTurnKind;
-  transcriptMode?: ChatTranscriptMode;
-  expectedClipSignature?: string;
-  slashSkill?: SlashSkillMeta;
-  userInput?: string;
-  quote?: ChatMessageQuote;
-  outgoingPrompt?: string;
-  forceWebSearch?: boolean;
-  overrideImages?: ImagePart[];
-  overrideContext?: TurnContextOverride;
-  clearSummaryAnchorOnCommit?: boolean;
-}
 
 export interface ChatRuntimePort {
   name: string;
@@ -618,7 +596,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     onSaveNote: saveNoteAssistant,
     ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     onNotice: (message) => deps.ui.messagesNotice.show(message, 4000),
-    onSpeak: (messageId, button, text) => speech.toggle(button, text, { messageId }),
+    ...(supportsTtsSpeech() ? {
+      onSpeak: (messageId: string, button: HTMLButtonElement, text: HTMLElement) =>
+        speech.toggle(button, text, { messageId })
+    } : {}),
     onClear: () => {
       invalidatePermissionRecovery();
       speech.stop();
