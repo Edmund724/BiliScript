@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { chatCompletion } from "../../extension/ai/completion.js";
-import type { ToolStatusPayload } from "../../extension/ai/tool-loop.js";
-import { SEARCH_QUOTA_MESSAGE } from "../../extension/search/search-chain.js";
+import type { chatCompletion } from "../../apps/extension/src/ai/completion.js";
+import type { ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
+import { SEARCH_QUOTA_MESSAGE } from "../../apps/extension/src/search/search-chain.js";
 
 const completionMock = vi.hoisted(() => ({
   chatCompletion: vi.fn<typeof chatCompletion>(async () => "  解释文本  ")
 }));
 
-vi.mock("../../extension/ai/completion.js", () => ({
+vi.mock("../../apps/extension/src/ai/completion.js", () => ({
   chatCompletion: completionMock.chatCompletion
 }));
 
-let explain: typeof import("../../extension/ai/explain.js");
+let explain: typeof import("../../apps/extension/src/ai/explain.js");
 
 const BODY = [
   { from: 0, content: "我们习惯把语言视为空气" },
@@ -25,7 +25,7 @@ beforeEach(async () => {
   resetModuleState();
   completionMock.chatCompletion.mockReset();
   completionMock.chatCompletion.mockResolvedValue("  解释文本  ");
-  explain = await import("../../extension/ai/explain.js");
+  explain = await import("../../apps/extension/src/ai/explain.js");
 });
 
 describe("buildExplainContext", () => {
@@ -110,7 +110,7 @@ describe("explainSelection", () => {
   });
 
   it("传输层注入 providerFetchViaBackground（经 SW 代发，绕开网页 CORS）", async () => {
-    const { providerFetchViaBackground } = await import("../../extension/core/provider-http.js");
+    const { providerFetchViaBackground } = await import("../../apps/extension/src/core/provider-http.js");
 
     await explain.explainSelection({
       provider: { baseUrl: "https://api.test/v1", apiKey: "sk", model: "m" },

@@ -2,18 +2,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import { normalizeConversations } from "../../extension/ai/conversation.js";
-import { renderMarkdown } from "../../extension/ui/markdown.js";
-import type { CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
+import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
+import { renderMarkdown } from "../../apps/extension/src/ui/markdown.js";
+import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
-let applyContextToMain: typeof import("../../extension/chat/chat-state.js").applyContextToMain;
-let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
-let appendChatHistory: typeof import("../../extension/chat/chat-state.js").appendChatHistory;
-let createConversationReplay: typeof import("../../extension/chat/replay.js").createConversationReplay;
-let createChatStreamRenderer: typeof import("../../extension/chat/chat-stream-render.js").createChatStreamRenderer;
+let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
+let applyContextToMain: typeof import("../../apps/extension/src/chat/chat-state.js").applyContextToMain;
+let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
+let appendChatHistory: typeof import("../../apps/extension/src/chat/chat-state.js").appendChatHistory;
+let createConversationReplay: typeof import("../../apps/extension/src/chat/replay.js").createConversationReplay;
+let createChatStreamRenderer: typeof import("../../apps/extension/src/chat/chat-stream-render.js").createChatStreamRenderer;
 
 function makeRuntimeDeps(): CreateChatRuntimeDeps & {
   messages: HTMLElement;
@@ -74,10 +74,10 @@ async function flushTurn(): Promise<void> {
 
 beforeEach(async () => {
   resetModuleState();
-  ({ createChatRuntime } = await import("../../extension/chat/chat-runtime.js"));
-  ({ chatSessionState, resetChatSessionStateForTests, appendChatHistory, applyContextToMain, applyConversationIdentity } = await import("../../extension/chat/chat-state.js"));
-  ({ createConversationReplay } = await import("../../extension/chat/replay.js"));
-  ({ createChatStreamRenderer } = await import("../../extension/chat/chat-stream-render.js"));
+  ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
+  ({ chatSessionState, resetChatSessionStateForTests, appendChatHistory, applyContextToMain, applyConversationIdentity } = await import("../../apps/extension/src/chat/chat-state.js"));
+  ({ createConversationReplay } = await import("../../apps/extension/src/chat/replay.js"));
+  ({ createChatStreamRenderer } = await import("../../apps/extension/src/chat/chat-stream-render.js"));
   resetChatSessionStateForTests();
 });
 
@@ -139,7 +139,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
     });
 
     it("conversation-store 持久化：保存与加载均保留 thinking 与 stopped", async () => {
-      const { createConversationStore, CONVERSATIONS_STORAGE_KEY } = await import("../../extension/chat/conversation-store.js");
+      const { createConversationStore, CONVERSATIONS_STORAGE_KEY } = await import("../../apps/extension/src/chat/conversation-store.js");
       let savedData: unknown = null;
       const fakeStorage = {
         get: vi.fn(async () => ({ [CONVERSATIONS_STORAGE_KEY]: savedData })),
@@ -165,7 +165,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       const convId = mustConversationId("conv-test");
       applyConversationIdentity({ id: convId, meta: { id: convId, title: "测试" } });
 
-      const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
+      const { resolveActiveSubtitleStore } = await import("../../apps/extension/src/subtitle/store-client.js");
       await store.persistCurrent();
 
       const savedList = await resolveActiveSubtitleStore().listConversations();

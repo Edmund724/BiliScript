@@ -1,4 +1,4 @@
-import type { State, ReaderState, ClipState } from "../../extension/core/state.js";
+import type { State, ReaderState, ClipState } from "../../apps/extension/src/core/state.js";
 import type { Mock } from "vitest";
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };

@@ -2,6 +2,45 @@ const fs = require("fs");
 const path = require("path");
 const { build, transformSync } = require("esbuild");
 
+const EXTENSION_SRC_META_PREFIX = "apps/extension/src/";
+const CORE_SRC_META_PREFIX = "packages/core/src/";
+const CORE_PACKAGE_PREFIX = "@biliscript/core/";
+
+function normalizeMetaPath(rawPath) {
+  return String(rawPath || "").replace(/\\/g, "/");
+}
+
+function metaInputToModuleId(rawInputPath) {
+  const norm = normalizeMetaPath(rawInputPath);
+  if (!norm || norm.endsWith("-entry.ts") || norm.includes("b2-probe") || norm.includes(":")) {
+    return null;
+  }
+  if (norm.startsWith(EXTENSION_SRC_META_PREFIX)) {
+    return norm.slice(EXTENSION_SRC_META_PREFIX.length);
+  }
+  if (norm.startsWith(CORE_SRC_META_PREFIX)) {
+    return CORE_PACKAGE_PREFIX + norm.slice(CORE_SRC_META_PREFIX.length);
+  }
+  const coreMarker = "/" + CORE_SRC_META_PREFIX;
+  const coreIdx = norm.lastIndexOf(coreMarker);
+  if (coreIdx !== -1) {
+    return CORE_PACKAGE_PREFIX + norm.slice(coreIdx + coreMarker.length);
+  }
+  const nmCoreMarker = "node_modules/@biliscript/core/src/";
+  const nmIdx = norm.lastIndexOf(nmCoreMarker);
+  if (nmIdx !== -1) {
+    return CORE_PACKAGE_PREFIX + norm.slice(nmIdx + nmCoreMarker.length);
+  }
+  return null;
+}
+
+function moduleIdToAbsPath(moduleId, extensionRoot, coreSrcRoot) {
+  if (coreSrcRoot && moduleId.startsWith(CORE_PACKAGE_PREFIX)) {
+    return path.join(coreSrcRoot, moduleId.slice(CORE_PACKAGE_PREFIX.length));
+  }
+  return path.join(extensionRoot, moduleId);
+}
+
 async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esbuildTarget, targetDefine, plugins = [] }) {
   const code =
     entries.map((f, i) => `import * as m_${i} from "./${f}";`).join("\n") +
@@ -21,7 +60,7 @@ async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esb
       {
         name: "b2-probe-ext-dyn",
         setup(b) {
-          b.onResolve({ filter: /^\.\.?\// }, (a) =>
+          b.onResolve({ filter: /^(?:\.\.?\/|@biliscript\/core\/)/ }, (a) =>
             a.kind === "dynamic-import" ? { path: "b2-dyn:" + a.path, external: true } : undefined
           );
         },
@@ -32,9 +71,9 @@ async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esb
   const result = new Set();
   for (const [inp, info] of Object.entries(out.inputs || {})) {
     if (!info || info.bytesInOutput <= 0) continue;
-    const norm = inp.split(path.sep).join("/");
-    if (norm.startsWith("extension/") && !norm.endsWith("-entry.ts") && !norm.includes("b2-probe")) {
-      result.add(norm.slice("extension/".length));
+    const moduleId = metaInputToModuleId(inp);
+    if (moduleId) {
+      result.add(moduleId);
     }
   }
   return result;
@@ -95,16 +134,53 @@ async function computeSharedModules({
   return [...shared].sort();
 }
 
-function resolveExtensionRelative(extensionRoot, fromRel, specifier) {
+function resolveCoreSubpathToModuleId(coreSrcRoot, specifier) {
+  if (!coreSrcRoot || !specifier.startsWith(CORE_PACKAGE_PREFIX)) return null;
+  const subpath = specifier.slice(CORE_PACKAGE_PREFIX.length);
+  if (!subpath) return null;
+  const candidates = [];
+  if (subpath.endsWith(".ts")) {
+    candidates.push(subpath);
+  } else if (subpath.endsWith(".js")) {
+    candidates.push(subpath.slice(0, -3) + ".ts");
+  } else {
+    candidates.push(subpath + ".ts", path.posix.join(subpath, "index.ts"));
+  }
+  for (const rel of candidates) {
+    if (fs.existsSync(path.join(coreSrcRoot, rel))) {
+      return CORE_PACKAGE_PREFIX + rel;
+    }
+  }
+  return CORE_PACKAGE_PREFIX + candidates[0];
+}
+
+function resolveImportToModuleId(extensionRoot, coreSrcRoot, fromRel, specifier) {
+  if (specifier.startsWith(CORE_PACKAGE_PREFIX)) {
+    return resolveCoreSubpathToModuleId(coreSrcRoot, specifier);
+  }
+  if (coreSrcRoot && fromRel.startsWith(CORE_PACKAGE_PREFIX)) {
+    const fromAbs = path.join(coreSrcRoot, fromRel.slice(CORE_PACKAGE_PREFIX.length));
+    const resolved = path.resolve(path.dirname(fromAbs), specifier);
+    const tsPath = resolved.endsWith(".js")
+      ? resolved.slice(0, -3) + ".ts"
+      : resolved.endsWith(".ts")
+        ? resolved
+        : resolved + ".ts";
+    return CORE_PACKAGE_PREFIX + path.relative(coreSrcRoot, tsPath).split(path.sep).join("/");
+  }
   const resolved = path.resolve(path.dirname(path.join(extensionRoot, fromRel)), specifier);
-  const tsPath = resolved.endsWith(".js") ? resolved.slice(0, -3) + ".ts" : resolved + ".ts";
+  const tsPath = resolved.endsWith(".js")
+    ? resolved.slice(0, -3) + ".ts"
+    : resolved.endsWith(".ts")
+      ? resolved
+      : resolved + ".ts";
   return path.relative(extensionRoot, tsPath).split(path.sep).join("/");
 }
 
-function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot }) {
+function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot, coreSrcRoot }) {
   const used = new Map();
   const addSymbol = (target, sym) => {
-    if (!targetSet.has(target)) return;
+    if (!target || !targetSet.has(target)) return;
     let set = used.get(target);
     if (!set) {
       set = new Set();
@@ -112,15 +188,16 @@ function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot
     }
     set.add(sym);
   };
-  const reStatic = /(?:import|export)\s+(?:(\*\s+as\s+\w+|\*)|(?:\{([^}]+)\})|(\w+)(?:\s*,\s*\{([^}]+)\})?)\s+from\s+["'](\.\.?\/[^"']+)["']/g;
-  const reDynamic = /import\(\s*["'](\.\.?\/[^"']+)["']\s*\)/g;
+  const reStatic = /(?:import|export)\s+(?:(\*\s+as\s+\w+|\*)|(?:\{([^}]+)\})|(\w+)(?:\s*,\s*\{([^}]+)\})?)\s+from\s+["']((?:\.\.?\/|@biliscript\/core\/)[^"']+)["']/g;
+  const reDynamic = /import\(\s*["']((?:\.\.?\/|@biliscript\/core\/)[^"']+)["']\s*\)/g;
 
   for (const rel of consumerFiles) {
-    const src = fs.readFileSync(path.join(extensionRoot, rel), "utf8");
+    const absPath = moduleIdToAbsPath(rel, extensionRoot, coreSrcRoot);
+    const src = fs.readFileSync(absPath, "utf8");
     const js = transformSync(src, { loader: "ts" }).code;
     for (const match of js.matchAll(reStatic)) {
-      const target = resolveExtensionRelative(extensionRoot, rel, match[5]);
-      if (!targetSet.has(target)) continue;
+      const target = resolveImportToModuleId(extensionRoot, coreSrcRoot, rel, match[5]);
+      if (!target || !targetSet.has(target)) continue;
       if (match[1]) {
         addSymbol(target, "*");
       }
@@ -136,7 +213,7 @@ function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot
       }
     }
     for (const match of js.matchAll(reDynamic)) {
-      const target = resolveExtensionRelative(extensionRoot, rel, match[1]);
+      const target = resolveImportToModuleId(extensionRoot, coreSrcRoot, rel, match[1]);
       addSymbol(target, "*");
     }
   }
@@ -152,7 +229,10 @@ const CORE_FORBIDDEN_PATTERNS = [
 ];
 
 function isCoreForbiddenModule(relPath) {
-  const norm = relPath.split(path.sep).join("/");
+  const raw = relPath.split(path.sep).join("/");
+  const norm = raw.startsWith(CORE_PACKAGE_PREFIX)
+    ? raw.slice(CORE_PACKAGE_PREFIX.length)
+    : raw;
   return CORE_FORBIDDEN_PATTERNS.some((re) => re.test(norm));
 }
 
@@ -167,17 +247,16 @@ function computeCrossGroupDuplicateBytes(groupMetafiles) {
     for (const [outFile, outMeta] of Object.entries(metafile.outputs)) {
       if (!outFile.endsWith(".js") || !outMeta || !outMeta.inputs) continue;
       for (const [inputPath, info] of Object.entries(outMeta.inputs)) {
-        const norm = inputPath.split(path.sep).join("/");
-        if (!norm.startsWith("extension/") || norm.endsWith("-entry.ts") || norm.includes(":")) {
+        const moduleId = metaInputToModuleId(inputPath);
+        if (!moduleId) {
           continue;
         }
-        const rel = norm.slice("extension/".length);
         const bytes = Number(info?.bytesInOutput || 0);
         if (bytes <= 0) continue;
-        let groupMap = perModule.get(rel);
+        let groupMap = perModule.get(moduleId);
         if (!groupMap) {
           groupMap = new Map();
-          perModule.set(rel, groupMap);
+          perModule.set(moduleId, groupMap);
         }
         groupMap.set(groupName, (groupMap.get(groupName) || 0) + bytes);
       }
@@ -205,12 +284,14 @@ function computeCrossGroupDuplicateBytes(groupMetafiles) {
   return { totalDuplicateBytes, duplicates };
 }
 
-function normalizeMetaPath(rawPath) {
-  return String(rawPath || "").replace(/\\/g, "/");
-}
-
 function formatMetaDisplayPath(normPath) {
-  return normPath.startsWith("extension/") ? normPath.slice("extension/".length) : normPath;
+  if (normPath.startsWith(EXTENSION_SRC_META_PREFIX)) {
+    return normPath.slice(EXTENSION_SRC_META_PREFIX.length);
+  }
+  if (normPath.startsWith(CORE_SRC_META_PREFIX)) {
+    return CORE_PACKAGE_PREFIX + normPath.slice(CORE_SRC_META_PREFIX.length);
+  }
+  return normPath;
 }
 
 function bfsStaticImportChain(inputsMap, startNodes, targetNode, allowedNodes) {
@@ -249,7 +330,14 @@ function bfsStaticImportChain(inputsMap, startNodes, targetNode, allowedNodes) {
 function findShortestStaticImportChain(metafile, moduleId) {
   if (!metafile || !metafile.inputs) return null;
   const normId = normalizeMetaPath(moduleId);
-  const targetNorm = normId.startsWith("extension/") ? normId : `extension/${normId}`;
+  let targetNorm;
+  if (normId.startsWith(EXTENSION_SRC_META_PREFIX) || normId.startsWith(CORE_SRC_META_PREFIX)) {
+    targetNorm = normId;
+  } else if (normId.startsWith(CORE_PACKAGE_PREFIX)) {
+    targetNorm = CORE_SRC_META_PREFIX + normId.slice(CORE_PACKAGE_PREFIX.length);
+  } else {
+    targetNorm = `${EXTENSION_SRC_META_PREFIX}${normId}`;
+  }
   const inputsMap = new Map();
   const incomingCount = new Map();
   for (const [rawKey, inputInfo] of Object.entries(metafile.inputs)) {
@@ -406,6 +494,11 @@ async function computeCoreAndSharedModules({
 
 module.exports = {
   CORE_FORBIDDEN_PATTERNS,
+  CORE_PACKAGE_PREFIX,
+  CORE_SRC_META_PREFIX,
+  EXTENSION_SRC_META_PREFIX,
+  metaInputToModuleId,
+  moduleIdToAbsPath,
   isCoreForbiddenModule,
   findCoreForbiddenSources,
   computeCrossGroupDuplicateBytes,

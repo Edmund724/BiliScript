@@ -3,14 +3,14 @@ import {
   resolveWebSearchRuntime,
   SEARCH_COOLDOWN_NOTICE,
   SEARCH_NOT_CONFIGURED_NOTICE
-} from "../../extension/search/search-runtime.js";
+} from "../../apps/extension/src/search/search-runtime.js";
 import type {
   ResolveSearchProviderResponse,
   SearchCacheMessage,
   SearchCacheResponse,
   SearchChainCandidate,
   SearchHealthMessage
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const CHAIN_OK: ResolveSearchProviderResponse = {
   ok: true,
@@ -119,7 +119,7 @@ describe("resolveWebSearchRuntime 联网搜索运行时解析", () => {
     vi.stubGlobal("chrome", { runtime: stubRuntime(CHAIN_OK) });
     const controller = new AbortController();
     const runtime = ((await resolveWebSearchRuntime(controller.signal)).runtime)!;
-    const { providerFetchViaBackground } = await import("../../extension/core/provider-http.js");
+    const { providerFetchViaBackground } = await import("../../apps/extension/src/core/provider-http.js");
     controller.abort();
     await expect(runtime.executeSearch("q")).rejects.toMatchObject({ name: "AbortError" });
     expect(typeof providerFetchViaBackground).toBe("function");

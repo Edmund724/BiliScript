@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { isPlayerFullscreen } from "../../extension/bilibili/fullscreen.js";
+import { isPlayerFullscreen } from "../../apps/extension/src/bilibili/fullscreen.js";
 
 describe("bilibili/fullscreen 全屏状态判定", () => {
   let playerContainer: HTMLElement;

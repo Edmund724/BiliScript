@@ -1,23 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import type { CreateConversationStoreDeps } from "../../extension/chat/conversation-store.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
+import type { CreateConversationStoreDeps } from "../../apps/extension/src/chat/conversation-store.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
 import {
   toConversationSummaryItem,
   type ChatConversationSummaryItem,
   type OrdinaryConversation
-} from "../../extension/chat/conversation-types.js";
+} from "../../apps/extension/src/chat/conversation-types.js";
 
-let createConversationStore: typeof import("../../extension/chat/conversation-store.js").createConversationStore;
-let CONVERSATIONS_STORAGE_KEY: typeof import("../../extension/chat/conversation-store.js").CONVERSATIONS_STORAGE_KEY;
-let syncSavedConversationsFromStorage: typeof import("../../extension/chat/conversation-store.js").syncSavedConversationsFromStorage;
-let saveConversationEntry: typeof import("../../extension/chat/conversation-storage.js").saveConversationEntry;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
-let applyContextToMain: typeof import("../../extension/chat/chat-state.js").applyContextToMain;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
+let createConversationStore: typeof import("../../apps/extension/src/chat/conversation-store.js").createConversationStore;
+let CONVERSATIONS_STORAGE_KEY: typeof import("../../apps/extension/src/chat/conversation-store.js").CONVERSATIONS_STORAGE_KEY;
+let syncSavedConversationsFromStorage: typeof import("../../apps/extension/src/chat/conversation-store.js").syncSavedConversationsFromStorage;
+let saveConversationEntry: typeof import("../../apps/extension/src/chat/conversation-storage.js").saveConversationEntry;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
+let applyContextToMain: typeof import("../../apps/extension/src/chat/chat-state.js").applyContextToMain;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
 
 function makeSharedStorage() {
   const data = new Map<string, unknown>();
@@ -85,15 +85,15 @@ beforeEach(async () => {
     createConversationStore,
     CONVERSATIONS_STORAGE_KEY,
     syncSavedConversationsFromStorage
-  } = await import("../../extension/chat/conversation-store.js"));
-  ({ saveConversationEntry } = await import("../../extension/chat/conversation-storage.js"));
+  } = await import("../../apps/extension/src/chat/conversation-store.js"));
+  ({ saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js"));
   ({
     chatSessionState,
     chatSessionStateForTests,
     applyConversationIdentity,
     applyContextToMain,
     resetChatSessionStateForTests
-  } = await import("../../extension/chat/chat-state.js"));
+  } = await import("../../apps/extension/src/chat/chat-state.js"));
   resetChatSessionStateForTests();
 });
 
@@ -143,7 +143,7 @@ describe("跨标签页并发会话持久化与外部同步", () => {
 
     await storeA.persistCurrent();
 
-    const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
+    const { resolveActiveSubtitleStore } = await import("../../apps/extension/src/subtitle/store-client.js");
     const storedIds = (await resolveActiveSubtitleStore().listConversations()).map((c) => c.id);
     expect(storedIds).toEqual(["conv-a", "conv-b", "conv-0"]);
     await storeA.loadAll();
@@ -173,7 +173,7 @@ describe("跨标签页并发会话持久化与外部同步", () => {
 
     await expect(storeA.restoreLatest()).resolves.toBe(true);
 
-    const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
+    const { resolveActiveSubtitleStore } = await import("../../apps/extension/src/subtitle/store-client.js");
     const stored = await resolveActiveSubtitleStore().listConversations();
     expect(stored.map((c) => c.id)).toEqual(["conv-b", "conv-a"]);
     expect(stored.find((c) => c.id === "conv-a")?.title).toContain("-P2");
@@ -205,7 +205,7 @@ describe("跨标签页并发会话持久化与外部同步", () => {
     const conv = makeStoredConversation("conv-lock", "BVL", "1", 1000);
     await saveConversationEntry(conv, { storage });
 
-    const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
+    const { resolveActiveSubtitleStore } = await import("../../apps/extension/src/subtitle/store-client.js");
     expect(requestLock).not.toHaveBeenCalled();
     expect((await resolveActiveSubtitleStore().listConversations()).map((c) => c.id)).toEqual(["conv-lock"]);
   });

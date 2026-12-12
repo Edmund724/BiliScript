@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { CreateReaderChatFeedbackDeps } from "../../extension/reader/chat-notices.js";
+import type { CreateReaderChatFeedbackDeps } from "../../apps/extension/src/reader/chat-notices.js";
 
-let createReaderChatFeedback: typeof import("../../extension/reader/chat-notices.js").createReaderChatFeedback;
+let createReaderChatFeedback: typeof import("../../apps/extension/src/reader/chat-notices.js").createReaderChatFeedback;
 
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  const module = await import("../../extension/reader/chat-notices.js");
+  const module = await import("../../apps/extension/src/reader/chat-notices.js");
   createReaderChatFeedback = module.createReaderChatFeedback;
 });
 

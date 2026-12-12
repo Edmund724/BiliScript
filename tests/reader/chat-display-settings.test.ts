@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { state } from "../../extension/core/state.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { state } from "../../apps/extension/src/core/state.js";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,
   applyChatDisplaySettings,
@@ -13,7 +13,7 @@ import {
   watchChatDisplaySettings,
   type ChatDisplaySettingKey,
   type ChatDisplaySliderSlots
-} from "../../extension/reader/chat-display-settings.js";
+} from "../../apps/extension/src/reader/chat-display-settings.js";
 
 function mountSliderSurface(): { root: HTMLElement; slots: ChatDisplaySliderSlots } {
   const root = document.createElement("div");
@@ -193,9 +193,9 @@ describe("reader/chat-display-settings 接口行为", () => {
   });
 
   it("CSS 契约：对话行高与段间距变量严格收口于 AI 对话消息与消息编辑框，不波及底部输入框、概览与笔记草稿预览", () => {
-    const gateCss = readFileSync(resolve(process.cwd(), "extension/entry/styles/reader-gate.css"), "utf8");
-    const readerCss = readFileSync(resolve(process.cwd(), "extension/entry/styles/reader.css"), "utf8");
-    const chatCss = readFileSync(resolve(process.cwd(), "extension/entry/styles/reader-chat.css"), "utf8");
+    const gateCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"), "utf8");
+    const readerCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader.css"), "utf8");
+    const chatCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader-chat.css"), "utf8");
 
     expect(gateCss).toMatch(/--chat-input-line-height:\s*1\.6\s*;/);
     expect(gateCss).not.toMatch(/--chat-input-line-height:\s*var\(--biliscript-chat-line-height/);

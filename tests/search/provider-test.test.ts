@@ -6,22 +6,22 @@ const mocks = vi.hoisted(() => ({
   resolveDraftApiKey: vi.fn()
 }));
 
-vi.mock("../../extension/search/search-executor.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/search/search-executor.js")>();
+vi.mock("../../apps/extension/src/search/search-executor.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/search/search-executor.js")>();
   return {
     ...actual,
     executeWebSearch: mocks.executeWebSearch
   };
 });
 
-vi.mock("../../extension/search/search-provider-store.js", () => ({
+vi.mock("../../apps/extension/src/search/search-provider-store.js", () => ({
   searchProviderStore: {
     resolveDraftApiKey: mocks.resolveDraftApiKey
   }
 }));
 
 async function loadModule() {
-  return import("../../extension/search/provider-test.js");
+  return import("../../apps/extension/src/search/provider-test.js");
 }
 
 beforeEach(() => {

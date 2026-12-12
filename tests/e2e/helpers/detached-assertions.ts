@@ -221,7 +221,7 @@ export async function openExplainCardFromSelection(
 }
 
 export async function openQuoteShareModalInDoc(harness: DetachedE2EHarness, doc: Document): Promise<HTMLElement | null> {
-  const { openQuoteShareModal } = await import("../../../extension/reader/quote-share-modal.js");
+  const { openQuoteShareModal } = await import("../../../apps/extension/src/reader/quote-share-modal.js");
   openQuoteShareModal({ content: "测试金句卡片内容" });
   await harness.flushTimersAndMicrotasks(60);
   return doc.querySelector<HTMLElement>(".biliscript-quote-share-dialog");

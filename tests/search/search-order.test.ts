@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SEARCH_PROVIDER_ORDER } from "../../extension/core/presets.js";
+import { DEFAULT_SEARCH_PROVIDER_ORDER } from "../../apps/extension/src/core/presets.js";
 import {
   normalizeSearchProviderOrder,
   providerOrderRank
-} from "../../extension/search/search-order.js";
+} from "../../apps/extension/src/search/search-order.js";
 
 describe("normalizeSearchProviderOrder 归一（spec §12.2 / §10 第 65 行）", () => {
   const KNOWN = ["tavily-picked", "search_firecrawl"];
@@ -76,7 +76,7 @@ describe("providerOrderRank 排序键（spec §12.2 / §10 第 63–65 行）", 
 
 describe("零依赖叶纪律（票 15 Q1-a）", () => {
   it("search-order.ts 的运行时相对 import 只有 core/presets.js", () => {
-    const source = readFileSync(join(process.cwd(), "extension/search/search-order.ts"), "utf8").replace(
+    const source = readFileSync(join(process.cwd(), "apps/extension/src/search/search-order.ts"), "utf8").replace(
       /\/\*[\s\S]*?\*\//g,
       ""
     );

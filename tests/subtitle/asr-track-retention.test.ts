@@ -9,9 +9,9 @@ import {
   ASR_DECODE_PORT_NAME,
   ASR_MSG_CHUNK_RESULT,
   ASR_MSG_DONE
-} from "../../extension/asr/protocol.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import type { AsrProviderListEntry } from "../../extension/asr/asr-setup.js";
+} from "../../apps/extension/src/asr/protocol.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import type { AsrProviderListEntry } from "../../apps/extension/src/asr/asr-setup.js";
 
 interface StubMetaConfig {
   aid: string;
@@ -73,10 +73,10 @@ function toRawTrack(track: { id: string; lan: string; lanDoc: string; subtitleUr
   };
 }
 
-let coreState: typeof import("../../extension/core/state.js");
-let fetcher: typeof import("../../extension/subtitle/fetcher.js");
-let cache: typeof import("../../extension/subtitle/cache.js");
-let selection: typeof import("../../extension/subtitle/selection.js");
+let coreState: typeof import("../../apps/extension/src/core/state.js");
+let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
+let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
+let selection: typeof import("../../apps/extension/src/subtitle/selection.js");
 
 let storageHost: ChromeHost;
 let metaConfig: StubMetaConfig;
@@ -226,10 +226,10 @@ beforeEach(async () => {
     });
   });
 
-  coreState = await import("../../extension/core/state.js");
-  fetcher = await import("../../extension/subtitle/fetcher.js");
-  cache = await import("../../extension/subtitle/cache.js");
-  selection = await import("../../extension/subtitle/selection.js");
+  coreState = await import("../../apps/extension/src/core/state.js");
+  fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
+  cache = await import("../../apps/extension/src/subtitle/cache.js");
+  selection = await import("../../apps/extension/src/subtitle/selection.js");
 
   cache.setSubtitleCacheWriteInterceptorForTests(null);
   coreState.state.setSettings({

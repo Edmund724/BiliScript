@@ -7,16 +7,16 @@ import {
   chatSessionState,
   createChatTabDomain,
   type CreateChatTabDomainDeps
-} from "../../extension/chat/tab-domain.js";
+} from "../../apps/extension/src/chat/tab-domain.js";
 import {
   applyConversationIdentity,
   chatSessionStateForTests,
   resetChatSessionStateForTests,
   type ChatSessionContextSnapshot
-} from "../../extension/chat/chat-state.js";
-import type { ContextFetchOutcome } from "../../extension/core/context-assembly.js";
-import type { ChatRuntimePort } from "../../extension/chat/chat-runtime.js";
-import { createReaderChatFeedback } from "../../extension/reader/chat-notices.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import type { ContextFetchOutcome } from "../../apps/extension/src/core/context-assembly.js";
+import type { ChatRuntimePort } from "../../apps/extension/src/chat/chat-runtime.js";
+import { createReaderChatFeedback } from "../../apps/extension/src/reader/chat-notices.js";
 
 function makeSnapshot(overrides: Partial<ChatSessionContextSnapshot> = {}): ChatSessionContextSnapshot {
   return {
@@ -70,8 +70,8 @@ interface HarnessOptions {
   confirmResult?: boolean;
   isSessionClosed?: () => boolean;
   syncDebounceMs?: number;
-  settings?: () => Partial<import("../../extension/core/defaults.js").Settings>;
-  getNoteExportTarget?: () => import("../../extension/core/defaults.js").NoteExportTarget;
+  settings?: () => Partial<import("../../apps/extension/src/core/defaults.js").Settings>;
+  getNoteExportTarget?: () => import("../../apps/extension/src/core/defaults.js").NoteExportTarget;
 }
 
 function makeHarness(options: HarnessOptions = {}) {

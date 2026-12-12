@@ -11,9 +11,9 @@ import {
   readSearchHealth,
   recordSearchAttempt,
   type SearchProviderHealth
-} from "../../extension/search/search-health.js";
-import { createSearchHealthHandler } from "../../extension/search/search-health-handler.js";
-import type { SearchHealthMessage, SearchHealthResponse } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/search/search-health.js";
+import { createSearchHealthHandler } from "../../apps/extension/src/search/search-health-handler.js";
+import type { SearchHealthMessage, SearchHealthResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const MINUTE = 60_000;
 const T0 = 1_700_000_000_000;
@@ -351,13 +351,13 @@ describe("search-health 薄 storage 层（§12.4 第 6–7、10 条）", () => {
 
   it("SW 冷启动：模块零内存态，重新 import 后账仍在 storage 里（冷却不丢）", async () => {
     stubLocalStorage();
-    const first = await import("../../extension/search/search-health.js");
+    const first = await import("../../apps/extension/src/search/search-health.js");
     await first.recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 1, now: T0 });
     await first.recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 1, now: T0 + 1 });
     await first.recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 1, now: T0 + 2 });
 
     vi.resetModules();
-    const restarted = await import("../../extension/search/search-health.js");
+    const restarted = await import("../../apps/extension/src/search/search-health.js");
     const map = await restarted.readSearchHealth();
 
     expect(map.tavily.attempts).toHaveLength(3);

@@ -1,23 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import type { ChatCompletionInput } from "../../extension/ai/completion.js";
-import type { L0SubtitleLine, StateRelayCard } from "../../extension/ai/long-video-hybrid-types.js";
+import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
+import type { L0SubtitleLine, StateRelayCard } from "../../apps/extension/src/ai/long-video-hybrid-types.js";
 
-let analysisMod: typeof import("../../extension/ai/analysis.js");
-let l1Mod: typeof import("../../extension/ai/l1-chapter-index.js");
-let l0Mod: typeof import("../../extension/ai/l0-bm25.js");
-let relayMod: typeof import("../../extension/ai/state-relay.js");
+let analysisMod: typeof import("../../apps/extension/src/ai/analysis.js");
+let l1Mod: typeof import("../../apps/extension/src/ai/l1-chapter-index.js");
+let l0Mod: typeof import("../../apps/extension/src/ai/l0-bm25.js");
+let relayMod: typeof import("../../apps/extension/src/ai/state-relay.js");
 let storage: ChromeHost;
 
 async function importModules() {
   vi.resetModules();
   resetModuleState();
   storage = installChromeHost();
-  analysisMod = await import("../../extension/ai/analysis.js");
-  l1Mod = await import("../../extension/ai/l1-chapter-index.js");
-  l0Mod = await import("../../extension/ai/l0-bm25.js");
-  relayMod = await import("../../extension/ai/state-relay.js");
+  analysisMod = await import("../../apps/extension/src/ai/analysis.js");
+  l1Mod = await import("../../apps/extension/src/ai/l1-chapter-index.js");
+  l0Mod = await import("../../apps/extension/src/ai/l0-bm25.js");
+  relayMod = await import("../../apps/extension/src/ai/state-relay.js");
 }
 
 beforeEach(async () => {
@@ -144,7 +144,7 @@ describe("短视频单次直通与 L1 缓存顺带固化", () => {
       cid: "888",
       subtitleId: "sub-asr",
       subtitleLang: "asr-zh",
-      subtitleSignature: (await import("../../extension/subtitle/cache.js")).buildSubtitleSignature({
+      subtitleSignature: (await import("../../apps/extension/src/subtitle/cache.js")).buildSubtitleSignature({
         lang: "asr-zh",
         subtitleId: "sub-asr",
         body
@@ -260,7 +260,7 @@ describe("滑动状态卡接力、金句行号零失真回填与轻量收尾汇�
       { from: 2000, content: "第一句拼合测试，第二句接续形成完整金句。" }
     ]);
 
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const l1Keys = (await defaultSubtitleIdbStore.listAllAiArtifacts())
       .filter((a) => a.family === "biliscript_lvs_l1_index_")
       .map((a) => a.key);

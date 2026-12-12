@@ -8,7 +8,7 @@ import {
   type PageAudioContextLike,
   type PageAudioWorkletNodeLike,
   type VideoAudioTrackStatus
-} from "../../extension/live/page-media-capture.js";
+} from "../../apps/extension/src/live/page-media-capture.js";
 import {
   MOSS_UPSTREAM_SAMPLE_RATE,
   PCM_CAPTURE_PROCESSOR_NAME,
@@ -18,7 +18,7 @@ import {
   type PcmCaptureConfig,
   type PcmCaptureMainToWorkletMessage,
   type PcmCaptureWorkletToMainMessage
-} from "../../extension/live/pcm-capture-core.js";
+} from "../../apps/extension/src/live/pcm-capture-core.js";
 
 class FakeMediaStreamTrack {
   enabled = true;

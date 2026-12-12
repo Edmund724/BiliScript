@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
+import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
 import {
   hasUnclosedStructuredMarkdown,
   STREAM_REVEAL_CLASS,
   STREAM_REVEAL_DURATION_MS
-} from "../../extension/chat/render/stream-tail-reveal.js";
+} from "../../apps/extension/src/chat/render/stream-tail-reveal.js";
 
 function setupReaderContainer(attrs: Record<string, string> = {}) {
   const root = document.createElement("div");

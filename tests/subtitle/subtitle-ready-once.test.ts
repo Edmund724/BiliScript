@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockedFunction } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
-vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway.js")>();
+vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway.js")>();
   return {
     ...actual,
     fetchVideoMeta: vi.fn(),
@@ -13,10 +13,10 @@ vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
     contentFetchJson: vi.fn()
   };
 });
-vi.mock("../../extension/reader/page-context.js", () => ({
+vi.mock("../../apps/extension/src/reader/page-context.js", () => ({
   resolvePageContext: vi.fn(() => ({ pageIndex: 1, cid: "101", cidSource: "test", pageTitle: "P1", duration: 300 }))
 }));
-vi.mock("../../extension/subtitle/core.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/core.js", () => ({
   readVideoTitle: vi.fn(() => ""),
   readVideoAuthor: vi.fn(() => ""),
   readUploadDate: vi.fn(() => ""),
@@ -25,14 +25,14 @@ vi.mock("../../extension/subtitle/core.js", () => ({
   invalidateDerived: vi.fn(),
   refreshDerivedContent: vi.fn(async () => {})
 }));
-vi.mock("../../extension/core/runtime.js", () => ({
+vi.mock("../../apps/extension/src/core/runtime.js", () => ({
   getSettings: vi.fn(async () => ({}))
 }));
-vi.mock("../../extension/shared/messaging.js", () => ({
+vi.mock("../../apps/extension/src/shared/messaging.js", () => ({
   sendRuntimeMessage: vi.fn(async () => null)
 }));
-vi.mock("../../extension/reader/reader-bus.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/reader/reader-bus.js")>();
+vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/reader-bus.js")>();
   return {
     ...actual,
     notifyReaderPresenter: vi.fn(actual.notifyReaderPresenter)
@@ -40,16 +40,16 @@ vi.mock("../../extension/reader/reader-bus.js", async (importOriginal) => {
 });
 
 describe("字幕就绪通知全程恰一次（链级防回焊锁）", () => {
-  let fetcher: typeof import("../../extension/subtitle/fetcher.js");
-  let state: typeof import("../../extension/core/state.js").state;
+  let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
+  let state: typeof import("../../apps/extension/src/core/state.js").state;
   let notifyReaderPresenter: MockedFunction<
-    typeof import("../../extension/reader/reader-bus.js").notifyReaderPresenter
+    typeof import("../../apps/extension/src/reader/reader-bus.js").notifyReaderPresenter
   >;
 
   beforeEach(async () => {
     resetModuleState();
     setLocationUrl(READER_MODE_URL);
-    const gateway = await import("../../extension/bilibili/gateway.js");
+    const gateway = await import("../../apps/extension/src/bilibili/gateway.js");
     vi.mocked(gateway.fetchVideoMeta).mockResolvedValue({
       aid: "aid1",
       title: "测试视频",
@@ -80,13 +80,13 @@ describe("字幕就绪通知全程恰一次（链级防回焊锁）", () => {
         { from: 140, to: 280, content: "开始今天的话题" }
       ]
     });
-    const bus = await import("../../extension/reader/reader-bus.js");
+    const bus = await import("../../apps/extension/src/reader/reader-bus.js");
     notifyReaderPresenter = vi.mocked(bus.notifyReaderPresenter);
     notifyReaderPresenter.mockClear();
-    const stateMod = await import("../../extension/core/state.js");
+    const stateMod = await import("../../apps/extension/src/core/state.js");
     state = stateMod.state;
     stateMod.transitionReaderShell("open");
-    fetcher = await import("../../extension/subtitle/fetcher.js");
+    fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
   });
 
   it("refreshClip 网络新抓全程只 emit 一次 subtitle-ready", async () => {

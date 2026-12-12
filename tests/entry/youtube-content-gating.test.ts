@@ -33,43 +33,43 @@ const mocks = vi.hoisted(() => ({
   }))
 }));
 
-vi.mock("../../extension/ui/lazy-script-button.js", () => ({
+vi.mock("../../apps/extension/src/ui/lazy-script-button.js", () => ({
   loadScriptButton: mocks.loadScriptButton
 }));
-vi.mock("../../extension/ai/lazy-player-ai.js", () => ({
+vi.mock("../../apps/extension/src/ai/lazy-player-ai.js", () => ({
   loadPlayerAi: mocks.loadPlayerAi,
   isPlayerAiLoaded: mocks.isPlayerAiLoaded
 }));
-vi.mock("../../extension/bilibili/lazy-playback-rate.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/lazy-playback-rate.js", () => ({
   loadPlaybackRate: mocks.loadPlaybackRate,
   isPlaybackRateLoaded: mocks.isPlaybackRateLoaded
 }));
-vi.mock("../../extension/ui/lazy-ui.js", () => ({
+vi.mock("../../apps/extension/src/ui/lazy-ui.js", () => ({
   ensureUiReady: vi.fn(async () => {})
 }));
-vi.mock("../../extension/reader/lazy-reader-presentation.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader-presentation.js", () => ({
   hydrateReaderStateFromSettings: vi.fn(async () => {}),
   applyPrePaintReaderTheme: vi.fn(async () => {}),
   applyReadingViewPresentation: vi.fn(async () => {}),
   announceReadingStatus: vi.fn()
 }));
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn(async () => ({ enterReaderMode: vi.fn(async () => {}) }))
 }));
-vi.mock("../../extension/reader/lazy-shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: vi.fn(async () => ({
     enterReaderShell: vi.fn(async () => {}),
     enterReaderShellOnUrlNavigation: mocks.enterReaderShellOnUrlNavigation,
     exitReaderShell: mocks.exitReaderShell
   }))
 }));
-vi.mock("../../extension/subtitle/lazy.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(async () => ({
     resetClipState: mocks.resetClipState,
     refreshClip: vi.fn(async () => {})
   }))
 }));
-vi.mock("../../extension/agent-bridge/content.js", () => ({
+vi.mock("../../apps/extension/src/agent-bridge/content.js", () => ({
   collectAgentBridgeTabSnapshot: mocks.collectAgentBridgeTabSnapshot
 }));
 
@@ -132,8 +132,8 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
     setCrossOriginLocation(YT_WATCH_URL);
     stubYoutubeRuntime();
 
-    const { state } = await import("../../extension/core/state.js");
-    await import("../../extension/entry/content.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
+    await import("../../apps/extension/src/entry/content.js");
     await vi.waitFor(() => {
       expect(mocks.loadScriptButton).toHaveBeenCalledTimes(1);
       expect(mocks.loadPlayerAi).toHaveBeenCalledTimes(1);
@@ -146,8 +146,8 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
 
   it("Agent Bridge 快照在 YouTube 与 B 站下均按需懒加载返回快照", async () => {
     setCrossOriginLocation(YT_WATCH_URL);
-    const { clipState } = await import("../../extension/core/state.js");
-    const { dispatchContentScriptMessage } = await import("../../extension/entry/message-handler.js");
+    const { clipState } = await import("../../apps/extension/src/core/state.js");
+    const { dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
 
     clipState.setSite("youtube");
     const ytResp = vi.fn();
@@ -176,8 +176,8 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
 
   it("YouTube SPA 离开 watch 页至首页时关闭阅读面板并调用 resetClipState() 清理状态", async () => {
     setCrossOriginLocation(YT_WATCH_URL);
-    const { clipState, transitionReaderShell } = await import("../../extension/core/state.js");
-    const { bindUrlChangeHandler } = await import("../../extension/entry/message-handler.js");
+    const { clipState, transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
+    const { bindUrlChangeHandler } = await import("../../apps/extension/src/entry/message-handler.js");
 
     clipState.setSite("youtube");
     clipState.setCurrentClipSignature("youtube|dQw4w9WgXcQ|yt");
@@ -200,8 +200,8 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
       document.body.innerHTML = `<div class="ep-item on"><a href="/bangumi/play/ep229832" data-cid="101">第1集</a></div>`;
       vi.resetModules();
 
-      const { clipState } = await import("../../extension/core/state.js");
-      const { bindUrlChangeHandler } = await import("../../extension/entry/message-handler.js");
+      const { clipState } = await import("../../apps/extension/src/core/state.js");
+      const { bindUrlChangeHandler } = await import("../../apps/extension/src/entry/message-handler.js");
 
       clipState.setSite("bilibili");
       clipState.setContentKind("bangumi");

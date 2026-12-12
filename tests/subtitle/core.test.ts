@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { state, clipState } from "../../extension/core/state.js";
+import { state, clipState } from "../../apps/extension/src/core/state.js";
 import {
   findActiveSubtitleIndex,
   getReadingSubtitleItems,
@@ -11,14 +11,14 @@ import {
   invalidateDerived,
   refreshHotComments,
   readVideoTitle
-} from "../../extension/subtitle/core.js";
-import { getAsrFailureNotice } from "../../extension/core/asr-failure-notice.js";
-import type { SubtitleBodyItem } from "../../extension/core/state.js";
+} from "../../apps/extension/src/subtitle/core.js";
+import { getAsrFailureNotice } from "../../apps/extension/src/core/asr-failure-notice.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
 
 const HOT_COMMENTS = [{ uname: "甲", like: 3, message: "热评一" }];
 
-vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway.js")>();
+vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway.js")>();
   return {
     ...actual,
     fetchHotCommentsResult: vi.fn(async () => ({
@@ -342,7 +342,7 @@ describe("ensureDerivedContent：派生内容懒生成与缓存", () => {
 
 describe("refreshHotComments：不受笔记导出设置门控", () => {
   it("默认设置（键面已无 includeHotCommentsInNote）同样拉取并落 state", async () => {
-    const gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
+    const gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
     gateway.fetchHotCommentsResult.mockClear();
     state.clip.setHotComments([]);
 
@@ -353,7 +353,7 @@ describe("refreshHotComments：不受笔记导出设置门控", () => {
   });
 
   it("已有热评且非强制刷新：短路不重复拉取；refreshComments=true 强制刷新一次", async () => {
-    const gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
+    const gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
     state.clip.setHotComments(HOT_COMMENTS);
     gateway.fetchHotCommentsResult.mockClear();
 
@@ -365,7 +365,7 @@ describe("refreshHotComments：不受笔记导出设置门控", () => {
   });
 
   it("拉取失败（风控 / 网络）：落空数组 + 失败提示落 clip 字段（概览 tab 呈现）", async () => {
-    const gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
+    const gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
     state.clip.setHotComments([]);
     state.clip.setHotCommentsNotice("");
     gateway.fetchHotCommentsResult.mockResolvedValueOnce({
@@ -382,7 +382,7 @@ describe("refreshHotComments：不受笔记导出设置门控", () => {
   });
 
   it("评论被关闭（-404）：同样落 clip 字段，病因原样可读", async () => {
-    const gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
+    const gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
     state.clip.setHotComments([]);
     state.clip.setHotCommentsNotice("");
     gateway.fetchHotCommentsResult.mockResolvedValueOnce({

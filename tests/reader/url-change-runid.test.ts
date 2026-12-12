@@ -6,19 +6,19 @@ const OTHER_VIDEO_URL = "https://www.bilibili.com/video/BV1test999999/";
 const SAME_VIDEO_NOISY_URL = "https://www.bilibili.com/video/BV1test000000/?t=42";
 
 let state: TestState;
-let clipState: typeof import("../../extension/core/state.js").clipState;
-let messageHandler: typeof import("../../extension/entry/message-handler.js");
-let videoIdShared: typeof import("../../extension/bilibili/video-id-shared.js");
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
+let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
+let messageHandler: typeof import("../../apps/extension/src/entry/message-handler.js");
+let videoIdShared: typeof import("../../apps/extension/src/bilibili/video-id-shared.js");
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 
 async function loadModules() {
   setLocationUrl(NORMAL_PAGE_URL);
-  const stateModule = await import("../../extension/core/state.js") as typeof import("../../extension/core/state.js");
+  const stateModule = await import("../../apps/extension/src/core/state.js") as typeof import("../../apps/extension/src/core/state.js");
   state = stateModule.state as TestState;
   clipState = stateModule.clipState;
-  messageHandler = await import("../../extension/entry/message-handler.js");
-  videoIdShared = await import("../../extension/bilibili/video-id-shared.js");
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
+  messageHandler = await import("../../apps/extension/src/entry/message-handler.js");
+  videoIdShared = await import("../../apps/extension/src/bilibili/video-id-shared.js");
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 
 beforeEach(async () => {

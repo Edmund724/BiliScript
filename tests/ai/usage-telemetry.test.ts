@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { openaiAdapter } from "../../extension/ai/adapters/openai.js";
-import { anthropicAdapter } from "../../extension/ai/adapters/anthropic.js";
-import { chatCompletion } from "../../extension/ai/completion.js";
+import { openaiAdapter } from "../../apps/extension/src/ai/adapters/openai.js";
+import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
+import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 
 function sseResponse(chunks: string[]): Response {
   const encoder = new TextEncoder();

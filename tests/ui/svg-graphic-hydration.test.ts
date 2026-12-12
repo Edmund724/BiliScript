@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMessages, STATIC_SVG_GUIDANCE_PROMPT } from "../../extension/ai/context.js";
-import { speechTextFromElement } from "../../extension/chat/chat-speech.js";
-import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
-import { appendChatHistory, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import { createConversationReplay } from "../../extension/chat/replay.js";
-import { DEFAULT_AI_SYSTEM_PROMPT } from "../../extension/core/default-prompts.js";
+import { buildMessages, STATIC_SVG_GUIDANCE_PROMPT } from "../../apps/extension/src/ai/context.js";
+import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech.js";
+import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
+import { appendChatHistory, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
+import { DEFAULT_AI_SYSTEM_PROMPT } from "../../apps/extension/src/core/default-prompts.js";
 import {
   createMarkdownStreamSession,
   hydrateMarkdownContent,
   renderMarkdown,
   SVG_BLOCK_ATTR,
   SVG_SOURCE_SELECTOR
-} from "../../extension/ui/markdown.js";
+} from "../../apps/extension/src/ui/markdown.js";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm, type DetachedRealm } from "../helpers/detached-realm.js";
 
@@ -453,8 +453,8 @@ describe("一键复制、朗读过滤与独立窗口跨文档行为", () => {
 
   it("独立窗口跨 Realm 下使用目标文档创建 SVG 与工具栏，宿主归位时断开观察器防泄漏", async () => {
     realm = createDetachedRealm({ innerHeight: 500 });
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const lazySvg = await import("../../extension/ui/lazy-svg.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const lazySvg = await import("../../apps/extension/src/ui/lazy-svg.js");
 
     const disconnectSpy = vi.fn();
     const observeSpy = vi.fn();

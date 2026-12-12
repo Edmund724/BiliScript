@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseSsePayload } from "../../extension/ai/sse-parser.js";
-import { chatCompletion } from "../../extension/ai/completion.js";
-import type { StreamChatEvent } from "../../extension/ai/types.js";
+import { parseSsePayload } from "../../apps/extension/src/ai/sse-parser.js";
+import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
+import type { StreamChatEvent } from "../../apps/extension/src/ai/types.js";
 
 const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };
 

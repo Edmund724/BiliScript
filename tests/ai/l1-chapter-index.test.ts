@@ -16,9 +16,9 @@ import {
   saveAnalysisFinal,
   serializeL1DirectoryPrompt,
   unwrapL1IndexEnvelope
-} from "../../extension/ai/l1-chapter-index.js";
-import type { OverviewAiSections } from "../../extension/shared/overview-sections.js";
-import { resolveOverviewClipIdentity } from "../../extension/ai/overview-identity.js";
+} from "../../apps/extension/src/ai/l1-chapter-index.js";
+import type { OverviewAiSections } from "../../apps/extension/src/shared/overview-sections.js";
+import { resolveOverviewClipIdentity } from "../../apps/extension/src/ai/overview-identity.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 
 describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
@@ -210,7 +210,7 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
       expect(host.syncMap.size).toBe(0);
       expect(host.local.set).not.toHaveBeenCalled();
 
-      const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+      const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
       const getArtifactSpy = vi.spyOn(defaultSubtitleIdbStore, "getAiArtifact");
       const memHit = await store.load(key);
       expect(memHit).toEqual(record);
@@ -241,7 +241,7 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
 
       await Promise.all([saveAt(1), saveAt(2), saveAt(3), saveAt(4)]);
 
-      const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+      const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
       expect(await defaultSubtitleIdbStore.getAiArtifact(buildL1IndexCacheKey({ bvid: "BV1s1", cid: "1", subtitleLang: "zh", subtitleSignature: "s1" }))).not.toBeNull();
       expect(await defaultSubtitleIdbStore.getAiArtifact(buildL1IndexCacheKey({ bvid: "BV1s2", cid: "1", subtitleLang: "zh", subtitleSignature: "s2" }))).not.toBeNull();
       expect(await defaultSubtitleIdbStore.getAiArtifact(buildL1IndexCacheKey({ bvid: "BV1s3", cid: "1", subtitleLang: "zh", subtitleSignature: "s3" }))).not.toBeNull();

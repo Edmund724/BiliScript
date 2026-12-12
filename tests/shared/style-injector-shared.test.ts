@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-type StyleInjector = typeof import("../../extension/shared/style-injector.js");
+type StyleInjector = typeof import("../../apps/extension/src/shared/style-injector.js");
 
 const READER_PATHS = [
   "entry/styles/tokens-primitive.css",
@@ -62,9 +62,9 @@ function installRecorder(opts?: { holdInsert?: boolean; holdRead?: boolean }) {
 beforeEach(async () => {
   resetModuleState();
   document.head.innerHTML = "";
-  resident = await import("../../extension/shared/style-injector.js");
+  resident = await import("../../apps/extension/src/shared/style-injector.js");
   vi.resetModules();
-  lazy = await import("../../extension/shared/style-injector.js");
+  lazy = await import("../../apps/extension/src/shared/style-injector.js");
 });
 
 describe("style-injector 挂载记录跨实例共享", () => {

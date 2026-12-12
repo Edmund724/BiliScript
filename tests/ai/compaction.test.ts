@@ -13,19 +13,19 @@ import {
   planConversationCompaction,
   sliceActiveHistoryWithFallback,
   synthesizeCompactedSummary
-} from "../../extension/ai/compaction.js";
-import { buildMessages } from "../../extension/ai/context.js";
-import { chatCompletion } from "../../extension/ai/completion.js";
-import { anthropicAdapter } from "../../extension/ai/adapters/anthropic.js";
-import { geminiAdapter } from "../../extension/ai/adapters/gemini.js";
-import { openaiAdapter } from "../../extension/ai/adapters/openai.js";
-import { planThinkingWire } from "../../extension/ai/plan-thinking.js";
-import type { ChatMessage, ConversationSummaryAnchor } from "../../extension/ai/types.js";
-import { createOffscreenLifetime, DEFAULT_LIGHT_IDLE_MS } from "../../extension/entry/offscreen-lifecycle.js";
-import { attachOffscreenChatPort } from "../../extension/entry/offscreen-chat-port.js";
-import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
-import { createSubtitleCacheHandler } from "../../extension/subtitle/subtitle-cache-handler.js";
+} from "../../apps/extension/src/ai/compaction.js";
+import { buildMessages } from "../../apps/extension/src/ai/context.js";
+import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
+import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
+import { geminiAdapter } from "../../apps/extension/src/ai/adapters/gemini.js";
+import { openaiAdapter } from "../../apps/extension/src/ai/adapters/openai.js";
+import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
+import type { ChatMessage, ConversationSummaryAnchor } from "../../apps/extension/src/ai/types.js";
+import { createOffscreenLifetime, DEFAULT_LIGHT_IDLE_MS } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
+import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
+import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
+import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 
 function buildTurns(count: number, prefix = "T"): Array<ChatMessage & { id: string }> {

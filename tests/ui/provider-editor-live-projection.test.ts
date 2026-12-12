@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderRowItem, ProviderRowPreset } from "../../extension/ui/provider-row.js";
+import type { ProviderRowItem, ProviderRowPreset } from "../../apps/extension/src/ui/provider-row.js";
 
 const mocks = vi.hoisted(() => ({
   listLiveVoices: vi.fn(async (): Promise<{ ok: boolean; voices: { id: string; name?: string }[] }> => ({
@@ -11,13 +11,13 @@ const mocks = vi.hoisted(() => ({
   }))
 }));
 
-vi.mock("../../extension/live/live-provider-probe.js", () => ({
+vi.mock("../../apps/extension/src/live/live-provider-probe.js", () => ({
   listLiveVoices: mocks.listLiveVoices,
   listLiveModels: vi.fn(async () => ({ ok: false, error: "not used" })),
   testLiveConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-import { closeProviderEditor, openProviderEditor } from "../../extension/ui/provider-editor.js";
+import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { flushMicrotasks, resetProviderEditorState, waitForFast } from "../helpers/reset-provider-editor-state.js";
 
 const LIVE_PRESETS: ProviderRowPreset[] = [

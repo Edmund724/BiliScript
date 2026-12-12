@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ChatCompletionInput } from "../../extension/ai/completion.js";
-import type { ClipState } from "../../extension/core/state.js";
+import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
+import type { ClipState } from "../../apps/extension/src/core/state.js";
 import {
   VideoBackendTaskManager,
   buildSpokenBriefing,
@@ -8,7 +8,7 @@ import {
   splitVideoBackendFacts,
   type VideoBackendTaskDeps,
   type VideoBackendTaskOptions
-} from "../../extension/live/video-backend-task.js";
+} from "../../apps/extension/src/live/video-backend-task.js";
 
 function makeClip(overrides: Partial<ClipState> = {}): Partial<ClipState> {
   return {

@@ -7,13 +7,13 @@ const probeClient = vi.hoisted(() => ({
   )
 }));
 
-vi.mock("../../extension/asr/offscreen-bridge.page.js", () => probeClient);
+vi.mock("../../apps/extension/src/asr/offscreen-bridge.page.js", () => probeClient);
 
 let fetchMock: ReturnType<typeof vi.fn>;
 let localStorage: Record<string, unknown>;
 
 async function loadModule() {
-  return import("../../extension/asr/provider-test.js");
+  return import("../../apps/extension/src/asr/provider-test.js");
 }
 
 beforeEach(() => {
@@ -302,7 +302,7 @@ describe("testAsrConnection 委派：草稿入参原样交给 offscreen 真链�
 
   it("腾讯云 ASR 连接测试会先清除极速版按月耗尽缓存，非腾讯云平台不触碰该缓存", async () => {
     const { TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE } = await import(
-      "../../extension/asr/tencent-flash-quota.js"
+      "../../apps/extension/src/asr/tencent-flash-quota.js"
     );
     localStorage[TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE] = "2026-12";
     const { testAsrConnection } = await loadModule();

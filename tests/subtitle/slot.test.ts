@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { clipState, emptySecondarySubtitle } from "../../extension/core/state.js";
-import type { SubtitleBodyItem, NoSubtitleReason } from "../../extension/core/state.js";
+import { clipState, emptySecondarySubtitle } from "../../apps/extension/src/core/state.js";
+import type { SubtitleBodyItem, NoSubtitleReason } from "../../apps/extension/src/core/state.js";
 import { install,
   clearToEmpty,
   installSecondary,
@@ -9,7 +9,7 @@ import { install,
   markSecondaryError,
   clearSecondary,
   clearAllForVideoSwitch
-} from "../../extension/subtitle/slot.js";
+} from "../../apps/extension/src/subtitle/slot.js";
 
 const SAMPLE_BODY_A: SubtitleBodyItem[] = [
   { from: 0, to: 1.5, content: "Hello" },
@@ -120,7 +120,7 @@ beforeEach(() => {
   resetModuleState();
 });
 
-describe("extension/subtitle/slot", () => {
+describe("apps/extension/src/subtitle/slot", () => {
   describe("结构性特征对账：clearAllForVideoSwitch 清除字段为 install（主轨）与 installSecondary（副轨）写入字段的并集", () => {
     it("install 写入字段集合与 installSecondary 写入字段集合无重叠，clearAllForVideoSwitch 清除字段恰为二者并集（默认 keepFetchState: false）", () => {
       clipState.setSelectedSubtitleId("initial-id");

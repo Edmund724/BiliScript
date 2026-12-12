@@ -3,32 +3,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ASR_PROVIDER_PRESETS,
   BUILTIN_OFFLINE_ASR_PRESET_ID
-} from "../../extension/core/presets.js";
+} from "../../apps/extension/src/core/presets.js";
 import {
   SENSEVOICE_SMALL_INT8_MODEL_ID,
   SENSEVOICE_SMALL_INT8_SPEC
-} from "../../extension/asr/offline-model-registry.js";
+} from "../../apps/extension/src/asr/offline-model-registry.js";
 import type {
   OfflineAsrModelMessage,
   OfflineAsrModelPortEvent,
   OfflineAsrModelResponse,
   OfflineModelStatusSnapshot
-} from "../../extension/asr/offline-model-protocol.js";
-import { createAsrFallback } from "../../extension/asr/fallback.js";
-import { clipState, state } from "../../extension/core/state.js";
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
-import { projectSubtitleList } from "../../extension/reader/transcribe-banner.js";
-import { ids } from "../../extension/reader/state.js";
+} from "../../apps/extension/src/asr/offline-model-protocol.js";
+import { createAsrFallback } from "../../apps/extension/src/asr/fallback.js";
+import { clipState, state } from "../../apps/extension/src/core/state.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
+import { projectSubtitleList } from "../../apps/extension/src/reader/transcribe-banner.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
 import {
   READING_OFFLINE_ASR_BANNER_ID,
   resetOfflineAsrBannerState,
   syncOfflineAsrBanner,
   type SyncOfflineAsrBannerDeps
-} from "../../extension/reader/offline-asr-banner.js";
-import { closeConfirmDialog } from "../../extension/ui/confirm-dialog.js";
-import { closeProviderEditor, openProviderEditor } from "../../extension/ui/provider-editor.js";
-import { createProviderSettingsHost } from "../../extension/ui/provider-settings-host.js";
-import { SETTINGS_PANEL_DOM_IDS } from "../../extension/ui/settings-panel-html.js";
+} from "../../apps/extension/src/reader/offline-asr-banner.js";
+import { closeConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
+import { createProviderSettingsHost } from "../../apps/extension/src/ui/provider-settings-host.js";
+import { SETTINGS_PANEL_DOM_IDS } from "../../apps/extension/src/ui/settings-panel-html.js";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
@@ -38,11 +38,11 @@ const mocks = vi.hoisted(() => ({
   testAsrConnection: vi.fn(async () => ({ ok: false, error: "请先下载离线语音模型后再测试" }))
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({
   testAsrConnection: mocks.testAsrConnection
 }));
 
-vi.mock("../../extension/asr/provider-models.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: true, models: [] }))
 }));
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { createLiveChatController } from "../../extension/live/live-chat-controller.js";
+import { createLiveChatController } from "../../apps/extension/src/live/live-chat-controller.js";
 import {
   DEFAULT_VIDEO_SEND_AI_SPEAKING_GAIN,
   DEFAULT_VIDEO_SEND_DISABLED_GAIN,
@@ -13,7 +13,7 @@ import {
   type PageAudioGainNodeLike,
   type PageAudioSourceNodeLike,
   type PageAudioWorkletNodeLike
-} from "../../extension/live/page-media-capture.js";
+} from "../../apps/extension/src/live/page-media-capture.js";
 import {
   MOSS_UPSTREAM_SAMPLE_RATE,
   PCM_CAPTURE_PROCESSOR_NAME,
@@ -22,18 +22,18 @@ import {
   type PcmCaptureConfig,
   type PcmCaptureMainToWorkletMessage,
   type PcmCaptureWorkletToMainMessage
-} from "../../extension/live/pcm-capture-core.js";
+} from "../../apps/extension/src/live/pcm-capture-core.js";
 import {
   attachMossLivePort,
   resetActiveLiveSessionForTests
-} from "../../extension/live/offscreen-moss-port.js";
-import { OffscreenGeminiLiveClient } from "../../extension/live/offscreen-gemini-live-client.js";
-import { OffscreenMossLiveClient } from "../../extension/live/offscreen-moss-client.js";
+} from "../../apps/extension/src/live/offscreen-moss-port.js";
+import { OffscreenGeminiLiveClient } from "../../apps/extension/src/live/offscreen-gemini-live-client.js";
+import { OffscreenMossLiveClient } from "../../apps/extension/src/live/offscreen-moss-client.js";
 import type {
   AudioBufferLike,
   AudioBufferSourceNodeLike,
   AudioContextLike
-} from "../../extension/live/moss-audio-player.js";
+} from "../../apps/extension/src/live/moss-audio-player.js";
 import {
   MossBinaryTag,
   decodeBase64Bytes,
@@ -43,11 +43,11 @@ import {
   type LiveProviderType,
   type MossLiveTranscriptEvent,
   type MossLiveVideoContext
-} from "../../extension/live/moss-live-protocol.js";
+} from "../../apps/extension/src/live/moss-live-protocol.js";
 import type {
   PageVideoFrameCaptureOptions,
   PageVideoFrameCaptureSession
-} from "../../extension/live/page-video-frame-capture.js";
+} from "../../apps/extension/src/live/page-video-frame-capture.js";
 
 class FakeMediaStreamTrack {
   enabled = true;

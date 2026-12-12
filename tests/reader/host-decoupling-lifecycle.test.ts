@@ -17,10 +17,10 @@ describe("宿主解耦生命周期验收：SPA 切集 / 全屏宽屏切换 / 面
 
   it("SPA 切 BV 立即 abort 上一片作用域并取消在途 waitForVideoMetadata 轮询，且宿主滚动位置不漂移", async () => {
     const { createClipSwitchTransaction } = await import(
-      "../../extension/entry/clip-switch-transaction.js"
+      "../../apps/extension/src/entry/clip-switch-transaction.js"
     );
-    const { waitForVideoMetadata } = await import("../../extension/bilibili/video-probe.js");
-    const { contentEventBus } = await import("../../extension/shared/content-event-bus.js");
+    const { waitForVideoMetadata } = await import("../../apps/extension/src/bilibili/video-probe.js");
+    const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
 
     const scrollToSpy = vi.spyOn(window, "scrollTo");
     const scrollBySpy = vi.spyOn(window, "scrollBy");
@@ -129,13 +129,13 @@ describe("宿主解耦生命周期验收：SPA 切集 / 全屏宽屏切换 / 面
     const docRemove = vi.spyOn(document, "removeEventListener");
     const scrollToSpy = vi.spyOn(window, "scrollTo");
 
-    const { biliHostAdapter } = await import("../../extension/bilibili/host-adapter.js");
+    const { biliHostAdapter } = await import("../../apps/extension/src/bilibili/host-adapter.js");
     const { startPlaybackRateButtons, stopPlaybackRateButtons } = await import(
-      "../../extension/bilibili/playback-rate.js"
+      "../../apps/extension/src/bilibili/playback-rate.js"
     );
-    const { openScriptHost, closeScriptHost } = await import("../../extension/reader/script-host.js");
-    const { startReadingViewSync, stopReadingViewSync } = await import("../../extension/reader/sync.js");
-    const { isPlayerFullscreen } = await import("../../extension/bilibili/fullscreen.js");
+    const { openScriptHost, closeScriptHost } = await import("../../apps/extension/src/reader/script-host.js");
+    const { startReadingViewSync, stopReadingViewSync } = await import("../../apps/extension/src/reader/sync.js");
+    const { isPlayerFullscreen } = await import("../../apps/extension/src/bilibili/fullscreen.js");
 
     startPlaybackRateButtons();
     openScriptHost();

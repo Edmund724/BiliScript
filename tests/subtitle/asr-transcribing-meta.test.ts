@@ -4,8 +4,8 @@ import type { MockedFunction } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 
-vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway.js")>();
+vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway.js")>();
   return {
     ...actual,
     fetchVideoMeta: vi.fn(),
@@ -14,18 +14,18 @@ vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
     readRuntimeVideoDuration: vi.fn(() => 300)
   };
 });
-vi.mock("../../extension/reader/page-context.js", () => ({
+vi.mock("../../apps/extension/src/reader/page-context.js", () => ({
   resolvePageContext: vi.fn(() => ({ pageIndex: 1, cid: "101", cidSource: "test", pageTitle: "P1", duration: 300 }))
 }));
-vi.mock("../../extension/reader/reader-bus.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/reader/reader-bus.js")>();
+vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/reader-bus.js")>();
   return {
     ...actual,
     notifyReaderPresenter: vi.fn(actual.notifyReaderPresenter)
   };
 });
-vi.mock("../../extension/asr/pipeline.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/asr/pipeline.js")>();
+vi.mock("../../apps/extension/src/asr/pipeline.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/asr/pipeline.js")>();
   return {
     ...actual,
     runAsrPipeline: vi.fn(({ onProgress }: { onProgress?: (msg: string) => void }) => {
@@ -38,12 +38,12 @@ vi.mock("../../extension/asr/pipeline.js", async (importOriginal) => {
 const AUTHOR = "硅谷101";
 
 describe("ASR 转写进行中：meta 行显示 UP主", () => {
-  let fetcher: typeof import("../../extension/subtitle/fetcher.js");
-  let state: typeof import("../../extension/core/state.js").state;
-  let ids: typeof import("../../extension/reader/state.js").ids;
-  let pipeline: typeof import("../../extension/asr/pipeline.js");
+  let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
+  let state: typeof import("../../apps/extension/src/core/state.js").state;
+  let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+  let pipeline: typeof import("../../apps/extension/src/asr/pipeline.js");
   let notifyReaderPresenter: MockedFunction<
-    typeof import("../../extension/reader/reader-bus.js").notifyReaderPresenter
+    typeof import("../../apps/extension/src/reader/reader-bus.js").notifyReaderPresenter
   >;
 
   function stubRuntimeMessages() {
@@ -69,7 +69,7 @@ describe("ASR 转写进行中：meta 行显示 UP主", () => {
     document.body.innerHTML = "";
     stubRuntimeMessages();
 
-    const gateway = await import("../../extension/bilibili/gateway.js");
+    const gateway = await import("../../apps/extension/src/bilibili/gateway.js");
     vi.mocked(gateway.fetchVideoMeta).mockResolvedValue({
       aid: "123",
       title: "测试视频",
@@ -84,20 +84,20 @@ describe("ASR 转写进行中：meta 行显示 UP主", () => {
     });
     vi.mocked(gateway.fetchSubtitleBundle).mockResolvedValue({ tracks: [], chapters: [] });
 
-    ids = (await import("../../extension/reader/state.js")).ids;
+    ids = (await import("../../apps/extension/src/reader/state.js")).ids;
     if (openReader) {
       mountReaderSkeleton(ids);
       mountPlayerChain();
     }
-    const stateMod = await import("../../extension/core/state.js");
+    const stateMod = await import("../../apps/extension/src/core/state.js");
     state = stateMod.state;
     stateMod.transitionReaderShell(openReader ? "open" : "closed");
-    await import("../../extension/reader/index.js");
-    const bus = await import("../../extension/reader/reader-bus.js");
+    await import("../../apps/extension/src/reader/index.js");
+    const bus = await import("../../apps/extension/src/reader/reader-bus.js");
     notifyReaderPresenter = vi.mocked(bus.notifyReaderPresenter);
     notifyReaderPresenter.mockClear();
-    pipeline = await import("../../extension/asr/pipeline.js");
-    fetcher = await import("../../extension/subtitle/fetcher.js");
+    pipeline = await import("../../apps/extension/src/asr/pipeline.js");
+    fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
   }
 
   function metaNode(): HTMLElement {

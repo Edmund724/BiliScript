@@ -8,7 +8,7 @@ import {
   resolveAsrProviderPermissionOrigins,
   resolveAsrRuntimeSnapshot,
   type AsrRuntimeSnapshotDeps
-} from "../../extension/core/provider-handlers.js";
+} from "../../apps/extension/src/core/provider-handlers.js";
 
 function makeChannel<T = unknown>() {
   let resolveResponse: (payload: unknown) => void = () => {};
@@ -461,7 +461,7 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler 协议适配）
   });
 });
 
-import { createAiResolvedProviderHandler } from "../../extension/core/provider-handlers.js";
+import { createAiResolvedProviderHandler } from "../../apps/extension/src/core/provider-handlers.js";
 
 function makeResolvedDeps(overrides = {}) {
   return {

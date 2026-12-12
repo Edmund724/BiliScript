@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../extension/agent-bridge/auth.js";
-import type { AgentBridgeHostClient } from "../../extension/agent-bridge/host-client.js";
+import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../apps/extension/src/agent-bridge/auth.js";
+import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";
 import {
   MCP_SECRET_MASK,
   type McpConfigSnapshot,
   type McpServerToggleResult
-} from "../../extension/agent-bridge/host-protocol.js";
-import { CHAT_MCP_PREFS_STORAGE_KEY } from "../../extension/chat/mcp-prefs.js";
-import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "../../extension/reader/chat-mcp-menu.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
-import { bindAgentMcpSettings, type AgentMcpSettingsElements } from "../../extension/ui/agent-mcp-settings.js";
+} from "../../apps/extension/src/agent-bridge/host-protocol.js";
+import { CHAT_MCP_PREFS_STORAGE_KEY } from "../../apps/extension/src/chat/mcp-prefs.js";
+import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "../../apps/extension/src/reader/chat-mcp-menu.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import { bindAgentMcpSettings, type AgentMcpSettingsElements } from "../../apps/extension/src/ui/agent-mcp-settings.js";
 
 function createMemoryStorage(): {
   storage: StorageArea;

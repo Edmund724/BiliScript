@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { clipState, state } from "../../extension/core/state.js";
-import { YOUTUBE_UNIT_CID, encodeVideoStorageBvid } from "../../extension/shared/site.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { clipState, state } from "../../apps/extension/src/core/state.js";
+import { YOUTUBE_UNIT_CID, encodeVideoStorageBvid } from "../../apps/extension/src/shared/site.js";
 import {
   NOTE_HIGHLIGHTS_STORAGE_KEY,
   addVideoHighlight,
@@ -12,27 +12,27 @@ import {
   removeSubtitleIndexHighlights,
   resetHighlightMemoryStoreForTests,
   resolveHighlightVideoKey
-} from "../../extension/notes/highlights-store.js";
-import { createVideoNotesToolExecutor } from "../../extension/notes/video-notes-tool-executor.js";
-import { resolveActiveSubtitleStore } from "../../extension/subtitle/store-client.js";
+} from "../../apps/extension/src/notes/highlights-store.js";
+import { createVideoNotesToolExecutor } from "../../apps/extension/src/notes/video-notes-tool-executor.js";
+import { resolveActiveSubtitleStore } from "../../apps/extension/src/subtitle/store-client.js";
 import {
   currentHighlightVideoKey,
   getCachedHighlightVideoKey,
   refreshSubtitleHighlightsFromStore,
   removeSubtitleItemHighlight
-} from "../../extension/reader/subtitle-highlights-ui.js";
+} from "../../apps/extension/src/reader/subtitle-highlights-ui.js";
 import {
   DEFAULT_NOTE_TEMPLATE,
   DEFAULT_YOUTUBE_NOTE_TEMPLATE,
   NOTE_TEMPLATE_VARIABLES_HELP
-} from "../../extension/notes/template-defaults.js";
+} from "../../apps/extension/src/notes/template-defaults.js";
 import {
   buildNoteTemplateVariables,
   renderNoteTemplate
-} from "../../extension/notes/template.js";
-import { renderCurrentVideoNote } from "../../extension/notes/export-actions.js";
-import { buildMarkdown, buildSrt, buildTxt } from "../../extension/notes/render.js";
-import { createSecondaryLineResolver } from "../../extension/subtitle/alignment.js";
+} from "../../apps/extension/src/notes/template.js";
+import { renderCurrentVideoNote } from "../../apps/extension/src/notes/export-actions.js";
+import { buildMarkdown, buildSrt, buildTxt } from "../../apps/extension/src/notes/render.js";
+import { createSecondaryLineResolver } from "../../apps/extension/src/subtitle/alignment.js";
 
 const YT_ID_A = "_a_b-C12_34";
 const YT_ID_B = "-_987654321";

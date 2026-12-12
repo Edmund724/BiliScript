@@ -5,14 +5,14 @@ import { resetModuleState, setLocationUrl } from "../setup.js";
 import { READER_MODE_URL } from "../setup.js";
 
 const exitReaderShellMock = vi.fn().mockResolvedValue(undefined);
-vi.mock("../../extension/reader/lazy-shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: vi.fn(async () => ({
     exitReaderShell: exitReaderShellMock
   }))
 }));
 
-type ScriptHost = typeof import("../../extension/reader/script-host.js");
-type CoreState = typeof import("../../extension/core/state.js");
+type ScriptHost = typeof import("../../apps/extension/src/reader/script-host.js");
+type CoreState = typeof import("../../apps/extension/src/core/state.js");
 
 let scriptHost: ScriptHost;
 let coreState: CoreState;
@@ -86,8 +86,8 @@ function dockMode(el: HTMLElement): string | null {
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  coreState = await import("../../extension/core/state.js");
-  scriptHost = await import("../../extension/reader/script-host.js");
+  coreState = await import("../../apps/extension/src/core/state.js");
+  scriptHost = await import("../../apps/extension/src/reader/script-host.js");
 }
 
 class TestResizeObserver {

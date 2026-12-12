@@ -3,15 +3,15 @@ import { beforeEach, describe, expect, it, vi, type MockedObject } from "vitest"
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 
-vi.mock("../../extension/reader/reader-bus.js", () => ({
+vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
   subscribeSubtitleRefresh: vi.fn(),
   notifyReaderPresenter: vi.fn()
 }));
-vi.mock("../../extension/core/ui-status.js", () => ({
+vi.mock("../../apps/extension/src/core/ui-status.js", () => ({
   setStatus: vi.fn()
 }));
-vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway.js")>();
+vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway.js")>();
   return {
     ...actual,
     fetchVideoMeta: vi.fn(),
@@ -20,10 +20,10 @@ vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
     readRuntimeVideoDuration: vi.fn(() => 300)
   };
 });
-vi.mock("../../extension/reader/page-context.js", () => ({
+vi.mock("../../apps/extension/src/reader/page-context.js", () => ({
   resolvePageContext: vi.fn(() => ({ pageIndex: 1, cid: "101", cidSource: "test", pageTitle: "P1", duration: 300 }))
 }));
-vi.mock("../../extension/subtitle/core.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/core.js", () => ({
   readVideoTitle: vi.fn(() => "测试标题"),
   readVideoAuthor: vi.fn(() => "测试作者"),
   readUploadDate: vi.fn(() => "2026-01-01"),
@@ -53,24 +53,24 @@ function createPending<T = void>() {
   return { promise, resolve };
 }
 
-let fetcher: typeof import("../../extension/subtitle/fetcher.js");
-let cache: typeof import("../../extension/subtitle/cache.js");
-let state: (typeof import("../../extension/core/state.js"))["state"];
-let clipState: (typeof import("../../extension/core/state.js"))["clipState"];
-let gateway: MockedObject<typeof import("../../extension/bilibili/gateway.js")>;
-let uiStatus: MockedObject<typeof import("../../extension/core/ui-status.js")>;
-let core: MockedObject<typeof import("../../extension/subtitle/core.js")>;
+let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
+let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
+let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let gateway: MockedObject<typeof import("../../apps/extension/src/bilibili/gateway.js")>;
+let uiStatus: MockedObject<typeof import("../../apps/extension/src/core/ui-status.js")>;
+let core: MockedObject<typeof import("../../apps/extension/src/subtitle/core.js")>;
 
 async function importEpoch() {
-  cache = await import("../../extension/subtitle/cache.js");
+  cache = await import("../../apps/extension/src/subtitle/cache.js");
   cache.setSubtitleCacheWriteInterceptorForTests(null);
-  fetcher = await import("../../extension/subtitle/fetcher.js");
-  const stateModule = await import("../../extension/core/state.js");
+  fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
+  const stateModule = await import("../../apps/extension/src/core/state.js");
   state = stateModule.state;
   clipState = stateModule.clipState;
-  gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
-  uiStatus = vi.mocked(await import("../../extension/core/ui-status.js"));
-  core = vi.mocked(await import("../../extension/subtitle/core.js"));
+  gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
+  uiStatus = vi.mocked(await import("../../apps/extension/src/core/ui-status.js"));
+  core = vi.mocked(await import("../../apps/extension/src/subtitle/core.js"));
 
   gateway.fetchVideoMeta.mockReset().mockResolvedValue({
     aid: "123",
@@ -114,7 +114,7 @@ describe("事务级 runId 自检（commit.acceptSubtitle / commitNoSubtitle）",
     expect(state.clip.subtitleBody).toEqual([]);
     expect(state.clip.subtitleFetchState).toBe("idle");
     expect(core.refreshHotComments).not.toHaveBeenCalled();
-    const { notifyReaderPresenter } = await import("../../extension/reader/reader-bus.js");
+    const { notifyReaderPresenter } = await import("../../apps/extension/src/reader/reader-bus.js");
     expect(notifyReaderPresenter).not.toHaveBeenCalled();
   });
 
@@ -138,7 +138,7 @@ describe("事务级 runId 自检（commit.acceptSubtitle / commitNoSubtitle）",
   });
 
   it("commitNoSubtitle 同型：代次已被推进 → STALE_RUN 且 state 不动；当前代次 → 正常落 empty", async () => {
-    const { commitNoSubtitle, configureCommitUi } = await import("../../extension/subtitle/commit.js");
+    const { commitNoSubtitle, configureCommitUi } = await import("../../apps/extension/src/subtitle/commit.js");
     configureCommitUi({ setStatus: uiStatus.setStatus });
 
     clipState.setSubtitleFetchState("ready");
@@ -156,7 +156,7 @@ describe("事务级 runId 自检（commit.acceptSubtitle / commitNoSubtitle）",
 });
 
 function accept({ runId }: { runId?: number }) {
-  return import("../../extension/subtitle/commit.js").then(({ acceptSubtitle }) =>
+  return import("../../apps/extension/src/subtitle/commit.js").then(({ acceptSubtitle }) =>
     acceptSubtitle({
       body: [...GOOD_BODY].reverse(),
       selectedSubtitleId: "sub-1",

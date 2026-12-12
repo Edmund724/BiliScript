@@ -4,7 +4,7 @@ import {
   hasReadyLiveCredential,
   readLiveCredentialReady,
   watchLiveCredentialReady
-} from "../../extension/shared/live-credential-ready.js";
+} from "../../apps/extension/src/shared/live-credential-ready.js";
 
 describe("shared/live-credential-ready: 轻量实时伴看凭证就绪态判定", () => {
   beforeEach(async () => {

@@ -52,7 +52,7 @@ async function main() {
   mountFixture("biliscript-seq", SEQUENCE_SRC);
   mountFixture("biliscript-flow", FLOW_SRC);
 
-  const render = await import("../../extension/entry/chunks/mermaid-render.mjs");
+  const render = await import("../../apps/extension/src/entry/chunks/mermaid-render.mjs");
   await render.hydrateMermaidPlaceholders(document.body, { theme: "light" });
 
   const seq = document.getElementById("biliscript-seq");

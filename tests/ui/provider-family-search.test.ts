@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { SEARCH_PROVIDER_PRESETS } from "../../extension/core/presets.js";
-import { createProviderFamilyRows } from "../../extension/ui/provider-family.js";
+import { SEARCH_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import { createProviderFamilyRows } from "../../apps/extension/src/ui/provider-family.js";
 
 const SMART_ID = "__smart__";
 
@@ -10,7 +10,7 @@ const { sendRuntimeMessageMock } = vi.hoisted(() => ({
   sendRuntimeMessageMock: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/shared/messaging.js", () => ({
+vi.mock("../../apps/extension/src/shared/messaging.js", () => ({
   sendRuntimeMessage: sendRuntimeMessageMock
 }));
 
@@ -177,7 +177,7 @@ describe("搜索平台行：额度形态徽章（spec §6.2）", () => {
 
 describe("搜索平台行：状态点与徽章的样式（spec §6.1/§6.2）", () => {
   function readCss(): string {
-    return readFileSync("extension/entry/styles/reader-settings-rows.css", "utf8");
+    return readFileSync("apps/extension/src/entry/styles/reader-settings-rows.css", "utf8");
   }
 
   it('[data-state="keyless"] 复用既有 success 变量，不新增颜色', () => {
@@ -202,7 +202,7 @@ describe("搜索平台行：状态点与徽章的样式（spec §6.1/§6.2）", 
 
 describe("搜索平台行：拖拽把手渲染与样式（spec §6.10 / §10 第 80–81 行）", () => {
   function readCss(): string {
-    return readFileSync("extension/entry/styles/reader-settings-rows.css", "utf8");
+    return readFileSync("apps/extension/src/entry/styles/reader-settings-rows.css", "utf8");
   }
 
   it("记录行最右端渲染 .provider-row-drag-handle；虚拟「智能」行零命中", () => {

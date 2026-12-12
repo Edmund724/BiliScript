@@ -26,7 +26,7 @@ gh release view $lastTag
 ## 2. 升级版本号并同步文档
 
 1. 确认目标版本号：仅含修复或小幅改进且未特别指定时默认递增补丁位（`+0.0.1`）；若包含多项用户可感知的新增主功能或重大交互改动，先向维护者确认升级次版本号（`+0.1.0`）还是补丁位。
-2. 同步更新三处版本定义：`package.json`、`extension/manifest.json`、`extension/core/version.ts`。
+2. 同步更新三处版本定义：`package.json`、`apps/extension/public/manifest.json`、`apps/extension/src/core/version.ts`。
 3. 视变更范围同步更新 `README.md`（及受影响的用户使用文档），仅记录已确认的用户可感知能力。
 
 **完成条件**：三处版本号一致且面向用户的文档已同步。

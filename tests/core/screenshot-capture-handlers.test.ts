@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createScreenshotCaptureHandler,
   type ScreenshotCaptureAdapter
-} from "../../extension/core/screenshot-capture-handlers.js";
-import type { CaptureVisibleTabResponse, MessageSender } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/core/screenshot-capture-handlers.js";
+import type { CaptureVisibleTabResponse, MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 function invokeHandler(
   adapter: ScreenshotCaptureAdapter,

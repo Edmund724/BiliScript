@@ -1,28 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
-} from "../../extension/subtitle/store-client.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { state } from "../../extension/core/state.js";
-import { copyCurrentVideoNote } from "../../extension/notes/export-actions.js";
-import { registerReaderOverviewSource } from "../../extension/reader/live-overview-source.js";
-import { createChatNoteDraftDrawer } from "../../extension/reader/chat-note-draft-drawer.js";
-import { createMessageActionsController } from "../../extension/chat/render/message-actions.js";
-import { createChatImageViewer } from "../../extension/chat/chat-image-viewer.js";
-import { createSourcePreviewController } from "../../extension/chat/render/source-preview.js";
-import { createThinkingBufferController } from "../../extension/chat/render/thinking-buffer.js";
-import { createThoughtChainController } from "../../extension/chat/render/thought-chain.js";
-import { createTokenStreamController } from "../../extension/chat/render/token-stream.js";
+} from "../../apps/extension/src/subtitle/store-client.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { state } from "../../apps/extension/src/core/state.js";
+import { copyCurrentVideoNote } from "../../apps/extension/src/notes/export-actions.js";
+import { registerReaderOverviewSource } from "../../apps/extension/src/reader/live-overview-source.js";
+import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
+import { createMessageActionsController } from "../../apps/extension/src/chat/render/message-actions.js";
+import { createChatImageViewer } from "../../apps/extension/src/chat/chat-image-viewer.js";
+import { createSourcePreviewController } from "../../apps/extension/src/chat/render/source-preview.js";
+import { createThinkingBufferController } from "../../apps/extension/src/chat/render/thinking-buffer.js";
+import { createThoughtChainController } from "../../apps/extension/src/chat/render/thought-chain.js";
+import { createTokenStreamController } from "../../apps/extension/src/chat/render/token-stream.js";
 import {
   loadVideoNoteDraft,
   saveVideoNoteDraft,
   type VideoNoteDraftTarget
-} from "../../extension/notes/note-draft-store.js";
-import { clearTurnCapturedFrameCache } from "../../extension/notes/turn-frame-cache.js";
-import { resetReaderUndoControllerForTests } from "../../extension/reader/undo-controller.js";
+} from "../../apps/extension/src/notes/note-draft-store.js";
+import { clearTurnCapturedFrameCache } from "../../apps/extension/src/notes/turn-frame-cache.js";
+import { resetReaderUndoControllerForTests } from "../../apps/extension/src/reader/undo-controller.js";
 
 function createDrawerDom(doc: Document = document) {
   const host = doc.createElement("div");

@@ -7,30 +7,30 @@ const settingsPanelMocks = vi.hoisted(() => ({
   openAppearanceSettings: vi.fn()
 }));
 
-vi.mock("../../extension/ui/settings-panel.js", () => settingsPanelMocks);
+vi.mock("../../apps/extension/src/ui/settings-panel.js", () => settingsPanelMocks);
 
-vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
   ensureReaderChatTab: vi.fn(),
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn()
 }));
-vi.mock("../../extension/bilibili/reader-url.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/reader-url.js")>();
+vi.mock("../../apps/extension/src/bilibili/reader-url.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/reader-url.js")>();
   return { ...actual, replaceReaderModeUrl: vi.fn() };
 });
 
 type Modules = {
-  requestUiCommand: typeof import("../../extension/reader/reader-bus.js").requestUiCommand;
-  activateScriptTab: typeof import("../../extension/reader/script-tab-activation.js").activateScriptTab;
-  ensureReaderChatTab: typeof import("../../extension/reader/lazy-chat-tab.js").ensureReaderChatTab;
-  ensureReaderDomain: typeof import("../../extension/reader/lazy-reader.js").ensureReaderDomain;
-  isReadingSubtitleBodyVisible: typeof import("../../extension/reader/state.js").isReadingSubtitleBodyVisible;
-  state: typeof import("../../extension/core/state.js").state;
-  transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-  ids: typeof import("../../extension/reader/state.js").ids;
-  uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
+  requestUiCommand: typeof import("../../apps/extension/src/reader/reader-bus.js").requestUiCommand;
+  activateScriptTab: typeof import("../../apps/extension/src/reader/script-tab-activation.js").activateScriptTab;
+  ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
+  ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
+  isReadingSubtitleBodyVisible: typeof import("../../apps/extension/src/reader/state.js").isReadingSubtitleBodyVisible;
+  state: typeof import("../../apps/extension/src/core/state.js").state;
+  transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+  ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+  uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 };
 
 let m: Modules;
@@ -57,13 +57,13 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   vi.mocked(chrome.storage.local.set).mockReset().mockResolvedValue(undefined);
 
-  const readerBus = await import("../../extension/reader/reader-bus.js");
-  const activation = await import("../../extension/reader/script-tab-activation.js");
-  const lazyChatTab = await import("../../extension/reader/lazy-chat-tab.js");
-  const lazyReader = await import("../../extension/reader/lazy-reader.js");
-  const readerState = await import("../../extension/reader/state.js");
-  const coreState = await import("../../extension/core/state.js");
-  const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+  const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  const activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
+  const lazyChatTab = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
+  const readerState = await import("../../apps/extension/src/reader/state.js");
+  const coreState = await import("../../apps/extension/src/core/state.js");
+  const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 
   m = {
     requestUiCommand: readerBus.requestUiCommand,

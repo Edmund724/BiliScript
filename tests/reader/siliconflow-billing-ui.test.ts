@@ -5,28 +5,28 @@ import {
   SILICONFLOW_BILLING_CUTOFF_MS,
   SILICONFLOW_BILLING_PRICE_LABEL,
   SILICONFLOW_PAID_BADGE_LABEL
-} from "../../extension/asr/siliconflow-billing-guard.js";
+} from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
 import {
   ASR_PROVIDER_PRESETS,
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID
-} from "../../extension/core/presets.js";
-import { createAsrNotConfiguredError } from "../../extension/core/asr-failure-notice.js";
-import { clipState, state } from "../../extension/core/state.js";
-import { requestReaderManualAsr } from "../../extension/reader/manual-asr-trigger.js";
-import { ids } from "../../extension/reader/state.js";
-import { makeStaleRunError } from "../../extension/shared/error-helpers.js";
-import { publishSubtitleStatusPhase } from "../../extension/shared/subtitle-status-bus.js";
+} from "../../apps/extension/src/core/presets.js";
+import { createAsrNotConfiguredError } from "../../apps/extension/src/core/asr-failure-notice.js";
+import { clipState, state } from "../../apps/extension/src/core/state.js";
+import { requestReaderManualAsr } from "../../apps/extension/src/reader/manual-asr-trigger.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import { makeStaleRunError } from "../../apps/extension/src/shared/error-helpers.js";
+import { publishSubtitleStatusPhase } from "../../apps/extension/src/shared/subtitle-status-bus.js";
 import {
   READING_ASR_BILLING_WARNING_ID,
   projectSubtitleList,
   syncSiliconFlowPreBillingBanner
-} from "../../extension/reader/transcribe-banner.js";
-import { dismissConfirmDialog } from "../../extension/ui/confirm-dialog.js";
-import { createProviderSettingsHost } from "../../extension/ui/provider-settings-host.js";
-import { buildSettingsHtml } from "../../extension/ui/settings-panel-html.js";
-import { SETTINGS_PANEL_DOM_IDS } from "../../extension/ui/settings/dom-ids.js";
+} from "../../apps/extension/src/reader/transcribe-banner.js";
+import { dismissConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { createProviderSettingsHost } from "../../apps/extension/src/ui/provider-settings-host.js";
+import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
+import { SETTINGS_PANEL_DOM_IDS } from "../../apps/extension/src/ui/settings/dom-ids.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";

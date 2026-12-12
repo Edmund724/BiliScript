@@ -1,0 +1,63 @@
+# Monorepo 拓扑与移动端宿主架构
+
+## Workspace 拓扑边界
+
+仓库采用 pnpm workspace 管理多宿主应用与跨端共享包，按「宿主应用壳（`apps/*`）」与「可复用核心/视图包（`packages/*`）」两层组织，根目录不设 `src/`：
+
+- **`apps/extension`（`@biliscript/extension`）**：桌面浏览器扩展宿主（Chromium / Firefox）。内部按职责拆分 `public/`（清单、HTML 壳页、图标、本地化消息、引导图与主题防闪烁脚本）、`src/`（TS 与 CSS 源码）及 `chrome-types.d.ts`（扩展全局类型声明）。构建产物仍统一输出至根 `dist/` 与 `dist-firefox/`，运行时相对路径保持不变。
+- **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、设置合并、LRU 缓存算法与显式宿主端口契约。
+- **预留跨端目录**：后续按同一拓扑扩展 `packages/reader`（`@biliscript/reader`，跨 WebView 与桌面扩展复用的阅读器 DOM 视图层）与 `apps/android`（移动端原生宿主壳）。
+- **独立边界保留**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 维持原目录与独立分发契约不变。`pnpm-workspace.yaml` 显式声明 `["apps/*", "packages/*", "!packages/dsh-plugin"]`，将 DSH 插件排除出 workspace，确保 AMO 源码归档剔除 DSH 插件后仍与 `pnpm-lock.yaml` 的 importers 严格一致。
+
+## 三环 TypeScript 编译隔离边界
+
+通过三份独立 `tsconfig` 在编译期硬隔离平台能力，防止低层核心意外耦合浏览器或扩展宿主 API：
+
+- **内环 `@biliscript/core`**：`packages/core/tsconfig.json` 仅启用 `"lib": ["ES2022"]`、`"types": []` 并引入最小非 DOM 运行时声明 `packages/core/env/wintercg-minimal.d.ts`（仅含 `URL`、`URLSearchParams`、`TextEncoder`/`TextDecoder`、`AbortSignal`/`AbortController`、`crypto.subtle`、`atob`/`btoa`、`structuredClone`、`setTimeout`/`clearTimeout`、`queueMicrotask`、`performance.now` 与最小 `Console`）。编译期严格禁止出现 `window`、`document`、`chrome`、`fetch`、`Request`、`Response`、`WebSocket`、`XMLHttpRequest`、`navigator`、`location`、`localStorage`、`indexedDB`、`HTMLElement`、`DOMParser` 等宿主全局符号。
+- **中环 `@biliscript/reader`**：`"lib": ["ES2022", "DOM", "DOM.Iterable"]`，允许消费标准 DOM/CSSOM API 与 `@biliscript/core` 子路径，严禁引入 `chrome.*` 扩展 API 与宿主页面脚本抓取逻辑。
+- **外环 `apps/extension`**：`apps/extension/tsconfig.json` 继承根编译选项并显式引入 `apps/extension/chrome-types.d.ts`，消费 `@biliscript/core` 子路径，负责扩展清单、Service Worker、离屏文档、经典内容脚本注入及权限网关。
+
+## 子路径导出与打包体积保护
+
+- **子路径导出禁大桶**：`@biliscript/core` 声明 `"sideEffects": false`，仅在 `package.json` 的 `exports` 中暴露细粒度子路径（如 `./ports`、`./ports/*` 及后续分域子路径），严禁开设顶层 `"."` barrel 入口，确保静态依赖图可精确裁剪。
+- **SW 360 KB 与静态禁区延续**：`scripts/build.js` 的 Service Worker 360 KB 预算、零动态 `import()` 守卫与 `BACKGROUND_FORBIDDEN_STATIC_SOURCES` 禁区校验通过 `sourcesFromMap` 同时识别 `apps/extension/src/*` 与 `@biliscript/core/*` 规范化模块 ID，核心模块迁入 `@biliscript/core` 后仍受同一静态禁区保护。
+- **B2 跨包共享闭包与双实例纪律**：`scripts/build-guards.js`、`scripts/b2-shared-closure.js` 与 `scripts/build-content.js` 共同维护跨包规范化模块 ID（扩展源码维持相对路径，核心包统一冠以 `@biliscript/core/` 前缀）。跨包导入必须走包名子路径（相对路径仍禁越出所属源码根）；`g-core` / `g-shared` / `g-subtitle` 共享闭包去重、`CORE_FORBIDDEN_PATTERNS` 禁区、跨分组重复字节上限与双实例纪律白名单对跨包模块同样生效。
+
+## 与《状态管理与分层存储》的连续性
+
+本决策完全承袭 [docs/decisions/storage-and-state.md](storage-and-state.md) 的既有红线，并补充移动端单页宿主适配规则：
+
+- **保留页面单例状态袋**：内容脚本侧核心状态袋、单写者内聚切片与对话会话状态袋继续保持模块级单例、编译期只读公开字段与意图级写入口，不做散字段跨目录拆碎，也不改为构造依赖注入。
+- **显式 SPA 前景视图会话重置入口**：桌面端依赖标签页刷新自然重置页面态；移动端（如单页 WebView 或原生路由切换）在切换视频或卸载前台阅读视图时，必须经显式前景会话重置/卸载入口统一清空内存状态袋并解绑订阅，避免跨视频态串扰。
+- **宿主托管在途长任务**：流式章节概览与语音转写（ASR）等长耗时任务由宿主按 `clipKey` 维护在途任务表并在后台或原生保活上下文继续执行，任务中间与终态产出直接写入 `StoragePort`（同时持有活跃 `clipKey` 免淘汰锁）。前台视图切后台、卸载或切去浏览其他视频后，任务不中断；用户重返同一 `clipKey` 时直接从持久层恢复并无缝衔接剩余流式输出。
+
+## 六大显式宿主端口与能力分层
+
+核心层通过 `@biliscript/core/ports` 定义的六大显式端口与各端宿主解耦，所有跨端 I/O 与系统能力均经端口注入，核心模块不得隐式读取宿主全局对象：
+
+1. **`StoragePort`**：分层持久化与缓存预算契约，区分 `sync`、`local`、`cache` 与 `user-asset` 四类作用域。可淘汰缓存默认启用 100 MB（`DEFAULT_CACHE_LRU_MAX_BYTES`）LRU 字节预算；支持按 `clipKey` 持有活跃免淘汰保护锁（active eviction lock），防止在途或正在阅读的视频缓存被误淘汰；只读查询（`get`、`getMany`、`listKeys`、`listCacheEntries`、`getCacheTotalBytes`）严禁刷新 `lastUsedAtMs`，仅由显式写入或前台触达调用 `touchCacheEntry` 更新访问时间；`user-asset` 永不参与缓存自动淘汰。
+2. **`HttpStreamPort`**：核心层唯一受控网络传输端口，支持普通请求与分块字节流（`AsyncIterable<Uint8Array>`）、请求中止（`AbortSignal`）、自定义头与凭证模式；桌面端由后台受控代发/离屏通道实现，移动端由原生网络栈实现。
+3. **`AudioDecodePort`**：音频源读取与 16 kHz 单声道 PCM（`Float32Array`）解码端口，对齐扩展离屏 ASR 会话的音源与解码器契约；桌面端由离屏 Web Audio 实现，移动端由原生解码器实现。
+4. **`AuthPort`**：站点登录态查询、请求头/Cookie 注入与匿名票据（如 `bili_ticket`）刷新端口，隔离敏感凭据与核心业务编排。
+5. **`ExportPort`**：笔记、字幕与媒体产物导出端口，屏蔽桌面端 `chrome.downloads` / 文件下载与移动端系统分享面板（Share Sheet）/ SAF 文档写入差异。
+6. **`KeepAlivePort`**：长耗时任务保活租约端口（`acquire` / `update` / `release`），桌面端对应离屏文档与端口保活，移动端对应 Android Foreground Service / WakeLock。
+
+在此之上，阅读器交互与端能力门控划分为三层契约：
+
+- **`ReaderHost`**：阅读面板宿主壳接口，承接设置读写、任务提交与取消、主题与安全区同步、导出及权限恢复动作。
+- **`PlayerBridge`**：视频播放器桥接接口，统一封装当前时间读取、跳转、倍速、截帧与播放态订阅，屏蔽网页 `<video>` DOM 探针与移动端原生播放器实现差异。
+- **`RuntimeCapabilities`**：运行期能力门控快照，覆盖桌面 Chromium、Firefox 与移动端宿主在 TTS、实时伴看、内置离线 ASR、独立阅读窗口与原生音频解码等维度的能力差异，未支持能力在入口层统一隐藏。
+
+## 权衡与否决方案
+
+- **仅分目录而不设独立 `tsconfig` 编译环**：无法在编译期拦截核心层误用 `window`、`fetch` 或 `chrome.*`，问题会延迟到移动端集成阶段暴露。
+- **为 `@biliscript/core` 提供顶层 `"."` barrel 入口**：会导致模块图合并，破坏 SW 360 KB 静态禁区和 B2 `g-core` 跨组精准去重。
+- **将页面单例状态袋重构为全域依赖注入容器**：违背既有状态架构决策，造成内容脚本全链路参数膨胀；通过显式 SPA 会话重置入口与宿主按 `clipKey` 托管在途任务即可满足移动端复用。
+- **将 `packages/dsh-plugin` 纳入根 workspace**：会导致 AMO 源码包排除 DSH 插件后 `pnpm install --frozen-lockfile` 因 lockfile importers 缺失报错。
+- **强制所有发版绑定移动端 APK 构建**：会拖慢桌面扩展紧急热修发版节奏，且增加无关产物回归面。
+
+## 边界与重开条件
+
+- `@biliscript/core` 严禁引入 DOM、浏览器扩展 API、全局网络对象或顶层 `"."` 导出。
+- `packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 严禁进入扩展构建依赖图或 AMO 源码归档。
+- 仅当核心业务逻辑改由非 TypeScript 跨端语言重写（如 Rust/Kotlin 共享内核），或移动端持久化模型出现无法通过 `StoragePort` 统一抽象的语义冲突时，重开评估本架构。

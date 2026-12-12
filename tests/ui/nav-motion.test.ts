@@ -7,10 +7,10 @@ import {
   openReaderSettingsMode,
   projectReaderSettingsMode,
   registerReaderSettingsCloseListener
-} from "../../extension/reader/settings-mode.js";
-import { ids } from "../../extension/reader/state.js";
-import * as settingsPanel from "../../extension/ui/settings-panel.js";
-import * as uiRenderer from "../../extension/ui/ui-renderer.js";
+} from "../../apps/extension/src/reader/settings-mode.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import * as settingsPanel from "../../apps/extension/src/ui/settings-panel.js";
+import * as uiRenderer from "../../apps/extension/src/ui/ui-renderer.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
 interface FakeAnimationRecord {

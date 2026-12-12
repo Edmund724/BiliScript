@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ALLOWED_CONTENT_CHUNK_FILES,
   createContentChunkHandlers
-} from "../../extension/core/content-chunk-handlers.js";
-import type { MessageSender } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/core/content-chunk-handlers.js";
+import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 describe("content-chunk-handlers 静态白名单与发起方锁定", () => {
   it("允许白名单内分组注入，锁定 sender.tab.id 与 frameId 并忽略消息伪造字段", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AgentBridgeHostClient } from "../../extension/agent-bridge/host-client.js";
-import type { AggregatedMcpTool, McpToolCallResult } from "../../extension/agent-bridge/host-protocol.js";
+import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";
+import type { AggregatedMcpTool, McpToolCallResult } from "../../apps/extension/src/agent-bridge/host-protocol.js";
 import {
   buildMcpApprovalKey,
   createMcpToolsGatewayManager,
@@ -9,10 +9,10 @@ import {
   MCP_LIST_TOOLS_NAME,
   MCP_TOOL_RESULT_MAX_CHARS,
   serializeMcpToolCallResult
-} from "../../extension/ai/mcp-tools-gateway.js";
-import { runToolLoop, type ToolApprovalRequest, type ToolStatusPayload } from "../../extension/ai/tool-loop.js";
-import type { ChatToolDefinition } from "../../extension/ai/protocol-adapter.js";
-import type { AiProvider } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/ai/mcp-tools-gateway.js";
+import { runToolLoop, type ToolApprovalRequest, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
+import type { ChatToolDefinition } from "../../apps/extension/src/ai/protocol-adapter.js";
+import type { AiProvider } from "../../apps/extension/src/ai/types.js";
 
 function makeTool(
   serverName: string,

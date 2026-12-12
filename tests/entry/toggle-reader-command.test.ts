@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setupEnvironment } from "../setup.js";
-import { sendMessageToTab } from "../../extension/shared/tab-utils.js";
+import { sendMessageToTab } from "../../apps/extension/src/shared/tab-utils.js";
 
-vi.mock("../../extension/shared/tab-utils.js", () => ({
+vi.mock("../../apps/extension/src/shared/tab-utils.js", () => ({
   sendMessageToTab: vi.fn(async () => ({ ok: true })),
   waitForTabComplete: vi.fn(async () => true)
 }));
@@ -14,7 +14,7 @@ const shellMocks = vi.hoisted(() => ({
   exitReaderShell: vi.fn(async () => {})
 }));
 
-vi.mock("../../extension/reader/lazy-shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: vi.fn(async () => shellMocks)
 }));
 
@@ -22,16 +22,16 @@ const VIDEO_URL = "https://www.bilibili.com/video/BV1cmd000001/?p=1&spm_id_from=
 const VIDEO_READER_URL = "https://www.bilibili.com/video/BV1cmd000001/?p=1&biliscript_reader=1";
 
 describe("manifest commands 声明", () => {
-  it("extension/manifest.json 注册 toggle-reader 且默认建议 Alt+B", () => {
-    const manifestPath = resolve(process.cwd(), "extension", "manifest.json");
+  it("apps/extension/public/manifest.json 注册 toggle-reader 且默认建议 Alt+B", () => {
+    const manifestPath = resolve(process.cwd(), "apps", "extension", "public", "manifest.json");
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     expect(manifest.commands?.["toggle-reader"]).toBeDefined();
     expect(manifest.commands["toggle-reader"].suggested_key?.default).toBe("Alt+B");
     expect(manifest.commands["toggle-reader"].description).toBeTruthy();
   });
 
-  it("extension/manifest.json 注册 generate-overview 且默认建议 Alt+G", () => {
-    const manifestPath = resolve(process.cwd(), "extension", "manifest.json");
+  it("apps/extension/public/manifest.json 注册 generate-overview 且默认建议 Alt+G", () => {
+    const manifestPath = resolve(process.cwd(), "apps", "extension", "public", "manifest.json");
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     expect(manifest.commands?.["generate-overview"]).toBeDefined();
     expect(manifest.commands["generate-overview"].suggested_key?.default).toBe("Alt+G");
@@ -84,7 +84,7 @@ describe("SW 端 chrome.commands.onCommand 接线冒烟", () => {
         onChanged: { addListener: vi.fn(), removeListener: vi.fn() }
       }
     });
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     onCommandListener = onCommandAddListener.mock.calls[0]?.[0] as typeof onCommandListener;
   });
 
@@ -116,8 +116,8 @@ describe("content 端 reader-toggle 处理器：开/关双向切换", () => {
   });
 
   it("侧边栏未展开时调用 enterReaderShell，已展开时调用 exitReaderShell", async () => {
-    const { transitionReaderShell } = await import("../../extension/core/state.js");
-    const { dispatchContentScriptMessage } = await import("../../extension/entry/message-handler.js");
+    const { transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
+    const { dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
 
     transitionReaderShell("closed");
     const openResp = await new Promise<Record<string, unknown>>((resolve) => {
@@ -144,7 +144,7 @@ describe("content 端 reader-toggle 处理器：开/关双向切换", () => {
   });
 
   it("收到 reader-enter(overview.manual=true) 时以 intent=overview 进入侧边栏", async () => {
-    const { dispatchContentScriptMessage } = await import("../../extension/entry/message-handler.js");
+    const { dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
 
     const resp = await new Promise<Record<string, unknown>>((resolve) => {
       dispatchContentScriptMessage(

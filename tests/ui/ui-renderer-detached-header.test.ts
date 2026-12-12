@@ -12,14 +12,14 @@ const mocks = vi.hoisted(() => ({
   dispatchChatTabOutsideClick: vi.fn()
 }));
 
-vi.mock("../../extension/reader/shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/shell.js", () => ({
   detachReaderShell: mocks.detachReaderShell,
   redockReaderShell: mocks.redockReaderShell,
   exitReaderShell: mocks.exitReaderShell
 }));
 
-vi.mock("../../extension/reader/settings-mode.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/reader/settings-mode.js")>();
+vi.mock("../../apps/extension/src/reader/settings-mode.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/settings-mode.js")>();
   return {
     ...actual,
     closeReaderSettingsMode: mocks.closeReaderSettingsMode,
@@ -28,7 +28,7 @@ vi.mock("../../extension/reader/settings-mode.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn(async () => ({
     toggleCommandPalette: mocks.toggleCommandPalette,
     renderReaderPanels: vi.fn(),
@@ -37,25 +37,25 @@ vi.mock("../../extension/reader/lazy-reader.js", () => ({
   }))
 }));
 
-vi.mock("../../extension/reader/reader-bus.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/reader/reader-bus.js")>();
+vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/reader-bus.js")>();
   return {
     ...actual,
     dispatchChatTabOutsideClick: mocks.dispatchChatTabOutsideClick
   };
 });
 
-import { state, transitionReaderShell } from "../../extension/core/state.js";
-import { applyReadingViewPresentation } from "../../extension/reader/presentation.js";
-import { ids } from "../../extension/reader/state.js";
-import { isReaderDetached, resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
+import { state, transitionReaderShell } from "../../apps/extension/src/core/state.js";
+import { applyReadingViewPresentation } from "../../apps/extension/src/reader/presentation.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import { isReaderDetached, resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
 import {
   DETACHED_NOTICE_ID,
   DETACH_BTN_ID,
   ensureUiReady,
   refreshDetachButton,
   setReaderScriptTab
-} from "../../extension/ui/ui-renderer.js";
+} from "../../apps/extension/src/ui/ui-renderer.js";
 
 class StubWin extends EventTarget {
   closed = false;

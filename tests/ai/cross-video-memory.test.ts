@@ -2,37 +2,37 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildVideoDeepLink,
   parseCrossVideoTarget
-} from "../../extension/ai/cross-video-types.js";
+} from "../../apps/extension/src/ai/cross-video-types.js";
 import {
   clearWatchedLibraryVectorCacheForTests,
   searchWatchedLibrary,
   type WatchedLibraryStoreLike
-} from "../../extension/ai/watched-library-search.js";
+} from "../../apps/extension/src/ai/watched-library-search.js";
 import {
   createCrossVideoFetcher,
   type CrossVideoTabBridge
-} from "../../extension/ai/cross-video-fetcher.js";
+} from "../../apps/extension/src/ai/cross-video-fetcher.js";
 import {
   createCrossVideoToolRuntime,
   FETCH_VIDEO_CONTEXT_TOOL_NAME,
   SEARCH_WATCHED_LIBRARY_TOOL_NAME
-} from "../../extension/ai/cross-video-tools.js";
+} from "../../apps/extension/src/ai/cross-video-tools.js";
 import {
   parseTranscriptRangeArgs,
   READ_TRANSCRIPT_RANGE_TOOL_NAME,
   readTranscriptRangeFromBody
-} from "../../extension/ai/transcript-range-tool.js";
-import { runToolLoop, type ToolStatusPayload } from "../../extension/ai/tool-loop.js";
-import type { ChatMessage } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/ai/transcript-range-tool.js";
+import { runToolLoop, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
+import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
 import type {
   AiArtifactRecord,
   ConversationMetaRecord,
   NoteHighlightBucketRecord,
   SubtitlePageRecord
-} from "../../extension/subtitle/idb-store.js";
-import type { JsonTransport } from "../../extension/bilibili/gateway-core.js";
-import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../extension/shared/site.js";
-import { parseConversationId, parseVideoKey } from "../../extension/shared/brand.js";
+} from "../../apps/extension/src/subtitle/idb-store.js";
+import type { JsonTransport } from "../../apps/extension/src/bilibili/gateway-core.js";
+import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
+import { parseConversationId, parseVideoKey } from "../../apps/extension/src/shared/brand.js";
 
 function makePageRecord(
   bvid: string,

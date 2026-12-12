@@ -1,4 +1,4 @@
-import { attachSegmentedControl } from "../../extension/ui/segmented-control.ts";
+import { attachSegmentedControl } from "../../apps/extension/src/ui/segmented-control.ts";
 
 (() => {
   const THEME_KEY = "biliscript-docs-theme";

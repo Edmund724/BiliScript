@@ -9,8 +9,8 @@ import {
   applyContextSnapshot,
   pinCurrentContextKey,
   clearMainContext
-} from "../../extension/chat/chat-state.js";
-import type { AiContext } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import type { AiContext } from "../../apps/extension/src/ai/types.js";
 
 function liveContext(overrides: Partial<AiContext> = {}): AiContext {
   return {

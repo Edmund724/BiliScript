@@ -8,12 +8,12 @@ import {
   SUBTITLE_RETRYING_NOTICE,
   SUBTITLE_RETRY_READY_NOTICE,
   ASR_TRANSCRIBING_NOTICE
-} from "../../extension/chat/send-gate.js";
-import { chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import type { ChatSessionContextSnapshot } from "../../extension/chat/chat-state.js";
-import { createReaderContextPayload } from "../../extension/core/context-payload.js";
-import { buildAsrNoSubtitleMessage } from "../../extension/core/asr-failure-notice.js";
-import type { ClipState } from "../../extension/core/state.js";
+} from "../../apps/extension/src/chat/send-gate.js";
+import { chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import type { ChatSessionContextSnapshot } from "../../apps/extension/src/chat/chat-state.js";
+import { createReaderContextPayload } from "../../apps/extension/src/core/context-payload.js";
+import { buildAsrNoSubtitleMessage } from "../../apps/extension/src/core/asr-failure-notice.js";
+import type { ClipState } from "../../apps/extension/src/core/state.js";
 
 function clip(overrides: Record<string, unknown> = {}): ClipState {
   return {

@@ -3,7 +3,7 @@ import { resetModuleState } from "../setup.js";
 import {
   ASR_AUDIO_SESSION_RULE_ID_BASE,
   ASR_AUDIO_SESSION_RULE_ID_MAX
-} from "../../extension/asr/session-rule-manager.js";
+} from "../../apps/extension/src/asr/session-rule-manager.js";
 import {
   MOSS_LIVE_WS_RULE_ID,
   setMossLiveWsAuthRule,
@@ -12,7 +12,7 @@ import {
   extractOriginHeaderFromUrl,
   LiveSessionTracker,
   type LiveSessionPrepareDeps
-} from "../../extension/live/live-session-tracker.js";
+} from "../../apps/extension/src/live/live-session-tracker.js";
 
 interface FakeRule {
   id: number;

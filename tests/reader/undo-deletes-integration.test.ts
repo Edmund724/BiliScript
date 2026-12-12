@@ -8,33 +8,33 @@ import {
   chatSessionState,
   noteLiveTabUrl,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
+} from "../../apps/extension/src/chat/chat-state.js";
 import {
   listConversationSummaries,
   readConversationById,
   saveConversationEntry
-} from "../../extension/chat/conversation-storage.js";
-import { createConversationStore } from "../../extension/chat/conversation-store.js";
-import type { OrdinaryConversation } from "../../extension/chat/conversation-types.js";
+} from "../../apps/extension/src/chat/conversation-storage.js";
+import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
+import type { OrdinaryConversation } from "../../apps/extension/src/chat/conversation-types.js";
 import {
   CUSTOM_SLASH_SKILLS_STORAGE_KEY,
   saveCustomSlashSkills,
   type CustomSlashSkill
-} from "../../extension/chat/slash-skills.js";
-import { state } from "../../extension/core/state.js";
-import { loadVideoHighlights } from "../../extension/notes/highlights-store.js";
+} from "../../apps/extension/src/chat/slash-skills.js";
+import { state } from "../../apps/extension/src/core/state.js";
+import { loadVideoHighlights } from "../../apps/extension/src/notes/highlights-store.js";
 import {
   appendToVideoNoteDraft,
   loadVideoNoteDraft,
   saveVideoNoteDraft,
   type VideoNoteDraftTarget
-} from "../../extension/notes/note-draft-store.js";
+} from "../../apps/extension/src/notes/note-draft-store.js";
 import {
   bindCapturedFramesToMessage,
   clearTurnCapturedFrameCache
-} from "../../extension/notes/turn-frame-cache.js";
-import { createReaderChatLists } from "../../extension/reader/chat-lists.js";
-import { createChatNoteDraftDrawer } from "../../extension/reader/chat-note-draft-drawer.js";
+} from "../../apps/extension/src/notes/turn-frame-cache.js";
+import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
+import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
 import {
   addSubtitleItemHighlight,
   getCachedHighlightedSubtitleIndexes,
@@ -43,22 +43,22 @@ import {
   resetSubtitleHighlightsUiForTests,
   SUBTITLE_HIGHLIGHT_BADGE_CLASS,
   SUBTITLE_HIGHLIGHT_CLASS
-} from "../../extension/reader/subtitle-highlights-ui.js";
-import { projectReaderFollowUi } from "../../extension/reader/subtitle-scroll-follow.js";
+} from "../../apps/extension/src/reader/subtitle-highlights-ui.js";
+import { projectReaderFollowUi } from "../../apps/extension/src/reader/subtitle-scroll-follow.js";
 import {
   ensureReaderUndoCapsule,
   getReaderUndoCapsule,
   resetReaderUndoControllerForTests
-} from "../../extension/reader/undo-controller.js";
-import { ids } from "../../extension/reader/state.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
+} from "../../apps/extension/src/reader/undo-controller.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
-} from "../../extension/subtitle/store-client.js";
-import { bindSlashSkillsSettings } from "../../extension/ui/settings/slash-skills-settings.js";
-import { UNDO_CAPSULE_BOTTOM_OFFSET_VAR } from "../../extension/ui/undo-capsule.js";
+} from "../../apps/extension/src/subtitle/store-client.js";
+import { bindSlashSkillsSettings } from "../../apps/extension/src/ui/settings/slash-skills-settings.js";
+import { UNDO_CAPSULE_BOTTOM_OFFSET_VAR } from "../../apps/extension/src/ui/undo-capsule.js";
 
 function createMemoryStorage(): {
   area: StorageArea;

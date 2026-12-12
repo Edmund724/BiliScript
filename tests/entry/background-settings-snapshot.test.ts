@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setupEnvironment } from "../setup.js";
-import { SMART_SEARCH_ACTIVE_ID } from "../../extension/core/search-mode.js";
-import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../extension/agent-bridge/auth.js";
+import { SMART_SEARCH_ACTIVE_ID } from "../../apps/extension/src/core/search-mode.js";
+import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../apps/extension/src/agent-bridge/auth.js";
 
 const AI_PROVIDER = {
   id: "openai",
@@ -92,7 +92,7 @@ function stubStorage({
 }
 
 async function importBackground() {
-  await import("../../extension/entry/background.js");
+  await import("../../apps/extension/src/entry/background.js");
   return vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
 }
 
@@ -604,7 +604,7 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
         lines.forEach((line, idx) => {
           if (!/\bchrome\.storage\.(?:sync|local)\.(?:set|remove)\s*\(/.test(line)) return;
           if (
-            relPath === "extension/entry/background.ts" &&
+            relPath === "apps/extension/src/entry/background.ts" &&
             line.includes("SILICONFLOW_TRANSLATE_KEY_STORAGE")
           ) {
             return;
@@ -616,12 +616,12 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
     };
 
     const root = process.cwd();
-    const coreDir = join(root, "extension", "core");
+    const coreDir = join(root, "apps", "extension", "src", "core");
     const handlerFiles = readdirSync(coreDir)
       .filter((name) => name.endsWith("-handlers.ts"))
       .sort()
-      .map((name) => `extension/core/${name}`);
-    const scannedPaths = ["extension/entry/background.ts", ...handlerFiles];
+      .map((name) => `apps/extension/src/core/${name}`);
+    const scannedPaths = ["apps/extension/src/entry/background.ts", ...handlerFiles];
     expect(handlerFiles.length).toBeGreaterThan(0);
 
     const scannedFiles = scannedPaths.map((relPath) => ({
@@ -636,17 +636,17 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
     expect(
       findDirectStorageMutations([
         {
-          relPath: "extension/entry/background.ts",
+          relPath: "apps/extension/src/entry/background.ts",
           text: 'await chrome.storage.local.set({ [SILICONFLOW_TRANSLATE_KEY_STORAGE]: "k" });\nawait chrome.storage.sync.set({ defaultModel: "x" });'
         },
         {
-          relPath: "extension/core/provider-handlers.ts",
+          relPath: "apps/extension/src/core/provider-handlers.ts",
           text: 'await chrome.storage.local.remove("aiProviderKeys");'
         }
       ])
     ).toEqual([
-      'extension/entry/background.ts:2: await chrome.storage.sync.set({ defaultModel: "x" });',
-      'extension/core/provider-handlers.ts:1: await chrome.storage.local.remove("aiProviderKeys");'
+      'apps/extension/src/entry/background.ts:2: await chrome.storage.sync.set({ defaultModel: "x" });',
+      'apps/extension/src/core/provider-handlers.ts:1: await chrome.storage.local.remove("aiProviderKeys");'
     ]);
   });
 });

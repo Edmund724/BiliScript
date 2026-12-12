@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { buildLruIndexEntryKey, LRU_MANIFEST_STORAGE_KEY } from "../../extension/core/cache-lru.js";
+import { buildLruIndexEntryKey, LRU_MANIFEST_STORAGE_KEY } from "../../apps/extension/src/core/cache-lru.js";
 import {
   createMemoryStorageArea,
   type CacheEntry,

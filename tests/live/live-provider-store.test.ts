@@ -6,14 +6,14 @@ import {
   liveProviderStore,
   LIVE_PROVIDERS_STORAGE,
   LIVE_PROVIDER_KEYS_STORAGE
-} from "../../extension/live/live-provider-store.js";
+} from "../../apps/extension/src/live/live-provider-store.js";
 import {
   resolveLiveModelsUrl,
   resolveLiveVoicesUrl,
   listLiveModels,
   listLiveVoices,
   testLiveConnection
-} from "../../extension/live/live-provider-probe.js";
+} from "../../apps/extension/src/live/live-provider-probe.js";
 
 function installStorageStub() {
   const sync: Record<string, unknown> = {};

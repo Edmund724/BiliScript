@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { state, clipState } from "../../extension/core/state.js";
-import { normalizeSubtitleSegmentationStrategy } from "../../extension/core/validators.js";
-import { acceptSubtitle, configureCommitUi } from "../../extension/subtitle/commit.js";
+import { state, clipState } from "../../apps/extension/src/core/state.js";
+import { normalizeSubtitleSegmentationStrategy } from "../../apps/extension/src/core/validators.js";
+import { acceptSubtitle, configureCommitUi } from "../../apps/extension/src/subtitle/commit.js";
 import {
   toAtomicSubtitleEvents,
   fromAtomicSubtitleEvents,
@@ -11,10 +11,10 @@ import {
   breakSubtitlesByStats,
   hasNormalPunctuationDensity,
   shouldSegmentTrack
-} from "../../extension/subtitle/segmentation.js";
+} from "../../apps/extension/src/subtitle/segmentation.js";
 
-vi.mock("../../extension/subtitle/core.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/subtitle/core.js")>();
+vi.mock("../../apps/extension/src/subtitle/core.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/core.js")>();
   return {
     ...actual,
     refreshHotComments: vi.fn(async () => {}),
@@ -22,7 +22,7 @@ vi.mock("../../extension/subtitle/core.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../extension/reader/reader-bus.js", () => ({
+vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
   notifyReaderPresenter: vi.fn(),
   subscribeSubtitleRefresh: vi.fn(() => () => {}),
   subscribeReaderPresenter: vi.fn(() => () => {})

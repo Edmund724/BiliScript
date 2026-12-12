@@ -14,10 +14,10 @@ const { settingsStoreMock, runtimeSettingsMock } = vi.hoisted(() => ({
   }
 }));
 
-vi.mock("../../extension/core/settings-store.js", () => settingsStoreMock);
-vi.mock("../../extension/core/runtime.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/core/runtime.js")>();
-  const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
+vi.mock("../../apps/extension/src/core/settings-store.js", () => settingsStoreMock);
+vi.mock("../../apps/extension/src/core/runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/core/runtime.js")>();
+  const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
   return {
     ...actual,
     getSettings: vi.fn(async () => ({
@@ -27,52 +27,52 @@ vi.mock("../../extension/core/runtime.js", async (importOriginal) => {
   };
 });
 
-import { state, clipState } from "../../extension/core/state.js";
+import { state, clipState } from "../../apps/extension/src/core/state.js";
 import {
   computeContextStateSignature,
   createReaderContextPayload
-} from "../../extension/core/context-payload.js";
-import { resolveOverviewClipIdentity } from "../../extension/ai/overview-identity.js";
-import { buildClipOverviewIdentity } from "../../extension/ai/l1-chapter-index.js";
+} from "../../apps/extension/src/core/context-payload.js";
+import { resolveOverviewClipIdentity } from "../../apps/extension/src/ai/overview-identity.js";
+import { buildClipOverviewIdentity } from "../../apps/extension/src/ai/l1-chapter-index.js";
 import {
   YOUTUBE_CACHE_EVICTED,
   isYoutubeCacheEvictedError,
   resolveAiConversationContext
-} from "../../extension/ai/context-resolver.js";
-import { createCrossVideoFetcher } from "../../extension/ai/cross-video-fetcher.js";
+} from "../../apps/extension/src/ai/context-resolver.js";
+import { createCrossVideoFetcher } from "../../apps/extension/src/ai/cross-video-fetcher.js";
 import {
   clearWatchedLibraryVectorCacheForTests,
   searchWatchedLibrary
-} from "../../extension/ai/watched-library-search.js";
-import { collectAtMentionCandidates } from "../../extension/chat/at-mentions.js";
-import { getAgentBridgeSubtitles } from "../../extension/agent-bridge/content-subtitles.js";
-import { createLiveToolsBridge } from "../../extension/live/live-tools-bridge.js";
+} from "../../apps/extension/src/ai/watched-library-search.js";
+import { collectAtMentionCandidates } from "../../apps/extension/src/chat/at-mentions.js";
+import { getAgentBridgeSubtitles } from "../../apps/extension/src/agent-bridge/content-subtitles.js";
+import { createLiveToolsBridge } from "../../apps/extension/src/live/live-tools-bridge.js";
 import {
   READER_SETTINGS_WATCH_KEYS,
   READER_SYNCED_SETTING_KEYS
-} from "../../extension/reader/presentation-fields.js";
-import { subscribeReaderPresenter } from "../../extension/reader/reader-bus.js";
-import { refreshSecondaryForSegmentationChange } from "../../extension/reader/secondary-subtitle.js";
-import { secondaryContentFor } from "../../extension/subtitle/alignment.js";
+} from "../../apps/extension/src/reader/presentation-fields.js";
+import { subscribeReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
+import { refreshSecondaryForSegmentationChange } from "../../apps/extension/src/reader/secondary-subtitle.js";
+import { secondaryContentFor } from "../../apps/extension/src/subtitle/alignment.js";
 import {
   buildSegmentationSignature,
   buildTranslationSignature
-} from "../../extension/subtitle/cache.js";
+} from "../../apps/extension/src/subtitle/cache.js";
 import {
   acceptSecondarySubtitle,
   acceptSubtitle,
   resegmentCurrentSubtitles
-} from "../../extension/subtitle/commit.js";
+} from "../../apps/extension/src/subtitle/commit.js";
 import {
   ensureDerivedContent,
   resolveTimelineExportSubtitleBody
-} from "../../extension/subtitle/core.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
-import { buildSubtitleSourceKey } from "../../extension/subtitle/source-key.js";
-import { configureSubtitleCacheStoreForTests } from "../../extension/subtitle/store-client.js";
-import { copySubtitleTranscript, downloadSubtitle } from "../../extension/subtitle/ui.js";
-import { YOUTUBE_UNIT_CID, resolveVideoStorageKey } from "../../extension/shared/site.js";
-import type { SubtitleBodyItem } from "../../extension/core/state.js";
+} from "../../apps/extension/src/subtitle/core.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
+import { buildSubtitleSourceKey } from "../../apps/extension/src/subtitle/source-key.js";
+import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
+import { copySubtitleTranscript, downloadSubtitle } from "../../apps/extension/src/subtitle/ui.js";
+import { YOUTUBE_UNIT_CID, resolveVideoStorageKey } from "../../apps/extension/src/shared/site.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
 
 const YOUTUBE_AUTO_FRAGMENTS: SubtitleBodyItem[] = [
   { from: 0.0, to: 0.6, content: "Hello everyone" },

@@ -2,26 +2,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
-import { state, clipState, triggerSubtitleSessionBoundary } from "../../extension/core/state.js";
+import { state, clipState, triggerSubtitleSessionBoundary } from "../../apps/extension/src/core/state.js";
 import {
   buildTranslationSignature,
   configureSubtitleCacheStoreForTests,
   getSubtitlePageCacheRecord,
   loadTranslatedSubtitleTrack,
   type SubtitleIdbStore
-} from "../../extension/subtitle/cache.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
-import { buildSubtitleSourceKey } from "../../extension/subtitle/source-key.js";
+} from "../../apps/extension/src/subtitle/cache.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
+import { buildSubtitleSourceKey } from "../../apps/extension/src/subtitle/source-key.js";
 import {
   createInterpretSessionController,
   type InterpretMediaPort,
   type InterpretSessionController
-} from "../../extension/live/interpret-session-controller.js";
-import type { TranslateSubtitleTrackResult } from "../../extension/ai/subtitle-translate.js";
-import { createOffscreenChunkHost } from "../../extension/asr/offscreen-bridge.page.js";
-import { loadSubtitle } from "../../extension/subtitle/fetcher.js";
-import { configureCommitUi } from "../../extension/subtitle/commit.js";
-import * as gateway from "../../extension/bilibili/gateway.js";
+} from "../../apps/extension/src/live/interpret-session-controller.js";
+import type { TranslateSubtitleTrackResult } from "../../apps/extension/src/ai/subtitle-translate.js";
+import { createOffscreenChunkHost } from "../../apps/extension/src/asr/offscreen-bridge.page.js";
+import { loadSubtitle } from "../../apps/extension/src/subtitle/fetcher.js";
+import { configureCommitUi } from "../../apps/extension/src/subtitle/commit.js";
+import * as gateway from "../../apps/extension/src/bilibili/gateway.js";
 
 function createVideoStub(currentTime = 1): HTMLVideoElement {
   const video = document.createElement("video");

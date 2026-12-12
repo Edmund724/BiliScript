@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { YOUTUBE_UNIT_CID } from "../../extension/shared/site.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
 
 const lazy = vi.hoisted(() => ({
   nativeCalls: [] as unknown[][],
@@ -23,7 +23,7 @@ const lazy = vi.hoisted(() => ({
 
 const CHAIN_PROGRESS = { total: 4, done: 2, failed: 0 };
 
-vi.mock("../../extension/subtitle/lazy.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(async () => ({
     loadSubtitle: async ({
       url,
@@ -37,7 +37,7 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
       subtitleId?: string;
     }) => {
       lazy.primaryCalls.push([url, lang, runId, subtitleId]);
-      const { clipState } = await import("../../extension/core/state.js");
+      const { clipState } = await import("../../apps/extension/src/core/state.js");
       clipState.setSelectedSubtitleId(subtitleId);
       clipState.setSelectedSubtitleUrl(url);
       clipState.setSelectedSubtitleLang(lang);
@@ -91,7 +91,7 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
   }))
 }));
 
-type SecondaryModule = typeof import("../../extension/reader/secondary-subtitle.js");
+type SecondaryModule = typeof import("../../apps/extension/src/reader/secondary-subtitle.js");
 type EnsureOutcome = ReturnType<SecondaryModule["ensureSecondarySubtitleForCurrentClip"]>;
 type SelectionOutcome = ReturnType<SecondaryModule["selectSecondaryOption"]>;
 
@@ -110,8 +110,8 @@ function expectTranslation(outcome: EnsureOutcome | SelectionOutcome) {
 }
 
 let module: SecondaryModule;
-let state: (typeof import("../../extension/core/state.js"))["state"];
-let clipState: (typeof import("../../extension/core/state.js"))["clipState"];
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
+let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
 
 const EN_TRACK = {
   id: "2121827445538866944",
@@ -181,8 +181,8 @@ function seedTranslationClip(tracks: unknown[] = [ASR_TRACK], mainId = "asr", bo
 
 beforeEach(async () => {
   resetModuleState();
-  module = await import("../../extension/reader/secondary-subtitle.js");
-  const stateModule = await import("../../extension/core/state.js");
+  module = await import("../../apps/extension/src/reader/secondary-subtitle.js");
+  const stateModule = await import("../../apps/extension/src/core/state.js");
   state = stateModule.state;
   clipState = stateModule.clipState;
   lazy.nativeCalls = [];
@@ -436,7 +436,7 @@ describe("自动装载入口 ensureSecondarySubtitleForCurrentClip（单入口�
 
 describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主轨切换 / storage 同步", () => {
   it("selectSecondaryOption（原生）：选主轨清空副轨并返 main-track，选非主轨写偏好并装载", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const persist = vi.spyOn(readerBus, "persistReaderSettingsThroughSeam");
     const notify = vi.spyOn(readerBus, "notifyReaderPresenter");
 
@@ -474,7 +474,7 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
   });
 
   it("selectSecondaryOption（译文）：在飞改选目标语言 abort 旧请求并按新语言重发，仅写 readerBilingualTargetLang 不改 liveInterpretTargetLang，非法值 auto 归一", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const persist = vi.spyOn(readerBus, "persistReaderSettingsThroughSeam");
 
     seedTranslationClip();
@@ -570,7 +570,7 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
   });
 
   it("toggleBilingualSubtitles / triggerSecondaryAction（重试）/ syncBilingualSettingsFromStorage", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const persist = vi.spyOn(readerBus, "persistReaderSettingsThroughSeam");
     const notify = vi.spyOn(readerBus, "notifyReaderPresenter");
 

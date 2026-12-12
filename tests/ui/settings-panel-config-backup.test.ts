@@ -1,33 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SILICONFLOW_TRANSLATE_KEY_STORAGE } from "../../extension/ai/subtitle-translate-config.js";
-import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../extension/agent-bridge/auth.js";
-import { ASR_PROVIDER_KEYS_STORAGE, ASR_PROVIDERS_STORAGE } from "../../extension/asr/asr-provider-store.js";
-import { CHAT_MCP_PREFS_STORAGE_KEY } from "../../extension/chat/mcp-prefs.js";
-import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../../extension/chat/slash-skills.js";
+import { SILICONFLOW_TRANSLATE_KEY_STORAGE } from "../../apps/extension/src/ai/subtitle-translate-config.js";
+import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../apps/extension/src/agent-bridge/auth.js";
+import { ASR_PROVIDER_KEYS_STORAGE, ASR_PROVIDERS_STORAGE } from "../../apps/extension/src/asr/asr-provider-store.js";
+import { CHAT_MCP_PREFS_STORAGE_KEY } from "../../apps/extension/src/chat/mcp-prefs.js";
+import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../../apps/extension/src/chat/slash-skills.js";
 import {
   AI_PROVIDER_KEYS_STORAGE,
   AI_PROVIDER_MODELS_LOCAL_KEY,
   AI_PROVIDERS_STORAGE
-} from "../../extension/core/ai-provider-store.js";
+} from "../../apps/extension/src/core/ai-provider-store.js";
 import {
   CONFIG_BACKUP_APP,
   CONFIG_BACKUP_MAX_BYTES,
   CONFIG_BACKUP_SCHEMA_VERSION,
   ConfigBackupImportError,
   type BiliScriptConfigBackupV1
-} from "../../extension/core/config-backup.js";
-import { state } from "../../extension/core/state.js";
-import { DEFAULT_NOTE_TEMPLATE } from "../../extension/notes/template-defaults.js";
-import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../../extension/live/live-provider-store.js";
+} from "../../apps/extension/src/core/config-backup.js";
+import { state } from "../../apps/extension/src/core/state.js";
+import { DEFAULT_NOTE_TEMPLATE } from "../../apps/extension/src/notes/template-defaults.js";
+import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../../apps/extension/src/live/live-provider-store.js";
 import {
   SEARCH_PROVIDER_KEYS_STORAGE,
   SEARCH_PROVIDER_ORDER_STORAGE,
   SEARCH_PROVIDERS_STORAGE
-} from "../../extension/search/search-provider-store.js";
-import { buildSettingsHtml } from "../../extension/ui/settings-panel-html.js";
-import { disposeReaderSettingsPanel, renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
-import { collectElements } from "../../extension/ui/settings/elements.js";
-import { bindConfigBackupSettings } from "../../extension/ui/settings/config-backup-settings.js";
+} from "../../apps/extension/src/search/search-provider-store.js";
+import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
+import { disposeReaderSettingsPanel, renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
+import { collectElements } from "../../apps/extension/src/ui/settings/elements.js";
+import { bindConfigBackupSettings } from "../../apps/extension/src/ui/settings/config-backup-settings.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 

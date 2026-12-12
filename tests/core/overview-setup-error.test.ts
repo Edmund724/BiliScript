@@ -5,11 +5,11 @@ import {
   NO_ACTIVE_MODEL_MESSAGE,
   NO_ACTIVE_PROVIDER_MESSAGE,
   SELECTED_PROVIDER_NOT_FOUND_MESSAGE
-} from "../../extension/core/overview-setup-error.js";
+} from "../../apps/extension/src/core/overview-setup-error.js";
 import {
   NO_ACTIVE_PROVIDER_MESSAGE as HANDLERS_REEXPORT,
   SELECTED_PROVIDER_NOT_FOUND_MESSAGE as HANDLERS_NOT_FOUND_REEXPORT
-} from "../../extension/core/provider-handlers.js";
+} from "../../apps/extension/src/core/provider-handlers.js";
 
 describe("classifyOverviewSetupError", () => {
   it("无平台文案 → no-provider", () => {

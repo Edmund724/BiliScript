@@ -2,10 +2,10 @@ import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { argv, env, exit } from "node:process";
 
-import { transcribe as adapterTranscribe } from "../extension/asr/adapters/openai-transcriptions.js";
-import { createTranscriptionEngine } from "../extension/asr/engine.js";
-import type { TranscribeChunk, TranscriptionEngineSummary } from "../extension/asr/engine.js";
-import type { AsrProvider } from "../extension/asr/asr-provider-store.js";
+import { transcribe as adapterTranscribe } from "../apps/extension/src/asr/adapters/openai-transcriptions.js";
+import { createTranscriptionEngine } from "../apps/extension/src/asr/engine.js";
+import type { TranscribeChunk, TranscriptionEngineSummary } from "../apps/extension/src/asr/engine.js";
+import type { AsrProvider } from "../apps/extension/src/asr/asr-provider-store.js";
 
 import { installTimingFetch } from "./lib/timing-fetch.js";
 import type { RequestTiming } from "./lib/timing-fetch.js";

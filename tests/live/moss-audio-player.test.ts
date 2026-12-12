@@ -3,8 +3,8 @@ import {
   DEFAULT_AUDIO_LEAD_TIME_SEC,
   MossAudioPlayer,
   type AudioContextLike
-} from "../../extension/live/moss-audio-player.js";
-import { encodeFloat32ToPcmS16LE } from "../../extension/live/moss-live-protocol.js";
+} from "../../apps/extension/src/live/moss-audio-player.js";
+import { encodeFloat32ToPcmS16LE } from "../../apps/extension/src/live/moss-live-protocol.js";
 
 function createControllableAudioContext(initialState: "running" | "suspended" = "running") {
   const gain = { value: 1 };

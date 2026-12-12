@@ -3,7 +3,7 @@ import {
   createClipSwitchTransaction,
   isIdempotentClipSignatureRewrite,
   type ClipSwitchTransactionDeps
-} from "../../extension/entry/clip-switch-transaction.js";
+} from "../../apps/extension/src/entry/clip-switch-transaction.js";
 
 const URL = "https://www.bilibili.com/video/BV1fake/";
 

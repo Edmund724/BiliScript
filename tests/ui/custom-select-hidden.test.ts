@@ -4,10 +4,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const read = (rel: string): string => readFileSync(join(process.cwd(), rel), "utf8");
 
-const SHELL_CSS = "extension/entry/styles/reader-settings-shell.css";
-const ROWS_CSS = "extension/entry/styles/reader-settings-rows.css";
-const PROVIDERS_CSS = "extension/entry/styles/reader-settings-providers.css";
-const CUSTOM_SELECT_CSS = "extension/entry/styles/custom-select.css";
+const SHELL_CSS = "apps/extension/src/entry/styles/reader-settings-shell.css";
+const ROWS_CSS = "apps/extension/src/entry/styles/reader-settings-rows.css";
+const PROVIDERS_CSS = "apps/extension/src/entry/styles/reader-settings-providers.css";
+const CUSTOM_SELECT_CSS = "apps/extension/src/entry/styles/custom-select.css";
 
 function mountStyles(): void {
   document.head.innerHTML = "";
@@ -66,7 +66,7 @@ afterEach(() => {
 describe("接管后隐藏 select 的回归守卫（两个宿主上下文）", () => {
   it("设置抽屉（custom-select → shell → rows → providers）：接管产物 computed display 恒为 none，宿主 select 外观规则盖不回来", async () => {
     mountStyles();
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     const select = mountDrawerSelect();
 
     initCustomSelect(select);
@@ -76,7 +76,7 @@ describe("接管后隐藏 select 的回归守卫（两个宿主上下文）", ()
 
   it("平台编辑 Modal（custom-select → shell → rows → providers）：接管产物 computed display 恒为 none，Modal 的 select 规则盖不回来", async () => {
     mountStyles();
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     const select = mountModalSelect();
 
     initCustomSelect(select);
@@ -85,7 +85,7 @@ describe("接管后隐藏 select 的回归守卫（两个宿主上下文）", ()
   });
 });
 
-describe("组件表（extension/entry/styles/custom-select.css，2026-10 从设置三件套抽出）", () => {
+describe("组件表（apps/extension/src/entry/styles/custom-select.css，2026-10 从设置三件套抽出）", () => {
   it("收起规则与度量规则都在组件表内（漏带即列表常开 / 弹层裸奔）", () => {
     const css = read(CUSTOM_SELECT_CSS);
     expect(css).toMatch(
@@ -166,7 +166,7 @@ describe("组件表（extension/entry/styles/custom-select.css，2026-10 从设�
 
   it("四条规则按真实级联顺序注入：展开态可见，收起态 computed display 为 none", async () => {
     mountStyles();
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     const select = mountDrawerSelect();
     initCustomSelect(select);
     const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;

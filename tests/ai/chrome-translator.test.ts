@@ -13,7 +13,7 @@ import {
   type ChromeTranslatorInstance,
   type ChromeTranslatorMonitor,
   type ChromeTranslatorStatic
-} from "../../extension/ai/chrome-translator.js";
+} from "../../apps/extension/src/ai/chrome-translator.js";
 import {
   CHROME_TRANSLATOR_DEFAULT_MODEL,
   CHROME_TRANSLATOR_PROVIDER_ID,
@@ -21,7 +21,7 @@ import {
   INDEX_TRANSLATE_PROVIDER_ID,
   resolveSubtitleTranslateProvider,
   resolveSubtitleTranslateProviderConfig
-} from "../../extension/ai/subtitle-translate-config.js";
+} from "../../apps/extension/src/ai/subtitle-translate-config.js";
 
 function createMockTranslatorApi(options: {
   availability?: (opts: { sourceLanguage: string; targetLanguage: string }) => Promise<string> | string;

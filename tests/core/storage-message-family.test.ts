@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { defineStorageMessageFamily } from "../../extension/core/storage-message-family.js";
+import { defineStorageMessageFamily } from "../../apps/extension/src/core/storage-message-family.js";
 
 type FakeMessage = { type: "fake-family"; op: "load" | "save"; payload?: unknown };
 type FakeResponse = { ok: boolean; value?: unknown; error?: string };

@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { LiveSessionTracker } from "../../extension/live/live-session-tracker.js";
-import { createLiveChatController, type LiveChatControllerDeps } from "../../extension/live/live-chat-controller.js";
-import { resetActiveLiveSessionForTests } from "../../extension/live/offscreen-moss-port.js";
-import type { MossLiveVideoContext } from "../../extension/live/moss-live-protocol.js";
-import { createContextLoad } from "../../extension/chat/context-load.js";
-import { chatSessionState, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import { createConversationStore } from "../../extension/chat/conversation-store.js";
-import type { AiContext } from "../../extension/ai/types.js";
-import type { ContextFetchOutcome } from "../../extension/core/context-assembly.js";
+import { LiveSessionTracker } from "../../apps/extension/src/live/live-session-tracker.js";
+import { createLiveChatController, type LiveChatControllerDeps } from "../../apps/extension/src/live/live-chat-controller.js";
+import { resetActiveLiveSessionForTests } from "../../apps/extension/src/live/offscreen-moss-port.js";
+import type { MossLiveVideoContext } from "../../apps/extension/src/live/moss-live-protocol.js";
+import { createContextLoad } from "../../apps/extension/src/chat/context-load.js";
+import { chatSessionState, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
+import type { AiContext } from "../../apps/extension/src/ai/types.js";
+import type { ContextFetchOutcome } from "../../apps/extension/src/core/context-assembly.js";
 import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
 
 type SendRuntimeMessageFn = NonNullable<LiveChatControllerDeps["sendRuntimeMessage"]>;

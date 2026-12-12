@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ASR_PROVIDER_PRESETS, PRESETS } from "../../extension/core/presets.js";
+import { ASR_PROVIDER_PRESETS, PRESETS } from "../../apps/extension/src/core/presets.js";
 import {
   getEsbuildTarget,
   getTargetDefine,
@@ -16,7 +16,7 @@ import {
   loadExtensionPresets,
 } from "../../scripts/firefox-manifest.js";
 
-const chromiumManifest = JSON.parse(readFileSync("extension/manifest.json", "utf8")) as {
+const chromiumManifest = JSON.parse(readFileSync("apps/extension/public/manifest.json", "utf8")) as {
   minimum_chrome_version?: string;
   permissions: string[];
   optional_permissions?: string[];

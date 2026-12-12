@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
-import type { AiProvider } from "../../extension/ai/types.js";
+import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
+import type { AiProvider } from "../../apps/extension/src/ai/types.js";
 import {
   createNativeVideoStateStore,
   type NativeVideoClipLike,
   type NativeVideoProviderLike
-} from "../../extension/reader/native-video-state.js";
-import { createOverviewCoordinator } from "../../extension/reader/overview-coordinator.js";
+} from "../../apps/extension/src/reader/native-video-state.js";
+import { createOverviewCoordinator } from "../../apps/extension/src/reader/overview-coordinator.js";
 import {
   buildOverviewTabBodyHtml,
   registerOverviewUiActions,
   renderReadingOverview,
   type OverviewUiActions
-} from "../../extension/reader/overview-ui.js";
-import { ids } from "../../extension/reader/state.js";
+} from "../../apps/extension/src/reader/overview-ui.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
 
 const OFFICIAL_GEMINI_PROVIDER = {
   protocol: "gemini" as const,
@@ -324,7 +324,7 @@ describe("overview coordinator and UI native video integration", () => {
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: (actions) => {
         capturedActions = actions;
@@ -413,7 +413,7 @@ describe("overview coordinator and UI native video integration", () => {
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: vi.fn(async () => null)
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: () => {},
       now: () => 1_000,

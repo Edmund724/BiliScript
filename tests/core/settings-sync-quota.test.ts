@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { normalizeSettings, normalizeSettingsPatch } from "../../extension/core/settings-store.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { normalizeSettings, normalizeSettingsPatch } from "../../apps/extension/src/core/settings-store.js";
 import {
   MAX_AI_SYSTEM_PROMPT_BYTES,
   MAX_SUBTITLE_TRANSLATE_GLOSSARY_BYTES,
   normalizeAiSystemPrompt,
   normalizeSubtitleTranslateGlossary
-} from "../../extension/core/validators.js";
-import { applyPlayerAiQuickActionDefaultOnMigration } from "../../extension/entry/settings-migration.js";
+} from "../../apps/extension/src/core/validators.js";
+import { applyPlayerAiQuickActionDefaultOnMigration } from "../../apps/extension/src/entry/settings-migration.js";
 
 const SYNC_QUOTA_BYTES_PER_ITEM = 8192;
 const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;

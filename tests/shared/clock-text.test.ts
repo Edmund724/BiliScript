@@ -5,7 +5,7 @@ import {
   parseTimestampSeconds,
   shouldUseHours,
   shouldUseHoursForRange
-} from "../../extension/shared/clock-text.js";
+} from "../../apps/extension/src/shared/clock-text.js";
 
 describe("formatClock：秒 → 时刻文本（不补零）", () => {
   it("never 档（默认）：M:SS，分钟不封顶", () => {

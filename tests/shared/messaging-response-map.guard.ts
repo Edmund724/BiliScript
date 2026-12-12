@@ -8,7 +8,7 @@ import {
   type GetSettingsMessage,
   type GetSettingsResponse,
   type ResponseOf
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 type ExpectNever<T extends never> = T;
 

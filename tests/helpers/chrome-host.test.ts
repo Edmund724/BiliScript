@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installChromeHost } from "./chrome-host.js";
-import { buildLruIndexEntryKey, LRU_MANIFEST_STORAGE_KEY } from "../../extension/core/cache-lru.js";
+import { buildLruIndexEntryKey, LRU_MANIFEST_STORAGE_KEY } from "../../apps/extension/src/core/cache-lru.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();

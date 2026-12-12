@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-let createChatSurfaceStack: typeof import("../../extension/reader/chat-popovers.js").createChatSurfaceStack;
-let ids: typeof import("../../extension/reader/state.js").ids;
+let createChatSurfaceStack: typeof import("../../apps/extension/src/reader/chat-popovers.js").createChatSurfaceStack;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
 
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  const module = await import("../../extension/reader/chat-popovers.js");
+  const module = await import("../../apps/extension/src/reader/chat-popovers.js");
   createChatSurfaceStack = module.createChatSurfaceStack;
-  ids = (await import("../../extension/reader/state.js")).ids;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
 });
 
 afterEach(() => {
@@ -424,7 +424,7 @@ describe("createChatSurfaceStack：Esc 优先级链、外点关闭与作用域�
     };
     window.addEventListener("keydown", winHandler);
     try {
-      const { confirmDialog } = await import("../../extension/ui/confirm-dialog.js");
+      const { confirmDialog } = await import("../../apps/extension/src/ui/confirm-dialog.js");
       const pending = confirmDialog({ message: "确认清空" });
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       await expect(pending).resolves.toBe(false);

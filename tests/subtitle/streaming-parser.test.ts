@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createStreamingSubtitleParser,
   type StreamingSubtitleCue
-} from "../../extension/subtitle/streaming-parser.js";
-import type { AtomicSubtitleEvent } from "../../extension/subtitle/segmentation.js";
+} from "../../apps/extension/src/subtitle/streaming-parser.js";
+import type { AtomicSubtitleEvent } from "../../apps/extension/src/subtitle/segmentation.js";
 
 function createDeterministicRng(initialSeed: number): () => number {
   let state = initialSeed >>> 0;

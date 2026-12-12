@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const EXTENSION_ROOT = join(process.cwd(), "extension");
+const EXTENSION_ROOT = join(process.cwd(), "apps", "extension", "src");
 
 const STATIC_IMPORT_RE =
   /(?:^|\n)[ \t]*(?:import|export)\s+([^;]*?)\s+from\s*["'](\.[^"']+)["']/g;

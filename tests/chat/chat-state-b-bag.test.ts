@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { buildContextKey } from "../../extension/ai/conversation.js";
+import { buildContextKey } from "../../apps/extension/src/ai/conversation.js";
 import {
   applyLiveContextSnapshot,
   applyProviderPrefs,
@@ -12,8 +12,8 @@ import {
   resetLiveContext,
   setAiThinkingLevel,
   setWebSearchEnabled
-} from "../../extension/chat/chat-state.js";
-import type { ChatSessionContextSnapshot } from "../../extension/chat/chat-state.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import type { ChatSessionContextSnapshot } from "../../apps/extension/src/chat/chat-state.js";
 
 const ROOT = process.cwd();
 
@@ -130,11 +130,11 @@ describe("chat-state B 档意图原语", () => {
 });
 
 describe("可写把手不外流（源码守卫）", () => {
-  it("extension/ 下除 chat-state.ts 定义处外，没有任何文件引用 chatSessionStateForTests", () => {
+  it("apps/extension/src/ 下除 chat-state.ts 定义处外，没有任何文件引用 chatSessionStateForTests", () => {
     const offenders: string[] = [];
-    walk(join(ROOT, "extension"), (file) => {
+    walk(join(ROOT, "apps", "extension", "src"), (file) => {
       const rel = file.slice(ROOT.length + 1).replace(/\\/g, "/");
-      if (rel === "extension/chat/chat-state.ts") return;
+      if (rel === "apps/extension/src/chat/chat-state.ts") return;
       if (!/\.(ts|js)$/.test(rel)) return;
       if (readFileSync(file, "utf8").includes("chatSessionStateForTests")) {
         offenders.push(rel);

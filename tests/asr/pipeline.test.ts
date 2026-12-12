@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installSendMessageHost } from "../helpers/chrome-runtime-host.js";
-import type { AsrChunkResult, OffscreenChunkHost } from "../../extension/asr/offscreen-bridge.page.js";
-import type { AsrProvider } from "../../extension/asr/asr-provider-store.js";
+import type { AsrChunkResult, OffscreenChunkHost } from "../../apps/extension/src/asr/offscreen-bridge.page.js";
+import type { AsrProvider } from "../../apps/extension/src/asr/asr-provider-store.js";
 
 function makeSynthTaskHost(
   chunks: Array<{ startSec: number; durationSec: number; result: AsrChunkResult }>
@@ -68,7 +68,7 @@ const OPENAI_PROVIDER: AsrProvider = {
   apiKey: "sk-test"
 };
 
-let pipeline: typeof import("../../extension/asr/pipeline.js");
+let pipeline: typeof import("../../apps/extension/src/asr/pipeline.js");
 const originalFetch = globalThis.fetch;
 
 beforeEach(async () => {
@@ -92,7 +92,7 @@ beforeEach(async () => {
       }
     })
   });
-  pipeline = await import("../../extension/asr/pipeline.js");
+  pipeline = await import("../../apps/extension/src/asr/pipeline.js");
   vi.stubGlobal(
     "fetch",
     vi.fn<typeof fetch>(async () => makeJsonResponse({ text: "" }))
@@ -116,7 +116,7 @@ describe("openai-transcriptions 适配器", () => {
       })
     );
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
     const wavBlob = new Blob([new Uint8Array(16000 * 2 * 2)]);
     const result = await adapter.transcribe({ wavBlob, startSec: 0, durationSec: 60, provider: OPENAI_PROVIDER });
 
@@ -133,7 +133,7 @@ describe("openai-transcriptions 适配器", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(makeJsonResponse({ text: "单行第一句。单行第二句！" }));
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
     const result = await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
       startSec: 0,
@@ -177,7 +177,7 @@ describe("openai-transcriptions 适配器", () => {
           return makeJsonResponse({ text: `降级成功-${status}` });
         });
       vi.stubGlobal("fetch", fetchMock);
-      const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+      const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
       const result = await adapter.transcribe({
         wavBlob: new Blob([new Uint8Array(8)]),
         startSec: 0,
@@ -213,7 +213,7 @@ describe("openai-transcriptions 适配器", () => {
         })
       );
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
 
     const withWords = await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
@@ -245,7 +245,7 @@ describe("openai-transcriptions 适配器", () => {
       .mockResolvedValueOnce(new Response("<html>not json</html>", { status: 200 }))
       .mockResolvedValueOnce(makeJsonResponse({ text: "降级文本" }));
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
     const result = await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
       startSec: 0,
@@ -266,7 +266,7 @@ describe("openai-transcriptions 适配器", () => {
       return makeJsonResponse({ text: "纯文本结果" });
     });
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
 
     const byKnownModel = await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
@@ -298,7 +298,7 @@ describe("openai-transcriptions 适配器", () => {
   it("verbose_json 500：直接抛 HTTP 错误且只 fetch 1 次（非 2xx 不再降级第二次 POST）", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => new Response("internal error", { status: 500 }));
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
     const wavBlob = new Blob([new Uint8Array(16000 * 2 * 2)]);
 
     await expect(
@@ -312,8 +312,8 @@ describe("openai-transcriptions 适配器", () => {
       throw new TypeError("Failed to fetch");
     });
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
-    const { isRetryableNetworkError } = await import("../../extension/shared/error-helpers.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const { isRetryableNetworkError } = await import("../../apps/extension/src/shared/error-helpers.js");
 
     let caught: unknown = null;
     try {
@@ -341,7 +341,7 @@ describe("openai-transcriptions 适配器", () => {
     }
 
     async function catchTranscribeError(): Promise<ReturnType<typeof readErrorProps>> {
-      const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+      const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
       try {
         await adapter.transcribe({
           wavBlob: new Blob([new Uint8Array(8)]),
@@ -399,7 +399,7 @@ describe("openai-transcriptions 适配器", () => {
     it("平台 baseUrl 未配置：无网络交互，kind=no-asr-config", async () => {
       const fetchMock = vi.fn<typeof fetch>();
       vi.stubGlobal("fetch", fetchMock);
-      const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+      const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
 
       let caught: unknown = null;
       try {
@@ -429,7 +429,7 @@ describe("openai-transcriptions 适配器", () => {
       return makeJsonResponse({ text: "hello" });
     });
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
     await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
       startSec: 0,
@@ -450,7 +450,7 @@ describe("openai-transcriptions 适配器", () => {
       return makeJsonResponse({ text: "ok" });
     });
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
     await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
       startSec: 0,
@@ -577,7 +577,7 @@ describe("pipeline 时间戳合成与偏移合并", () => {
   });
 
   it("转写与视频切换解耦：runId 过期（fetchRunId 前进）不再中止管线", async () => {
-    const { clipState } = await import("../../extension/core/state.js");
+    const { clipState } = await import("../../apps/extension/src/core/state.js");
     clipState.setFetchRunId(99);
 
     const body = await pipeline.runAsrPipeline({
@@ -753,25 +753,25 @@ describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => 
 
 describe("工单 01：纯文本分句与过短碎句合并 (splitTextIntoSentences)", () => {
   it("按换行符（\\n / \\r\\n）切分，自动剔除空行", async () => {
-    const { splitTextIntoSentences } = await import("../../extension/asr/pipeline.js");
+    const { splitTextIntoSentences } = await import("../../apps/extension/src/asr/pipeline.js");
     const res = splitTextIntoSentences("第一行内容\r\n\n第二行内容\n第三行内容");
     expect(res).toEqual(["第一行内容", "第二行内容", "第三行内容"]);
   });
 
   it("全句仅有一句超短单句时保留不丢弃", async () => {
-    const { splitTextIntoSentences } = await import("../../extension/asr/pipeline.js");
+    const { splitTextIntoSentences } = await import("../../apps/extension/src/asr/pipeline.js");
     expect(splitTextIntoSentences("好。")).toEqual(["好。"]);
     expect(splitTextIntoSentences("OK")).toEqual(["OK"]);
   });
 
   it("空文本或纯空白字符串返回空数组", async () => {
-    const { splitTextIntoSentences } = await import("../../extension/asr/pipeline.js");
+    const { splitTextIntoSentences } = await import("../../apps/extension/src/asr/pipeline.js");
     expect(splitTextIntoSentences("")).toEqual([]);
     expect(splitTextIntoSentences("   \n\t  ")).toEqual([]);
   });
 
   it("单行无换行混合中英文标点、省略号、域名（Node.js）与闭合引号/方括号切分正确，英文短句合并保留空格", async () => {
-    const { splitTextIntoSentences } = await import("../../extension/asr/pipeline.js");
+    const { splitTextIntoSentences } = await import("../../apps/extension/src/asr/pipeline.js");
     expect(splitTextIntoSentences('He said "Hi." Node.js works... Really?! Yes……')).toEqual([
       'He said "Hi."',
       "Node.js works...",
@@ -791,7 +791,7 @@ describe("工单 01：纯文本分句与过短碎句合并 (splitTextIntoSentenc
 
 describe("工单 01：纯文本线性插值 (interpolateSentenceTimestamps)", () => {
   it("单句占满整个 [startSec, startSec + durationSec] 区间", async () => {
-    const { interpolateSentenceTimestamps } = await import("../../extension/asr/pipeline.js");
+    const { interpolateSentenceTimestamps } = await import("../../apps/extension/src/asr/pipeline.js");
     const res = interpolateSentenceTimestamps({
       sentences: ["单句完整内容。"],
       startSec: 10,
@@ -801,7 +801,7 @@ describe("工单 01：纯文本线性插值 (interpolateSentenceTimestamps)", ()
   });
 
   it("多句按字符长度严格按比例线性分配，首尾对齐且连续不重叠", async () => {
-    const { interpolateSentenceTimestamps } = await import("../../extension/asr/pipeline.js");
+    const { interpolateSentenceTimestamps } = await import("../../apps/extension/src/asr/pipeline.js");
     const sentences = ["一二三四五六七八九十", "一二三四五六七八九十一二三四五六七八九十"];
     const res = interpolateSentenceTimestamps({
       sentences,
@@ -815,7 +815,7 @@ describe("工单 01：纯文本线性插值 (interpolateSentenceTimestamps)", ()
   });
 
   it("durationSec <= 0 边界处理返回起点相同的时间戳，不抛出异常", async () => {
-    const { interpolateSentenceTimestamps } = await import("../../extension/asr/pipeline.js");
+    const { interpolateSentenceTimestamps } = await import("../../apps/extension/src/asr/pipeline.js");
     const res = interpolateSentenceTimestamps({
       sentences: ["第一句", "第二句"],
       startSec: 50,
@@ -828,14 +828,14 @@ describe("工单 01：纯文本线性插值 (interpolateSentenceTimestamps)", ()
   });
 
   it("空句子列表返回空数组", async () => {
-    const { interpolateSentenceTimestamps } = await import("../../extension/asr/pipeline.js");
+    const { interpolateSentenceTimestamps } = await import("../../apps/extension/src/asr/pipeline.js");
     expect(interpolateSentenceTimestamps({ sentences: [], startSec: 0, durationSec: 60 })).toEqual([]);
   });
 });
 
 describe("工单 01：synthesizeChunk 与多分片合并排序", () => {
   it("有效 segments 保留原有的句级相对秒偏移与片末截断行为", async () => {
-    const { synthesizeChunk } = await import("../../extension/asr/pipeline.js");
+    const { synthesizeChunk } = await import("../../apps/extension/src/asr/pipeline.js");
     const res = synthesizeChunk({
       startSec: 60,
       durationSec: 60,
@@ -854,7 +854,7 @@ describe("工单 01：synthesizeChunk 与多分片合并排序", () => {
   });
 
   it("segments 包含空白文本时自动跳过", async () => {
-    const { synthesizeChunk } = await import("../../extension/asr/pipeline.js");
+    const { synthesizeChunk } = await import("../../apps/extension/src/asr/pipeline.js");
     const res = synthesizeChunk({
       startSec: 0,
       durationSec: 60,
@@ -870,7 +870,7 @@ describe("工单 01：synthesizeChunk 与多分片合并排序", () => {
   });
 
   it("多分片合并严格按 from 升序排列，乱序输入的片段正确归并", async () => {
-    const { mergeChunkResults } = await import("../../extension/asr/pipeline.js");
+    const { mergeChunkResults } = await import("../../apps/extension/src/asr/pipeline.js");
     const records = [
       {
         index: 2,
@@ -903,7 +903,7 @@ describe("工单 01：synthesizeChunk 与多分片合并排序", () => {
   });
 
   it("空白片段不产生空字幕条目", async () => {
-    const { mergeChunkResults } = await import("../../extension/asr/pipeline.js");
+    const { mergeChunkResults } = await import("../../apps/extension/src/asr/pipeline.js");
     const records = [
       {
         index: 0,
@@ -932,8 +932,8 @@ describe("工单 01：synthesizeChunk 与多分片合并排序", () => {
 
 describe("重叠区去重与跨分片未闭合尾句缝合", () => {
   it("全程满幅正弦波触发 1.5s 微重叠时，pipeline 正确去重并平滑取中间时间点衔接", async () => {
-    const { streamAsrAudioChunks } = await import("../../extension/asr/vad-pipeline.js");
-    const { mergeChunkResults } = await import("../../extension/asr/pipeline.js");
+    const { streamAsrAudioChunks } = await import("../../apps/extension/src/asr/vad-pipeline.js");
+    const { mergeChunkResults } = await import("../../apps/extension/src/asr/pipeline.js");
 
     const rate = 16000;
     const totalSec = 80;
@@ -1069,7 +1069,7 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
   });
 
   it("乱序到达（分片 1 先于分片 0，或 0/2 先到、1 后到）：暂态可先展示，两片齐备后准确缝合并保持时间单调不重叠", async () => {
-    const { createProgressiveChunkMerger } = await import("../../extension/asr/pipeline.js");
+    const { createProgressiveChunkMerger } = await import("../../apps/extension/src/asr/pipeline.js");
     const merger = createProgressiveChunkMerger();
 
     const snap1 = merger.push({
@@ -1154,7 +1154,7 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
   });
 
   it("跨片缝合守卫：句末含标点、距边界 >= 0.45s 或合并后 > 10s 时不误缝合", async () => {
-    const { mergeChunkResults } = await import("../../extension/asr/pipeline.js");
+    const { mergeChunkResults } = await import("../../apps/extension/src/asr/pipeline.js");
 
     const closed = mergeChunkResults([
       {
@@ -1285,7 +1285,7 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
   });
 
   it("runAsrPipeline 中 onStreamEvent 抛错时通过 logWarn 记录且后续分片继续交付", async () => {
-    const logging = await import("../../extension/shared/logging.js");
+    const logging = await import("../../apps/extension/src/shared/logging.js");
     logging.registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const deliveredIndices: number[] = [];
@@ -1401,7 +1401,7 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
   });
 
   it("prepareSiteAsrTarget 统一装配双站 ASR 身份与 YouTube audioTrackId 缓存键，探针失败优雅降级", async () => {
-    const { prepareSiteAsrTarget } = await import("../../extension/asr/site-session.js");
+    const { prepareSiteAsrTarget } = await import("../../apps/extension/src/asr/site-session.js");
     const probeYoutubeAudioTrack = vi.fn(async () => ({ audioTrackId: "en.4" }));
 
     const ytTarget = await prepareSiteAsrTarget({

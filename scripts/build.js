@@ -12,6 +12,7 @@ const {
   getDistDirName,
   shouldEnforceSizeBudget,
 } = require("./build-guards.js");
+const { moduleIdToAbsPath } = require("./b2-shared-closure.js");
 const { deriveFirefoxManifest, loadExtensionPresets } = require("./firefox-manifest.js");
 
 const targetPlatform = resolveTargetPlatform(process.argv);
@@ -24,7 +25,11 @@ const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 
 const root = path.join(__dirname, "..");
 
-const extensionRoot = path.join(root, "extension");
+const extensionDir = path.join(root, "apps", "extension");
+const extensionRoot = path.join(extensionDir, "src");
+const extensionPublicRoot = path.join(extensionDir, "public");
+const coreSrcRoot = path.join(root, "packages", "core", "src");
+const workspaceSourceRoots = [{ prefix: "@biliscript/core/", root: coreSrcRoot }];
 const distDir = path.join(root, distDirName);
 
 const jsEntries = [
@@ -62,7 +67,7 @@ const SILERO_VAD_MODEL_FILENAME = "silero_vad.onnx";
 const SILERO_VAD_MODEL_SRC = path.join(root, "vendor", SILERO_VAD_MODEL_FILENAME);
 const ORT_WASM_MAX_BYTES = 18000000;
 
-const localImportGuard = createLocalImportGuard(extensionRoot);
+const localImportGuard = createLocalImportGuard(extensionRoot, workspaceSourceRoots);
 
 function cleanDist() {
   fs.rmSync(distDir, { recursive: true, force: true });
@@ -98,9 +103,9 @@ function runContentBuild() {
 }
 
 function writeTargetManifest() {
-  const src = path.join(extensionRoot, "manifest.json");
+  const src = path.join(extensionPublicRoot, "manifest.json");
   if (!fs.existsSync(src)) {
-    console.error("build.js: missing expected file: extension/manifest.json");
+    console.error("build.js: missing expected file: apps/extension/public/manifest.json");
     process.exit(1);
   }
   const dest = path.join(distDir, "manifest.json");
@@ -140,9 +145,9 @@ function copyStaticAssets() {
       writeTargetManifest();
       continue;
     }
-    const src = path.join(extensionRoot, rel);
+    const src = path.join(extensionPublicRoot, rel);
     if (!fs.existsSync(src)) {
-      console.error(`build.js: missing expected file: extension/${rel}`);
+      console.error(`build.js: missing expected file: apps/extension/public/${rel}`);
       process.exit(1);
     }
     const dest = path.join(distDir, rel);
@@ -150,9 +155,9 @@ function copyStaticAssets() {
     fs.copyFileSync(src, dest);
   }
   for (const dir of copyDirs) {
-    const src = path.join(extensionRoot, dir);
+    const src = path.join(extensionPublicRoot, dir);
     if (!fs.existsSync(src)) {
-      console.error(`build.js: missing expected directory: extension/${dir}`);
+      console.error(`build.js: missing expected directory: apps/extension/public/${dir}`);
       process.exit(1);
     }
     copyDirRecursive(src, path.join(distDir, dir));
@@ -257,31 +262,44 @@ function createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap) {
     }
     return candidates;
   }
+  function matchSharedCandidates(candidates, kind) {
+    if (kind === "dynamic-import") {
+      for (const c of candidates) {
+        if (coreModuleMap.has(c)) {
+          return { path: `__B2_CORE__/${coreModuleMap.get(c)}`, external: true };
+        }
+        if (sharedModuleMap.has(c)) {
+          return { path: `__B2_SHARED__/${sharedModuleMap.get(c)}`, external: true };
+        }
+      }
+      return undefined;
+    }
+    for (const c of candidates) {
+      if (coreModuleMap.has(c)) {
+        return { path: coreModuleMap.get(c), namespace: "b2-core-sync", sideEffects: false };
+      }
+      if (sharedModuleMap.has(c)) {
+        return { path: sharedModuleMap.get(c), namespace: "b2-shared-sync", sideEffects: false };
+      }
+    }
+    return undefined;
+  }
   return {
     name: "b2-onboarding-shared-sync",
     setup(buildApi) {
-      buildApi.onResolve({ filter: /^\.\.?\// }, (args) => {
-        const candidates = resolveCandidates(args.resolveDir, args.path);
-        if (args.kind === "dynamic-import") {
-          for (const c of candidates) {
-            if (coreModuleMap.has(c)) {
-              return { path: `__B2_CORE__/${coreModuleMap.get(c)}`, external: true };
-            }
-            if (sharedModuleMap.has(c)) {
-              return { path: `__B2_SHARED__/${sharedModuleMap.get(c)}`, external: true };
-            }
-          }
-          return undefined;
-        }
-        for (const c of candidates) {
-          if (coreModuleMap.has(c)) {
-            return { path: coreModuleMap.get(c), namespace: "b2-core-sync", sideEffects: false };
-          }
-          if (sharedModuleMap.has(c)) {
-            return { path: sharedModuleMap.get(c), namespace: "b2-shared-sync", sideEffects: false };
-          }
-        }
-        return undefined;
+      buildApi.onResolve({ filter: /^\.\.?\// }, (args) =>
+        matchSharedCandidates(resolveCandidates(args.resolveDir, args.path), args.kind)
+      );
+      buildApi.onResolve({ filter: /^@biliscript\/core\// }, async (args) => {
+        if (args.pluginData?.b2OnboardingResolved) return undefined;
+        const resolved = await buildApi.resolve(args.path, {
+          resolveDir: args.resolveDir,
+          kind: args.kind,
+          importer: args.importer,
+          pluginData: { b2OnboardingResolved: true },
+        });
+        if (!resolved.path) return undefined;
+        return matchSharedCandidates([path.resolve(resolved.path)], args.kind);
       });
       buildApi.onLoad({ filter: /.*/, namespace: "b2-core-sync" }, (args) => ({
         contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${JSON.stringify(args.path)}];`,
@@ -325,14 +343,14 @@ function onboardingOptions() {
     ? JSON.parse(fs.readFileSync(coreCacheFile, "utf8"))
     : [];
   const coreModuleMap = new Map(
-    coreIds.map((id) => [path.join(extensionRoot, id), id])
+    coreIds.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id])
   );
   const sharedCacheFile = path.join(root, "node_modules", ".b2-shared-modules.json");
   const sharedIds = fs.existsSync(sharedCacheFile)
     ? JSON.parse(fs.readFileSync(sharedCacheFile, "utf8"))
     : [];
   const sharedModuleMap = new Map(
-    sharedIds.map((id) => [path.join(extensionRoot, id), id])
+    sharedIds.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id])
   );
   return {
     entryPoints: [path.join(extensionRoot, "entry/onboarding-entry.ts")],
@@ -525,7 +543,8 @@ function assertBackgroundStaticGraphSlim() {
   const sources = sourcesFromMap(
     JSON.parse(fs.readFileSync(mapPath, "utf8")),
     path.dirname(mapPath),
-    extensionRoot
+    extensionRoot,
+    workspaceSourceRoots
   );
   const leaked = sources.filter((source) =>
     BACKGROUND_FORBIDDEN_STATIC_SOURCES.some((re) => re.test(source))
@@ -928,21 +947,21 @@ async function startWatch(esbuildContexts) {
     recopyTimer = setTimeout(() => {
       recopyTimer = null;
       const staticAssetsReady =
-        copyFiles.every((rel) => fs.existsSync(path.join(extensionRoot, rel))) &&
-        copyDirs.every((dir) => fs.existsSync(path.join(extensionRoot, dir)));
+        copyFiles.every((rel) => fs.existsSync(path.join(extensionPublicRoot, rel))) &&
+        copyDirs.every((dir) => fs.existsSync(path.join(extensionPublicRoot, dir)));
       if (!staticAssetsReady) return;
       copyStaticAssets();
       console.log(`[watch] static assets re-copied at ${new Date().toLocaleTimeString()}`);
     }, 150);
   };
 
-  fs.watch(extensionRoot, (event, filename) => {
+  fs.watch(extensionPublicRoot, (event, filename) => {
     if (filename && copyFiles.includes(filename)) scheduleRecopy();
   });
   for (const dir of copyDirs) {
-    fs.watch(path.join(extensionRoot, dir), scheduleRecopy);
+    fs.watch(path.join(extensionPublicRoot, dir), scheduleRecopy);
   }
-  fs.watch(path.join(extensionRoot, "entry"), (event, filename) => {
+  fs.watch(path.join(extensionPublicRoot, "entry"), (event, filename) => {
     if (filename && copyFiles.includes(`entry/${filename}`)) scheduleRecopy();
   });
 

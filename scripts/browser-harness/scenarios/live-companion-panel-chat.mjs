@@ -38,7 +38,7 @@ const css = cssFiles
   .join("\n");
 
 const bundledOverlay = await build({
-  entryPoints: [path.join(REPO_ROOT, "extension/live/live-overlay-binding.ts")],
+  entryPoints: [path.join(REPO_ROOT, "apps/extension/src/live/live-overlay-binding.ts")],
   bundle: true,
   write: false,
   format: "iife",

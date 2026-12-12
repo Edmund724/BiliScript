@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi, type MockedObject } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { CacheWriteError } from "../../extension/core/cache-lru.js";
+import { CacheWriteError } from "../../apps/extension/src/core/cache-lru.js";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef
-} from "../../extension/shared/video-ref.js";
-import { trackIdentity } from "../../extension/subtitle/source-key.js";
-import type { JsonTransport } from "../../extension/bilibili/gateway-core.js";
-import type { SubtitleTrack } from "../../extension/bilibili/video-api.js";
+} from "../../apps/extension/src/shared/video-ref.js";
+import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import type { JsonTransport } from "../../apps/extension/src/bilibili/gateway-core.js";
+import type { SubtitleTrack } from "../../apps/extension/src/bilibili/video-api.js";
 
-vi.mock("../../extension/subtitle/cache.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/subtitle/cache.js")>();
+vi.mock("../../apps/extension/src/subtitle/cache.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/cache.js")>();
   return {
     ...actual,
     loadSubtitleFromCache: vi.fn(async () => null),
@@ -32,9 +32,9 @@ const TRACK = {
   source: "player-wbi-v2"
 } satisfies SubtitleTrack;
 
-let body: typeof import("../../extension/subtitle/body.js");
-let cache: MockedObject<typeof import("../../extension/subtitle/cache.js")>;
-let state: (typeof import("../../extension/core/state.js"))["state"];
+let body: typeof import("../../apps/extension/src/subtitle/body.js");
+let cache: MockedObject<typeof import("../../apps/extension/src/subtitle/cache.js")>;
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
 let transport: ReturnType<typeof vi.fn<JsonTransport>>;
 
 function makeExit() {
@@ -52,7 +52,7 @@ const LOG = {
   cacheMismatch: "[BILISCRIPT] cached subtitle duration mismatch, clearing cache"
 };
 
-function request(overrides: Partial<import("../../extension/subtitle/body.js").SubtitleBodyRequest> = {}) {
+function request(overrides: Partial<import("../../apps/extension/src/subtitle/body.js").SubtitleBodyRequest> = {}) {
   return {
     bvid: "BV1test000000",
     cid: "101",
@@ -76,9 +76,9 @@ function expectedCacheKey() {
 
 beforeEach(async () => {
   resetModuleState();
-  body = await import("../../extension/subtitle/body.js");
-  cache = vi.mocked(await import("../../extension/subtitle/cache.js"));
-  state = (await import("../../extension/core/state.js")).state;
+  body = await import("../../apps/extension/src/subtitle/body.js");
+  cache = vi.mocked(await import("../../apps/extension/src/subtitle/cache.js"));
+  state = (await import("../../apps/extension/src/core/state.js")).state;
   transport = vi.fn<JsonTransport>();
 
   cache.loadSubtitleFromCache.mockReset().mockResolvedValue(null);

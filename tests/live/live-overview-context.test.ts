@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectLiveOverview } from "../../extension/live/live-overview-context.js";
+import { projectLiveOverview } from "../../apps/extension/src/live/live-overview-context.js";
 
 const READY_ANALYSIS = {
   summary: "全片介绍测试驱动开发。",

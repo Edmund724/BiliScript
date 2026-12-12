@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mockPlayerRects, mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import { DEFAULT_INITIAL_QUICK_PROMPTS } from "../../extension/core/default-prompts.js";
+import { DEFAULT_INITIAL_QUICK_PROMPTS } from "../../apps/extension/src/core/default-prompts.js";
 import type { TestState } from "./reader-test-env.js";
-import type { ChatSuggestionsSlot } from "../../extension/reader/chat-suggestions-slot.js";
+import type { ChatSuggestionsSlot } from "../../apps/extension/src/reader/chat-suggestions-slot.js";
 
 const mocks = vi.hoisted(() => ({
   resolveActiveProvider: vi.fn(),
@@ -11,16 +11,16 @@ const mocks = vi.hoisted(() => ({
   providerFetchViaOffscreen: vi.fn()
 }));
 
-vi.mock("../../extension/ai/active-provider.js", () => ({
+vi.mock("../../apps/extension/src/ai/active-provider.js", () => ({
   resolveActiveProvider: mocks.resolveActiveProvider
 }));
-vi.mock("../../extension/ai/completion.js", () => ({
+vi.mock("../../apps/extension/src/ai/completion.js", () => ({
   chatCompletion: mocks.chatCompletion
 }));
-vi.mock("../../extension/core/provider-http-offscreen.js", () => ({
+vi.mock("../../apps/extension/src/core/provider-http-offscreen.js", () => ({
   providerFetchViaOffscreen: mocks.providerFetchViaOffscreen
 }));
-vi.mock("../../extension/ai/analysis.js", () => ({
+vi.mock("../../apps/extension/src/ai/analysis.js", () => ({
   runOverviewAnalysis: vi.fn(async () => ({ chapters: [], quotes: [], failedRanges: [] }))
 }));
 
@@ -45,7 +45,7 @@ function stubStreamingAnswer(): void {
 
 describe("字幕已落定后打开面板：建议区的预热触发", () => {
   let state: TestState;
-  let shell: typeof import("../../extension/reader/index.js");
+  let shell: typeof import("../../apps/extension/src/reader/index.js");
   let suggestions: ChatSuggestionsSlot;
   let chipTexts: () => string[];
 
@@ -65,26 +65,26 @@ describe("字幕已落定后打开面板：建议区的预热触发", () => {
     stubStreamingAnswer();
     mocks.providerFetchViaOffscreen.mockResolvedValue({ ok: true });
 
-    state = (await import("../../extension/core/state.js")).state as TestState;
-    shell = await import("../../extension/reader/index.js");
-    const ids = (await import("../../extension/reader/state.js")).ids;
+    state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+    shell = await import("../../apps/extension/src/reader/index.js");
+    const ids = (await import("../../apps/extension/src/reader/state.js")).ids;
     mountReaderSkeleton(ids);
     mountPlayerChain();
     mockPlayerRects();
 
     const messages = document.createElement("div");
     document.body.appendChild(messages);
-    suggestions = (await import("../../extension/reader/chat-suggestions-slot.js")).createChatSuggestionsSlot({
+    suggestions = (await import("../../apps/extension/src/reader/chat-suggestions-slot.js")).createChatSuggestionsSlot({
       messages,
       id: "test-chat-suggestions",
       onPick: () => {}
     });
-    const { subscribeQuickPromptsChange } = await import("../../extension/chat/quick-prompt-cache.js");
+    const { subscribeQuickPromptsChange } = await import("../../apps/extension/src/chat/quick-prompt-cache.js");
     subscribeQuickPromptsChange(() => {
       suggestions.refresh();
     });
 
-    const chatState = await import("../../extension/chat/chat-state.js");
+    const chatState = await import("../../apps/extension/src/chat/chat-state.js");
     chatState.resetChatSessionStateForTests();
     chatState.chatSessionStateForTests.providers = [{ id: "p1", name: "平台一", enabled: true }];
     chatState.chatSessionStateForTests.contextData = {

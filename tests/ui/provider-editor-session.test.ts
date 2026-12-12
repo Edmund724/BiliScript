@@ -1,31 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderRowPreset } from "../../extension/ui/provider-row.js";
+import type { ProviderRowPreset } from "../../apps/extension/src/ui/provider-row.js";
 
-vi.mock("../../extension/ai/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({
   testAsrConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-models.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: false, error: "not used" }))
 }));
 
-vi.mock("../../extension/ai/provider-models.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/ai/provider-models.js")>();
+vi.mock("../../apps/extension/src/ai/provider-models.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/ai/provider-models.js")>();
   return {
     ...actual,
     fetchProviderModels: vi.fn(async () => ({ ok: true, models: [] }))
   };
 });
 
-import { fetchProviderModels } from "../../extension/ai/provider-models.js";
-import { testAiProviderConnection } from "../../extension/ai/provider-test.js";
-import { listAsrModels } from "../../extension/asr/provider-models.js";
-import { testAsrConnection } from "../../extension/asr/provider-test.js";
-import { closeProviderEditor } from "../../extension/ui/provider-editor.js";
+import { fetchProviderModels } from "../../apps/extension/src/ai/provider-models.js";
+import { testAiProviderConnection } from "../../apps/extension/src/ai/provider-test.js";
+import { listAsrModels } from "../../apps/extension/src/asr/provider-models.js";
+import { testAsrConnection } from "../../apps/extension/src/asr/provider-test.js";
+import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { flushMicrotasks, resetProviderEditorState } from "../helpers/reset-provider-editor-state.js";
 
 const PRESETS: ProviderRowPreset[] = [
@@ -95,7 +95,7 @@ afterEach(() => {
 
 describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () => {
   it("S1 保存中途关 Modal：回执落定时不写状态行、不重开", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
     let resolveSave: ((result: { ok: boolean; error?: string }) => void) | undefined;
     const onSave = vi.fn(
       () => new Promise<{ ok: boolean; error?: string }>((resolve) => { resolveSave = resolve; })
@@ -120,7 +120,7 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
   });
 
   it("S2 关旧开新：旧会话的过期保存回执不覆盖新会话状态行", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
     let resolveSave: ((result: { ok: boolean; error?: string }) => void) | undefined;
     const onSaveA = vi.fn(
       () => new Promise<{ ok: boolean; error?: string }>((resolve) => { resolveSave = resolve; })
@@ -147,8 +147,8 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
   });
 
   it("S3 探针在飞时关旧开新：ASR 探针回执不写新会话状态行", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
-    const { testAsrConnection } = await import("../../extension/asr/provider-test.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
+    const { testAsrConnection } = await import("../../apps/extension/src/asr/provider-test.js");
     let resolveProbe: ((result: Awaited<ReturnType<typeof testAsrConnection>>) => void) | undefined;
     vi.mocked(testAsrConnection).mockImplementationOnce(
       () => new Promise((resolve) => { resolveProbe = resolve; })
@@ -174,8 +174,8 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
   });
 
   it("S4 行级测试在飞时删行：过期回执不写已删行（存活判据）", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
-    const { testAiProviderConnection } = await import("../../extension/ai/provider-test.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
+    const { testAiProviderConnection } = await import("../../apps/extension/src/ai/provider-test.js");
     let resolveProbe: ((result: { ok: true } | { ok: false; error: string }) => void) | undefined;
     vi.mocked(testAiProviderConnection).mockImplementationOnce(
       () => new Promise((resolve) => { resolveProbe = resolve; })
@@ -209,7 +209,7 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
   });
 
   it("S5 「获取可用模型」权限在飞时关 Modal：回执不触发注定过期的模型请求", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
     deferPermission = true;
     editor.openProviderEditor({ kind: "ai", presets: PRESETS, onSave: async () => ({ ok: true }) });
 
@@ -226,13 +226,13 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
     await flushMicrotasks();
 
     expect(sent.filter((message) => message.type === "ai-providers-models")).toEqual([]);
-    const { fetchProviderModels } = await import("../../extension/ai/provider-models.js");
+    const { fetchProviderModels } = await import("../../apps/extension/src/ai/provider-models.js");
     expect(vi.mocked(fetchProviderModels)).not.toHaveBeenCalled();
     expect(document.querySelector(".provider-editor-fetch-dialog")).toBeNull();
   });
 
   it("S6 平台测试权限在飞时关 Modal：同步触发权限申请，关闭后丢弃权限成功回执与后续探针", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
     deferPermission = true;
     editor.openProviderEditor({ kind: "asr", presets: PRESETS, onSave: async () => ({ ok: true }) });
 
@@ -259,7 +259,7 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
   });
 
   it("S7 平台测试权限被拒且会话当前时展示拒绝错误且不触发探针", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
     installBus({
       "request-provider-origins": () => ({ ok: false, error: "用户取消授权" })
     });
@@ -279,8 +279,8 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
   });
 
   it("S8 「获取可用模型」拉取在飞时关子视图重开：旧回执不覆盖新子视图（票 09 代次令牌）", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
-    const { fetchProviderModels } = await import("../../extension/ai/provider-models.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
+    const { fetchProviderModels } = await import("../../apps/extension/src/ai/provider-models.js");
     let resolveA: ((result: { ok: true; models: string[] } | { ok: false; error: string }) => void) | undefined;
     let resolveB: ((result: { ok: true; models: string[] } | { ok: false; error: string }) => void) | undefined;
     vi.mocked(fetchProviderModels)
@@ -315,7 +315,7 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
 
 describe("provider-editor 对外窄接口（initialFocusField / LinkedCredentialAction seam）", () => {
   it("initialFocusField 支持打开后直聚焦 apiKey 或 models 控件", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
 
     editor.openProviderEditor({
       kind: "ai",
@@ -343,11 +343,11 @@ describe("provider-editor 对外窄接口（initialFocusField / LinkedCredential
   });
 
   it("点击凭据动作按钮走上下文 seam：自动防重入禁用、ctx.stashDraft 返回深拷贝草稿、ctx.refreshLinkedCredential 刷新栏位与提示", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
     let linkedState: "unconfigured" | "configured" = "unconfigured";
     let resolveAction!: () => void;
-    let capturedCtx: import("../../extension/ui/provider-editor.js").LinkedCredentialActionContext | null = null;
-    const onAction = vi.fn((ctx: import("../../extension/ui/provider-editor.js").LinkedCredentialActionContext) => {
+    let capturedCtx: import("../../apps/extension/src/ui/provider-editor.js").LinkedCredentialActionContext | null = null;
+    const onAction = vi.fn((ctx: import("../../apps/extension/src/ui/provider-editor.js").LinkedCredentialActionContext) => {
       capturedCtx = ctx;
       return new Promise<void>((resolve) => {
         resolveAction = resolve;
@@ -419,7 +419,7 @@ describe("provider-editor 对外窄接口（initialFocusField / LinkedCredential
   });
 
   it("关联凭据动作与保存并发且前者先结束时，清除关联按钮 aria-busy 且保存结束后不泄漏繁忙态", async () => {
-    const editor = await import("../../extension/ui/provider-editor.js");
+    const editor = await import("../../apps/extension/src/ui/provider-editor.js");
     let resolveAction!: () => void;
     let resolveSave!: (result: { ok: boolean; error?: string }) => void;
 

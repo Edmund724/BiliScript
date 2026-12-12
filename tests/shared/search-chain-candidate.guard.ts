@@ -1,8 +1,8 @@
-import type { ResolveSearchProviderResponse } from "../../extension/shared/messaging-protocol.js";
+import type { ResolveSearchProviderResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 import type {
   SearchChainCandidate,
   SearchChainResolution
-} from "../../extension/search/search-chain.js";
+} from "../../apps/extension/src/search/search-chain.js";
 
 type Expect<T extends true> = T;
 type Extends<A, B> = A extends B ? true : false;

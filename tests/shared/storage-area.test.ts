@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isStorageArea, type StorageArea } from "../../extension/shared/storage-area.js";
+import { isStorageArea, type StorageArea } from "../../apps/extension/src/shared/storage-area.js";
 
 describe("shared/storage-area StorageArea 守卫与类型兼容", () => {
   it("接受具备 get/set 与可选 remove 的存储对象", () => {

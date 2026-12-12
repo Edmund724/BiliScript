@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PROTOCOL_ADAPTERS, resolveAdapter } from "../../extension/ai/protocol-adapter.js";
-import { AI_PROTOCOLS, isAiProtocol } from "../../extension/ai/protocol-vocab.js";
+import { PROTOCOL_ADAPTERS, resolveAdapter } from "../../apps/extension/src/ai/protocol-adapter.js";
+import { AI_PROTOCOLS, isAiProtocol } from "../../apps/extension/src/ai/protocol-vocab.js";
 
 afterEach(() => {
   vi.restoreAllMocks();

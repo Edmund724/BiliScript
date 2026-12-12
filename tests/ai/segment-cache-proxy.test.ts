@@ -3,9 +3,9 @@ import { resetModuleState } from "../setup.js";
 import {
   SEGMENT_CACHE_KEY_FIELDS,
   type SegmentCacheContextFields
-} from "../../extension/ai/segment-cache-key-fields.js";
+} from "../../apps/extension/src/ai/segment-cache-key-fields.js";
 
-type ProxyModule = typeof import("../../extension/ai/segment-cache-proxy.js");
+type ProxyModule = typeof import("../../apps/extension/src/ai/segment-cache-proxy.js");
 
 let mod: ProxyModule;
 let proxy: ProxyModule["segmentCacheProxy"];
@@ -26,7 +26,7 @@ async function importProxy() {
   resetModuleState();
   sendMessageMock = vi.fn(async () => ({ ok: true }));
   vi.stubGlobal("chrome", { runtime: { sendMessage: sendMessageMock } });
-  mod = await import("../../extension/ai/segment-cache-proxy.js");
+  mod = await import("../../apps/extension/src/ai/segment-cache-proxy.js");
   proxy = mod.segmentCacheProxy;
 }
 

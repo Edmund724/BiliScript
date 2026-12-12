@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { resolveWebSearchRuntime } from "../../extension/search/search-runtime.js";
+import { resolveWebSearchRuntime } from "../../apps/extension/src/search/search-runtime.js";
 import {
   DEFAULT_GEMINI_LIVE_MODEL,
   GEMINI_LIVE_TURN_COVERAGE,
@@ -12,10 +12,10 @@ import {
   supportsGeminiClientContentMidSession,
   supportsGeminiNonBlockingTools,
   type GeminiLiveClientOptions
-} from "../../extension/live/offscreen-gemini-live-client.js";
-import { createLiveToolsBridge } from "../../extension/live/live-tools-bridge.js";
+} from "../../apps/extension/src/live/offscreen-gemini-live-client.js";
+import { createLiveToolsBridge } from "../../apps/extension/src/live/live-tools-bridge.js";
 
-vi.mock("../../extension/search/search-runtime.js", () => ({
+vi.mock("../../apps/extension/src/search/search-runtime.js", () => ({
   resolveWebSearchRuntime: vi.fn()
 }));
 
@@ -26,12 +26,12 @@ import {
   type MossLiveServerEvent,
   type MossLiveTranscriptEvent,
   type MossLiveVideoContext
-} from "../../extension/live/moss-live-protocol.js";
+} from "../../apps/extension/src/live/moss-live-protocol.js";
 import type {
   AudioBufferLike,
   AudioBufferSourceNodeLike,
   AudioContextLike
-} from "../../extension/live/moss-audio-player.js";
+} from "../../apps/extension/src/live/moss-audio-player.js";
 
 interface GeminiFunctionDeclarationFrame {
   name: string;

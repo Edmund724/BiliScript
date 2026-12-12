@@ -3,8 +3,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createYoutubeScriptingHandlers,
   type YoutubeScriptingInjectionResult
-} from "../../extension/core/youtube-scripting-handlers.js";
-import type { MessageSender } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/core/youtube-scripting-handlers.js";
+import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 import { NORMAL_PAGE_URL } from "../setup.js";
 
 function setCrossOriginLocation(url: string): void {

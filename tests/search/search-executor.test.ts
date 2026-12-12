@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { executeWebSearch, SEARCH_RESULT_COUNT } from "../../extension/search/search-executor.js";
+import { executeWebSearch, SEARCH_RESULT_COUNT } from "../../apps/extension/src/search/search-executor.js";
 
 afterEach(() => {
   vi.restoreAllMocks();

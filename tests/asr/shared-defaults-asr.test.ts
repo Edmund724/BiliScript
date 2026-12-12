@@ -16,16 +16,16 @@ import {
   TENCENT_ASR_PRESET_ID,
   TENCENT_EXTRA_PERMISSION_ORIGINS,
   normalizeAsrLanguage
-} from "../../extension/core/presets.js";
-import { SILICONFLOW_TRANSLATE_MODEL_OPTIONS } from "../../extension/ai/subtitle-translate-config.js";
-import { PROVIDER_FAMILY_ROWS } from "../../extension/ui/provider-family.js";
+} from "../../apps/extension/src/core/presets.js";
+import { SILICONFLOW_TRANSLATE_MODEL_OPTIONS } from "../../apps/extension/src/ai/subtitle-translate-config.js";
+import { PROVIDER_FAMILY_ROWS } from "../../apps/extension/src/ui/provider-family.js";
 import {
   normalizeAsrProvider,
   normalizeAsrProviderFields,
   resolveAsrConcurrency
-} from "../../extension/asr/asr-provider-normalize.js";
-import { resolveAsrPermissionOrigins } from "../../extension/asr/asr-origins.js";
-import { resolveAsrSetupState } from "../../extension/asr/asr-setup.js";
+} from "../../apps/extension/src/asr/asr-provider-normalize.js";
+import { resolveAsrPermissionOrigins } from "../../apps/extension/src/asr/asr-origins.js";
+import { resolveAsrSetupState } from "../../apps/extension/src/asr/asr-setup.js";
 import {
   areTencentCredentialsEqual,
   decodeTencentCredentials,
@@ -33,14 +33,14 @@ import {
   encodeTencentCredentialsDraft,
   hasValidTencentCredentials,
   mergeTencentCredentials
-} from "../../extension/asr/tencent-credentials.js";
+} from "../../apps/extension/src/asr/tencent-credentials.js";
 import {
   SILICONFLOW_BILLING_CUTOFF_MS,
   getSiliconFlowBillingPhase,
   isSiliconFlowXingChenBillingTarget,
   shouldBlockSiliconFlowAutoFallback
-} from "../../extension/asr/siliconflow-billing-guard.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+} from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 
 describe("normalizeAsrProvider", () => {
   it("完整 provider 原样保留关键字段并补 enabled 默认 true", () => {

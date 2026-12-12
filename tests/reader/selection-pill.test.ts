@@ -6,21 +6,21 @@ import {
   buildExplainPopHtml,
   computeSelectionPopPosition,
   formatSelectionTimestampCopy
-} from "../../extension/reader/explain-pop-ui.js";
-import { ids } from "../../extension/reader/state.js";
-import { clipState } from "../../extension/core/state.js";
+} from "../../apps/extension/src/reader/explain-pop-ui.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import { clipState } from "../../apps/extension/src/core/state.js";
 import {
   addVideoHighlight,
   loadVideoHighlights,
   resetHighlightMemoryStoreForTests
-} from "../../extension/notes/highlights-store.js";
+} from "../../apps/extension/src/notes/highlights-store.js";
 import {
   getCachedHighlightedSubtitleIndexes,
   refreshSubtitleHighlightsFromStore,
   removeSubtitleItemHighlight,
   resetSubtitleHighlightsUiForTests
-} from "../../extension/reader/subtitle-highlights-ui.js";
-import { resolveActiveSubtitleStore } from "../../extension/subtitle/store-client.js";
+} from "../../apps/extension/src/reader/subtitle-highlights-ui.js";
+import { resolveActiveSubtitleStore } from "../../apps/extension/src/subtitle/store-client.js";
 
 const readerMocks = vi.hoisted(() => ({
   openReaderExplainCard: vi.fn(),
@@ -29,7 +29,7 @@ const readerMocks = vi.hoisted(() => ({
   startSubtitleRangeLoop: vi.fn()
 }));
 
-vi.mock("../../extension/ui/reader-gate.js", () => ({
+vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
   withReader: (_label: string | null, fn: (reader: typeof readerMocks) => void) => {
     fn(readerMocks);
   }

@@ -8,7 +8,7 @@ import {
   PLAYBACK_RATE_STEP,
   startPlaybackRateButtons,
   stopPlaybackRateButtons
-} from "../../extension/bilibili/playback-rate.js";
+} from "../../apps/extension/src/bilibili/playback-rate.js";
 
 describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
   let container: HTMLElement;

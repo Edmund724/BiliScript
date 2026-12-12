@@ -1,0 +1,11 @@
+{
+  "name": "@biliscript/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./ports": "./src/ports/index.ts",
+    "./ports/*": "./src/ports/*.ts"
+  }
+}

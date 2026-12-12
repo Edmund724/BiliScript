@@ -4,8 +4,8 @@ import {
   learnedCharsPerToken,
   noteUsageSample,
   resetUsageStatsForTests
-} from "../../extension/ai/usage-stats.js";
-import { CHAR_PER_TOKEN } from "../../extension/ai/budgeter.js";
+} from "../../apps/extension/src/ai/usage-stats.js";
+import { CHAR_PER_TOKEN } from "../../apps/extension/src/ai/budgeter.js";
 
 const SCOPE = { baseUrl: "https://api.example.com/v1", model: "test-model" };
 const OTHER_MODEL = { baseUrl: SCOPE.baseUrl, model: "other-model" };

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installMinimalChromeHost, type MinimalChromeHost, type MinimalChromeHostOptions } from "../helpers/chrome-runtime-host.js";
-import type { createAsrDecodeHandler } from "../../extension/entry/offscreen-asr.js";
+import type { createAsrDecodeHandler } from "../../apps/extension/src/entry/offscreen-asr.js";
 
 const { createAsrDecodeHandlerMock } = vi.hoisted(() => ({
   createAsrDecodeHandlerMock: vi.fn<typeof createAsrDecodeHandler>()
@@ -15,20 +15,20 @@ type OnMessageListener = (
   sendResponse?: chrome.runtime.SendMessageCallback
 ) => void;
 
-vi.mock("../../extension/entry/offscreen-asr.js", () => ({
+vi.mock("../../apps/extension/src/entry/offscreen-asr.js", () => ({
   createAsrDecodeHandler: createAsrDecodeHandlerMock
 }));
 
 const OFFSCREEN_SOURCES = [
-  "../../extension/entry/offscreen.ts",
-  "../../extension/entry/offscreen-chat-port.ts",
-  "../../extension/entry/offscreen-asr.ts",
-  "../../extension/entry/offscreen-lifecycle.ts",
-  "../../extension/entry/offscreen-subtitle-slot.ts",
-  "../../extension/entry/offscreen.html",
-  "../../extension/core/provider-http-offscreen.ts",
-  "../../extension/core/provider-http-shared.ts",
-  "../../extension/asr/offscreen-bridge.page.ts"
+  "../../apps/extension/src/entry/offscreen.ts",
+  "../../apps/extension/src/entry/offscreen-chat-port.ts",
+  "../../apps/extension/src/entry/offscreen-asr.ts",
+  "../../apps/extension/src/entry/offscreen-lifecycle.ts",
+  "../../apps/extension/src/entry/offscreen-subtitle-slot.ts",
+  "../../apps/extension/public/entry/offscreen.html",
+  "../../apps/extension/src/core/provider-http-offscreen.ts",
+  "../../apps/extension/src/core/provider-http-shared.ts",
+  "../../apps/extension/src/asr/offscreen-bridge.page.ts"
 ];
 
 const FORBIDDEN_API_RE = /chrome\.(storage|offscreen|declarativeNetRequest|tabs|permissions|scripting|action|alarms|windows|downloads)\b/g;
@@ -49,7 +49,7 @@ describe("静态扫描：offscreen 文档不触碰扩展级 Chrome API", () => {
   });
 
   it("chrome.runtime 消息能力保留（守卫不误伤）", () => {
-    expect(readStrippedSource("../../extension/entry/offscreen.ts")).toMatch(/chrome\.runtime\./);
+    expect(readStrippedSource("../../apps/extension/src/entry/offscreen.ts")).toMatch(/chrome\.runtime\./);
   });
 });
 
@@ -80,7 +80,7 @@ function stubOffscreenEnv(options: MinimalChromeHostOptions = {}) {
 async function importOffscreen(envOptions?: MinimalChromeHostOptions) {
   vi.resetModules();
   stubOffscreenEnv(envOptions);
-  return import("../../extension/entry/offscreen.js");
+  return import("../../apps/extension/src/entry/offscreen.js");
 }
 
 function makeAsrPort() {
@@ -120,7 +120,7 @@ describe("offscreen 调试日志门：初始读 + 变更广播都走 runtime 消
     stubOffscreenEnv({
       replies: { "get-debug-log-gate": { ok: true, enabled: true } }
     });
-    await import("../../extension/entry/offscreen.js");
+    await import("../../apps/extension/src/entry/offscreen.js");
 
     expect(host.sendMessage).toHaveBeenCalledWith(
       { type: "get-debug-log-gate" },
@@ -128,7 +128,7 @@ describe("offscreen 调试日志门：初始读 + 变更广播都走 runtime 消
     );
 
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
-    const logging = await import("../../extension/shared/logging.js");
+    const logging = await import("../../apps/extension/src/shared/logging.js");
     await vi.waitFor(() => {
       logging.logInfo("[BILISCRIPT] gate on");
       expect(infoSpy).toHaveBeenCalledWith("[BILISCRIPT] gate on");
@@ -142,7 +142,7 @@ describe("offscreen 调试日志门：初始读 + 变更广播都走 runtime 消
     const broadcastListener = onMessageListeners[0];
 
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
-    const logging = await import("../../extension/shared/logging.js");
+    const logging = await import("../../apps/extension/src/shared/logging.js");
 
     broadcastListener({ type: "debug-log-gate-changed", enabled: true });
     logging.logInfo("[BILISCRIPT] on");
@@ -171,10 +171,10 @@ describe("offscreen 调试日志门：初始读 + 变更广播都走 runtime 消
         callback?.(undefined);
         mutableRuntime.lastError = null;
       });
-      await import("../../extension/entry/offscreen.js");
+      await import("../../apps/extension/src/entry/offscreen.js");
 
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const logging = await import("../../extension/shared/logging.js");
+      const logging = await import("../../apps/extension/src/shared/logging.js");
       await new Promise((resolve) => setTimeout(resolve, 0));
       logging.logWarn("[BILISCRIPT] quiet");
       expect(warnSpy).not.toHaveBeenCalled();
@@ -186,7 +186,7 @@ describe("offscreen 调试日志门：初始读 + 变更广播都走 runtime 消
   });
 });
 
-import { DEFAULT_ASR_IDLE_GRACE_MS } from "../../extension/entry/offscreen-lifecycle.js";
+import { DEFAULT_ASR_IDLE_GRACE_MS } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
 
 describe("ASR 任务终态自关：closeDocument 改经 offscreen-request-close 消息", () => {
   function armTerminalEcho() {

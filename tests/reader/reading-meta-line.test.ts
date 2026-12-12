@@ -4,8 +4,8 @@ import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleto
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let shell: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
 
 function metaNode(): HTMLElement {
   return document.getElementById(ids.readingMeta) as HTMLElement;
@@ -22,9 +22,9 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  shell = await import("../../extension/reader/index.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  shell = await import("../../apps/extension/src/reader/index.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
   mountReaderSkeleton(ids);
   mountPlayerChain();
 });
@@ -155,7 +155,7 @@ describe("面板 header 元信息行", () => {
   });
 
   it("真实模板初始态：meta 为空且 hidden（不再预置 bilibili.com）", async () => {
-    const { buildUiHtml } = await import("../../extension/ui/ui-renderer.js");
+    const { buildUiHtml } = await import("../../apps/extension/src/ui/ui-renderer.js");
     document.body.innerHTML = buildUiHtml();
 
     const templateMeta = document.getElementById(ids.readingMeta) as HTMLElement;

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import type { OpenVideoInput, OpenVideoResult } from "../../extension/agent-bridge/open-video.js";
+import type { OpenVideoInput, OpenVideoResult } from "../../apps/extension/src/agent-bridge/open-video.js";
 import {
   createOpenVideoToolDescriptor,
   MAX_OPEN_VIDEO_CALLS_PER_TURN,
   OPEN_VIDEO_TOOL_NAME
-} from "../../extension/ai/open-video-tool.js";
-import type { ToolStatusPayload } from "../../extension/ai/tool-loop.js";
+} from "../../apps/extension/src/ai/open-video-tool.js";
+import type { ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
 
 function makeExecContext(
   parsedArgs: Record<string, unknown> | null,

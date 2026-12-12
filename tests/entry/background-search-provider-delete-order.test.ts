@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { resetModuleState, setupEnvironment } from "../setup.js";
-import { SEARCH_PROVIDER_ORDER_STORAGE } from "../../extension/search/search-provider-store.js";
+import { SEARCH_PROVIDER_ORDER_STORAGE } from "../../apps/extension/src/search/search-provider-store.js";
 
 const TAVILY_ENTRY = {
   id: "tavily",
@@ -73,7 +73,7 @@ function stubStorage() {
 }
 
 async function importBackground() {
-  await import("../../extension/entry/background.js");
+  await import("../../apps/extension/src/entry/background.js");
   return vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
 }
 

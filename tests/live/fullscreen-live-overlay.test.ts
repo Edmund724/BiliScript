@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { createFullscreenLiveOverlay } from "../../extension/live/fullscreen-live-overlay.js";
-import { createLiveOverlayTranscriptMerger } from "../../extension/live/live-transcript-merger.js";
-import { buildLensDisplacementMap } from "../../extension/live/liquid-glass-lens.js";
-import { encodeBase64Bytes } from "../../extension/live/moss-live-protocol.js";
-import type { LiveChatController } from "../../extension/live/live-chat-controller.js";
+import { createFullscreenLiveOverlay } from "../../apps/extension/src/live/fullscreen-live-overlay.js";
+import { createLiveOverlayTranscriptMerger } from "../../apps/extension/src/live/live-transcript-merger.js";
+import { buildLensDisplacementMap } from "../../apps/extension/src/live/liquid-glass-lens.js";
+import { encodeBase64Bytes } from "../../apps/extension/src/live/moss-live-protocol.js";
+import type { LiveChatController } from "../../apps/extension/src/live/live-chat-controller.js";
 
 function flushAnimationFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));

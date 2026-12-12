@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ChatPortMessage } from "../../extension/chat/chat-runtime.js";
-import { collectHistorySearchTurns } from "../../extension/chat/search-sources.js";
-import { wrapUntrustedExternalContent } from "../../extension/shared/external-content.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/chat-runtime.js";
+import { collectHistorySearchTurns } from "../../apps/extension/src/chat/search-sources.js";
+import { wrapUntrustedExternalContent } from "../../apps/extension/src/shared/external-content.js";
 
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
-let createChatStreamRenderer: typeof import("../../extension/chat/chat-stream-render.js").createChatStreamRenderer;
+let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
+let createChatStreamRenderer: typeof import("../../apps/extension/src/chat/chat-stream-render.js").createChatStreamRenderer;
 
 interface FakePortSession {
   emitMessage: (msg: ChatPortMessage) => void;
@@ -63,9 +63,9 @@ function makeRuntimeHarness() {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  ({ createChatRuntime } = await import("../../extension/chat/chat-runtime.js"));
-  ({ chatSessionState, resetChatSessionStateForTests } = await import("../../extension/chat/chat-state.js"));
-  ({ createChatStreamRenderer } = await import("../../extension/chat/chat-stream-render.js"));
+  ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
+  ({ chatSessionState, resetChatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js"));
+  ({ createChatStreamRenderer } = await import("../../apps/extension/src/chat/chat-stream-render.js"));
   resetChatSessionStateForTests();
 });
 

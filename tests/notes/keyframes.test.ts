@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
-import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
-import { linkifyNoteTimestamps } from "../../extension/notes/template.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
+import { linkifyNoteTimestamps } from "../../apps/extension/src/notes/template.js";
 import {
   DEFAULT_NOTE_KEYFRAME_CAPTION,
   MAX_NOTE_KEYFRAMES,
@@ -14,8 +14,8 @@ import {
   resolveNoteKeyframes,
   sanitizeKeyframeAlt,
   type NoteKeyframeHistoricalSession
-} from "../../extension/notes/keyframes.js";
-import { clearTurnCapturedFrameCache } from "../../extension/notes/turn-frame-cache.js";
+} from "../../apps/extension/src/notes/keyframes.js";
+import { clearTurnCapturedFrameCache } from "../../apps/extension/src/notes/turn-frame-cache.js";
 
 beforeEach(() => {
   resetModuleState();
@@ -419,19 +419,19 @@ describe("notes/keyframes 核心合成、上限、缓存与双站门控", () => 
 
 describe("chat-runtime 对话轮内存帧索引与生命周期隔离", () => {
   it("记录单帧与历史多帧截帧结果、绑定已提交助手消息、永不写入 chrome.storage.sync 并在会话切换/重置时清理", async () => {
-    const { createChatRuntime } = await import("../../extension/chat/chat-runtime.js");
+    const { createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js");
     const {
       applyContextSnapshot,
       applyConversationIdentity,
       chatSessionState,
       detachConversationIdentity,
       resetChatSessionStateForTests
-    } = await import("../../extension/chat/chat-state.js");
+    } = await import("../../apps/extension/src/chat/chat-state.js");
     const {
       getCapturedFramesForHistoryIndex: getIndexFrames,
       getCapturedFramesForMessage: getMessageFrames,
       getLatestCapturedFrames: getLatestFrames
-    } = await import("../../extension/notes/turn-frame-cache.js");
+    } = await import("../../apps/extension/src/notes/turn-frame-cache.js");
     resetChatSessionStateForTests();
 
     const syncSet = vi.fn();
@@ -579,7 +579,7 @@ describe("chat-runtime 对话轮内存帧索引与生命周期隔离", () => {
       bindCapturedFramesToMessage,
       getCapturedFramesForHistoryIndex,
       clearTurnCapturedFrameCache: clearCache
-    } = await import("../../extension/notes/turn-frame-cache.js");
+    } = await import("../../apps/extension/src/notes/turn-frame-cache.js");
     clearCache();
 
     expect(MAX_HISTORY_INDEX_FRAME_TURNS).toBe(12);

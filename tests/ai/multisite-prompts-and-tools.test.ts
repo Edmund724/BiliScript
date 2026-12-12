@@ -6,12 +6,12 @@ import {
   DEFAULT_AI_SYSTEM_PROMPT,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
   getDefaultAiSystemPrompt
-} from "../../extension/core/default-prompts.js";
+} from "../../apps/extension/src/core/default-prompts.js";
 import {
   buildMessages,
   getDefaultAiSystemPrompt as getContextDefaultAiSystemPrompt,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
-} from "../../extension/ai/context.js";
+} from "../../apps/extension/src/ai/context.js";
 import {
   ANALYSIS_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
@@ -23,30 +23,30 @@ import {
   buildStateRelayStepPrompt,
   getOverviewSystemPrompt,
   getStateRelaySystemPrompt
-} from "../../extension/ai/analysis-prompts.js";
-import { runOverviewAnalysis } from "../../extension/ai/analysis-orchestrate.js";
-import { buildExplainMessages } from "../../extension/ai/explain.js";
+} from "../../apps/extension/src/ai/analysis-prompts.js";
+import { runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
+import { buildExplainMessages } from "../../apps/extension/src/ai/explain.js";
 import {
   buildChunkSubtitleContext,
   buildSubtitleContextPromptBlock,
   cleanVideoDescription,
   extractVideoStaticContext,
   resolveRuntimeSubtitleContext
-} from "../../extension/ai/subtitle-context.js";
-import { runToolLoop } from "../../extension/ai/tool-loop.js";
-import { streamChat } from "../../extension/ai/client.js";
-import { runLadderChat, type ChatEventSink, type StreamChatArgs } from "../../extension/ai/ladder.js";
-import { buildQuickPromptMessages } from "../../extension/chat/quick-prompts.js";
-import type { ChatPortMessage } from "../../extension/chat/protocol.js";
-import type { ChatCompletionInput } from "../../extension/ai/completion.js";
-import type { L1VideoIndexCacheRecord } from "../../extension/ai/long-video-hybrid-types.js";
-import type { ChapterItem } from "../../extension/ai/types.js";
-import { clipState } from "../../extension/core/state.js";
-import { createInProcessContextFetch } from "../../extension/core/context-assembly.js";
-import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
-import { attachOffscreenChatPort } from "../../extension/entry/offscreen-chat-port.js";
-import { createOverviewCoordinator } from "../../extension/reader/overview-coordinator.js";
-import { buildL1VideoIndex } from "../../extension/ai/l1-directory.js";
+} from "../../apps/extension/src/ai/subtitle-context.js";
+import { runToolLoop } from "../../apps/extension/src/ai/tool-loop.js";
+import { streamChat } from "../../apps/extension/src/ai/client.js";
+import { runLadderChat, type ChatEventSink, type StreamChatArgs } from "../../apps/extension/src/ai/ladder.js";
+import { buildQuickPromptMessages } from "../../apps/extension/src/chat/quick-prompts.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
+import type { L1VideoIndexCacheRecord } from "../../apps/extension/src/ai/long-video-hybrid-types.js";
+import type { ChapterItem } from "../../apps/extension/src/ai/types.js";
+import { clipState } from "../../apps/extension/src/core/state.js";
+import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
+import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
+import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
+import { createOverviewCoordinator } from "../../apps/extension/src/reader/overview-coordinator.js";
+import { buildL1VideoIndex } from "../../apps/extension/src/ai/l1-directory.js";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 
 const PROVIDER = {
@@ -791,7 +791,7 @@ describe("概览提示词、状态卡、作者标签与分章/热评策略", () 
       getClip: () => clip,
       isReadingViewOpen: () => false,
       resolveProvider: async () => PROVIDER,
-      loadAnalysis: async () => ({ runOverviewAnalysis: runOverviewAnalysisMock }) as unknown as typeof import("../../extension/ai/analysis.js"),
+      loadAnalysis: async () => ({ runOverviewAnalysis: runOverviewAnalysisMock }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: () => {},
       now: () => 0,
@@ -849,19 +849,19 @@ describe("划词解释与快捷提问站点参数化", () => {
   it("openReaderExplainCard 在 YouTube 页面下向 explainSelection 传递 site='youtube'", async () => {
     vi.resetModules();
     const explainSelectionSpy = vi.fn(async (_input: Record<string, unknown>) => "Explain output");
-    vi.doMock("../../extension/ai/explain.js", () => ({
+    vi.doMock("../../apps/extension/src/ai/explain.js", () => ({
       explainSelection: explainSelectionSpy
     }));
-    vi.doMock("../../extension/ai/active-provider.js", () => ({
+    vi.doMock("../../apps/extension/src/ai/active-provider.js", () => ({
       resolveActiveProvider: vi.fn(async () => PROVIDER)
     }));
-    vi.doMock("../../extension/search/search-runtime.js", () => ({
+    vi.doMock("../../apps/extension/src/search/search-runtime.js", () => ({
       resolveWebSearchRuntime: vi.fn(async () => ({}))
     }));
 
-    const { clipState: freshClipState } = await import("../../extension/core/state.js");
-    const { ids } = await import("../../extension/reader/state.js");
-    const { openReaderExplainCard, closeReaderExplainCard } = await import("../../extension/reader/explain-card.js");
+    const { clipState: freshClipState } = await import("../../apps/extension/src/core/state.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { openReaderExplainCard, closeReaderExplainCard } = await import("../../apps/extension/src/reader/explain-card.js");
 
     document.body.innerHTML = `<div id="${ids.readingExplainCard}" hidden></div>`;
     freshClipState.setSite("youtube");
@@ -883,9 +883,9 @@ describe("划词解释与快捷提问站点参数化", () => {
     });
     closeReaderExplainCard({ restoreFocus: false });
     document.body.innerHTML = "";
-    vi.doUnmock("../../extension/ai/explain.js");
-    vi.doUnmock("../../extension/ai/active-provider.js");
-    vi.doUnmock("../../extension/search/search-runtime.js");
+    vi.doUnmock("../../apps/extension/src/ai/explain.js");
+    vi.doUnmock("../../apps/extension/src/ai/active-provider.js");
+    vi.doUnmock("../../apps/extension/src/search/search-runtime.js");
     vi.resetModules();
   });
 
@@ -909,17 +909,17 @@ describe("划词解释与快捷提问站点参数化", () => {
       input.onEvent?.({ type: "token", data: '["升力原理是什么","伯努利够用吗","失速怎么发生"]' });
       return { done: true, finishReason: "stop" } as const;
     });
-    vi.doMock("../../extension/ai/completion.js", () => ({
+    vi.doMock("../../apps/extension/src/ai/completion.js", () => ({
       chatCompletion: completionSpy
     }));
-    vi.doMock("../../extension/ai/active-provider.js", () => ({
+    vi.doMock("../../apps/extension/src/ai/active-provider.js", () => ({
       resolveActiveProvider: vi.fn(async () => PROVIDER)
     }));
-    vi.doMock("../../extension/core/provider-http-offscreen.js", () => ({
+    vi.doMock("../../apps/extension/src/core/provider-http-offscreen.js", () => ({
       providerFetchViaOffscreen: vi.fn()
     }));
 
-    const { warmUpInitialQuickPrompts } = await import("../../extension/reader/quick-prompts.js");
+    const { warmUpInitialQuickPrompts } = await import("../../apps/extension/src/reader/quick-prompts.js");
     await warmUpInitialQuickPrompts({
       bvid: "ytQuick1234",
       cid: "yt",
@@ -931,9 +931,9 @@ describe("划词解释与快捷提问站点参数化", () => {
     const sentMessages = completionSpy.mock.calls[0][0].messages;
     expect(sentMessages[0].content).toContain("YouTube 视频阅读扩展");
     expect(sentMessages[0].content).not.toContain("B 站");
-    vi.doUnmock("../../extension/ai/completion.js");
-    vi.doUnmock("../../extension/ai/active-provider.js");
-    vi.doUnmock("../../extension/core/provider-http-offscreen.js");
+    vi.doUnmock("../../apps/extension/src/ai/completion.js");
+    vi.doUnmock("../../apps/extension/src/ai/active-provider.js");
+    vi.doUnmock("../../apps/extension/src/core/provider-http-offscreen.js");
     vi.resetModules();
   });
 });

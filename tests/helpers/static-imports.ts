@@ -20,11 +20,12 @@ export function walkExtensionFiles(dir: string, out: string[] = []): string[] {
 
 export function staticImportersOf(fragment: string): string[] {
   const importers = new Set<string>();
-  for (const file of walkExtensionFiles("extension")) {
+  const extensionSrcDir = "apps/extension/src";
+  for (const file of walkExtensionFiles(extensionSrcDir)) {
     const source = readFileSync(file, "utf8").replace(BLOCK_COMMENT_RE, "");
     for (const match of source.matchAll(STATIC_EDGE_RE)) {
       if (match[2].includes(fragment) && !TYPE_ONLY_CLAUSE_RE.test(match[1])) {
-        importers.add(relative("extension", file).split(sep).join("/"));
+        importers.add(relative(extensionSrcDir, file).split(sep).join("/"));
       }
     }
   }

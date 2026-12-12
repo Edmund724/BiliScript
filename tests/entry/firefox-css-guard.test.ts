@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stripCssComments } from "./css-token-test-utils.js";
 
-const STYLES_DIR = join(process.cwd(), "extension/entry/styles");
+const STYLES_DIR = join(process.cwd(), "apps/extension/src/entry/styles");
 const MOZ_SUPPORTS_HEADER = "@supports (-moz-appearance: none)";
 
 function listStyleFiles(): string[] {

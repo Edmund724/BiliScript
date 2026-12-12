@@ -1,22 +1,22 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatInputTextAttachments } from "../../extension/chat/chat-input-attachments.js";
-import { createChatInputImages } from "../../extension/chat/chat-input-images.js";
-import type { CompressedImage } from "../../extension/chat/image-compress.js";
-import type { AtMentionItem } from "../../extension/chat/at-mentions.js";
-import { createChatAtMentionsUi } from "../../extension/reader/chat-at-mentions-ui.js";
+import { createChatInputTextAttachments } from "../../apps/extension/src/chat/chat-input-attachments.js";
+import { createChatInputImages } from "../../apps/extension/src/chat/chat-input-images.js";
+import type { CompressedImage } from "../../apps/extension/src/chat/image-compress.js";
+import type { AtMentionItem } from "../../apps/extension/src/chat/at-mentions.js";
+import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat-at-mentions-ui.js";
 import {
   EDITOR_SHRINK_DURATION_MS,
   createReaderChatComposer
-} from "../../extension/reader/chat-tab-composer.js";
-import { buildChatTabBodyHtml } from "../../extension/reader/chat-template.js";
-import { ids } from "../../extension/reader/state.js";
+} from "../../apps/extension/src/reader/chat-tab-composer.js";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../extension/shared/active-host.js";
-import { cancelComposerStripMotion } from "../../extension/ui/composer-strip-motion.js";
+} from "../../apps/extension/src/shared/active-host.js";
+import { cancelComposerStripMotion } from "../../apps/extension/src/ui/composer-strip-motion.js";
 
 interface FakeAnimationCall {
   el: Element;
@@ -610,7 +610,7 @@ describe("Phase 4.2 附属条带 Grid 0fr <-> 1fr 折展与芯片 FLIP 重排", 
   });
 
   it("reader-chat.css 对四类条带、零延迟打字与全量降级规则满足契约且不引入瞬态模糊", () => {
-    const css = readFileSync(join(process.cwd(), "extension/entry/styles/reader-chat.css"), "utf8");
+    const css = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader-chat.css"), "utf8");
     expect(css).toMatch(/\.chat-composer-strip\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-rows:\s*0fr;/);
     expect(css).toMatch(/\.chat-composer-strip\[data-expanded="true"\]\s*\{[\s\S]*?grid-template-rows:\s*1fr;/);
     expect(css).toMatch(/\.chat-composer-strip\[data-collapsible-state="expanded"\]\s*>\s*\.chat-composer-strip-inner\s*\{[\s\S]*?overflow:\s*visible;/);

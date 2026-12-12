@@ -8,7 +8,7 @@ import {
   shouldCloseAfterAsrTask,
   type LifetimePort,
   type OffscreenCloseRequest
-} from "../../extension/entry/offscreen-lifecycle.js";
+} from "../../apps/extension/src/entry/offscreen-lifecycle.js";
 
 function makePort() {
   const disconnectListeners: Array<() => void> = [];

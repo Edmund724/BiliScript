@@ -7,11 +7,11 @@ import {
   isOfficialNativeSearchEndpoint,
   resolveNativeWebSearchPlan,
   supportsOpenAiChatWebSearch
-} from "../../extension/ai/native-web-search.js";
-import { runToolLoop, type ToolStatusPayload } from "../../extension/ai/tool-loop.js";
-import { openaiAdapter } from "../../extension/ai/adapters/openai.js";
-import { anthropicAdapter } from "../../extension/ai/adapters/anthropic.js";
-import { geminiAdapter } from "../../extension/ai/adapters/gemini.js";
+} from "../../apps/extension/src/ai/native-web-search.js";
+import { runToolLoop, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
+import { openaiAdapter } from "../../apps/extension/src/ai/adapters/openai.js";
+import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
+import { geminiAdapter } from "../../apps/extension/src/ai/adapters/gemini.js";
 
 type FetchImpl = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 

@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { YOUTUBE_SABR_CHANNEL } from "../../extension/youtube/sabr-channel.js";
+import { YOUTUBE_SABR_CHANNEL } from "../../apps/extension/src/youtube/sabr-channel.js";
 
 const sendRuntimeMessageMock = vi.fn();
 
-vi.mock("../../extension/shared/messaging.js", () => ({
+vi.mock("../../apps/extension/src/shared/messaging.js", () => ({
   sendRuntimeMessage: (...args: unknown[]) => sendRuntimeMessageMock(...args)
 }));
 
 async function loadClient() {
-  return import("../../extension/youtube/audio-source.js");
+  return import("../../apps/extension/src/youtube/audio-source.js");
 }
 
 function dispatchWindowMessage(data: Record<string, unknown>, source: MessageEventSource | null = window) {

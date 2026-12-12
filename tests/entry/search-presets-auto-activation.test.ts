@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { SEARCH_PROVIDER_PRESETS } from "../../extension/core/presets.js";
-import { SMART_SEARCH_ACTIVE_ID } from "../../extension/core/search-mode.js";
-import { planSearchPresetsAutoActivation } from "../../extension/entry/settings-migration.js";
+import { SEARCH_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import { SMART_SEARCH_ACTIVE_ID } from "../../apps/extension/src/core/search-mode.js";
+import { planSearchPresetsAutoActivation } from "../../apps/extension/src/entry/settings-migration.js";
 
 const KEYLESS_PRESETS = SEARCH_PROVIDER_PRESETS.filter((preset) => preset.access === "keyless");
 
@@ -132,7 +132,7 @@ function stubBackgroundStorage() {
 }
 
 async function importOnInstalledListener(): Promise<() => Promise<void>> {
-  await import("../../extension/entry/background.js");
+  await import("../../apps/extension/src/entry/background.js");
   return vi.mocked(chrome.runtime.onInstalled.addListener).mock.calls[0][0] as unknown as () => Promise<void>;
 }
 

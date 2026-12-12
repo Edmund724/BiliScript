@@ -6,30 +6,30 @@ import {
   TENCENT_ASR_BASE_URL,
   TENCENT_ASR_PRESET_ID,
   TENCENT_ASR_UI_ENGINES
-} from "../../extension/core/presets.js";
-import { normalizeTencentFreeEngine } from "../../extension/ui/provider-preset-policy.js";
+} from "../../apps/extension/src/core/presets.js";
+import { normalizeTencentFreeEngine } from "../../apps/extension/src/ui/provider-preset-policy.js";
 import {
   decodeTencentCredentials,
   encodeTencentCredentials
-} from "../../extension/asr/tencent-credentials.js";
-import type { ProviderRowItem } from "../../extension/ui/provider-row.js";
-import type { ProviderEditorSave } from "../../extension/ui/provider-editor.js";
+} from "../../apps/extension/src/asr/tencent-credentials.js";
+import type { ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
+import type { ProviderEditorSave } from "../../apps/extension/src/ui/provider-editor.js";
 
 const mocks = vi.hoisted(() => ({
   testAsrConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({
   testAsrConnection: mocks.testAsrConnection
 }));
 
-vi.mock("../../extension/asr/provider-models.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: true, models: [] }))
 }));
 
-import { closeConfirmDialog } from "../../extension/ui/confirm-dialog.js";
-import { closeProviderEditor, openProviderEditor } from "../../extension/ui/provider-editor.js";
-import { asrProviderStore } from "../../extension/asr/asr-provider-store.js";
+import { closeConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
+import { asrProviderStore } from "../../apps/extension/src/asr/asr-provider-store.js";
 import { flushMicrotasks, resetProviderEditorState } from "../helpers/reset-provider-editor-state.js";
 
 function installBus(): void {

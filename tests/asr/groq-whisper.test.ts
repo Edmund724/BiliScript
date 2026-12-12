@@ -4,23 +4,23 @@ import {
   buildTranscriptionUrl,
   normalizeTranscriptionLanguage,
   transcribe as transcribeOpenAi
-} from "../../extension/asr/adapters/openai-transcriptions.js";
-import { resolveAsrPermissionOrigins } from "../../extension/asr/asr-origins.js";
+} from "../../apps/extension/src/asr/adapters/openai-transcriptions.js";
+import { resolveAsrPermissionOrigins } from "../../apps/extension/src/asr/asr-origins.js";
 import {
   isGroqAsrProvider,
   resolveAsrConcurrency,
   type AsrProvider
-} from "../../extension/asr/asr-provider-normalize.js";
-import { encodeWav } from "../../extension/asr/chunker.js";
-import { classifyAsrFailure } from "../../extension/asr/failure-kind.js";
+} from "../../apps/extension/src/asr/asr-provider-normalize.js";
+import { encodeWav } from "../../apps/extension/src/asr/chunker.js";
+import { classifyAsrFailure } from "../../apps/extension/src/asr/failure-kind.js";
 import {
   ASR_PROVIDER_PRESETS,
   GROQ_API_KEY_URL,
   GROQ_ASR_BASE_URL,
   GROQ_ASR_PRESET_ID
-} from "../../extension/core/presets.js";
-import { isRetryableNetworkError } from "../../extension/shared/error-helpers.js";
-import { ASR_PRESET_CREDENTIAL_META } from "../../extension/ui/preset-credentials.js";
+} from "../../apps/extension/src/core/presets.js";
+import { isRetryableNetworkError } from "../../apps/extension/src/shared/error-helpers.js";
+import { ASR_PRESET_CREDENTIAL_META } from "../../apps/extension/src/ui/preset-credentials.js";
 
 const GROQ_PROVIDER: AsrProvider = {
   id: "asr-groq",

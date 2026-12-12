@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildVideoNotePrompt } from "../../extension/notes/note-prompts.js";
+import { buildVideoNotePrompt } from "../../apps/extension/src/notes/note-prompts.js";
 import {
   BUILTIN_SLASH_SKILLS,
   CUSTOM_SLASH_SKILLS_STORAGE_KEY,
@@ -11,10 +11,10 @@ import {
   loadCustomSlashSkills,
   stripLeadingSlashToken,
   upsertCustomSlashSkill
-} from "../../extension/chat/slash-skills.js";
-import { planUserMessageTruncate } from "../../extension/chat/user-message-edit.js";
-import type { ChatSessionMessage } from "../../extension/chat/conversation-types.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
+} from "../../apps/extension/src/chat/slash-skills.js";
+import { planUserMessageTruncate } from "../../apps/extension/src/chat/user-message-edit.js";
+import type { ChatSessionMessage } from "../../apps/extension/src/chat/conversation-types.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
 
 function createMemoryStorage(): {
   area: StorageArea;

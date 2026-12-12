@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupEnvironment } from "../setup.js";
-import { sendMessageToTab } from "../../extension/shared/tab-utils.js";
+import { sendMessageToTab } from "../../apps/extension/src/shared/tab-utils.js";
 import {
   renderUnsupportedPageToast,
   UNSUPPORTED_PAGE_ACTION_TITLE,
   UNSUPPORTED_PAGE_TOAST_DURATION_MS,
   UNSUPPORTED_PAGE_TOAST_EXIT_MS,
   UNSUPPORTED_PAGE_TOAST_MESSAGE
-} from "../../extension/entry/unsupported-page-feedback.js";
+} from "../../apps/extension/src/entry/unsupported-page-feedback.js";
 
-vi.mock("../../extension/shared/tab-utils.js", () => ({
+vi.mock("../../apps/extension/src/shared/tab-utils.js", () => ({
   sendMessageToTab: vi.fn(async () => ({ ok: true })),
   waitForTabComplete: vi.fn(async () => true)
 }));
@@ -66,7 +66,7 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
         onChanged: { addListener: vi.fn(), removeListener: vi.fn() }
       }
     });
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     onClickedListener = actionOnClickedAddListener.mock.calls[0][0] as typeof onClickedListener;
     updatedListeners = tabsOnUpdatedAddListener.mock.calls.map(
       (call) =>

@@ -18,11 +18,11 @@ const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
   }
 }));
 
-vi.mock("../../extension/bilibili/gateway.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments
 }));
-vi.mock("../../extension/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
@@ -79,24 +79,24 @@ function stubChromeByType(): void {
 }
 
 let state: TestState;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let lazyChat: typeof import("../../extension/reader/lazy-chat-tab.js");
-let statusBus: typeof import("../../extension/shared/subtitle-status-bus.js");
-let modelOptionValue: typeof import("../../extension/reader/chat-model-panel.js").buildModelOptionValue;
-let THINKING_LEVEL_KEY: typeof import("../../extension/reader/chat-model-panel.js").THINKING_LEVEL_KEY;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
+let modelOptionValue: typeof import("../../apps/extension/src/reader/chat-model-panel.js").buildModelOptionValue;
+let THINKING_LEVEL_KEY: typeof import("../../apps/extension/src/reader/chat-model-panel.js").THINKING_LEVEL_KEY;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
 
 async function loadShell() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  ids = (await import("../../extension/reader/state.js")).ids;
-  statusBus = await import("../../extension/shared/subtitle-status-bus.js");
-  const modelPanelMod = await import("../../extension/reader/chat-model-panel.js");
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  const modelPanelMod = await import("../../apps/extension/src/reader/chat-model-panel.js");
   modelOptionValue = modelPanelMod.buildModelOptionValue;
   THINKING_LEVEL_KEY = modelPanelMod.THINKING_LEVEL_KEY;
-  chatSessionState = (await import("../../extension/chat/chat-state.js")).chatSessionState;
-  const uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  lazyChat = await import("../../extension/reader/lazy-chat-tab.js");
+  chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
+  const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
 }

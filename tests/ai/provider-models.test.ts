@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PRESETS } from "../../extension/core/presets.js";
+import { PRESETS } from "../../apps/extension/src/core/presets.js";
 import { resetModuleState } from "../setup.js";
 
 const zhipuPreset = PRESETS.find((p) => p.id === "zhipu")!;
@@ -10,11 +10,11 @@ const mocks = vi.hoisted(() => ({
   loadKeys: vi.fn()
 }));
 
-vi.mock("../../extension/core/provider-http.js", () => ({
+vi.mock("../../apps/extension/src/core/provider-http.js", () => ({
   providerFetchViaBackground: mocks.providerFetch
 }));
 
-vi.mock("../../extension/core/ai-provider-store.js", () => ({
+vi.mock("../../apps/extension/src/core/ai-provider-store.js", () => ({
   aiProviderStore: {
     loadKeys: mocks.loadKeys,
     resolveDraftApiKey: async (apiKey: string | null | undefined, providerId: string | null | undefined) => {
@@ -41,7 +41,7 @@ function jsonResponse(status: number, body: unknown) {
 }
 
 async function loadModule() {
-  return import("../../extension/ai/provider-models.js");
+  return import("../../apps/extension/src/ai/provider-models.js");
 }
 
 beforeEach(() => {

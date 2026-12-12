@@ -4,13 +4,13 @@ import {
   ANALYSIS_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
   OUTLINE_QUOTES_SYSTEM_PROMPT
-} from "../../extension/ai/analysis-prompts.js";
+} from "../../apps/extension/src/ai/analysis-prompts.js";
 import {
   resolveChapterPlan,
   flagMissingChapterSummaries,
   type ChapterPlanContext
-} from "../../extension/ai/chapter-plan.js";
-import { resolveChapterSource } from "../../extension/shared/chapter-outline.js";
+} from "../../apps/extension/src/ai/chapter-plan.js";
+import { resolveChapterSource } from "../../apps/extension/src/shared/chapter-outline.js";
 
 const COMMENT_TIMELINE = "00:00 评论区开场\n01:40 评论区正题\n04:20 评论区收尾";
 const MANUSCRIPT_CHAPTERS = [

@@ -7,17 +7,17 @@ import {
   LEGACY_DEFAULT_NOTE_TEMPLATE,
   linkifyNoteTimestamps,
   renderNoteTemplate
-} from "../../extension/notes/template.js";
-import { NOTE_TEMPLATE_VARIABLES_HELP } from "../../extension/notes/template-defaults.js";
-import { normalizeNoteExportTemplate } from "../../extension/core/validators.js";
-import { encodeVideoStorageBvid } from "../../extension/shared/site.js";
+} from "../../apps/extension/src/notes/template.js";
+import { NOTE_TEMPLATE_VARIABLES_HELP } from "../../apps/extension/src/notes/template-defaults.js";
+import { normalizeNoteExportTemplate } from "../../apps/extension/src/core/validators.js";
+import { encodeVideoStorageBvid } from "../../apps/extension/src/shared/site.js";
 import {
   addVideoHighlight,
   loadVideoHighlights,
   removeSubtitleIndexHighlights,
   removeVideoHighlight,
   resetHighlightMemoryStoreForTests
-} from "../../extension/notes/highlights-store.js";
+} from "../../apps/extension/src/notes/highlights-store.js";
 
 describe("notes/template 渲染器", () => {
   it("支持 {{ai_note}} 完整拼装、site/video_id 元信息与无概览时避免简介重复污染", () => {

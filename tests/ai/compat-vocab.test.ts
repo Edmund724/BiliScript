@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { AI_PROTOCOLS, type AiProtocol } from "../../extension/ai/protocol-vocab.js";
+import { AI_PROTOCOLS, type AiProtocol } from "../../apps/extension/src/ai/protocol-vocab.js";
 import {
   COMPAT_QUIRKS,
   PLATFORM_QUIRKS,
@@ -8,11 +8,11 @@ import {
   quirkWireValue,
   validateCompatVocab,
   type CompatQuirk
-} from "../../extension/ai/compat-vocab.js";
-import { resolvePlatformQuirkId } from "../../extension/ai/platform-quirk-id.js";
-import { PROTOCOL_ADAPTERS } from "../../extension/ai/protocol-adapter.js";
-import { PRESETS } from "../../extension/core/presets.js";
-import { presetRequestHeaders, sessionIdFor } from "../../extension/ai/preset-headers.js";
+} from "../../apps/extension/src/ai/compat-vocab.js";
+import { resolvePlatformQuirkId } from "../../apps/extension/src/ai/platform-quirk-id.js";
+import { PROTOCOL_ADAPTERS } from "../../apps/extension/src/ai/protocol-adapter.js";
+import { PRESETS } from "../../apps/extension/src/core/presets.js";
+import { presetRequestHeaders, sessionIdFor } from "../../apps/extension/src/ai/preset-headers.js";
 
 function adapterConsumes(): Record<AiProtocol, readonly CompatQuirk[]> {
   return {

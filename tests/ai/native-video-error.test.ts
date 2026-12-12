@@ -3,7 +3,7 @@ import {
   classifyNativeVideoRuntimeError,
   formatNativeVideoRuntimeError,
   type NativeVideoRuntimeErrorKind
-} from "../../extension/ai/native-video-error.js";
+} from "../../apps/extension/src/ai/native-video-error.js";
 
 describe("classifyNativeVideoRuntimeError", () => {
   it.each([

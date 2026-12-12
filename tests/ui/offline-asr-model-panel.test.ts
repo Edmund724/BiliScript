@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SENSEVOICE_SMALL_INT8_MODEL_ID,
   SENSEVOICE_SMALL_INT8_SPEC
-} from "../../extension/asr/offline-model-registry.js";
+} from "../../apps/extension/src/asr/offline-model-registry.js";
 import type {
   OfflineAsrModelMessage,
   OfflineAsrModelResponse,
   OfflineModelStatusSnapshot
-} from "../../extension/asr/offline-model-protocol.js";
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
-import { mountOfflineAsrModelPanel } from "../../extension/ui/offline-asr-model-panel.js";
+} from "../../apps/extension/src/asr/offline-model-protocol.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
+import { mountOfflineAsrModelPanel } from "../../apps/extension/src/ui/offline-asr-model-panel.js";
 
 function makeSnapshot(overrides: Partial<OfflineModelStatusSnapshot> = {}): OfflineModelStatusSnapshot {
   return {

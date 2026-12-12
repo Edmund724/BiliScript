@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
-import { ASR_PROVIDER_PRESETS, PRESETS } from "../../extension/core/presets.js";
+import { ASR_PROVIDER_PRESETS, PRESETS } from "../../apps/extension/src/core/presets.js";
 import { shouldEnforceSizeBudget } from "../../scripts/build-guards.js";
 import { deriveFirefoxManifest } from "../../scripts/firefox-manifest.js";
 
@@ -23,7 +23,7 @@ function collectGroupTargetSources(extensionRoot: string, buildContentText: stri
 }
 
 async function buildResidentBundleForBudgetTest() {
-  const extensionRoot = resolve(ROOT, "extension");
+  const extensionRoot = resolve(ROOT, "apps", "extension", "src");
   const buildContentText = readText("scripts/build-content.js");
   const targetSources = collectGroupTargetSources(extensionRoot, buildContentText);
   const bridgePlugin = {
@@ -82,7 +82,7 @@ async function buildResidentBundleForBudgetTest() {
 }
 
 async function buildBackgroundBundleForBudgetTest() {
-  const extensionRoot = resolve(ROOT, "extension");
+  const extensionRoot = resolve(ROOT, "apps", "extension", "src");
   const result = await build({
     entryPoints: [resolve(extensionRoot, "entry", "background.ts")],
     bundle: true,
@@ -111,9 +111,9 @@ describe("多站点 Manifest 与多语言文案", () => {
     content_security_policy?: { sandbox?: string; extension_pages?: string };
     web_accessible_resources: Array<{ resources: string[]; matches: string[] }>;
     action: { default_title: string };
-  }>("extension/manifest.json");
+  }>("apps/extension/public/manifest.json");
 
-  it("extension/manifest.json 显式声明桌面视频权限、按需剥离直播与本机桥接静态权限及最小 WAR 暴露面", () => {
+  it("apps/extension/public/manifest.json 显式声明桌面视频权限、按需剥离直播与本机桥接静态权限及最小 WAR 暴露面", () => {
     expect(manifest.host_permissions).toContain("https://www.bilibili.com/*");
     expect(manifest.host_permissions).toContain("https://www.youtube.com/*");
     expect(manifest.host_permissions).not.toContain("https://live.bilibili.com/*");
@@ -159,7 +159,7 @@ describe("多站点 Manifest 与多语言文案", () => {
     const messages = readJson<{
       appName: { message: string };
       appDesc: { message: string };
-    }>("extension/_locales/zh_CN/messages.json");
+    }>("apps/extension/public/_locales/zh_CN/messages.json");
 
     expect(messages.appName.message).toBe("BiliScript｜B站视频文摘");
     expect(messages.appDesc.message).toContain("B 站");
@@ -236,11 +236,11 @@ describe("常驻内容包与后台静态隔离守卫及发版预算接线", () =
     expect(buildContentText).toContain('"g-subtitle"');
     expect(buildContentText).toContain('"agent-bridge/content.ts"');
 
-    const messageHandlerText = readText("extension/entry/message-handler.ts");
+    const messageHandlerText = readText("apps/extension/src/entry/message-handler.ts");
     expect(messageHandlerText).toContain('import("../agent-bridge/content.js")');
     expect(messageHandlerText).not.toMatch(/from\s+["'][^"']*agent-bridge\/content/);
 
-    const kickText = readText("extension/subtitle/kick-subtitle-fetch.ts");
+    const kickText = readText("apps/extension/src/subtitle/kick-subtitle-fetch.ts");
     expect(kickText).not.toContain("video-probe");
     expect(kickText).not.toContain("host-selectors");
   });
@@ -250,20 +250,20 @@ describe("常驻内容包与后台静态隔离守卫及发版预算接线", () =
 
     expect(residentText).not.toContain(".bpx-player-container");
     expect(residentText).toContain("__BILISCRIPT_LOAD_CHUNK__");
-    expect(residentInputs.some((input) => input.replace(/\\/g, "/").includes("extension/youtube/"))).toBe(false);
+    expect(residentInputs.some((input) => input.replace(/\\/g, "/").includes("apps/extension/src/youtube/"))).toBe(false);
   });
 
-  it("background 静态打包不含 extension/youtube/，subtitle/body 不直连 youtube/gateway，且 build.js 禁区清单已登记", async () => {
+  it("background 静态打包不含 apps/extension/src/youtube/，subtitle/body 不直连 youtube/gateway，且 build.js 禁区清单已登记", async () => {
     const { backgroundInputs } = await buildBackgroundBundleForBudgetTest();
     const buildJsText = readText("scripts/build.js");
     const forbiddenBlock = buildJsText.slice(
       buildJsText.indexOf("BACKGROUND_FORBIDDEN_STATIC_SOURCES"),
       buildJsText.indexOf("function assertBackgroundStaticGraphSlim")
     );
-    const bodyText = readText("extension/subtitle/body.ts");
+    const bodyText = readText("apps/extension/src/subtitle/body.ts");
 
-    expect(backgroundInputs.some((input) => input.replace(/\\/g, "/").includes("extension/youtube/"))).toBe(false);
-    expect(backgroundInputs.some((input) => input.replace(/\\/g, "/").endsWith("extension/asr/pipeline.ts"))).toBe(false);
+    expect(backgroundInputs.some((input) => input.replace(/\\/g, "/").includes("apps/extension/src/youtube/"))).toBe(false);
+    expect(backgroundInputs.some((input) => input.replace(/\\/g, "/").endsWith("apps/extension/src/asr/pipeline.ts"))).toBe(false);
     expect(bodyText).not.toContain("youtube/gateway");
     expect(forbiddenBlock).toContain("youtube\\/");
     expect(forbiddenBlock).toContain("asr\\/pipeline\\.ts");

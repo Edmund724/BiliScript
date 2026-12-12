@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import type { TrackIdentity } from "../../extension/subtitle/source-key.js";
+import type { TrackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
 
-let cache: typeof import("../../extension/subtitle/cache.js");
-let idbStore: typeof import("../../extension/subtitle/idb-store.js");
+let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
+let idbStore: typeof import("../../apps/extension/src/subtitle/idb-store.js");
 let storage: ChromeHost;
 
 const BODY = [{ from: 0, to: 5, content: "字幕" }];
@@ -21,8 +21,8 @@ async function importModules() {
   vi.resetModules();
   resetModuleState();
   storage = installChromeHost();
-  idbStore = await import("../../extension/subtitle/idb-store.js");
-  cache = await import("../../extension/subtitle/cache.js");
+  idbStore = await import("../../apps/extension/src/subtitle/idb-store.js");
+  cache = await import("../../apps/extension/src/subtitle/cache.js");
 }
 
 beforeEach(async () => {

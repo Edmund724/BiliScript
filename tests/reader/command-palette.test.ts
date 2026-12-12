@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { state, clipState, transitionReaderShell } from "../../extension/core/state.js";
-import { resolveClipChapters } from "../../extension/subtitle/chapters.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { state, clipState, transitionReaderShell } from "../../apps/extension/src/core/state.js";
+import { resolveClipChapters } from "../../apps/extension/src/subtitle/chapters.js";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
+} from "../../apps/extension/src/chat/chat-state.js";
 import {
   captureLiveClipSignature,
   clearSessionNoteRecords,
   recordSessionNoteReply,
   resolveCurrentClipContextKey
-} from "../../extension/notes/session-note-state.js";
+} from "../../apps/extension/src/notes/session-note-state.js";
 import {
   closeCommandPalette,
   isCommandPaletteOpen,
@@ -20,8 +20,8 @@ import {
   parseTimestampQuery,
   resolveCommandPaletteItems,
   scoreFuzzyMatch
-} from "../../extension/reader/command-palette.js";
-import { ids } from "../../extension/reader/state.js";
+} from "../../apps/extension/src/reader/command-palette.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
 
 const mockJump = vi.fn((..._args: unknown[]) => {});
 const mockActivateTab = vi.fn(async (..._args: unknown[]) => {});
@@ -34,7 +34,7 @@ const mockStartNewChatConversation = vi.fn(async () => {});
 const mockOpenChatHistoryPopover = vi.fn(async () => {});
 const mockStartChatScreenshot = vi.fn(async () => {});
 
-vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
   isReaderChatTabLoaded: () => false,
   ensureReaderChatTab: vi.fn(async () => ({
     runVideoNotePrompt: mockRunVideoNotePrompt,
@@ -44,24 +44,24 @@ vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
   }))
 }));
 
-vi.mock("../../extension/reader/sync.js", () => ({
+vi.mock("../../apps/extension/src/reader/sync.js", () => ({
   jumpReadingTarget: (...args: unknown[]) => mockJump(...args)
 }));
 
-vi.mock("../../extension/reader/script-tab-activation.js", () => ({
+vi.mock("../../apps/extension/src/reader/script-tab-activation.js", () => ({
   activateScriptTab: (...args: unknown[]) => mockActivateTab(...args)
 }));
 
-vi.mock("../../extension/reader/reader-bus.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/reader/reader-bus.js")>();
+vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/reader-bus.js")>();
   return {
     ...actual,
     requestUiCommand: (...args: unknown[]) => mockUiCommand(...args)
   };
 });
 
-vi.mock("../../extension/shared/messaging.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/shared/messaging.js")>();
+vi.mock("../../apps/extension/src/shared/messaging.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/shared/messaging.js")>();
   return {
     ...actual,
     sendRuntimeMessage: (...args: unknown[]) => mockSendRuntime(...args)

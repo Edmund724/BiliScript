@@ -4,30 +4,30 @@ import { NORMAL_PAGE_URL, READER_MODE_URL, resetModuleState, setLocationUrl } fr
 const ensureReaderDomainMock = vi.hoisted(() => vi.fn());
 const ensureUiReadyMock = vi.hoisted(() => vi.fn(async () => {}));
 
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: ensureReaderDomainMock
 }));
-vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
   ensureReaderChatTab: vi.fn(),
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
-vi.mock("../../extension/ui/lazy-ui.js", () => ({
+vi.mock("../../apps/extension/src/ui/lazy-ui.js", () => ({
   ensureUiReady: ensureUiReadyMock
 }));
-vi.mock("../../extension/ai/lazy-player-ai.js", () => ({
+vi.mock("../../apps/extension/src/ai/lazy-player-ai.js", () => ({
   loadPlayerAi: vi.fn(),
   isPlayerAiLoaded: vi.fn(() => false)
 }));
-vi.mock("../../extension/bilibili/reader-url.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/reader-url.js")>();
+vi.mock("../../apps/extension/src/bilibili/reader-url.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/reader-url.js")>();
   return {
     ...actual,
     replaceReaderModeUrl: vi.fn()
   };
 });
 
-type Shell = typeof import("../../extension/reader/shell.js");
-type StateModule = typeof import("../../extension/core/state.js");
+type Shell = typeof import("../../apps/extension/src/reader/shell.js");
+type StateModule = typeof import("../../apps/extension/src/core/state.js");
 
 let shell: Shell;
 let stateModule: StateModule;
@@ -40,8 +40,8 @@ beforeEach(async () => {
   setLocationUrl(NORMAL_PAGE_URL);
   ensureReaderDomainMock.mockReset();
   ensureUiReadyMock.mockClear();
-  stateModule = await import("../../extension/core/state.js");
-  shell = await import("../../extension/reader/shell.js");
+  stateModule = await import("../../apps/extension/src/core/state.js");
+  shell = await import("../../apps/extension/src/reader/shell.js");
   warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 

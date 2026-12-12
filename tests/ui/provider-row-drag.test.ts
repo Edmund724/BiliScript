@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { wireProviderRowDrag } from "../../extension/ui/provider-row-drag.js";
+import { wireProviderRowDrag } from "../../apps/extension/src/ui/provider-row-drag.js";
 
 const SMART_ID = "__smart__";
 const ROW_HEIGHT = 40;

@@ -1,30 +1,30 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl, setupEnvironment } from "../setup.js";
-import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "../../extension/core/default-prompts.js";
-import { sendMessageToTab } from "../../extension/shared/tab-utils.js";
-import type { MessageSender, SendResponse } from "../../extension/shared/messaging-protocol.js";
+import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "../../apps/extension/src/core/default-prompts.js";
+import { sendMessageToTab } from "../../apps/extension/src/shared/tab-utils.js";
+import type { MessageSender, SendResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 
-vi.mock("../../extension/shared/tab-utils.js", () => ({
+vi.mock("../../apps/extension/src/shared/tab-utils.js", () => ({
   sendMessageToTab: vi.fn(async () => ({ ok: true })),
   waitForTabComplete: vi.fn(async () => true)
 }));
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn()
 }));
-vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
   ensureReaderChatTab: vi.fn(),
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
-vi.mock("../../extension/ui/lazy-ui.js", () => ({
+vi.mock("../../apps/extension/src/ui/lazy-ui.js", () => ({
   ensureUiReady: vi.fn()
 }));
-vi.mock("../../extension/ai/lazy-player-ai.js", () => ({
+vi.mock("../../apps/extension/src/ai/lazy-player-ai.js", () => ({
   loadPlayerAi: vi.fn(),
   isPlayerAiLoaded: vi.fn(() => false)
 }));
-vi.mock("../../extension/bilibili/reader-url.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/reader-url.js")>();
+vi.mock("../../apps/extension/src/bilibili/reader-url.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/reader-url.js")>();
   return {
     ...actual,
     replaceReaderModeUrl: vi.fn()
@@ -55,7 +55,7 @@ describe("background 半边：player-ai-quick-action 接线冒烟", () => {
         onChanged: { addListener: vi.fn(), removeListener: vi.fn() }
       }
     });
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     onMessageListener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
   });
 
@@ -97,16 +97,16 @@ describe("background 半边：player-ai-quick-action 接线冒烟", () => {
 });
 
 type Modules = {
-  dispatch: typeof import("../../extension/entry/message-handler.js").dispatchContentScriptMessage;
-  ensureReaderDomain: typeof import("../../extension/reader/lazy-reader.js").ensureReaderDomain;
-  ensureReaderChatTab: typeof import("../../extension/reader/lazy-chat-tab.js").ensureReaderChatTab;
-  ensureUiReady: typeof import("../../extension/ui/lazy-ui.js").ensureUiReady;
-  activateScriptTab: typeof import("../../extension/reader/script-tab-activation.js").activateScriptTab;
-  isReadingSubtitleBodyVisible: typeof import("../../extension/reader/state.js").isReadingSubtitleBodyVisible;
-  state: typeof import("../../extension/core/state.js").state;
-  transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-  ids: typeof import("../../extension/reader/state.js").ids;
-  uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
+  dispatch: typeof import("../../apps/extension/src/entry/message-handler.js").dispatchContentScriptMessage;
+  ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
+  ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
+  ensureUiReady: typeof import("../../apps/extension/src/ui/lazy-ui.js").ensureUiReady;
+  activateScriptTab: typeof import("../../apps/extension/src/reader/script-tab-activation.js").activateScriptTab;
+  isReadingSubtitleBodyVisible: typeof import("../../apps/extension/src/reader/state.js").isReadingSubtitleBodyVisible;
+  state: typeof import("../../apps/extension/src/core/state.js").state;
+  transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+  ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+  uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 };
 
 function tabBody(ids: Modules["ids"], name: "Subtitle" | "Overview" | "Chat") {
@@ -135,14 +135,14 @@ describe("单命令 reader-enter（带 chat 负载）的进入事务序", () => 
     document.documentElement.removeAttribute("data-biliscript-reader-mode");
     document.body.removeAttribute("data-biliscript-reader-mode");
 
-    const messageHandler = await import("../../extension/entry/message-handler.js");
-    const lazyReader = await import("../../extension/reader/lazy-reader.js");
-    const lazyChatTab = await import("../../extension/reader/lazy-chat-tab.js");
-    const lazyUi = await import("../../extension/ui/lazy-ui.js");
-    const activation = await import("../../extension/reader/script-tab-activation.js");
-    const coreState = await import("../../extension/core/state.js");
-    const readerState = await import("../../extension/reader/state.js");
-    const uiRenderer = (await import("../../extension/ui/ui-renderer.js")) as Modules["uiRenderer"];
+    const messageHandler = await import("../../apps/extension/src/entry/message-handler.js");
+    const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
+    const lazyChatTab = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+    const lazyUi = await import("../../apps/extension/src/ui/lazy-ui.js");
+    const activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
+    const coreState = await import("../../apps/extension/src/core/state.js");
+    const readerState = await import("../../apps/extension/src/reader/state.js");
+    const uiRenderer = (await import("../../apps/extension/src/ui/ui-renderer.js")) as Modules["uiRenderer"];
 
     m = {
       dispatch: messageHandler.dispatchContentScriptMessage,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mapSearchResultRows } from "../../extension/search/adapters/rows.js";
-import { SEARCH_SNIPPET_MAX_LENGTH } from "../../extension/search/adapters/types.js";
+import { mapSearchResultRows } from "../../apps/extension/src/search/adapters/rows.js";
+import { SEARCH_SNIPPET_MAX_LENGTH } from "../../apps/extension/src/search/adapters/types.js";
 
 const pickContent = (row: Record<string, unknown>) => ({
   title: row.title,

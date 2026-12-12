@@ -14,14 +14,14 @@ import {
   PRESETS,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_PRESET_ID
-} from "../../extension/core/presets.js";
-import { AI_PRESET_CREDENTIAL_META } from "../../extension/ui/preset-credentials.js";
-import { KEY_GUIDE_PROVIDERS, resolveKeyGuideId } from "../../extension/ui/onboarding-key-guide.js";
-import { ASR_MSG_PROBE_RESULT, ASR_PROBE_ACTION } from "../../extension/asr/protocol.js";
-import { mountOnboardingPage } from "../../extension/entry/onboarding.js";
+} from "../../apps/extension/src/core/presets.js";
+import { AI_PRESET_CREDENTIAL_META } from "../../apps/extension/src/ui/preset-credentials.js";
+import { KEY_GUIDE_PROVIDERS, resolveKeyGuideId } from "../../apps/extension/src/ui/onboarding-key-guide.js";
+import { ASR_MSG_PROBE_RESULT, ASR_PROBE_ACTION } from "../../apps/extension/src/asr/protocol.js";
+import { mountOnboardingPage } from "../../apps/extension/src/entry/onboarding.js";
 import { resetUiState, waitForFast } from "../helpers/reset-ui-state.js";
 
-const ONBOARDING_HTML = readFileSync(join(process.cwd(), "extension", "onboarding.html"), "utf8");
+const ONBOARDING_HTML = readFileSync(join(process.cwd(), "apps", "extension", "public", "onboarding.html"), "utf8");
 
 function installOnboardingRuntimeMock(initial: {
   settings?: Record<string, unknown>;
@@ -753,9 +753,9 @@ describe("onboarding.html 与引导页配置读写同步", () => {
       expect(arrowPath).toBe(modelArrowPath);
     }
 
-    const onboardingCss = readFileSync(join(process.cwd(), "extension", "entry", "styles", "onboarding.css"), "utf8");
+    const onboardingCss = readFileSync(join(process.cwd(), "apps", "extension", "src", "entry", "styles", "onboarding.css"), "utf8");
     const shellCss = readFileSync(
-      join(process.cwd(), "extension", "entry", "styles", "reader-settings-shell.css"),
+      join(process.cwd(), "apps", "extension", "src", "entry", "styles", "reader-settings-shell.css"),
       "utf8"
     );
     expect(onboardingCss).not.toMatch(/linear-gradient\(45deg,/);

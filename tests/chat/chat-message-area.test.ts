@@ -2,13 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { renderMarkdown } from "../../extension/ui/markdown.js";
-import type { CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
+import { renderMarkdown } from "../../apps/extension/src/ui/markdown.js";
+import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 
 type RafSpy = MockInstance<(callback: () => void) => number>;
-type ChatRuntime = ReturnType<typeof import("../../extension/chat/chat-runtime.js").createChatRuntime>;
+type ChatRuntime = ReturnType<typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime>;
 
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
+let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
 
 function makeDeps(): CreateChatRuntimeDeps & { messages: HTMLElement; input: HTMLTextAreaElement } {
   const messages = document.createElement("div");
@@ -59,7 +59,7 @@ function runRafFrames(raf: RafSpy) {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  ({ createChatRuntime } = await import("../../extension/chat/chat-runtime.js"));
+  ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
 });
 
 afterEach(() => {

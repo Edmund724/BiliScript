@@ -1,32 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMessages, NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT } from "../../extension/ai/context.js";
-import { speechTextFromElement } from "../../extension/chat/chat-speech.js";
-import { appendChatHistory, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
-import { createConversationReplay } from "../../extension/chat/replay.js";
-import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../extension/chat/slash-skills.js";
-import { DEFAULT_AI_SYSTEM_PROMPT } from "../../extension/core/default-prompts.js";
-import { state } from "../../extension/core/state.js";
+import { buildMessages, NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT } from "../../apps/extension/src/ai/context.js";
+import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech.js";
+import { appendChatHistory, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
+import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
+import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../apps/extension/src/chat/slash-skills.js";
+import { DEFAULT_AI_SYSTEM_PROMPT } from "../../apps/extension/src/core/default-prompts.js";
+import { state } from "../../apps/extension/src/core/state.js";
 import {
   createVideoPlayerController,
   registerActiveVideoPlayerController
-} from "../../extension/reader/video-player-controller.js";
+} from "../../apps/extension/src/reader/video-player-controller.js";
 import {
   createMarkdownStreamSession,
   hydrateMarkdownContent,
   NATIVE_WIDGET_BLOCK_ATTR,
   NATIVE_WIDGET_KIND_ATTR,
   renderMarkdown
-} from "../../extension/ui/markdown.js";
+} from "../../apps/extension/src/ui/markdown.js";
 import {
   getActiveNativeWidgetDisposerCountForTests,
   resetNativeWidgetsForTests
-} from "../../extension/ui/native-widget-render.js";
+} from "../../apps/extension/src/ui/native-widget-render.js";
 import {
   buildAnkiTsvFilename,
   formatAnkiTsv,
   parseNativeWidgetBlock
-} from "../../extension/ui/native-widget-schema.js";
+} from "../../apps/extension/src/ui/native-widget-schema.js";
 import { createDetachedRealm, type DetachedRealm } from "../helpers/detached-realm.js";
 import { resetModuleState } from "../setup.js";
 
@@ -576,9 +576,9 @@ describe("历史无状态回放、/clips 与 /quiz 技能联动、朗读过滤�
 
   it("独立窗口跨 Realm 下创建 DOM、触发跨文档 Anki 导出与主窗视频跳播，卸载后零监听泄漏", async () => {
     realm = createDetachedRealm({ innerHeight: 500 });
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const lazyNative = await import("../../extension/ui/lazy-native-widget.js");
-    const vpc = await import("../../extension/reader/video-player-controller.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const lazyNative = await import("../../apps/extension/src/ui/lazy-native-widget.js");
+    const vpc = await import("../../apps/extension/src/reader/video-player-controller.js");
 
     const harness = createFakeVideo(400);
     const controller = vpc.createVideoPlayerController({

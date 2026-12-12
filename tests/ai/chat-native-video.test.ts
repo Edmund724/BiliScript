@@ -2,14 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildMessages,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
-} from "../../extension/ai/context.js";
-import { buildGeminiRequestBody } from "../../extension/ai/adapters/gemini.js";
-import { streamChat } from "../../extension/ai/client.js";
-import { runLadderChat } from "../../extension/ai/ladder.js";
-import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
-import { attachOffscreenChatPort } from "../../extension/entry/offscreen-chat-port.js";
-import type { AiProvider, ChatMessage, ImagePart } from "../../extension/ai/types.js";
-import type { ChatPortMessage } from "../../extension/chat/protocol.js";
+} from "../../apps/extension/src/ai/context.js";
+import { buildGeminiRequestBody } from "../../apps/extension/src/ai/adapters/gemini.js";
+import { streamChat } from "../../apps/extension/src/ai/client.js";
+import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";
+import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
+import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
+import type { AiProvider, ChatMessage, ImagePart } from "../../apps/extension/src/ai/types.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;

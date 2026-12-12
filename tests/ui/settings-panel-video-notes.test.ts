@@ -5,10 +5,10 @@ import {
   resetSettingsPanelState
 } from "../helpers/reset-settings-panel-state.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
-import { DOWNLOADS_PERMISSION_DENIED_STATUS } from "../../extension/ui/settings/setup-flows.js";
-import { state } from "../../extension/core/state.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
+import { DOWNLOADS_PERMISSION_DENIED_STATUS } from "../../apps/extension/src/ui/settings/setup-flows.js";
+import { state } from "../../apps/extension/src/core/state.js";
 
 async function mountPanel(
   overrides: Record<string, (message: Record<string, unknown>) => unknown> = {},

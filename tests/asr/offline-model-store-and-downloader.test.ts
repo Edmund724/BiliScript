@@ -1,21 +1,21 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { createOfflineModelDownloader } from "../../extension/asr/offline-model-downloader.js";
+import { createOfflineModelDownloader } from "../../apps/extension/src/asr/offline-model-downloader.js";
 import {
   SENSEVOICE_SMALL_INT8_MODEL_ID,
   SENSEVOICE_SMALL_INT8_SPEC,
   getOfflineModelSourcePermissionOrigins,
   resolveOfflineModelFileUrl,
   type OfflineModelSpec
-} from "../../extension/asr/offline-model-registry.js";
+} from "../../apps/extension/src/asr/offline-model-registry.js";
 import {
   createOfflineModelStore,
   type OpfsDirectoryHandleLike,
   type OpfsFileHandleLike,
   type OpfsWritableStreamLike
-} from "../../extension/asr/offline-model-store.js";
-import { sha256Hex } from "../../extension/asr/sha256-stream.js";
-import type { OfflineModelStatusSnapshot } from "../../extension/asr/offline-model-protocol.js";
+} from "../../apps/extension/src/asr/offline-model-store.js";
+import { sha256Hex } from "../../apps/extension/src/asr/sha256-stream.js";
+import type { OfflineModelStatusSnapshot } from "../../apps/extension/src/asr/offline-model-protocol.js";
 
 function createNotFoundError(name: string): DOMException {
   return new DOMException(`Entry not found: ${name}`, "NotFoundError");

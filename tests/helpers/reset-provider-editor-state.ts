@@ -1,4 +1,4 @@
-import { closeProviderEditor } from "../../extension/ui/provider-editor.js";
+import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { resetUiState } from "./reset-ui-state.js";
 
 export { flushMicrotasks, waitForFast } from "./reset-ui-state.js";

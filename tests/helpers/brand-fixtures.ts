@@ -3,7 +3,7 @@ import {
   parseVideoKey,
   type ConversationId,
   type VideoKey
-} from "../../extension/shared/brand.js";
+} from "../../apps/extension/src/shared/brand.js";
 
 export function mustConversationId(raw: string): ConversationId {
   const id = parseConversationId(raw);

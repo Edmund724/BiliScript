@@ -24,7 +24,7 @@ import {
   isYoutubeWatchPage,
   normalizeSiteId,
   resolveVideoStorageKey
-} from "../../extension/shared/site.js";
+} from "../../apps/extension/src/shared/site.js";
 import {
   buildCanonicalVideoUrl,
   buildReaderModeUrl,
@@ -36,7 +36,7 @@ import {
   isSupportedPage,
   isSupportedVideoPage,
   stripReaderModeUrl
-} from "../../extension/bilibili/video-id-shared.js";
+} from "../../apps/extension/src/bilibili/video-id-shared.js";
 
 const YT_ID = "dQw4w9WgXcQ";
 const YT_UNDERSCORE_ID = "aB_1-cD2eFg";
@@ -263,9 +263,9 @@ describe("不含 _ 与 : 的双射存储键编码", () => {
 describe("core/state 原位 site 字段与双实例共享", () => {
   it("state.clip.site 默认由 detectActiveSite() 初始化并跨实例同步", async () => {
     setCrossOriginLocation(YT_WATCH_URL);
-    const resident = await import("../../extension/core/state.js");
+    const resident = await import("../../apps/extension/src/core/state.js");
     vi.resetModules();
-    const lazy = await import("../../extension/core/state.js");
+    const lazy = await import("../../apps/extension/src/core/state.js");
 
     expect(resident.state.clip.site).toBe("youtube");
     expect(lazy.state.clip.site).toBe("youtube");

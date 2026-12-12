@@ -12,7 +12,7 @@ import {
   SUBTITLE_ITEM_CLASS,
   SUBTITLE_SUBTEXT_CLASS,
   SUBTITLE_TEXT_CLASS
-} from "../../extension/reader/subtitle-item-dom.js";
+} from "../../apps/extension/src/reader/subtitle-item-dom.js";
 
 function textSpanOf(item: Element): HTMLElement {
   return item.querySelector(`.${SUBTITLE_TEXT_CLASS}`) as HTMLElement;

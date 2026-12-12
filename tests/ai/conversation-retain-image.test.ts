@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { retainLatestImage } from "../../extension/ai/conversation.js";
+import { retainLatestImage } from "../../apps/extension/src/ai/conversation.js";
 
 const IMAGE_A = { mime: "image/webp", data: "QUJD" };
 const IMAGE_B = { mime: "image/webp", data: "WFla" };

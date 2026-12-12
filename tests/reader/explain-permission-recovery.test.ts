@@ -12,8 +12,8 @@ import {
   permissionDeniedErrorMessage,
   type HostPermissionResult,
   type ProviderOriginsProxyResult
-} from "../../extension/core/host-permissions.js";
-import { NO_ACTIVE_PROVIDER_MESSAGE } from "../../extension/core/overview-setup-error.js";
+} from "../../apps/extension/src/core/host-permissions.js";
+import { NO_ACTIVE_PROVIDER_MESSAGE } from "../../apps/extension/src/core/overview-setup-error.js";
 
 const PROVIDER_A = {
   baseUrl: "https://api.alpha.example:8443/v1",
@@ -41,18 +41,18 @@ const hostPermMock = vi.hoisted(() => ({
   )
 }));
 
-vi.mock("../../extension/ai/active-provider.js", () => ({
+vi.mock("../../apps/extension/src/ai/active-provider.js", () => ({
   resolveActiveProvider: aiMock.resolveActiveProvider
 }));
 
-vi.mock("../../extension/ai/explain.js", () => ({
+vi.mock("../../apps/extension/src/ai/explain.js", () => ({
   explainSelection: aiMock.explainSelection,
   buildExplainMessages: vi.fn(() => []),
   buildExplainContext: vi.fn(() => "")
 }));
 
-vi.mock("../../extension/core/host-permissions.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/core/host-permissions.js")>();
+vi.mock("../../apps/extension/src/core/host-permissions.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/core/host-permissions.js")>();
   return {
     ...actual,
     requestProviderOriginsViaBackground: hostPermMock.requestProviderOriginsViaBackground,
@@ -102,11 +102,11 @@ function readSource(relativePath: string): string {
 }
 
 let state: TestState;
-let reader: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let settingsMode: typeof import("../../extension/reader/settings-mode.js");
-let activeHost: typeof import("../../extension/shared/active-host.js");
+let reader: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let settingsMode: typeof import("../../apps/extension/src/reader/settings-mode.js");
+let activeHost: typeof import("../../apps/extension/src/shared/active-host.js");
 
 let rafPending: Map<number, (time: number) => void>;
 let rafNextId: number;
@@ -142,13 +142,13 @@ function flushAnimationFrames(maxRounds = 30) {
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateModule = await import("../../extension/core/state.js");
+  const stateModule = await import("../../apps/extension/src/core/state.js");
   state = stateModule.state as TestState;
-  reader = await import("../../extension/reader/index.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  settingsMode = await import("../../extension/reader/settings-mode.js");
-  activeHost = await import("../../extension/shared/active-host.js");
+  reader = await import("../../apps/extension/src/reader/index.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  settingsMode = await import("../../apps/extension/src/reader/settings-mode.js");
+  activeHost = await import("../../apps/extension/src/shared/active-host.js");
 }
 
 function explainCard(): HTMLElement {
@@ -514,7 +514,7 @@ describe("选区解释跨界面自动复核续跑与跨文档零泄漏 (#86)", (
 
 describe("选区解释手势同步链（点击到权限申请零先行 await）", () => {
   it("explain-pop-ui click 快路径 → onReaderExplainCardClick → grantExplainPermission → permissionRecovery.grant() 之间零先行 await", () => {
-    const popUiSource = readSource("../../extension/reader/explain-pop-ui.js");
+    const popUiSource = readSource("../../apps/extension/src/reader/explain-pop-ui.js");
     const bindStart = popUiSource.indexOf("export function bindReadingExplainEvents(");
     const clickListenerStart = popUiSource.indexOf('readingExplainCard.addEventListener("click"', bindStart);
     const fastPathCall = popUiSource.indexOf("registeredExplainCardClickHandler(event", clickListenerStart);
@@ -526,7 +526,7 @@ describe("选区解释手势同步链（点击到权限申请零先行 await）"
       "explain-card click 监听快路径不得引入 async/await"
     ).toEqual([]);
 
-    const cardSource = readSource("../../extension/reader/explain-card.js");
+    const cardSource = readSource("../../apps/extension/src/reader/explain-card.js");
     const onClickStart = cardSource.indexOf("export function onReaderExplainCardClick(");
     const grantBranch = cardSource.indexOf('action === "grant-permission"', onClickStart);
     const grantCall = cardSource.indexOf("grantExplainPermission()", grantBranch);

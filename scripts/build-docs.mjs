@@ -17,7 +17,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(ROOT, ".pages-dist");
-const TOKENS_CSS_PATH = path.join(ROOT, "extension/entry/styles/tokens-primitive.css");
+const TOKENS_CSS_PATH = path.join(ROOT, "apps/extension/src/entry/styles/tokens-primitive.css");
 const SITE_CSS_PATH = path.join(__dirname, "docs-site/docs.css");
 const SITE_JS_PATH = path.join(__dirname, "docs-site/docs.js");
 

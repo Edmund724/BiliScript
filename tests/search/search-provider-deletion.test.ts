@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { SEARCH_PROVIDER_ORDER_STORAGE } from "../../extension/search/search-provider-store.js";
+import { SEARCH_PROVIDER_ORDER_STORAGE } from "../../apps/extension/src/search/search-provider-store.js";
 import {
   deleteSearchProviderAndClearCache,
   pruneSearchProviderOrder
-} from "../../extension/search/search-provider-deletion.js";
-import type { SearchProviderListEntry } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/search/search-provider-deletion.js";
+import type { SearchProviderListEntry } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const REMAINING_PROVIDERS: SearchProviderListEntry[] = [
   {

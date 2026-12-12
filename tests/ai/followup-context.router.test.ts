@@ -3,8 +3,8 @@ import {
   lastAssistantContent,
   loadSegmentSummaries,
   resolveFollowupContext
-} from "../../extension/ai/followup-context.js";
-import { buildBudgetPlan } from "../../extension/ai/budgeter.js";
+} from "../../apps/extension/src/ai/followup-context.js";
+import { buildBudgetPlan } from "../../apps/extension/src/ai/budgeter.js";
 
 const body = Array.from({ length: 210 }, (_, i) => ({
   from: i * 5,

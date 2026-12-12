@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8"));
+const manifest = JSON.parse(readFileSync("apps/extension/public/manifest.json", "utf8"));
 
 describe("manifest：ASR 音频 CDN 的最窄 host 权限（工单 04）", () => {
   it("host_permissions 包含音频 CDN 域 https://*.bilivideo.com/*", () => {

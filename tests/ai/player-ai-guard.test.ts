@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setLocationUrl, NORMAL_PAGE_URL } from "../setup.js";
-import { DEFAULT_SETTINGS, type Settings } from "../../extension/core/defaults.js";
-let playerAiState: typeof import("../../extension/ai/player-ai-state.js").playerAiState;
+import { DEFAULT_SETTINGS, type Settings } from "../../apps/extension/src/core/defaults.js";
+let playerAiState: typeof import("../../apps/extension/src/ai/player-ai-state.js").playerAiState;
 async function getPlayerAiState() {
-  playerAiState = (await import("../../extension/ai/player-ai-state.js")).playerAiState;
+  playerAiState = (await import("../../apps/extension/src/ai/player-ai-state.js")).playerAiState;
   return playerAiState;
 }
 
@@ -100,16 +100,16 @@ async function flushMicrotasks(times = 20) {
 async function loadContentScript(settings: Partial<Settings>) {
   setLocationUrl(NORMAL_PAGE_URL);
   stubChrome(settings);
-  await import("../../extension/entry/content.js");
+  await import("../../apps/extension/src/entry/content.js");
   if (settings.enablePlayerAiQuickAction) {
-    const { loadPlayerAi } = await import("../../extension/ai/lazy-player-ai.js");
+    const { loadPlayerAi } = await import("../../apps/extension/src/ai/lazy-player-ai.js");
     await loadPlayerAi();
   }
-  const { loadScriptButton } = await import("../../extension/ui/lazy-script-button.js");
+  const { loadScriptButton } = await import("../../apps/extension/src/ui/lazy-script-button.js");
   await loadScriptButton();
   await flushMicrotasks();
   const aiState = await getPlayerAiState();
-  return { state: (await import("../../extension/core/state.js")).state, playerAiState: aiState };
+  return { state: (await import("../../apps/extension/src/core/state.js")).state, playerAiState: aiState };
 }
 
 function makePlayerDom(): Element {
@@ -127,7 +127,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  const { stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+  const { stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
   stopPlayerAiQuickAction();
   document.body.innerHTML = "";
   vi.clearAllTimers();
@@ -139,7 +139,7 @@ describe("player-ai 启停守卫", () => {
   it("定位完成前不提前显示已定位，完成回包后才反馈成功", async () => {
     makePlayerDom();
     const { state } = await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
     const button = document.getElementById("biliscript-player-ai-quick-action") as HTMLButtonElement;
@@ -167,7 +167,7 @@ describe("player-ai 启停守卫", () => {
   it("进入前摘除按钮后失败：在原播放器宿主恢复入口并显示失败", async () => {
     makePlayerDom();
     const { state } = await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
     const button = document.getElementById("biliscript-player-ai-quick-action") as HTMLButtonElement;
@@ -234,7 +234,7 @@ describe("player-ai 启停守卫", () => {
 
     const windowAddSpy = vi.spyOn(window, "addEventListener");
     const { state } = await loadContentScript({});
-    const { loadPlayerAi } = await import("../../extension/ai/lazy-player-ai.js");
+    const { loadPlayerAi } = await import("../../apps/extension/src/ai/lazy-player-ai.js");
     await loadPlayerAi();
     await flushMicrotasks();
 
@@ -246,7 +246,7 @@ describe("player-ai 启停守卫", () => {
 
   it("start 幂等：重复调用不重复绑 observer 与监听", async () => {
     const { state } = await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { startPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+    const { startPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
     const observerBefore = playerAiState.playerAiQuickActionObserver;
     const windowAddSpy = vi.spyOn(window, "addEventListener");
 
@@ -261,7 +261,7 @@ describe("player-ai 启停守卫", () => {
     const hostAddSpy = vi.spyOn(host, "addEventListener");
     const hostRemoveSpy = vi.spyOn(host, "removeEventListener");
     const { state } = await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
 
     vi.clearAllTimers();
     installRafQueue();
@@ -293,7 +293,7 @@ describe("player-ai 启停守卫", () => {
     const host = makePlayerDom();
     const hostAddSpy = vi.spyOn(host, "addEventListener");
     const { state } = await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
 
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
@@ -310,7 +310,7 @@ describe("player-ai 启停守卫", () => {
   it("stop → retry 定时器清理，stop 后不再触发挂载", async () => {
     document.body.innerHTML = "";
     const { state } = await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
 
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(1);
@@ -330,11 +330,11 @@ describe("player-ai 启停守卫", () => {
     const windowAddSpy = vi.spyOn(window, "addEventListener");
     setLocationUrl(NORMAL_PAGE_URL);
     stubChrome({ enablePlayerAiQuickAction: true }, { deferGetSettings: true });
-    await import("../../extension/entry/content.js");
-    const { loadPlayerAi } = await import("../../extension/ai/lazy-player-ai.js");
+    await import("../../apps/extension/src/entry/content.js");
+    const { loadPlayerAi } = await import("../../apps/extension/src/ai/lazy-player-ai.js");
     await loadPlayerAi();
     await flushMicrotasks();
-    const state = (await import("../../extension/core/state.js")).state;
+    const state = (await import("../../apps/extension/src/core/state.js")).state;
     await getPlayerAiState();
 
     expect(pendingGetSettingsCallback).not.toBeNull();
@@ -358,7 +358,7 @@ describe("player-ai 启停守卫", () => {
     const windowAddSpy = vi.spyOn(window, "addEventListener");
     const windowRemoveSpy = vi.spyOn(window, "removeEventListener");
     const { state } = await loadContentScript({ enablePlayerAiQuickAction: false });
-    const { loadPlayerAi } = await import("../../extension/ai/lazy-player-ai.js");
+    const { loadPlayerAi } = await import("../../apps/extension/src/ai/lazy-player-ai.js");
 
     expect(playerAiState.playerAiQuickActionObserver).toBeNull();
     expect(playerAiState.playerAiQuickActionLayoutBound).toBe(false);
@@ -412,7 +412,7 @@ describe("player-ai 重试退避节奏与注入耗时观测（工单 button-inje
     const { playerAiState: state } = await loadContentScript({ enablePlayerAiQuickAction: true });
     vi.clearAllTimers();
     rafQueue = [];
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
 
     schedulePlayerAiQuickActionSync(0);
     let drained = 0;
@@ -471,7 +471,7 @@ describe("player-ai 字幕控件门软化（工单 first-button-ux/01）", () =>
   it("只有容器、无字幕控件 → 宿主门过即挂载（硬门翻转为挂载成功）", async () => {
     document.body.innerHTML = `<div class="bpx-player-container"></div>`;
     const { playerAiState: state } = await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
 
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
@@ -483,7 +483,7 @@ describe("player-ai 字幕控件门软化（工单 first-button-ux/01）", () =>
   it("字幕控件就绪后执行一次性位置复校，且只跑一次", async () => {
     document.body.innerHTML = `<div class="bpx-player-container"></div>`;
     await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
 
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
@@ -514,7 +514,7 @@ describe("player-ai 字幕控件门软化（工单 first-button-ux/01）", () =>
   it("stop 后校准标志复位：换视频重新获得一次性复校", async () => {
     document.body.innerHTML = `<div class="bpx-player-container"></div>`;
     await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync, startPlayerAiQuickAction, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync, startPlayerAiQuickAction, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
 
     vi.clearAllTimers();
     installRafQueue();
@@ -556,7 +556,7 @@ describe("player-ai 字幕控件门软化（工单 first-button-ux/01）", () =>
   it("按钮被 B 站重渲染冲掉后，observer + 帧内快车道自动重挂", async () => {
     makePlayerDom();
     await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
 
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
@@ -573,7 +573,7 @@ describe("player-ai 字幕控件门软化（工单 first-button-ux/01）", () =>
   it("稳定就位时跳过重挂仅刷新视觉样式，suppress 窗口期间拆除且不重试", async () => {
     const host = makePlayerDom();
     const { playerAiState: aiState } = await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
 
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
@@ -600,7 +600,7 @@ describe("player-ai 字幕控件门软化（工单 first-button-ux/01）", () =>
   it("已挂载后宿主消失：拆除残留按钮并进入重试", async () => {
     const host = makePlayerDom();
     const { playerAiState: aiState } = await loadContentScript({ enablePlayerAiQuickAction: true });
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
 
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);

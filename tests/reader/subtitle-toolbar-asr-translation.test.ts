@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import type { SubtitleTrack } from "../../extension/bilibili/gateway.js";
-import type { BilingualPickerView } from "../../extension/reader/secondary-subtitle.js";
-import type { SubtitleToolbarFacts } from "../../extension/reader/subtitle-tab-ui.js";
-import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "../../extension/live/interpret-subtitle-preferences.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
+import type { BilingualPickerView } from "../../apps/extension/src/reader/secondary-subtitle.js";
+import type { SubtitleToolbarFacts } from "../../apps/extension/src/reader/subtitle-tab-ui.js";
+import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "../../apps/extension/src/live/interpret-subtitle-preferences.js";
 
 const READER_MODE_URL = "https://www.bilibili.com/video/BV1test000000/?biliscript_reader=1";
 
@@ -16,10 +16,10 @@ const ASR_TRACK: SubtitleTrack = {
   source: "asr"
 };
 
-let tabUi: typeof import("../../extension/reader/subtitle-tab-ui.js");
-let toolbar: import("../../extension/reader/subtitle-tab-ui.js").SubtitleToolbar;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let state: (typeof import("../../extension/core/state.js"))["state"];
+let tabUi: typeof import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+let toolbar: import("../../apps/extension/src/reader/subtitle-tab-ui.js").SubtitleToolbar;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
 
 function translationPicker(overrides: Partial<BilingualPickerView> = {}): BilingualPickerView {
   return {
@@ -128,10 +128,10 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   location.href = READER_MODE_URL;
-  tabUi = await import("../../extension/reader/subtitle-tab-ui.js");
+  tabUi = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
   toolbar = tabUi.createSubtitleToolbar();
-  ids = (await import("../../extension/reader/state.js")).ids;
-  state = (await import("../../extension/core/state.js")).state;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  state = (await import("../../apps/extension/src/core/state.js")).state;
   state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true });
   mountAnchor();
 });

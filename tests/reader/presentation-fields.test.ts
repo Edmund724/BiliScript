@@ -12,13 +12,13 @@ import {
   LOCAL_FLAG_ATTRIBUTES,
   READER_READY_ATTR,
   collectAttrsByTarget
-} from "../../extension/reader/presentation-fields.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+} from "../../apps/extension/src/reader/presentation-fields.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 import { NORMAL_PAGE_URL, READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mockPlayerRects, mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
 
-vi.mock("../../extension/subtitle/kick-subtitle-fetch.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/kick-subtitle-fetch.js", () => ({
   kickSubtitleFetch: async () => true
 }));
 
@@ -57,17 +57,17 @@ function targetNode(target: AttrTarget) {
   return document.getElementById(ids.readingView) as HTMLElement;
 }
 
-let ids: typeof import("../../extension/reader/state.js").ids;
-let shell: typeof import("../../extension/reader/index.js");
-let presentation: typeof import("../../extension/reader/presentation.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let presentation: typeof import("../../apps/extension/src/reader/presentation.js");
 let state: TestState;
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  shell = await import("../../extension/reader/index.js");
-  presentation = await import("../../extension/reader/presentation.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  shell = await import("../../apps/extension/src/reader/index.js");
+  presentation = await import("../../apps/extension/src/reader/presentation.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
 }
 
 beforeEach(async () => {
@@ -342,7 +342,7 @@ describe("E. 行为：表声明的职责与 DOM 真实读写一致", () => {
 
   it("E3. 守卫收敛：body 全集属性在非阅读页被清，视图内 follow 不受守卫管辖", async () => {
     setLocationUrl(NORMAL_PAGE_URL);
-    const pageState = await import("../../extension/reader/state.js");
+    const pageState = await import("../../apps/extension/src/reader/state.js");
     pageState.bindNormalPageStateGuard();
 
     document.body.setAttribute("data-biliscript-reader-theme", "dark");

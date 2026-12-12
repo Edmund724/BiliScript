@@ -7,21 +7,21 @@ const mocks = vi.hoisted(() => ({
   providerFetchViaOffscreen: vi.fn()
 }));
 
-vi.mock("../../extension/ai/active-provider.js", () => ({
+vi.mock("../../apps/extension/src/ai/active-provider.js", () => ({
   resolveActiveProvider: mocks.resolveActiveProvider
 }));
-vi.mock("../../extension/ai/completion.js", () => ({
+vi.mock("../../apps/extension/src/ai/completion.js", () => ({
   chatCompletion: mocks.chatCompletion
 }));
-vi.mock("../../extension/core/provider-http-offscreen.js", () => ({
+vi.mock("../../apps/extension/src/core/provider-http-offscreen.js", () => ({
   providerFetchViaOffscreen: mocks.providerFetchViaOffscreen
 }));
 
-let warmUpInitialQuickPrompts: typeof import("../../extension/reader/quick-prompts.js").warmUpInitialQuickPrompts;
-let readCachedQuickPrompts: typeof import("../../extension/chat/quick-prompt-cache.js").readCachedQuickPrompts;
-let writeCachedQuickPrompts: typeof import("../../extension/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
-let subscribeQuickPromptsChange: typeof import("../../extension/chat/quick-prompt-cache.js").subscribeQuickPromptsChange;
-let resetQuickPromptCacheForTests: typeof import("../../extension/chat/quick-prompt-cache.js").resetQuickPromptCacheForTests;
+let warmUpInitialQuickPrompts: typeof import("../../apps/extension/src/reader/quick-prompts.js").warmUpInitialQuickPrompts;
+let readCachedQuickPrompts: typeof import("../../apps/extension/src/chat/quick-prompt-cache.js").readCachedQuickPrompts;
+let writeCachedQuickPrompts: typeof import("../../apps/extension/src/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
+let subscribeQuickPromptsChange: typeof import("../../apps/extension/src/chat/quick-prompt-cache.js").subscribeQuickPromptsChange;
+let resetQuickPromptCacheForTests: typeof import("../../apps/extension/src/chat/quick-prompt-cache.js").resetQuickPromptCacheForTests;
 
 const CONTEXT_KEY = "video:BV1quick00000|1000";
 
@@ -51,8 +51,8 @@ function streamAnswer(text: string, opts: { reasoning?: string } = {}) {
 }
 
 async function importModules() {
-  const warmup = await import("../../extension/reader/quick-prompts.js");
-  const cache = await import("../../extension/chat/quick-prompt-cache.js");
+  const warmup = await import("../../apps/extension/src/reader/quick-prompts.js");
+  const cache = await import("../../apps/extension/src/chat/quick-prompt-cache.js");
   warmUpInitialQuickPrompts = warmup.warmUpInitialQuickPrompts;
   readCachedQuickPrompts = cache.readCachedQuickPrompts;
   writeCachedQuickPrompts = cache.writeCachedQuickPrompts;

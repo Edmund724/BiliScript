@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { NORMAL_PAGE_URL, READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { installConnectPortHost, type FakeChromePort } from "../helpers/fake-chrome-port.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 
 type OnMessageListener = (
   message: unknown,
@@ -30,13 +30,13 @@ function readChatPortPayload(value: unknown): ChatPortPayload {
   };
 }
 
-let messageHandler: typeof import("../../extension/entry/message-handler.js");
-let coreState: typeof import("../../extension/core/state.js");
-let readerState: typeof import("../../extension/reader/state.js");
-let readerBus: typeof import("../../extension/reader/reader-bus.js");
-let readerShell: typeof import("../../extension/reader/shell.js");
-let lazyChatTab: typeof import("../../extension/reader/lazy-chat-tab.js");
-let explainIntent: typeof import("../../extension/reader/explain-intent.js");
+let messageHandler: typeof import("../../apps/extension/src/entry/message-handler.js");
+let coreState: typeof import("../../apps/extension/src/core/state.js");
+let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let readerShell: typeof import("../../apps/extension/src/reader/shell.js");
+let lazyChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let explainIntent: typeof import("../../apps/extension/src/reader/explain-intent.js");
 
 let messageListener: OnMessageListener;
 let chatPorts: FakeChromePort[];
@@ -75,13 +75,13 @@ function mountRightAnchor() {
 }
 
 beforeAll(async () => {
-  const ui = await import("../../extension/ui/ui-renderer.js");
+  const ui = await import("../../apps/extension/src/ui/ui-renderer.js");
   ui.ensureUiReady();
   await Promise.all([
-    import("../../extension/entry/message-handler.js"),
-    import("../../extension/reader/shell.js"),
-    import("../../extension/reader/index.js"),
-    import("../../extension/reader/chat-tab.js")
+    import("../../apps/extension/src/entry/message-handler.js"),
+    import("../../apps/extension/src/reader/shell.js"),
+    import("../../apps/extension/src/reader/index.js"),
+    import("../../apps/extension/src/reader/chat-tab.js")
   ]);
   document.head.innerHTML = "";
   document.body.innerHTML = "";
@@ -203,13 +203,13 @@ beforeEach(async () => {
     explainIntent,
     messageHandler
   ] = await Promise.all([
-    import("../../extension/core/state.js"),
-    import("../../extension/reader/state.js"),
-    import("../../extension/reader/reader-bus.js"),
-    import("../../extension/reader/shell.js"),
-    import("../../extension/reader/lazy-chat-tab.js"),
-    import("../../extension/reader/explain-intent.js"),
-    import("../../extension/entry/message-handler.js")
+    import("../../apps/extension/src/core/state.js"),
+    import("../../apps/extension/src/reader/state.js"),
+    import("../../apps/extension/src/reader/reader-bus.js"),
+    import("../../apps/extension/src/reader/shell.js"),
+    import("../../apps/extension/src/reader/lazy-chat-tab.js"),
+    import("../../apps/extension/src/reader/explain-intent.js"),
+    import("../../apps/extension/src/entry/message-handler.js")
   ]);
 
   seedReadySubtitle();

@@ -5,9 +5,9 @@ import {
   buildReducePrompt,
   reduceSummaries,
   REDUCE_CONCURRENCY
-} from "../../extension/ai/reduce.js";
-import { REDUCE_GROUP_INPUT_CHARS } from "../../extension/ai/budgeter.js";
-import type { BudgetPlan } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/ai/reduce.js";
+import { REDUCE_GROUP_INPUT_CHARS } from "../../apps/extension/src/ai/budgeter.js";
+import type { BudgetPlan } from "../../apps/extension/src/ai/types.js";
 
 function makeSummaries(count: number, chars: number) {
   return Array.from({ length: count }, (_, i) => `s${i}`.padEnd(chars, "x"));

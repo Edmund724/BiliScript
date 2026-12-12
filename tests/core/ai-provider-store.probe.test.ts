@@ -16,7 +16,7 @@ let sent: ProxyRequest[];
 let responder: ProxyResponder;
 
 async function loadModule() {
-  return import("../../extension/ai/provider-test.js");
+  return import("../../apps/extension/src/ai/provider-test.js");
 }
 
 function installProxyBus(next?: ProxyResponder) {

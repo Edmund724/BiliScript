@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SEARCH_PROVIDER_PRESETS } from "../../extension/core/presets.js";
-import { SEARCH_ADAPTERS, resolveSearchAdapter } from "../../extension/search/search-adapters.js";
+import { SEARCH_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import { SEARCH_ADAPTERS, resolveSearchAdapter } from "../../apps/extension/src/search/search-adapters.js";
 
 describe("SEARCH_ADAPTERS 注册表", () => {
   it("键集与 SEARCH_PROVIDER_PRESETS 的 type 集一致（加第 4 家 = adapter + 登记一行）", () => {

@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import type { CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
-import type { AiContext, HotComment } from "../../extension/ai/types.js";
-import type { ClipState } from "../../extension/core/state.js";
+import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+import type { AiContext, HotComment } from "../../apps/extension/src/ai/types.js";
+import type { ClipState } from "../../apps/extension/src/core/state.js";
 
 const { siteGatewayMock } = vi.hoisted(() => ({
   siteGatewayMock: {
@@ -13,20 +13,20 @@ const { siteGatewayMock } = vi.hoisted(() => ({
   }
 }));
 
-vi.mock("../../extension/subtitle/site-content-gateway.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/site-content-gateway.js", () => ({
   ensureSiteCommunitySignals: siteGatewayMock.ensureSiteCommunitySignals
 }));
 
-let createInProcessContextFetch: typeof import("../../extension/core/context-assembly.js").createInProcessContextFetch;
-let createInProcessPinnedContextResolver: typeof import("../../extension/core/context-assembly.js").createInProcessPinnedContextResolver;
-let createContextLoad: typeof import("../../extension/chat/context-load.js").createContextLoad;
-let createConversationStore: typeof import("../../extension/chat/conversation-store.js").createConversationStore;
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
-let createSendGate: typeof import("../../extension/chat/send-gate.js").createSendGate;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
+let createInProcessContextFetch: typeof import("../../apps/extension/src/core/context-assembly.js").createInProcessContextFetch;
+let createInProcessPinnedContextResolver: typeof import("../../apps/extension/src/core/context-assembly.js").createInProcessPinnedContextResolver;
+let createContextLoad: typeof import("../../apps/extension/src/chat/context-load.js").createContextLoad;
+let createConversationStore: typeof import("../../apps/extension/src/chat/conversation-store.js").createConversationStore;
+let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
+let createSendGate: typeof import("../../apps/extension/src/chat/send-gate.js").createSendGate;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
 
 const VIDEO_URL = "https://www.bilibili.com/video/BV1test000000/";
 const CONTEXT_KEY = "video:BV1test000000|101";
@@ -35,18 +35,18 @@ const HOT_COMMENTS: HotComment[] = [{ uname: "热评君", like: 0, message: "前
 type ClipRef = { current: Partial<ClipState> };
 
 async function importModules() {
-  const contextLoadModule = await import("../../extension/chat/context-load.js");
+  const contextLoadModule = await import("../../apps/extension/src/chat/context-load.js");
   createContextLoad = contextLoadModule.createContextLoad;
-  const assemblyModule = await import("../../extension/core/context-assembly.js");
+  const assemblyModule = await import("../../apps/extension/src/core/context-assembly.js");
   createInProcessContextFetch = assemblyModule.createInProcessContextFetch;
   createInProcessPinnedContextResolver = assemblyModule.createInProcessPinnedContextResolver;
-  const storeModule = await import("../../extension/chat/conversation-store.js");
+  const storeModule = await import("../../apps/extension/src/chat/conversation-store.js");
   createConversationStore = storeModule.createConversationStore;
-  const runtimeModule = await import("../../extension/chat/chat-runtime.js");
+  const runtimeModule = await import("../../apps/extension/src/chat/chat-runtime.js");
   createChatRuntime = runtimeModule.createChatRuntime;
-  const sendGateModule = await import("../../extension/chat/send-gate.js");
+  const sendGateModule = await import("../../apps/extension/src/chat/send-gate.js");
   createSendGate = sendGateModule.createSendGate;
-  const stateModule = await import("../../extension/chat/chat-state.js");
+  const stateModule = await import("../../apps/extension/src/chat/chat-state.js");
   chatSessionState = stateModule.chatSessionState;
   chatSessionStateForTests = stateModule.chatSessionStateForTests;
   applyConversationIdentity = stateModule.applyConversationIdentity;

@@ -12,9 +12,9 @@ const FIXTURE_ALIASES = "tests/fixtures/models-dev/check-aliases.json";
 const FIXTURE_MODELS = 14;
 const FIXTURE_COUNTS = "14/12/10/2/6";
 
-const REPO_CATALOG = "extension/ai/catalog/models-dev-catalog.generated.ts";
-const REPO_ASSIGNMENTS = "extension/ai/catalog/models-dev-thinking.generated.ts";
-const REPO_PROFILES = "extension/ai/thinking-profiles.ts";
+const REPO_CATALOG = "apps/extension/src/ai/catalog/models-dev-catalog.generated.ts";
+const REPO_ASSIGNMENTS = "apps/extension/src/ai/catalog/models-dev-thinking.generated.ts";
+const REPO_PROFILES = "apps/extension/src/ai/thinking-profiles.ts";
 const DEFAULT_REPORT = ".scratch/tickets/upstream-model-facts/artifacts/03-catalog-check.md";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "catalog-check-"));
@@ -396,10 +396,10 @@ describe("catalog:check 接线与红线", () => {
     expect(source).not.toMatch(/\bimport\s*\(/);
     expect(source).not.toMatch(/\brequire\s*\(/);
     expect(source).not.toMatch(/\beval\s*\(|new Function\b/);
-    for (const file of ["extension/core/provider-http.ts", "extension/ai/completion.ts", "extension/ai/adapters"]) {
+    for (const file of ["apps/extension/src/core/provider-http.ts", "apps/extension/src/ai/completion.ts", "apps/extension/src/ai/adapters"]) {
       expect(source, `脚本引用了 ${file}`).not.toContain(file);
     }
-    const referencing = walk("extension").filter((file) => readFileSync(file, "utf8").includes("check-models-dev-catalog"));
+    const referencing = walk("apps/extension/src").filter((file) => readFileSync(file, "utf8").includes("check-models-dev-catalog"));
     expect(referencing).toEqual([]);
   });
 });

@@ -7,15 +7,15 @@ import {
   createOnnxRuntimeManager,
   type OnnxInferenceSessionLike,
   type OnnxRuntimeModuleLike
-} from "../../extension/asr/onnx-runtime-manager.js";
+} from "../../apps/extension/src/asr/onnx-runtime-manager.js";
 import {
   SILERO_VAD_CONTEXT_SAMPLES,
   SILERO_VAD_INPUT_SAMPLES,
   SILERO_VAD_MODEL_ID,
   SILERO_VAD_STATE_SIZE,
   createSileroVadRunner
-} from "../../extension/asr/silero-vad.js";
-import { VAD_FRAME_SAMPLES } from "../../extension/asr/vad-segmenter.js";
+} from "../../apps/extension/src/asr/silero-vad.js";
+import { VAD_FRAME_SAMPLES } from "../../apps/extension/src/asr/vad-segmenter.js";
 
 const ROOT = process.cwd();
 

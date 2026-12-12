@@ -22,8 +22,9 @@
     "moduleDetection": "force"
   },
   "include": [
-    "extension/**/*.ts",
-    "extension/**/*.d.ts",
+    "apps/extension/src/**/*.ts",
+    "apps/extension/chrome-types.d.ts",
+    "packages/core/src/**/*.ts",
     "tests/**/*.ts",
     "tests/**/*.d.ts",
     "eval/**/*.ts"
@@ -32,6 +33,6 @@
     "node_modules",
     "dist",
     "dist-firefox",
-    "extension/entry/theme-init.js"
+    "apps/extension/public/entry/theme-init.js"
   ]
 }

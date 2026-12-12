@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { sendMessageToTab } from "../../extension/shared/tab-utils.js";
-import { SEARCH_CACHE_KEY } from "../../extension/search/search-cache.js";
-import type { MessageSender } from "../../extension/shared/messaging-protocol.js";
+import { sendMessageToTab } from "../../apps/extension/src/shared/tab-utils.js";
+import { SEARCH_CACHE_KEY } from "../../apps/extension/src/search/search-cache.js";
+import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 
-vi.mock("../../extension/shared/tab-utils.js", () => ({
+vi.mock("../../apps/extension/src/shared/tab-utils.js", () => ({
   sendMessageToTab: vi.fn(async () => ({ ok: true })),
   waitForTabComplete: vi.fn(async () => true)
 }));
@@ -67,7 +67,7 @@ async function importBackground() {
       onChanged: { addListener: vi.fn(), removeListener: vi.fn() }
     }
   });
-  await import("../../extension/entry/background.js");
+  await import("../../apps/extension/src/entry/background.js");
   return vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
 }
 

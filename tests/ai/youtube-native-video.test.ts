@@ -10,10 +10,10 @@ import {
   evaluateYoutubeNativeVideoEligibility,
   isOfficialGeminiNativeEndpoint,
   resolveNativeVideoRun
-} from "../../extension/ai/youtube-native-video.js";
-import { buildGeminiRequestBody } from "../../extension/ai/adapters/gemini.js";
-import type { ChatCompletionInput } from "../../extension/ai/completion.js";
-import type { ChatMessage, ProviderRequest } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/ai/youtube-native-video.js";
+import { buildGeminiRequestBody } from "../../apps/extension/src/ai/adapters/gemini.js";
+import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
+import type { ChatMessage, ProviderRequest } from "../../apps/extension/src/ai/types.js";
 
 const OFFICIAL_GEMINI_PROVIDER: ProviderRequest = {
   protocol: "gemini",
@@ -361,13 +361,13 @@ describe("Gemini native video request payload", () => {
 });
 
 describe("native video overview orchestration and cache reuse", () => {
-  let analysisMod: typeof import("../../extension/ai/analysis.js");
+  let analysisMod: typeof import("../../apps/extension/src/ai/analysis.js");
 
   beforeEach(async () => {
     vi.resetModules();
     resetModuleState();
     installChromeHost();
-    analysisMod = await import("../../extension/ai/analysis.js");
+    analysisMod = await import("../../apps/extension/src/ai/analysis.js");
   });
 
   afterEach(() => {

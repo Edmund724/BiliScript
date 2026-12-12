@@ -4,10 +4,10 @@ import { resetModuleState } from "../setup.js";
 const IMAGE = { mime: "image/webp", data: "QUJD" };
 const DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1";
 
-let mod: typeof import("../../extension/chat/image-support.js");
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let buildModelOptionValue: typeof import("../../extension/shared/selected-provider.js").buildModelOptionValue;
+let mod: typeof import("../../apps/extension/src/chat/image-support.js");
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let buildModelOptionValue: typeof import("../../apps/extension/src/shared/selected-provider.js").buildModelOptionValue;
 
 function seedProvider(provider: { id: string; presetId?: string; baseUrl?: string }): void {
   chatSessionStateForTests.providers = [
@@ -25,7 +25,7 @@ function flush(): Promise<void> {
 }
 
 interface GateHarness {
-  gate: import("../../extension/chat/image-support.js").ImageSupportGate;
+  gate: import("../../apps/extension/src/chat/image-support.js").ImageSupportGate;
   notify: ReturnType<typeof vi.fn>;
   lookupMeta: ReturnType<typeof vi.fn>;
 }
@@ -46,7 +46,7 @@ function makeGate(options: {
   return { gate, notify, lookupMeta };
 }
 
-function makeRealGate(value: string): { gate: import("../../extension/chat/image-support.js").ImageSupportGate; notify: ReturnType<typeof vi.fn> } {
+function makeRealGate(value: string): { gate: import("../../apps/extension/src/chat/image-support.js").ImageSupportGate; notify: ReturnType<typeof vi.fn> } {
   const notify = vi.fn();
   return {
     gate: mod.createImageSupportGate({ getSelectedModelValue: () => value, notify }),
@@ -56,10 +56,10 @@ function makeRealGate(value: string): { gate: import("../../extension/chat/image
 
 beforeEach(async () => {
   resetModuleState();
-  mod = await import("../../extension/chat/image-support.js");
-  chatSessionState = (await import("../../extension/chat/chat-state.js")).chatSessionState;
-  chatSessionStateForTests = (await import("../../extension/chat/chat-state.js")).chatSessionStateForTests;
-  buildModelOptionValue = (await import("../../extension/shared/selected-provider.js")).buildModelOptionValue;
+  mod = await import("../../apps/extension/src/chat/image-support.js");
+  chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
+  chatSessionStateForTests = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionStateForTests;
+  buildModelOptionValue = (await import("../../apps/extension/src/shared/selected-provider.js")).buildModelOptionValue;
 });
 
 describe("门控：乐观放行（目录明确登记不收图才提示）", () => {
@@ -189,7 +189,7 @@ describe("supportsImages：截帧工具能力查询", () => {
 
 describe("真实目录链路（默认懒加载接缝，不注入替身）", () => {
   it("deepseek-v4-pro（目录仅文本）→ 提示；gpt-4o（目录含图）→ 无提示；未知模型 → 无提示", async () => {
-    const lazy = await import("../../extension/ui/lazy-model-catalog.js");
+    const lazy = await import("../../apps/extension/src/ui/lazy-model-catalog.js");
     expect(lazy.loadedModelCatalog()).toBeNull();
 
     seedProvider({ id: "p1", presetId: "deepseek", baseUrl: DEEPSEEK_BASE_URL });

@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { normalizeConversations } from "../../extension/ai/conversation.js";
-import { resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
+import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
+import { resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
 import {
   LIVE_TEXT_TOOL_TEXT_LIMITS,
   MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO,
   hasLiveTextToolHistoryKind,
   isLiveTextToolHistoryEntry
-} from "../../extension/live/live-text-tool-history.js";
+} from "../../apps/extension/src/live/live-text-tool-history.js";
 import {
   persistLiveTextToolRecord,
   type CompletedLiveTextToolRecord,
   type FailedLiveTextToolRecord,
   type LiveTextToolRecord,
   type RunningLiveTextToolRecord
-} from "../../extension/live/live-text-tool-records.js";
+} from "../../apps/extension/src/live/live-text-tool-records.js";
 
 const KEY = "biliscript_ai_conversations_v1";
 const VIDEO = {
@@ -86,7 +86,7 @@ function makeRunningRecord(overrides: Partial<RunningLiveTextToolRecord> = {}): 
   };
 }
 
-import { resolveActiveSubtitleStore } from "../../extension/subtitle/store-client.js";
+import { resolveActiveSubtitleStore } from "../../apps/extension/src/subtitle/store-client.js";
 
 async function storedEntries() {
   return normalizeConversations(await resolveActiveSubtitleStore().listConversations());

@@ -4,24 +4,24 @@ import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { TestState, ChromeRuntimeStub } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-let presentation: typeof import("../../extension/reader/presentation.js");
-let lifecycle: typeof import("../../extension/reader/index.js");
-let initEssentials: typeof import("../../extension/reader/init-essentials.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let presenter: typeof import("../../extension/reader/reader-bus.js");
+let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let presentation: typeof import("../../apps/extension/src/reader/presentation.js");
+let lifecycle: typeof import("../../apps/extension/src/reader/index.js");
+let initEssentials: typeof import("../../apps/extension/src/reader/init-essentials.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let presenter: typeof import("../../apps/extension/src/reader/reader-bus.js");
 let chromeStub: ChromeRuntimeStub;
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateMod = await import("../../extension/core/state.js");
+  const stateMod = await import("../../apps/extension/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  presenter = await import("../../extension/reader/reader-bus.js");
-  presentation = await import("../../extension/reader/presentation.js");
-  initEssentials = await import("../../extension/reader/init-essentials.js");
-  lifecycle = await import("../../extension/reader/index.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
+  presenter = await import("../../apps/extension/src/reader/reader-bus.js");
+  presentation = await import("../../apps/extension/src/reader/presentation.js");
+  initEssentials = await import("../../apps/extension/src/reader/init-essentials.js");
+  lifecycle = await import("../../apps/extension/src/reader/index.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
   chromeStub = globalThis.chrome as unknown as ChromeRuntimeStub;
   presenter.registerContentCapabilities({
     persistSettings: (patch) => {
@@ -227,7 +227,7 @@ describe("设置变更与 data-attribute", () => {
     closeBtn.id = ids.readingCloseBtn;
     readingView.appendChild(closeBtn);
 
-    const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     uiRenderer.bindUiEvents();
 
     expect(state.reader.readingTheme).toBe("light");
@@ -267,7 +267,7 @@ describe("设置变更与 data-attribute", () => {
     presentation.applyReadingViewPresentation();
     expect(readingView.dataset.palette).toBe("editorial");
 
-    const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     uiRenderer.bindUiEvents();
 
     themeButton.click();
@@ -453,7 +453,7 @@ describe("主题：只剩明暗一轴", () => {
       return undefined;
     });
 
-    const panel = await import("../../extension/ui/settings-panel.js");
+    const panel = await import("../../apps/extension/src/ui/settings-panel.js");
     panel.renderReaderSettingsPanel();
     await vi.waitFor(() => {
       expect(sentTypes).toContain("search-providers-list");
@@ -501,7 +501,7 @@ describe("主题：只剩明暗一轴", () => {
     });
 
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
-    const panel = await import("../../extension/ui/settings-panel.js");
+    const panel = await import("../../apps/extension/src/ui/settings-panel.js");
     await panel.openAppearanceSettings();
 
     const host = document.getElementById(ids.readingSettingsHost)!;
@@ -545,7 +545,7 @@ describe("主题：只剩明暗一轴", () => {
       return undefined;
     });
 
-    const panel = await import("../../extension/ui/settings-panel.js");
+    const panel = await import("../../apps/extension/src/ui/settings-panel.js");
     panel.renderReaderSettingsPanel();
     await vi.waitFor(() => {
       expect(sentTypes).toContain("search-providers-list");
@@ -584,7 +584,7 @@ describe("主题：只剩明暗一轴", () => {
       return undefined;
     });
 
-    const panel = await import("../../extension/ui/settings-panel.js");
+    const panel = await import("../../apps/extension/src/ui/settings-panel.js");
     panel.renderReaderSettingsPanel();
     await vi.waitFor(() => {
       expect(sentMessages.map((m) => m?.type)).toContain("search-providers-list");
@@ -651,7 +651,7 @@ describe("主题：只剩明暗一轴", () => {
   });
 
   it("hasReaderSettingsOverlayOpen 识别统一模态宿主标记 [data-panel-modal-host=1]", async () => {
-    const { hasReaderSettingsOverlayOpen } = await import("../../extension/reader/settings-mode.js");
+    const { hasReaderSettingsOverlayOpen } = await import("../../apps/extension/src/reader/settings-mode.js");
     expect(hasReaderSettingsOverlayOpen()).toBe(false);
 
     const modalHost = document.createElement("div");
@@ -692,7 +692,7 @@ describe("主题：只剩明暗一轴", () => {
       return undefined;
     });
 
-    const panel = await import("../../extension/ui/settings-panel.js");
+    const panel = await import("../../apps/extension/src/ui/settings-panel.js");
     panel.renderReaderSettingsPanel();
     const themeSelect = await vi.waitFor(() => {
       const el = document.querySelector<HTMLSelectElement>("#readerTheme");

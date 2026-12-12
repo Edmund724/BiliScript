@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ProviderRowItem } from "../../extension/ui/provider-row.js";
+import type { ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
 
 type FamilyStub = {
   list: ReturnType<typeof vi.fn>;
@@ -24,7 +24,7 @@ function familyStub(overrides: Partial<FamilyStub> = {}): FamilyStub {
 }
 
 async function makeTransactions(overrides: Partial<Record<string, unknown>> = {}) {
-  const { createProviderTransactions } = await import("../../extension/ui/provider-transaction.js");
+  const { createProviderTransactions } = await import("../../apps/extension/src/ui/provider-transaction.js");
   const families = {
     ai: familyStub(),
     asr: familyStub(),
@@ -152,7 +152,7 @@ describe("upsertProvider：单点保存事务", () => {
   });
 
   it("支持局部族表 + matchExisting + buildUpsert，合并保留既有扩展字段且权限申请保持零先行 await", async () => {
-    const { createProviderTransactions } = await import("../../extension/ui/provider-transaction.js");
+    const { createProviderTransactions } = await import("../../apps/extension/src/ui/provider-transaction.js");
     const aiList = vi.fn(async () => ({
       ok: true,
       providers: [
@@ -219,7 +219,7 @@ describe("upsertProvider：单点保存事务", () => {
   });
 
   it("buildUpsert 校验失败时中止落盘且不重渲；未登记族返回错误", async () => {
-    const { createProviderTransactions } = await import("../../extension/ui/provider-transaction.js");
+    const { createProviderTransactions } = await import("../../apps/extension/src/ui/provider-transaction.js");
     const aiSave = vi.fn(async (providers: ProviderRowItem[]) => ({ ok: true, providers }));
     const rerender = vi.fn();
 

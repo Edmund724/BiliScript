@@ -20,10 +20,10 @@ afterEach(() => {
 
 describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、命令面板与 AI 对话", () => {
   it("explain-pop-ui 与 explain-card 在宿主切换后重新绑定选区、视口夹紧、剪贴板与 Esc/Tab 陷阱", async () => {
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const { ids } = await import("../../extension/reader/state.js");
-    const explainPop = await import("../../extension/reader/explain-pop-ui.js");
-    const explainCard = await import("../../extension/reader/explain-card.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const explainPop = await import("../../apps/extension/src/reader/explain-pop-ui.js");
+    const explainCard = await import("../../apps/extension/src/reader/explain-card.js");
 
     mountReaderSkeleton(ids);
     const readingView = document.getElementById(ids.readingView)!;
@@ -96,10 +96,10 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
 
   it("quote-share-modal 与 quote-share-export 支持跨 Realm 按钮/Blob 与独立窗口剪贴板下载", async () => {
     realm = createDetachedRealm({ devicePixelRatio: 2 });
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const { ids } = await import("../../extension/reader/state.js");
-    const quoteModal = await import("../../extension/reader/quote-share-modal.js");
-    const quoteExport = await import("../../extension/reader/quote-share-export.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const quoteModal = await import("../../apps/extension/src/reader/quote-share-modal.js");
+    const quoteExport = await import("../../apps/extension/src/reader/quote-share-export.js");
 
     const readingView = realm.doc.createElement("div");
     readingView.id = ids.readingView;
@@ -147,10 +147,10 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
 
   it("command-palette 在 detached 宿主挂载并在宿主切换时自动收起", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const coreState = await import("../../extension/core/state.js");
-    const { ids } = await import("../../extension/reader/state.js");
-    const palette = await import("../../extension/reader/command-palette.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const coreState = await import("../../apps/extension/src/core/state.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const palette = await import("../../apps/extension/src/reader/command-palette.js");
 
     const readingView = realm.doc.createElement("div");
     readingView.id = ids.readingView;
@@ -168,9 +168,9 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
 
   it("chat-tab 在已独立状态下首次懒加载不崩溃，且 chat-popovers/lists/live-records/scroll-follow 跨 Realm 安全", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const { ids } = await import("../../extension/reader/state.js");
-    const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 
     uiRenderer.ensureUiReady({ forceRecreate: true });
     const openerReadingView = document.getElementById(ids.readingView)!;
@@ -179,11 +179,11 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
 
-    const chatTab = await import("../../extension/reader/chat-tab.js");
+    const chatTab = await import("../../apps/extension/src/reader/chat-tab.js");
     expect(chatTab.ensureChatTabActivated).toBeTypeOf("function");
     expect(chatTab.deactivateChatTabOverlays).toBeTypeOf("function");
 
-    const { createChatSurfaceStack } = await import("../../extension/reader/chat-popovers.js");
+    const { createChatSurfaceStack } = await import("../../apps/extension/src/reader/chat-popovers.js");
     const historyPopover = realm.doc.createElement("div");
     historyPopover.id = ids.readingChatHistoryPopover;
     historyPopover.hidden = false;
@@ -217,7 +217,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     expect(modelPanel.hidden).toBe(true);
     expect(historyPopover.hidden).toBe(false);
 
-    const { createScrollFollowController } = await import("../../extension/reader/chat-scroll-follow.js");
+    const { createScrollFollowController } = await import("../../apps/extension/src/reader/chat-scroll-follow.js");
     const messages = realm.doc.createElement("div");
     const scrollBottomBtn = realm.doc.createElement("button");
     const setAutoScroll = vi.fn();
@@ -240,7 +240,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     );
     expect(setAutoScroll).not.toHaveBeenCalled();
 
-    const { createChatLiveTextRecords } = await import("../../extension/reader/chat-live-text-records.js");
+    const { createChatLiveTextRecords } = await import("../../apps/extension/src/reader/chat-live-text-records.js");
     const liveRoot = realm.doc.createElement("div");
     const onRetry = vi.fn();
     const liveRecords = createChatLiveTextRecords({
@@ -269,8 +269,8 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     vi.useFakeTimers();
     try {
       realm = createDetachedRealm();
-      const activeHost = await import("../../extension/shared/active-host.js");
-      const quoteExport = await import("../../extension/reader/quote-share-export.js");
+      const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+      const quoteExport = await import("../../apps/extension/src/reader/quote-share-export.js");
 
       activeHost.setActiveReaderHost(realm.doc, realm.win);
       const revokeSpy = vi.fn(() => {
@@ -296,11 +296,11 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
 
   it("quote-share-modal 与 command-palette 在死亡窗口 / 非 readingView 容器切换时安全收口并重建", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const coreState = await import("../../extension/core/state.js");
-    const { ids } = await import("../../extension/reader/state.js");
-    const quoteModal = await import("../../extension/reader/quote-share-modal.js");
-    const palette = await import("../../extension/reader/command-palette.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const coreState = await import("../../apps/extension/src/core/state.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const quoteModal = await import("../../apps/extension/src/reader/quote-share-modal.js");
+    const palette = await import("../../apps/extension/src/reader/command-palette.js");
 
     const readingView = realm.doc.createElement("div");
     readingView.id = ids.readingView;
@@ -333,7 +333,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
 
   it("chat-tab-composer 在跨 Realm 拒绝恢复草稿时安全派发 input 事件", async () => {
     realm = createDetachedRealm();
-    const { createReaderChatComposer } = await import("../../extension/reader/chat-tab-composer.js");
+    const { createReaderChatComposer } = await import("../../apps/extension/src/reader/chat-tab-composer.js");
 
     const input = realm.doc.createElement("textarea");
     input.value = "保留草稿";
@@ -360,9 +360,9 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
   });
 
   it("chat-model-panel 在 opener 测宽 rAF 挂起期间切换宿主时取消旧帧并在 detached 窗口完成宽度更新", async () => {
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const { createReaderChatModelPanel } = await import("../../extension/reader/chat-model-panel.js");
-    const { chatSessionStateForTests } = await import("../../extension/chat/chat-state.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const { createReaderChatModelPanel } = await import("../../apps/extension/src/reader/chat-model-panel.js");
+    const { chatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js");
 
     const openerRafQueue = new Map<number, FrameRequestCallback>();
     let nextOpenerId = 1;
@@ -424,10 +424,10 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
 
   it("quote-share-modal 在 host.isConnected 与 remove 抛错时仍通过宿主切换安全关闭", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const coreState = await import("../../extension/core/state.js");
-    const { ids } = await import("../../extension/reader/state.js");
-    const quoteModal = await import("../../extension/reader/quote-share-modal.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const coreState = await import("../../apps/extension/src/core/state.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const quoteModal = await import("../../apps/extension/src/reader/quote-share-modal.js");
 
     const readingView = realm.doc.createElement("div");
     readingView.id = ids.readingView;

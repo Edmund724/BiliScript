@@ -1,31 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMessages } from "../../extension/ai/context.js";
-import { normalizeConversations } from "../../extension/ai/conversation.js";
+import { buildMessages } from "../../apps/extension/src/ai/context.js";
+import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
 import {
   buildQuoteInjectedOutgoingPrompt,
   CHAT_QUOTE_MAX_CHARS,
   formatChatQuoteSingleLine,
   normalizeChatMessageQuote,
   type ChatMessageQuote
-} from "../../extension/chat/message-quote.js";
-import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
-import { createUserMessageEditController } from "../../extension/chat/user-message-edit.js";
-import { createChatRuntime, type CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
+} from "../../apps/extension/src/chat/message-quote.js";
+import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
+import { createUserMessageEditController } from "../../apps/extension/src/chat/user-message-edit.js";
+import { createChatRuntime, type CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   applyContextToMain,
   applyLiveContextSnapshot,
   chatSessionState
-} from "../../extension/chat/chat-state.js";
+} from "../../apps/extension/src/chat/chat-state.js";
 import {
   createChatQuoteUi,
   resolveChatSelectionTarget
-} from "../../extension/reader/chat-quote-ui.js";
+} from "../../apps/extension/src/reader/chat-quote-ui.js";
 import {
   createReaderChatComposer,
   QUOTE_TEXT_REQUIRED_NOTICE
-} from "../../extension/reader/chat-tab-composer.js";
-import { buildChatTabBodyHtml } from "../../extension/reader/chat-template.js";
-import { ids } from "../../extension/shared/dom-ids.js";
+} from "../../apps/extension/src/reader/chat-tab-composer.js";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
+import { ids } from "../../apps/extension/src/shared/dom-ids.js";
 import { resetModuleState } from "../setup.js";
 
 function selectNodeRange(startNode: Node, startOffset: number, endNode: Node, endOffset: number): Selection {

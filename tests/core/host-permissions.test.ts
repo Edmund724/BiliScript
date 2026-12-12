@@ -31,7 +31,7 @@ import {
   makeHostPermissionGateError,
   getHostPermissionGateStatus,
   isHostPermissionGateError
-} from "../../extension/core/host-permissions.js";
+} from "../../apps/extension/src/core/host-permissions.js";
 
 beforeEach(() => {
   resetModuleState();
@@ -433,7 +433,7 @@ const HOST_PERMISSION_SW_IMPORTERS: Record<string, string> = {
 };
 
 describe("语境守卫：hasHostPermission 只准在 SW 语境界面原样调用", () => {
-  const EXTENSION_ROOT = join(process.cwd(), "extension");
+  const EXTENSION_ROOT = join(process.cwd(), "apps", "extension", "src");
 
   function listExtensionSources(): string[] {
     const files: string[] = [];

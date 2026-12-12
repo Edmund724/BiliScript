@@ -10,8 +10,8 @@ import {
   normalizeRequestHeaders,
   normalizeResponseStatus,
   resolveRequestTarget
-} from "../../extension/core/provider-http-shared.js";
-import { extractOriginFromBaseUrl } from "../../extension/core/host-permissions.js";
+} from "../../apps/extension/src/core/provider-http-shared.js";
+import { extractOriginFromBaseUrl } from "../../apps/extension/src/core/host-permissions.js";
 
 describe("URL 提取（extractRequestUrl）", () => {
   it("三形态：字符串原样 / URL 实例取 href / Request 形取 url", () => {
@@ -163,7 +163,7 @@ describe("出向载荷核心（buildProviderRequestPayload）", () => {
 
 describe("叶子纪律（结构用例）", () => {
   const leafSource = (): string =>
-    readFileSync(join(process.cwd(), "extension/core/provider-http-shared.ts"), "utf8")
+    readFileSync(join(process.cwd(), "apps/extension/src/core/provider-http-shared.ts"), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^[ \t]*\/\/.*$/gm, "");
 

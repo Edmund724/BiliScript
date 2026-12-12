@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createAgentBridgeCommandRouter } from "../../extension/agent-bridge/command-router.js";
-import { queryBiliCollections } from "../../extension/bilibili/collections-api.js";
-import type { JsonTransport } from "../../extension/bilibili/gateway-core.js";
+import { createAgentBridgeCommandRouter } from "../../apps/extension/src/agent-bridge/command-router.js";
+import { queryBiliCollections } from "../../apps/extension/src/bilibili/collections-api.js";
+import type { JsonTransport } from "../../apps/extension/src/bilibili/gateway-core.js";
 import {
   buildDshToolSpecs,
   computeAgentClientProof,

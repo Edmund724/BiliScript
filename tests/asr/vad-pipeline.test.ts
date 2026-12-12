@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { streamAsrAudioChunks, type StreamAsrAudioChunksOptions, type WavChunk } from "../../extension/asr/vad-pipeline.js";
-import { buildChunkPlan } from "../../extension/asr/chunker.js";
-import { createEnergyVadScorer } from "../../extension/asr/energy-vad.js";
-import { ASR_PENDING_CHUNKS_LIMIT_MESSAGE } from "../../extension/asr/protocol.js";
+import { streamAsrAudioChunks, type StreamAsrAudioChunksOptions, type WavChunk } from "../../apps/extension/src/asr/vad-pipeline.js";
+import { buildChunkPlan } from "../../apps/extension/src/asr/chunker.js";
+import { createEnergyVadScorer } from "../../apps/extension/src/asr/energy-vad.js";
+import { ASR_PENDING_CHUNKS_LIMIT_MESSAGE } from "../../apps/extension/src/asr/protocol.js";
 
 const RATE = 16000;
 

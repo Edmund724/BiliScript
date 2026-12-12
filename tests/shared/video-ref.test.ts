@@ -16,12 +16,12 @@ import {
   parseTrackKey,
   parseVideoKey,
   parseYoutubeVideoId
-} from "../../extension/shared/brand.js";
+} from "../../apps/extension/src/shared/brand.js";
 import {
   YOUTUBE_UNIT_CID,
   encodeVideoStorageBvid,
   resolveVideoStorageKey
-} from "../../extension/shared/site.js";
+} from "../../apps/extension/src/shared/site.js";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef,
@@ -37,20 +37,20 @@ import {
   toVideoStorageBvid,
   toVideoStorageIdentity,
   toVideoStorageKey
-} from "../../extension/shared/video-ref.js";
+} from "../../apps/extension/src/shared/video-ref.js";
 import {
   buildSegmentedTrackMapKey,
   buildSubtitlePageId,
   buildSubtitleTrackId,
   buildTranslatedTrackMapKey
-} from "../../extension/subtitle/idb-store.js";
+} from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   buildSubtitleSourceKey,
   subtitleSourceKey,
   trackTranslatedSlotId
-} from "../../extension/subtitle/source-key.js";
-import { resolveHighlightVideoKey } from "../../extension/notes/highlights-store.js";
-import { buildContextKey, generateConversationId } from "../../extension/ai/conversation.js";
+} from "../../apps/extension/src/subtitle/source-key.js";
+import { resolveHighlightVideoKey } from "../../apps/extension/src/notes/highlights-store.js";
+import { buildContextKey, generateConversationId } from "../../apps/extension/src/ai/conversation.js";
 
 const BILI_BVID = "BV1xx411c7mD";
 const BILI_CID = "987654321";

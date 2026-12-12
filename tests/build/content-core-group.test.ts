@@ -13,7 +13,7 @@ const ROOT = process.cwd();
 
 describe("g-core 分组加载顺序与两道构建守卫", () => {
   it("onboarding.html 按 g-core -> g-shared -> onboarding-entry 顺序加载脚本", () => {
-    const html = readFileSync(resolve(ROOT, "extension/onboarding.html"), "utf8");
+    const html = readFileSync(resolve(ROOT, "apps/extension/public/onboarding.html"), "utf8");
     const coreIdx = html.indexOf('<script src="./entry/chunks/g-core.iife.js"></script>');
     const sharedIdx = html.indexOf('<script src="./entry/chunks/g-shared.iife.js"></script>');
     const entryIdx = html.indexOf('<script src="./entry/onboarding-entry.js"></script>');
@@ -91,14 +91,14 @@ describe("g-core 分组加载顺序与两道构建守卫", () => {
       "core/live-voice-speed.ts",
       "subtitle/interpret-subtitle-values.ts",
       "ai/catalog/models-dev-catalog.generated.ts",
-      "ai/adapters/openai.ts",
+      "@biliscript/core/ai/adapters/openai.ts",
       "ai/models-dev-snapshot.ts",
       "live/player-live-toggle.ts",
       "ui/provider-editor.ts",
     ]);
 
     expect(hits).toEqual([
-      "ai/adapters/openai.ts",
+      "@biliscript/core/ai/adapters/openai.ts",
       "ai/catalog/models-dev-catalog.generated.ts",
       "ai/models-dev-snapshot.ts",
       "live/player-live-toggle.ts",
@@ -106,93 +106,96 @@ describe("g-core 分组加载顺序与两道构建守卫", () => {
     ]);
   });
 
-  it("跨组重复字节守卫排除桥接 shim 与合成入口，准确汇总跨 g-* 业务模块重复字节", () => {
+  it("跨组重复字节守卫排除桥接 shim 与合成入口，准确汇总跨 g-* 业务模块及 @biliscript/core 重复字节", () => {
     const { totalDuplicateBytes, duplicates } = computeCrossGroupDuplicateBytes({
       "g-core": {
         outputs: {
-          "extension/entry/chunks/g-core.iife.js": {
+          "dist/entry/chunks/g-core.iife.js": {
             inputs: {
-              "extension/shared/utils.ts": { bytesInOutput: 1200 },
-              "extension/g-core-entry.ts": { bytesInOutput: 400 },
+              "apps/extension/src/shared/utils.ts": { bytesInOutput: 1200 },
+              "apps/extension/src/g-core-entry.ts": { bytesInOutput: 400 },
             },
           },
         },
       },
       "g-buttons": {
         outputs: {
-          "extension/entry/chunks/g-buttons.iife.js": {
+          "dist/entry/chunks/g-buttons.iife.js": {
             inputs: {
               "b2-core-sync:shared/utils.ts": { bytesInOutput: 80 },
-              "extension/live/player-live-toggle.ts": { bytesInOutput: 1700 },
+              "apps/extension/src/live/player-live-toggle.ts": { bytesInOutput: 1700 },
+              "packages/core/src/ports/storage.ts": { bytesInOutput: 300 },
             },
           },
         },
       },
       "g-shared": {
         outputs: {
-          "extension/entry/chunks/g-shared.iife.js": {
+          "dist/entry/chunks/g-shared.iife.js": {
             inputs: {
               "b2-core-sync:shared/utils.ts": { bytesInOutput: 80 },
-              "extension/live/player-live-toggle.ts": { bytesInOutput: 1750 },
+              "apps/extension/src/live/player-live-toggle.ts": { bytesInOutput: 1750 },
+              "packages/core/src/ports/storage.ts": { bytesInOutput: 320 },
             },
           },
         },
       },
     });
 
-    expect(totalDuplicateBytes).toBe(1700);
-    expect(duplicates).toHaveLength(1);
+    expect(totalDuplicateBytes).toBe(2000);
+    expect(duplicates).toHaveLength(2);
     expect(duplicates[0]?.moduleId).toBe("live/player-live-toggle.ts");
+    expect(duplicates[1]?.moduleId).toBe("@biliscript/core/ports/storage.ts");
   });
 
   it("跨组重复字节超限诊断输出超出字节数及各分组最短静态引入链（跳过动态 import 与已 tree-shake 路径）", () => {
     const groupMetafiles = {
       "g-core": {
         inputs: {
-          "extension/g-core-entry.ts": {
+          "apps/extension/src/g-core-entry.ts": {
             imports: [
-              { path: "extension/core/dead-branch.ts", kind: "import-statement" },
-              { path: "extension/core/live-branch.ts", kind: "import-statement" },
-              { path: "extension/bilibili/bili-api-shared.ts", kind: "dynamic-import" },
+              { path: "apps/extension/src/core/dead-branch.ts", kind: "import-statement" },
+              { path: "apps/extension/src/core/live-branch.ts", kind: "import-statement" },
+              { path: "apps/extension/src/bilibili/bili-api-shared.ts", kind: "dynamic-import" },
             ],
           },
-          "extension/core/dead-branch.ts": {
-            imports: [{ path: "extension/bilibili/bili-api-shared.ts", kind: "import-statement" }],
+          "apps/extension/src/core/dead-branch.ts": {
+            imports: [{ path: "apps/extension/src/bilibili/bili-api-shared.ts", kind: "import-statement" }],
           },
-          "extension/core/live-branch.ts": {
-            imports: [{ path: "extension/bilibili/bili-api-shared.ts", kind: "import-statement" }],
+          "apps/extension/src/core/live-branch.ts": {
+            imports: [{ path: "apps/extension/src/bilibili/bili-api-shared.ts", kind: "import-statement" }],
           },
-          "extension/bilibili/bili-api-shared.ts": { imports: [] },
+          "apps/extension/src/bilibili/bili-api-shared.ts": { imports: [] },
         },
         outputs: {
-          "extension/entry/chunks/g-core.iife.js": {
-            entryPoint: "extension/g-core-entry.ts",
+          "dist/entry/chunks/g-core.iife.js": {
+            entryPoint: "apps/extension/src/g-core-entry.ts",
             inputs: {
-              "extension/g-core-entry.ts": { bytesInOutput: 100 },
-              "extension/core/dead-branch.ts": { bytesInOutput: 0 },
-              "extension/core/live-branch.ts": { bytesInOutput: 400 },
-              "extension/bilibili/bili-api-shared.ts": { bytesInOutput: 3895 },
+              "apps/extension/src/g-core-entry.ts": { bytesInOutput: 100 },
+              "apps/extension/src/core/dead-branch.ts": { bytesInOutput: 0 },
+              "apps/extension/src/core/live-branch.ts": { bytesInOutput: 400 },
+              "apps/extension/src/bilibili/bili-api-shared.ts": { bytesInOutput: 3895 },
             },
           },
         },
       },
       "g-subtitle": {
         inputs: {
-          "extension/g-subtitle-entry.ts": {
-            imports: [{ path: "extension/subtitle/fetcher.ts", kind: "require-call" }],
+          "apps/extension/src/g-subtitle-entry.ts": {
+            imports: [{ path: "apps/extension/src/subtitle/fetcher.ts", kind: "require-call" }],
           },
-          "extension/subtitle/fetcher.ts": {
-            imports: [{ path: "extension/bilibili/bili-api-shared.ts", kind: "import-statement" }],
+          "apps/extension/src/subtitle/fetcher.ts": {
+            imports: [{ path: "apps/extension/src/bilibili/bili-api-shared.ts", kind: "import-statement" }],
           },
-          "extension/bilibili/bili-api-shared.ts": { imports: [] },
+          "apps/extension/src/bilibili/bili-api-shared.ts": { imports: [] },
         },
         outputs: {
-          "extension/entry/chunks/g-subtitle.iife.js": {
-            entryPoint: "extension/g-subtitle-entry.ts",
+          "dist/entry/chunks/g-subtitle.iife.js": {
+            entryPoint: "apps/extension/src/g-subtitle-entry.ts",
             inputs: {
-              "extension/g-subtitle-entry.ts": { bytesInOutput: 100 },
-              "extension/subtitle/fetcher.ts": { bytesInOutput: 900 },
-              "extension/bilibili/bili-api-shared.ts": { bytesInOutput: 4883 },
+              "apps/extension/src/g-subtitle-entry.ts": { bytesInOutput: 100 },
+              "apps/extension/src/subtitle/fetcher.ts": { bytesInOutput: 900 },
+              "apps/extension/src/bilibili/bili-api-shared.ts": { bytesInOutput: 4883 },
             },
           },
         },

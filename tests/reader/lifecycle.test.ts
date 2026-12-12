@@ -3,18 +3,18 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mockPlayerRects, mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import { READER_READY_ATTR } from "../../extension/reader/presentation-fields.js";
+import { READER_READY_ATTR } from "../../apps/extension/src/reader/presentation-fields.js";
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-let shell: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
+let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
 let impl: typeof shell;
-let scriptHost: typeof import("../../extension/reader/script-host.js");
+let scriptHost: typeof import("../../apps/extension/src/reader/script-host.js");
 
-vi.mock("../../extension/reader/script-host.js", async (importActual) => {
-  const actual = await importActual() as typeof import("../../extension/reader/script-host.js");
+vi.mock("../../apps/extension/src/reader/script-host.js", async (importActual) => {
+  const actual = await importActual() as typeof import("../../apps/extension/src/reader/script-host.js");
   return {
     ...actual,
     openScriptHost: vi.fn(actual.openScriptHost),
@@ -24,12 +24,12 @@ vi.mock("../../extension/reader/script-host.js", async (importActual) => {
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateMod = await import("../../extension/core/state.js");
+  const stateMod = await import("../../apps/extension/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  shell = await import("../../extension/reader/index.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
-  scriptHost = await import("../../extension/reader/script-host.js");
+  shell = await import("../../apps/extension/src/reader/index.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  scriptHost = await import("../../apps/extension/src/reader/script-host.js");
   impl = shell;
   return { state, shell, ids };
 }
@@ -241,7 +241,7 @@ describe("reader 生命周期", () => {
     const video = document.querySelector("video") as HTMLVideoElement;
     expect(syncRunning()).toBe(true);
     state.reader.setSettingsExpanded(true);
-    const { confirmDialogWithResult, isConfirmDialogOpen } = await import("../../extension/ui/confirm-dialog.js");
+    const { confirmDialogWithResult, isConfirmDialogOpen } = await import("../../apps/extension/src/ui/confirm-dialog.js");
     const pendingConfirmation = confirmDialogWithResult({ message: "等待授权" });
     expect(isConfirmDialogOpen()).toBe(true);
 
@@ -299,7 +299,7 @@ describe("reader 生命周期", () => {
   });
 
   it("字幕缓存属上一个视频（bvid 与当前地址不符）：进入阅读模式触发后台重抓", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const refreshSpy = vi.fn(() => Promise.resolve());
     readerBus.subscribeSubtitleRefresh(refreshSpy);
     const video = document.querySelector("video") as HTMLVideoElement;
@@ -317,7 +317,7 @@ describe("reader 生命周期", () => {
   });
 
   it("字幕缓存与当前地址同 bvid：进入阅读模式不触发后台重抓", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const refreshSpy = vi.fn(() => Promise.resolve());
     readerBus.subscribeSubtitleRefresh(refreshSpy);
 
@@ -338,8 +338,8 @@ describe("reader 生命周期", () => {
     document.body.appendChild(select);
     shell.renderReadingView();
 
-    const customSelect = await import("../../extension/ui/custom-select.js");
-    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+    const customSelect = await import("../../apps/extension/src/ui/custom-select.js");
+    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
@@ -383,7 +383,7 @@ describe("reader 生命周期", () => {
     });
 
     it("视图未打开时：对账路径整条跳过，subtitle-ready 通知仍执行双语副轨装载（Q1 决议）", async () => {
-      const secSubtitle = await import("../../extension/reader/secondary-subtitle.js");
+      const secSubtitle = await import("../../apps/extension/src/reader/secondary-subtitle.js");
       const secSpy = vi.spyOn(secSubtitle, "ensureSecondarySubtitleForCurrentClip").mockReturnValue({
         kind: "skipped",
         reason: "bilingual-off"
@@ -402,7 +402,7 @@ describe("reader 生命周期", () => {
     });
 
     it("进入阅读模式：若字幕已在手（如预抓取落定），按偏好确保副轨发起装载", async () => {
-      const secSubtitle = await import("../../extension/reader/secondary-subtitle.js");
+      const secSubtitle = await import("../../apps/extension/src/reader/secondary-subtitle.js");
       const secSpy = vi.spyOn(secSubtitle, "ensureSecondarySubtitleForCurrentClip").mockReturnValue({
         kind: "skipped",
         reason: "bilingual-off"
@@ -444,7 +444,7 @@ describe("reader 生命周期", () => {
     });
 
     it("reader.css 与 reader-gate.css 的 @starting-style 位于对应 .open 规则之后且独立声明 allow-discrete", () => {
-      const readerCss = readFileSync(join(process.cwd(), "extension/entry/styles/reader.css"), "utf8");
+      const readerCss = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader.css"), "utf8");
       const openRuleIdx = readerCss.indexOf("#biliscript-reading-view.open {");
       const startingStyleIdx = readerCss.indexOf("@starting-style {\r\n  #biliscript-reading-view.open {");
       const startingStyleIdxLf = readerCss.indexOf("@starting-style {\n  #biliscript-reading-view.open {");
@@ -455,7 +455,7 @@ describe("reader 生命周期", () => {
       expect(readerCss.slice(openRuleIdx, pinnedStartingIdx)).toContain("transition-behavior: allow-discrete;");
       expect(readerCss.slice(openRuleIdx, pinnedStartingIdx)).not.toContain("display 320ms allow-discrete");
 
-      const gateCss = readFileSync(join(process.cwd(), "extension/entry/styles/reader-gate.css"), "utf8");
+      const gateCss = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"), "utf8");
       const belowOpenIdx = gateCss.indexOf(
         'body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-dock="below"].open {'
       );

@@ -4,38 +4,38 @@ import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
-} from "../../extension/subtitle/store-client.js";
-import { clipState } from "../../extension/core/state.js";
-import { getSpringLinearPreset } from "../../extension/ui/spring-motion.js";
+} from "../../apps/extension/src/subtitle/store-client.js";
+import { clipState } from "../../apps/extension/src/core/state.js";
+import { getSpringLinearPreset } from "../../apps/extension/src/ui/spring-motion.js";
 import {
   animateFlipExit,
   cancelFlipExitGhosts,
   captureKeyedFlipSnapshot,
   hasActiveFlipAnimation
-} from "../../extension/ui/flip-motion.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
-import { wireProviderRowDrag } from "../../extension/ui/provider-row-drag.js";
-import { createProviderRow } from "../../extension/ui/provider-row.js";
-import { createReaderChatLists } from "../../extension/reader/chat-lists.js";
+} from "../../apps/extension/src/ui/flip-motion.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
+import { wireProviderRowDrag } from "../../apps/extension/src/ui/provider-row-drag.js";
+import { createProviderRow } from "../../apps/extension/src/ui/provider-row.js";
+import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
 import {
   chatSessionState,
   resetChatSessionStateForTests,
   setSavedConversations
-} from "../../extension/chat/chat-state.js";
+} from "../../apps/extension/src/chat/chat-state.js";
 import {
   addSubtitleItemHighlight,
   refreshSubtitleHighlightsFromStore,
   removeSubtitleItemHighlight,
   resetSubtitleHighlightsUiForTests
-} from "../../extension/reader/subtitle-highlights-ui.js";
-import { resetHighlightMemoryStoreForTests } from "../../extension/notes/highlights-store.js";
-import { ids } from "../../extension/reader/state.js";
-import { createChatNoteDraftDrawer } from "../../extension/reader/chat-note-draft-drawer.js";
-import { saveVideoNoteDraft, type VideoNoteDraftTarget } from "../../extension/notes/note-draft-store.js";
+} from "../../apps/extension/src/reader/subtitle-highlights-ui.js";
+import { resetHighlightMemoryStoreForTests } from "../../apps/extension/src/notes/highlights-store.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
+import { saveVideoNoteDraft, type VideoNoteDraftTarget } from "../../apps/extension/src/notes/note-draft-store.js";
 
 interface FakeAnimation {
   cancel: ReturnType<typeof vi.fn>;

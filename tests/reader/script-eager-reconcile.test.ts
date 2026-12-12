@@ -6,9 +6,9 @@ import type { TestState } from "./reader-test-env.js";
 const { overviewTriggerSpy } = vi.hoisted(() => ({
   overviewTriggerSpy: vi.fn(() => Promise.resolve())
 }));
-vi.mock("../../extension/reader/overview-coordinator.js", async (importActual) => {
+vi.mock("../../apps/extension/src/reader/overview-coordinator.js", async (importActual) => {
   const actual = await importActual<
-    typeof import("../../extension/reader/overview-coordinator.js")
+    typeof import("../../apps/extension/src/reader/overview-coordinator.js")
   >();
   return {
     ...actual,
@@ -20,14 +20,14 @@ vi.mock("../../extension/reader/overview-coordinator.js", async (importActual) =
 });
 
 let state: TestState;
-let shell: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  shell = await import("../../extension/reader/index.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  shell = await import("../../apps/extension/src/reader/index.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
 }
 
 beforeEach(async () => {
@@ -52,7 +52,7 @@ afterEach(() => {
 
 describe("挂载与后台抓取收敛后的视图同步", () => {
   it("refresh 落定（未发 subtitle-ready 事件）→ 字幕列表按落定数据渲染、概览生成再次触发", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const refreshSpy = vi.fn(() => {
       state.clip.bvid = "BV1test000000";
       state.clip.subtitleFetchState = "ready";
@@ -77,7 +77,7 @@ describe("挂载与后台抓取收敛后的视图同步", () => {
   });
 
   it("字幕在元数据等待期间落账（另一处先抓完）：不再起第二轮抓取，仍对账重渲", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const refreshSpy = vi.fn(() => Promise.resolve());
     readerBus.subscribeSubtitleRefresh(refreshSpy);
 
@@ -100,7 +100,7 @@ describe("挂载与后台抓取收敛后的视图同步", () => {
   });
 
   it("refresh 落定时视图已关：跳过对账（重开时 enterReaderMode 自会渲染+触发）", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const refreshSpy = vi.fn(() => {
       state.clip.bvid = "BV1test000000";
       state.clip.subtitleFetchState = "ready";
@@ -124,7 +124,7 @@ describe("挂载与后台抓取收敛后的视图同步", () => {
   });
 
   it("refresh 期间已派发 subtitle-ready 通知 → 落定后不再重复触发概览", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const refreshSpy = vi.fn(() => {
       state.clip.bvid = "BV1test000000";
       state.clip.subtitleFetchState = "ready";

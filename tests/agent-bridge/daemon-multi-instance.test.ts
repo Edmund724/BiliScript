@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { parseAgentBridgeUrl } from "../../extension/core/validators.js";
+import { parseAgentBridgeUrl } from "../../apps/extension/src/core/validators.js";
 import {
   computeAgentClientProof,
   connectWebSocket,

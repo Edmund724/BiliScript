@@ -1,36 +1,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMessages } from "../../extension/ai/context.js";
-import { planConversationCompaction } from "../../extension/ai/compaction.js";
-import { bytesToBase64 } from "../../extension/shared/bytes.js";
+import { buildMessages } from "../../apps/extension/src/ai/context.js";
+import { planConversationCompaction } from "../../apps/extension/src/ai/compaction.js";
+import { bytesToBase64 } from "../../apps/extension/src/shared/bytes.js";
 import {
   TEXT_ATTACHMENT_MAX_BYTES,
   TEXT_ATTACHMENT_MAX_COUNT,
   computeChatTextAttachmentId,
   type TextAttachmentPart
-} from "../../extension/shared/text-attachments.js";
+} from "../../apps/extension/src/shared/text-attachments.js";
 import {
   decodeUtf8TextAttachment,
   readTextAttachmentFile
-} from "../../extension/chat/text-attachment-reader.js";
+} from "../../apps/extension/src/chat/text-attachment-reader.js";
 import {
   CHAT_IMAGES_IDB_STORE,
   SUBTITLE_IDB_VERSION,
   createSubtitleIdbStore,
   type SubtitleIdbStore
-} from "../../extension/subtitle/idb-store.js";
-import { configureSubtitleCacheStoreForTests } from "../../extension/subtitle/store-client.js";
-import { createSubtitleCacheHandler } from "../../extension/subtitle/subtitle-cache-handler.js";
+} from "../../apps/extension/src/subtitle/idb-store.js";
+import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
+import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import {
   clearConversationHistory,
   deleteConversationEntry,
   readConversationById,
   saveConversationEntry,
   type StoredConversation
-} from "../../extension/chat/conversation-storage.js";
-import { createConversationStore } from "../../extension/chat/conversation-store.js";
-import { resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
-import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/chat/conversation-storage.js";
+import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
+import { resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { resetModuleState } from "../setup.js";
 

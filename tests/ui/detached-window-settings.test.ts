@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
-import { DETACHED_WINDOW_BOUNDS_KEY } from "../../extension/core/detached-bounds-store.js";
-import * as activeHost from "../../extension/shared/active-host.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
+import { DETACHED_WINDOW_BOUNDS_KEY } from "../../apps/extension/src/core/detached-bounds-store.js";
+import * as activeHost from "../../apps/extension/src/shared/active-host.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 type SentMessage = { type: string; settings?: Record<string, unknown>; [key: string]: unknown };

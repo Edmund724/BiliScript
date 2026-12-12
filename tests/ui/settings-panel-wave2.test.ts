@@ -6,20 +6,20 @@ type SentMessage = {
   settings?: Record<string, unknown>;
 } & Record<string, unknown>;
 
-vi.mock("../../extension/ai/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({
   testAsrConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-models.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: false, error: "not used" }))
 }));
 
-import { closeProviderEditor } from "../../extension/ui/provider-editor.js";
-import * as settingsPanel from "../../extension/ui/settings-panel.js";
+import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
+import * as settingsPanel from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 const AI_PROVIDERS = [

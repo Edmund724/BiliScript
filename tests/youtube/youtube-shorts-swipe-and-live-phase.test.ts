@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
-import type { AiProvider, ChapterItem } from "../../extension/ai/types.js";
-import type { SubtitleBodyItem } from "../../extension/core/state.js";
+import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
+import type { AiProvider, ChapterItem } from "../../apps/extension/src/ai/types.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
 import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
 
 const SHORT_A = "aaaaaaaaaaa";
@@ -56,10 +56,10 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
 
   afterEach(async () => {
     vi.useRealTimers();
-    const { shortsSwipeCoordinator } = await import("../../extension/youtube/shorts-swipe-coordinator.js");
-    const { clearYoutubeGatewayCacheForTests } = await import("../../extension/youtube/gateway.js");
+    const { shortsSwipeCoordinator } = await import("../../apps/extension/src/youtube/shorts-swipe-coordinator.js");
+    const { clearYoutubeGatewayCacheForTests } = await import("../../apps/extension/src/youtube/gateway.js");
     const { setYoutubeMainWorldReaderForTests, setYoutubeSameOriginFetchForTests } = await import(
-      "../../extension/youtube/main-world-bridge.js"
+      "../../apps/extension/src/youtube/main-world-bridge.js"
     );
     setYoutubeMainWorldReaderForTests(null);
     setYoutubeSameOriginFetchForTests(null);
@@ -72,14 +72,14 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
   it("1 秒内连刷 3 条未缓存 Shorts：前 2 条发出 0 次付费 AI 请求并立即 abort，第 3 条停留满 2.5 秒触发 1 次；缓存命中与手动点击 0ms 即时响应", async () => {
     vi.useFakeTimers();
     const { createShortsSwipeCoordinator, SHORTS_PAID_DWELL_MS } = await import(
-      "../../extension/youtube/shorts-swipe-coordinator.js"
+      "../../apps/extension/src/youtube/shorts-swipe-coordinator.js"
     );
-    const { createOverviewCoordinator } = await import("../../extension/reader/overview-coordinator.js");
+    const { createOverviewCoordinator } = await import("../../apps/extension/src/reader/overview-coordinator.js");
     const {
       createChromeTranslatorResolution,
       createIndexTranslateResolution,
       isFreeSubtitleTranslateProvider
-    } = await import("../../extension/ai/subtitle-translate-config.js");
+    } = await import("../../apps/extension/src/ai/subtitle-translate-config.js");
 
     expect(isFreeSubtitleTranslateProvider(createChromeTranslatorResolution())).toBe(true);
     expect(isFreeSubtitleTranslateProvider(createIndexTranslateResolution())).toBe(true);
@@ -140,7 +140,7 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: async (ctx: { bvid: string }) => cachedByVideo.get(ctx.bvid) ?? null
-        }) as unknown as Promise<typeof import("../../extension/ai/analysis.js")>,
+        }) as unknown as Promise<typeof import("../../apps/extension/src/ai/analysis.js")>,
       shortsCoordinator: swipeCoordinator,
       now: () => Date.now(),
       setInterval: ((cb: () => void, ms?: number) => setInterval(cb, ms)) as typeof setInterval,
@@ -196,7 +196,7 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
 
   it("Shorts 聊天未发送草稿按 videoId 内存隔离：A -> B 清空，B -> A 恢复，发送后清空且不写入 chrome.storage", async () => {
     const { createShortsSwipeCoordinator } = await import(
-      "../../extension/youtube/shorts-swipe-coordinator.js"
+      "../../apps/extension/src/youtube/shorts-swipe-coordinator.js"
     );
     const syncSetSpy = chrome.storage.sync.set as unknown as ReturnType<typeof vi.fn>;
     const localSetSpy = chrome.storage.local.set as unknown as ReturnType<typeof vi.fn>;
@@ -221,12 +221,12 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
   });
 
   it("Shorts 快照缺失 commentsContinuation 时经 youtubei/v1/next 兜底提取热评，且 watch/shorts/live 共享同一 yt~<videoId> 缓存键", async () => {
-    const { resolveVideoStorageKey, extractYoutubeVideoId } = await import("../../extension/shared/site.js");
-    const { fetchYoutubeHotCommentsResult } = await import("../../extension/youtube/gateway.js");
+    const { resolveVideoStorageKey, extractYoutubeVideoId } = await import("../../apps/extension/src/shared/site.js");
+    const { fetchYoutubeHotCommentsResult } = await import("../../apps/extension/src/youtube/gateway.js");
     const {
       setYoutubeMainWorldReaderForTests,
       setYoutubeSameOriginFetchForTests
-    } = await import("../../extension/youtube/main-world-bridge.js");
+    } = await import("../../apps/extension/src/youtube/main-world-bridge.js");
 
     const watchId = extractYoutubeVideoId(`https://www.youtube.com/watch?v=${LIVE_ID}`);
     const shortsId = extractYoutubeVideoId(`https://www.youtube.com/shorts/${LIVE_ID}`);
@@ -360,12 +360,12 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
       resolveYoutubeBroadcastPhase,
       isYoutubeBroadcastRestricted,
       YOUTUBE_BROADCAST_RESTRICTED_MESSAGE
-    } = await import("../../extension/youtube/broadcast-phase.js");
-    const { isYoutubeAutoOpenEligible } = await import("../../extension/shared/site.js");
-    const { state } = await import("../../extension/core/state.js");
-    const { injectScriptButton, removeScriptButton } = await import("../../extension/ui/script-button.js");
-    const { startPlayerAiQuickAction, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
-    const { startPlayerControlBar, stopPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
+    } = await import("../../apps/extension/src/youtube/broadcast-phase.js");
+    const { isYoutubeAutoOpenEligible } = await import("../../apps/extension/src/shared/site.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { injectScriptButton, removeScriptButton } = await import("../../apps/extension/src/ui/script-button.js");
+    const { startPlayerAiQuickAction, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
+    const { startPlayerControlBar, stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
 
     const replayPhase = resolveYoutubeBroadcastPhase({
       isLiveContent: true,
@@ -436,7 +436,7 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
       callback?.({ ok: true });
       return undefined;
     });
-    const { handleYoutubeLiveRoute } = await import("../../extension/subtitle/fetcher.js");
+    const { handleYoutubeLiveRoute } = await import("../../apps/extension/src/subtitle/fetcher.js");
     const restrictedOnStartup = await handleYoutubeLiveRoute("startup");
     expect(restrictedOnStartup).toBe(true);
     await vi.waitFor(() => expect(document.getElementById("biliscript-script-button")).toBeNull());
@@ -446,7 +446,7 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
   it("schedulePaidWork 直接切换新 videoId 时清除旧防抖计时器并按 2.5s 触发新视频任务", async () => {
     vi.useFakeTimers();
     const { createShortsSwipeCoordinator, SHORTS_PAID_DWELL_MS } = await import(
-      "../../extension/youtube/shorts-swipe-coordinator.js"
+      "../../apps/extension/src/youtube/shorts-swipe-coordinator.js"
     );
     const coordinator = createShortsSwipeCoordinator({ isShortsSurface: () => true });
     const started: string[] = [];

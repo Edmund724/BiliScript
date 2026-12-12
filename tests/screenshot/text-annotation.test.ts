@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openScreenshotOverlay } from "../../extension/screenshot/overlay.js";
+import { openScreenshotOverlay } from "../../apps/extension/src/screenshot/overlay.js";
 
 interface RecordedCanvasCall {
   op: string;
@@ -437,7 +437,7 @@ describe("openScreenshotOverlay text annotation", () => {
       expect(document.activeElement).toBe(secondEditor);
 
       const overlayCss = readFileSync(
-        resolve(process.cwd(), "extension/entry/styles/screenshot-overlay.css"),
+        resolve(process.cwd(), "apps/extension/src/entry/styles/screenshot-overlay.css"),
         "utf8"
       );
       for (const colorId of ["red", "yellow", "green", "blue"] as const) {

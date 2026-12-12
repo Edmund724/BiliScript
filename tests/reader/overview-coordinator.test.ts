@@ -1,15 +1,15 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
-import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
-import type { SubtitleBodyItem } from "../../extension/core/state.js";
-import type { AiProvider, ChapterItem } from "../../extension/ai/types.js";
-import { ids } from "../../extension/reader/state.js";
+import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import type { AiProvider, ChapterItem } from "../../apps/extension/src/ai/types.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
 import {
   createOverviewCoordinator,
   type CreateOverviewCoordinatorDeps,
   type ReaderOverviewCoordinator,
   type ReaderOverviewPhase,
   type ReaderOverviewSnapshot
-} from "../../extension/reader/overview-coordinator.js";
+} from "../../apps/extension/src/reader/overview-coordinator.js";
 
 function expectSnapshotPhase<P extends ReaderOverviewPhase>(
   snapshot: ReaderOverviewSnapshot,
@@ -116,7 +116,7 @@ function makeHarness(): Harness {
     isReadingViewOpen: () => readingViewOpen,
     resolveProvider: async () => PROVIDER,
     loadAnalysis: async () =>
-      ({ runOverviewAnalysis }) as unknown as Promise<typeof import("../../extension/ai/analysis.js")>,
+      ({ runOverviewAnalysis }) as unknown as Promise<typeof import("../../apps/extension/src/ai/analysis.js")>,
     confirm,
     registerUiActions,
     now: () => now,
@@ -670,7 +670,7 @@ describe("自动生成开关与本地缓存复用", () => {
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: () => {},
       now: () => 0,
@@ -703,7 +703,7 @@ describe("自动生成开关与本地缓存复用", () => {
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: () => {},
       now: () => 0,
@@ -743,7 +743,7 @@ describe("自动生成开关与本地缓存复用", () => {
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: () => {},
       now: () => 0,
@@ -789,7 +789,7 @@ describe("自动生成开关与本地缓存复用", () => {
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: async () => null
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: () => {},
       onAllAiSectionsDisabled,
@@ -860,7 +860,7 @@ describe("自动生成开关与本地缓存复用", () => {
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: async () => null
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: () => {},
       now: () => 0,
@@ -951,7 +951,7 @@ describe("自动生成开关与本地缓存复用", () => {
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: async () => null
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: () => {},
       now: () => 0,
@@ -1022,7 +1022,7 @@ describe("自动生成开关与本地缓存复用", () => {
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: async () => null
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: () => {},
       now: () => 0,

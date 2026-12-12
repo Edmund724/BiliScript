@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 
-vi.mock("../../extension/ai/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({
   testAsrConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-models.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: false, error: "not used" }))
 }));
 
-vi.mock("../../extension/subtitle/lazy.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(async () => ({ refreshClip: vi.fn() }))
 }));
 
@@ -40,9 +40,9 @@ function chromeStub(): { runtime: { sendMessage: Mock } } {
 }
 
 interface PanelHarness {
-  panel: typeof import("../../extension/ui/settings-panel.js");
-  leaf: typeof import("../../extension/reader/setup-resume.js");
-  core: typeof import("../../extension/core/state.js");
+  panel: typeof import("../../apps/extension/src/ui/settings-panel.js");
+  leaf: typeof import("../../apps/extension/src/reader/setup-resume.js");
+  core: typeof import("../../apps/extension/src/core/state.js");
   host: HTMLElement;
   sent: SentMessage[];
   refresh: Mock;
@@ -61,10 +61,10 @@ async function mountPanel(overrides: Record<string, MessageResponder> = {}): Pro
     ...overrides
   }).sent;
   const [panel, leaf, state, readerBus] = await Promise.all([
-    import("../../extension/ui/settings-panel.js"),
-    import("../../extension/reader/setup-resume.js"),
-    import("../../extension/core/state.js"),
-    import("../../extension/reader/reader-bus.js")
+    import("../../apps/extension/src/ui/settings-panel.js"),
+    import("../../apps/extension/src/reader/setup-resume.js"),
+    import("../../apps/extension/src/core/state.js"),
+    import("../../apps/extension/src/reader/reader-bus.js")
   ]);
   const refresh = vi.fn(async () => undefined);
   readerBus.subscribeSubtitleRefresh(refresh as unknown as () => Promise<unknown>);
@@ -92,13 +92,13 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  const { closeProviderEditor } = await import("../../extension/ui/provider-editor.js");
+  const { closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
   closeProviderEditor(true);
 });
 
 describe("resolveAsrSetupPlan：配置类 ASR 阻塞的三态解析", () => {
   it("自动转写关闭时优先给启用路径（与运行时 asr-disabled 判定同序）", async () => {
-    const { resolveAsrSetupPlan } = await import("../../extension/asr/asr-setup.js");
+    const { resolveAsrSetupPlan } = await import("../../apps/extension/src/asr/asr-setup.js");
     expect(
       resolveAsrSetupPlan({
         asrAutoFallback: false,
@@ -109,14 +109,14 @@ describe("resolveAsrSetupPlan：配置类 ASR 阻塞的三态解析", () => {
   });
 
   it("无 ASR 记录 → 新增编辑器（开关开启、列表为空）", async () => {
-    const { resolveAsrSetupPlan } = await import("../../extension/asr/asr-setup.js");
+    const { resolveAsrSetupPlan } = await import("../../apps/extension/src/asr/asr-setup.js");
     expect(
       resolveAsrSetupPlan({ asrAutoFallback: true, activeAsrProviderId: "", providers: [] })
     ).toEqual({ kind: "no-provider", providerId: "" });
   });
 
   it("激活记录缺 Key → 编辑该精确记录", async () => {
-    const { resolveAsrSetupPlan } = await import("../../extension/asr/asr-setup.js");
+    const { resolveAsrSetupPlan } = await import("../../apps/extension/src/asr/asr-setup.js");
     const other = { ...ASR_PROVIDER, id: "asr-2", hasSavedKey: true };
     expect(
       resolveAsrSetupPlan({
@@ -128,7 +128,7 @@ describe("resolveAsrSetupPlan：配置类 ASR 阻塞的三态解析", () => {
   });
 
   it("记录与 Key 都在（域名未授权 / 模型不可用 / Key 失效）→ 编辑激活记录", async () => {
-    const { resolveAsrSetupPlan } = await import("../../extension/asr/asr-setup.js");
+    const { resolveAsrSetupPlan } = await import("../../apps/extension/src/asr/asr-setup.js");
     expect(
       resolveAsrSetupPlan({
         asrAutoFallback: true,
@@ -141,7 +141,7 @@ describe("resolveAsrSetupPlan：配置类 ASR 阻塞的三态解析", () => {
 
 describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就绪且关闭开关时返回 disabled", () => {
   it("开关关闭 + 无 ASR 平台 → kind 直接为 no-provider（不强制先开自动开关）", async () => {
-    const { resolveAsrSetupState } = await import("../../extension/asr/asr-setup.js");
+    const { resolveAsrSetupState } = await import("../../apps/extension/src/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
         asrAutoFallback: false,
@@ -159,7 +159,7 @@ describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就�
   });
 
   it("开关关闭 + 激活平台缺 Key → kind 直接为 missing-key 且带 providerId", async () => {
-    const { resolveAsrSetupState } = await import("../../extension/asr/asr-setup.js");
+    const { resolveAsrSetupState } = await import("../../apps/extension/src/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
         asrAutoFallback: false,
@@ -177,7 +177,7 @@ describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就�
   });
 
   it("开关关闭 + 平台与 Key 均就绪 → kind 为 disabled、needsProviderSetup=false", async () => {
-    const { resolveAsrSetupState } = await import("../../extension/asr/asr-setup.js");
+    const { resolveAsrSetupState } = await import("../../apps/extension/src/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
         asrAutoFallback: false,
@@ -410,14 +410,14 @@ describe("字幕空态：配置类 ASR 补救投影为实际设置动作", () =>
       "request-provider-origins": () => ({ ok: true }),
       "asr-providers-list": () => ({ ok: true, providers: [] })
     }).sent;
-    const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     uiRenderer.ensureUiReady({ forceRecreate: true });
     const [panel, leaf, core, readerBus, reader] = await Promise.all([
-      import("../../extension/ui/settings-panel.js"),
-      import("../../extension/reader/setup-resume.js"),
-      import("../../extension/core/state.js"),
-      import("../../extension/reader/reader-bus.js"),
-      import("../../extension/reader/index.js")
+      import("../../apps/extension/src/ui/settings-panel.js"),
+      import("../../apps/extension/src/reader/setup-resume.js"),
+      import("../../apps/extension/src/core/state.js"),
+      import("../../apps/extension/src/reader/reader-bus.js"),
+      import("../../apps/extension/src/reader/index.js")
     ]);
     const refresh = vi.fn(async () => undefined);
     readerBus.subscribeSubtitleRefresh(refresh as unknown as () => Promise<unknown>);
@@ -462,9 +462,9 @@ describe("对话拦截「前往设置」：带 ASR 目标经壳命令直达设�
       "request-provider-origins": () => ({ ok: true }),
       "asr-providers-list": () => ({ ok: true, providers: [] })
     });
-    const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     uiRenderer.ensureUiReady({ forceRecreate: true });
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     readerBus.requestUiCommand("open-settings", { target: "asr" });
     await vi.waitFor(() => {
       expect(document.querySelector(".provider-editor-dialog")).not.toBeNull();

@@ -4,15 +4,15 @@ import {
   normalizeDashScopeBaseUrl,
   normalizeDashScopeTranscriptPayload,
   transcribeDashScopeParaformer
-} from "../../extension/asr/adapters/dashscope-paraformer.js";
-import { resolveAsrPermissionOrigins } from "../../extension/asr/asr-origins.js";
-import { resolveAsrConcurrency, type AsrProvider } from "../../extension/asr/asr-provider-normalize.js";
-import { buildChunkPlan } from "../../extension/asr/chunker.js";
+} from "../../apps/extension/src/asr/adapters/dashscope-paraformer.js";
+import { resolveAsrPermissionOrigins } from "../../apps/extension/src/asr/asr-origins.js";
+import { resolveAsrConcurrency, type AsrProvider } from "../../apps/extension/src/asr/asr-provider-normalize.js";
+import { buildChunkPlan } from "../../apps/extension/src/asr/chunker.js";
 import {
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,
   BAILIAN_EXTRA_PERMISSION_ORIGINS
-} from "../../extension/core/presets.js";
+} from "../../apps/extension/src/core/presets.js";
 
 afterEach(() => {
   vi.useRealTimers();

@@ -2,24 +2,24 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildMessages,
   STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT
-} from "../../extension/ai/context.js";
+} from "../../apps/extension/src/ai/context.js";
 import {
   createReadBiliCollectionsToolDescriptor,
   READ_BILI_COLLECTIONS_TOOL_NAME
-} from "../../extension/ai/bili-collections-tool.js";
+} from "../../apps/extension/src/ai/bili-collections-tool.js";
 import {
   createOpenVideoToolDescriptor,
   OPEN_VIDEO_TOOL_NAME
-} from "../../extension/ai/open-video-tool.js";
+} from "../../apps/extension/src/ai/open-video-tool.js";
 import {
   FETCH_VIDEO_CONTEXT_TOOL_NAME
-} from "../../extension/ai/cross-video-tools.js";
+} from "../../apps/extension/src/ai/cross-video-tools.js";
 import {
   READ_TRANSCRIPT_RANGE_TOOL_NAME,
   runToolLoop,
   type ToolStatusPayload
-} from "../../extension/ai/tool-loop.js";
-import { openOrFocusVideoTab, type OpenVideoHostAdapter } from "../../extension/agent-bridge/open-video.js";
+} from "../../apps/extension/src/ai/tool-loop.js";
+import { openOrFocusVideoTab, type OpenVideoHostAdapter } from "../../apps/extension/src/agent-bridge/open-video.js";
 
 function createWorkflowCollectionsTransport() {
   return async (url: string) => {

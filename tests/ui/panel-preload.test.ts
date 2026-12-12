@@ -38,7 +38,7 @@ describe("ui/panel-preload: 按钮交互预注入 g-core + g-shared + g-subtitle
       callback?.({ ok: true });
     }) as typeof chrome.runtime.sendMessage);
 
-    const { bindPanelPreloadOnButton } = await import("../../extension/ui/panel-preload.js");
+    const { bindPanelPreloadOnButton } = await import("../../apps/extension/src/ui/panel-preload.js");
     const button = document.createElement("button");
     document.body.appendChild(button);
 
@@ -72,7 +72,7 @@ describe("ui/panel-preload: 按钮交互预注入 g-core + g-shared + g-subtitle
     }) as typeof chrome.runtime.sendMessage);
 
     setLocationUrl("https://www.bilibili.com/");
-    const mod = await import("../../extension/ui/panel-preload.js");
+    const mod = await import("../../apps/extension/src/ui/panel-preload.js");
     mod.preloadReaderPanelChunks();
     expect(sentChunkIds).toEqual([]);
 

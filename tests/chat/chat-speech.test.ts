@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { attachChatSpeechPort, TTS_UNSUPPORTED_ERROR } from "../../extension/chat/chat-speech-bg.js";
-import { CHAT_SPEECH_PORT_NAME, type ChatSpeechPortMessage } from "../../extension/chat/protocol.js";
+import { attachChatSpeechPort, TTS_UNSUPPORTED_ERROR } from "../../apps/extension/src/chat/chat-speech-bg.js";
+import { CHAT_SPEECH_PORT_NAME, type ChatSpeechPortMessage } from "../../apps/extension/src/chat/protocol.js";
 import {
   createChatSpeechController,
   createDefaultSpeechEngine,
@@ -12,8 +12,8 @@ import {
   type ChatSpeechEvent,
   type ChatSpeechSpeakOptions,
   type ChatSpeechVoice
-} from "../../extension/chat/chat-speech.js";
-import { renderMarkdown } from "../../extension/ui/markdown.js";
+} from "../../apps/extension/src/chat/chat-speech.js";
+import { renderMarkdown } from "../../apps/extension/src/ui/markdown.js";
 
 class FakeSpeechEngine implements ChatSpeechEngine {
   voices: ChatSpeechVoice[] = [];

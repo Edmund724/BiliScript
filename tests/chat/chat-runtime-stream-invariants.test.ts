@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatRuntimePort, ChatPortMessage } from "../../extension/chat/chat-runtime.js";
-import { isChatPortMessage } from "../../extension/chat/protocol.js";
+import type { ChatRuntimePort, ChatPortMessage } from "../../apps/extension/src/chat/chat-runtime.js";
+import { isChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
-vi.mock("../../extension/ui/lazy-mermaid.js", () => ({
+vi.mock("../../apps/extension/src/ui/lazy-mermaid.js", () => ({
   hydrateMermaid: vi.fn()
 }));
 
-import { createChatRuntime as rawCreateChatRuntime } from "../../extension/chat/chat-runtime.js";
-import { chatSessionState, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import * as md from "../../extension/ui/markdown.js";
+import { createChatRuntime as rawCreateChatRuntime } from "../../apps/extension/src/chat/chat-runtime.js";
+import { chatSessionState, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import * as md from "../../apps/extension/src/ui/markdown.js";
 
 const createChatRuntime: typeof rawCreateChatRuntime = ((deps) => {
   const runtime = rawCreateChatRuntime(deps);
@@ -35,7 +35,7 @@ interface PortSession {
   };
 }
 
-type ChatRuntime = ReturnType<typeof import("../../extension/chat/chat-runtime.js").createChatRuntime>;
+type ChatRuntime = ReturnType<typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime>;
 type RuntimeDeps = ReturnType<typeof makeDeps>;
 const runtimePorts = new WeakMap<ChatRuntime, PortSession[]>();
 

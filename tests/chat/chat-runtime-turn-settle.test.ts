@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock, MockInstance } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import { TURN_SETTLE_FALLBACK_MS, type CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
-import type { GateOutcome } from "../../extension/chat/send-gate.js";
-import type { ChatSessionState } from "../../extension/chat/chat-state.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
+import { TURN_SETTLE_FALLBACK_MS, type CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
+import type { GateOutcome } from "../../apps/extension/src/chat/send-gate.js";
+import type { ChatSessionState } from "../../apps/extension/src/chat/chat-state.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 
 type MockedMethods<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K];
@@ -27,11 +27,11 @@ interface TestDeps extends CreateChatRuntimeDeps {
   connectPort: Mock<CreateChatRuntimeDeps["connectPort"]>;
 }
 
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
+let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
 let chatSessionState: ChatSessionState;
-let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
+let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
 
 function makePort() {
   const listeners: { message: ((msg: unknown) => void)[]; disconnect: (() => void)[] } = {
@@ -126,9 +126,9 @@ function emitMessage(session: TestPort, msg: unknown): void {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  ({ createChatRuntime } = await import("../../extension/chat/chat-runtime.js"));
+  ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
   ({ chatSessionState, applyConversationIdentity, chatSessionStateForTests, resetChatSessionStateForTests } =
-    await import("../../extension/chat/chat-state.js"));
+    await import("../../apps/extension/src/chat/chat-state.js"));
   resetChatSessionStateForTests();
 });
 

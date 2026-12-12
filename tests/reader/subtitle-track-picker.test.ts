@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
-import { createAsrNotConfiguredError } from "../../extension/core/asr-failure-notice.js";
-import { makeStaleRunError } from "../../extension/shared/error-helpers.js";
+import { createAsrNotConfiguredError } from "../../apps/extension/src/core/asr-failure-notice.js";
+import { makeStaleRunError } from "../../apps/extension/src/shared/error-helpers.js";
 import type { TestState } from "./reader-test-env.js";
-import type { SubtitleTrack } from "../../extension/bilibili/gateway.js";
+import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
 
 const { lazy, setupResumeMock, defaultSummarizeChain } = vi.hoisted(() => {
   const lazy = {
@@ -33,7 +33,7 @@ const { lazy, setupResumeMock, defaultSummarizeChain } = vi.hoisted(() => {
       subtitleId?: string;
       forceRefresh?: boolean;
     }) => {
-      const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
+      const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
       await new Promise((resolve) => setTimeout(resolve, 20));
       await acceptSubtitle({
         body: (forceRefresh ? [] : (lazy.bodies[lang] ?? lazy.defaultBody)) as never,
@@ -49,7 +49,7 @@ const { lazy, setupResumeMock, defaultSummarizeChain } = vi.hoisted(() => {
       if (lazy.asrError) {
         throw lazy.asrError;
       }
-      const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
+      const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
       await acceptSubtitle({
         body: lazy.asrBody as never,
         selectedSubtitleId: "asr",
@@ -70,7 +70,7 @@ const { lazy, setupResumeMock, defaultSummarizeChain } = vi.hoisted(() => {
       subtitleId?: string;
     }) => {
       lazy.secondaryCalls.push({ url, lang, runId, id: subtitleId });
-      const { acceptSecondarySubtitle } = await import("../../extension/subtitle/commit.js");
+      const { acceptSecondarySubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
       await acceptSecondarySubtitle({
         body: (lazy.bodies[lang] ?? lazy.defaultBody) as never,
         subtitleId,
@@ -90,31 +90,31 @@ const { lazy, setupResumeMock, defaultSummarizeChain } = vi.hoisted(() => {
   return { lazy, setupResumeMock, defaultSummarizeChain };
 });
 
-vi.mock("../../extension/reader/setup-resume.js", async (importActual) => {
-  const actual = await importActual<typeof import("../../extension/reader/setup-resume.js")>();
+vi.mock("../../apps/extension/src/reader/setup-resume.js", async (importActual) => {
+  const actual = await importActual<typeof import("../../apps/extension/src/reader/setup-resume.js")>();
   return {
     ...actual,
     beginReaderAsrSetupFlow: setupResumeMock.beginReaderAsrSetupFlow
   };
 });
 
-vi.mock("../../extension/subtitle/lazy.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(defaultSummarizeChain)
 }));
 
-vi.mock("../../extension/ui/reader-gate.js", () => ({
+vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
   withReader: vi.fn(),
   whenReaderReady: vi.fn()
 }));
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let shell: typeof import("../../extension/reader/index.js");
-let readerBus: typeof import("../../extension/reader/reader-bus.js");
-let lazyModule: typeof import("../../extension/subtitle/lazy.js");
-let readerGate: typeof import("../../extension/ui/reader-gate.js");
+let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let lazyModule: typeof import("../../apps/extension/src/subtitle/lazy.js");
+let readerGate: typeof import("../../apps/extension/src/ui/reader-gate.js");
 
 const SAMPLE_TRACKS: SubtitleTrack[] = [
   { id: "2120476497172283392", lan: "ai-zh", lanDoc: "中文", subtitleUrl: "https://sub/ai-zh.json", source: "player" },
@@ -214,18 +214,18 @@ beforeEach(async () => {
   setupResumeMock.beginReaderAsrSetupFlow.mockReset();
   setupResumeMock.beginReaderAsrSetupFlow.mockResolvedValue(undefined);
 
-  const stateMod = await import("../../extension/core/state.js");
+  const stateMod = await import("../../apps/extension/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  ids = (await import("../../extension/reader/state.js")).ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  shell = await import("../../extension/reader/index.js");
-  await import("../../extension/reader/lifecycle.js");
-  readerBus = await import("../../extension/reader/reader-bus.js");
-  lazyModule = await import("../../extension/subtitle/lazy.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  shell = await import("../../apps/extension/src/reader/index.js");
+  await import("../../apps/extension/src/reader/lifecycle.js");
+  readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  lazyModule = await import("../../apps/extension/src/subtitle/lazy.js");
   vi.mocked(lazyModule.ensureSummarizeChain).mockReset();
   vi.mocked(lazyModule.ensureSummarizeChain).mockImplementation(defaultSummarizeChain as never);
-  readerGate = await import("../../extension/ui/reader-gate.js");
+  readerGate = await import("../../apps/extension/src/ui/reader-gate.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
 });
@@ -724,7 +724,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
     shell.renderReadingView();
     expect(triggerText()).toBe("抓取中…");
 
-    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
     expect(optionTexts()).toEqual(["转写中…"]);
@@ -748,7 +748,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
     shell.renderReadingView();
     expect(triggerText()).toBe("暂无字幕");
 
-    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
     expect((document.getElementById(ids.readingTranscribeBanner) as HTMLElement).hidden).toBe(false);
@@ -836,9 +836,9 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
     shell.renderReadingView();
     expect(triggerText()).toBe("抓取中…");
 
-    const customSelect = await import("../../extension/ui/custom-select.js");
+    const customSelect = await import("../../apps/extension/src/ui/custom-select.js");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
-    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
 
     statusBus.publishSubtitleStatusPhase("subtitle-ready");
     expect(rebuild).not.toHaveBeenCalled();
@@ -906,7 +906,7 @@ describe("08 选轨控件：壳重建（forceRecreate）后的接线", () => {
 
 describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
   it("构造注入 notice：切轨失败回包经注入假身断言", async () => {
-    const { createSubtitleToolbar } = await import("../../extension/reader/subtitle-tab-ui.js");
+    const { createSubtitleToolbar } = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
     const onNotice = vi.fn();
     const toolbar = createSubtitleToolbar({ onNotice });
 
@@ -922,7 +922,7 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
   });
 
   it("跨「壳重建」语义：模拟重建后注入回调仍可用（替代模块闭包存活隐式依赖）", async () => {
-    const { createSubtitleToolbar } = await import("../../extension/reader/subtitle-tab-ui.js");
+    const { createSubtitleToolbar } = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
     const onNotice = vi.fn();
     const toolbar = createSubtitleToolbar({ onNotice });
 
@@ -942,8 +942,8 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
   });
 
   it("相位订阅由实例 bindEvents 承载：三相位驱动 render、subtitle-ready 不驱动", async () => {
-    const { createSubtitleToolbar } = await import("../../extension/reader/subtitle-tab-ui.js");
-    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+    const { createSubtitleToolbar } = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
     const toolbar = createSubtitleToolbar();
 
     loadTracks([], "");
@@ -951,7 +951,7 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
     toolbar.render();
     toolbar.bindEvents();
 
-    const customSelect = await import("../../extension/ui/custom-select.js");
+    const customSelect = await import("../../apps/extension/src/ui/custom-select.js");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
 
     statusBus.publishSubtitleStatusPhase("subtitle-ready");
@@ -968,8 +968,8 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
 
 describe("字幕空态手动转写入口（data-subtitle-action=manual-asr）", () => {
   it("转写中守卫、stale 静默过滤、未配置跳转与按钮忙碌态恢复均经统一编排生效", async () => {
-    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
-    const { projectSubtitleList } = await import("../../extension/reader/transcribe-banner.js");
+    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const { projectSubtitleList } = await import("../../apps/extension/src/reader/transcribe-banner.js");
 
     state.clip.setSite("bilibili");
     state.clip.setFetchRunId(5);

@@ -6,9 +6,9 @@ import {
   TENCENT_ASR_BASE_URL,
   TENCENT_ASR_PRESET_ID,
   TENCENT_ASR_UI_ENGINES
-} from "../../extension/core/presets.js";
-import type { AsrProvider } from "../../extension/asr/asr-provider-normalize.js";
-import { asrProviderStore } from "../../extension/asr/asr-provider-store.js";
+} from "../../apps/extension/src/core/presets.js";
+import type { AsrProvider } from "../../apps/extension/src/asr/asr-provider-normalize.js";
+import { asrProviderStore } from "../../apps/extension/src/asr/asr-provider-store.js";
 import {
   TENCENT_ASR_MAX_BASE64_BYTES,
   TENCENT_ASR_QUOTA_ERROR_MESSAGE,
@@ -22,7 +22,7 @@ import {
   signTencentFlashRequest,
   signTencentTc3Request,
   transcribeTencentAsr
-} from "../../extension/asr/adapters/tencent-asr.js";
+} from "../../apps/extension/src/asr/adapters/tencent-asr.js";
 import {
   TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
   formatLocalYearMonth,
@@ -30,16 +30,16 @@ import {
   markTencentFlashExhaustedMonth,
   readTencentFlashExhaustedMonthFromStorage,
   resetTencentFlashExhaustedMonthMemory
-} from "../../extension/asr/tencent-flash-quota.js";
-import { buildChunkPlan, encodeWav } from "../../extension/asr/chunker.js";
-import { synthesizeChunk } from "../../extension/asr/pipeline.js";
+} from "../../apps/extension/src/asr/tencent-flash-quota.js";
+import { buildChunkPlan, encodeWav } from "../../apps/extension/src/asr/chunker.js";
+import { synthesizeChunk } from "../../apps/extension/src/asr/pipeline.js";
 import {
   decodeTencentCredentials,
   encodeTencentCredentials,
   encodeTencentCredentialsDraft,
   hasValidTencentCredentials,
   mergeTencentCredentials
-} from "../../extension/asr/tencent-credentials.js";
+} from "../../apps/extension/src/asr/tencent-credentials.js";
 
 function makeProvider(
   overrides: Partial<AsrProvider & { apiKey: string; language?: string }> = {}

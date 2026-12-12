@@ -5,17 +5,17 @@ import {
   chatSessionState,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
+} from "../../apps/extension/src/chat/chat-state.js";
 import {
   createConversationStore,
   type CreateConversationStoreDeps
-} from "../../extension/chat/conversation-store.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
-import { isLiveTextToolSummary, toConversationSummaryItem } from "../../extension/chat/conversation-types.js";
+} from "../../apps/extension/src/chat/conversation-store.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import { isLiveTextToolSummary, toConversationSummaryItem } from "../../apps/extension/src/chat/conversation-types.js";
 import {
   persistLiveTextToolRecord,
   type CompletedLiveTextToolRecord
-} from "../../extension/live/live-text-tool-records.js";
+} from "../../apps/extension/src/live/live-text-tool-records.js";
 
 const KEY = "biliscript_ai_conversations_v1";
 const URL = "https://www.bilibili.com/video/BV1test000000/";
@@ -83,7 +83,7 @@ function seedCurrentConversation() {
   });
 }
 
-import { resolveActiveSubtitleStore } from "../../extension/subtitle/store-client.js";
+import { resolveActiveSubtitleStore } from "../../apps/extension/src/subtitle/store-client.js";
 
 async function stored() {
   return resolveActiveSubtitleStore().listConversations();

@@ -9,9 +9,9 @@ import {
   upstreamVocabularyOf,
   type ThinkingLevel,
   type ThinkingRuleSource
-} from "../../extension/ai/thinking-profiles.js";
-import { openaiVocabularyFields } from "../../extension/ai/thinking-wire-map.js";
-import { lookupThinkingFact } from "../../extension/ai/catalog/models-dev-thinking.generated.js";
+} from "../../apps/extension/src/ai/thinking-profiles.js";
+import { openaiVocabularyFields } from "../../apps/extension/src/ai/thinking-wire-map.js";
+import { lookupThinkingFact } from "../../apps/extension/src/ai/catalog/models-dev-thinking.generated.js";
 
 const DEEPSEEK_URL = "https://api.deepseek.com/v1";
 const ZHIPU_URL = "https://open.bigmodel.cn/api/paas/v4";

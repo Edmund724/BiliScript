@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
-import type { BudgetPlan } from "../../extension/ai/types.js";
+import type { BudgetPlan } from "../../apps/extension/src/ai/types.js";
 
-let segCache: typeof import("../../extension/ai/segment-cache.js");
-let followup: typeof import("../../extension/ai/followup-context.js");
+let segCache: typeof import("../../apps/extension/src/ai/segment-cache.js");
+let followup: typeof import("../../apps/extension/src/ai/followup-context.js");
 let sendMessageMock: ReturnType<typeof vi.fn>;
 
 async function importModules() {
   vi.resetModules();
   resetModuleState();
-  await import("../../extension/subtitle/idb-store.js");
-  const handler = (await import("../../extension/ai/segment-cache-handler.js")).createSegmentCacheHandler();
+  await import("../../apps/extension/src/subtitle/idb-store.js");
+  const handler = (await import("../../apps/extension/src/ai/segment-cache-handler.js")).createSegmentCacheHandler();
   sendMessageMock = vi.fn((message) => {
     if (message?.type === "segment-cache") {
       return new Promise((resolve) => handler(message, null, resolve));
@@ -19,8 +19,8 @@ async function importModules() {
     return Promise.resolve({ ok: true });
   });
   installChromeHost({ runtime: { sendMessage: sendMessageMock } });
-  segCache = await import("../../extension/ai/segment-cache.js");
-  followup = await import("../../extension/ai/followup-context.js");
+  segCache = await import("../../apps/extension/src/ai/segment-cache.js");
+  followup = await import("../../apps/extension/src/ai/followup-context.js");
 }
 
 async function seedSummaryCache({ bvid, cid, subtitleId, indexes }: {
@@ -146,7 +146,7 @@ describe("会话内路径：plan.segments 存在时走批量 load-summaries", ()
       to: i * 5 + 5,
       content: "x".repeat(1000)
     }));
-    const plan = (await import("../../extension/ai/budgeter.js")).buildBudgetPlan({ body, chapters: [] });
+    const plan = (await import("../../apps/extension/src/ai/budgeter.js")).buildBudgetPlan({ body, chapters: [] });
     const result = (await followup.resolveFollowupContext({
       context: { ...context, subtitleBody: body },
       plan,

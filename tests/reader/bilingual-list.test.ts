@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { escapeHtml } from "../../extension/shared/string-utils.js";
-import { formatClock } from "../../extension/shared/clock-text.js";
-import type { SubtitleBodyItem } from "../../extension/core/state.js";
-import type { ReadingSubtitleItem } from "../../extension/subtitle/core.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { escapeHtml } from "../../apps/extension/src/shared/string-utils.js";
+import { formatClock } from "../../apps/extension/src/shared/clock-text.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import type { ReadingSubtitleItem } from "../../apps/extension/src/subtitle/core.js";
 import type { TestState } from "./reader-test-env.js";
 
-vi.mock("../../extension/subtitle/alignment.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/subtitle/alignment.js")>();
+vi.mock("../../apps/extension/src/subtitle/alignment.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/alignment.js")>();
   return { ...actual, secondaryAlignmentFor: vi.fn(actual.secondaryAlignmentFor) };
 });
 
@@ -33,13 +33,13 @@ function singleTrackItemHtml(item: ReadingSubtitleItem, withHours: boolean): str
 }
 
 let state: TestState;
-let clipState: typeof import("../../extension/core/state.js").clipState;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let core: typeof import("../../extension/subtitle/core.js");
-let alignment: typeof import("../../extension/subtitle/alignment.js");
-let render: typeof import("../../extension/reader/batched-render.js");
+let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let core: typeof import("../../apps/extension/src/subtitle/core.js");
+let alignment: typeof import("../../apps/extension/src/subtitle/alignment.js");
+let render: typeof import("../../apps/extension/src/reader/batched-render.js");
 let search: ReturnType<
-  typeof import("../../extension/reader/subtitle-search.js").createSubtitleSearch
+  typeof import("../../apps/extension/src/reader/subtitle-search.js").createSubtitleSearch
 >;
 
 const MAIN_BODY: SubtitleBodyItem[] = [
@@ -153,15 +153,15 @@ beforeEach(async () => {
   setLocationUrl(READER_MODE_URL);
   Element.prototype.scrollIntoView = () => {};
 
-  const coreState = await import("../../extension/core/state.js");
+  const coreState = await import("../../apps/extension/src/core/state.js");
   state = coreState.state as TestState;
   clipState = coreState.clipState;
-  ids = (await import("../../extension/reader/state.js")).ids;
-  core = await import("../../extension/subtitle/core.js");
-  alignment = await import("../../extension/subtitle/alignment.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  core = await import("../../apps/extension/src/subtitle/core.js");
+  alignment = await import("../../apps/extension/src/subtitle/alignment.js");
   vi.mocked(alignment.secondaryAlignmentFor).mockClear();
-  render = await import("../../extension/reader/batched-render.js");
-  const searchMod = await import("../../extension/reader/subtitle-search.js");
+  render = await import("../../apps/extension/src/reader/batched-render.js");
+  const searchMod = await import("../../apps/extension/src/reader/subtitle-search.js");
   mountSearchShell();
   search = searchMod.createSubtitleSearch({
     getSearchInput: () =>

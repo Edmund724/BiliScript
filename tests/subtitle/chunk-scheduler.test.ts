@@ -3,7 +3,7 @@ import {
   createSubtitleChunkScheduler,
   PAUSE_TIMEOUT_MS,
   type SubtitleSchedulableChunk
-} from "../../extension/subtitle/chunk-scheduler.js";
+} from "../../apps/extension/src/subtitle/chunk-scheduler.js";
 
 interface DeferredGate {
   promise: Promise<void>;

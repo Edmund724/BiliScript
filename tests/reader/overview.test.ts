@@ -1,22 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
-import { createAsrNotConfiguredError, getAsrFailureNotice } from "../../extension/core/asr-failure-notice.js";
-import { makeStaleRunError } from "../../extension/shared/error-helpers.js";
+import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
+import { createAsrNotConfiguredError, getAsrFailureNotice } from "../../apps/extension/src/core/asr-failure-notice.js";
+import { makeStaleRunError } from "../../apps/extension/src/shared/error-helpers.js";
 import type { TestState } from "./reader-test-env.d.ts";
 
 const { loadAsrSubtitleMock } = vi.hoisted(() => ({
   loadAsrSubtitleMock: vi.fn(async (_options?: { runId?: number; allowTranscribe?: boolean }) => {})
 }));
 
-vi.mock("../../extension/ai/analysis.js", async (importActual) => {
-  const actual = await importActual<typeof import("../../extension/ai/analysis.js")>();
+vi.mock("../../apps/extension/src/ai/analysis.js", async (importActual) => {
+  const actual = await importActual<typeof import("../../apps/extension/src/ai/analysis.js")>();
   return { ...actual, runOverviewAnalysis: vi.fn(), loadCachedOverviewAnalysis: vi.fn(async () => null) };
 });
 
-vi.mock("../../extension/subtitle/fetcher.js", async (importActual) => {
-  const actual = await importActual<typeof import("../../extension/subtitle/fetcher.js")>();
+vi.mock("../../apps/extension/src/subtitle/fetcher.js", async (importActual) => {
+  const actual = await importActual<typeof import("../../apps/extension/src/subtitle/fetcher.js")>();
   return {
     ...actual,
     ensureSiteCommunitySignals: vi.fn(async () => ({
@@ -26,8 +26,8 @@ vi.mock("../../extension/subtitle/fetcher.js", async (importActual) => {
   };
 });
 
-vi.mock("../../extension/subtitle/lazy.js", async (importActual) => {
-  const actual = await importActual<typeof import("../../extension/subtitle/lazy.js")>();
+vi.mock("../../apps/extension/src/subtitle/lazy.js", async (importActual) => {
+  const actual = await importActual<typeof import("../../apps/extension/src/subtitle/lazy.js")>();
   return {
     ...actual,
     ensureSummarizeChain: vi.fn(async () => ({
@@ -38,10 +38,10 @@ vi.mock("../../extension/subtitle/lazy.js", async (importActual) => {
 });
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-let reader: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let statusBus: typeof import("../../extension/shared/subtitle-status-bus.js");
+let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let reader: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
 let runOverviewMock: Mock;
 let loadCachedOverviewMock: Mock;
 
@@ -56,13 +56,13 @@ function chromeStub(): ChromeStub {
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  statusBus = await import("../../extension/shared/subtitle-status-bus.js");
-  const stateMod = await import("../../extension/core/state.js");
+  statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  const stateMod = await import("../../apps/extension/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  reader = await import("../../extension/reader/index.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
-  const analysis = await import("../../extension/ai/analysis.js");
+  reader = await import("../../apps/extension/src/reader/index.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  const analysis = await import("../../apps/extension/src/ai/analysis.js");
   runOverviewMock = vi.mocked(analysis.runOverviewAnalysis);
   loadCachedOverviewMock = vi.mocked(analysis.loadCachedOverviewAnalysis);
 }
@@ -776,7 +776,7 @@ describe("概览点击 seek（章节/金句跳播）与金句复制", () => {
 
 describe("概览划词防误跳与金句键盘可达性", () => {
   afterEach(async () => {
-    const quoteShareModal = await import("../../extension/reader/quote-share-modal.js");
+    const quoteShareModal = await import("../../apps/extension/src/reader/quote-share-modal.js");
     quoteShareModal.closeQuoteShareModal({ restoreFocus: false });
   });
 
@@ -785,7 +785,7 @@ describe("概览划词防误跳与金句键盘可达性", () => {
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
     await reader.triggerReaderOverviewGeneration();
 
-    const overviewUi = await import("../../extension/reader/overview-ui.js");
+    const overviewUi = await import("../../apps/extension/src/reader/overview-ui.js");
     overviewUi.bindReadingOverviewEvents();
 
     const video = document.querySelector("video") as HTMLVideoElement;
@@ -819,8 +819,8 @@ describe("概览划词防误跳与金句键盘可达性", () => {
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
     await reader.triggerReaderOverviewGeneration();
 
-    const overviewUi = await import("../../extension/reader/overview-ui.js");
-    const quoteShareModal = await import("../../extension/reader/quote-share-modal.js");
+    const overviewUi = await import("../../apps/extension/src/reader/overview-ui.js");
+    const quoteShareModal = await import("../../apps/extension/src/reader/quote-share-modal.js");
     overviewUi.bindReadingOverviewEvents();
 
     const video = document.querySelector("video") as HTMLVideoElement;
@@ -851,7 +851,7 @@ describe("概览划词防误跳与金句键盘可达性", () => {
 
 describe("概览 tab 切换接线（ui-renderer → ensureReaderOverviewTab）", () => {
   it("切到概览 tab：idle 自动触发生成并渲染结果", async () => {
-    const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     uiRenderer.ensureUiReady({ forceRecreate: true });
     seedClip();
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
@@ -1298,7 +1298,7 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
 
     cards[1]!.click();
     expect(video.currentTime).toBe(45);
-    const { syncReadingOverviewActiveChapter } = await import("../../extension/reader/sync.js");
+    const { syncReadingOverviewActiveChapter } = await import("../../apps/extension/src/reader/sync.js");
     syncReadingOverviewActiveChapter(60);
     expect(cards[0]?.classList.contains("is-active")).toBe(false);
     expect(cards[1]?.classList.contains("is-active")).toBe(true);
@@ -1548,7 +1548,7 @@ describe("概览空态手动语音转写（manual-asr）", () => {
   it("未配置分流至 openTranscribeSettings；普通错误在概览页展示错误条且 stale 错误静默过滤", async () => {
     const manualBtn = await mountOverviewManualAsrButton();
     const openTranscribeSettings = vi.fn();
-    const overviewUi = await import("../../extension/reader/overview-ui.js");
+    const overviewUi = await import("../../apps/extension/src/reader/overview-ui.js");
     const actions = {
       retry: vi.fn(),
       cancel: vi.fn(),

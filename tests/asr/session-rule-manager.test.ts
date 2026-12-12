@@ -4,7 +4,7 @@ import {
   createAsrSessionRuleManager,
   ASR_AUDIO_SESSION_RULE_ID_BASE,
   ASR_AUDIO_SESSION_RULE_ID_MAX
-} from "../../extension/asr/session-rule-manager.js";
+} from "../../apps/extension/src/asr/session-rule-manager.js";
 
 interface FakeSessionRule {
   id: number;

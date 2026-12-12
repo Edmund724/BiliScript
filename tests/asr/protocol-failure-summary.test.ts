@@ -3,7 +3,7 @@ import {
   parseAsrPortMessage,
   projectAsrFailureSummary,
   readAsrFailureSummary
-} from "../../extension/asr/protocol.js";
+} from "../../apps/extension/src/asr/protocol.js";
 
 describe("readAsrFailureSummary：类别是唯一存在判据", () => {
   it("类别缺失 / 非字符串 / 空串 → 整条摘要缺席", () => {

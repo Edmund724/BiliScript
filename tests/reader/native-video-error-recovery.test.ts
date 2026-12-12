@@ -1,29 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
-import type { AiProvider, ImagePart } from "../../extension/ai/types.js";
-import { MISSING_PROVIDER_KEY_MESSAGE } from "../../extension/core/overview-setup-error.js";
-import type { ClipState, NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../../extension/core/state.js";
-import { createChatRuntime, type ChatRuntimePort, type CommittedChatTurnInfo } from "../../extension/chat/chat-runtime.js";
+import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
+import type { AiProvider, ImagePart } from "../../apps/extension/src/ai/types.js";
+import { MISSING_PROVIDER_KEY_MESSAGE } from "../../apps/extension/src/core/overview-setup-error.js";
+import type { ClipState, NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../../apps/extension/src/core/state.js";
+import { createChatRuntime, type ChatRuntimePort, type CommittedChatTurnInfo } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
-import { createSendGate } from "../../extension/chat/send-gate.js";
-import { buildChatTabBodyHtml } from "../../extension/reader/chat-template.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import { createSendGate } from "../../apps/extension/src/chat/send-gate.js";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
 import {
   createNativeVideoStateStore,
   syncNativeVideoToggleBar,
   type NativeVideoStateStore
-} from "../../extension/reader/native-video-state.js";
-import { createOverviewCoordinator } from "../../extension/reader/overview-coordinator.js";
+} from "../../apps/extension/src/reader/native-video-state.js";
+import { createOverviewCoordinator } from "../../apps/extension/src/reader/overview-coordinator.js";
 import {
   buildOverviewTabBodyHtml,
   onReadingOverviewClick,
   registerOverviewUiActions,
   syncOverviewNativeVideoBar,
   type OverviewUiActions
-} from "../../extension/reader/overview-ui.js";
-import { ids } from "../../extension/reader/state.js";
+} from "../../apps/extension/src/reader/overview-ui.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;
@@ -165,7 +165,7 @@ describe("overview native video runtime error interruption and retry-with-subtit
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: vi.fn(async () => null)
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: (actions) => {
         capturedActions = actions;
@@ -240,7 +240,7 @@ describe("overview native video runtime error interruption and retry-with-subtit
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: vi.fn(async () => null)
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: (actions) => registerOverviewUiActions(actions),
       now: () => 1_000,
@@ -283,7 +283,7 @@ describe("overview native video runtime error interruption and retry-with-subtit
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: vi.fn(async () => null)
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: (actions) => {
         capturedActions = actions;
@@ -336,7 +336,7 @@ describe("overview native video runtime error interruption and retry-with-subtit
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: vi.fn(async () => null)
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: (actions) => registerOverviewUiActions(actions),
       now: () => 1_000,
@@ -385,7 +385,7 @@ describe("overview native video runtime error interruption and retry-with-subtit
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: vi.fn(async () => null)
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: (actions) => registerOverviewUiActions(actions),
       now: () => 1_000,
@@ -418,7 +418,7 @@ describe("overview native video runtime error interruption and retry-with-subtit
         ({
           runOverviewAnalysis,
           loadCachedOverviewAnalysis: vi.fn(async () => null)
-        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
       confirm: async () => true,
       registerUiActions: (actions) => {
         capturedActions = actions;

@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASR_PROVIDER_PRESETS, PRESETS } from "../../extension/core/presets.js";
-import type { AgentBridgeHostClient } from "../../extension/agent-bridge/host-client.js";
-import type { McpConfigSnapshot } from "../../extension/agent-bridge/host-protocol.js";
-import { ids } from "../../extension/reader/state.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
-import { openAgentBridgePairDialog, closeAgentBridgePairDialog } from "../../extension/ui/agent-bridge-pair-dialog.js";
-import { bindAgentMcpSettings, type AgentMcpSettingsElements } from "../../extension/ui/agent-mcp-settings.js";
+import { ASR_PROVIDER_PRESETS, PRESETS } from "../../apps/extension/src/core/presets.js";
+import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";
+import type { McpConfigSnapshot } from "../../apps/extension/src/agent-bridge/host-protocol.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import { openAgentBridgePairDialog, closeAgentBridgePairDialog } from "../../apps/extension/src/ui/agent-bridge-pair-dialog.js";
+import { bindAgentMcpSettings, type AgentMcpSettingsElements } from "../../apps/extension/src/ui/agent-mcp-settings.js";
 import {
   FORM_ERROR_SHAKE_DURATION_MS,
   FORM_ERROR_SHAKE_KEYFRAMES,
@@ -16,10 +16,10 @@ import {
   setControlInvalidState,
   shakeFormTarget,
   upgradeFormErrorSlot
-} from "../../extension/ui/form-error-feedback.js";
-import { closeProviderEditor, openProviderEditor } from "../../extension/ui/provider-editor.js";
-import { bindSlashSkillsSettings } from "../../extension/ui/settings/slash-skills-settings.js";
-import { mountOnboardingPage } from "../../extension/entry/onboarding.js";
+} from "../../apps/extension/src/ui/form-error-feedback.js";
+import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
+import { bindSlashSkillsSettings } from "../../apps/extension/src/ui/settings/slash-skills-settings.js";
+import { mountOnboardingPage } from "../../apps/extension/src/entry/onboarding.js";
 import { resetProviderEditorState, waitForFast } from "../helpers/reset-provider-editor-state.js";
 
 const {
@@ -32,16 +32,16 @@ const {
   fetchProviderModelsMock: vi.fn(async () => ({ ok: false, error: "HTTP 502 bad gateway" }))
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({
   testAsrConnection: testAsrConnectionMock
 }));
 
-vi.mock("../../extension/ai/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: testAiProviderConnectionMock
 }));
 
-vi.mock("../../extension/ai/provider-models.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../extension/ai/provider-models.js")>();
+vi.mock("../../apps/extension/src/ai/provider-models.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../apps/extension/src/ai/provider-models.js")>();
   return {
     ...original,
     fetchProviderModels: fetchProviderModelsMock
@@ -605,7 +605,7 @@ describe("五类表单与连通测试本地错误反馈接线", () => {
   });
 
   it("Onboarding 首次配置页：字段校验抖动输入框、连接失败抖动提交按钮，编辑即折叠错误槽", async () => {
-    const html = readFileSync(join(process.cwd(), "extension/onboarding.html"), "utf8");
+    const html = readFileSync(join(process.cwd(), "apps/extension/public/onboarding.html"), "utf8");
     const bodyMatch = html.match(/<body[^>]*>([\s\S]*)<\/body>/i);
     document.body.innerHTML = bodyMatch ? bodyMatch[1]! : "";
 

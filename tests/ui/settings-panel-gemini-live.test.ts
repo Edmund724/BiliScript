@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installSettingsPanelBus, type BusMessage, type BusResponder } from "../helpers/settings-panel-bus.js";
-import { closeProviderEditor } from "../../extension/ui/provider-editor.js";
-import * as settingsPanel from "../../extension/ui/settings-panel.js";
+import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
+import * as settingsPanel from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 const GEMINI_LIVE = {

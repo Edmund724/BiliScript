@@ -8,7 +8,7 @@ import {
   resolveOnnxWasmThreads,
   type OnnxInferenceSessionLike,
   type OnnxRuntimeModuleLike
-} from "../../extension/asr/onnx-runtime-manager.js";
+} from "../../apps/extension/src/asr/onnx-runtime-manager.js";
 
 function createFakeTensor(type: Tensor.Type, data: Tensor.DataType, dims?: readonly number[]): Tensor {
   return {

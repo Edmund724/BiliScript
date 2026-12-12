@@ -14,14 +14,14 @@ import {
   type RunToolLoopInput,
   type ToolLoopRequestProfile,
   type ToolStatusPayload
-} from "../../extension/ai/tool-loop.js";
-import type { ChatMessage, VideoFrameCaptureRequest } from "../../extension/ai/types.js";
-import type { ChatToolDefinition } from "../../extension/ai/protocol-adapter.js";
+} from "../../apps/extension/src/ai/tool-loop.js";
+import type { ChatMessage, VideoFrameCaptureRequest } from "../../apps/extension/src/ai/types.js";
+import type { ChatToolDefinition } from "../../apps/extension/src/ai/protocol-adapter.js";
 import {
   executeSearchChain,
   SEARCH_QUOTA_MESSAGE,
   type SearchChainCandidate
-} from "../../extension/search/search-chain.js";
+} from "../../apps/extension/src/search/search-chain.js";
 
 const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };
 

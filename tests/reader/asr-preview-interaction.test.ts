@@ -4,15 +4,15 @@ import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleto
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let clipState: typeof import("../../extension/core/state.js").clipState;
-let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-let shell: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let statusBus: typeof import("../../extension/shared/subtitle-status-bus.js");
-let previewSessionMod: typeof import("../../extension/asr/preview-session.js");
-let readerBusMod: typeof import("../../extension/reader/reader-bus.js");
-let scrollFollowMod: typeof import("../../extension/reader/subtitle-scroll-follow.js");
-let detachedMod: typeof import("../../extension/reader/detached-window.js");
+let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
+let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
+let previewSessionMod: typeof import("../../apps/extension/src/asr/preview-session.js");
+let readerBusMod: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let scrollFollowMod: typeof import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
+let detachedMod: typeof import("../../apps/extension/src/reader/detached-window.js");
 let video: HTMLVideoElement;
 
 const ITEM_HEIGHT = 48;
@@ -147,17 +147,17 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   setLocationUrl(READER_MODE_URL);
 
-  statusBus = await import("../../extension/shared/subtitle-status-bus.js");
-  const stateMod = await import("../../extension/core/state.js");
+  statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  const stateMod = await import("../../apps/extension/src/core/state.js");
   state = stateMod.state as TestState;
   clipState = stateMod.clipState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  shell = await import("../../extension/reader/index.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
-  previewSessionMod = await import("../../extension/asr/preview-session.js");
-  readerBusMod = await import("../../extension/reader/reader-bus.js");
-  scrollFollowMod = await import("../../extension/reader/subtitle-scroll-follow.js");
-  detachedMod = await import("../../extension/reader/detached-window.js");
+  shell = await import("../../apps/extension/src/reader/index.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  previewSessionMod = await import("../../apps/extension/src/asr/preview-session.js");
+  readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");
+  scrollFollowMod = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
+  detachedMod = await import("../../apps/extension/src/reader/detached-window.js");
 
   mountReaderSkeleton(ids);
   video = mountPlayerChain();

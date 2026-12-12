@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { AsrDecodePort } from "../../extension/asr/protocol.js";
-import type { OffscreenChunkHost } from "../../extension/asr/offscreen-bridge.page.js";
+import type { AsrDecodePort } from "../../apps/extension/src/asr/protocol.js";
+import type { OffscreenChunkHost } from "../../apps/extension/src/asr/offscreen-bridge.page.js";
 
 function createMockAsrPort() {
   const listeners = new Set<(msg: unknown) => void>();
@@ -56,7 +56,7 @@ interface AdapterHarness {
 
 async function createChromePortHarness(): Promise<AdapterHarness> {
   const { connect, connections } = installConnectMock();
-  const { createOffscreenChunkHost } = await import("../../extension/asr/offscreen-bridge.page.js");
+  const { createOffscreenChunkHost } = await import("../../apps/extension/src/asr/offscreen-bridge.page.js");
   return {
     host: createOffscreenChunkHost(),
     waitStarted: async () => {
@@ -69,7 +69,7 @@ async function createChromePortHarness(): Promise<AdapterHarness> {
 }
 
 async function createLoopbackHarness(): Promise<AdapterHarness> {
-  const { createLoopbackChunkHost } = await import("../../extension/agent-bridge/offscreen-asr.js");
+  const { createLoopbackChunkHost } = await import("../../apps/extension/src/agent-bridge/offscreen-asr.js");
   let activePort: AsrDecodePort | null = null;
   let disconnectedCount = 0;
   const decode = vi.fn(async (_task: unknown, port: AsrDecodePort) => {
@@ -310,7 +310,7 @@ describe("createOffscreenChunkHost：chrome.runtime.Port 适配层", () => {
     const { connect, connections, sendMessage } = installConnectMock((message) =>
       message?.taskType === "asr-decode-prepare" ? { ok: true, ruleId: 32005 } : { ok: true }
     );
-    const { createOffscreenChunkHost } = await import("../../extension/asr/offscreen-bridge.page.js");
+    const { createOffscreenChunkHost } = await import("../../apps/extension/src/asr/offscreen-bridge.page.js");
     const host = createOffscreenChunkHost();
 
     const promise = host({
@@ -352,7 +352,7 @@ describe("createOffscreenChunkHost：chrome.runtime.Port 适配层", () => {
         ? { ok: false, error: "创建 offscreen 文档失败" }
         : { ok: true }
     );
-    const { createOffscreenChunkHost } = await import("../../extension/asr/offscreen-bridge.page.js");
+    const { createOffscreenChunkHost } = await import("../../apps/extension/src/asr/offscreen-bridge.page.js");
     const host = createOffscreenChunkHost();
 
     await expect(host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] })).rejects.toThrow(
@@ -363,7 +363,7 @@ describe("createOffscreenChunkHost：chrome.runtime.Port 适配层", () => {
 
   it("port 断连且未 done → reject「音频解码中断」并回收 ruleId", async () => {
     const { connections, sendMessage } = installConnectMock();
-    const { createOffscreenChunkHost } = await import("../../extension/asr/offscreen-bridge.page.js");
+    const { createOffscreenChunkHost } = await import("../../apps/extension/src/asr/offscreen-bridge.page.js");
     const host = createOffscreenChunkHost();
 
     const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] });
@@ -379,7 +379,7 @@ describe("createOffscreenChunkHost：chrome.runtime.Port 适配层", () => {
 
   it("流式推送模式（sourceMode: stream）：遵守 MAX_STREAM_INFLIGHT_CHUNKS=4 背压，done 后中止采集器", async () => {
     const { connections } = installConnectMock();
-    const { createOffscreenChunkHost } = await import("../../extension/asr/offscreen-bridge.page.js");
+    const { createOffscreenChunkHost } = await import("../../apps/extension/src/asr/offscreen-bridge.page.js");
     const host = createOffscreenChunkHost();
     const capturedSignals: AbortSignal[] = [];
 
@@ -464,7 +464,7 @@ describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => 
           }
         : { ok: true }
     );
-    const { runAgentBridgeOffscreenAsr } = await import("../../extension/agent-bridge/offscreen-asr.js");
+    const { runAgentBridgeOffscreenAsr } = await import("../../apps/extension/src/agent-bridge/offscreen-asr.js");
     const seenTasks: unknown[] = [];
 
     const items = await runAgentBridgeOffscreenAsr(
@@ -527,7 +527,7 @@ describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => 
           }
         : { ok: true }
     );
-    const { runAgentBridgeOffscreenAsr } = await import("../../extension/agent-bridge/offscreen-asr.js");
+    const { runAgentBridgeOffscreenAsr } = await import("../../apps/extension/src/agent-bridge/offscreen-asr.js");
 
     await expect(
       runAgentBridgeOffscreenAsr({ bvid: "BV1test", cid: "1001" }, async (_task, port) => {
@@ -549,7 +549,7 @@ describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => 
 
   it("createOffscreenChunkHost 在 url 与 stream 模式及 loopback 路径下均透传 videoMeta", async () => {
     const { connections } = installConnectMock();
-    const { createOffscreenChunkHost } = await import("../../extension/asr/offscreen-bridge.page.js");
+    const { createOffscreenChunkHost } = await import("../../apps/extension/src/asr/offscreen-bridge.page.js");
     const host = createOffscreenChunkHost();
 
     const urlPromise = host({
@@ -590,7 +590,7 @@ describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => 
     connections[1]?._emit({ type: "done", totalChunks: 1, skippedSegments: 0, failedChunks: 0 });
     await streamPromise;
 
-    const { runAgentBridgeOffscreenAsr } = await import("../../extension/agent-bridge/offscreen-asr.js");
+    const { runAgentBridgeOffscreenAsr } = await import("../../apps/extension/src/agent-bridge/offscreen-asr.js");
     installConnectMock((message) =>
       message?.type === "fetch-json"
         ? {
@@ -638,7 +638,7 @@ describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => 
   });
 
   it("loopback 适配器拒绝 stream 源并透传 decode 异常", async () => {
-    const { createLoopbackChunkHost } = await import("../../extension/agent-bridge/offscreen-asr.js");
+    const { createLoopbackChunkHost } = await import("../../apps/extension/src/agent-bridge/offscreen-asr.js");
     const host = createLoopbackChunkHost(async () => {
       throw new Error("decode exploded");
     });

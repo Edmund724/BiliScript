@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import type { CreateConversationStoreDeps } from "../../extension/chat/conversation-store.js";
+import type { CreateConversationStoreDeps } from "../../apps/extension/src/chat/conversation-store.js";
 
-let createConversationStore: typeof import("../../extension/chat/conversation-store.js").createConversationStore;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
-let setSavedConversations: typeof import("../../extension/chat/chat-state.js").setSavedConversations;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
+let createConversationStore: typeof import("../../apps/extension/src/chat/conversation-store.js").createConversationStore;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
+let setSavedConversations: typeof import("../../apps/extension/src/chat/chat-state.js").setSavedConversations;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
 
 const URL_A = "https://www.bilibili.com/video/BV1abc";
 
@@ -117,14 +117,14 @@ function makePinnedMeta(overrides: PinnedMetaOverrides = {}) {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  ({ createConversationStore } = await import("../../extension/chat/conversation-store.js"));
+  ({ createConversationStore } = await import("../../apps/extension/src/chat/conversation-store.js"));
   ({
     chatSessionState,
     chatSessionStateForTests,
     applyConversationIdentity,
     setSavedConversations,
     resetChatSessionStateForTests
-  } = await import("../../extension/chat/chat-state.js"));
+  } = await import("../../apps/extension/src/chat/chat-state.js"));
   resetChatSessionStateForTests();
 });
 
@@ -148,7 +148,7 @@ describe("loadAll / 命中项补水 / persistCurrent 的 change 时序", () => {
   });
 
   it("restoreLatest 命中项分页补水:仅命中项一条请求(purpose=page),change 序列 = [{}, {}]", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const { store, deps, storage } = makeHarness({
       resolveAiConversationRef: vi.fn<CreateConversationStoreDeps["resolveAiConversationRef"]>(async (ref, purpose) => {
         expect(purpose).toBe("page");
@@ -188,7 +188,7 @@ describe("loadAll / 命中项补水 / persistCurrent 的 change 时序", () => {
   });
 
   it("persistCurrent:消息的 images 字段随文本一起落盘（image-input 路线 B 的白名单透传）", async () => {
-    const { readConversationById } = await import("../../extension/chat/conversation-storage.js");
+    const { readConversationById } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const { store, storage } = makeHarness();
     const images = [{ mime: "image/webp", data: "QUJD" }];
     chatSessionStateForTests.contextData = { bvid: "BV1abc", url: URL_A, title: "视频A", isVideoContext: true };
@@ -213,7 +213,7 @@ describe("loadAll / 命中项补水 / persistCurrent 的 change 时序", () => {
   });
 
   it("落盘只留最近一张图；重开（loadAll + restoreLatest）后追问仍带得回那张图", async () => {
-    const { readConversationById } = await import("../../extension/chat/conversation-storage.js");
+    const { readConversationById } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const { store, storage } = makeHarness();
     const earlier = { mime: "image/webp", data: "QUJD" };
     const latest = { mime: "image/webp", data: "WFla" };
@@ -254,7 +254,7 @@ describe("loadAll / 命中项补水 / persistCurrent 的 change 时序", () => {
 
 describe("restoreLatest / applyById 的 change 时序", () => {
   it("restoreLatest 有匹配:change 恰一次 {},无断流(命中项无需分页补水时)", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const { store, deps, storage } = makeHarness();
     const conversation = makeConversation("c1", { url: `${URL_A}?p=2`, pageIndex: 2 });
     await saveConversationEntry(conversation, { storage });
@@ -289,7 +289,7 @@ describe("restoreLatest / applyById 的 change 时序", () => {
   });
 
   it("applyById(上下文键与 live 不一致):change = {resetView} → notice pending,补水解析走 purpose=context", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const { store, deps, storage } = makeHarness({
       resolveAiConversationRef: vi.fn<CreateConversationStoreDeps["resolveAiConversationRef"]>(async (ref, purpose) => {
         expect(purpose).toBe("context");
@@ -312,7 +312,7 @@ describe("restoreLatest / applyById 的 change 时序", () => {
   });
 
   it("applyById(键与 live 一致):change = {resetView},不发 pending 也不补水", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const { store, deps, storage } = makeHarness();
     await saveConversationEntry(makeConversation("c1", { contextKey: "video:BV1abc|1" }), { storage });
     chatSessionStateForTests.liveContextKey = "video:BV1abc|1";
@@ -328,7 +328,7 @@ describe("restoreLatest / applyById 的 change 时序", () => {
 
 describe("deleteById / clearAll 的断流与 change 时序", () => {
   it("deleteById 当前会话:onStreamInterrupted 同步先于一切 change;尾次 change = {resetView}", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const { store, deps, storage } = makeHarness();
     await saveConversationEntry(makeConversation("c1"), { storage });
     const log = makeOrderLog(deps);
@@ -532,7 +532,7 @@ describe("删除撤销的存储、顺序与当前身份（工单 05）", () => {
     await storage.set({ biliscript_ai_conversations_v1: conversations });
     storage.set.mockClear();
 
-    const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
+    const { resolveActiveSubtitleStore } = await import("../../apps/extension/src/subtitle/store-client.js");
     const deletion = await store.deleteById("c2");
     expect(chatSessionState.savedConversations.map((item) => item.id)).toEqual(["c1", "c3"]);
     expect((await resolveActiveSubtitleStore().listConversations()).map((item) => item.id)).toEqual(["c1", "c3"]);
@@ -547,7 +547,7 @@ describe("删除撤销的存储、顺序与当前身份（工单 05）", () => {
   });
 
   it("当前会话撤销：存储、顺序、当前身份与消息历史一并恢复", async () => {
-    const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
+    const { resolveActiveSubtitleStore } = await import("../../apps/extension/src/subtitle/store-client.js");
     const { store, storage } = makeHarness();
     const conversations = [makeConversation("c1"), makeConversation("c2")];
     setSavedConversations(conversations);

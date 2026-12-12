@@ -4,18 +4,18 @@ import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let reader: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let readerState: typeof import("../../extension/reader/state.js");
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
+let reader: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  reader = await import("../../extension/reader/index.js");
-  readerState = await import("../../extension/reader/state.js");
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  reader = await import("../../apps/extension/src/reader/index.js");
+  readerState = await import("../../apps/extension/src/reader/state.js");
   ids = readerState.ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 
 function seedSubtitleBody() {

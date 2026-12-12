@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 
 const PASSTHROUGH_LITERAL = [
   "includeDateInFilename",
@@ -24,7 +24,7 @@ function audit(stepsKeys: readonly string[], passthroughKeys: readonly string[],
 }
 
 async function readKeyList(name: string): Promise<string[]> {
-  const store = (await import("../../extension/core/settings-store.js")) as unknown as Record<string, unknown>;
+  const store = (await import("../../apps/extension/src/core/settings-store.js")) as unknown as Record<string, unknown>;
   const value = store[name];
   expect(Array.isArray(value), `${name} 应从 settings-store 导出为数组`).toBe(true);
   return value as string[];

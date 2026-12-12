@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { concatByteArrays } from "../../extension/shared/bytes.js";
+import { concatByteArrays } from "../../apps/extension/src/shared/bytes.js";
 import {
   STREAM_PROTECTION_REJECTED,
   UMP_PART_FORMAT_INIT_METADATA,
@@ -19,7 +19,7 @@ import {
   readProtoFields,
   synthesizeSabrTemplateBody,
   writeUmpVarint
-} from "../../extension/youtube/sabr-protocol.js";
+} from "../../apps/extension/src/youtube/sabr-protocol.js";
 import {
   parseSabrPlayerResponse,
   probeYoutubeSabrAudioTrack,
@@ -28,8 +28,8 @@ import {
   type SabrAudioSessionEvent,
   type SabrPlayerResponse,
   type SabrSessionHost
-} from "../../extension/youtube/sabr-session.js";
-import type { SniffedSabrTemplate } from "../../extension/youtube/sabr-sniffer.main.js";
+} from "../../apps/extension/src/youtube/sabr-session.js";
+import type { SniffedSabrTemplate } from "../../apps/extension/src/youtube/sabr-sniffer.main.js";
 
 function encodeUmpPart(partType: number, payload: Uint8Array): Uint8Array {
   return concatByteArrays([

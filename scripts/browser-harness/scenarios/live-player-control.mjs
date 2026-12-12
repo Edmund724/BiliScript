@@ -41,7 +41,7 @@ function makeWavDataUri(seconds = 4) {
 }
 
 const bundled = await build({
-  entryPoints: [path.join(REPO_ROOT, "extension/live/live-tools-bridge.ts")],
+  entryPoints: [path.join(REPO_ROOT, "apps/extension/src/live/live-tools-bridge.ts")],
   bundle: true,
   write: false,
   format: "iife",
@@ -49,7 +49,7 @@ const bundled = await build({
   platform: "browser"
 });
 const bundledController = await build({
-  entryPoints: [path.join(REPO_ROOT, "extension/live/live-chat-controller.ts")],
+  entryPoints: [path.join(REPO_ROOT, "apps/extension/src/live/live-chat-controller.ts")],
   bundle: true,
   write: false,
   format: "iife",

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { attachSegmentedControl } from "../../extension/ui/segmented-control.js";
+import { attachSegmentedControl } from "../../apps/extension/src/ui/segmented-control.js";
 
 function mockRect(el: HTMLElement, rect: { left: number; top: number; width: number; height: number }): void {
   const full = {

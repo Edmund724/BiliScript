@@ -5,7 +5,7 @@ import {
   isControlBarItemMounted,
   observePlayerContainer,
   resolveControlBarPlacement
-} from "../../extension/bilibili/player-control-mount.js";
+} from "../../apps/extension/src/bilibili/player-control-mount.js";
 
 describe("bilibili/player-control-mount 控制栏锚点解析与两段式局部观察", () => {
   beforeEach(() => {

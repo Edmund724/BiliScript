@@ -6,30 +6,30 @@ import {
   isUpDanmakuMidHash,
   planDanmakuSegments,
   type RawDanmakuElem
-} from "../../extension/bilibili/danmaku-filter.js";
+} from "../../apps/extension/src/bilibili/danmaku-filter.js";
 import {
   buildDanmakuSegmentUrl,
   fetchBiliDanmakuResult
-} from "../../extension/bilibili/danmaku.js";
-import { buildMessages } from "../../extension/ai/context.js";
-import { createInProcessContextFetch } from "../../extension/core/context-assembly.js";
+} from "../../apps/extension/src/bilibili/danmaku.js";
+import { buildMessages } from "../../apps/extension/src/ai/context.js";
+import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
 import {
   computeContextStateSignature,
   createReaderContextPayload
-} from "../../extension/core/context-payload.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { normalizeSettings } from "../../extension/core/settings-store.js";
+} from "../../apps/extension/src/core/context-payload.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
 import {
   exportConfigBackup,
   parseAndValidateConfigBackup,
   serializeConfigBackup
-} from "../../extension/core/config-backup.js";
-import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../extension/shared/community-context.js";
+} from "../../apps/extension/src/core/config-backup.js";
+import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../apps/extension/src/shared/community-context.js";
 import {
   formatCommunityDanmakuForPrompt,
   formatDanmakuIssueNotice
-} from "../../extension/shared/community-prompt.js";
-import type { DanmakuDigest } from "../../extension/shared/video-dto.js";
+} from "../../apps/extension/src/shared/community-prompt.js";
+import type { DanmakuDigest } from "../../apps/extension/src/shared/video-dto.js";
 
 function encodeVarint(value: number): number[] {
   const out: number[] = [];

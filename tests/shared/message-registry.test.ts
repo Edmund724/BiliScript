@@ -5,7 +5,7 @@ import {
   resolveReplyKeepOpen,
   type BackgroundMessageType,
   type MessageReplyMode
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "get-settings": "async",

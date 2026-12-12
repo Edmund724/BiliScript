@@ -2,17 +2,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, setupEnvironment } from "../setup.js";
 import { installChromeHost, type CacheEntry, type ChromeHost } from "../helpers/chrome-host.js";
-import { clipState } from "../../extension/core/state.js";
+import { clipState } from "../../apps/extension/src/core/state.js";
 
-vi.mock("../../extension/reader/reader-bus.js", () => ({
+vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
   subscribeSubtitleRefresh: vi.fn(),
   notifyReaderPresenter: vi.fn()
 }));
-vi.mock("../../extension/core/ui-status.js", () => ({
+vi.mock("../../apps/extension/src/core/ui-status.js", () => ({
   setStatus: vi.fn()
 }));
-vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway.js")>();
+vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway.js")>();
   return {
     ...actual,
     fetchVideoMeta: vi.fn(),
@@ -21,8 +21,8 @@ vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
     readRuntimeVideoDuration: vi.fn(() => 300)
   };
 });
-vi.mock("../../extension/subtitle/commit.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/subtitle/commit.js")>();
+vi.mock("../../apps/extension/src/subtitle/commit.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/commit.js")>();
   return {
     ...actual,
     acceptSubtitle: vi.fn(actual.acceptSubtitle),
@@ -30,10 +30,10 @@ vi.mock("../../extension/subtitle/commit.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../extension/reader/page-context.js", () => ({
+vi.mock("../../apps/extension/src/reader/page-context.js", () => ({
   resolvePageContext: vi.fn(() => ({ pageIndex: 1, cid: "101", cidSource: "test", pageTitle: "P1", duration: 300 }))
 }));
-vi.mock("../../extension/subtitle/core.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/core.js", () => ({
   readVideoTitle: vi.fn(() => "测试标题"),
   readVideoAuthor: vi.fn(() => "测试作者"),
   readUploadDate: vi.fn(() => "2026-01-01"),
@@ -43,19 +43,19 @@ vi.mock("../../extension/subtitle/core.js", () => ({
   refreshDerivedContent: vi.fn(async () => {})
 }));
 
-import * as fetcher from "../../extension/subtitle/fetcher.js";
+import * as fetcher from "../../apps/extension/src/subtitle/fetcher.js";
 import {
   contentFetchJson as fetchBodyMock,
   fetchSubtitleBundle as fetchBundleMock,
   fetchVideoMeta as fetchMetaMock
-} from "../../extension/bilibili/gateway.js";
+} from "../../apps/extension/src/bilibili/gateway.js";
 import {
   getSubtitleCacheKey,
   loadSubtitleFromCache,
   setSubtitleCacheWriteInterceptorForTests
-} from "../../extension/subtitle/cache.js";
-import { trackIdentity } from "../../extension/subtitle/source-key.js";
-import { acceptSubtitle, commitNoSubtitle } from "../../extension/subtitle/commit.js";
+} from "../../apps/extension/src/subtitle/cache.js";
+import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import { acceptSubtitle, commitNoSubtitle } from "../../apps/extension/src/subtitle/commit.js";
 
 const SUBTITLE_BODY = [
   { from: 0, to: 1.2, content: "你好" },
@@ -368,8 +368,8 @@ describe("586c61b 回归：refreshClip 错误路径的 fetchState 保持 error",
 
 describe("loadAsrSubtitle 失败原因透传（密钥无效不误报未识别到有效字幕）", () => {
   it("ASR 返回 HTTP 401（asr-auth）时抛出明确的 API Key 无效提示，而非「语音转写未识别到有效字幕内容。」", async () => {
-    const activeFallbackMod = await import("../../extension/asr/active-fallback.js");
-    const { createAsrFallback } = await import("../../extension/asr/fallback.js");
+    const activeFallbackMod = await import("../../apps/extension/src/asr/active-fallback.js");
+    const { createAsrFallback } = await import("../../apps/extension/src/asr/fallback.js");
     const realFallback = createAsrFallback({
       getSettings: async () => ({ asrAutoFallback: true, activeAsrProviderId: "p1", asrLanguage: "auto" }),
       loadProviders: async () => [
@@ -424,8 +424,8 @@ describe("loadAsrSubtitle 失败原因透传（密钥无效不误报未识别到
   });
 
   it("所有分片均成功但确实无人声（failedChunks=0）时仍抛出「语音转写未识别到有效字幕内容。」", async () => {
-    const activeFallbackMod = await import("../../extension/asr/active-fallback.js");
-    const { createAsrFallback } = await import("../../extension/asr/fallback.js");
+    const activeFallbackMod = await import("../../apps/extension/src/asr/active-fallback.js");
+    const { createAsrFallback } = await import("../../apps/extension/src/asr/fallback.js");
     const realFallback = createAsrFallback({
       getSettings: async () => ({ asrAutoFallback: true, activeAsrProviderId: "p1", asrLanguage: "auto" }),
       loadProviders: async () => [

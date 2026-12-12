@@ -6,7 +6,7 @@ import {
   parseDetachedWindowBounds,
   resetDetachedWindowBounds,
   saveDetachedWindowBounds
-} from "../../extension/core/detached-bounds-store.js";
+} from "../../apps/extension/src/core/detached-bounds-store.js";
 
 beforeEach(() => {
   resetModuleState();

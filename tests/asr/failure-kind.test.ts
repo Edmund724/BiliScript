@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { classifyAsrFailure } from "../../extension/asr/failure-kind.js";
-import type { AsrFailureInput, AsrFailureKind, AsrFailureSource } from "../../extension/asr/failure-kind.js";
+import { classifyAsrFailure } from "../../apps/extension/src/asr/failure-kind.js";
+import type { AsrFailureInput, AsrFailureKind, AsrFailureSource } from "../../apps/extension/src/asr/failure-kind.js";
 
 function platform(status: number | null | undefined, body?: string | null, baseUrl?: unknown): AsrFailureInput {
   return {

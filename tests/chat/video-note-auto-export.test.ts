@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ChatRuntimePort, CommittedChatTurnInfo } from "../../extension/chat/chat-runtime.js";
-import { createChatRuntime } from "../../extension/chat/chat-runtime.js";
-import { resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import { state } from "../../extension/core/state.js";
+import type { ChatRuntimePort, CommittedChatTurnInfo } from "../../apps/extension/src/chat/chat-runtime.js";
+import { createChatRuntime } from "../../apps/extension/src/chat/chat-runtime.js";
+import { resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import { state } from "../../apps/extension/src/core/state.js";
 import {
   captureLiveClipSignature,
   handleCommittedChatTurnForNotes
-} from "../../extension/notes/auto-export-controller.js";
+} from "../../apps/extension/src/notes/auto-export-controller.js";
 import {
   clearSessionNoteRecords,
   findLatestSessionNoteForClip
-} from "../../extension/notes/session-note-state.js";
-import type { DispatchNoteExportResult } from "../../extension/notes/export-actions.js";
+} from "../../apps/extension/src/notes/session-note-state.js";
+import type { DispatchNoteExportResult } from "../../apps/extension/src/notes/export-actions.js";
 
 interface FakePort {
   name: string;

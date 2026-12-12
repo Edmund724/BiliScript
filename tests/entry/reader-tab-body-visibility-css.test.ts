@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const STYLE_DIR = join(process.cwd(), "extension/entry/styles");
+const STYLE_DIR = join(process.cwd(), "apps/extension/src/entry/styles");
 const TAB_BODY = ".biliscript-reading-tab-body";
 
 const EXPECTED = [

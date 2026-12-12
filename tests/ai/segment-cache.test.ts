@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type CacheEntry, type ChromeHost } from "../helpers/chrome-host.js";
-import { buildSubtitleSourceKey } from "../../extension/subtitle/source-key.js";
+import { buildSubtitleSourceKey } from "../../apps/extension/src/subtitle/source-key.js";
 
-let mod: typeof import("../../extension/ai/segment-cache.js");
+let mod: typeof import("../../apps/extension/src/ai/segment-cache.js");
 let storage: ChromeHost;
 
 async function importModules() {
   vi.resetModules();
   resetModuleState();
   storage = installChromeHost();
-  await import("../../extension/subtitle/idb-store.js");
-  mod = await import("../../extension/ai/segment-cache.js");
+  await import("../../apps/extension/src/subtitle/idb-store.js");
+  mod = await import("../../apps/extension/src/ai/segment-cache.js");
 }
 
 beforeEach(async () => {
@@ -31,7 +31,7 @@ describe("分段小结落盘读写（命中/未命中）", () => {
 
     await mod.saveSegmentSummary(key, "小结一：事实A。");
     expect(await mod.loadSegmentSummary(key)).toBe("小结一：事实A。");
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const stored = await defaultSubtitleIdbStore.getAiArtifact<string>(key);
     expect(stored).toMatchObject({ key, family: "biliscript_lvs_summary_", bvid: "BV1a", cid: "1", payload: "小结一：事实A。" });
     expect(stored?.updatedAt).toEqual(expect.any(Number));
@@ -128,8 +128,8 @@ describe("中止复用：已落盘的段小结跨会话/编排可读", () => {
     await mod.saveSegmentSummary(key1, "段1小结");
 
     vi.resetModules();
-    await import("../../extension/subtitle/idb-store.js");
-    const freshMod = await import("../../extension/ai/segment-cache.js");
+    await import("../../apps/extension/src/subtitle/idb-store.js");
+    const freshMod = await import("../../apps/extension/src/ai/segment-cache.js");
     expect(await freshMod.loadSegmentSummary(key1)).toBe("段1小结");
     expect(await freshMod.loadSegmentSummary(key2)).toBeNull();
   });
@@ -196,7 +196,7 @@ describe("上下文键位构造器：与原手拼键逐字节一致（预热缓�
 
   it("键位字段从零依赖叶派生：上下文按单源表映射为键位入参，且只挑键位字段", async () => {
     const { SEGMENT_CACHE_KEY_FIELDS, segmentCacheKeyFields: leafKeyFields } = await import(
-      "../../extension/ai/segment-cache-key-fields.js"
+      "../../apps/extension/src/ai/segment-cache-key-fields.js"
     );
     expect(mod.segmentCacheKeyFields).toBe(leafKeyFields);
     expect(mod.segmentCacheKeyFields(context)).toEqual(
@@ -235,7 +235,7 @@ describe("容错：读写失败不抛异常", () => {
   });
 
   it("save 持续失败返回 { ok:false, error } 且不抛异常", async () => {
-    const { setSubtitleCacheWriteInterceptorForTests } = await import("../../extension/subtitle/store-client.js");
+    const { setSubtitleCacheWriteInterceptorForTests } = await import("../../apps/extension/src/subtitle/store-client.js");
     setSubtitleCacheWriteInterceptorForTests(() => {
       throw new Error("quota");
     });

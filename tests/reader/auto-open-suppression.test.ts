@@ -9,26 +9,26 @@ const mocks = vi.hoisted(() => ({
   sendRuntimeMessage: vi.fn()
 }));
 
-vi.mock("../../extension/ui/lazy-ui.js", () => ({
+vi.mock("../../apps/extension/src/ui/lazy-ui.js", () => ({
   ensureUiReady: mocks.ensureUiReady
 }));
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: mocks.ensureReaderDomain
 }));
-vi.mock("../../extension/bilibili/reader-url.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/reader-url.js")>();
+vi.mock("../../apps/extension/src/bilibili/reader-url.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/reader-url.js")>();
   return {
     ...actual,
     replaceReaderModeUrl: mocks.replaceReaderModeUrl
   };
 });
-vi.mock("../../extension/reader/lazy-shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: vi.fn(async () => ({
     enterReaderShellOnUrlNavigation: mocks.enterReaderShellOnUrlNavigation
   }))
 }));
-vi.mock("../../extension/shared/messaging.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/shared/messaging.js")>();
+vi.mock("../../apps/extension/src/shared/messaging.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/shared/messaging.js")>();
   return {
     ...actual,
     sendRuntimeMessage: mocks.sendRuntimeMessage
@@ -40,17 +40,17 @@ import {
   isAutoOpenSuppressedForUrl,
   reconcileAutoOpenSuppressionForUrl,
   rememberAutoOpenSuppression
-} from "../../extension/reader/auto-open-suppression.js";
-import { enterReaderShell, exitReaderShell } from "../../extension/reader/shell.js";
-import { createClipSwitchTransaction } from "../../extension/entry/clip-switch-transaction.js";
+} from "../../apps/extension/src/reader/auto-open-suppression.js";
+import { enterReaderShell, exitReaderShell } from "../../apps/extension/src/reader/shell.js";
+import { createClipSwitchTransaction } from "../../apps/extension/src/entry/clip-switch-transaction.js";
 import {
   avToBvid,
   computeCurrentClipSignature,
   isAutoOpenEligible,
   isSupportedVideoPage
-} from "../../extension/bilibili/video-id-shared.js";
-import { state, transitionReaderShell } from "../../extension/core/state.js";
-import { handleYoutubeLiveRoute } from "../../extension/subtitle/fetcher.js";
+} from "../../apps/extension/src/bilibili/video-id-shared.js";
+import { state, transitionReaderShell } from "../../apps/extension/src/core/state.js";
+import { handleYoutubeLiveRoute } from "../../apps/extension/src/subtitle/fetcher.js";
 
 function makeReaderStub() {
   return {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
-import type { TestAiConnectionResult } from "../../extension/ai/provider-test.js";
+import type { TestAiConnectionResult } from "../../apps/extension/src/ai/provider-test.js";
 
 type SentMessage = {
   type: string;
@@ -17,8 +17,8 @@ const aiModelsState = vi.hoisted(() => ({
   responder: undefined as undefined | ((message: SentMessage) => unknown)
 }));
 
-vi.mock("../../extension/ai/provider-models.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/ai/provider-models.js")>();
+vi.mock("../../apps/extension/src/ai/provider-models.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/ai/provider-models.js")>();
   return {
     ...actual,
     fetchProviderModels: vi.fn(async (input: SentMessage) =>
@@ -27,24 +27,24 @@ vi.mock("../../extension/ai/provider-models.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../extension/ai/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({
   testAsrConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-models.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: false, error: "not used" }))
 }));
 
-import { fetchProviderModels } from "../../extension/ai/provider-models.js";
-import { testAiProviderConnection } from "../../extension/ai/provider-test.js";
-import { listAsrModels } from "../../extension/asr/provider-models.js";
-import { testAsrConnection } from "../../extension/asr/provider-test.js";
-import { closeProviderEditor, isProviderEditorOpen, openProviderEditor } from "../../extension/ui/provider-editor.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
+import { fetchProviderModels } from "../../apps/extension/src/ai/provider-models.js";
+import { testAiProviderConnection } from "../../apps/extension/src/ai/provider-test.js";
+import { listAsrModels } from "../../apps/extension/src/asr/provider-models.js";
+import { testAsrConnection } from "../../apps/extension/src/asr/provider-test.js";
+import { closeProviderEditor, isProviderEditorOpen, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 function installMessageBus(overrides: Record<string, MessageResponder> = {}) {

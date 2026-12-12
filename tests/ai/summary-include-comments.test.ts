@@ -1,31 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { normalizeSettings } from "../../extension/core/settings-store.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
 import {
   CONFIG_BACKUP_APP,
   CONFIG_BACKUP_SCHEMA_VERSION,
   parseAndValidateConfigBackup
-} from "../../extension/core/config-backup.js";
+} from "../../apps/extension/src/core/config-backup.js";
 import {
   buildHotCommentsApiError,
   mergeHotCommentsFromPayload,
   subReplyEntries
-} from "../../extension/bilibili/bili-api-shared.js";
-import { fetchHotCommentsResultJson } from "../../extension/bilibili/hot-comments.js";
-import { fetchVideoMeta } from "../../extension/bilibili/video-api.js";
-import { buildMessages } from "../../extension/ai/context.js";
-import { buildClipOverviewIdentity } from "../../extension/ai/l1-chapter-index.js";
-import { runOverviewAnalysis } from "../../extension/ai/analysis-orchestrate.js";
-import { buildVideoNotePrompt } from "../../extension/notes/note-prompts.js";
+} from "../../apps/extension/src/bilibili/bili-api-shared.js";
+import { fetchHotCommentsResultJson } from "../../apps/extension/src/bilibili/hot-comments.js";
+import { fetchVideoMeta } from "../../apps/extension/src/bilibili/video-api.js";
+import { buildMessages } from "../../apps/extension/src/ai/context.js";
+import { buildClipOverviewIdentity } from "../../apps/extension/src/ai/l1-chapter-index.js";
+import { runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
+import { buildVideoNotePrompt } from "../../apps/extension/src/notes/note-prompts.js";
 import {
   formatCommunityCommentsForPrompt,
   formatDanmakuIssueNotice,
   formatHotCommentsIssueNotice
-} from "../../extension/shared/community-prompt.js";
-import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../extension/shared/community-context.js";
-import { resolveChapterSource } from "../../extension/shared/chapter-outline.js";
-import { fetchSiteHotCommentsWithLedger } from "../../extension/subtitle/site-content-gateway.js";
-import type { AiProvider, ChatMessage, HotComment, HotCommentsStatus } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/shared/community-prompt.js";
+import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../apps/extension/src/shared/community-context.js";
+import { resolveChapterSource } from "../../apps/extension/src/shared/chapter-outline.js";
+import { fetchSiteHotCommentsWithLedger } from "../../apps/extension/src/subtitle/site-content-gateway.js";
+import type { AiProvider, ChatMessage, HotComment, HotCommentsStatus } from "../../apps/extension/src/ai/types.js";
 
 describe("Issue #121 评论区总结开关、作者识别与确定性注入", () => {
   it("summaryIncludeComments 默认 false，支持归一化与配置备份恢复", () => {

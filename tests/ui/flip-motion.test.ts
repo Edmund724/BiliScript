@@ -7,8 +7,8 @@ import {
   captureFlipSnapshot,
   FLIP_MIN_DELTA_PX,
   hasActiveFlipAnimation
-} from "../../extension/ui/flip-motion.js";
-import { getSpringLinearPreset, sampleSpringLinear } from "../../extension/ui/spring-motion.js";
+} from "../../apps/extension/src/ui/flip-motion.js";
+import { getSpringLinearPreset, sampleSpringLinear } from "../../apps/extension/src/ui/spring-motion.js";
 
 interface FakeAnimationRecord {
   readonly element: Element;

@@ -1,5 +1,5 @@
-import type { AiProvider } from "../../extension/core/ai-provider-store.js";
-import type { ProviderListEntry } from "../../extension/shared/messaging-protocol.js";
+import type { AiProvider } from "../../apps/extension/src/core/ai-provider-store.js";
+import type { ProviderListEntry } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 type AiProduct = AiProvider & { hasSavedKey: boolean };
 

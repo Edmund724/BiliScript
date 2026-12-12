@@ -6,14 +6,14 @@ import { mustConversationId } from "../helpers/brand-fixtures.js";
 import type {
   ConversationStore,
   CreateConversationStoreDeps
-} from "../../extension/chat/conversation-store.js";
+} from "../../apps/extension/src/chat/conversation-store.js";
 
-let createConversationStore: typeof import("../../extension/chat/conversation-store.js").createConversationStore;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
-let setSavedConversations: typeof import("../../extension/chat/chat-state.js").setSavedConversations;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
+let createConversationStore: typeof import("../../apps/extension/src/chat/conversation-store.js").createConversationStore;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
+let setSavedConversations: typeof import("../../apps/extension/src/chat/chat-state.js").setSavedConversations;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
 
 const URL_A = "https://www.bilibili.com/video/BV1abc";
 
@@ -134,14 +134,14 @@ function seedCurrentConversation(id = "c1", overrides: ConversationOverrides = {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  ({ createConversationStore } = await import("../../extension/chat/conversation-store.js"));
+  ({ createConversationStore } = await import("../../apps/extension/src/chat/conversation-store.js"));
   ({
     chatSessionState,
     chatSessionStateForTests,
     applyConversationIdentity,
     setSavedConversations,
     resetChatSessionStateForTests
-  } = await import("../../extension/chat/chat-state.js"));
+  } = await import("../../apps/extension/src/chat/chat-state.js"));
   resetChatSessionStateForTests();
 });
 
@@ -345,7 +345,7 @@ describe("公开接口面", () => {
   });
 
   it("内部 apply 经 applyById 存活:身份/历史/事件面照常", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const { store, deps, storage } = makeHarness();
     await saveConversationEntry(makeConversation("c1"), { storage });
 

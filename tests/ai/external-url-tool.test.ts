@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { foldHistoricalToolResults, FOLDED_TOOL_RESULT_PLACEHOLDER } from "../../extension/ai/compaction.js";
+import { foldHistoricalToolResults, FOLDED_TOOL_RESULT_PLACEHOLDER } from "../../apps/extension/src/ai/compaction.js";
 import {
   classifyExternalUrl,
   createReadExternalUrlToolDescriptor,
@@ -12,9 +12,9 @@ import {
   validatePublicExternalUrl,
   wrapUntrustedExternalContent,
   type ExternalUrlBridgeClient
-} from "../../extension/ai/external-url-tool.js";
-import { runToolLoop, type ToolStatusPayload } from "../../extension/ai/tool-loop.js";
-import type { ChatMessage } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/ai/external-url-tool.js";
+import { runToolLoop, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
+import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
 
 function toBase64Utf8(text: string): string {
   const bytes = new TextEncoder().encode(text);

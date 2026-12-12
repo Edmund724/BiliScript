@@ -6,10 +6,10 @@ import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/
 import {
   SILICONFLOW_BILLING_CUTOFF_MS,
   SILICONFLOW_BILLING_PRICE_LABEL
-} from "../../extension/asr/siliconflow-billing-guard.js";
-import { SILICONFLOW_ASR_PRESET_ID } from "../../extension/core/presets.js";
-import { createAsrNotConfiguredError } from "../../extension/core/asr-failure-notice.js";
-import { dismissConfirmDialog } from "../../extension/ui/confirm-dialog.js";
+} from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+import { SILICONFLOW_ASR_PRESET_ID } from "../../apps/extension/src/core/presets.js";
+import { createAsrNotConfiguredError } from "../../apps/extension/src/core/asr-failure-notice.js";
+import { dismissConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
 import type { TestState } from "./reader-test-env.js";
 
 const { gatewayMock, gatewayCoreMock, summarizeChainMock } = vi.hoisted(() => ({
@@ -26,18 +26,18 @@ const { gatewayMock, gatewayCoreMock, summarizeChainMock } = vi.hoisted(() => ({
   }
 }));
 
-vi.mock("../../extension/bilibili/gateway.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments,
   fetchHotCommentsResult: async () => ({ comments: [], status: "empty" })
 }));
 
-vi.mock("../../extension/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
 
-vi.mock("../../extension/subtitle/lazy.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(async () => ({
     loadAsrSubtitle: summarizeChainMock.loadAsrSubtitle
   }))
@@ -62,12 +62,12 @@ const SILICONFLOW_V32 = {
 };
 
 let state: TestState;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let lazyChat: typeof import("../../extension/reader/lazy-chat-tab.js");
-let statusBus: typeof import("../../extension/shared/subtitle-status-bus.js");
-let readerBus: typeof import("../../extension/reader/reader-bus.js");
-let contentEventBus: typeof import("../../extension/shared/content-event-bus.js").contentEventBus;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
+let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let contentEventBus: typeof import("../../apps/extension/src/shared/content-event-bus.js").contentEventBus;
 
 const ports: FakePort[] = [];
 let asrProviders: Array<Record<string, unknown>> = [];
@@ -154,13 +154,13 @@ beforeEach(async () => {
   summarizeChainMock.loadAsrSubtitle.mockReset();
   summarizeChainMock.loadAsrSubtitle.mockResolvedValue(undefined);
 
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  ids = (await import("../../extension/reader/state.js")).ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  lazyChat = await import("../../extension/reader/lazy-chat-tab.js");
-  statusBus = await import("../../extension/shared/subtitle-status-bus.js");
-  readerBus = await import("../../extension/reader/reader-bus.js");
-  contentEventBus = (await import("../../extension/shared/content-event-bus.js")).contentEventBus;
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  contentEventBus = (await import("../../apps/extension/src/shared/content-event-bus.js")).contentEventBus;
 
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();

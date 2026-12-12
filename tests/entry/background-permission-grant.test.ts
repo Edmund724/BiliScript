@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setupEnvironment } from "../setup.js";
 
 const PERMISSION_GRANT_HTML = readFileSync(
-  join(process.cwd(), "extension", "entry", "permission-grant.html"),
+  join(process.cwd(), "apps", "extension", "public", "entry", "permission-grant.html"),
   "utf8"
 );
 
@@ -84,7 +84,7 @@ afterEach(() => {
 describe("entry/background host 权限消息族接线", () => {
   it("四条权限消息均派发至 createHostPermissionHandlers 工厂产物并贯通 chrome.permissions", async () => {
     const stub = installMinimalBackgroundStub();
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0] as RuntimeListener;
 
     expect(
@@ -154,7 +154,7 @@ describe("entry/background host 权限消息族接线", () => {
 
   it("background onConnect 接管 permission-grant-keepalive 端口并在断开后移除监听", async () => {
     const stub = installMinimalBackgroundStub();
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     const onConnect = stub.onConnectListeners[0];
     expect(typeof onConnect).toBe("function");
 
@@ -184,7 +184,7 @@ describe("entry/background host 权限消息族接线", () => {
 
   it("background 入口拒绝非本扩展 sender.id 的消息与端口连接", async () => {
     const stub = installMinimalBackgroundStub();
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0] as RuntimeListener;
     const onConnect = stub.onConnectListeners[0];
 
@@ -235,7 +235,7 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
     });
     const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
 
-    const { initPermissionGrantPage } = await import("../../extension/entry/permission-grant.js");
+    const { initPermissionGrantPage } = await import("../../apps/extension/src/entry/permission-grant.js");
     const search = `?reqId=req-1&origins=${encodeURIComponent(
       JSON.stringify(["http://localhost:11434/v1", "https://api.example.com/<img src=x onerror=alert(1)>"])
     )}`;
@@ -285,7 +285,7 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
     });
     const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
 
-    const { initPermissionGrantPage } = await import("../../extension/entry/permission-grant.js");
+    const { initPermissionGrantPage } = await import("../../apps/extension/src/entry/permission-grant.js");
     const search = `?reqId=req-2&origins=${encodeURIComponent(JSON.stringify(["http://localhost/*"]))}`;
     initPermissionGrantPage(search);
 
@@ -329,7 +329,7 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
       storage: { sync: syncStorage }
     });
 
-    const { initPermissionGrantPage } = await import("../../extension/entry/permission-grant.js");
+    const { initPermissionGrantPage } = await import("../../apps/extension/src/entry/permission-grant.js");
     initPermissionGrantPage(`?reqId=req-3&origins=${encodeURIComponent(JSON.stringify(["http://localhost/*"]))}`);
 
     await vi.waitFor(() => {
@@ -371,7 +371,7 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
     });
 
     const { initPermissionGrantPage, PERMISSION_GRANT_KEEPALIVE_PORT_NAME } = await import(
-      "../../extension/entry/permission-grant.js"
+      "../../apps/extension/src/entry/permission-grant.js"
     );
     initPermissionGrantPage(`?reqId=req-keepalive&origins=${encodeURIComponent(JSON.stringify(["http://localhost/*"]))}`);
 
@@ -407,7 +407,7 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
       runtime: { connect: connectMock, sendMessage: vi.fn(), lastError: null }
     });
 
-    const { initPermissionGrantPage } = await import("../../extension/entry/permission-grant.js");
+    const { initPermissionGrantPage } = await import("../../apps/extension/src/entry/permission-grant.js");
     initPermissionGrantPage(`?reqId=req-close&origins=${encodeURIComponent(JSON.stringify(["http://localhost/*"]))}`);
 
     window.dispatchEvent(new Event("pagehide"));
@@ -435,7 +435,7 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
     });
     const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
 
-    const { initPermissionGrantPage } = await import("../../extension/entry/permission-grant.js");
+    const { initPermissionGrantPage } = await import("../../apps/extension/src/entry/permission-grant.js");
     const search = `?reqId=req-dl&origins=${encodeURIComponent("[]")}&permissions=${encodeURIComponent(
       JSON.stringify(["downloads"])
     )}`;
@@ -480,7 +480,7 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
     });
     const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
 
-    const { initPermissionGrantPage } = await import("../../extension/entry/permission-grant.js");
+    const { initPermissionGrantPage } = await import("../../apps/extension/src/entry/permission-grant.js");
     const search = `?reqId=req-cap&origins=${encodeURIComponent(JSON.stringify(["<all_urls>"]))}`;
     initPermissionGrantPage(search);
 
@@ -547,7 +547,7 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
     });
     const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
 
-    const { initPermissionGrantPage } = await import("../../extension/entry/permission-grant.js");
+    const { initPermissionGrantPage } = await import("../../apps/extension/src/entry/permission-grant.js");
     initPermissionGrantPage("");
     const unreadyAllowBtn = document.getElementById("permissionGrantAllowBtn") as HTMLButtonElement;
     expect(unreadyAllowBtn.disabled).toBe(true);

@@ -4,7 +4,7 @@ import { resetModuleState } from "../setup.js";
 let fetchMock: ReturnType<typeof vi.fn>;
 
 async function loadModule() {
-  return import("../../extension/asr/audio-source.js");
+  return import("../../apps/extension/src/asr/audio-source.js");
 }
 
 beforeEach(() => {

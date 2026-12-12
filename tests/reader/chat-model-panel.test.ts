@@ -1,38 +1,38 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ThinkingView } from "../../extension/chat/thinking-picker.js";
+import type { ThinkingView } from "../../apps/extension/src/chat/thinking-picker.js";
 
 const { sendRuntimeMessageMock } = vi.hoisted(() => ({
   sendRuntimeMessageMock: vi.fn()
 }));
 
-vi.mock("../../extension/shared/messaging.js", () => ({
+vi.mock("../../apps/extension/src/shared/messaging.js", () => ({
   sendRuntimeMessage: sendRuntimeMessageMock
 }));
 
-let createReaderChatModelPanel: typeof import("../../extension/reader/chat-model-panel.js").createReaderChatModelPanel;
-let buildModelOptionValue: typeof import("../../extension/reader/chat-model-panel.js").buildModelOptionValue;
-let parseModelOptionValue: typeof import("../../extension/reader/chat-model-panel.js").parseModelOptionValue;
-let SELECTED_PROVIDER_KEY: typeof import("../../extension/reader/chat-model-panel.js").SELECTED_PROVIDER_KEY;
-let THINKING_LEVEL_KEY: typeof import("../../extension/reader/chat-model-panel.js").THINKING_LEVEL_KEY;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let thinkingPickerEntries: typeof import("../../extension/chat/thinking-picker.js").thinkingPickerEntries;
+let createReaderChatModelPanel: typeof import("../../apps/extension/src/reader/chat-model-panel.js").createReaderChatModelPanel;
+let buildModelOptionValue: typeof import("../../apps/extension/src/reader/chat-model-panel.js").buildModelOptionValue;
+let parseModelOptionValue: typeof import("../../apps/extension/src/reader/chat-model-panel.js").parseModelOptionValue;
+let SELECTED_PROVIDER_KEY: typeof import("../../apps/extension/src/reader/chat-model-panel.js").SELECTED_PROVIDER_KEY;
+let THINKING_LEVEL_KEY: typeof import("../../apps/extension/src/reader/chat-model-panel.js").THINKING_LEVEL_KEY;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let thinkingPickerEntries: typeof import("../../apps/extension/src/chat/thinking-picker.js").thinkingPickerEntries;
 
 beforeEach(async () => {
   resetModuleState();
   sendRuntimeMessageMock.mockReset();
   sendRuntimeMessageMock.mockImplementation(async () => ({ ok: true }));
-  const panelMod = await import("../../extension/reader/chat-model-panel.js");
+  const panelMod = await import("../../apps/extension/src/reader/chat-model-panel.js");
   createReaderChatModelPanel = panelMod.createReaderChatModelPanel;
   buildModelOptionValue = panelMod.buildModelOptionValue;
   parseModelOptionValue = panelMod.parseModelOptionValue;
   SELECTED_PROVIDER_KEY = panelMod.SELECTED_PROVIDER_KEY;
   THINKING_LEVEL_KEY = panelMod.THINKING_LEVEL_KEY;
-  const stateMod = await import("../../extension/chat/chat-state.js");
+  const stateMod = await import("../../apps/extension/src/chat/chat-state.js");
   chatSessionState = stateMod.chatSessionState;
   chatSessionStateForTests = stateMod.chatSessionStateForTests;
-  thinkingPickerEntries = (await import("../../extension/chat/thinking-picker.js")).thinkingPickerEntries;
+  thinkingPickerEntries = (await import("../../apps/extension/src/chat/thinking-picker.js")).thinkingPickerEntries;
   document.body.innerHTML = "";
 });
 

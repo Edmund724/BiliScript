@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import type { SubtitleBodyItem } from "../../extension/ai/types.js";
-import type { TranslateSubtitleTrackResult } from "../../extension/ai/subtitle-translate.js";
-import type { SubtitleIdbStore } from "../../extension/subtitle/cache.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/ai/types.js";
+import type { TranslateSubtitleTrackResult } from "../../apps/extension/src/ai/subtitle-translate.js";
+import type { SubtitleIdbStore } from "../../apps/extension/src/subtitle/cache.js";
 import type {
   TranslateSessionChunkInput,
   TranslatedTrackTranslateInput
-} from "../../extension/subtitle/translated-track-session.js";
+} from "../../apps/extension/src/subtitle/translated-track-session.js";
 
 function asTrackResult(
   translations: SubtitleBodyItem[],
@@ -17,22 +17,22 @@ function asTrackResult(
 }
 
 let idbStore: SubtitleIdbStore;
-let state: (typeof import("../../extension/core/state.js"))["state"];
-let clipState: (typeof import("../../extension/core/state.js"))["clipState"];
-let buildTranslationSignature: (typeof import("../../extension/subtitle/cache.js"))["buildTranslationSignature"];
-let configureSubtitleCacheStoreForTests: (typeof import("../../extension/subtitle/cache.js"))["configureSubtitleCacheStoreForTests"];
-let loadTranslatedSubtitleTrack: (typeof import("../../extension/subtitle/cache.js"))["loadTranslatedSubtitleTrack"];
-let createTranslatedTrackSession: (typeof import("../../extension/subtitle/translated-track-session.js"))["createTranslatedTrackSession"];
-let isUsableSubtitleItem: (typeof import("../../extension/subtitle/translated-track-session.js"))["isUsableSubtitleItem"];
-let resolveTranslatedTrackSource: (typeof import("../../extension/subtitle/translated-track-session.js"))["resolveTranslatedTrackSource"];
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
+let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let buildTranslationSignature: (typeof import("../../apps/extension/src/subtitle/cache.js"))["buildTranslationSignature"];
+let configureSubtitleCacheStoreForTests: (typeof import("../../apps/extension/src/subtitle/cache.js"))["configureSubtitleCacheStoreForTests"];
+let loadTranslatedSubtitleTrack: (typeof import("../../apps/extension/src/subtitle/cache.js"))["loadTranslatedSubtitleTrack"];
+let createTranslatedTrackSession: (typeof import("../../apps/extension/src/subtitle/translated-track-session.js"))["createTranslatedTrackSession"];
+let isUsableSubtitleItem: (typeof import("../../apps/extension/src/subtitle/translated-track-session.js"))["isUsableSubtitleItem"];
+let resolveTranslatedTrackSource: (typeof import("../../apps/extension/src/subtitle/translated-track-session.js"))["resolveTranslatedTrackSource"];
 
 beforeEach(async () => {
   resetModuleState();
   vi.useFakeTimers();
-  const stateMod = await import("../../extension/core/state.js");
-  const cacheMod = await import("../../extension/subtitle/cache.js");
-  const idbStoreMod = await import("../../extension/subtitle/idb-store.js");
-  const sessionMod = await import("../../extension/subtitle/translated-track-session.js");
+  const stateMod = await import("../../apps/extension/src/core/state.js");
+  const cacheMod = await import("../../apps/extension/src/subtitle/cache.js");
+  const idbStoreMod = await import("../../apps/extension/src/subtitle/idb-store.js");
+  const sessionMod = await import("../../apps/extension/src/subtitle/translated-track-session.js");
   state = stateMod.state;
   clipState = stateMod.clipState;
   buildTranslationSignature = cacheMod.buildTranslationSignature;
@@ -209,7 +209,7 @@ describe("TranslatedTrackSession deepened interface", () => {
 
   it("youtube-auto 轨经 resolveTranslatedTrackSource + hydrate + translateChunk 保持 boundary-v3 与元数据透传", async () => {
     const { resolveSubtitleTranslateProtocolMode } = await import(
-      "../../extension/ai/subtitle-translate.js"
+      "../../apps/extension/src/ai/subtitle-translate.js"
     );
     const primary: SubtitleBodyItem[] = [
       { from: 0, to: 3, content: "Hello world." },
@@ -559,7 +559,7 @@ describe("TranslatedTrackSession deepened interface", () => {
   });
 
   it("流式 acceptSecondarySubtitle 与回滚持久化：STALE_RUN 静默忽略，非 STALE_RUN 错误记 logWarn", async () => {
-    const logging = await import("../../extension/shared/logging.js");
+    const logging = await import("../../apps/extension/src/shared/logging.js");
     logging.registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -633,8 +633,8 @@ describe("TranslatedTrackSession deepened interface", () => {
       await p1.catch(() => {});
 
       vi.resetModules();
-      vi.doMock("../../extension/subtitle/commit.js", async (importOriginal) => {
-        const actual = await importOriginal<typeof import("../../extension/subtitle/commit.js")>();
+      vi.doMock("../../apps/extension/src/subtitle/commit.js", async (importOriginal) => {
+        const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/commit.js")>();
         return {
           ...actual,
           acceptSecondarySubtitle: vi
@@ -643,10 +643,10 @@ describe("TranslatedTrackSession deepened interface", () => {
             .mockRejectedValueOnce(new Error("rollback slot write failed"))
         };
       });
-      const freshStateMod = await import("../../extension/core/state.js");
-      const freshCacheMod = await import("../../extension/subtitle/cache.js");
-      const freshSessionMod = await import("../../extension/subtitle/translated-track-session.js");
-      const freshLogging = await import("../../extension/shared/logging.js");
+      const freshStateMod = await import("../../apps/extension/src/core/state.js");
+      const freshCacheMod = await import("../../apps/extension/src/subtitle/cache.js");
+      const freshSessionMod = await import("../../apps/extension/src/subtitle/translated-track-session.js");
+      const freshLogging = await import("../../apps/extension/src/shared/logging.js");
       freshLogging.registerDebugGate(() => true);
 
       freshCacheMod.configureSubtitleCacheStoreForTests(idbStore);
@@ -730,7 +730,7 @@ describe("TranslatedTrackSession deepened interface", () => {
         errorSpy.mockRestore();
       }
     } finally {
-      vi.doUnmock("../../extension/subtitle/commit.js");
+      vi.doUnmock("../../apps/extension/src/subtitle/commit.js");
       warnSpy.mockRestore();
       logging.registerDebugGate(() => false);
     }

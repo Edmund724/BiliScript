@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl, setupEnvironment } from "../setup.js";
-import { sendMessageToTab } from "../../extension/shared/tab-utils.js";
-import { buildReaderModeUrl } from "../../extension/bilibili/video-id-shared.js";
-import { registerDebugGate } from "../../extension/shared/logging.js";
+import { sendMessageToTab } from "../../apps/extension/src/shared/tab-utils.js";
+import { buildReaderModeUrl } from "../../apps/extension/src/bilibili/video-id-shared.js";
+import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
 
-vi.mock("../../extension/shared/tab-utils.js", () => ({
+vi.mock("../../apps/extension/src/shared/tab-utils.js", () => ({
   sendMessageToTab: vi.fn(async () => ({ ok: true })),
   waitForTabComplete: vi.fn(async () => true)
 }));
@@ -52,7 +52,7 @@ describe("SW 半边：action onClicked → 同一 reader-enter 事务", () => {
         onChanged: { addListener: vi.fn(), removeListener: vi.fn() }
       }
     });
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     onClickedListener = actionOnClickedAddListener.mock.calls[0][0] as typeof onClickedListener;
     onUpdatedReinjectListener = tabsOnUpdatedAddListener.mock.calls[0][0] as typeof onUpdatedReinjectListener;
   });
@@ -262,20 +262,20 @@ const shellMocks = vi.hoisted(() => ({
   )
 }));
 
-vi.mock("../../extension/reader/lazy-shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: vi.fn(async () => ({
     enterReaderShell: shellMocks.enterReaderShell,
     enterReaderShellOnUrlNavigation: vi.fn(async () => {}),
     exitReaderShell: vi.fn(async () => {})
   }))
 }));
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn()
 }));
-vi.mock("../../extension/ui/lazy-ui.js", () => ({
+vi.mock("../../apps/extension/src/ui/lazy-ui.js", () => ({
   ensureUiReady: vi.fn(async () => {})
 }));
-vi.mock("../../extension/ai/lazy-player-ai.js", () => ({
+vi.mock("../../apps/extension/src/ai/lazy-player-ai.js", () => ({
   loadPlayerAi: vi.fn(),
   isPlayerAiLoaded: vi.fn(() => false)
 }));
@@ -302,7 +302,7 @@ describe("工具栏载荷与页内 文摘按钮的进入事务等价", () => {
   });
 
   it("工具栏载荷经 content 分发进入同一 reader-enter 事务（open 意图，无 chat）", async () => {
-    const { dispatchContentScriptMessage } = await import("../../extension/entry/message-handler.js");
+    const { dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
     const sendResponse = vi.fn();
 
     const keepOpen = dispatchContentScriptMessage(
@@ -322,9 +322,9 @@ describe("工具栏载荷与页内 文摘按钮的进入事务等价", () => {
   it("页内按钮点击与工具栏路径产生相同的事务参数（同 readerUrl / 同 open 意图）", async () => {
     document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
 
-    const handler = await import("../../extension/entry/message-handler.js");
+    const handler = await import("../../apps/extension/src/entry/message-handler.js");
     handler.bindRuntimeEvents();
-    const lazy = await import("../../extension/ui/lazy-script-button.js");
+    const lazy = await import("../../apps/extension/src/ui/lazy-script-button.js");
     await lazy.loadScriptButton();
 
     const button = document.getElementById("biliscript-script-button");
@@ -343,9 +343,9 @@ describe("工具栏载荷与页内 文摘按钮的进入事务等价", () => {
   it("enterReaderMode 失败：页内按钮自身显示失败，不只写隐藏阅读状态行", async () => {
     document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
     shellMocks.enterReaderShell.mockRejectedValueOnce(new Error("enter failed"));
-    const handler = await import("../../extension/entry/message-handler.js");
+    const handler = await import("../../apps/extension/src/entry/message-handler.js");
     handler.bindRuntimeEvents();
-    const lazy = await import("../../extension/ui/lazy-script-button.js");
+    const lazy = await import("../../apps/extension/src/ui/lazy-script-button.js");
     await lazy.loadScriptButton();
     const button = document.getElementById("biliscript-script-button") as HTMLButtonElement;
 

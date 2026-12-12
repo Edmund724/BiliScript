@@ -8,7 +8,7 @@ import {
   normalizeSearchCacheQuery,
   putSearchCacheEntry,
   searchCacheKey
-} from "../../extension/search/search-cache.js";
+} from "../../apps/extension/src/search/search-cache.js";
 
 const RESULT = { title: "t", url: "https://example.com", snippet: "s" };
 

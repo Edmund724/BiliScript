@@ -1,22 +1,22 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { createLiveOverlayBinding } from "../../extension/live/live-overlay-binding.js";
+import { createLiveOverlayBinding } from "../../apps/extension/src/live/live-overlay-binding.js";
 import {
   createThrottledLiveToggleHandler,
   mountControlBarLiveToggle,
   syncPlayerLiveQuickActionState,
   syncPlayerLiveToggleButton
-} from "../../extension/live/player-live-toggle.js";
+} from "../../apps/extension/src/live/player-live-toggle.js";
 import type {
   LiveChatController,
   LiveChatControllerDeps,
   LiveChatState
-} from "../../extension/live/live-chat-controller.js";
-import type { LiveFailureKind } from "../../extension/live/live-session-tracker.js";
-import { createChatLiveStatus } from "../../extension/reader/chat-live-status.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { state } from "../../extension/core/state.js";
+} from "../../apps/extension/src/live/live-chat-controller.js";
+import type { LiveFailureKind } from "../../apps/extension/src/live/live-session-tracker.js";
+import { createChatLiveStatus } from "../../apps/extension/src/reader/chat-live-status.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { state } from "../../apps/extension/src/core/state.js";
 
 type SendRuntimeMessageFn = NonNullable<LiveChatControllerDeps["sendRuntimeMessage"]>;
 

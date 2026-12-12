@@ -1,18 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
-import type { SubtitleBodyItem } from "../../extension/core/state.js";
-import type { AiProvider, ChapterItem } from "../../extension/ai/types.js";
-import type { OverviewUiActions } from "../../extension/reader/overview-ui.js";
+import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import type { AiProvider, ChapterItem } from "../../apps/extension/src/ai/types.js";
+import type { OverviewUiActions } from "../../apps/extension/src/reader/overview-ui.js";
 import {
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT,
   makeHostPermissionGateError,
   type HostPermissionResult,
   type ProviderOriginsProxyResult
-} from "../../extension/core/host-permissions.js";
-import { MISSING_PROVIDER_KEY_MESSAGE, NO_ACTIVE_PROVIDER_MESSAGE } from "../../extension/core/overview-setup-error.js";
+} from "../../apps/extension/src/core/host-permissions.js";
+import { MISSING_PROVIDER_KEY_MESSAGE, NO_ACTIVE_PROVIDER_MESSAGE } from "../../apps/extension/src/core/overview-setup-error.js";
 
 const BODY: SubtitleBodyItem[] = [
   { from: 0, to: 10, content: "大家好" },
@@ -88,10 +88,10 @@ async function createHarness(options: {
   onActiveDocumentChange?: (listener: () => void) => () => void;
 } = {}) {
   const [readerState, overviewUi, coordinatorMod, settingsMode] = await Promise.all([
-    import("../../extension/reader/state.js"),
-    import("../../extension/reader/overview-ui.js"),
-    import("../../extension/reader/overview-coordinator.js"),
-    import("../../extension/reader/settings-mode.js")
+    import("../../apps/extension/src/reader/state.js"),
+    import("../../apps/extension/src/reader/overview-ui.js"),
+    import("../../apps/extension/src/reader/overview-coordinator.js"),
+    import("../../apps/extension/src/reader/settings-mode.js")
   ]);
 
   const clip = seedClip();
@@ -128,7 +128,7 @@ async function createHarness(options: {
     isOverviewTabActive: () => overviewTabActive,
     resolveProvider,
     loadAnalysis: async () =>
-      ({ runOverviewAnalysis }) as unknown as Promise<typeof import("../../extension/ai/analysis.js")>,
+      ({ runOverviewAnalysis }) as unknown as Promise<typeof import("../../apps/extension/src/ai/analysis.js")>,
     confirm: vi.fn(async () => true),
     registerUiActions: (registered) => {
       actions = registered;

@@ -32,39 +32,39 @@ import {
   createSubtitleIdbStore,
   readAiArtifactInBackground,
   type VideoCacheLedgerRecord
-} from "../../extension/subtitle/idb-store.js";
+} from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   clearStaleAsrSubtitleCache,
   clearTranslatedSubtitleCache,
   clearVideoCache,
   configureSubtitleCacheStoreForTests
-} from "../../extension/subtitle/cache.js";
+} from "../../apps/extension/src/subtitle/cache.js";
 import {
   STORAGE_TO_IDB_MIGRATION_DONE_KEY,
   migrateLegacyLocalStorageToIdb
-} from "../../extension/subtitle/storage-migration.js";
-import { createSubtitleCacheHandler } from "../../extension/subtitle/subtitle-cache-handler.js";
-import { resolveActiveSubtitleStore } from "../../extension/subtitle/store-client.js";
-import { createSegmentCacheHandler } from "../../extension/ai/segment-cache-handler.js";
-import { videoCacheMaxMbToBytes } from "../../extension/core/validators.js";
+} from "../../apps/extension/src/subtitle/storage-migration.js";
+import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
+import { resolveActiveSubtitleStore } from "../../apps/extension/src/subtitle/store-client.js";
+import { createSegmentCacheHandler } from "../../apps/extension/src/ai/segment-cache-handler.js";
+import { videoCacheMaxMbToBytes } from "../../apps/extension/src/core/validators.js";
 import {
   isLiveTextToolHistoryEntry,
   normalizeLiveTextToolHistoryEntry
-} from "../../extension/live/live-text-tool-history.js";
+} from "../../apps/extension/src/live/live-text-tool-history.js";
 import {
   NOTE_HIGHLIGHTS_MIGRATED_META_KEY,
   NOTE_HIGHLIGHTS_STORAGE_KEY,
   addVideoHighlight,
   loadVideoHighlights,
   resetHighlightMemoryStoreForTests
-} from "../../extension/notes/highlights-store.js";
-import { encodeVideoStorageBvid } from "../../extension/shared/site.js";
+} from "../../apps/extension/src/notes/highlights-store.js";
+import { encodeVideoStorageBvid } from "../../apps/extension/src/shared/site.js";
 import type {
   SegmentCacheMessage,
   SegmentCacheResponse,
   SubtitleCacheMessage,
   SubtitleCacheResponse
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const IMG_BASE64 = "QUJDREVGR0hJSktMTU5PUA==";
 

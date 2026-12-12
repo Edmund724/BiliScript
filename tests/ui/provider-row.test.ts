@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { UI_ICON_PATHS } from "../../extension/ui/icon-registry.js";
+import { UI_ICON_PATHS } from "../../apps/extension/src/ui/icon-registry.js";
 
 const { sendRuntimeMessageMock } = vi.hoisted(() => ({
   sendRuntimeMessageMock: vi.fn()
 }));
 
-vi.mock("../../extension/shared/messaging.js", () => ({
+vi.mock("../../apps/extension/src/shared/messaging.js", () => ({
   sendRuntimeMessage: sendRuntimeMessageMock
 }));
 
@@ -88,7 +88,7 @@ async function createRows(
   onEdit: (providerId: string) => void = () => {},
   onDelete: (kind: string, target: { id: string; baseUrl: string }) => Promise<{ ok: boolean; error?: string }> = async () => ({ ok: true })
 ) {
-  const { createProviderFamilyRows } = await import("../../extension/ui/provider-family.js");
+  const { createProviderFamilyRows } = await import("../../apps/extension/src/ui/provider-family.js");
   return createProviderFamilyRows({
     onRowEdit: (_kind, providerId) => onEdit(providerId),
     onRowDelete: (kind, target) => onDelete(kind, target)

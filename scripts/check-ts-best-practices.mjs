@@ -7,7 +7,7 @@ import { skipTrivia } from "typescript/unstable/ast/scanner";
 
 export const RATCHET_FILE_REL = "scripts/ts-best-practices-ratchet.json";
 export const RATCHET_METRICS = ["doubleAs", "literalAs", "otherAs", "nonNull"];
-export const CONSOLE_ALLOWED_FILES = new Set(["extension/shared/logging.ts"]);
+export const CONSOLE_ALLOWED_FILES = new Set(["apps/extension/src/shared/logging.ts"]);
 
 const TYPE_GUARD_NAME_RE = /^(?:is|has)[A-Z0-9_]/;
 const ASSERT_GUARD_NAME_RE = /^assert[A-Z0-9_]/;
@@ -315,7 +315,8 @@ export function checkTsBestPractices(options = {}) {
       const rel = toPosixRel(rootDir, path.resolve(fileName));
       const sf = program.getSourceFile(fileName);
       if (!sf) continue;
-      const isShipped = rel.startsWith("extension/");
+      const isShipped =
+        rel.startsWith("apps/extension/src/") || rel.startsWith("packages/core/src/");
       const lineStarts = computeLineStarts(sf.text);
       const lineOf = (node) => lineNumberAt(lineStarts, skipTrivia(sf.text, node.pos));
       const fileCounts = { doubleAs: 0, literalAs: 0, otherAs: 0, nonNull: 0 };
@@ -385,7 +386,7 @@ export function checkTsBestPractices(options = {}) {
               file: rel,
               line: lineOf(node),
               rule: "no-console-in-shipped",
-              message: `console.${consoleMethod}() is disallowed in shipped extension code; use extension/shared/logging.ts`
+              message: `console.${consoleMethod}() is disallowed in shipped code; use apps/extension/src/shared/logging.ts`
             });
           }
         }

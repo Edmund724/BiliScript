@@ -24,7 +24,7 @@ import {
   resolveMossLivePermissionOrigins,
   resolveMossLiveWsUrl,
   unpackTaggedBinary
-} from "../../extension/live/moss-live-protocol.js";
+} from "../../apps/extension/src/live/moss-live-protocol.js";
 
 describe("moss-live-protocol binary framing & base64 transport", () => {
   it("packs tag and payload with 1-byte header and unpacks faithfully", () => {

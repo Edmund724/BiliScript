@@ -11,31 +11,31 @@ const mocks = vi.hoisted(() => ({
   }))
 }));
 
-vi.mock("../../extension/bilibili/fullscreen.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/fullscreen.js")>();
+vi.mock("../../apps/extension/src/bilibili/fullscreen.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/fullscreen.js")>();
   return {
     ...actual,
     exitPlayerFullscreenIfNeeded: mocks.exitPlayerFullscreenIfNeeded
   };
 });
 
-vi.mock("../../extension/shared/messaging.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/shared/messaging.js")>();
+vi.mock("../../apps/extension/src/shared/messaging.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/shared/messaging.js")>();
   return {
     ...actual,
     sendRuntimeMessage: mocks.sendRuntimeMessage
   };
 });
 
-vi.mock("../../extension/core/runtime.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/core/runtime.js")>();
+vi.mock("../../apps/extension/src/core/runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/core/runtime.js")>();
   return {
     ...actual,
     getSettings: mocks.getSettings
   };
 });
 
-import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
 
 class StubDetachedWindow extends EventTarget {
   closed = false;
@@ -65,7 +65,7 @@ describe("player-ai 独立窗口态全屏保留", () => {
   afterEach(async () => {
     resetActiveReaderHost();
     try {
-      const playerAi = await import("../../extension/ai/player-ai.js");
+      const playerAi = await import("../../apps/extension/src/ai/player-ai.js");
       playerAi.stopPlayerAiQuickAction();
     } catch {
     }
@@ -78,7 +78,7 @@ describe("player-ai 独立窗口态全屏保留", () => {
     const childWin = new StubDetachedWindow();
     setActiveReaderHost(childWin.document, childWin as unknown as Window);
 
-    const playerAi = await import("../../extension/ai/player-ai.js");
+    const playerAi = await import("../../apps/extension/src/ai/player-ai.js");
     playerAi.schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
     const btn = document.getElementById("biliscript-player-ai-quick-action") as HTMLButtonElement;

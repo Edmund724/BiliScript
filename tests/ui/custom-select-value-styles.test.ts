@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-const CUSTOM_SELECT_CSS = "extension/entry/styles/custom-select.css";
+const CUSTOM_SELECT_CSS = "apps/extension/src/entry/styles/custom-select.css";
 
 function injectComponentStyles(): void {
   document.head.querySelectorAll('link[href$="entry/styles/custom-select.css"]').forEach((link) => link.remove());
@@ -46,7 +46,7 @@ describe("值区省略号（10 号票第 1 条：.custom-select-value 此前零�
   it("computed：overflow hidden + text-overflow ellipsis + white-space nowrap（长值只裁尾端）", async () => {
     injectComponentStyles();
     const select = mountSelect(markup, "downloadFormat");
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     initCustomSelect(select);
 
     const value = select.closest(".custom-select-wrapper")!.querySelector<HTMLElement>(".custom-select-value")!;
@@ -60,7 +60,7 @@ describe("值区省略号（10 号票第 1 条：.custom-select-value 此前零�
   it("computed：text-align 为逻辑值 start（压过 UA 的 button text-align: center）", async () => {
     injectComponentStyles();
     const select = mountSelect(markup, "downloadFormat");
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     initCustomSelect(select);
 
     const trigger = select.closest(".custom-select-wrapper")!.querySelector<HTMLElement>(".custom-select-trigger")!;
@@ -75,7 +75,7 @@ describe("值区省略号（10 号票第 1 条：.custom-select-value 此前零�
       markup,
       '<div class="provider-editor-field"><label class="provider-editor-label">协议</label><select id="protocolSelect"><option value="openai">OpenAI Chat Completions</option><option value="anthropic">Anthropic Messages</option></select></div>'
     ];
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     const seen: string[] = [];
     for (const [index, source] of sources.entries()) {
       const id = ["downloadFormat", "protocolSelect"][index];
@@ -102,7 +102,7 @@ describe("禁用态与忙碌指示（10 号票第 2 条）", () => {
   async function mountInitialized() {
     injectComponentStyles();
     const select = mountSelect(markup, "downloadFormat");
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     initCustomSelect(select);
     return select.closest<HTMLElement>(".custom-select-wrapper")!.querySelector<HTMLButtonElement>(".custom-select-trigger")!;
   }
@@ -175,7 +175,7 @@ describe("选项行方向（10 号票第 4 条：text-align: left → start）",
       '<select id="trackSelect" aria-label="字幕语言"><option value="ai-ar" dir="auto">العربية</option><option value="zh">中文</option></select>',
       "trackSelect"
     );
-    const { initCustomSelect, rebuildCustomSelectOptions } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect, rebuildCustomSelectOptions } = await import("../../apps/extension/src/ui/custom-select.js");
     initCustomSelect(select);
 
     const wrapper = select.closest(".custom-select-wrapper")!;
@@ -200,7 +200,7 @@ describe("值区诊断串（无表 → 有表 的缺口形态）", () => {
       '<select id="downloadFormat"><option value="srt">SRT</option></select>',
       "downloadFormat"
     );
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     initCustomSelect(select);
     const value = select
       .closest(".custom-select-wrapper")!
@@ -267,7 +267,7 @@ describe("弹层横向溢出（选项行盒子宽于弹层内容盒）", () => {
   it("computed：选项行 box-sizing 为 border-box（width: 100% 含 padding，不再溢出）", async () => {
     injectComponentStyles();
     const select = mountSelect(markup, "trackSelect");
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     initCustomSelect(select);
 
     const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;
@@ -313,7 +313,7 @@ describe("设置抽屉行内下拉菜单（右对齐向左展开防截断与定�
   it("computed：设置行内的 custom-select-wrapper 拥有 min-width 140px，dropdown 为 right: 0 且 left: auto", async () => {
     injectComponentStyles();
     const select = mountSelect(markup, "liveInterpretTargetLang");
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     initCustomSelect(select);
 
     const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;

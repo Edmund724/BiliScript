@@ -5,14 +5,14 @@ import { resetModuleState } from "../setup.js";
 
 const ROOT = process.cwd();
 
-let readCachedQuickPrompts: typeof import("../../extension/chat/quick-prompt-cache.js").readCachedQuickPrompts;
-let writeCachedQuickPrompts: typeof import("../../extension/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
-let subscribeQuickPromptsChange: typeof import("../../extension/chat/quick-prompt-cache.js").subscribeQuickPromptsChange;
-let resetQuickPromptCacheForTests: typeof import("../../extension/chat/quick-prompt-cache.js").resetQuickPromptCacheForTests;
+let readCachedQuickPrompts: typeof import("../../apps/extension/src/chat/quick-prompt-cache.js").readCachedQuickPrompts;
+let writeCachedQuickPrompts: typeof import("../../apps/extension/src/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
+let subscribeQuickPromptsChange: typeof import("../../apps/extension/src/chat/quick-prompt-cache.js").subscribeQuickPromptsChange;
+let resetQuickPromptCacheForTests: typeof import("../../apps/extension/src/chat/quick-prompt-cache.js").resetQuickPromptCacheForTests;
 let maxEntries: number;
 
 async function importModule() {
-  const module = await import("../../extension/chat/quick-prompt-cache.js");
+  const module = await import("../../apps/extension/src/chat/quick-prompt-cache.js");
   readCachedQuickPrompts = module.readCachedQuickPrompts;
   writeCachedQuickPrompts = module.writeCachedQuickPrompts;
   subscribeQuickPromptsChange = module.subscribeQuickPromptsChange;
@@ -83,11 +83,11 @@ describe("容量", () => {
 });
 
 describe("测试重置出口不外流（源码守卫）", () => {
-  it("extension/ 下除 quick-prompt-cache.ts 定义处外，没有任何文件引用 resetQuickPromptCacheForTests", () => {
+  it("apps/extension/src/ 下除 quick-prompt-cache.ts 定义处外，没有任何文件引用 resetQuickPromptCacheForTests", () => {
     const offenders: string[] = [];
-    walk(join(ROOT, "extension"), (file) => {
+    walk(join(ROOT, "apps", "extension", "src"), (file) => {
       const rel = file.slice(ROOT.length + 1).replace(/\\/g, "/");
-      if (rel === "extension/chat/quick-prompt-cache.ts") return;
+      if (rel === "apps/extension/src/chat/quick-prompt-cache.ts") return;
       if (!/\.(ts|js)$/.test(rel)) return;
       if (readFileSync(file, "utf8").includes("resetQuickPromptCacheForTests")) {
         offenders.push(rel);

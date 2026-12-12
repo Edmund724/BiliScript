@@ -4,12 +4,12 @@ import {
   isAgenticMediaProcessingUnsupportedError,
   resetSessionAgenticUnsupportedModels,
   resolveNativeVideoRun
-} from "../../extension/ai/youtube-native-video.js";
-import { drainGeminiSseStream, parseGeminiResponse } from "../../extension/ai/adapters/gemini.js";
-import { streamChat } from "../../extension/ai/client.js";
-import { runLadderChat } from "../../extension/ai/ladder.js";
-import type { AiProvider, StreamChatEvent } from "../../extension/ai/types.js";
-import type { ChatPortMessage } from "../../extension/chat/protocol.js";
+} from "../../apps/extension/src/ai/youtube-native-video.js";
+import { drainGeminiSseStream, parseGeminiResponse } from "../../apps/extension/src/ai/adapters/gemini.js";
+import { streamChat } from "../../apps/extension/src/ai/client.js";
+import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";
+import type { AiProvider, StreamChatEvent } from "../../apps/extension/src/ai/types.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;

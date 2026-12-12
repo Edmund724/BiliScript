@@ -58,7 +58,7 @@ describe("ensureSearchChainHostPermissions：搜索链域名按需补权", () =>
       ],
       grantedUrls: ["https://api.tavily.com/*"]
     });
-    const { ensureSearchChainHostPermissions } = await import("../../extension/search/search-host-permissions.js");
+    const { ensureSearchChainHostPermissions } = await import("../../apps/extension/src/search/search-host-permissions.js");
 
     const result = await ensureSearchChainHostPermissions();
     expect(result).toEqual({ ok: true, requestedUrls: ["https://api.exa.ai"] });
@@ -75,7 +75,7 @@ describe("ensureSearchChainHostPermissions：搜索链域名按需补权", () =>
       ],
       grantedUrls: ["https://api.tavily.com/*"]
     });
-    const { ensureSearchChainHostPermissions } = await import("../../extension/search/search-host-permissions.js");
+    const { ensureSearchChainHostPermissions } = await import("../../apps/extension/src/search/search-host-permissions.js");
 
     const result = await ensureSearchChainHostPermissions();
     expect(result).toEqual({ ok: true, requestedUrls: [] });
@@ -90,7 +90,7 @@ describe("ensureSearchChainHostPermissions：搜索链域名按需补权", () =>
       grantedUrls: [],
       requestOk: false
     });
-    const { ensureSearchChainHostPermissions } = await import("../../extension/search/search-host-permissions.js");
+    const { ensureSearchChainHostPermissions } = await import("../../apps/extension/src/search/search-host-permissions.js");
 
     const result = await ensureSearchChainHostPermissions();
     expect(result).toEqual({ ok: false, requestedUrls: ["https://api.exa.ai"] });

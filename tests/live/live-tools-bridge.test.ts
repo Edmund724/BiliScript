@@ -8,10 +8,10 @@ import {
   type LiveSubtitlesAroundTimeResult,
   type LiveToolFailureResult,
   type LiveToolResult
-} from "../../extension/live/live-tools-bridge.js";
-import type { LiveOverviewSource } from "../../extension/live/live-overview-context.js";
-import { runVideoBackendTask } from "../../extension/live/video-backend-task.js";
-import type { ClipState } from "../../extension/core/state.js";
+} from "../../apps/extension/src/live/live-tools-bridge.js";
+import type { LiveOverviewSource } from "../../apps/extension/src/live/live-overview-context.js";
+import { runVideoBackendTask } from "../../apps/extension/src/live/video-backend-task.js";
+import type { ClipState } from "../../apps/extension/src/core/state.js";
 
 function expectSubtitleResult(result: LiveToolResult): LiveSubtitleSearchResult | LiveSubtitlesAroundTimeResult {
   expect(result.ok).toBe(true);
@@ -959,8 +959,8 @@ describe("control_bilibili_player", () => {
     });
 
     it("initializes text tool host on demand when chat/reader DOM does not exist and returns summary", async () => {
-      const { state } = await import("../../extension/core/state.js");
-      const { createLiveToolsBridge: createFreshBridge } = await import("../../extension/live/live-tools-bridge.js");
+      const { state } = await import("../../apps/extension/src/core/state.js");
+      const { createLiveToolsBridge: createFreshBridge } = await import("../../apps/extension/src/live/live-tools-bridge.js");
       Object.assign(state.clip, makeClip());
 
       const sendMessageMock = globalThis.chrome.runtime.sendMessage as ReturnType<typeof vi.fn>;
@@ -985,7 +985,7 @@ describe("control_bilibili_player", () => {
         return undefined;
       });
 
-      const analysisModule = await import("../../extension/ai/analysis.js");
+      const analysisModule = await import("../../apps/extension/src/ai/analysis.js");
       const runOverviewSpy = vi.spyOn(analysisModule, "runOverviewAnalysis").mockResolvedValue(READY_ANALYSIS);
 
       expect(document.getElementById("biliscript-reading-view")).toBeNull();
@@ -1015,8 +1015,8 @@ describe("control_bilibili_player", () => {
     });
 
     it("returns explicit failure when text model provider is unavailable without throwing", async () => {
-      const { state } = await import("../../extension/core/state.js");
-      const { createLiveToolsBridge: createFreshBridge } = await import("../../extension/live/live-tools-bridge.js");
+      const { state } = await import("../../apps/extension/src/core/state.js");
+      const { createLiveToolsBridge: createFreshBridge } = await import("../../apps/extension/src/live/live-tools-bridge.js");
       Object.assign(state.clip, makeClip());
 
       const sendMessageMock = globalThis.chrome.runtime.sendMessage as ReturnType<typeof vi.fn>;

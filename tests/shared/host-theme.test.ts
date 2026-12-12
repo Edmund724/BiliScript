@@ -9,7 +9,7 @@ import {
   resolveReaderThemeMode,
   watchExternalThemeChanges,
   writeThemeSnapshot
-} from "../../extension/shared/host-theme.js";
+} from "../../apps/extension/src/shared/host-theme.js";
 
 function clearHostThemeDom(): void {
   const html = document.documentElement;

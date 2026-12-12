@@ -4,7 +4,7 @@ import { resetModuleState } from "../setup.js";
 let syncSetMock: ReturnType<typeof vi.fn>;
 
 async function loadModule() {
-  return import("../../extension/core/settings-store.js");
+  return import("../../apps/extension/src/core/settings-store.js");
 }
 
 function extractSetPayload() {

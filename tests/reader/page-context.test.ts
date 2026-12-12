@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolvePageContext } from "../../extension/reader/page-context.js";
+import { resolvePageContext } from "../../apps/extension/src/reader/page-context.js";
 
 interface MetaOverrides {
   aid?: string;

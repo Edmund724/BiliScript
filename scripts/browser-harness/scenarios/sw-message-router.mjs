@@ -31,8 +31,8 @@ function readExtensionConst(relPath, name) {
   const match = new RegExp(`export const ${name}\\b[^=]*=\\s*"([^"]+)"`).exec(source);
   return { file: path.relative(REPO_ROOT, file), value: match ? match[1] : null };
 }
-const rejectionSource = readExtensionConst(path.join("extension", "asr", "protocol.ts"), "ASR_OFFSCREEN_REJECTION_MESSAGE");
-const offscreenUrlSource = readExtensionConst(path.join("extension", "shared", "offscreen-constants.ts"), "OFFSCREEN_URL");
+const rejectionSource = readExtensionConst(path.join("apps", "extension", "src", "asr", "protocol.ts"), "ASR_OFFSCREEN_REJECTION_MESSAGE");
+const offscreenUrlSource = readExtensionConst(path.join("apps", "extension", "src", "shared", "offscreen-constants.ts"), "OFFSCREEN_URL");
 
 const checks = [];
 function check(name, ok, detail) {

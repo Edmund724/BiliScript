@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let clipState: typeof import("../../extension/core/state.js").clipState;
-let shell: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let readerState: typeof import("../../extension/reader/state.js");
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
+let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let video: HTMLVideoElement;
 
 let rafPending: Map<number, (time: number) => void>;
@@ -49,13 +49,13 @@ function flushAnimationFrames(maxRounds = 30) {
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const coreState = await import("../../extension/core/state.js");
+  const coreState = await import("../../apps/extension/src/core/state.js");
   state = coreState.state as TestState;
   clipState = coreState.clipState;
-  shell = await import("../../extension/reader/index.js");
-  readerState = await import("../../extension/reader/state.js");
+  shell = await import("../../apps/extension/src/reader/index.js");
+  readerState = await import("../../apps/extension/src/reader/state.js");
   ids = readerState.ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 
 function switchReaderScriptTab(tab: "subtitle" | "overview"): void {
@@ -582,20 +582,20 @@ describe("字幕句内搜索条目索引与命中范围复用", () => {
 });
 
 describe("转写预览期感知骨架的面板关键词搜索 (#116)", () => {
-  let statusBus: typeof import("../../extension/shared/subtitle-status-bus.js");
-  let previewSessionMod: typeof import("../../extension/asr/preview-session.js");
-  let pipelineMod: typeof import("../../extension/asr/pipeline.js");
-  let readerBusMod: typeof import("../../extension/reader/reader-bus.js");
-  let commitMod: typeof import("../../extension/subtitle/commit.js");
-  let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
+  let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  let previewSessionMod: typeof import("../../apps/extension/src/asr/preview-session.js");
+  let pipelineMod: typeof import("../../apps/extension/src/asr/pipeline.js");
+  let readerBusMod: typeof import("../../apps/extension/src/reader/reader-bus.js");
+  let commitMod: typeof import("../../apps/extension/src/subtitle/commit.js");
+  let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
 
   beforeEach(async () => {
-    statusBus = await import("../../extension/shared/subtitle-status-bus.js");
-    previewSessionMod = await import("../../extension/asr/preview-session.js");
-    pipelineMod = await import("../../extension/asr/pipeline.js");
-    readerBusMod = await import("../../extension/reader/reader-bus.js");
-    commitMod = await import("../../extension/subtitle/commit.js");
-    transitionReaderShell = (await import("../../extension/core/state.js")).transitionReaderShell;
+    statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    previewSessionMod = await import("../../apps/extension/src/asr/preview-session.js");
+    pipelineMod = await import("../../apps/extension/src/asr/pipeline.js");
+    readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");
+    commitMod = await import("../../apps/extension/src/subtitle/commit.js");
+    transitionReaderShell = (await import("../../apps/extension/src/core/state.js")).transitionReaderShell;
 
     commitMod.configureCommitUi({ setStatus: (msg) => state.ui.setStatusText(msg) });
     clipState.setSite("bilibili");

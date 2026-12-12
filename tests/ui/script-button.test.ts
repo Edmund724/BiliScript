@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setLocationUrl, NORMAL_PAGE_URL } from "../setup.js";
-import { TOOLBAR_HOST_SELECTOR } from "../../extension/bilibili/host-selectors.js";
+import { TOOLBAR_HOST_SELECTOR } from "../../apps/extension/src/bilibili/host-selectors.js";
 
-type ScriptButtonModule = typeof import("../../extension/ui/script-button.js");
+type ScriptButtonModule = typeof import("../../apps/extension/src/ui/script-button.js");
 
 let loadedScriptButton: ScriptButtonModule | null = null;
 
 async function loadModule(): Promise<ScriptButtonModule> {
-  const lazy = await import("../../extension/ui/lazy-script-button.js");
+  const lazy = await import("../../apps/extension/src/ui/lazy-script-button.js");
   loadedScriptButton = (await lazy.loadScriptButton()) as ScriptButtonModule;
   return loadedScriptButton;
 }
@@ -44,7 +44,7 @@ afterEach(async () => {
   if (loadedScriptButton) {
     loadedScriptButton.removeScriptButton();
     const { disposeEnhancedSubtitleControl } = await import(
-      "../../extension/bilibili/enhanced-subtitle-control.js"
+      "../../apps/extension/src/bilibili/enhanced-subtitle-control.js"
     );
     disposeEnhancedSubtitleControl();
   }
@@ -363,7 +363,7 @@ describe("script-button 幂等与自查", () => {
     const watchlaterUrl =
       "https://www.bilibili.com/list/watchlater?bvid=BV1test000001&oid=170001&biliscript_reader=1";
     setLocationUrl(watchlaterUrl);
-    const { registerContentScriptDispatcher } = await import("../../extension/shared/messaging.js");
+    const { registerContentScriptDispatcher } = await import("../../apps/extension/src/shared/messaging.js");
     const dispatcher = vi.fn(() => true);
     registerContentScriptDispatcher(dispatcher);
 
@@ -562,12 +562,12 @@ describe("script-button 失锚期事件化（02）", () => {
 describe("script-button 独立窗口态挂载与聚焦路由", () => {
   it("独立窗口打开时保留文摘按钮、不触发误恢复，点击聚焦独立窗口，归位后摘除", async () => {
     document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
-    const { transitionReaderShell } = await import("../../extension/core/state.js");
+    const { transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
     const { setActiveReaderHost, resetActiveReaderHost } = await import(
-      "../../extension/shared/active-host.js"
+      "../../apps/extension/src/shared/active-host.js"
     );
-    const { registerContentScriptDispatcher } = await import("../../extension/shared/messaging.js");
-    const { READER_READY_ATTR } = await import("../../extension/reader/presentation-fields.js");
+    const { registerContentScriptDispatcher } = await import("../../apps/extension/src/shared/messaging.js");
+    const { READER_READY_ATTR } = await import("../../apps/extension/src/reader/presentation-fields.js");
 
     const dispatcher = vi.fn(() => true);
     registerContentScriptDispatcher(dispatcher);

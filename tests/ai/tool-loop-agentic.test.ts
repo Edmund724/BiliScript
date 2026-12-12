@@ -18,10 +18,10 @@ import {
   type ToolDescriptor,
   type ToolLoopRequestProfile,
   type ToolStatusPayload
-} from "../../extension/ai/tool-loop.js";
-import type { ChatMessage } from "../../extension/ai/types.js";
-import type { ChatToolDefinition } from "../../extension/ai/protocol-adapter.js";
-import { isAbortedMarkerError } from "../../extension/shared/error-helpers.js";
+} from "../../apps/extension/src/ai/tool-loop.js";
+import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
+import type { ChatToolDefinition } from "../../apps/extension/src/ai/protocol-adapter.js";
+import { isAbortedMarkerError } from "../../apps/extension/src/shared/error-helpers.js";
 
 const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };
 

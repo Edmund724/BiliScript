@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createBiliHostAdapter } from "../../extension/bilibili/host-adapter.js";
+import { createBiliHostAdapter } from "../../apps/extension/src/bilibili/host-adapter.js";
 
 describe("bilibili/host-adapter（BiliHostAdapter）", () => {
   beforeEach(() => {

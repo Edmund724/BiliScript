@@ -4,20 +4,20 @@ import { mockPlayerRects, mountPlayerChain, mountReaderSkeleton } from "../helpe
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-let shell: typeof import("../../extension/reader/index.js");
-let subtitleScrollFollow: typeof import("../../extension/reader/subtitle-scroll-follow.js").subtitleScrollFollow;
-let ids: typeof import("../../extension/reader/state.js").ids;
+let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let subtitleScrollFollow: typeof import("../../apps/extension/src/reader/subtitle-scroll-follow.js").subtitleScrollFollow;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
 let video: HTMLVideoElement;
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const coreState = await import("../../extension/core/state.js");
+  const coreState = await import("../../apps/extension/src/core/state.js");
   state = coreState.state as TestState;
   transitionReaderShell = coreState.transitionReaderShell;
-  shell = await import("../../extension/reader/index.js");
-  subtitleScrollFollow = (await import("../../extension/reader/subtitle-scroll-follow.js")).subtitleScrollFollow;
-  ids = (await import("../../extension/reader/state.js")).ids;
+  shell = await import("../../apps/extension/src/reader/index.js");
+  subtitleScrollFollow = (await import("../../apps/extension/src/reader/subtitle-scroll-follow.js")).subtitleScrollFollow;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
 }
 
 beforeEach(async () => {
@@ -216,8 +216,8 @@ describe("timestampSeekAutoPlay 统一开关与全入口行为", () => {
   });
 
   it("开关关闭时，单句/区间循环复读与 AI 主动播放控制不受影响", async () => {
-    const { startSubtitleRangeLoop, disposeReaderPlayerSession } = await import("../../extension/reader/player-session.js");
-    const { createVideoPlayerController } = await import("../../extension/reader/video-player-controller.js");
+    const { startSubtitleRangeLoop, disposeReaderPlayerSession } = await import("../../apps/extension/src/reader/player-session.js");
+    const { createVideoPlayerController } = await import("../../apps/extension/src/reader/video-player-controller.js");
     let paused = true;
     const playSpy = vi.fn(() => {
       paused = false;

@@ -8,12 +8,12 @@ import {
   DEEPSEEK_ASR_PRESET_ID,
   TENCENT_ASR_BASE_URL,
   TENCENT_ASR_PRESET_ID
-} from "../../extension/core/presets.js";
+} from "../../apps/extension/src/core/presets.js";
 import {
   packProviderCredentialDraft,
   resolveProviderPermissionOrigins,
   resolveProviderPresetPolicy
-} from "../../extension/ui/provider-preset-policy.js";
+} from "../../apps/extension/src/ui/provider-preset-policy.js";
 
 function findAsrPreset(id: string) {
   return ASR_PROVIDER_PRESETS.find((preset) => preset.id === id) ?? null;

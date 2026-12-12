@@ -3,7 +3,7 @@ import { resetModuleState } from "../setup.js";
 import {
   SEARCH_PROVIDER_ORDER_STORAGE,
   searchProviderStore
-} from "../../extension/search/search-provider-store.js";
+} from "../../apps/extension/src/search/search-provider-store.js";
 
 let syncStorage: Record<string, unknown>;
 let localStorage: Record<string, unknown>;

@@ -5,26 +5,26 @@ import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import {
   createPendingApprovalManager,
   createSessionToolApprovalStore
-} from "../../extension/chat/tool-approval-state.js";
-import { createToolApprovalCard } from "../../extension/chat/render/tool-approval-card.js";
-import { collectHistorySearchTurns } from "../../extension/chat/search-sources.js";
+} from "../../apps/extension/src/chat/tool-approval-state.js";
+import { createToolApprovalCard } from "../../apps/extension/src/chat/render/tool-approval-card.js";
+import { collectHistorySearchTurns } from "../../apps/extension/src/chat/search-sources.js";
 import {
   createChatRuntime,
   type ChatPortMessage,
   type CreateChatRuntimeDeps
-} from "../../extension/chat/chat-runtime.js";
+} from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   applyConversationIdentity,
   chatSessionState,
   detachConversationIdentity,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
-import { attachOffscreenChatPort } from "../../extension/entry/offscreen-chat-port.js";
-import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
-import type { ToolApprovalDecision, ToolApprovalRequest } from "../../extension/ai/tool-registry.js";
-import type { RunLadderChatArgs } from "../../extension/ai/ladder.js";
-import type { ConversationId } from "../../extension/shared/brand.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
+import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
+import type { ToolApprovalDecision, ToolApprovalRequest } from "../../apps/extension/src/ai/tool-registry.js";
+import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";
+import type { ConversationId } from "../../apps/extension/src/shared/brand.js";
 
 function makeApprovalRequest(overrides: Partial<ToolApprovalRequest> = {}): ToolApprovalRequest {
   return {
@@ -362,7 +362,7 @@ describe("chat-runtime 流式气泡内联审批与逐字稿精读状态条", () 
 
 describe("attachOffscreenChatPort 审批挂起暂停超时与断连清理", () => {
   function setupOffscreenApproval(
-    loadLadder: () => Promise<typeof import("../../extension/ai/ladder.js").runLadderChat>,
+    loadLadder: () => Promise<typeof import("../../apps/extension/src/ai/ladder.js").runLadderChat>,
     streamIdleTimeoutMs = 5_000
   ) {
     installMinimalChromeHost({

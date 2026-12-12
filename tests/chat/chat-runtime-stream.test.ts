@@ -2,18 +2,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock, MockInstance } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { renderMarkdown } from "../../extension/ui/markdown.js";
-import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
-import type { GateOutcome } from "../../extension/chat/send-gate.js";
-import type { ChatSessionState } from "../../extension/chat/chat-state.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
+import { renderMarkdown } from "../../apps/extension/src/ui/markdown.js";
+import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
+import type { GateOutcome } from "../../apps/extension/src/chat/send-gate.js";
+import type { ChatSessionState } from "../../apps/extension/src/chat/chat-state.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 
 type MockedMethods<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K];
 };
 type RafSpy = MockInstance<(callback: FrameRequestCallback) => number>;
 type TestPort = ReturnType<typeof makePort>;
-type ChatRuntime = ReturnType<typeof import("../../extension/chat/chat-runtime.js").createChatRuntime>;
+type ChatRuntime = ReturnType<typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime>;
 
 interface TestDeps extends CreateChatRuntimeDeps {
   ports: TestPort[];
@@ -29,8 +29,8 @@ interface TestDeps extends CreateChatRuntimeDeps {
 
 let createChatRuntime: (deps: CreateChatRuntimeDeps & { ports?: TestPort[] }) => ChatRuntime;
 let chatSessionState: ChatSessionState;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
 const runtimePorts = new WeakMap<ChatRuntime, TestPort[]>();
 
 const SLOW_NOTICE_TEXT = "模型响应较慢，可能正在思考，请稍候…";
@@ -119,7 +119,7 @@ function assistantNode(deps: TestDeps): HTMLElement {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  const rawCreateChatRuntime = (await import("../../extension/chat/chat-runtime.js")).createChatRuntime;
+  const rawCreateChatRuntime = (await import("../../apps/extension/src/chat/chat-runtime.js")).createChatRuntime;
   createChatRuntime = (deps) => {
     const runtime = rawCreateChatRuntime(deps);
     if (deps.ports) {
@@ -127,7 +127,7 @@ beforeEach(async () => {
     }
     return runtime;
   };
-  ({ chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } = await import("../../extension/chat/chat-state.js"));
+  ({ chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js"));
   resetChatSessionStateForTests();
 });
 
@@ -1461,7 +1461,7 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
   });
 
   it("flush 同步段抛错：catch 收口记 logError，不产生 unhandled rejection", async () => {
-    const { registerDebugGate } = await import("../../extension/shared/logging.js");
+    const { registerDebugGate } = await import("../../apps/extension/src/shared/logging.js");
     registerDebugGate(() => true);
     try {
       const { deps, runtime } = await makeRuntime();
@@ -1801,7 +1801,7 @@ describe("历史截帧的回合生命周期与慢响应守卫", () => {
   });
 
   it("活动端口非预期断开：收口思考/光标/慢提示并报错，支持原位重试、草稿图片还原与配置错误免重试", async () => {
-    const { MISSING_PROVIDER_KEY_MESSAGE } = await import("../../extension/core/overview-setup-error.js");
+    const { MISSING_PROVIDER_KEY_MESSAGE } = await import("../../apps/extension/src/core/overview-setup-error.js");
     const restoredDrafts: Array<{ text: string; images: Array<{ mime: string; data: string }>; isSetupError: boolean }> = [];
     const currentImages: Array<{ mime: string; data: string }> = [{ mime: "image/webp", data: "IMG1" }];
     const deps = makeDeps();

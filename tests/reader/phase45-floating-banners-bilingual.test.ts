@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
-import type { SubtitleTrack } from "../../extension/bilibili/gateway.js";
+import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
 
 interface RecordedAnimateCall {
   target: Element;
@@ -123,8 +123,8 @@ describe("Phase 4.5 (#177): 悬浮回位按钮对称入退场与撤销胶囊同�
   afterEach(async () => {
     restoreAnimate?.();
     restoreAnimate = null;
-    const { resetActiveReaderHost } = await import("../../extension/shared/active-host.js");
-    const { resetReaderUndoControllerForTests } = await import("../../extension/reader/undo-controller.js");
+    const { resetActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
+    const { resetReaderUndoControllerForTests } = await import("../../apps/extension/src/reader/undo-controller.js");
     resetReaderUndoControllerForTests();
     resetActiveReaderHost();
     document.documentElement.removeAttribute("data-biliscript-panel-resizing");
@@ -136,15 +136,15 @@ describe("Phase 4.5 (#177): 悬浮回位按钮对称入退场与撤销胶囊同�
     const waapi = installMockWebAnimations();
     restoreAnimate = waapi.restore;
 
-    const { ids } = await import("../../extension/reader/state.js");
-    const { createScrollFollowController } = await import("../../extension/reader/chat-scroll-follow.js");
-    const { projectReaderFollowUi } = await import("../../extension/reader/subtitle-scroll-follow.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { createScrollFollowController } = await import("../../apps/extension/src/reader/chat-scroll-follow.js");
+    const { projectReaderFollowUi } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
     const {
       computeReaderUndoBottomOffsetPx,
       ensureReaderUndoCapsule,
       pushReaderUndoAction
-    } = await import("../../extension/reader/undo-controller.js");
-    const { UNDO_CAPSULE_BOTTOM_OFFSET_VAR } = await import("../../extension/ui/undo-capsule.js");
+    } = await import("../../apps/extension/src/reader/undo-controller.js");
+    const { UNDO_CAPSULE_BOTTOM_OFFSET_VAR } = await import("../../apps/extension/src/ui/undo-capsule.js");
 
     const view = document.createElement("div");
     view.id = ids.readingView;
@@ -254,9 +254,9 @@ describe("Phase 4.5 (#177): 悬浮回位按钮对称入退场与撤销胶囊同�
     const waapi = installMockWebAnimations();
     restoreAnimate = waapi.restore;
 
-    const { ids } = await import("../../extension/reader/state.js");
-    const { projectReaderFollowUi } = await import("../../extension/reader/subtitle-scroll-follow.js");
-    const { setActiveReaderHost } = await import("../../extension/shared/active-host.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { projectReaderFollowUi } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
+    const { setActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
 
     const view = document.createElement("div");
     view.id = ids.readingView;
@@ -304,7 +304,7 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
   afterEach(async () => {
     restoreAnimate?.();
     restoreAnimate = null;
-    const { resetActiveReaderHost } = await import("../../extension/shared/active-host.js");
+    const { resetActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
     resetActiveReaderHost();
     document.documentElement.removeAttribute("data-biliscript-panel-resizing");
     document.body.innerHTML = "";
@@ -316,7 +316,7 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
     restoreAnimate = waapi.restore;
     mockGridTransitionDuration("0.32s");
 
-    const { createReaderChatFeedback } = await import("../../extension/reader/chat-notices.js");
+    const { createReaderChatFeedback } = await import("../../apps/extension/src/reader/chat-notices.js");
     const messages = document.createElement("div");
     const inputCard = document.createElement("div");
     document.body.append(messages, inputCard);
@@ -360,10 +360,10 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
     restoreAnimate = waapi.restore;
     mockGridTransitionDuration("0.32s");
 
-    const { ids } = await import("../../extension/reader/state.js");
-    const { showSubtitleNotice, clearSubtitleNotice } = await import("../../extension/reader/subtitle-notice.js");
-    const { createPlayerLoopBar } = await import("../../extension/reader/player-loop-bar.js");
-    const { syncNativeVideoToggleBar } = await import("../../extension/reader/native-video-state.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { showSubtitleNotice, clearSubtitleNotice } = await import("../../apps/extension/src/reader/subtitle-notice.js");
+    const { createPlayerLoopBar } = await import("../../apps/extension/src/reader/player-loop-bar.js");
+    const { syncNativeVideoToggleBar } = await import("../../apps/extension/src/reader/native-video-state.js");
 
     const view = document.createElement("div");
     view.id = ids.readingView;
@@ -467,8 +467,8 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
     restoreAnimate = waapi.restore;
     mockGridTransitionDuration("0.32s");
 
-    const { expandBanner, collapseBanner } = await import("../../extension/ui/banner-motion.js");
-    const { setActiveReaderHost } = await import("../../extension/shared/active-host.js");
+    const { expandBanner, collapseBanner } = await import("../../apps/extension/src/ui/banner-motion.js");
+    const { setActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
 
     const banner = document.createElement("div");
     banner.hidden = true;
@@ -493,15 +493,15 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
     restoreAnimate = waapi.restore;
     mockGridTransitionDuration("0.32s");
 
-    const { ids } = await import("../../extension/reader/state.js");
-    const { state } = await import("../../extension/core/state.js");
-    const { publishSubtitleStatusPhase } = await import("../../extension/shared/subtitle-status-bus.js");
-    const { syncTranscribeStatus } = await import("../../extension/reader/transcribe-banner.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { publishSubtitleStatusPhase } = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const { syncTranscribeStatus } = await import("../../apps/extension/src/reader/transcribe-banner.js");
     const {
       READING_OFFLINE_ASR_BANNER_ID,
       resetOfflineAsrBannerState,
       syncOfflineAsrBanner
-    } = await import("../../extension/reader/offline-asr-banner.js");
+    } = await import("../../apps/extension/src/reader/offline-asr-banner.js");
 
     const view = document.createElement("div");
     view.id = ids.readingView;
@@ -631,8 +631,8 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
 describe("Phase 4.5 (#177): 双语字幕下拉清理旧规则冲突与右缘锚定平滑单双栏扩缩", () => {
   let restoreAnimate: (() => void) | null = null;
   let state: TestState;
-  let ids: typeof import("../../extension/reader/state.js").ids;
-  let shell: typeof import("../../extension/reader/index.js");
+  let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+  let shell: typeof import("../../apps/extension/src/reader/index.js");
 
   const SAMPLE_TRACKS: SubtitleTrack[] = [
     { id: "t-zh", lan: "ai-zh", lanDoc: "中文", subtitleUrl: "https://sub/zh.json", source: "player" },
@@ -643,10 +643,10 @@ describe("Phase 4.5 (#177): 双语字幕下拉清理旧规则冲突与右缘锚�
     resetModuleState();
     document.body.innerHTML = "";
     setLocationUrl(READER_MODE_URL);
-    state = (await import("../../extension/core/state.js")).state as TestState;
-    ids = (await import("../../extension/reader/state.js")).ids;
-    const uiRenderer = await import("../../extension/ui/ui-renderer.js");
-    shell = await import("../../extension/reader/index.js");
+    state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+    ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+    shell = await import("../../apps/extension/src/reader/index.js");
     uiRenderer.ensureUiReady({ forceRecreate: true });
     mountPlayerChain();
     state.clip.setSubtitles(SAMPLE_TRACKS as never);
@@ -663,7 +663,7 @@ describe("Phase 4.5 (#177): 双语字幕下拉清理旧规则冲突与右缘锚�
   afterEach(async () => {
     restoreAnimate?.();
     restoreAnimate = null;
-    const { resetActiveReaderHost } = await import("../../extension/shared/active-host.js");
+    const { resetActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
     resetActiveReaderHost();
     document.body.innerHTML = "";
     vi.restoreAllMocks();
@@ -671,7 +671,7 @@ describe("Phase 4.5 (#177): 双语字幕下拉清理旧规则冲突与右缘锚�
 
   it("bilingual-subtitles.css 清除冲突的 [hidden] allow-discrete 旧过渡并保留退场态 display: flex", () => {
     const css = readFileSync(
-      resolve(process.cwd(), "extension/entry/styles/bilingual-subtitles.css"),
+      resolve(process.cwd(), "apps/extension/src/entry/styles/bilingual-subtitles.css"),
       "utf8"
     );
     expect(css).not.toContain("allow-discrete");

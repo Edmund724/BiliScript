@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SEARCH_PROVIDER_PRESETS } from "../../extension/core/presets.js";
-import { SMART_SEARCH_ACTIVE_ID } from "../../extension/core/search-mode.js";
-import type { SearchProvider } from "../../extension/search/search-provider-normalize.js";
+import { SEARCH_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import { SMART_SEARCH_ACTIVE_ID } from "../../apps/extension/src/core/search-mode.js";
+import type { SearchProvider } from "../../apps/extension/src/search/search-provider-normalize.js";
 import {
   SEARCH_CHAIN_BUDGET_MS,
   SEARCH_PERMISSION_DENIED_MESSAGE,
@@ -12,7 +12,7 @@ import {
   type SearchChainError,
   type SearchChainOptions,
   type SearchChainResolution
-} from "../../extension/search/search-chain.js";
+} from "../../apps/extension/src/search/search-chain.js";
 
 const FIRECRAWL: SearchProvider = {
   id: "search_firecrawl",

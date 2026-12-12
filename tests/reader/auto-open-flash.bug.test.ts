@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setLocationUrl, NORMAL_PAGE_URL } from "../setup.js";
 import { mockPlayerRects, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import { ids } from "../../extension/reader/state.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
 import type { TestState } from "./reader-test-env.js";
 
-type ScriptHost = typeof import("../../extension/reader/script-host.js");
-type Lifecycle = typeof import("../../extension/reader/lifecycle.js");
+type ScriptHost = typeof import("../../apps/extension/src/reader/script-host.js");
+type Lifecycle = typeof import("../../apps/extension/src/reader/lifecycle.js");
 
 let scriptHost: ScriptHost;
 let lifecycle: Lifecycle;
@@ -51,11 +51,11 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   window.innerWidth = 1920;
 
-  state = (await import("../../extension/core/state.js")).state as TestState;
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
   mountReaderSkeleton(ids);
 
-  scriptHost = await import("../../extension/reader/script-host.js");
-  lifecycle = await import("../../extension/reader/lifecycle.js");
+  scriptHost = await import("../../apps/extension/src/reader/script-host.js");
+  lifecycle = await import("../../apps/extension/src/reader/lifecycle.js");
 });
 
 afterEach(() => {

@@ -14,10 +14,10 @@ import {
   TRIGGER_EXIT_DURATION_MS,
   TRIGGER_FROM_SCALE,
   TRIGGER_MICRO_OFFSET_PX
-} from "../../extension/ui/trigger-motion.js";
-import { closeConfirmDialog, confirmDialog } from "../../extension/ui/confirm-dialog.js";
-import { closeQuoteShareModal, openQuoteShareModal } from "../../extension/reader/quote-share-modal.js";
-import { registerDebugGate } from "../../extension/shared/logging.js";
+} from "../../apps/extension/src/ui/trigger-motion.js";
+import { closeConfirmDialog, confirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { closeQuoteShareModal, openQuoteShareModal } from "../../apps/extension/src/reader/quote-share-modal.js";
+import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
 
 function createFakeAnimation(progress?: number) {
   const listeners = new Map<string, Set<() => void>>();

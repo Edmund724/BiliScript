@@ -27,9 +27,9 @@ const BVID = "BV1q9He6SEyX";
 const AID = 117376775358202;
 const CID = "42428139464";
 
-let gateway: typeof import("../../extension/bilibili/gateway.js");
-let subtitleCore: typeof import("../../extension/subtitle/core.js");
-let core: typeof import("../../extension/core/state.js");
+let gateway: typeof import("../../apps/extension/src/bilibili/gateway.js");
+let subtitleCore: typeof import("../../apps/extension/src/subtitle/core.js");
+let core: typeof import("../../apps/extension/src/core/state.js");
 
 function fixtureTransport(routes: Array<[url: string, payload: unknown]>) {
   const calls: string[] = [];
@@ -62,9 +62,9 @@ function stubChrome(routeFetchJson: (url: string) => unknown) {
 
 beforeEach(async () => {
   resetModuleState();
-  gateway = await import("../../extension/bilibili/gateway.js");
-  subtitleCore = await import("../../extension/subtitle/core.js");
-  core = await import("../../extension/core/state.js");
+  gateway = await import("../../apps/extension/src/bilibili/gateway.js");
+  subtitleCore = await import("../../apps/extension/src/subtitle/core.js");
+  core = await import("../../apps/extension/src/core/state.js");
 });
 
 afterEach(() => {

@@ -7,13 +7,13 @@ import {
   salvageTruncatedSubtitleJson,
   splitEventsIntoAiChunks,
   takeContinuousCuePrefix
-} from "../../extension/subtitle/boundary-protocol.js";
+} from "../../apps/extension/src/subtitle/boundary-protocol.js";
 import {
   buildBoundaryTranslateMessages,
   translateSubtitleTrack
-} from "../../extension/ai/subtitle-translate.js";
-import type { SubtitleTranslateProviderResolution } from "../../extension/ai/subtitle-translate-config.js";
-import type { AtomicSubtitleEvent } from "../../extension/subtitle/segmentation.js";
+} from "../../apps/extension/src/ai/subtitle-translate.js";
+import type { SubtitleTranslateProviderResolution } from "../../apps/extension/src/ai/subtitle-translate-config.js";
+import type { AtomicSubtitleEvent } from "../../apps/extension/src/subtitle/segmentation.js";
 
 type ChatCompletionFn = NonNullable<Parameters<typeof translateSubtitleTrack>[0]["chatCompletionFn"]>;
 

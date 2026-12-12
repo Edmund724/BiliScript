@@ -6,7 +6,7 @@ import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
-import { SELECTED_PROVIDER_KEY } from "../../extension/shared/selected-provider.js";
+import { SELECTED_PROVIDER_KEY } from "../../apps/extension/src/shared/selected-provider.js";
 import type { TestState } from "./reader-test-env.js";
 
 const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
@@ -20,7 +20,7 @@ const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
   }
 }));
 
-vi.mock("../../extension/bilibili/gateway.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments,
   fetchHotCommentsResult: async (count = 20) => {
@@ -39,12 +39,12 @@ vi.mock("../../extension/bilibili/gateway.js", () => ({
     }
   }
 }));
-vi.mock("../../extension/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
-vi.mock("../../extension/chat/image-compress.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/chat/image-compress.js")>();
+vi.mock("../../apps/extension/src/chat/image-compress.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/chat/image-compress.js")>();
   return {
     ...actual,
     createImageCompressor: () => ({
@@ -54,15 +54,15 @@ vi.mock("../../extension/chat/image-compress.js", async (importOriginal) => {
 });
 
 let state: TestState;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let lazyChat: typeof import("../../extension/reader/lazy-chat-tab.js");
-let explainIntent: typeof import("../../extension/reader/explain-intent.js");
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let chatState: typeof import("../../extension/chat/chat-state.js");
-let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
-let setSavedConversations: typeof import("../../extension/chat/chat-state.js").setSavedConversations;
-let statusBus: typeof import("../../extension/shared/subtitle-status-bus.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let explainIntent: typeof import("../../apps/extension/src/reader/explain-intent.js");
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatState: typeof import("../../apps/extension/src/chat/chat-state.js");
+let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
+let setSavedConversations: typeof import("../../apps/extension/src/chat/chat-state.js").setSavedConversations;
+let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
 
 interface FakePort {
   name: string;
@@ -131,16 +131,16 @@ async function waitFor(predicate: () => boolean, { timeoutMs = 1000 } = {}): Pro
 
 async function loadShell() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  ids = (await import("../../extension/reader/state.js")).ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  lazyChat = await import("../../extension/reader/lazy-chat-tab.js");
-  explainIntent = await import("../../extension/reader/explain-intent.js");
-  chatState = await import("../../extension/chat/chat-state.js");
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  explainIntent = await import("../../apps/extension/src/reader/explain-intent.js");
+  chatState = await import("../../apps/extension/src/chat/chat-state.js");
   chatSessionState = chatState.chatSessionState;
   applyConversationIdentity = chatState.applyConversationIdentity;
   setSavedConversations = chatState.setSavedConversations;
-  statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+  statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
 }
@@ -311,7 +311,7 @@ describe("组合根装配与懒加载边界", () => {
   it("closeReadingView 在对话 tab 未装载时不触发懒加载（清理 no-op）", async () => {
     document.documentElement.setAttribute("data-biliscript-reader-mode", "1");
     document.body.setAttribute("data-biliscript-reader-mode", "1");
-    const reader = await import("../../extension/reader/index.js");
+    const reader = await import("../../apps/extension/src/reader/index.js");
     reader.closeReadingView();
     expect(lazyChat.isReaderChatTabLoaded()).toBe(false);
   });
@@ -677,7 +677,7 @@ describe("subtitle-wait kick 总线接线", () => {
 
 describe("发送前主动起跑字幕抓取（抓取未起跑的 idle 窗口不再发空上下文）", () => {
   it("字幕体为空且抓取尚未起跑：主动触发一轮抓取，抓取落定前不发提示词", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     let resolveFetch: () => void = () => {};
     const refreshSpy = vi.fn(() => {
       state.clip.subtitleFetchState = "loading";
@@ -718,7 +718,7 @@ describe("发送前主动起跑字幕抓取（抓取未起跑的 idle 窗口不�
   });
 
   it("非视频页：不起跑抓取（对话仍可用，不落一条抓取失败状态行）", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const refreshSpy = vi.fn(() => Promise.resolve());
     readerBus.subscribeSubtitleRefresh(refreshSpy);
 
@@ -737,7 +737,7 @@ describe("发送前主动起跑字幕抓取（抓取未起跑的 idle 窗口不�
   });
 
   it("快照落后于 state（另一轮抓取刚落账）：不重复起跑抓取，按最新 state 发送", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const refreshSpy = vi.fn(() => Promise.resolve());
     readerBus.subscribeSubtitleRefresh(refreshSpy);
 
@@ -772,10 +772,10 @@ describe("发送前主动起跑字幕抓取（抓取未起跑的 idle 窗口不�
   });
 
   it("字幕刷新异步失败时保持 awaitRefresh: false 非阻塞语义，并通过 logWarn 输出失败详情", async () => {
-    const { registerDebugGate } = await import("../../extension/shared/logging.js");
+    const { registerDebugGate } = await import("../../apps/extension/src/shared/logging.js");
     registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const refreshError = new Error("subtitle refresh failed boom");
     const refreshSpy = vi.fn(async () => {
       throw refreshError;
@@ -879,7 +879,7 @@ describe("断流收口（工单 08：关闭即断流，重开从会话历史恢�
     state.clip.bvid = bvid;
     state.clip.cid = cid;
     state.clip.title = "新内容";
-    const { contentEventBus } = await import("../../extension/shared/content-event-bus.js");
+    const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
     setLocationUrl(url);
     contentEventBus.emit("host:url-change", { url });
     state.clip.subtitleFetchState = "ready";
@@ -1119,7 +1119,7 @@ describe("历史内容模式", () => {
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const historyPage = document.getElementById(ids.readingChatHistoryPopover) as HTMLElement;
     const commands: Array<{ name: string; payload: unknown; historyHidden: boolean }> = [];
     readerBus.subscribeUiCommand((name, payload) => {
@@ -1309,7 +1309,7 @@ describe("player-ai 快捷动作 seam（无损续问）", () => {
     await chat.ensureChatTabActivated();
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     input.value = "尚未发送的草稿";
-    const settingsMode = await import("../../extension/reader/settings-mode.js");
+    const settingsMode = await import("../../apps/extension/src/reader/settings-mode.js");
     settingsMode.openReaderSettingsMode();
 
     const accepted = await chat.runQuickActionPrompt("整理这期视频的内容，输出结构化总结。");
@@ -1431,7 +1431,7 @@ describe("player-ai 快捷动作 seam（无损续问）", () => {
   });
 
   it("一键总结被 YouTube 无字幕拦下后，点重新抓取成功即移除旧提示并自动发出总结提示词", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     let fetchAttempt = 0;
     const refreshSpy = vi.fn(async (options?: { forceRefresh?: boolean }) => {
       fetchAttempt += 1;
@@ -1476,7 +1476,7 @@ describe("player-ai 快捷动作 seam（无损续问）", () => {
   });
 
   it("手动发送被无字幕拦下后点重新抓取：成功后移除重新抓取按钮并展示成功反馈，不自动发送草稿", async () => {
-    const readerBus = await import("../../extension/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
     const refreshSpy = vi.fn(async (options?: { forceRefresh?: boolean }) => {
       if (options?.forceRefresh) {
         state.clip.subtitleFetchState = "ready";
@@ -1844,7 +1844,7 @@ describe("在途回合点历史项（C′：先体面停流落盘、再切换）
 
     const saved = chatSessionState.savedConversations;
     expect(saved.find((item) => item.id === "conv-a")).toMatchObject({ kind: "chat", messageCount: 4 });
-    const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
+    const { resolveActiveSubtitleStore } = await import("../../apps/extension/src/subtitle/store-client.js");
     const persisted = (await resolveActiveSubtitleStore().listConversations()) as unknown as Array<{
       id: string;
       messages: Array<{ content: string }>;
@@ -2048,7 +2048,7 @@ describe("无平台空态「前往设置」（arch-slim-2/06 死绑定回归 + �
     expect(
       document.querySelector(".provider-editor-dialog .provider-editor-title")?.textContent
     ).toBe("添加AI 平台");
-    const { closeProviderEditor } = await import("../../extension/ui/provider-editor.js");
+    const { closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
     closeProviderEditor(true);
   });
 });
@@ -2531,8 +2531,8 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
 
   it("空草稿收归 ⋮ 菜单、非空跨三标签浮出与清空关闭跨标签焦点兜底（#99）", async () => {
     seedReadyContext();
-    const { activateScriptTab, openNoteDraftOverlay } = await import("../../extension/reader/script-tab-activation.js");
-    const { getReaderActiveScriptTab } = await import("../../extension/reader/state.js");
+    const { activateScriptTab, openNoteDraftOverlay } = await import("../../apps/extension/src/reader/script-tab-activation.js");
+    const { getReaderActiveScriptTab } = await import("../../apps/extension/src/reader/state.js");
 
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
@@ -2632,7 +2632,7 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
   });
 
   it("截图提问点击确认后复用 inputImages 带入预览条、非阻塞提示不支持识图模型，且关闭面板时取消进行中的截屏会话", async () => {
-    const { IMAGE_UNSUPPORTED_NOTICE } = await import("../../extension/chat/image-support.js");
+    const { IMAGE_UNSUPPORTED_NOTICE } = await import("../../apps/extension/src/chat/image-support.js");
     providerList = [
       {
         id: "p-ds",
@@ -2760,10 +2760,10 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
 describe("本页历史保留条数裁剪同步与活跃会话界面重置（#196）", () => {
   it("同标签页裁剪掉当前展示的早期会话时，立即清空消息气泡、解绑会话并刷新历史列表", async () => {
     const { pruneConversationHistoryToLimit, saveConversationEntry } = await import(
-      "../../extension/chat/conversation-storage.js"
+      "../../apps/extension/src/chat/conversation-storage.js"
     );
-    const { createSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
-    const { configureSubtitleCacheStoreForTests } = await import("../../extension/subtitle/store-client.js");
+    const { createSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
+    const { configureSubtitleCacheStoreForTests } = await import("../../apps/extension/src/subtitle/store-client.js");
     configureSubtitleCacheStoreForTests(createSubtitleIdbStore({ indexedDB: null }));
 
     const oldConv = {

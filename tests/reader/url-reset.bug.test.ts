@@ -8,12 +8,12 @@ const shellMocks = vi.hoisted(() => ({
   exitReaderShell: vi.fn(async () => {})
 }));
 
-vi.mock("../../extension/reader/lazy-shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: vi.fn(async () => shellMocks)
 }));
 
-vi.mock("../../extension/reader/index.js", async (importActual) => {
-  const actual = await importActual() as typeof import("../../extension/reader/index.js");
+vi.mock("../../apps/extension/src/reader/index.js", async (importActual) => {
+  const actual = await importActual() as typeof import("../../apps/extension/src/reader/index.js");
   return { ...actual, enterReaderMode: vi.fn(async () => {}) };
 });
 
@@ -21,25 +21,25 @@ const OTHER_VIDEO_URL = "https://www.bilibili.com/video/BV1test999999/";
 const OTHER_VIDEO_READER_URL = "https://www.bilibili.com/video/BV1test999999/?biliscript_reader=1";
 
 let state: TestState;
-let clipState: typeof import("../../extension/core/state.js").clipState;
-let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-let readerUrl: typeof import("../../extension/bilibili/reader-url.js");
-let messageHandler: typeof import("../../extension/entry/message-handler.js");
-let videoIdShared: typeof import("../../extension/bilibili/video-id-shared.js");
-let readerState: typeof import("../../extension/reader/state.js");
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
+let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
+let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let readerUrl: typeof import("../../apps/extension/src/bilibili/reader-url.js");
+let messageHandler: typeof import("../../apps/extension/src/entry/message-handler.js");
+let videoIdShared: typeof import("../../apps/extension/src/bilibili/video-id-shared.js");
+let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 
 async function loadModules() {
   setLocationUrl(NORMAL_PAGE_URL);
-  const stateModule = await import("../../extension/core/state.js") as typeof import("../../extension/core/state.js");
+  const stateModule = await import("../../apps/extension/src/core/state.js") as typeof import("../../apps/extension/src/core/state.js");
   state = stateModule.state as TestState;
   clipState = stateModule.clipState;
   transitionReaderShell = stateModule.transitionReaderShell;
-  readerUrl = await import("../../extension/bilibili/reader-url.js");
-  messageHandler = await import("../../extension/entry/message-handler.js");
-  videoIdShared = await import("../../extension/bilibili/video-id-shared.js");
-  readerState = await import("../../extension/reader/state.js");
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
+  readerUrl = await import("../../apps/extension/src/bilibili/reader-url.js");
+  messageHandler = await import("../../apps/extension/src/entry/message-handler.js");
+  videoIdShared = await import("../../apps/extension/src/bilibili/video-id-shared.js");
+  readerState = await import("../../apps/extension/src/reader/state.js");
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 
 function seedFetchedClip() {

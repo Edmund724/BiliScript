@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { VALUESETS } from "../../extension/ai/catalog/models-dev-thinking.generated.js";
-import { AI_THINKING_LEVELS, UPSTREAM_PROVIDER_BY_PRESET, resolveThinkingAdjustment, type ThinkingLevel } from "../../extension/ai/thinking-profiles.js";
-import { MESSAGES_TIER_EXIT } from "../../extension/ai/thinking-wire-map.js";
-import type { PlatformKey } from "../../extension/ai/platform-identity-vocab.js";
+import { VALUESETS } from "../../apps/extension/src/ai/catalog/models-dev-thinking.generated.js";
+import { AI_THINKING_LEVELS, UPSTREAM_PROVIDER_BY_PRESET, resolveThinkingAdjustment, type ThinkingLevel } from "../../apps/extension/src/ai/thinking-profiles.js";
+import { MESSAGES_TIER_EXIT } from "../../apps/extension/src/ai/thinking-wire-map.js";
+import type { PlatformKey } from "../../apps/extension/src/ai/platform-identity-vocab.js";
 import {
   allValuesetIds,
   assignedValuesetIds,

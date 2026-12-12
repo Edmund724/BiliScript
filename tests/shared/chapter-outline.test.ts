@@ -4,7 +4,7 @@ import {
   manuscriptChapterOutline,
   parseChapterOutline,
   resolveChapterSource
-} from "../../extension/shared/chapter-outline.js";
+} from "../../apps/extension/src/shared/chapter-outline.js";
 
 const MANUSCRIPT = [
   { from: 0, to: 100, title: "官方开场" },

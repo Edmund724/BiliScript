@@ -2,10 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { ASR_OFFSCREEN_REJECTION_MESSAGE } from "../../extension/asr/protocol.js";
-import { ASR_AUDIO_SESSION_RULE_ID_BASE } from "../../extension/asr/session-rule-manager.js";
-import { OFFSCREEN_CREATE_REASONS, OFFSCREEN_URL } from "../../extension/shared/offscreen-constants.js";
-import type { MessageSender } from "../../extension/shared/messaging-protocol.js";
+import { ASR_OFFSCREEN_REJECTION_MESSAGE } from "../../apps/extension/src/asr/protocol.js";
+import { ASR_AUDIO_SESSION_RULE_ID_BASE } from "../../apps/extension/src/asr/session-rule-manager.js";
+import { OFFSCREEN_CREATE_REASONS, OFFSCREEN_URL } from "../../apps/extension/src/shared/offscreen-constants.js";
+import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 interface FakeSessionRule {
   id: number;
@@ -100,7 +100,7 @@ describe("ensureOffscreenDocument", () => {
     const { createDocument, getContexts } = stubHostEnv({
       contexts: [{ contextType: "OFFSCREEN_DOCUMENT" }]
     });
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     await expect(host.ensureOffscreenDocument()).resolves.toBe(true);
     expect(getContexts).toHaveBeenCalledTimes(1);
@@ -109,7 +109,7 @@ describe("ensureOffscreenDocument", () => {
 
   it("查无文档 → 以统一常量创建（url/reasons）", async () => {
     const { createDocument } = stubHostEnv({ contexts: [] });
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     await expect(host.ensureOffscreenDocument()).resolves.toBe(true);
     expect(createDocument).toHaveBeenCalledTimes(1);
@@ -124,21 +124,21 @@ describe("ensureOffscreenDocument", () => {
     const { createDocument } = stubHostEnv({
       omitGetContexts: true
     });
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     await expect(host.ensureOffscreenDocument()).resolves.toBe(true);
     expect(createDocument).toHaveBeenCalledTimes(1);
   });
 
   it("getContexts 抛错 → 显式记录警告日志后仍尝试创建", async () => {
-    const logging = await import("../../extension/shared/logging.js");
+    const logging = await import("../../apps/extension/src/shared/logging.js");
     logging.registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const { createDocument, getContexts } = stubHostEnv({
         contextsError: new TypeError("getContexts failed")
       });
-      const host = await import("../../extension/core/offscreen-host.js");
+      const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
       await expect(host.ensureOffscreenDocument()).resolves.toBe(true);
       expect(getContexts).toHaveBeenCalledTimes(1);
@@ -161,7 +161,7 @@ describe("ensureOffscreenDocument", () => {
       contextsError: new TypeError("getContexts is not a function"),
       createError: new Error(message)
     });
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     await expect(host.ensureOffscreenDocument()).resolves.toBe(true);
   });
@@ -171,7 +171,7 @@ describe("ensureOffscreenDocument", () => {
       contexts: [],
       createError: new Error("offscreen.createDocument: reason not allowed")
     });
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     await expect(host.ensureOffscreenDocument()).rejects.toThrow("offscreen.createDocument: reason not allowed");
   });
@@ -180,20 +180,20 @@ describe("ensureOffscreenDocument", () => {
 describe("closeOffscreenDocument 与 sender 校验", () => {
   it("closeOffscreenDocument 委托 chrome.offscreen.closeDocument 并透传错误", async () => {
     const { closeDocument } = stubHostEnv();
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     await expect(host.closeOffscreenDocument()).resolves.toBeUndefined();
     expect(closeDocument).toHaveBeenCalledTimes(1);
 
     resetModuleState();
     stubHostEnv({ closeError: new Error("No current offscreen document") });
-    const fresh = await import("../../extension/core/offscreen-host.js");
+    const fresh = await import("../../apps/extension/src/core/offscreen-host.js");
     await expect(fresh.closeOffscreenDocument()).rejects.toThrow("No current offscreen document");
   });
 
   it("isOffscreenDocumentSender 仅放行无 tab 且精确匹配 offscreen URL 的发送者，拒绝文案单源一致", async () => {
     stubHostEnv();
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     expect(host.OFFSCREEN_SENDER_REJECTION_MESSAGE).toBe(ASR_OFFSCREEN_REJECTION_MESSAGE);
     const offscreenSender: MessageSender = { url: `chrome-extension://test/${OFFSCREEN_URL}` };
@@ -236,7 +236,7 @@ describe("SW 侧串行生命周期队列与关闭代际号", () => {
       })
     };
 
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
     const closePromise = host.closeOffscreenDocument();
     const ensurePromise = host.ensureOffscreenDocument();
 
@@ -269,7 +269,7 @@ describe("SW 侧串行生命周期队列与关闭代际号", () => {
     );
     chrome.offscreen = { createDocument, closeDocument };
 
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
     const firstEnsure = host.ensureOffscreenDocument();
     await vi.waitFor(() => expect(createDocument).toHaveBeenCalledTimes(1));
 
@@ -296,7 +296,7 @@ describe("SW 侧串行生命周期队列与关闭代际号", () => {
     );
     chrome.offscreen = { createDocument, closeDocument: vi.fn(async () => {}) };
 
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
     const p1 = host.ensureOffscreenDocument();
     const p2 = host.ensureOffscreenDocument();
     const p3 = host.ensureOffscreenDocument();
@@ -319,7 +319,7 @@ describe("SW 侧串行生命周期队列与关闭代际号", () => {
     );
     chrome.offscreen = { createDocument, closeDocument };
 
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
     const closePromise = host.closeOffscreenDocument();
     const ensurePromise = host.ensureOffscreenDocument();
 
@@ -333,7 +333,7 @@ describe("SW 侧串行生命周期队列与关闭代际号", () => {
     stubHostEnv();
     const query = vi.fn(async () => [{ id: 1 }]);
     (chrome.tabs as unknown as { query: typeof query }).query = query;
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     await expect(host.hasOpenBilibiliTabs()).resolves.toBe(true);
     expect(query).toHaveBeenCalledWith({ url: host.BILIBILI_TAB_URL_PATTERN });
@@ -349,7 +349,7 @@ describe("SW 侧串行生命周期队列与关闭代际号", () => {
     stubHostEnv();
     const query = vi.fn(async () => [{ id: 2, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }]);
     (chrome.tabs as unknown as { query: typeof query }).query = query;
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     await expect(host.hasOpenSupportedTabs()).resolves.toBe(true);
     expect(query).toHaveBeenCalledWith({ url: [...host.SUPPORTED_TAB_URL_PATTERNS] });
@@ -365,7 +365,7 @@ describe("SW 侧串行生命周期队列与关闭代际号", () => {
 describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
   it("audio-xhr 与 video-media 分别写入对应规则并在 release 时校验归属", async () => {
     const { ruleStore } = stubHostEnv({ contexts: [{ contextType: "OFFSCREEN_DOCUMENT" }] });
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const audioId = await host.acquireBiliMediaSessionRule("audio-xhr", "t7");
     const mediaId = await host.acquireBiliMediaSessionRule("video-media");
@@ -407,7 +407,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
 
   it("withBiliMediaSessionRule 在成功与失败路径均释放规则", async () => {
     const { ruleStore } = stubHostEnv({ contexts: [{ contextType: "OFFSCREEN_DOCUMENT" }] });
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const result = await host.withBiliMediaSessionRule("video-media", async () => {
       expect(ruleStore.rules.size).toBe(1);
@@ -430,7 +430,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
       contexts: [{ contextType: "OFFSCREEN_DOCUMENT" }],
       initialRules: [{ id: 32001 }, { id: 9002 }]
     });
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     await host.reapAllBiliMediaSessionRules();
 
@@ -449,7 +449,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
     (globalThis.chrome as unknown as { tabs: { get: (id: number) => Promise<{ id: number }> } }).tabs.get = vi.fn(
       async (id: number) => (deadTabs.has(id) ? Promise.reject(new Error(`No tab with id: ${id}.`)) : { id })
     );
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const deadRuleId = await host.acquireBiliMediaSessionRule("audio-xhr", "t7");
     deadTabs.add(7);
@@ -465,7 +465,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
       contexts: [{ contextType: "OFFSCREEN_DOCUMENT" }],
       runtimeId: ""
     });
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const ruleId = await host.acquireBiliMediaSessionRule("video-media");
     expect(ruleStore.rules.get(ruleId)).toMatchObject({
@@ -483,7 +483,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
   });
 
   it("runtime.getURL 返回空串时静默回退无 initiatorDomains，返回非法非空 URL 时记 logWarn 且不阻断规则注册", async () => {
-    const logging = await import("../../extension/shared/logging.js");
+    const logging = await import("../../apps/extension/src/shared/logging.js");
     logging.registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -492,7 +492,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
         runtimeId: "",
         runtimeGetUrl: () => ""
       });
-      let host = await import("../../extension/core/offscreen-host.js");
+      let host = await import("../../apps/extension/src/core/offscreen-host.js");
       const emptyRuleId = await host.acquireBiliMediaSessionRule("video-media");
       expect(emptyEnv.ruleStore.rules.get(emptyRuleId)?.condition).not.toHaveProperty("initiatorDomains");
       expect(warnSpy).not.toHaveBeenCalled();
@@ -503,7 +503,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
         runtimeId: "",
         runtimeGetUrl: () => "not-a-valid-url"
       });
-      host = await import("../../extension/core/offscreen-host.js");
+      host = await import("../../apps/extension/src/core/offscreen-host.js");
       const malformedRuleId = await host.acquireBiliMediaSessionRule("video-media");
       expect(malformedEnv.ruleStore.rules.get(malformedRuleId)?.condition).not.toHaveProperty("initiatorDomains");
       expect(warnSpy).toHaveBeenCalledTimes(1);
@@ -519,7 +519,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
 
   it("ensureIndexTranslateSessionRule 将 9003 规则隔离到 tabIds: [-1] 与扩展 initiatorDomains", async () => {
     const { ruleStore } = stubHostEnv();
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     await host.ensureIndexTranslateSessionRule();
 
@@ -534,17 +534,17 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
     });
   });
 
-  it("静态守卫：extension/**/*.ts 中 chrome.offscreen 仅允许出现在 offscreen-host.ts（offscreen-constants.ts 仅限类型引用）", () => {
+  it("静态守卫：apps/extension/src/**/*.ts 中 chrome.offscreen 仅允许出现在 offscreen-host.ts（offscreen-constants.ts 仅限类型引用）", () => {
     const findUnauthorizedOffscreenUsage = (
       files: Array<{ relPath: string; text: string }>
     ): string[] => {
       const violations: string[] = [];
       for (const { relPath, text } of files) {
-        if (relPath === "extension/core/offscreen-host.ts") continue;
+        if (relPath === "apps/extension/src/core/offscreen-host.ts") continue;
         const lines = text.split(/\r?\n/);
         lines.forEach((line, idx) => {
           if (!/\bchrome\.offscreen\b/.test(line)) return;
-          if (relPath === "extension/shared/offscreen-constants.ts") {
+          if (relPath === "apps/extension/src/shared/offscreen-constants.ts") {
             const withoutTypeRefs = line.replace(/\bchrome\.offscreen\.[A-Z][A-Za-z0-9_]*\b/g, "");
             if (!/\bchrome\.offscreen\b/.test(withoutTypeRefs)) return;
           }
@@ -555,7 +555,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
     };
 
     const root = process.cwd();
-    const extensionRoot = join(root, "extension");
+    const extensionRoot = join(root, "apps", "extension", "src");
     const tsFiles: Array<{ relPath: string; text: string }> = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -573,27 +573,27 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
     walk(extensionRoot);
 
     const errorMessage =
-      "Direct chrome.offscreen access is restricted to extension/core/offscreen-host.ts; route through ensureOffscreenDocument/closeOffscreenDocument instead.";
+      "Direct chrome.offscreen access is restricted to apps/extension/src/core/offscreen-host.ts; route through ensureOffscreenDocument/closeOffscreenDocument instead.";
     expect(findUnauthorizedOffscreenUsage(tsFiles), errorMessage).toEqual([]);
 
     expect(
       findUnauthorizedOffscreenUsage([
         {
-          relPath: "extension/shared/offscreen-constants.ts",
+          relPath: "apps/extension/src/shared/offscreen-constants.ts",
           text: 'export const R = ["BLOBS"] as const satisfies readonly chrome.offscreen.Reason[];'
         },
         {
-          relPath: "extension/entry/background.ts",
+          relPath: "apps/extension/src/entry/background.ts",
           text: "const exists = await chrome.offscreen.hasDocument();"
         },
         {
-          relPath: "extension/shared/offscreen-constants.ts",
+          relPath: "apps/extension/src/shared/offscreen-constants.ts",
           text: "await chrome.offscreen.createDocument({ url: 'x', reasons: [], justification: 'x' });"
         }
       ])
     ).toEqual([
-      "extension/entry/background.ts:1: const exists = await chrome.offscreen.hasDocument();",
-      "extension/shared/offscreen-constants.ts:1: await chrome.offscreen.createDocument({ url: 'x', reasons: [], justification: 'x' });"
+      "apps/extension/src/entry/background.ts:1: const exists = await chrome.offscreen.hasDocument();",
+      "apps/extension/src/shared/offscreen-constants.ts:1: await chrome.offscreen.createDocument({ url: 'x', reasons: [], justification: 'x' });"
     ]);
   });
 });

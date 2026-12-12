@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { MessageSender } from "../../extension/shared/messaging-protocol.js";
+import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const OFFSCREEN_URL = "chrome-extension://test/entry/offscreen.html";
 
@@ -60,7 +60,7 @@ beforeEach(() => {
 describe("handleOffscreenRequestClose 执行器", () => {
   it("offscreen 文档来源：执行 closeDocument 并回 { ok:true }", async () => {
     const { closeDocument } = stubSwEnv();
-    const bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    const bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleOffscreenRequestClose({}, offscreenSender, sendResponse);
@@ -71,7 +71,7 @@ describe("handleOffscreenRequestClose 执行器", () => {
 
   it("closeDocument 抛错：明确回 { ok:false, error }（原始错误文案）", async () => {
     stubSwEnv({ closeError: new Error("No current offscreen document") });
-    const bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    const bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleOffscreenRequestClose({}, offscreenSender, sendResponse);
@@ -85,7 +85,7 @@ describe("handleOffscreenRequestClose 执行器", () => {
     ["空 sender", {}]
   ])("非 offscreen 来源（%s）被拒绝：回 ok:false 且 closeDocument 不被触碰", async (_label, sender) => {
     const { closeDocument } = stubSwEnv();
-    const bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    const bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleOffscreenRequestClose({}, sender, sendResponse);
@@ -96,9 +96,9 @@ describe("handleOffscreenRequestClose 执行器", () => {
 
   it("SW 重启（模块重载 = 新实例）：执行器照常工作，自关不失效", async () => {
     const { closeDocument } = stubSwEnv();
-    await import("../../extension/asr/offscreen-bridge.bg.js");
+    await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
     resetModuleState();
-    const fresh = await import("../../extension/asr/offscreen-bridge.bg.js");
+    const fresh = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await fresh.handleOffscreenRequestClose({}, offscreenSender, sendResponse);
@@ -111,7 +111,7 @@ describe("handleOffscreenRequestClose 执行器", () => {
     const { closeDocument, tabsQuery } = stubSwEnv({
       bilibiliTabs: [{ id: 12, url: "https://www.bilibili.com/video/BV1/" }]
     });
-    const bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    const bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleOffscreenRequestClose(
@@ -129,7 +129,7 @@ describe("handleOffscreenRequestClose 执行器", () => {
 
   it("onlyIfNoBilibiliTabs=true 且全部支持站点标签页已关闭：执行 closeDocument 并回 { ok:true }", async () => {
     const { closeDocument, tabsQuery } = stubSwEnv({ bilibiliTabs: [] });
-    const bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    const bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleOffscreenRequestClose(
@@ -150,7 +150,7 @@ describe("background 消息入口：offscreen-request-close 的来源守卫", ()
   async function freshEntry() {
     const { closeDocument } = stubSwEnv();
     resetModuleState();
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
     return { closeDocument, listener };
   }
@@ -192,7 +192,7 @@ describe("background 消息入口：offscreen-request-close 的来源守卫", ()
       bilibiliTabs: [{ id: 5, url: "https://www.bilibili.com/" }]
     });
     resetModuleState();
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     const onRemoved = onRemovedAddListener.mock.calls[0][0] as () => void;
 
     onRemoved();
@@ -216,7 +216,7 @@ describe("ensure-offscreen-chat：创建失败沿消息通道上抛为 ok:false"
       closeDocument: vi.fn(async () => {})
     };
     resetModuleState();
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
 
     const sendResponse = vi.fn();

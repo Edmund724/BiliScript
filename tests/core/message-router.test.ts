@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { ASR_OFFSCREEN_REJECTION_MESSAGE } from "../../extension/asr/protocol.js";
-import { createMessageRouter, type MessageHandlerLike, type MessageRouterOptions } from "../../extension/core/message-router.js";
+import { ASR_OFFSCREEN_REJECTION_MESSAGE } from "../../apps/extension/src/asr/protocol.js";
+import { createMessageRouter, type MessageHandlerLike, type MessageRouterOptions } from "../../apps/extension/src/core/message-router.js";
 import {
   BACKGROUND_MESSAGE_REGISTRY,
   OFFSCREEN_ONLY_MESSAGE_TYPES,
@@ -10,9 +10,9 @@ import {
   type HandlerForType,
   type MessageSender,
   type SendResponse
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
-const ROUTER_SOURCE = readFileSync(join(process.cwd(), "extension/core/message-router.ts"), "utf8");
+const ROUTER_SOURCE = readFileSync(join(process.cwd(), "apps/extension/src/core/message-router.ts"), "utf8");
 
 const OFFSCREEN_DOCUMENT_URL = "chrome-extension://test/entry/offscreen.html";
 const OFFSCREEN_SENDER: MessageSender = { url: OFFSCREEN_DOCUMENT_URL };

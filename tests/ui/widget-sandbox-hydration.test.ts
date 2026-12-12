@@ -1,24 +1,24 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMessages, INTERACTIVE_WIDGET_GUIDANCE_PROMPT } from "../../extension/ai/context.js";
-import { speechTextFromElement } from "../../extension/chat/chat-speech.js";
-import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
-import { appendChatHistory, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import { createConversationReplay } from "../../extension/chat/replay.js";
-import { DEFAULT_AI_SYSTEM_PROMPT } from "../../extension/core/default-prompts.js";
-import { state } from "../../extension/core/state.js";
+import { buildMessages, INTERACTIVE_WIDGET_GUIDANCE_PROMPT } from "../../apps/extension/src/ai/context.js";
+import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech.js";
+import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
+import { appendChatHistory, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
+import { DEFAULT_AI_SYSTEM_PROMPT } from "../../apps/extension/src/core/default-prompts.js";
+import { state } from "../../apps/extension/src/core/state.js";
 import {
   mountViewInDetachedHost,
   teardownDetachedViewHost
-} from "../../extension/reader/detached-window.js";
+} from "../../apps/extension/src/reader/detached-window.js";
 import {
   closeReadingView,
   handleReaderPresenterNotification
-} from "../../extension/reader/lifecycle.js";
-import { applyReadingViewPresentation } from "../../extension/reader/presentation.js";
-import { jumpReadingTarget } from "../../extension/reader/sync.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
+} from "../../apps/extension/src/reader/lifecycle.js";
+import { applyReadingViewPresentation } from "../../apps/extension/src/reader/presentation.js";
+import { jumpReadingTarget } from "../../apps/extension/src/reader/sync.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
 import {
   createMarkdownStreamSession,
   hydrateMarkdownContent,
@@ -26,27 +26,27 @@ import {
   SVG_BLOCK_ATTR,
   WIDGET_BLOCK_ATTR,
   WIDGET_SOURCE_SELECTOR
-} from "../../extension/ui/markdown.js";
+} from "../../apps/extension/src/ui/markdown.js";
 import {
   parseWidgetSeekSeconds,
   WIDGET_HANDSHAKE_TIMEOUT_MS,
   WIDGET_MAX_HEIGHT,
   WIDGET_MIN_HEIGHT,
   WIDGET_SEMANTIC_TOKEN_NAMES
-} from "../../extension/ui/widget-protocol.js";
-import { resetWidgetHydratorForTests } from "../../extension/ui/lazy-widget.js";
+} from "../../apps/extension/src/ui/widget-protocol.js";
+import { resetWidgetHydratorForTests } from "../../apps/extension/src/ui/lazy-widget.js";
 import {
   WIDGET_MAX_ACTIVE_INSTANCES,
   forEachMountedWidget,
   resetWidgetBridgeForTests,
   setWidgetSeekHandler,
   syncMountedWidgetThemes
-} from "../../extension/ui/widget-render.js";
+} from "../../apps/extension/src/ui/widget-render.js";
 import {
   buildWidgetSandboxDocument,
   WIDGET_SANDBOX_BOOTSTRAP_JS,
   WIDGET_SANDBOX_CSS
-} from "../../extension/ui/widget-sandbox-doc.js";
+} from "../../apps/extension/src/ui/widget-sandbox-doc.js";
 import { resetModuleState } from "../setup.js";
 
 class IOStub {
@@ -576,8 +576,8 @@ describe("Firefox srcdoc 超时回退、运行时异常回退与空围栏闭合"
 });
 
 describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放与静态提示词", () => {
-  it("extension/entry/widget-sandbox.html 零外链 CDN、样式表在 2–3KB 预算内且仅执行 JS 类型脚本", () => {
-    const htmlOnDisk = readFileSync(resolve(process.cwd(), "extension/entry/widget-sandbox.html"), "utf8").trim();
+  it("apps/extension/public/entry/widget-sandbox.html 零外链 CDN、样式表在 2–3KB 预算内且仅执行 JS 类型脚本", () => {
+    const htmlOnDisk = readFileSync(resolve(process.cwd(), "apps/extension/public/entry/widget-sandbox.html"), "utf8").trim();
     expect(htmlOnDisk).toBe(buildWidgetSandboxDocument());
     expect(htmlOnDisk).not.toMatch(/https?:\/\//i);
     expect(htmlOnDisk).toContain("connect-src 'none'");

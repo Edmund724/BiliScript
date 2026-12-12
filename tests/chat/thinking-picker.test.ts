@@ -8,7 +8,7 @@ import {
   thinkingViewOf,
   type ThinkingPickerEntry,
   type ThinkingPickerInput
-} from "../../extension/chat/thinking-picker.js";
+} from "../../apps/extension/src/chat/thinking-picker.js";
 import {
   AI_THINKING_LEVELS,
   resolveThinkingAdjustment,
@@ -16,8 +16,8 @@ import {
   type ResolveThinkingInput,
   type ThinkingLevel,
   type ThinkingLevelValue
-} from "../../extension/ai/thinking-profiles.js";
-import { openaiVocabularyFields } from "../../extension/ai/thinking-wire-map.js";
+} from "../../apps/extension/src/ai/thinking-profiles.js";
+import { openaiVocabularyFields } from "../../apps/extension/src/ai/thinking-wire-map.js";
 
 function input(
   availableLevels: readonly ThinkingLevel[],

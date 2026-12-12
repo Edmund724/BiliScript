@@ -2,18 +2,18 @@
 import { beforeEach, describe, expect, it, vi, type MockedObject } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import { getSubtitleCacheKey } from "../../extension/subtitle/cache.js";
-import { trackIdentity } from "../../extension/subtitle/source-key.js";
+import { getSubtitleCacheKey } from "../../apps/extension/src/subtitle/cache.js";
+import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
 
-vi.mock("../../extension/reader/reader-bus.js", () => ({
+vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
   subscribeSubtitleRefresh: vi.fn(),
   notifyReaderPresenter: vi.fn()
 }));
-vi.mock("../../extension/core/ui-status.js", () => ({
+vi.mock("../../apps/extension/src/core/ui-status.js", () => ({
   setStatus: vi.fn()
 }));
-vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway.js")>();
+vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway.js")>();
   return {
     ...actual,
     fetchVideoMeta: vi.fn(),
@@ -22,10 +22,10 @@ vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
     readRuntimeVideoDuration: vi.fn(() => 300)
   };
 });
-vi.mock("../../extension/reader/page-context.js", () => ({
+vi.mock("../../apps/extension/src/reader/page-context.js", () => ({
   resolvePageContext: vi.fn(() => ({ pageIndex: 1, cid: "101", cidSource: "test", pageTitle: "P1", duration: 300 }))
 }));
-vi.mock("../../extension/subtitle/core.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/core.js", () => ({
   readVideoTitle: vi.fn(() => "测试标题"),
   readVideoAuthor: vi.fn(() => "测试作者"),
   readUploadDate: vi.fn(() => "2026-01-01"),
@@ -54,15 +54,15 @@ function createPending<T = void>() {
   return { promise, resolve };
 }
 
-let fetcher: typeof import("../../extension/subtitle/fetcher.js");
-let commit: typeof import("../../extension/subtitle/commit.js");
+let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
+let commit: typeof import("../../apps/extension/src/subtitle/commit.js");
 let storageHost: ChromeHost;
-let state: (typeof import("../../extension/core/state.js"))["state"];
-let clipState: (typeof import("../../extension/core/state.js"))["clipState"];
-let gateway: MockedObject<typeof import("../../extension/bilibili/gateway.js")>;
-let core: MockedObject<typeof import("../../extension/subtitle/core.js")>;
-let readerBus: MockedObject<typeof import("../../extension/reader/reader-bus.js")>;
-let uiStatus: MockedObject<typeof import("../../extension/core/ui-status.js")>;
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
+let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let gateway: MockedObject<typeof import("../../apps/extension/src/bilibili/gateway.js")>;
+let core: MockedObject<typeof import("../../apps/extension/src/subtitle/core.js")>;
+let readerBus: MockedObject<typeof import("../../apps/extension/src/reader/reader-bus.js")>;
+let uiStatus: MockedObject<typeof import("../../apps/extension/src/core/ui-status.js")>;
 
 function secondaryCacheKey() {
   return getSubtitleCacheKey({
@@ -73,15 +73,15 @@ function secondaryCacheKey() {
 }
 
 async function importEpoch() {
-  fetcher = await import("../../extension/subtitle/fetcher.js");
-  commit = await import("../../extension/subtitle/commit.js");
-  const stateModule = await import("../../extension/core/state.js");
+  fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
+  commit = await import("../../apps/extension/src/subtitle/commit.js");
+  const stateModule = await import("../../apps/extension/src/core/state.js");
   state = stateModule.state;
   clipState = stateModule.clipState;
-  gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
-  core = vi.mocked(await import("../../extension/subtitle/core.js"));
-  readerBus = vi.mocked(await import("../../extension/reader/reader-bus.js"));
-  uiStatus = vi.mocked(await import("../../extension/core/ui-status.js"));
+  gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
+  core = vi.mocked(await import("../../apps/extension/src/subtitle/core.js"));
+  readerBus = vi.mocked(await import("../../apps/extension/src/reader/reader-bus.js"));
+  uiStatus = vi.mocked(await import("../../apps/extension/src/core/ui-status.js"));
 
   storageHost = installChromeHost();
   gateway.contentFetchJson.mockReset();

@@ -3,15 +3,15 @@ import {
   buildOpenRouterTranscriptionPayload,
   isOpenRouterAsrProvider,
   transcribe as transcribeOpenAi
-} from "../../extension/asr/adapters/openai-transcriptions.js";
-import { resolveAsrPermissionOrigins } from "../../extension/asr/asr-origins.js";
+} from "../../apps/extension/src/asr/adapters/openai-transcriptions.js";
+import { resolveAsrPermissionOrigins } from "../../apps/extension/src/asr/asr-origins.js";
 import {
   resolveAsrConcurrency,
   type AsrProvider
-} from "../../extension/asr/asr-provider-normalize.js";
-import { encodeWav } from "../../extension/asr/chunker.js";
-import { classifyAsrFailure } from "../../extension/asr/failure-kind.js";
-import { formatAsrFailureDetail } from "../../extension/core/asr-failure-notice.js";
+} from "../../apps/extension/src/asr/asr-provider-normalize.js";
+import { encodeWav } from "../../apps/extension/src/asr/chunker.js";
+import { classifyAsrFailure } from "../../apps/extension/src/asr/failure-kind.js";
+import { formatAsrFailureDetail } from "../../apps/extension/src/core/asr-failure-notice.js";
 import {
   ASR_PROVIDER_PRESETS,
   GROQ_ASR_BASE_URL,
@@ -21,10 +21,10 @@ import {
   OPENROUTER_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_PRESET_ID
-} from "../../extension/core/presets.js";
-import { base64ToBytes, bytesToBase64 } from "../../extension/shared/bytes.js";
-import { isRetryableNetworkError } from "../../extension/shared/error-helpers.js";
-import { ASR_PRESET_CREDENTIAL_META } from "../../extension/ui/preset-credentials.js";
+} from "../../apps/extension/src/core/presets.js";
+import { base64ToBytes, bytesToBase64 } from "../../apps/extension/src/shared/bytes.js";
+import { isRetryableNetworkError } from "../../apps/extension/src/shared/error-helpers.js";
+import { ASR_PRESET_CREDENTIAL_META } from "../../apps/extension/src/ui/preset-credentials.js";
 
 const OPENROUTER_PROVIDER: AsrProvider = {
   id: "asr-openrouter",

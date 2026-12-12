@@ -18,7 +18,7 @@ describe("shared/watch-storage-keys seam", () => {
   });
 
   it("首个订阅者懒注册单条真实监听；键命中分发、他键与他区不分发", async () => {
-    const { watchStorageKeys } = await import("../../extension/shared/watch-storage-keys.js");
+    const { watchStorageKeys } = await import("../../apps/extension/src/shared/watch-storage-keys.js");
     const handler = vi.fn();
     watchStorageKeys(handler, { sync: ["enableFoo"] });
     expect(chrome.storage.onChanged.addListener).toHaveBeenCalledTimes(1);
@@ -35,7 +35,7 @@ describe("shared/watch-storage-keys seam", () => {
   });
 
   it("后续订阅者不重复注册；各订阅者按自己的区/键清单独立过滤", async () => {
-    const { watchStorageKeys } = await import("../../extension/shared/watch-storage-keys.js");
+    const { watchStorageKeys } = await import("../../apps/extension/src/shared/watch-storage-keys.js");
     const syncWatcher = vi.fn();
     const localWatcher = vi.fn();
     watchStorageKeys(syncWatcher, { sync: ["a"] });
@@ -54,7 +54,7 @@ describe("shared/watch-storage-keys seam", () => {
   });
 
   it("未声明键清单 = 不过滤：任意区任意键都分发", async () => {
-    const { watchStorageKeys } = await import("../../extension/shared/watch-storage-keys.js");
+    const { watchStorageKeys } = await import("../../apps/extension/src/shared/watch-storage-keys.js");
     const handler = vi.fn();
     watchStorageKeys(handler);
     const listener = storageChangeListener();
@@ -65,7 +65,7 @@ describe("shared/watch-storage-keys seam", () => {
   });
 
   it("unsubscribe 后不再收到；末个退订摘除真实监听，再订阅重新注册", async () => {
-    const { watchStorageKeys } = await import("../../extension/shared/watch-storage-keys.js");
+    const { watchStorageKeys } = await import("../../apps/extension/src/shared/watch-storage-keys.js");
     const handler = vi.fn();
     const unsubscribe = watchStorageKeys(handler, { sync: ["a"], local: ["b"] });
     const listener = storageChangeListener();
@@ -83,12 +83,12 @@ describe("shared/watch-storage-keys seam", () => {
   });
 
   it("跨模块重载共享 globalThis 单例槽：仅注册一条真实监听且双方退订后统一摘除", async () => {
-    const modA = await import("../../extension/shared/watch-storage-keys.js");
+    const modA = await import("../../apps/extension/src/shared/watch-storage-keys.js");
     const hA = vi.fn();
     const unsubA = modA.watchStorageKeys(hA, { sync: ["kA"] });
 
     vi.resetModules();
-    const modB = await import("../../extension/shared/watch-storage-keys.js");
+    const modB = await import("../../apps/extension/src/shared/watch-storage-keys.js");
     const hB = vi.fn();
     const unsubB = modB.watchStorageKeys(hB, { sync: ["kB"] });
 

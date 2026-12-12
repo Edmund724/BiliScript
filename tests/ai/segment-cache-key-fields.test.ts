@@ -6,7 +6,7 @@ import {
   segmentCacheKeyFields,
   segmentCacheKeyStringFields,
   type SegmentCacheContextFields
-} from "../../extension/ai/segment-cache-key-fields.js";
+} from "../../apps/extension/src/ai/segment-cache-key-fields.js";
 
 function probe(field: { key: string }): string {
   return `kf-${field.key}`;
@@ -22,7 +22,7 @@ function probeContext(): SegmentCacheContextFields {
 
 describe("段缓存键位字段叶", () => {
   it("纯叶：仅依赖 shared 纯值模块（offscreen 侧不会拖入 storage 层）", () => {
-    const source = readFileSync("extension/ai/segment-cache-key-fields.ts", "utf8");
+    const source = readFileSync("apps/extension/src/ai/segment-cache-key-fields.ts", "utf8");
     const imports = [...source.matchAll(/^\s*import\s+[\s\S]*?from\s+["']([^"']+)["']/gm)].map((m) => m[1]);
     for (const specifier of imports) {
       expect(specifier).toMatch(/^\.\.\/shared\/(?:site|video-ref|brand)\.js$/);
@@ -63,7 +63,7 @@ describe("段缓存键位字段叶", () => {
   });
 
   it("每个维度都真实参与族键：改一维即键变（漏接 = 静默串键，这里红）", async () => {
-    const { buildSegmentSummaryCacheKey } = await import("../../extension/ai/segment-cache.js");
+    const { buildSegmentSummaryCacheKey } = await import("../../apps/extension/src/ai/segment-cache.js");
     const base = emptyContext();
     const summaryBase = buildSegmentSummaryCacheKey(base, 1);
     for (const field of SEGMENT_CACHE_KEY_FIELDS) {
@@ -76,7 +76,7 @@ describe("段缓存键位字段叶", () => {
   });
 
   it("出站点投影 → SW 键位装配 = 直连键位（过线不失真，漏投影一个维度即红）", async () => {
-    const { buildSegmentSummaryCacheKey } = await import("../../extension/ai/segment-cache.js");
+    const { buildSegmentSummaryCacheKey } = await import("../../apps/extension/src/ai/segment-cache.js");
     const context = probeContext();
     const overTheWire = JSON.parse(JSON.stringify(projectSegmentCacheContext(context)));
     expect(buildSegmentSummaryCacheKey(overTheWire, 7)).toBe(buildSegmentSummaryCacheKey(context, 7));

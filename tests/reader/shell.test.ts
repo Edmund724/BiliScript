@@ -15,26 +15,26 @@ const mocks = vi.hoisted(() => ({
   requestUiCommand: vi.fn()
 }));
 
-vi.mock("../../extension/ui/lazy-ui.js", () => ({
+vi.mock("../../apps/extension/src/ui/lazy-ui.js", () => ({
   ensureUiReady: mocks.ensureUiReady
 }));
-vi.mock("../../extension/ai/lazy-player-ai.js", () => ({
+vi.mock("../../apps/extension/src/ai/lazy-player-ai.js", () => ({
   loadPlayerAi: mocks.loadPlayerAi,
   isPlayerAiLoaded: mocks.isPlayerAiLoaded
 }));
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: mocks.ensureReaderDomain
 }));
-vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
   ensureReaderChatTab: mocks.ensureReaderChatTab,
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
-vi.mock("../../extension/reader/reader-bus.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../extension/reader/reader-bus.js")>(),
+vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../apps/extension/src/reader/reader-bus.js")>(),
   requestUiCommand: mocks.requestUiCommand
 }));
-vi.mock("../../extension/bilibili/reader-url.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/reader-url.js")>();
+vi.mock("../../apps/extension/src/bilibili/reader-url.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/reader-url.js")>();
   return {
     ...actual,
     replaceReaderModeUrl: mocks.replaceReaderModeUrl
@@ -46,12 +46,12 @@ import {
   enterReaderShellOnUrlNavigation,
   exitReaderShell,
   isReaderShellIntact
-} from "../../extension/reader/shell.js";
-import { READER_READY_ATTR } from "../../extension/reader/presentation-fields.js";
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
-import { state, transitionReaderShell } from "../../extension/core/state.js";
-import { playerAiState } from "../../extension/ai/player-ai-state.js";
-import { ensureReaderStyles, removeReaderStyles } from "../../extension/shared/style-injector.js";
+} from "../../apps/extension/src/reader/shell.js";
+import { READER_READY_ATTR } from "../../apps/extension/src/reader/presentation-fields.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
+import { state, transitionReaderShell } from "../../apps/extension/src/core/state.js";
+import { playerAiState } from "../../apps/extension/src/ai/player-ai-state.js";
+import { ensureReaderStyles, removeReaderStyles } from "../../apps/extension/src/shared/style-injector.js";
 
 const {
   ensureUiReady,

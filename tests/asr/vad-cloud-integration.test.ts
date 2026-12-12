@@ -12,37 +12,37 @@ import {
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_PRESET_ID,
   VAD_TIMESTAMP_HINT_LABEL
-} from "../../extension/core/presets.js";
+} from "../../apps/extension/src/core/presets.js";
 import {
   isKnownTimestamplessAsrModel,
   normalizeAsrProvider,
   shouldProbeCloudTimestamps
-} from "../../extension/asr/asr-provider-normalize.js";
+} from "../../apps/extension/src/asr/asr-provider-normalize.js";
 import {
   VAD_CLOUD_CONCURRENCY,
   VAD_CLOUD_REQUEST_INTERVAL_MS,
   createTranscriptionEngine,
   isRateLimitError,
   type TranscribeChunk
-} from "../../extension/asr/engine.js";
+} from "../../apps/extension/src/asr/engine.js";
 import {
   formatAsrTimeRange,
   formatFailedChunkRanges,
   parseAsrPortMessage,
   projectAsrFailureSummary,
   readAsrFailureSummary
-} from "../../extension/asr/protocol.js";
+} from "../../apps/extension/src/asr/protocol.js";
 import {
   isTimestamplessTextResult,
   streamAsrAudioChunks
-} from "../../extension/asr/vad-pipeline.js";
-import { VAD_SAMPLE_RATE } from "../../extension/asr/vad-segmenter.js";
-import { mergeChunkResults } from "../../extension/asr/pipeline.js";
-import { PROVIDER_FAMILY_ROWS } from "../../extension/ui/provider-family.js";
-import { SILICONFLOW_PAID_BADGE_LABEL } from "../../extension/asr/siliconflow-billing-guard.js";
-import { createAsrDecodeHandler } from "../../extension/entry/offscreen-asr.js";
-import { transcribe as transcribeOpenAi } from "../../extension/asr/adapters/openai-transcriptions.js";
-import type { SileroVadRunner } from "../../extension/asr/silero-vad.js";
+} from "../../apps/extension/src/asr/vad-pipeline.js";
+import { VAD_SAMPLE_RATE } from "../../apps/extension/src/asr/vad-segmenter.js";
+import { mergeChunkResults } from "../../apps/extension/src/asr/pipeline.js";
+import { PROVIDER_FAMILY_ROWS } from "../../apps/extension/src/ui/provider-family.js";
+import { SILICONFLOW_PAID_BADGE_LABEL } from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+import { createAsrDecodeHandler } from "../../apps/extension/src/entry/offscreen-asr.js";
+import { transcribe as transcribeOpenAi } from "../../apps/extension/src/asr/adapters/openai-transcriptions.js";
+import type { SileroVadRunner } from "../../apps/extension/src/asr/silero-vad.js";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";

@@ -3,22 +3,22 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { setActiveReaderHost, resetActiveReaderHost } from "../../extension/shared/active-host.js";
-import { createChatSuggestionsSlot } from "../../extension/reader/chat-suggestions-slot.js";
-import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
-import { createConversationReplay } from "../../extension/chat/replay.js";
-import { createToolApprovalCard } from "../../extension/chat/render/tool-approval-card.js";
-import { createUserMessageEditController } from "../../extension/chat/user-message-edit.js";
+import { setActiveReaderHost, resetActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
+import { createChatSuggestionsSlot } from "../../apps/extension/src/reader/chat-suggestions-slot.js";
+import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
+import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
+import { createToolApprovalCard } from "../../apps/extension/src/chat/render/tool-approval-card.js";
+import { createUserMessageEditController } from "../../apps/extension/src/chat/user-message-edit.js";
 import {
   appendChatHistory,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
+} from "../../apps/extension/src/chat/chat-state.js";
 import {
   resetQuickPromptCacheForTests,
   writeCachedQuickPrompts
-} from "../../extension/chat/quick-prompt-cache.js";
-import { state } from "../../extension/core/state.js";
+} from "../../apps/extension/src/chat/quick-prompt-cache.js";
+import { state } from "../../apps/extension/src/core/state.js";
 
 interface MockAnimCall {
   target: Element;
@@ -606,7 +606,7 @@ describe("Phase 4.4 (#175): 历史用户消息内联编辑临界阻尼 WAAPI FLI
 });
 
 describe("Phase 4.4 (#175): reader-chat.css 语义令牌与降级守卫静态契约", () => {
-  const css = readFileSync(resolve(process.cwd(), "extension/entry/styles/reader-chat.css"), "utf8");
+  const css = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader-chat.css"), "utf8");
 
   it("思考链与单步折展切换至 --biliscript-motion-spring-crisp 并具备 content-visibility 临时豁免规则", () => {
     expect(css).toContain(

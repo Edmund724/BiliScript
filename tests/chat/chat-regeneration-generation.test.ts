@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { AiContext, ImagePart } from "../../extension/ai/types.js";
-import type { CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
-import type { ChatPortMessage } from "../../extension/chat/protocol.js";
+import type { AiContext, ImagePart } from "../../apps/extension/src/ai/types.js";
+import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
-let state: typeof import("../../extension/chat/chat-state.js");
+let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
+let state: typeof import("../../apps/extension/src/chat/chat-state.js");
 
 type ChatRuntime = ReturnType<typeof createChatRuntime>;
 type TestDeps = ReturnType<typeof makeDeps>;
@@ -213,7 +213,7 @@ async function waitForPort(deps: TestDeps, count: number) {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  const rawCreateChatRuntime = (await import("../../extension/chat/chat-runtime.js")).createChatRuntime;
+  const rawCreateChatRuntime = (await import("../../apps/extension/src/chat/chat-runtime.js")).createChatRuntime;
   createChatRuntime = ((deps) => {
     const runtime = rawCreateChatRuntime(deps);
     if ("ports" in deps && Array.isArray((deps as { ports?: unknown }).ports)) {
@@ -221,7 +221,7 @@ beforeEach(async () => {
     }
     return runtime;
   }) as typeof rawCreateChatRuntime;
-  state = await import("../../extension/chat/chat-state.js");
+  state = await import("../../apps/extension/src/chat/chat-state.js");
   state.resetChatSessionStateForTests();
 });
 

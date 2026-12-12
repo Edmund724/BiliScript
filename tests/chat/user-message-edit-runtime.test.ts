@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatRuntime, type ChatRuntimePort } from "../../extension/chat/chat-runtime.js";
+import { createChatRuntime, type ChatRuntimePort } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   applyContextToMain,
   applyConversationIdentity,
   chatSessionState,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
-import { createConversationReplay } from "../../extension/chat/replay.js";
-import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../extension/chat/slash-skills.js";
-import type { ConversationId } from "../../extension/shared/brand.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
+import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../apps/extension/src/chat/slash-skills.js";
+import type { ConversationId } from "../../apps/extension/src/shared/brand.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 
 function createFakePort() {

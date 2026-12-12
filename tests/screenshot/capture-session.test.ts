@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { IMAGE_STREAMING_REJECT_MESSAGE } from "../../extension/chat/chat-input-images.js";
-import { isReaderShellIntact } from "../../extension/reader/shell-intact.js";
-import { ids } from "../../extension/shared/dom-ids.js";
+import { IMAGE_STREAMING_REJECT_MESSAGE } from "../../apps/extension/src/chat/chat-input-images.js";
+import { isReaderShellIntact } from "../../apps/extension/src/reader/shell-intact.js";
+import { ids } from "../../apps/extension/src/shared/dom-ids.js";
 import {
   SCREENSHOT_HIDDEN_ATTR,
   SCREENSHOT_MAX_IMAGES_REJECT_MESSAGE,
   createScreenshotCaptureSession
-} from "../../extension/screenshot/capture-session.js";
-import { openScreenshotOverlay } from "../../extension/screenshot/overlay.js";
+} from "../../apps/extension/src/screenshot/capture-session.js";
+import { openScreenshotOverlay } from "../../apps/extension/src/screenshot/overlay.js";
 
 function createReadingShell(doc: Document): HTMLElement {
   doc.documentElement.setAttribute("data-biliscript-reader-mode", "1");

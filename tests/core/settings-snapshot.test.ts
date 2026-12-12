@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 import {
   AI_PROVIDER_KEYS_STORAGE,
   AI_PROVIDERS_STORAGE,
   AI_PROVIDER_MODELS_LOCAL_KEY
-} from "../../extension/core/ai-provider-store.js";
-import { ASR_PROVIDER_KEYS_STORAGE, ASR_PROVIDERS_STORAGE } from "../../extension/asr/asr-provider-store.js";
+} from "../../apps/extension/src/core/ai-provider-store.js";
+import { ASR_PROVIDER_KEYS_STORAGE, ASR_PROVIDERS_STORAGE } from "../../apps/extension/src/asr/asr-provider-store.js";
 import {
   SEARCH_PROVIDER_KEYS_STORAGE,
   SEARCH_PROVIDERS_STORAGE,
   SEARCH_PROVIDER_ORDER_STORAGE
-} from "../../extension/search/search-provider-store.js";
-import { SEARCH_HEALTH_KEY } from "../../extension/search/search-health.js";
-import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../../extension/live/live-provider-store.js";
-import { TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE } from "../../extension/asr/tencent-flash-quota.js";
+} from "../../apps/extension/src/search/search-provider-store.js";
+import { SEARCH_HEALTH_KEY } from "../../apps/extension/src/search/search-health.js";
+import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../../apps/extension/src/live/live-provider-store.js";
+import { TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE } from "../../apps/extension/src/asr/tencent-flash-quota.js";
 
 const AI_PROVIDER = {
   id: "openai",
@@ -111,7 +111,7 @@ describe("命中断言：快照建立后二次读取零 storage 调用", () => {
     vi.stubGlobal("chrome", makeStub({
       syncFixture: { defaultModel: "openai", webSearchMaxToolCalls: 7 }
     }));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
 
     const first = await snapshot.getSettingsSnapshot();
     expect(first.defaultModel).toBe("openai");
@@ -129,7 +129,7 @@ describe("命中断言：快照建立后二次读取零 storage 调用", () => {
       syncFixture: { aiProviders: [AI_PROVIDER] },
       localFixture: { aiProviderKeys: { openai: "sk-test" } }
     }));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
 
     const first = await snapshot.getProviderStore("ai");
     expect(first.providers).toEqual([{ ...AI_PROVIDER, hasSavedKey: true }]);
@@ -147,7 +147,7 @@ describe("命中断言：快照建立后二次读取零 storage 调用", () => {
       syncFixture: { aiProviders: [AI_PROVIDER], searchProviders: [SEARCH_PROVIDER] },
       localFixture: { aiProviderKeys: { openai: "sk-test" }, searchProviderKeys: {} }
     }));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
 
     await snapshot.getProviderStore("ai");
     vi.mocked(chrome.storage.sync.get).mockClear();
@@ -168,7 +168,7 @@ describe("onChanged 兜底：跨上下文/跨设备变更按键域失效", () =>
 
   it("未订阅键变更 → 缓存不失效（零 storage 重读）", async () => {
     vi.stubGlobal("chrome", makeStub({ syncFixture: { defaultModel: "openai" } }));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
 
     await snapshot.getSettingsSnapshot();
     fireOnChanged({ someSegment: { newValue: {} } }, "local");
@@ -201,12 +201,12 @@ describe("order 快照位：searchProviderOrder（spec §12.3 / §12.5 第 9 行
 
   it("归一：数组内全为在册记录 id → 原样返回；键缺席 → []", async () => {
     stubWithOrder(["search_firecrawl", "tavily"]);
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
     expect(await snapshot.getSearchProviderOrder()).toEqual(["search_firecrawl", "tavily"]);
 
     resetModuleState();
     stubWithOrder();
-    const fresh = await import("../../extension/core/settings-snapshot.js");
+    const fresh = await import("../../apps/extension/src/core/settings-snapshot.js");
     expect(await fresh.getSearchProviderOrder()).toEqual([]);
   });
 
@@ -214,7 +214,7 @@ describe("order 快照位：searchProviderOrder（spec §12.3 / §12.5 第 9 行
     for (const order of ["tavily", 7, ["tavily", "search_ghost"], ["tavily", "tavily"], ["tavily", 7]]) {
       resetModuleState();
       stubWithOrder(order);
-      const snapshot = await import("../../extension/core/settings-snapshot.js");
+      const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
       expect(await snapshot.getSearchProviderOrder()).toEqual([]);
     }
   });
@@ -222,14 +222,14 @@ describe("order 快照位：searchProviderOrder（spec §12.3 / §12.5 第 9 行
   it("读失败 → []（快照不抛，顺序读失败按无自定义顺序）", async () => {
     stubWithOrder(["tavily"]);
     vi.mocked(chrome.storage.sync.get).mockRejectedValue(new Error("storage down"));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
 
     await expect(snapshot.getSearchProviderOrder()).resolves.toEqual([]);
   });
 
   it("二次读取零 storage 调用；invalidate 该键后重读", async () => {
     stubWithOrder(["search_firecrawl", "tavily"]);
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
 
     const first = await snapshot.getSearchProviderOrder();
     expect(first).toEqual(["search_firecrawl", "tavily"]);
@@ -246,7 +246,7 @@ describe("order 快照位：searchProviderOrder（spec §12.3 / §12.5 第 9 行
   });
 });
 
-type SnapshotModule = typeof import("../../extension/core/settings-snapshot.js");
+type SnapshotModule = typeof import("../../apps/extension/src/core/settings-snapshot.js");
 type SnapshotDomainName =
   | "settings"
   | "ai"
@@ -366,7 +366,7 @@ async function invalidatedDomains(snapshot: SnapshotModule): Promise<SnapshotDom
 describe("写入口：落盘 + 失效一次做完（invalidatingWrite）", () => {
   it("失效时机 = 落盘 await 完成之后（写未落地时缓存仍命中）", async () => {
     vi.stubGlobal("chrome", makeStub({ syncFixture: { defaultModel: "openai" } }));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
     await snapshot.getSettingsSnapshot();
 
     let release!: () => void;
@@ -388,14 +388,14 @@ describe("写入口：落盘 + 失效一次做完（invalidatingWrite）", () =>
 
   it("透传落盘返回值（provider CRUD 的回包负载取它）", async () => {
     vi.stubGlobal("chrome", makeStub());
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
     const write = snapshot.invalidatingWrite(async () => [{ id: "openai", hasSavedKey: true }], ["aiProviders"]);
     await expect(write()).resolves.toEqual([{ id: "openai", hasSavedKey: true }]);
   });
 
   it("落盘失败：原样 reject 且不失效（没落地就没有要作废的读缓存）", async () => {
     vi.stubGlobal("chrome", makeStub({ syncFixture: { defaultModel: "openai" } }));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
     await snapshot.getSettingsSnapshot();
 
     const write = snapshot.invalidatingWrite(async () => {
@@ -413,8 +413,8 @@ describe("写入口：落盘 + 失效一次做完（invalidatingWrite）", () =>
       syncFixture: { [AI_PROVIDERS_STORAGE]: [AI_PROVIDER] },
       localFixture: { [AI_PROVIDER_KEYS_STORAGE]: { openai: "sk-old" } }
     }));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
-    const store = await import("../../extension/core/ai-provider-store.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
+    const store = await import("../../apps/extension/src/core/ai-provider-store.js");
 
     await snapshot.getProviderStore("ai");
     const save = snapshot.invalidatingWrite(
@@ -429,7 +429,7 @@ describe("写入口：落盘 + 失效一次做完（invalidatingWrite）", () =>
 
   it("派生键面形态（save-settings 的 payload 键集同款）：写什么键失效什么域", async () => {
     vi.stubGlobal("chrome", makeStub({ syncFixture: { defaultModel: "openai" } }));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
     await snapshot.getSettingsSnapshot();
 
     const saveSettingsWithInvalidate = snapshot.invalidatingWrite(
@@ -447,7 +447,7 @@ describe("写入口：落盘 + 失效一次做完（invalidatingWrite）", () =>
 describe("裸落盘入口：writeSnapshotKeys（区由键面表决定，写后立即失效）", () => {
   it("逐键落区：sync 键进 sync 区、local 键进 local 区，调用方不报区", async () => {
     vi.stubGlobal("chrome", makeStub());
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
 
     await snapshot.writeSnapshotKeys({
       defaultModel: "anthropic",
@@ -473,7 +473,7 @@ describe("裸落盘入口：writeSnapshotKeys（区由键面表决定，写后�
       syncFixture: { defaultModel: "openai", [AI_PROVIDERS_STORAGE]: [AI_PROVIDER] },
       localFixture: { [AI_PROVIDER_KEYS_STORAGE]: { openai: "sk-old" } }
     }));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
 
     await snapshot.getSettingsSnapshot();
     await snapshot.getProviderStore("ai");
@@ -489,7 +489,7 @@ describe("裸落盘入口：writeSnapshotKeys（区由键面表决定，写后�
 
   it("未知键抛错且零落盘（区不可推导，不猜一个区落在半路）", async () => {
     vi.stubGlobal("chrome", makeStub());
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
 
     await expect(
       snapshot.writeSnapshotKeys({ defaultModel: "anthropic", someUnknownKey: 1 })
@@ -501,7 +501,7 @@ describe("裸落盘入口：writeSnapshotKeys（区由键面表决定，写后�
 
   it("落盘失败：原样 reject 且不失效（没落地就没有要作废的读缓存）", async () => {
     vi.stubGlobal("chrome", makeStub({ syncFixture: { defaultModel: "openai" } }));
-    const snapshot = await import("../../extension/core/settings-snapshot.js");
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
     await snapshot.getSettingsSnapshot();
 
     vi.mocked(chrome.storage.sync.set).mockRejectedValueOnce(new Error("QUOTA_BYTES quota exceeded"));
@@ -515,7 +515,7 @@ describe("裸落盘入口：writeSnapshotKeys（区由键面表决定，写后�
 
 describe("键 → 域单源：SNAPSHOT_STORAGE_KEYS（invalidate 判据与 onChanged 订阅面共用）", () => {
   it("表 = 键面全集（settings 键面 ∪ 四族平台键 ∪ 搜索顺序 ∪ 健康度），键互异、区标注正确", async () => {
-    const { SNAPSHOT_STORAGE_KEYS } = await import("../../extension/core/settings-snapshot.js");
+    const { SNAPSHOT_STORAGE_KEYS } = await import("../../apps/extension/src/core/settings-snapshot.js");
     const expected = [
       ...Object.keys(DEFAULT_SETTINGS).map((key) => ({ key, area: "sync", domain: "settings" })),
       { key: AI_PROVIDERS_STORAGE, area: "sync", domain: "ai" },
@@ -540,11 +540,11 @@ describe("键 → 域单源：SNAPSHOT_STORAGE_KEYS（invalidate 判据与 onCha
   });
 
   it("逐键失效：invalidate 只清该键所属的域（表驱动，加键漏映射即红）", async () => {
-    const { SNAPSHOT_STORAGE_KEYS } = await import("../../extension/core/settings-snapshot.js");
+    const { SNAPSHOT_STORAGE_KEYS } = await import("../../apps/extension/src/core/settings-snapshot.js");
     for (const entry of SNAPSHOT_STORAGE_KEYS) {
       resetModuleState();
       vi.stubGlobal("chrome", makeStub(allDomainFixtures()));
-      const snapshot = await import("../../extension/core/settings-snapshot.js");
+      const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
       await warmAllDomains(snapshot);
 
       snapshot.invalidate([entry.key]);
@@ -558,11 +558,11 @@ describe("键 → 域单源：SNAPSHOT_STORAGE_KEYS（invalidate 判据与 onCha
   });
 
   it("逐键 onChanged：声明区命中即清该域，另一区的同一键不触发（表驱动，区写错即红）", async () => {
-    const { SNAPSHOT_STORAGE_KEYS } = await import("../../extension/core/settings-snapshot.js");
+    const { SNAPSHOT_STORAGE_KEYS } = await import("../../apps/extension/src/core/settings-snapshot.js");
     for (const entry of SNAPSHOT_STORAGE_KEYS) {
       resetModuleState();
       vi.stubGlobal("chrome", makeStub(allDomainFixtures()));
-      const snapshot = await import("../../extension/core/settings-snapshot.js");
+      const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
       await warmAllDomains(snapshot);
       const listener = vi.mocked(chrome.storage.onChanged.addListener).mock.calls[0][0];
       const expected = [entry.domain];

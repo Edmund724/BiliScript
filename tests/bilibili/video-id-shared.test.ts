@@ -16,12 +16,12 @@ import {
   isSupportedVideoPage,
   parseBiliUrlTarget,
   stripReaderModeUrl
-} from "../../extension/bilibili/video-id-shared.js";
-import { parseBiliTargetInput } from "../../extension/bilibili/target-input.js";
+} from "../../apps/extension/src/bilibili/video-id-shared.js";
+import { parseBiliTargetInput } from "../../apps/extension/src/bilibili/target-input.js";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef
-} from "../../extension/shared/video-ref.js";
+} from "../../apps/extension/src/shared/video-ref.js";
 
 describe("video-id-shared URL 净化与阅读模式 URL", () => {
   it("普通视频页收敛为规范 /video/BV.../ 并仅保留分 P 参数", () => {

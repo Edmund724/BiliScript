@@ -151,7 +151,7 @@ function startMockMossServer() {
 }
 
 const bundledBridge = await build({
-  entryPoints: [path.join(REPO_ROOT, "extension/live/live-tools-bridge.ts")],
+  entryPoints: [path.join(REPO_ROOT, "apps/extension/src/live/live-tools-bridge.ts")],
   bundle: true,
   write: false,
   format: "iife",
@@ -161,7 +161,7 @@ const bundledBridge = await build({
 const bridgeSource = bundledBridge.outputFiles[0].text;
 
 const bundledMoss = await build({
-  entryPoints: [path.join(REPO_ROOT, "extension/live/offscreen-moss-client.ts")],
+  entryPoints: [path.join(REPO_ROOT, "apps/extension/src/live/offscreen-moss-client.ts")],
   bundle: true,
   write: false,
   format: "iife",

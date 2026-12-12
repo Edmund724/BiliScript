@@ -21,12 +21,12 @@ afterEach(() => {
 describe("reader 独立宿主：时间戳跳转无抢焦、rAF 批渲染迁移、字幕 Tab 与调试快照", () => {
   it("独立窗口内选区拦截跳转，点击时间戳操作 opener video 且不调用 opener window.focus()", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const coreState = await import("../../extension/core/state.js");
-    const { ids } = await import("../../extension/reader/state.js");
-    const syncMod = await import("../../extension/reader/sync.js");
-    const viewRender = await import("../../extension/reader/view-render.js");
-    const videoBind = await import("../../extension/reader/video-bind.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const coreState = await import("../../apps/extension/src/core/state.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const syncMod = await import("../../apps/extension/src/reader/sync.js");
+    const viewRender = await import("../../apps/extension/src/reader/view-render.js");
+    const videoBind = await import("../../apps/extension/src/reader/video-bind.js");
 
     const video = mountPlayerChain();
     mockPlayerRects();
@@ -83,8 +83,8 @@ describe("reader 独立宿主：时间戳跳转无抢焦、rAF 批渲染迁移�
 
   it("batched-render 在 detached 窗口调度 rAF 并在宿主切换时迁移未完成帧", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const batched = await import("../../extension/reader/batched-render.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const batched = await import("../../apps/extension/src/reader/batched-render.js");
 
     const list = realm.doc.createElement("div");
     realm.doc.body.appendChild(list);
@@ -119,14 +119,14 @@ describe("reader 独立宿主：时间戳跳转无抢焦、rAF 批渲染迁移�
   });
 
   it("subtitle-tab-ui 的 Ctrl+F 快捷键、pointerup 释放、跨 Realm 动作按钮与编辑态守卫在宿主切换后生效", async () => {
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const coreState = await import("../../extension/core/state.js");
-    const { ids, setReaderActiveScriptTab } = await import("../../extension/reader/state.js");
-    const subtitleTab = await import("../../extension/reader/subtitle-tab-ui.js");
-    const { subtitleScrollFollow } = await import("../../extension/reader/subtitle-scroll-follow.js");
-    const transcribeBanner = await import("../../extension/reader/transcribe-banner.js");
-    const subtitleNotice = await import("../../extension/reader/subtitle-notice.js");
-    const snapshotMod = await import("../../extension/reader/debug-snapshot.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const coreState = await import("../../apps/extension/src/core/state.js");
+    const { ids, setReaderActiveScriptTab } = await import("../../apps/extension/src/reader/state.js");
+    const subtitleTab = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+    const { subtitleScrollFollow } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
+    const transcribeBanner = await import("../../apps/extension/src/reader/transcribe-banner.js");
+    const subtitleNotice = await import("../../apps/extension/src/reader/subtitle-notice.js");
+    const snapshotMod = await import("../../apps/extension/src/reader/debug-snapshot.js");
 
     mountPlayerChain();
     mockPlayerRects();
@@ -165,7 +165,7 @@ describe("reader 独立宿主：时间戳跳转无抢焦、rAF 批渲染迁移�
     expect(subtitleScrollFollow.isManualPaused()).toBe(true);
     detachedEventTarget.dispatchEvent(new Event("pointerup"));
 
-    const { publishSubtitleStatusPhase } = await import("../../extension/shared/subtitle-status-bus.js");
+    const { publishSubtitleStatusPhase } = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
     (coreState.state.ui as unknown as { statusText: string }).statusText = "转写进度 50%";
     publishSubtitleStatusPhase("asr-transcribing");
     transcribeBanner.updateReadingTranscribeBanner();
@@ -185,17 +185,17 @@ describe("reader 独立宿主：时间戳跳转无抢焦、rAF 批渲染迁移�
     const foreignInput = realm.doc.createElement("input");
     const subtitleList = detachedDoc.getElementById(ids.readingSubtitleList)!;
     expect(foreignInput instanceof window.HTMLInputElement).toBe(false);
-    const { isEditableTarget } = await import("../../extension/shared/cross-doc.js");
+    const { isEditableTarget } = await import("../../apps/extension/src/shared/cross-doc.js");
     expect(isEditableTarget(foreignInput)).toBe(true);
     expect(subtitleList.ownerDocument).toBe(detachedDoc);
   });
 
   it("explain-pop-ui 与 subtitle-tab-ui 在 setActiveReaderHost 先于 adoptNode 调用时仍能绑定到新宿主", async () => {
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const coreState = await import("../../extension/core/state.js");
-    const { ids, setReaderActiveScriptTab } = await import("../../extension/reader/state.js");
-    const subtitleTab = await import("../../extension/reader/subtitle-tab-ui.js");
-    const explainPop = await import("../../extension/reader/explain-pop-ui.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const coreState = await import("../../apps/extension/src/core/state.js");
+    const { ids, setReaderActiveScriptTab } = await import("../../apps/extension/src/reader/state.js");
+    const subtitleTab = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+    const explainPop = await import("../../apps/extension/src/reader/explain-pop-ui.js");
 
     mountPlayerChain();
     mockPlayerRects();
@@ -233,8 +233,8 @@ describe("reader 独立宿主：时间戳跳转无抢焦、rAF 批渲染迁移�
   });
 
   it("chat-scroll-follow 在 opener rAF 挂起期间切换宿主后取消旧帧并在 detached 窗口刷新", async () => {
-    const activeHost = await import("../../extension/shared/active-host.js");
-    const { createScrollFollowController } = await import("../../extension/reader/chat-scroll-follow.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const { createScrollFollowController } = await import("../../apps/extension/src/reader/chat-scroll-follow.js");
 
     const openerRafQueue = new Map<number, FrameRequestCallback>();
     let nextOpenerId = 1;

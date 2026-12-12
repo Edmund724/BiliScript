@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatEventSink, RunLadderChatArgs, RunLadderChatDeps } from "../../extension/ai/ladder.js";
+import type { ChatEventSink, RunLadderChatArgs, RunLadderChatDeps } from "../../apps/extension/src/ai/ladder.js";
 import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT
-} from "../../extension/core/host-permissions.js";
-import { attachOffscreenChatPort, type AttachOffscreenChatPortDeps } from "../../extension/entry/offscreen-chat-port.js";
-import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
+} from "../../apps/extension/src/core/host-permissions.js";
+import { attachOffscreenChatPort, type AttachOffscreenChatPortDeps } from "../../apps/extension/src/entry/offscreen-chat-port.js";
+import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import {
   SEARCH_COOLDOWN_NOTICE,
   SEARCH_NOT_CONFIGURED_NOTICE
-} from "../../extension/search/search-runtime.js";
+} from "../../apps/extension/src/search/search-runtime.js";
 import {
   installMinimalChromeHost,
   type MinimalChromeHost,
@@ -93,7 +93,7 @@ function attachDirectPort(
   const subtitleSlot = depsOverride.subtitleSlot ?? createSubtitleBodySlot();
   attachOffscreenChatPort(session.port as unknown as chrome.runtime.Port, {
     subtitleSlot,
-    loadLadder: async () => runLadderChatMock as unknown as typeof import("../../extension/ai/ladder.js").runLadderChat,
+    loadLadder: async () => runLadderChatMock as unknown as typeof import("../../apps/extension/src/ai/ladder.js").runLadderChat,
     ...depsOverride
   });
   return { ...session, subtitleSlot };
@@ -159,14 +159,14 @@ async function importRealOffscreen(
   options: { offscreen?: boolean; fetchImpl?: FetchImpl } = {}
 ) {
   vi.resetModules();
-  vi.doUnmock("../../extension/ai/ladder.js");
+  vi.doUnmock("../../apps/extension/src/ai/ladder.js");
   const host = installChatHost(replies, { offscreen: options.offscreen ?? true });
   const fetchMock = vi.fn(
     options.fetchImpl ??
       (async () => sseResponse([sseData({ content: "你好" }), "data: [DONE]\n\n"]))
   );
   vi.stubGlobal("fetch", fetchMock);
-  await import("../../extension/entry/offscreen.js");
+  await import("../../apps/extension/src/entry/offscreen.js");
   return { host, fetchMock };
 }
 
@@ -185,7 +185,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  vi.doUnmock("../../extension/ai/ladder.js");
+  vi.doUnmock("../../apps/extension/src/ai/ladder.js");
 });
 
 describe("attachOffscreenChatPort 多端口并发 AI 对话隔离", () => {
@@ -1261,7 +1261,7 @@ describe("attachOffscreenChatPort compact-history 鉴权预检与回包", () => 
     const patchSummaryAnchor = vi.fn(async () => ({ updated: true, summaryAnchor: fakeAnchor }));
 
     const session = attachDirectPort({
-      loadCompaction: async () => compactionFn as unknown as typeof import("../../extension/ai/ladder.js").runConversationCompaction,
+      loadCompaction: async () => compactionFn as unknown as typeof import("../../apps/extension/src/ai/ladder.js").runConversationCompaction,
       patchSummaryAnchor
     });
 
@@ -1420,7 +1420,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     const clearSpy = vi.fn();
     let ladderImportCount = 0;
     vi.resetModules();
-    vi.doMock("../../extension/ai/ladder.js", () => {
+    vi.doMock("../../apps/extension/src/ai/ladder.js", () => {
       ladderImportCount += 1;
       return {
         runLadderChat: runLadderChatMock,
@@ -1433,7 +1433,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     });
 
     const host = installChatHost({ "resolve-ai-provider": defaultProviderReply });
-    await import("../../extension/entry/offscreen.js");
+    await import("../../apps/extension/src/entry/offscreen.js");
     expect(ladderImportCount).toBe(0);
 
     const session = connectOffscreenPort(host);
@@ -1450,11 +1450,11 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     await vi.waitFor(() => expect(clearSpy).toHaveBeenCalled());
 
     vi.resetModules();
-    vi.doMock("../../extension/ai/ladder.js", () => ({
+    vi.doMock("../../apps/extension/src/ai/ladder.js", () => ({
       runLadderChat: runLadderChatMock
     }));
     const restartedHost = installChatHost({ "resolve-ai-provider": defaultProviderReply });
-    await import("../../extension/entry/offscreen.js");
+    await import("../../apps/extension/src/entry/offscreen.js");
     const restarted = connectOffscreenPort(restartedHost);
     restarted.send({ action: "chat", providerId: "p1", contextKey: "video:BVevict8|1", context: { title: "重启后" } });
     await vi.waitFor(() => expect(restarted.port.postMessage).toHaveBeenCalledWith({
@@ -1471,7 +1471,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     const targetArgs = JSON.stringify({ url: "https://example.org/post" });
 
     vi.resetModules();
-    vi.doMock("../../extension/ai/ladder.js", () => ({
+    vi.doMock("../../apps/extension/src/ai/ladder.js", () => ({
       runLadderChat: runLadderChatMock
     }));
     runLadderChatMock.mockImplementation(async ({ msg, extraTools, signal, port }: RunLadderChatArgs) => {
@@ -1533,7 +1533,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
         })
       }
     });
-    await import("../../extension/entry/offscreen.js");
+    await import("../../apps/extension/src/entry/offscreen.js");
     const session = connectOffscreenPort(host);
 
     session.send({
@@ -1568,7 +1568,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
   it("真实 offscreen.ts：同会话关闭 enableAgentBridge 后立即清缓存不注入外部 MCP Schema 且无警告；非 user 回合也不挂载", async () => {
     vi.resetModules();
     const capturedToolNames: string[][] = [];
-    vi.doMock("../../extension/ai/ladder.js", () => ({
+    vi.doMock("../../apps/extension/src/ai/ladder.js", () => ({
       runLadderChat: async ({ extraTools, port }: RunLadderChatArgs) => {
         capturedToolNames.push((extraTools ?? []).map((t) => t.name));
         port.postMessage({ type: "done" });
@@ -1620,7 +1620,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
       return origAddListener(fn as Parameters<typeof chrome.runtime.onMessage.addListener>[0]);
     }) as typeof chrome.runtime.onMessage.addListener;
 
-    await import("../../extension/entry/offscreen.js");
+    await import("../../apps/extension/src/entry/offscreen.js");
     const session = connectOffscreenPort(host);
     const mcpSelection = { enabled: true, serverNames: ["obsidian"], revision: 1 };
 
@@ -1689,7 +1689,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
   it("真实 offscreen.ts：冷启动 get-settings 失败或返回非法布尔值时按 fail-closed 拦截外部 MCP，且收到开启广播后才放行", async () => {
     vi.resetModules();
     const capturedToolNames: string[][] = [];
-    vi.doMock("../../extension/ai/ladder.js", () => ({
+    vi.doMock("../../apps/extension/src/ai/ladder.js", () => ({
       runLadderChat: async ({ extraTools, port }: RunLadderChatArgs) => {
         capturedToolNames.push((extraTools ?? []).map((t) => t.name));
         port.postMessage({ type: "done" });
@@ -1738,7 +1738,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
       return origAddListener(fn as Parameters<typeof chrome.runtime.onMessage.addListener>[0]);
     }) as typeof chrome.runtime.onMessage.addListener;
 
-    await import("../../extension/entry/offscreen.js");
+    await import("../../apps/extension/src/entry/offscreen.js");
     const session = connectOffscreenPort(host);
     const mcpSelection = { enabled: true, serverNames: ["obsidian"], revision: 1 };
     const baseMsg = {

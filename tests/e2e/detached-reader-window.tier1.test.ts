@@ -479,7 +479,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       const h = await bootHarness();
       await h.openReaderInPage();
       await h.detachReader();
-      const { getRuntimeVideoElement } = await import("../../extension/bilibili/video-probe.js");
+      const { getRuntimeVideoElement } = await import("../../apps/extension/src/bilibili/video-probe.js");
       expect(getRuntimeVideoElement()).toBe(h.video);
     });
 
@@ -487,7 +487,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       const h = await bootHarness();
       await h.openReaderInPage();
       await h.detachReader();
-      const { hasScriptAnchor } = await import("../../extension/reader/script-host.js");
+      const { hasScriptAnchor } = await import("../../apps/extension/src/reader/script-host.js");
       expect(hasScriptAnchor()).toBe(true);
     });
 
@@ -495,7 +495,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       const h = await bootHarness();
       await h.openReaderInPage();
       await h.detachReader();
-      const { isPlayerFullscreen } = await import("../../extension/bilibili/fullscreen.js");
+      const { isPlayerFullscreen } = await import("../../apps/extension/src/bilibili/fullscreen.js");
       expect(isPlayerFullscreen()).toBe(false);
       await h.toggleWebpageFullscreen(true);
       expect(isPlayerFullscreen()).toBe(true);
@@ -506,13 +506,13 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       await h.openReaderInPage();
       await h.detachReader();
       document.documentElement.setAttribute("data-theme", "dark");
-      const { detectBilibiliHostTheme } = await import("../../extension/shared/host-theme.js");
+      const { detectBilibiliHostTheme } = await import("../../apps/extension/src/shared/host-theme.js");
       expect(detectBilibiliHostTheme()).toBe("dark");
     });
 
     it("T1-F08-05: player AI quick action button mounts in opener control bar", async () => {
       const h = await bootHarness();
-      const { startPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+      const { startPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
       startPlayerAiQuickAction();
       await h.flushTimersAndMicrotasks(80);
       const btn = document.getElementById("biliscript-player-ai-quick-action");
@@ -662,17 +662,17 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       expect(detachedView.classList.contains("open")).toBe(true);
       assertStyleLinksPresent(childWin.document, ["reader.css", "reader-gate.css"]);
       const cssRulesText =
-        readFileSync("extension/entry/styles/reader.css", "utf8") +
-        readFileSync("extension/entry/styles/reader-gate.css", "utf8");
+        readFileSync("apps/extension/src/entry/styles/reader.css", "utf8") +
+        readFileSync("apps/extension/src/entry/styles/reader-gate.css", "utf8");
       expect(cssRulesText).toMatch(/detached/i);
     });
 
     it("T1-F11-03: reader stylesheets wrap scrollbar-width and scrollbar-color in @supports (-moz-appearance: none)", () => {
       assertZeroUnwrappedScrollbars([
-        "extension/entry/styles/reader.css",
-        "extension/entry/styles/reader-chat.css",
-        "extension/entry/styles/reader-settings-shell.css",
-        "extension/entry/styles/bilingual-subtitles.css"
+        "apps/extension/src/entry/styles/reader.css",
+        "apps/extension/src/entry/styles/reader-chat.css",
+        "apps/extension/src/entry/styles/reader-settings-shell.css",
+        "apps/extension/src/entry/styles/bilingual-subtitles.css"
       ]);
     });
 
@@ -777,7 +777,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
 
     it("T1-F13-03: script-button self-heal interval sees detached shell intact and skips restore/reinject", async () => {
       const h = await bootHarness();
-      const { injectScriptButton } = await import("../../extension/ui/script-button.js");
+      const { injectScriptButton } = await import("../../apps/extension/src/ui/script-button.js");
       injectScriptButton();
       await h.openReaderInPage();
       const childWin = await h.detachReader();
@@ -802,7 +802,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
 
     it("T1-F13-05: closing from detached mode restores #biliscript-script-button on opener", async () => {
       const h = await bootHarness();
-      const { injectScriptButton } = await import("../../extension/ui/script-button.js");
+      const { injectScriptButton } = await import("../../apps/extension/src/ui/script-button.js");
       injectScriptButton();
       await h.openReaderInPage();
       await h.detachReader();
@@ -922,8 +922,8 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
           aiProviderKeys: { "openai-1": "sk-test" }
         }
       });
-      const { state } = await import("../../extension/core/state.js");
-      const { buildClipOverviewIdentity, saveAnalysisFinal } = await import("../../extension/ai/l1-chapter-index.js");
+      const { state } = await import("../../apps/extension/src/core/state.js");
+      const { buildClipOverviewIdentity, saveAnalysisFinal } = await import("../../apps/extension/src/ai/l1-chapter-index.js");
       const identity = buildClipOverviewIdentity(state.clip);
       await saveAnalysisFinal(identity.finalKey, {
         summary: "测试全片概览简介",
@@ -1323,20 +1323,20 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
   describe("Feature #22: detachedWindowMode Preference (sync)", () => {
     it("T1-F22-01: DEFAULT_SETTINGS.detachedWindowMode defaults to pip", async () => {
       await bootHarness();
-      const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
+      const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
       expect(DEFAULT_SETTINGS.detachedWindowMode).toBe(EXPECTED_DEFAULT_MODE);
     });
 
     it("T1-F22-02: getMergedSettings reads popup from sync and normalizes defaults", async () => {
       await bootHarness({ sync: { detachedWindowMode: "popup" } });
-      const { getMergedSettings } = await import("../../extension/core/settings-store.js");
+      const { getMergedSettings } = await import("../../apps/extension/src/core/settings-store.js");
       const merged = await getMergedSettings();
       expect(merged.detachedWindowMode).toBe("popup");
     });
 
     it("T1-F22-03: saveSettings persists detachedWindowMode to sync only and not local", async () => {
       const h = await bootHarness();
-      const { saveSettings } = await import("../../extension/core/settings-store.js");
+      const { saveSettings } = await import("../../apps/extension/src/core/settings-store.js");
       await saveSettings({ detachedWindowMode: "popup" });
       expect(h.storage.syncMap.get("detachedWindowMode")).toBe("popup");
       expect(h.storage.localMap.has("detachedWindowMode")).toBe(false);
@@ -1345,7 +1345,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
     it("T1-F22-04: detachedWindowMode is registered in SETTINGS_NORMALIZER_KEYS and not duplicated in passthrough", async () => {
       await bootHarness();
       const { SETTINGS_NORMALIZER_KEYS, SETTINGS_PASSTHROUGH_KEYS } = await import(
-        "../../extension/core/settings-store.js"
+        "../../apps/extension/src/core/settings-store.js"
       );
       expect(SETTINGS_NORMALIZER_KEYS).toContain("detachedWindowMode");
       expect(SETTINGS_PASSTHROUGH_KEYS).not.toContain("detachedWindowMode");
@@ -1566,8 +1566,8 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
 
     it("T1-F26-04: deriveFirefoxManifest omits web_accessible_resources, sets strict_min_version >= 153.0, and strips tts/offscreen/live", async () => {
       const { deriveFirefoxManifest } = await import("../../scripts/firefox-manifest.js");
-      const { ASR_PROVIDER_PRESETS, PRESETS } = await import("../../extension/core/presets.js");
-      const chromiumManifest = JSON.parse(readFileSync("extension/manifest.json", "utf8")) as {
+      const { ASR_PROVIDER_PRESETS, PRESETS } = await import("../../apps/extension/src/core/presets.js");
+      const chromiumManifest = JSON.parse(readFileSync("apps/extension/public/manifest.json", "utf8")) as {
         permissions: string[];
         host_permissions: string[];
         background: { service_worker?: string; type?: string };

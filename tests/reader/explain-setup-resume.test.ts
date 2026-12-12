@@ -6,7 +6,7 @@ import {
   MISSING_PROVIDER_KEY_MESSAGE,
   NO_ACTIVE_MODEL_MESSAGE,
   NO_ACTIVE_PROVIDER_MESSAGE
-} from "../../extension/core/overview-setup-error.js";
+} from "../../apps/extension/src/core/overview-setup-error.js";
 
 const aiMock = vi.hoisted(() => ({
   resolveActiveProvider: vi.fn<() => Promise<
@@ -20,21 +20,21 @@ const setupMock = vi.hoisted(() => ({
   openReaderTranscribeSettings: vi.fn()
 }));
 
-vi.mock("../../extension/ai/active-provider.js", () => ({
+vi.mock("../../apps/extension/src/ai/active-provider.js", () => ({
   resolveActiveProvider: aiMock.resolveActiveProvider
 }));
-vi.mock("../../extension/ai/explain.js", () => ({
+vi.mock("../../apps/extension/src/ai/explain.js", () => ({
   explainSelection: aiMock.explainSelection,
   buildExplainMessages: vi.fn(() => []),
   buildExplainContext: vi.fn(() => "")
 }));
-vi.mock("../../extension/ui/settings-panel.js", () => setupMock);
+vi.mock("../../apps/extension/src/ui/settings-panel.js", () => setupMock);
 
 let state: TestState;
-let reader: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let setupResume: typeof import("../../extension/reader/setup-resume.js");
+let reader: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let setupResume: typeof import("../../apps/extension/src/reader/setup-resume.js");
 
 let rafPending: Map<number, (time: number) => void>;
 let rafNextId: number;
@@ -77,12 +77,12 @@ function flushAnimationFrames(maxRounds = 30) {
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  setupResume = await import("../../extension/reader/setup-resume.js");
-  const stateModule = await import("../../extension/core/state.js");
+  setupResume = await import("../../apps/extension/src/reader/setup-resume.js");
+  const stateModule = await import("../../apps/extension/src/core/state.js");
   state = stateModule.state as TestState;
-  reader = await import("../../extension/reader/index.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
+  reader = await import("../../apps/extension/src/reader/index.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 
 function explainPop(): HTMLElement {
@@ -410,8 +410,8 @@ describe("缺模型引导、防连点代次保护与保存后焦点不盗抢", (
       "get-settings": () => ({ ok: true, settings: { defaultModel: "p2" } })
     });
     const { resolveEditableAiProviderId } = await vi.importActual<
-      typeof import("../../extension/ui/settings-panel.js")
-    >("../../extension/ui/settings-panel.js");
+      typeof import("../../apps/extension/src/ui/settings-panel.js")
+    >("../../apps/extension/src/ui/settings-panel.js");
     await expect(resolveEditableAiProviderId()).resolves.toBe("p2");
   });
 
@@ -457,7 +457,7 @@ describe("缺模型引导、防连点代次保护与保存后焦点不盗抢", (
 
   it("保存续跑后关闭设置抽屉：焦点留在解释卡对话框，不被抢回字幕 Tab 按钮", async () => {
     await openCardInError("传递信息的工具", new Error(MISSING_PROVIDER_KEY_MESSAGE));
-    const { openReaderSettingsMode } = await import("../../extension/reader/settings-mode.js");
+    const { openReaderSettingsMode } = await import("../../apps/extension/src/reader/settings-mode.js");
     dispatchActionClick("setup");
     await vi.waitFor(() => expect(setupMock.openReaderAiSetup).toHaveBeenCalledTimes(1));
     const [, session] = capturedSetupSession();

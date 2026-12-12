@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_SOURCE, UPSTREAM_PROVIDERS } from "./models-dev-upstream-providers.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MODULE_FILE = "extension/ai/catalog/models-dev-catalog.generated.ts";
+const MODULE_FILE = "apps/extension/src/ai/catalog/models-dev-catalog.generated.ts";
 
 const KEEP_FIELDS = ["id", "name", "reasoning", "input", "contextWindow", "maxTokens"];
 

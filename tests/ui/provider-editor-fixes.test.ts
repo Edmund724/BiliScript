@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASR_PROVIDER_PRESETS, PRESETS, SEARCH_PROVIDER_PRESETS } from "../../extension/core/presets.js";
-import type { ProviderRowElement, ProviderRowItem } from "../../extension/ui/provider-row.js";
-import type { ProviderEditorSave } from "../../extension/ui/provider-editor.js";
+import { ASR_PROVIDER_PRESETS, PRESETS, SEARCH_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import type { ProviderRowElement, ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
+import type { ProviderEditorSave } from "../../apps/extension/src/ui/provider-editor.js";
 
 const mocks = vi.hoisted(() => ({
   fetchProviderModels: vi.fn(async (): Promise<{ ok: boolean; models?: string[]; error?: string }> => ({
@@ -14,35 +14,35 @@ const mocks = vi.hoisted(() => ({
   searchGetKey: vi.fn(async () => "sk-stored-search")
 }));
 
-vi.mock("../../extension/ai/provider-models.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/ai/provider-models.js")>();
+vi.mock("../../apps/extension/src/ai/provider-models.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/ai/provider-models.js")>();
   return {
     ...actual,
     fetchProviderModels: mocks.fetchProviderModels
   };
 });
 
-vi.mock("../../extension/ai/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: mocks.testAiProviderConnection
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({
   testAsrConnection: mocks.testAsrConnection
 }));
 
-vi.mock("../../extension/asr/provider-models.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: true, models: ["whisper-1"] }))
 }));
 
-vi.mock("../../extension/search/search-executor.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/search/search-executor.js")>();
+vi.mock("../../apps/extension/src/search/search-executor.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/search/search-executor.js")>();
   return {
     ...actual,
     executeWebSearch: mocks.executeWebSearch
   };
 });
 
-vi.mock("../../extension/search/search-provider-store.js", () => ({
+vi.mock("../../apps/extension/src/search/search-provider-store.js", () => ({
   searchProviderStore: {
     getKey: mocks.searchGetKey,
     resolveDraftApiKey: (apiKey?: string | null, providerId?: string | null) => {
@@ -52,8 +52,8 @@ vi.mock("../../extension/search/search-provider-store.js", () => ({
   }
 }));
 
-import { closeConfirmDialog } from "../../extension/ui/confirm-dialog.js";
-import { closeProviderEditor } from "../../extension/ui/provider-editor.js";
+import { closeConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { flushMicrotasks, resetProviderEditorState, waitForFast } from "../helpers/reset-provider-editor-state.js";
 
 type SentMessage = { type: string } & Record<string, unknown>;
@@ -131,7 +131,7 @@ afterEach(() => {
 
 describe("1. inert 隔离与嵌套焦点圈禁", () => {
   it("嵌套叠层：editorHost -> confirmDialog 逐层 inert 并逐层恢复；fetch-dialog 隔离底层头/表", async () => {
-    const { openProviderEditor, closeProviderEditor } = await import("../../extension/ui/provider-editor.js");
+    const { openProviderEditor, closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
     const settingsPanel = document.getElementById("biliscript-reading-settings-panel")!;
     const main = document.getElementById("biliscript-reading-main")!;
     const trigger = document.getElementById("outsideTrigger")!;
@@ -200,7 +200,7 @@ describe("1. inert 隔离与嵌套焦点圈禁", () => {
 
 describe("2. 异步防重入锁与 setBusy 禁用覆盖", () => {
   it("deleteInFlight：确认删除期间 setBusy 禁用全部表单与动作控件，并拦截并发 save / delete / test", async () => {
-    const { openProviderEditor, closeProviderEditor } = await import("../../extension/ui/provider-editor.js");
+    const { openProviderEditor, closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
     let resolveDelete: ((res: { ok: boolean }) => void) | undefined;
     const onDelete = vi.fn(() => new Promise<{ ok: boolean }>((r) => { resolveDelete = r; }));
     const onSave = vi.fn(async () => ({ ok: true }));
@@ -274,7 +274,7 @@ describe("2. 异步防重入锁与 setBusy 禁用覆盖", () => {
   });
 
   it("runTest 与 runSearchTest：在 await 前同步上锁并 setBusy，双击只发一次请求", async () => {
-    const { openProviderEditor, closeProviderEditor } = await import("../../extension/ui/provider-editor.js");
+    const { openProviderEditor, closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
 
     deferPermission = true;
     openProviderEditor({ kind: "asr", presets: ASR_PROVIDER_PRESETS, onSave: async () => ({ ok: true }) });
@@ -325,8 +325,8 @@ describe("2. 异步防重入锁与 setBusy 禁用覆盖", () => {
   });
 
   it("openFetchDialog 双击防重入 & model-picker 并发/断连守卫与 aria-expanded 同步", async () => {
-    const { openProviderEditor, closeProviderEditor } = await import("../../extension/ui/provider-editor.js");
-    const { buildModelPickerField, wireModelPicker } = await import("../../extension/ui/model-picker.js");
+    const { openProviderEditor, closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
+    const { buildModelPickerField, wireModelPicker } = await import("../../apps/extension/src/ui/model-picker.js");
 
     let resolveFetch: ((res: { ok: boolean; models?: string[]; error?: string }) => void) | undefined;
     mocks.fetchProviderModels.mockImplementationOnce(() => new Promise((r) => { resolveFetch = r; }));
@@ -380,7 +380,7 @@ describe("2. 异步防重入锁与 setBusy 禁用覆盖", () => {
 
 describe("4. 动态 resolveLinkedCredential、setupContextBanner 与 initialStatus", () => {
   it("切预设与改 baseUrl 实时重算 resolveLinkedCredential，且展示上下文引导与初始状态", async () => {
-    const { openProviderEditor } = await import("../../extension/ui/provider-editor.js");
+    const { openProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
     const onAction = vi.fn();
 
     openProviderEditor({
@@ -428,7 +428,7 @@ describe("4. 动态 resolveLinkedCredential、setupContextBanner 与 initialStat
 
 describe("5. 非 AI 预设切换保护 & 编辑态换预设/改 origin 禁发旧 Key", () => {
   it("ASR 切预设保护用户手改名称与手填 Key（仅免 Key 预设清 Key，空/旧预设名才替换）", async () => {
-    const { openProviderEditor } = await import("../../extension/ui/provider-editor.js");
+    const { openProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
     openProviderEditor({
       kind: "asr",
       presets: ASR_PROVIDER_PRESETS,
@@ -455,7 +455,7 @@ describe("5. 非 AI 预设切换保护 & 编辑态换预设/改 origin 禁发旧
   });
 
   it("AI 编辑态改地址到不同 origin 后，阻断行级测试与保存复用旧已存 Key", async () => {
-    const { openProviderEditor } = await import("../../extension/ui/provider-editor.js");
+    const { openProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
     const onSave = vi.fn<ProviderEditorSave>(async () => ({ ok: true }));
     const item: ProviderRowItem = {
       id: "ai_1",
@@ -503,7 +503,7 @@ describe("5. 非 AI 预设切换保护 & 编辑态换预设/改 origin 禁发旧
 
 describe("6. 模型拉取子视图四态 UX + 快捷键 + 前置定位", () => {
   it("缺 baseUrl / 缺 Key 时精准定位并聚焦对应输入", async () => {
-    const { openProviderEditor } = await import("../../extension/ui/provider-editor.js");
+    const { openProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
     openProviderEditor({ kind: "ai", presets: PRESETS, onSave: async () => ({ ok: true }) });
     const dialog = document.querySelector<HTMLElement>(".provider-editor-dialog")!;
     const baseUrl = dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!;
@@ -520,7 +520,7 @@ describe("6. 模型拉取子视图四态 UX + 快捷键 + 前置定位", () => {
   });
 
   it("严格区分 loading / error / empty-server / ready 四态，且支持 Enter 与 ArrowDown 快捷操作", async () => {
-    const { openProviderEditor } = await import("../../extension/ui/provider-editor.js");
+    const { openProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
     let resolveFirst: ((r: { ok: boolean; models?: string[]; error?: string }) => void) | undefined;
     mocks.fetchProviderModels.mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }));
 
@@ -595,11 +595,11 @@ describe("6. 模型拉取子视图四态 UX + 快捷键 + 前置定位", () => {
   });
 
   it("跨族凭据 onAction 同步抛错时通过 logWarn 留痕并在状态栏显示错误", async () => {
-    const { registerDebugGate } = await import("../../extension/shared/logging.js");
+    const { registerDebugGate } = await import("../../apps/extension/src/shared/logging.js");
     registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const { openProviderEditor } = await import("../../extension/ui/provider-editor.js");
+      const { openProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
       const actionError = new Error("linked credential jump failed");
       openProviderEditor({
         kind: "search",

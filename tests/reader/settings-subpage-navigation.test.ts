@@ -14,30 +14,30 @@ const mocks = vi.hoisted(() => ({
   ensureChatTabActivated: vi.fn()
 }));
 
-vi.mock("../../extension/reader/shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/shell.js", () => ({
   exitReaderShell: mocks.exitReaderShell,
   detachReaderShell: mocks.detachReaderShell,
   redockReaderShell: mocks.redockReaderShell
 }));
-vi.mock("../../extension/ui/settings-panel.js", () => ({
+vi.mock("../../apps/extension/src/ui/settings-panel.js", () => ({
   renderReaderSettingsPanel: mocks.renderReaderSettingsPanel,
   openLiveSettings: mocks.openLiveSettings
 }));
-vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
   ensureReaderChatTab: vi.fn(),
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn()
 }));
 
-let state: typeof import("../../extension/core/state.js").state;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let readerState: typeof import("../../extension/reader/state.js");
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let activation: typeof import("../../extension/reader/script-tab-activation.js");
-let ensureReaderDomain: typeof import("../../extension/reader/lazy-reader.js").ensureReaderDomain;
-let ensureReaderChatTab: typeof import("../../extension/reader/lazy-chat-tab.js").ensureReaderChatTab;
+let state: typeof import("../../apps/extension/src/core/state.js").state;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let activation: typeof import("../../apps/extension/src/reader/script-tab-activation.js");
+let ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
+let ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
 
 function element(id: string): HTMLElement {
   return document.getElementById(id) as HTMLElement;
@@ -60,13 +60,13 @@ beforeEach(async () => {
   mocks.redockReaderShell.mockResolvedValue(true);
   mocks.ensureChatTabActivated.mockResolvedValue(undefined);
 
-  const coreState = await import("../../extension/core/state.js");
-  readerState = await import("../../extension/reader/state.js");
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  activation = await import("../../extension/reader/script-tab-activation.js");
-  const viewRender = await import("../../extension/reader/view-render.js");
-  const lazyReader = await import("../../extension/reader/lazy-reader.js");
-  const lazyChat = await import("../../extension/reader/lazy-chat-tab.js");
+  const coreState = await import("../../apps/extension/src/core/state.js");
+  readerState = await import("../../apps/extension/src/reader/state.js");
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
+  const viewRender = await import("../../apps/extension/src/reader/view-render.js");
+  const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
+  const lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   state = coreState.state;
   ids = readerState.ids;
   ensureReaderDomain = lazyReader.ensureReaderDomain;
@@ -108,7 +108,7 @@ describe("设置子页导航", () => {
     expect(element(ids.readingSettingsBtn).getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(back);
 
-    const css = readFileSync(join(process.cwd(), "extension/entry/styles/reader-settings-shell.css"), "utf8");
+    const css = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader-settings-shell.css"), "utf8");
     expect(css).toMatch(/data-biliscript-settings-open="1"[^\{]*\.biliscript-reading-header\s*\{[^}]*opacity:\s*0\.65/s);
   });
 
@@ -218,7 +218,7 @@ describe("设置与弹层逐层退出", () => {
   }
 
   async function openEditor(): Promise<HTMLElement> {
-    const { openProviderEditor } = await import("../../extension/ui/provider-editor.js");
+    const { openProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
     openProviderEditor({
       kind: "ai",
       item: null,
@@ -234,9 +234,9 @@ describe("设置与弹层逐层退出", () => {
   }
 
   afterEach(async () => {
-    const { closeProviderEditor } = await import("../../extension/ui/provider-editor.js");
-    const { closeConfirmDialog } = await import("../../extension/ui/confirm-dialog.js");
-    const { closeAllCustomSelects } = await import("../../extension/ui/custom-select.js");
+    const { closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
+    const { closeConfirmDialog } = await import("../../apps/extension/src/ui/confirm-dialog.js");
+    const { closeAllCustomSelects } = await import("../../apps/extension/src/ui/custom-select.js");
     closeProviderEditor(true);
     closeConfirmDialog();
     closeAllCustomSelects();
@@ -258,7 +258,7 @@ describe("设置与弹层逐层退出", () => {
     const select = document.createElement("select");
     select.innerHTML = '<option value="srt">SRT</option><option value="txt">TXT</option>';
     element(ids.readingSettingsHost).appendChild(select);
-    const { initCustomSelect } = await import("../../extension/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
     initCustomSelect(select);
     const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;
     const trigger = wrapper.querySelector<HTMLButtonElement>(".custom-select-trigger")!;
@@ -392,7 +392,7 @@ describe("设置与弹层逐层退出", () => {
 
   it("子页栈拦截器在返回键与 Esc 时优先退回上级，齿轮与外点仍一步关闭并回调复位", async () => {
     const { registerReaderSettingsBackInterceptor, registerReaderSettingsCloseListener } =
-      await import("../../extension/reader/settings-mode.js");
+      await import("../../apps/extension/src/reader/settings-mode.js");
     let depth = 1;
     const onClose = vi.fn();
     const unregisterInterceptor = registerReaderSettingsBackInterceptor(() => {

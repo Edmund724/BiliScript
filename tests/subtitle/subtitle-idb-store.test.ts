@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
-import { state, clipState } from "../../extension/core/state.js";
-import { acceptSubtitle, configureCommitUi } from "../../extension/subtitle/commit.js";
+import { state, clipState } from "../../apps/extension/src/core/state.js";
+import { acceptSubtitle, configureCommitUi } from "../../apps/extension/src/subtitle/commit.js";
 import {
   DEFAULT_SUBTITLE_CACHE_MAX_BYTES,
   DEFAULT_SUBTITLE_CACHE_MAX_ENTRIES,
@@ -29,11 +29,11 @@ import {
   saveSegmentedSubtitleTrack,
   saveTranslatedSubtitleTrack,
   scheduleTranslatedTrackWrite
-} from "../../extension/subtitle/cache.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
-import { createSubtitleCacheHandler } from "../../extension/subtitle/subtitle-cache-handler.js";
-import { subtitleSourceKey, trackIdentity } from "../../extension/subtitle/source-key.js";
-import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/subtitle/cache.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
+import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
+import { subtitleSourceKey, trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const BVID = "BV1idb000001";
 const CID = "88001";
@@ -280,8 +280,8 @@ describe("分层 IndexedDB 字幕仓库（三层共存与边界隔离）", () =>
     });
 
     vi.resetModules();
-    const cacheA = await import("../../extension/subtitle/cache.js");
-    const idbStoreA = await import("../../extension/subtitle/idb-store.js");
+    const cacheA = await import("../../apps/extension/src/subtitle/cache.js");
+    const idbStoreA = await import("../../apps/extension/src/subtitle/idb-store.js");
     const storeA = idbStoreA.createSubtitleIdbStore({ indexedDB: createFakeIdbFactory() });
     cacheA.configureSubtitleCacheStoreForTests(storeA);
 
@@ -298,8 +298,8 @@ describe("分层 IndexedDB 字幕仓库（三层共存与边界隔离）", () =>
     const documentAddSpy = vi.spyOn(document, "addEventListener");
 
     vi.resetModules();
-    const cacheB = await import("../../extension/subtitle/cache.js");
-    const idbStoreB = await import("../../extension/subtitle/idb-store.js");
+    const cacheB = await import("../../apps/extension/src/subtitle/cache.js");
+    const idbStoreB = await import("../../apps/extension/src/subtitle/idb-store.js");
     const storeB = idbStoreB.createSubtitleIdbStore({ indexedDB: createFakeIdbFactory() });
     cacheB.configureSubtitleCacheStoreForTests(storeB);
 

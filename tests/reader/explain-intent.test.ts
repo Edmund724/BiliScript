@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-let explainIntent: typeof import("../../extension/reader/explain-intent.js");
+let explainIntent: typeof import("../../apps/extension/src/reader/explain-intent.js");
 
 function makeIntentCard(): HTMLDivElement {
   const card = document.createElement("div");
@@ -20,7 +20,7 @@ function makeIntentCard(): HTMLDivElement {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  explainIntent = await import("../../extension/reader/explain-intent.js");
+  explainIntent = await import("../../apps/extension/src/reader/explain-intent.js");
 });
 
 describe("待解释意图契约（reader/explain-intent）", () => {

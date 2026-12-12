@@ -6,18 +6,18 @@ import {
   createContentStyleHandlers,
   resolveSenderFrameTarget,
   validateContentStyleFiles
-} from "../../extension/core/content-style-handlers.js";
-import { createMessageRouter, type MessageHandlerLike } from "../../extension/core/message-router.js";
-import type { MessageSender } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/core/content-style-handlers.js";
+import { createMessageRouter, type MessageHandlerLike } from "../../apps/extension/src/core/message-router.js";
+import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 describe("content-style-handlers 安全白名单与发起方锁定", () => {
   it("静态白名单与 style-injector 声明样式完全一致、全部存在且不包含扩展页专用表", () => {
-    const injectorText = readFileSync(join(process.cwd(), "extension/shared/style-injector.ts"), "utf8");
+    const injectorText = readFileSync(join(process.cwd(), "apps/extension/src/shared/style-injector.ts"), "utf8");
     const declared = [...new Set([...injectorText.matchAll(/"(entry\/styles\/[a-z-]+\.css)"/g)].map((m) => m[1]))];
 
     expect([...ALLOWED_CONTENT_STYLE_PATHS].sort()).toEqual([...declared].sort());
     for (const rel of ALLOWED_CONTENT_STYLE_PATHS) {
-      expect(existsSync(join(process.cwd(), "extension", rel)), `${rel} 缺失`).toBe(true);
+      expect(existsSync(join(process.cwd(), "apps", "extension", "src", rel)), `${rel} 缺失`).toBe(true);
     }
     expect(ALLOWED_CONTENT_STYLE_PATHS).not.toContain("entry/styles/onboarding.css");
     expect(ALLOWED_CONTENT_STYLE_PATHS).not.toContain("entry/styles/permission-grant.css");

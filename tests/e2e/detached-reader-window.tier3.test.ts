@@ -54,7 +54,7 @@ describe("Tier 3: Pairwise Feature Interactions", () => {
     expect(activeHost.isReaderDetached()).toBe(true);
     expect(activeHost.getActiveReaderDocument()).toBe(childWin.document);
     expect(activeHost.getOpenerDocument()).toBe(document);
-    const { getRuntimeVideoElement } = await import("../../extension/bilibili/video-probe.js");
+    const { getRuntimeVideoElement } = await import("../../apps/extension/src/bilibili/video-probe.js");
     expect(getRuntimeVideoElement()).toBe(h.video);
   });
 
@@ -155,8 +155,8 @@ describe("Tier 3: Pairwise Feature Interactions", () => {
     await h.openReaderInPage();
     const childWin = await h.detachReader();
     expect(activeHost.getActiveReaderDocument()).toBe(childWin.document);
-    const { getRuntimeVideoElement } = await import("../../extension/bilibili/video-probe.js");
-    const { hasScriptAnchor } = await import("../../extension/reader/script-host.js");
+    const { getRuntimeVideoElement } = await import("../../apps/extension/src/bilibili/video-probe.js");
+    const { hasScriptAnchor } = await import("../../apps/extension/src/reader/script-host.js");
     expect(getRuntimeVideoElement()).toBe(h.video);
     expect(hasScriptAnchor()).toBe(true);
   });
@@ -230,12 +230,12 @@ describe("Tier 3: Pairwise Feature Interactions", () => {
     expect(view.dataset.theme).toBe("dark");
     expect(childWin.document.documentElement.dataset.biliscriptReaderTheme).toBe("dark");
     expect(view.dataset.biliscriptReduceTransparency).toBe("1");
-    assertZeroUnwrappedScrollbars(["extension/entry/styles/reader.css"]);
+    assertZeroUnwrappedScrollbars(["apps/extension/src/entry/styles/reader.css"]);
   });
 
   it("T3-14: F12 x F13 - detach -> redock -> detach sequence pauses and resumes script-host anchoring without false restore", async () => {
     const h = await bootHarness();
-    const { injectScriptButton } = await import("../../extension/ui/script-button.js");
+    const { injectScriptButton } = await import("../../apps/extension/src/ui/script-button.js");
     injectScriptButton();
     await h.openReaderInPage();
     const firstWin = await h.detachReader();
@@ -416,9 +416,9 @@ describe("Tier 3: Pairwise Feature Interactions", () => {
 
   it("T3-26: F11 x F26 - detached CSS uses @supports (-moz-appearance: none) and shared slot survives chunk reload", async () => {
     assertZeroUnwrappedScrollbars([
-      "extension/entry/styles/reader.css",
-      "extension/entry/styles/reader-chat.css",
-      "extension/entry/styles/reader-settings-shell.css"
+      "apps/extension/src/entry/styles/reader.css",
+      "apps/extension/src/entry/styles/reader-chat.css",
+      "apps/extension/src/entry/styles/reader-settings-shell.css"
     ]);
     const h = await bootHarness();
     const hostA = await loadActiveHostContract();

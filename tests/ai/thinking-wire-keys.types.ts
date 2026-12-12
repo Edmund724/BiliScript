@@ -1,11 +1,11 @@
-import { PLATFORM_IDENTITY_KEYS, type PlatformKey } from "../../extension/ai/platform-identity-vocab.js";
-import { PROVIDERS } from "../../extension/ai/thinking-profiles.js";
+import { PLATFORM_IDENTITY_KEYS, type PlatformKey } from "../../apps/extension/src/ai/platform-identity-vocab.js";
+import { PROVIDERS } from "../../apps/extension/src/ai/thinking-profiles.js";
 import {
   MESSAGES_OFF_EXIT,
   MESSAGES_ON_EXIT,
   MESSAGES_TIER_EXIT,
   type MessagesOffExitCell
-} from "../../extension/ai/thinking-wire-map.js";
+} from "../../apps/extension/src/ai/thinking-wire-map.js";
 
 export function assertPlatformKeyClosure(): void {
   const tier: Record<PlatformKey, unknown> = MESSAGES_TIER_EXIT;

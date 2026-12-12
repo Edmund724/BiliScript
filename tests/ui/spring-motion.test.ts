@@ -16,7 +16,7 @@ import {
   SPRING_PRESETS,
   springFromResponse,
   stepSpringAnalytical
-} from "../../extension/ui/spring-motion.js";
+} from "../../apps/extension/src/ui/spring-motion.js";
 
 function mockMatchMedia(overrides: Record<string, boolean> = {}): void {
   window.matchMedia = vi.fn((query: string) => ({
@@ -120,7 +120,7 @@ describe("双轨物理弹簧引擎与运动降级辅助（spring-motion）", () 
 
     it("tokens-primitive.css 中的 linear() 弹簧令牌与引擎采样值严格对齐", () => {
       const primitiveCss = readFileSync(
-        join(process.cwd(), "extension/entry/styles/tokens-primitive.css"),
+        join(process.cwd(), "apps/extension/src/entry/styles/tokens-primitive.css"),
         "utf8"
       );
 

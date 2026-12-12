@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ContentSeamCapabilities, ReaderPortImpls } from "../../extension/reader/reader-bus.js";
+import type { ContentSeamCapabilities, ReaderPortImpls } from "../../apps/extension/src/reader/reader-bus.js";
 
-let bus: typeof import("../../extension/reader/reader-bus.js");
+let bus: typeof import("../../apps/extension/src/reader/reader-bus.js");
 
 beforeEach(async () => {
   resetModuleState();
-  bus = await import("../../extension/reader/reader-bus.js");
+  bus = await import("../../apps/extension/src/reader/reader-bus.js");
 });
 
 afterEach(() => {

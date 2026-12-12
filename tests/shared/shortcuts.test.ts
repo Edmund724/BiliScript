@@ -11,7 +11,7 @@ import {
   normalizeShortcutCombo,
   normalizeShortcuts,
   toShortcutOverrides
-} from "../../extension/shared/shortcuts.js";
+} from "../../apps/extension/src/shared/shortcuts.js";
 
 function keyEvent(overrides: Partial<KeyboardEvent> = {}): Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "isComposing" | "keyCode"> {
   return {

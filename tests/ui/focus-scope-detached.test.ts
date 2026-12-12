@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDetachedRealm, type DetachedRealm } from "../helpers/detached-realm.js";
-import { ASR_PROVIDER_PRESETS } from "../../extension/core/presets.js";
-import * as coreState from "../../extension/core/state.js";
-import * as activeHost from "../../extension/shared/active-host.js";
-import { ids } from "../../extension/shared/dom-ids.js";
-import * as bridgeMod from "../../extension/ui/agent-bridge-install-dialog.js";
-import * as confirmMod from "../../extension/ui/confirm-dialog.js";
-import * as focusScopeMod from "../../extension/ui/focus-scope.js";
-import * as providerEditorMod from "../../extension/ui/provider-editor.js";
-import * as settingsPanelMod from "../../extension/ui/settings-panel.js";
-import * as themeBtnMod from "../../extension/ui/theme-button.js";
+import { ASR_PROVIDER_PRESETS } from "../../apps/extension/src/core/presets.js";
+import * as coreState from "../../apps/extension/src/core/state.js";
+import * as activeHost from "../../apps/extension/src/shared/active-host.js";
+import { ids } from "../../apps/extension/src/shared/dom-ids.js";
+import * as bridgeMod from "../../apps/extension/src/ui/agent-bridge-install-dialog.js";
+import * as confirmMod from "../../apps/extension/src/ui/confirm-dialog.js";
+import * as focusScopeMod from "../../apps/extension/src/ui/focus-scope.js";
+import * as providerEditorMod from "../../apps/extension/src/ui/provider-editor.js";
+import * as settingsPanelMod from "../../apps/extension/src/ui/settings-panel.js";
+import * as themeBtnMod from "../../apps/extension/src/ui/theme-button.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
 let realm: DetachedRealm | null = null;
@@ -331,8 +331,8 @@ describe("ui 核心浮层、弹窗、主题与设置面板的独立宿主迁移"
     readingView.id = ids.readingView;
     document.body.appendChild(readingView);
 
-    const { hasReaderSettingsOverlayOpen } = await import("../../extension/reader/settings-mode.js");
-    const { openQuoteShareModal, closeQuoteShareModal } = await import("../../extension/reader/quote-share-modal.js");
+    const { hasReaderSettingsOverlayOpen } = await import("../../apps/extension/src/reader/settings-mode.js");
+    const { openQuoteShareModal, closeQuoteShareModal } = await import("../../apps/extension/src/reader/quote-share-modal.js");
 
     providerEditorMod.openProviderEditor({
       kind: "asr",

@@ -5,12 +5,12 @@ import {
   extractGeminiErrorDetail,
   mapGeminiFinishReason,
   parseGeminiUsage
-} from "../../extension/ai/adapters/gemini.js";
-import { PROTOCOL_ADAPTERS, resolveAdapter } from "../../extension/ai/protocol-adapter.js";
-import type { ChatRequest } from "../../extension/ai/protocol-adapter.js";
-import { planThinkingWire } from "../../extension/ai/plan-thinking.js";
-import { isAbortedMarkerError } from "../../extension/shared/error-helpers.js";
-import type { StreamChatEvent } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/ai/adapters/gemini.js";
+import { PROTOCOL_ADAPTERS, resolveAdapter } from "../../apps/extension/src/ai/protocol-adapter.js";
+import type { ChatRequest } from "../../apps/extension/src/ai/protocol-adapter.js";
+import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
+import { isAbortedMarkerError } from "../../apps/extension/src/shared/error-helpers.js";
+import type { StreamChatEvent } from "../../apps/extension/src/ai/types.js";
 
 interface GeminiPartBody {
   text?: string;

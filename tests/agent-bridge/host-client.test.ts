@@ -4,12 +4,12 @@ import {
   AGENT_BRIDGE_TOKEN_STORAGE_KEY,
   computeAgentBridgeClientProof,
   computeAgentBridgeServerAck
-} from "../../extension/agent-bridge/auth.js";
-import { createAgentBridge as createRawAgentBridge } from "../../extension/agent-bridge/background.js";
+} from "../../apps/extension/src/agent-bridge/auth.js";
+import { createAgentBridge as createRawAgentBridge } from "../../apps/extension/src/agent-bridge/background.js";
 import {
   createAgentBridgeHostClient,
   createRuntimeAgentBridgeHostClient
-} from "../../extension/agent-bridge/host-client.js";
+} from "../../apps/extension/src/agent-bridge/host-client.js";
 
 const TEST_TOKEN = "d".repeat(64);
 const activeBridges: Array<ReturnType<typeof createRawAgentBridge>> = [];

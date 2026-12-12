@@ -5,20 +5,20 @@ import { installChromeHost } from "../helpers/chrome-host.js";
 import {
   YOUTUBE_UNIT_CID,
   encodeVideoStorageBvid
-} from "../../extension/shared/site.js";
+} from "../../apps/extension/src/shared/site.js";
 import {
   buildSubtitlePageId,
   createSubtitleIdbStore,
   parseAiArtifactKey,
   resolveVideoStorageIdentity,
   type SubtitleTrackStorageKind
-} from "../../extension/subtitle/idb-store.js";
-import { parseSubtitleCacheKeyRef } from "../../extension/subtitle/legacy-key.js";
+} from "../../apps/extension/src/subtitle/idb-store.js";
+import { parseSubtitleCacheKeyRef } from "../../apps/extension/src/subtitle/legacy-key.js";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef,
   toVideoStorageKey
-} from "../../extension/shared/video-ref.js";
+} from "../../apps/extension/src/shared/video-ref.js";
 import {
   clearVideoCache,
   configureSubtitleCacheStoreForTests,
@@ -34,10 +34,10 @@ import {
   saveSegmentedSubtitleTrack,
   saveTranslatedSubtitleTrack,
   scheduleTranslatedTrackWrite
-} from "../../extension/subtitle/cache.js";
-import { createAiArtifactFamily } from "../../extension/subtitle/ai-artifact-cache.js";
-import { createSubtitleCacheHandler } from "../../extension/subtitle/subtitle-cache-handler.js";
-import { trackIdentity } from "../../extension/subtitle/source-key.js";
+} from "../../apps/extension/src/subtitle/cache.js";
+import { createAiArtifactFamily } from "../../apps/extension/src/subtitle/ai-artifact-cache.js";
+import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
+import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
 import {
   buildSegmentSummaryCacheKey,
   getSegmentSummaryKey,
@@ -45,10 +45,10 @@ import {
   loadStoredSegmentSummaries,
   saveSegmentSummary,
   segmentCacheKeyStringFields
-} from "../../extension/ai/segment-cache.js";
-import { projectSegmentCacheContext } from "../../extension/ai/segment-cache-key-fields.js";
-import { createSegmentCacheHandler } from "../../extension/ai/segment-cache-handler.js";
-import { loadL1IndexViaProxy, segmentCacheProxy } from "../../extension/ai/segment-cache-proxy.js";
+} from "../../apps/extension/src/ai/segment-cache.js";
+import { projectSegmentCacheContext } from "../../apps/extension/src/ai/segment-cache-key-fields.js";
+import { createSegmentCacheHandler } from "../../apps/extension/src/ai/segment-cache-handler.js";
+import { loadL1IndexViaProxy, segmentCacheProxy } from "../../apps/extension/src/ai/segment-cache-proxy.js";
 import {
   buildAnalysisFinalCacheKey,
   buildClipOverviewIdentity,
@@ -60,14 +60,14 @@ import {
   readCachedClipOverviewArtifacts,
   saveAnalysisFinal,
   saveL1Index
-} from "../../extension/ai/l1-chapter-index.js";
+} from "../../apps/extension/src/ai/l1-chapter-index.js";
 import type {
   SegmentCacheMessage,
   SegmentCacheResponse,
   SendResponse,
   SubtitleCacheMessage,
   SubtitleCacheResponse
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const YT_ID_LEADING_UNDERSCORE = "_a_b-C12_34";
 const YT_ID_LEADING_HYPHEN = "-_987654321";

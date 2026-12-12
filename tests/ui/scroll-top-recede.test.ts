@@ -6,14 +6,14 @@ import {
   THINKING_LINE_CLASS,
   createThinkingBufferController,
   renderThinkingTextLines
-} from "../../extension/chat/render/thinking-buffer.js";
-import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
-import { clearSubtitleListSurface } from "../../extension/reader/transcribe-banner.js";
+} from "../../apps/extension/src/chat/render/thinking-buffer.js";
+import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
+import { clearSubtitleListSurface } from "../../apps/extension/src/reader/transcribe-banner.js";
 import {
   SCROLL_TOP_ACTIVE_ATTR,
   bindScrollTopRecede,
   syncScrollTopRecedeState
-} from "../../extension/ui/spring-motion.js";
+} from "../../apps/extension/src/ui/spring-motion.js";
 
 describe("scroll-top-recede：顶边 36px 缩窄退隐门控、思考流行块拆分与全仓样式契约", () => {
   beforeEach(() => {
@@ -140,9 +140,9 @@ describe("scroll-top-recede：顶边 36px 缩窄退隐门控、思考流行块�
   });
 
   it("6 处独立滚动容器均声明 view(block) + exit-crossing 顶边退隐、短元素下界钳制与 @supports not 回退遮罩", () => {
-    const readerCss = readFileSync(resolve(process.cwd(), "extension/entry/styles/reader.css"), "utf8");
-    const chatCss = readFileSync(resolve(process.cwd(), "extension/entry/styles/reader-chat.css"), "utf8");
-    const liveCss = readFileSync(resolve(process.cwd(), "extension/entry/styles/player-ai.css"), "utf8");
+    const readerCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader.css"), "utf8");
+    const chatCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/reader-chat.css"), "utf8");
+    const liveCss = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/styles/player-ai.css"), "utf8");
     const docsCss = readFileSync(resolve(process.cwd(), "scripts/docs-site/docs.css"), "utf8");
 
     expect(readerCss).toContain("@keyframes biliscript-top-recede");

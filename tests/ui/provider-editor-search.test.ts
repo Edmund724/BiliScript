@@ -10,28 +10,28 @@ const { executeWebSearchMock } = vi.hoisted(() => ({
   >()
 }));
 
-vi.mock("../../extension/ai/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({
   testAsrConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-models.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: false, error: "not used" }))
 }));
 
-vi.mock("../../extension/search/search-executor.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/search/search-executor.js")>();
+vi.mock("../../apps/extension/src/search/search-executor.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/search/search-executor.js")>();
   return {
     ...actual,
     executeWebSearch: executeWebSearchMock
   };
 });
 
-import { closeProviderEditor } from "../../extension/ui/provider-editor.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
+import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 function chromeStub(): { runtime: { sendMessage: ReturnType<typeof vi.fn> } } {

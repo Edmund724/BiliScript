@@ -9,7 +9,7 @@ import {
   resolveAiCredentialKey,
   resolveAiCredentialReference,
   usesAiCredentialReference
-} from "../../extension/core/ai-credential-reference.js";
+} from "../../apps/extension/src/core/ai-credential-reference.js";
 
 const OFFICIAL_GEMINI = {
   id: "p_gemini",

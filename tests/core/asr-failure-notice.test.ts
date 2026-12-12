@@ -13,8 +13,8 @@ import {
   formatAsrProbeFailureMessage,
   getAsrFailureNotice,
   reasonFromFailureKind
-} from "../../extension/core/asr-failure-notice.js";
-import type { NoSubtitleReason } from "../../extension/core/state.js";
+} from "../../apps/extension/src/core/asr-failure-notice.js";
+import type { NoSubtitleReason } from "../../apps/extension/src/core/state.js";
 import type { diffDualInstanceAllowlist } from "../../scripts/build-guards.js";
 
 const COPY_TABLE: Record<string, { cause: string; remedyText: string; remedy: string }> = {
@@ -366,21 +366,21 @@ describe("formatAsrFailureNoticeMessage 与 formatAsrProbeFailureMessage", () =>
 
 describe("叶子纪律（结构用例）", () => {
   it("模块只有 type import：零运行时依赖，不拖入 asr 域", () => {
-    const source = readModuleSource("../../extension/core/asr-failure-notice.ts").replace(/\/\*[\s\S]*?\*\//g, "");
+    const source = readModuleSource("../../apps/extension/src/core/asr-failure-notice.ts").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(source).not.toMatch(/^\s*import\s+(?!type\b)/m);
     expect(source).not.toMatch(/\bimport\s*\(/);
     expect(source).toContain('import type { NoSubtitleReason } from "./state.js"');
   });
 
   it("模块无模块级可变状态（纯函数库，双实例安全）", () => {
-    const source = readModuleSource("../../extension/core/asr-failure-notice.ts").replace(/\/\*[\s\S]*?\*\//g, "");
+    const source = readModuleSource("../../apps/extension/src/core/asr-failure-notice.ts").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(source).not.toContain("BILISCRIPT_DUAL_INSTANCE_STATEFUL");
     expect(source).not.toMatch(/\blet\s+/);
     expect(source).not.toMatch(/\bvar\s+/);
   });
 
   it("未被静态拖进常驻图：新双实例模块必须先入 build-content 白名单", () => {
-    const roots = ["extension/entry/content.ts", "extension/core/state.ts", "extension/subtitle/commit.ts"];
+    const roots = ["apps/extension/src/entry/content.ts", "apps/extension/src/core/state.ts", "apps/extension/src/subtitle/commit.ts"];
     for (const root of roots) {
       const source = readModuleSource(`../../${root}`).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
       const importClauses = [...source.matchAll(/(?:^|\n)[ \t]*(?:import|export)\s+([^;]*?)\s*from\s*["'][^"']+["']/g)];

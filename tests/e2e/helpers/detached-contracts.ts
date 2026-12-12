@@ -96,7 +96,7 @@ export const EXPECTED_MIN_HEIGHT = 420;
 export const EXPECTED_DEFAULT_MODE: DetachedWindowMode = "pip";
 
 async function loadExtensionModule<T>(subpath: string): Promise<T> {
-  const specifier = `../../../extension/${subpath}.js`;
+  const specifier = `../../../apps/extension/src/${subpath}.js`;
   const mod = (await import(specifier)) as Record<string, unknown>;
   return mod as unknown as T;
 }
@@ -125,7 +125,7 @@ export async function loadActiveHostContract(): Promise<ActiveHostContract> {
       "onActiveHostChange",
       "activeById"
     ],
-    "extension/shared/active-host.ts"
+    "apps/extension/src/shared/active-host.ts"
   );
 }
 
@@ -139,7 +139,7 @@ export async function loadDetachedWindowContract(): Promise<DetachedWindowContra
       "focusDetachedWindowHost",
       "switchDetachedWindowHostMode"
     ],
-    "extension/reader/detached-window.ts"
+    "apps/extension/src/reader/detached-window.ts"
   );
 }
 
@@ -157,7 +157,7 @@ export async function loadDetachedBoundsContract(): Promise<DetachedBoundsStoreC
       "saveDetachedWindowBounds",
       "resetDetachedWindowBounds"
     ],
-    "extension/core/detached-bounds-store.ts"
+    "apps/extension/src/core/detached-bounds-store.ts"
   );
 }
 
@@ -177,7 +177,7 @@ export async function loadStyleInjectorContract(): Promise<StyleInjectorContract
       "syncStylesToDocument",
       "clearMirroredStyles"
     ],
-    "extension/shared/style-injector.ts"
+    "apps/extension/src/shared/style-injector.ts"
   );
 }
 
@@ -194,6 +194,6 @@ export async function loadShellContract(): Promise<DetachedShellContract> {
       "redockReaderShell",
       "switchDetachedWindowMode"
     ],
-    "extension/reader/shell.ts"
+    "apps/extension/src/reader/shell.ts"
   );
 }

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi, type MockedObject } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ReaderPresenterEvent } from "../../extension/reader/reader-bus.js";
+import type { ReaderPresenterEvent } from "../../apps/extension/src/reader/reader-bus.js";
 
-vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway.js")>();
+vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway.js")>();
   return {
     ...actual,
     fetchVideoMeta: vi.fn(),
@@ -19,16 +19,16 @@ const oldTrack = { id: "sub-1", lan: "zh-CN", lanDoc: "中文", subtitleUrl: "ht
 const freshTrack = { id: "sub-1", lan: "zh-CN", lanDoc: "中文", subtitleUrl: "https://i0.hdslb.com/sub-fresh.json?auth_key=new", source: "player-wbi-v2" };
 const goodBody = [{ from: 0, to: 200, content: "hello" }];
 
-let fetcher: typeof import("../../extension/subtitle/fetcher.js");
-let state: (typeof import("../../extension/core/state.js"))["state"];
-let gateway: MockedObject<typeof import("../../extension/bilibili/gateway.js")>;
+let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
+let gateway: MockedObject<typeof import("../../apps/extension/src/bilibili/gateway.js")>;
 let presenterEvents: ReaderPresenterEvent[];
 
 async function importEpoch() {
-  fetcher = await import("../../extension/subtitle/fetcher.js");
-  state = (await import("../../extension/core/state.js")).state;
-  const readerBus = await import("../../extension/reader/reader-bus.js");
-  gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
+  fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
+  state = (await import("../../apps/extension/src/core/state.js")).state;
+  const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
 
   presenterEvents = [];
   readerBus.subscribeReaderPresenter((event) => {

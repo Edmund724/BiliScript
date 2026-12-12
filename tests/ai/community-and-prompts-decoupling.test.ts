@@ -1,33 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildContentPagesHtml } from "../../extension/ui/settings/templates/content-pages.js";
+import { buildContentPagesHtml } from "../../apps/extension/src/ui/settings/templates/content-pages.js";
 import {
   computeContextStateSignature,
   createReaderContextPayload
-} from "../../extension/core/context-payload.js";
+} from "../../apps/extension/src/core/context-payload.js";
 import {
   clearL0Bm25Cache,
   getOrCreateL0ContextualBm25Index,
   resolveCachedL0SubtitleLines,
   stripCommunityFlagsFromContextSignature
-} from "../../extension/ai/l0-bm25.js";
+} from "../../apps/extension/src/ai/l0-bm25.js";
 import {
   buildImmutableAiSystemBaseProtocol,
   buildMessages,
   isVideoNoteTurn
-} from "../../extension/ai/context.js";
+} from "../../apps/extension/src/ai/context.js";
 import {
   FETCH_DANMAKU_SUMMARY_TOOL_NAME,
   runToolLoop,
   serializeDanmakuSummary
-} from "../../extension/ai/tool-loop.js";
-import { attachOffscreenChatPort } from "../../extension/entry/offscreen-chat-port.js";
-import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
-import { loadCachedOverviewAnalysis, runOverviewAnalysis } from "../../extension/ai/analysis-orchestrate.js";
-import { buildClipOverviewIdentity, clearL1IndexMemoryCache, loadL1Index, removeL1Index } from "../../extension/ai/l1-chapter-index.js";
-import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../extension/shared/community-context.js";
-import type { AiProvider, ChatMessage, DanmakuDigest, HotComment } from "../../extension/ai/types.js";
-import type { RunLadderChatArgs } from "../../extension/ai/ladder.js";
-import { buildAnalysisFinalCacheKey } from "../../extension/ai/l1-chapter-index.js";
+} from "../../apps/extension/src/ai/tool-loop.js";
+import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
+import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
+import { loadCachedOverviewAnalysis, runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
+import { buildClipOverviewIdentity, clearL1IndexMemoryCache, loadL1Index, removeL1Index } from "../../apps/extension/src/ai/l1-chapter-index.js";
+import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../apps/extension/src/shared/community-context.js";
+import type { AiProvider, ChatMessage, DanmakuDigest, HotComment } from "../../apps/extension/src/ai/types.js";
+import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";
+import { buildAnalysisFinalCacheKey } from "../../apps/extension/src/ai/l1-chapter-index.js";
 
 const SAMPLE_COMMENTS: HotComment[] = [
   {
@@ -355,7 +355,7 @@ describe("Issue #186 Pillar 2: 常驻按需热评工具（含 YouTube 宿主按�
             }
             args.port.postMessage({ type: "done" });
             return {};
-          }) as typeof import("../../extension/ai/ladder.js").runLadderChat
+          }) as typeof import("../../apps/extension/src/ai/ladder.js").runLadderChat
       });
 
       const emit = (msg: Record<string, unknown>) =>

@@ -7,7 +7,7 @@ async function loadProvidersFrom(storedList: unknown) {
     ...globalThis.chrome,
     storage: { ...globalThis.chrome.storage, sync: { ...globalThis.chrome.storage.sync, get: syncGetMock } }
   });
-  const { aiProviderStore } = await import("../../extension/core/ai-provider-store.js");
+  const { aiProviderStore } = await import("../../apps/extension/src/core/ai-provider-store.js");
   return aiProviderStore.loadProviders();
 }
 
@@ -118,7 +118,7 @@ describe("aiProviderStore sync 8KB 防爆分离、跨设备回退与旧版迁移
       AI_PROVIDER_MODELS_LOCAL_KEY,
       AI_PROVIDER_SYNC_MAX_MODELS_PER_PROVIDER,
       AI_PROVIDERS_SYNC_SOFT_BYTE_LIMIT
-    } = await import("../../extension/core/ai-provider-store.js");
+    } = await import("../../apps/extension/src/core/ai-provider-store.js");
 
     const models200 = Array.from({ length: 200 }, (_, i) => `org/very-long-provider-model-id-${String(i + 1).padStart(3, "0")}`);
     const saved = await aiProviderStore.saveProviders([
@@ -155,7 +155,7 @@ describe("aiProviderStore sync 8KB 防爆分离、跨设备回退与旧版迁移
       buildSlimSyncAiProviders,
       AI_PROVIDERS_STORAGE,
       AI_PROVIDERS_SYNC_SOFT_BYTE_LIMIT
-    } = await import("../../extension/core/ai-provider-store.js");
+    } = await import("../../apps/extension/src/core/ai-provider-store.js");
 
     const providers = Array.from({ length: 12 }, (_, idx) => ({
       id: `provider-${idx + 1}`,
@@ -209,7 +209,7 @@ describe("aiProviderStore sync 8KB 防爆分离、跨设备回退与旧版迁移
       },
       {}
     );
-    const { aiProviderStore } = await import("../../extension/core/ai-provider-store.js");
+    const { aiProviderStore } = await import("../../apps/extension/src/core/ai-provider-store.js");
 
     const loaded = await aiProviderStore.loadProviders();
     expect(loaded.find((p) => p.id === "openai")?.models).toEqual(["gpt-4.1", "gpt-4.1-mini"]);
@@ -238,7 +238,7 @@ describe("aiProviderStore sync 8KB 防爆分离、跨设备回退与旧版迁移
       AI_PROVIDERS_STORAGE,
       AI_PROVIDER_MODELS_LOCAL_KEY,
       AI_PROVIDER_SYNC_MAX_MODELS_PER_PROVIDER
-    } = await import("../../extension/core/ai-provider-store.js");
+    } = await import("../../apps/extension/src/core/ai-provider-store.js");
 
     const loaded = await aiProviderStore.loadProviders();
     expect(loaded[0].models).toEqual(legacyModels);

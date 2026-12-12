@@ -2,18 +2,18 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { DEFAULT_AI_SYSTEM_PROMPT } from "../../extension/core/default-prompts.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { DEFAULT_AI_SYSTEM_PROMPT } from "../../apps/extension/src/core/default-prompts.js";
 
-vi.mock("../../extension/ai/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-import { state } from "../../extension/core/state.js";
-import { buildModelOptionValue } from "../../extension/shared/selected-provider.js";
-import { applyChatDisplaySettings } from "../../extension/reader/chat-display-settings.js";
-import { buildSettingsHtml } from "../../extension/ui/settings-panel-html.js";
-import { disposeReaderSettingsPanel, renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
+import { state } from "../../apps/extension/src/core/state.js";
+import { buildModelOptionValue } from "../../apps/extension/src/shared/selected-provider.js";
+import { applyChatDisplaySettings } from "../../apps/extension/src/reader/chat-display-settings.js";
+import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
+import { disposeReaderSettingsPanel, renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 type SentMessage = { type: string; settings?: Record<string, unknown>; [key: string]: unknown };
@@ -103,7 +103,7 @@ describe("设置分区渲染隔离与外点关闭委托（M15 INP）", () => {
 
   it("分区含展开中的下拉时整区抬升（:has 配对 layout containment 的堆叠上下文）", () => {
     const css = readFileSync(
-      join(process.cwd(), "extension/entry/styles/reader-settings-rows.css"),
+      join(process.cwd(), "apps/extension/src/entry/styles/reader-settings-rows.css"),
       "utf8"
     ).replace(/\/\*[\s\S]*?\*\//g, "");
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({

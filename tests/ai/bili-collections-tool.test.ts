@@ -4,8 +4,8 @@ import {
   formatCollectionsResultForTool,
   MAX_READ_BILI_COLLECTIONS_CALLS_PER_TURN,
   READ_BILI_COLLECTIONS_TOOL_NAME
-} from "../../extension/ai/bili-collections-tool.js";
-import { runToolLoop, type ToolStatusPayload } from "../../extension/ai/tool-loop.js";
+} from "../../apps/extension/src/ai/bili-collections-tool.js";
+import { runToolLoop, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
 
 function createCollectionsTransport() {
   return async (url: string) => {

@@ -1,22 +1,22 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InferenceSession, Tensor } from "onnxruntime-web";
-import { createOfflineAsrEngineRegistry } from "../../extension/asr/offline-asr-engine.js";
-import { SENSEVOICE_SMALL_INT8_MODEL_ID, SENSEVOICE_SMALL_INT8_SPEC } from "../../extension/asr/offline-model-registry.js";
-import type { OfflineModelStore } from "../../extension/asr/offline-model-store.js";
+import { createOfflineAsrEngineRegistry } from "../../apps/extension/src/asr/offline-asr-engine.js";
+import { SENSEVOICE_SMALL_INT8_MODEL_ID, SENSEVOICE_SMALL_INT8_SPEC } from "../../apps/extension/src/asr/offline-model-registry.js";
+import type { OfflineModelStore } from "../../apps/extension/src/asr/offline-model-store.js";
 import {
   DEFAULT_ONNX_IDLE_TIMEOUT_MS,
   createOnnxRuntimeManager,
   type OnnxInferenceSessionLike,
   type OnnxRuntimeModuleLike
-} from "../../extension/asr/onnx-runtime-manager.js";
+} from "../../apps/extension/src/asr/onnx-runtime-manager.js";
 import {
   OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR,
   SENSEVOICE_LANGUAGE_IDS,
   SENSEVOICE_TEXTNORM_WITH_ITN,
   createSenseVoiceEngine,
   resolveSenseVoiceLanguageId
-} from "../../extension/asr/sensevoice-engine.js";
+} from "../../apps/extension/src/asr/sensevoice-engine.js";
 
 function makeFakeTensor(type: Tensor.Type, data: Tensor.DataType, dims?: readonly number[]): Tensor {
   return {

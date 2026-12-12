@@ -5,8 +5,8 @@ import {
   VAD_HARD_MAX_SEC,
   VAD_SAMPLE_RATE,
   segmentSpeechProbabilities
-} from "../../extension/asr/vad-segmenter.js";
-import { scorePcmWithEnergyVad } from "../../extension/asr/energy-vad.js";
+} from "../../apps/extension/src/asr/vad-segmenter.js";
+import { scorePcmWithEnergyVad } from "../../apps/extension/src/asr/energy-vad.js";
 
 function framesForSec(sec: number): number {
   return Math.round(sec / VAD_FRAME_SEC);

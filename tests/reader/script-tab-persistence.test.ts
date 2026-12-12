@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-type Persistence = typeof import("../../extension/reader/script-tab-persistence.js");
+type Persistence = typeof import("../../apps/extension/src/reader/script-tab-persistence.js");
 
 let persistence: Persistence;
 
@@ -16,7 +16,7 @@ beforeEach(async () => {
   resetModuleState();
   vi.mocked(chrome.storage.local.get).mockReset().mockResolvedValue({});
   vi.mocked(chrome.storage.local.set).mockReset().mockResolvedValue(undefined);
-  persistence = await import("../../extension/reader/script-tab-persistence.js");
+  persistence = await import("../../apps/extension/src/reader/script-tab-persistence.js");
 });
 
 describe("reader 当前标签持久化叶子", () => {

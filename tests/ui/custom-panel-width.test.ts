@@ -4,9 +4,9 @@ import {
   normalizeCustomPanelWidthEnabled,
   normalizeCustomPanelWidth,
   normalizeAutoOpenReader
-} from "../../extension/core/validators.js";
-import { state } from "../../extension/core/state.js";
-import { relayoutScriptHost, closeScriptHost } from "../../extension/reader/script-host.js";
+} from "../../apps/extension/src/core/validators.js";
+import { state } from "../../apps/extension/src/core/state.js";
+import { relayoutScriptHost, closeScriptHost } from "../../apps/extension/src/reader/script-host.js";
 
 describe("自定义文摘面板宽度与自动展开配置", () => {
   beforeEach(() => {
@@ -93,7 +93,7 @@ describe("自定义文摘面板宽度与自动展开配置", () => {
         toJSON: () => ({})
       } as DOMRect);
 
-      const { openScriptHost, closeScriptHost } = await import("../../extension/reader/script-host.js");
+      const { openScriptHost, closeScriptHost } = await import("../../apps/extension/src/reader/script-host.js");
       state.patchSettings({ customPanelWidthEnabled: false, customPanelWidth: 460 });
       openScriptHost();
       expect(view.style.getPropertyValue("--biliscript-script-left")).toBe("1420px");
@@ -126,7 +126,7 @@ describe("自定义文摘面板宽度与自动展开配置", () => {
         toJSON: () => ({})
       } as DOMRect);
 
-      const { openScriptHost, closeScriptHost } = await import("../../extension/reader/script-host.js");
+      const { openScriptHost, closeScriptHost } = await import("../../apps/extension/src/reader/script-host.js");
       openScriptHost();
 
       expect(view.style.getPropertyValue("--biliscript-script-width")).toBe("500px");
@@ -177,8 +177,8 @@ describe("自定义文摘面板宽度与自动展开配置", () => {
         toJSON: () => ({})
       } as DOMRect);
 
-      const { state: activeState } = await import("../../extension/core/state.js");
-      const { openScriptHost, closeScriptHost } = await import("../../extension/reader/script-host.js");
+      const { state: activeState } = await import("../../apps/extension/src/core/state.js");
+      const { openScriptHost, closeScriptHost } = await import("../../apps/extension/src/reader/script-host.js");
       activeState.patchSettings({ customPanelWidthEnabled: true, customPanelWidth: 350 });
       openScriptHost();
 

@@ -2,18 +2,19 @@ import { readFileSync } from "node:fs";
 import { relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { staticImportersOf, walkExtensionFiles } from "../helpers/static-imports.js";
-import { NO_CATALOG_PRESETS, PRESETS } from "../../extension/core/presets.js";
-import { lookupCatalogMeta, resolveCatalogProvider } from "../../extension/ai/model-catalog.js";
+import { NO_CATALOG_PRESETS, PRESETS } from "../../apps/extension/src/core/presets.js";
+import { lookupCatalogMeta, resolveCatalogProvider } from "../../apps/extension/src/ai/model-catalog.js";
 import {
   UPSTREAM_CATALOG,
   UPSTREAM_CATALOG_SOURCE,
   lookupUpstreamModelMeta
-} from "../../extension/ai/catalog/models-dev-catalog.generated.js";
-import { MODEL_ID_ALIASES } from "../../extension/ai/catalog/models-dev-thinking.generated.js";
+} from "../../apps/extension/src/ai/catalog/models-dev-catalog.generated.js";
+import { MODEL_ID_ALIASES } from "../../apps/extension/src/ai/catalog/models-dev-thinking.generated.js";
 
 const CATALOG_CONSUMER = "ai/model-catalog.ts";
-const UPSTREAM_GENERATED_MODULE = "extension/ai/catalog/models-dev-catalog.generated.ts";
-const THINKING_GENERATED_MODULE = "extension/ai/catalog/models-dev-thinking.generated.ts";
+const EXTENSION_SRC_DIR = "apps/extension/src";
+const UPSTREAM_GENERATED_MODULE = "apps/extension/src/ai/catalog/models-dev-catalog.generated.ts";
+const THINKING_GENERATED_MODULE = "apps/extension/src/ai/catalog/models-dev-thinking.generated.ts";
 
 const EXPECTED_CATALOG_PROVIDERS: ReadonlyArray<readonly [string, string]> = [
   ["modelscope", "modelscope"],
@@ -32,9 +33,9 @@ const EXPECTED_CATALOG_PROVIDERS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 function extensionFilesReferencing(pattern: RegExp): string[] {
-  return walkExtensionFiles("extension")
+  return walkExtensionFiles(EXTENSION_SRC_DIR)
     .filter((file) => pattern.test(readFileSync(file, "utf8")))
-    .map((file) => relative("extension", file).split(sep).join("/"))
+    .map((file) => relative(EXTENSION_SRC_DIR, file).split(sep).join("/"))
     .sort();
 }
 
@@ -172,15 +173,15 @@ describe("查表（10 号票：精确 → 折叠大小写 → 别名表）", () 
     expect(lookupCatalogMeta("moonshot", "", "kimi-k2.6")).toBeNull();
   });
 
-  it("别名表唯一一份：声明只在 02 产物里，extension/ 里只有它和消费方提到它", () => {
+  it("别名表唯一一份：声明只在 02 产物里，apps/extension/src/ 里只有它和消费方提到它", () => {
     expect(extensionFilesReferencing(/export const MODEL_ID_ALIASES\b/)).toEqual([
-      relative("extension", THINKING_GENERATED_MODULE).split(sep).join("/")
+      relative(EXTENSION_SRC_DIR, THINKING_GENERATED_MODULE).split(sep).join("/")
     ]);
     expect(extensionFilesReferencing(/MODEL_ID_ALIASES/)).toEqual([
       "ai/catalog/models-dev-thinking.generated.ts",
       "ai/model-catalog.ts"
     ]);
-    const consumer = readFileSync("extension/ai/model-catalog.ts", "utf8");
+    const consumer = readFileSync("apps/extension/src/ai/model-catalog.ts", "utf8");
     expect(consumer).toMatch(/import \{ MODEL_ID_ALIASES \} from "\.\/catalog\/models-dev-thinking\.generated\.js"/);
     expect(consumer).not.toMatch(/localId\s*:/);
     const keys = MODEL_ID_ALIASES.map((alias) => `${alias.provider}\u0000${alias.localId}`);

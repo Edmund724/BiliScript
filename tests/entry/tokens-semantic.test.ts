@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { extractBlock, readStyleFile } from "./css-token-test-utils.js";
 
-const GATE_CSS = "extension/entry/styles/reader-gate.css";
+const GATE_CSS = "apps/extension/src/entry/styles/reader-gate.css";
 
 function getThemeBlock(tailSelector: string, headStartsWith?: string): string {
   return extractBlock(readStyleFile(GATE_CSS), tailSelector, headStartsWith);
@@ -253,7 +253,7 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
     });
 
     it("三层动效、瞬态柔焦与顶边退隐令牌保持向后兼容，Editorial 与减少透明度保留前景微模糊，减少动态与强制配色自动归零", () => {
-      const primitiveCss = readStyleFile("extension/entry/styles/tokens-primitive.css");
+      const primitiveCss = readStyleFile("apps/extension/src/entry/styles/tokens-primitive.css");
       const gateCss = readStyleFile(GATE_CSS);
       const baseBlock = FLYME_LIGHT();
       const editorialLight = EDITORIAL_LIGHT();
@@ -357,7 +357,7 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
   });
 
   describe("3. OKLCH 4 层表面原语、color-scheme 与 WCAG AA 对比度数学校验", () => {
-    const PRIMITIVE_CSS = "extension/entry/styles/tokens-primitive.css";
+    const PRIMITIVE_CSS = "apps/extension/src/entry/styles/tokens-primitive.css";
 
     function parsePrimitiveMap(): Map<string, string> {
       const css = readStyleFile(PRIMITIVE_CSS);

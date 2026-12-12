@@ -7,8 +7,9 @@
     "noUnusedParameters": true
   },
   "include": [
-    "extension/**/*.ts",
-    "extension/**/*.d.ts",
+    "apps/extension/src/**/*.ts",
+    "apps/extension/chrome-types.d.ts",
+    "packages/core/src/**/*.ts",
     "eval/**/*.ts",
     "eval/**/*.d.ts"
   ],
@@ -17,6 +18,6 @@
     "dist",
     "dist-firefox",
     "tests",
-    "extension/entry/theme-init.js"
+    "apps/extension/public/entry/theme-init.js"
   ]
 }

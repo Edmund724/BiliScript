@@ -5,8 +5,8 @@ import {
   createLiveChatController,
   type LiveChatControllerDeps,
   type LiveVideoBackendTaskManager
-} from "../../extension/live/live-chat-controller.js";
-import type { VideoAudioTrackStatus } from "../../extension/live/page-media-capture.js";
+} from "../../apps/extension/src/live/live-chat-controller.js";
+import type { VideoAudioTrackStatus } from "../../apps/extension/src/live/page-media-capture.js";
 
 type SendRuntimeMessageFn = NonNullable<LiveChatControllerDeps["sendRuntimeMessage"]>;
 type RuntimeMessageInput = Parameters<SendRuntimeMessageFn>[0];

@@ -2,36 +2,36 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import { createAsrFallback } from "../../extension/asr/fallback.js";
+import { createAsrFallback } from "../../apps/extension/src/asr/fallback.js";
 import type {
   AsrFallback,
   CreateAsrFallbackDeps,
   SubtitleItem
-} from "../../extension/asr/fallback.js";
-import type { AsrAttemptOutcome } from "../../extension/asr/protocol.js";
+} from "../../apps/extension/src/asr/fallback.js";
+import type { AsrAttemptOutcome } from "../../apps/extension/src/asr/protocol.js";
 import {
   state,
   clipState,
   transitionReaderShell,
   triggerSubtitleSessionBoundary
-} from "../../extension/core/state.js";
-import { PlayurlRestrictedError } from "../../extension/asr/audio-source.js";
+} from "../../apps/extension/src/core/state.js";
+import { PlayurlRestrictedError } from "../../apps/extension/src/asr/audio-source.js";
 import {
   getSubtitleCacheKey,
   loadSubtitleFromCache,
   persistAsrSubtitleToCache,
   saveSubtitleToCache
-} from "../../extension/subtitle/cache.js";
-import { persistDirectAsrSubtitleToCache } from "../../extension/subtitle/direct-subtitle-cache.js";
+} from "../../apps/extension/src/subtitle/cache.js";
+import { persistDirectAsrSubtitleToCache } from "../../apps/extension/src/subtitle/direct-subtitle-cache.js";
 import {
   acceptSubtitle as realAcceptSubtitle,
   commitNoSubtitle as realCommitNoSubtitle,
   configureCommitUi
-} from "../../extension/subtitle/commit.js";
-import { subscribeReaderPresenter } from "../../extension/reader/reader-bus.js";
-import { BUILTIN_OFFLINE_ASR_MODEL_ID, BUILTIN_OFFLINE_ASR_PRESET_ID } from "../../extension/core/presets.js";
-import { getAsrFailureNotice } from "../../extension/core/asr-failure-notice.js";
-import { registerDebugGate } from "../../extension/shared/logging.js";
+} from "../../apps/extension/src/subtitle/commit.js";
+import { subscribeReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID, BUILTIN_OFFLINE_ASR_PRESET_ID } from "../../apps/extension/src/core/presets.js";
+import { getAsrFailureNotice } from "../../apps/extension/src/core/asr-failure-notice.js";
+import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
 
 const BVID = "BV1test000000";
 const CID = "101";

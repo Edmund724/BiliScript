@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildDeepSeekAsrUrl, transcribe } from "../../extension/asr/adapters/deepseek-asr.js";
-import { normalizeAsrProvider, type AsrProvider } from "../../extension/asr/asr-provider-normalize.js";
-import { buildChunkPlan } from "../../extension/asr/chunker.js";
-import { classifyAsrFailure } from "../../extension/asr/failure-kind.js";
-import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID } from "../../extension/core/presets.js";
+import { buildDeepSeekAsrUrl, transcribe } from "../../apps/extension/src/asr/adapters/deepseek-asr.js";
+import { normalizeAsrProvider, type AsrProvider } from "../../apps/extension/src/asr/asr-provider-normalize.js";
+import { buildChunkPlan } from "../../apps/extension/src/asr/chunker.js";
+import { classifyAsrFailure } from "../../apps/extension/src/asr/failure-kind.js";
+import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID } from "../../apps/extension/src/core/presets.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();

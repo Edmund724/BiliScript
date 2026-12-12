@@ -7,8 +7,8 @@ import {
   createFmp4AdtsStream,
   parseAudioSpecificConfig,
   type Fmp4AdtsStreamOptions
-} from "../../extension/asr/adts.js";
-import { ASR_DOWNLOAD_LIMIT_MESSAGE } from "../../extension/asr/protocol.js";
+} from "../../apps/extension/src/asr/adts.js";
+import { ASR_DOWNLOAD_LIMIT_MESSAGE } from "../../apps/extension/src/asr/protocol.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixture = new Uint8Array(

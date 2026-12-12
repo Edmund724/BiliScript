@@ -1,12 +1,12 @@
-import { anthropicAdapter } from "../../extension/ai/adapters/anthropic.js";
-import { geminiAdapter } from "../../extension/ai/adapters/gemini.js";
-import { buildChatRequestBody } from "../../extension/ai/adapters/openai.js";
-import { planThinkingWire } from "../../extension/ai/plan-thinking.js";
-import { ASSIGNMENTS, MODEL_ID_ALIASES, VALUESETS } from "../../extension/ai/catalog/models-dev-thinking.generated.js";
-import { AI_THINKING_LEVELS, UPSTREAM_PROVIDER_BY_PRESET, type ThinkingLevel } from "../../extension/ai/thinking-profiles.js";
-import { DEFAULT_MAX_TOKENS } from "../../extension/ai/output-budget.js";
-import type { ChatMessage } from "../../extension/ai/types.js";
-import { PRESETS } from "../../extension/core/presets.js";
+import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
+import { geminiAdapter } from "../../apps/extension/src/ai/adapters/gemini.js";
+import { buildChatRequestBody } from "../../apps/extension/src/ai/adapters/openai.js";
+import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
+import { ASSIGNMENTS, MODEL_ID_ALIASES, VALUESETS } from "../../apps/extension/src/ai/catalog/models-dev-thinking.generated.js";
+import { AI_THINKING_LEVELS, UPSTREAM_PROVIDER_BY_PRESET, type ThinkingLevel } from "../../apps/extension/src/ai/thinking-profiles.js";
+import { DEFAULT_MAX_TOKENS } from "../../apps/extension/src/ai/output-budget.js";
+import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
+import { PRESETS } from "../../apps/extension/src/core/presets.js";
 
 const MESSAGES: ChatMessage[] = [{ role: "user", content: "hi" }];
 

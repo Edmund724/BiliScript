@@ -4,14 +4,14 @@ import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.j
 import {
   openShortcutsSettings,
   renderReaderSettingsPanel
-} from "../../extension/ui/settings-panel.js";
-import { state, transitionReaderShell } from "../../extension/core/state.js";
+} from "../../apps/extension/src/ui/settings-panel.js";
+import { state, transitionReaderShell } from "../../apps/extension/src/core/state.js";
 import {
   isShortcutRecordingActive,
   setShortcutRecordingActive
-} from "../../extension/shared/shortcuts.js";
-import { resolveCommandPaletteItems } from "../../extension/reader/command-palette.js";
-import { ensureUiReady } from "../../extension/ui/ui-renderer.js";
+} from "../../apps/extension/src/shared/shortcuts.js";
+import { resolveCommandPaletteItems } from "../../apps/extension/src/reader/command-palette.js";
+import { ensureUiReady } from "../../apps/extension/src/ui/ui-renderer.js";
 
 const mockReader = {
   toggleCommandPalette: vi.fn(),
@@ -21,7 +21,7 @@ const mockReader = {
   toggleCurrentSubtitleLoop: vi.fn()
 };
 
-vi.mock("../../extension/ui/reader-gate.js", () => ({
+vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
   withReader: (_label: string | null, fn: (reader: typeof mockReader) => void) => {
     fn(mockReader);
   }

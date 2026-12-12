@@ -4,8 +4,8 @@ import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
-import { MISSING_PROVIDER_KEY_MESSAGE } from "../../extension/core/overview-setup-error.js";
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
+import { MISSING_PROVIDER_KEY_MESSAGE } from "../../apps/extension/src/core/overview-setup-error.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 import type { TestState } from "./reader-test-env.js";
 
 const setupMock = vi.hoisted(() => ({
@@ -13,7 +13,7 @@ const setupMock = vi.hoisted(() => ({
   openReaderTranscribeSettings: vi.fn(),
   renderReaderSettingsPanel: vi.fn()
 }));
-vi.mock("../../extension/ui/settings-panel.js", () => setupMock);
+vi.mock("../../apps/extension/src/ui/settings-panel.js", () => setupMock);
 
 const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
   gatewayMock: {
@@ -25,22 +25,22 @@ const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
     isBiliUrl: vi.fn(() => true)
   }
 }));
-vi.mock("../../extension/bilibili/gateway.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments,
   fetchHotCommentsResult: async () => ({ comments: [], status: "fetch_failed", error: "无法获取视频 aid" })
 }));
-vi.mock("../../extension/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
 
 let state: TestState;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let lazyChat: typeof import("../../extension/reader/lazy-chat-tab.js");
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let setupResume: typeof import("../../extension/reader/setup-resume.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let setupResume: typeof import("../../apps/extension/src/reader/setup-resume.js");
 
 const ports: FakePort[] = [];
 interface FakePort {
@@ -110,12 +110,12 @@ function seedReadyContext(): void {
 
 async function loadShell(): Promise<void> {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  ids = (await import("../../extension/reader/state.js")).ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  lazyChat = await import("../../extension/reader/lazy-chat-tab.js");
-  chatSessionState = (await import("../../extension/chat/chat-state.js")).chatSessionState;
-  setupResume = await import("../../extension/reader/setup-resume.js");
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
+  setupResume = await import("../../apps/extension/src/reader/setup-resume.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
 }
@@ -266,7 +266,7 @@ describe("无平台空态：直达新增平台编辑器，保存后回对话聚�
     expect(target).toBeUndefined();
 
     providersPayload = [{ id: "p1", name: "平台一", model: "模型一", enabled: true }];
-    const { openReaderSettingsMode } = await import("../../extension/reader/settings-mode.js");
+    const { openReaderSettingsMode } = await import("../../apps/extension/src/reader/settings-mode.js");
     openReaderSettingsMode();
     expect(state.reader.readingSettingsExpanded).toBe(true);
     session.onAfterSave();
@@ -447,7 +447,7 @@ describe("取消 / 换视频 / 关会话：返回意图作废", () => {
     await vi.waitFor(() => expect(setupMock.openReaderAiSetup).toHaveBeenCalledTimes(1));
     const [, session] = capturedSetupSession();
     const { openReaderSettingsMode, closeReaderSettingsMode } = await import(
-      "../../extension/reader/settings-mode.js"
+      "../../apps/extension/src/reader/settings-mode.js"
     );
     openReaderSettingsMode();
 
@@ -466,7 +466,7 @@ describe("取消 / 换视频 / 关会话：返回意图作废", () => {
     await vi.waitFor(() => expect(setupMock.openReaderAiSetup).toHaveBeenCalledTimes(1));
     const [, session] = capturedSetupSession();
 
-    const { applyConversationIdentity } = await import("../../extension/chat/chat-state.js");
+    const { applyConversationIdentity } = await import("../../apps/extension/src/chat/chat-state.js");
     applyConversationIdentity({ id: mustConversationId("conv-other") });
     session.onAfterSave();
     await Promise.resolve();

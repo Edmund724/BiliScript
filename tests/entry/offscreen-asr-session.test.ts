@@ -8,29 +8,29 @@ import {
   type AsrProbeSessionPorts,
   type AsrRuntimeConfig,
   type AsrSessionPorts
-} from "../../extension/entry/offscreen-asr-session.js";
+} from "../../apps/extension/src/entry/offscreen-asr-session.js";
 import {
   ASR_PENDING_CHUNKS_LIMIT_MESSAGE,
   type AsrDecodePort,
   type TranscriptionResult
-} from "../../extension/asr/protocol.js";
+} from "../../apps/extension/src/asr/protocol.js";
 import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT,
   type HostPermissionResult
-} from "../../extension/core/host-permissions.js";
-import { formatAsrFailureDetail } from "../../extension/core/asr-failure-notice.js";
+} from "../../apps/extension/src/core/host-permissions.js";
+import { formatAsrFailureDetail } from "../../apps/extension/src/core/asr-failure-notice.js";
 import {
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_AUTO_ENGINE,
   VAD_TIMESTAMP_HINT_LABEL
-} from "../../extension/core/presets.js";
-import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../extension/asr/siliconflow-billing-guard.js";
-import type { SileroVadRunner } from "../../extension/asr/silero-vad.js";
-import type { OfflineAsrEngine } from "../../extension/asr/offline-asr-engine.js";
-import type { OffscreenOfflineAsrRuntime } from "../../extension/asr/offscreen-offline-asr-runtime.js";
+} from "../../apps/extension/src/core/presets.js";
+import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+import type { SileroVadRunner } from "../../apps/extension/src/asr/silero-vad.js";
+import type { OfflineAsrEngine } from "../../apps/extension/src/asr/offline-asr-engine.js";
+import type { OffscreenOfflineAsrRuntime } from "../../apps/extension/src/asr/offscreen-offline-asr-runtime.js";
 
 const ASR_BASE_URL = "https://api.siliconflow.cn/v1";
 const SAMPLE_RATE = 16000;

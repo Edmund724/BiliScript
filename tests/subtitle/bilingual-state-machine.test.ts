@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import type { SubtitleTrack } from "../../extension/bilibili/gateway.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
 
 const mockRuntime = vi.hoisted(() => ({
   llmCalls: [] as Array<{
@@ -16,9 +16,9 @@ const mockRuntime = vi.hoisted(() => ({
   trackBodiesByUrl: new Map<string, Array<{ from: number; to: number; content: string }>>()
 }));
 
-vi.mock("../../extension/ai/subtitle-translate.js", async () => {
-  const actual = await vi.importActual<typeof import("../../extension/ai/subtitle-translate.js")>(
-    "../../extension/ai/subtitle-translate.js"
+vi.mock("../../apps/extension/src/ai/subtitle-translate.js", async () => {
+  const actual = await vi.importActual<typeof import("../../apps/extension/src/ai/subtitle-translate.js")>(
+    "../../apps/extension/src/ai/subtitle-translate.js"
   );
   return {
     ...actual,
@@ -152,7 +152,7 @@ describe("1. 语种族归一化、轨道分类器与目标语言防自翻", () =
       getLangFamily,
       resolveTargetLang,
       resolveTargetLangBcp47
-    } = await import("../../extension/subtitle/selection.js");
+    } = await import("../../apps/extension/src/subtitle/selection.js");
 
     expect(
       ["zh-CN", "zh-Hans", "zh-TW", "zh-HK", "zh-Hant", "ai-zh", "asr-zh"].map(getLangFamily)
@@ -177,10 +177,10 @@ describe("1. 语种族归一化、轨道分类器与目标语言防自翻", () =
 
 describe("2. 矩阵场景 1：仅有单条 en-US CC", () => {
   it("双语开关可用，默认目标语言 zh-CN，走 CC 流式翻译且缓存键独立、不篡改 CC 主轨身份", async () => {
-    const { state, clipState } = await import("../../extension/core/state.js");
-    const tabUi = await import("../../extension/reader/subtitle-tab-ui.js");
-    const subtitleAsr = await import("../../extension/subtitle/asr-translation.js");
-    const cache = await import("../../extension/subtitle/cache.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const tabUi = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+    const subtitleAsr = await import("../../apps/extension/src/subtitle/asr-translation.js");
+    const cache = await import("../../apps/extension/src/subtitle/cache.js");
 
     state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: false, liveInterpretTargetLang: "en" });
     clipState.setBvid("BV1singleEn00");
@@ -223,10 +223,10 @@ describe("2. 矩阵场景 1：仅有单条 en-US CC", () => {
 
 describe("3. 矩阵场景 2：仅有单条 zh-CN CC 或 zh-Hans + zh-Hant 繁简双轨", () => {
   it("默认零 LLM 请求且不接管原生播放器字幕；繁简双轨严禁假双语配对，手动开双语候选不含中文且默认切为 en-US", async () => {
-    const { state, clipState } = await import("../../extension/core/state.js");
-    const secondary = await import("../../extension/reader/secondary-subtitle.js");
-    const interpret = await import("../../extension/live/player-interpret.js");
-    const { isMonolingualNativeTracks, resolveTargetLangBcp47 } = await import("../../extension/subtitle/selection.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const secondary = await import("../../apps/extension/src/reader/secondary-subtitle.js");
+    const interpret = await import("../../apps/extension/src/live/player-interpret.js");
+    const { isMonolingualNativeTracks, resolveTargetLangBcp47 } = await import("../../apps/extension/src/subtitle/selection.js");
 
     const playerHost = document.createElement("div");
     playerHost.className = "bpx-player-container";
@@ -261,11 +261,11 @@ describe("3. 矩阵场景 2：仅有单条 zh-CN CC 或 zh-Hans + zh-Hant 繁简
 
 describe("4. 矩阵场景 3（场景 A）：同时有人工 en-US + 人工 zh-CN", () => {
   it("开启双语默认零 LLM 请求直接配对原生双轨，面板与播放器统一通过时间交集对齐错位句", async () => {
-    const { state, clipState } = await import("../../extension/core/state.js");
-    const { acceptSubtitle, acceptSecondarySubtitle } = await import("../../extension/subtitle/commit.js");
-    const { secondaryContentFor } = await import("../../extension/subtitle/alignment.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { acceptSubtitle, acceptSecondarySubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
+    const { secondaryContentFor } = await import("../../apps/extension/src/subtitle/alignment.js");
     const { createInterpretSessionController } = await import(
-      "../../extension/live/interpret-session-controller.js"
+      "../../apps/extension/src/live/interpret-session-controller.js"
     );
 
     state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, secondarySubtitleLang: "en-US" });
@@ -324,15 +324,15 @@ describe("4. 矩阵场景 3（场景 A）：同时有人工 en-US + 人工 zh-CN
 
 describe("5. 矩阵场景 4（场景 C）：同时有人工 en-US + 机器 ai-zh", () => {
   it("混源标注（B 站 AI），一键切至基于 en-US 源轨的 AI 精翻并切换主轨、生成独立缓存键", async () => {
-    const { state, clipState } = await import("../../extension/core/state.js");
-    const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
     const { formatSubtitleTrackOptionLabel, shouldMarkAiSubtitleTracks } = await import(
-      "../../extension/subtitle/labels.js"
+      "../../apps/extension/src/subtitle/labels.js"
     );
-    const subtitleAsr = await import("../../extension/subtitle/asr-translation.js");
-    const cache = await import("../../extension/subtitle/cache.js");
+    const subtitleAsr = await import("../../apps/extension/src/subtitle/asr-translation.js");
+    const cache = await import("../../apps/extension/src/subtitle/cache.js");
     const { createInterpretSessionController } = await import(
-      "../../extension/live/interpret-session-controller.js"
+      "../../apps/extension/src/live/interpret-session-controller.js"
     );
 
     const tracks = [AI_ZH_TRACK, EN_CC_TRACK];
@@ -418,16 +418,16 @@ describe("5. 矩阵场景 4（场景 C）：同时有人工 en-US + 机器 ai-zh
 
 describe("6. 双层互斥接管与 bilingualDisplayOrder 三端语序统一", () => {
   it("开启叠层挂接管属性、关闭立即恢复；original-first 与 translation-first 同步控制浮层、面板与导出", async () => {
-    const { state, clipState } = await import("../../extension/core/state.js");
-    const core = await import("../../extension/subtitle/core.js");
-    const { buildReadingSubtitleItemHtml } = await import("../../extension/reader/batched-render.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const core = await import("../../apps/extension/src/subtitle/core.js");
+    const { buildReadingSubtitleItemHtml } = await import("../../apps/extension/src/reader/batched-render.js");
     const { getMainLineText, replaceMainLineContent } = await import(
-      "../../extension/reader/subtitle-item-dom.js"
+      "../../apps/extension/src/reader/subtitle-item-dom.js"
     );
     const {
       createInterpretSubtitleOverlay,
       syncNativePlayerSubtitleTakeover
-    } = await import("../../extension/live/player-interpret.js");
+    } = await import("../../apps/extension/src/live/player-interpret.js");
 
     const playerHost = document.createElement("div");
     playerHost.className = "bpx-player-container";

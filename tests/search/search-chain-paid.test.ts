@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { SEARCH_PROVIDER_PRESETS, type SearchProviderPreset } from "../../extension/core/presets.js";
-import type { SearchProvider } from "../../extension/search/search-provider-normalize.js";
+import { SEARCH_PROVIDER_PRESETS, type SearchProviderPreset } from "../../apps/extension/src/core/presets.js";
+import type { SearchProvider } from "../../apps/extension/src/search/search-provider-normalize.js";
 import {
   executeSearchChain,
   formatPaidFallbackNotice,
   resolveSearchChain,
   SEARCH_QUOTA_MESSAGE,
   type SearchChainCandidate
-} from "../../extension/search/search-chain.js";
+} from "../../apps/extension/src/search/search-chain.js";
 
 const PAID_PRESET: SearchProviderPreset = {
   id: "paid-custom",

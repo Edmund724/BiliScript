@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
-import type { SubtitleTrack } from "../../extension/bilibili/gateway.js";
+import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
 
 const lazy = vi.hoisted(() => ({
   bodies: {} as Record<string, unknown[]>,
@@ -15,7 +15,7 @@ const lazy = vi.hoisted(() => ({
   secondaryBody: [] as unknown[]
 }));
 
-vi.mock("../../extension/subtitle/lazy.js", () => ({
+vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(async () => ({
     loadSubtitle: async ({
       url,
@@ -30,7 +30,7 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
       subtitleId?: string;
       forceRefresh?: boolean;
     }) => {
-      const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
+      const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
       await new Promise((resolve) => setTimeout(resolve, 20));
       await acceptSubtitle({
         body: (forceRefresh ? [] : (lazy.bodies[lang] ?? lazy.defaultBody)) as never,
@@ -55,7 +55,7 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
       forceRefresh?: boolean;
     }) => {
       lazy.secondaryCalls.push([url, lang, runId, subtitleId, forceRefresh]);
-      const { clipState } = await import("../../extension/core/state.js");
+      const { clipState } = await import("../../apps/extension/src/core/state.js");
       clipState.markSecondarySubtitleLoading({ id: subtitleId, url });
       if (lazy.secondaryMode === "pend") {
         return new Promise<void>(() => {});
@@ -69,16 +69,16 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
   }))
 }));
 
-vi.mock("../../extension/ui/reader-gate.js", () => ({
+vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
   withReader: vi.fn(),
   whenReaderReady: vi.fn()
 }));
 
 let state: TestState;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let shell: typeof import("../../extension/reader/index.js");
-let readerBus: typeof import("../../extension/reader/reader-bus.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
 
 const ASR_TRACK: SubtitleTrack = {
   id: "asr",
@@ -244,12 +244,12 @@ beforeEach(async () => {
   lazy.secondaryBody = EN_BODY;
   storageListenerBase = storageListenerCount();
 
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  ids = (await import("../../extension/reader/state.js")).ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  shell = await import("../../extension/reader/index.js");
-  await import("../../extension/reader/lifecycle.js");
-  readerBus = await import("../../extension/reader/reader-bus.js");
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  shell = await import("../../apps/extension/src/reader/index.js");
+  await import("../../apps/extension/src/reader/lifecycle.js");
+  readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
 });
@@ -688,7 +688,7 @@ describe("YouTube 单语 tlang 自动翻译选择", () => {
   }
 
   it("双语关：可翻译 YouTube 轨在主列提供「自动翻译」分组与 tlang 语言，搜索联动分组头，点选直接加载 tlang 轨", async () => {
-    const { setYoutubeTranslationLanguages } = await import("../../extension/subtitle/youtube-tlang.js");
+    const { setYoutubeTranslationLanguages } = await import("../../apps/extension/src/subtitle/youtube-tlang.js");
     setYoutubeTranslationLanguages("ytSingle001", ["zh-Hans", "ja", "ko", "de", "fr", "es", "ru", "it", "pt"]);
     lazy.bodies["中文"] = ZH_BODY;
     setupYoutubeSingleTrack();
@@ -723,7 +723,7 @@ describe("YouTube 单语 tlang 自动翻译选择", () => {
   });
 
   it("单语已选 tlang 时打开双语：主列切回原生轨且不再含 tlang，副列保持该译文语言", async () => {
-    const { setYoutubeTranslationLanguages } = await import("../../extension/subtitle/youtube-tlang.js");
+    const { setYoutubeTranslationLanguages } = await import("../../apps/extension/src/subtitle/youtube-tlang.js");
     setYoutubeTranslationLanguages("ytSingle001", ["zh-Hans", "ja", "ko"]);
     lazy.bodies["英语"] = EN_BODY;
     lazy.bodies["中文"] = ZH_BODY;

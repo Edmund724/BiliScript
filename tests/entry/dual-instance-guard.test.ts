@@ -15,7 +15,7 @@ const MARKER = "BILISCRIPT_DUAL_INSTANCE_STATEFUL";
 function parseAllowlist() {
   const entries = [];
   for (const match of read(BUILD_CONTENT).matchAll(
-    /\{ source: "([^"]+)", mutable: (true|false)(?:, chromiumOnly: true)? \}/g
+    /\{ source: "([^"]+)", mutable: (true|false)(?:, (?:chromiumOnly|firefoxOnly): true)? \}/g
   )) {
     entries.push({ source: match[1], mutable: match[2] === "true" });
   }
@@ -33,7 +33,7 @@ describe("双实例纪律守卫（构建期接线）", () => {
     const entries = parseAllowlist();
     expect(entries.length).toBeGreaterThan(0);
     for (const entry of entries) {
-      const rel = `extension/${entry.source}`;
+      const rel = `apps/extension/src/${entry.source}`;
       expect(existsSync(join(ROOT, rel)), `${rel} 不存在`).toBe(true);
       const hasMarker = read(rel).includes(MARKER);
       expect(
@@ -61,18 +61,24 @@ describe("双实例纪律守卫（构建期接线）", () => {
     expect(clean.missing).toEqual([]);
   });
 
-  it("sourcemap 归一化：只留 extension/ 内 .ts 源，map 相对路径按 map 目录解析", () => {
-    const extensionRoot = resolve("repo-fixture", "extension");
+  it("sourcemap 归一化：只留源码根内 .ts 源，支持跨包 @biliscript/core 前缀归并", () => {
+    const extensionRoot = resolve("repo-fixture", "apps", "extension", "src");
+    const coreRoot = resolve("repo-fixture", "packages", "core", "src");
     const entryDir = join(extensionRoot, "entry");
     const mainMap = {
       sources: [
         "../core/state.ts",
         "../core/types.d.ts",
-        "../../node_modules/dep/index.ts",
+        "../../../../packages/core/src/ports/storage.ts",
+        "../../../../node_modules/dep/index.ts",
         "../entry/content-resident.iife.js",
       ],
     };
-    expect(sourcesFromMap(mainMap, entryDir, extensionRoot)).toEqual(["core/state.ts"]);
+    expect(
+      sourcesFromMap(mainMap, entryDir, extensionRoot, [
+        { prefix: "@biliscript/core/", root: coreRoot },
+      ])
+    ).toEqual(["core/state.ts", "@biliscript/core/ports/storage.ts"]);
     const chunkMap = { sources: ["../../shared/messaging.ts"] };
     expect(sourcesFromMap(chunkMap, join(entryDir, "chunks"), extensionRoot)).toEqual([
       "shared/messaging.ts",

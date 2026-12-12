@@ -451,7 +451,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
       const childWin = await h.detachReader();
       const decoyVideo = childWin.document.createElement("video");
       childWin.document.body.appendChild(decoyVideo);
-      const { getRuntimeVideoElement } = await import("../../extension/bilibili/video-probe.js");
+      const { getRuntimeVideoElement } = await import("../../apps/extension/src/bilibili/video-probe.js");
       expect(getRuntimeVideoElement()).toBe(h.video);
     });
 
@@ -463,7 +463,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
       const decoyAnchor = childWin.document.createElement("div");
       decoyAnchor.className = "right-container-inner";
       childWin.document.body.appendChild(decoyAnchor);
-      const { hasScriptAnchor } = await import("../../extension/reader/script-host.js");
+      const { hasScriptAnchor } = await import("../../apps/extension/src/reader/script-host.js");
       expect(hasScriptAnchor()).toBe(false);
     });
 
@@ -485,13 +485,13 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
       await h.openReaderInPage();
       const childWin = await h.detachReader();
       childWin.document.documentElement.setAttribute("data-theme", "dark");
-      const { detectBilibiliHostTheme } = await import("../../extension/shared/host-theme.js");
+      const { detectBilibiliHostTheme } = await import("../../apps/extension/src/shared/host-theme.js");
       expect(detectBilibiliHostTheme()).toBe("light");
     });
 
     it("T2-F08-05: opener #biliscript-player-ai-quick-action remains suppressed/absent while reader is open detached", async () => {
       const h = await bootHarness();
-      const { startPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+      const { startPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
       startPlayerAiQuickAction();
       await h.flushTimersAndMicrotasks(80);
       await h.openReaderInPage();
@@ -578,7 +578,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
 
     it("T2-F10-04: applyPrePaintReaderTheme handles minimal detached document without throwing", async () => {
       await bootHarness();
-      const { applyPrePaintReaderTheme } = await import("../../extension/shared/host-theme.js");
+      const { applyPrePaintReaderTheme } = await import("../../apps/extension/src/shared/host-theme.js");
       const minDoc = document.implementation.createHTMLDocument("Min");
       minDoc.body.remove();
       expect(() =>
@@ -597,15 +597,15 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
   });
 
   describe("Feature #11: Detached Viewport CSS & Firefox Scrollbars (Boundary & Negative)", () => {
-    it("T2-F11-01: all extension/entry/styles/*.css files contain zero bare scrollbar-width/color declarations", () => {
+    it("T2-F11-01: all apps/extension/src/entry/styles/*.css files contain zero bare scrollbar-width/color declarations", () => {
       assertZeroUnwrappedScrollbars([
-        "extension/entry/styles/reader.css",
-        "extension/entry/styles/reader-chat.css",
-        "extension/entry/styles/reader-settings-shell.css",
-        "extension/entry/styles/bilingual-subtitles.css",
-        "extension/entry/styles/player-ai.css",
-        "extension/entry/styles/onboarding.css",
-        "extension/entry/styles/permission-grant.css"
+        "apps/extension/src/entry/styles/reader.css",
+        "apps/extension/src/entry/styles/reader-chat.css",
+        "apps/extension/src/entry/styles/reader-settings-shell.css",
+        "apps/extension/src/entry/styles/bilingual-subtitles.css",
+        "apps/extension/src/entry/styles/player-ai.css",
+        "apps/extension/src/entry/styles/onboarding.css",
+        "apps/extension/src/entry/styles/permission-grant.css"
       ]);
     });
 
@@ -689,8 +689,8 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
 
     it("T2-F12-05: shell state and view open flag stay consistent after failed detach", async () => {
       const h = await bootHarness({ pipMode: "reject", popupMode: "blocked" });
-      const { getReaderShellState } = await import("../../extension/core/state.js");
-      const { isReaderViewOpen } = await import("../../extension/reader/state.js");
+      const { getReaderShellState } = await import("../../apps/extension/src/core/state.js");
+      const { isReaderViewOpen } = await import("../../apps/extension/src/reader/state.js");
       await h.openReaderInPage();
       await h.attemptDetachReader();
       expect(getReaderShellState()).toBe("open");
@@ -752,7 +752,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
   describe("Feature #14: Fixed 4-Button Header Contract (Boundary & Negative)", () => {
     it("T2-F14-01: ensureUiReady with forceRecreate preserves exact 4-button header contract", async () => {
       await bootHarness();
-      const { ensureUiReady } = await import("../../extension/ui/ui-renderer.js");
+      const { ensureUiReady } = await import("../../apps/extension/src/ui/ui-renderer.js");
       ensureUiReady({ forceRecreate: true });
       assertHeaderButtonOrder(document);
     });
@@ -1043,7 +1043,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
   describe("Feature #19: reader-toggle (Alt+B) While Detached (Boundary & Negative)", () => {
     it("T2-F19-01: reader-toggle while entering shell closes cleanly without leaving orphan window", async () => {
       const h = await bootHarness();
-      const { dispatchContentScriptMessage } = await import("../../extension/shared/messaging.js");
+      const { dispatchContentScriptMessage } = await import("../../apps/extension/src/shared/messaging.js");
       let enterDone = false;
       dispatchContentScriptMessage({ type: "reader-enter", readerUrl: READER_MODE_URL }, () => {
         enterDone = true;
@@ -1237,7 +1237,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
   describe("Feature #22: detachedWindowMode Preference (sync) (Boundary & Negative)", () => {
     it("T2-F22-01: invalid detachedWindowMode values normalize to pip", async () => {
       await bootHarness();
-      const { normalizeSettings } = await import("../../extension/core/settings-store.js");
+      const { normalizeSettings } = await import("../../apps/extension/src/core/settings-store.js");
       expect(normalizeSettings({ detachedWindowMode: "fullscreen" }).detachedWindowMode).toBe("pip");
       expect(normalizeSettings({ detachedWindowMode: 123 }).detachedWindowMode).toBe("pip");
       expect(normalizeSettings({ detachedWindowMode: null }).detachedWindowMode).toBe("pip");
@@ -1246,14 +1246,14 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
 
     it("T2-F22-02: empty string or mismatched casing normalizes deterministically", async () => {
       await bootHarness();
-      const { normalizeSettings } = await import("../../extension/core/settings-store.js");
+      const { normalizeSettings } = await import("../../apps/extension/src/core/settings-store.js");
       expect(normalizeSettings({ detachedWindowMode: "" }).detachedWindowMode).toBe("pip");
       expect(["pip", "popup"]).toContain(normalizeSettings({ detachedWindowMode: " POPUP " }).detachedWindowMode);
     });
 
     it("T2-F22-03: SNAPSHOT_STORAGE_KEYS maps detachedWindowMode to sync storage area", async () => {
       await bootHarness();
-      const { SNAPSHOT_STORAGE_KEYS } = await import("../../extension/core/settings-snapshot.js");
+      const { SNAPSHOT_STORAGE_KEYS } = await import("../../apps/extension/src/core/settings-snapshot.js");
       expect(SNAPSHOT_STORAGE_KEYS.find((entry) => entry.key === "detachedWindowMode")).toEqual({
         key: "detachedWindowMode",
         area: "sync",
@@ -1263,7 +1263,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
 
     it("T2-F22-04: saving detachedWindowMode never writes to chrome.storage.local", async () => {
       const h = await bootHarness();
-      const { saveSettings } = await import("../../extension/core/settings-store.js");
+      const { saveSettings } = await import("../../apps/extension/src/core/settings-store.js");
       await saveSettings({ detachedWindowMode: "popup" });
       expect(h.storage.syncMap.get("detachedWindowMode")).toBe("popup");
       await saveSettings({ detachedWindowMode: "pip" });

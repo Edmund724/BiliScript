@@ -12,24 +12,24 @@ const aiMock = vi.hoisted(() => ({
 
 aiMock.resolveActiveProvider.mockImplementation(async () => ({ baseUrl: "https://api.test/v1", apiKey: "sk-test", model: "m" }));
 
-vi.mock("../../extension/ai/active-provider.js", () => ({
+vi.mock("../../apps/extension/src/ai/active-provider.js", () => ({
   resolveActiveProvider: aiMock.resolveActiveProvider,
   NO_ACTIVE_PROVIDER_MESSAGE: "还没有配置 AI 平台，请先在插件设置中添加并启用。"
 }));
-vi.mock("../../extension/ai/explain.js", () => ({
+vi.mock("../../apps/extension/src/ai/explain.js", () => ({
   explainSelection: aiMock.explainSelection,
   buildExplainMessages: vi.fn(() => []),
   buildExplainContext: vi.fn(() => "")
 }));
 
 let state: TestState;
-let clipState: (typeof import("../../extension/core/state.js"))["clipState"];
-let transitionReaderShell: (typeof import("../../extension/core/state.js"))["transitionReaderShell"];
-let reader: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let explainIntent: typeof import("../../extension/reader/explain-intent.js");
-let ensureReaderChatTab: typeof import("../../extension/reader/lazy-chat-tab.js").ensureReaderChatTab;
+let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let transitionReaderShell: (typeof import("../../apps/extension/src/core/state.js"))["transitionReaderShell"];
+let reader: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let explainIntent: typeof import("../../apps/extension/src/reader/explain-intent.js");
+let ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
 let video: HTMLVideoElement;
 
 let rafPending: Map<number, (time: number) => void>;
@@ -73,15 +73,15 @@ function flushAnimationFrames(maxRounds = 30) {
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  explainIntent = await import("../../extension/reader/explain-intent.js");
-  const stateModule = await import("../../extension/core/state.js");
+  explainIntent = await import("../../apps/extension/src/reader/explain-intent.js");
+  const stateModule = await import("../../apps/extension/src/core/state.js");
   state = stateModule.state as TestState;
   clipState = stateModule.clipState;
   transitionReaderShell = stateModule.transitionReaderShell;
-  reader = await import("../../extension/reader/index.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  ensureReaderChatTab = (await import("../../extension/reader/lazy-chat-tab.js")).ensureReaderChatTab;
+  reader = await import("../../apps/extension/src/reader/index.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  ensureReaderChatTab = (await import("../../apps/extension/src/reader/lazy-chat-tab.js")).ensureReaderChatTab;
 }
 
 function tabBody(name: "Subtitle" | "Overview" | "Chat") {
@@ -820,8 +820,8 @@ describe("Stage 2 同步与生命周期联动闭环（P0/P1）", () => {
   });
 
   it("换片 / 分 P reset 时关闭解释卡并清理待解释与首配续跑流程", async () => {
-    const lifecycle = await import("../../extension/reader/lifecycle.js");
-    const setupResume = await import("../../extension/reader/setup-resume.js");
+    const lifecycle = await import("../../apps/extension/src/reader/lifecycle.js");
+    const setupResume = await import("../../apps/extension/src/reader/setup-resume.js");
     const onResume = vi.fn();
     const onCancel = vi.fn();
 
@@ -857,10 +857,10 @@ describe("Stage 2 同步与生命周期联动闭环（P0/P1）", () => {
 
 describe("转写预览期已到达字幕划词解释 (#116)", () => {
   async function mountTranscribingPreviewSession() {
-    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
-    const previewSessionMod = await import("../../extension/asr/preview-session.js");
-    const pipelineMod = await import("../../extension/asr/pipeline.js");
-    const readerBusMod = await import("../../extension/reader/reader-bus.js");
+    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+    const previewSessionMod = await import("../../apps/extension/src/asr/preview-session.js");
+    const pipelineMod = await import("../../apps/extension/src/asr/pipeline.js");
+    const readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");
 
     clipState.setSite("bilibili");
     clipState.setBvid("BV1explainpreview");
@@ -1006,7 +1006,7 @@ describe("转写预览期已到达字幕划词解释 (#116)", () => {
   });
 
   it("独立分离窗口宿主：转写预览期间选中已到达字幕正常弹出 explain-card 并带预览上下文", async () => {
-    const detachedMod = await import("../../extension/reader/detached-window.js");
+    const detachedMod = await import("../../apps/extension/src/reader/detached-window.js");
     const { statusBus } = await mountTranscribingPreviewSession();
 
     const detachedDoc = document.implementation.createHTMLDocument("detached-explain");

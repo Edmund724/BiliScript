@@ -5,16 +5,16 @@ import { describe, expect, it } from "vitest";
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
-const READER_CSS = "extension/entry/styles/reader.css";
+const READER_CSS = "apps/extension/src/entry/styles/reader.css";
 const SETTINGS_CSS_FILES = [
-  "extension/entry/styles/reader-settings-shell.css",
-  "extension/entry/styles/reader-settings-rows.css",
-  "extension/entry/styles/reader-settings-providers.css"
+  "apps/extension/src/entry/styles/reader-settings-shell.css",
+  "apps/extension/src/entry/styles/reader-settings-rows.css",
+  "apps/extension/src/entry/styles/reader-settings-providers.css"
 ];
-const COMPONENT_CSS = "extension/entry/styles/custom-select.css";
-const INJECTOR = "extension/shared/style-injector.ts";
-const SETTINGS_PANEL = "extension/ui/settings-panel.ts";
-const COMPONENT_MODULE = "extension/ui/custom-select.ts";
+const COMPONENT_CSS = "apps/extension/src/entry/styles/custom-select.css";
+const INJECTOR = "apps/extension/src/shared/style-injector.ts";
+const SETTINGS_PANEL = "apps/extension/src/ui/settings-panel.ts";
+const COMPONENT_MODULE = "apps/extension/src/ui/custom-select.ts";
 
 const SETTINGS_MARKERS = ["biliscript-reading-settings-host", "provider-editor-"];
 const COMPONENT_MARKER = "custom-select-";
@@ -133,15 +133,15 @@ describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
     const declaredStyles = [...injector.matchAll(/"entry\/styles\/[a-z-]+\.css"/g)].map((match) => match[0].slice(1, -1));
     expect(declaredStyles).toContain("entry/styles/custom-select.css");
     for (const rel of declaredStyles) {
-      expect(existsSync(join(ROOT, "extension", rel)), `injector 声明的 ${rel} 不在入口目录里`).toBe(true);
+      expect(existsSync(join(ROOT, "apps", "extension", "src", rel)), `injector 声明的 ${rel} 不在入口目录里`).toBe(true);
     }
   });
 
   it("所有 ::-webkit-scrollbar 规则保持在 @scope 外部，防止作用域错放或失效", () => {
     const cssFiles = [
       READER_CSS,
-      "extension/entry/styles/reader-chat.css",
-      "extension/entry/styles/reader-gate.css",
+      "apps/extension/src/entry/styles/reader-chat.css",
+      "apps/extension/src/entry/styles/reader-gate.css",
       ...SETTINGS_CSS_FILES
     ];
     const violations: string[] = [];
@@ -170,7 +170,7 @@ describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
   });
 
   it("reader-gate.css 的 @scope 覆写规则统一带 #biliscript-reading-view 保持 ID 特指度优势", () => {
-    const gate = read("extension/entry/styles/reader-gate.css");
+    const gate = read("apps/extension/src/entry/styles/reader-gate.css");
     const bareScopes = gate
       .split("\n")
       .map((line, idx) => ({ line: line.trim(), num: idx + 1 }))

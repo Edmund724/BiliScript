@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { concatByteArrays } from "../../extension/shared/bytes.js";
+import { concatByteArrays } from "../../apps/extension/src/shared/bytes.js";
 import {
   STREAM_PROTECTION_REJECTED,
   UMP_PART_FORMAT_INIT_METADATA,
@@ -30,7 +30,7 @@ import {
   selectTargetYoutubeVideoFormat,
   synthesizeSabrTemplateBody,
   writeUmpVarint
-} from "../../extension/youtube/sabr-protocol.js";
+} from "../../apps/extension/src/youtube/sabr-protocol.js";
 
 function encodeUmpPart(partType: number, payload: Uint8Array): Uint8Array {
   return concatByteArrays([

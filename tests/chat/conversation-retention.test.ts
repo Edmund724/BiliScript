@@ -8,20 +8,20 @@ import {
   pruneConversationHistoryToLimit,
   saveConversationEntry,
   saveLiveTextToolRecordEntry
-} from "../../extension/chat/conversation-storage.js";
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
-import { LIVE_TEXT_TOOL_HISTORY_KIND } from "../../extension/live/live-text-tool-history.js";
-import { createConversationStore } from "../../extension/chat/conversation-store.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
+} from "../../apps/extension/src/chat/conversation-storage.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
+import { LIVE_TEXT_TOOL_HISTORY_KIND } from "../../apps/extension/src/live/live-text-tool-history.js";
+import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
 import {
   chatSessionState,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
-import { configureSubtitleCacheStoreForTests } from "../../extension/subtitle/store-client.js";
-import { ids } from "../../extension/reader/state.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
-import { formatCacheBytes } from "../../extension/ui/settings/data-retention-settings.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
+import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
+import { formatCacheBytes } from "../../apps/extension/src/ui/settings/data-retention-settings.js";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";

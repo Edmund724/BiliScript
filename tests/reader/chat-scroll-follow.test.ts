@@ -4,7 +4,7 @@ import {
   DEFAULT_FOLLOW_THRESHOLD_PX,
   DEFAULT_BUTTON_THRESHOLD_PX,
   type ChatScrollFollowDeps
-} from "../../extension/reader/chat-scroll-follow.js";
+} from "../../apps/extension/src/reader/chat-scroll-follow.js";
 
 function makeHarness(
   initialNearBottom = true,

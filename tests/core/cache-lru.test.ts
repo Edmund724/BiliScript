@@ -8,7 +8,7 @@ import {
   buildLruIndexEntryKey,
   listStorageKeysByPrefix,
   parseBvidFromCacheKey
-} from "../../extension/core/cache-lru.js";
+} from "../../apps/extension/src/core/cache-lru.js";
 
 let storage: ChromeHost;
 

@@ -4,18 +4,18 @@ import { resetModuleState } from "../setup.js";
 import {
   triggerSubtitleSessionBoundary,
   type SubtitleBodyItem
-} from "../../extension/core/state.js";
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
-import type { InterpretSessionSnapshot } from "../../extension/live/interpret-session-controller.js";
-import type { InterpretSubtitleMenuChoice } from "../../extension/live/player-interpret.js";
+} from "../../apps/extension/src/core/state.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
+import type { InterpretSessionSnapshot } from "../../apps/extension/src/live/interpret-session-controller.js";
+import type { InterpretSubtitleMenuChoice } from "../../apps/extension/src/live/player-interpret.js";
 import {
   createVideoPipSubtitleCoordinator,
   isVideoPipSubtitleSupported,
   type VideoPipClipSubtitleSnapshot,
   type VideoPipSubtitleCoordinatorPorts,
   type VideoPipSubtitleSettingsSnapshot
-} from "../../extension/live/video-pip-subtitle-track.js";
-import * as firefoxStub from "../../extension/live/video-pip-subtitle-track-firefox-stub.js";
+} from "../../apps/extension/src/live/video-pip-subtitle-track.js";
+import * as firefoxStub from "../../apps/extension/src/live/video-pip-subtitle-track-firefox-stub.js";
 
 class MockVTTCue {
   startTime: number;

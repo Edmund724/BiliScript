@@ -5,18 +5,18 @@ import type {
   SegmentCacheMessage,
   SegmentCacheResponseMap,
   SendResponse
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
-let mod: typeof import("../../extension/ai/segment-cache-handler.js");
+let mod: typeof import("../../apps/extension/src/ai/segment-cache-handler.js");
 let storage: ChromeHost;
-let handler: ReturnType<typeof import("../../extension/ai/segment-cache-handler.js").createSegmentCacheHandler>;
+let handler: ReturnType<typeof import("../../apps/extension/src/ai/segment-cache-handler.js").createSegmentCacheHandler>;
 
 async function importModules() {
   vi.resetModules();
   resetModuleState();
   storage = installChromeHost();
-  await import("../../extension/subtitle/idb-store.js");
-  mod = await import("../../extension/ai/segment-cache-handler.js");
+  await import("../../apps/extension/src/subtitle/idb-store.js");
+  mod = await import("../../apps/extension/src/ai/segment-cache-handler.js");
   handler = mod.createSegmentCacheHandler();
 }
 
@@ -46,7 +46,7 @@ describe("分段小结读写 op", () => {
 
     expect(r1).toEqual({ ok: true });
     expect(r2).toEqual({ ok: true });
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     expect(await defaultSubtitleIdbStore.getAiArtifact("biliscript_lvs_summary_BV1h_9_id_sub-1_1")).toMatchObject({
       payload: "单小结1"
     });
@@ -71,7 +71,7 @@ describe("分段小结读写 op", () => {
 
 describe("load-l1-index 读取 L1 章节目录缓存", () => {
   it("按 bvid + cid + 字幕轨匹配已落盘的 L1 索引；缺失/未命中返回 null", async () => {
-    const { buildL1VideoIndex, buildL1IndexCacheKey, saveL1Index } = await import("../../extension/ai/l1-chapter-index.js");
+    const { buildL1VideoIndex, buildL1IndexCacheKey, saveL1Index } = await import("../../apps/extension/src/ai/l1-chapter-index.js");
     const missing = await request({ type: "segment-cache", op: "load-l1-index", context: CONTEXT });
     expect(missing).toEqual({ ok: true, l1Index: null });
 

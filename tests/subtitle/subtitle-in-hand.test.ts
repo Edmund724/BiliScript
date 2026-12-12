@@ -2,8 +2,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
-type StateModule = typeof import("../../extension/core/state.js");
-type SubtitleInHandModule = typeof import("../../extension/subtitle/subtitle-in-hand.js");
+type StateModule = typeof import("../../apps/extension/src/core/state.js");
+type SubtitleInHandModule = typeof import("../../apps/extension/src/subtitle/subtitle-in-hand.js");
 
 const CURRENT_BVID = "BV1test000000";
 
@@ -13,8 +13,8 @@ let isSubtitleInHandOrInFlight: SubtitleInHandModule["isSubtitleInHandOrInFlight
 beforeEach(async () => {
   resetModuleState();
   setLocationUrl(NORMAL_PAGE_URL);
-  state = (await import("../../extension/core/state.js")).state;
-  isSubtitleInHandOrInFlight = (await import("../../extension/subtitle/subtitle-in-hand.js"))
+  state = (await import("../../apps/extension/src/core/state.js")).state;
+  isSubtitleInHandOrInFlight = (await import("../../apps/extension/src/subtitle/subtitle-in-hand.js"))
     .isSubtitleInHandOrInFlight;
 });
 

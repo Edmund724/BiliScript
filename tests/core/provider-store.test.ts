@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { createProviderStore } from "../../extension/core/provider-store.js";
+import { createProviderStore } from "../../apps/extension/src/core/provider-store.js";
 
 let syncStorage: Record<string, unknown>;
 let localStorage: Record<string, unknown>;

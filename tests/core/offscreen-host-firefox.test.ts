@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { OFFSCREEN_URL } from "../../extension/shared/offscreen-constants.js";
-import type { MessageSender } from "../../extension/shared/messaging-protocol.js";
+import { OFFSCREEN_URL } from "../../apps/extension/src/shared/offscreen-constants.js";
+import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const FIREFOX_BASE = "moz-extension://firefox-uuid/";
 const FIREFOX_OFFSCREEN_URL = `${FIREFOX_BASE}${OFFSCREEN_URL}`;
@@ -51,7 +51,7 @@ afterEach(() => {
 
 describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
   it("初次创建挂入隐藏 iframe 并等待 load 完成", async () => {
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     let settled = false;
     const ensurePromise = host.ensureOffscreenDocument().then((value) => {
@@ -72,7 +72,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
   });
 
   it("已存在存活 iframe 时幂等返回 true 且不重复挂载", async () => {
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const firstEnsure = host.ensureOffscreenDocument();
     const firstIframe = document.getElementById(OFFSCREEN_IFRAME_ID) as HTMLIFrameElement;
@@ -85,7 +85,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
   });
 
   it("并发单飞合并：同一 tick 多次调用仅挂载一个 iframe 并共享同一 load 结果", async () => {
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const p1 = host.ensureOffscreenDocument();
     const p2 = host.ensureOffscreenDocument();
@@ -99,7 +99,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
   });
 
   it("load 失败触发 error 时移除节点、释放单飞锁并允许后续重试成功", async () => {
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const p1 = host.ensureOffscreenDocument();
     const p2 = host.ensureOffscreenDocument();
@@ -121,7 +121,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
   });
 
   it("挂载期同步抛出异常时不锁死单飞锁并允许后续重试成功", async () => {
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
     const appendSpy = vi.spyOn(document.body, "appendChild").mockImplementationOnce(() => {
       throw new Error("appendChild sync failure");
     });
@@ -138,7 +138,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
   });
 
   it("存在 contentWindow 为 null 的失效节点时清理并重建新 iframe", async () => {
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const staleIframe = document.createElement("iframe");
     staleIframe.id = OFFSCREEN_IFRAME_ID;
@@ -156,7 +156,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
   });
 
   it("closeOffscreenDocument 将 iframe src 置为 about:blank 并从 DOM 摘除，重复关闭幂等", async () => {
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const ensurePromise = host.ensureOffscreenDocument();
     const iframe = document.getElementById(OFFSCREEN_IFRAME_ID) as HTMLIFrameElement;
@@ -172,7 +172,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
   });
 
   it("加载未完成时调用 closeOffscreenDocument 会中断在途 promise、释放锁并移除 DOM", async () => {
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const pendingEnsure = host.ensureOffscreenDocument();
     const iframe = document.getElementById(OFFSCREEN_IFRAME_ID) as HTMLIFrameElement;
@@ -189,7 +189,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
   });
 
   it("Firefox 串行队列：在途 close 后紧跟新 ensure 时可顺序重建隐藏 iframe 并完整摘除旧帧", async () => {
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const firstEnsure = host.ensureOffscreenDocument();
     const firstIframe = document.getElementById(OFFSCREEN_IFRAME_ID) as HTMLIFrameElement;
@@ -211,7 +211,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
   });
 
   it("isOffscreenDocumentSender 放行无 tab 的 Firefox 扩展 offscreen 子帧并拒绝其他来源", async () => {
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const validSender: MessageSender = { url: FIREFOX_OFFSCREEN_URL };
     const validWithId: MessageSender = { id: "biliscript@edmund724.github.io", url: FIREFOX_OFFSCREEN_URL };
@@ -231,7 +231,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
 
   it("Firefox DNR 规则使用 moz-extension UUID 作为 initiatorDomains 并限定 tabIds: [-1]，不传入 gecko.id", async () => {
     const { rules } = stubFirefoxHostEnv();
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const loadAndSettle = async () => {
       const promise = host.acquireBiliMediaSessionRule("video-media");
@@ -264,7 +264,7 @@ describe("Firefox Event Page 隐藏 iframe Offscreen 宿主", () => {
         (addRules as Array<{ id: number }>).forEach((rule) => rules.set(rule.id, rule));
       }
     });
-    const host = await import("../../extension/core/offscreen-host.js");
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const promise = host.acquireBiliMediaSessionRule("video-media");
     await vi.waitFor(() => expect(document.getElementById(OFFSCREEN_IFRAME_ID)).toBeInstanceOf(HTMLIFrameElement));

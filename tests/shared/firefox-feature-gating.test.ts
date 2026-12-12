@@ -40,7 +40,7 @@ async function mountSettingsPanelInScheme(
       return { ok: true, providers: [] };
     }
   });
-  const panel = await import("../../extension/ui/settings-panel.js");
+  const panel = await import("../../apps/extension/src/ui/settings-panel.js");
   await panel.renderReaderSettingsPanel();
   const host = document.getElementById("biliscript-reading-settings-host")!;
   expect(host.dataset.biliscriptSettingsRendered).toBe("1");
@@ -59,7 +59,7 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
   });
 
   it("moz-extension:// 判定为 Firefox 且按 speechSynthesis 决定 TTS 可用性、Live 禁用；chrome-extension:// 保持全量可用", async () => {
-    const caps = await import("../../extension/shared/runtime-capabilities.js");
+    const caps = await import("../../apps/extension/src/shared/runtime-capabilities.js");
 
     stubRuntimeScheme("chrome-extension");
     expect(caps.isFirefoxRuntime()).toBe(false);
@@ -102,7 +102,7 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
   });
 
   it("hasChromeTtsApi 依据 chrome.tts.speak 能力位判断后台朗读可用性", async () => {
-    const caps = await import("../../extension/shared/runtime-capabilities.js");
+    const caps = await import("../../apps/extension/src/shared/runtime-capabilities.js");
     expect(caps.hasChromeTtsApi()).toBe(false);
 
     vi.stubGlobal("chrome", {
@@ -132,8 +132,8 @@ describe("TTS 后台防御判空与界面门控", () => {
       tts: undefined
     });
 
-    const { attachChatSpeechPort, TTS_UNSUPPORTED_ERROR } = await import("../../extension/chat/chat-speech-bg.js");
-    const { CHAT_SPEECH_PORT_NAME } = await import("../../extension/chat/protocol.js");
+    const { attachChatSpeechPort, TTS_UNSUPPORTED_ERROR } = await import("../../apps/extension/src/chat/chat-speech-bg.js");
+    const { CHAT_SPEECH_PORT_NAME } = await import("../../apps/extension/src/chat/protocol.js");
 
     const messageListeners: Array<(msg: unknown) => void> = [];
     const disconnectListeners: Array<() => void> = [];
@@ -158,7 +158,7 @@ describe("TTS 后台防御判空与界面门控", () => {
   });
 
   it("Firefox 缺少 speechSynthesis 时不挂载朗读按钮，具备 speechSynthesis 时与 Chromium 一样正常挂载", async () => {
-    const { createChatStreamRenderer } = await import("../../extension/chat/chat-stream-render.js");
+    const { createChatStreamRenderer } = await import("../../apps/extension/src/chat/chat-stream-render.js");
     const createRenderer = (scheme: "moz-extension" | "chrome-extension", withWebSpeech = false) => {
       vi.unstubAllGlobals();
       setupEnvironment();
@@ -192,7 +192,7 @@ describe("TTS 后台防御判空与界面门控", () => {
   });
 
   it("Firefox 缺少 speechSynthesis 时隐藏朗读音量控件，具备 speechSynthesis 时与 Chromium 一样展示", async () => {
-    const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     stubRuntimeScheme("moz-extension");
     document.body.innerHTML = uiRenderer.buildUiHtml();
     expect(document.getElementById("biliscript-reading-chat-speech-volume")?.hidden).toBe(true);
@@ -212,7 +212,7 @@ describe("TTS 后台防御判空与界面门控", () => {
       }),
       "live-providers-list": () => ({ ok: true, providers: [] })
     });
-    const panel = await import("../../extension/ui/settings-panel.js");
+    const panel = await import("../../apps/extension/src/ui/settings-panel.js");
     await panel.renderReaderSettingsPanel();
     expect(ffSettingsHost.querySelector("#aiPromptSummary")?.textContent).toBe("自动概览");
     expect(ffSettingsHost.querySelector("#appearanceSettingsSummary")?.textContent).not.toContain("朗读");
@@ -256,10 +256,10 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
 
   afterEach(() => {
     document.body.innerHTML = "";
-    vi.doUnmock("../../extension/bilibili/video-id-shared.js");
-    vi.doUnmock("../../extension/live/lazy-live-room.js");
-    vi.doUnmock("../../extension/core/runtime.js");
-    vi.doUnmock("../../extension/live/player-interpret.js");
+    vi.doUnmock("../../apps/extension/src/bilibili/video-id-shared.js");
+    vi.doUnmock("../../apps/extension/src/live/lazy-live-room.js");
+    vi.doUnmock("../../apps/extension/src/core/runtime.js");
+    vi.doUnmock("../../apps/extension/src/live/player-interpret.js");
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -267,19 +267,19 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
   });
 
   it("Firefox 下播放器挂载 AI 与字幕按钮但隐藏实时伴看触发按钮，Chromium 正常挂载", async () => {
-    vi.doMock("../../extension/live/player-interpret.js", () => ({
+    vi.doMock("../../apps/extension/src/live/player-interpret.js", () => ({
       closePlayerInterpretMenu: vi.fn(),
       syncPlayerInterpretQuickAction: vi.fn(),
       togglePlayerInterpretMenu: vi.fn()
     }));
-    const { state } = await import("../../extension/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
-    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
-    const { startPlayerControlBar, stopPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
+    const { startPlayerControlBar, stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
     const {
       startEnhancedSubtitleControl,
       stopEnhancedSubtitleControl
-    } = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    } = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
 
     const setupPlayer = async (scheme: "moz-extension" | "chrome-extension") => {
       vi.useFakeTimers();
@@ -337,7 +337,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
   });
 
   it("Firefox 下对话模板与激活态不显示实时伴看按钮，Chromium 正常显示", async () => {
-    const template = await import("../../extension/reader/chat-template.js");
+    const template = await import("../../apps/extension/src/reader/chat-template.js");
     stubRuntimeScheme("moz-extension");
     document.body.innerHTML = template.buildChatTabBodyHtml();
     const ffBtn = document.getElementById("biliscript-reading-chat-send-btn") as HTMLButtonElement;
@@ -354,7 +354,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
   });
 
   it("Firefox 下设置面板隐藏实时伴看胶囊并降级标题、不拉取 MOSS-LIVE 平台，Chromium 正常可进", async () => {
-    const panel = await import("../../extension/ui/settings-panel.js");
+    const panel = await import("../../apps/extension/src/ui/settings-panel.js");
     const ffSent: unknown[] = [];
     const ffHost = await mountSettingsPanelInScheme("moz-extension", ffSent);
     const ffEntryBtn = ffHost.querySelector<HTMLButtonElement>("#openVoiceSearchLiveBtn")!;
@@ -403,19 +403,19 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
       stubRuntimeScheme(scheme);
       const startLiveRoomCompanion = vi.fn(async () => {});
       const loadLiveRoom = vi.fn(async () => ({ startLiveRoomCompanion }));
-      vi.doMock("../../extension/bilibili/video-id-shared.js", async () => {
-        const actual = await vi.importActual<typeof import("../../extension/bilibili/video-id-shared.js")>(
-          "../../extension/bilibili/video-id-shared.js"
+      vi.doMock("../../apps/extension/src/bilibili/video-id-shared.js", async () => {
+        const actual = await vi.importActual<typeof import("../../apps/extension/src/bilibili/video-id-shared.js")>(
+          "../../apps/extension/src/bilibili/video-id-shared.js"
         );
         return {
           ...actual,
           isLiveRoomPage: () => true
         };
       });
-      vi.doMock("../../extension/live/lazy-live-room.js", () => ({
+      vi.doMock("../../apps/extension/src/live/lazy-live-room.js", () => ({
         loadLiveRoom
       }));
-      await import("../../extension/entry/content.js");
+      await import("../../apps/extension/src/entry/content.js");
       await Promise.resolve();
       return { loadLiveRoom, startLiveRoomCompanion };
     };
@@ -429,16 +429,16 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
       expect(ch.loadLiveRoom).toHaveBeenCalledTimes(1);
       expect(ch.startLiveRoomCompanion).toHaveBeenCalledTimes(1);
     } finally {
-      vi.doUnmock("../../extension/bilibili/video-id-shared.js");
-      vi.doUnmock("../../extension/live/lazy-live-room.js");
+      vi.doUnmock("../../apps/extension/src/bilibili/video-id-shared.js");
+      vi.doUnmock("../../apps/extension/src/live/lazy-live-room.js");
       resetModuleState();
     }
   });
 
   it("Firefox 下清空历史确认弹窗仅在存在伴看记录时提及伴看，Chromium 保持完整文案", async () => {
-    const { createConversationStore } = await import("../../extension/chat/conversation-store.js");
-    const { setSavedConversations } = await import("../../extension/chat/chat-state.js");
-    type ConversationSummaryInput = import("../../extension/chat/conversation-types.js").ConversationSummaryInput;
+    const { createConversationStore } = await import("../../apps/extension/src/chat/conversation-store.js");
+    const { setSavedConversations } = await import("../../apps/extension/src/chat/chat-state.js");
+    type ConversationSummaryInput = import("../../apps/extension/src/chat/conversation-types.js").ConversationSummaryInput;
     const runClearAllPrompt = async (
       scheme: "moz-extension" | "chrome-extension",
       history: readonly ConversationSummaryInput[]

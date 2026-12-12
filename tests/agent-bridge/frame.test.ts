@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expandAndDedupeFrameTargets,
   type HistoricalFrameRequestSpec
-} from "../../extension/shared/video-frame-detail.js";
+} from "../../apps/extension/src/shared/video-frame-detail.js";
 
 const { captureCurrent, captureHistorical, closeHistorical, createHistorical } = vi.hoisted(() => ({
   captureCurrent: vi.fn(),
@@ -11,11 +11,11 @@ const { captureCurrent, captureHistorical, closeHistorical, createHistorical } =
   createHistorical: vi.fn()
 }));
 
-vi.mock("../../extension/live/page-video-frame-capture.js", () => ({
+vi.mock("../../apps/extension/src/live/page-video-frame-capture.js", () => ({
   capturePageVideoFrame: captureCurrent
 }));
-vi.mock("../../extension/chat/historical-video-frame.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/chat/historical-video-frame.js")>();
+vi.mock("../../apps/extension/src/chat/historical-video-frame.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/chat/historical-video-frame.js")>();
   return {
     ...actual,
     createHistoricalVideoFrameSession: createHistorical
@@ -26,7 +26,7 @@ import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
   captureAgentBridgeFrames,
   computeBridgeFrameTimeoutMs
-} from "../../extension/agent-bridge/frame.js";
+} from "../../apps/extension/src/agent-bridge/frame.js";
 
 function historicalFrames(request: number | HistoricalFrameRequestSpec) {
   const spec: HistoricalFrameRequestSpec =
@@ -191,7 +191,7 @@ describe("Agent Bridge 视频帧编码", () => {
   });
 
   it("YouTube 站点支持当前帧与多时间点历史截帧，超 6 个分散簇时直接拦截", async () => {
-    const { clipState } = await import("../../extension/core/state.js");
+    const { clipState } = await import("../../apps/extension/src/core/state.js");
     clipState.setSite("youtube");
     try {
       const current = await captureAgentBridgeFrames({ bvid: "dQw4w9WgXcQ", cid: "yt" });

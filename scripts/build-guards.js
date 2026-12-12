@@ -39,21 +39,43 @@ function shouldEnforceSizeBudget(argv = process.argv, env = process.env) {
   return argv.includes("--check-budget") || env.BILISCRIPT_ENFORCE_SIZE_BUDGET === "1";
 }
 
-function createLocalImportGuard(extensionRoot) {
-  const extensionRootAbs = path.resolve(extensionRoot) + path.sep;
+function normalizeExtraSourceRoots(extraRoots = []) {
+  return extraRoots
+    .filter(Boolean)
+    .map((entry) => {
+      if (typeof entry === "string") {
+        return { prefix: "", rootAbs: path.resolve(entry) };
+      }
+      return {
+        prefix: typeof entry.prefix === "string" ? entry.prefix : "",
+        rootAbs: path.resolve(entry.root),
+      };
+    });
+}
+
+function createLocalImportGuard(extensionRoot, extraRoots = []) {
+  const allowedRoots = [
+    path.resolve(extensionRoot),
+    ...normalizeExtraSourceRoots(extraRoots).map((entry) => entry.rootAbs),
+  ];
   return {
     name: "extension-local-import-guard",
     setup(build) {
       build.onResolve({ filter: /^\.\.?\// }, (args) => {
-        if (!path.resolve(args.importer).startsWith(extensionRootAbs)) return undefined;
+        const importerAbs = path.resolve(args.importer);
+        const ownerRoot = allowedRoots.find((rootAbs) =>
+          importerAbs.startsWith(rootAbs + path.sep)
+        );
+        if (!ownerRoot) return undefined;
         const resolved = path.resolve(args.resolveDir, args.path);
-        if (resolved.startsWith(extensionRootAbs)) return undefined;
-        const relFromExtension = path.relative(extensionRoot, resolved);
+        if (resolved.startsWith(ownerRoot + path.sep)) return undefined;
+        const relFromOwner = path.relative(ownerRoot, resolved);
         return {
           errors: [
             {
-              text: `Import "${args.path}" in "${args.importer}" resolves to "${resolved}", ` +
-              `which is outside extension/ (${relFromExtension || resolved}).`,
+              text:
+                `Import "${args.path}" in "${args.importer}" resolves to "${resolved}", ` +
+                `which is outside ${ownerRoot} (${relFromOwner || resolved}).`,
             },
           ],
         };
@@ -62,16 +84,28 @@ function createLocalImportGuard(extensionRoot) {
   };
 }
 
-function sourcesFromMap(mapJson, mapDir, extensionRoot) {
-  return mapJson.sources
-    .map((source) => path.normalize(path.join(mapDir, source)))
-    .filter(
-      (source) =>
-        source.startsWith(extensionRoot + path.sep) &&
-        source.endsWith(".ts") &&
-        !source.endsWith(".d.ts")
-    )
-    .map((source) => path.relative(extensionRoot, source).split(path.sep).join("/"));
+function sourcesFromMap(mapJson, mapDir, extensionRoot, extraRoots = []) {
+  const extensionRootAbs = path.resolve(extensionRoot);
+  const extras = normalizeExtraSourceRoots(extraRoots);
+  const results = [];
+  for (const rawSource of mapJson.sources) {
+    const normalized = path.normalize(path.join(mapDir, rawSource));
+    if (!normalized.endsWith(".ts") || normalized.endsWith(".d.ts")) {
+      continue;
+    }
+    if (normalized.startsWith(extensionRootAbs + path.sep)) {
+      results.push(path.relative(extensionRootAbs, normalized).split(path.sep).join("/"));
+      continue;
+    }
+    for (const extra of extras) {
+      if (normalized.startsWith(extra.rootAbs + path.sep)) {
+        const rel = path.relative(extra.rootAbs, normalized).split(path.sep).join("/");
+        results.push(`${extra.prefix}${rel}`);
+        break;
+      }
+    }
+  }
+  return results;
 }
 
 function collectStaticClosureInputs(outputs, startFile) {

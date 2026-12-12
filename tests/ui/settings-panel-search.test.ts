@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { installSettingsPanelBus, type BusMessage, type BusResponder } from "../helpers/settings-panel-bus.js";
-import { buildSettingsHtml } from "../../extension/ui/settings-panel-html.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
+import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 type SentMessage = BusMessage;

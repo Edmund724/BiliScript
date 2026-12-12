@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSerialQueue } from "../../extension/reader/serial-queue.js";
+import { createSerialQueue } from "../../apps/extension/src/reader/serial-queue.js";
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

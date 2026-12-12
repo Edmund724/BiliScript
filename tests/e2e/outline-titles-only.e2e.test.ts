@@ -3,22 +3,22 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, makeSubtitleBody } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
-import type { ChatCompletionInput } from "../../extension/ai/completion.js";
-import type { HotComment as AiHotComment } from "../../extension/ai/types.js";
+import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
+import type { HotComment as AiHotComment } from "../../apps/extension/src/ai/types.js";
 
-let gateway: typeof import("../../extension/bilibili/gateway.js");
-let outline: typeof import("../../extension/shared/chapter-outline.js");
-let analysis: typeof import("../../extension/ai/analysis.js");
-let context: typeof import("../../extension/ai/context.js");
+let gateway: typeof import("../../apps/extension/src/bilibili/gateway.js");
+let outline: typeof import("../../apps/extension/src/shared/chapter-outline.js");
+let analysis: typeof import("../../apps/extension/src/ai/analysis.js");
+let context: typeof import("../../apps/extension/src/ai/context.js");
 
 async function importModules() {
   vi.resetModules();
   resetModuleState();
   installChromeHost();
-  gateway = await import("../../extension/bilibili/gateway.js");
-  outline = await import("../../extension/shared/chapter-outline.js");
-  analysis = await import("../../extension/ai/analysis.js");
-  context = await import("../../extension/ai/context.js");
+  gateway = await import("../../apps/extension/src/bilibili/gateway.js");
+  outline = await import("../../apps/extension/src/shared/chapter-outline.js");
+  analysis = await import("../../apps/extension/src/ai/analysis.js");
+  context = await import("../../apps/extension/src/ai/context.js");
 }
 
 beforeEach(async () => {

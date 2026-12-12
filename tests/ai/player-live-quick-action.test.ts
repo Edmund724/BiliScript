@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
-import type { InterpretSubtitleMenuChoice } from "../../extension/live/player-interpret.js";
-import type { LiveChatControllerDeps } from "../../extension/live/live-chat-controller.js";
+import type { InterpretSubtitleMenuChoice } from "../../apps/extension/src/live/player-interpret.js";
+import type { LiveChatControllerDeps } from "../../apps/extension/src/live/live-chat-controller.js";
 
 function reconfigureJsdomUrl(url: string): void {
   const jsdom: unknown = Reflect.get(globalThis, "jsdom");
@@ -83,12 +83,12 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     mockSyncInterpretQuickAction = vi.fn();
     mockStopPlayerInterpretSession = vi.fn(async () => {});
 
-    vi.doMock("../../extension/live/live-companion-session.js", () => mockLiveSession);
+    vi.doMock("../../apps/extension/src/live/live-companion-session.js", () => mockLiveSession);
 
-    const actualInterpret = await vi.importActual<typeof import("../../extension/live/player-interpret.js")>(
-      "../../extension/live/player-interpret.js"
+    const actualInterpret = await vi.importActual<typeof import("../../apps/extension/src/live/player-interpret.js")>(
+      "../../apps/extension/src/live/player-interpret.js"
     );
-    vi.doMock("../../extension/live/player-interpret.js", () => ({
+    vi.doMock("../../apps/extension/src/live/player-interpret.js", () => ({
       ...actualInterpret,
       syncPlayerInterpretQuickAction: mockSyncInterpretQuickAction,
       stopPlayerInterpretSession: mockStopPlayerInterpretSession,
@@ -100,13 +100,13 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
         })
     }));
 
-    vi.doMock("../../extension/core/runtime.js", () => ({
+    vi.doMock("../../apps/extension/src/core/runtime.js", () => ({
       getSettings: async () => ({
         enablePlayerAiQuickAction: true
       })
     }));
 
-    const { state } = await import("../../extension/core/state.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
     state.patchSettings({
       enablePlayerAiQuickAction: true,
       enablePlayerLiveQuickAction: true,
@@ -121,8 +121,8 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   });
 
   afterEach(async () => {
-    const { disposePlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
-    const { stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+    const { disposePlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
+    const { stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
     disposePlayerControlBar();
     stopPlayerAiQuickAction();
     reconfigureJsdomUrl(NORMAL_PAGE_URL);
@@ -130,9 +130,9 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     document.body.removeAttribute("data-biliscript-live-active");
     vi.useRealTimers();
     vi.restoreAllMocks();
-    vi.doUnmock("../../extension/live/live-companion-session.js");
-    vi.doUnmock("../../extension/live/player-interpret.js");
-    vi.doUnmock("../../extension/core/runtime.js");
+    vi.doUnmock("../../apps/extension/src/live/live-companion-session.js");
+    vi.doUnmock("../../apps/extension/src/live/player-interpret.js");
+    vi.doUnmock("../../apps/extension/src/core/runtime.js");
   });
 
   it("B 站侧 player-ai 不再挂载控制栏按钮，伴看由独立控制栏挂载器挂载于清晰度左侧且互不连坐", async () => {
@@ -152,8 +152,8 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     controlWrap.appendChild(controlBottomRight);
     playerContainer.appendChild(controlWrap);
 
-    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
-    const { startPlayerControlBar, stopPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
+    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
+    const { startPlayerControlBar, stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
 
     schedulePlayerAiQuickActionSync(0);
     startPlayerControlBar();
@@ -196,8 +196,8 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     await chrome.storage.local.set({ liveProviderKeys: {} });
 
     attachBiliControlBar(playerContainer);
-    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
-    const { schedulePlayerControlBarSync, stopPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
+    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
+    const { schedulePlayerControlBarSync, stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
 
     schedulePlayerAiQuickActionSync(0);
     schedulePlayerControlBarSync(0);
@@ -231,7 +231,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     stopPlayerAiQuickAction();
 
     reconfigureJsdomUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    const { clipState } = await import("../../extension/core/state.js");
+    const { clipState } = await import("../../apps/extension/src/core/state.js");
     clipState.setSite("youtube");
     document.body.innerHTML = "";
     const ytHost = document.createElement("div");
@@ -274,9 +274,9 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     controlWrap.appendChild(controlBottomRight);
     playerContainer.appendChild(controlWrap);
 
-    const { state } = await import("../../extension/core/state.js");
-    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
-    const { schedulePlayerControlBarSync, stopPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
+    const { schedulePlayerControlBarSync, stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
 
     state.patchSettings({ enablePlayerLiveQuickAction: false });
     schedulePlayerAiQuickActionSync(0);
@@ -308,8 +308,8 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 
   it("B 站关闭 enablePlayerAiQuickAction 时不加载悬浮 AI 按钮，控制栏伴看按钮独立挂载可点击且中途切换互不干扰", async () => {
     attachBiliControlBar(playerContainer);
-    const { state } = await import("../../extension/core/state.js");
-    const { initPlayerControlBar, disposePlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { initPlayerControlBar, disposePlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
 
     state.patchSettings({
       enablePlayerAiQuickAction: false,
@@ -348,7 +348,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 
   it("YouTube 关闭 AI 按钮或进入阅读壳短暂抑制时，底部实时字幕翻译按钮保留不闪烁；关闭增强字幕开关即刻卸载并停止叠层而不影响侧边栏双语状态", async () => {
     reconfigureJsdomUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    const { state } = await import("../../extension/core/state.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
     state.clip.setSite("youtube");
     state.patchSettings({
       enablePlayerAiQuickAction: false,
@@ -372,11 +372,11 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     moviePlayer.appendChild(rightControls);
     document.body.replaceChildren(moviePlayer);
 
-    const { initPlayerControlBar, disposePlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
+    const { initPlayerControlBar, disposePlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
     const { startPlayerAiQuickAction, removePlayerAiQuickActionButton, stopPlayerAiQuickAction } = await import(
-      "../../extension/ai/player-ai.js"
+      "../../apps/extension/src/ai/player-ai.js"
     );
-    const { suppressUntil } = await import("../../extension/ai/player-ai-state.js");
+    const { suppressUntil } = await import("../../apps/extension/src/ai/player-ai-state.js");
 
     initPlayerControlBar();
     await vi.advanceTimersByTimeAsync(40);
@@ -442,8 +442,8 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     controlWrap.appendChild(controlBottomRight);
     playerContainer.appendChild(controlWrap);
 
-    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
-    const { startPlayerControlBar, stopPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
+    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
+    const { startPlayerControlBar, stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
 
     schedulePlayerAiQuickActionSync(0);
     startPlayerControlBar();
@@ -473,7 +473,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 
   it("YouTube 侧点击独立字幕按钮打开仿原生菜单，不启动伴看或创建伴看浮窗", async () => {
     reconfigureJsdomUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    const { state } = await import("../../extension/core/state.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
     state.clip.setSite("youtube");
     const moviePlayer = document.createElement("div");
     moviePlayer.id = "movie_player";
@@ -486,7 +486,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     moviePlayer.appendChild(rightControls);
     document.body.replaceChildren(moviePlayer);
 
-    const { schedulePlayerControlBarSync } = await import("../../extension/ui/player-control-bar.js");
+    const { schedulePlayerControlBarSync } = await import("../../apps/extension/src/ui/player-control-bar.js");
     schedulePlayerControlBarSync(0);
     await vi.advanceTimersByTimeAsync(20);
 
@@ -519,7 +519,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 
   it("非全屏下点击伴看按钮：直接启动独立伴看会话，不打开文摘面板，也不初始化 AI 对话 tab", async () => {
     attachBiliControlBar(playerContainer);
-    const { schedulePlayerControlBarSync } = await import("../../extension/ui/player-control-bar.js");
+    const { schedulePlayerControlBarSync } = await import("../../apps/extension/src/ui/player-control-bar.js");
 
     schedulePlayerControlBarSync(0);
     await vi.advanceTimersByTimeAsync(20);
@@ -540,7 +540,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     const syncState = vi.fn();
     mockOverlay.syncState = syncState;
     mockLiveSession.startLiveCompanion.mockRejectedValue(new Error("启动失败：AIza-outer-secret"));
-    const { schedulePlayerControlBarSync } = await import("../../extension/ui/player-control-bar.js");
+    const { schedulePlayerControlBarSync } = await import("../../apps/extension/src/ui/player-control-bar.js");
     schedulePlayerControlBarSync(0);
     await vi.advanceTimersByTimeAsync(20);
 
@@ -558,7 +558,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     attachBiliControlBar(playerContainer);
     playerContainer.setAttribute("data-screen", "web");
 
-    const { schedulePlayerControlBarSync } = await import("../../extension/ui/player-control-bar.js");
+    const { schedulePlayerControlBarSync } = await import("../../apps/extension/src/ui/player-control-bar.js");
 
     schedulePlayerControlBarSync(0);
     await vi.advanceTimersByTimeAsync(20);
@@ -576,8 +576,8 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 
   it("伴看开启与关闭时实时伴看快捷按钮同步高亮态（is-active）与无障碍属性", async () => {
     attachBiliControlBar(playerContainer);
-    const { schedulePlayerControlBarSync } = await import("../../extension/ui/player-control-bar.js");
-    const { syncPlayerLiveQuickActionState } = await import("../../extension/live/player-live-toggle.js");
+    const { schedulePlayerControlBarSync } = await import("../../apps/extension/src/ui/player-control-bar.js");
+    const { syncPlayerLiveQuickActionState } = await import("../../apps/extension/src/live/player-live-toggle.js");
 
     schedulePlayerControlBarSync(0);
     await vi.advanceTimersByTimeAsync(20);
@@ -605,8 +605,8 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 
   it("伴看已处于开启状态下再次点击伴看按钮：调用独立会话 stopLiveCompanion 关闭伴看", async () => {
     attachBiliControlBar(playerContainer);
-    const { schedulePlayerControlBarSync } = await import("../../extension/ui/player-control-bar.js");
-    const { syncPlayerLiveQuickActionState } = await import("../../extension/live/player-live-toggle.js");
+    const { schedulePlayerControlBarSync } = await import("../../apps/extension/src/ui/player-control-bar.js");
+    const { syncPlayerLiveQuickActionState } = await import("../../apps/extension/src/live/player-live-toggle.js");
 
     schedulePlayerControlBarSync(0);
     await vi.advanceTimersByTimeAsync(20);
@@ -648,8 +648,8 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
       });
     });
 
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
-    const { schedulePlayerControlBarSync } = await import("../../extension/ui/player-control-bar.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
+    const { schedulePlayerControlBarSync } = await import("../../apps/extension/src/ui/player-control-bar.js");
     schedulePlayerAiQuickActionSync(0);
     schedulePlayerControlBarSync(0);
     await vi.advanceTimersByTimeAsync(20);
@@ -699,7 +699,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
       return undefined;
     });
 
-    const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
+    const { schedulePlayerAiQuickActionSync } = await import("../../apps/extension/src/ai/player-ai.js");
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
 
@@ -720,9 +720,9 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
     const playerContainer = document.createElement("div");
     playerContainer.className = "bpx-player-container";
     document.body.appendChild(playerContainer);
-    vi.doMock("../../extension/live/live-chat-controller.js", async () => {
-      const actual = await vi.importActual<typeof import("../../extension/live/live-chat-controller.js")>(
-        "../../extension/live/live-chat-controller.js"
+    vi.doMock("../../apps/extension/src/live/live-chat-controller.js", async () => {
+      const actual = await vi.importActual<typeof import("../../apps/extension/src/live/live-chat-controller.js")>(
+        "../../apps/extension/src/live/live-chat-controller.js"
       );
       return {
         ...actual,
@@ -737,12 +737,12 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
   afterEach(() => {
     reconfigureJsdomUrl(NORMAL_PAGE_URL);
     document.body.innerHTML = "";
-    vi.doUnmock("../../extension/live/live-chat-controller.js");
+    vi.doUnmock("../../apps/extension/src/live/live-chat-controller.js");
     vi.restoreAllMocks();
   });
 
   it("独立伴看会话持有控制器与浮窗；关闭 AI 对话会话不销毁伴看，关闭页面（pagehide）彻底清理连接、浮窗与工具任务", async () => {
-    const session = await import("../../extension/live/live-companion-session.js");
+    const session = await import("../../apps/extension/src/live/live-companion-session.js");
     const controller = session.ensureLiveController();
     expect(controller).not.toBeNull();
 
@@ -763,9 +763,9 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
     expect(document.getElementById("biliscript-reading-view")).toBeNull();
     expect(document.getElementById("biliscript-chat-messages")).toBeNull();
 
-    const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     uiRenderer.ensureUiReady({ forceRecreate: true });
-    const chat = await import("../../extension/reader/chat-tab.js");
+    const chat = await import("../../apps/extension/src/reader/chat-tab.js");
     await chat.ensureChatTabActivated();
 
     expect(chat.getLiveController()).toBe(controller);
@@ -778,7 +778,7 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
     stopSpy.mockImplementation(async () => {
       capturedControllerDeps?.onStateChange?.("idle");
     });
-    const { requestLiveCompanionStop } = await import("../../extension/reader/reader-bus.js");
+    const { requestLiveCompanionStop } = await import("../../apps/extension/src/reader/reader-bus.js");
     requestLiveCompanionStop("takeover");
     expect(stopSpy).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => {
@@ -801,10 +801,10 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
   });
 
   it("控制栏同传按钮跟随真实 CC 字幕状态，且不创建伴看浮窗", async () => {
-    const session = await import("../../extension/live/live-companion-session.js");
-    const interpret = await import("../../extension/live/player-interpret.js");
-    const { state } = await import("../../extension/core/state.js");
-    const { notifyReaderPresenter } = await import("../../extension/reader/reader-bus.js");
+    const session = await import("../../apps/extension/src/live/live-companion-session.js");
+    const interpret = await import("../../apps/extension/src/live/player-interpret.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { notifyReaderPresenter } = await import("../../apps/extension/src/reader/reader-bus.js");
     const wrap = document.createElement("div");
     wrap.id = "biliscript-player-interpret-quick-action-wrap";
     const button = document.createElement("button");

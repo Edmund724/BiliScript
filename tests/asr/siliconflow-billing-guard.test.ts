@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createAsrFallback } from "../../extension/asr/fallback.js";
+import { createAsrFallback } from "../../apps/extension/src/asr/fallback.js";
 import {
   SILICONFLOW_BILLING_CUTOFF_MS,
   SILICONFLOW_PAID_XINGCHEN_MODELS,
@@ -9,15 +9,15 @@ import {
   shouldBlockSiliconFlowAutoFallback,
   shouldRequireSiliconFlowManualConfirm,
   shouldShowSiliconFlowPreBillingNotice
-} from "../../extension/asr/siliconflow-billing-guard.js";
+} from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
 import {
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID
-} from "../../extension/core/presets.js";
-import { createSaveSettingsHandler } from "../../extension/core/save-settings-handler.js";
-import { clipState, state } from "../../extension/core/state.js";
-import { configureCommitUi, commitNoSubtitle as realCommitNoSubtitle, acceptSubtitle as realAcceptSubtitle } from "../../extension/subtitle/commit.js";
+} from "../../apps/extension/src/core/presets.js";
+import { createSaveSettingsHandler } from "../../apps/extension/src/core/save-settings-handler.js";
+import { clipState, state } from "../../apps/extension/src/core/state.js";
+import { configureCommitUi, commitNoSubtitle as realCommitNoSubtitle, acceptSubtitle as realAcceptSubtitle } from "../../apps/extension/src/subtitle/commit.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { resetModuleState } from "../setup.js";
 

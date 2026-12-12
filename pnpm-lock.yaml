@@ -179,6 +179,9 @@ importers:
         specifier: ^1.31.1
         version: 1.31.1
     devDependencies:
+      '@biliscript/core':
+        specifier: workspace:*
+        version: link:packages/core
       '@vitest/coverage-v8':
         specifier: ^4.1.11
         version: 4.1.11(vitest@4.1.11)
@@ -206,6 +209,14 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@types/node@26.6.2)(@vitest/coverage-v8@4.1.11)(jsdom@30.0.1)(vite@8.3.0(@types/node@26.6.2)(esbuild@0.28.2))
+
+  apps/extension:
+    dependencies:
+      '@biliscript/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
+  packages/core: {}
 
 packages:
 

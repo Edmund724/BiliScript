@@ -1,25 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
-vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
   ensureReaderChatTab: vi.fn(),
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn()
 }));
 
 type Modules = {
-  activateScriptTab: typeof import("../../extension/reader/script-tab-activation.js").activateScriptTab;
-  subscribeTabIntent: typeof import("../../extension/reader/reader-bus.js").subscribeTabIntent;
-  reportTabIntent: typeof import("../../extension/reader/reader-bus.js").reportTabIntent;
-  subscribeUiCommand: typeof import("../../extension/reader/reader-bus.js").subscribeUiCommand;
-  isReadingSubtitleBodyVisible: typeof import("../../extension/reader/state.js").isReadingSubtitleBodyVisible;
-  ensureReaderChatTab: typeof import("../../extension/reader/lazy-chat-tab.js").ensureReaderChatTab;
-  ensureReaderDomain: typeof import("../../extension/reader/lazy-reader.js").ensureReaderDomain;
-  registerDebugGate: typeof import("../../extension/shared/logging.js").registerDebugGate;
-  state: typeof import("../../extension/core/state.js").state;
-  transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
+  activateScriptTab: typeof import("../../apps/extension/src/reader/script-tab-activation.js").activateScriptTab;
+  subscribeTabIntent: typeof import("../../apps/extension/src/reader/reader-bus.js").subscribeTabIntent;
+  reportTabIntent: typeof import("../../apps/extension/src/reader/reader-bus.js").reportTabIntent;
+  subscribeUiCommand: typeof import("../../apps/extension/src/reader/reader-bus.js").subscribeUiCommand;
+  isReadingSubtitleBodyVisible: typeof import("../../apps/extension/src/reader/state.js").isReadingSubtitleBodyVisible;
+  ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
+  ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
+  registerDebugGate: typeof import("../../apps/extension/src/shared/logging.js").registerDebugGate;
+  state: typeof import("../../apps/extension/src/core/state.js").state;
+  transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
 };
 
 let m: Modules;
@@ -34,14 +34,14 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   vi.mocked(chrome.storage.local.set).mockReset().mockResolvedValue(undefined);
 
-  const activation = await import("../../extension/reader/script-tab-activation.js");
-  const readerBus = await import("../../extension/reader/reader-bus.js");
-  const lazyChatTab = await import("../../extension/reader/lazy-chat-tab.js");
+  const activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
+  const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  const lazyChatTab = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   vi.mocked(lazyChatTab.isReaderChatTabLoaded).mockReturnValue(false);
-  const lazyReader = await import("../../extension/reader/lazy-reader.js");
-  const readerState = await import("../../extension/reader/state.js");
-  const coreState = await import("../../extension/core/state.js");
-  const logging = await import("../../extension/shared/logging.js");
+  const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
+  const readerState = await import("../../apps/extension/src/reader/state.js");
+  const coreState = await import("../../apps/extension/src/core/state.js");
+  const logging = await import("../../apps/extension/src/shared/logging.js");
 
   m = {
     activateScriptTab: activation.activateScriptTab,
@@ -109,7 +109,7 @@ describe("单次激活顺序（状态位 → 持久化 → 投影 → 二级激�
   it("离开已装载的 chat：停止朗读并关闭对话浮层；未装载时不为停止而加载对话域", async () => {
     const stopChatSpeech = vi.fn();
     const deactivateChatTabOverlays = vi.fn();
-    const lazyChat = await import("../../extension/reader/lazy-chat-tab.js");
+    const lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
     vi.mocked(lazyChat.isReaderChatTabLoaded).mockReturnValue(true);
     (m.ensureReaderChatTab as ReturnType<typeof vi.fn>).mockResolvedValue({ stopChatSpeech, deactivateChatTabOverlays });
 

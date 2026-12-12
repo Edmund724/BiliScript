@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAgentBridgeCommandRouter } from "../../extension/agent-bridge/command-router.js";
+import { createAgentBridgeCommandRouter } from "../../apps/extension/src/agent-bridge/command-router.js";
 import {
   openOrFocusVideoTab,
   parseOpenVideoInput,
   resolveOpenVideoTarget,
   type OpenVideoHostAdapter
-} from "../../extension/agent-bridge/open-video.js";
+} from "../../apps/extension/src/agent-bridge/open-video.js";
 import * as dshPlugin from "../../packages/dsh-plugin/index.js";
 import {
   buildDshToolSpecs,

@@ -5,11 +5,11 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXTENSION_DIR = ROOT / "extension"
+EXTENSION_DIR = ROOT / "apps" / "extension"
 DIST_DIR = ROOT / "dist"
 DIST_FIREFOX_DIR = ROOT / "dist-firefox"
 RELEASE_DIR = ROOT / "release"
-MANIFEST_PATH = EXTENSION_DIR / "manifest.json"
+MANIFEST_PATH = EXTENSION_DIR / "public" / "manifest.json"
 BUILD_AMO_PATH = ROOT / "BUILD_AMO.md"
 PACKAGE_NAME = "BiliScript"
 FIREFOX_GECKO_ID = "biliscript@edmund724.github.io"
@@ -28,7 +28,7 @@ SOURCE_INCLUDED_ROOT_FILES = {
     "pnpm-workspace.yaml",
     "tsconfig.json",
 }
-SOURCE_INCLUDED_DIRS = ("extension",)
+SOURCE_INCLUDED_DIR_PREFIXES = ("apps/extension/", "packages/core/")
 SOURCE_INCLUDED_FILES = {
     "scripts/b2-shared-closure.js",
     "scripts/build.js",
@@ -41,10 +41,10 @@ SOURCE_INCLUDED_FILES = {
     "scripts/vendor-iconify-stub.mjs",
     "scripts/vendor-lodash-root-stub.mjs",
 }
-SOURCE_EXCLUDED_PREFIXES = ("extension/entry/chunks/",)
+SOURCE_EXCLUDED_PREFIXES = ("apps/extension/src/entry/chunks/",)
 SOURCE_EXCLUDED_FILES = {
-    "extension/entry/content-resident.iife.js",
-    "extension/entry/content-resident.iife.js.map",
+    "apps/extension/src/entry/content-resident.iife.js",
+    "apps/extension/src/entry/content-resident.iife.js.map",
 }
 
 def load_manifest():
@@ -129,8 +129,7 @@ def is_included_source_path(rel_posix: str) -> bool:
         return False
     if rel_posix in SOURCE_INCLUDED_ROOT_FILES or rel_posix in SOURCE_INCLUDED_FILES:
         return True
-    parts = rel_posix.split("/")
-    return len(parts) > 1 and parts[0] in SOURCE_INCLUDED_DIRS
+    return any(rel_posix.startswith(prefix) for prefix in SOURCE_INCLUDED_DIR_PREFIXES)
 
 def collect_source_files() -> list[str]:
     if not BUILD_AMO_PATH.is_file():
@@ -172,7 +171,15 @@ def build_source_zip(version: str) -> tuple[Path, int]:
         for rel_posix in source_files:
             archive.write(ROOT / rel_posix, rel_posix)
 
-    required_files = SOURCE_INCLUDED_ROOT_FILES | SOURCE_INCLUDED_FILES | {"extension/manifest.json"}
+    required_files = (
+        SOURCE_INCLUDED_ROOT_FILES
+        | SOURCE_INCLUDED_FILES
+        | {
+            "apps/extension/package.json",
+            "apps/extension/public/manifest.json",
+            "packages/core/package.json",
+        }
+    )
     with zipfile.ZipFile(zip_path, "r") as archive:
         names = set(archive.namelist())
         for required in sorted(required_files):

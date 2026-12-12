@@ -13,6 +13,9 @@ const {
   shouldEnforceSizeBudget,
 } = require("./build-guards.js");
 const {
+  CORE_PACKAGE_PREFIX,
+  metaInputToModuleId,
+  moduleIdToAbsPath,
   collectStaticInputs,
   computeCoreAndSharedModules,
   collectNamedImportsForTargets,
@@ -27,7 +30,11 @@ const targetDefine = getTargetDefine(targetPlatform);
 const watchMode = process.argv.includes("--watch");
 const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 
-const extensionRoot = path.join(__dirname, "..", "extension");
+const extensionDir = path.join(__dirname, "..", "apps", "extension");
+const extensionRoot = path.join(extensionDir, "src");
+const extensionPublicRoot = path.join(extensionDir, "public");
+const coreSrcRoot = path.join(__dirname, "..", "packages", "core", "src");
+const workspaceSourceRoots = [{ prefix: CORE_PACKAGE_PREFIX, root: coreSrcRoot }];
 const vendorMermaidSlimScript = path.join(__dirname, "vendor-mermaid-slim.mjs");
 const slimMermaidEntry = path.join(
   __dirname,
@@ -213,8 +220,8 @@ const ACTIVE_GROUPS = Object.fromEntries(
   Object.entries(ALL_GROUPS).filter(([, cfg]) => !(targetPlatform === "firefox" && cfg.chromiumOnly))
 );
 
-const manifestPath = path.join(__dirname, "..", "extension", "manifest.json");
-const versionTsPath = path.join(__dirname, "..", "extension", "core", "version.ts");
+const manifestPath = path.join(extensionPublicRoot, "manifest.json");
+const versionTsPath = path.join(extensionRoot, "core", "version.ts");
 
 const manifestVersion = JSON.parse(fs.readFileSync(manifestPath, "utf8")).version;
 const versionTsText = fs.readFileSync(versionTsPath, "utf8");
@@ -241,7 +248,7 @@ if (targetPlatform === "chromium") {
   }
 }
 
-const localImportGuard = createLocalImportGuard(extensionRoot);
+const localImportGuard = createLocalImportGuard(extensionRoot, workspaceSourceRoots);
 
 const mermaidPackageFile = /(?:[\\/]node_modules[\\/]mermaid[\\/]|[\\/]mermaid@[^\\/]+[\\/]node_modules[\\/]mermaid[\\/])/;
 const lodashEsPackageFile = /(?:[\\/]node_modules[\\/]lodash-es[\\/]|[\\/]lodash-es@[^\\/]+[\\/]node_modules[\\/]lodash-es[\\/])/;
@@ -417,72 +424,88 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
     shimSubtitleDyn = Boolean(subtitleModuleMap),
     subtitleGroupActive = false,
   } = options;
+  function matchBridgeCandidates(candidates, kind) {
+    if (kind === "dynamic-import") {
+      for (const c of candidates) {
+        if (shimSubtitleDyn && subtitleModuleMap && subtitleModuleMap.has(c)) {
+          return { path: `__B2_SUBTITLE__/${subtitleModuleMap.get(c)}`, external: true };
+        }
+        if (shimCoreDyn && coreModuleMap && coreModuleMap.has(c)) {
+          return { path: `__B2_CORE__/${coreModuleMap.get(c)}`, external: true };
+        }
+        if (shimSharedDyn && sharedModuleMap && sharedModuleMap.has(c)) {
+          return { path: `__B2_SHARED__/${sharedModuleMap.get(c)}`, external: true };
+        }
+        if (targetToGroup.has(c)) {
+          const info = targetToGroup.get(c);
+          if (info.group === currentGroupName) {
+            return { path: `__B2_SAME__/${info.id}`, external: true };
+          }
+          const needsCore = Boolean(coreGroupActive);
+          const needsShared = Boolean(
+            sharedGroupActive && (info.group === "g-app" || info.group === "g-live-room")
+          );
+          const needsSubtitle = Boolean(subtitleGroupActive && info.group === "g-app");
+          return {
+            path: `__B2_REMOTE__/${info.group}/${needsCore ? "1" : "0"}/${needsShared ? "1" : "0"}/${needsSubtitle ? "1" : "0"}/${info.id}`,
+            external: true,
+          };
+        }
+        if (shimResidentRt && residentRtMap.has(c)) {
+          return { path: `__B2_RT__/${residentRtMap.get(c)}`, external: true };
+        }
+      }
+      return undefined;
+    }
+    if (shimSubtitleSync && subtitleModuleMap) {
+      for (const c of candidates) {
+        if (subtitleModuleMap.has(c)) {
+          return { path: subtitleModuleMap.get(c), namespace: "b2-subtitle-sync", sideEffects: false };
+        }
+      }
+    }
+    if (shimCoreSync && coreModuleMap) {
+      for (const c of candidates) {
+        if (coreModuleMap.has(c)) {
+          return { path: coreModuleMap.get(c), namespace: "b2-core-sync", sideEffects: false };
+        }
+      }
+    }
+    if (shimSharedSync && sharedModuleMap) {
+      for (const c of candidates) {
+        if (sharedModuleMap.has(c)) {
+          return { path: sharedModuleMap.get(c), namespace: "b2-shared-sync", sideEffects: false };
+        }
+      }
+    }
+    if (shimResidentRt) {
+      for (const c of candidates) {
+        if (residentRtMap.has(c)) {
+          return { path: residentRtMap.get(c), namespace: "b2-rt-sync", sideEffects: false };
+        }
+      }
+    }
+    return undefined;
+  }
   return {
     name: `b2-bridge-${currentGroupName}`,
     setup(buildApi) {
-      buildApi.onResolve({ filter: /^\.\.?\// }, (args) => {
-        const candidates = resolveCandidates(args.resolveDir, args.path);
-        if (args.kind === "dynamic-import") {
-          for (const c of candidates) {
-            if (shimSubtitleDyn && subtitleModuleMap && subtitleModuleMap.has(c)) {
-              return { path: `__B2_SUBTITLE__/${subtitleModuleMap.get(c)}`, external: true };
-            }
-            if (shimCoreDyn && coreModuleMap && coreModuleMap.has(c)) {
-              return { path: `__B2_CORE__/${coreModuleMap.get(c)}`, external: true };
-            }
-            if (shimSharedDyn && sharedModuleMap && sharedModuleMap.has(c)) {
-              return { path: `__B2_SHARED__/${sharedModuleMap.get(c)}`, external: true };
-            }
-            if (targetToGroup.has(c)) {
-              const info = targetToGroup.get(c);
-              if (info.group === currentGroupName) {
-                return { path: `__B2_SAME__/${info.id}`, external: true };
-              }
-              const needsCore = Boolean(coreGroupActive);
-              const needsShared = Boolean(
-                sharedGroupActive && (info.group === "g-app" || info.group === "g-live-room")
-              );
-              const needsSubtitle = Boolean(subtitleGroupActive && info.group === "g-app");
-              return {
-                path: `__B2_REMOTE__/${info.group}/${needsCore ? "1" : "0"}/${needsShared ? "1" : "0"}/${needsSubtitle ? "1" : "0"}/${info.id}`,
-                external: true,
-              };
-            }
-            if (shimResidentRt && residentRtMap.has(c)) {
-              return { path: `__B2_RT__/${residentRtMap.get(c)}`, external: true };
-            }
-          }
-          return undefined;
-        }
-        if (shimSubtitleSync && subtitleModuleMap) {
-          for (const c of candidates) {
-            if (subtitleModuleMap.has(c)) {
-              return { path: subtitleModuleMap.get(c), namespace: "b2-subtitle-sync", sideEffects: false };
-            }
-          }
-        }
-        if (shimCoreSync && coreModuleMap) {
-          for (const c of candidates) {
-            if (coreModuleMap.has(c)) {
-              return { path: coreModuleMap.get(c), namespace: "b2-core-sync", sideEffects: false };
-            }
-          }
-        }
-        if (shimSharedSync && sharedModuleMap) {
-          for (const c of candidates) {
-            if (sharedModuleMap.has(c)) {
-              return { path: sharedModuleMap.get(c), namespace: "b2-shared-sync", sideEffects: false };
-            }
-          }
-        }
-        if (shimResidentRt) {
-          for (const c of candidates) {
-            if (residentRtMap.has(c)) {
-              return { path: residentRtMap.get(c), namespace: "b2-rt-sync", sideEffects: false };
-            }
-          }
-        }
-        return undefined;
+      buildApi.onResolve({ filter: /^__b2_module__\// }, (args) => ({
+        path: moduleIdToAbsPath(args.path.slice("__b2_module__/".length), extensionRoot, coreSrcRoot),
+      }));
+      buildApi.onResolve({ filter: /^\.\.?\// }, (args) =>
+        matchBridgeCandidates(resolveCandidates(args.resolveDir, args.path), args.kind)
+      );
+      buildApi.onResolve({ filter: /^@biliscript\/core\// }, async (args) => {
+        if (args.pluginData?.b2BridgeResolved) return undefined;
+        const resolved = await buildApi.resolve(args.path, {
+          resolveDir: args.resolveDir,
+          kind: args.kind,
+          importer: args.importer,
+          pluginData: { b2BridgeResolved: true },
+        });
+        if (!resolved.path) return undefined;
+        return matchBridgeCandidates([path.resolve(resolved.path)], args.kind);
       });
       buildApi.onLoad({ filter: /.*/, namespace: "b2-rt-sync" }, (args) => ({
         contents: `module.exports = globalThis.__BILISCRIPT_RT__[${JSON.stringify(args.path)}];`,
@@ -606,7 +629,7 @@ function sizeInBytes(file) {
 
 function readMapExtensionSources(mapFile) {
   const mapJson = JSON.parse(fs.readFileSync(mapFile, "utf8"));
-  return sourcesFromMap(mapJson, path.dirname(mapFile), extensionRoot);
+  return sourcesFromMap(mapJson, path.dirname(mapFile), extensionRoot, workspaceSourceRoots);
 }
 
 function collectContentRegionSources() {
@@ -648,11 +671,11 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "core/version.ts", mutable: false, chromiumOnly: true },
   { source: "reader/presentation-fields.ts", mutable: false },
   { source: "shared/brand.ts", mutable: false },
-  { source: "shared/dom-ids.ts", mutable: false },
+  { source: "shared/dom-ids.ts", mutable: false, firefoxOnly: true },
   { source: "shared/error-helpers.ts", mutable: false },
   { source: "shared/site.ts", mutable: false },
   { source: "shared/typed-event-bus.ts", mutable: false },
-  { source: "shared/utils.ts", mutable: false },
+  { source: "shared/utils.ts", mutable: false, firefoxOnly: true },
   { source: "subtitle/subtitle-in-hand.ts", mutable: false },
   { source: "subtitle/kick-subtitle-fetch.ts", mutable: false },
 ];
@@ -661,14 +684,14 @@ function assertDualInstanceAllowlist() {
   const activeAllowlist =
     targetPlatform === "firefox"
       ? DUAL_INSTANCE_ALLOWLIST.filter((entry) => !entry.chromiumOnly)
-      : DUAL_INSTANCE_ALLOWLIST;
+      : DUAL_INSTANCE_ALLOWLIST.filter((entry) => !entry.firefoxOnly);
   const { unexpected, missing } = diffDualInstanceAllowlist(
     collectDualInstanceSources(),
     activeAllowlist.map((entry) => entry.source)
   );
   const markerMismatches = [];
   for (const entry of activeAllowlist) {
-    const text = fs.readFileSync(path.join(extensionRoot, entry.source), "utf8");
+    const text = fs.readFileSync(moduleIdToAbsPath(entry.source, extensionRoot, coreSrcRoot), "utf8");
     const hasMarker = text.includes(DUAL_INSTANCE_STATEFUL_MARKER);
     if (entry.mutable && !hasMarker) {
       markerMismatches.push(
@@ -708,7 +731,7 @@ function assertSharedSlotsInBothRegions() {
   const dualSources = new Set(collectDualInstanceSources());
   const keys = new Map();
   for (const relSource of dualSources) {
-    const text = fs.readFileSync(path.join(extensionRoot, relSource), "utf8");
+    const text = fs.readFileSync(moduleIdToAbsPath(relSource, extensionRoot, coreSrcRoot), "utf8");
     for (const match of text.matchAll(SLOT_KEY_DECLARATION)) {
       keys.set(match[1], relSource);
     }
@@ -1078,9 +1101,9 @@ function assertCoreGuard(groupResults) {
     for (const [outFile, outMeta] of Object.entries(coreInfo.metafile.outputs)) {
       if (!outFile.endsWith(".js") || !outMeta?.inputs) continue;
       for (const inp of Object.keys(outMeta.inputs)) {
-        const norm = inp.split(path.sep).join("/");
-        if (norm.startsWith("extension/") && !norm.endsWith("-entry.ts") && !norm.includes(":")) {
-          metaInputs.push(norm.slice("extension/".length));
+        const moduleId = metaInputToModuleId(inp);
+        if (moduleId) {
+          metaInputs.push(moduleId);
         }
       }
     }
@@ -1168,6 +1191,7 @@ function computeCoreExportsMap({ coreModules, buttonsSet, subtitleSet, appSet, o
     consumerFiles,
     targetSet: coreSet,
     extensionRoot,
+    coreSrcRoot,
   });
   for (const cfg of Object.values(ACTIVE_GROUPS)) {
     for (const rel of cfg.entries) {
@@ -1197,6 +1221,7 @@ async function computeSubtitleOverlapExports({ coreModules, sharedModules, subti
     consumerFiles: appConsumers,
     targetSet: candidateTargets,
     extensionRoot,
+    coreSrcRoot,
   });
 }
 
@@ -1264,14 +1289,15 @@ function buildRegistryExportsSnippet(exportsMap, readyFlag, slotName, varPrefix)
   const assignLines = [];
   let idx = 0;
   for (const [rel, syms] of [...exportsMap.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const importSpec = rel.startsWith(CORE_PACKAGE_PREFIX) ? `__b2_module__/${rel}` : `./${rel}`;
     if (syms.has("*")) {
-      importLines.push(`import * as _${varPrefix}Mod${idx} from "./${rel}";`);
+      importLines.push(`import * as _${varPrefix}Mod${idx} from ${JSON.stringify(importSpec)};`);
       assignLines.push(`reg[${JSON.stringify(rel)}] = _${varPrefix}Mod${idx};`);
     } else {
       const list = [...syms].sort();
       const aliases = list.map((s, j) => `${s} as _${varPrefix}Sym${idx}_${j}`).join(", ");
       const props = list.map((s, j) => `${JSON.stringify(s)}: _${varPrefix}Sym${idx}_${j}`).join(", ");
-      importLines.push(`import { ${aliases} } from "./${rel}";`);
+      importLines.push(`import { ${aliases} } from ${JSON.stringify(importSpec)};`);
       assignLines.push(`reg[${JSON.stringify(rel)}] = { ${props} };`);
     }
     idx += 1;
@@ -1331,7 +1357,10 @@ function getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap) {
 if (!globalThis.__BILISCRIPT_SHARED_READY__) {
   globalThis.__BILISCRIPT_SHARED_READY__ = true;
   const sh = (globalThis.__BILISCRIPT_SHARED__ = globalThis.__BILISCRIPT_SHARED__ || {});
-  ${sharedModules.map((rel) => `sh[${JSON.stringify(rel)}] = require("./${rel}");`).join("\n  ")}
+  ${sharedModules.map((rel) => {
+    const importSpec = rel.startsWith(CORE_PACKAGE_PREFIX) ? `__b2_module__/${rel}` : `./${rel}`;
+    return `sh[${JSON.stringify(rel)}] = require(${JSON.stringify(importSpec)});`;
+  }).join("\n  ")}
 }
 `;
   return {
@@ -1477,15 +1506,15 @@ function printReport(groupResults) {
 async function runOnce(coreModules, coreExportsMap, sharedModules, subtitleExportsMap) {
   const coreModuleMap =
     coreModules.length > 0
-      ? new Map(coreModules.map((id) => [path.join(extensionRoot, id), id]))
+      ? new Map(coreModules.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
       : null;
   const sharedModuleMap =
     sharedModules.length > 0
-      ? new Map(sharedModules.map((id) => [path.join(extensionRoot, id), id]))
+      ? new Map(sharedModules.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
       : null;
   const subtitleModuleMap =
     subtitleExportsMap.size > 0
-      ? new Map([...subtitleExportsMap.keys()].map((id) => [path.join(extensionRoot, id), id]))
+      ? new Map([...subtitleExportsMap.keys()].map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
       : null;
 
   await buildClassicWithDynamicRewrite(
@@ -1561,15 +1590,15 @@ async function main() {
 
   const coreModuleMap =
     coreModules.length > 0
-      ? new Map(coreModules.map((id) => [path.join(extensionRoot, id), id]))
+      ? new Map(coreModules.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
       : null;
   const sharedModuleMap =
     sharedModules.length > 0
-      ? new Map(sharedModules.map((id) => [path.join(extensionRoot, id), id]))
+      ? new Map(sharedModules.map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
       : null;
   const subtitleModuleMap =
     subtitleExportsMap.size > 0
-      ? new Map([...subtitleExportsMap.keys()].map((id) => [path.join(extensionRoot, id), id]))
+      ? new Map([...subtitleExportsMap.keys()].map((id) => [moduleIdToAbsPath(id, extensionRoot, coreSrcRoot), id]))
       : null;
   const watchSpecs = [
     {

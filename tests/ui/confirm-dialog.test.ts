@@ -14,7 +14,7 @@ function mountView() {
 }
 
 async function loadDialog() {
-  return import("../../extension/ui/confirm-dialog.js");
+  return import("../../apps/extension/src/ui/confirm-dialog.js");
 }
 
 describe("confirm-dialog：面板内二次确认弹层", () => {
@@ -268,7 +268,7 @@ describe("confirm-dialog：面板内二次确认弹层", () => {
   });
 
   it("allowHostPortal：文摘面板未展开时挂载宿主页轻 DOM 弹层（无 Shadow DOM），支持四象限主题、焦点圈禁与 Escape 取消且不弹开面板", async () => {
-    const { state } = await import("../../extension/core/state.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
     state.setSettings({
       ...state.settings,
       readerTheme: "dark",
@@ -419,7 +419,7 @@ describe("confirm-dialog：面板内二次确认弹层", () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
     const css = fs.readFileSync(
-      path.resolve(process.cwd(), "extension/entry/styles/reader-gate.css"),
+      path.resolve(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"),
       "utf8"
     );
     expect(css).toContain('#biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-biliscript-reduce-transparency="1"]');

@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setupEnvironment } from "../setup.js";
-import { SEARCH_HEALTH_KEY } from "../../extension/search/search-health.js";
+import { SEARCH_HEALTH_KEY } from "../../apps/extension/src/search/search-health.js";
 import type {
   MessageSender,
   ResolveSearchProviderResponse,
   SearchHealthResponse,
   SearchHealthMessage
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const TAVILY_ENTRY = {
   id: "tavily",
@@ -121,7 +121,7 @@ type Listener = (
 ) => boolean | void;
 
 async function importBackground(): Promise<Listener> {
-  await import("../../extension/entry/background.js");
+  await import("../../apps/extension/src/entry/background.js");
   return vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0] as Listener;
 }
 

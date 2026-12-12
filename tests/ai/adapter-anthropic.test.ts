@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { anthropicAdapter } from "../../extension/ai/adapters/anthropic.js";
-import { planThinkingWire } from "../../extension/ai/plan-thinking.js";
-import { PROTOCOL_ADAPTERS, resolveAdapter } from "../../extension/ai/protocol-adapter.js";
-import type { ChatRequest } from "../../extension/ai/protocol-adapter.js";
-import { chatCompletion } from "../../extension/ai/completion.js";
-import type { StreamChatEvent } from "../../extension/ai/types.js";
+import { anthropicAdapter } from "../../apps/extension/src/ai/adapters/anthropic.js";
+import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
+import { PROTOCOL_ADAPTERS, resolveAdapter } from "../../apps/extension/src/ai/protocol-adapter.js";
+import type { ChatRequest } from "../../apps/extension/src/ai/protocol-adapter.js";
+import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
+import type { StreamChatEvent } from "../../apps/extension/src/ai/types.js";
 
 type AnthropicBodyFacts = Omit<ChatRequest, "thinkingWire"> & {
   baseUrl?: string;

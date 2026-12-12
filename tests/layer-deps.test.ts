@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const EXTENSION_ROOT = join(process.cwd(), "extension");
+const EXTENSION_ROOT = join(process.cwd(), "apps", "extension", "src");
 
 const LAYERS = ["shared", "core", "agent-bridge", "ai", "asr", "bilibili", "chat", "live", "notes", "reader", "screenshot", "search", "subtitle", "ui", "youtube", "entry"];
 

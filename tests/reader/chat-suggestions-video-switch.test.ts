@@ -3,7 +3,7 @@ import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
-import { DEFAULT_INITIAL_QUICK_PROMPTS } from "../../extension/core/default-prompts.js";
+import { DEFAULT_INITIAL_QUICK_PROMPTS } from "../../apps/extension/src/core/default-prompts.js";
 import type { TestState } from "./reader-test-env.js";
 
 const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
@@ -17,7 +17,7 @@ const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
   }
 }));
 
-vi.mock("../../extension/bilibili/gateway.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments,
   fetchHotCommentsResult: async () => {
@@ -32,16 +32,16 @@ vi.mock("../../extension/bilibili/gateway.js", () => ({
     }
   }
 }));
-vi.mock("../../extension/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
 
 let state: TestState;
-let lazyChat: typeof import("../../extension/reader/lazy-chat-tab.js");
-let writeCachedQuickPrompts: typeof import("../../extension/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
-let notifyReaderPresenter: typeof import("../../extension/reader/reader-bus.js").notifyReaderPresenter;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
+let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let writeCachedQuickPrompts: typeof import("../../apps/extension/src/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
+let notifyReaderPresenter: typeof import("../../apps/extension/src/reader/reader-bus.js").notifyReaderPresenter;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
 let suggestionsId: string;
 let inputId: string;
 
@@ -107,20 +107,20 @@ beforeEach(async () => {
   document.documentElement.removeAttribute("data-biliscript-reader-mode");
   document.body.removeAttribute("data-biliscript-reader-mode");
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  writeCachedQuickPrompts = (await import("../../extension/chat/quick-prompt-cache.js")).writeCachedQuickPrompts;
-  notifyReaderPresenter = (await import("../../extension/reader/reader-bus.js")).notifyReaderPresenter;
-  chatSessionState = (await import("../../extension/chat/chat-state.js")).chatSessionState;
-  const ids = (await import("../../extension/reader/state.js")).ids;
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  writeCachedQuickPrompts = (await import("../../apps/extension/src/chat/quick-prompt-cache.js")).writeCachedQuickPrompts;
+  notifyReaderPresenter = (await import("../../apps/extension/src/reader/reader-bus.js")).notifyReaderPresenter;
+  chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
+  const ids = (await import("../../apps/extension/src/reader/state.js")).ids;
   suggestionsId = ids.readingChatSuggestions;
   inputId = ids.readingChatInput;
-  lazyChat = await import("../../extension/reader/lazy-chat-tab.js");
-  (await import("../../extension/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
+  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  (await import("../../apps/extension/src/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
   stubChromeByType();
 });
 
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 
 describe("换片建议区（转写中不遗留上一个视频的问题）", () => {
   it("clip 还停在上一个视频：URL 变化同步后建议区回落固定三条默认问题", async () => {

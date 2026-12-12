@@ -8,18 +8,18 @@ const mocks = vi.hoisted(() => ({
   }))
 }));
 
-vi.mock("../../extension/ai/provider-models.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/ai/provider-models.js")>();
+vi.mock("../../apps/extension/src/ai/provider-models.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/ai/provider-models.js")>();
   return {
     ...actual,
     fetchProviderModels: mocks.fetchProviderModels
   };
 });
 
-import { closeProviderEditor, openProviderEditor } from "../../extension/ui/provider-editor.js";
-import type { ProviderRowPreset } from "../../extension/ui/provider-row.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
-import { closeConfirmDialog } from "../../extension/ui/confirm-dialog.js";
+import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
+import type { ProviderRowPreset } from "../../apps/extension/src/ui/provider-row.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
+import { closeConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 const AI_PRESETS: ProviderRowPreset[] = [

@@ -393,14 +393,23 @@ declare module "*/scripts/build-guards.js" {
     argv?: readonly string[],
     env?: Readonly<Record<string, string | undefined>>
   ): boolean;
-  export function createLocalImportGuard(extensionRoot: string): {
+  export interface ExtraSourceRoot {
+    readonly prefix?: string;
+    readonly root: string;
+  }
+
+  export function createLocalImportGuard(
+    extensionRoot: string,
+    extraRoots?: readonly (string | ExtraSourceRoot)[]
+  ): {
     name: string;
     setup(build: unknown): void;
   };
   export function sourcesFromMap(
     mapJson: { sources: readonly string[] },
     mapDir: string,
-    extensionRoot: string
+    extensionRoot: string,
+    extraRoots?: readonly (string | ExtraSourceRoot)[]
   ): string[];
   export function findForbiddenInputs(
     meta: {
@@ -644,6 +653,15 @@ declare module "*/scripts/b2-shared-closure.js" {
     groups: Array<{ group: string; bytes: number }>;
   }
   export const CORE_FORBIDDEN_PATTERNS: readonly RegExp[];
+  export const CORE_PACKAGE_PREFIX: string;
+  export const CORE_SRC_META_PREFIX: string;
+  export const EXTENSION_SRC_META_PREFIX: string;
+  export function metaInputToModuleId(rawInputPath: string): string | null;
+  export function moduleIdToAbsPath(
+    moduleId: string,
+    extensionRoot: string,
+    coreSrcRoot?: string
+  ): string;
   export function isCoreForbiddenModule(relPath: string): boolean;
   export function findCoreForbiddenSources(sources: readonly string[]): string[];
   export function computeCrossGroupDuplicateBytes(

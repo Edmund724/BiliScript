@@ -5,12 +5,12 @@ import {
   sanitizeNoteArtifactFileName,
   type DownloadHandlerHostAdapter,
   type DownloadsApiLike
-} from "../../extension/core/download-handler.js";
+} from "../../apps/extension/src/core/download-handler.js";
 import type {
   DownloadNoteArtifactMessage,
   DownloadNoteArtifactResponse,
   MessageSender
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const CONTENT_SENDER: MessageSender = { url: "https://www.bilibili.com/video/BV1test000000" };
 type DownloadOptions = Parameters<NonNullable<DownloadsApiLike["download"]>>[0];

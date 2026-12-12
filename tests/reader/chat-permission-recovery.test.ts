@@ -13,9 +13,9 @@ import {
   permissionDeniedErrorMessage,
   type HostPermissionResult,
   type ProviderOriginsProxyResult
-} from "../../extension/core/host-permissions.js";
-import { CHAT_PERMISSION_READY_TEXT } from "../../extension/chat/chat-runtime.js";
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
+} from "../../apps/extension/src/core/host-permissions.js";
+import { CHAT_PERMISSION_READY_TEXT } from "../../apps/extension/src/chat/chat-runtime.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 import type { TestState } from "./reader-test-env.js";
 
 const setupMock = vi.hoisted(() => ({
@@ -23,7 +23,7 @@ const setupMock = vi.hoisted(() => ({
   openReaderTranscribeSettings: vi.fn(),
   renderReaderSettingsPanel: vi.fn()
 }));
-vi.mock("../../extension/ui/settings-panel.js", () => setupMock);
+vi.mock("../../apps/extension/src/ui/settings-panel.js", () => setupMock);
 
 const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
   gatewayMock: {
@@ -35,12 +35,12 @@ const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
     isBiliUrl: vi.fn(() => true)
   }
 }));
-vi.mock("../../extension/bilibili/gateway.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments,
   fetchHotCommentsResult: async () => ({ comments: [], status: "fetch_failed", error: "无法获取视频 aid" })
 }));
-vi.mock("../../extension/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
@@ -71,11 +71,11 @@ interface FakePort {
 }
 
 let state: TestState;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let lazyChat: typeof import("../../extension/reader/lazy-chat-tab.js");
-let chatState: typeof import("../../extension/chat/chat-state.js");
-let settingsMode: typeof import("../../extension/reader/settings-mode.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let chatState: typeof import("../../apps/extension/src/chat/chat-state.js");
+let settingsMode: typeof import("../../apps/extension/src/reader/settings-mode.js");
 
 const ports: FakePort[] = [];
 let providersPayload: Array<Record<string, unknown>> = [];
@@ -214,12 +214,12 @@ function seedReadyContext(overrides?: { bvid?: string; cid?: string }): void {
 
 async function loadAndActivateChat(): Promise<void> {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  ids = (await import("../../extension/reader/state.js")).ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  lazyChat = await import("../../extension/reader/lazy-chat-tab.js");
-  chatState = await import("../../extension/chat/chat-state.js");
-  settingsMode = await import("../../extension/reader/settings-mode.js");
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  chatState = await import("../../apps/extension/src/chat/chat-state.js");
+  settingsMode = await import("../../apps/extension/src/reader/settings-mode.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
   seedReadyContext();
@@ -645,8 +645,8 @@ describe("AI 对话尾轮未授权就地授权与重试闭环 (#92)", () => {
 describe("独立窗口监听迁移、按需卸载、跳过并发与边界分支", () => {
   async function createRuntimeHarness() {
     const [chatStateMod, chatRuntimeMod] = await Promise.all([
-      import("../../extension/chat/chat-state.js"),
-      import("../../extension/chat/chat-runtime.js")
+      import("../../apps/extension/src/chat/chat-state.js"),
+      import("../../apps/extension/src/chat/chat-runtime.js")
     ]);
     const openerDoc = document;
     const detachedDoc = document.implementation.createHTMLDocument("detached");
@@ -834,7 +834,7 @@ describe("静态手势同步链守卫（按钮点击到权限申请零先行 awa
   }
 
   it("message-actions.ts 按钮 click → onGrantPermission 与 chat-runtime.ts grantTailPermission → permissionRecovery.grant() 之间零先行 await", () => {
-    const actionsSource = readSource("../../extension/chat/render/message-actions.ts");
+    const actionsSource = readSource("../../apps/extension/src/chat/render/message-actions.ts");
     const grantBlockStart = actionsSource.indexOf("if (resolved.onGrantPermission)");
     const clickListenerStart = actionsSource.indexOf('grantBtn.addEventListener("click"', grantBlockStart);
     const grantCallbackCall = actionsSource.indexOf("resolved.onGrantPermission?.()", clickListenerStart);
@@ -846,7 +846,7 @@ describe("静态手势同步链守卫（按钮点击到权限申请零先行 awa
       "尾轮授权按钮 click 监听器不得引入 async/await"
     ).toEqual([]);
 
-    const runtimeSource = readSource("../../extension/chat/chat-runtime.ts");
+    const runtimeSource = readSource("../../apps/extension/src/chat/chat-runtime.ts");
     const fnStart = runtimeSource.indexOf("function grantTailPermission(");
     const reqCall = runtimeSource.indexOf("permissionRecovery.grant()", fnStart);
     expect(fnStart).toBeGreaterThan(-1);

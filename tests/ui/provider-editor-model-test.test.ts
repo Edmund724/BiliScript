@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PRESETS } from "../../extension/core/presets.js";
+import { PRESETS } from "../../apps/extension/src/core/presets.js";
 import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT
-} from "../../extension/core/host-permissions.js";
-import { ids } from "../../extension/reader/state.js";
-import { openProviderEditor } from "../../extension/ui/provider-editor.js";
+} from "../../apps/extension/src/core/host-permissions.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import { openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { resetProviderEditorState } from "../helpers/reset-provider-editor-state.js";
 
 type RuntimeMessage = {
@@ -608,7 +608,7 @@ describe("AI 平台编辑器单模型行测试：编辑失效联动复位", () =
 
 describe("静态零先行 await 手势守卫（单模型行测试）", () => {
   it("点击行「测试」→ runModelTest → runWithOriginPreflight → requestProviderOriginsViaBackground 之间零先行 await", () => {
-    const editorSrc = readSource("../../extension/ui/provider-editor.ts");
+    const editorSrc = readSource("../../apps/extension/src/ui/provider-editor.ts");
     const clickStart = editorSrc.indexOf('session.host.addEventListener("click"');
     const actionBranch = editorSrc.indexOf('action === "test-model"', clickStart);
     const runCall = editorSrc.indexOf("runModelTest(", actionBranch);
@@ -620,7 +620,7 @@ describe("静态零先行 await 手势守卫（单模型行测试）", () => {
       "click 监听到 runModelTest 调用之间不得存在 async/await"
     ).toEqual([]);
 
-    const sessionSrc = readSource("../../extension/ui/provider-editor-session.ts");
+    const sessionSrc = readSource("../../apps/extension/src/ui/provider-editor-session.ts");
     const fnStart = sessionSrc.indexOf("runModelTest(row: HTMLElement | null): Promise<void>");
     const preflightCall = sessionSrc.indexOf("this.runWithOriginPreflight(", fnStart);
     expect(fnStart, "runModelTest 应为同步方法（非 async）").toBeGreaterThan(-1);

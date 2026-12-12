@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bytesToBase64 } from "../../extension/shared/bytes.js";
+import { bytesToBase64 } from "../../apps/extension/src/shared/bytes.js";
 import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_PERMISSION_HINT
-} from "../../extension/core/host-permissions.js";
-import type { AsrRuntimeConfig } from "../../extension/entry/offscreen-asr.js";
+} from "../../apps/extension/src/core/host-permissions.js";
+import type { AsrRuntimeConfig } from "../../apps/extension/src/entry/offscreen-asr.js";
 import {
   installMinimalChromeHost,
   type MinimalChromeHost,
@@ -46,7 +46,7 @@ function resetOffscreenState() {
 }
 
 async function loadOffscreen() {
-  return import("../../extension/entry/offscreen.js");
+  return import("../../apps/extension/src/entry/offscreen.js");
 }
 
 function connectAsrPort(host: MinimalChromeHost) {
@@ -373,7 +373,7 @@ describe("探针走真适配器、生命周期簿记与多域权限预检", () =
     vi.useFakeTimers();
     try {
       await loadOffscreen();
-      const { DEFAULT_ASR_IDLE_GRACE_MS } = await import("../../extension/entry/offscreen-lifecycle.js");
+      const { DEFAULT_ASR_IDLE_GRACE_MS } = await import("../../apps/extension/src/entry/offscreen-lifecycle.js");
 
       await probe.runProbe();
       expect(probe.messages).not.toContain("offscreen-request-close");

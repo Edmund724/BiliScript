@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 
 const translator = vi.hoisted(() => ({
   calls: [] as Array<{
@@ -23,9 +23,9 @@ const translator = vi.hoisted(() => ({
   gate: null as null | (() => void)
 }));
 
-vi.mock("../../extension/ai/subtitle-translate.js", async () => {
-  const actual = await vi.importActual<typeof import("../../extension/ai/subtitle-translate.js")>(
-    "../../extension/ai/subtitle-translate.js"
+vi.mock("../../apps/extension/src/ai/subtitle-translate.js", async () => {
+  const actual = await vi.importActual<typeof import("../../apps/extension/src/ai/subtitle-translate.js")>(
+    "../../apps/extension/src/ai/subtitle-translate.js"
   );
   return {
     ...actual,
@@ -85,12 +85,12 @@ const BODY = [
   { from: 65, to: 70, content: "第三句" }
 ];
 
-type Module = typeof import("../../extension/subtitle/asr-translation.js");
+type Module = typeof import("../../apps/extension/src/subtitle/asr-translation.js");
 
 let module: Module;
-let state: (typeof import("../../extension/core/state.js"))["state"];
-let clipState: (typeof import("../../extension/core/state.js"))["clipState"];
-let cache: typeof import("../../extension/subtitle/cache.js");
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
+let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
 
 function seedClip(body = BODY) {
   clipState.setBvid("BV1test000000");
@@ -117,9 +117,9 @@ beforeEach(async () => {
   translator.failStarts = new Set();
   translator.partialStarts = new Set();
   translator.gate = null;
-  module = await import("../../extension/subtitle/asr-translation.js");
-  cache = await import("../../extension/subtitle/cache.js");
-  const stateModule = await import("../../extension/core/state.js");
+  module = await import("../../apps/extension/src/subtitle/asr-translation.js");
+  cache = await import("../../apps/extension/src/subtitle/cache.js");
+  const stateModule = await import("../../apps/extension/src/core/state.js");
   state = stateModule.state;
   clipState = stateModule.clipState;
   state.setSettings({ ...DEFAULT_SETTINGS });

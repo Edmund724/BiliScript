@@ -7,24 +7,24 @@ import {
   registerActiveVideoPlayerController,
   type VideoPlayerRangeSessionState,
   type VideoRangeStopReason
-} from "../../extension/reader/video-player-controller.js";
-import { createPlayerLoopBar } from "../../extension/reader/player-loop-bar.js";
+} from "../../apps/extension/src/reader/video-player-controller.js";
+import { createPlayerLoopBar } from "../../apps/extension/src/reader/player-loop-bar.js";
 import {
   createChatRuntime,
   type ChatPortMessage,
   type CreateChatRuntimeDeps
-} from "../../extension/chat/chat-runtime.js";
+} from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   applyContextToMain,
   applyLiveContextSnapshot,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
-import { attachOffscreenChatPort } from "../../extension/entry/offscreen-chat-port.js";
-import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
-import type { RunLadderChatArgs } from "../../extension/ai/ladder.js";
-import { CONTROL_VIDEO_PLAYER_TOOL_NAME } from "../../extension/shared/video-player-control.js";
-import type { SiteId } from "../../extension/shared/site.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
+import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
+import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";
+import { CONTROL_VIDEO_PLAYER_TOOL_NAME } from "../../apps/extension/src/shared/video-player-control.js";
+import type { SiteId } from "../../apps/extension/src/shared/site.js";
 
 function createControllableVideo(options: {
   duration?: number;

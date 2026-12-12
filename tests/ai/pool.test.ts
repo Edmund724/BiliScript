@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-let mod: typeof import("../../extension/ai/pool.js");
+let mod: typeof import("../../apps/extension/src/ai/pool.js");
 
 async function importModules() {
   vi.resetModules();
   resetModuleState();
-  mod = await import("../../extension/ai/pool.js");
+  mod = await import("../../apps/extension/src/ai/pool.js");
 }
 
 beforeEach(async () => {

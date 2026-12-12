@@ -18,7 +18,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 let containsMock: ReturnType<typeof vi.fn>;
 
 async function loadModule() {
-  return import("../../extension/asr/provider-models.js");
+  return import("../../apps/extension/src/asr/provider-models.js");
 }
 
 function installProxyBus(next?: ProxyResponder) {

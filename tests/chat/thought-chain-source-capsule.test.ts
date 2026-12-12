@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ChatPortMessage } from "../../extension/chat/chat-runtime.js";
-import { collectHistorySearchTurns } from "../../extension/chat/search-sources.js";
-import { wrapUntrustedExternalContent } from "../../extension/shared/external-content.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/chat-runtime.js";
+import { collectHistorySearchTurns } from "../../apps/extension/src/chat/search-sources.js";
+import { wrapUntrustedExternalContent } from "../../apps/extension/src/shared/external-content.js";
 
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
-let appendChatHistory: typeof import("../../extension/chat/chat-state.js").appendChatHistory;
-let createConversationReplay: typeof import("../../extension/chat/replay.js").createConversationReplay;
-let createChatStreamRenderer: typeof import("../../extension/chat/chat-stream-render.js").createChatStreamRenderer;
+let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
+let appendChatHistory: typeof import("../../apps/extension/src/chat/chat-state.js").appendChatHistory;
+let createConversationReplay: typeof import("../../apps/extension/src/chat/replay.js").createConversationReplay;
+let createChatStreamRenderer: typeof import("../../apps/extension/src/chat/chat-stream-render.js").createChatStreamRenderer;
 
 interface FakePortSession {
   emitMessage: (msg: ChatPortMessage) => void;
@@ -69,12 +69,12 @@ async function flushTurn(): Promise<void> {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  ({ createChatRuntime } = await import("../../extension/chat/chat-runtime.js"));
+  ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
   ({ chatSessionState, resetChatSessionStateForTests, appendChatHistory } = await import(
-    "../../extension/chat/chat-state.js"
+    "../../apps/extension/src/chat/chat-state.js"
   ));
-  ({ createConversationReplay } = await import("../../extension/chat/replay.js"));
-  ({ createChatStreamRenderer } = await import("../../extension/chat/chat-stream-render.js"));
+  ({ createConversationReplay } = await import("../../apps/extension/src/chat/replay.js"));
+  ({ createChatStreamRenderer } = await import("../../apps/extension/src/chat/chat-stream-render.js"));
   resetChatSessionStateForTests();
 });
 

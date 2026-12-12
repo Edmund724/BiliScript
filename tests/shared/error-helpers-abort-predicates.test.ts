@@ -7,7 +7,7 @@ import {
   isAbortNamedError,
   isCancelledError,
   readErrorMessage
-} from "../../extension/shared/error-helpers.js";
+} from "../../apps/extension/src/shared/error-helpers.js";
 
 describe("isAbortedMarkerError：只认 aborted === true", () => {
   it("aborted === true 命中", () => {

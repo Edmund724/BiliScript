@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NOTE_PROMPT_PRESET_OPTIONS } from "../../extension/notes/note-prompts.js";
+import { NOTE_PROMPT_PRESET_OPTIONS } from "../../apps/extension/src/notes/note-prompts.js";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 
-let createChatNoteBar: typeof import("../../extension/reader/chat-note-bar.js").createChatNoteBar;
-let buildChatTabBodyHtml: typeof import("../../extension/reader/chat-template.js").buildChatTabBodyHtml;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let state: typeof import("../../extension/core/state.js").state;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
+let createChatNoteBar: typeof import("../../apps/extension/src/reader/chat-note-bar.js").createChatNoteBar;
+let buildChatTabBodyHtml: typeof import("../../apps/extension/src/reader/chat-template.js").buildChatTabBodyHtml;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let state: typeof import("../../apps/extension/src/core/state.js").state;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
 
 const VIDEO_CONTEXT = { isVideoContext: true, title: "测试视频", url: "https://www.bilibili.com/video/BV1" };
 
@@ -20,11 +20,11 @@ function clickOnce(el: Element, detail = 1): void {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  createChatNoteBar = (await import("../../extension/reader/chat-note-bar.js")).createChatNoteBar;
-  buildChatTabBodyHtml = (await import("../../extension/reader/chat-template.js")).buildChatTabBodyHtml;
-  ids = (await import("../../extension/reader/state.js")).ids;
-  state = (await import("../../extension/core/state.js")).state;
-  const chatState = await import("../../extension/chat/chat-state.js");
+  createChatNoteBar = (await import("../../apps/extension/src/reader/chat-note-bar.js")).createChatNoteBar;
+  buildChatTabBodyHtml = (await import("../../apps/extension/src/reader/chat-template.js")).buildChatTabBodyHtml;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  state = (await import("../../apps/extension/src/core/state.js")).state;
+  const chatState = await import("../../apps/extension/src/chat/chat-state.js");
   chatSessionStateForTests = chatState.chatSessionStateForTests;
   applyConversationIdentity = chatState.applyConversationIdentity;
   resetChatSessionStateForTests = chatState.resetChatSessionStateForTests;

@@ -7,8 +7,8 @@ import {
   openOrFocusVideoTab,
   VIDEO_TAB_URL_PATTERNS,
   type OpenVideoHostAdapter
-} from "../../extension/agent-bridge/open-video.js";
-import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "../../extension/shared/content-error-sentinels.js";
+} from "../../apps/extension/src/agent-bridge/open-video.js";
+import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "../../apps/extension/src/shared/content-error-sentinels.js";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
 const VIDEO_ID = "dQw4w9WgXcQ";
@@ -71,7 +71,7 @@ describe("YouTube Shorts / Live 清单声明、Agent Bridge 路由与三态受�
 
   it("Chromium 与 Firefox 派生清单均覆盖 /shorts/* 与 /live/*，且不扩张 host_permissions 与 web_accessible_resources", () => {
     const manifest = JSON.parse(
-      readFileSync(resolve(process.cwd(), "extension/manifest.json"), "utf8")
+      readFileSync(resolve(process.cwd(), "apps/extension/public/manifest.json"), "utf8")
     ) as {
       content_scripts: Array<{ matches: string[] }>;
       host_permissions: string[];
@@ -150,12 +150,12 @@ describe("YouTube Shorts / Live 清单声明、Agent Bridge 路由与三态受�
   });
 
   it("Agent Bridge 页内命令放行 /shorts/* 与 live-replay 的 /live/*，对 live-now 与 upcoming 返回统一受限错误", async () => {
-    const { clipState } = await import("../../extension/core/state.js");
+    const { clipState } = await import("../../apps/extension/src/core/state.js");
     const {
       getAgentBridgeComments,
       getAgentBridgeSubtitles,
       transcribeAgentBridgeSubtitles
-    } = await import("../../extension/agent-bridge/content-subtitles.js");
+    } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
 
     setTestUrl(SHORTS_URL);
     clipState.setSite("youtube");
@@ -199,14 +199,14 @@ describe("YouTube Shorts / Live 清单声明、Agent Bridge 路由与三态受�
   });
 
   it("跨视频 @ 引用命中 live-now/upcoming 的 /live/* 标签页时直接返回受限错误且不回退临时页；命中 /shorts/* 或 live-replay 正常返回", async () => {
-    const { createCrossVideoFetcher } = await import("../../extension/ai/cross-video-fetcher.js");
+    const { createCrossVideoFetcher } = await import("../../apps/extension/src/ai/cross-video-fetcher.js");
     const emptyStore = {
       getPageRecord: async () => null,
       listPageRecords: async () => [],
       listAllAiArtifacts: async () => [],
       listConversationMetas: async () => [],
       listNoteHighlights: async () => []
-    } as unknown as import("../../extension/subtitle/idb-store.js").SubtitleIdbStore;
+    } as unknown as import("../../apps/extension/src/subtitle/idb-store.js").SubtitleIdbStore;
     const collectYoutubeTempTab = async () => {
       throw new Error("should not fallback to temp tab");
     };

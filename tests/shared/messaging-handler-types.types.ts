@@ -1,8 +1,8 @@
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 import type {
   BackgroundMessageHandler,
   ResponseOf
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 export function assertHandlerRegistrationTyped(): void {
   const legal: BackgroundMessageHandler<"fetch-json"> = (_message, _sender, sendResponse) => {

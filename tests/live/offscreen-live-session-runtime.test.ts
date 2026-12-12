@@ -7,14 +7,14 @@ import {
   type LiveWireSocketOpenContext,
   type LiveWireTransport,
   type OffscreenLiveSessionRuntimeOptions
-} from "../../extension/live/offscreen-live-session-runtime.js";
-import { OffscreenGeminiLiveClient } from "../../extension/live/offscreen-gemini-live-client.js";
-import { OffscreenMossLiveClient } from "../../extension/live/offscreen-moss-client.js";
+} from "../../apps/extension/src/live/offscreen-live-session-runtime.js";
+import { OffscreenGeminiLiveClient } from "../../apps/extension/src/live/offscreen-gemini-live-client.js";
+import { OffscreenMossLiveClient } from "../../apps/extension/src/live/offscreen-moss-client.js";
 import type {
   MossLiveServerEvent,
   MossLiveSessionContext,
   MossLiveTranscriptEvent
-} from "../../extension/live/moss-live-protocol.js";
+} from "../../apps/extension/src/live/moss-live-protocol.js";
 
 interface WireJsonFrame {
   type?: string;

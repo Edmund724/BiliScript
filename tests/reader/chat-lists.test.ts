@@ -1,23 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import type { ConversationId } from "../../extension/shared/brand.js";
-import type { ChatSessionState } from "../../extension/chat/chat-state.js";
-import type { CreateReaderChatListsDeps } from "../../extension/reader/chat-lists.js";
+import type { ConversationId } from "../../apps/extension/src/shared/brand.js";
+import type { ChatSessionState } from "../../apps/extension/src/chat/chat-state.js";
+import type { CreateReaderChatListsDeps } from "../../apps/extension/src/reader/chat-lists.js";
 
-let createReaderChatLists: typeof import("../../extension/reader/chat-lists.js").createReaderChatLists;
+let createReaderChatLists: typeof import("../../apps/extension/src/reader/chat-lists.js").createReaderChatLists;
 let chatSessionState: ChatSessionState;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
-let setSavedConversations: typeof import("../../extension/chat/chat-state.js").setSavedConversations;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
-let getReaderUndoCapsule: typeof import("../../extension/reader/undo-controller.js").getReaderUndoCapsule;
-let resetReaderUndoControllerForTests: typeof import("../../extension/reader/undo-controller.js").resetReaderUndoControllerForTests;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
+let setSavedConversations: typeof import("../../apps/extension/src/chat/chat-state.js").setSavedConversations;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
+let getReaderUndoCapsule: typeof import("../../apps/extension/src/reader/undo-controller.js").getReaderUndoCapsule;
+let resetReaderUndoControllerForTests: typeof import("../../apps/extension/src/reader/undo-controller.js").resetReaderUndoControllerForTests;
 
 async function importModule() {
-  const module = await import("../../extension/reader/chat-lists.js");
-  const chatState = await import("../../extension/chat/chat-state.js");
-  const undoController = await import("../../extension/reader/undo-controller.js");
+  const module = await import("../../apps/extension/src/reader/chat-lists.js");
+  const chatState = await import("../../apps/extension/src/chat/chat-state.js");
+  const undoController = await import("../../apps/extension/src/reader/undo-controller.js");
   createReaderChatLists = module.createReaderChatLists;
   chatSessionState = chatState.chatSessionState;
   chatSessionStateForTests = chatState.chatSessionStateForTests;

@@ -4,22 +4,22 @@ import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 type SentMessage = { type: string } & Record<string, unknown>;
 type MessageResponder = (message: SentMessage) => unknown;
 
-vi.mock("../../extension/ai/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({
   testAsrConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-models.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: false, error: "not used" }))
 }));
 
-import { state } from "../../extension/core/state.js";
-import { registerDebugGate } from "../../extension/shared/logging.js";
-import { closeProviderEditor } from "../../extension/ui/provider-editor.js";
-import * as settingsPanel from "../../extension/ui/settings-panel.js";
+import { state } from "../../apps/extension/src/core/state.js";
+import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
+import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
+import * as settingsPanel from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
 function chromeStub(): { runtime: { sendMessage: ReturnType<typeof vi.fn> } } {
@@ -235,7 +235,7 @@ describe("setup-flows：配置拉取异常留痕（经 settings-panel 公开入�
       });
       const host = document.getElementById("biliscript-reading-settings-host")!;
       host.dataset.biliscriptSettingsRendered = "1";
-      const { buildSettingsHtml } = await import("../../extension/ui/settings-panel-html.js");
+      const { buildSettingsHtml } = await import("../../apps/extension/src/ui/settings-panel-html.js");
       host.innerHTML = buildSettingsHtml();
 
       await settingsPanel.openReaderAsrSetup();

@@ -3,8 +3,8 @@ import {
   createAgentBridgeCommandRouter,
   type AgentBridgeHostAdapter,
   type AgentBridgeTabMessage
-} from "../../extension/agent-bridge/command-router.js";
-import type { AgentBridgeVideoService } from "../../extension/agent-bridge/video-service.js";
+} from "../../apps/extension/src/agent-bridge/command-router.js";
+import type { AgentBridgeVideoService } from "../../apps/extension/src/agent-bridge/video-service.js";
 
 function createVideoServiceStub(overrides: Partial<AgentBridgeVideoService> = {}): AgentBridgeVideoService {
   return {

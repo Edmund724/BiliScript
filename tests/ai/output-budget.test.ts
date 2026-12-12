@@ -11,8 +11,8 @@ import {
   noteLearnedMaxTokens,
   resetLearnedBudgetsForTests,
   resolveEmptyTextRetryBudget
-} from "../../extension/ai/output-budget.js";
-import { estimateOutputTokens } from "../../extension/ai/analysis-prompts.js";
+} from "../../apps/extension/src/ai/output-budget.js";
+import { estimateOutputTokens } from "../../apps/extension/src/ai/analysis-prompts.js";
 
 const SCOPE = { baseUrl: "https://api.example.com/v1", model: "test-model" };
 

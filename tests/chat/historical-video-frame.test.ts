@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { encodeVideoStorageBvid } from "../../extension/shared/site.js";
+import { encodeVideoStorageBvid } from "../../apps/extension/src/shared/site.js";
 import {
   IDLE_VIDEO_DISPOSE_MS,
   MAX_CLAMP_DRIFT_SECONDS,
@@ -9,8 +9,8 @@ import {
   clampTargetToBufferedWithDriftGuard,
   clusterYoutubeFrameWindows,
   createHistoricalVideoFrameSession
-} from "../../extension/chat/historical-video-frame.js";
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
+} from "../../apps/extension/src/chat/historical-video-frame.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 
 function makeVideo(duration = 120) {
   const video = document.createElement("video");

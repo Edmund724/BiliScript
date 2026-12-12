@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { clipState, state } from "../../extension/core/state.js";
-import { buildSecondaryAlignment, secondaryContentFor } from "../../extension/subtitle/alignment.js";
-import type { SubtitleBodyItem } from "../../extension/core/state.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { clipState, state } from "../../apps/extension/src/core/state.js";
+import { buildSecondaryAlignment, secondaryContentFor } from "../../apps/extension/src/subtitle/alignment.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
 
 function seg(from: number, to: number, content: string): SubtitleBodyItem {
   return { from, to, content };

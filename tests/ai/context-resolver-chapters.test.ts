@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../extension/bilibili/video-api.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/video-api.js")>();
+vi.mock("../../apps/extension/src/bilibili/video-api.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/video-api.js")>();
   const meta = {
     title: "测试视频",
     author: "UP主",
@@ -31,20 +31,20 @@ vi.mock("../../extension/bilibili/video-api.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../extension/bilibili/gateway-core.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway-core.js")>();
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway-core.js")>();
   return {
     ...actual,
     bgFetchJson: vi.fn(async () => ({ body: [{ from: 0, to: 200, content: "第一句" }] }))
   };
 });
 
-vi.mock("../../extension/core/settings-store.js", () => ({
+vi.mock("../../apps/extension/src/core/settings-store.js", () => ({
   getMergedSettings: vi.fn(async () => ({ includeTimestampInBody: false }))
 }));
 
-vi.mock("../../extension/subtitle/cache.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/subtitle/cache.js")>();
+vi.mock("../../apps/extension/src/subtitle/cache.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/cache.js")>();
   return {
     ...actual,
     getSubtitleCacheKey: vi.fn(() => "subtitle-cache-key"),
@@ -53,11 +53,11 @@ vi.mock("../../extension/subtitle/cache.js", async (importOriginal) => {
   };
 });
 
-import { buildMessages } from "../../extension/ai/context.js";
-import { resolveAiConversationContext } from "../../extension/ai/context-resolver.js";
-import { fetchSubtitleBundle, type Chapter } from "../../extension/bilibili/video-api.js";
-import { bgFetchJson } from "../../extension/bilibili/gateway-core.js";
-import { saveSubtitleToCache } from "../../extension/subtitle/cache.js";
+import { buildMessages } from "../../apps/extension/src/ai/context.js";
+import { resolveAiConversationContext } from "../../apps/extension/src/ai/context-resolver.js";
+import { fetchSubtitleBundle, type Chapter } from "../../apps/extension/src/bilibili/video-api.js";
+import { bgFetchJson } from "../../apps/extension/src/bilibili/gateway-core.js";
+import { saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";
 
 const CONTEXT_REF = {
   title: "入口标题",

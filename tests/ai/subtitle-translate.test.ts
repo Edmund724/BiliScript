@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { chatCompletion } from "../../extension/ai/completion.js";
+import type { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 import {
   CHROME_TRANSLATOR_PROVIDER_ID,
   TARGET_LANG_NAME_MAP,
@@ -11,10 +11,10 @@ import {
   resolveSubtitleTranslateProtocolMode,
   resolveTargetLangDisplayName,
   translateSubtitleTrack
-} from "../../extension/ai/subtitle-translate.js";
-import { clearChromeTranslatorCache } from "../../extension/ai/chrome-translator.js";
-import { providerFetchViaOffscreen } from "../../extension/core/provider-http-offscreen.js";
-import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "../../extension/live/interpret-subtitle-preferences.js";
+} from "../../apps/extension/src/ai/subtitle-translate.js";
+import { clearChromeTranslatorCache } from "../../apps/extension/src/ai/chrome-translator.js";
+import { providerFetchViaOffscreen } from "../../apps/extension/src/core/provider-http-offscreen.js";
+import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "../../apps/extension/src/live/interpret-subtitle-preferences.js";
 import {
   INDEX_TRANSLATE_DEFAULT_MODEL,
   INDEX_TRANSLATE_MODELS,
@@ -22,16 +22,16 @@ import {
   isIndexTranslateModelId,
   normalizeIndexTranslateModel,
   resolveSubtitleTranslateProviderConfig
-} from "../../extension/ai/subtitle-translate-config.js";
+} from "../../apps/extension/src/ai/subtitle-translate-config.js";
 import {
   INDEX_TRANSLATE_DEFAULT_MODEL as SHARED_DEFAULT_MODEL,
   INDEX_TRANSLATE_MODELS as SHARED_MODELS,
   isIndexTranslateModelId as sharedIsIndexTranslateModelId,
   normalizeIndexTranslateModel as sharedNormalizeIndexTranslateModel
-} from "../../extension/shared/subtitle-glossary.js";
-import { buildL1VideoIndex } from "../../extension/ai/l1-directory.js";
-import { planThinkingWire } from "../../extension/ai/plan-thinking.js";
-import type { ProviderListEntry } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/subtitle-glossary.js";
+import { buildL1VideoIndex } from "../../apps/extension/src/ai/l1-directory.js";
+import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
+import type { ProviderListEntry } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 describe("字幕翻译平台与模型解析 resolveSubtitleTranslateProviderConfig", () => {
   const sampleProviders: ProviderListEntry[] = [

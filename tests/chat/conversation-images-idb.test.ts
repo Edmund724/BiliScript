@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
-import { normalizeConversations } from "../../extension/ai/conversation.js";
+import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
 import {
   CHAT_IMAGES_IDB_STORE,
   CHAT_IMAGES_INDEX_CONVERSATION_ID,
@@ -10,9 +10,9 @@ import {
   createSubtitleIdbStore,
   type PersistedConversationRecord,
   type SubtitleIdbStore
-} from "../../extension/subtitle/idb-store.js";
-import { configureSubtitleCacheStoreForTests } from "../../extension/subtitle/store-client.js";
-import { createSubtitleCacheHandler } from "../../extension/subtitle/subtitle-cache-handler.js";
+} from "../../apps/extension/src/subtitle/idb-store.js";
+import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
+import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import {
   HISTORY_STORAGE_KEY,
   clearConversationHistory,
@@ -21,17 +21,17 @@ import {
   readConversationById,
   saveConversationEntry,
   type StoredConversation
-} from "../../extension/chat/conversation-storage.js";
+} from "../../apps/extension/src/chat/conversation-storage.js";
 import {
   createConversationStore,
   type CreateConversationStoreDeps
-} from "../../extension/chat/conversation-store.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
+} from "../../apps/extension/src/chat/conversation-store.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
 import {
   chatSessionState,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
-import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const IMG_A = { mime: "image/webp", data: "QUJDREVGR0hJSktMTU5PUA==" };
 const IMG_B = { mime: "image/png", data: "WFl6MDEyMzQ1Njc4OUFCQ0Q=" };

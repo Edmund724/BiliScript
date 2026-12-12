@@ -18,11 +18,11 @@ vi.mock("mermaid", () => ({
   }
 }));
 
-type RenderModule = typeof import("../../extension/ui/mermaid-render.js");
+type RenderModule = typeof import("../../apps/extension/src/ui/mermaid-render.js");
 
 async function loadModule(): Promise<RenderModule> {
   vi.resetModules();
-  return import("../../extension/ui/mermaid-render.js");
+  return import("../../apps/extension/src/ui/mermaid-render.js");
 }
 
 function mountBlock(source: string): Element {

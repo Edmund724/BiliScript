@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeConversations } from "../../extension/ai/conversation.js";
+import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
 
 function conversationWith(messages: unknown[]) {
   return [

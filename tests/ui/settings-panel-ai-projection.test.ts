@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus, type BusMessage } from "../helpers/settings-panel-bus.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 type ProvidersReply = { ok: boolean; providers?: Record<string, unknown>[]; error?: string };

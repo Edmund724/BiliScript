@@ -90,11 +90,11 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
   });
 
   afterEach(async () => {
-    const { setShortsOverlaySessionEnabled } = await import("../../extension/live/player-interpret.js");
-    const { stopReadingViewSync } = await import("../../extension/reader/sync.js");
-    const { removeScriptButton } = await import("../../extension/ui/script-button.js");
-    const { stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
-    const { stopPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
+    const { setShortsOverlaySessionEnabled } = await import("../../apps/extension/src/live/player-interpret.js");
+    const { stopReadingViewSync } = await import("../../apps/extension/src/reader/sync.js");
+    const { removeScriptButton } = await import("../../apps/extension/src/ui/script-button.js");
+    const { stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
+    const { stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
     setShortsOverlaySessionEnabled(false);
     stopReadingViewSync();
     removeScriptButton();
@@ -113,11 +113,11 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
       getYoutubeVideoElement,
       isIgnoredYoutubeVideoCandidate,
       readYoutubePageMetadata
-    } = await import("../../extension/youtube/host-adapter.js");
-    const { injectScriptButton } = await import("../../extension/ui/script-button.js");
-    const { startPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
-    const { startPlayerControlBar } = await import("../../extension/ui/player-control-bar.js");
-    const { state } = await import("../../extension/core/state.js");
+    } = await import("../../apps/extension/src/youtube/host-adapter.js");
+    const { injectScriptButton } = await import("../../apps/extension/src/ui/script-button.js");
+    const { startPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
+    const { startPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
 
     state.clip.setSite("youtube");
     state.settings.enablePlayerAiQuickAction = true;
@@ -163,13 +163,13 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
     storageSetSpy.mockClear();
     storageLocalSetSpy.mockClear();
 
-    const { state } = await import("../../extension/core/state.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
     const {
       createInterpretSubtitleOverlay,
       getShortsOverlaySessionEnabled,
       isShortsOverlaySuppressed,
       setShortsOverlaySessionEnabled
-    } = await import("../../extension/live/player-interpret.js");
+    } = await import("../../apps/extension/src/live/player-interpret.js");
 
     state.clip.setSite("youtube");
     state.settings.bilingualSubtitles = true;
@@ -179,7 +179,7 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
     expect(storageSetSpy).not.toHaveBeenCalled();
     expect(storageLocalSetSpy).not.toHaveBeenCalled();
 
-    const { isYoutubeShortsPage } = await import("../../extension/youtube/broadcast-phase.js");
+    const { isYoutubeShortsPage } = await import("../../apps/extension/src/youtube/broadcast-phase.js");
     const overlay = createInterpretSubtitleOverlay({
       getPlayerHost: () => activePlayer,
       getTargetLang: () => "zh",
@@ -214,9 +214,9 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
 
   it("Shorts 字幕会话切换目标语言/显示模式仅在会话内生效，不改写 state.settings 与 chrome.storage", async () => {
     mountMultiReelShortsDom();
-    const { state } = await import("../../extension/core/state.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
     const { createInterpretSessionController } = await import(
-      "../../extension/live/interpret-session-controller.js"
+      "../../apps/extension/src/live/interpret-session-controller.js"
     );
     const saveSettings = vi.fn(async () => {});
     state.clip.setSite("youtube");
@@ -247,10 +247,10 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
 
   it("Shorts 单曲循环从片尾回跳至 0s 时平滑回滚字幕高亮至首条且不重置片段状态", async () => {
     const { activeVideo } = mountMultiReelShortsDom();
-    const { state, transitionReaderShell } = await import("../../extension/core/state.js");
-    const { ids } = await import("../../extension/reader/state.js");
-    const { bindReadingViewVideo } = await import("../../extension/reader/video-bind.js");
-    const { syncReadingViewPlayback } = await import("../../extension/reader/sync.js");
+    const { state, transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { bindReadingViewVideo } = await import("../../apps/extension/src/reader/video-bind.js");
+    const { syncReadingViewPlayback } = await import("../../apps/extension/src/reader/sync.js");
 
     const subtitleBody = document.createElement("div");
     const subtitleList = document.createElement("div");
@@ -291,9 +291,9 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
 
   it("Shorts 笔记导出页头保留 /shorts/<id> 原始链接，正文时间戳深链规范化为 /watch?v=<id>&t=<sec>s", async () => {
     setTestUrl(SHORTS_SHARED_URL);
-    const { state } = await import("../../extension/core/state.js");
-    const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
-    const { renderCurrentVideoNote } = await import("../../extension/notes/export-actions.js");
+    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { DEFAULT_SETTINGS } = await import("../../apps/extension/src/core/defaults.js");
+    const { renderCurrentVideoNote } = await import("../../apps/extension/src/notes/export-actions.js");
 
     const sendMessage = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
     sendMessage.mockImplementation((message: { type?: string }, callback?: (resp: unknown) => void) => {

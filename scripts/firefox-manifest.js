@@ -1,6 +1,6 @@
 const path = require("path");
 
-const DEFAULT_PRESETS_PATH = path.join(__dirname, "..", "extension", "core", "presets.ts");
+const DEFAULT_PRESETS_PATH = path.join(__dirname, "..", "apps", "extension", "src", "core", "presets.ts");
 const LIVE_MATCH_PATTERN = "https://live.bilibili.com/*";
 const FIREFOX_REMOVED_PERMISSIONS = new Set(["offscreen", "tts"]);
 const FIREFOX_REMOVED_WAR_RESOURCES = new Set([

@@ -2,21 +2,21 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import { createAsrFallback } from "../../extension/asr/fallback.js";
-import type { AsrFallback, CreateAsrFallbackDeps, SubtitleItem } from "../../extension/asr/fallback.js";
-import { state, clipState } from "../../extension/core/state.js";
-import "../../extension/subtitle/idb-store.js";
+import { createAsrFallback } from "../../apps/extension/src/asr/fallback.js";
+import type { AsrFallback, CreateAsrFallbackDeps, SubtitleItem } from "../../apps/extension/src/asr/fallback.js";
+import { state, clipState } from "../../apps/extension/src/core/state.js";
+import "../../apps/extension/src/subtitle/idb-store.js";
 import {
   getSubtitleCacheKey,
   loadSubtitleFromCache,
   parseSubtitleCacheKey,
   setSubtitleCacheWriteInterceptorForTests
-} from "../../extension/subtitle/cache.js";
+} from "../../apps/extension/src/subtitle/cache.js";
 import {
   acceptSubtitle as realAcceptSubtitle,
   commitNoSubtitle as realCommitNoSubtitle,
   configureCommitUi
-} from "../../extension/subtitle/commit.js";
+} from "../../apps/extension/src/subtitle/commit.js";
 
 const BVID = "BV1test000000";
 const CID = "101";

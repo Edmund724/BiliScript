@@ -4,23 +4,23 @@ import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-let reader: typeof import("../../extension/reader/index.js");
-let readerState: typeof import("../../extension/reader/state.js");
-let activation: typeof import("../../extension/reader/script-tab-activation.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
+let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let reader: typeof import("../../apps/extension/src/reader/index.js");
+let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let activation: typeof import("../../apps/extension/src/reader/script-tab-activation.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateMod = await import("../../extension/core/state.js");
+  const stateMod = await import("../../apps/extension/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  reader = await import("../../extension/reader/index.js");
-  readerState = await import("../../extension/reader/state.js");
-  activation = await import("../../extension/reader/script-tab-activation.js");
+  reader = await import("../../apps/extension/src/reader/index.js");
+  readerState = await import("../../apps/extension/src/reader/state.js");
+  activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
   ids = readerState.ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 
 function subtitleBody() {

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendChatHistory, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import type { ChatSessionMessage } from "../../extension/chat/chat-state.js";
-import { createConversationReplay } from "../../extension/chat/replay.js";
-import type { CreateConversationReplayDeps } from "../../extension/chat/replay.js";
-import type { ChatAssistantTurn } from "../../extension/chat/chat-stream-render.js";
+import { appendChatHistory, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import type { ChatSessionMessage } from "../../apps/extension/src/chat/chat-state.js";
+import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
+import type { CreateConversationReplayDeps } from "../../apps/extension/src/chat/replay.js";
+import type { ChatAssistantTurn } from "../../apps/extension/src/chat/chat-stream-render.js";
 
 function seedHistory(...messages: ChatSessionMessage[]): void {
   appendChatHistory(...messages);

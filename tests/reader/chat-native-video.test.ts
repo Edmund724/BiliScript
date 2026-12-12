@@ -1,25 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiProvider, ImagePart } from "../../extension/ai/types.js";
+import type { AiProvider, ImagePart } from "../../apps/extension/src/ai/types.js";
 import {
   NATIVE_VIDEO_ACTIVE_NOTICE,
   createNativeVideoStateStore,
   syncNativeVideoToggleBar,
   type NativeVideoClipLike
-} from "../../extension/reader/native-video-state.js";
+} from "../../apps/extension/src/reader/native-video-state.js";
 import {
   buildOverviewTabBodyHtml,
   syncOverviewNativeVideoBar
-} from "../../extension/reader/overview-ui.js";
-import { buildChatTabBodyHtml } from "../../extension/reader/chat-template.js";
-import { createSendGate } from "../../extension/chat/send-gate.js";
-import { createChatRuntime, type ChatRuntimePort, type CommittedChatTurnInfo } from "../../extension/chat/chat-runtime.js";
+} from "../../apps/extension/src/reader/overview-ui.js";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
+import { createSendGate } from "../../apps/extension/src/chat/send-gate.js";
+import { createChatRuntime, type ChatRuntimePort, type CommittedChatTurnInfo } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   chatSessionState,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
-import { ids } from "../../extension/reader/state.js";
-import type { ClipState } from "../../extension/core/state.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import type { ClipState } from "../../apps/extension/src/core/state.js";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;

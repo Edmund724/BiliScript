@@ -10,10 +10,10 @@ import {
   type StreamChatArgs,
   type StreamChatFn,
   type WebSearchRuntime
-} from "../../extension/ai/ladder.js";
-import type { ChatPortMessage } from "../../extension/chat/protocol.js";
-import { makeOverflowError } from "../../extension/ai/output-budget.js";
-import type { ChatMessage } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/ai/ladder.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import { makeOverflowError } from "../../apps/extension/src/ai/output-budget.js";
+import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
 
 type MapReduceResult = Awaited<ReturnType<OrchestrateMapReduceFn>>;
 

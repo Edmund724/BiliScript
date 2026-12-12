@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effectivePresetBaseUrl, presetBaseUrlForProtocol } from "../../extension/core/presets.js";
+import { effectivePresetBaseUrl, presetBaseUrlForProtocol } from "../../apps/extension/src/core/presets.js";
 
 const PRESET = {
   id: "deepseek",

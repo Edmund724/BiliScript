@@ -3,7 +3,7 @@ import {
   buildVideoNotePrompt,
   getNotePromptPresetLabel,
   NOTE_PROMPT_PRESET_OPTIONS
-} from "../../extension/notes/note-prompts.js";
+} from "../../apps/extension/src/notes/note-prompts.js";
 
 describe("notes/note-prompts 站点感知视频笔记提示词预设", () => {
   it("导出 5 项预设元数据与对应中文标签", () => {

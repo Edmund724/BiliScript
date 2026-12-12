@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mergeHotCommentsFromPayload } from "../../extension/bilibili/bili-api-shared.js";
-import { hotCommentsText, parseChapterOutline } from "../../extension/shared/chapter-outline.js";
+import { mergeHotCommentsFromPayload } from "../../apps/extension/src/bilibili/bili-api-shared.js";
+import { hotCommentsText, parseChapterOutline } from "../../apps/extension/src/shared/chapter-outline.js";
 
 const pinnedReply = {
   rpid: 315310607649,

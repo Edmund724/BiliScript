@@ -6,13 +6,13 @@ import {
   assembleLiveContextBudget,
   extractCoreSummaryLead,
   sanitizeLiveSummaryMarkdown
-} from "../../extension/live/live-context-budget.js";
+} from "../../apps/extension/src/live/live-context-budget.js";
 import {
   buildMinimalSessionUpdatePayload,
   buildVideoInstructions,
   type MossLiveRoomContext,
   type MossLiveVideoContext
-} from "../../extension/live/moss-live-protocol.js";
+} from "../../apps/extension/src/live/moss-live-protocol.js";
 
 function makeBaseVideo(overrides: Partial<Omit<MossLiveVideoContext, "kind">> = {}): MossLiveVideoContext {
   return {

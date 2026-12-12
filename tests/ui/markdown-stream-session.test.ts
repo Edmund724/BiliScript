@@ -4,7 +4,7 @@ import {
   hydrateMarkdownContent,
   MATH_BLOCK_ATTR,
   MERMAID_BLOCK_ATTR
-} from "../../extension/ui/markdown.js";
+} from "../../apps/extension/src/ui/markdown.js";
 
 describe("MarkdownStreamSession 双容器流式会话", () => {
   it("增量推入段落并正确提交到 stable 容器与 tail 容器", () => {

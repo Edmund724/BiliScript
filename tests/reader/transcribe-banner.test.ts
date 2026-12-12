@@ -6,30 +6,30 @@ import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleto
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let clipState: typeof import("../../extension/core/state.js").clipState;
-let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-let shell: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let statusBus: typeof import("../../extension/shared/subtitle-status-bus.js");
-let bannerCopy: typeof import("../../extension/reader/transcribe-banner.js");
-let detachedMod: typeof import("../../extension/reader/detached-window.js");
-let commitMod: typeof import("../../extension/subtitle/commit.js");
-let clockMod: typeof import("../../extension/shared/clock-text.js");
+let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
+let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let statusBus: typeof import("../../apps/extension/src/shared/subtitle-status-bus.js");
+let bannerCopy: typeof import("../../apps/extension/src/reader/transcribe-banner.js");
+let detachedMod: typeof import("../../apps/extension/src/reader/detached-window.js");
+let commitMod: typeof import("../../apps/extension/src/subtitle/commit.js");
+let clockMod: typeof import("../../apps/extension/src/shared/clock-text.js");
 let video: HTMLVideoElement;
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  statusBus = await import("../../extension/shared/subtitle-status-bus.js");
-  const stateMod = await import("../../extension/core/state.js");
+  statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
+  const stateMod = await import("../../apps/extension/src/core/state.js");
   state = stateMod.state as TestState;
   clipState = stateMod.clipState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  shell = await import("../../extension/reader/index.js");
-  ids = (await import("../../extension/reader/state.js")).ids;
-  bannerCopy = await import("../../extension/reader/transcribe-banner.js");
-  detachedMod = await import("../../extension/reader/detached-window.js");
-  commitMod = await import("../../extension/subtitle/commit.js");
-  clockMod = await import("../../extension/shared/clock-text.js");
+  shell = await import("../../apps/extension/src/reader/index.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  bannerCopy = await import("../../apps/extension/src/reader/transcribe-banner.js");
+  detachedMod = await import("../../apps/extension/src/reader/detached-window.js");
+  commitMod = await import("../../apps/extension/src/subtitle/commit.js");
+  clockMod = await import("../../apps/extension/src/shared/clock-text.js");
 }
 
 function banner(doc: Document = document): HTMLElement {
@@ -300,7 +300,7 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
     expect(explainPop.hidden).toBe(true);
 
     const readerCss = readFileSync(
-      resolve(process.cwd(), "extension/entry/styles/reader.css"),
+      resolve(process.cwd(), "apps/extension/src/entry/styles/reader.css"),
       "utf8"
     );
     expect(readerCss).not.toMatch(/\.biliscript-reading-tab-body\.is-transcribing\s+\.biliscript-reading-main/);
@@ -391,20 +391,20 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
 });
 
 describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进度与门控隔离 (#114)", () => {
-  let previewSessionMod: typeof import("../../extension/asr/preview-session.js");
-  let pipelineMod: typeof import("../../extension/asr/pipeline.js");
-  let secondarySubtitleMod: typeof import("../../extension/reader/secondary-subtitle.js");
-  let subtitleTabUiMod: typeof import("../../extension/reader/subtitle-tab-ui.js");
-  let readerBusMod: typeof import("../../extension/reader/reader-bus.js");
+  let previewSessionMod: typeof import("../../apps/extension/src/asr/preview-session.js");
+  let pipelineMod: typeof import("../../apps/extension/src/asr/pipeline.js");
+  let secondarySubtitleMod: typeof import("../../apps/extension/src/reader/secondary-subtitle.js");
+  let subtitleTabUiMod: typeof import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+  let readerBusMod: typeof import("../../apps/extension/src/reader/reader-bus.js");
 
   beforeEach(async () => {
     resetModuleState();
     await loadReaderModules();
-    previewSessionMod = await import("../../extension/asr/preview-session.js");
-    pipelineMod = await import("../../extension/asr/pipeline.js");
-    secondarySubtitleMod = await import("../../extension/reader/secondary-subtitle.js");
-    subtitleTabUiMod = await import("../../extension/reader/subtitle-tab-ui.js");
-    readerBusMod = await import("../../extension/reader/reader-bus.js");
+    previewSessionMod = await import("../../apps/extension/src/asr/preview-session.js");
+    pipelineMod = await import("../../apps/extension/src/asr/pipeline.js");
+    secondarySubtitleMod = await import("../../apps/extension/src/reader/secondary-subtitle.js");
+    subtitleTabUiMod = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+    readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");
     document.body.innerHTML = "";
     mountReaderSkeleton(ids);
     video = mountPlayerChain();
@@ -769,7 +769,7 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
   });
 
   it("Stage 2 顺序尾分片追加与无变更入队：复用已有 DOM 节点且不改写手动滚动位置", async () => {
-    const { subtitleScrollFollow } = await import("../../extension/reader/subtitle-scroll-follow.js");
+    const { subtitleScrollFollow } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
     const ac = new AbortController();
@@ -891,7 +891,7 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
   });
 
   it("Stage 2 视口上方乱序回填：复用下游节点并同步补偿滚动，单帧稳定不抢控用户滚动", async () => {
-    const { subtitleScrollFollow } = await import("../../extension/reader/subtitle-scroll-follow.js");
+    const { subtitleScrollFollow } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
     const rafQueue: FrameRequestCallback[] = [];

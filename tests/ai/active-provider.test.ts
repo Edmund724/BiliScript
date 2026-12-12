@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-let activeProvider: typeof import("../../extension/ai/active-provider.js");
+let activeProvider: typeof import("../../apps/extension/src/ai/active-provider.js");
 let sendMessageMock: Mock;
 
 type StubMessagesOptions = {
@@ -31,7 +31,7 @@ beforeEach(async () => {
   resetModuleState();
   sendMessageMock = vi.fn();
   (chrome as unknown as { runtime: { sendMessage: Mock } }).runtime.sendMessage = sendMessageMock;
-  activeProvider = await import("../../extension/ai/active-provider.js");
+  activeProvider = await import("../../apps/extension/src/ai/active-provider.js");
 });
 
 describe("resolveActiveProvider presetId 穿线（resolve-ai-provider 单趟）", () => {
@@ -128,7 +128,7 @@ describe("resolveActiveProvider 模型解析（独立于对话 tab）", () => {
   });
 
   it("平台已启用但 models 为空且无 model 字段 → 拒绝放行并抛 NO_ACTIVE_MODEL_MESSAGE", async () => {
-    const { NO_ACTIVE_MODEL_MESSAGE } = await import("../../extension/core/overview-setup-error.js");
+    const { NO_ACTIVE_MODEL_MESSAGE } = await import("../../apps/extension/src/core/overview-setup-error.js");
     stubMessages({
       provider: { id: "p1", baseUrl: "https://api.example.com/v1", models: [], model: "", enabled: true }
     });

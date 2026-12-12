@@ -1,29 +1,29 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { SubtitleBodyItem } from "../../extension/ai/types.js";
-import { loadAiArtifactsBatch } from "../../extension/subtitle/ai-artifact-cache.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/ai/types.js";
+import { loadAiArtifactsBatch } from "../../apps/extension/src/subtitle/ai-artifact-cache.js";
 import {
   clearVideoCache,
   loadRawSubtitleTrack,
   saveRawSubtitleTrack
-} from "../../extension/subtitle/cache.js";
+} from "../../apps/extension/src/subtitle/cache.js";
 import {
   getRegisteredDefaultDirectSubtitleStore,
   registerDefaultDirectSubtitleStore,
   type SubtitleIdbStore
-} from "../../extension/subtitle/idb-leaf.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
+} from "../../apps/extension/src/subtitle/idb-leaf.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   resolveActiveSubtitleStore,
   resolveDirectSubtitleStore,
   shouldRouteViaBackground
-} from "../../extension/subtitle/store-client.js";
-import { createSubtitleCacheHandler } from "../../extension/subtitle/subtitle-cache-handler.js";
+} from "../../apps/extension/src/subtitle/store-client.js";
+import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import type {
   SubtitleCacheMessage,
   SubtitleCacheResponse
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const BVID = "BV1rpcerr0001";
 const CID = "77001";

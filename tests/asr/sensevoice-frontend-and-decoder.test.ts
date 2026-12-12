@@ -9,14 +9,14 @@ import {
   computeLogMelFbank,
   extractSenseVoiceFeatures,
   parseSenseVoiceAmMvn
-} from "../../extension/asr/sensevoice-frontend.js";
+} from "../../apps/extension/src/asr/sensevoice-frontend.js";
 import {
   SENSEVOICE_PROMPT_FRAME_OFFSET,
   decodeSenseVoiceCtc,
   greedyDecodeCtcTokens,
   parseSenseVoiceTokens,
   senseVoiceFrameToSec
-} from "../../extension/asr/sensevoice-decoder.js";
+} from "../../apps/extension/src/asr/sensevoice-decoder.js";
 
 function makeSineWave(durationSec: number, freqHz: number, amplitude = 0.4, dcBias = 0): Float32Array {
   const len = Math.round(durationSec * SENSEVOICE_SAMPLE_RATE);

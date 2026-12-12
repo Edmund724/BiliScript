@@ -17,7 +17,7 @@ function readSource(relativePath: string) {
 }
 
 function listExtensionSources() {
-  const relativeRoot = "../../extension";
+  const relativeRoot = "../../apps/extension/src";
   const root = fileURLToPath(new URL(relativeRoot, import.meta.url));
   const files: string[] = [];
   const walk = (dir: string) => {
@@ -36,7 +36,7 @@ function listExtensionSources() {
 
 describe("host 权限代申请：单一实现", () => {
   it("requestProviderOriginsViaBackground 只在 core/host-permissions.ts 定义（ui/ 的重复实现已退役）", () => {
-    const core = readSource("../../extension/core/host-permissions.js");
+    const core = readSource("../../apps/extension/src/core/host-permissions.js");
     expect(core).toContain("export async function requestProviderOriginsViaBackground(");
     for (const file of listExtensionSources()) {
       if (file.endsWith("/core/host-permissions.ts") || file.endsWith("/core/host-permissions.js")) {
@@ -53,7 +53,7 @@ describe("host 权限代申请：单一实现", () => {
 
 describe("调用方手势同步链（调用前零先行 await）", () => {
   it("model-picker 下拉箭头 click：函数体开头到权限申请调用之间没有先行 await", () => {
-    const source = readSource("../../extension/ui/model-picker.js");
+    const source = readSource("../../apps/extension/src/ui/model-picker.js");
     const start = source.indexOf('.addEventListener("click", async');
     const request = source.indexOf("requestProviderOriginsViaBackground(", start);
     expect(start).toBeGreaterThan(-1);
@@ -66,7 +66,7 @@ describe("调用方手势同步链（调用前零先行 await）", () => {
   });
 
   it("概览错误条「允许权限并重试」click → grantOverviewPermission → requestProviderOriginsViaBackground 之间零先行 await", () => {
-    const uiSource = readSource("../../extension/reader/overview-ui.js");
+    const uiSource = readSource("../../apps/extension/src/reader/overview-ui.js");
     const bindStart = uiSource.indexOf("export function bindReadingOverviewEvents(");
     const clickListenerStart = uiSource.indexOf('readingOverviewBody.addEventListener("click"', bindStart);
     const fastPathCall = uiSource.indexOf("onReadingOverviewClick(event)", clickListenerStart);
@@ -87,7 +87,7 @@ describe("调用方手势同步链（调用前零先行 await）", () => {
       "onReadingOverviewClick 入口到 grantPermission 调用之间不得有 await"
     ).toEqual([]);
 
-    const coordSource = readSource("../../extension/reader/overview-coordinator.js");
+    const coordSource = readSource("../../apps/extension/src/reader/overview-coordinator.js");
     const fnStart = coordSource.indexOf("function grantOverviewPermission(");
     const reqCall = coordSource.indexOf("permissionRecovery.grant()", fnStart);
     expect(fnStart).toBeGreaterThan(-1);
@@ -105,7 +105,7 @@ describe("调用方手势同步链（调用前零先行 await）", () => {
 
 describe("SW 处理器零 await（手势经 runtime 消息传导的最后一环）", () => {
   it("handleRequestProviderOrigins：入口到 permissions.request 之间零 await", () => {
-    const source = readSource("../../extension/core/host-permission-handlers.js");
+    const source = readSource("../../apps/extension/src/core/host-permission-handlers.js");
     const handlerStart = source.indexOf("function handleRequestProviderOrigins(");
     const delegateCall = source.indexOf("requestWithGestureFallback(", handlerStart);
     expect(handlerStart).toBeGreaterThan(-1);

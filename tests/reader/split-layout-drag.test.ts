@@ -5,7 +5,7 @@ import {
   CUSTOM_PANEL_WIDTH_MIN,
   CUSTOM_PANEL_WIDTH_STORAGE_MIN,
   normalizeCustomPanelWidth
-} from "../../extension/core/validators.js";
+} from "../../apps/extension/src/core/validators.js";
 import {
   SPLIT_PAGE_TIER_ATTR,
   SPLIT_ROOT_ATTR,
@@ -14,18 +14,18 @@ import {
   SPLIT_VIEW_ATTR,
   SPLIT_WIDTH_VAR,
   createSplitLayoutController
-} from "../../extension/reader/split-layout.js";
+} from "../../apps/extension/src/reader/split-layout.js";
 import { resetModuleState, setLocationUrl } from "../setup.js";
 
 const exitReaderShellMock = vi.fn().mockResolvedValue(undefined);
-vi.mock("../../extension/reader/lazy-shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: vi.fn(async () => ({
     exitReaderShell: exitReaderShellMock
   }))
 }));
 
-type ScriptHost = typeof import("../../extension/reader/script-host.js");
-type CoreState = typeof import("../../extension/core/state.js");
+type ScriptHost = typeof import("../../apps/extension/src/reader/script-host.js");
+type CoreState = typeof import("../../apps/extension/src/core/state.js");
 
 let scriptHost: ScriptHost;
 let coreState: CoreState;
@@ -89,8 +89,8 @@ function runRafSynchronously(): void {
 
 async function loadModules(): Promise<void> {
   setLocationUrl(BILI_VIDEO_URL);
-  coreState = await import("../../extension/core/state.js");
-  scriptHost = await import("../../extension/reader/script-host.js");
+  coreState = await import("../../apps/extension/src/core/state.js");
+  scriptHost = await import("../../apps/extension/src/reader/script-host.js");
 }
 
 beforeEach(() => {
@@ -542,11 +542,11 @@ describe("侧边分栏拖拽调宽、动态夹紧与 a59dca2c 手感同步 (#126
 
   it("reader-gate.css 与 reader.css 不渲染左侧拖拽伪元素竖条并保留拖拽热区与位移动画", () => {
     const gateCss = readFileSync(
-      resolve(process.cwd(), "extension/entry/styles/reader-gate.css"),
+      resolve(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"),
       "utf8"
     );
     const readerCss = readFileSync(
-      resolve(process.cwd(), "extension/entry/styles/reader.css"),
+      resolve(process.cwd(), "apps/extension/src/entry/styles/reader.css"),
       "utf8"
     );
 

@@ -1,26 +1,26 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setLocationUrl, NORMAL_PAGE_URL } from "../setup.js";
-import { DEFAULT_SETTINGS, type Settings } from "../../extension/core/defaults.js";
-let playerAiState: (typeof import("../../extension/ai/player-ai-state.js"))["playerAiState"];
+import { DEFAULT_SETTINGS, type Settings } from "../../apps/extension/src/core/defaults.js";
+let playerAiState: (typeof import("../../apps/extension/src/ai/player-ai-state.js"))["playerAiState"];
 async function getPlayerAiState() {
-  playerAiState = (await import("../../extension/ai/player-ai-state.js")).playerAiState;
+  playerAiState = (await import("../../apps/extension/src/ai/player-ai-state.js")).playerAiState;
   return playerAiState;
 }
 
-vi.mock("../../extension/ui/lazy-ui.js", () => ({
+vi.mock("../../apps/extension/src/ui/lazy-ui.js", () => ({
   ensureUiReady: vi.fn(() => new Promise(() => {}))
 }));
-vi.mock("../../extension/reader/lazy-reader-presentation.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-reader-presentation.js", () => ({
   hydrateReaderStateFromSettings: vi.fn(() => new Promise(() => {})),
   applyReadingViewPresentation: vi.fn(() => new Promise(() => {}))
 }));
 
-import { ensureUiReady } from "../../extension/ui/lazy-ui.js";
+import { ensureUiReady } from "../../apps/extension/src/ui/lazy-ui.js";
 import {
   hydrateReaderStateFromSettings,
   applyReadingViewPresentation
-} from "../../extension/reader/lazy-reader-presentation.js";
+} from "../../apps/extension/src/reader/lazy-reader-presentation.js";
 
 const storageChangeListeners = new Set();
 let activeSettingsRef!: { current: Partial<Settings> };
@@ -84,11 +84,11 @@ describe("player-ai 快路径与惰性装载解耦", () => {
     setLocationUrl(NORMAL_PAGE_URL);
     stubChrome({ enablePlayerAiQuickAction: true });
 
-    await import("../../extension/entry/content.js");
-    const { loadPlayerAi } = await import("../../extension/ai/lazy-player-ai.js");
+    await import("../../apps/extension/src/entry/content.js");
+    const { loadPlayerAi } = await import("../../apps/extension/src/ai/lazy-player-ai.js");
     await loadPlayerAi();
     await flushMicrotasks();
-    const state = (await import("../../extension/core/state.js")).state;
+    const state = (await import("../../apps/extension/src/core/state.js")).state;
     await getPlayerAiState();
 
     expect(state.settings.enablePlayerAiQuickAction).toBe(true);
@@ -104,8 +104,8 @@ describe("player-ai 快路径与惰性装载解耦", () => {
     setLocationUrl(NORMAL_PAGE_URL);
     stubChrome({ enablePlayerAiQuickAction: false });
 
-    await import("../../extension/entry/content.js");
-    const { loadPlayerAi } = await import("../../extension/ai/lazy-player-ai.js");
+    await import("../../apps/extension/src/entry/content.js");
+    const { loadPlayerAi } = await import("../../apps/extension/src/ai/lazy-player-ai.js");
     await flushMicrotasks();
 
     const listener = vi.mocked(chrome.storage.onChanged.addListener).mock.calls[0][0];
@@ -114,7 +114,7 @@ describe("player-ai 快路径与惰性装载解耦", () => {
 
     await loadPlayerAi();
     await flushMicrotasks(40);
-    const state = (await import("../../extension/core/state.js")).state;
+    const state = (await import("../../apps/extension/src/core/state.js")).state;
     await getPlayerAiState();
 
     expect(state.settings.enablePlayerAiQuickAction).toBe(true);

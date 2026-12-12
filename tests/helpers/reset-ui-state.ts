@@ -1,17 +1,17 @@
 import { vi } from "vitest";
 import { NORMAL_PAGE_URL, clearSharedSlots, setupEnvironment } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { state } from "../../extension/core/state.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { state } from "../../apps/extension/src/core/state.js";
 import {
   closeReaderSettingsMode,
   registerReaderSettingsBackInterceptor,
   registerReaderSettingsCloseListener
-} from "../../extension/reader/settings-mode.js";
-import { invalidateReaderSetupFlows } from "../../extension/reader/setup-resume.js";
-import { registerDebugGate } from "../../extension/shared/logging.js";
-import { dismissConfirmDialog } from "../../extension/ui/confirm-dialog.js";
-import { closeAllCustomSelects } from "../../extension/ui/custom-select.js";
-import { closeAllModelDropdowns } from "../../extension/ui/model-picker.js";
+} from "../../apps/extension/src/reader/settings-mode.js";
+import { invalidateReaderSetupFlows } from "../../apps/extension/src/reader/setup-resume.js";
+import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
+import { dismissConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { closeAllCustomSelects } from "../../apps/extension/src/ui/custom-select.js";
+import { closeAllModelDropdowns } from "../../apps/extension/src/ui/model-picker.js";
 
 function resetCoreState(): void {
   state.setSettings({ ...DEFAULT_SETTINGS });

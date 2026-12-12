@@ -9,11 +9,11 @@ import {
 } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { installConnectPortHost } from "../helpers/fake-chrome-port.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 import {
   MERMAID_BLOCK_ATTR,
   MERMAID_SOURCE_CLASS
-} from "../../extension/ui/markdown-block-constants.js";
+} from "../../apps/extension/src/ui/markdown-block-constants.js";
 
 const mermaidBoundary = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -117,24 +117,24 @@ function mountRightAnchor(): void {
   document.body.appendChild(anchor);
 }
 
-let state: typeof import("../../extension/core/state.js").state;
-let clipState: typeof import("../../extension/core/state.js").clipState;
-let getReaderShellState: typeof import("../../extension/core/state.js").getReaderShellState;
-let contentEventBus: typeof import("../../extension/shared/content-event-bus.js").contentEventBus;
-let activeHost: typeof import("../../extension/shared/active-host.js");
-let styleInjector: typeof import("../../extension/shared/style-injector.js");
-let detachedWindow: typeof import("../../extension/reader/detached-window.js");
-let shell: typeof import("../../extension/reader/shell.js");
-let presentation: typeof import("../../extension/reader/presentation.js");
-let readerState: typeof import("../../extension/reader/state.js");
-let readerBus: typeof import("../../extension/reader/reader-bus.js");
-let settingsMode: typeof import("../../extension/reader/settings-mode.js");
-let commandPalette: typeof import("../../extension/reader/command-palette.js");
-let scriptHost: typeof import("../../extension/reader/script-host.js");
-let lazyPlayerAi: typeof import("../../extension/ai/lazy-player-ai.js");
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let clipTxMod: typeof import("../../extension/entry/clip-switch-transaction.js");
-let videoShared: typeof import("../../extension/bilibili/video-id-shared.js");
+let state: typeof import("../../apps/extension/src/core/state.js").state;
+let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
+let getReaderShellState: typeof import("../../apps/extension/src/core/state.js").getReaderShellState;
+let contentEventBus: typeof import("../../apps/extension/src/shared/content-event-bus.js").contentEventBus;
+let activeHost: typeof import("../../apps/extension/src/shared/active-host.js");
+let styleInjector: typeof import("../../apps/extension/src/shared/style-injector.js");
+let detachedWindow: typeof import("../../apps/extension/src/reader/detached-window.js");
+let shell: typeof import("../../apps/extension/src/reader/shell.js");
+let presentation: typeof import("../../apps/extension/src/reader/presentation.js");
+let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let settingsMode: typeof import("../../apps/extension/src/reader/settings-mode.js");
+let commandPalette: typeof import("../../apps/extension/src/reader/command-palette.js");
+let scriptHost: typeof import("../../apps/extension/src/reader/script-host.js");
+let lazyPlayerAi: typeof import("../../apps/extension/src/ai/lazy-player-ai.js");
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let clipTxMod: typeof import("../../apps/extension/src/entry/clip-switch-transaction.js");
+let videoShared: typeof import("../../apps/extension/src/bilibili/video-id-shared.js");
 
 let chatPromptsSent: string[];
 let cleanupDisposers: Array<() => void>;
@@ -169,14 +169,14 @@ function installDeferredLocalStorageGet(): {
 }
 
 beforeAll(async () => {
-  const ui = await import("../../extension/ui/ui-renderer.js");
+  const ui = await import("../../apps/extension/src/ui/ui-renderer.js");
   ui.ensureUiReady();
   await Promise.all([
-    import("../../extension/reader/shell.js"),
-    import("../../extension/reader/index.js"),
-    import("../../extension/reader/chat-tab.js"),
-    import("../../extension/reader/command-palette.js"),
-    import("../../extension/ui/mermaid-render.js")
+    import("../../apps/extension/src/reader/shell.js"),
+    import("../../apps/extension/src/reader/index.js"),
+    import("../../apps/extension/src/reader/chat-tab.js"),
+    import("../../apps/extension/src/reader/command-palette.js"),
+    import("../../apps/extension/src/ui/mermaid-render.js")
   ]);
   document.head.innerHTML = "";
   document.body.innerHTML = "";
@@ -287,22 +287,22 @@ beforeEach(async () => {
     clipTxModule,
     videoSharedModule
   ] = await Promise.all([
-    import("../../extension/core/state.js"),
-    import("../../extension/shared/content-event-bus.js"),
-    import("../../extension/shared/active-host.js"),
-    import("../../extension/shared/style-injector.js"),
-    import("../../extension/reader/detached-window.js"),
-    import("../../extension/reader/shell.js"),
-    import("../../extension/reader/presentation.js"),
-    import("../../extension/reader/state.js"),
-    import("../../extension/reader/reader-bus.js"),
-    import("../../extension/reader/settings-mode.js"),
-    import("../../extension/reader/command-palette.js"),
-    import("../../extension/reader/script-host.js"),
-    import("../../extension/ai/lazy-player-ai.js"),
-    import("../../extension/ui/ui-renderer.js"),
-    import("../../extension/entry/clip-switch-transaction.js"),
-    import("../../extension/bilibili/video-id-shared.js")
+    import("../../apps/extension/src/core/state.js"),
+    import("../../apps/extension/src/shared/content-event-bus.js"),
+    import("../../apps/extension/src/shared/active-host.js"),
+    import("../../apps/extension/src/shared/style-injector.js"),
+    import("../../apps/extension/src/reader/detached-window.js"),
+    import("../../apps/extension/src/reader/shell.js"),
+    import("../../apps/extension/src/reader/presentation.js"),
+    import("../../apps/extension/src/reader/state.js"),
+    import("../../apps/extension/src/reader/reader-bus.js"),
+    import("../../apps/extension/src/reader/settings-mode.js"),
+    import("../../apps/extension/src/reader/command-palette.js"),
+    import("../../apps/extension/src/reader/script-host.js"),
+    import("../../apps/extension/src/ai/lazy-player-ai.js"),
+    import("../../apps/extension/src/ui/ui-renderer.js"),
+    import("../../apps/extension/src/entry/clip-switch-transaction.js"),
+    import("../../apps/extension/src/bilibili/video-id-shared.js")
   ]);
 
   state = coreState.state;
@@ -743,7 +743,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
   });
 
   it("reader-gate.css 全屏规则豁免独立窗口且无多余溢出/裸写滚动条", () => {
-    const gateCss = readFileSync(join(process.cwd(), "extension/entry/styles/reader-gate.css"), "utf8");
+    const gateCss = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"), "utf8");
     expect(gateCss).toContain('#biliscript-reading-view:not([data-biliscript-detached="1"])');
     expect(gateCss).toContain('html[data-biliscript-detached="1"]');
     expect(gateCss).toContain("--biliscript-script-width: 100vw;");

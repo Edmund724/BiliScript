@@ -52,19 +52,19 @@ const {
   }
 }));
 
-vi.mock("../../extension/bilibili/video-api.js", () => videoApiMock);
-vi.mock("../../extension/bilibili/gateway-core.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway-core.js")>();
+vi.mock("../../apps/extension/src/bilibili/video-api.js", () => videoApiMock);
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway-core.js")>();
   return {
     ...actual,
     bgFetchJson: gatewayCoreMock.bgFetchJson
   };
 });
-vi.mock("../../extension/core/settings-store.js", () => settingsStoreMock);
-vi.mock("../../extension/live/page-video-frame-capture.js", () => ({
+vi.mock("../../apps/extension/src/core/settings-store.js", () => settingsStoreMock);
+vi.mock("../../apps/extension/src/live/page-video-frame-capture.js", () => ({
   capturePageVideoFrame: frameCaptureMock.capturePageVideoFrame
 }));
-vi.mock("../../extension/chat/historical-video-frame.js", () => ({
+vi.mock("../../apps/extension/src/chat/historical-video-frame.js", () => ({
   captureHistoricalVideoFrame: frameCaptureMock.captureHistoricalVideoFrame
 }));
 
@@ -72,62 +72,62 @@ import {
   buildAiContextRef,
   buildContextKey,
   doesTabMatchContextUrl
-} from "../../extension/ai/conversation.js";
+} from "../../apps/extension/src/ai/conversation.js";
 import {
   YOUTUBE_CACHE_EVICTED,
   YOUTUBE_CACHE_EVICTED_MESSAGE,
   isYoutubeCacheEvictedError,
   resolveAiConversationContext,
   resolveAiConversationPageRef
-} from "../../extension/ai/context-resolver.js";
+} from "../../apps/extension/src/ai/context-resolver.js";
 import {
   ANALYSIS_FINAL_PREFIX,
   L1_INDEX_CACHE_PREFIX
-} from "../../extension/ai/l1-chapter-index.js";
-import { L1_INDEX_SCHEMA_VERSION } from "../../extension/ai/l1-directory.js";
+} from "../../apps/extension/src/ai/l1-chapter-index.js";
+import { L1_INDEX_SCHEMA_VERSION } from "../../apps/extension/src/ai/l1-directory.js";
 import {
   createFetchedContextPayload,
   createReaderContextPayload
-} from "../../extension/core/context-payload.js";
-import { createInProcessContextFetch } from "../../extension/core/context-assembly.js";
-import { state } from "../../extension/core/state.js";
+} from "../../apps/extension/src/core/context-payload.js";
+import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
+import { state } from "../../apps/extension/src/core/state.js";
 import {
   HISTORY_STORAGE_KEY,
   readConversationById,
   saveConversationEntry
-} from "../../extension/chat/conversation-storage.js";
+} from "../../apps/extension/src/chat/conversation-storage.js";
 import {
   clearPinnedYoutubeCacheEvicted,
   createConversationStore,
   isPinnedYoutubeCacheEvicted,
   needsConversationPageHydration,
   type CreateConversationStoreDeps
-} from "../../extension/chat/conversation-store.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
+} from "../../apps/extension/src/chat/conversation-store.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
 import {
   YOUTUBE_CACHE_EVICTED_SEND_NOTICE,
   createSendGate
-} from "../../extension/chat/send-gate.js";
+} from "../../apps/extension/src/chat/send-gate.js";
 import {
   applyConversationIdentity,
   applyLiveContextSnapshot,
   chatSessionState,
   resetChatSessionStateForTests,
   setSavedConversations
-} from "../../extension/chat/chat-state.js";
-import type { OrdinaryConversation } from "../../extension/chat/conversation-types.js";
-import type { CreateChatTabDomainDeps } from "../../extension/chat/tab-domain.js";
-import { createReaderChatLists } from "../../extension/reader/chat-lists.js";
-import { buildChatTabBodyHtml } from "../../extension/reader/chat-template.js";
-import { ids } from "../../extension/reader/state.js";
-import { createSubtitleIdbStore, type SubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
-import { configureSubtitleCacheStoreForTests } from "../../extension/subtitle/store-client.js";
-import { buildSubtitleSourceKey } from "../../extension/subtitle/source-key.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import type { OrdinaryConversation } from "../../apps/extension/src/chat/conversation-types.js";
+import type { CreateChatTabDomainDeps } from "../../apps/extension/src/chat/tab-domain.js";
+import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import { createSubtitleIdbStore, type SubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
+import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
+import { buildSubtitleSourceKey } from "../../apps/extension/src/subtitle/source-key.js";
 import {
   YOUTUBE_UNIT_CID,
   encodeVideoStorageBvid,
   resolveVideoStorageKey
-} from "../../extension/shared/site.js";
+} from "../../apps/extension/src/shared/site.js";
 import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 
@@ -304,8 +304,8 @@ async function captureChatTabDomainDepsOnYoutube(videoId: string) {
   chromeStub.storage.sync.set = vi.fn(async () => {});
 
   let capturedDeps: CreateChatTabDomainDeps | null = null;
-  vi.doMock("../../extension/chat/tab-domain.js", async (importOriginal) => {
-    const actual = await importOriginal<typeof import("../../extension/chat/tab-domain.js")>();
+  vi.doMock("../../apps/extension/src/chat/tab-domain.js", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../../apps/extension/src/chat/tab-domain.js")>();
     return {
       ...actual,
       createChatTabDomain: (deps: CreateChatTabDomainDeps) => {
@@ -315,15 +315,15 @@ async function captureChatTabDomainDepsOnYoutube(videoId: string) {
     };
   });
 
-  const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+  const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
-  const freshState = (await import("../../extension/core/state.js")).state;
+  const freshState = (await import("../../apps/extension/src/core/state.js")).state;
   freshState.clip.setSite("youtube");
   freshState.clip.setBvid(videoId);
   freshState.clip.setCid(YOUTUBE_UNIT_CID);
 
-  await import("../../extension/reader/chat-tab.js");
-  const { ids: freshIds } = await import("../../extension/reader/state.js");
+  await import("../../apps/extension/src/reader/chat-tab.js");
+  const { ids: freshIds } = await import("../../apps/extension/src/reader/state.js");
   const sendBtn = document.getElementById(freshIds.readingChatSendBtn) as HTMLButtonElement | null;
   return { capturedDeps: capturedDeps as CreateChatTabDomainDeps | null, sendBtn };
 }
@@ -341,7 +341,7 @@ beforeEach(() => {
 afterEach(() => {
   configureSubtitleCacheStoreForTests(null);
   clearPinnedYoutubeCacheEvicted();
-  vi.doUnmock("../../extension/chat/tab-domain.js");
+  vi.doUnmock("../../apps/extension/src/chat/tab-domain.js");
   setCrossOriginLocation("https://www.bilibili.com/video/BV1test000000/");
 });
 
@@ -770,7 +770,7 @@ describe("context-assembly 跨站装配与 chat-tab 运行时门控", () => {
   it("chat-tab 在 YouTube 下读取主播放器播放游标并向 capturePageVideoFrame 透传站点感知 getVideo", async () => {
     const rawVideoId = "ab_cd-12_ef";
     const { capturedDeps } = await captureChatTabDomainDepsOnYoutube(rawVideoId);
-    const { state: activeState } = await import("../../extension/core/state.js");
+    const { state: activeState } = await import("../../apps/extension/src/core/state.js");
     const typedDeps = capturedDeps!;
 
     const ytHost = document.createElement("div");

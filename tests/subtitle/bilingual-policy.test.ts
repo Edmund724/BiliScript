@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { SubtitleTrack } from "../../extension/bilibili/gateway.js";
+import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
 import {
   buildBilingualVideoKey,
   formatYoutubeOfficialFallbackNotice,
   resolveBilingualPlan,
   resolveMainTrackSourceLan,
   resolveNativeSecondaryPartner
-} from "../../extension/subtitle/bilingual-policy.js";
+} from "../../apps/extension/src/subtitle/bilingual-policy.js";
 
 const BILI_ZH: SubtitleTrack = {
   id: "cc-zh",

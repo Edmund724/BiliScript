@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { registerDebugGate } from "../../extension/shared/logging.js";
+import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
 import {
   DEFAULT_MOSS_OVERVIEW_TOOL_TIMEOUT_MS,
   OffscreenMossLiveClient,
   type AudioBufferLike,
   type AudioBufferSourceNodeLike,
   type AudioContextLike
-} from "../../extension/live/offscreen-moss-client.js";
+} from "../../apps/extension/src/live/offscreen-moss-client.js";
 import {
   MOSS_DOWNSTREAM_SAMPLE_RATE,
   MossBinaryTag,
@@ -15,7 +15,7 @@ import {
   encodeBase64Bytes,
   encodeFloat32ToPcmS16LE,
   type MossLiveServerEvent
-} from "../../extension/live/moss-live-protocol.js";
+} from "../../apps/extension/src/live/moss-live-protocol.js";
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -2410,10 +2410,10 @@ describe("OffscreenMossLiveClient unified page tool lifecycle & interruption", (
   });
 });
 
-import { executeLiveWebSearch } from "../../extension/live/offscreen-moss-client.js";
-import { resolveWebSearchRuntime } from "../../extension/search/search-runtime.js";
+import { executeLiveWebSearch } from "../../apps/extension/src/live/offscreen-moss-client.js";
+import { resolveWebSearchRuntime } from "../../apps/extension/src/search/search-runtime.js";
 
-vi.mock("../../extension/search/search-runtime.js", () => ({
+vi.mock("../../apps/extension/src/search/search-runtime.js", () => ({
   resolveWebSearchRuntime: vi.fn()
 }));
 
@@ -2518,7 +2518,7 @@ describe("executeLiveWebSearch", () => {
   });
 });
 
-import { MossAudioPlayer } from "../../extension/live/moss-audio-player.js";
+import { MossAudioPlayer } from "../../apps/extension/src/live/moss-audio-player.js";
 
 describe("MossAudioPlayer parameterized sampleRate & enablePlaybackReceipts", () => {
   it("supports sampleRate: 24000 and enablePlaybackReceipts: false while preserving local queue and turn notifications", () => {

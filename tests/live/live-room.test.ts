@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { isLiveRoomPage, parseLiveRoomId } from "../../extension/bilibili/video-id-shared.js";
+import { isLiveRoomPage, parseLiveRoomId } from "../../apps/extension/src/bilibili/video-id-shared.js";
 import {
   buildMinimalSessionUpdatePayload,
   buildVideoInstructions,
   toolCallVideoIdentity,
   type MossLiveVideoContext
-} from "../../extension/live/moss-live-protocol.js";
-import { buildGeminiSetupTools } from "../../extension/live/offscreen-gemini-live-client.js";
-import { buildPlayerLiveQuickActionIconSvg } from "../../extension/ui/icons.js";
+} from "../../apps/extension/src/live/moss-live-protocol.js";
+import { buildGeminiSetupTools } from "../../apps/extension/src/live/offscreen-gemini-live-client.js";
+import { buildPlayerLiveQuickActionIconSvg } from "../../apps/extension/src/ui/icons.js";
 import {
   createLiveRoomBridge,
   startLiveRoomCompanion,
   stopLiveRoomCompanion
-} from "../../extension/live/live-room-entry.js";
+} from "../../apps/extension/src/live/live-room-entry.js";
 
 const ROOM_URL = "https://live.bilibili.com/21452505?broadcast_type=0";
 

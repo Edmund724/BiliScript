@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { state, clipState, triggerSubtitleSessionBoundary } from "../../extension/core/state.js";
-import { acceptSecondarySubtitle, acceptSubtitle } from "../../extension/subtitle/commit.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { state, clipState, triggerSubtitleSessionBoundary } from "../../apps/extension/src/core/state.js";
+import { acceptSecondarySubtitle, acceptSubtitle } from "../../apps/extension/src/subtitle/commit.js";
 import {
   buildTranslationSignature,
   configureSubtitleCacheStoreForTests,
@@ -12,30 +12,30 @@ import {
   loadTranslatedSubtitleTrack,
   saveSubtitleToCache,
   saveTranslatedSubtitleTrack
-} from "../../extension/subtitle/cache.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
+} from "../../apps/extension/src/subtitle/cache.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   createInterpretSessionController,
   PAUSE_TIMEOUT_MS,
   type InterpretMediaPort,
   type InterpretOverlayPort,
   type InterpretStoragePort
-} from "../../extension/live/interpret-session-controller.js";
-import type { SubtitleBodyItem } from "../../extension/core/state.js";
-import { runAsrPipeline, type RunAsrPipelineArgs } from "../../extension/asr/pipeline.js";
+} from "../../apps/extension/src/live/interpret-session-controller.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import { runAsrPipeline, type RunAsrPipelineArgs } from "../../apps/extension/src/asr/pipeline.js";
 import {
   SILICONFLOW_BILLING_CUTOFF_MS,
   SILICONFLOW_MANUAL_CONFIRM_MESSAGE,
   SILICONFLOW_MANUAL_CONFIRM_TITLE
-} from "../../extension/asr/siliconflow-billing-guard.js";
-import { resolveAsrProvider } from "../../extension/entry/offscreen-asr.js";
+} from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+import { resolveAsrProvider } from "../../apps/extension/src/entry/offscreen-asr.js";
 import type {
   TranslateSubtitleTrackResult,
   translateSubtitleTrack
-} from "../../extension/ai/subtitle-translate.js";
-import type { LiveInterpretTargetLang } from "../../extension/live/interpret-subtitle-preferences.js";
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
-import { subscribeReaderPresenter } from "../../extension/reader/reader-bus.js";
+} from "../../apps/extension/src/ai/subtitle-translate.js";
+import type { LiveInterpretTargetLang } from "../../apps/extension/src/live/interpret-subtitle-preferences.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
+import { subscribeReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
 
 type OnCueReady = NonNullable<Parameters<typeof translateSubtitleTrack>[0]["onCueReady"]>;
 
@@ -248,7 +248,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       clipState.setSubtitleBody([{ from: 0, to: 5, content: "Hello" }]);
       clipState.setSubtitleFetchState("ready");
 
-      const { resolveSubtitleTranslateProvider } = await import("../../extension/ai/subtitle-translate.js");
+      const { resolveSubtitleTranslateProvider } = await import("../../apps/extension/src/ai/subtitle-translate.js");
       let settingsState: Record<string, unknown> = {};
       const customProviders = [
         {
@@ -487,9 +487,9 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       });
 
       const translateSpy = vi.fn();
-      vi.doMock("../../extension/ai/subtitle-translate.js", async () => {
-        const actual = await vi.importActual<typeof import("../../extension/ai/subtitle-translate.js")>(
-          "../../extension/ai/subtitle-translate.js"
+      vi.doMock("../../apps/extension/src/ai/subtitle-translate.js", async () => {
+        const actual = await vi.importActual<typeof import("../../apps/extension/src/ai/subtitle-translate.js")>(
+          "../../apps/extension/src/ai/subtitle-translate.js"
         );
         return {
           ...actual,
@@ -500,9 +500,9 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
 
       try {
         vi.resetModules();
-        const freshCache = await import("../../extension/subtitle/cache.js");
-        const freshState = await import("../../extension/core/state.js");
-        const freshCtrl = await import("../../extension/live/interpret-session-controller.js");
+        const freshCache = await import("../../apps/extension/src/subtitle/cache.js");
+        const freshState = await import("../../apps/extension/src/core/state.js");
+        const freshCtrl = await import("../../apps/extension/src/live/interpret-session-controller.js");
         freshCache.configureSubtitleCacheStoreForTests(idbStore);
         freshState.state.setSettings({ ...DEFAULT_SETTINGS });
         freshState.clipState.setBvid("BV1test000000");
@@ -547,7 +547,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         expect(setSubtitle).toHaveBeenCalledWith("Chunk 1 line.", "新签名分片1", expect.any(Number));
         controller.dispose();
       } finally {
-        vi.doUnmock("../../extension/ai/subtitle-translate.js");
+        vi.doUnmock("../../apps/extension/src/ai/subtitle-translate.js");
       }
     });
 

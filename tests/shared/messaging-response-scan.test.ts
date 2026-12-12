@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const EXTENSION_ROOT = join(process.cwd(), "extension");
+const EXTENSION_ROOT = join(process.cwd(), "apps", "extension", "src");
 
 function listSourceFiles(dir: string): string[] {
   const result = [];

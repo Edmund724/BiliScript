@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { chatCompletion } from "../../extension/ai/completion.js";
+import type { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 import { resetModuleState } from "../setup.js";
-import { clipState, state } from "../../extension/core/state.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { normalizeSettings } from "../../extension/core/settings-store.js";
-import { buildSubtitleSignature, buildTranslationSignature, saveSubtitleToCache } from "../../extension/subtitle/cache.js";
-import { buildSubtitleSourceKey } from "../../extension/subtitle/source-key.js";
-import { resolveChapterSource } from "../../extension/shared/chapter-outline.js";
+import { clipState, state } from "../../apps/extension/src/core/state.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
+import { buildSubtitleSignature, buildTranslationSignature, saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";
+import { buildSubtitleSourceKey } from "../../apps/extension/src/subtitle/source-key.js";
+import { resolveChapterSource } from "../../apps/extension/src/shared/chapter-outline.js";
 import {
   filterGlossaryForText as sharedFilterGlossaryForText,
   normalizeModelForSignature,
   parseSubtitleGlossary as sharedParseSubtitleGlossary
-} from "../../extension/shared/subtitle-glossary.js";
-import { buildL1VideoIndex, L1_INDEX_CACHE_PREFIX } from "../../extension/ai/l1-directory.js";
+} from "../../apps/extension/src/shared/subtitle-glossary.js";
+import { buildL1VideoIndex, L1_INDEX_CACHE_PREFIX } from "../../apps/extension/src/ai/l1-directory.js";
 import {
   buildChunkSubtitleContext,
   buildSubtitleContextPromptBlock,
@@ -26,12 +26,12 @@ import {
   readCachedL1VideoIndex,
   readCachedOverviewSummary,
   resolveL1ChapterTranslateContext
-} from "../../extension/ai/subtitle-context.js";
-import { translateSubtitleTrack } from "../../extension/ai/subtitle-translate.js";
+} from "../../apps/extension/src/ai/subtitle-context.js";
+import { translateSubtitleTrack } from "../../apps/extension/src/ai/subtitle-translate.js";
 import {
   parseSubtitleGlossary as configParseSubtitleGlossary,
   type SubtitleTranslateProviderResolution
-} from "../../extension/ai/subtitle-translate-config.js";
+} from "../../apps/extension/src/ai/subtitle-translate-config.js";
 
 const PROVIDER_RESOLUTION: SubtitleTranslateProviderResolution = {
   provider: {

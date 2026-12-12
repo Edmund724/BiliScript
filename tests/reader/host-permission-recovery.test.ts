@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createHostPermissionRecovery,
   type HostPermissionVisibilityDocument
-} from "../../extension/reader/host-permission-recovery.js";
+} from "../../apps/extension/src/reader/host-permission-recovery.js";
 import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_IPC_ERROR_HINT,
@@ -13,7 +13,7 @@ import {
   permissionDeniedErrorMessage,
   type HostPermissionResult,
   type ProviderOriginsProxyResult
-} from "../../extension/core/host-permissions.js";
+} from "../../apps/extension/src/core/host-permissions.js";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -469,7 +469,7 @@ describe("createHostPermissionRecovery 核心状态机与内存 adapter 契约",
 
   it("静态手势同步链守卫：grant() 为同步函数且调用 requestPermissions 前零 await", () => {
     const source = readFileSync(
-      fileURLToPath(new URL("../../extension/reader/host-permission-recovery.ts", import.meta.url)),
+      fileURLToPath(new URL("../../apps/extension/src/reader/host-permission-recovery.ts", import.meta.url)),
       "utf8"
     )
       .replace(/\/\*[\s\S]*?\*\//g, "")

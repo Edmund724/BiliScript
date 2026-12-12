@@ -1,26 +1,26 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as biliGateway from "../../extension/bilibili/gateway.js";
-import { clipState, state } from "../../extension/core/state.js";
-import { resolveChapterSource } from "../../extension/shared/chapter-outline.js";
-import { refreshHotComments } from "../../extension/subtitle/core.js";
+import * as biliGateway from "../../apps/extension/src/bilibili/gateway.js";
+import { clipState, state } from "../../apps/extension/src/core/state.js";
+import { resolveChapterSource } from "../../apps/extension/src/shared/chapter-outline.js";
+import { refreshHotComments } from "../../apps/extension/src/subtitle/core.js";
 import {
   clearYoutubeGatewayCacheForTests,
   fetchYoutubeHotComments,
   fetchYoutubeHotCommentsResult
-} from "../../extension/youtube/gateway.js";
+} from "../../apps/extension/src/youtube/gateway.js";
 import {
   fetchYoutubeHotCommentsFromNext,
   parseYoutubeCommentsFromNextPayload,
   parseYoutubeLikeCount
-} from "../../extension/youtube/hot-comments.js";
+} from "../../apps/extension/src/youtube/hot-comments.js";
 import {
   setYoutubeMainWorldReaderForTests,
   setYoutubeSameOriginFetchForTests,
   type YoutubeFetchResponse,
   type YoutubePageSnapshot,
   type YoutubeSameOriginFetch
-} from "../../extension/youtube/main-world-bridge.js";
+} from "../../apps/extension/src/youtube/main-world-bridge.js";
 
 function makeJsonResponse(data: unknown, status = 200): YoutubeFetchResponse {
   const raw = data === null ? "" : JSON.stringify(data);

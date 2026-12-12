@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { AI_THINKING_LEVELS, resolveThinkingAdjustment } from "../extension/ai/thinking-profiles.js";
+import { AI_THINKING_LEVELS, resolveThinkingAdjustment } from "../apps/extension/src/ai/thinking-profiles.js";
 import {
   baseUrlFor,
   channelHarness,

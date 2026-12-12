@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createTranscriptionEngine,
   transcribeChunk
-} from "../../extension/asr/engine.js";
-import type { AsrTranscribeResult, TranscribeChunk } from "../../extension/asr/engine.js";
-import * as errorHelpers from "../../extension/shared/error-helpers.js";
+} from "../../apps/extension/src/asr/engine.js";
+import type { AsrTranscribeResult, TranscribeChunk } from "../../apps/extension/src/asr/engine.js";
+import * as errorHelpers from "../../apps/extension/src/shared/error-helpers.js";
 
 function makeChunk(index: number, extra: Partial<TranscribeChunk> & { fast?: boolean } = {}): TranscribeChunk {
   return {

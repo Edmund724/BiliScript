@@ -9,7 +9,7 @@ import {
   moveSelectionRect,
   normalizeDragRect,
   resizeSelectionRect
-} from "../../extension/screenshot/geometry.js";
+} from "../../apps/extension/src/screenshot/geometry.js";
 
 const VIEWPORT = { width: 1280, height: 720 };
 

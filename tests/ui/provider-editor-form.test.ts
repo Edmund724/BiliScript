@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASR_PROVIDER_PRESETS, PRESETS } from "../../extension/core/presets.js";
-import { LIVE_PROVIDER_PRESETS } from "../../extension/live/live-provider-store.js";
-import type { ProviderRowItem } from "../../extension/ui/provider-row.js";
+import { ASR_PROVIDER_PRESETS, PRESETS } from "../../apps/extension/src/core/presets.js";
+import { LIVE_PROVIDER_PRESETS } from "../../apps/extension/src/live/live-provider-store.js";
+import type { ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
 
 type SentMessage = { type: string } & Record<string, unknown>;
 
@@ -10,17 +10,17 @@ const { testAsrConnection, testLiveConnection } = vi.hoisted(() => ({
   testLiveConnection: vi.fn(async (_params: { baseUrl?: string; model?: string }) => ({ ok: true }))
 }));
 
-vi.mock("../../extension/asr/provider-test.js", () => ({ testAsrConnection }));
-vi.mock("../../extension/asr/provider-models.js", () => ({
+vi.mock("../../apps/extension/src/asr/provider-test.js", () => ({ testAsrConnection }));
+vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: false, error: "not used" }))
 }));
-vi.mock("../../extension/live/live-provider-probe.js", () => ({
+vi.mock("../../apps/extension/src/live/live-provider-probe.js", () => ({
   testLiveConnection,
   listLiveVoices: vi.fn(async () => ({ ok: false, error: "not used" })),
   listLiveModels: vi.fn(async () => ({ ok: false, error: "not used" }))
 }));
 
-import { closeProviderEditor, openProviderEditor } from "../../extension/ui/provider-editor.js";
+import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { resetProviderEditorState, waitForFast } from "../helpers/reset-provider-editor-state.js";
 
 let sent: SentMessage[] = [];

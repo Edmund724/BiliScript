@@ -6,7 +6,7 @@ import {
   formatLiveOverviewRecordResult,
   summarizeLiveTextToolMarkdown,
   type LiveTextToolRecordEvent
-} from "../../extension/live/live-text-tool-records.js";
+} from "../../apps/extension/src/live/live-text-tool-records.js";
 
 describe("LiveTextToolRecordStore", () => {
   it("按调用 id 合并流式片段与重复终态，显式重试才重置同一记录", () => {

@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi, type MockedObject } from "vitest"
 import { resetModuleState, setLocationUrl } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 
-vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway.js")>();
+vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway.js")>();
   return {
     ...actual,
     fetchVideoMeta: vi.fn(),
@@ -16,11 +16,11 @@ vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
   };
 });
 
-let fetcher: typeof import("../../extension/subtitle/fetcher.js");
-let state: (typeof import("../../extension/core/state.js"))["state"];
-let gateway: MockedObject<typeof import("../../extension/bilibili/gateway.js")>;
-let cache: typeof import("../../extension/subtitle/cache.js");
-let sourceKey: typeof import("../../extension/subtitle/source-key.js");
+let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
+let gateway: MockedObject<typeof import("../../apps/extension/src/bilibili/gateway.js")>;
+let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
+let sourceKey: typeof import("../../apps/extension/src/subtitle/source-key.js");
 
 beforeEach(async () => {
   resetModuleState();
@@ -28,11 +28,11 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   delete (window as unknown as Record<string, unknown>).__INITIAL_STATE__;
 
-  fetcher = await import("../../extension/subtitle/fetcher.js");
-  state = (await import("../../extension/core/state.js")).state;
-  gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
-  cache = await import("../../extension/subtitle/cache.js");
-  sourceKey = await import("../../extension/subtitle/source-key.js");
+  fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
+  state = (await import("../../apps/extension/src/core/state.js")).state;
+  gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
+  cache = await import("../../apps/extension/src/subtitle/cache.js");
+  sourceKey = await import("../../apps/extension/src/subtitle/source-key.js");
 
   gateway.fetchVideoMeta.mockReset();
   gateway.fetchBiliTargetMeta.mockReset();

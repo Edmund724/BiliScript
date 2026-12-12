@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
-import type { SubtitleTrack } from "../../extension/bilibili/gateway.js";
-import type { BilingualPickerView } from "../../extension/reader/secondary-subtitle.js";
-import type { SubtitleToolbarFacts } from "../../extension/reader/subtitle-tab-ui.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
+import type { BilingualPickerView } from "../../apps/extension/src/reader/secondary-subtitle.js";
+import type { SubtitleToolbarFacts } from "../../apps/extension/src/reader/subtitle-tab-ui.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 
 const SENTINEL_EMPTY = "暂无字幕";
 const SENTINEL_LOADING = "抓取中…";
@@ -16,10 +16,10 @@ const SAMPLE_TRACKS: SubtitleTrack[] = [
   { id: "t-ja", lan: "ai-ja", lanDoc: "日本語", subtitleUrl: "https://sub/ja.json", source: "player" }
 ];
 
-let tabUi: typeof import("../../extension/reader/subtitle-tab-ui.js");
-let toolbar: import("../../extension/reader/subtitle-tab-ui.js").SubtitleToolbar;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let secondarySubtitle: typeof import("../../extension/reader/secondary-subtitle.js");
+let tabUi: typeof import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+let toolbar: import("../../apps/extension/src/reader/subtitle-tab-ui.js").SubtitleToolbar;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let secondarySubtitle: typeof import("../../apps/extension/src/reader/secondary-subtitle.js");
 
 function nativePicker(overrides: Partial<BilingualPickerView> = {}): BilingualPickerView {
   return {
@@ -172,10 +172,10 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   setLocationUrl(READER_MODE_URL);
-  tabUi = await import("../../extension/reader/subtitle-tab-ui.js");
+  tabUi = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
   toolbar = tabUi.createSubtitleToolbar();
-  ids = (await import("../../extension/reader/state.js")).ids;
-  secondarySubtitle = await import("../../extension/reader/secondary-subtitle.js");
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  secondarySubtitle = await import("../../apps/extension/src/reader/secondary-subtitle.js");
 });
 
 describe("投影入口：取数在锚点之后", () => {
@@ -437,7 +437,7 @@ describe("副列：六态模型的事实投影", () => {
 
   it("三套空态：直接投影 resolveBilingualPickerView 给出的 note / footerNote 字段，本文件不重算", async () => {
     mountAnchor();
-    const { state, clipState } = await import("../../extension/core/state.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
     clipState.setSubtitles(SAMPLE_TRACKS as never);
     clipState.setSelectedSubtitleId(SAMPLE_TRACKS[0].id);
 

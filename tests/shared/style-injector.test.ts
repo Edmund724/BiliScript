@@ -15,7 +15,7 @@ const SETTINGS_PATHS = [
 ];
 
 function loadInjector() {
-  return import("../../extension/shared/style-injector.js");
+  return import("../../apps/extension/src/shared/style-injector.js");
 }
 
 function mirroredStyleElements(doc: Document): HTMLStyleElement[] {
@@ -260,7 +260,7 @@ describe("style-injector 挂载生命周期", () => {
     expect(adoptedSheets).toHaveLength(5);
     expect((adoptedSheets[1] as FakeSheet).cssText).toContain("tokens-primitive.css");
 
-    const activeHost = await import("../../extension/shared/active-host.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     activeHost.setActiveReaderHost(detachedDoc, { closed: false } as unknown as Window);
     injector.removeReaderStyles();
     expect(adoptedSheets).toHaveLength(2);
@@ -317,7 +317,7 @@ describe("style-injector 挂载生命周期", () => {
 
   it("syncStylesToDocument 与分离态 ensure*Styles 在死亡 appendChild 或无容器文档下不抛错", async () => {
     installStyleIpcRecorder();
-    const activeHost = await import("../../extension/shared/active-host.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     const injector = await loadInjector();
     const brokenDoc = document.implementation.createHTMLDocument("Broken");
     const brokenWin = { closed: false } as unknown as Window;
@@ -347,7 +347,7 @@ describe("style-injector 挂载生命周期", () => {
 
   it("停靠态已加载设置表后，分离态经 syncStylesToDocument 镜像后再调 ensureReaderSettingsStyles 仍等待子文档就绪", async () => {
     const rec = installStyleIpcRecorder({ holdRead: true });
-    const activeHost = await import("../../extension/shared/active-host.js");
+    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
     const injector = await loadInjector();
 
     injector.ensureReaderSettingsStyles();

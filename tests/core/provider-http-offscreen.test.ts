@@ -4,8 +4,8 @@ import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT
-} from "../../extension/core/host-permissions.js";
-import { isRetryableNetworkError } from "../../extension/shared/error-helpers.js";
+} from "../../apps/extension/src/core/host-permissions.js";
+import { isRetryableNetworkError } from "../../apps/extension/src/shared/error-helpers.js";
 
 type Reply = { ok: boolean; status?: number; chunk?: string; done?: boolean; error?: string; accepted?: boolean };
 
@@ -25,7 +25,7 @@ let permissionGranted: boolean;
 let lastPort: FakePort | null;
 
 async function loadModule() {
-  return import("../../extension/core/provider-http-offscreen.js");
+  return import("../../apps/extension/src/core/provider-http-offscreen.js");
 }
 
 function makeBody(chunks: Array<string | Uint8Array>) {

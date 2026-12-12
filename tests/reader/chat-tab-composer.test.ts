@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createReaderChatComposer, type ReaderChatComposerBaseDeps } from "../../extension/reader/chat-tab-composer.js";
-import { buildChatTabBodyHtml } from "../../extension/reader/chat-template.js";
+import { createReaderChatComposer, type ReaderChatComposerBaseDeps } from "../../apps/extension/src/reader/chat-tab-composer.js";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
 
 function setupComposer(overrides: Partial<ReaderChatComposerBaseDeps> = {}) {
   const input = document.createElement("textarea");
@@ -454,7 +454,7 @@ describe("图片发送守卫", () => {
     expect(sendBtn.querySelector(".chat-send-icon")).toBe(sendIcon);
     expect(sendBtn.querySelector(".chat-stop-icon")).toBe(stopIcon);
 
-    const css = readFileSync(join(process.cwd(), "extension/entry/styles/reader-chat.css"), "utf8");
+    const css = readFileSync(join(process.cwd(), "apps/extension/src/entry/styles/reader-chat.css"), "utf8");
     expect(css).not.toMatch(/\.chat-send-btn \.chat-stop-icon[\s\S]{0,200}display:\s*none;/);
     expect(css).toContain("filter: blur(var(--biliscript-motion-blur-transient, 0px));");
     expect(css).toMatch(/\.chat-send-btn:where\(\.is-stop\) \.chat-stop-icon/);

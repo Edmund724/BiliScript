@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PRESETS } from "../../extension/core/presets.js";
-import type { ProviderRowItem } from "../../extension/ui/provider-row.js";
-import { closeProviderEditor, openProviderEditor } from "../../extension/ui/provider-editor.js";
+import { PRESETS } from "../../apps/extension/src/core/presets.js";
+import type { ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
+import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { resetProviderEditorState, waitForFast } from "../helpers/reset-provider-editor-state.js";
 
 type SaveResult = { ok: boolean; error?: string };

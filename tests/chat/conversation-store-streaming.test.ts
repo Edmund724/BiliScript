@@ -2,20 +2,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import type { ChatSessionState } from "../../extension/chat/chat-state.js";
-import type { OrdinaryConversation } from "../../extension/chat/conversation-types.js";
-import type { CreateConversationStoreDeps } from "../../extension/chat/conversation-store.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
-import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
+import type { ChatSessionState } from "../../apps/extension/src/chat/chat-state.js";
+import type { OrdinaryConversation } from "../../apps/extension/src/chat/conversation-types.js";
+import type { CreateConversationStoreDeps } from "../../apps/extension/src/chat/conversation-store.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 
-let createConversationStore: typeof import("../../extension/chat/conversation-store.js").createConversationStore;
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
+let createConversationStore: typeof import("../../apps/extension/src/chat/conversation-store.js").createConversationStore;
+let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
 let chatSessionState: ChatSessionState;
-let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
-let setSavedConversations: typeof import("../../extension/chat/chat-state.js").setSavedConversations;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
+let setSavedConversations: typeof import("../../apps/extension/src/chat/chat-state.js").setSavedConversations;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
 
 const URL_A = "https://www.bilibili.com/video/BV1abc";
 
@@ -113,15 +113,15 @@ function makeStreamHarness(storeDepsOverrides: Partial<CreateConversationStoreDe
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  ({ createConversationStore } = await import("../../extension/chat/conversation-store.js"));
-  ({ createChatRuntime } = await import("../../extension/chat/chat-runtime.js"));
+  ({ createConversationStore } = await import("../../apps/extension/src/chat/conversation-store.js"));
+  ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
   ({
     chatSessionState,
     chatSessionStateForTests,
     applyConversationIdentity,
     setSavedConversations,
     resetChatSessionStateForTests
-  } = await import("../../extension/chat/chat-state.js"));
+  } = await import("../../apps/extension/src/chat/chat-state.js"));
   resetChatSessionStateForTests();
 });
 
@@ -132,7 +132,7 @@ afterEach(() => {
 
 describe("conversation-store reset 路径在流式中的停流", () => {
   it("deleteById 当前会话（流式中）：先同步停流，状态清空，流结束不复活", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const h = makeStreamHarness();
     await saveConversationEntry(makeConversation("c1"), { storage: h.storage });
     await h.store.applyById("c1");
@@ -156,7 +156,7 @@ describe("conversation-store reset 路径在流式中的停流", () => {
   });
 
   it("deleteById 当前会话（非流式中）：回调幂等空操作，状态照常清空", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const h = makeStreamHarness();
     await saveConversationEntry(makeConversation("c1"), { storage: h.storage });
     await h.store.applyById("c1");
@@ -169,7 +169,7 @@ describe("conversation-store reset 路径在流式中的停流", () => {
   });
 
   it("deleteById 非当前会话（流式中）：不停流，原流式行为保留", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const h = makeStreamHarness();
     await saveConversationEntry(makeConversation("c1"), { storage: h.storage });
     await saveConversationEntry(makeConversation("c2"), { storage: h.storage });
@@ -186,7 +186,7 @@ describe("conversation-store reset 路径在流式中的停流", () => {
   });
 
   it("clearAll（流式中）：先同步停流再清空，流结束不复活", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const h = makeStreamHarness({ confirmClearAll: () => true });
     await saveConversationEntry(makeConversation("c1"), { storage: h.storage });
     await h.store.applyById("c1");
@@ -206,7 +206,7 @@ describe("conversation-store reset 路径在流式中的停流", () => {
   });
 
   it("clearAll（非流式中）：回调幂等空操作，状态照常清空", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const h = makeStreamHarness({ confirmClearAll: () => true });
     await saveConversationEntry(makeConversation("c1"), { storage: h.storage });
     await h.store.applyById("c1");
@@ -277,7 +277,7 @@ describe("conversation-store reset 路径在流式中的停流", () => {
   });
 
   it("restoreLatest 有匹配：照常 apply，不停流", async () => {
-    const { saveConversationEntry } = await import("../../extension/chat/conversation-storage.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
     const h = makeStreamHarness();
     await saveConversationEntry(makeConversation("c1"), { storage: h.storage });
     chatSessionStateForTests.liveContextData = { bvid: "BV1abc", url: URL_A, isVideoContext: true };

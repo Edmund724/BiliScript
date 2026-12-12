@@ -6,7 +6,7 @@ import {
   trimRecentTurns,
   buildCompressedSummary,
   resolveFollowupContext
-} from "../../extension/ai/followup-context.js";
+} from "../../apps/extension/src/ai/followup-context.js";
 
 describe("hasFinalNote：首轮 / 尚未成稿判定", () => {
   it("空入参 → false", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMessages } from "../../extension/ai/context.js";
+import { buildMessages } from "../../apps/extension/src/ai/context.js";
 
 const IMAGE = { mime: "image/webp", data: "QUJD" };
 

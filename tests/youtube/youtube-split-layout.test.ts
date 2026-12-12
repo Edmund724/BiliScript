@@ -8,10 +8,10 @@ import {
   SPLIT_SITE_ATTR,
   SPLIT_VIEW_ATTR,
   SPLIT_WIDTH_VAR
-} from "../../extension/reader/split-layout.js";
+} from "../../apps/extension/src/reader/split-layout.js";
 import {
   isYoutubeSplitFullscreen
-} from "../../extension/youtube/split-layout.js";
+} from "../../apps/extension/src/youtube/split-layout.js";
 import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
 
 function setTestUrl(url: string): void {
@@ -25,7 +25,7 @@ function setTestUrl(url: string): void {
 }
 
 const exitReaderShellMock = vi.fn().mockResolvedValue(undefined);
-vi.mock("../../extension/reader/lazy-shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: vi.fn(async () => ({
     exitReaderShell: exitReaderShellMock
   }))
@@ -35,9 +35,9 @@ const YT_WATCH_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 const YT_LIVE_URL = "https://www.youtube.com/live/dQw4w9WgXcQ";
 const YT_SHORTS_URL = "https://www.youtube.com/shorts/dQw4w9WgXcQ";
 
-type ScriptHost = typeof import("../../extension/reader/script-host.js");
-type CoreState = typeof import("../../extension/core/state.js");
-type ActiveHost = typeof import("../../extension/shared/active-host.js");
+type ScriptHost = typeof import("../../apps/extension/src/reader/script-host.js");
+type CoreState = typeof import("../../apps/extension/src/core/state.js");
+type ActiveHost = typeof import("../../apps/extension/src/shared/active-host.js");
 
 let scriptHost: ScriptHost;
 let coreState: CoreState;
@@ -163,9 +163,9 @@ function mountYoutubeShortsDom(): {
 
 async function loadModules(url: string): Promise<void> {
   setTestUrl(url);
-  coreState = await import("../../extension/core/state.js");
-  activeHost = await import("../../extension/shared/active-host.js");
-  scriptHost = await import("../../extension/reader/script-host.js");
+  coreState = await import("../../apps/extension/src/core/state.js");
+  activeHost = await import("../../apps/extension/src/shared/active-host.js");
+  scriptHost = await import("../../apps/extension/src/reader/script-host.js");
   coreState.state.clip.setSite("youtube");
 }
 
@@ -440,7 +440,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
     runRafSynchronously();
     mountYoutubeWatchDom();
     coreState.state.patchSettings({ readerSplitLayout: true });
-    const lifecycle = await import("../../extension/reader/lifecycle.js");
+    const lifecycle = await import("../../apps/extension/src/reader/lifecycle.js");
 
     const resizeSpy = vi.fn();
     window.addEventListener("resize", resizeSpy);
@@ -491,7 +491,7 @@ describe("YouTube 播放页、直播页、剧场模式与 Shorts 侧边分栏闭
 
   it("reader-gate.css 包含 YouTube 挤压、固定顶栏收窄、剧场容器限宽与全屏兜底撤除规则", () => {
     const css = readFileSync(
-      resolve(process.cwd(), "extension/entry/styles/reader-gate.css"),
+      resolve(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"),
       "utf8"
     );
     const ytStart = css.indexOf(

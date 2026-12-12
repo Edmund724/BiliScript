@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installSettingsPanelBus, type BusMessage, type BusResponder } from "../helpers/settings-panel-bus.js";
-import * as customSelectMod from "../../extension/ui/custom-select.js";
+import * as customSelectMod from "../../apps/extension/src/ui/custom-select.js";
 import {
   initCustomSelect,
   rebuildCustomSelectOptions,
   setCustomSelectSlots,
   setCustomSelectState,
   setCustomSelectValue
-} from "../../extension/ui/custom-select.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
+} from "../../apps/extension/src/ui/custom-select.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
 function installMessageBus(overrides: Record<string, BusResponder> = {}): BusMessage[] {
@@ -737,12 +737,12 @@ describe("浮层槽位（setCustomSelectSlots，第四条外部入口）", () =>
   });
 });
 
-describe("组件表随组件挂载（extension/entry/styles/custom-select.css）", () => {
+describe("组件表随组件挂载（apps/extension/src/entry/styles/custom-select.css）", () => {
   it("导入组件模块即请求注入组件表，不依赖设置抽屉的装载时机且不挂 link", async () => {
     resetModuleState();
     document.head.innerHTML = "";
 
-    await import("../../extension/ui/custom-select.js");
+    await import("../../apps/extension/src/ui/custom-select.js");
 
     const insertedFiles = vi
       .mocked(chrome.runtime.sendMessage)

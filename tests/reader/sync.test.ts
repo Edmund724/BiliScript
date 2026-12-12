@@ -4,26 +4,26 @@ import { mockPlayerRects, mountPlayerChain, mountReaderSkeleton } from "../helpe
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
-let shell: typeof import("../../extension/reader/index.js");
-let ids: typeof import("../../extension/reader/state.js").ids;
-let readerState: typeof import("../../extension/reader/state.js");
+let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let shell: typeof import("../../apps/extension/src/reader/index.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let readerState: typeof import("../../apps/extension/src/reader/state.js");
 let sync: typeof shell;
 let playerHost: typeof shell;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let video: HTMLVideoElement;
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateMod = await import("../../extension/core/state.js");
+  const stateMod = await import("../../apps/extension/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  shell = await import("../../extension/reader/index.js");
-  readerState = await import("../../extension/reader/state.js");
+  shell = await import("../../apps/extension/src/reader/index.js");
+  readerState = await import("../../apps/extension/src/reader/state.js");
   ids = readerState.ids;
   sync = shell;
   playerHost = shell;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 
 function switchReaderScriptTab(tab: "subtitle" | "overview"): void {
@@ -432,7 +432,7 @@ describe("播放同步与高亮", () => {
 
 describe("站点感知运行时视频探针 (getSiteRuntimeVideoElement)", () => {
   it("YouTube 站点优先使用已连接的 readingVideoEl，否则回退主播放器并忽略悬浮预览与迷你播放器", async () => {
-    const { getSiteRuntimeVideoElement } = await import("../../extension/core/site-video-probe.js");
+    const { getSiteRuntimeVideoElement } = await import("../../apps/extension/src/core/site-video-probe.js");
     state.clip.site = "youtube";
     state.reader.readingVideoEl = null;
 

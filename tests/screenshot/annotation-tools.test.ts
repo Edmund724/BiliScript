@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openScreenshotOverlay } from "../../extension/screenshot/overlay.js";
+import { openScreenshotOverlay } from "../../apps/extension/src/screenshot/overlay.js";
 
 interface RecordedCanvasCall {
   op: string;

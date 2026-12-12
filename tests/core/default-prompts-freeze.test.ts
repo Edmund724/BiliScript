@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import * as defaultPrompts from "../../extension/core/default-prompts.js";
+import * as defaultPrompts from "../../apps/extension/src/core/default-prompts.js";
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
   DEFAULT_PLAYER_AI_QUICK_PROMPT,
@@ -15,15 +15,15 @@ import {
   LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V3,
   LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V4,
   getDefaultAiSystemPrompt
-} from "../../extension/core/default-prompts.js";
+} from "../../apps/extension/src/core/default-prompts.js";
 import {
   isLegacyDefaultAiSystemPrompt,
   isLegacyDefaultPlayerAiQuickPrompt
-} from "../../extension/core/current-default-prompts.js";
+} from "../../apps/extension/src/core/current-default-prompts.js";
 import {
   normalizeAiSystemPrompt,
   normalizePlayerAiQuickPrompt
-} from "../../extension/core/validators.js";
+} from "../../apps/extension/src/core/validators.js";
 
 describe("default-prompts 键面契约", () => {
   it("导出的键面完整且未增减", () => {

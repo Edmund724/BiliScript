@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMarkdownCommitCursor, renderMarkdown } from "../../extension/ui/markdown.js";
-import { enhanceMarkdownTables } from "../../extension/ui/markdown-table.js";
+import { createMarkdownCommitCursor, renderMarkdown } from "../../apps/extension/src/ui/markdown.js";
+import { enhanceMarkdownTables } from "../../apps/extension/src/ui/markdown-table.js";
 
 function tableMarkdown(rows: string[]): string {
   return ["| 名称 | 说明 |", "| --- | --- |", ...rows].join("\n");

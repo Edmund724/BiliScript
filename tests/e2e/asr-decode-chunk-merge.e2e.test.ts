@@ -2,8 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { WavChunk } from "../../extension/asr/vad-pipeline.js";
-import type { AsrChunkRecord, OffscreenChunkHost } from "../../extension/asr/offscreen-bridge.page.js";
+import type { WavChunk } from "../../apps/extension/src/asr/vad-pipeline.js";
+import type { AsrChunkRecord, OffscreenChunkHost } from "../../apps/extension/src/asr/offscreen-bridge.page.js";
 
 const ASR_FIXTURE_DIR = join(process.cwd(), "tests", "asr", "fixtures");
 const BILI_FIXTURE_DIR = join(process.cwd(), "tests", "fixtures", "bilibili");
@@ -179,24 +179,24 @@ function firstByteDifference(a: Uint8Array, b: Uint8Array): number {
   return -1;
 }
 
-let adts: typeof import("../../extension/asr/adts.js");
-let chunker: typeof import("../../extension/asr/chunker.js");
-let vadPipeline: typeof import("../../extension/asr/vad-pipeline.js");
-let pipeline: typeof import("../../extension/asr/pipeline.js");
-let contentTransport: typeof import("../../extension/bilibili/content-transport.js");
+let adts: typeof import("../../apps/extension/src/asr/adts.js");
+let chunker: typeof import("../../apps/extension/src/asr/chunker.js");
+let vadPipeline: typeof import("../../apps/extension/src/asr/vad-pipeline.js");
+let pipeline: typeof import("../../apps/extension/src/asr/pipeline.js");
+let contentTransport: typeof import("../../apps/extension/src/bilibili/content-transport.js");
 
-vi.mock("../../extension/bilibili/content-transport.js", async (importOriginal) => {
+vi.mock("../../apps/extension/src/bilibili/content-transport.js", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return { ...actual, contentFetchJson: vi.fn() };
 });
 
 beforeEach(async () => {
   resetModuleState();
-  adts = await import("../../extension/asr/adts.js");
-  chunker = await import("../../extension/asr/chunker.js");
-  vadPipeline = await import("../../extension/asr/vad-pipeline.js");
-  pipeline = await import("../../extension/asr/pipeline.js");
-  contentTransport = await import("../../extension/bilibili/content-transport.js");
+  adts = await import("../../apps/extension/src/asr/adts.js");
+  chunker = await import("../../apps/extension/src/asr/chunker.js");
+  vadPipeline = await import("../../apps/extension/src/asr/vad-pipeline.js");
+  pipeline = await import("../../apps/extension/src/asr/pipeline.js");
+  contentTransport = await import("../../apps/extension/src/bilibili/content-transport.js");
 });
 
 afterEach(() => {
@@ -540,8 +540,8 @@ describe("③ 真 pipeline 合并：全局偏移 / 整片降级 / 越界截断�
 
 describe("④ 适配器边界（真平台失败报文回放）", () => {
   async function realProvider() {
-    const presets = await import("../../extension/core/presets.js");
-    const normalize = await import("../../extension/asr/asr-provider-normalize.js");
+    const presets = await import("../../apps/extension/src/core/presets.js");
+    const normalize = await import("../../apps/extension/src/asr/asr-provider-normalize.js");
     const preset = presets.ASR_PROVIDER_PRESETS.find((item) => item.id === "siliconflow-sensevoice");
     if (!preset) throw new Error("生产预设 siliconflow-sensevoice 不存在");
     const provider = normalize.normalizeAsrProvider({ ...preset, presetId: preset.id, enabled: true });
@@ -562,7 +562,7 @@ describe("④ 适配器边界（真平台失败报文回放）", () => {
   }
 
   it("真 401（扁平 code/message/data，非 OpenAI 嵌套形状）→ asr-auth，且不降级重传", async () => {
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
     const provider = await realProvider();
     const calls = stubPlatformResponse(SF_401);
 
@@ -601,7 +601,7 @@ describe("④ 适配器边界（真平台失败报文回放）", () => {
   });
 
   it("真 404（纯文本 Not Found，非 JSON）→ no-asr-config，detail 为报文原文", async () => {
-    const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
     const provider = await realProvider();
     const calls = stubPlatformResponse(SF_404);
     expect(() => JSON.parse(SF_404.body)).toThrow();

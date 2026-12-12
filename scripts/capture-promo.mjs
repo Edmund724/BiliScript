@@ -46,7 +46,7 @@ function readDataUri(relPath, mime) {
 }
 
 const tokensCss = readFileSync(
-  path.join(REPO_ROOT, "extension", "entry", "styles", "tokens-primitive.css"),
+  path.join(REPO_ROOT, "apps", "extension", "src", "entry", "styles", "tokens-primitive.css"),
   "utf8"
 );
 const logoSvgUri = readDataUri("assets/biliscript-logo.svg", "image/svg+xml");

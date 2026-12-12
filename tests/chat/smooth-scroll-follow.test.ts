@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
-import { createSmoothScrollFollower } from "../../extension/chat/render/smooth-scroll-follow.js";
-import { createScrollFollowController } from "../../extension/reader/chat-scroll-follow.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
+import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
+import { createSmoothScrollFollower } from "../../apps/extension/src/chat/render/smooth-scroll-follow.js";
+import { createScrollFollowController } from "../../apps/extension/src/reader/chat-scroll-follow.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
 
 function createScrollableEl(scrollHeight = 1200, clientHeight = 400, scrollTop = 700, clientWidth = 380) {
   const el = document.createElement("div");

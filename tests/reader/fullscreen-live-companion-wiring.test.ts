@@ -10,7 +10,7 @@ describe("reader/chat-tab: 全屏实时伴看浮窗联动与全屏自适应", ()
     setLocationUrl(READER_MODE_URL);
     document.body.innerHTML = "";
 
-    const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     uiRenderer.ensureUiReady({ forceRecreate: true });
     mountPlayerChain();
 
@@ -23,7 +23,7 @@ describe("reader/chat-tab: 全屏实时伴看浮窗联动与全屏自适应", ()
   });
 
   afterEach(async () => {
-    const { closeChatSession } = await import("../../extension/reader/chat-tab.js");
+    const { closeChatSession } = await import("../../apps/extension/src/reader/chat-tab.js");
     closeChatSession();
     resetModuleState();
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -32,7 +32,7 @@ describe("reader/chat-tab: 全屏实时伴看浮窗联动与全屏自适应", ()
   });
 
   it("ensureFullscreenOverlay 返回浮窗实例并在播放器全屏时展示", async () => {
-    const { ensureFullscreenOverlay } = await import("../../extension/reader/chat-tab.js");
+    const { ensureFullscreenOverlay } = await import("../../apps/extension/src/reader/chat-tab.js");
 
     const overlay = ensureFullscreenOverlay();
     expect(overlay).not.toBeNull();
@@ -49,7 +49,7 @@ describe("reader/chat-tab: 全屏实时伴看浮窗联动与全屏自适应", ()
   });
 
   it("浮窗状态同步：连接中、陪看中、VAD 语音活动与转写流式上屏", async () => {
-    const { ensureFullscreenOverlay } = await import("../../extension/reader/chat-tab.js");
+    const { ensureFullscreenOverlay } = await import("../../apps/extension/src/reader/chat-tab.js");
     const overlay = ensureFullscreenOverlay();
     overlay.show();
 
@@ -84,7 +84,7 @@ describe("reader/chat-tab: 全屏实时伴看浮窗联动与全屏自适应", ()
 
   describe("伴看进行中切换全屏", () => {
     async function startConnectedCompanion() {
-      const chat = await import("../../extension/reader/chat-tab.js");
+      const chat = await import("../../apps/extension/src/reader/chat-tab.js");
       await chat.ensureChatTabActivated();
       const liveCtrl = chat.getLiveController();
       expect(liveCtrl).not.toBeNull();
@@ -133,7 +133,7 @@ describe("reader/chat-tab: 全屏实时伴看浮窗联动与全屏自适应", ()
     });
 
     it("已处于浏览器全屏时开启伴看，浮窗挂载进实际全屏元素", async () => {
-      const chat = await import("../../extension/reader/chat-tab.js");
+      const chat = await import("../../apps/extension/src/reader/chat-tab.js");
       await chat.ensureChatTabActivated();
       const liveCtrl = chat.getLiveController();
       expect(liveCtrl).not.toBeNull();

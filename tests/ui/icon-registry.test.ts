@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { renderUiIcon, UI_ICON_PATHS, UI_ICON_STROKE_WIDTH, type UiIconName } from "../../extension/ui/icon-registry.js";
-import { READING_HEADER_ICONS } from "../../extension/ui/reading-header-icons.js";
+import { renderUiIcon, UI_ICON_PATHS, UI_ICON_STROKE_WIDTH, type UiIconName } from "../../apps/extension/src/ui/icon-registry.js";
+import { READING_HEADER_ICONS } from "../../apps/extension/src/ui/reading-header-icons.js";
 import {
   READING_CHECK_ICON,
   READING_CHEVRON_DOWN_ICON,
@@ -16,7 +16,7 @@ import {
   READING_SHARE_ICON,
   READING_SPEAKER_ICON,
   READING_STOP_ICON
-} from "../../extension/ui/reading-icons.js";
+} from "../../apps/extension/src/ui/reading-icons.js";
 
 function collectTsFiles(dir: string): string[] {
   const out: string[] = [];
@@ -70,15 +70,20 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
 
   it("UI / Reader / Chat / Live 模块除显式豁免外无散落手写 <svg>", () => {
     const root = process.cwd();
-    const dirs = ["extension/ui", "extension/reader", "extension/chat", "extension/live"];
+    const dirs = [
+      "apps/extension/src/ui",
+      "apps/extension/src/reader",
+      "apps/extension/src/chat",
+      "apps/extension/src/live"
+    ];
     const exemptMaxCounts = new Map<string, number>([
-      ["extension/ui/icon-registry.ts", 1],
-      ["extension/ui/source-site-icons.ts", 1],
-      ["extension/ui/icons.ts", 6],
-      ["extension/reader/chat-suggestions-slot.ts", 1],
-      ["extension/reader/chat-template.ts", 2],
-      ["extension/reader/quote-share-export.ts", 6],
-      ["extension/ui/svg-render.ts", 2]
+      ["apps/extension/src/ui/icon-registry.ts", 1],
+      ["apps/extension/src/ui/source-site-icons.ts", 1],
+      ["apps/extension/src/ui/icons.ts", 6],
+      ["apps/extension/src/reader/chat-suggestions-slot.ts", 1],
+      ["apps/extension/src/reader/chat-template.ts", 2],
+      ["apps/extension/src/reader/quote-share-export.ts", 6],
+      ["apps/extension/src/ui/svg-render.ts", 2]
     ]);
 
     const violations: string[] = [];

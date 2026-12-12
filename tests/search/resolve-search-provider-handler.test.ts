@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createResolveSearchProviderHandler } from "../../extension/search/resolve-search-provider-handler.js";
-import { SMART_SEARCH_ACTIVE_ID } from "../../extension/core/search-mode.js";
-import type { ResolveSearchProviderResponse } from "../../extension/shared/messaging-protocol.js";
-import type { SearchProvider } from "../../extension/search/search-provider-normalize.js";
-import type { SearchHealthMap } from "../../extension/search/search-health.js";
+import { createResolveSearchProviderHandler } from "../../apps/extension/src/search/resolve-search-provider-handler.js";
+import { SMART_SEARCH_ACTIVE_ID } from "../../apps/extension/src/core/search-mode.js";
+import type { ResolveSearchProviderResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
+import type { SearchProvider } from "../../apps/extension/src/search/search-provider-normalize.js";
+import type { SearchHealthMap } from "../../apps/extension/src/search/search-health.js";
 
 const PROVIDER_ENTRY: SearchProvider = {
   id: "tavily",

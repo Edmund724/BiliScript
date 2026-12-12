@@ -2,19 +2,19 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildMessages,
   UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT
-} from "../../extension/ai/context.js";
-import { buildClipOverviewIdentity } from "../../extension/ai/l1-chapter-index.js";
-import { runOverviewAnalysis } from "../../extension/ai/analysis-orchestrate.js";
-import { buildVideoNotePrompt } from "../../extension/notes/note-prompts.js";
-import { buildBuiltinSlashSkillTemplate } from "../../extension/chat/slash-skills.js";
-import { overviewCommunityCacheSuffix } from "../../extension/shared/overview-sections.js";
-import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../extension/shared/community-context.js";
+} from "../../apps/extension/src/ai/context.js";
+import { buildClipOverviewIdentity } from "../../apps/extension/src/ai/l1-chapter-index.js";
+import { runOverviewAnalysis } from "../../apps/extension/src/ai/analysis-orchestrate.js";
+import { buildVideoNotePrompt } from "../../apps/extension/src/notes/note-prompts.js";
+import { buildBuiltinSlashSkillTemplate } from "../../apps/extension/src/chat/slash-skills.js";
+import { overviewCommunityCacheSuffix } from "../../apps/extension/src/shared/overview-sections.js";
+import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../apps/extension/src/shared/community-context.js";
 import type {
   AiProvider,
   ChatMessage,
   DanmakuDigest,
   HotComment
-} from "../../extension/ai/types.js";
+} from "../../apps/extension/src/ai/types.js";
 
 const SAMPLE_PROVIDER: AiProvider = {
   id: "test-provider",

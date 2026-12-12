@@ -7,8 +7,8 @@ import {
   capturePageVideoFrame,
   createPageVideoFrameCapture,
   getVideoFrameSize
-} from "../../extension/live/page-video-frame-capture.js";
-import { MOSS_STANDARD_VIDEO_CONFIG } from "../../extension/live/moss-video-config.js";
+} from "../../apps/extension/src/live/page-video-frame-capture.js";
+import { MOSS_STANDARD_VIDEO_CONFIG } from "../../apps/extension/src/live/moss-video-config.js";
 
 class FakeDomVideo extends EventTarget {
   currentSrc: string;

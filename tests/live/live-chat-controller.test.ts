@@ -5,21 +5,21 @@ import {
   createLiveChatController,
   type LiveChatControllerDeps,
   type LiveVideoBackendTaskManager
-} from "../../extension/live/live-chat-controller.js";
-import type { LiveToolResult } from "../../extension/live/live-tools-bridge.js";
-import type { PageAudioCaptureOptions, PageAudioCaptureSession } from "../../extension/live/page-media-capture.js";
+} from "../../apps/extension/src/live/live-chat-controller.js";
+import type { LiveToolResult } from "../../apps/extension/src/live/live-tools-bridge.js";
+import type { PageAudioCaptureOptions, PageAudioCaptureSession } from "../../apps/extension/src/live/page-media-capture.js";
 import type {
   PageVideoFrameCaptureOptions,
   PageVideoFrameCaptureSession
-} from "../../extension/live/page-video-frame-capture.js";
-import type { MossVideoCaptureConfig } from "../../extension/live/moss-video-config.js";
-import { LIVE_VOICE_FALLBACK_NOTICE_TEXT } from "../../extension/live/live-voice-fallback-notice.js";
+} from "../../apps/extension/src/live/page-video-frame-capture.js";
+import type { MossVideoCaptureConfig } from "../../apps/extension/src/live/moss-video-config.js";
+import { LIVE_VOICE_FALLBACK_NOTICE_TEXT } from "../../apps/extension/src/live/live-voice-fallback-notice.js";
 import type {
   LiveProviderType,
   MossLiveToolCall,
   MossLiveTranscriptEvent,
   MossLiveVideoContext
-} from "../../extension/live/moss-live-protocol.js";
+} from "../../apps/extension/src/live/moss-live-protocol.js";
 
 type SendRuntimeMessageFn = NonNullable<LiveChatControllerDeps["sendRuntimeMessage"]>;
 type RuntimeMessageInput = Parameters<SendRuntimeMessageFn>[0];
@@ -1102,9 +1102,9 @@ describe("LiveChatController video context and page tools", () => {
     providerType?: LiveProviderType;
     executeTool?: LiveChatControllerDeps["executeTool"];
     subscribeVideoContextChanges?: (listener: () => void) => () => void;
-    onVideoContextSwitch?: (context: import("../../extension/live/moss-live-protocol.js").MossLiveSessionContext | null) => void;
+    onVideoContextSwitch?: (context: import("../../apps/extension/src/live/moss-live-protocol.js").MossLiveSessionContext | null) => void;
     videoBackendTaskManager?: LiveVideoBackendTaskManager;
-    persistTextToolRecord?: (record: import("../../extension/live/live-text-tool-records.js").LiveTextToolRecord) => Promise<void> | void;
+    persistTextToolRecord?: (record: import("../../apps/extension/src/live/live-text-tool-records.js").LiveTextToolRecord) => Promise<void> | void;
   }) {
     const fakePort = new FakePort();
     let audioCapture: FakeAudioCapture | null = null;
@@ -1184,7 +1184,7 @@ describe("LiveChatController video context and page tools", () => {
     fakePort.simulateMessage({ type: "connected" });
     fakePort.postedMessages.length = 0;
 
-    const { contentEventBus } = await import("../../extension/shared/content-event-bus.js");
+    const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
     contentEventBus.emit("host:url-change", { url: location.href });
     expect(fakePort.postedMessages).toEqual([
       { action: "context_update", videoContext: null }

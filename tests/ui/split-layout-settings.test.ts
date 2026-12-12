@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
-import { state, transitionReaderShell } from "../../extension/core/state.js";
-import { SPLIT_ROOT_ATTR } from "../../extension/reader/split-layout.js";
-import { closeScriptHost, openScriptHost } from "../../extension/reader/script-host.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
+import { state, transitionReaderShell } from "../../apps/extension/src/core/state.js";
+import { SPLIT_ROOT_ATTR } from "../../apps/extension/src/reader/split-layout.js";
+import { closeScriptHost, openScriptHost } from "../../apps/extension/src/reader/script-host.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { setLocationUrl } from "../setup.js";
 
 type SentMessage = { type: string; settings?: Record<string, unknown>; [key: string]: unknown };

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { ASR_PROBE_TIMEOUT_MS } from "../../extension/asr/protocol.js";
+import { ASR_PROBE_TIMEOUT_MS } from "../../apps/extension/src/asr/protocol.js";
 
 function createMockProbePort() {
   const listeners = new Set<(msg: unknown) => void>();
@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 
 async function loadBridge() {
-  return import("../../extension/asr/offscreen-bridge.page.js");
+  return import("../../apps/extension/src/asr/offscreen-bridge.page.js");
 }
 
 describe("探针客户端：任务下发与回执", () => {

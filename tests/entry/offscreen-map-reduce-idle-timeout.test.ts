@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { attachOffscreenChatPort } from "../../extension/entry/offscreen-chat-port.js";
-import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
+import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
+import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { setupEnvironment } from "../setup.js";
 
 const { chatCompletionMock } = vi.hoisted(() => ({ chatCompletionMock: vi.fn() }));
 
-vi.mock("../../extension/ai/completion.js", async (importOriginal) => ({
+vi.mock("../../apps/extension/src/ai/completion.js", async (importOriginal) => ({
   ...(await importOriginal()),
   chatCompletion: chatCompletionMock
 }));
@@ -63,7 +63,7 @@ function connectChat() {
   };
   attachOffscreenChatPort(port as unknown as chrome.runtime.Port, {
     subtitleSlot: createSubtitleBodySlot(),
-    loadLadder: async () => (await import("../../extension/ai/ladder.js")).runLadderChat
+    loadLadder: async () => (await import("../../apps/extension/src/ai/ladder.js")).runLadderChat
   });
   return {
     port,
@@ -80,7 +80,7 @@ async function flushThroughChatCall() {
 
 beforeEach(async () => {
   chatCompletionMock.mockReset();
-  await import("../../extension/ai/ladder.js");
+  await import("../../apps/extension/src/ai/ladder.js");
   vi.useFakeTimers();
 });
 

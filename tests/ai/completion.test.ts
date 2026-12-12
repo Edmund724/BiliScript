@@ -6,19 +6,19 @@ import {
   THINKING_DOWNGRADE_EMPTY_BODY_NOTICE,
   THINKING_PARAM_UNSUPPORTED_NOTICE,
   type EmptyBodyRecoveryAttemptOptions
-} from "../../extension/ai/completion.js";
-import { buildChatRequestBody, OPENAI_CHAT_PATH } from "../../extension/ai/adapters/openai.js";
-import { planThinkingWire } from "../../extension/ai/plan-thinking.js";
-import { normalizeThinkingLevel } from "../../extension/ai/thinking-profiles.js";
+} from "../../apps/extension/src/ai/completion.js";
+import { buildChatRequestBody, OPENAI_CHAT_PATH } from "../../apps/extension/src/ai/adapters/openai.js";
+import { planThinkingWire } from "../../apps/extension/src/ai/plan-thinking.js";
+import { normalizeThinkingLevel } from "../../apps/extension/src/ai/thinking-profiles.js";
 import {
   DEFAULT_MAX_TOKENS,
   isContextLengthOverflow,
   makeOverflowError,
   noteLearnedMaxTokens,
   resetLearnedBudgetsForTests
-} from "../../extension/ai/output-budget.js";
-import type { ChatToolDefinition } from "../../extension/ai/protocol-adapter.js";
-import type { StreamChatEvent } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/ai/output-budget.js";
+import type { ChatToolDefinition } from "../../apps/extension/src/ai/protocol-adapter.js";
+import type { StreamChatEvent } from "../../apps/extension/src/ai/types.js";
 
 const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };
 
@@ -843,7 +843,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       HOST_IPC_ERROR_HINT,
       HOST_PERMISSION_HINT,
       makeHostPermissionGateError
-    } = await import("../../extension/core/host-permissions.js");
+    } = await import("../../apps/extension/src/core/host-permissions.js");
 
     const cases = [
       { error: makeHostPermissionGateError("denied"), expected: HOST_PERMISSION_HINT },

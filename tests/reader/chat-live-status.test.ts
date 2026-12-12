@@ -5,9 +5,9 @@ import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import type { TestState } from "./reader-test-env.js";
-import { createLiveTextToolRecordStore } from "../../extension/live/live-text-tool-records.js";
-import type { LiveChatControllerDeps, LiveChatState } from "../../extension/live/live-chat-controller.js";
-import type { LiveFailureKind } from "../../extension/live/live-session-tracker.js";
+import { createLiveTextToolRecordStore } from "../../apps/extension/src/live/live-text-tool-records.js";
+import type { LiveChatControllerDeps, LiveChatState } from "../../apps/extension/src/live/live-chat-controller.js";
+import type { LiveFailureKind } from "../../apps/extension/src/live/live-session-tracker.js";
 
 type LiveTextToolRecordStore = ReturnType<typeof createLiveTextToolRecordStore>;
 
@@ -51,7 +51,7 @@ const shellHarness = vi.hoisted(() => ({
   enter: vi.fn(async () => {})
 }));
 
-vi.mock("../../extension/live/live-chat-controller.js", () => ({
+vi.mock("../../apps/extension/src/live/live-chat-controller.js", () => ({
   createLiveChatController: (deps: LiveChatControllerDeps) => {
     liveHarness.deps = deps;
     liveHarness.state = "idle";
@@ -114,17 +114,17 @@ vi.mock("../../extension/live/live-chat-controller.js", () => ({
   }
 }));
 
-vi.mock("../../extension/reader/lazy-shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: shellHarness.ensure
 }));
 
-vi.mock("../../extension/bilibili/gateway.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   getCurrentAid: vi.fn(() => 7100),
   fetchHotComments: vi.fn(async () => []),
   fetchHotCommentsResult: vi.fn(async () => ({ comments: [], status: "empty" }))
 }));
 
-vi.mock("../../extension/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
   bgFetchJson: vi.fn(),
   isBiliUrl: vi.fn(() => true)
 }));
@@ -137,7 +137,7 @@ interface FakePort {
 }
 
 let state: TestState;
-let ids: typeof import("../../extension/reader/state.js").ids;
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
 const ports: FakePort[] = [];
 
 function seedReadyContext(): void {
@@ -169,7 +169,7 @@ function visibleActions(): string[] {
 }
 
 async function activateChat() {
-  const chat = await import("../../extension/reader/chat-tab.js");
+  const chat = await import("../../apps/extension/src/reader/chat-tab.js");
   await chat.ensureChatTabActivated();
   return chat;
 }
@@ -216,24 +216,24 @@ beforeEach(async () => {
     return port;
   });
 
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  ids = (await import("../../extension/reader/state.js")).ids;
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
   await chrome.storage.sync.set({
     liveProviders: [{ id: "moss-chat-test", type: "moss-live", enabled: true }]
   });
   await chrome.storage.local.set({
     liveProviderKeys: { "moss-chat-test": "sk-chat-live-test" }
   });
-  const uiRenderer = await import("../../extension/ui/ui-renderer.js");
+  const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
   seedReadyContext();
 });
 
 afterEach(async () => {
-  const chat = await import("../../extension/reader/chat-tab.js");
+  const chat = await import("../../apps/extension/src/reader/chat-tab.js");
   chat.closeChatSession();
-  const session = await import("../../extension/live/live-companion-session.js");
+  const session = await import("../../apps/extension/src/live/live-companion-session.js");
   session.disposeLiveCompanionSession();
   await new Promise((resolve) => setTimeout(resolve, 0));
   document.body.innerHTML = "";
@@ -320,7 +320,7 @@ describe("AI 对话实时伴看状态区", () => {
   it("回放、空态清场和新会话上下文重建都保留同一个状态区节点", async () => {
     const status = statusElement();
     const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
-    const chatState = await import("../../extension/chat/chat-state.js");
+    const chatState = await import("../../apps/extension/src/chat/chat-state.js");
     await window.chrome.storage.local.set({
       biliscript_ai_conversations_v1: [
         {
@@ -427,7 +427,7 @@ describe("AI 对话实时伴看状态区", () => {
     const chat = await activateChat();
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
-    const chatState = await import("../../extension/chat/chat-state.js");
+    const chatState = await import("../../apps/extension/src/chat/chat-state.js");
     input.value = "保留这轮文本对话";
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(ports).toHaveLength(1));
@@ -477,7 +477,7 @@ describe("AI 对话实时伴看状态区", () => {
     await activateChat();
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
-    const chatState = await import("../../extension/chat/chat-state.js");
+    const chatState = await import("../../apps/extension/src/chat/chat-state.js");
     input.value = "普通问题";
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(ports).toHaveLength(1));

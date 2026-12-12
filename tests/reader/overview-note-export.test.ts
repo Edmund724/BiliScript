@@ -1,32 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
-import { DEFAULT_SETTINGS, type KnownSettings } from "../../extension/core/defaults.js";
-import { state } from "../../extension/core/state.js";
+import { DEFAULT_SETTINGS, type KnownSettings } from "../../apps/extension/src/core/defaults.js";
+import { state } from "../../apps/extension/src/core/state.js";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
+} from "../../apps/extension/src/chat/chat-state.js";
 import {
   captureLiveClipSignature,
   clearSessionNoteRecords,
   recordSessionNoteReply,
   resolveCurrentClipContextKey
-} from "../../extension/notes/session-note-state.js";
+} from "../../apps/extension/src/notes/session-note-state.js";
 import {
   bindCapturedFramesToMessage,
   clearTurnCapturedFrameCache
-} from "../../extension/notes/turn-frame-cache.js";
+} from "../../apps/extension/src/notes/turn-frame-cache.js";
 import {
   buildOverviewExportButtonHtml,
   onReadingOverviewClick,
   renderReadingOverview
-} from "../../extension/reader/overview-ui.js";
-import { ids } from "../../extension/reader/state.js";
+} from "../../apps/extension/src/reader/overview-ui.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../extension/shared/active-host.js";
+} from "../../apps/extension/src/shared/active-host.js";
 
 const READY_SNAPSHOT = {
   phase: "ready" as const,

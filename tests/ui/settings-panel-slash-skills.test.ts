@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../../extension/chat/slash-skills.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
-import { bindSlashSkillsSettings } from "../../extension/ui/settings/slash-skills-settings.js";
+import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../../apps/extension/src/chat/slash-skills.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import { bindSlashSkillsSettings } from "../../apps/extension/src/ui/settings/slash-skills-settings.js";
 
 function createTrackedStorage(): {
   area: StorageArea;

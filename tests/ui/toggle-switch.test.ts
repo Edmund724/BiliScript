@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
-import { buildSettingsHtml } from "../../extension/ui/settings-panel-html.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
-import { initToggleSwitch, syncToggleSwitch } from "../../extension/ui/toggle-switch.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
+import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
+import { initToggleSwitch, syncToggleSwitch } from "../../apps/extension/src/ui/toggle-switch.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
 const TOGGLE_IDS = [

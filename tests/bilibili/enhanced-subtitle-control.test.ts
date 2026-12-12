@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 
 function createBiliControlBarDom(options: { withNativeSubtitle?: boolean; nativeHidden?: boolean } = {}) {
   const container = document.createElement("div");
@@ -55,9 +55,9 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
   });
 
   afterEach(async () => {
-    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    const mod = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
     mod.disposeEnhancedSubtitleControl();
-    const interpret = await import("../../extension/live/player-interpret.js");
+    const interpret = await import("../../apps/extension/src/live/player-interpret.js");
     interpret.disposePlayerInterpret();
     vi.useRealTimers();
     document.body.innerHTML = "";
@@ -66,7 +66,7 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
 
   it("存在原生字幕按钮时原地接管，悬停展开与延时关闭，关闭开关后完整还原", async () => {
     vi.useRealTimers();
-    const { state, clipState } = await import("../../extension/core/state.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
     state.setSettings({ ...DEFAULT_SETTINGS, enableEnhancedPlayerSubtitles: true });
     clipState.setBvid("BV1enhancedSub");
     clipState.setCid("2001");
@@ -85,7 +85,7 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     const nativeClickSpy = vi.fn();
     nativeSubtitle!.addEventListener("click", nativeClickSpy);
 
-    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    const mod = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
     mod.startEnhancedSubtitleControl();
 
     expect(nativeSubtitle!.getAttribute("data-biliscript-subtitle-enhanced")).toBe("true");
@@ -116,7 +116,7 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
 
   it("无原生字幕按钮（或被隐藏）时在倍速后补渲染字幕按钮，原生出现后自动去重切换", async () => {
     const { rate, rightBar } = createBiliControlBarDom({ withNativeSubtitle: false });
-    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    const mod = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
     mod.startEnhancedSubtitleControl();
 
     const fallback = rightBar.querySelector<HTMLElement>(
@@ -163,7 +163,7 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     container.appendChild(controlWrap);
     document.body.appendChild(container);
 
-    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    const mod = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
     mod.startEnhancedSubtitleControl();
 
     expect(
@@ -195,8 +195,8 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
         })
     );
 
-    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
-    const { biliHostAdapter } = await import("../../extension/bilibili/host-adapter.js");
+    const mod = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
+    const { biliHostAdapter } = await import("../../apps/extension/src/bilibili/host-adapter.js");
 
     mod.initEnhancedSubtitleControl();
     mod.disposeEnhancedSubtitleControl();
@@ -220,7 +220,7 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
 
   it("关闭 enableEnhancedPlayerSubtitles 后停止播放器画面字幕叠层，不影响侧边栏双语字幕状态", async () => {
     vi.useRealTimers();
-    const { state, clipState } = await import("../../extension/core/state.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
     state.setSettings({
       ...DEFAULT_SETTINGS,
       enableEnhancedPlayerSubtitles: true,
@@ -241,8 +241,8 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     clipState.setSubtitleFetchState("ready");
 
     const { nativeSubtitle } = createBiliControlBarDom({ withNativeSubtitle: true });
-    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
-    const interpret = await import("../../extension/live/player-interpret.js");
+    const mod = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
+    const interpret = await import("../../apps/extension/src/live/player-interpret.js");
     const stopSpy = vi.spyOn(interpret, "stopPlayerInterpretSession");
 
     mod.startEnhancedSubtitleControl();

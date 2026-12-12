@@ -7,9 +7,9 @@ import {
   CONVERSATIONS_V1_MIGRATED_META_KEY,
   createSubtitleIdbStore,
   type SubtitleIdbStore
-} from "../../extension/subtitle/idb-store.js";
-import { configureSubtitleCacheStoreForTests } from "../../extension/subtitle/store-client.js";
-import { createSubtitleCacheHandler } from "../../extension/subtitle/subtitle-cache-handler.js";
+} from "../../apps/extension/src/subtitle/idb-store.js";
+import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
+import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY,
   HISTORY_STORAGE_KEY,
@@ -20,31 +20,31 @@ import {
   saveLiveTextToolRecordEntry,
   type ConversationSyncSignal,
   type StoredConversation
-} from "../../extension/chat/conversation-storage.js";
+} from "../../apps/extension/src/chat/conversation-storage.js";
 import {
   applyConversationSyncSignal,
   createConversationStore,
   type CreateConversationStoreDeps
-} from "../../extension/chat/conversation-store.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
+} from "../../apps/extension/src/chat/conversation-store.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
 import {
   applyConversationIdentity,
   chatSessionState,
   chatSessionStateForTests,
   detachConversationIdentity,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
-import { createChatRuntime } from "../../extension/chat/chat-runtime.js";
-import { OFFSCREEN_CHAT_PORT_NAME, type ChatPortMessage } from "../../extension/chat/protocol.js";
-import { createReaderChatLists } from "../../extension/reader/chat-lists.js";
-import { persistLiveTextToolRecord, type CompletedLiveTextToolRecord } from "../../extension/live/live-text-tool-records.js";
-import { MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO, isLiveTextToolHistoryEntry } from "../../extension/live/live-text-tool-history.js";
-import { YOUTUBE_UNIT_CID } from "../../extension/shared/site.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import { createChatRuntime } from "../../apps/extension/src/chat/chat-runtime.js";
+import { OFFSCREEN_CHAT_PORT_NAME, type ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
+import { persistLiveTextToolRecord, type CompletedLiveTextToolRecord } from "../../apps/extension/src/live/live-text-tool-records.js";
+import { MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO, isLiveTextToolHistoryEntry } from "../../apps/extension/src/live/live-text-tool-history.js";
+import { YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
 import type {
   SubtitleCacheMessage,
   SubtitleCacheOkResponse,
   SubtitleCacheResponse
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const IMG_A = { mime: "image/webp", data: "QUJDREVGR0hJSktMTU5PUA==" };
 const IMG_B = { mime: "image/png", data: "WFl6MDEyMzQ1Njc4OUFCQ0Q=" };

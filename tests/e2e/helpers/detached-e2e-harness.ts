@@ -20,8 +20,8 @@ import {
   loadShellContract,
   type DetachedWindowMode
 } from "./detached-contracts.js";
-import type { TypedEventBus } from "../../../extension/shared/typed-event-bus.js";
-import type { ContentEventMap } from "../../../extension/shared/content-event-bus.js";
+import type { TypedEventBus } from "../../../apps/extension/src/shared/typed-event-bus.js";
+import type { ContentEventMap } from "../../../apps/extension/src/shared/content-event-bus.js";
 
 export interface StorageChangeListenerEntry {
   listener: (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void;
@@ -108,38 +108,38 @@ interface WatchStorageKeysSlotSnapshot {
 }
 
 interface WarmedModules {
-  defaults: typeof import("../../../extension/core/defaults.js");
-  coreState: typeof import("../../../extension/core/state.js");
-  settingsStore: typeof import("../../../extension/core/settings-store.js");
-  settingsSnapshot: typeof import("../../../extension/core/settings-snapshot.js");
-  aiProviderStore: typeof import("../../../extension/core/ai-provider-store.js");
-  providerHandlers: typeof import("../../../extension/core/provider-handlers.js");
-  activeHost: typeof import("../../../extension/shared/active-host.js");
-  messaging: typeof import("../../../extension/shared/messaging.js");
-  contentEventBus: typeof import("../../../extension/shared/content-event-bus.js");
-  watchStorageKeys: typeof import("../../../extension/shared/watch-storage-keys.js");
-  typedEventBus: typeof import("../../../extension/shared/typed-event-bus.js");
-  shell: typeof import("../../../extension/reader/shell.js");
-  lifecycle: typeof import("../../../extension/reader/lifecycle.js");
-  readerState: typeof import("../../../extension/reader/state.js");
-  readerBus: typeof import("../../../extension/reader/reader-bus.js");
-  initEssentials: typeof import("../../../extension/reader/init-essentials.js");
-  commandPalette: typeof import("../../../extension/reader/command-palette.js");
-  subtitleTabUi: typeof import("../../../extension/reader/subtitle-tab-ui.js");
-  subtitleHighlightsUi: typeof import("../../../extension/reader/subtitle-highlights-ui.js");
-  settingsMode: typeof import("../../../extension/reader/settings-mode.js");
-  chatDisplaySettings: typeof import("../../../extension/reader/chat-display-settings.js");
-  lazyChatTab: typeof import("../../../extension/reader/lazy-chat-tab.js");
-  lazyPlayerAi: typeof import("../../../extension/ai/lazy-player-ai.js");
-  playerAiState: typeof import("../../../extension/ai/player-ai-state.js");
-  subtitleCore: typeof import("../../../extension/subtitle/core.js");
-  subtitleLazy: typeof import("../../../extension/subtitle/lazy.js");
-  uiRenderer: typeof import("../../../extension/ui/ui-renderer.js");
-  settingsPanel: typeof import("../../../extension/ui/settings-panel.js");
-  scalarEngine: typeof import("../../../extension/ui/settings/scalar-engine.js");
-  customSelect: typeof import("../../../extension/ui/custom-select.js");
-  themeButton: typeof import("../../../extension/ui/theme-button.js");
-  messageHandler: typeof import("../../../extension/entry/message-handler.js");
+  defaults: typeof import("../../../apps/extension/src/core/defaults.js");
+  coreState: typeof import("../../../apps/extension/src/core/state.js");
+  settingsStore: typeof import("../../../apps/extension/src/core/settings-store.js");
+  settingsSnapshot: typeof import("../../../apps/extension/src/core/settings-snapshot.js");
+  aiProviderStore: typeof import("../../../apps/extension/src/core/ai-provider-store.js");
+  providerHandlers: typeof import("../../../apps/extension/src/core/provider-handlers.js");
+  activeHost: typeof import("../../../apps/extension/src/shared/active-host.js");
+  messaging: typeof import("../../../apps/extension/src/shared/messaging.js");
+  contentEventBus: typeof import("../../../apps/extension/src/shared/content-event-bus.js");
+  watchStorageKeys: typeof import("../../../apps/extension/src/shared/watch-storage-keys.js");
+  typedEventBus: typeof import("../../../apps/extension/src/shared/typed-event-bus.js");
+  shell: typeof import("../../../apps/extension/src/reader/shell.js");
+  lifecycle: typeof import("../../../apps/extension/src/reader/lifecycle.js");
+  readerState: typeof import("../../../apps/extension/src/reader/state.js");
+  readerBus: typeof import("../../../apps/extension/src/reader/reader-bus.js");
+  initEssentials: typeof import("../../../apps/extension/src/reader/init-essentials.js");
+  commandPalette: typeof import("../../../apps/extension/src/reader/command-palette.js");
+  subtitleTabUi: typeof import("../../../apps/extension/src/reader/subtitle-tab-ui.js");
+  subtitleHighlightsUi: typeof import("../../../apps/extension/src/reader/subtitle-highlights-ui.js");
+  settingsMode: typeof import("../../../apps/extension/src/reader/settings-mode.js");
+  chatDisplaySettings: typeof import("../../../apps/extension/src/reader/chat-display-settings.js");
+  lazyChatTab: typeof import("../../../apps/extension/src/reader/lazy-chat-tab.js");
+  lazyPlayerAi: typeof import("../../../apps/extension/src/ai/lazy-player-ai.js");
+  playerAiState: typeof import("../../../apps/extension/src/ai/player-ai-state.js");
+  subtitleCore: typeof import("../../../apps/extension/src/subtitle/core.js");
+  subtitleLazy: typeof import("../../../apps/extension/src/subtitle/lazy.js");
+  uiRenderer: typeof import("../../../apps/extension/src/ui/ui-renderer.js");
+  settingsPanel: typeof import("../../../apps/extension/src/ui/settings-panel.js");
+  scalarEngine: typeof import("../../../apps/extension/src/ui/settings/scalar-engine.js");
+  customSelect: typeof import("../../../apps/extension/src/ui/custom-select.js");
+  themeButton: typeof import("../../../apps/extension/src/ui/theme-button.js");
+  messageHandler: typeof import("../../../apps/extension/src/entry/message-handler.js");
 }
 
 interface ListenerTracker {
@@ -179,9 +179,9 @@ function installWatchStorageKeysTracker(): void {
     return;
   }
   watchStorageMockInstalled = true;
-  vi.doMock("../../../extension/shared/watch-storage-keys.js", async () => {
-    const actual = await vi.importActual<typeof import("../../../extension/shared/watch-storage-keys.js")>(
-      "../../../extension/shared/watch-storage-keys.js"
+  vi.doMock("../../../apps/extension/src/shared/watch-storage-keys.js", async () => {
+    const actual = await vi.importActual<typeof import("../../../apps/extension/src/shared/watch-storage-keys.js")>(
+      "../../../apps/extension/src/shared/watch-storage-keys.js"
     );
     return {
       ...actual,
@@ -284,7 +284,7 @@ async function isWarmedModuleIdentityIntact(): Promise<boolean> {
   if (!warmedRuntime) {
     return false;
   }
-  const currentActiveHost = await import("../../../extension/shared/active-host.js");
+  const currentActiveHost = await import("../../../apps/extension/src/shared/active-host.js");
   return currentActiveHost === warmedRuntime.modules.activeHost;
 }
 
@@ -377,45 +377,45 @@ export async function warmDetachedE2eRuntime(): Promise<WarmedRuntime> {
     themeButton,
     messageHandler
   ] = await Promise.all([
-    import("../../../extension/core/defaults.js"),
-    import("../../../extension/core/state.js"),
-    import("../../../extension/core/settings-store.js"),
-    import("../../../extension/core/settings-snapshot.js"),
-    import("../../../extension/core/ai-provider-store.js"),
-    import("../../../extension/core/provider-handlers.js"),
-    import("../../../extension/shared/active-host.js"),
-    import("../../../extension/shared/messaging.js"),
-    import("../../../extension/shared/content-event-bus.js"),
-    import("../../../extension/shared/watch-storage-keys.js"),
-    import("../../../extension/shared/typed-event-bus.js"),
-    import("../../../extension/reader/shell.js"),
-    import("../../../extension/reader/lifecycle.js"),
-    import("../../../extension/reader/state.js"),
-    import("../../../extension/reader/reader-bus.js"),
-    import("../../../extension/reader/init-essentials.js"),
-    import("../../../extension/reader/command-palette.js"),
-    import("../../../extension/reader/subtitle-tab-ui.js"),
-    import("../../../extension/reader/subtitle-highlights-ui.js"),
-    import("../../../extension/reader/settings-mode.js"),
-    import("../../../extension/reader/chat-display-settings.js"),
-    import("../../../extension/reader/lazy-chat-tab.js"),
-    import("../../../extension/ai/lazy-player-ai.js"),
-    import("../../../extension/ai/player-ai-state.js"),
-    import("../../../extension/subtitle/core.js"),
-    import("../../../extension/subtitle/lazy.js"),
-    import("../../../extension/ui/ui-renderer.js"),
-    import("../../../extension/ui/settings-panel.js"),
-    import("../../../extension/ui/settings/scalar-engine.js"),
-    import("../../../extension/ui/custom-select.js"),
-    import("../../../extension/ui/theme-button.js"),
-    import("../../../extension/entry/message-handler.js")
+    import("../../../apps/extension/src/core/defaults.js"),
+    import("../../../apps/extension/src/core/state.js"),
+    import("../../../apps/extension/src/core/settings-store.js"),
+    import("../../../apps/extension/src/core/settings-snapshot.js"),
+    import("../../../apps/extension/src/core/ai-provider-store.js"),
+    import("../../../apps/extension/src/core/provider-handlers.js"),
+    import("../../../apps/extension/src/shared/active-host.js"),
+    import("../../../apps/extension/src/shared/messaging.js"),
+    import("../../../apps/extension/src/shared/content-event-bus.js"),
+    import("../../../apps/extension/src/shared/watch-storage-keys.js"),
+    import("../../../apps/extension/src/shared/typed-event-bus.js"),
+    import("../../../apps/extension/src/reader/shell.js"),
+    import("../../../apps/extension/src/reader/lifecycle.js"),
+    import("../../../apps/extension/src/reader/state.js"),
+    import("../../../apps/extension/src/reader/reader-bus.js"),
+    import("../../../apps/extension/src/reader/init-essentials.js"),
+    import("../../../apps/extension/src/reader/command-palette.js"),
+    import("../../../apps/extension/src/reader/subtitle-tab-ui.js"),
+    import("../../../apps/extension/src/reader/subtitle-highlights-ui.js"),
+    import("../../../apps/extension/src/reader/settings-mode.js"),
+    import("../../../apps/extension/src/reader/chat-display-settings.js"),
+    import("../../../apps/extension/src/reader/lazy-chat-tab.js"),
+    import("../../../apps/extension/src/ai/lazy-player-ai.js"),
+    import("../../../apps/extension/src/ai/player-ai-state.js"),
+    import("../../../apps/extension/src/subtitle/core.js"),
+    import("../../../apps/extension/src/subtitle/lazy.js"),
+    import("../../../apps/extension/src/ui/ui-renderer.js"),
+    import("../../../apps/extension/src/ui/settings-panel.js"),
+    import("../../../apps/extension/src/ui/settings/scalar-engine.js"),
+    import("../../../apps/extension/src/ui/custom-select.js"),
+    import("../../../apps/extension/src/ui/theme-button.js"),
+    import("../../../apps/extension/src/entry/message-handler.js")
   ]);
 
   await Promise.all([
-    import("../../../extension/reader/script-tab-activation.js"),
-    import("../../../extension/reader/lazy-shell.js").then((m) => m.ensureReaderShell()),
-    import("../../../extension/reader/lazy-reader.js").then((m) => m.ensureReaderDomain()),
-    import("../../../extension/ui/lazy-ui.js"),
+    import("../../../apps/extension/src/reader/script-tab-activation.js"),
+    import("../../../apps/extension/src/reader/lazy-shell.js").then((m) => m.ensureReaderShell()),
+    import("../../../apps/extension/src/reader/lazy-reader.js").then((m) => m.ensureReaderDomain()),
+    import("../../../apps/extension/src/ui/lazy-ui.js"),
     subtitleLazy.ensureSummarizeChain()
   ]);
 
@@ -714,12 +714,12 @@ function installStorageAndRuntimeBridge(options: {
     const type = message.type;
     const cached = options.modules ?? null;
     if (type === "get-settings") {
-      const settingsStore = cached?.settingsStore ?? (await import("../../../extension/core/settings-store.js"));
+      const settingsStore = cached?.settingsStore ?? (await import("../../../apps/extension/src/core/settings-store.js"));
       return { ok: true, settings: await settingsStore.getMergedSettings() };
     }
     if (type === "save-settings") {
-      const settingsStore = cached?.settingsStore ?? (await import("../../../extension/core/settings-store.js"));
-      const settingsSnapshot = cached?.settingsSnapshot ?? (await import("../../../extension/core/settings-snapshot.js"));
+      const settingsStore = cached?.settingsStore ?? (await import("../../../apps/extension/src/core/settings-store.js"));
+      const settingsSnapshot = cached?.settingsSnapshot ?? (await import("../../../apps/extension/src/core/settings-snapshot.js"));
       try {
         const settingsPayload = (message.settings ?? {}) as Record<string, unknown>;
         await settingsStore.saveSettings(settingsPayload);
@@ -730,7 +730,7 @@ function installStorageAndRuntimeBridge(options: {
       }
     }
     if (type === "player-ai-quick-action") {
-      const messaging = cached?.messaging ?? (await import("../../../extension/shared/messaging.js"));
+      const messaging = cached?.messaging ?? (await import("../../../apps/extension/src/shared/messaging.js"));
       const prompt = typeof message.prompt === "string" ? message.prompt : "";
       return await new Promise((resolve) => {
         messaging.dispatchContentScriptMessage(
@@ -740,8 +740,8 @@ function installStorageAndRuntimeBridge(options: {
       });
     }
     if (type === "ai-providers-list") {
-      const aiProviderStore = cached?.aiProviderStore ?? (await import("../../../extension/core/ai-provider-store.js"));
-      const providerHandlers = cached?.providerHandlers ?? (await import("../../../extension/core/provider-handlers.js"));
+      const aiProviderStore = cached?.aiProviderStore ?? (await import("../../../apps/extension/src/core/ai-provider-store.js"));
+      const providerHandlers = cached?.providerHandlers ?? (await import("../../../apps/extension/src/core/provider-handlers.js"));
       const handlers = providerHandlers.createProviderMessageHandlers({
         loadProviders: () => aiProviderStore.aiProviderStore.loadProviders(),
         saveProviders: (items) => aiProviderStore.aiProviderStore.saveProviders(items),
@@ -753,9 +753,9 @@ function installStorageAndRuntimeBridge(options: {
       });
     }
     if (type === "resolve-ai-provider") {
-      const aiProviderStore = cached?.aiProviderStore ?? (await import("../../../extension/core/ai-provider-store.js"));
-      const providerHandlers = cached?.providerHandlers ?? (await import("../../../extension/core/provider-handlers.js"));
-      const settingsSnapshot = cached?.settingsSnapshot ?? (await import("../../../extension/core/settings-snapshot.js"));
+      const aiProviderStore = cached?.aiProviderStore ?? (await import("../../../apps/extension/src/core/ai-provider-store.js"));
+      const providerHandlers = cached?.providerHandlers ?? (await import("../../../apps/extension/src/core/provider-handlers.js"));
+      const settingsSnapshot = cached?.settingsSnapshot ?? (await import("../../../apps/extension/src/core/settings-snapshot.js"));
       const handler = providerHandlers.createAiResolvedProviderHandler({
         getMergedSettings: settingsSnapshot.getSettingsSnapshot,
         loadProviders: () => aiProviderStore.aiProviderStore.loadProviders(),
@@ -1235,7 +1235,7 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
   const seedClipData = async (clipOpts?: { bvid?: string; cid?: string; title?: string; subtitleText?: string }) => {
     const { clipState } = activeWarmed
       ? activeWarmed.modules.coreState
-      : await import("../../../extension/core/state.js");
+      : await import("../../../apps/extension/src/core/state.js");
     const bvid = clipOpts?.bvid ?? "BV1test000000";
     const cid = clipOpts?.cid ?? "1001";
     const title = clipOpts?.title ?? "测试视频标题";
@@ -1262,12 +1262,12 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
   await seedClipData();
 
   if (isContentScriptBoot) {
-    await import("../../../extension/entry/content.js");
+    await import("../../../apps/extension/src/entry/content.js");
     for (let i = 0; i < 16; i += 1) {
       await flushStyles();
       await flushTimersAndMicrotasks(50);
     }
-    await import("../../../extension/core/settings-snapshot.js");
+    await import("../../../apps/extension/src/core/settings-snapshot.js");
   } else if (activeWarmed) {
     const { coreState, settingsStore, messageHandler, readerBus, readerState } = activeWarmed.modules;
     coreState.state.setSettings(await settingsStore.getMergedSettings());
@@ -1285,7 +1285,7 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
   const dispatchMessage = async (message: Record<string, unknown>): Promise<Record<string, unknown>> => {
     const { dispatchContentScriptMessage } = activeWarmed
       ? activeWarmed.modules.messaging
-      : await import("../../../extension/shared/messaging.js");
+      : await import("../../../apps/extension/src/shared/messaging.js");
     let settled = false;
     let payload: Record<string, unknown> = { ok: false };
     const promise = new Promise<Record<string, unknown>>((resolve) => {
@@ -1420,7 +1420,7 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
   ) => {
     const { contentEventBus, resetClipScope } = activeWarmed
       ? activeWarmed.modules.contentEventBus
-      : await import("../../../extension/shared/content-event-bus.js");
+      : await import("../../../apps/extension/src/shared/content-event-bus.js");
     let switchStarted = false;
     let switchSettled = false;
     const unsubStart = contentEventBus.once("clip:switch-start", () => {
@@ -1446,13 +1446,13 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
     if (nextClip) {
       const { clipState } = activeWarmed
         ? activeWarmed.modules.coreState
-        : await import("../../../extension/core/state.js");
+        : await import("../../../apps/extension/src/core/state.js");
       resetClipScope();
       clipState.setFetchRunId(clipState.fetchRunId + 1);
       await seedClipData(nextClip);
       const { notifyReaderPresenter } = activeWarmed
         ? activeWarmed.modules.readerBus
-        : await import("../../../extension/reader/reader-bus.js");
+        : await import("../../../apps/extension/src/reader/reader-bus.js");
       notifyReaderPresenter({ kind: "subtitle-ready" });
     }
     await flushStyles();

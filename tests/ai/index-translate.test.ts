@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { chatCompletion } from "../../extension/ai/completion.js";
+import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 import {
   INDEX_TRANSLATE_BASE_URL,
   INDEX_TRANSLATE_BUILTIN_PROVIDER,
@@ -18,22 +18,22 @@ import {
   normalizeIndexTranslateModel,
   stripThinkBlocks,
   translateSubtitleTrack
-} from "../../extension/ai/subtitle-translate.js";
+} from "../../apps/extension/src/ai/subtitle-translate.js";
 import {
   INDEX_TRANSLATE_USER_AGENT,
   resolveSubtitleTranslateProviderConfig
-} from "../../extension/ai/subtitle-translate-config.js";
+} from "../../apps/extension/src/ai/subtitle-translate-config.js";
 import {
   computeIndexTranslateBackoffMs,
   runWithIndexTranslateRetry
-} from "../../extension/ai/index-translate.js";
+} from "../../apps/extension/src/ai/index-translate.js";
 import {
   INDEX_TRANSLATE_DOMAIN,
   INDEX_TRANSLATE_ORIGIN_HEADER,
   INDEX_TRANSLATE_SESSION_RULE_ID,
   INDEX_TRANSLATE_USER_AGENT_VALUE,
   ensureIndexTranslateSessionRule
-} from "../../extension/core/offscreen-host.js";
+} from "../../apps/extension/src/core/offscreen-host.js";
 
 function createSseResponse(chunks: readonly string[], status = 200): Response {
   const encoder = new TextEncoder();
@@ -579,8 +579,8 @@ describe("并发节流、429 与网络抖动退避重试", () => {
 });
 
 describe("Manifest 权限与 DNR 会话规则适配", () => {
-  it("extension/manifest.json host_permissions 已声明 https://index-translate.bilibili.com/*", () => {
-    const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8")) as {
+  it("apps/extension/public/manifest.json host_permissions 已声明 https://index-translate.bilibili.com/*", () => {
+    const manifest = JSON.parse(readFileSync("apps/extension/public/manifest.json", "utf8")) as {
       permissions?: string[];
       host_permissions?: string[];
     };

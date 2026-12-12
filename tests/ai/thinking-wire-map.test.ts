@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ASSIGNMENTS, lookupThinkingFact } from "../../extension/ai/catalog/models-dev-thinking.generated.js";
-import { hasPlatformQuirk } from "../../extension/ai/compat-vocab.js";
+import { ASSIGNMENTS, lookupThinkingFact } from "../../apps/extension/src/ai/catalog/models-dev-thinking.generated.js";
+import { hasPlatformQuirk } from "../../apps/extension/src/ai/compat-vocab.js";
 import {
   AI_THINKING_LEVELS,
   NO_FIELDS,
@@ -13,9 +13,9 @@ import {
   resolveThinkingProfile,
   thinkingType,
   type ThinkingVocabulary
-} from "../../extension/ai/thinking-profiles.js";
-import { PLATFORM_IDENTITY_KEYS, isPlatformKey } from "../../extension/ai/platform-identity-vocab.js";
-import { AI_PROTOCOLS } from "../../extension/ai/protocol-vocab.js";
+} from "../../apps/extension/src/ai/thinking-profiles.js";
+import { PLATFORM_IDENTITY_KEYS, isPlatformKey } from "../../apps/extension/src/ai/platform-identity-vocab.js";
+import { AI_PROTOCOLS } from "../../apps/extension/src/ai/protocol-vocab.js";
 import {
   MESSAGES_OFF_EXIT,
   MESSAGES_ON_EXIT,
@@ -31,7 +31,7 @@ import {
   type MessagesOnExitKind,
   type MessagesTierExitKind,
   type OpenAiWireInput
-} from "../../extension/ai/thinking-wire-map.js";
+} from "../../apps/extension/src/ai/thinking-wire-map.js";
 
 function anthropicWire(overrides: Partial<AnthropicWireInput> = {}) {
   return THINKING_WIRE_MAPS.anthropic({
@@ -207,10 +207,10 @@ describe("三层无重叠主人对账（验收第 4 条，静态判据）", () =
   const stripComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   const read = (rel: string) => stripComments(readFileSync(rel, "utf8"));
 
-  const ADAPTERS = ["extension/ai/adapters/openai.ts", "extension/ai/adapters/anthropic.ts"];
-  const LINEAGE = "extension/ai/thinking-profiles.ts";
-  const WIRE_MAP = "extension/ai/thinking-wire-map.ts";
-  const AI_MODULES = [...ADAPTERS, LINEAGE, WIRE_MAP, "extension/ai/compat-vocab.ts", "extension/ai/protocol-adapter.ts"];
+  const ADAPTERS = ["apps/extension/src/ai/adapters/openai.ts", "apps/extension/src/ai/adapters/anthropic.ts"];
+  const LINEAGE = "apps/extension/src/ai/thinking-profiles.ts";
+  const WIRE_MAP = "apps/extension/src/ai/thinking-wire-map.ts";
+  const AI_MODULES = [...ADAPTERS, LINEAGE, WIRE_MAP, "apps/extension/src/ai/compat-vocab.ts", "apps/extension/src/ai/protocol-adapter.ts"];
 
   const MESSAGES_LITERALS = ["output_config"];
 
@@ -547,8 +547,8 @@ describe("开词出口表（MESSAGES_ON_EXIT）：逐格可审，纯查表分派
 
 describe("入参分型（宽松事实收口 01 的第 1、2 项）：每行只收自己读得到的字段", () => {
   const stripComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  const WIRE_MAP = "extension/ai/thinking-wire-map.ts";
-  const OPENAI_ADAPTER = "extension/ai/adapters/openai.ts";
+  const WIRE_MAP = "apps/extension/src/ai/thinking-wire-map.ts";
+  const OPENAI_ADAPTER = "apps/extension/src/ai/adapters/openai.ts";
   it("判据非空转：同一形状的合法入参照常通过（字段落在正确的行上）", () => {
     expect(openaiWire({ tokenParam: "max_completion_tokens" }).tokenParam).toBe("max_completion_tokens");
     expect(

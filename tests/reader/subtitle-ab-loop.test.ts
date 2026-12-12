@@ -1,31 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { clipState, state } from "../../extension/core/state.js";
+import { clipState, state } from "../../apps/extension/src/core/state.js";
 import {
   bindReadingExplainEvents,
   buildExplainCardHostHtml,
   buildExplainPopHtml,
   unbindReadingExplainEvents
-} from "../../extension/reader/explain-pop-ui.js";
+} from "../../apps/extension/src/reader/explain-pop-ui.js";
 import {
   disposeReaderPlayerSession,
   ensureReaderPlayerSession,
   startSubtitleRangeLoop,
   toggleCurrentSubtitleLoop
-} from "../../extension/reader/player-session.js";
+} from "../../apps/extension/src/reader/player-session.js";
 
-vi.mock("../../extension/ui/reader-gate.js", () => ({
+vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
   withReader: (_label: string | null, fn: (reader: { startSubtitleRangeLoop: typeof startSubtitleRangeLoop }) => unknown) => {
     void fn({ startSubtitleRangeLoop });
   }
 }));
-import { ids } from "../../extension/reader/state.js";
-import { onReadingSubtitleClick } from "../../extension/reader/sync.js";
-import { getActiveVideoPlayerController } from "../../extension/reader/video-player-controller.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
+import { onReadingSubtitleClick } from "../../apps/extension/src/reader/sync.js";
+import { getActiveVideoPlayerController } from "../../apps/extension/src/reader/video-player-controller.js";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../extension/shared/active-host.js";
+} from "../../apps/extension/src/shared/active-host.js";
 
 function createFakeVideo(doc: Document = document, duration = 120): HTMLVideoElement {
   const video = doc.createElement("video");

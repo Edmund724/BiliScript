@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { MessageSender } from "../../extension/shared/messaging-protocol.js";
+import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 interface FakeSessionRule {
   id: number;
@@ -63,7 +63,7 @@ function stubSwEnv({ contextsResult, contextsError, updateSessionRules, getSessi
 
 const existingDocContexts = [{ contextType: "OFFSCREEN_DOCUMENT" }];
 
-let bridge: typeof import("../../extension/asr/offscreen-bridge.bg.js");
+let bridge: typeof import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
 beforeEach(() => {
   resetModuleState();
@@ -72,7 +72,7 @@ beforeEach(() => {
 describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
   it("无文档时真正创建 offscreen 文档", async () => {
     const { createDocument } = stubSwEnv({ contextsResult: [] });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
@@ -87,7 +87,7 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
 
   it("文档已存在（如 sidepanel 聊天创建的 offscreen-chat 文档）时不重复创建", async () => {
     const { createDocument } = stubSwEnv({ contextsResult: existingDocContexts });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
@@ -98,7 +98,7 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
 
   it("getContexts 异常降级为直接尝试创建：仍返回 ok:true（前探测失败也不吞创建失败）", async () => {
     const { createDocument } = stubSwEnv({ contextsError: new Error("boom") });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
@@ -113,7 +113,7 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
       updateSessionRules: vi.fn(async () => {})
     });
     createDocument.mockRejectedValueOnce(new Error("offscreen reasons invalid"));
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
@@ -134,7 +134,7 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
       updateSessionRules: vi.fn(async () => {})
     });
     createDocument.mockRejectedValueOnce(new Error(message));
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
@@ -148,7 +148,7 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
       updateSessionRules: vi.fn(async () => {})
     });
     createDocument.mockRejectedValueOnce(new Error("offscreen reasons invalid"));
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const sendResponse = vi.fn();
     await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
@@ -182,7 +182,7 @@ describe("cleanup 的标签页归属校验（跨标签页请求拒绝执行）",
 
   it("同标签页 cleanup 照常删除自己的规则", async () => {
     const store = freshBridge();
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const prepared = await prepareFrom({ tab: { id: 7 } });
     await expect(cleanupFrom({ tab: { id: 7 } }, prepared.ruleId)).resolves.toEqual({ ok: true });
@@ -191,7 +191,7 @@ describe("cleanup 的标签页归属校验（跨标签页请求拒绝执行）",
 
   it("跨标签页 cleanup 被拒绝：ok:false 且规则不被删、不影响池状态", async () => {
     const store = freshBridge();
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const prepared = await prepareFrom({ tab: { id: 7 } });
     await expect(cleanupFrom({ tab: { id: 8 } }, prepared.ruleId)).resolves.toEqual({
@@ -205,7 +205,7 @@ describe("cleanup 的标签页归属校验（跨标签页请求拒绝执行）",
 
   it("offscreen 来源的 ruleId 不能被标签页 cleanup 冒领", async () => {
     const store = freshBridge();
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const prepared = await prepareFrom({ url: "chrome-extension://test/entry/offscreen.html" });
     await expect(cleanupFrom({ tab: { id: 7 } }, prepared.ruleId)).resolves.toMatchObject({ ok: false });
@@ -249,7 +249,7 @@ describe("防盗链规则 id 按任务分配（多转写任务并发互不删除
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const first = await prepareOnce();
     const second = await prepareOnce();
@@ -275,7 +275,7 @@ describe("防盗链规则 id 按任务分配（多转写任务并发互不删除
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const first = await prepareOnce();
     const second = await prepareOnce();
@@ -297,7 +297,7 @@ describe("防盗链规则 id 按任务分配（多转写任务并发互不删除
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const first = await prepareOnce();
     const cleanup = (ruleId: number) => cleanupOnce(ruleId);
@@ -319,7 +319,7 @@ describe("防盗链规则 id 按任务分配（多转写任务并发互不删除
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const first = await prepareOnce();
     await cleanupOnce(first.ruleId);
@@ -340,7 +340,7 @@ describe("防盗链规则 id 按任务分配（多转写任务并发互不删除
         .mockImplementation(store.updateSessionRules),
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const failed = await prepareOnce();
     expect(failed.ok).toBe(false);
@@ -363,7 +363,7 @@ describe("SW 冷启动对账（分配器账本以平台为事实源重建）", (
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
     return store;
   }
 
@@ -440,7 +440,7 @@ describe("prepare 前的死标签页残留回收（异常取消 / 后台终止�
       getSessionRules: store.getSessionRules,
       ...(tabsGet !== undefined ? { tabsGet } : {})
     });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
     return store;
   }
 
@@ -509,7 +509,7 @@ describe("reapAllSessionRules（安装/更新整池清理）", () => {
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     await bridge.reapAllSessionRules();
 
@@ -524,7 +524,7 @@ describe("reapAllSessionRules（安装/更新整池清理）", () => {
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const first = await prepareOnce();
     expect(first.ruleId).toBe(32001);
@@ -545,7 +545,7 @@ describe("后台视频帧媒体会话规则", () => {
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
+    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
 
     const frameResponses: BridgeResponse[] = [];
     await bridge.handleVideoFramePrepare({}, {}, (response) => frameResponses.push(response as BridgeResponse));

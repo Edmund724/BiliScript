@@ -3,10 +3,10 @@ import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
-import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
-import { createConversationReplay } from "../../extension/chat/replay.js";
-import { applyConversationIdentity, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import type { ConversationId } from "../../extension/shared/brand.js";
+import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
+import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
+import { applyConversationIdentity, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import type { ConversationId } from "../../apps/extension/src/shared/brand.js";
 import type { TestState } from "./reader-test-env.js";
 
 const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
@@ -20,20 +20,20 @@ const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
   }
 }));
 
-vi.mock("../../extension/bilibili/gateway.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments,
   fetchHotCommentsResult: async () => ({ comments: [], status: "fetch_failed", error: "无法获取视频 aid" })
 }));
-vi.mock("../../extension/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
 
 let state: TestState;
-let ids: typeof import("../../extension/reader/state.js").ids;
-let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
-let lazyChat: typeof import("../../extension/reader/lazy-chat-tab.js");
+let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
 
 interface FakePort {
   name: string;
@@ -147,10 +147,10 @@ beforeEach(async () => {
   ports.length = 0;
   stubCanvasPrimitives();
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  ids = (await import("../../extension/reader/state.js")).ids;
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  lazyChat = await import("../../extension/reader/lazy-chat-tab.js");
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
   stubChrome();

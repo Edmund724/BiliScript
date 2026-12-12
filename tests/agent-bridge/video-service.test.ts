@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { PlayurlRestrictedError } from "../../extension/asr/audio-source.js";
-import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../extension/asr/siliconflow-billing-guard.js";
-import { createAgentBridgeVideoService } from "../../extension/agent-bridge/video-service.js";
-import { invalidate } from "../../extension/core/settings-snapshot.js";
-import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../extension/subtitle/cache.js";
+import { PlayurlRestrictedError } from "../../apps/extension/src/asr/audio-source.js";
+import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+import { createAgentBridgeVideoService } from "../../apps/extension/src/agent-bridge/video-service.js";
+import { invalidate } from "../../apps/extension/src/core/settings-snapshot.js";
+import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";
 
 const bvid = "BV1test000000";
 const provider = {

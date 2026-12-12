@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { LiveRoomSettingsDeps } from "../../extension/live/live-room-settings.js";
-import type { LiveOverlayBindingOptions } from "../../extension/live/live-overlay-binding.js";
+import type { LiveRoomSettingsDeps } from "../../apps/extension/src/live/live-room-settings.js";
+import type { LiveOverlayBindingOptions } from "../../apps/extension/src/live/live-overlay-binding.js";
 
 let overlayDeps: LiveOverlayBindingOptions;
 let settingsDeps: LiveRoomSettingsDeps;
@@ -48,15 +48,15 @@ beforeEach(() => {
   openSettings = vi.fn(async (_target: string, _getHost: () => HTMLElement | null, deps: LiveRoomSettingsDeps) => {
     settingsDeps = deps;
   });
-  vi.doMock("../../extension/bilibili/video-id-shared.js", () => ({
+  vi.doMock("../../apps/extension/src/bilibili/video-id-shared.js", () => ({
     parseLiveRoomId: () => roomId
   }));
-  vi.doMock("../../extension/live/live-chat-controller.js", () => ({
+  vi.doMock("../../apps/extension/src/live/live-chat-controller.js", () => ({
     createLiveChatController: vi.fn(() => controller)
   }));
-  vi.doMock("../../extension/live/live-overlay-binding.js", async () => {
-    const actual = await vi.importActual<typeof import("../../extension/live/live-overlay-binding.js")>(
-      "../../extension/live/live-overlay-binding.js"
+  vi.doMock("../../apps/extension/src/live/live-overlay-binding.js", async () => {
+    const actual = await vi.importActual<typeof import("../../apps/extension/src/live/live-overlay-binding.js")>(
+      "../../apps/extension/src/live/live-overlay-binding.js"
     );
     return {
       ...actual,
@@ -66,19 +66,19 @@ beforeEach(() => {
       })
     };
   });
-  vi.doMock("../../extension/live/live-room-settings.js", () => ({
+  vi.doMock("../../apps/extension/src/live/live-room-settings.js", () => ({
     openLiveRoomSettings: openSettings,
     closeLiveRoomSettings: closeSettings
   }));
 });
 
 afterEach(async () => {
-  const entry = await import("../../extension/live/live-room-entry.js");
+  const entry = await import("../../apps/extension/src/live/live-room-entry.js");
   entry.stopLiveRoomCompanion();
-  vi.doUnmock("../../extension/bilibili/video-id-shared.js");
-  vi.doUnmock("../../extension/live/live-chat-controller.js");
-  vi.doUnmock("../../extension/live/live-overlay-binding.js");
-  vi.doUnmock("../../extension/live/live-room-settings.js");
+  vi.doUnmock("../../apps/extension/src/bilibili/video-id-shared.js");
+  vi.doUnmock("../../apps/extension/src/live/live-chat-controller.js");
+  vi.doUnmock("../../apps/extension/src/live/live-overlay-binding.js");
+  vi.doUnmock("../../apps/extension/src/live/live-room-settings.js");
   vi.restoreAllMocks();
 });
 
@@ -95,7 +95,7 @@ describe("直播间设置入口与重连", () => {
     controller.refreshTarget.mockReturnValueOnce(new Promise<void>((resolve) => {
       resolveRefresh = resolve;
     }));
-    const entry = await import("../../extension/live/live-room-entry.js");
+    const entry = await import("../../apps/extension/src/live/live-room-entry.js");
 
     const starting = entry.startLiveRoomCompanion();
     await vi.waitFor(() => expect(controller.refreshTarget).toHaveBeenCalledTimes(1));
@@ -108,7 +108,7 @@ describe("直播间设置入口与重连", () => {
 
   it("设置重连先刷新目标再结束旧连接并启动", async () => {
     mountPlayer();
-    const entry = await import("../../extension/live/live-room-entry.js");
+    const entry = await import("../../apps/extension/src/live/live-room-entry.js");
     await entry.startLiveRoomCompanion();
     overlayDeps.onOpenLiveSettings?.("live");
     await vi.waitFor(() => expect(openSettings).toHaveBeenCalledTimes(1));
@@ -124,7 +124,7 @@ describe("直播间设置入口与重连", () => {
 
   it("换房关闭设置并作废在途的旧房间重连", async () => {
     mountPlayer();
-    const entry = await import("../../extension/live/live-room-entry.js");
+    const entry = await import("../../apps/extension/src/live/live-room-entry.js");
     await entry.startLiveRoomCompanion();
     overlayDeps.onOpenLiveSettings?.("live");
     await vi.waitFor(() => expect(openSettings).toHaveBeenCalledTimes(1));

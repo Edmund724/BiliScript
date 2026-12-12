@@ -4,12 +4,12 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { YOUTUBE_UNIT_CID } from "../../extension/shared/site.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
 import type {
   YoutubePageSnapshot,
   YoutubeSameOriginFetch
-} from "../../extension/youtube/main-world-bridge.js";
+} from "../../apps/extension/src/youtube/main-world-bridge.js";
 import {
   classifySubtitleTrack,
   isAsrSubtitleTrack,
@@ -17,61 +17,61 @@ import {
   isMonolingualNativeTracks,
   isPlatformAutoTrack,
   resolveSubtitleTrackOrigin
-} from "../../extension/subtitle/selection.js";
+} from "../../apps/extension/src/subtitle/selection.js";
 import {
   BILI_AI_TRACK_SUFFIX,
   YOUTUBE_AUTO_TRACK_SUFFIX,
   formatSubtitleTrackOptionLabel,
   resolveSubtitleTrackLabel,
   shouldMarkAiSubtitleTracks
-} from "../../extension/subtitle/labels.js";
-import { shouldSegmentTrack } from "../../extension/subtitle/segmentation.js";
-import { trackIdentity } from "../../extension/subtitle/source-key.js";
+} from "../../apps/extension/src/subtitle/labels.js";
+import { shouldSegmentTrack } from "../../apps/extension/src/subtitle/segmentation.js";
+import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
 
-let clipState: (typeof import("../../extension/core/state.js"))["clipState"];
-let state: (typeof import("../../extension/core/state.js"))["state"];
-let transitionReaderShell: (typeof import("../../extension/core/state.js"))["transitionReaderShell"];
-let clearYoutubeGatewayCacheForTests: (typeof import("../../extension/youtube/gateway.js"))["clearYoutubeGatewayCacheForTests"];
-let fetchYoutubeSubtitleBody: (typeof import("../../extension/youtube/gateway.js"))["fetchYoutubeSubtitleBody"];
-let fetchYoutubeVideoBundle: (typeof import("../../extension/youtube/gateway.js"))["fetchYoutubeVideoBundle"];
-let getCachedYoutubeSnapshot: (typeof import("../../extension/youtube/gateway.js"))["getCachedYoutubeSnapshot"];
-let isYoutubeCoarseTranscriptLoaded: (typeof import("../../extension/youtube/gateway.js"))["isYoutubeCoarseTranscriptLoaded"];
-let readYoutubePageSnapshot: (typeof import("../../extension/youtube/main-world-bridge.js"))["readYoutubePageSnapshot"];
-let setYoutubeMainWorldReaderForTests: (typeof import("../../extension/youtube/main-world-bridge.js"))["setYoutubeMainWorldReaderForTests"];
-let setYoutubePotCapturerForTests: (typeof import("../../extension/youtube/main-world-bridge.js"))["setYoutubePotCapturerForTests"];
-let setYoutubeSameOriginFetchForTests: (typeof import("../../extension/youtube/main-world-bridge.js"))["setYoutubeSameOriginFetchForTests"];
-let YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE"];
-let YoutubeSubtitleError: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["YoutubeSubtitleError"];
-let encodeModernYoutubeTranscriptParams: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["encodeModernYoutubeTranscriptParams"];
-let fetchYoutubeGetPanelTranscript: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["fetchYoutubeGetPanelTranscript"];
-let fetchYoutubeGetTranscript: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["fetchYoutubeGetTranscript"];
-let fetchYoutubeSubtitleTrackBody: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["fetchYoutubeSubtitleTrackBody"];
-let hasMatchingYoutubeObservedPot: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["hasMatchingYoutubeObservedPot"];
-let mapYoutubeCaptionTracks: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["mapYoutubeCaptionTracks"];
-let parseYoutubeGetPanelSubtitles: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["parseYoutubeGetPanelSubtitles"];
-let parseYoutubeGetTranscriptSubtitles: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["parseYoutubeGetTranscriptSubtitles"];
-let parseYoutubeJson3Subtitles: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["parseYoutubeJson3Subtitles"];
-let resolveYoutubeTimedtextRequestUrl: (typeof import("../../extension/youtube/subtitle-fetcher.js"))["resolveYoutubeTimedtextRequestUrl"];
-let configureCommitUi: (typeof import("../../extension/subtitle/commit.js"))["configureCommitUi"];
-let fetcher: typeof import("../../extension/subtitle/fetcher.js");
-let loadTrackBody: (typeof import("../../extension/subtitle/body.js"))["loadTrackBody"];
-let getSubtitleCacheKey: (typeof import("../../extension/subtitle/cache.js"))["getSubtitleCacheKey"];
-let loadSubtitleFromCache: (typeof import("../../extension/subtitle/cache.js"))["loadSubtitleFromCache"];
-let isSubtitleInHandOrInFlight: (typeof import("../../extension/subtitle/subtitle-in-hand.js"))["isSubtitleInHandOrInFlight"];
-let createTranslatedTrackSession: (typeof import("../../extension/subtitle/translated-track-session.js"))["createTranslatedTrackSession"];
-let ensureAsrSecondarySubtitle: (typeof import("../../extension/subtitle/asr-translation.js"))["ensureAsrSecondarySubtitle"];
-let YOUTUBE_CAPTIONS_UNAVAILABLE_NOTICE: (typeof import("../../extension/reader/subtitle-notice.js"))["YOUTUBE_CAPTIONS_UNAVAILABLE_NOTICE"];
-let resolveNoSubtitleNoticeText: (typeof import("../../extension/reader/subtitle-notice.js"))["resolveNoSubtitleNoticeText"];
-let showNoSubtitleNotice: (typeof import("../../extension/reader/subtitle-notice.js"))["showNoSubtitleNotice"];
-let resolveBilingualPickerView: (typeof import("../../extension/reader/secondary-subtitle.js"))["resolveBilingualPickerView"];
-let ids: (typeof import("../../extension/reader/state.js"))["ids"];
-let createViewRender: (typeof import("../../extension/reader/view-render.js"))["createViewRender"];
-let getReadingSubtitlePlaceholderText: (typeof import("../../extension/subtitle/core.js"))["getReadingSubtitlePlaceholderText"];
-let refreshHotComments: (typeof import("../../extension/subtitle/core.js"))["refreshHotComments"];
-let downloadSubtitle: (typeof import("../../extension/subtitle/ui.js"))["downloadSubtitle"];
-let subtitleTranslate: typeof import("../../extension/ai/subtitle-translate.js");
-let subtitleContext: typeof import("../../extension/ai/subtitle-context.js");
-let biliGateway: typeof import("../../extension/bilibili/gateway.js");
+let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
+let transitionReaderShell: (typeof import("../../apps/extension/src/core/state.js"))["transitionReaderShell"];
+let clearYoutubeGatewayCacheForTests: (typeof import("../../apps/extension/src/youtube/gateway.js"))["clearYoutubeGatewayCacheForTests"];
+let fetchYoutubeSubtitleBody: (typeof import("../../apps/extension/src/youtube/gateway.js"))["fetchYoutubeSubtitleBody"];
+let fetchYoutubeVideoBundle: (typeof import("../../apps/extension/src/youtube/gateway.js"))["fetchYoutubeVideoBundle"];
+let getCachedYoutubeSnapshot: (typeof import("../../apps/extension/src/youtube/gateway.js"))["getCachedYoutubeSnapshot"];
+let isYoutubeCoarseTranscriptLoaded: (typeof import("../../apps/extension/src/youtube/gateway.js"))["isYoutubeCoarseTranscriptLoaded"];
+let readYoutubePageSnapshot: (typeof import("../../apps/extension/src/youtube/main-world-bridge.js"))["readYoutubePageSnapshot"];
+let setYoutubeMainWorldReaderForTests: (typeof import("../../apps/extension/src/youtube/main-world-bridge.js"))["setYoutubeMainWorldReaderForTests"];
+let setYoutubePotCapturerForTests: (typeof import("../../apps/extension/src/youtube/main-world-bridge.js"))["setYoutubePotCapturerForTests"];
+let setYoutubeSameOriginFetchForTests: (typeof import("../../apps/extension/src/youtube/main-world-bridge.js"))["setYoutubeSameOriginFetchForTests"];
+let YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE"];
+let YoutubeSubtitleError: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["YoutubeSubtitleError"];
+let encodeModernYoutubeTranscriptParams: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["encodeModernYoutubeTranscriptParams"];
+let fetchYoutubeGetPanelTranscript: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["fetchYoutubeGetPanelTranscript"];
+let fetchYoutubeGetTranscript: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["fetchYoutubeGetTranscript"];
+let fetchYoutubeSubtitleTrackBody: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["fetchYoutubeSubtitleTrackBody"];
+let hasMatchingYoutubeObservedPot: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["hasMatchingYoutubeObservedPot"];
+let mapYoutubeCaptionTracks: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["mapYoutubeCaptionTracks"];
+let parseYoutubeGetPanelSubtitles: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["parseYoutubeGetPanelSubtitles"];
+let parseYoutubeGetTranscriptSubtitles: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["parseYoutubeGetTranscriptSubtitles"];
+let parseYoutubeJson3Subtitles: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["parseYoutubeJson3Subtitles"];
+let resolveYoutubeTimedtextRequestUrl: (typeof import("../../apps/extension/src/youtube/subtitle-fetcher.js"))["resolveYoutubeTimedtextRequestUrl"];
+let configureCommitUi: (typeof import("../../apps/extension/src/subtitle/commit.js"))["configureCommitUi"];
+let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
+let loadTrackBody: (typeof import("../../apps/extension/src/subtitle/body.js"))["loadTrackBody"];
+let getSubtitleCacheKey: (typeof import("../../apps/extension/src/subtitle/cache.js"))["getSubtitleCacheKey"];
+let loadSubtitleFromCache: (typeof import("../../apps/extension/src/subtitle/cache.js"))["loadSubtitleFromCache"];
+let isSubtitleInHandOrInFlight: (typeof import("../../apps/extension/src/subtitle/subtitle-in-hand.js"))["isSubtitleInHandOrInFlight"];
+let createTranslatedTrackSession: (typeof import("../../apps/extension/src/subtitle/translated-track-session.js"))["createTranslatedTrackSession"];
+let ensureAsrSecondarySubtitle: (typeof import("../../apps/extension/src/subtitle/asr-translation.js"))["ensureAsrSecondarySubtitle"];
+let YOUTUBE_CAPTIONS_UNAVAILABLE_NOTICE: (typeof import("../../apps/extension/src/reader/subtitle-notice.js"))["YOUTUBE_CAPTIONS_UNAVAILABLE_NOTICE"];
+let resolveNoSubtitleNoticeText: (typeof import("../../apps/extension/src/reader/subtitle-notice.js"))["resolveNoSubtitleNoticeText"];
+let showNoSubtitleNotice: (typeof import("../../apps/extension/src/reader/subtitle-notice.js"))["showNoSubtitleNotice"];
+let resolveBilingualPickerView: (typeof import("../../apps/extension/src/reader/secondary-subtitle.js"))["resolveBilingualPickerView"];
+let ids: (typeof import("../../apps/extension/src/reader/state.js"))["ids"];
+let createViewRender: (typeof import("../../apps/extension/src/reader/view-render.js"))["createViewRender"];
+let getReadingSubtitlePlaceholderText: (typeof import("../../apps/extension/src/subtitle/core.js"))["getReadingSubtitlePlaceholderText"];
+let refreshHotComments: (typeof import("../../apps/extension/src/subtitle/core.js"))["refreshHotComments"];
+let downloadSubtitle: (typeof import("../../apps/extension/src/subtitle/ui.js"))["downloadSubtitle"];
+let subtitleTranslate: typeof import("../../apps/extension/src/ai/subtitle-translate.js");
+let subtitleContext: typeof import("../../apps/extension/src/ai/subtitle-context.js");
+let biliGateway: typeof import("../../apps/extension/src/bilibili/gateway.js");
 
 function readYoutubeFixture<T>(name: string): T {
   const fullPath = resolve(process.cwd(), "tests", "fixtures", "youtube", name);
@@ -250,26 +250,26 @@ beforeEach(async () => {
     subtitleContextMod,
     biliGatewayMod
   ] = await Promise.all([
-    import("../../extension/core/state.js"),
-    import("../../extension/youtube/gateway.js"),
-    import("../../extension/youtube/main-world-bridge.js"),
-    import("../../extension/youtube/subtitle-fetcher.js"),
-    import("../../extension/subtitle/commit.js"),
-    import("../../extension/subtitle/fetcher.js"),
-    import("../../extension/subtitle/body.js"),
-    import("../../extension/subtitle/cache.js"),
-    import("../../extension/subtitle/subtitle-in-hand.js"),
-    import("../../extension/subtitle/translated-track-session.js"),
-    import("../../extension/subtitle/asr-translation.js"),
-    import("../../extension/reader/subtitle-notice.js"),
-    import("../../extension/reader/secondary-subtitle.js"),
-    import("../../extension/reader/state.js"),
-    import("../../extension/reader/view-render.js"),
-    import("../../extension/subtitle/core.js"),
-    import("../../extension/subtitle/ui.js"),
-    import("../../extension/ai/subtitle-translate.js"),
-    import("../../extension/ai/subtitle-context.js"),
-    import("../../extension/bilibili/gateway.js")
+    import("../../apps/extension/src/core/state.js"),
+    import("../../apps/extension/src/youtube/gateway.js"),
+    import("../../apps/extension/src/youtube/main-world-bridge.js"),
+    import("../../apps/extension/src/youtube/subtitle-fetcher.js"),
+    import("../../apps/extension/src/subtitle/commit.js"),
+    import("../../apps/extension/src/subtitle/fetcher.js"),
+    import("../../apps/extension/src/subtitle/body.js"),
+    import("../../apps/extension/src/subtitle/cache.js"),
+    import("../../apps/extension/src/subtitle/subtitle-in-hand.js"),
+    import("../../apps/extension/src/subtitle/translated-track-session.js"),
+    import("../../apps/extension/src/subtitle/asr-translation.js"),
+    import("../../apps/extension/src/reader/subtitle-notice.js"),
+    import("../../apps/extension/src/reader/secondary-subtitle.js"),
+    import("../../apps/extension/src/reader/state.js"),
+    import("../../apps/extension/src/reader/view-render.js"),
+    import("../../apps/extension/src/subtitle/core.js"),
+    import("../../apps/extension/src/subtitle/ui.js"),
+    import("../../apps/extension/src/ai/subtitle-translate.js"),
+    import("../../apps/extension/src/ai/subtitle-context.js"),
+    import("../../apps/extension/src/bilibili/gateway.js")
   ]);
 
   ({ clipState, state, transitionReaderShell } = coreStateMod);
@@ -1108,7 +1108,7 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     setYoutubeSameOriginFetchForTests(async () => makeJsonFetchResponse(json3Fixture));
     const hotCommentSpy = vi.spyOn(biliGateway, "fetchHotComments");
     const saveCacheSpy = vi.spyOn(
-      await import("../../extension/subtitle/cache.js"),
+      await import("../../apps/extension/src/subtitle/cache.js"),
       "saveSubtitleToCache"
     );
 
@@ -1281,7 +1281,7 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     );
     setYoutubeSameOriginFetchForTests(async () => makeTextFetchResponse("", 200));
 
-    const { subscribeReaderPresenter } = await import("../../extension/reader/reader-bus.js");
+    const { subscribeReaderPresenter } = await import("../../apps/extension/src/reader/reader-bus.js");
     const presenterEvents: Array<{ kind: string }> = [];
     const unsubscribePresenter = subscribeReaderPresenter((event) => {
       presenterEvents.push(event);
@@ -1521,8 +1521,8 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     expect(state.clip.cid).toBe(YOUTUBE_UNIT_CID);
     expect(state.clip.subtitleBody.length).toBeGreaterThan(0);
 
-    const { resolveAiConversationContext } = await import("../../extension/ai/context-resolver.js");
-    const { buildAiContextRef } = await import("../../extension/ai/conversation.js");
+    const { resolveAiConversationContext } = await import("../../apps/extension/src/ai/context-resolver.js");
+    const { buildAiContextRef } = await import("../../apps/extension/src/ai/conversation.js");
     const ref = buildAiContextRef({
       site: "youtube",
       bvid: rawId,
@@ -1582,7 +1582,7 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     const {
       resolveYoutubeTranslationLangCode,
       buildYoutubeAutoTranslateTrackUrl
-    } = await import("../../extension/subtitle/youtube-tlang.js");
+    } = await import("../../apps/extension/src/subtitle/youtube-tlang.js");
 
     expect(resolveYoutubeTranslationLangCode("zh", ["en", "zh-Hans", "ja"])).toBe("zh-Hans");
     expect(resolveYoutubeTranslationLangCode("zh-TW", ["en", "zh-Hant", "zh-Hans"])).toBe("zh-Hant");

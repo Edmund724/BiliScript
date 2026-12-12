@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createDisposableContext,
   createTypedEventBus
-} from "../../extension/shared/typed-event-bus.js";
+} from "../../apps/extension/src/shared/typed-event-bus.js";
 
 interface SampleEvents {
   ping: { id: number };

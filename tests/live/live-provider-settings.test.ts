@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installSettingsPanelBus, type BusMessage, type BusResponder } from "../helpers/settings-panel-bus.js";
-import type { ProviderSettingsHost } from "../../extension/ui/provider-settings-host.js";
+import type { ProviderSettingsHost } from "../../apps/extension/src/ui/provider-settings-host.js";
 
 const GEMINI_LIVE = {
   id: "live_gemini",
@@ -62,7 +62,7 @@ async function mountPanel(overrides: Record<string, BusResponder<BusMessage>> = 
     "request-provider-origins": () => ({ ok: true }),
     ...overrides
   });
-  const { createProviderSettingsHost } = await import("../../extension/ui/provider-settings-host.js");
+  const { createProviderSettingsHost } = await import("../../apps/extension/src/ui/provider-settings-host.js");
   const view = document.getElementById("biliscript-reading-view")!;
   const statusLog: MountedPanel["statusLog"] = [];
   const savedLog: MountedPanel["savedLog"] = [];
@@ -91,7 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  const { closeProviderEditor } = await import("../../extension/ui/provider-editor.js");
+  const { closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
   closeProviderEditor(true);
 });
 

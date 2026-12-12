@@ -5,7 +5,7 @@ import {
   bindViewportDrag,
   type ViewportDragHandle,
   type ViewportDragOffset
-} from "../../extension/live/viewport-drag.js";
+} from "../../apps/extension/src/live/viewport-drag.js";
 
 function rect(left: number, top: number, width: number, height: number): DOMRect {
   return {

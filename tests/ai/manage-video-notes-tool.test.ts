@@ -6,28 +6,28 @@ import {
   parseFlexibleTimestampSeconds,
   resolveManageVideoNotesApproval,
   type ManageVideoNotesExecutionRequest
-} from "../../extension/ai/manage-video-notes-tool.js";
+} from "../../apps/extension/src/ai/manage-video-notes-tool.js";
 import {
   runToolLoop,
   type RequestToolApprovalFn,
   type ToolApprovalRequest,
   type ToolStatusPayload
-} from "../../extension/ai/tool-loop.js";
-import type { ChatMessage } from "../../extension/ai/types.js";
-import { createVideoNotesToolExecutor } from "../../extension/notes/video-notes-tool-executor.js";
+} from "../../apps/extension/src/ai/tool-loop.js";
+import type { ChatMessage } from "../../apps/extension/src/ai/types.js";
+import { createVideoNotesToolExecutor } from "../../apps/extension/src/notes/video-notes-tool-executor.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
-} from "../../extension/subtitle/store-client.js";
+} from "../../apps/extension/src/subtitle/store-client.js";
 import {
   loadVideoHighlights,
   resetHighlightMemoryStoreForTests
-} from "../../extension/notes/highlights-store.js";
-import { loadVideoNoteDraft } from "../../extension/notes/note-draft-store.js";
-import { attachOffscreenChatPort } from "../../extension/entry/offscreen-chat-port.js";
-import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
+} from "../../apps/extension/src/notes/highlights-store.js";
+import { loadVideoNoteDraft } from "../../apps/extension/src/notes/note-draft-store.js";
+import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
+import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 
 const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };
 

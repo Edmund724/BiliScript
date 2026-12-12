@@ -8,17 +8,17 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.doUnmock("../../extension/reader/lazy-shell.js");
+  vi.doUnmock("../../apps/extension/src/reader/lazy-shell.js");
   vi.restoreAllMocks();
 });
 
 describe("视频页伴看设置入口", () => {
   it("打开文摘面板并把 Gemini Key 定位目标交给阅读壳", async () => {
     const enterReaderShell = vi.fn(async () => {});
-    vi.doMock("../../extension/reader/lazy-shell.js", () => ({
+    vi.doMock("../../apps/extension/src/reader/lazy-shell.js", () => ({
       ensureReaderShell: async () => ({ enterReaderShell })
     }));
-    const session = await import("../../extension/live/live-companion-session.js");
+    const session = await import("../../apps/extension/src/live/live-companion-session.js");
 
     await session.openLiveCompanionSettings("gemini-key");
 
@@ -37,10 +37,10 @@ describe("视频页伴看设置入口", () => {
     });
     Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exitFullscreen });
     const enterReaderShell = vi.fn(async () => {});
-    vi.doMock("../../extension/reader/lazy-shell.js", () => ({
+    vi.doMock("../../apps/extension/src/reader/lazy-shell.js", () => ({
       ensureReaderShell: async () => ({ enterReaderShell })
     }));
-    const session = await import("../../extension/live/live-companion-session.js");
+    const session = await import("../../apps/extension/src/live/live-companion-session.js");
 
     await session.openLiveCompanionSettings("live");
 
@@ -70,10 +70,10 @@ describe("视频页伴看设置入口", () => {
     const enterReaderShell = vi.fn(async () => {
       clicked.push("enter-shell");
     });
-    vi.doMock("../../extension/reader/lazy-shell.js", () => ({
+    vi.doMock("../../apps/extension/src/reader/lazy-shell.js", () => ({
       ensureReaderShell: async () => ({ enterReaderShell })
     }));
-    const session = await import("../../extension/live/live-companion-session.js");
+    const session = await import("../../apps/extension/src/live/live-companion-session.js");
 
     await session.openLiveCompanionSettings("live");
 

@@ -1,22 +1,22 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
-} from "../../extension/subtitle/store-client.js";
-import { createChatImageViewer } from "../../extension/chat/chat-image-viewer.js";
-import { createMessageActionsController } from "../../extension/chat/render/message-actions.js";
-import { createSourcePreviewController } from "../../extension/chat/render/source-preview.js";
-import { createThinkingBufferController } from "../../extension/chat/render/thinking-buffer.js";
-import { createThoughtChainController } from "../../extension/chat/render/thought-chain.js";
-import { createTokenStreamController } from "../../extension/chat/render/token-stream.js";
-import { createChatNoteDraftDrawer } from "../../extension/reader/chat-note-draft-drawer.js";
-import { saveVideoNoteDraft, type VideoNoteDraftTarget } from "../../extension/notes/note-draft-store.js";
-import { createMarkdownStreamSession, renderMarkdownStripped } from "../../extension/ui/markdown.js";
-import { linkifyAssistantTimestamps } from "../../extension/ui/timestamp-nav.js";
-import { resetReaderUndoControllerForTests } from "../../extension/reader/undo-controller.js";
+} from "../../apps/extension/src/subtitle/store-client.js";
+import { createChatImageViewer } from "../../apps/extension/src/chat/chat-image-viewer.js";
+import { createMessageActionsController } from "../../apps/extension/src/chat/render/message-actions.js";
+import { createSourcePreviewController } from "../../apps/extension/src/chat/render/source-preview.js";
+import { createThinkingBufferController } from "../../apps/extension/src/chat/render/thinking-buffer.js";
+import { createThoughtChainController } from "../../apps/extension/src/chat/render/thought-chain.js";
+import { createTokenStreamController } from "../../apps/extension/src/chat/render/token-stream.js";
+import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
+import { saveVideoNoteDraft, type VideoNoteDraftTarget } from "../../apps/extension/src/notes/note-draft-store.js";
+import { createMarkdownStreamSession, renderMarkdownStripped } from "../../apps/extension/src/ui/markdown.js";
+import { linkifyAssistantTimestamps } from "../../apps/extension/src/ui/timestamp-nav.js";
+import { resetReaderUndoControllerForTests } from "../../apps/extension/src/reader/undo-controller.js";
 
 describe("关键帧占位符多出口无图转写（对话流实时/完成态与笔记草稿抽屉预览）", () => {
   beforeEach(() => {

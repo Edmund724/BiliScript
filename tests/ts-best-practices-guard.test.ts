@@ -24,7 +24,7 @@ function createFixtureProject(files: Record<string, string>): string {
       noEmit: true,
       skipLibCheck: true
     },
-    include: ["extension/**/*.ts", "tests/**/*.ts", "eval/**/*.ts"]
+    include: ["apps/extension/src/**/*.ts", "packages/core/src/**/*.ts", "tests/**/*.ts", "eval/**/*.ts"]
   };
   fs.writeFileSync(path.resolve(rootDir, "tsconfig.json"), JSON.stringify(tsconfig, null, 2), "utf8");
   for (const [relPath, content] of Object.entries(files)) {
@@ -49,7 +49,7 @@ describe("typescript-best-practices guard", () => {
     "reports zero violations and exact ratchet baseline across the repository",
     { timeout: 20000 },
     () => {
-      expect(CONSOLE_ALLOWED_FILES.has("extension/shared/logging.ts")).toBe(true);
+      expect(CONSOLE_ALLOWED_FILES.has("apps/extension/src/shared/logging.ts")).toBe(true);
       expect(RATCHET_METRICS).toEqual(["doubleAs", "literalAs", "otherAs", "nonNull"]);
       const result = checkTsBestPractices({ rootDir: process.cwd() });
       expect(result.filesChecked).toBeGreaterThan(500);
@@ -59,7 +59,7 @@ describe("typescript-best-practices guard", () => {
 
   it("blocks explicit any and angle-bracket assertions across both extension and tests", () => {
     const rootDir = createFixtureProject({
-      "extension/bad-any.ts": [
+      "apps/extension/src/bad-any.ts": [
         "export function parse(input: any): number {",
         "  const n = <number>input;",
         "  return n;",
@@ -73,8 +73,8 @@ describe("typescript-best-practices guard", () => {
 
     const result = checkTsBestPractices({ rootDir, enforceRatchet: false });
     expect(result.violations.map((v) => ({ file: v.file, line: v.line, rule: v.rule }))).toEqual([
-      { file: "extension/bad-any.ts", line: 1, rule: "no-explicit-any" },
-      { file: "extension/bad-any.ts", line: 2, rule: "no-angle-bracket-assertion" },
+      { file: "apps/extension/src/bad-any.ts", line: 1, rule: "no-explicit-any" },
+      { file: "apps/extension/src/bad-any.ts", line: 2, rule: "no-angle-bracket-assertion" },
       { file: "tests/bad-any.test.ts", line: 1, rule: "no-explicit-any" },
       { file: "tests/bad-any.test.ts", line: 2, rule: "no-angle-bracket-assertion" }
     ]);
@@ -82,7 +82,7 @@ describe("typescript-best-practices guard", () => {
 
   it("blocks direct as casts to branded types while allowing verifying type guards", () => {
     const rootDir = createFixtureProject({
-      "extension/brand-sample.ts": [
+      "apps/extension/src/brand-sample.ts": [
         "type Brand<T, Name extends string> = T & { readonly __brand: Name };",
         "type UserId = Brand<string, 'UserId'>;",
         "export function isUserId(v: unknown): v is UserId {",
@@ -102,23 +102,28 @@ describe("typescript-best-practices guard", () => {
 
     const result = checkTsBestPractices({ rootDir, enforceRatchet: false });
     expect(result.violations.map((v) => ({ file: v.file, line: v.line, rule: v.rule }))).toEqual([
-      { file: "extension/brand-sample.ts", line: 10, rule: "no-brand-cast" },
-      { file: "extension/brand-sample.ts", line: 13, rule: "no-brand-cast" }
+      { file: "apps/extension/src/brand-sample.ts", line: 10, rule: "no-brand-cast" },
+      { file: "apps/extension/src/brand-sample.ts", line: 13, rule: "no-brand-cast" }
     ]);
   });
 
-  it("blocks console calls in shipped extension code outside extension/shared/logging.ts", () => {
+  it("blocks console calls in shipped extension and core code outside apps/extension/src/shared/logging.ts", () => {
     const rootDir = createFixtureProject({
-      "extension/shared/logging.ts": [
+      "apps/extension/src/shared/logging.ts": [
         "export function logInfo(msg: string): void {",
         "  console.info(msg);",
         "}"
       ].join("\n"),
-      "extension/feature.ts": [
+      "apps/extension/src/feature.ts": [
         "export function run(): void {",
         "  console.log('bad');",
         "  console.warn('also bad');",
         "  console['error']('computed bad');",
+        "}"
+      ].join("\n"),
+      "packages/core/src/core-feature.ts": [
+        "export function runCore(): void {",
+        "  console.warn('core bad');",
         "}"
       ].join("\n"),
       "tests/feature.test.ts": [
@@ -130,15 +135,16 @@ describe("typescript-best-practices guard", () => {
 
     const result = checkTsBestPractices({ rootDir, enforceRatchet: false });
     expect(result.violations.map((v) => ({ file: v.file, line: v.line, rule: v.rule }))).toEqual([
-      { file: "extension/feature.ts", line: 2, rule: "no-console-in-shipped" },
-      { file: "extension/feature.ts", line: 3, rule: "no-console-in-shipped" },
-      { file: "extension/feature.ts", line: 4, rule: "no-console-in-shipped" }
+      { file: "apps/extension/src/feature.ts", line: 2, rule: "no-console-in-shipped" },
+      { file: "apps/extension/src/feature.ts", line: 3, rule: "no-console-in-shipped" },
+      { file: "apps/extension/src/feature.ts", line: 4, rule: "no-console-in-shipped" },
+      { file: "packages/core/src/core-feature.ts", line: 2, rule: "no-console-in-shipped" }
     ]);
   });
 
   it("enforces type guard naming and blocks unconditional true lying guards", () => {
     const rootDir = createFixtureProject({
-      "extension/guards.ts": [
+      "apps/extension/src/guards.ts": [
         "interface Item { id: string }",
         "export function isItem(v: unknown): v is Item {",
         "  return typeof v === 'object' && v !== null && 'id' in v;",
@@ -162,16 +168,16 @@ describe("typescript-best-practices guard", () => {
 
     const result = checkTsBestPractices({ rootDir, enforceRatchet: false });
     expect(result.violations.map((v) => ({ file: v.file, line: v.line, rule: v.rule }))).toEqual([
-      { file: "extension/guards.ts", line: 9, rule: "type-guard-naming" },
-      { file: "extension/guards.ts", line: 12, rule: "type-guard-naming" },
-      { file: "extension/guards.ts", line: 15, rule: "no-lying-trivial-type-guard" },
-      { file: "extension/guards.ts", line: 16, rule: "no-lying-trivial-type-guard" }
+      { file: "apps/extension/src/guards.ts", line: 9, rule: "type-guard-naming" },
+      { file: "apps/extension/src/guards.ts", line: 12, rule: "type-guard-naming" },
+      { file: "apps/extension/src/guards.ts", line: 15, rule: "no-lying-trivial-type-guard" },
+      { file: "apps/extension/src/guards.ts", line: 16, rule: "no-lying-trivial-type-guard" }
     ]);
   });
 
   it("enforces exhaustive switch handling with never check on literal unions while ignoring wide string switches", () => {
     const rootDir = createFixtureProject({
-      "extension/switches.ts": [
+      "apps/extension/src/switches.ts": [
         "type Mode = 'a' | 'b';",
         "export function good(m: Mode): number {",
         "  switch (m) {",
@@ -213,15 +219,15 @@ describe("typescript-best-practices guard", () => {
 
     const result = checkTsBestPractices({ rootDir, enforceRatchet: false });
     expect(result.violations.map((v) => ({ file: v.file, line: v.line, rule: v.rule }))).toEqual([
-      { file: "extension/switches.ts", line: 19, rule: "exhaustive-union-switch" },
-      { file: "extension/switches.ts", line: 25, rule: "exhaustive-union-switch" },
-      { file: "extension/switches.ts", line: 31, rule: "exhaustive-union-switch" }
+      { file: "apps/extension/src/switches.ts", line: 19, rule: "exhaustive-union-switch" },
+      { file: "apps/extension/src/switches.ts", line: 25, rule: "exhaustive-union-switch" },
+      { file: "apps/extension/src/switches.ts", line: 31, rule: "exhaustive-union-switch" }
     ]);
   });
 
   it("counts mutually exclusive ratchet buckets without double-counting as unknown as and enforces bidirectional ratchet bounds", () => {
     const rootDir = createFixtureProject({
-      "extension/ratchet-sample.ts": [
+      "apps/extension/src/ratchet-sample.ts": [
         "interface Box { a: number }",
         "export const safeConst = { a: 1 } as const;",
         "export const safeSatisfies = { a: 1 } satisfies Box;",
@@ -244,7 +250,7 @@ describe("typescript-best-practices guard", () => {
     const result = checkTsBestPractices({ rootDir, enforceRatchet: false });
     expect(result.violations).toEqual([]);
     expect(result.ratchetCounts).toEqual({
-      "extension/ratchet-sample.ts": {
+      "apps/extension/src/ratchet-sample.ts": {
         doubleAs: 1,
         literalAs: 2,
         otherAs: 1,
@@ -253,21 +259,21 @@ describe("typescript-best-practices guard", () => {
     });
 
     const baseline: RatchetCountsByFile = {
-      "extension/ratchet-sample.ts": {
+      "apps/extension/src/ratchet-sample.ts": {
         doubleAs: 1,
         literalAs: 1,
         otherAs: 2,
         nonNull: 1
       },
-      "extension/cleaned-up.ts": {
+      "apps/extension/src/cleaned-up.ts": {
         nonNull: 1
       }
     };
     const diff = diffRatchetCounts(result.ratchetCounts, baseline);
     expect(diff.map((v) => ({ file: v.file, rule: v.rule }))).toEqual([
-      { file: "extension/cleaned-up.ts", rule: "ratchet-stale:nonNull" },
-      { file: "extension/ratchet-sample.ts", rule: "ratchet-exceeded:literalAs" },
-      { file: "extension/ratchet-sample.ts", rule: "ratchet-stale:otherAs" }
+      { file: "apps/extension/src/cleaned-up.ts", rule: "ratchet-stale:nonNull" },
+      { file: "apps/extension/src/ratchet-sample.ts", rule: "ratchet-exceeded:literalAs" },
+      { file: "apps/extension/src/ratchet-sample.ts", rule: "ratchet-stale:otherAs" }
     ]);
   });
 });

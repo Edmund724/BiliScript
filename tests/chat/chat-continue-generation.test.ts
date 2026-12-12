@@ -2,15 +2,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
-import type { ChatSessionState } from "../../extension/chat/chat-state.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
+import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
+import type { ChatSessionState } from "../../apps/extension/src/chat/chat-state.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 
 type MockedMethods<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K];
 };
 type TestPort = ReturnType<typeof makePort>;
-type ChatRuntime = ReturnType<typeof import("../../extension/chat/chat-runtime.js").createChatRuntime>;
+type ChatRuntime = ReturnType<typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime>;
 
 interface TestDeps extends CreateChatRuntimeDeps {
   ports: TestPort[];
@@ -26,7 +26,7 @@ interface TestDeps extends CreateChatRuntimeDeps {
 
 let createChatRuntime: (deps: CreateChatRuntimeDeps & { ports?: TestPort[] }) => ChatRuntime;
 let chatSessionState: ChatSessionState;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
 const runtimePorts = new WeakMap<ChatRuntime, TestPort[]>();
 
 function makePort() {
@@ -92,11 +92,11 @@ function feed(runtime: ChatRuntime, msg: ChatPortMessage) {
 
 beforeEach(async () => {
   resetModuleState();
-  const stateMod = await import("../../extension/chat/chat-state.js");
+  const stateMod = await import("../../apps/extension/src/chat/chat-state.js");
   chatSessionState = stateMod.chatSessionState;
   resetChatSessionStateForTests = stateMod.resetChatSessionStateForTests;
   resetChatSessionStateForTests();
-  const runtimeMod = await import("../../extension/chat/chat-runtime.js");
+  const runtimeMod = await import("../../apps/extension/src/chat/chat-runtime.js");
   createChatRuntime = (deps) => {
     const runtime = runtimeMod.createChatRuntime(deps);
     if (deps.ports) {
@@ -523,7 +523,7 @@ describe("Ticket 04: 原地无缝“继续生成”流式编排", () => {
   });
 
   it("跨视频继续生成弹出上下文确认并沿用原上下文（不带截帧工具），取消时恢复 DOM 与 scrollTop", async () => {
-    const stateMod = await import("../../extension/chat/chat-state.js");
+    const stateMod = await import("../../apps/extension/src/chat/chat-state.js");
     stateMod.chatSessionStateForTests.currentContextKey = "video:BV1old|1";
     stateMod.chatSessionStateForTests.liveContextKey = "video:BV1old|1";
     stateMod.chatSessionStateForTests.contextData = {

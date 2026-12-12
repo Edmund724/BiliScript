@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CatalogModelMeta } from "../../extension/ai/model-catalog.js";
-import * as realModelCatalog from "../../extension/ai/model-catalog.js";
-import { UPSTREAM_CATALOG_SOURCE } from "../../extension/ai/catalog/models-dev-catalog.generated.js";
+import type { CatalogModelMeta } from "../../apps/extension/src/ai/model-catalog.js";
+import * as realModelCatalog from "../../apps/extension/src/ai/model-catalog.js";
+import { UPSTREAM_CATALOG_SOURCE } from "../../apps/extension/src/ai/catalog/models-dev-catalog.generated.js";
 
 type CatalogModule = typeof realModelCatalog;
 
@@ -19,7 +19,7 @@ const fetchMocks = vi.hoisted(() => ({
   }))
 }));
 
-vi.mock("../../extension/ui/lazy-model-catalog.js", () => ({
+vi.mock("../../apps/extension/src/ui/lazy-model-catalog.js", () => ({
   loadedModelCatalog: () => catalogGate.loaded,
   loadModelCatalog: async () => {
     if (catalogGate.loaded) {
@@ -36,15 +36,15 @@ vi.mock("../../extension/ui/lazy-model-catalog.js", () => ({
   }
 }));
 
-vi.mock("../../extension/ai/provider-models.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/ai/provider-models.js")>();
+vi.mock("../../apps/extension/src/ai/provider-models.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/ai/provider-models.js")>();
   return {
     ...actual,
     fetchProviderModels: fetchMocks.fetchProviderModels
   };
 });
 
-import { closeProviderEditor, openProviderEditor } from "../../extension/ui/provider-editor.js";
+import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { flushMicrotasks, resetProviderEditorState, waitForFast } from "../helpers/reset-provider-editor-state.js";
 
 const MIMO_BASE_URL = "https://api.xiaomimimo.com/v1";

@@ -17,7 +17,7 @@ describe("shared/logging 调试门", () => {
   });
 
   it("未注册时缺省关：logWarn/logError 不出声", async () => {
-    const logging = await import("../../extension/shared/logging.js");
+    const logging = await import("../../apps/extension/src/shared/logging.js");
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(logging.shouldDebugLog()).toBe(false);
@@ -30,7 +30,7 @@ describe("shared/logging 调试门", () => {
   });
 
   it("registerDebugGate 生效且后注册覆盖先注册", async () => {
-    const logging = await import("../../extension/shared/logging.js");
+    const logging = await import("../../apps/extension/src/shared/logging.js");
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
     logging.registerDebugGate(() => true);
     logging.logInfo("[BILISCRIPT] loud");
@@ -42,10 +42,10 @@ describe("shared/logging 调试门", () => {
   });
 
   it("门跨实例共享：常驻实例注册，懒加载区实例的 logWarn 也出声", async () => {
-    const resident = await import("../../extension/shared/logging.js");
+    const resident = await import("../../apps/extension/src/shared/logging.js");
     resident.registerDebugGate(() => true);
     vi.resetModules();
-    const lazy = await import("../../extension/shared/logging.js");
+    const lazy = await import("../../apps/extension/src/shared/logging.js");
     expect(lazy).not.toBe(resident);
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -64,8 +64,8 @@ describe("shared/debug-log-gate 三宿主接线", () => {
   it("初始读 sync：enableDebugLogs=true 时门打开，logWarn 出声", async () => {
     chrome.storage.sync.get = vi.fn(async () => ({ enableDebugLogs: true }));
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { logWarn } = await import("../../extension/shared/logging.js");
-    const { registerDebugLogGate } = await import("../../extension/shared/debug-log-gate.js");
+    const { logWarn } = await import("../../apps/extension/src/shared/logging.js");
+    const { registerDebugLogGate } = await import("../../apps/extension/src/shared/debug-log-gate.js");
     registerDebugLogGate();
     await vi.waitFor(() => {
       logWarn("[BILISCRIPT] from offscreen");
@@ -76,8 +76,8 @@ describe("shared/debug-log-gate 三宿主接线", () => {
 
   it("onChanged 保活：sync+本键翻转开关，local/他键不翻转", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { logWarn } = await import("../../extension/shared/logging.js");
-    const { registerDebugLogGate } = await import("../../extension/shared/debug-log-gate.js");
+    const { logWarn } = await import("../../apps/extension/src/shared/logging.js");
+    const { registerDebugLogGate } = await import("../../apps/extension/src/shared/debug-log-gate.js");
     registerDebugLogGate();
     const listener = storageChangeListener();
     expect(listener).toBeTypeOf("function");
@@ -105,8 +105,8 @@ describe("shared/debug-log-gate 三宿主接线", () => {
       throw new Error("storage unavailable");
     });
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { logWarn } = await import("../../extension/shared/logging.js");
-    const { registerDebugLogGate } = await import("../../extension/shared/debug-log-gate.js");
+    const { logWarn } = await import("../../apps/extension/src/shared/logging.js");
+    const { registerDebugLogGate } = await import("../../apps/extension/src/shared/debug-log-gate.js");
     registerDebugLogGate();
     await new Promise((resolve) => setTimeout(resolve, 0));
     logWarn("[BILISCRIPT] quiet");

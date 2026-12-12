@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sendMessageToTab } from "../../extension/shared/tab-utils.js";
+import { sendMessageToTab } from "../../apps/extension/src/shared/tab-utils.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();

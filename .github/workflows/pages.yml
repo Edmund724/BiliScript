@@ -11,12 +11,12 @@ on:
       - 'PRIVACY.md'
       - 'scripts/build-docs.mjs'
       - 'scripts/docs-site/**'
-      - 'extension/entry/styles/tokens-primitive.css'
-      - 'extension/ui/segmented-control.ts'
-      - 'extension/ui/segmented-glass-gl.ts'
-      - 'extension/ui/spring-motion.ts'
-      - 'extension/shared/cross-doc.ts'
-      - 'extension/shared/active-host.ts'
+      - 'apps/extension/src/entry/styles/tokens-primitive.css'
+      - 'apps/extension/src/ui/segmented-control.ts'
+      - 'apps/extension/src/ui/segmented-glass-gl.ts'
+      - 'apps/extension/src/ui/spring-motion.ts'
+      - 'apps/extension/src/shared/cross-doc.ts'
+      - 'apps/extension/src/shared/active-host.ts'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

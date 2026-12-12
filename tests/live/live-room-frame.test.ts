@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { isLiveRoomPage, parseLiveRoomId } from "../../extension/bilibili/video-id-shared.js";
+import { isLiveRoomPage, parseLiveRoomId } from "../../apps/extension/src/bilibili/video-id-shared.js";
 import {
   createLiveRoomScriptRegistrar,
   LIVE_ROOM_CONTENT_SCRIPT,
   LIVE_ROOM_ORIGIN_PATTERN,
   LIVE_ROOM_SCRIPT_ID
-} from "../../extension/live/live-room-script-registration.js";
+} from "../../apps/extension/src/live/live-room-script-registration.js";
 
 const PLAYER_FRAME_URL = "https://live.bilibili.com/blanc/23612045?liteVersion=true";
 
@@ -18,7 +18,7 @@ describe("直播间内嵌播放器与按需内容脚本注册", () => {
   });
 
   it("manifest 不再静态声明直播间脚本，动态注册配置进入同源框架，视频页仍只注入顶层", () => {
-    const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8")) as {
+    const manifest = JSON.parse(readFileSync("apps/extension/public/manifest.json", "utf8")) as {
       content_scripts: { matches: string[]; all_frames: boolean }[];
     };
     const staticLive = manifest.content_scripts.find((entry) => entry.matches.includes(LIVE_ROOM_ORIGIN_PATTERN));

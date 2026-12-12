@@ -15,14 +15,14 @@ describe("shared/messaging 页内分发原语", () => {
   });
 
   it("未注册时分发返回 false，globalThis 槽为空", async () => {
-    const { dispatchContentScriptMessage } = await import("../../extension/shared/messaging.js");
+    const { dispatchContentScriptMessage } = await import("../../apps/extension/src/shared/messaging.js");
     expect(dispatchContentScriptMessage({ type: "reader-enter" }, () => {})).toBe(false);
     expect((globalThis as Record<string, unknown>)[SLOT_KEY]).toBeUndefined();
   });
 
   it("注册写入 globalThis 槽，分发经槽路由到分发主体", async () => {
     const { registerContentScriptDispatcher, dispatchContentScriptMessage } = await import(
-      "../../extension/shared/messaging.js"
+      "../../apps/extension/src/shared/messaging.js"
     );
     const dispatcher = vi.fn(() => true);
     registerContentScriptDispatcher(dispatcher);
@@ -36,7 +36,7 @@ describe("shared/messaging 页内分发原语", () => {
 
 describe("shared/messaging 空回包兜底与 offload 闭合", () => {
   it("sendRuntimeMessage 透传对象回包并对空值/原始值/数组回包兜底为 { ok: false }", async () => {
-    const { sendRuntimeMessage, sendOffloadMessage } = await import("../../extension/shared/messaging.js");
+    const { sendRuntimeMessage, sendOffloadMessage } = await import("../../apps/extension/src/shared/messaging.js");
     const sendMessage = vi.fn((_msg: unknown, cb: (resp: unknown) => void) => {
       cb({ ok: true, ruleId: 9 });
     });
@@ -61,7 +61,7 @@ describe("shared/messaging 空回包兜底与 offload 闭合", () => {
   });
 
   it("sendRuntimeMessagePromise 透传对象回包并对空值/数组回包兜底为 { ok: false }", async () => {
-    const { sendRuntimeMessagePromise } = await import("../../extension/shared/messaging.js");
+    const { sendRuntimeMessagePromise } = await import("../../apps/extension/src/shared/messaging.js");
     const sendMessage = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, enabled: true })

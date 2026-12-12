@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-vi.mock("../../extension/core/site-video-probe.js", () => ({
+vi.mock("../../apps/extension/src/core/site-video-probe.js", () => ({
   getSiteRuntimeVideoElement: () => null
 }));
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import { makeHostPermissionGateError } from "../../extension/core/host-permissions.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import { makeHostPermissionGateError } from "../../apps/extension/src/core/host-permissions.js";
 import {
   makeChromeTranslatorError,
   probeChromeTranslatorPairAvailability
-} from "../../extension/ai/chrome-translator.js";
+} from "../../apps/extension/src/ai/chrome-translator.js";
 import {
   CHROME_TRANSLATOR_DEFAULT_MODEL,
   CHROME_TRANSLATOR_PROVIDER_ID,
@@ -21,14 +21,14 @@ import {
   createChromeTranslatorResolution,
   createIndexTranslateResolution,
   type SubtitleTranslateProviderResolution
-} from "../../extension/ai/subtitle-translate-config.js";
+} from "../../apps/extension/src/ai/subtitle-translate-config.js";
 import {
   shouldFallbackSubtitleTranslateError,
   resolveNextFreeFallbackProvider
-} from "../../extension/ai/subtitle-translate-fallback.js";
-import type { SubtitleBodyItem } from "../../extension/ai/types.js";
-import type { SubtitleIdbStore } from "../../extension/subtitle/cache.js";
-import type { TranslatedTrackTranslateInput } from "../../extension/subtitle/translated-track-session.js";
+} from "../../apps/extension/src/ai/subtitle-translate-fallback.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/ai/types.js";
+import type { SubtitleIdbStore } from "../../apps/extension/src/subtitle/cache.js";
+import type { TranslatedTrackTranslateInput } from "../../apps/extension/src/subtitle/translated-track-session.js";
 
 function makeCustomAiResolution(model = "gpt-4o-mini"): SubtitleTranslateProviderResolution {
   return {
@@ -86,12 +86,12 @@ const CC_EN_TRACK = {
 };
 
 let idbStore: SubtitleIdbStore;
-let state: (typeof import("../../extension/core/state.js"))["state"];
-let clipState: (typeof import("../../extension/core/state.js"))["clipState"];
-let buildTranslationSignature: (typeof import("../../extension/subtitle/cache.js"))["buildTranslationSignature"];
-let configureSubtitleCacheStoreForTests: (typeof import("../../extension/subtitle/cache.js"))["configureSubtitleCacheStoreForTests"];
-let loadTranslatedSubtitleTrack: (typeof import("../../extension/subtitle/cache.js"))["loadTranslatedSubtitleTrack"];
-let ensureAsrSecondarySubtitle: (typeof import("../../extension/subtitle/asr-translation.js"))["ensureAsrSecondarySubtitle"];
+let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
+let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let buildTranslationSignature: (typeof import("../../apps/extension/src/subtitle/cache.js"))["buildTranslationSignature"];
+let configureSubtitleCacheStoreForTests: (typeof import("../../apps/extension/src/subtitle/cache.js"))["configureSubtitleCacheStoreForTests"];
+let loadTranslatedSubtitleTrack: (typeof import("../../apps/extension/src/subtitle/cache.js"))["loadTranslatedSubtitleTrack"];
+let ensureAsrSecondarySubtitle: (typeof import("../../apps/extension/src/subtitle/asr-translation.js"))["ensureAsrSecondarySubtitle"];
 
 function seedClip(options?: { bvid?: string; cid?: string; body?: SubtitleBodyItem[]; track?: typeof CC_EN_TRACK }) {
   const bvid = options?.bvid ?? "BV1fallback01";
@@ -112,10 +112,10 @@ function seedClip(options?: { bvid?: string; cid?: string; body?: SubtitleBodyIt
 
 beforeEach(async () => {
   resetModuleState();
-  const stateMod = await import("../../extension/core/state.js");
-  const cacheMod = await import("../../extension/subtitle/cache.js");
-  const idbStoreMod = await import("../../extension/subtitle/idb-store.js");
-  const asrMod = await import("../../extension/subtitle/asr-translation.js");
+  const stateMod = await import("../../apps/extension/src/core/state.js");
+  const cacheMod = await import("../../apps/extension/src/subtitle/cache.js");
+  const idbStoreMod = await import("../../apps/extension/src/subtitle/idb-store.js");
+  const asrMod = await import("../../apps/extension/src/subtitle/asr-translation.js");
   state = stateMod.state;
   clipState = stateMod.clipState;
   buildTranslationSignature = cacheMod.buildTranslationSignature;

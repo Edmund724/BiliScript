@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 import {
   applyNoteIncludeDateMigration,
   applyPlayerAiQuickActionDefaultOnMigration,
   applySubtitleTranslateDefaultMigration
-} from "../../extension/entry/settings-migration.js";
+} from "../../apps/extension/src/entry/settings-migration.js";
 
 describe("AI 键默认开一次性迁移", () => {
   it("存量显式 false + 旗标未置位 → 改写回 true + 旗标置位", () => {

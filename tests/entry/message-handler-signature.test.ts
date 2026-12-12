@@ -7,9 +7,9 @@ import {
   createReaderContextPayload,
   computeContextStateSignature,
   type ReaderContextPayload
-} from "../../extension/core/context-payload.js";
-import { DEFAULT_SETTINGS, type Settings } from "../../extension/core/defaults.js";
-import { state, type ClipState } from "../../extension/core/state.js";
+} from "../../apps/extension/src/core/context-payload.js";
+import { DEFAULT_SETTINGS, type Settings } from "../../apps/extension/src/core/defaults.js";
+import { state, type ClipState } from "../../apps/extension/src/core/state.js";
 
 function seedReadyClip() {
   state.setSettings({ ...DEFAULT_SETTINGS, includeTimestampInBody: true });

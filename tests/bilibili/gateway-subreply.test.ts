@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { fetchHotCommentsJson, fetchHotCommentsResultJson } from "../../extension/bilibili/gateway.js";
+import { fetchHotCommentsJson, fetchHotCommentsResultJson } from "../../apps/extension/src/bilibili/gateway.js";
 
 const REAL_MAIN = JSON.parse(
   readFileSync(join(process.cwd(), "tests/fixtures/bilibili/bv1q9he6seyx-reply-main.json"), "utf8")

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import type { SubtitleBodyItem } from "../../extension/core/state.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
 
 const mockTranslate = vi.hoisted(() => ({
   translateSubtitleTrack: vi.fn(async (input: { items: SubtitleBodyItem[]; targetLang: string }) => ({
@@ -16,9 +16,9 @@ const mockTranslate = vi.hoisted(() => ({
   }))
 }));
 
-vi.mock("../../extension/ai/subtitle-translate.js", async () => {
-  const actual = await vi.importActual<typeof import("../../extension/ai/subtitle-translate.js")>(
-    "../../extension/ai/subtitle-translate.js"
+vi.mock("../../apps/extension/src/ai/subtitle-translate.js", async () => {
+  const actual = await vi.importActual<typeof import("../../apps/extension/src/ai/subtitle-translate.js")>(
+    "../../apps/extension/src/ai/subtitle-translate.js"
   );
   return {
     ...actual,
@@ -85,7 +85,7 @@ describe("播放器双语字幕叠层升级验收", () => {
   });
 
   afterEach(async () => {
-    const { disposePlayerInterpret } = await import("../../extension/live/player-interpret.js");
+    const { disposePlayerInterpret } = await import("../../apps/extension/src/live/player-interpret.js");
     disposePlayerInterpret();
     vi.useRealTimers();
     document.body.innerHTML = "";
@@ -93,11 +93,11 @@ describe("播放器双语字幕叠层升级验收", () => {
   });
 
   it("1) 原生 en-US(3条) 与 zh-CN(2条、错开 0.3s) 异构双轨独立二分命中与局部防闪烁更新", async () => {
-    const { state, clipState } = await import("../../extension/core/state.js");
-    const { acceptSubtitle, acceptSecondarySubtitle } = await import("../../extension/subtitle/commit.js");
-    const { createInterpretSubtitleOverlay } = await import("../../extension/live/player-interpret.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { acceptSubtitle, acceptSecondarySubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
+    const { createInterpretSubtitleOverlay } = await import("../../apps/extension/src/live/player-interpret.js");
     const { createInterpretSessionController } = await import(
-      "../../extension/live/interpret-session-controller.js"
+      "../../apps/extension/src/live/interpret-session-controller.js"
     );
 
     const { container, videoWrap, video } = buildBiliPlayerDom({ controlsHidden: true });
@@ -231,9 +231,9 @@ describe("播放器双语字幕叠层升级验收", () => {
   });
 
   it("2) 纯中文单轨未开双语不挂载叠层；开启 zh -> en 双语后挂载并由 blurSecondary 作用于英文副行，缩放 75%-150% 防抖落盘", async () => {
-    const { state, clipState } = await import("../../extension/core/state.js");
-    const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
-    const interpret = await import("../../extension/live/player-interpret.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
+    const interpret = await import("../../apps/extension/src/live/player-interpret.js");
 
     const sendMessageSpy = vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
       (rawMessage: unknown, callback?: (res: unknown) => void) => {
@@ -407,7 +407,7 @@ describe("播放器双语字幕叠层升级验收", () => {
       computeInterpretPositionRatio,
       computeInterpretSubtitleBottomPx,
       createInterpretSubtitleOverlay
-    } = await import("../../extension/live/player-interpret.js");
+    } = await import("../../apps/extension/src/live/player-interpret.js");
 
     expect(computeInterpretPositionRatio(200, 0)).toBeNull();
     expect(computeInterpretPositionRatio(150, 500)).toBe(0.3);
@@ -541,14 +541,14 @@ describe("播放器双语字幕叠层升级验收", () => {
   });
 
   it("6) YouTube #movie_player 叠层挂载、ytp-autohide 避让、原生字幕接管与无字幕不回落 ASR", async () => {
-    const { state, clipState } = await import("../../extension/core/state.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
     const {
       createInterpretSubtitleOverlay,
       detectPlayerControlBarState,
       syncNativePlayerSubtitleTakeover
-    } = await import("../../extension/live/player-interpret.js");
+    } = await import("../../apps/extension/src/live/player-interpret.js");
     const { createInterpretSessionController } = await import(
-      "../../extension/live/interpret-session-controller.js"
+      "../../apps/extension/src/live/interpret-session-controller.js"
     );
 
     clipState.setSite("youtube");
@@ -636,9 +636,9 @@ describe("播放器双语字幕叠层升级验收", () => {
   it("7) 译文在上时「模糊副字幕」始终锚定译文节点而不误模糊原文，且局部 reset-style 不重置全局双语语序", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
-    const { state, clipState } = await import("../../extension/core/state.js");
-    const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
-    const interpret = await import("../../extension/live/player-interpret.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
+    const interpret = await import("../../apps/extension/src/live/player-interpret.js");
 
     const sendMessageSpy = vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
       (rawMessage: unknown, callback?: (res: unknown) => void) => {
@@ -712,7 +712,7 @@ describe("播放器双语字幕叠层升级验收", () => {
     expect(originalEl.getAttribute("data-subtitle-role")).toBe("primary");
 
     const css = fs.readFileSync(
-      path.resolve(process.cwd(), "extension/entry/styles/interpret-subtitles.css"),
+      path.resolve(process.cwd(), "apps/extension/src/entry/styles/interpret-subtitles.css"),
       "utf8"
     );
     expect(css).toContain(
@@ -744,14 +744,14 @@ describe("播放器双语字幕叠层升级验收", () => {
   });
 
   it("8) 存储变更监听：默认免密钥与硅基流动源下切主对话 AI 不中断实时字幕；术语表、硅基流动密钥与自定义 AI 变更按需刷新", async () => {
-    const { state, clipState } = await import("../../extension/core/state.js");
-    const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
-    const interpret = await import("../../extension/live/player-interpret.js");
+    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
+    const interpret = await import("../../apps/extension/src/live/player-interpret.js");
     const {
       INDEX_TRANSLATE_PROVIDER_ID,
       SILICONFLOW_TRANSLATE_KEY_STORAGE,
       SILICONFLOW_TRANSLATE_PROVIDER_ID
-    } = await import("../../extension/ai/subtitle-translate-config.js");
+    } = await import("../../apps/extension/src/ai/subtitle-translate-config.js");
 
     const storageListeners: Array<
       (changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void

@@ -2,16 +2,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-type StateModule = typeof import("../../extension/core/state.js");
+type StateModule = typeof import("../../apps/extension/src/core/state.js");
 
 let resident: StateModule;
 let lazy: StateModule;
 
 beforeEach(async () => {
   resetModuleState();
-  resident = await import("../../extension/core/state.js");
+  resident = await import("../../apps/extension/src/core/state.js");
   vi.resetModules();
-  lazy = await import("../../extension/core/state.js");
+  lazy = await import("../../apps/extension/src/core/state.js");
 });
 
 describe("core/state 单例跨实例共享", () => {

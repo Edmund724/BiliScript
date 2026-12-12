@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ONBOARDING_PAGE_PATH, openOnboardingPage, runOnInstalled } from "../../extension/entry/on-installed.js";
+import { ONBOARDING_PAGE_PATH, openOnboardingPage, runOnInstalled } from "../../apps/extension/src/entry/on-installed.js";
 
 function createDeps(overrides: Partial<Parameters<typeof runOnInstalled>[1]> = {}) {
   return {

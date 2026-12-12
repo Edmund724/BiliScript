@@ -9,7 +9,7 @@ import {
   createSubtitleBodySlot,
   type ChatMessage,
   type SettleResult
-} from "../../extension/entry/offscreen-subtitle-slot.js";
+} from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 
 const BODY = [{ from: 0, to: 5, content: "第一句" }, { from: 5, to: 9, content: "第二句" }];
 

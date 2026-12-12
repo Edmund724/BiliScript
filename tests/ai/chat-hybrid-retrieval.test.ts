@@ -18,16 +18,16 @@ import {
   RRF_WEIGHT_BM25,
   RRF_WEIGHT_L1,
   STAGE_B_TOTAL_SUBTITLE_MAX_CHARS
-} from "../../extension/ai/chat-hybrid-retrieval.js";
-import { buildMessages, formatDynamicTurnUserContent } from "../../extension/ai/context.js";
-import { buildL1VideoIndex } from "../../extension/ai/l1-directory.js";
-import * as l0Bm25 from "../../extension/ai/l0-bm25.js";
-import { clearL0Bm25Cache, normalizeL0SubtitleLines } from "../../extension/ai/l0-bm25.js";
-import { MAX_TURN_IMAGES, runLadderChat, type RunLadderChatDeps } from "../../extension/ai/ladder.js";
-import { createExplainIntentController, setPendingExplainIntent } from "../../extension/reader/explain-intent.js";
-import type { L0ContextWindow, L1VideoIndexCacheRecord } from "../../extension/ai/long-video-hybrid-types.js";
-import type { ChatCompletionInput } from "../../extension/ai/completion.js";
-import type { ChatMessage, VideoFrameCaptureRequest } from "../../extension/ai/types.js";
+} from "../../apps/extension/src/ai/chat-hybrid-retrieval.js";
+import { buildMessages, formatDynamicTurnUserContent } from "../../apps/extension/src/ai/context.js";
+import { buildL1VideoIndex } from "../../apps/extension/src/ai/l1-directory.js";
+import * as l0Bm25 from "../../apps/extension/src/ai/l0-bm25.js";
+import { clearL0Bm25Cache, normalizeL0SubtitleLines } from "../../apps/extension/src/ai/l0-bm25.js";
+import { MAX_TURN_IMAGES, runLadderChat, type RunLadderChatDeps } from "../../apps/extension/src/ai/ladder.js";
+import { createExplainIntentController, setPendingExplainIntent } from "../../apps/extension/src/reader/explain-intent.js";
+import type { L0ContextWindow, L1VideoIndexCacheRecord } from "../../apps/extension/src/ai/long-video-hybrid-types.js";
+import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
+import type { ChatMessage, VideoFrameCaptureRequest } from "../../apps/extension/src/ai/types.js";
 
 function buildLongVideoFixture() {
   const rawBody: Array<{ from: number; to: number; content: string }> = [];
@@ -99,7 +99,7 @@ describe("交互锚点免路由直通（Fast Path）", () => {
         selection: "FlashAttention 分块矩阵"
       },
       provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
-      routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
 
     expect(routeSpy).not.toHaveBeenCalled();
@@ -125,7 +125,7 @@ describe("交互锚点免路由直通（Fast Path）", () => {
       userPrompt: "21:00 和 36:00 分别讲了什么？",
       l1Index,
       provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
-      routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
 
     expect(routeSpy).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ describe("交互锚点免路由直通（Fast Path）", () => {
       userPrompt: "现在这里写的什么？",
       playbackCursorSeconds: 542,
       l1Index,
-      routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
     expect(routeSpy).not.toHaveBeenCalled();
     expect(resolved).toMatchObject({
@@ -187,7 +187,7 @@ describe("交互锚点免路由直通（Fast Path）", () => {
       createdAt: Date.now()
     });
     const sendPrompt = vi.fn<
-      (text: string, options?: { interactionAnchor?: import("../../extension/ai/chat-hybrid-retrieval.js").InteractionAnchorHint }) => Promise<boolean>
+      (text: string, options?: { interactionAnchor?: import("../../apps/extension/src/ai/chat-hybrid-retrieval.js").InteractionAnchorHint }) => Promise<boolean>
     >(async () => true);
     const controller = createExplainIntentController({
       card: null,
@@ -299,7 +299,7 @@ describe("双路字幕合并去重与两阶段单跳混合召回", () => {
       userPrompt: "谢谢！",
       l1Index,
       provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
-      routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
 
     expect(routeSpy).not.toHaveBeenCalled();
@@ -322,7 +322,7 @@ describe("双路字幕合并去重与两阶段单跳混合召回", () => {
       userPrompt: "这期视频整体讲了哪几个部分？",
       l1Index,
       provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
-      routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
 
     expect(routeSpy).toHaveBeenCalledTimes(1);
@@ -348,7 +348,7 @@ describe("双路字幕合并去重与两阶段单跳混合召回", () => {
       userPrompt: "Softmax 稳定性和 SIMD 本地加速是怎么对比的？",
       l1Index,
       provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
-      routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
 
     expect(routeSpy).toHaveBeenCalledTimes(1);
@@ -395,7 +395,7 @@ describe("路由频控限流、超时与非预期格式静默降级", () => {
       userPrompt: "FlashAttention 分块矩阵怎么计算的？",
       l1Index,
       provider: { baseUrl: "https://api-inference.modelscope.cn/v1", model: "Qwen/Qwen2.5-7B-Instruct", apiKey: "sk" },
-      routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
 
     expect(result).toMatchObject({
@@ -425,7 +425,7 @@ describe("路由频控限流、超时与非预期格式静默降级", () => {
       l1Index,
       routerTimeoutMs: 500,
       provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
-      routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
 
     expect(result).toMatchObject({
@@ -445,7 +445,7 @@ describe("路由频控限流、超时与非预期格式静默降级", () => {
       userPrompt: "Softmax 稳定性解决方案是什么？",
       l1Index,
       provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
-      routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
 
     expect(result).toMatchObject({
@@ -476,7 +476,7 @@ describe("路由频控限流、超时与非预期格式静默降级", () => {
         l1Index,
         signal: controller.signal,
         provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
-        routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+        routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
       })
     ).rejects.toMatchObject({ aborted: true });
   });
@@ -525,7 +525,7 @@ describe("runLadderChat 联动关键帧采样、思考强度与联网搜索", ()
       },
       {
         loadL1Index: vi.fn(async () => l1Index),
-        routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion,
+        routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion,
         streamChat: vi.fn(async (args) => {
           streamCalls.push(args as unknown as Record<string, unknown>);
           return { done: true as const };
@@ -589,7 +589,7 @@ describe("runLadderChat 联动关键帧采样、思考强度与联网搜索", ()
         loadL1Index: vi.fn(async () => l1Index),
         routeChatCompletion: vi.fn(async () =>
           JSON.stringify({ mode: "expand", ranges: [{ from: "0:00", to: "15:00" }], terms: ["板书", "FlashAttention"] })
-        ) as unknown as typeof import("../../extension/ai/completion.js").chatCompletion,
+        ) as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion,
         streamChat: vi.fn(async (args) => {
           streamCalls.push(args as unknown as Record<string, unknown>);
           return { done: true as const };
@@ -628,7 +628,7 @@ describe("runLadderChat 联动关键帧采样、思考强度与联网搜索", ()
       },
       {
         loadL1Index: vi.fn(async () => null),
-        routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion,
+        routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion,
         askCostGuard,
         orchestrateMapReduce,
         streamChat
@@ -718,7 +718,7 @@ describe("KV 前缀缓存锁死与动态检索块后置（#28）", () => {
         },
         {
           loadL1Index: vi.fn(async () => l1Index),
-          routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion,
+          routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion,
           streamChat: vi.fn(async (args) => {
             capturedContexts.push((args.context ?? {}) as Record<string, unknown>);
             builtTurnMessages.push(
@@ -858,7 +858,7 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
         },
         {
           loadL1Index: loadL1Spy,
-          routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion,
+          routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion,
           streamChat: vi.fn(async (args) => {
             captured.push((args.context ?? {}) as Record<string, unknown>);
             return { done: true as const };
@@ -891,7 +891,7 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
         },
         {
           loadL1Index: loadL1Spy,
-          routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion,
+          routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion,
           streamChat: vi.fn(async (args) => {
             const messages = buildMessages({
               context: args.context,
@@ -962,7 +962,7 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
       },
       {
         loadL1Index: vi.fn(async () => null),
-        routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion,
+        routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion,
         streamChat: vi.fn(async (args) => {
           capturedContexts.push((args.context ?? {}) as Record<string, unknown>);
           return { done: true as const };
@@ -1000,7 +1000,7 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
       },
       {
         loadL1Index: vi.fn(async () => null),
-        routeChatCompletion: vi.fn() as unknown as typeof import("../../extension/ai/completion.js").chatCompletion,
+        routeChatCompletion: vi.fn() as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion,
         streamChat: vi.fn(async () => ({ done: true as const })),
         askCostGuard: vi.fn(async () => true)
       }
@@ -1033,7 +1033,7 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
       },
       {
         loadL1Index: vi.fn(async () => null),
-        routeChatCompletion: vi.fn() as unknown as typeof import("../../extension/ai/completion.js").chatCompletion,
+        routeChatCompletion: vi.fn() as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion,
         streamChat: vi.fn(async () => ({ done: true as const })),
         askCostGuard: vi.fn(async () => true)
       }
@@ -1079,7 +1079,7 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
       history,
       l1Index: null,
       provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
-      routeChatCompletion: vi.fn(async () => JSON.stringify({ mode: "expand", ranges: [{ from: "10:00", to: "20:00" }], terms: ["缺点"] })) as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: vi.fn(async () => JSON.stringify({ mode: "expand", ranges: [{ from: "10:00", to: "20:00" }], terms: ["缺点"] })) as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
 
     expect(resolved.hybridRetrievalMarkdown).toContain("老版本 Linux 内核缺少原生驱动");
@@ -1099,7 +1099,7 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
       userPrompt: "Marvell AQC113C 链路延迟",
       l1Index,
       provider: { baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
-      routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
+      routeChatCompletion: routeSpy as unknown as typeof import("../../apps/extension/src/ai/completion.js").chatCompletion
     });
 
     expect(routeSpy).not.toHaveBeenCalled();

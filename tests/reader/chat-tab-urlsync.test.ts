@@ -16,7 +16,7 @@ const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
   }
 }));
 
-vi.mock("../../extension/bilibili/gateway.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments,
   fetchHotCommentsResult: async () => {
@@ -31,14 +31,14 @@ vi.mock("../../extension/bilibili/gateway.js", () => ({
     }
   }
 }));
-vi.mock("../../extension/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
 
 let state: TestState;
-let lazyChat: typeof import("../../extension/reader/lazy-chat-tab.js");
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
+let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
 
 type Sendstub = ReturnType<typeof vi.fn>;
 function stubChromeByType(): void {
@@ -76,7 +76,7 @@ async function waitFor(predicate: () => boolean, { timeoutMs = 1000 } = {}): Pro
   }
 }
 
-import { contentEventBus } from "../../extension/shared/content-event-bus.js";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 
 function dispatchClipChange(page: number): void {
   const url = `https://www.bilibili.com/video/BV1test000000/?p=${page}&biliscript_reader=1`;
@@ -100,10 +100,10 @@ beforeEach(async () => {
   document.documentElement.removeAttribute("data-biliscript-reader-mode");
   document.body.removeAttribute("data-biliscript-reader-mode");
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../extension/core/state.js")).state as TestState;
-  chatSessionState = (await import("../../extension/chat/chat-state.js")).chatSessionState;
-  lazyChat = await import("../../extension/reader/lazy-chat-tab.js");
-  (await import("../../extension/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
+  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
+  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  (await import("../../apps/extension/src/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
   stubChromeByType();
 });
@@ -197,8 +197,8 @@ describe("URL 变化强刷调度（并回组合根后的 120ms 防抖）", () =>
     state.clip.subtitleBody = [];
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
-    const { ids } = await import("../../extension/reader/state.js");
-    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const statusBus = await import("../../apps/extension/src/shared/subtitle-status-bus.js");
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     const chromeStub = window.chrome as unknown as { runtime: { connect: Sendstub } };
 

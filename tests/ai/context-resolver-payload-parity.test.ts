@@ -28,8 +28,8 @@ const { VIDEO_FACTS } = vi.hoisted(() => ({
   }
 }));
 
-vi.mock("../../extension/bilibili/video-api.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/video-api.js")>();
+vi.mock("../../apps/extension/src/bilibili/video-api.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/video-api.js")>();
   return {
     ...actual,
     fetchBiliTargetUnit: vi.fn(async (_transport, target, opts) =>
@@ -46,34 +46,34 @@ vi.mock("../../extension/bilibili/video-api.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../extension/bilibili/gateway-core.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway-core.js")>();
+vi.mock("../../apps/extension/src/bilibili/gateway-core.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway-core.js")>();
   return {
     ...actual,
     bgFetchJson: vi.fn(async () => ({ body: VIDEO_FACTS.body }))
   };
 });
 
-vi.mock("../../extension/core/settings-store.js", () => ({
+vi.mock("../../apps/extension/src/core/settings-store.js", () => ({
   getMergedSettings: vi.fn(async () => ({ includeTimestampInBody: true }))
 }));
 
-vi.mock("../../extension/subtitle/cache.js", async (importOriginal) => ({
+vi.mock("../../apps/extension/src/subtitle/cache.js", async (importOriginal) => ({
   ...(await importOriginal()),
   getSubtitleCacheKey: vi.fn(() => "subtitle-cache-key"),
   loadSubtitleFromCache: vi.fn(async () => null)
 }));
 
-import { resolveAiConversationContext } from "../../extension/ai/context-resolver.js";
+import { resolveAiConversationContext } from "../../apps/extension/src/ai/context-resolver.js";
 import {
   createReaderContextPayload,
   createFetchedContextPayload,
   computeContextStateSignature,
   type ReaderContextPayload
-} from "../../extension/core/context-payload.js";
-import { createInProcessContextFetch } from "../../extension/core/context-assembly.js";
-import type { ChatSessionContextSnapshot } from "../../extension/chat/chat-state.js";
-import type { ClipState } from "../../extension/core/state.js";
+} from "../../apps/extension/src/core/context-payload.js";
+import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
+import type { ChatSessionContextSnapshot } from "../../apps/extension/src/chat/chat-state.js";
+import type { ClipState } from "../../apps/extension/src/core/state.js";
 
 const TRACK_OPTIONS = VIDEO_FACTS.tracks;
 

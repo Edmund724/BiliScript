@@ -1,13 +1,13 @@
-import type { ChatMsg, StreamChatArgs } from "../../extension/ai/ladder.js";
-import type { ChatCompletionInput } from "../../extension/ai/completion.js";
-import type { ThinkingRequestFacts } from "../../extension/ai/plan-thinking.js";
-import type { CreateReaderChatModelPanelDeps, ReaderChatModelPanel } from "../../extension/reader/chat-model-panel.js";
+import type { ChatMsg, StreamChatArgs } from "../../apps/extension/src/ai/ladder.js";
+import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
+import type { ThinkingRequestFacts } from "../../apps/extension/src/ai/plan-thinking.js";
+import type { CreateReaderChatModelPanelDeps, ReaderChatModelPanel } from "../../apps/extension/src/reader/chat-model-panel.js";
 import {
   THINKING_DEFAULT_LEVEL,
   normalizeThinkingLevel,
   type ThinkingLevelInput,
   type ThinkingLevelValue
-} from "../../extension/ai/thinking-levels.js";
+} from "../../apps/extension/src/ai/thinking-levels.js";
 
 declare const dirtyWireValue: unknown;
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { installSettingsPanelBus, type BusMessage } from "../helpers/settings-panel-bus.js";
-import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
+import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 beforeEach(() => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildSettingsHtml } from "../../extension/ui/settings-panel-html.js";
-import { collectElements, debounce } from "../../extension/ui/settings/elements.js";
+import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
+import { collectElements, debounce } from "../../apps/extension/src/ui/settings/elements.js";
 
 describe("settings/elements", () => {
   it("collectElements 在缺少模板必填节点时抛出包含节点 ID 的错误", () => {

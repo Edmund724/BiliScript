@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
-const SITES = ["extension/ai/thinking-profiles.ts", "scripts/build.js"];
+const SITES = ["apps/extension/src/ai/thinking-profiles.ts", "scripts/build.js"];
 
 function read(rel: string): string {
   return readFileSync(join(ROOT, rel), "utf8");

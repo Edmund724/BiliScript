@@ -27,7 +27,7 @@ import {
   SUBTITLE_TRACKS_INDEX_PAGE_ID,
   buildSubtitlePageId,
   createSubtitleIdbStore
-} from "../../extension/subtitle/idb-store.js";
+} from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   clearVideoCache,
   configureSubtitleCacheStoreForTests,
@@ -36,12 +36,12 @@ import {
   saveRawSubtitleTrack,
   scheduleTranslatedTrackWrite,
   setSubtitleCacheWriteInterceptorForTests
-} from "../../extension/subtitle/cache.js";
-import { createSubtitleCacheHandler } from "../../extension/subtitle/subtitle-cache-handler.js";
+} from "../../apps/extension/src/subtitle/cache.js";
+import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import {
   STORAGE_TO_IDB_MIGRATION_DONE_KEY,
   migrateLegacyLocalStorageToIdb
-} from "../../extension/subtitle/storage-migration.js";
+} from "../../apps/extension/src/subtitle/storage-migration.js";
 import {
   ANALYSIS_FINAL_PREFIX,
   L1_INDEX_CACHE_PREFIX,
@@ -54,15 +54,15 @@ import {
   readCachedClipOverviewArtifacts,
   saveAnalysisFinal,
   saveL1Index
-} from "../../extension/ai/l1-chapter-index.js";
+} from "../../apps/extension/src/ai/l1-chapter-index.js";
 import {
   getSegmentSummaryKey,
   loadSegmentSummary,
   loadStoredSegmentSummaries
-} from "../../extension/ai/segment-cache.js";
-import { buildLruIndexEntryKey, LRU_MANIFEST_STORAGE_KEY } from "../../extension/core/cache-lru.js";
-import { trackIdentity } from "../../extension/subtitle/source-key.js";
-import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/ai/segment-cache.js";
+import { buildLruIndexEntryKey, LRU_MANIFEST_STORAGE_KEY } from "../../apps/extension/src/core/cache-lru.js";
+import { trackIdentity } from "../../apps/extension/src/subtitle/source-key.js";
+import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 function createVersionedFakeIdbFactory() {
   return createFakeIdbEnvironment();

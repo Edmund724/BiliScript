@@ -1,37 +1,37 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BUILTIN_SLASH_SKILLS } from "../../extension/chat/slash-skills.js";
-import type { AtMentionItem } from "../../extension/chat/at-mentions.js";
-import { createUserMessageEditController } from "../../extension/chat/user-message-edit.js";
+import { BUILTIN_SLASH_SKILLS } from "../../apps/extension/src/chat/slash-skills.js";
+import type { AtMentionItem } from "../../apps/extension/src/chat/at-mentions.js";
+import { createUserMessageEditController } from "../../apps/extension/src/chat/user-message-edit.js";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
-import { createChatAtMentionsUi } from "../../extension/reader/chat-at-mentions-ui.js";
-import { createChatMcpMenu } from "../../extension/reader/chat-mcp-menu.js";
-import { createChatNoteBar } from "../../extension/reader/chat-note-bar.js";
-import { createChatSlashSkillsUi } from "../../extension/reader/chat-slash-skills-ui.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat-at-mentions-ui.js";
+import { createChatMcpMenu } from "../../apps/extension/src/reader/chat-mcp-menu.js";
+import { createChatNoteBar } from "../../apps/extension/src/reader/chat-note-bar.js";
+import { createChatSlashSkillsUi } from "../../apps/extension/src/reader/chat-slash-skills-ui.js";
 import {
   bindReadingExplainEvents,
   buildExplainCardHostHtml,
   buildExplainPopHtml,
   unbindReadingExplainEvents
-} from "../../extension/reader/explain-pop-ui.js";
-import { ids } from "../../extension/reader/state.js";
+} from "../../apps/extension/src/reader/explain-pop-ui.js";
+import { ids } from "../../apps/extension/src/reader/state.js";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../extension/shared/active-host.js";
+} from "../../apps/extension/src/shared/active-host.js";
 import {
   SUGGESTION_GLIDE_INDICATOR_CLASS,
   SUGGESTION_HEIGHT_DURATION_MS,
   SUGGESTION_HEIGHT_EASING
-} from "../../extension/ui/suggestion-menu-motion.js";
-import { TRIGGER_ENTER_EASING } from "../../extension/ui/trigger-motion.js";
+} from "../../apps/extension/src/ui/suggestion-menu-motion.js";
+import { TRIGGER_ENTER_EASING } from "../../apps/extension/src/ui/trigger-motion.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 import { resetModuleState } from "../setup.js";
-import type { AgentBridgeHostClient } from "../../extension/agent-bridge/host-client.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
+import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
 
 interface FakeAnimationRecord {
   target: HTMLElement;

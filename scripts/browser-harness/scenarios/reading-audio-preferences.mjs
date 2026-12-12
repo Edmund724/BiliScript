@@ -40,8 +40,8 @@ const css = [
 const bundled = await build({
   stdin: {
     contents: `
-      export * as settingsPanel from "./extension/ui/settings-panel.ts";
-      export { createLiveOverlayBinding } from "./extension/live/live-overlay-binding.ts";
+      export * as settingsPanel from "./apps/extension/src/ui/settings-panel.ts";
+      export { createLiveOverlayBinding } from "./apps/extension/src/live/live-overlay-binding.ts";
     `,
     resolveDir: REPO_ROOT
   },

@@ -9,7 +9,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.doUnmock("../../extension/entry/onboarding.js");
+  vi.doUnmock("../../apps/extension/src/entry/onboarding.js");
   vi.restoreAllMocks();
   document.body.innerHTML = "";
   document.documentElement.removeAttribute("data-biliscript-onboarding");
@@ -22,7 +22,7 @@ describe("onboarding 模块与入口包装边界", () => {
     (globalThis.chrome.runtime as unknown as { sendMessage: typeof sendMessage }).sendMessage = sendMessage;
 
     vi.resetModules();
-    const mod = await import("../../extension/entry/onboarding.js");
+    const mod = await import("../../apps/extension/src/entry/onboarding.js");
 
     expect(typeof mod.mountOnboardingPage).toBe("function");
     const nonStyleCalls = sendMessage.mock.calls.filter(
@@ -40,8 +40,8 @@ describe("onboarding 模块与入口包装边界", () => {
     });
 
     vi.resetModules();
-    vi.doMock("../../extension/entry/onboarding.js", () => ({ mountOnboardingPage }));
-    await import("../../extension/entry/onboarding-entry.js");
+    vi.doMock("../../apps/extension/src/entry/onboarding.js", () => ({ mountOnboardingPage }));
+    await import("../../apps/extension/src/entry/onboarding-entry.js");
 
     expect(mountOnboardingPage).toHaveBeenCalledTimes(1);
     expect(mountOnboardingPage).toHaveBeenCalledWith(document);
@@ -54,8 +54,8 @@ describe("onboarding 模块与入口包装边界", () => {
     });
 
     vi.resetModules();
-    vi.doMock("../../extension/entry/onboarding.js", () => ({ mountOnboardingPage }));
-    await import("../../extension/entry/onboarding-entry.js");
+    vi.doMock("../../apps/extension/src/entry/onboarding.js", () => ({ mountOnboardingPage }));
+    await import("../../apps/extension/src/entry/onboarding-entry.js");
 
     expect(mountOnboardingPage).not.toHaveBeenCalled();
   });

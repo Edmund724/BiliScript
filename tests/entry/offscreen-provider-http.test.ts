@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installMinimalChromeHost, type MinimalChromeHost } from "../helpers/chrome-runtime-host.js";
-import type { createAsrDecodeHandler } from "../../extension/entry/offscreen-asr.js";
-import type { captureAgentBridgeFrames } from "../../extension/agent-bridge/offscreen-frame.js";
-import { DEFAULT_ASR_IDLE_GRACE_MS } from "../../extension/entry/offscreen-lifecycle.js";
+import type { createAsrDecodeHandler } from "../../apps/extension/src/entry/offscreen-asr.js";
+import type { captureAgentBridgeFrames } from "../../apps/extension/src/agent-bridge/offscreen-frame.js";
+import { DEFAULT_ASR_IDLE_GRACE_MS } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
 
 const { createAsrDecodeHandlerMock, captureAgentBridgeFramesMock } = vi.hoisted(() => ({
   createAsrDecodeHandlerMock: vi.fn<typeof createAsrDecodeHandler>(),
   captureAgentBridgeFramesMock: vi.fn<typeof captureAgentBridgeFrames>()
 }));
 
-vi.mock("../../extension/entry/offscreen-asr.js", () => ({
+vi.mock("../../apps/extension/src/entry/offscreen-asr.js", () => ({
   createAsrDecodeHandler: createAsrDecodeHandlerMock
 }));
 
-vi.mock("../../extension/agent-bridge/offscreen-frame.js", () => ({
+vi.mock("../../apps/extension/src/agent-bridge/offscreen-frame.js", () => ({
   captureAgentBridgeFrames: captureAgentBridgeFramesMock
 }));
 
@@ -56,7 +56,7 @@ async function importOffscreen() {
   vi.resetModules();
   resetModuleState();
   stubOffscreenEnv();
-  return import("../../extension/entry/offscreen.js");
+  return import("../../apps/extension/src/entry/offscreen.js");
 }
 
 function makePort(name: string) {

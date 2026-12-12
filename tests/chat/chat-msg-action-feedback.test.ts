@@ -2,17 +2,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
-import type { ChatRuntimePort } from "../../extension/chat/chat-runtime.js";
+import type { ChatRuntimePort } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   READING_NOTE_DOWNLOAD_ICON,
   READING_NOTE_OBSIDIAN_ICON
-} from "../../extension/ui/reading-icons.js";
+} from "../../apps/extension/src/ui/reading-icons.js";
 
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
-let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
-let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
-let state: typeof import("../../extension/core/state.js").state;
-let syncSaveNoteButtons: typeof import("../../extension/chat/render/message-actions.js").syncSaveNoteButtons;
+let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
+let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
+let state: typeof import("../../apps/extension/src/core/state.js").state;
+let syncSaveNoteButtons: typeof import("../../apps/extension/src/chat/render/message-actions.js").syncSaveNoteButtons;
 
 interface FakePort {
   name: string;
@@ -84,10 +84,10 @@ async function makeFinishedAssistant(deps: RuntimeDeps) {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  ({ createChatRuntime } = await import("../../extension/chat/chat-runtime.js"));
-  ({ chatSessionState, resetChatSessionStateForTests } = await import("../../extension/chat/chat-state.js"));
-  ({ state } = await import("../../extension/core/state.js"));
-  ({ syncSaveNoteButtons } = await import("../../extension/chat/render/message-actions.js"));
+  ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
+  ({ chatSessionState, resetChatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js"));
+  ({ state } = await import("../../apps/extension/src/core/state.js"));
+  ({ syncSaveNoteButtons } = await import("../../apps/extension/src/chat/render/message-actions.js"));
   resetChatSessionStateForTests();
 });
 

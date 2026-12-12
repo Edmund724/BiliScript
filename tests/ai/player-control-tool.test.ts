@@ -8,13 +8,13 @@ import {
   isVideoPlayerControlResult,
   parseControlVideoPlayerArgs,
   parsePlayerTimestamp
-} from "../../extension/shared/video-player-control.js";
+} from "../../apps/extension/src/shared/video-player-control.js";
 import {
   CONTROL_VIDEO_PLAYER_TOOL,
   createControlVideoPlayerToolDescriptor,
   type ControlVideoPlayerToolStatus
-} from "../../extension/ai/player-control-tool.js";
-import { runToolLoop, type ToolStatusPayload } from "../../extension/ai/tool-loop.js";
+} from "../../apps/extension/src/ai/player-control-tool.js";
+import { runToolLoop, type ToolStatusPayload } from "../../apps/extension/src/ai/tool-loop.js";
 
 describe("control_video_player 参数解析与双站倍速边界", () => {
   it("支持秒数、mm:ss 与 hh:mm:ss 时间解析并拒绝非法时间格式", () => {

@@ -1,16 +1,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeReaderSettingsMode, openReaderSettingsMode } from "../../extension/reader/settings-mode.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
+import { closeReaderSettingsMode, openReaderSettingsMode } from "../../apps/extension/src/reader/settings-mode.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
 import {
   createCollapsibleController,
   setCollapsibleInert,
   type CollapsiblePhase
-} from "../../extension/ui/collapsible-motion.js";
-import { bindSettingsCollapsibles } from "../../extension/ui/settings/collapsibles.js";
-import { collectElements } from "../../extension/ui/settings/elements.js";
-import { buildSettingsHtml } from "../../extension/ui/settings-panel-html.js";
+} from "../../apps/extension/src/ui/collapsible-motion.js";
+import { bindSettingsCollapsibles } from "../../apps/extension/src/ui/settings/collapsibles.js";
+import { collectElements } from "../../apps/extension/src/ui/settings/elements.js";
+import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
 function dispatchTransitionEvent(
@@ -381,7 +381,7 @@ describe("设置页三处折叠卡片接入与静态 CSS 契约", () => {
 
   it("reader-settings-shell.css 遵守 Grid 0fr->1fr 过渡、语义令牌消费、调宽直通、减少动态与 Editorial/减透零模糊契约", () => {
     const css = readFileSync(
-      join(process.cwd(), "extension/entry/styles/reader-settings-shell.css"),
+      join(process.cwd(), "apps/extension/src/entry/styles/reader-settings-shell.css"),
       "utf8"
     );
 

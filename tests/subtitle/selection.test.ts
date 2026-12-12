@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { normalizeChapters } from "../../extension/subtitle/chapters.js";
-import { mapSubtitleTracks } from "../../extension/bilibili/native-payload.js";
+import { normalizeChapters } from "../../apps/extension/src/subtitle/chapters.js";
+import { mapSubtitleTracks } from "../../apps/extension/src/bilibili/native-payload.js";
 import {
   findSecondaryTrackByPreferredLang,
   findTrackByPreferredLang,
@@ -11,7 +11,7 @@ import {
   pickPreferredSubtitle,
   resolveTrackTarget,
   sortSubtitleBodyByFrom
-} from "../../extension/subtitle/selection.js";
+} from "../../apps/extension/src/subtitle/selection.js";
 
 beforeEach(() => {
   resetModuleState();

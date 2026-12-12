@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { closeLiveRoomSettings, openLiveRoomSettings } from "../../extension/live/live-room-settings.js";
+import { closeLiveRoomSettings, openLiveRoomSettings } from "../../apps/extension/src/live/live-room-settings.js";
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
 const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "close");

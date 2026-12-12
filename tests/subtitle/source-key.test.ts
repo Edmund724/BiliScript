@@ -8,8 +8,8 @@ import {
   subtitleSourceKey,
   trackIdentity,
   translatedTrackId
-} from "../../extension/subtitle/source-key.js";
-import { normalizeSubtitleItems } from "../../extension/subtitle/signature.js";
+} from "../../apps/extension/src/subtitle/source-key.js";
+import { normalizeSubtitleItems } from "../../apps/extension/src/subtitle/signature.js";
 
 const QUERY_URL = "https://i0.hdslb.com/bfs/ai_subtitle/p/zh.json?auth_key=123";
 

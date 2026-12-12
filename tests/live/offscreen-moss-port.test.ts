@@ -5,14 +5,14 @@ import {
   resetActiveLiveSessionForTests,
   type MossLiveClientFactory,
   type MossLiveClientInstance
-} from "../../extension/live/offscreen-moss-port.js";
-import { OffscreenMossLiveClient } from "../../extension/live/offscreen-moss-client.js";
+} from "../../apps/extension/src/live/offscreen-moss-port.js";
+import { OffscreenMossLiveClient } from "../../apps/extension/src/live/offscreen-moss-client.js";
 import {
   MossBinaryTag,
   encodeBase64Bytes,
   type MossLiveClientAction,
   type MossLiveServerEvent
-} from "../../extension/live/moss-live-protocol.js";
+} from "../../apps/extension/src/live/moss-live-protocol.js";
 
 class FakePort implements chrome.runtime.Port {
   name = "moss-live";

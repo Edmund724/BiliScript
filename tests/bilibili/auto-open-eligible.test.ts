@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAutoOpenEligible } from "../../extension/bilibili/video-id-shared.js";
+import { isAutoOpenEligible } from "../../apps/extension/src/bilibili/video-id-shared.js";
 
 describe("isAutoOpenEligible (自动打开文摘面板判定)", () => {
   it("普通视频页面应判定为允许自动打开", () => {

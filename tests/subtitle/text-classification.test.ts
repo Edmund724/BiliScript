@@ -3,7 +3,7 @@ import {
   isNonSpeechSegment,
   isNoSpaceLanguage,
   joinSubtitleText
-} from "../../extension/subtitle/text-classification.js";
+} from "../../apps/extension/src/subtitle/text-classification.js";
 
 describe("isNonSpeechSegment：纯音效/环境/说话人标记识别", () => {
   it("识别常见方括号、全角括号、>> 前缀及多标签组合", () => {

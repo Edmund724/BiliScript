@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_INITIAL_QUICK_PROMPTS } from "../../extension/core/default-prompts.js";
+import { DEFAULT_INITIAL_QUICK_PROMPTS } from "../../apps/extension/src/core/default-prompts.js";
 import {
   MAX_INITIAL_QUICK_PROMPTS,
   MAX_QUICK_PROMPT_CHARS,
@@ -8,7 +8,7 @@ import {
   normalizePromptList,
   parseQuickPrompts,
   resolveInitialQuickPrompts
-} from "../../extension/chat/quick-prompts.js";
+} from "../../apps/extension/src/chat/quick-prompts.js";
 
 function body(items: string[]) {
   return items.map((content, index) => ({ from: index * 5, to: index * 5 + 5, content }));

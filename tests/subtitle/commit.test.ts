@@ -1,40 +1,40 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { state, clipState, transitionReaderShell } from "../../extension/core/state.js";
-import type { NoSubtitleReason, SubtitleBodyItem } from "../../extension/core/state.js";
+import { state, clipState, transitionReaderShell } from "../../apps/extension/src/core/state.js";
+import type { NoSubtitleReason, SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
 import {
   acceptSubtitle,
   commitNoSubtitle,
   configureCommitUi,
   buildNoSubtitleStatusMessage
-} from "../../extension/subtitle/commit.js";
+} from "../../apps/extension/src/subtitle/commit.js";
 import {
   STATUS_LINE_BASE,
   getAsrFailureNotice
-} from "../../extension/core/asr-failure-notice.js";
-import { refreshHotComments, refreshDerivedContent } from "../../extension/subtitle/core.js";
-import { saveSegmentedSubtitleTrack } from "../../extension/subtitle/cache.js";
-import { notifyReaderPresenter } from "../../extension/reader/reader-bus.js";
-import { getSubtitleStatusPhase } from "../../extension/shared/subtitle-status-bus.js";
-import { registerDebugGate } from "../../extension/shared/logging.js";
+} from "../../apps/extension/src/core/asr-failure-notice.js";
+import { refreshHotComments, refreshDerivedContent } from "../../apps/extension/src/subtitle/core.js";
+import { saveSegmentedSubtitleTrack } from "../../apps/extension/src/subtitle/cache.js";
+import { notifyReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
+import { getSubtitleStatusPhase } from "../../apps/extension/src/shared/subtitle-status-bus.js";
+import { registerDebugGate } from "../../apps/extension/src/shared/logging.js";
 
-vi.mock("../../extension/subtitle/core.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/subtitle/core.js")>();
+vi.mock("../../apps/extension/src/subtitle/core.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/core.js")>();
   return {
     ...actual,
     refreshHotComments: vi.fn(async () => {}),
     refreshDerivedContent: vi.fn(async () => {})
   };
 });
-vi.mock("../../extension/subtitle/cache.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/subtitle/cache.js")>();
+vi.mock("../../apps/extension/src/subtitle/cache.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/cache.js")>();
   return {
     ...actual,
     saveSegmentedSubtitleTrack: vi.fn(actual.saveSegmentedSubtitleTrack)
   };
 });
-vi.mock("../../extension/reader/reader-bus.js", () => ({
+vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
   notifyReaderPresenter: vi.fn(),
   subscribeSubtitleRefresh: vi.fn(() => () => {}),
   subscribeReaderPresenter: vi.fn(() => () => {})
@@ -459,8 +459,8 @@ describe("buildNoSubtitleStatusMessage（失败文案的唯一出口）", () => 
 describe("未接线防护", () => {
   it("configureCommitUi 未注入时 commitNoSubtitle 拒绝执行（防静默丢渲染）", async () => {
     vi.resetModules();
-    const freshCommit = await import("../../extension/subtitle/commit.js");
-    const freshState = await import("../../extension/core/state.js");
+    const freshCommit = await import("../../apps/extension/src/subtitle/commit.js");
+    const freshState = await import("../../apps/extension/src/core/state.js");
 
     await expect(freshCommit.commitNoSubtitle({})).rejects.toThrow("configureCommitUi");
     expect(freshState.clipState.subtitleFetchState).toBe("idle");

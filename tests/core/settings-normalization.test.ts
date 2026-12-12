@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
   DEFAULT_PLAYER_AI_QUICK_PROMPT,
@@ -11,13 +11,13 @@ import {
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
-} from "../../extension/core/default-prompts.js";
+} from "../../apps/extension/src/core/default-prompts.js";
 
 let syncGetMock: Mock;
 let syncSetMock: Mock;
 
 async function loadStoreModule() {
-  return import("../../extension/core/settings-store.js");
+  return import("../../apps/extension/src/core/settings-store.js");
 }
 
 beforeEach(() => {
@@ -162,7 +162,7 @@ describe("normalizeSettings 纯函数", () => {
 
 describe("normalizeReaderTheme", () => {
   it("bilibili/system/light/dark 原样放行；退役值 flyme 收敛为 bilibili", async () => {
-    const { normalizeReaderTheme } = await import("../../extension/core/validators.js");
+    const { normalizeReaderTheme } = await import("../../apps/extension/src/core/validators.js");
     expect(normalizeReaderTheme("flyme")).toBe("bilibili");
     expect(normalizeReaderTheme("bilibili")).toBe("bilibili");
     expect(normalizeReaderTheme("system")).toBe("system");
@@ -171,21 +171,21 @@ describe("normalizeReaderTheme", () => {
   });
 
   it("非法值回落 bilibili", async () => {
-    const { normalizeReaderTheme } = await import("../../extension/core/validators.js");
+    const { normalizeReaderTheme } = await import("../../apps/extension/src/core/validators.js");
     for (const dirty of ["neon", "", null, undefined, 1, {}, []]) {
       expect(normalizeReaderTheme(dirty), `脏值 ${JSON.stringify(dirty)} 应回落 bilibili`).toBe("bilibili");
     }
   });
 
   it("已退役纸色档 paper 归一为 bilibili", async () => {
-    const { normalizeReaderTheme } = await import("../../extension/core/validators.js");
+    const { normalizeReaderTheme } = await import("../../apps/extension/src/core/validators.js");
     expect(normalizeReaderTheme("paper")).toBe("bilibili");
   });
 });
 
 describe("normalizeChatInputGlow", () => {
   it("布尔值原样放行，默认/缺失值回落 true，仅显式 false 返回 false", async () => {
-    const { normalizeChatInputGlow } = await import("../../extension/core/validators.js");
+    const { normalizeChatInputGlow } = await import("../../apps/extension/src/core/validators.js");
     expect(normalizeChatInputGlow(true)).toBe(true);
     expect(normalizeChatInputGlow(false)).toBe(false);
     expect(normalizeChatInputGlow(undefined)).toBe(true);
@@ -383,7 +383,7 @@ describe("aiThinkingLevel：7 档 + default 值域与存储兼容（05 号票 + 
 
 describe("initializeSettingsStorage 安装/更新迁移", () => {
   it("onInstalled 落盘归一化后的设置：LEGACY 提示词改写为当前默认，非法 aiThinkingLevel 回落 default", async () => {
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     const onInstalledListener = vi.mocked(chrome.runtime.onInstalled.addListener).mock
       .calls[0][0] as unknown as () => unknown;
     syncGetMock.mockImplementation(async (defaults) => ({
@@ -404,7 +404,7 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
   });
 
   it("存储中已是当前值的字段原样保留，不产生多余改写", async () => {
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     const onInstalledListener = vi.mocked(chrome.runtime.onInstalled.addListener).mock
       .calls[0][0] as unknown as () => unknown;
     syncGetMock.mockImplementation(async (defaults) => ({
@@ -421,7 +421,7 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
   });
 
   it("onInstalled 新装迁移：aiSystemPrompt 保持留空（请求期按站点解析默认），playerAiQuickPrompt 回落当前默认", async () => {
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     const onInstalledListener = vi.mocked(chrome.runtime.onInstalled.addListener).mock
       .calls[0][0] as unknown as () => unknown;
     syncGetMock.mockImplementation(async (defaults) => ({ ...defaults }));
@@ -436,7 +436,7 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
   });
 
   it("onInstalled 存量空翻译配置迁入免 Key Index-Translate 且不覆盖通用 AI 默认平台", async () => {
-    await import("../../extension/entry/background.js");
+    await import("../../apps/extension/src/entry/background.js");
     const onInstalledListener = vi.mocked(chrome.runtime.onInstalled.addListener).mock
       .calls[0][0] as unknown as () => unknown;
     syncGetMock.mockImplementation(async (defaults) => ({
@@ -563,7 +563,7 @@ describe("视频笔记与统一导出 7 个设置字段归一化与重置（#22�
   });
 
   it("playerAiActionMode、notePromptPreset、noteExportTarget 与布尔字段正确放行合法值并回退脏值", async () => {
-    const validators = await import("../../extension/core/validators.js");
+    const validators = await import("../../apps/extension/src/core/validators.js");
     expect(validators.normalizePlayerAiActionMode("summary")).toBe("summary");
     expect(validators.normalizePlayerAiActionMode("note")).toBe("note");
     expect(validators.normalizePlayerAiActionMode("invalid")).toBe("summary");
@@ -592,7 +592,7 @@ describe("视频笔记与统一导出 7 个设置字段归一化与重置（#22�
   });
 
   it("noteCustomPrompt 规范化换行并按 UTF-8 4096 字节边界安全截断多字节字符", async () => {
-    const { normalizeNoteCustomPrompt, MAX_NOTE_CUSTOM_PROMPT_BYTES } = await import("../../extension/core/validators.js");
+    const { normalizeNoteCustomPrompt, MAX_NOTE_CUSTOM_PROMPT_BYTES } = await import("../../apps/extension/src/core/validators.js");
     expect(MAX_NOTE_CUSTOM_PROMPT_BYTES).toBe(4096);
     expect(normalizeNoteCustomPrompt(null)).toBe("");
     expect(normalizeNoteCustomPrompt("  第一行\r\n第二行\r第三行  ")).toBe("第一行\n第二行\n第三行");
@@ -621,12 +621,12 @@ describe("视频笔记与统一导出 7 个设置字段归一化与重置（#22�
     [null, ""],
     [123, ""]
   ])("noteDownloadSubdir 路径清洗：%j -> %j", async (input, expected) => {
-    const { normalizeNoteDownloadSubdir } = await import("../../extension/core/validators.js");
+    const { normalizeNoteDownloadSubdir } = await import("../../apps/extension/src/core/validators.js");
     expect(normalizeNoteDownloadSubdir(input)).toBe(expected);
   });
 
   it("noteDownloadSubdir 超长路径截断在 120 字符内且不遗留尾部斜杠或非法段", async () => {
-    const { normalizeNoteDownloadSubdir, MAX_NOTE_DOWNLOAD_SUBDIR_LENGTH } = await import("../../extension/core/validators.js");
+    const { normalizeNoteDownloadSubdir, MAX_NOTE_DOWNLOAD_SUBDIR_LENGTH } = await import("../../apps/extension/src/core/validators.js");
     expect(MAX_NOTE_DOWNLOAD_SUBDIR_LENGTH).toBe(120);
     const longPath = `${"a".repeat(119)}/sub`;
     const normalized = normalizeNoteDownloadSubdir(longPath);
@@ -737,7 +737,7 @@ describe("timestampSeekAutoPlay：默认值、归一化与配置备份恢复", (
       importConfigBackup,
       parseAndValidateConfigBackup,
       serializeConfigBackup
-    } = await import("../../extension/core/config-backup.js");
+    } = await import("../../apps/extension/src/core/config-backup.js");
     const syncData: Record<string, unknown> = { timestampSeekAutoPlay: false };
     const localData: Record<string, unknown> = {};
     const makeArea = (store: Record<string, unknown>) => ({
@@ -786,7 +786,7 @@ describe("timestampSeekAutoPlay：默认值、归一化与配置备份恢复", (
       importConfigBackup,
       parseAndValidateConfigBackup,
       serializeConfigBackup
-    } = await import("../../extension/core/config-backup.js");
+    } = await import("../../apps/extension/src/core/config-backup.js");
     const makeArea = (store: Record<string, unknown>) => ({
       get: async (keys?: string | string[] | Record<string, unknown> | null) => {
         if (keys === null || keys === undefined) return { ...store };

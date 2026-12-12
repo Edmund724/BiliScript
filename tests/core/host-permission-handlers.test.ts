@@ -5,8 +5,8 @@ import {
   PERMISSION_GRANT_POPUP_TIMEOUT_MS,
   type HostPermissionHostAdapter,
   type PermissionGrantKeepalivePort
-} from "../../extension/core/host-permission-handlers.js";
-import { parsePermissionGrantParams } from "../../extension/core/host-permissions.js";
+} from "../../apps/extension/src/core/host-permission-handlers.js";
+import { parsePermissionGrantParams } from "../../apps/extension/src/core/host-permissions.js";
 import type {
   CheckOptionalPermissionResponse,
   CheckProviderOriginResponse,
@@ -15,7 +15,7 @@ import type {
   RequestOptionalPermissionResponse,
   RequestProviderOriginsResponse,
   RevokeProviderOriginResponse
-} from "../../extension/shared/messaging-protocol.js";
+} from "../../apps/extension/src/shared/messaging-protocol.js";
 
 interface HarnessOptions {
   requestImpl?: (permissions: { origins?: string[]; permissions?: string[] }) => Promise<boolean>;

@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { chatCompletion } from "../../extension/ai/completion.js";
-import type { SegmentCacheMessage } from "../../extension/shared/messaging-protocol.js";
+import type { chatCompletion } from "../../apps/extension/src/ai/completion.js";
+import type { SegmentCacheMessage } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const { chatCompletionMock } = vi.hoisted(() => ({
   chatCompletionMock: vi.fn<typeof chatCompletion>()
 }));
 
-vi.mock("../../extension/ai/completion.js", async (importOriginal) => ({
+vi.mock("../../apps/extension/src/ai/completion.js", async (importOriginal) => ({
   ...(await importOriginal()),
   chatCompletion: chatCompletionMock
 }));
 
-import "../../extension/subtitle/idb-store.js";
-import { createSegmentCacheHandler } from "../../extension/ai/segment-cache-handler.js";
+import "../../apps/extension/src/subtitle/idb-store.js";
+import { createSegmentCacheHandler } from "../../apps/extension/src/ai/segment-cache-handler.js";
 import { installMinimalChromeHost, type MinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 
 function makeBody() {
@@ -69,7 +69,7 @@ async function importOffscreen() {
   vi.resetModules();
   resetModuleState();
   installHost();
-  return import("../../extension/entry/offscreen.js");
+  return import("../../apps/extension/src/entry/offscreen.js");
 }
 
 function connectChat() {
@@ -139,7 +139,7 @@ describe("offscreen 段缓存消息族端到端（Map-Reduce 缓存落盘）", (
     const rawKeys = storeKeys.filter((k) => k.startsWith("biliscript_lvs_raw_"));
     expect(rawKeys.length).toBe(0);
     expect(storeKeys.filter((k) => k.startsWith("biliscript_lvs_summary_")).length).toBe(0);
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const artifacts = await defaultSubtitleIdbStore.listAllAiArtifacts();
     expect(artifacts.filter((a) => a.family === "biliscript_lvs_summary_")).toHaveLength(5);
 
@@ -264,7 +264,7 @@ describe("offscreen 段缓存消息族端到端（Map-Reduce 缓存落盘）", (
     expect(ops.filter((op) => op === "save-summary").length).toBe(5);
     const storeKeys = Object.keys(await host.storage!.get(null));
     expect(storeKeys.filter((k) => k.startsWith("biliscript_lvs_raw_")).length).toBe(0);
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const artifacts = await defaultSubtitleIdbStore.listAllAiArtifacts();
     expect(artifacts.filter((a) => a.family === "biliscript_lvs_summary_")).toHaveLength(5);
     const notices = session.port.postMessage.mock.calls.map((c) => c[0]).filter((m) => m?.type === "notice");
@@ -277,8 +277,8 @@ describe("offscreen 段缓存消息族端到端（Map-Reduce 缓存落盘）", (
     vi.resetModules();
     resetModuleState();
     installHost();
-    await import("../../extension/ai/ladder.js");
-    await import("../../extension/entry/offscreen.js");
+    await import("../../apps/extension/src/ai/ladder.js");
+    await import("../../apps/extension/src/entry/offscreen.js");
     vi.useFakeTimers();
 
     const session = connectChat();

@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+import { DEFAULT_SETTINGS } from "../../apps/extension/src/core/defaults.js";
 import {
   buildDefaultPreferencePatch,
   normalizeSettings,
   normalizeSettingsPatch
-} from "../../extension/core/settings-store.js";
+} from "../../apps/extension/src/core/settings-store.js";
 import {
   SPLIT_PAGE_TIER_ATTR,
   SPLIT_PANEL_DEFAULT_WIDTH,
@@ -18,19 +18,19 @@ import {
   createSplitLayoutController,
   isSyntheticSplitResize,
   type SplitLayoutEvaluationContext
-} from "../../extension/reader/split-layout.js";
+} from "../../apps/extension/src/reader/split-layout.js";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
 const exitReaderShellMock = vi.fn().mockResolvedValue(undefined);
-vi.mock("../../extension/reader/lazy-shell.js", () => ({
+vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: vi.fn(async () => ({
     exitReaderShell: exitReaderShellMock
   }))
 }));
 
-type ScriptHost = typeof import("../../extension/reader/script-host.js");
-type CoreState = typeof import("../../extension/core/state.js");
-type ActiveHost = typeof import("../../extension/shared/active-host.js");
+type ScriptHost = typeof import("../../apps/extension/src/reader/script-host.js");
+type CoreState = typeof import("../../apps/extension/src/core/state.js");
+type ActiveHost = typeof import("../../apps/extension/src/shared/active-host.js");
 
 let scriptHost: ScriptHost;
 let coreState: CoreState;
@@ -108,9 +108,9 @@ function runRafSynchronously(): void {
 
 async function loadModules(url = READER_MODE_URL): Promise<void> {
   setLocationUrl(url);
-  coreState = await import("../../extension/core/state.js");
-  activeHost = await import("../../extension/shared/active-host.js");
-  scriptHost = await import("../../extension/reader/script-host.js");
+  coreState = await import("../../apps/extension/src/core/state.js");
+  activeHost = await import("../../apps/extension/src/shared/active-host.js");
+  scriptHost = await import("../../apps/extension/src/reader/script-host.js");
 }
 
 beforeEach(() => {
@@ -623,7 +623,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
     await loadModules("https://www.bilibili.com/video/BV1xx411c7mD/");
     runRafSynchronously();
     coreState.state.patchSettings({ readerSplitLayout: true });
-    const lifecycle = await import("../../extension/reader/lifecycle.js");
+    const lifecycle = await import("../../apps/extension/src/reader/lifecycle.js");
 
     const resizeSpy = vi.fn();
     window.addEventListener("resize", resizeSpy);
@@ -651,7 +651,7 @@ describe("script-host 侧边分栏几何与生命周期", () => {
 
   it("reader-gate.css 包含通顶直角样式、内层面板直角覆盖、左侧 1px 分割线与 B 站全屏豁免挤压规则", () => {
     const css = readFileSync(
-      resolve(process.cwd(), "extension/entry/styles/reader-gate.css"),
+      resolve(process.cwd(), "apps/extension/src/entry/styles/reader-gate.css"),
       "utf8"
     );
     expect(css).toContain('#biliscript-reading-view[data-biliscript-script-split="1"]');

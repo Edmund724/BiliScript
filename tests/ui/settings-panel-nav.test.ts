@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../../extension/chat/slash-skills.js";
-import { state } from "../../extension/core/state.js";
-import * as siteModule from "../../extension/shared/site.js";
+import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../../apps/extension/src/chat/slash-skills.js";
+import { state } from "../../apps/extension/src/core/state.js";
+import * as siteModule from "../../apps/extension/src/shared/site.js";
 import { installSettingsPanelBus, type BusResponder } from "../helpers/settings-panel-bus.js";
 import {
   openAgentAddressSettings,
@@ -12,7 +12,7 @@ import {
   openReaderAsrSetup,
   openShortcutsSettings,
   renderReaderSettingsPanel
-} from "../../extension/ui/settings-panel.js";
+} from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 beforeEach(() => {
@@ -354,7 +354,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
 
   it("openLiveSettings 定位到「语音、搜索与伴看」并激活实时伴看胶囊，关闭设置抽屉后自动复位回总览", async () => {
     const host = await mountPanel();
-    const { closeReaderSettingsMode, openReaderSettingsMode } = await import("../../extension/reader/settings-mode.js");
+    const { closeReaderSettingsMode, openReaderSettingsMode } = await import("../../apps/extension/src/reader/settings-mode.js");
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
     const hubView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!;
     const livePanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelLive")!;
@@ -417,7 +417,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
         ]
       })
     });
-    const { openReaderSettingsMode, stepBackReaderSettings } = await import("../../extension/reader/settings-mode.js");
+    const { openReaderSettingsMode, stepBackReaderSettings } = await import("../../apps/extension/src/reader/settings-mode.js");
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
     const voiceHub = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!;
     const asrPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelAsr")!;
@@ -466,7 +466,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     const host = await mountPanel();
     const panelEl = document.getElementById("biliscript-reading-settings-panel")!;
     const { openReaderSettingsMode, stepBackReaderSettings, closeReaderSettingsMode } = await import(
-      "../../extension/reader/settings-mode.js"
+      "../../apps/extension/src/reader/settings-mode.js"
     );
 
     openReaderSettingsMode();
@@ -634,7 +634,7 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     });
 
     const { openReaderSettingsMode, closeReaderSettingsMode } = await import(
-      "../../extension/reader/settings-mode.js"
+      "../../apps/extension/src/reader/settings-mode.js"
     );
     openReaderSettingsMode();
 
@@ -731,7 +731,7 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
   });
 
   it("两项合并入口摘要输出窄栏精炼短状态词并随存储变更热刷新，不拼接冗长平台名", async () => {
-    const { deriveSettingsSummaries } = await import("../../extension/ui/settings/summaries.js");
+    const { deriveSettingsSummaries } = await import("../../apps/extension/src/ui/settings/summaries.js");
     const baseForm = {
       aiDefaultModelLabel: "DeepSeek·deepseek-chat",
       asrAutoFallback: true,

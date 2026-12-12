@@ -5,7 +5,7 @@ import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT
-} from "../../extension/core/host-permissions.js";
+} from "../../apps/extension/src/core/host-permissions.js";
 
 type ProxyResponse = { ok: boolean; status?: number; body?: string; error?: string };
 type ProxyResponder = (message: unknown) => ProxyResponse | undefined;
@@ -15,7 +15,7 @@ let sent: unknown[];
 let responder: ProxyResponder;
 
 async function loadModule() {
-  return import("../../extension/core/provider-http.js");
+  return import("../../apps/extension/src/core/provider-http.js");
 }
 
 function installProxyBus(next?: ProxyResponder) {

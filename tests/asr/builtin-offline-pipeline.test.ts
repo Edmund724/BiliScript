@@ -6,19 +6,19 @@ import {
   isBuiltinOfflineAsrProvider,
   normalizeAsrProviderFields,
   resolveAsrConcurrency
-} from "../../extension/asr/asr-provider-normalize.js";
-import { buildChunkPlan } from "../../extension/asr/chunker.js";
-import { createOfflineAsrEngineRegistry, type OfflineAsrEngine } from "../../extension/asr/offline-asr-engine.js";
-import { mergeChunkResults } from "../../extension/asr/pipeline.js";
-import { createOffscreenOfflineAsrRuntime } from "../../extension/asr/offscreen-offline-asr-runtime.js";
-import { createOnnxRuntimeManager, DEFAULT_ONNX_IDLE_TIMEOUT_MS, type OnnxRuntimeModuleLike } from "../../extension/asr/onnx-runtime-manager.js";
-import { createAsrDecodeHandler, createAsrProbeHandler } from "../../extension/entry/offscreen-asr.js";
+} from "../../apps/extension/src/asr/asr-provider-normalize.js";
+import { buildChunkPlan } from "../../apps/extension/src/asr/chunker.js";
+import { createOfflineAsrEngineRegistry, type OfflineAsrEngine } from "../../apps/extension/src/asr/offline-asr-engine.js";
+import { mergeChunkResults } from "../../apps/extension/src/asr/pipeline.js";
+import { createOffscreenOfflineAsrRuntime } from "../../apps/extension/src/asr/offscreen-offline-asr-runtime.js";
+import { createOnnxRuntimeManager, DEFAULT_ONNX_IDLE_TIMEOUT_MS, type OnnxRuntimeModuleLike } from "../../apps/extension/src/asr/onnx-runtime-manager.js";
+import { createAsrDecodeHandler, createAsrProbeHandler } from "../../apps/extension/src/entry/offscreen-asr.js";
 import {
   DEFAULT_ASR_IDLE_GRACE_MS,
   createOffscreenLifetime
-} from "../../extension/entry/offscreen-lifecycle.js";
-import { testAsrConnection } from "../../extension/asr/provider-test.js";
-import { OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR } from "../../extension/asr/sensevoice-engine.js";
+} from "../../apps/extension/src/entry/offscreen-lifecycle.js";
+import { testAsrConnection } from "../../apps/extension/src/asr/provider-test.js";
+import { OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR } from "../../apps/extension/src/asr/sensevoice-engine.js";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { clearSharedSlots, setupEnvironment } from "../setup.js";
 

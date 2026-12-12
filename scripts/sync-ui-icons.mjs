@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lucideIconsDir = path.join(rootDir, "node_modules", "lucide-static", "icons");
-const outPath = path.join(rootDir, "extension", "ui", "ui-icons.generated.ts");
+const outPath = path.join(rootDir, "apps", "extension", "src", "ui", "ui-icons.generated.ts");
 
 const ICON_SOURCE_MAP = {
   copy: "copy",
@@ -96,16 +96,16 @@ const expected = buildGeneratedSource();
 
 if (checkOnly) {
   if (!fs.existsSync(outPath)) {
-    console.error("Missing extension/ui/ui-icons.generated.ts. Run pnpm icons:sync.");
+    console.error("Missing apps/extension/src/ui/ui-icons.generated.ts. Run pnpm icons:sync.");
     process.exit(1);
   }
   const actual = fs.readFileSync(outPath, "utf8").replace(/\r\n/g, "\n");
   if (actual !== expected) {
-    console.error("extension/ui/ui-icons.generated.ts is out of sync. Run pnpm icons:sync.");
+    console.error("apps/extension/src/ui/ui-icons.generated.ts is out of sync. Run pnpm icons:sync.");
     process.exit(1);
   }
   console.log("UI icons are in sync.");
 } else {
   fs.writeFileSync(outPath, expected, "utf8");
-  console.log(`Synced ${Object.keys(ICON_SOURCE_MAP).length} icons to extension/ui/ui-icons.generated.ts.`);
+  console.log(`Synced ${Object.keys(ICON_SOURCE_MAP).length} icons to apps/extension/src/ui/ui-icons.generated.ts.`);
 }

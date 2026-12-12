@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
-import type { SubtitleBodyItem } from "../../extension/core/state.js";
-import type { AiProvider, ChapterItem } from "../../extension/ai/types.js";
-import type { OverviewUiActions } from "../../extension/reader/overview-ui.js";
-import type { AiSetupSession, AiSetupTarget } from "../../extension/ui/settings-panel.js";
+import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
+import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import type { AiProvider, ChapterItem } from "../../apps/extension/src/ai/types.js";
+import type { OverviewUiActions } from "../../apps/extension/src/reader/overview-ui.js";
+import type { AiSetupSession, AiSetupTarget } from "../../apps/extension/src/ui/settings-panel.js";
 import {
   MISSING_PROVIDER_KEY_MESSAGE,
   NO_ACTIVE_MODEL_MESSAGE,
   NO_ACTIVE_PROVIDER_MESSAGE,
   type OverviewSetupErrorClass
-} from "../../extension/core/overview-setup-error.js";
+} from "../../apps/extension/src/core/overview-setup-error.js";
 
 const setupMock = vi.hoisted(() => ({
   openReaderAiSetup: vi.fn<
@@ -19,7 +19,7 @@ const setupMock = vi.hoisted(() => ({
   >(async () => {})
 }));
 
-vi.mock("../../extension/ui/settings-panel.js", () => setupMock);
+vi.mock("../../apps/extension/src/ui/settings-panel.js", () => setupMock);
 
 const BODY: SubtitleBodyItem[] = [
   { from: 0, to: 10, content: "大家好" },
@@ -51,17 +51,17 @@ interface RunArgs {
 }
 
 interface HarnessModules {
-  ids: typeof import("../../extension/reader/state.js").ids;
-  overviewUi: typeof import("../../extension/reader/overview-ui.js");
-  coordinatorMod: typeof import("../../extension/reader/overview-coordinator.js");
-  setupResume: typeof import("../../extension/reader/setup-resume.js");
-  state: typeof import("../../extension/core/state.js");
+  ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+  overviewUi: typeof import("../../apps/extension/src/reader/overview-ui.js");
+  coordinatorMod: typeof import("../../apps/extension/src/reader/overview-coordinator.js");
+  setupResume: typeof import("../../apps/extension/src/reader/setup-resume.js");
+  state: typeof import("../../apps/extension/src/core/state.js");
 }
 
 interface Harness {
   modules: HarnessModules;
   clip: ReturnType<typeof seedClip>;
-  coordinator: import("../../extension/reader/overview-coordinator.js").ReaderOverviewCoordinator;
+  coordinator: import("../../apps/extension/src/reader/overview-coordinator.js").ReaderOverviewCoordinator;
   actions: OverviewUiActions;
   runOverviewAnalysis: Mock;
   resolveProvider: Mock;
@@ -90,11 +90,11 @@ function seedClip() {
 
 async function loadModules(): Promise<HarnessModules> {
   const [stateMod, readerState, overviewUi, coordinatorMod, setupResume] = await Promise.all([
-    import("../../extension/core/state.js"),
-    import("../../extension/reader/state.js"),
-    import("../../extension/reader/overview-ui.js"),
-    import("../../extension/reader/overview-coordinator.js"),
-    import("../../extension/reader/setup-resume.js")
+    import("../../apps/extension/src/core/state.js"),
+    import("../../apps/extension/src/reader/state.js"),
+    import("../../apps/extension/src/reader/overview-ui.js"),
+    import("../../apps/extension/src/reader/overview-coordinator.js"),
+    import("../../apps/extension/src/reader/setup-resume.js")
   ]);
   return { ids: readerState.ids, overviewUi, coordinatorMod, setupResume, state: stateMod };
 }
@@ -105,7 +105,7 @@ async function makeHarness(options: { withSetupResume?: boolean } = {}): Promise
   const runOverviewAnalysis = vi.fn();
   const resolveProvider = vi.fn(async () => PROVIDER);
   const begin = vi.fn(
-    (request: import("../../extension/reader/overview-coordinator.js").OverviewSetupRequest) => {
+    (request: import("../../apps/extension/src/reader/overview-coordinator.js").OverviewSetupRequest) => {
       void modules.setupResume.beginReaderAiSetupFlow({
         scope: "overview",
         errorClass: request.errorClass,
@@ -131,7 +131,7 @@ async function makeHarness(options: { withSetupResume?: boolean } = {}): Promise
     isReadingViewOpen: () => readingViewOpen,
     resolveProvider,
     loadAnalysis: async () =>
-      ({ runOverviewAnalysis }) as unknown as Promise<typeof import("../../extension/ai/analysis.js")>,
+      ({ runOverviewAnalysis }) as unknown as Promise<typeof import("../../apps/extension/src/ai/analysis.js")>,
     confirm: vi.fn(async () => true),
     registerUiActions: (a) => {
       actions = a;

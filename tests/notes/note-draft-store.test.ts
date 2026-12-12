@@ -9,11 +9,11 @@ import {
   SUBTITLE_TRACKS_IDB_STORE,
   VIDEO_CACHE_LEDGER_META_KEY,
   createSubtitleIdbStore
-} from "../../extension/subtitle/idb-store.js";
+} from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
-} from "../../extension/subtitle/store-client.js";
+} from "../../apps/extension/src/subtitle/store-client.js";
 import {
   VIDEO_NOTE_DRAFT_FAMILY,
   appendToVideoNoteDraft,
@@ -27,8 +27,8 @@ import {
   subscribeVideoNoteDraftChange,
   upsertDraftMarkdownSection,
   type VideoNoteDraftChangeEvent
-} from "../../extension/notes/note-draft-store.js";
-import { isOverviewShape } from "../../extension/ai/l1-chapter-index.js";
+} from "../../apps/extension/src/notes/note-draft-store.js";
+import { isOverviewShape } from "../../apps/extension/src/ai/l1-chapter-index.js";
 
 describe("单视频合成笔记草稿存储（IDB v5 独立永久资产表与幂等迁移）", () => {
   beforeEach(() => {

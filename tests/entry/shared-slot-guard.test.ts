@@ -9,15 +9,15 @@ const BUILD_CONTENT = "scripts/build-content.js";
 
 const SLOT_KEY_PATTERN = /\b[A-Z_]*SLOT_KEY\s*=\s*"__BILISCRIPT_[A-Z_]+__"/;
 const SLOT_MODULES = [
-  "extension/shared/messaging.ts",
-  "extension/shared/logging.ts",
-  "extension/reader/reader-bus.ts",
-  "extension/core/state.ts",
-  "extension/shared/style-injector.ts",
-  "extension/shared/content-event-bus.ts",
-  "extension/shared/active-host.ts",
-  "extension/shared/watch-storage-keys.ts",
-  "extension/reader/live-overview-source.ts"
+  "apps/extension/src/shared/messaging.ts",
+  "apps/extension/src/shared/logging.ts",
+  "apps/extension/src/reader/reader-bus.ts",
+  "apps/extension/src/core/state.ts",
+  "apps/extension/src/shared/style-injector.ts",
+  "apps/extension/src/shared/content-event-bus.ts",
+  "apps/extension/src/shared/active-host.ts",
+  "apps/extension/src/shared/watch-storage-keys.ts",
+  "apps/extension/src/reader/live-overview-source.ts"
 ];
 
 describe("跨实例共享槽守卫（构建期接线）", () => {

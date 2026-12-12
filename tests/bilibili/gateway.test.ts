@@ -10,11 +10,11 @@ import {
   resolveBiliTargetUnit,
   resolveCurrentHotCommentTarget,
   resolveVideoPageFromMeta
-} from "../../extension/bilibili/gateway.js";
-import { buildSubtitleInfoRequests } from "../../extension/bilibili/bili-api-shared.js";
-import { resolveBiliSubtitleAccessBlocker } from "../../extension/bilibili/video-api.js";
-import { clipState } from "../../extension/core/state.js";
-import { formatLocalDate } from "../../extension/shared/utils.js";
+} from "../../apps/extension/src/bilibili/gateway.js";
+import { buildSubtitleInfoRequests } from "../../apps/extension/src/bilibili/bili-api-shared.js";
+import { resolveBiliSubtitleAccessBlocker } from "../../apps/extension/src/bilibili/video-api.js";
+import { clipState } from "../../apps/extension/src/core/state.js";
+import { formatLocalDate } from "../../apps/extension/src/shared/utils.js";
 
 function fakeTransport(routes: [match: string, handler: unknown][]) {
   const calls: string[] = [];

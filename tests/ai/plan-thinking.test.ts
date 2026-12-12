@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planThinkingWire, type ThinkingRequestFacts } from "../../extension/ai/plan-thinking.js";
+import { planThinkingWire, type ThinkingRequestFacts } from "../../apps/extension/src/ai/plan-thinking.js";
 
 interface WireCase {
   readonly name: string;

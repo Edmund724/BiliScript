@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { createSha256Hasher, sha256Hex } from "../../extension/asr/sha256-stream.js";
+import { createSha256Hasher, sha256Hex } from "../../apps/extension/src/asr/sha256-stream.js";
 
 async function subtleSha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);

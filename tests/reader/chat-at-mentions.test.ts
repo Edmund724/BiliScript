@@ -5,12 +5,12 @@ import {
   detectActiveAtMentionQuery,
   filterAtMentionItems,
   type AtMentionItem
-} from "../../extension/chat/at-mentions.js";
-import { createChatAtMentionsUi } from "../../extension/reader/chat-at-mentions-ui.js";
-import { createChatSlashSkillsUi } from "../../extension/reader/chat-slash-skills-ui.js";
-import { buildMessages } from "../../extension/ai/context.js";
-import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../extension/shared/site.js";
-import { parseConversationId, parseVideoKey } from "../../extension/shared/brand.js";
+} from "../../apps/extension/src/chat/at-mentions.js";
+import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat-at-mentions-ui.js";
+import { createChatSlashSkillsUi } from "../../apps/extension/src/reader/chat-slash-skills-ui.js";
+import { buildMessages } from "../../apps/extension/src/ai/context.js";
+import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
+import { parseConversationId, parseVideoKey } from "../../apps/extension/src/shared/brand.js";
 
 function dispatchKey(el: HTMLElement, key: string): KeyboardEvent {
   const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });

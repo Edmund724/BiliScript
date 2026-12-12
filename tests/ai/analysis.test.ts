@@ -1,26 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, makeSubtitleBody } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import type { ProviderRequest } from "../../extension/ai/types.js";
+import type { ProviderRequest } from "../../apps/extension/src/ai/types.js";
 
-let mod: typeof import("../../extension/ai/analysis.js");
-let jsonRepairMod: typeof import("../../extension/ai/json-repair.js");
-let cacheMod: typeof import("../../extension/subtitle/cache.js");
+let mod: typeof import("../../apps/extension/src/ai/analysis.js");
+let jsonRepairMod: typeof import("../../apps/extension/src/ai/json-repair.js");
+let cacheMod: typeof import("../../apps/extension/src/subtitle/cache.js");
 let storage: ChromeHost;
 
-import type { ChatCompletionInput } from "../../extension/ai/completion.js";
+import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
 
 async function loadOffscreenRelay() {
-  return (await import("../../extension/core/provider-http-offscreen.js")).providerFetchViaOffscreen;
+  return (await import("../../apps/extension/src/core/provider-http-offscreen.js")).providerFetchViaOffscreen;
 }
 
 async function importModules() {
   vi.resetModules();
   resetModuleState();
   storage = installChromeHost();
-  mod = await import("../../extension/ai/analysis.js");
-  cacheMod = await import("../../extension/subtitle/cache.js");
-  jsonRepairMod = await import("../../extension/ai/json-repair.js");
+  mod = await import("../../apps/extension/src/ai/analysis.js");
+  cacheMod = await import("../../apps/extension/src/subtitle/cache.js");
+  jsonRepairMod = await import("../../apps/extension/src/ai/json-repair.js");
 }
 
 beforeEach(async () => {
@@ -300,7 +300,7 @@ describe("双路径分派", () => {
     expect(result.quotes.map((q) => q.from)).toEqual([30, 280, 530, 780, 1030]);
     expect(result.quotes.every((q) => q.content === "x".repeat(1000))).toBe(true);
     expect(result.failedRanges).toBeUndefined();
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const l1Artifacts = (await defaultSubtitleIdbStore.listAllAiArtifacts()).filter(
       (a) => a.family === "biliscript_lvs_l1_index_"
     );
@@ -314,7 +314,7 @@ describe("双路径分派", () => {
     await mod.runOverviewAnalysis({ provider: makeProvider(), context, forceRefresh: true }, { chatCompletion });
     expect(chatCompletion).toHaveBeenCalledTimes(6);
 
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const segKeys = (await defaultSubtitleIdbStore.listAllAiArtifacts())
       .filter((a) => a.family === "biliscript_lvs_analysis_" && a.key.startsWith("biliscript_lvs_analysis_BV1test_123_"))
       .map((a) => a.key);
@@ -470,7 +470,7 @@ describe("截断重跑", () => {
   });
 
   it("平台学到的上限已到顶 → 不重跑（加倍请求会与首发完全相同，白花一次调用）", async () => {
-    const learned = await import("../../extension/ai/output-budget.js");
+    const learned = await import("../../apps/extension/src/ai/output-budget.js");
     learned.noteLearnedMaxTokens({ baseUrl: "https://api.example.com/v1", model: "test-model" }, 8192);
     const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
       emitTokens(input, GOOD);
@@ -537,7 +537,7 @@ describe("部分失败降级", () => {
       "章1a", "章1b", "章3a", "章3b", "章4a", "章4b", "章5a", "章5b"
     ]);
     expect(result.failedRanges).toEqual([{ from: 250, to: 500 }]);
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const allArtifacts = await defaultSubtitleIdbStore.listAllAiArtifacts();
     const finalRecords = allArtifacts.filter((a) => a.family === "biliscript_lvs_analysis_final_");
     expect(finalRecords).toHaveLength(1);
@@ -853,7 +853,7 @@ describe("缓存键与签名", () => {
     const context = makeContext({ subtitleBody: makeSubtitleBody(50000) });
     const first = await mod.runOverviewAnalysis({ provider: makeProvider(), context }, { chatCompletion });
 
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const finalKeys = (await defaultSubtitleIdbStore.listAllAiArtifacts())
       .filter((a) => a.family === "biliscript_lvs_analysis_final_")
       .map((a) => a.key);
@@ -902,7 +902,7 @@ describe("缓存键与签名", () => {
     });
     await mod.runOverviewAnalysis({ provider: makeProvider(), context }, { chatCompletion });
 
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const finalRec = (await defaultSubtitleIdbStore.listAllAiArtifacts()).find(
       (a) => a.family === "biliscript_lvs_analysis_final_"
     )!;
@@ -938,7 +938,7 @@ describe("缓存键与签名", () => {
     });
     await mod.runOverviewAnalysis({ provider: makeProvider(), context: refetched }, { chatCompletion });
     expect(chatCompletion).toHaveBeenCalledTimes(1);
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     expect(
       (await defaultSubtitleIdbStore.listAllAiArtifacts()).filter(
         (a) => a.family === "biliscript_lvs_analysis_final_"
@@ -959,7 +959,7 @@ describe("缓存键与签名", () => {
   });
 
   it("分段缓存键 = 族前缀 + bvid_cid_轨道_段序号_签名（段产物随签名失效，不再「新键装旧段」）", async () => {
-    const segmentCacheMod = await import("../../extension/ai/segment-cache.js");
+    const segmentCacheMod = await import("../../apps/extension/src/ai/segment-cache.js");
     const context = makeContext();
     const key = mod.buildAnalysisSegmentCacheKey({ context, segmentIndex: 3, signature: "sigA" });
     expect(key).toBe("biliscript_lvs_analysis_BV1test_123_id_sub-1_3_sigA");
@@ -996,7 +996,7 @@ describe("缓存键与签名", () => {
     await mod.runOverviewAnalysis({ provider: makeProvider(), context }, { chatCompletion });
     expect(chatCompletion).toHaveBeenCalledTimes(6);
 
-    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const allArtifacts = await defaultSubtitleIdbStore.listAllAiArtifacts();
     const finalRec = allArtifacts.find((a) => a.family === "biliscript_lvs_analysis_final_")!;
     const segRecs = allArtifacts
@@ -1546,7 +1546,7 @@ describe("概览空正文末次降档救回", () => {
       model: "gpt-5.1",
       apiKey: "sk-test"
     };
-    const { noteLearnedMaxTokens, resetLearnedBudgetsForTests } = await import("../../extension/ai/output-budget.js");
+    const { noteLearnedMaxTokens, resetLearnedBudgetsForTests } = await import("../../apps/extension/src/ai/output-budget.js");
     resetLearnedBudgetsForTests();
     noteLearnedMaxTokens(provider, 2048);
 

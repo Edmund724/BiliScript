@@ -1,26 +1,26 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatRuntime, type ChatRuntimePort } from "../../extension/chat/chat-runtime.js";
+import { createChatRuntime, type ChatRuntimePort } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   applyContextToMain,
   applyConversationIdentity,
   chatSessionState,
   resetChatSessionStateForTests
-} from "../../extension/chat/chat-state.js";
-import { createConversationStore } from "../../extension/chat/conversation-store.js";
-import type { StorageArea } from "../../extension/shared/storage-area.js";
-import { patchConversationSummaryAnchorEntry, readConversationById } from "../../extension/chat/conversation-storage.js";
-import { normalizeConversations } from "../../extension/ai/conversation.js";
-import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
+} from "../../apps/extension/src/chat/chat-state.js";
+import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
+import type { StorageArea } from "../../apps/extension/src/shared/storage-area.js";
+import { patchConversationSummaryAnchorEntry, readConversationById } from "../../apps/extension/src/chat/conversation-storage.js";
+import { normalizeConversations } from "../../apps/extension/src/ai/conversation.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
-} from "../../extension/subtitle/store-client.js";
+} from "../../apps/extension/src/subtitle/store-client.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import { isLiveTextToolHistoryEntry } from "../../extension/live/live-text-tool-history.js";
-import type { ConversationSummaryAnchor } from "../../extension/ai/types.js";
+import { isLiveTextToolHistoryEntry } from "../../apps/extension/src/live/live-text-tool-history.js";
+import type { ConversationSummaryAnchor } from "../../apps/extension/src/ai/types.js";
 
 function makeMemoryStorage(): StorageArea {
   const map = new Map<string, unknown>();

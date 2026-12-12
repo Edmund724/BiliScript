@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-import { bgFetchJson, isBiliUrl } from "../../extension/bilibili/gateway-core.js";
+import { bgFetchJson, isBiliUrl } from "../../apps/extension/src/bilibili/gateway-core.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(path.resolve(here, "../../extension/bilibili/gateway-core.ts"), "utf8");
+const source = readFileSync(path.resolve(here, "../../apps/extension/src/bilibili/gateway-core.ts"), "utf8");
 
 class FakeHeaders {
   private readonly entries = new Map<string, string>();
