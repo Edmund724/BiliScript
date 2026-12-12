@@ -27,7 +27,7 @@ import {
   SILICONFLOW_BILLING_CUTOFF_MS,
   SILICONFLOW_MANUAL_CONFIRM_MESSAGE,
   SILICONFLOW_MANUAL_CONFIRM_TITLE
-} from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+} from "@biliscript/core/asr/siliconflow-billing-guard";
 import { resolveAsrProvider } from "../../apps/extension/src/entry/offscreen-asr.js";
 import type {
   TranslateSubtitleTrackResult,

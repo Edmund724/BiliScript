@@ -3,16 +3,38 @@ import {
   buildDashScopeLanguageHints,
   normalizeDashScopeBaseUrl,
   normalizeDashScopeTranscriptPayload,
-  transcribeDashScopeParaformer
-} from "../../apps/extension/src/asr/adapters/dashscope-paraformer.js";
+  transcribeDashScopeParaformer as rawTranscribeDashScopeParaformer,
+  type DashScopeParaformerOptions
+} from "@biliscript/core/asr/adapters/dashscope-paraformer";
+import type { AsrTranscribeArgs, TranscriptionResult } from "@biliscript/core/asr/protocol";
 import { resolveAsrPermissionOrigins } from "../../apps/extension/src/asr/asr-origins.js";
-import { resolveAsrConcurrency, type AsrProvider } from "../../apps/extension/src/asr/asr-provider-normalize.js";
-import { buildChunkPlan } from "../../apps/extension/src/asr/chunker.js";
+import { resolveAsrConcurrency, type AsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
+import { buildChunkPlan } from "@biliscript/core/asr/chunker";
 import {
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,
   BAILIAN_EXTRA_PERMISSION_ORIGINS
 } from "@biliscript/core/settings/presets";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
+
+const dashScopeHttp = createBrowserHttpStreamPort();
+
+function transcribeDashScopeParaformer(
+  args: AsrTranscribeArgs,
+  options: Omit<DashScopeParaformerOptions, "http"> = {}
+): Promise<TranscriptionResult> {
+  return rawTranscribeDashScopeParaformer(args, { ...options, http: dashScopeHttp });
+}
+
+async function parseMultipartUpload(init: RequestInit | undefined): Promise<FormData> {
+  const headers = new Headers(init?.headers);
+  const contentType = headers.get("content-type") ?? "";
+  expect(contentType).toMatch(/^multipart\/form-data;\s*boundary=/);
+  expect(init?.body).toBeInstanceOf(Uint8Array);
+  return new Response(init?.body as BodyInit, {
+    headers: { "Content-Type": contentType }
+  }).formData();
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -234,8 +256,7 @@ describe("阿里云百炼 Paraformer-v2 完整四步管线与时间戳规范化"
     const [uploadUrl, uploadInit] = fetchMock.mock.calls[1] ?? [];
     expect(uploadUrl).toBe("https://dashscope-file-mgr.oss-cn-beijing.aliyuncs.com");
     expect(uploadInit?.method).toBe("POST");
-    expect(uploadInit?.headers).toBeUndefined();
-    const form = uploadInit?.body as FormData;
+    const form = await parseMultipartUpload(uploadInit);
     expect(Array.from(form.keys())).toEqual([
       "OSSAccessKeyId",
       "Signature",
@@ -335,7 +356,7 @@ describe("阿里云百炼 Paraformer-v2 完整四步管线与时间戳规范化"
       { sleep: async () => {}, now: () => 1700000000001, randomId: () => "xyz999" }
     );
 
-    const form = fetchMock.mock.calls[1]?.[1]?.body as FormData;
+    const form = await parseMultipartUpload(fetchMock.mock.calls[1]?.[1]);
     expect(Array.from(form.keys())).toEqual([
       "OSSAccessKeyId",
       "Signature",

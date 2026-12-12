@@ -1,8 +1,12 @@
+import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import { makeAbortError } from "@biliscript/core/settings/provider-http-shared";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
-import type { SearchChainCandidate, SearchHealthMessage } from "../shared/messaging-protocol.js";
-import { executeWebSearch, isSearchPermissionDeniedError } from "./search-executor.js";
-import type { NormalizedSearchResult } from "./adapters/types.js";
+import type { SearchHealthMessage } from "../shared/messaging-protocol.js";
+import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
+import { providerFetchViaBackground } from "../core/provider-http.js";
+import { executeWebSearch, isSearchPermissionDeniedError } from "@biliscript/core/search/search-executor";
+import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
+import type { SearchChainCandidate } from "@biliscript/core/search/search-chain-resolve";
 
 export {
   isSearchPresetId,
@@ -16,7 +20,7 @@ export {
   type SearchChainResolution,
   type SearchPresetId,
   type SearchProviderId
-} from "./search-chain-resolve.js";
+} from "@biliscript/core/search/search-chain-resolve";
 
 export const SEARCH_CHAIN_BUDGET_MS = 30000;
 
@@ -90,6 +94,7 @@ export interface ExecuteSearchChainDeps {
     query: string,
     signal?: AbortSignal | null
   ) => Promise<{ results: NormalizedSearchResult[]; platform: string }>;
+  http?: HttpStreamPort;
   fetchImpl?: typeof fetch;
   checkPermission?: (url: string) => Promise<boolean>;
   signal?: AbortSignal | null;
@@ -159,13 +164,15 @@ function recordSearchAttempt(presetId: string, ok: boolean, latencyMs: number): 
 }
 
 function defaultChainExecute(deps: ExecuteSearchChainDeps) {
-  const execDeps =
-    deps.fetchImpl || deps.checkPermission
-      ? {
-          ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
-          ...(deps.checkPermission ? { checkPermission: deps.checkPermission } : {})
-        }
-      : undefined;
+  const http =
+    deps.http ??
+    createBrowserHttpStreamPort({
+      fetchImpl: deps.fetchImpl ?? providerFetchViaBackground
+    });
+  const execDeps = {
+    http,
+    ...(deps.checkPermission ? { checkPermission: deps.checkPermission } : {})
+  };
   return (candidate: SearchChainCandidate, query: string, signal?: AbortSignal | null) =>
     executeWebSearch(
       {

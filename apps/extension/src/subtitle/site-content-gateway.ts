@@ -1,7 +1,8 @@
 import {
   fetchBiliDanmakuResult,
   type FetchBiliDanmakuOptions
-} from "../bilibili/danmaku.js";
+} from "@biliscript/core/bilibili/danmaku";
+import { fetchDanmakuSegmentBytes } from "../bilibili/bg-transport.js";
 import {
   contentFetchJson,
   DEFAULT_REPLY_TYPE,
@@ -400,7 +401,10 @@ export async function fetchSiteDanmakuWithLedger(
     };
   }
 
-  const runFetch = deps.fetchDanmaku ?? fetchBiliDanmakuResult;
+  const runFetch =
+    deps.fetchDanmaku ??
+    ((danmakuOptions: FetchBiliDanmakuOptions) =>
+      fetchBiliDanmakuResult(danmakuOptions, { fetchSegmentBytes: fetchDanmakuSegmentBytes }));
   let outcome: DanmakuResult;
   try {
     outcome = normalizeDanmakuOutcome(

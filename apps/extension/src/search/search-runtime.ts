@@ -9,7 +9,7 @@ import type {
   SearchCacheMessage,
   SearchCacheResponse
 } from "../shared/messaging-protocol.js";
-import type { NormalizedSearchResult } from "./adapters/types.js";
+import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import type { SearchCacheEntryView } from "./search-cache.js";
 import { executeSearchChain, type SearchChainOutcome } from "./search-chain.js";
 

@@ -34,8 +34,8 @@ vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: true, models: ["whisper-1"] }))
 }));
 
-vi.mock("../../apps/extension/src/search/search-executor.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/search/search-executor.js")>();
+vi.mock("@biliscript/core/search/search-executor", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@biliscript/core/search/search-executor")>();
   return {
     ...actual,
     executeWebSearch: mocks.executeWebSearch

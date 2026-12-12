@@ -4,10 +4,10 @@ import {
   fetchSubtitleBundle,
   formatBiliSubtitleAccessBlockerMessage,
   resolveBiliSubtitleAccessBlocker
-} from "../bilibili/video-api.js";
-import { parseBiliTargetInput } from "../bilibili/target-input.js";
+} from "@biliscript/core/bilibili/video-api";
+import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import type { BiliResolvedTarget } from "../bilibili/video-id-shared.js";
-import type { JsonTransport } from "../bilibili/gateway-core.js";
+import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import type { AgentBridgeHostClient } from "../agent-bridge/host-client.js";
 import type {
   AgentBridgeContentSubtitlesResult,

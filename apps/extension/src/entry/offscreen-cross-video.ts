@@ -3,7 +3,7 @@ import { createReadBiliCollectionsToolDescriptor } from "../ai/bili-collections-
 import { createCrossVideoToolRuntime, type CrossVideoToolRuntime } from "../ai/cross-video-tools.js";
 import { createOpenVideoToolDescriptor } from "../ai/open-video-tool.js";
 import type { AiProvider } from "../ai/types.js";
-import { bgFetchJson } from "../bilibili/gateway-core.js";
+import { bgFetchJson } from "../bilibili/bg-transport.js";
 import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "@biliscript/core/shared/content-error-sentinels";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type { OffscreenChatMessage } from "../shared/messaging-protocol.js";

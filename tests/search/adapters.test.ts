@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { buildTavilySearchRequest } from "../../apps/extension/src/search/adapters/tavily.js";
-import { parseExaSearchResponse } from "../../apps/extension/src/search/adapters/exa.js";
+import { buildTavilySearchRequest } from "@biliscript/core/search/adapters/tavily";
+import { parseExaSearchResponse } from "@biliscript/core/search/adapters/exa";
 
 beforeEach(() => {
   resetModuleState();

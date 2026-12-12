@@ -15,7 +15,7 @@ import {
   SILERO_VAD_STATE_SIZE,
   createSileroVadRunner
 } from "../../apps/extension/src/asr/silero-vad.js";
-import { VAD_FRAME_SAMPLES } from "../../apps/extension/src/asr/vad-segmenter.js";
+import { VAD_FRAME_SAMPLES } from "@biliscript/core/asr/vad-segmenter";
 
 const ROOT = process.cwd();
 

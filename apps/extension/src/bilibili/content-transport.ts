@@ -1,6 +1,6 @@
 import { isExtensionContextInvalidated, toReadableText } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { isBiliUrl } from "./gateway-core.js";
+import { isBiliUrl } from "@biliscript/core/bilibili/gateway-core";
 
 export async function contentFetchJson(url: string): Promise<unknown> {
   if (!isBiliUrl(url)) {

@@ -4,7 +4,7 @@ import {
 } from "../bilibili/host-selectors.js";
 import { getRuntimeVideoElement as defaultGetVideo } from "../bilibili/video-probe.js";
 import { extractPageIndex, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
-import { resolveVideoPageFromMeta } from "../bilibili/video-api.js";
+import { resolveVideoPageFromMeta } from "@biliscript/core/bilibili/video-api";
 import { isDomExceptionNamed } from "../shared/dom-utils.js";
 import {
   detectSiteFromUrl,

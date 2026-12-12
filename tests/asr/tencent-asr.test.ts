@@ -7,7 +7,7 @@ import {
   TENCENT_ASR_PRESET_ID,
   TENCENT_ASR_UI_ENGINES
 } from "@biliscript/core/settings/presets";
-import type { AsrProvider } from "../../apps/extension/src/asr/asr-provider-normalize.js";
+import type { AsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import { asrProviderStore } from "../../apps/extension/src/asr/asr-provider-store.js";
 import {
   TENCENT_ASR_MAX_BASE64_BYTES,
@@ -21,17 +21,20 @@ import {
   resolveTencentResTextFormat,
   signTencentFlashRequest,
   signTencentTc3Request,
-  transcribeTencentAsr
-} from "../../apps/extension/src/asr/adapters/tencent-asr.js";
+  transcribeTencentAsr as rawTranscribeTencentAsr,
+  type TencentAsrRuntimeOptions
+} from "@biliscript/core/asr/adapters/tencent-asr";
+import type { AsrTranscribeArgs, TranscriptionResult } from "@biliscript/core/asr/protocol";
 import {
   TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
+  defaultTencentFlashQuotaStore,
   formatLocalYearMonth,
   getTencentFlashExhaustedMonthMemory,
   markTencentFlashExhaustedMonth,
   readTencentFlashExhaustedMonthFromStorage,
   resetTencentFlashExhaustedMonthMemory
 } from "../../apps/extension/src/asr/tencent-flash-quota.js";
-import { buildChunkPlan, encodeWav } from "../../apps/extension/src/asr/chunker.js";
+import { buildChunkPlan, encodeWav } from "@biliscript/core/asr/chunker";
 import { synthesizeChunk } from "../../apps/extension/src/asr/pipeline.js";
 import {
   decodeTencentCredentials,
@@ -39,7 +42,20 @@ import {
   encodeTencentCredentialsDraft,
   hasValidTencentCredentials,
   mergeTencentCredentials
-} from "../../apps/extension/src/asr/tencent-credentials.js";
+} from "@biliscript/core/asr/tencent-credentials";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
+
+function transcribeTencentAsr(
+  args: AsrTranscribeArgs,
+  options: Omit<TencentAsrRuntimeOptions, "http"> & { fetchImpl?: typeof fetch } = {}
+): Promise<TranscriptionResult> {
+  const { fetchImpl, flashQuotaStore, ...rest } = options;
+  return rawTranscribeTencentAsr(args, {
+    ...rest,
+    http: createBrowserHttpStreamPort(fetchImpl ? { fetchImpl } : {}),
+    flashQuotaStore: flashQuotaStore ?? defaultTencentFlashQuotaStore
+  });
+}
 
 function makeProvider(
   overrides: Partial<AsrProvider & { apiKey: string; language?: string }> = {}

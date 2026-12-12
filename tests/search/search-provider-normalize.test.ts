@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { normalizeSearchProvider } from "../../apps/extension/src/search/search-provider-normalize.js";
+import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
 
 beforeEach(() => {
   resetModuleState();

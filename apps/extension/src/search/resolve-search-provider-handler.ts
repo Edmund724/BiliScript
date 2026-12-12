@@ -1,7 +1,7 @@
 import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { normalizeWebSearchMaxToolCalls, resolveSearchMode } from "@biliscript/core/settings/search-mode";
-import { resolveSearchChain } from "./search-chain-resolve.js";
-import type { SearchProvider } from "./search-provider-normalize.js";
+import { resolveSearchChain } from "@biliscript/core/search/search-chain-resolve";
+import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import type { SearchHealthMap } from "./search-health.js";
 import { cooldownUntilByPresetId } from "./search-health.js";
 import type { AiCredentialRecordLike } from "@biliscript/core/settings/ai-credential-reference";

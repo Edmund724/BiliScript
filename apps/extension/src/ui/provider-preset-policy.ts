@@ -2,8 +2,8 @@ import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import {
   isBuiltinOfflineAsrProvider,
   isDeepSeekAsrProvider
-} from "../asr/asr-provider-normalize.js";
-import { encodeTencentCredentialsDraft } from "../asr/tencent-credentials.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
+import { encodeTencentCredentialsDraft } from "@biliscript/core/asr/tencent-credentials";
 import {
   AI_CREDENTIAL_REFERENCE_SPECS,
   usesAiCredentialReference

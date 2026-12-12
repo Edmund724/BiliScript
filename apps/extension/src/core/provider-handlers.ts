@@ -11,8 +11,8 @@ import {
   isTencentAsrProvider,
   resolveActiveAsrProviderId,
   type AsrProvider
-} from "../asr/asr-provider-normalize.js";
-import { decodeTencentCredentials } from "../asr/tencent-credentials.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
+import { decodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
 import { resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
 import type {
   AsrProviderListEntry,

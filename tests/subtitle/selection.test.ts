@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
-import { mapSubtitleTracks } from "../../apps/extension/src/bilibili/native-payload.js";
+import { mapSubtitleTracks } from "@biliscript/core/bilibili/native-payload";
 import {
   findSecondaryTrackByPreferredLang,
   findTrackByPreferredLang,

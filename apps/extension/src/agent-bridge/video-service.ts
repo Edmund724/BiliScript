@@ -1,5 +1,5 @@
-import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
-import { parseBiliTargetInput } from "../bilibili/target-input.js";
+import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
+import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { buildCanonicalVideoUrl, type BiliResolvedTarget } from "../bilibili/video-id-shared.js";
 import {
   fetchBiliTargetMeta,
@@ -12,12 +12,12 @@ import {
   type SubtitleTrack,
   type VideoMeta,
   type VideoPage
-} from "../bilibili/video-api.js";
+} from "@biliscript/core/bilibili/video-api";
 import {
   CHEESE_REPLY_TYPE,
   DEFAULT_REPLY_TYPE,
   fetchHotCommentsResultJson
-} from "../bilibili/hot-comments.js";
+} from "@biliscript/core/bilibili/hot-comments";
 import { getSettingsSnapshot, getProviderStore } from "../core/settings-snapshot.js";
 import { resolveAsrRuntimeSnapshot } from "../core/provider-handlers.js";
 import { hasHostPermission } from "../core/host-permissions.js";
@@ -25,7 +25,7 @@ import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
 import { normalizeAsrVideoMetadata, type AsrVideoMetadata } from "../asr/protocol.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
-import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
+import { shouldBlockSiliconFlowAutoFallback } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   createEvidenceProvenance,

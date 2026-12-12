@@ -214,8 +214,8 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
     void lifetime.withTask(async () => {
       try {
         const [{ queryBiliCollections }, { bgFetchJson }] = await Promise.all([
-          import("../bilibili/collections-api.js"),
-          import("../bilibili/gateway-core.js")
+          import("@biliscript/core/bilibili/collections-api"),
+          import("../bilibili/bg-transport.js")
         ]);
         sendResponse({
           ok: true,

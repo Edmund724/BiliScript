@@ -17,7 +17,7 @@ import {
   parseBiliUrlTarget,
   stripReaderModeUrl
 } from "../../apps/extension/src/bilibili/video-id-shared.js";
-import { parseBiliTargetInput } from "../../apps/extension/src/bilibili/target-input.js";
+import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef

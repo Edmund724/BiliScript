@@ -11,7 +11,7 @@ import { normalizeTencentFreeEngine } from "../../apps/extension/src/ui/provider
 import {
   decodeTencentCredentials,
   encodeTencentCredentials
-} from "../../apps/extension/src/asr/tencent-credentials.js";
+} from "@biliscript/core/asr/tencent-credentials";
 import type { ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
 import type { ProviderEditorSave } from "../../apps/extension/src/ui/provider-editor.js";
 

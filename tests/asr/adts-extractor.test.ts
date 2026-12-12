@@ -7,7 +7,7 @@ import {
   createFmp4AdtsStream,
   parseAudioSpecificConfig,
   type Fmp4AdtsStreamOptions
-} from "../../apps/extension/src/asr/adts.js";
+} from "@biliscript/core/asr/adts";
 import { ASR_DOWNLOAD_LIMIT_MESSAGE } from "../../apps/extension/src/asr/protocol.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

@@ -1,4 +1,4 @@
-import { normalizeSearchProvider } from "./search-provider-normalize.js";
+import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import { createProviderStore } from "../core/provider-store.js";
 
 export const SEARCH_PROVIDER_KEYS_STORAGE = "searchProviderKeys";

@@ -12,25 +12,15 @@ import {
   projectAsrFailureSummary,
   readAsrFailureSummary
 } from "./protocol.js";
-import type { AsrChunkResult, AsrFailureFields } from "./protocol.js";
-import type { AudioChunkPlan } from "./chunker.js";
-import type { AsrFailureKind } from "./failure-kind.js";
-import type { AsrProgressiveMergeSnapshot, RichSubtitleItem } from "./pipeline.js";
+import type {
+  AsrChunkQueuedMeta,
+  AsrChunkRecord,
+  AsrFailureFields
+} from "@biliscript/core/asr/protocol";
+import type { AsrFailureKind } from "@biliscript/core/asr/failure-kind";
+import type { AsrChunkStreamEvent } from "@biliscript/core/asr/pipeline";
 
-export interface AsrChunkQueuedMeta {
-  index: number;
-  startSec: number;
-  durationSec: number;
-  overlapLeadSec?: number;
-}
-
-export interface AsrChunkRecord {
-  index: number;
-  startSec: number;
-  durationSec: number;
-  overlapLeadSec?: number;
-  result: AsrChunkResult | null;
-}
+export type { AsrChunkQueuedMeta, AsrChunkRecord, AsrChunkStreamEvent };
 
 export interface AsrPortSessionResult extends AsrFailureFields {
   results: AsrChunkRecord[];
@@ -50,17 +40,6 @@ export interface AsrPortSessionSink {
   fail(error: Error): void;
   isSettled(): boolean;
 }
-
-export type AsrChunkStreamEvent =
-  | { type: typeof ASR_MSG_CHUNK_PLAN; plan: AudioChunkPlan }
-  | { type: typeof ASR_MSG_CHUNK_QUEUED; chunk: AsrChunkQueuedMeta }
-  | { type: typeof ASR_MSG_SLICING_DONE; totalChunks: number }
-  | {
-      type: typeof ASR_MSG_CHUNK_RESULT;
-      record: AsrChunkRecord;
-      items?: RichSubtitleItem[];
-      snapshot?: AsrProgressiveMergeSnapshot;
-    };
 
 export interface AsrPortSessionOptions {
   onProgress?: (message: string) => void;

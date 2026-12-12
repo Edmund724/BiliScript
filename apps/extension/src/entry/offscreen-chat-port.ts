@@ -1,5 +1,5 @@
-import { bgFetchJson } from "../bilibili/gateway-core.js";
-import { fetchHotCommentsResultJson } from "../bilibili/hot-comments.js";
+import { bgFetchJson } from "../bilibili/bg-transport.js";
+import { fetchHotCommentsResultJson } from "@biliscript/core/bilibili/hot-comments";
 import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, shouldDebugLog } from "@biliscript/core/shared/logging";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";

@@ -28,8 +28,8 @@ const { VIDEO_FACTS } = vi.hoisted(() => ({
   }
 }));
 
-vi.mock("../../apps/extension/src/bilibili/video-api.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/video-api.js")>();
+vi.mock("@biliscript/core/bilibili/video-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@biliscript/core/bilibili/video-api")>();
   return {
     ...actual,
     fetchBiliTargetUnit: vi.fn(async (_transport, target, opts) =>
@@ -46,8 +46,8 @@ vi.mock("../../apps/extension/src/bilibili/video-api.js", async (importOriginal)
   };
 });
 
-vi.mock("../../apps/extension/src/bilibili/gateway-core.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway-core.js")>();
+vi.mock("../../apps/extension/src/bilibili/bg-transport.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/bg-transport.js")>();
   return {
     ...actual,
     bgFetchJson: vi.fn(async () => ({ body: VIDEO_FACTS.body }))

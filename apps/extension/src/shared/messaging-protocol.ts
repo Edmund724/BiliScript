@@ -2,9 +2,7 @@ import type { NoteExportTarget, PlayerAiActionMode, Settings } from "@biliscript
 import type {
   AiProviderPreset,
   AsrProviderPreset,
-  SearchProviderAccess,
-  SearchProviderPreset,
-  SearchProviderType
+  SearchProviderPreset
 } from "@biliscript/core/settings/presets";
 import type { AiProvider, CapturedVideoFrame, ImagePart, SubtitleBodyItem } from "../ai/types.js";
 import type { ToolApprovalDecision } from "../ai/tool-registry.js";
@@ -18,8 +16,9 @@ import type {
   OfflineModelStatusSnapshot
 } from "../asr/offline-model-protocol.js";
 import type { OfflineModelSourceId } from "../asr/offline-model-registry.js";
-import type { SearchProvider } from "../search/search-provider-normalize.js";
-import type { NormalizedSearchResult } from "../search/adapters/types.js";
+import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
+import type { SearchChainCandidate } from "@biliscript/core/search/search-chain-resolve";
 import type { SearchCacheEntryView } from "../search/search-cache.js";
 import type { SegmentCacheContextFields } from "../ai/segment-cache-key-fields.js";
 import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
@@ -723,17 +722,7 @@ export type LiveSessionCleanupResponse = { ok: true } | { ok: false; error?: str
 
 export type ResolveSearchProviderMessage = { type: "resolve-search-provider" };
 
-export type SearchChainCandidate = {
-  provider: {
-    id: string;
-    presetId: string;
-    name: string;
-    type: SearchProviderType;
-    baseUrl: string;
-    access?: SearchProviderAccess;
-  };
-  apiKey: string;
-};
+export type { SearchChainCandidate };
 
 export type ResolveSearchProviderResponse =
   | {

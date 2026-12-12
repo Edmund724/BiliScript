@@ -22,7 +22,7 @@ vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments
 }));
-vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));

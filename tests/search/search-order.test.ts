@@ -5,7 +5,7 @@ import { DEFAULT_SEARCH_PROVIDER_ORDER } from "@biliscript/core/settings/presets
 import {
   normalizeSearchProviderOrder,
   providerOrderRank
-} from "../../apps/extension/src/search/search-order.js";
+} from "@biliscript/core/search/search-order";
 
 describe("normalizeSearchProviderOrder 归一（spec §12.2 / §10 第 65 行）", () => {
   const KNOWN = ["tavily-picked", "search_firecrawl"];
@@ -75,8 +75,8 @@ describe("providerOrderRank 排序键（spec §12.2 / §10 第 63–65 行）", 
 });
 
 describe("零依赖叶纪律（票 15 Q1-a）", () => {
-  it("search-order.ts 的运行时 import 只有 @biliscript/core/settings/presets", () => {
-    const source = readFileSync(join(process.cwd(), "apps/extension/src/search/search-order.ts"), "utf8").replace(
+  it("search-order.ts 的运行时 import 只有 ../settings/presets.js", () => {
+    const source = readFileSync(join(process.cwd(), "packages/core/src/search/search-order.ts"), "utf8").replace(
       /\/\*[\s\S]*?\*\//g,
       ""
     );
@@ -85,6 +85,6 @@ describe("零依赖叶纪律（票 15 Q1-a）", () => {
     ]
       .filter((match) => !/^\s*type\b/.test(match[1]) && !/^\{\s*type\s/.test(match[1]))
       .map((match) => match[2]);
-    expect(specs).toEqual(["@biliscript/core/settings/presets"]);
+    expect(specs).toEqual(["../settings/presets.js"]);
   });
 });

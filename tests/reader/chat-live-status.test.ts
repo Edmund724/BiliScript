@@ -124,7 +124,7 @@ vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   fetchHotCommentsResult: vi.fn(async () => ({ comments: [], status: "empty" }))
 }));
 
-vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
   bgFetchJson: vi.fn(),
   isBiliUrl: vi.fn(() => true)
 }));

@@ -7,8 +7,8 @@ import {
   type OnnxSessionHandle,
   type OnnxTensorLike
 } from "./onnx-runtime-manager.js";
-import type { VadFrameScorer } from "./energy-vad.js";
-import { VAD_FRAME_SAMPLES, VAD_SAMPLE_RATE } from "./vad-segmenter.js";
+import type { VadFrameScorer } from "@biliscript/core/asr/energy-vad";
+import { VAD_FRAME_SAMPLES, VAD_SAMPLE_RATE } from "@biliscript/core/asr/vad-segmenter";
 
 export const SILERO_VAD_MODEL_ID = "silero-vad-v5" as const;
 export const SILERO_VAD_MODEL_REL_PATH = "entry/ort/silero_vad.onnx" as const;

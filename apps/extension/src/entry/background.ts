@@ -1,5 +1,5 @@
 import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
-import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
+import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { openOnboardingPage, runOnInstalled } from "./on-installed.js";
@@ -83,7 +83,7 @@ import { createSubtitleCacheHandler } from "../subtitle/subtitle-cache-handler.j
 import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
 import { migrateLegacyLocalStorageToIdb } from "../subtitle/storage-migration.js";
 import { isSwKeepalivePort } from "../ai/sw-keepalive.js";
-import { bgFetchJson, isBiliUrl } from "../bilibili/gateway-core.js";
+import { bgFetchJson, isBiliUrl } from "../bilibili/bg-transport.js";
 import { createHostPermissionHandlers } from "../core/host-permission-handlers.js";
 import {
   ALL_URLS_MATCH_PATTERN,

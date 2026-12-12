@@ -21,7 +21,7 @@ vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   fetchHotComments: gatewayMock.fetchHotComments,
   fetchHotCommentsResult: async () => ({ comments: [], status: "fetch_failed", error: "无法获取视频 aid" })
 }));
-vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));

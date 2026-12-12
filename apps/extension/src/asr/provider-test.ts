@@ -7,10 +7,10 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
-import { normalizeAsrProviderFields } from "./asr-provider-normalize.js";
+import { normalizeAsrProviderFields } from "@biliscript/core/asr/asr-provider-normalize";
 import { asrProviderStore } from "./asr-provider-store.js";
 import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
-import { mergeTencentCredentials } from "./tencent-credentials.js";
+import { mergeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
 import { clearTencentFlashExhaustedMonth } from "./tencent-flash-quota.js";
 
 export type { AsrProbeResult };

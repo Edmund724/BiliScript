@@ -52,9 +52,9 @@ const {
   }
 }));
 
-vi.mock("../../apps/extension/src/bilibili/video-api.js", () => videoApiMock);
-vi.mock("../../apps/extension/src/bilibili/gateway-core.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway-core.js")>();
+vi.mock("@biliscript/core/bilibili/video-api", () => videoApiMock);
+vi.mock("../../apps/extension/src/bilibili/bg-transport.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/bg-transport.js")>();
   return {
     ...actual,
     bgFetchJson: gatewayCoreMock.bgFetchJson

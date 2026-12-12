@@ -9,7 +9,7 @@ import {
   shouldBlockSiliconFlowAutoFallback,
   shouldRequireSiliconFlowManualConfirm,
   shouldShowSiliconFlowPreBillingNotice
-} from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+} from "@biliscript/core/asr/siliconflow-billing-guard";
 import {
   BAILIAN_ASR_BASE_URL,
   BAILIAN_ASR_PRESET_ID,

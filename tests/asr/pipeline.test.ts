@@ -3,6 +3,19 @@ import { resetModuleState } from "../setup.js";
 import { installSendMessageHost } from "../helpers/chrome-runtime-host.js";
 import type { AsrChunkResult, OffscreenChunkHost } from "../../apps/extension/src/asr/offscreen-bridge.page.js";
 import type { AsrProvider } from "../../apps/extension/src/asr/asr-provider-store.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
+
+const http = createBrowserHttpStreamPort();
+
+async function parseMultipartRequest(init?: RequestInit): Promise<FormData> {
+  const headers = new Headers(init?.headers);
+  const contentType = headers.get("content-type") ?? "";
+  expect(contentType).toMatch(/^multipart\/form-data;\s*boundary=/);
+  expect(init?.body).toBeInstanceOf(Uint8Array);
+  return new Response(init?.body as BodyInit, {
+    headers: { "Content-Type": contentType }
+  }).formData();
+}
 
 function makeSynthTaskHost(
   chunks: Array<{ startSec: number; durationSec: number; result: AsrChunkResult }>
@@ -116,9 +129,9 @@ describe("openai-transcriptions 适配器", () => {
       })
     );
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
     const wavBlob = new Blob([new Uint8Array(16000 * 2 * 2)]);
-    const result = await adapter.transcribe({ wavBlob, startSec: 0, durationSec: 60, provider: OPENAI_PROVIDER });
+    const result = await adapter.transcribe({ wavBlob, startSec: 0, durationSec: 60, provider: OPENAI_PROVIDER, http });
 
     expect(result.text).toBe("你好世界");
     expect(result.segments).toEqual([
@@ -133,12 +146,13 @@ describe("openai-transcriptions 适配器", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(makeJsonResponse({ text: "单行第一句。单行第二句！" }));
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
     const result = await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
       startSec: 0,
       durationSec: 60,
-      provider: OPENAI_PROVIDER
+      provider: OPENAI_PROVIDER,
+      http
     });
 
     expect(result).toEqual({ text: "单行第一句。单行第二句！" });
@@ -161,28 +175,25 @@ describe("openai-transcriptions 适配器", () => {
       const fetchMock = vi
         .fn<typeof fetch>()
         .mockImplementationOnce(async (_url, init) => {
-          expect(init?.body).toBeInstanceOf(FormData);
-          if (init?.body instanceof FormData) {
-            formats.push(String(init.body.get("response_format")));
-          }
+          const form = await parseMultipartRequest(init);
+          formats.push(String(form.get("response_format")));
           return new Response('{"error":{"message":"response_format verbose_json is not supported"}}', {
             status
           });
         })
         .mockImplementationOnce(async (_url, init) => {
-          expect(init?.body).toBeInstanceOf(FormData);
-          if (init?.body instanceof FormData) {
-            formats.push(String(init.body.get("response_format")));
-          }
+          const form = await parseMultipartRequest(init);
+          formats.push(String(form.get("response_format")));
           return makeJsonResponse({ text: `降级成功-${status}` });
         });
       vi.stubGlobal("fetch", fetchMock);
-      const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+      const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
       const result = await adapter.transcribe({
         wavBlob: new Blob([new Uint8Array(8)]),
         startSec: 0,
         durationSec: 60,
-        provider: OPENAI_PROVIDER
+        provider: OPENAI_PROVIDER,
+        http
       });
 
       expect(result).toEqual({ text: `降级成功-${status}` });
@@ -213,11 +224,12 @@ describe("openai-transcriptions 适配器", () => {
         })
       );
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
 
     const withWords = await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
-      provider: OPENAI_PROVIDER
+      provider: OPENAI_PROVIDER,
+      http
     });
     expect(withWords).toEqual({
       text: "Hello world",
@@ -230,7 +242,8 @@ describe("openai-transcriptions 适配器", () => {
 
     const withoutWords = await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
-      provider: OPENAI_PROVIDER
+      provider: OPENAI_PROVIDER,
+      http
     });
     expect(withoutWords).toEqual({
       text: "星辰结果",
@@ -245,12 +258,13 @@ describe("openai-transcriptions 适配器", () => {
       .mockResolvedValueOnce(new Response("<html>not json</html>", { status: 200 }))
       .mockResolvedValueOnce(makeJsonResponse({ text: "降级文本" }));
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
     const result = await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
       startSec: 0,
       durationSec: 60,
-      provider: OPENAI_PROVIDER
+      provider: OPENAI_PROVIDER,
+      http
     });
 
     expect(result).toEqual({ text: "降级文本" });
@@ -260,13 +274,12 @@ describe("openai-transcriptions 适配器", () => {
   it("已知无时间戳模型（SenseVoiceSmall / supportsTimestamps=false）直接发送 response_format=json，跳过 verbose_json 试探", async () => {
     const formats: string[] = [];
     const fetchMock = vi.fn<typeof fetch>(async (_url, init) => {
-      if (init?.body instanceof FormData) {
-        formats.push(String(init.body.get("response_format")));
-      }
+      const form = await parseMultipartRequest(init);
+      formats.push(String(form.get("response_format")));
       return makeJsonResponse({ text: "纯文本结果" });
     });
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
 
     const byKnownModel = await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
@@ -276,7 +289,8 @@ describe("openai-transcriptions 适配器", () => {
         ...OPENAI_PROVIDER,
         model: "FunAudioLLM/SenseVoiceSmall",
         supportsTimestamps: true
-      }
+      },
+      http
     });
     const byFlag = await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
@@ -286,7 +300,8 @@ describe("openai-transcriptions 适配器", () => {
         ...OPENAI_PROVIDER,
         model: "custom-plain-model",
         supportsTimestamps: false
-      }
+      },
+      http
     });
 
     expect(byKnownModel).toEqual({ text: "纯文本结果" });
@@ -298,11 +313,11 @@ describe("openai-transcriptions 适配器", () => {
   it("verbose_json 500：直接抛 HTTP 错误且只 fetch 1 次（非 2xx 不再降级第二次 POST）", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => new Response("internal error", { status: 500 }));
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
     const wavBlob = new Blob([new Uint8Array(16000 * 2 * 2)]);
 
     await expect(
-      adapter.transcribe({ wavBlob, startSec: 0, durationSec: 60, provider: OPENAI_PROVIDER })
+      adapter.transcribe({ wavBlob, startSec: 0, durationSec: 60, provider: OPENAI_PROVIDER, http })
     ).rejects.toMatchObject({ message: "HTTP 500: internal error", status: 500 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -312,7 +327,7 @@ describe("openai-transcriptions 适配器", () => {
       throw new TypeError("Failed to fetch");
     });
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
     const { isRetryableNetworkError } = await import("@biliscript/core/shared/error-helpers");
 
     let caught: unknown = null;
@@ -321,7 +336,8 @@ describe("openai-transcriptions 适配器", () => {
         wavBlob: new Blob([new Uint8Array(8)]),
         startSec: 0,
         durationSec: 60,
-        provider: OPENAI_PROVIDER
+        provider: OPENAI_PROVIDER,
+        http
       });
     } catch (error) {
       caught = error;
@@ -341,13 +357,14 @@ describe("openai-transcriptions 适配器", () => {
     }
 
     async function catchTranscribeError(): Promise<ReturnType<typeof readErrorProps>> {
-      const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+      const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
       try {
         await adapter.transcribe({
           wavBlob: new Blob([new Uint8Array(8)]),
           startSec: 0,
           durationSec: 60,
-          provider: OPENAI_PROVIDER
+          provider: OPENAI_PROVIDER,
+          http
         });
       } catch (error) {
         return readErrorProps(error);
@@ -399,7 +416,7 @@ describe("openai-transcriptions 适配器", () => {
     it("平台 baseUrl 未配置：无网络交互，kind=no-asr-config", async () => {
       const fetchMock = vi.fn<typeof fetch>();
       vi.stubGlobal("fetch", fetchMock);
-      const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+      const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
 
       let caught: unknown = null;
       try {
@@ -407,7 +424,8 @@ describe("openai-transcriptions 适配器", () => {
           wavBlob: new Blob([new Uint8Array(8)]),
           startSec: 0,
           durationSec: 60,
-          provider: { ...OPENAI_PROVIDER, baseUrl: "" }
+          provider: { ...OPENAI_PROVIDER, baseUrl: "" },
+          http
         });
       } catch (error) {
         caught = error;
@@ -420,21 +438,23 @@ describe("openai-transcriptions 适配器", () => {
     });
   });
 
-  it("language=en 时 URL 不带 ?language 查询参数，FormData 传入 ISO-639-1 language=en", async () => {
+  it("language=en 时 URL 不带 ?language 查询参数，multipart 传入 ISO-639-1 language=en", async () => {
     const capturedUrls: string[] = [];
     const capturedLanguages: Array<FormDataEntryValue | null> = [];
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       capturedUrls.push(String(input));
-      capturedLanguages.push(init?.body instanceof FormData ? init.body.get("language") : null);
+      const form = await parseMultipartRequest(init);
+      capturedLanguages.push(form.get("language"));
       return makeJsonResponse({ text: "hello" });
     });
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
     await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
       startSec: 0,
       durationSec: 60,
-      provider: { ...OPENAI_PROVIDER, language: "en" }
+      provider: { ...OPENAI_PROVIDER, language: "en" },
+      http
     });
 
     expect(capturedUrls).toEqual([
@@ -450,15 +470,16 @@ describe("openai-transcriptions 适配器", () => {
       return makeJsonResponse({ text: "ok" });
     });
     vi.stubGlobal("fetch", fetchMock);
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
     await adapter.transcribe({
       wavBlob: new Blob([new Uint8Array(8)]),
       startSec: 0,
       durationSec: 60,
-      provider: { ...OPENAI_PROVIDER, apiKey: "" }
+      provider: { ...OPENAI_PROVIDER, apiKey: "" },
+      http
     });
     expect(readHeader(capturedInit?.headers, "Authorization")).toBeNull();
-    expect(readHeader(capturedInit?.headers, "Content-Type")).toBeNull();
+    expect(readHeader(capturedInit?.headers, "Content-Type")).toMatch(/^multipart\/form-data;\s*boundary=/);
   });
 });
 
@@ -932,7 +953,7 @@ describe("工单 01：synthesizeChunk 与多分片合并排序", () => {
 
 describe("重叠区去重与跨分片未闭合尾句缝合", () => {
   it("全程满幅正弦波触发 1.5s 微重叠时，pipeline 正确去重并平滑取中间时间点衔接", async () => {
-    const { streamAsrAudioChunks } = await import("../../apps/extension/src/asr/vad-pipeline.js");
+    const { streamAsrAudioChunks } = await import("@biliscript/core/asr/vad-pipeline");
     const { mergeChunkResults } = await import("../../apps/extension/src/asr/pipeline.js");
 
     const rate = 16000;

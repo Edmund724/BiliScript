@@ -3,8 +3,8 @@ import {
   fetchSubtitleBundle,
   formatBiliSubtitleAccessBlockerMessage,
   resolveBiliSubtitleAccessBlocker
-} from "../bilibili/video-api.js";
-import { bgFetchJson } from "../bilibili/gateway-core.js";
+} from "@biliscript/core/bilibili/video-api";
+import { bgFetchJson } from "../bilibili/bg-transport.js";
 import {
   extractPageIndexFromUrl,
   buildCanonicalVideoUrl,

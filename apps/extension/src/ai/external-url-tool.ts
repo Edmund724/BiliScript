@@ -3,7 +3,7 @@ import type {
   HostWebFetchInput,
   HostWebFetchResult
 } from "../agent-bridge/host-protocol.js";
-import type { NormalizedSearchResult } from "../search/adapters/types.js";
+import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import {
   escapeExternalContentAttr,

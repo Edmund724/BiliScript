@@ -2,8 +2,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { WavChunk } from "../../apps/extension/src/asr/vad-pipeline.js";
+import type { WavChunk } from "@biliscript/core/asr/vad-pipeline";
 import type { AsrChunkRecord, OffscreenChunkHost } from "../../apps/extension/src/asr/offscreen-bridge.page.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 
 const ASR_FIXTURE_DIR = join(process.cwd(), "tests", "asr", "fixtures");
 const BILI_FIXTURE_DIR = join(process.cwd(), "tests", "fixtures", "bilibili");
@@ -179,9 +180,9 @@ function firstByteDifference(a: Uint8Array, b: Uint8Array): number {
   return -1;
 }
 
-let adts: typeof import("../../apps/extension/src/asr/adts.js");
-let chunker: typeof import("../../apps/extension/src/asr/chunker.js");
-let vadPipeline: typeof import("../../apps/extension/src/asr/vad-pipeline.js");
+let adts: typeof import("@biliscript/core/asr/adts");
+let chunker: typeof import("@biliscript/core/asr/chunker");
+let vadPipeline: typeof import("@biliscript/core/asr/vad-pipeline");
 let pipeline: typeof import("../../apps/extension/src/asr/pipeline.js");
 let contentTransport: typeof import("../../apps/extension/src/bilibili/content-transport.js");
 
@@ -192,9 +193,9 @@ vi.mock("../../apps/extension/src/bilibili/content-transport.js", async (importO
 
 beforeEach(async () => {
   resetModuleState();
-  adts = await import("../../apps/extension/src/asr/adts.js");
-  chunker = await import("../../apps/extension/src/asr/chunker.js");
-  vadPipeline = await import("../../apps/extension/src/asr/vad-pipeline.js");
+  adts = await import("@biliscript/core/asr/adts");
+  chunker = await import("@biliscript/core/asr/chunker");
+  vadPipeline = await import("@biliscript/core/asr/vad-pipeline");
   pipeline = await import("../../apps/extension/src/asr/pipeline.js");
   contentTransport = await import("../../apps/extension/src/bilibili/content-transport.js");
 });
@@ -539,9 +540,11 @@ describe("③ 真 pipeline 合并：全局偏移 / 整片降级 / 越界截断�
 });
 
 describe("④ 适配器边界（真平台失败报文回放）", () => {
+  const http = createBrowserHttpStreamPort();
+
   async function realProvider() {
     const presets = await import("@biliscript/core/settings/presets");
-    const normalize = await import("../../apps/extension/src/asr/asr-provider-normalize.js");
+    const normalize = await import("@biliscript/core/asr/asr-provider-normalize");
     const preset = presets.ASR_PROVIDER_PRESETS.find((item) => item.id === "siliconflow-sensevoice");
     if (!preset) throw new Error("生产预设 siliconflow-sensevoice 不存在");
     const provider = normalize.normalizeAsrProvider({ ...preset, presetId: preset.id, enabled: true });
@@ -561,8 +564,42 @@ describe("④ 适配器边界（真平台失败报文回放）", () => {
     return calls;
   }
 
+  function parseMultipartRequest(
+    body: unknown,
+    contentType: string | undefined
+  ): { fields: Map<string, string>; files: Map<string, { filename: string; contentType: string }> } {
+    const match = contentType?.match(/^multipart\/form-data;\s*boundary=([^\s;]+)/i);
+    if (!match || !(body instanceof Uint8Array)) {
+      throw new Error("Expected RFC 7578 multipart Uint8Array body");
+    }
+    const raw = new TextDecoder().decode(body);
+    const fields = new Map<string, string>();
+    const files = new Map<string, { filename: string; contentType: string }>();
+    for (const segment of raw.split(`--${match[1]}`)) {
+      if (!segment.startsWith("\r\n")) continue;
+      const trimmed = segment.slice(2).replace(/\r\n$/, "");
+      const headerEnd = trimmed.indexOf("\r\n\r\n");
+      if (headerEnd < 0) continue;
+      const headerBlock = trimmed.slice(0, headerEnd);
+      const payload = trimmed.slice(headerEnd + 4);
+      const nameMatch = headerBlock.match(/name="([^"]+)"/);
+      if (!nameMatch) continue;
+      const filenameMatch = headerBlock.match(/filename="([^"]+)"/);
+      if (filenameMatch) {
+        const partTypeMatch = headerBlock.match(/Content-Type:\s*([^\r\n]+)/i);
+        files.set(nameMatch[1], {
+          filename: filenameMatch[1],
+          contentType: partTypeMatch?.[1]?.trim() ?? ""
+        });
+      } else {
+        fields.set(nameMatch[1], payload);
+      }
+    }
+    return { fields, files };
+  }
+
   it("真 401（扁平 code/message/data，非 OpenAI 嵌套形状）→ asr-auth，且不降级重传", async () => {
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
     const provider = await realProvider();
     const calls = stubPlatformResponse(SF_401);
 
@@ -572,7 +609,8 @@ describe("④ 适配器边界（真平台失败报文回放）", () => {
         wavBlob: new Blob([new Uint8Array(64)], { type: "audio/wav" }),
         startSec: 0,
         durationSec: 45,
-        provider
+        provider,
+        http
       });
     } catch (error) {
       caught = error as Error & { status?: number; kind?: string; detail?: string };
@@ -587,21 +625,20 @@ describe("④ 适配器边界（真平台失败报文回放）", () => {
     expect(calls).toHaveLength(1);
 
     expect(calls[0].url).toBe("https://api.siliconflow.cn/v1/audio/transcriptions");
-    const form = calls[0].init.body as FormData;
-    expect(form).toBeInstanceOf(FormData);
-    expect(form.get("model")).toBe(provider.model);
-    expect(form.get("model")).toBe("XingChenAGI/XingChenASR-V3.2");
-    expect(form.get("response_format")).toBe("verbose_json");
-    expect(form.get("language")).toBeNull();
-    expect(form.get("file")).toBeInstanceOf(Blob);
-    expect((calls[0].init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
-    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe(
-      "Bearer sk-biliscript-e2e-invalid-key"
-    );
+    const headers = calls[0].init.headers as Record<string, string>;
+    expect(headers["Content-Type"]).toMatch(/^multipart\/form-data;\s*boundary=/);
+    expect(calls[0].init.body).toBeInstanceOf(Uint8Array);
+    const { fields, files } = parseMultipartRequest(calls[0].init.body, headers["Content-Type"]);
+    expect(fields.get("model")).toBe(provider.model);
+    expect(fields.get("model")).toBe("XingChenAGI/XingChenASR-V3.2");
+    expect(fields.get("response_format")).toBe("verbose_json");
+    expect(fields.has("language")).toBe(false);
+    expect(files.get("file")).toEqual({ filename: "chunk.wav", contentType: "audio/wav" });
+    expect(headers.Authorization).toBe("Bearer sk-biliscript-e2e-invalid-key");
   });
 
   it("真 404（纯文本 Not Found，非 JSON）→ no-asr-config，detail 为报文原文", async () => {
-    const adapter = await import("../../apps/extension/src/asr/adapters/openai-transcriptions.js");
+    const adapter = await import("@biliscript/core/asr/adapters/openai-transcriptions");
     const provider = await realProvider();
     const calls = stubPlatformResponse(SF_404);
     expect(() => JSON.parse(SF_404.body)).toThrow();
@@ -612,7 +649,8 @@ describe("④ 适配器边界（真平台失败报文回放）", () => {
         wavBlob: new Blob([new Uint8Array(8)]),
         startSec: 0,
         durationSec: 45,
-        provider
+        provider,
+        http
       });
     } catch (error) {
       caught = error as Error & { status?: number; kind?: string; detail?: string };

@@ -17,14 +17,14 @@ import {
   isKnownTimestamplessAsrModel,
   normalizeAsrProvider,
   shouldProbeCloudTimestamps
-} from "../../apps/extension/src/asr/asr-provider-normalize.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
 import {
   VAD_CLOUD_CONCURRENCY,
   VAD_CLOUD_REQUEST_INTERVAL_MS,
   createTranscriptionEngine,
   isRateLimitError,
   type TranscribeChunk
-} from "../../apps/extension/src/asr/engine.js";
+} from "@biliscript/core/asr/engine";
 import {
   formatAsrTimeRange,
   formatFailedChunkRanges,
@@ -35,13 +35,14 @@ import {
 import {
   isTimestamplessTextResult,
   streamAsrAudioChunks
-} from "../../apps/extension/src/asr/vad-pipeline.js";
-import { VAD_SAMPLE_RATE } from "../../apps/extension/src/asr/vad-segmenter.js";
+} from "@biliscript/core/asr/vad-pipeline";
+import { VAD_SAMPLE_RATE } from "@biliscript/core/asr/vad-segmenter";
 import { mergeChunkResults } from "../../apps/extension/src/asr/pipeline.js";
 import { PROVIDER_FAMILY_ROWS } from "../../apps/extension/src/ui/provider-family.js";
-import { SILICONFLOW_PAID_BADGE_LABEL } from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+import { SILICONFLOW_PAID_BADGE_LABEL } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { createAsrDecodeHandler } from "../../apps/extension/src/entry/offscreen-asr.js";
-import { transcribe as transcribeOpenAi } from "../../apps/extension/src/asr/adapters/openai-transcriptions.js";
+import { transcribe as transcribeOpenAi } from "@biliscript/core/asr/adapters/openai-transcriptions";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import type { SileroVadRunner } from "../../apps/extension/src/asr/silero-vad.js";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { readFileSync } from "node:fs";
@@ -496,8 +497,14 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
     );
     expect(transcriptionCalls.length).toBeGreaterThanOrEqual(1);
     for (const [, init] of transcriptionCalls) {
-      expect(init?.body).toBeInstanceOf(FormData);
-      expect((init?.body as FormData).get("response_format")).toBe("json");
+      const headers = new Headers(init?.headers);
+      const contentType = headers.get("content-type") ?? "";
+      expect(contentType).toMatch(/^multipart\/form-data;\s*boundary=/);
+      expect(init?.body).toBeInstanceOf(Uint8Array);
+      const form = await new Response(init?.body as BodyInit, {
+        headers: { "Content-Type": contentType }
+      }).formData();
+      expect(form.get("response_format")).toBe("json");
     }
 
     const progressTexts = port.posted
@@ -712,6 +719,7 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
     await expect(
       transcribeOpenAi({
         wavBlob: new Blob(["wav"], { type: "audio/wav" }),
+        http: createBrowserHttpStreamPort(),
         provider: {
           id: "p1",
           presetId: SILICONFLOW_ASR_PRESET_ID,

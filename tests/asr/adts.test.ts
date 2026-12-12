@@ -3,7 +3,7 @@ import {
   isFragmentedMp4,
   adtsFromFmp4,
   parseAudioSpecificConfig
-} from "../../apps/extension/src/asr/adts.js";
+} from "@biliscript/core/asr/adts";
 
 function writeU32(arr: Uint8Array, p: number, value: number) {
   arr[p] = (value >>> 24) & 0xff;

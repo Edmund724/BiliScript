@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createTranscriptionEngine,
   transcribeChunk
-} from "../../apps/extension/src/asr/engine.js";
-import type { AsrTranscribeResult, TranscribeChunk } from "../../apps/extension/src/asr/engine.js";
+} from "@biliscript/core/asr/engine";
+import type { AsrTranscribeResult, TranscribeChunk } from "@biliscript/core/asr/engine";
 import * as errorHelpers from "@biliscript/core/shared/error-helpers";
 
 function makeChunk(index: number, extra: Partial<TranscribeChunk> & { fast?: boolean } = {}): TranscribeChunk {

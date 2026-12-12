@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
-import { SEARCH_ADAPTERS, resolveSearchAdapter } from "../../apps/extension/src/search/search-adapters.js";
+import { SEARCH_ADAPTERS, resolveSearchAdapter } from "@biliscript/core/search/search-adapters";
 
 describe("SEARCH_ADAPTERS 注册表", () => {
   it("键集与 SEARCH_PROVIDER_PRESETS 的 type 集一致（加第 4 家 = adapter + 登记一行）", () => {

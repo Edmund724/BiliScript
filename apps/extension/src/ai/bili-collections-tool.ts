@@ -4,8 +4,8 @@ import {
   type CollectionOrder,
   type CollectionsQueryInput,
   type CollectionsQueryResult
-} from "../bilibili/collections-api.js";
-import type { JsonTransport } from "../bilibili/gateway-core.js";
+} from "@biliscript/core/bilibili/collections-api";
+import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import type { ChatToolDefinition } from "./protocol-adapter.js";

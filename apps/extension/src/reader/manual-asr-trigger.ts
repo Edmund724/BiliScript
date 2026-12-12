@@ -7,7 +7,7 @@ import {
   SILICONFLOW_MANUAL_CONFIRM_MESSAGE,
   SILICONFLOW_MANUAL_CONFIRM_TITLE,
   shouldRequireSiliconFlowManualConfirm
-} from "../asr/siliconflow-billing-guard.js";
+} from "@biliscript/core/asr/siliconflow-billing-guard";
 import { isAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
 import type { Settings } from "@biliscript/core/settings/defaults";
 import { isReaderTranscribing } from "../core/reader-transcribing.js";

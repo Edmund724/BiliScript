@@ -33,7 +33,7 @@ import {
   ASR_PROVIDERS_STORAGE,
   normalizeAsrProvider,
   type AsrProvider
-} from "../asr/asr-provider-normalize.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
 import {
   CHAT_MCP_PREFS_STORAGE_KEY,
   normalizeChatMcpLocalPrefs
@@ -50,8 +50,8 @@ import {
   normalizeLiveProvider,
   type LiveProvider
 } from "../live/live-provider-store.js";
-import { normalizeSearchProviderOrder } from "../search/search-order.js";
-import { normalizeSearchProvider, type SearchProvider } from "../search/search-provider-normalize.js";
+import { normalizeSearchProviderOrder } from "@biliscript/core/search/search-order";
+import { normalizeSearchProvider, type SearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import {
   SEARCH_PROVIDER_KEYS_STORAGE,
   SEARCH_PROVIDER_ORDER_STORAGE,

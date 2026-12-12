@@ -334,7 +334,17 @@ function createProbeContext() {
 }
 
 describe("探针走真适配器、生命周期簿记与多域权限预检", () => {
-  it("已授权打真 OpenAI 适配器（同 URL/Authorization/FormData/language=en 且不读配置），401 同源上报", async () => {
+  async function parseProbeMultipart(init?: RecordedProbeRequest["init"]): Promise<FormData> {
+    const contentType = init?.headers?.["Content-Type"] ?? "";
+    expect(contentType).toMatch(/^multipart\/form-data;\s*boundary=/);
+    expect(init?.body).toBeInstanceOf(Uint8Array);
+    const bytes = init?.body instanceof Uint8Array ? init.body : new Uint8Array();
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return new Response(copy, { headers: { "Content-Type": contentType } }).formData();
+  }
+
+  it("已授权打真 OpenAI 适配器（同 URL/Authorization/multipart/language=en 且不读配置），401 同源上报", async () => {
     const probe = createProbeContext();
     await loadOffscreen();
 
@@ -346,14 +356,14 @@ describe("探针走真适配器、生命周期簿记与多域权限预检", () =
     expect(url).toBe(`${ASR_BASE_URL}/audio/transcriptions`);
     expect(init?.method).toBe("POST");
     expect(init?.headers?.Authorization).toBe("Bearer sk-draft");
-    expect(init?.body).toBeInstanceOf(FormData);
-    expect(init?.headers?.["Content-Type"]).toBeUndefined();
-    expect((init?.body as FormData).get("model")).toBe(PROBE_MODEL);
-    expect((init?.body as FormData).get("response_format")).toBe("verbose_json");
+    const firstForm = await parseProbeMultipart(init);
+    expect(firstForm.get("model")).toBe(PROBE_MODEL);
+    expect(firstForm.get("response_format")).toBe("verbose_json");
 
     await probe.runProbe({ ...PROBE_TASK, language: "en" });
     expect(probe.requests[1].url).toBe(`${ASR_BASE_URL}/audio/transcriptions`);
-    expect((probe.requests[1].init?.body as FormData).get("language")).toBe("en");
+    const secondForm = await parseProbeMultipart(probe.requests[1].init);
+    expect(secondForm.get("language")).toBe("en");
 
     probe.setPlatformResponse(401, { code: 30014, data: null, message: "Token is invalid." });
     const errRes = await probe.runProbe();

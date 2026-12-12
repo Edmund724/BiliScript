@@ -13,8 +13,8 @@ import {
 import type { SiteId } from "@biliscript/core/shared/site";
 import type { VideoRef } from "@biliscript/core/shared/video-ref";
 import type { PreferredSubtitleContext } from "@biliscript/core/subtitle/track-selection-core";
-import type { JsonTransport } from "../bilibili/gateway-core.js";
-import { fetchSubtitleBodyJson, type SubtitleTrack } from "../bilibili/video-api.js";
+import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
+import { fetchSubtitleBodyJson, type SubtitleTrack } from "@biliscript/core/bilibili/video-api";
 import {
   clearSubtitleCacheByKey,
   getSubtitleCacheKey,

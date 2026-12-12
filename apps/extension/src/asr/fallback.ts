@@ -6,13 +6,13 @@ import { buildAsrPreviewClipKey } from "../core/reader-transcribing.js";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { isPlayurlRestrictedError } from "./audio-source.js";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
-import { buildChunkPlan } from "./chunker.js";
+import { buildChunkPlan } from "@biliscript/core/asr/chunker";
 import { createAsrPreviewSessionController } from "./preview-session.js";
 import type { RunAsrPipelineArgs } from "./pipeline.js";
 import { normalizeAsrVideoMetadata, readAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode, AsrVideoMetadata } from "./protocol.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "./site-session.js";
-import { shouldBlockSiliconFlowAutoFallback } from "./siliconflow-billing-guard.js";
+import { shouldBlockSiliconFlowAutoFallback } from "@biliscript/core/asr/siliconflow-billing-guard";
 import type { BiliContentKind, SiteId } from "../shared/site.js";
 import {
   loadSubtitleFromCache,
@@ -31,7 +31,7 @@ import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/presets";
 import { sleep } from "@biliscript/core/shared/utils";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { isBuiltinOfflineAsrProvider } from "./asr-provider-normalize.js";
+import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import {
   isOfflineModelStatusSnapshot,
   type OfflineModelStatusSnapshot

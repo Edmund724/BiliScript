@@ -4,17 +4,17 @@ import {
   normalizeAsrProvider,
   resolveActiveAsrProviderId,
   type AsrProvider
-} from "./asr-provider-normalize.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
 import {
   areTencentCredentialsEqual,
   decodeTencentCredentials,
   mergeTencentCredentials
-} from "./tencent-credentials.js";
+} from "@biliscript/core/asr/tencent-credentials";
 import { clearTencentFlashExhaustedMonth } from "./tencent-flash-quota.js";
 import { createProviderStore, type ProviderKeys, type ProviderStore } from "../core/provider-store.js";
 
 export { ASR_PROVIDER_KEYS_STORAGE, ASR_PROVIDERS_STORAGE, resolveActiveAsrProviderId };
-export type { AsrProvider } from "./asr-provider-normalize.js";
+export type { AsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 
 export type AsrProviderRecord = AsrProvider & {
   hasSavedKey: boolean;

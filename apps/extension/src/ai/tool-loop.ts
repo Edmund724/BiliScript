@@ -49,7 +49,7 @@ import {
   type HotCommentsStatus
 } from "@biliscript/core/shared/video-dto";
 import type { ExternalUrlFetchVia } from "@biliscript/core/shared/external-content";
-import type { NormalizedSearchResult } from "../search/adapters/types.js";
+import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/search-chain.js";
 import {
   createToolRegistry,

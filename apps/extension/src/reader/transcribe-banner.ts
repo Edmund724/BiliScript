@@ -4,11 +4,11 @@ import {
   type ActiveAsrRuntimeState,
   type ResolveActiveAsrRuntimeDeps
 } from "../asr/asr-setup.js";
-import { decideChunks, resolveChunkPlan, type AudioChunkPlanInput } from "../asr/chunker.js";
+import { decideChunks, resolveChunkPlan, type AudioChunkPlanInput } from "@biliscript/core/asr/chunker";
 import {
   SILICONFLOW_PRE_BILLING_NOTICE_TEXT,
   shouldShowSiliconFlowPreBillingNotice
-} from "../asr/siliconflow-billing-guard.js";
+} from "@biliscript/core/asr/siliconflow-billing-guard";
 import { canOfferManualAsrReason, getAsrFailureNotice, requiresAsrSetup } from "@biliscript/core/settings/asr-failure-notice";
 import { VAD_TIMESTAMP_HINT_LABEL } from "@biliscript/core/settings/presets";
 import type { Settings } from "@biliscript/core/settings/defaults";

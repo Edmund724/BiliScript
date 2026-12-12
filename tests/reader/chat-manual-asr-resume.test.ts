@@ -6,7 +6,7 @@ import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/
 import {
   SILICONFLOW_BILLING_CUTOFF_MS,
   SILICONFLOW_BILLING_PRICE_LABEL
-} from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+} from "@biliscript/core/asr/siliconflow-billing-guard";
 import { SILICONFLOW_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import { createAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
 import { dismissConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
@@ -32,7 +32,7 @@ vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
   fetchHotCommentsResult: async () => ({ comments: [], status: "empty" })
 }));
 
-vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));

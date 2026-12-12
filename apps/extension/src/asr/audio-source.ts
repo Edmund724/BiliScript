@@ -1,12 +1,12 @@
 import { parseBvid } from "@biliscript/core/shared/brand";
 import { decodeBiliEpisodeStorageKey, type BiliContentKind } from "../shared/site.js";
 import { contentFetchJson } from "../bilibili/content-transport.js";
-import type { JsonTransport } from "../bilibili/gateway-core.js";
+import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import {
   classifyBiliMediaUrlPriority,
   extractMediaHost,
   prioritizeBiliMediaUrls
-} from "../bilibili/media-cdn.js";
+} from "@biliscript/core/bilibili/media-cdn";
 
 const NO_AUDIO_MESSAGE = "该视频没有可用音轨，无法语音识别";
 const REGION_LIMIT_RE = /地区|区域|area|region/i;

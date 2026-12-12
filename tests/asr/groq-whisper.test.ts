@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  buildTranscriptionForm,
+  buildTranscriptionMultipart,
   buildTranscriptionUrl,
   normalizeTranscriptionLanguage,
   transcribe as transcribeOpenAi
-} from "../../apps/extension/src/asr/adapters/openai-transcriptions.js";
+} from "@biliscript/core/asr/adapters/openai-transcriptions";
 import { resolveAsrPermissionOrigins } from "../../apps/extension/src/asr/asr-origins.js";
 import {
   isGroqAsrProvider,
   resolveAsrConcurrency,
   type AsrProvider
-} from "../../apps/extension/src/asr/asr-provider-normalize.js";
-import { encodeWav } from "../../apps/extension/src/asr/chunker.js";
-import { classifyAsrFailure } from "../../apps/extension/src/asr/failure-kind.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
+import { encodeWav } from "@biliscript/core/asr/chunker";
+import { classifyAsrFailure } from "@biliscript/core/asr/failure-kind";
 import {
   ASR_PROVIDER_PRESETS,
   GROQ_API_KEY_URL,
@@ -20,7 +20,23 @@ import {
   GROQ_ASR_PRESET_ID
 } from "@biliscript/core/settings/presets";
 import { isRetryableNetworkError } from "@biliscript/core/shared/error-helpers";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { ASR_PRESET_CREDENTIAL_META } from "../../apps/extension/src/ui/preset-credentials.js";
+
+const http = createBrowserHttpStreamPort();
+
+async function parseMultipart(body: Uint8Array, contentType: string): Promise<FormData> {
+  expect(contentType).toMatch(/^multipart\/form-data;\s*boundary=/);
+  const copy = new Uint8Array(body.byteLength);
+  copy.set(body);
+  return new Response(copy, { headers: { "Content-Type": contentType } }).formData();
+}
+
+async function parseRequestMultipart(init: RequestInit | undefined): Promise<FormData> {
+  const contentType = readHeader(init?.headers, "Content-Type") ?? "";
+  expect(init?.body).toBeInstanceOf(Uint8Array);
+  return parseMultipart(init?.body as Uint8Array, contentType);
+}
 
 const GROQ_PROVIDER: AsrProvider = {
   id: "asr-groq",
@@ -146,44 +162,48 @@ describe("OpenAI 兼容适配器语言参数修复（无 URL query，FormData �
     expect(normalizeTranscriptionLanguage(input)).toBe(expected);
   });
 
-  it("buildTranscriptionForm 按 ISO-639-1 写入 language，auto/空值不传 language 字段", () => {
+  it("buildTranscriptionMultipart 按 ISO-639-1 写入 language，auto/空值不传 language 字段", async () => {
     const wavBlob = new Blob([new Uint8Array(16)], { type: "audio/wav" });
 
-    const zhForm = buildTranscriptionForm(wavBlob, { ...GROQ_PROVIDER, language: "zh-CN" }, "verbose_json");
+    const zhEncoded = await buildTranscriptionMultipart(wavBlob, { ...GROQ_PROVIDER, language: "zh-CN" }, "verbose_json");
+    const zhForm = await parseMultipart(zhEncoded.body, zhEncoded.contentType);
     expect(zhForm.get("language")).toBe("zh");
     expect(zhForm.get("model")).toBe("whisper-large-v3-turbo");
     expect(zhForm.get("response_format")).toBe("verbose_json");
 
-    const enForm = buildTranscriptionForm(wavBlob, { ...GROQ_PROVIDER, language: "english" }, "verbose_json");
+    const enEncoded = await buildTranscriptionMultipart(wavBlob, { ...GROQ_PROVIDER, language: "english" }, "verbose_json");
+    const enForm = await parseMultipart(enEncoded.body, enEncoded.contentType);
     expect(enForm.get("language")).toBe("en");
 
-    const autoForm = buildTranscriptionForm(wavBlob, { ...GROQ_PROVIDER, language: "auto" }, "verbose_json");
+    const autoEncoded = await buildTranscriptionMultipart(wavBlob, { ...GROQ_PROVIDER, language: "auto" }, "verbose_json");
+    const autoForm = await parseMultipart(autoEncoded.body, autoEncoded.contentType);
     expect(autoForm.has("language")).toBe(false);
     expect(autoForm.get("language")).toBeNull();
 
-    const emptyForm = buildTranscriptionForm(wavBlob, { ...GROQ_PROVIDER, language: "" }, "verbose_json");
+    const emptyEncoded = await buildTranscriptionMultipart(wavBlob, { ...GROQ_PROVIDER, language: "" }, "verbose_json");
+    const emptyForm = await parseMultipart(emptyEncoded.body, emptyEncoded.contentType);
     expect(emptyForm.has("language")).toBe(false);
   });
 
-  it("transcribeOpenAi 实际请求 URL 不含 ?language=，FormData 含 ISO-639-1 且降级 json 时保留 language", async () => {
+  it("transcribeOpenAi 实际请求 URL 不含 ?language=，multipart 含 ISO-639-1 且降级 json 时保留 language", async () => {
     const requests: Array<{ url: string; language: FormDataEntryValue | null; format: FormDataEntryValue | null }> = [];
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockImplementationOnce(async (input, init) => {
-        const form = init?.body instanceof FormData ? init.body : null;
+        const form = await parseRequestMultipart(init);
         requests.push({
           url: String(input),
-          language: form ? form.get("language") : null,
-          format: form ? form.get("response_format") : null
+          language: form.get("language"),
+          format: form.get("response_format")
         });
         return new Response('{"error":{"message":"verbose_json not supported"}}', { status: 400 });
       })
       .mockImplementationOnce(async (input, init) => {
-        const form = init?.body instanceof FormData ? init.body : null;
+        const form = await parseRequestMultipart(init);
         requests.push({
           url: String(input),
-          language: form ? form.get("language") : null,
-          format: form ? form.get("response_format") : null
+          language: form.get("language"),
+          format: form.get("response_format")
         });
         return makeJsonResponse({ text: "fallback ok" });
       });
@@ -191,7 +211,8 @@ describe("OpenAI 兼容适配器语言参数修复（无 URL query，FormData �
 
     const result = await transcribeOpenAi({
       wavBlob: new Blob([new Uint8Array(16)], { type: "audio/wav" }),
-      provider: { ...GROQ_PROVIDER, language: "en-US" }
+      provider: { ...GROQ_PROVIDER, language: "en-US" },
+      http
     });
 
     expect(result).toEqual({ text: "fallback ok" });
@@ -241,16 +262,16 @@ describe("Groq Whisper verbose_json 解析与 1s 静音探活", () => {
       const result = await transcribeOpenAi({
         wavBlob: encodeWav(new Float32Array(16000), 16000),
         provider: { ...GROQ_PROVIDER, model, language: "zh" },
+        http,
         onProgress
       });
 
       expect(capturedUrl).toBe("https://api.groq.com/openai/v1/audio/transcriptions");
       expect(readHeader(capturedInit?.headers, "Authorization")).toBe("Bearer gsk_test_123456");
-      expect(readHeader(capturedInit?.headers, "Content-Type")).toBeNull();
-      const body = capturedInit?.body instanceof FormData ? capturedInit.body : null;
-      expect(body?.get("model")).toBe(model);
-      expect(body?.get("language")).toBe("zh");
-      expect(body?.get("response_format")).toBe("verbose_json");
+      const body = await parseRequestMultipart(capturedInit);
+      expect(body.get("model")).toBe(model);
+      expect(body.get("language")).toBe("zh");
+      expect(body.get("response_format")).toBe("verbose_json");
 
       expect(result).toEqual({
         text: "大家好，欢迎观看本期视频。",
@@ -286,6 +307,7 @@ describe("Groq Whisper verbose_json 解析与 1s 静音探活", () => {
     const result = await transcribeOpenAi({
       wavBlob: silentWav,
       provider: GROQ_PROVIDER,
+      http,
       onProgress
     });
 
@@ -322,7 +344,8 @@ describe("Groq 错误分类（429 限流 / 401·403 鉴权 / 国外网络不可�
     try {
       await transcribeOpenAi({
         wavBlob: new Blob([new Uint8Array(8)]),
-        provider: GROQ_PROVIDER
+        provider: GROQ_PROVIDER,
+        http
       });
     } catch (error) {
       caught = error;
@@ -354,7 +377,8 @@ describe("Groq 错误分类（429 限流 / 401·403 鉴权 / 国外网络不可�
           ...GROQ_PROVIDER,
           presetId: "custom",
           baseUrl: "https://my-proxy.example.com/openai/v1"
-        }
+        },
+        http
       });
     } catch (error) {
       caught = error;
@@ -391,7 +415,8 @@ describe("Groq 错误分类（429 限流 / 401·403 鉴权 / 国外网络不可�
     try {
       await transcribeOpenAi({
         wavBlob: new Blob([new Uint8Array(8)]),
-        provider: GROQ_PROVIDER
+        provider: GROQ_PROVIDER,
+        http
       });
     } catch (error) {
       caught = error;
@@ -423,7 +448,8 @@ describe("Groq 错误分类（429 限流 / 401·403 鉴权 / 国外网络不可�
     try {
       await transcribeOpenAi({
         wavBlob: new Blob([new Uint8Array(8)]),
-        provider: GROQ_PROVIDER
+        provider: GROQ_PROVIDER,
+        http
       });
     } catch (error) {
       caught = error;
@@ -447,7 +473,8 @@ describe("Groq 错误分类（429 限流 / 401·403 鉴权 / 国外网络不可�
     try {
       await transcribeOpenAi({
         wavBlob: new Blob([new Uint8Array(8)]),
-        provider: GROQ_PROVIDER
+        provider: GROQ_PROVIDER,
+        http
       });
     } catch (error) {
       caught = error;

@@ -8,8 +8,8 @@ import {
   toVideoStorageIdentity,
   type VideoRef
 } from "@biliscript/core/shared/video-ref";
-import type { JsonTransport } from "../bilibili/gateway-core.js";
-import { fetchSubtitleBodyJson, type SubtitleTrack } from "../bilibili/video-api.js";
+import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
+import { fetchSubtitleBodyJson, type SubtitleTrack } from "@biliscript/core/bilibili/video-api";
 import type { SubtitleBodyItem } from "../ai/types.js";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { resolveDirectSubtitleStore } from "./direct-store.js";

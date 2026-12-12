@@ -6,8 +6,8 @@ const mocks = vi.hoisted(() => ({
   resolveDraftApiKey: vi.fn()
 }));
 
-vi.mock("../../apps/extension/src/search/search-executor.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/search/search-executor.js")>();
+vi.mock("@biliscript/core/search/search-executor", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@biliscript/core/search/search-executor")>();
   return {
     ...actual,
     executeWebSearch: mocks.executeWebSearch
@@ -88,7 +88,8 @@ describe("testSearchConnection", () => {
     expect(SEARCH_TEST_QUERY).toBe("联网搜索测试");
     expect(mocks.executeWebSearch).toHaveBeenCalledWith(
       { type: "exa", baseUrl: "https://api.exa.ai", apiKey: "sk-resolved" },
-      "联网搜索测试"
+      "联网搜索测试",
+      expect.objectContaining({ http: expect.objectContaining({ request: expect.any(Function) }) })
     );
   });
 
@@ -113,7 +114,8 @@ describe("testSearchConnection", () => {
     });
     expect(mocks.executeWebSearch).toHaveBeenCalledWith(
       { type: "firecrawl", baseUrl: "https://api.firecrawl.dev", apiKey: "" },
-      "联网搜索测试"
+      "联网搜索测试",
+      expect.objectContaining({ http: expect.objectContaining({ request: expect.any(Function) }) })
     );
 
     mocks.resolveDraftApiKey.mockResolvedValueOnce("fc-test-key");
@@ -135,7 +137,8 @@ describe("testSearchConnection", () => {
     });
     expect(mocks.executeWebSearch).toHaveBeenCalledWith(
       { type: "firecrawl", baseUrl: "https://api.firecrawl.dev", apiKey: "fc-test-key" },
-      "联网搜索测试"
+      "联网搜索测试",
+      expect.objectContaining({ http: expect.objectContaining({ request: expect.any(Function) }) })
     );
   });
 

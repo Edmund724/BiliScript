@@ -12,28 +12,30 @@ import {
 } from "../asr/protocol.js";
 import type { AsrDecodePort } from "../asr/protocol.js";
 import type { SileroVadRunner } from "../asr/silero-vad.js";
-import { transcribe as transcribeOpenAi } from "../asr/adapters/openai-transcriptions.js";
-import { transcribe as transcribeDeepSeek } from "../asr/adapters/deepseek-asr.js";
-import { transcribeDashScopeParaformer } from "../asr/adapters/dashscope-paraformer.js";
-import { transcribeTencentAsr } from "../asr/adapters/tencent-asr.js";
+import { transcribe as transcribeOpenAi } from "@biliscript/core/asr/adapters/openai-transcriptions";
+import { transcribe as transcribeDeepSeek } from "@biliscript/core/asr/adapters/deepseek-asr";
+import { transcribeDashScopeParaformer } from "@biliscript/core/asr/adapters/dashscope-paraformer";
+import { transcribeTencentAsr } from "@biliscript/core/asr/adapters/tencent-asr";
 import {
+  defaultTencentFlashQuotaStore,
   normalizeTencentFlashExhaustedMonth,
   setTencentFlashExhaustedMonthMemory,
   type TencentFlashQuotaStore
 } from "../asr/tencent-flash-quota.js";
 import { resolveAsrProviderPermissionOrigins } from "../core/provider-handlers.js";
-import { createFmp4AdtsStream } from "../asr/adts.js";
+import { createFmp4AdtsStream } from "@biliscript/core/asr/adts";
 import { checkHostPermissionFromOffscreen, type HostPermissionResult } from "../core/host-permissions.js";
 import { base64ToBytes } from "@biliscript/core/shared/bytes";
 import { getErrorMessage, withTimeout } from "@biliscript/core/shared/error-helpers";
+import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
 import { safePostMessage } from "../shared/messaging.js";
-import { extractMediaHost } from "../bilibili/media-cdn.js";
+import { extractMediaHost } from "@biliscript/core/bilibili/media-cdn";
 import {
   isAsrProviderType,
   normalizeAsrProvider,
   type AsrProvider,
   type AsrProviderType
-} from "../asr/asr-provider-normalize.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
 import type { OffscreenOfflineAsrRuntime } from "../asr/offscreen-offline-asr-runtime.js";
 import {
   createAsrDecodeSession,
@@ -61,11 +63,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 type CloudAsrProviderType = Exclude<AsrProviderType, "builtin-offline">;
 
+const offscreenAsrHttpPort = createBrowserHttpStreamPort();
+
 const ASR_ADAPTERS: Record<CloudAsrProviderType, AsrAdapterFn> = {
-  "openai-transcriptions": transcribeOpenAi,
-  "deepseek-asr": transcribeDeepSeek,
-  "dashscope-paraformer": transcribeDashScopeParaformer,
-  "tencent-asr": transcribeTencentAsr
+  "openai-transcriptions": (args) => transcribeOpenAi({ ...args, http: offscreenAsrHttpPort }),
+  "deepseek-asr": (args) => transcribeDeepSeek({ ...args, http: offscreenAsrHttpPort }),
+  "dashscope-paraformer": (args) =>
+    transcribeDashScopeParaformer(args, { http: offscreenAsrHttpPort }),
+  "tencent-asr": (args) =>
+    transcribeTencentAsr(args, {
+      http: offscreenAsrHttpPort,
+      flashQuotaStore: defaultTencentFlashQuotaStore
+    })
 };
 
 function getAsrAdapter(
@@ -79,6 +88,7 @@ function getAsrAdapter(
     return (args) => {
       setTencentFlashExhaustedMonthMemory(null);
       return transcribeTencentAsr(args, {
+        http: offscreenAsrHttpPort,
         flashQuotaStore: ISOLATED_PROBE_TENCENT_FLASH_QUOTA_STORE
       });
     };

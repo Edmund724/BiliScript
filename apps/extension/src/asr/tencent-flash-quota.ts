@@ -1,15 +1,22 @@
+import {
+  TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
+  formatLocalYearMonth,
+  isTencentFlashMonthExhausted,
+  normalizeTencentFlashExhaustedMonth,
+  type TencentFlashQuotaStore
+} from "@biliscript/core/asr/tencent-flash-quota";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import type { TencentAsrFlashQuotaMessage } from "../shared/messaging-protocol.js";
 
-export const TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE = "tencentAsrFlashExhaustedMonth";
+export {
+  TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
+  formatLocalYearMonth,
+  isTencentFlashMonthExhausted,
+  normalizeTencentFlashExhaustedMonth,
+  type TencentFlashQuotaStore
+};
 
-const YEAR_MONTH_RE = /^\d{4}-\d{2}$/;
 const QUOTA_SYNC_TIMEOUT_MS = 3000;
-
-export interface TencentFlashQuotaStore {
-  getExhaustedMonth: () => Promise<string>;
-  markExhaustedMonth: (month: string) => Promise<void>;
-}
 
 let memoryExhaustedMonth: string | null = null;
 
@@ -20,30 +27,6 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
     "then" in value &&
     typeof value.then === "function"
   );
-}
-
-export function formatLocalYearMonth(nowMs: number = Date.now()): string {
-  const safeMs = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const date = new Date(safeMs);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
-}
-
-export function normalizeTencentFlashExhaustedMonth(value: unknown): string {
-  if (typeof value !== "string") {
-    return "";
-  }
-  const trimmed = value.trim();
-  return YEAR_MONTH_RE.test(trimmed) ? trimmed : "";
-}
-
-export function isTencentFlashMonthExhausted(
-  exhaustedMonth: string | null | undefined,
-  nowMs: number = Date.now()
-): boolean {
-  const normalized = normalizeTencentFlashExhaustedMonth(exhaustedMonth);
-  return Boolean(normalized && normalized === formatLocalYearMonth(nowMs));
 }
 
 export function hasLocalStorageAccess(): boolean {

@@ -1,7 +1,7 @@
 import type { Settings } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "./asr-provider-normalize.js";
+import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
 
 export type AsrSetupKind = "disabled" | "no-provider" | "missing-key" | "provider-config";
 

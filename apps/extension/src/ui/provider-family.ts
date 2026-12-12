@@ -5,14 +5,14 @@ import {
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_BADGE_LABEL
 } from "@biliscript/core/settings/presets";
-import { isKnownTimestamplessAsrModel } from "../asr/asr-provider-normalize.js";
+import { isKnownTimestamplessAsrModel } from "@biliscript/core/asr/asr-provider-normalize";
 import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
 import { validateAiProviders } from "@biliscript/core/settings/validators";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
 import {
   SILICONFLOW_PAID_BADGE_LABEL,
   isSiliconFlowAsrProvider
-} from "../asr/siliconflow-billing-guard.js";
+} from "@biliscript/core/asr/siliconflow-billing-guard";
 import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
 import { resolveProviderPresetPolicy, type ProviderEditorKind } from "./provider-preset-policy.js";
 import {

@@ -1,9 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildDeepSeekAsrUrl, transcribe } from "../../apps/extension/src/asr/adapters/deepseek-asr.js";
-import { normalizeAsrProvider, type AsrProvider } from "../../apps/extension/src/asr/asr-provider-normalize.js";
-import { buildChunkPlan } from "../../apps/extension/src/asr/chunker.js";
-import { classifyAsrFailure } from "../../apps/extension/src/asr/failure-kind.js";
+import { buildDeepSeekAsrUrl, transcribe } from "@biliscript/core/asr/adapters/deepseek-asr";
+import { normalizeAsrProvider, type AsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
+import { buildChunkPlan } from "@biliscript/core/asr/chunker";
+import { classifyAsrFailure } from "@biliscript/core/asr/failure-kind";
 import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
+
+const http = createBrowserHttpStreamPort();
+
+async function parseMultipartBody(init?: RequestInit): Promise<FormData> {
+  const headers = new Headers(init?.headers);
+  const contentType = headers.get("content-type") ?? "";
+  expect(contentType).toMatch(/^multipart\/form-data;\s*boundary=/);
+  return new Response(init?.body as BodyInit, {
+    headers: { "Content-Type": contentType }
+  }).formData();
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -74,9 +86,10 @@ describe("DeepSeek ASR 协议归一化、切片与错误分类", () => {
 describe("DeepSeek ASR 适配器（transcribe）", () => {
   it("仅上传 file 字段并携带 Bearer Key，解析纯文本响应（无 segments/words）", async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-      const form = init?.body as FormData;
+      const form = await parseMultipartBody(init);
       expect(Array.from(form.keys())).toEqual(["file"]);
-      expect(init?.headers).toEqual({ Authorization: "Bearer ds-official-key" });
+      const headers = new Headers(init?.headers);
+      expect(headers.get("authorization")).toBe("Bearer ds-official-key");
       return new Response(
         JSON.stringify({ request_id: "req-1", text: "  上海今天天气不错  ", duration_ms: 3200 }),
         { status: 200, headers: { "Content-Type": "application/json" } }
@@ -88,6 +101,7 @@ describe("DeepSeek ASR 适配器（transcribe）", () => {
     const result = await transcribe({
       wavBlob: new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" }),
       provider: makeProvider(),
+      http,
       onProgress
     });
 
@@ -106,7 +120,8 @@ describe("DeepSeek ASR 适配器（transcribe）", () => {
     await expect(
       transcribe({
         wavBlob: new Blob([new Uint8Array([1])], { type: "audio/wav" }),
-        provider: makeProvider({ apiKey: "" })
+        provider: makeProvider({ apiKey: "" }),
+        http
       })
     ).rejects.toMatchObject({ kind: "no-asr-config" });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -121,7 +136,8 @@ describe("DeepSeek ASR 适配器（transcribe）", () => {
     await expect(
       transcribe({
         wavBlob: new Blob([new Uint8Array([1])], { type: "audio/wav" }),
-        provider: makeProvider()
+        provider: makeProvider(),
+        http
       })
     ).rejects.toMatchObject({ status: 402, kind: "asr-quota" });
   });

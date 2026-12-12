@@ -1,0 +1,59 @@
+import type { HttpStreamPort, HttpStreamRequest } from "../ports/http-stream.js";
+
+export type JsonTransport = (url: string) => Promise<unknown>;
+
+export type BiliJsonTransport = JsonTransport | HttpStreamPort;
+
+export const BILI_DEFAULT_REFERRER = "https://www.bilibili.com/" as const;
+
+export const BILI_JSON_REQUEST_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  Accept: "application/json, text/plain, */*",
+  "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+  "Cache-Control": "no-cache",
+  Pragma: "no-cache"
+});
+
+export function isBiliUrl(url: unknown): boolean {
+  try {
+    const parsed = new URL(String(url || ""));
+    const host = parsed.hostname;
+    return host === "api.bilibili.com" || host.endsWith(".hdslb.com");
+  } catch {
+    return false;
+  }
+}
+
+export function buildBiliJsonRequest(url: string): HttpStreamRequest {
+  const isBiliRequest = isBiliUrl(url);
+  if (isBiliRequest) {
+    return {
+      url,
+      method: "GET",
+      credentials: "include",
+      headers: { ...BILI_JSON_REQUEST_HEADERS },
+      referrer: BILI_DEFAULT_REFERRER
+    };
+  }
+  return {
+    url,
+    method: "GET",
+    credentials: "include"
+  };
+}
+
+export function createHttpStreamJsonTransport(http: HttpStreamPort): JsonTransport {
+  return async (url: string): Promise<unknown> => {
+    const response = await http.request(buildBiliJsonRequest(url));
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return response.json();
+  };
+}
+
+export function resolveJsonTransport(transport: BiliJsonTransport): JsonTransport {
+  if (typeof transport === "function") {
+    return transport;
+  }
+  return createHttpStreamJsonTransport(transport);
+}

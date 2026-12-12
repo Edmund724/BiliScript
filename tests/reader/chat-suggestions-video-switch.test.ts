@@ -32,7 +32,7 @@ vi.mock("../../apps/extension/src/bilibili/gateway.js", () => ({
     }
   }
 }));
-vi.mock("../../apps/extension/src/bilibili/gateway-core.js", () => ({
+vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));

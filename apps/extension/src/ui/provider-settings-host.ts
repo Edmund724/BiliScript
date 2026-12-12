@@ -20,16 +20,16 @@ import {
 import { getSettings } from "../core/runtime.js";
 import { isSmartSearchActive } from "@biliscript/core/settings/search-mode";
 import { state } from "../core/state.js";
-import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
+import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import {
   SILICONFLOW_PRE_BILLING_NOTICE_TEXT,
   shouldShowSiliconFlowPreBillingNotice
-} from "../asr/siliconflow-billing-guard.js";
+} from "@biliscript/core/asr/siliconflow-billing-guard";
 import { persistSiliconFlowPreBillingDismissed } from "../reader/siliconflow-billing-ui.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import { LIVE_PROVIDER_PRESETS, resolveActiveLiveProviderId } from "../live/live-provider-store.js";
-import { normalizeSearchProviderOrder, providerOrderRank } from "../search/search-order.js";
+import { normalizeSearchProviderOrder, providerOrderRank } from "@biliscript/core/search/search-order";
 import { SEARCH_PROVIDER_ORDER_STORAGE } from "../search/search-provider-store.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";

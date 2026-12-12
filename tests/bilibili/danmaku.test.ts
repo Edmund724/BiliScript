@@ -6,11 +6,11 @@ import {
   isUpDanmakuMidHash,
   planDanmakuSegments,
   type RawDanmakuElem
-} from "../../apps/extension/src/bilibili/danmaku-filter.js";
+} from "@biliscript/core/bilibili/danmaku-filter";
 import {
   buildDanmakuSegmentUrl,
   fetchBiliDanmakuResult
-} from "../../apps/extension/src/bilibili/danmaku.js";
+} from "@biliscript/core/bilibili/danmaku";
 import { buildMessages } from "../../apps/extension/src/ai/context.js";
 import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
 import {

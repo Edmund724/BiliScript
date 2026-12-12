@@ -23,7 +23,7 @@ import {
   normalizeAsrProvider,
   normalizeAsrProviderFields,
   resolveAsrConcurrency
-} from "../../apps/extension/src/asr/asr-provider-normalize.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
 import { resolveAsrPermissionOrigins } from "../../apps/extension/src/asr/asr-origins.js";
 import { resolveAsrSetupState } from "../../apps/extension/src/asr/asr-setup.js";
 import {
@@ -33,13 +33,13 @@ import {
   encodeTencentCredentialsDraft,
   hasValidTencentCredentials,
   mergeTencentCredentials
-} from "../../apps/extension/src/asr/tencent-credentials.js";
+} from "@biliscript/core/asr/tencent-credentials";
 import {
   SILICONFLOW_BILLING_CUTOFF_MS,
   getSiliconFlowBillingPhase,
   isSiliconFlowXingChenBillingTarget,
   shouldBlockSiliconFlowAutoFallback
-} from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+} from "@biliscript/core/asr/siliconflow-billing-guard";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
 describe("normalizeAsrProvider", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SEARCH_PROVIDER_PRESETS, type SearchProviderPreset } from "@biliscript/core/settings/presets";
-import type { SearchProvider } from "../../apps/extension/src/search/search-provider-normalize.js";
+import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import {
   executeSearchChain,
   formatPaidFallbackNotice,

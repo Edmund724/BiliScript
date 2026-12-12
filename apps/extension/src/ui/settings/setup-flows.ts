@@ -1,5 +1,5 @@
 import { resolveAsrSetupState } from "../../asr/asr-setup.js";
-import { isSiliconFlowXingChenBillingTarget } from "../../asr/siliconflow-billing-guard.js";
+import { isSiliconFlowXingChenBillingTarget } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { requestOptionalPermissionViaBackground } from "../../core/host-permissions.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { getSettings } from "../../core/runtime.js";

@@ -1,5 +1,5 @@
-import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
-import { buildUrlFromBiliTarget, parseBiliTargetInput } from "../bilibili/target-input.js";
+import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
+import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   buildCanonicalVideoUrl,
   cleanVideoUrl,

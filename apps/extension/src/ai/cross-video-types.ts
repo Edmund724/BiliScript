@@ -5,7 +5,7 @@ import {
   extractVideoId,
   type BiliResolvedTarget
 } from "../bilibili/video-id-shared.js";
-import { buildUrlFromBiliTarget, parseBiliTargetInput } from "../bilibili/target-input.js";
+import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { parseBiliStorageId, parseBvid, parseCid, parseYoutubeVideoId } from "@biliscript/core/shared/brand";
 import {
   decodeBiliEpisodeStorageKey,

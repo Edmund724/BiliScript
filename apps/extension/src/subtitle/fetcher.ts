@@ -74,7 +74,7 @@ import {
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
-import { normalizeSubtitleUrlForCache } from "../bilibili/native-payload.js";
+import { normalizeSubtitleUrlForCache } from "@biliscript/core/bilibili/native-payload";
 import { resolvePageContext } from "../reader/page-context.js";
 import { notifyReaderPresenter, subscribeSubtitleRefresh } from "../reader/reader-bus.js";
 import { acceptSubtitle, acceptSecondarySubtitle, commitNoSubtitle, configureCommitUi } from "./commit.js";
@@ -91,7 +91,7 @@ import { normalizeVideoTags, normalizeVideoTagsStatus } from "@biliscript/core/s
 import {
   resolveBiliSubtitleAccessBlocker,
   type BiliSubtitleAccessBlocker
-} from "../bilibili/video-api.js";
+} from "@biliscript/core/bilibili/video-api";
 import { loadTrackBody } from "./body.js";
 import { slot } from "./slot.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";

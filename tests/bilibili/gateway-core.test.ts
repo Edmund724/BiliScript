@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-import { bgFetchJson, isBiliUrl } from "../../apps/extension/src/bilibili/gateway-core.js";
+import { isBiliUrl } from "@biliscript/core/bilibili/gateway-core";
+import { bgFetchJson } from "../../apps/extension/src/bilibili/bg-transport.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(path.resolve(here, "../../apps/extension/src/bilibili/gateway-core.ts"), "utf8");
+const source = readFileSync(path.resolve(here, "../../packages/core/src/bilibili/gateway-core.ts"), "utf8");
 
 class FakeHeaders {
   private readonly entries = new Map<string, string>();
@@ -37,10 +38,12 @@ afterEach(() => {
 });
 
 describe("gateway-core 叶子约束（源码扫描）", () => {
-  it("源码零 import：静态/动态/re-export 均不允许（不拖入任何 extension/ 模块）", () => {
-    expect(source).not.toMatch(/(^|\n)\s*import[\s("']/);
-    expect(source).not.toMatch(/\bfrom\s+["']/);
+  it("源码零运行时 import 与零裸 fetch（仅允许纯类型导入 HttpStreamPort）", () => {
+    const withoutTypeImports = source.replace(/(^|\n)\s*import\s+type\b[^;]*;/g, "");
+    expect(withoutTypeImports).not.toMatch(/(^|\n)\s*import[\s("']/);
+    expect(withoutTypeImports).not.toMatch(/\bfrom\s+["']/);
     expect(source).not.toMatch(/require\s*\(/);
+    expect(source).not.toMatch(/\bfetch\s*\(/);
   });
 });
 

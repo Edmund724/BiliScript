@@ -1,4 +1,4 @@
-import { isBuiltinOfflineAsrProvider } from "../asr/asr-provider-normalize.js";
+import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import {
   resolveActiveAsrRuntimeState,
   type ActiveAsrRuntimeState,

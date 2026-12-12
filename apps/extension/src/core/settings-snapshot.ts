@@ -15,8 +15,8 @@ import {
 } from "../asr/tencent-flash-quota.js";
 import { searchProviderStore, SEARCH_PROVIDER_ORDER_STORAGE, SEARCH_PROVIDERS_STORAGE, SEARCH_PROVIDER_KEYS_STORAGE } from "../search/search-provider-store.js";
 import { liveProviderStore, LIVE_PROVIDERS_STORAGE, LIVE_PROVIDER_KEYS_STORAGE, type LiveProvider } from "../live/live-provider-store.js";
-import type { SearchProvider } from "../search/search-provider-normalize.js";
-import { normalizeSearchProviderOrder } from "../search/search-order.js";
+import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import { normalizeSearchProviderOrder } from "@biliscript/core/search/search-order";
 import { SEARCH_HEALTH_KEY, readSearchHealth, type SearchHealthMap } from "../search/search-health.js";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";

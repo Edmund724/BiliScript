@@ -6,8 +6,8 @@ import {
   createYoutubeVideoRef
 } from "@biliscript/core/shared/video-ref";
 import { trackIdentity } from "@biliscript/core/subtitle/source-key";
-import type { JsonTransport } from "../../apps/extension/src/bilibili/gateway-core.js";
-import type { SubtitleTrack } from "../../apps/extension/src/bilibili/video-api.js";
+import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
+import type { SubtitleTrack } from "@biliscript/core/bilibili/video-api";
 
 vi.mock("../../apps/extension/src/subtitle/cache.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/cache.js")>();

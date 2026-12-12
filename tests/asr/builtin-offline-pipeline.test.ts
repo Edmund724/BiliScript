@@ -6,8 +6,8 @@ import {
   isBuiltinOfflineAsrProvider,
   normalizeAsrProviderFields,
   resolveAsrConcurrency
-} from "../../apps/extension/src/asr/asr-provider-normalize.js";
-import { buildChunkPlan } from "../../apps/extension/src/asr/chunker.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
+import { buildChunkPlan } from "@biliscript/core/asr/chunker";
 import { createOfflineAsrEngineRegistry, type OfflineAsrEngine } from "../../apps/extension/src/asr/offline-asr-engine.js";
 import { mergeChunkResults } from "../../apps/extension/src/asr/pipeline.js";
 import { createOffscreenOfflineAsrRuntime } from "../../apps/extension/src/asr/offscreen-offline-asr-runtime.js";

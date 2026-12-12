@@ -13,7 +13,7 @@ import {
   PRESETS,
   effectivePresetBaseUrl
 } from "@biliscript/core/settings/presets";
-import { isDeepSeekAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
+import { isDeepSeekAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
 import type {
   EditorDraftView,
   LinkedCredentialAction,

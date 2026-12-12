@@ -22,7 +22,7 @@ import type {
   AsrPortSessionResult,
   AsrPortSessionSink
 } from "./port-session.js";
-import type { AsrFailureKind } from "./failure-kind.js";
+import type { AsrFailureKind } from "@biliscript/core/asr/failure-kind";
 import type { OffloadTaskResponse } from "../shared/messaging-protocol.js";
 import type { AsrTriggerMode, AsrProbeResultMessage, AsrVideoMetadata } from "./protocol.js";
 

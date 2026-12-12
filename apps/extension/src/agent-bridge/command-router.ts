@@ -1,6 +1,6 @@
-import { probeBiliAccountIdentity, type BiliAccountIdentity } from "../bilibili/account-probe.js";
-import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
-import { parseBiliTargetInput } from "../bilibili/target-input.js";
+import { probeBiliAccountIdentity, type BiliAccountIdentity } from "@biliscript/core/bilibili/account-probe";
+import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
+import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   extractPageIndex,
   extractVideoId,

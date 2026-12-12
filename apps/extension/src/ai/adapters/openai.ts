@@ -3,7 +3,7 @@ import type { ProviderHttpResponseLike } from "@biliscript/core/settings/provide
 import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { formatModelListHttpError } from "./http-error.js";
 import type { ThinkingWireOutput } from "../thinking-wire-map.js";
-import type { NormalizedSearchResult } from "../../search/adapters/types.js";
+import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import {
   dedupeNativeSearchSources,
   NATIVE_SEARCH_PLATFORM_LABELS,

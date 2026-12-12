@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../apps/extension/src/bilibili/video-api.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/video-api.js")>();
+vi.mock("@biliscript/core/bilibili/video-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@biliscript/core/bilibili/video-api")>();
   const meta = {
     title: "测试视频",
     author: "UP主",
@@ -31,8 +31,8 @@ vi.mock("../../apps/extension/src/bilibili/video-api.js", async (importOriginal)
   };
 });
 
-vi.mock("../../apps/extension/src/bilibili/gateway-core.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway-core.js")>();
+vi.mock("../../apps/extension/src/bilibili/bg-transport.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/bg-transport.js")>();
   return {
     ...actual,
     bgFetchJson: vi.fn(async () => ({ body: [{ from: 0, to: 200, content: "第一句" }] }))
@@ -55,8 +55,8 @@ vi.mock("../../apps/extension/src/subtitle/cache.js", async (importOriginal) => 
 
 import { buildMessages } from "../../apps/extension/src/ai/context.js";
 import { resolveAiConversationContext } from "../../apps/extension/src/ai/context-resolver.js";
-import { fetchSubtitleBundle, type Chapter } from "../../apps/extension/src/bilibili/video-api.js";
-import { bgFetchJson } from "../../apps/extension/src/bilibili/gateway-core.js";
+import { fetchSubtitleBundle, type Chapter } from "@biliscript/core/bilibili/video-api";
+import { bgFetchJson } from "../../apps/extension/src/bilibili/bg-transport.js";
 import { saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";
 
 const CONTEXT_REF = {

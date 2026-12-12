@@ -3,9 +3,15 @@ import {
   SEARCH_PROVIDER_PRESETS,
   type SearchProviderType
 } from "@biliscript/core/settings/presets";
+import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
+import { providerFetchViaBackground } from "../core/provider-http.js";
 import { classifySearchFailure } from "./search-chain.js";
-import { executeWebSearch } from "./search-executor.js";
+import { executeWebSearch } from "@biliscript/core/search/search-executor";
 import { searchProviderStore } from "./search-provider-store.js";
+
+const providerSearchHttpPort = createBrowserHttpStreamPort({
+  fetchImpl: providerFetchViaBackground
+});
 
 export const SEARCH_TEST_QUERY = "联网搜索测试";
 
@@ -54,7 +60,8 @@ export async function testSearchConnection(
         baseUrl,
         apiKey
       },
-      SEARCH_TEST_QUERY
+      SEARCH_TEST_QUERY,
+      { http: providerSearchHttpPort }
     );
     if (!outcome.results.length) {
       return { ok: false, error: "未返回结果" };

@@ -14,6 +14,14 @@
     "./notes": "./src/notes/index.ts",
     "./notes/*": "./src/notes/*.ts",
     "./subtitle": "./src/subtitle/index.ts",
-    "./subtitle/*": "./src/subtitle/*.ts"
+    "./subtitle/*": "./src/subtitle/*.ts",
+    "./bilibili": "./src/bilibili/index.ts",
+    "./bilibili/*": "./src/bilibili/*.ts",
+    "./search": "./src/search/index.ts",
+    "./search/*": "./src/search/*.ts",
+    "./search/adapters/*": "./src/search/adapters/*.ts",
+    "./asr": "./src/asr/index.ts",
+    "./asr/*": "./src/asr/*.ts",
+    "./asr/adapters/*": "./src/asr/adapters/*.ts"
   }
 }

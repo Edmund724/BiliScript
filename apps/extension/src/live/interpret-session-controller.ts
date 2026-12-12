@@ -61,14 +61,14 @@ import {
   buildChunkPlan,
   estimateChunkIndexAtTime,
   type AudioChunkPlan
-} from "../asr/chunker.js";
+} from "@biliscript/core/asr/chunker";
 import { loadActiveAsrFallback } from "../asr/active-fallback.js";
 import { resolveActiveAsrRuntimeState, type AsrProviderListEntry } from "../asr/asr-setup.js";
 import {
   SILICONFLOW_MANUAL_CONFIRM_MESSAGE,
   SILICONFLOW_MANUAL_CONFIRM_TITLE,
   shouldRequireSiliconFlowManualConfirm
-} from "../asr/siliconflow-billing-guard.js";
+} from "@biliscript/core/asr/siliconflow-billing-guard";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "../asr/site-session.js";
 import { buildAsrSubtitleLabel, resolveSubtitleTrackLabel } from "@biliscript/core/subtitle/labels";
 import type { translateSubtitleTrack } from "../ai/subtitle-translate.js";

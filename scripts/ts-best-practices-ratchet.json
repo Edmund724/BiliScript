@@ -89,19 +89,10 @@
   "apps/extension/src/ai/watched-library-search.ts": {
     "literalAs": 5
   },
-  "apps/extension/src/bilibili/collections-api.ts": {
-    "doubleAs": 1,
-    "literalAs": 1,
-    "otherAs": 4,
-    "nonNull": 4
-  },
   "apps/extension/src/bilibili/fullscreen.ts": {
     "otherAs": 2
   },
   "apps/extension/src/bilibili/host-selectors.ts": {
-    "otherAs": 1
-  },
-  "apps/extension/src/bilibili/video-api.ts": {
     "otherAs": 1
   },
   "apps/extension/src/chat/at-mentions.ts": {
@@ -395,6 +386,9 @@
   },
   "apps/extension/src/youtube/sabr-worker.main.ts": {
     "otherAs": 3
+  },
+  "packages/core/src/bilibili/video-api.ts": {
+    "otherAs": 1
   },
   "packages/core/src/settings/current-default-prompts.ts": {
     "otherAs": 2

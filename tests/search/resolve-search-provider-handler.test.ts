@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createResolveSearchProviderHandler } from "../../apps/extension/src/search/resolve-search-provider-handler.js";
 import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
 import type { ResolveSearchProviderResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
-import type { SearchProvider } from "../../apps/extension/src/search/search-provider-normalize.js";
+import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import type { SearchHealthMap } from "../../apps/extension/src/search/search-health.js";
 
 const PROVIDER_ENTRY: SearchProvider = {

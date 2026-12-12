@@ -24,25 +24,25 @@ import type {
   AsrVideoMetadata,
   TranscriptionResult
 } from "../asr/protocol.js";
-import { buildChunkPlan, encodeWav } from "../asr/chunker.js";
-import { classifyAsrFailure } from "../asr/failure-kind.js";
+import { buildChunkPlan, encodeWav } from "@biliscript/core/asr/chunker";
+import { classifyAsrFailure } from "@biliscript/core/asr/failure-kind";
 import {
   createTranscriptionEngine,
   VAD_CLOUD_CONCURRENCY,
   VAD_CLOUD_REQUEST_INTERVAL_MS,
   VAD_CLOUD_RETRIES
-} from "../asr/engine.js";
-import { createEnergyVadScorer, type VadFrameScorer } from "../asr/energy-vad.js";
+} from "@biliscript/core/asr/engine";
+import { createEnergyVadScorer, type VadFrameScorer } from "@biliscript/core/asr/energy-vad";
 import {
   hasResultTimestamps,
   isTimestamplessTextResult,
   streamAsrAudioChunks,
   type WavChunk
-} from "../asr/vad-pipeline.js";
+} from "@biliscript/core/asr/vad-pipeline";
 import type { SileroVadRunner } from "../asr/silero-vad.js";
 import { TENCENT_ASR_AUTO_ENGINE, VAD_TIMESTAMP_HINT_LABEL } from "@biliscript/core/settings/presets";
 import { setTencentFlashExhaustedMonthMemory } from "../asr/tencent-flash-quota.js";
-import { shouldBlockSiliconFlowAutoFallback } from "../asr/siliconflow-billing-guard.js";
+import { shouldBlockSiliconFlowAutoFallback } from "@biliscript/core/asr/siliconflow-billing-guard";
 import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_IPC_ERROR_HINT,
@@ -59,7 +59,7 @@ import {
   resolveAsrConcurrency,
   shouldProbeCloudTimestamps,
   type AsrProvider
-} from "../asr/asr-provider-normalize.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
 import type { OfflineAsrEngine } from "../asr/offline-asr-engine.js";
 import type { OffscreenOfflineAsrRuntime } from "../asr/offscreen-offline-asr-runtime.js";
 

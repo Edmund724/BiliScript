@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { PlayurlRestrictedError } from "../../apps/extension/src/asr/audio-source.js";
-import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+import { SILICONFLOW_BILLING_CUTOFF_MS } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { createAgentBridgeVideoService } from "../../apps/extension/src/agent-bridge/video-service.js";
 import { invalidate } from "../../apps/extension/src/core/settings-snapshot.js";
 import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";

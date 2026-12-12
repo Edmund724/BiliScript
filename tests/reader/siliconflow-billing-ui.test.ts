@@ -5,7 +5,7 @@ import {
   SILICONFLOW_BILLING_CUTOFF_MS,
   SILICONFLOW_BILLING_PRICE_LABEL,
   SILICONFLOW_PAID_BADGE_LABEL
-} from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+} from "@biliscript/core/asr/siliconflow-billing-guard";
 import {
   ASR_PROVIDER_PRESETS,
   BAILIAN_ASR_BASE_URL,

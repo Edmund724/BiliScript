@@ -39,7 +39,7 @@ import {
   isBuiltinOfflineAsrProvider,
   normalizeAsrProvider,
   resolveActiveAsrProviderId
-} from "../asr/asr-provider-normalize.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";

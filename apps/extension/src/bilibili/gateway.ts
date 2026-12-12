@@ -2,23 +2,23 @@ import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
 import { state } from "../core/state.js";
 import { getRuntimeVideoElement } from "./video-probe.js";
 import { contentFetchJson } from "./content-transport.js";
-import type { JsonTransport } from "./gateway-core.js";
-import type { HotComment, HotCommentsResult } from "./bili-api-shared.js";
+import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
+import type { HotComment, HotCommentsResult } from "@biliscript/core/bilibili/bili-api-shared";
 import {
   CHEESE_REPLY_TYPE,
   DEFAULT_REPLY_TYPE,
   fetchHotCommentsJson,
   fetchHotCommentsResultJson
-} from "./hot-comments.js";
-import { fetchSubtitleBodyJson } from "./video-api.js";
+} from "@biliscript/core/bilibili/hot-comments";
+import { fetchSubtitleBodyJson } from "@biliscript/core/bilibili/video-api";
 export {
   CHEESE_REPLY_TYPE,
   DEFAULT_REPLY_TYPE,
   fetchHotCommentsJson,
   fetchHotCommentsResultJson
-} from "./hot-comments.js";
-export type { FetchHotCommentsOptions } from "./hot-comments.js";
-export type { HotComment, HotCommentsResult, HotCommentsStatus } from "./bili-api-shared.js";
+} from "@biliscript/core/bilibili/hot-comments";
+export type { FetchHotCommentsOptions } from "@biliscript/core/bilibili/hot-comments";
+export type { HotComment, HotCommentsResult, HotCommentsStatus } from "@biliscript/core/bilibili/bili-api-shared";
 export {
   fetchBiliTargetMeta,
   fetchBiliTargetUnit,
@@ -31,7 +31,7 @@ export {
   resolveBiliTargetUnit,
   resolveVideoPageFromMeta,
   VIDEO_TAGS_TIMEOUT_MS
-} from "./video-api.js";
+} from "@biliscript/core/bilibili/video-api";
 export type {
   VideoPage,
   VideoPageQuery,
@@ -47,7 +47,7 @@ export type {
   SubtitleTrackOrigin,
   SubtitleTrack,
   Chapter
-} from "./video-api.js";
+} from "@biliscript/core/bilibili/video-api";
 
 declare global {
   interface Window {
@@ -55,9 +55,9 @@ declare global {
   }
 }
 
-export { bgFetchJson, isBiliUrl } from "./gateway-core.js";
+export { bgFetchJson, isBiliUrl } from "./bg-transport.js";
 export { contentFetchJson } from "./content-transport.js";
-export type { JsonTransport } from "./gateway-core.js";
+export type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 
 export function getCurrentAid(): number {
   let aid = Number(state.clip.aid) || 0;

@@ -1,6 +1,6 @@
 import { buildPlayurlUrlForTarget } from "../asr/audio-source.js";
 import { contentFetchJson, type JsonTransport } from "../bilibili/gateway.js";
-import { prioritizeBiliMediaUrls } from "../bilibili/media-cdn.js";
+import { prioritizeBiliMediaUrls } from "@biliscript/core/bilibili/media-cdn";
 import { getOpenerDocument } from "../shared/active-host.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import type { YoutubeVideoId } from "@biliscript/core/shared/brand";

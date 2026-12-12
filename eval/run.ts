@@ -2,12 +2,13 @@ import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { argv, env, exit } from "node:process";
 
-import { transcribe as adapterTranscribe } from "../apps/extension/src/asr/adapters/openai-transcriptions.js";
-import { createTranscriptionEngine } from "../apps/extension/src/asr/engine.js";
-import type { TranscribeChunk, TranscriptionEngineSummary } from "../apps/extension/src/asr/engine.js";
-import type { TranscriptSegment } from "../apps/extension/src/asr/adapters/openai-transcriptions.js";
-import type { AsrProvider } from "../apps/extension/src/asr/asr-provider-store.js";
-import { ASR_CONCURRENCY } from "../apps/extension/src/shared/offscreen-constants.js";
+import { transcribe as adapterTranscribe } from "@biliscript/core/asr/adapters/openai-transcriptions";
+import { createTranscriptionEngine } from "@biliscript/core/asr/engine";
+import type { TranscribeChunk, TranscriptionEngineSummary } from "@biliscript/core/asr/engine";
+import type { TranscriptSegment } from "@biliscript/core/asr/adapters/openai-transcriptions";
+import type { AsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
+import { ASR_CONCURRENCY } from "@biliscript/core/asr/asr-provider-normalize";
+import { createBrowserHttpStreamPort } from "../apps/extension/src/shared/browser-http-stream.js";
 
 import { installTimingFetch } from "./lib/timing-fetch.js";
 import type { RequestTiming } from "./lib/timing-fetch.js";
@@ -176,12 +177,14 @@ async function evalModel(
       language: "auto"
     };
 
+    const http = createBrowserHttpStreamPort();
     const transcribe = async (chunk: TranscribeChunk, ctx: { onProgress: () => void }) =>
       adapterTranscribe({
         wavBlob: chunk.wavBlob,
         startSec: chunk.startSec,
         durationSec: chunk.durationSec,
         provider,
+        http,
         onProgress: ctx.onProgress
       });
 

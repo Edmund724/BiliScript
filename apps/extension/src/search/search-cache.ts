@@ -1,4 +1,4 @@
-import type { NormalizedSearchResult } from "./adapters/types.js";
+import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 
 export const SEARCH_CACHE_KEY = "biliscript_search_cache";
 export const SEARCH_CACHE_TTL_MS = 300000;

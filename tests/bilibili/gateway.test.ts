@@ -11,8 +11,8 @@ import {
   resolveCurrentHotCommentTarget,
   resolveVideoPageFromMeta
 } from "../../apps/extension/src/bilibili/gateway.js";
-import { buildSubtitleInfoRequests } from "../../apps/extension/src/bilibili/bili-api-shared.js";
-import { resolveBiliSubtitleAccessBlocker } from "../../apps/extension/src/bilibili/video-api.js";
+import { buildSubtitleInfoRequests } from "@biliscript/core/bilibili/bili-api-shared";
+import { resolveBiliSubtitleAccessBlocker } from "@biliscript/core/bilibili/video-api";
 import { clipState } from "../../apps/extension/src/core/state.js";
 import { formatLocalDate } from "@biliscript/core/shared/utils";
 

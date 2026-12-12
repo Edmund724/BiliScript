@@ -27,7 +27,7 @@ import {
   TENCENT_ASR_AUTO_ENGINE,
   VAD_TIMESTAMP_HINT_LABEL
 } from "@biliscript/core/settings/presets";
-import { SILICONFLOW_BILLING_CUTOFF_MS } from "../../apps/extension/src/asr/siliconflow-billing-guard.js";
+import { SILICONFLOW_BILLING_CUTOFF_MS } from "@biliscript/core/asr/siliconflow-billing-guard";
 import type { SileroVadRunner } from "../../apps/extension/src/asr/silero-vad.js";
 import type { OfflineAsrEngine } from "../../apps/extension/src/asr/offline-asr-engine.js";
 import type { OffscreenOfflineAsrRuntime } from "../../apps/extension/src/asr/offscreen-offline-asr-runtime.js";

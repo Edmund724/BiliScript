@@ -3,7 +3,7 @@ import type {
   BiliAccountIdentity,
   CollectionsQueryInput,
   CollectionsQueryResult
-} from "../bilibili/collections-api.js";
+} from "@biliscript/core/bilibili/collections-api";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { EvidenceProvenance, EvidenceSubtitleSource } from "@biliscript/core/shared/provenance";
 import type { BiliContentKind, SiteId } from "../shared/site.js";

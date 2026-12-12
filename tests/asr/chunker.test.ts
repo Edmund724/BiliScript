@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodeWav, decideChunks, buildChunkPlan, estimateChunkIndexAtTime } from "../../apps/extension/src/asr/chunker.js";
+import { encodeWav, decideChunks, buildChunkPlan, estimateChunkIndexAtTime } from "@biliscript/core/asr/chunker";
 
 function readWavHeader(blob: Blob, bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

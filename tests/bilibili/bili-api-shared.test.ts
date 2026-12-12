@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeHotCommentsFromPayload } from "../../apps/extension/src/bilibili/bili-api-shared.js";
+import { mergeHotCommentsFromPayload } from "@biliscript/core/bilibili/bili-api-shared";
 import { hotCommentsText, parseChapterOutline } from "@biliscript/core/shared/chapter-outline";
 
 const pinnedReply = {

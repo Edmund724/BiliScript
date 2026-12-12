@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { streamAudioSegments } from "../../apps/extension/src/entry/offscreen-asr.js";
-import { adtsFromFmp4, parseAudioSpecificConfig } from "../../apps/extension/src/asr/adts.js";
+import { adtsFromFmp4, parseAudioSpecificConfig } from "@biliscript/core/asr/adts";
 import { ASR_DOWNLOAD_LIMIT_MESSAGE, MAX_AUDIO_BYTES } from "../../apps/extension/src/asr/protocol.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

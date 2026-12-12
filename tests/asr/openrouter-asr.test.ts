@@ -3,14 +3,14 @@ import {
   buildOpenRouterTranscriptionPayload,
   isOpenRouterAsrProvider,
   transcribe as transcribeOpenAi
-} from "../../apps/extension/src/asr/adapters/openai-transcriptions.js";
+} from "@biliscript/core/asr/adapters/openai-transcriptions";
 import { resolveAsrPermissionOrigins } from "../../apps/extension/src/asr/asr-origins.js";
 import {
   resolveAsrConcurrency,
   type AsrProvider
-} from "../../apps/extension/src/asr/asr-provider-normalize.js";
-import { encodeWav } from "../../apps/extension/src/asr/chunker.js";
-import { classifyAsrFailure } from "../../apps/extension/src/asr/failure-kind.js";
+} from "@biliscript/core/asr/asr-provider-normalize";
+import { encodeWav } from "@biliscript/core/asr/chunker";
+import { classifyAsrFailure } from "@biliscript/core/asr/failure-kind";
 import { formatAsrFailureDetail } from "@biliscript/core/settings/asr-failure-notice";
 import {
   ASR_PROVIDER_PRESETS,
@@ -24,7 +24,10 @@ import {
 } from "@biliscript/core/settings/presets";
 import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { isRetryableNetworkError } from "@biliscript/core/shared/error-helpers";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { ASR_PRESET_CREDENTIAL_META } from "../../apps/extension/src/ui/preset-credentials.js";
+
+const http = createBrowserHttpStreamPort();
 
 const OPENROUTER_PROVIDER: AsrProvider = {
   id: "asr-openrouter",
@@ -174,6 +177,7 @@ describe("OpenRouter STT JSON input_audio 请求、降级与解析", () => {
     const result = await transcribeOpenAi({
       wavBlob,
       provider: { ...OPENROUTER_PROVIDER, language: "zh-CN" },
+      http,
       signal: controller.signal,
       onProgress
     });
@@ -258,7 +262,8 @@ describe("OpenRouter STT JSON input_audio 请求、降级与解析", () => {
       const wavBytes = new Uint8Array([9, 8, 7, 6]);
       const result = await transcribeOpenAi({
         wavBlob: new Blob([wavBytes], { type: "audio/wav" }),
-        provider: { ...OPENROUTER_PROVIDER, language: "english" }
+        provider: { ...OPENROUTER_PROVIDER, language: "english" },
+        http
       });
 
       expect(result).toEqual({ text: "plain json fallback ok" });
@@ -287,6 +292,7 @@ describe("OpenRouter STT JSON input_audio 请求、降级与解析", () => {
     const result = await transcribeOpenAi({
       wavBlob: silentWav,
       provider: OPENROUTER_PROVIDER,
+      http,
       onProgress
     });
 
@@ -297,7 +303,7 @@ describe("OpenRouter STT JSON input_audio 请求、降级与解析", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("Groq 与其他非 OpenRouter 平台仍保持 multipart/form-data FormData 请求路径不变", async () => {
+  it("Groq 与其他非 OpenRouter 平台仍保持 multipart/form-data 请求路径不变", async () => {
     let capturedInit: RequestInit | undefined;
     const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
       capturedInit = init;
@@ -307,12 +313,13 @@ describe("OpenRouter STT JSON input_audio 请求、降级与解析", () => {
 
     const result = await transcribeOpenAi({
       wavBlob: new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/wav" }),
-      provider: GROQ_PROVIDER
+      provider: GROQ_PROVIDER,
+      http
     });
 
     expect(result).toEqual({ text: "groq multipart ok" });
-    expect(capturedInit?.body).toBeInstanceOf(FormData);
-    expect(readHeader(capturedInit?.headers, "Content-Type")).toBeNull();
+    expect(capturedInit?.body).toBeInstanceOf(Uint8Array);
+    expect(readHeader(capturedInit?.headers, "Content-Type")).toMatch(/^multipart\/form-data;\s*boundary=/);
     expect(readHeader(capturedInit?.headers, "Accept")).toBeNull();
   });
 });
@@ -341,7 +348,8 @@ describe("OpenRouter 错误分类（429 限流 / 401·403 鉴权 / 国外网络�
     try {
       await transcribeOpenAi({
         wavBlob: new Blob([new Uint8Array(8)]),
-        provider: OPENROUTER_PROVIDER
+        provider: OPENROUTER_PROVIDER,
+        http
       });
     } catch (error) {
       caught = error;
@@ -366,7 +374,8 @@ describe("OpenRouter 错误分类（429 限流 / 401·403 鉴权 / 国外网络�
     try {
       await transcribeOpenAi({
         wavBlob: new Blob([new Uint8Array(8)]),
-        provider: OPENROUTER_PROVIDER
+        provider: OPENROUTER_PROVIDER,
+        http
       });
     } catch (error) {
       caught = error;
@@ -390,7 +399,8 @@ describe("OpenRouter 错误分类（429 限流 / 401·403 鉴权 / 国外网络�
     try {
       await transcribeOpenAi({
         wavBlob: new Blob([new Uint8Array(8)]),
-        provider: OPENROUTER_PROVIDER
+        provider: OPENROUTER_PROVIDER,
+        http
       });
     } catch (error) {
       caught = error;
@@ -418,7 +428,8 @@ describe("OpenRouter 错误分类（429 限流 / 401·403 鉴权 / 国外网络�
     try {
       await transcribeOpenAi({
         wavBlob: new Blob([new Uint8Array(8)]),
-        provider: OPENROUTER_PROVIDER
+        provider: OPENROUTER_PROVIDER,
+        http
       });
     } catch (error) {
       caught = error;
@@ -448,7 +459,8 @@ describe("OpenRouter 错误分类（429 限流 / 401·403 鉴权 / 国外网络�
     try {
       await transcribeOpenAi({
         wavBlob: new Blob([new Uint8Array(8)]),
-        provider: OPENROUTER_PROVIDER
+        provider: OPENROUTER_PROVIDER,
+        http
       });
     } catch (error) {
       openRouterErr = error;
@@ -461,7 +473,8 @@ describe("OpenRouter 错误分类（429 限流 / 401·403 鉴权 / 国外网络�
     try {
       await transcribeOpenAi({
         wavBlob: new Blob([new Uint8Array(8)]),
-        provider: GROQ_PROVIDER
+        provider: GROQ_PROVIDER,
+        http
       });
     } catch (error) {
       groqErr = error;
