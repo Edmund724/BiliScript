@@ -169,7 +169,12 @@ declare namespace chrome {
     }
 
     function get(tabId: number): Promise<Tab>;
-    function query(queryInfo: { active?: boolean; currentWindow?: boolean; url?: string | string[] }): Promise<Tab[]>;
+    function query(queryInfo: {
+      active?: boolean;
+      currentWindow?: boolean;
+      windowId?: number;
+      url?: string | string[];
+    }): Promise<Tab[]>;
     function create(createProperties: CreateProperties): Promise<Tab>;
     function update(tabId: number, updateProperties: UpdateProperties): Promise<Tab>;
     function remove(tabId: number): Promise<void>;
@@ -254,6 +259,7 @@ declare namespace chrome {
       removeListener(listener: (windowId: number) => void): void;
     }
 
+    function getCurrent(): Promise<Window>;
     function create(createData?: CreateData): Promise<Window>;
     function update(windowId: number, updateInfo: { focused?: boolean }): Promise<Window>;
     function remove(windowId: number): Promise<void>;
@@ -431,6 +437,33 @@ declare namespace chrome {
       removeRuleIds?: number[];
       addRules?: Rule[];
     }): Promise<void>;
+  }
+
+  namespace sidePanel {
+    interface PanelOptions {
+      tabId?: number;
+      path?: string;
+      enabled?: boolean;
+    }
+
+    interface GetPanelOptions {
+      tabId?: number;
+    }
+
+    interface PanelBehavior {
+      openPanelOnActionClick?: boolean;
+    }
+
+    interface OpenOptions {
+      tabId?: number;
+      windowId?: number;
+    }
+
+    function setOptions(options: PanelOptions): Promise<void>;
+    function getOptions(options: GetPanelOptions): Promise<PanelOptions>;
+    function setPanelBehavior(behavior: PanelBehavior): Promise<void>;
+    function getPanelBehavior(): Promise<PanelBehavior>;
+    function open(options: OpenOptions): Promise<void>;
   }
 }
 

@@ -12,7 +12,12 @@ const {
   getDistDirName,
   shouldEnforceSizeBudget,
 } = require("./build-guards.js");
-const { moduleIdToAbsPath, workspaceSourceRoots } = require("./b2-shared-closure.js");
+const { moduleIdToAbsPath, workspaceOwner, workspaceSourceRoots } = require("./b2-shared-closure.js");
+const {
+  RESIDENT_RT_EXPORTS,
+  ALL_GROUPS,
+  rewriteDynamicImportsInJs,
+} = require("./build-content.js");
 const { deriveFirefoxManifest, loadExtensionPresets } = require("./firefox-manifest.js");
 
 const targetPlatform = resolveTargetPlatform(process.argv);
@@ -39,7 +44,7 @@ const jsEntries = [
 const cssEntries = [path.join(extensionRoot, "entry/styles"), path.join(root, "packages/reader/src/styles")]
   .flatMap((dir) => fs.readdirSync(dir)
     .filter((name) => name.endsWith(".css"))
-    .filter((name) => !(targetPlatform === "firefox" && name === "offline-asr.css"))
+    .filter((name) => !(targetPlatform === "firefox" && (name === "offline-asr.css" || name === "side-panel.css")))
     .sort()
     .map((name) => ({ in: path.join(dir, name), out: `entry/styles/${path.basename(name, ".css")}` })));
 
@@ -48,7 +53,7 @@ const copyFiles = [
   "onboarding.html",
   "entry/offscreen.html",
   "entry/permission-grant.html",
-  ...(targetPlatform === "chromium" ? ["entry/widget-sandbox.html"] : []),
+  ...(targetPlatform === "chromium" ? ["side-panel.html", "entry/widget-sandbox.html"] : []),
   "entry/theme-init.js",
 ];
 
@@ -344,21 +349,19 @@ function createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap) {
   };
 }
 
+function readModuleCacheMap(cacheFileName) {
+  const cacheFile = path.join(root, "node_modules", cacheFileName);
+  const ids = fs.existsSync(cacheFile)
+    ? JSON.parse(fs.readFileSync(cacheFile, "utf8"))
+    : [];
+  return new Map(
+    ids.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id])
+  );
+}
+
 function onboardingOptions() {
-  const coreCacheFile = path.join(root, "node_modules", ".b2-core-modules.json");
-  const coreIds = fs.existsSync(coreCacheFile)
-    ? JSON.parse(fs.readFileSync(coreCacheFile, "utf8"))
-    : [];
-  const coreModuleMap = new Map(
-    coreIds.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id])
-  );
-  const sharedCacheFile = path.join(root, "node_modules", ".b2-shared-modules.json");
-  const sharedIds = fs.existsSync(sharedCacheFile)
-    ? JSON.parse(fs.readFileSync(sharedCacheFile, "utf8"))
-    : [];
-  const sharedModuleMap = new Map(
-    sharedIds.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id])
-  );
+  const coreModuleMap = readModuleCacheMap(".b2-core-modules.json");
+  const sharedModuleMap = readModuleCacheMap(".b2-shared-modules.json");
   return {
     entryPoints: [path.join(extensionRoot, "entry/onboarding-entry.ts")],
     outbase: extensionRoot,
@@ -374,6 +377,184 @@ function onboardingOptions() {
     metafile: true,
     logLevel: "warning",
     plugins: [localImportGuard, createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap)],
+  };
+}
+
+function createSidePanelSharedPlugin({
+  coreModuleMap,
+  sharedModuleMap,
+  targetToGroup,
+  subtitleGroupActive,
+}) {
+  const coreGroupActive = coreModuleMap.size > 0;
+  const sharedGroupActive = sharedModuleMap.size > 0;
+
+  function resolveCandidates(resolveDir, importPath) {
+    const resolved = path.resolve(resolveDir, importPath);
+    const candidates = [resolved];
+    if (resolved.endsWith(".js")) {
+      candidates.push(resolved.slice(0, -3) + ".ts");
+    } else if (!resolved.endsWith(".ts")) {
+      candidates.push(resolved + ".ts");
+    }
+    return candidates;
+  }
+
+  function matchSidePanelCandidates(candidates, kind) {
+    if (kind === "dynamic-import") {
+      for (const c of candidates) {
+        if (coreModuleMap.has(c)) {
+          return { path: `__B2_CORE__/${coreModuleMap.get(c)}`, external: true };
+        }
+        if (sharedModuleMap.has(c)) {
+          return { path: `__B2_SHARED__/${sharedModuleMap.get(c)}`, external: true };
+        }
+        if (targetToGroup.has(c)) {
+          const info = targetToGroup.get(c);
+          const needsCore = coreGroupActive;
+          const needsShared = sharedGroupActive && (info.group === "g-app" || info.group === "g-live-room");
+          const needsSubtitle = subtitleGroupActive && info.group === "g-app";
+          return {
+            path: `__B2_REMOTE__/${info.group}/${needsCore ? "1" : "0"}/${needsShared ? "1" : "0"}/${needsSubtitle ? "1" : "0"}/${info.id}`,
+            external: true,
+          };
+        }
+      }
+      return undefined;
+    }
+    for (const c of candidates) {
+      if (coreModuleMap.has(c)) {
+        return { path: coreModuleMap.get(c), namespace: "b2-core-sync", sideEffects: false };
+      }
+      if (sharedModuleMap.has(c)) {
+        return { path: sharedModuleMap.get(c), namespace: "b2-shared-sync", sideEffects: false };
+      }
+    }
+    return undefined;
+  }
+
+  return {
+    name: "b2-side-panel-shared-bridge",
+    setup(buildApi) {
+      buildApi.onResolve({ filter: /^__b2_module__\// }, (args) => ({
+        path: moduleIdToAbsPath(args.path.slice("__b2_module__/".length), extensionRoot),
+      }));
+      buildApi.onResolve({ filter: /^\.\.?\// }, (args) =>
+        matchSidePanelCandidates(resolveCandidates(args.resolveDir, args.path), args.kind)
+      );
+      buildApi.onResolve({ filter: /^@biliscript\/(?:core|reader)(?:\/|$)/ }, async (args) => {
+        if (args.pluginData?.b2SidePanelResolved) return undefined;
+        const resolved = await buildApi.resolve(args.path, {
+          resolveDir: args.resolveDir,
+          kind: args.kind,
+          importer: args.importer,
+          pluginData: { b2SidePanelResolved: true },
+        });
+        if (!resolved.path) return undefined;
+        return matchSidePanelCandidates([toCanonicalAbsPath(resolved.path)], args.kind);
+      });
+      buildApi.onLoad({ filter: /.*/, namespace: "b2-core-sync" }, (args) => ({
+        contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${JSON.stringify(args.path)}];`,
+        loader: "js",
+      }));
+      buildApi.onLoad({ filter: /.*/, namespace: "b2-shared-sync" }, (args) => ({
+        contents: `module.exports = globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(args.path)}];`,
+        loader: "js",
+      }));
+      buildApi.onEnd((result) => {
+        for (const outfile of Object.keys(result.metafile?.outputs || {})) {
+          if (!outfile.endsWith(".js")) continue;
+          const full = path.resolve(root, outfile);
+          if (!fs.existsSync(full)) continue;
+          const text = fs.readFileSync(full, "utf8");
+          if (text.includes("__B2_")) {
+            fs.writeFileSync(full, rewriteDynamicImportsInJs(text), "utf8");
+          }
+        }
+      });
+    },
+  };
+}
+
+function sidePanelOptions() {
+  const coreModuleMap = readModuleCacheMap(".b2-core-modules.json");
+  const sharedModuleMap = readModuleCacheMap(".b2-shared-modules.json");
+  const subtitleModuleMap = readModuleCacheMap(".b2-subtitle-modules.json");
+  const targetToGroup = new Map();
+  for (const [groupName, cfg] of Object.entries(ALL_GROUPS)) {
+    for (const rel of cfg.entries) {
+      const key = toCanonicalAbsPath(moduleIdToAbsPath(rel, extensionRoot));
+      if (!targetToGroup.has(key)) {
+        targetToGroup.set(key, { group: groupName, id: rel });
+      }
+    }
+  }
+
+  const rtImports = RESIDENT_RT_EXPORTS.map((item) => {
+    const importSpec = workspaceOwner(item.id)
+      ? `__b2_module__/${item.id}`
+      : `./${item.id}`;
+    return `import { ${item.names.join(", ")} } from ${JSON.stringify(importSpec)};`;
+  }).join("\n");
+  const rtAssignments =
+    "const rt = (globalThis.__BILISCRIPT_RT__ = globalThis.__BILISCRIPT_RT__ || {});\n" +
+    RESIDENT_RT_EXPORTS.map(
+      (item) => `rt[${JSON.stringify(item.id)}] = { ${item.names.join(", ")} };`
+    ).join("\n");
+
+  const preludeCode = `
+${rtImports}
+${rtAssignments}
+`;
+
+  const preludePlugin = {
+    name: "b2-side-panel-prelude",
+    setup(buildApi) {
+      buildApi.onResolve({ filter: /^b2-side-panel-prelude$/ }, () => ({
+        path: "b2-side-panel-prelude",
+        namespace: "b2-side-panel-prelude",
+      }));
+      buildApi.onLoad({ filter: /.*/, namespace: "b2-side-panel-prelude" }, () => ({
+        contents: preludeCode,
+        resolveDir: extensionRoot,
+        loader: "ts",
+      }));
+    },
+  };
+
+  const mergedCode = `
+import "b2-side-panel-prelude";
+import "./entry/side-panel-entry.ts";
+`;
+
+  return {
+    stdin: {
+      contents: mergedCode,
+      resolveDir: extensionRoot,
+      loader: "ts",
+      sourcefile: "side-panel-host-entry.ts",
+    },
+    outfile: path.join(distDir, "entry", "side-panel-entry.js"),
+    bundle: true,
+    splitting: false,
+    format: "iife",
+    platform: "browser",
+    minify: true,
+    sourcemap: true,
+    target: esbuildTarget,
+    define: targetDefine,
+    metafile: true,
+    logLevel: "warning",
+    plugins: [
+      localImportGuard,
+      preludePlugin,
+      createSidePanelSharedPlugin({
+        coreModuleMap,
+        sharedModuleMap,
+        targetToGroup,
+        subtitleGroupActive: subtitleModuleMap.size > 0,
+      }),
+    ],
   };
 }
 function offscreenOptions() {
@@ -627,6 +808,99 @@ function assertFirefoxNoWasmAssets() {
   }
 }
 
+const SIDE_PANEL_FORBIDDEN_HEAVY_SOURCES = [
+  /(^|\/)node_modules\/mermaid(\/|$)/,
+  /(^|\/)node_modules\/katex(\/|$)/,
+  /(^|\/)ui\/mermaid-render\.ts$/,
+  /(^|\/)ui\/math-render\.ts$/,
+  /(^|\/)reader\/shell\.ts$/,
+  /(^|\/)ui\/ui-renderer\.ts$/,
+  /(^|\/)ui\/settings-panel\.ts$/,
+  /(^|\/)reader\/chat-tab\.ts$/,
+  /(^|\/)subtitle\/fetcher\.ts$/,
+  /(^|\/)ai\/model-catalog\.ts$/,
+];
+
+function assertSidePanelBundleSlim() {
+  if (targetPlatform !== "chromium") return;
+  const entryPath = path.join(distDir, "entry", "side-panel-entry.js");
+  const mapPath = `${entryPath}.map`;
+  if (!fs.existsSync(entryPath) || !fs.existsSync(mapPath)) {
+    console.error("build.js: Chromium 产物缺少 dist/entry/side-panel-entry.js 或 sourcemap");
+    process.exit(1);
+  }
+  const text = fs.readFileSync(entryPath, "utf8");
+  if (/import\("__B2_/.test(text)) {
+    console.error("build.js: dist/entry/side-panel-entry.js 存在未改写的 __B2_ 动态导入标记");
+    process.exit(1);
+  }
+  const sources = sourcesFromMap(
+    JSON.parse(fs.readFileSync(mapPath, "utf8")),
+    path.dirname(mapPath),
+    extensionRoot,
+    workspaceSourceRoots
+  );
+  const leaked = sources.filter((source) =>
+    SIDE_PANEL_FORBIDDEN_HEAVY_SOURCES.some((re) => re.test(source))
+  );
+  if (leaked.length > 0) {
+    console.error(
+      "build.js: dist/entry/side-panel-entry.js 双份内联了禁止的重型模块（应复用经典分块 g-app/g-mermaid/g-math/g-subtitle）：\n" +
+        leaked.map((source) => `  - ${source}`).join("\n")
+    );
+    process.exit(1);
+  }
+}
+
+function findFirefoxSidePanelViolations({ relativeFiles = [], manifest = null, backgroundText = "" } = {}) {
+  const violations = [];
+  for (const rawFile of relativeFiles) {
+    const normalized = String(rawFile || "").replace(/\\/g, "/");
+    if (normalized && /side-panel/i.test(normalized)) {
+      violations.push(`asset:${normalized}`);
+    }
+  }
+  if (manifest && typeof manifest === "object") {
+    if (Array.isArray(manifest.permissions) && manifest.permissions.includes("sidePanel")) {
+      violations.push("manifest:permissions:sidePanel");
+    }
+    if (Object.prototype.hasOwnProperty.call(manifest, "side_panel")) {
+      violations.push("manifest:side_panel");
+    }
+  }
+  if (typeof backgroundText === "string" && /\.sidePanel\b/.test(backgroundText)) {
+    violations.push("background:.sidePanel");
+  }
+  return violations;
+}
+
+function assertFirefoxNoSidePanel() {
+  if (targetPlatform !== "firefox") return;
+  const relativeFiles = [];
+  (function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const rel = path.relative(distDir, full).split(path.sep).join("/");
+      if (entry.isDirectory()) walk(full);
+      else relativeFiles.push(rel);
+    }
+  })(distDir);
+  const manifest = JSON.parse(fs.readFileSync(path.join(distDir, "manifest.json"), "utf8"));
+  const backgroundText = fs.readFileSync(path.join(distDir, "entry", "background.js"), "utf8");
+  const violations = findFirefoxSidePanelViolations({
+    relativeFiles,
+    manifest,
+    backgroundText,
+  });
+  if (violations.length > 0) {
+    console.error(
+      "build.js: dist-firefox/ 违反 sidePanel 纯净剥离守卫：\n" +
+        violations.map((v) => `  - ${v}`).join("\n")
+    );
+    process.exit(1);
+  }
+}
+
 function findBackgroundDynamicImports(meta, backgroundText = "") {
   const violations = [];
   const outputs = (meta && meta.outputs) || {};
@@ -868,18 +1142,19 @@ async function main() {
     cssOptions(),
     onboardingOptions(),
     youtubeMainScriptsOptions(),
+    ...(targetPlatform === "chromium" ? [sidePanelOptions()] : []),
   ];
-  let jsResult, offscreenResult, cssResult, onboardingResult, youtubeMainResult;
+  let jsResult, offscreenResult, cssResult, onboardingResult, youtubeMainResult, sidePanelResult;
   let esbuildContexts = null;
   if (watchMode) {
     esbuildContexts = await Promise.all(
       jobOptions.map((opts) => context({ ...opts, plugins: [...opts.plugins, watchRebuildLog] }))
     );
-    [jsResult, offscreenResult, cssResult, onboardingResult, youtubeMainResult] = await Promise.all(
+    [jsResult, offscreenResult, cssResult, onboardingResult, youtubeMainResult, sidePanelResult] = await Promise.all(
       esbuildContexts.map((ctx) => ctx.rebuild())
     );
   } else {
-    [jsResult, offscreenResult, cssResult, onboardingResult, youtubeMainResult] = await Promise.all(
+    [jsResult, offscreenResult, cssResult, onboardingResult, youtubeMainResult, sidePanelResult] = await Promise.all(
       jobOptions.map((opts) => build(opts))
     );
   }
@@ -893,6 +1168,7 @@ async function main() {
   for (const outfile of [
     ...Object.keys(onboardingResult.metafile.outputs),
     ...Object.keys(youtubeMainResult.metafile.outputs),
+    ...(sidePanelResult ? Object.keys(sidePanelResult.metafile.outputs) : []),
   ]) {
     if (outfile.endsWith(".js")) {
       execFileSync(process.execPath, ["--check"], {
@@ -904,14 +1180,17 @@ async function main() {
   Object.assign(
     jsResult.metafile.outputs,
     onboardingResult.metafile.outputs,
-    youtubeMainResult.metafile.outputs
+    youtubeMainResult.metafile.outputs,
+    ...(sidePanelResult ? [sidePanelResult.metafile.outputs] : [])
   );
   assertManifestReferences();
   assertHtmlReferences();
   assertBackgroundBundleSize();
   assertBackgroundStaticGraphSlim();
+  assertSidePanelBundleSlim();
   assertFirefoxBackgroundNoOffscreenApi();
   assertFirefoxNoWasmAssets();
+  assertFirefoxNoSidePanel();
   assertBackgroundNoDynamicImport(jsResult.metafile);
   assertLadderChunkSlim(offscreenResult.metafile);
 
@@ -997,6 +1276,7 @@ if (require.main === module) {
 module.exports = {
   findBackgroundDynamicImports,
   findFirefoxWasmViolations,
+  findFirefoxSidePanelViolations,
   ORT_WASM_ASSETS,
   SILERO_VAD_MODEL_FILENAME,
   ORT_WASM_MAX_BYTES,

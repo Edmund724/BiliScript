@@ -1204,6 +1204,7 @@ function computeCoreExportsMap({ coreModules, buttonsSet, subtitleSet, appSet, o
     ...onbSet,
     ...liveSet,
     "entry/onboarding-entry.ts",
+    ...(targetPlatform !== "firefox" ? ["entry/side-panel-entry.ts"] : []),
   ]);
   const consumerFiles = [...allConsumerFiles].filter((m) => !coreSet.has(m));
   const exportsMap = collectNamedImportsForTargets({
@@ -1710,9 +1711,11 @@ async function main() {
 
   const coreCacheFile = path.join(__dirname, "..", "node_modules", ".b2-core-modules.json");
   const sharedCacheFile = path.join(__dirname, "..", "node_modules", ".b2-shared-modules.json");
+  const subtitleCacheFile = path.join(__dirname, "..", "node_modules", ".b2-subtitle-modules.json");
   fs.mkdirSync(path.dirname(sharedCacheFile), { recursive: true });
   fs.writeFileSync(coreCacheFile, JSON.stringify(coreModules), "utf8");
   fs.writeFileSync(sharedCacheFile, JSON.stringify(sharedModules), "utf8");
+  fs.writeFileSync(subtitleCacheFile, JSON.stringify([...subtitleExportsMap.keys()].sort()), "utf8");
 
   if (!watchMode) {
     await runOnce(coreModules, coreExportsMap, sharedModules, subtitleExportsMap);
@@ -1763,4 +1766,7 @@ if (require.main === module) {
 
 module.exports = {
   findContentReadableStreamViolations,
+  RESIDENT_RT_EXPORTS,
+  ALL_GROUPS,
+  rewriteDynamicImportsInJs,
 };

@@ -96,6 +96,10 @@ import { createContentChunkHandlers } from "../core/content-chunk-handlers.js";
 import { createScreenshotCaptureHandler } from "../core/screenshot-capture-handlers.js";
 import { createYoutubeScriptingHandlers } from "../core/youtube-scripting-handlers.js";
 import {
+  createNoopSidePanelController,
+  createSidePanelController
+} from "../core/side-panel-controller.js";
+import {
   ensureIndexTranslateSessionRule,
   ensureOffscreenDocument,
   hasOffscreenDocument,
@@ -305,19 +309,38 @@ function handleAgentBridgeHostRequest(
   );
 }
 
+const sidePanelController =
+  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? createNoopSidePanelController()
+    : createSidePanelController({
+        getSidePanel: () => chrome.sidePanel,
+        readSettings: async () => getSettingsSnapshot(),
+        queryAllTabs: async () =>
+          typeof chrome.tabs?.query === "function" ? chrome.tabs.query({}) : [],
+        notifyTabStateChanged: async (tabId, open) => {
+          await sendMessageToTab(tabId, { type: "side-panel-state-changed", open });
+        },
+        clearUnsupportedPageFeedback,
+        logWarn
+      });
+
 const handleSaveSettings = createSaveSettingsHandler({
   saveSettingsWithInvalidate,
   getSettingsSnapshot,
   onSettingsSaved: async ({ prevSnapshot, payload }) => {
-    if (
-      payload &&
-      typeof payload === "object" &&
-      !Array.isArray(payload) &&
-      Object.hasOwn(payload, "videoCacheMaxMb")
-    ) {
-      const settings = await getSettingsSnapshot();
-      if (settings.videoCacheMaxMb !== prevSnapshot.videoCacheMaxMb) {
-        defaultSubtitleIdbStore.syncVideoCacheMaxBytes(videoCacheMaxMbToBytes(settings.videoCacheMaxMb));
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      if (Object.hasOwn(payload, "readerSplitLayout")) {
+        sidePanelController.setModeEnabled(Reflect.get(payload, "readerSplitLayout") === true);
+      }
+      if (Object.hasOwn(payload, "shortcuts")) {
+        const settings = await getSettingsSnapshot();
+        sidePanelController.updateShortcutOverrides(settings.shortcuts);
+      }
+      if (Object.hasOwn(payload, "videoCacheMaxMb")) {
+        const settings = await getSettingsSnapshot();
+        if (settings.videoCacheMaxMb !== prevSnapshot.videoCacheMaxMb) {
+          defaultSubtitleIdbStore.syncVideoCacheMaxBytes(videoCacheMaxMbToBytes(settings.videoCacheMaxMb));
+        }
       }
     }
   }
@@ -771,7 +794,9 @@ const messageHandlerTable = {
   "content-style-read": contentStyleHandlers.read,
   "content-chunk-load": contentChunkHandlers.load,
   "cross-video-tab": handleCrossVideoTab,
-  "capture-visible-tab": handleCaptureVisibleTab
+  "capture-visible-tab": handleCaptureVisibleTab,
+  "side-panel-open-request": sidePanelController.handleOpenRequest,
+  "side-panel-query-state": sidePanelController.handleQueryState
 } satisfies BackgroundMessageHandlers;
 
 chrome.runtime.onInstalled.addListener(async (details) => {
@@ -792,6 +817,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     autoActivateSearchPresets,
     migrateLegacyStorage: () => migrateLegacyLocalStorageToIdb()
   });
+  await sidePanelController.initialize();
 });
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
@@ -815,24 +841,32 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   }
 });
 
-chrome.action.onClicked.addListener(async (tab) => {
-  await triggerReaderEntryInTab({
+chrome.action.onClicked.addListener((tab) => {
+  if (sidePanelController.handleActionClick(tab)) {
+    return;
+  }
+  void triggerReaderEntryInTab({
     mode: "enter",
     tabId: tab.id ?? 0,
     ...(tab.url !== undefined ? { url: tab.url } : {})
   });
 });
 
-chrome.commands.onCommand.addListener(async (command, commandTab) => {
-  await handleCommand(command, commandTab);
+chrome.commands.onCommand.addListener((command, commandTab) => {
+  if (sidePanelController.handleCommand(command, commandTab) !== "fallback") {
+    return;
+  }
+  void handleCommand(command, commandTab);
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  sidePanelController.handleTabUpdated(tabId, changeInfo, tab);
   if (changeInfo.status !== "loading" && !changeInfo.url) return;
   void clearUnsupportedPageFeedback(tabId);
 });
 
-chrome.tabs.onRemoved.addListener(() => {
+chrome.tabs.onRemoved.addListener((tabId) => {
+  sidePanelController.handleTabRemoved(tabId);
   void (async () => {
     if (await hasOpenSupportedTabs()) {
       return;
@@ -864,6 +898,9 @@ chrome.runtime.onConnect.addListener((port) => {
   if (attachChatSpeechPort(port)) {
     return;
   }
+  if (sidePanelController.attachPort(port)) {
+    return;
+  }
   if (hostPermissionHandlers.attachKeepalivePort(port)) {
     return;
   }
@@ -893,6 +930,21 @@ watchStorageKeys(
 );
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
 if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+  watchStorageKeys(
+    (changes) => {
+      if ("readerSplitLayout" in changes) {
+        sidePanelController.setModeEnabled(changes.readerSplitLayout?.newValue === true);
+      }
+      if ("shortcuts" in changes) {
+        void getSettingsSnapshot()
+          .then((settings) => sidePanelController.updateShortcutOverrides(settings.shortcuts))
+          .catch(() => {});
+      }
+    },
+    { sync: ["readerSplitLayout", "shortcuts"] }
+  );
+}
+if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
   attachLiveRoomPermissionListeners(() => {
     void agentBridge.sync();
   });
@@ -908,6 +960,7 @@ chrome.runtime.onStartup.addListener(() => {
   void agentBridge.sync();
   if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
     void syncLiveRoomContentScriptRegistration();
+    void sidePanelController.initialize();
   }
   syncVideoCacheQuotaFromSettings();
   void ensureIndexTranslateSessionRule().catch((error) => {
@@ -924,6 +977,7 @@ void ytTempTab.reapZombieTabs();
 void agentBridge.sync();
 if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
   void syncLiveRoomContentScriptRegistration();
+  void sidePanelController.initialize();
 }
 syncVideoCacheQuotaFromSettings();
 void migrateLegacyLocalStorageToIdb().catch((error) => {

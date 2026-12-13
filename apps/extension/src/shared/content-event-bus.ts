@@ -32,6 +32,10 @@ export interface ChatHistoryPrunedEvent {
   readonly detachedCurrent: boolean;
 }
 
+export interface SidePanelStateChangedEvent {
+  readonly open: boolean;
+}
+
 export interface ContentEventMap {
   "subtitle:status-phase": string;
   "reader:closed": void;
@@ -40,6 +44,7 @@ export interface ContentEventMap {
   "clip:switch-settled": ClipSwitchSettledEvent;
   "offline-asr:status-changed": OfflineAsrStatusChangedEvent;
   "chat:history-pruned": ChatHistoryPrunedEvent;
+  "side-panel:state-changed": SidePanelStateChangedEvent;
 }
 
 interface ContentEventBusSlot {

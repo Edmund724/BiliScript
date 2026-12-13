@@ -57,6 +57,49 @@ import type {
 } from "@biliscript/core/shared/video-frame-detail";
 import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
+import {
+  isValidSidePanelIntent,
+  SIDE_PANEL_PAGE_PATH,
+  SIDE_PANEL_PORT_NAME,
+  type SidePanelChatIntentPayload,
+  type SidePanelCloseCommand,
+  type SidePanelCloseReason,
+  type SidePanelHelloMessage,
+  type SidePanelIntent,
+  type SidePanelIntentCommand,
+  type SidePanelOpenRequestMessage,
+  type SidePanelOpenRequestResponse,
+  type SidePanelPortClientMessage,
+  type SidePanelPortHostMessage,
+  type SidePanelQueryStateMessage,
+  type SidePanelQueryStateResponse,
+  type SidePanelReadyMessage,
+  type SidePanelStateChangedMessage,
+  type SidePanelStateChangedResponse,
+  type SidePanelTabUpdatedEvent
+} from "./side-panel-protocol.js";
+
+export {
+  isValidSidePanelIntent,
+  SIDE_PANEL_PAGE_PATH,
+  SIDE_PANEL_PORT_NAME,
+  type SidePanelChatIntentPayload,
+  type SidePanelCloseCommand,
+  type SidePanelCloseReason,
+  type SidePanelHelloMessage,
+  type SidePanelIntent,
+  type SidePanelIntentCommand,
+  type SidePanelOpenRequestMessage,
+  type SidePanelOpenRequestResponse,
+  type SidePanelPortClientMessage,
+  type SidePanelPortHostMessage,
+  type SidePanelQueryStateMessage,
+  type SidePanelQueryStateResponse,
+  type SidePanelReadyMessage,
+  type SidePanelStateChangedMessage,
+  type SidePanelStateChangedResponse,
+  type SidePanelTabUpdatedEvent
+};
 
 export type ReaderEnterChatPayload = {
   prompt?: string;
@@ -146,6 +189,7 @@ export type ContentScriptMessage =
   | ReaderCloseMessage
   | ReaderToggleMessage
   | ReaderRestoreMessage
+  | SidePanelStateChangedMessage
   | LiveSessionTakeoverMessage
   | AgentBridgeSnapshotMessage
   | AgentBridgeSubtitlesMessage
@@ -1002,7 +1046,9 @@ export type BackgroundMessage =
   | ContentStyleReadMessage
   | ContentChunkLoadMessage
   | CrossVideoTabMessage
-  | CaptureVisibleTabMessage;
+  | CaptureVisibleTabMessage
+  | SidePanelOpenRequestMessage
+  | SidePanelQueryStateMessage;
 
 export type BackgroundMessageType = BackgroundMessage["type"];
 
@@ -1683,6 +1729,19 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     reply: "async",
     shape: (message) =>
       message.activateTab === undefined || typeof message.activateTab === "boolean"
+  }),
+  "side-panel-open-request": registerBackgroundMessage<
+    SidePanelOpenRequestMessage,
+    SidePanelOpenRequestResponse
+  >({
+    reply: "branch",
+    shape: (message) => message.intent === undefined || isValidSidePanelIntent(message.intent)
+  }),
+  "side-panel-query-state": registerBackgroundMessage<
+    SidePanelQueryStateMessage,
+    SidePanelQueryStateResponse
+  >({
+    reply: "branch"
   })
 } satisfies {
   readonly [K in BackgroundMessageType]: BackgroundMessageRegistration<
@@ -1704,6 +1763,7 @@ export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends ReaderCloseMessage ? ReaderCloseResponse
   : M extends ReaderToggleMessage ? ReaderToggleResponse
   : M extends ReaderRestoreMessage ? ReaderRestoreResponse
+  : M extends SidePanelStateChangedMessage ? SidePanelStateChangedResponse
   : M extends LiveSessionTakeoverMessage ? LiveSessionTakeoverResponse
   : M extends AgentBridgeSnapshotMessage ? AgentBridgeSnapshotResponse
   : M extends AgentBridgeSubtitlesMessage ? AgentBridgeSubtitlesResponse

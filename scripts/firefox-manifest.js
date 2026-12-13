@@ -2,7 +2,7 @@ const path = require("path");
 
 const DEFAULT_PRESETS_PATH = path.join(__dirname, "..", "packages", "core", "src", "settings", "presets.ts");
 const LIVE_MATCH_PATTERN = "https://live.bilibili.com/*";
-const FIREFOX_REMOVED_PERMISSIONS = new Set(["offscreen", "tts"]);
+const FIREFOX_REMOVED_PERMISSIONS = new Set(["offscreen", "tts", "sidePanel"]);
 const FIREFOX_REMOVED_WAR_RESOURCES = new Set([
   "entry/chunks/pcm-capture-worklet.mjs",
   "entry/widget-sandbox.html",
@@ -110,6 +110,7 @@ function deriveFirefoxManifest(chromiumManifest, { presets, asrPresets } = {}) {
   const derived = JSON.parse(JSON.stringify(chromiumManifest));
 
   delete derived.minimum_chrome_version;
+  delete derived.side_panel;
   delete derived.sandbox;
   delete derived.cross_origin_opener_policy;
   delete derived.cross_origin_embedder_policy;

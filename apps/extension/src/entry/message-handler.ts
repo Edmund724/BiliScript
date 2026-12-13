@@ -162,6 +162,11 @@ const contentMessageHandlerTable = {
     }
     return false;
   },
+  "side-panel-state-changed": (message, sendResponse) => {
+    contentEventBus.emit("side-panel:state-changed", { open: Boolean(message.open) });
+    sendResponse({ ok: true });
+    return false;
+  },
   "agent-bridge-snapshot": (_m, sendResponse) =>
     handleAgentBridgeMessage(sendResponse, async (mod) => ({
       ok: true,

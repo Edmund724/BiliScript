@@ -13,7 +13,8 @@
     "scripting",
     "offscreen",
     "tts",
-    "declarativeNetRequest"
+    "declarativeNetRequest",
+    "sidePanel"
   ],
   "optional_permissions": [
     "downloads"
