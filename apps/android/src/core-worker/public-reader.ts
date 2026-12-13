@@ -157,7 +157,6 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
     const url = buildCanonicalVideoUrl(storageBvid, pageIndex, "bilibili");
     const transport = videoTransport(http, url);
     const clipKey = buildBilingualVideoKey("bilibili", storageBvid, cid);
-    // 核心会过滤缺少下载地址的轨道，只有接口明确返回空列表才能启动付费转写。
     let emptyTracks = false;
     const bundle = await fetchSubtitleBundle(async request => {
       const payload = await transport(request);
