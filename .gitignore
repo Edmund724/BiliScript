@@ -10,6 +10,12 @@ node_modules/
 /coverage/
 /.pages-dist/
 __pycache__/
+/apps/android/android/.gradle/
+/apps/android/android/.kotlin/
+/apps/android/android/.idea/
+/apps/android/android/local.properties
+/apps/android/android/**/build/
+/apps/android/android/app/src/main/assets/biliscript-core.js
 
 # Local / agent / IDE（例外：release skill 入库）
 .agents/*

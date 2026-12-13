@@ -7,16 +7,23 @@
 - **`apps/extension`（`@biliscript/extension`）**：桌面浏览器扩展宿主（Chromium / Firefox）。内部按职责拆分 `public/`（清单、HTML 壳页、图标、本地化消息、引导图与主题防闪烁脚本）、`src/`（TS 与 CSS 源码）及 `chrome-types.d.ts`（扩展全局类型声明）。构建产物仍统一输出至根 `dist/` 与 `dist-firefox/`，运行时相对路径保持不变。
 - **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、设置合并、LRU 缓存算法与显式宿主端口契约。
 - **`packages/reader`（`@biliscript/reader`）**：桌面扩展和 WebView 共用的 DOM 视图、`/ui` 控件与 `/styles/*` 样式。独立页面导入 `@biliscript/reader/styles/index.css`，用 `mountReader` 绑定宿主与当前视频。切换视频只释放前台订阅，宿主按 `clipKey` 保存后台进度与结果。
-- **预留宿主目录**：`apps/android`（移动端原生宿主壳）。
-- **独立边界保留**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 维持原目录与独立分发契约不变。`pnpm-workspace.yaml` 显式声明 `["apps/*", "packages/*", "!packages/dsh-plugin"]`，将 DSH 插件排除出 workspace，确保 AMO 源码归档剔除 DSH 插件后仍与 `pnpm-lock.yaml` 的 importers 严格一致。
+- **`apps/android`（`@biliscript/android`）**：移动端原生宿主。无头入口在 `src/core-worker/`，Gradle 工程、Kotlin 源码与生成的应用资源均在 `android/`。
+- **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区包仅依赖已有的 `@biliscript/core`，原生依赖由 Gradle 管理。
 
-## 三环 TypeScript 编译隔离边界
+## Android 运行时边界
 
-通过三份独立 `tsconfig` 在编译期硬隔离平台能力，防止低层核心意外耦合浏览器或扩展宿主 API：
+- WebView 只负责挂载 `@biliscript/reader` 及渲染。Kotlin `ReaderHost` 独立于 Activity 和 WebView 生命周期，按 [阅读器宿主契约](../../packages/reader/src/host/contracts.ts) 交换可序列化的命令参数、结果和事件。视图重建时重新订阅宿主状态。原生视图可复用同一门面。
+- Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，以 Keystore 和 SQLite 实现 `StoragePort`，以 OkHttp 实现 `HttpStreamPort`。视图不持有 JS 上下文或原生资源句柄。
+- 在仓库根运行 `pnpm --filter @biliscript/android build` 可独立检查并打包 worker。Gradle 的 `preBuild` 同步生成 `apps/android/android/app/src/main/assets/biliscript-core.js`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
+
+## TypeScript 编译隔离边界
+
+各工作区通过独立的 `tsconfig` 隔离平台能力，防止核心意外依赖浏览器或扩展宿主 API。
 
 - **内环 `@biliscript/core`**：`packages/core/tsconfig.json` 仅启用 `"lib": ["ES2022"]`、`"types": []` 并引入最小非 DOM 运行时声明 `packages/core/env/wintercg-minimal.d.ts`（仅含 `URL`、`URLSearchParams`、`TextEncoder`/`TextDecoder`、`AbortSignal`/`AbortController`、`crypto.subtle`、`atob`/`btoa`、`structuredClone`、`setTimeout`/`clearTimeout`、`queueMicrotask`、`performance.now` 与最小 `Console`）。编译期严格禁止出现 `window`、`document`、`chrome`、`fetch`、`Request`、`Response`、`WebSocket`、`XMLHttpRequest`、`navigator`、`location`、`localStorage`、`indexedDB`、`HTMLElement`、`DOMParser` 等宿主全局符号。
 - **中环 `@biliscript/reader`**：`"lib": ["ES2022", "DOM", "DOM.Iterable"]`，允许消费标准 DOM/CSSOM API 与 `@biliscript/core` 子路径，严禁引入 `chrome.*` 扩展 API 与宿主页面脚本抓取逻辑。
 - **外环 `apps/extension`**：`apps/extension/tsconfig.json` 继承根编译选项并显式引入 `apps/extension/chrome-types.d.ts`，消费 `@biliscript/core` 子路径，负责扩展清单、Service Worker、离屏文档、经典内容脚本注入及权限网关。
+- **Android worker** 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型。打包工具运行在构建机，独立于 worker 编译范围。
 
 ## 子路径导出与打包体积保护
 
@@ -60,5 +67,5 @@
 ## 边界与重开条件
 
 - `@biliscript/core` 严禁引入 DOM、浏览器扩展 API、全局网络对象或顶层 `"."` 导出。
-- `packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 严禁进入扩展构建依赖图或 AMO 源码归档。
+- `apps/android/`、`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 严禁进入扩展构建依赖图或 AMO 源码归档。
 - 仅当核心业务逻辑改由非 TypeScript 跨端语言重写（如 Rust/Kotlin 共享内核），或移动端持久化模型出现无法通过 `StoragePort` 统一抽象的语义冲突时，重开评估本架构。

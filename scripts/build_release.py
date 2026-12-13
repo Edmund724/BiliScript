@@ -41,7 +41,7 @@ SOURCE_INCLUDED_FILES = {
     "scripts/vendor-iconify-stub.mjs",
     "scripts/vendor-lodash-root-stub.mjs",
 }
-SOURCE_EXCLUDED_PREFIXES = ("apps/extension/src/entry/chunks/",)
+SOURCE_EXCLUDED_PREFIXES = ("apps/android/", "apps/extension/src/entry/chunks/")
 SOURCE_EXCLUDED_FILES = {
     "apps/extension/src/entry/content-resident.iife.js",
     "apps/extension/src/entry/content-resident.iife.js.map",
