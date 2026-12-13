@@ -1,0 +1,173 @@
+import {
+  DEFAULT_CACHE_LRU_MAX_BYTES,
+  type CacheEntryMetadata,
+  type CacheEvictionReport,
+  type CacheWriteOptions,
+  type StorageChangeListener,
+  type StoragePort,
+  type StorageScope
+} from "@biliscript/core/ports/storage";
+import {
+  CACHE_FAMILIES,
+  createActiveClipEvictionLockRegistry,
+  estimateCacheEntryBytes,
+  normalizeCacheBudgetBytes,
+  normalizeClipKey,
+  parseBvidFromCacheKey,
+  planCacheEviction,
+  queryCacheEntriesReadOnly
+} from "@biliscript/core/settings/cache-lru";
+
+declare const __bsStorage: {
+  read(scope: StorageScope, key: string): string | null;
+  write(scope: StorageScope, rows: string, evicted: string): void;
+  remove(scope: StorageScope, keys: string): void;
+  keys(scope: StorageScope): string;
+  metadata(): string;
+  touch(key: string, nowMs: number): void;
+  totalBytes(): number;
+};
+
+function serialize(value: unknown): string {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError("存储值无法序列化，请传入 JSON 数据。");
+  return json;
+}
+
+function read(scope: StorageScope, key: string): unknown {
+  const json = __bsStorage.read(scope, key);
+  return json == null ? undefined : JSON.parse(json);
+}
+
+function metadata(): CacheEntryMetadata[] {
+  return JSON.parse(__bsStorage.metadata());
+}
+
+function timestamp(nowMs?: number): number {
+  return nowMs !== undefined && Number.isFinite(nowMs) ? Math.max(0, Math.floor(nowMs)) : Date.now();
+}
+
+function cacheEntry(
+  key: string,
+  value: unknown,
+  previous?: CacheEntryMetadata,
+  options?: CacheWriteOptions
+): CacheEntryMetadata {
+  const family = options?.family.trim() ?? previous?.family ??
+    CACHE_FAMILIES.find((prefix) => key.startsWith(prefix)) ?? "default";
+  const clipKey = options
+    ? normalizeClipKey(options.clipKey)
+    : previous?.clipKey || parseBvidFromCacheKey(key, family).trim() || key;
+  const now = timestamp(options?.nowMs);
+  const bytes = options?.bytes !== undefined && Number.isFinite(options.bytes)
+    ? normalizeCacheBudgetBytes(options.bytes)
+    : estimateCacheEntryBytes(value);
+  return { key, family, clipKey, bytes, updatedAtMs: now, lastUsedAtMs: now };
+}
+
+export function createStoragePort(): StoragePort {
+  const locks = createActiveClipEvictionLockRegistry();
+  const listeners = new Set<StorageChangeListener>();
+
+  function notify(scope: StorageScope, changedKeys: readonly string[]): void {
+    if (changedKeys.length === 0) return;
+    for (const listener of [...listeners]) listener({ scope, changedKeys });
+  }
+
+  function evict(maxBytes = DEFAULT_CACHE_LRU_MAX_BYTES): CacheEvictionReport {
+    const { evictedKeys, freedBytes, remainingBytes, protectedClipKeys } = planCacheEviction(
+      metadata(), { maxBytes, protectedClipKeys: locks.getActiveClipKeys() }
+    );
+    if (evictedKeys.length) {
+      __bsStorage.remove("cache", serialize(evictedKeys));
+      notify("cache", evictedKeys);
+    }
+    return { evictedKeys, freedBytes, remainingBytes, protectedClipKeys };
+  }
+
+  function trim(): void {
+    if (__bsStorage.totalBytes() > DEFAULT_CACHE_LRU_MAX_BYTES) evict();
+  }
+
+  function write(scope: StorageScope, entries: Record<string, unknown>, options?: CacheWriteOptions): void {
+    const keys = Object.keys(entries);
+    if (!keys.length) return;
+    const index = new Map(scope === "cache" ? metadata().map((item) => [item.key, item]) : []);
+    const rows = keys.map((key) => {
+      const value = entries[key];
+      const json = serialize(value);
+      if (scope !== "cache") return { key, json };
+      if (!key.trim()) throw new TypeError("缓存键不能为空");
+      const entry = cacheEntry(key, value, index.get(key), options);
+      index.set(key, entry);
+      return { ...entry, json };
+    });
+    const evicted = scope === "cache" ? planCacheEviction([...index.values()], {
+      protectedClipKeys: locks.getActiveClipKeys()
+    }).evictedKeys : [];
+    const discarded = new Set(evicted);
+    __bsStorage.write(scope, serialize(rows.filter(({ key }) => !discarded.has(key))), serialize(evicted));
+    notify(scope, [...new Set([...keys, ...evicted])]);
+  }
+
+  trim();
+  return {
+    async get(scope, key) {
+      return read(scope, key);
+    },
+    async getMany(scope, keys) {
+      const result: Record<string, unknown> = Object.create(null);
+      for (const key of keys) {
+        const value = read(scope, key);
+        if (value !== undefined) result[key] = value;
+      }
+      return result;
+    },
+    async set(scope, key, value) {
+      write(scope, { [key]: value });
+    },
+    async setMany(scope, entries) {
+      write(scope, entries);
+    },
+    async remove(scope, keys) {
+      const list = typeof keys === "string" ? [keys] : keys;
+      if (!list.length) return;
+      __bsStorage.remove(scope, serialize(list));
+      notify(scope, list);
+    },
+    async listKeys(scope, prefix = "") {
+      const keys: string[] = JSON.parse(__bsStorage.keys(scope));
+      return keys.filter((key) => key.startsWith(prefix));
+    },
+    async writeCacheEntry(key, value, options) {
+      write("cache", { [key.trim()]: value }, options);
+    },
+    async touchCacheEntry(key, nowMs) {
+      __bsStorage.touch(key, timestamp(nowMs));
+    },
+    async listCacheEntries(family) {
+      return queryCacheEntriesReadOnly(metadata(), { family: family ?? "" });
+    },
+    async getCacheTotalBytes() {
+      return __bsStorage.totalBytes();
+    },
+    acquireActiveClipLock(clipKey) {
+      const lease = locks.acquire(clipKey);
+      return {
+        clipKey: lease.clipKey,
+        release() {
+          lease.release();
+          trim();
+        }
+      };
+    },
+    getActiveClipKeys: locks.getActiveClipKeys,
+    async evictCacheToBudget(maxBytes) {
+      return evict(maxBytes);
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }
+  };
+}
