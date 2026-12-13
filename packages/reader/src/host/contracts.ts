@@ -29,7 +29,7 @@ export interface RuntimeCapabilities {
   readonly supportsBuiltinOfflineAsr: boolean;
   readonly supportsHoverExplain: boolean;
   readonly supportsPanelResize: boolean;
-  readonly supportsSplitLayout: boolean;
+  readonly supportsBrowserSidePanel: boolean;
   readonly supportsDetachedWindow: boolean;
   readonly supportsShortcuts: boolean;
   readonly supportsHostPermissionRecovery: boolean;

@@ -44,6 +44,13 @@ export function supportsBuiltinOfflineAsr(): boolean {
   return !isFirefoxRuntime();
 }
 
+export function supportsBrowserSidePanel(): boolean {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return false;
+  }
+  return !isFirefoxRuntime();
+}
+
 export function getRuntimeCapabilities(): RuntimeCapabilities {
   const isFirefox = isFirefoxRuntime();
   return {
@@ -51,7 +58,7 @@ export function getRuntimeCapabilities(): RuntimeCapabilities {
     hasEmbeddedPlayer: true,
     supportsHoverExplain: true,
     supportsPanelResize: true,
-    supportsSplitLayout: true,
+    supportsBrowserSidePanel: supportsBrowserSidePanel(),
     supportsDetachedWindow: true,
     supportsShortcuts: true,
     supportsHostPermissionRecovery: true,

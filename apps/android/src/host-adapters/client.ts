@@ -56,7 +56,7 @@ export async function createReaderClient(preferences: Preferences, report: (erro
       supportsBuiltinOfflineAsr: false,
       supportsHoverExplain: false,
       supportsPanelResize: false,
-      supportsSplitLayout: false,
+      supportsBrowserSidePanel: false,
       supportsDetachedWindow: false,
       supportsShortcuts: false,
       supportsHostPermissionRecovery: false,

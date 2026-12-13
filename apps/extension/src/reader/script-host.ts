@@ -1,5 +1,4 @@
 import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
-import { isPlayerFullscreen } from "../bilibili/fullscreen.js";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { isFestivalPage } from "../bilibili/video-id-shared.js";
 import { findReaderPlayerHost } from "../bilibili/video-probe.js";
@@ -24,12 +23,6 @@ import {
   bindPanelResizeHandle,
   clearPanelResizeVisualState
 } from "./panel-resize.js";
-import {
-  SPLIT_PANEL_DEFAULT_WIDTH,
-  createSplitLayoutController,
-  isSyntheticSplitResize,
-  type SplitLayoutEvaluationContext
-} from "./split-layout.js";
 import { ids } from "@biliscript/reader/reader/state";
 
 const ANCHOR_SELECTORS = BILI_HOST_SELECTORS.rightColumnAnchors;
@@ -43,6 +36,7 @@ const ANCHOR_MIN_WIDTH = 280;
 const ANCHOR_MIN_VISIBLE_WIDTH = 120;
 const ANCHOR_BELOW_PLAYER_TOLERANCE = 16;
 const PANEL_MIN_WIDTH = 300;
+const DEFAULT_BILI_WIDE_PANEL_WIDTH = 420;
 export const MIN_PINNED_VIEWPORT_GUTTER = 320;
 export const BELOW_PLAYER_MIN_HEIGHT = 260;
 const BELOW_PLAYER_GAP = 8;
@@ -108,7 +102,7 @@ export const BILI_WIDE_AREA_WIDTH_VAR = "--biliscript-bili-wide-area-width";
 const YOUTUBE_SURFACE_ATTR = "data-biliscript-youtube-surface";
 const SCROLLING_ATTR = "data-biliscript-script-scrolling";
 
-type ScriptDockMode = "pinned" | "split" | "below" | "drawer";
+type ScriptDockMode = "pinned" | "below" | "drawer";
 const SCROLL_IDLE_TIMEOUT_MS = 150;
 const YOUTUBE_FLEXY_OBSERVED_ATTRS = [
   "theater",
@@ -132,13 +126,10 @@ let observedYoutubeFlexy: Element | null = null;
 let youtubeFlexyObserver: MutationObserver | null = null;
 let observedBiliPlayer: Element | null = null;
 let biliPlayerObserver: MutationObserver | null = null;
-let biliObserverTracksFullscreen = false;
-let lastBiliFullscreenState = false;
 let lastBiliWideState = false;
 let layoutRafId = 0;
 let scrollIdleTimer = 0;
 let lastSnapshot: { mode: ScriptDockMode; values: string[] } | null = null;
-const splitLayout = createSplitLayoutController();
 let wideDragCollapsed = false;
 
 let anchorWaitTimer = 0;
@@ -178,7 +169,6 @@ function clearBiliWideDockLayout(
 export function beginClosingScriptHost(
   doc: Document | undefined = getOpenerDocument()
 ): void {
-  splitLayout.clear(null, { doc });
   clearBiliWideDockLayout(doc);
 }
 
@@ -197,28 +187,7 @@ function syncBiliWideDockLayout(areaWidth: number, doc: Document = document): vo
   }
 }
 
-const { supportsSplitLayout, supportsPanelResize } = getRuntimeCapabilities();
-
-function isSplitLayoutEnabled(): boolean {
-  return supportsSplitLayout && state.settings?.readerSplitLayout === true;
-}
-
-function buildSplitLayoutContext(
-  readingView: HTMLElement | null = document.getElementById(ids.readingView),
-  openOverride?: boolean
-): SplitLayoutEvaluationContext {
-  const open =
-    openOverride ??
-    Boolean(readingView && !readingView.classList.contains("closing") && hostScope && !hostScope.isDisposed());
-  return {
-    enabled: isSplitLayoutEnabled(),
-    viewportWidth: getViewportRightBound(),
-    url: typeof location !== "undefined" ? location.href : "",
-    detached: isReaderDetached(),
-    open,
-    doc: document
-  };
-}
+const { supportsPanelResize } = getRuntimeCapabilities();
 
 export function hasScriptAnchor(): boolean {
   if (typeof window === "undefined") {
@@ -232,9 +201,6 @@ export function hasScriptAnchor(): boolean {
 
 export function waitForScriptAnchor(timeoutMs = 2000): Promise<boolean> {
   if (typeof window === "undefined" || !canPinInViewport()) {
-    return Promise.resolve(true);
-  }
-  if (splitLayout.getResizeConstraints(buildSplitLayoutContext(null, true))) {
     return Promise.resolve(true);
   }
   if (isYoutubeSite()) {
@@ -289,30 +255,18 @@ export function openScriptHost(): void {
   if (!supportsPanelResize) return;
   bindPanelResizeHandle(scope, {
     getMinWidth: () => {
-      const splitConstraints = splitLayout.getResizeConstraints(buildSplitLayoutContext());
-      if (splitConstraints) {
-        return splitConstraints.minWidth;
-      }
       if (document.getElementById(ids.readingView)?.getAttribute(SCRIPT_DOCK_ATTR) === "drawer") {
         return CUSTOM_PANEL_WIDTH_STORAGE_MIN;
       }
       return CUSTOM_PANEL_WIDTH_MIN;
     },
     getMaxWidth: () => {
-      const splitConstraints = splitLayout.getResizeConstraints(buildSplitLayoutContext());
-      if (splitConstraints) {
-        return splitConstraints.maxWidth;
-      }
       if (document.getElementById(ids.readingView)?.getAttribute(SCRIPT_DOCK_ATTR) === "drawer") {
         return getMaxNarrowDrawerWidth();
       }
       return getMaxPinnedPanelWidth();
     },
     getSnapWidth: () => {
-      const splitConstraints = splitLayout.getResizeConstraints(buildSplitLayoutContext());
-      if (splitConstraints) {
-        return splitConstraints.snapWidth;
-      }
       if (document.getElementById(ids.readingView)?.getAttribute(SCRIPT_DOCK_ATTR) === "drawer") {
         return getDefaultNarrowDrawerWidth();
       }
@@ -321,15 +275,7 @@ export function openScriptHost(): void {
     applyLayout: () => applyScriptRect(),
     onPreview: (preview) => {
       const readingView = document.getElementById(ids.readingView);
-      if (
-        splitLayout.previewDrag(
-          buildSplitLayoutContext(readingView),
-          state.settings,
-          readingView,
-          preview
-        ) ||
-        !readingView
-      ) {
+      if (!readingView) {
         return;
       }
       if (isBiliWidescreenMode()) {
@@ -342,17 +288,9 @@ export function openScriptHost(): void {
         }
       }
     },
-    onSessionEnd: (kind, moved) => {
+    onSessionEnd: (kind) => {
       wideDragCollapsed = false;
-      const readingView = document.getElementById(ids.readingView);
-      const handledBySplit = splitLayout.endDrag(
-        buildSplitLayoutContext(readingView),
-        state.settings,
-        readingView,
-        kind,
-        moved
-      );
-      if (!handledBySplit && kind === "close") {
+      if (kind === "close") {
         clearBiliWideDockLayout(document);
       }
     },
@@ -360,7 +298,6 @@ export function openScriptHost(): void {
       void ensureReaderShell()
         .then((shell) => shell.exitReaderShell({ skipTransition: true, reason: "manual" }))
         .catch((error) => {
-          splitLayout.clear(null, { doc: document, notifyResize: false });
           logWarn("[BILISCRIPT] drag close reading view failed", error);
         });
     }
@@ -396,7 +333,6 @@ export function closeScriptHost(): void {
   lastSnapshot = null;
   wideDragCollapsed = false;
   const readingView = activeById(ids.readingView) ?? getOpenerDocument().getElementById(ids.readingView);
-  splitLayout.clear(readingView, { doc: getOpenerDocument() });
   clearBiliWideDockLayout(getOpenerDocument());
   if (!readingView) {
     return;
@@ -439,61 +375,32 @@ function disconnectBiliPlayerObserver(): void {
   biliPlayerObserver?.disconnect();
   biliPlayerObserver = null;
   observedBiliPlayer = null;
-  biliObserverTracksFullscreen = false;
-  lastBiliFullscreenState = false;
   lastBiliWideState = false;
 }
 
-function bindBiliPlayerObserver(scope: DisposableContext, trackFullscreen: boolean): void {
+function bindBiliPlayerObserver(scope: DisposableContext): void {
   if (typeof MutationObserver === "undefined" || isYoutubeSite()) {
     return;
   }
-  if (
-    biliPlayerObserver &&
-    biliObserverTracksFullscreen === trackFullscreen &&
-    observedBiliPlayer?.isConnected
-  ) {
+  if (biliPlayerObserver && observedBiliPlayer?.isConnected) {
     return;
   }
   const player = getBiliPlayerElement();
-  if (
-    biliPlayerObserver &&
-    biliObserverTracksFullscreen === trackFullscreen &&
-    player === observedBiliPlayer
-  ) {
+  if (biliPlayerObserver && player === observedBiliPlayer) {
     return;
   }
-  biliObserverTracksFullscreen = trackFullscreen;
-  lastBiliFullscreenState = trackFullscreen ? isPlayerFullscreen() : false;
   lastBiliWideState = isBiliPlayerElementWide(player);
   if (!biliPlayerObserver) {
     biliPlayerObserver = new MutationObserver(() => {
-      let changed = false;
-      if (biliObserverTracksFullscreen) {
-        const nextFullscreen = isPlayerFullscreen();
-        if (nextFullscreen !== lastBiliFullscreenState) {
-          lastBiliFullscreenState = nextFullscreen;
-          changed = true;
-        }
-      }
       const nextWide = isBiliPlayerElementWide(observedBiliPlayer);
       if (nextWide !== lastBiliWideState) {
         lastBiliWideState = nextWide;
-        changed = true;
-      }
-      if (changed) {
         applyScriptRect();
       }
     });
     scope.track(biliPlayerObserver);
   } else {
     biliPlayerObserver.disconnect();
-  }
-  if (trackFullscreen && document.body) {
-    biliPlayerObserver.observe(document.body, {
-      attributes: true,
-      attributeFilter: ["class"]
-    });
   }
   observedBiliPlayer = player;
   if (player) {
@@ -505,7 +412,6 @@ function bindBiliPlayerObserver(scope: DisposableContext, trackFullscreen: boole
 }
 
 function onFullscreenChange(): void {
-  lastBiliFullscreenState = isPlayerFullscreen();
   applyScriptRect();
 }
 
@@ -552,7 +458,7 @@ function bindScriptHostListeners(scope: DisposableContext): void {
   if (youtubeSite) {
     bindYoutubeWatchFlexyObserver(scope);
   } else {
-    bindBiliPlayerObserver(scope, isSplitLayoutEnabled());
+    bindBiliPlayerObserver(scope);
   }
   scope.addListener(document, "fullscreenchange", onFullscreenChange);
   scope.addListener(document, "webkitfullscreenchange", onFullscreenChange);
@@ -565,9 +471,6 @@ function bindScriptHostListeners(scope: DisposableContext): void {
 }
 
 function requestScriptLayout(): void {
-  if (isSyntheticSplitResize()) {
-    return;
-  }
   scheduleScriptLayout();
 }
 
@@ -643,7 +546,7 @@ function checkReanchor(): void {
   if (isYoutubeSite()) {
     bindYoutubeWatchFlexyObserver(hostScope);
   } else {
-    bindBiliPlayerObserver(hostScope, isSplitLayoutEnabled());
+    bindBiliPlayerObserver(hostScope);
   }
   scheduleScriptLayout(findScriptAnchor() ?? undefined);
 }
@@ -750,23 +653,8 @@ function applyScriptRect(finding?: AnchorFinding): void {
     }
   }
 
-  const split = splitLayout.sync(buildSplitLayoutContext(readingView), state.settings, readingView, {
-    beforeApply: (activeSplit) => {
-      clearBiliWideDockLayout(document);
-      if (observedAnchor) {
-        observeScriptAnchor(null);
-      }
-      if (hostScope && !hostScope.isDisposed() && activeSplit.site === "bilibili") {
-        bindBiliPlayerObserver(hostScope, true);
-      }
-      applySplitPanelRect(readingView, activeSplit.width);
-    }
-  });
-  if (split.active && split.site) {
-    return;
-  }
   if (!youtubeSite && hostScope && !hostScope.isDisposed()) {
-    bindBiliPlayerObserver(hostScope, isSplitLayoutEnabled());
+    bindBiliPlayerObserver(hostScope);
   }
 
   if (!youtubeSite && isBiliWidescreenMode()) {
@@ -922,7 +810,7 @@ function resolveDefaultAnchorLeft(
 }
 
 function getDefaultBiliWidePanelWidth(right = getViewportRightBound()): number {
-  return Math.min(SPLIT_PANEL_DEFAULT_WIDTH, getMaxPinnedPanelWidth(right));
+  return Math.min(DEFAULT_BILI_WIDE_PANEL_WIDTH, getMaxPinnedPanelWidth(right));
 }
 
 function resolveBiliWidePinnedRect(): { left: number; top: number; width: number; height: number } {
@@ -1081,26 +969,6 @@ function getPlayerRect(): DOMRect | null {
     return null;
   }
   return rect;
-}
-
-function applySplitPanelRect(readingView: HTMLElement, width: number): void {
-  const right = getViewportRightBound();
-  const roundedWidth = Math.round(width);
-  const left = Math.max(0, Math.round(right - roundedWidth));
-  const values = [`${left}px`, "0px", `${roundedWidth}px`, "100vh"];
-  const sameRect =
-    lastSnapshot?.mode === "split" &&
-    lastSnapshot.values.join() === values.join();
-  if (!sameRect) {
-    lastSnapshot = { mode: "split", values };
-    readingView.removeAttribute(SCRIPT_DOCK_ATTR);
-    SCRIPT_VARS.forEach((name, index) => {
-      const value = values[index];
-      if (value !== undefined) {
-        readingView.style.setProperty(SCRIPT_VAR_PREFIX + name, value);
-      }
-    });
-  }
 }
 
 function applyDockedRect(
