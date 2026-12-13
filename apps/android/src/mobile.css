@@ -1,0 +1,209 @@
+html {
+  color-scheme: light dark;
+  background: var(--biliscript-reader-surface);
+  color: var(--biliscript-reader-text);
+  font: var(--biliscript-font-size-md)/1.6 var(--biliscript-reader-font-sans);
+}
+
+body {
+  margin: 0;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow-wrap: anywhere;
+}
+
+#app [hidden] {
+  display: none !important;
+}
+
+#app :is(button, input, select) {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 44px;
+}
+
+#app :focus-visible {
+  outline: 2px solid var(--biliscript-reader-accent);
+  outline-offset: -2px;
+}
+
+#app > section {
+  flex: 1;
+  min-height: 0;
+}
+
+#app > section:focus {
+  outline: none;
+}
+
+.mobile-page {
+  box-sizing: border-box;
+  width: min(100%, 65ch);
+  margin-inline: auto;
+  padding: var(--biliscript-space-xl);
+  overflow: auto;
+}
+
+.mobile-page h1 {
+  margin: 0;
+  font-size: var(--biliscript-font-size-xl);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+[data-biliscript-reader-palette="editorial"] h1 {
+  font-family: var(--biliscript-reader-font-serif);
+}
+
+.mobile-page nav {
+  margin-bottom: var(--biliscript-space-4xl);
+}
+
+#app > [role="alert"],
+.mobile-page label,
+.mobile-row,
+.mobile-page nav,
+.mobile-reader nav {
+  display: flex;
+  align-items: center;
+  gap: var(--biliscript-space-sm);
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+#app > [role="alert"] {
+  padding-inline: var(--biliscript-space-lg);
+  color: var(--biliscript-reader-danger);
+  overflow: auto;
+  max-height: 30%;
+}
+
+.mobile-page form,
+.mobile-page label:has(select) {
+  margin-block: var(--biliscript-space-lg);
+}
+
+.mobile-page form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--biliscript-space-md);
+}
+
+.mobile-page :is(input, button),
+.mobile-reader nav button,
+#app > [role="alert"] button,
+#app select,
+#app [aria-label="AI 对话"] > button {
+  font: inherit;
+  color: var(--biliscript-reader-text);
+  background: transparent;
+  border: none;
+  padding-inline: var(--biliscript-space-md);
+  border-radius: var(--biliscript-radius-pill);
+}
+
+#app select,
+.mobile-page input {
+  max-width: 100%;
+  background: var(--biliscript-reader-surface-2);
+  border: 1px solid var(--biliscript-reader-border);
+}
+
+.mobile-page button.primary {
+  margin-top: var(--biliscript-space-lg);
+  width: 100%;
+  background: var(--biliscript-reader-accent);
+  color: var(--biliscript-reader-accent-ink);
+  font-weight: 600;
+}
+
+#app [aria-label="AI 对话"] > button,
+.mobile-page [data-setup],
+.mobile-page [data-clear] {
+  color: var(--biliscript-reader-time-color);
+  background: var(--biliscript-reader-accent-soft);
+}
+
+#app [aria-busy="true"] {
+  cursor: wait;
+}
+
+.mobile-row {
+  margin-top: var(--biliscript-space-2xl);
+}
+
+.mobile-reader {
+  display: flex;
+  flex-direction: column;
+}
+
+.mobile-reader nav {
+  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
+}
+
+.mobile-reader nav select {
+  flex: 1;
+  width: 0;
+}
+
+.reader-root {
+  flex: 1;
+  min-height: 0;
+}
+
+.reader-root > p {
+  padding: var(--biliscript-space-lg);
+}
+
+#app .biliscript-reading-tab {
+  padding-inline: var(--biliscript-space-sm);
+}
+
+#app .biliscript-reading-tab-body {
+  min-height: 0;
+  overflow: auto;
+}
+
+#app .biliscript-reading-search {
+  gap: 0;
+  height: 46px;
+}
+
+#app .biliscript-reading-search button::after {
+  inset: 0;
+}
+
+#app .biliscript-reading-search-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--biliscript-reader-muted);
+}
+
+#app .biliscript-reading-subtitle {
+  min-height: 44px;
+}
+
+#app .biliscript-reading-overview {
+  margin-inline: 0;
+  padding-inline: var(--biliscript-space-sm);
+}
+
+#app .biliscript-reading-script-panel > [role="alert"] {
+  margin: 0;
+  max-height: 20%;
+  overflow: auto;
+  color: var(--biliscript-reader-danger);
+}
+
+@container (max-width: 360px) {
+  #app .biliscript-reading-search-count {
+    font-size: var(--biliscript-font-size-sm);
+  }
+}

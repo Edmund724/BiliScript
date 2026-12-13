@@ -63,6 +63,8 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
       void client.host.cancelTask({ clipKey, requestId }).catch(report);
     } else if (!action) {
       void context.seek(Number(target.dataset.seconds));
+    } else if (context.options.openAiSetup) {
+      context.options.openAiSetup();
     } else if (!requestId) {
       const id = crypto.randomUUID();
       requestId = id;
