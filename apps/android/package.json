@@ -8,6 +8,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@biliscript/core": "workspace:*"
+    "@biliscript/core": "workspace:*",
+    "@biliscript/reader": "workspace:*",
+    "@capacitor/android": "6.2.4",
+    "@capacitor/core": "6.2.4"
   }
 }

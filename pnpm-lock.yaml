@@ -214,6 +214,15 @@ importers:
       '@biliscript/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@biliscript/reader':
+        specifier: workspace:*
+        version: link:../../packages/reader
+      '@capacitor/android':
+        specifier: 6.2.4
+        version: 6.2.4(@capacitor/core@6.2.4)
+      '@capacitor/core':
+        specifier: 6.2.4
+        version: 6.2.4
 
   apps/extension:
     dependencies:
@@ -281,6 +290,14 @@ packages:
   '@bramus/specificity@2.4.2':
     resolution: {integrity: sha512-ctxtJ/eA+t+6q2++vj5j7FYX3nRu311q1wfYH3xjlLOsczhlhxAg2FWNUXhpGvAw3BWo1xBcvOV6/YLc2r5FJw==}
     hasBin: true
+
+  '@capacitor/android@6.2.4':
+    resolution: {integrity: sha512-0rNdEkBMus/Fkx27b1apKaJhZfO/BgUOOLQo0F2ezE3gWIOESbvWw7YHJB6VDnttIPG5e+QRN8QxLWmdGgI9rA==}
+    peerDependencies:
+      '@capacitor/core': ^6.2.0
+
+  '@capacitor/core@6.2.4':
+    resolution: {integrity: sha512-9AvlC4PE4KErHfVsYNTTQT71gVfKZVk3N4SDYme0fyFbmgL3enjzwJYZxabMuVAcXbGTCzo48SjEcRYg1ByQbw==}
 
   '@chevrotain/cst-dts-gen@11.1.2':
     resolution: {integrity: sha512-XTsjvDVB5nDZBQB8o0o/0ozNelQtn2KrUVteIHSlPd2VAV2utEb6JzyCJaJ8tGxACR4RiBNWy5uYUHX2eji88Q==}
@@ -1504,6 +1521,9 @@ packages:
     resolution: {integrity: sha512-JfJeIHke7y2egdGGgRAvpCwYFUsHlM2gPcrVOxFkznt/4uzQ7HFmvE63iFHVLBJNDuyDOQgijDK/tXH/f6Msjg==}
     engines: {node: '>=6.10'}
 
+  tslib@2.9.1:
+    resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
+
   typescript@7.0.2:
     resolution: {integrity: sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA==}
     engines: {node: '>=16.20.0'}
@@ -1678,6 +1698,14 @@ snapshots:
   '@bramus/specificity@2.4.2':
     dependencies:
       css-tree: 3.2.1
+
+  '@capacitor/android@6.2.4(@capacitor/core@6.2.4)':
+    dependencies:
+      '@capacitor/core': 6.2.4
+
+  '@capacitor/core@6.2.4':
+    dependencies:
+      tslib: 2.9.1
 
   '@chevrotain/cst-dts-gen@11.1.2':
     dependencies:
@@ -2770,6 +2798,8 @@ snapshots:
       punycode: 2.3.1
 
   ts-dedent@2.3.0: {}
+
+  tslib@2.9.1: {}
 
   typescript@7.0.2:
     optionalDependencies:

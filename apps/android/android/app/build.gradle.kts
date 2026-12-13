@@ -1,7 +1,7 @@
 import groovy.json.JsonSlurper
 
 plugins {
-    id("com.android.application") version "8.13.2"
+    id("com.android.application")
     id("org.jetbrains.kotlin.android") version "2.3.20"
 }
 
@@ -11,7 +11,7 @@ val (major, minor, patch) = appVersion.split('.').map(String::toInt)
 
 android {
     namespace = "com.biliscript.android"
-    compileSdk = 36
+    compileSdk = rootProject.extra["compileSdkVersion"] as Int
 
     defaultConfig {
         applicationId = "com.biliscript.android"
@@ -59,6 +59,8 @@ tasks.named("preBuild") {
 }
 
 dependencies {
+    implementation(project(":capacitor-android"))
+    implementation("androidx.appcompat:appcompat:${rootProject.extra["androidxAppCompatVersion"]}")
     implementation("io.github.dokar3:quickjs-kt:1.0.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

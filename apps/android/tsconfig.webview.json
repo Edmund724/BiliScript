@@ -1,0 +1,9 @@
+{
+  "extends": "../../packages/reader/tsconfig.json",
+  "include": [
+    "../../packages/core/src/shared/build-target.d.ts",
+    "capacitor.config.ts",
+    "src/**/*.ts"
+  ],
+  "exclude": ["src/core-worker", "node_modules"]
+}
