@@ -1,3 +1,5 @@
+import type { PlayerBridge } from "@biliscript/reader";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { state } from "@biliscript/reader/core/state";
 import { activeById, getActiveReaderWindow, isReaderDetached } from "@biliscript/reader/shared/active-host";
 import { isElementNode, requireActiveById } from "@biliscript/reader/shared/cross-doc";
@@ -281,6 +283,8 @@ export function shouldAutoPlayOnTimestampSeek(): boolean {
   return state.settings?.timestampSeekAutoPlay !== false;
 }
 
+const PLAYER_MISSING = "当前页面没有找到可联动的视频播放器。";
+
 export function seekReadingTarget(
   seconds: number | string,
   {
@@ -290,7 +294,7 @@ export function seekReadingTarget(
 ) {
   const video = bindReadingViewVideo();
   if (!video) {
-    showSubtitleNotice("当前页面没有找到可联动的视频播放器。");
+    showSubtitleNotice(PLAYER_MISSING);
     return null;
   }
 
@@ -313,8 +317,31 @@ export function seekReadingTarget(
   return nextTime;
 }
 
-export function jumpReadingTarget(seconds: number | string) {
-  return seekReadingTarget(seconds, { scrollBehavior: "smooth" });
+export const desktopPlayer: PlayerBridge = {
+  async seek({ clipKey, pageIndex, seconds = 0, autoplay }) {
+    if (clipKey !== state.clip.currentClipSignature || (pageIndex !== undefined && pageIndex !== state.clip.pageIndex)) {
+      throw new Error("当前视频或分 P 已切换，请在目标视频中重新跳播。");
+    }
+    const time = seekReadingTarget(seconds, {
+      scrollBehavior: "smooth",
+      ...(autoplay !== undefined ? { resumePlayback: autoplay } : {})
+    });
+    if (time === null) throw new Error(PLAYER_MISSING);
+  }
+};
+
+export async function jumpReadingTarget(seconds: number | string): Promise<boolean> {
+  try {
+    await desktopPlayer.seek({
+      clipKey: state.clip.currentClipSignature,
+      pageIndex: state.clip.pageIndex,
+      seconds: Number(seconds)
+    });
+    return true;
+  } catch (error) {
+    logWarn("[BILISCRIPT] reader seek failed", error);
+    return false;
+  }
 }
 
 export function markSubtitlePointerDownSelection(hasSelection?: boolean) {

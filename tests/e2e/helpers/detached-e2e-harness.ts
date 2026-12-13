@@ -1273,10 +1273,8 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
     coreState.state.setSettings(await settingsStore.getMergedSettings());
     messageHandler.bindRuntimeEvents();
     readerBus.registerContentCapabilities({
-      persistSettings: (patch) => {
-        if (patch && typeof patch === "object" && !Array.isArray(patch) && Object.keys(patch).length > 0) {
-          void settingsStore.saveSettings(patch);
-        }
+      async saveSettings(patch) {
+        await settingsStore.saveSettings(patch);
       }
     });
     (await import("../../../apps/extension/src/reader/page-state.js")).bindNormalPageStateGuard();

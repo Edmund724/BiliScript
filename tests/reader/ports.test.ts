@@ -23,7 +23,7 @@ function validImpls() {
 
 function validCapabilities(): ContentSeamCapabilities {
   return {
-    persistSettings: vi.fn()
+    saveSettings: vi.fn()
   };
 }
 
@@ -78,18 +78,18 @@ describe("常驻能力槽", () => {
     bus.registerContentCapabilities(caps);
 
     bus.persistReaderSettingsThroughSeam({});
-    expect(caps.persistSettings).not.toHaveBeenCalled();
+    expect(caps.saveSettings).not.toHaveBeenCalled();
 
     bus.persistReaderSettingsThroughSeam({ readerTheme: "dark", readerThemeUserSet: true });
 
-    expect(caps.persistSettings).toHaveBeenCalledTimes(1);
-    expect(caps.persistSettings).toHaveBeenCalledWith({ readerTheme: "dark", readerThemeUserSet: true });
+    expect(caps.saveSettings).toHaveBeenCalledTimes(1);
+    expect(caps.saveSettings).toHaveBeenCalledWith({ readerTheme: "dark", readerThemeUserSet: true });
   });
 
   it("缺方法 / 含未知方法 / 重复注册即抛错", () => {
-    const { persistSettings: _omitted, ...partial } = validCapabilities();
+    const { saveSettings: _omitted, ...partial } = validCapabilities();
     expect(() => bus.registerContentCapabilities(partial as unknown as ContentSeamCapabilities)).toThrow(
-      /缺少方法.*persistSettings/
+      /缺少方法.*saveSettings/
     );
 
     expect(() =>

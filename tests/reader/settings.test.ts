@@ -24,7 +24,7 @@ async function loadReaderModules() {
   ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   chromeStub = globalThis.chrome as unknown as ChromeRuntimeStub;
   presenter.registerContentCapabilities({
-    persistSettings: (patch) => {
+    async saveSettings(patch) {
       chromeStub.runtime.sendMessage(
         { type: "save-settings", settings: patch },
         () => {}

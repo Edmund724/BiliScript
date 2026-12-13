@@ -125,13 +125,9 @@ function init(): void {
   bindRuntimeEvents();
   bindSettingsWatcher();
   registerContentCapabilities({
-    persistSettings: (patch) => {
-      if (!patch || typeof patch !== "object" || Array.isArray(patch) || Object.keys(patch).length === 0) {
-        return;
-      }
-      sendRuntimeMessage({ type: "save-settings", settings: patch }).catch((error) => {
-        logWarn("[BILISCRIPT] failed to persist reader settings", error);
-      });
+    async saveSettings(patch) {
+      const result = await sendRuntimeMessage({ type: "save-settings", settings: patch });
+      if (!result?.ok) throw new Error(result?.error || "阅读设置保存失败，请重试。");
     }
   });
   bindNormalPageStateGuard();

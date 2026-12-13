@@ -1,9 +1,9 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { logWarn } from "@biliscript/core/shared/logging";
-import type { KnownSettings } from "@biliscript/core/settings/defaults";
+import type { ReaderHost } from "@biliscript/reader";
 import type { ReaderScriptTab } from "@biliscript/reader/reader/state";
 
-export type ReaderSettingsPatch = Partial<KnownSettings>;
+export type ContentSeamCapabilities = Pick<ReaderHost, "saveSettings">;
 
 export type ReaderPresenterEvent =
   | { kind: "reset" }
@@ -38,7 +38,6 @@ export type UiCommandName = UiCommandArgs[0];
 export type UiCommandHandler = (...args: UiCommandDispatchArgs) => void;
 
 type SubtitleRefreshHandler = (options?: { forceRefresh?: boolean; manualAsr?: boolean }) => unknown;
-type SettingsPersistHandler = (patch: ReaderSettingsPatch) => void;
 type TabIntentHandler = (tab: ReaderScriptTab) => void;
 type ChatTabOutsideClickHandler = (event: MouseEvent) => void;
 type SessionStopHandler = (reason?: "takeover") => void;
@@ -46,9 +45,8 @@ type ManualReaderInteractionHandler = (durationMs?: number) => void;
 type ReadingViewPlaybackSyncHandler = (forceScroll?: boolean, overrideTime?: number) => void;
 type FlushReadingSubtitleHandler = (targetIndex: number) => boolean;
 
-interface ReaderSeamHandlerMap {
+interface ReaderSeamHandlerMap extends ContentSeamCapabilities {
   subtitleRefresh: SubtitleRefreshHandler;
-  persistSettings: SettingsPersistHandler;
   uiCommand: UiCommandHandler;
   tabIntent: TabIntentHandler;
   chatTabOutsideClick: ChatTabOutsideClickHandler;
@@ -67,7 +65,7 @@ interface ReaderSeamDeclaration {
 
 export const READER_SEAM_METHODS = Object.freeze({
   subtitleRefresh: { policy: "noop", owner: "subtitle/fetcher" },
-  persistSettings: { policy: "noop-warn", owner: "entry/content" },
+  saveSettings: { policy: "noop-warn", owner: "entry/content" },
   uiCommand: { policy: "noop-warn", owner: "ui/ui-renderer" },
   tabIntent: { policy: "noop-warn", owner: "reader/script-tab-activation" },
   chatTabOutsideClick: { policy: "noop-warn", owner: "reader/chat-tab" },
@@ -77,7 +75,7 @@ export const READER_SEAM_METHODS = Object.freeze({
   flushReadingSubtitleToIndex: { policy: "throw", owner: "reader/lifecycle" }
 } as const satisfies Record<ReaderSeamMethod, ReaderSeamDeclaration>);
 
-const CONTENT_CAPABILITY_METHODS = ["persistSettings"] as const;
+const CONTENT_CAPABILITY_METHODS = ["saveSettings"] as const;
 
 export const READER_PORT_METHODS = Object.freeze([
   "noteManualReaderInteraction",
@@ -89,10 +87,6 @@ export type ReaderPortImpls = {
   noteManualReaderInteraction: ManualReaderInteractionHandler;
   syncReadingViewPlayback: ReadingViewPlaybackSyncHandler;
   flushReadingSubtitleToIndex: FlushReadingSubtitleHandler;
-};
-
-export type ContentSeamCapabilities = {
-  persistSettings: SettingsPersistHandler;
 };
 
 interface ReaderBusSlots {
@@ -263,16 +257,16 @@ export function requestSubtitleRefresh(options?: { forceRefresh?: boolean; manua
   }
 }
 
-export function persistReaderSettingsThroughSeam(patch: ReaderSettingsPatch) {
+export async function persistReaderSettingsThroughSeam(patch: Parameters<ReaderHost["saveSettings"]>[0]) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch) || Object.keys(patch).length === 0) {
     return;
   }
-  const handler = resolveSeamHandler("persistSettings");
+  const handler = resolveSeamHandler("saveSettings");
   if (!handler) {
     return;
   }
   try {
-    handler(patch);
+    await handler(patch);
   } catch (error) {
     logWarn("[BILISCRIPT] reader settings persist handler failed", { error });
   }
