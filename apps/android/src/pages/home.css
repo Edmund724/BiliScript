@@ -19,6 +19,11 @@
   margin: 0;
 }
 
+.home-library .home-actions {
+  margin-top: var(--biliscript-space-md);
+}
+
+.home-library button,
 .home-actions button:first-child {
   background: var(--biliscript-reader-surface-2);
 }
@@ -27,6 +32,7 @@
   color: var(--biliscript-reader-danger);
 }
 
+.home-library h2,
 .home-history h2 {
   margin-block: var(--biliscript-space-3xl) 0;
   font-size: var(--biliscript-font-size-md);
@@ -48,6 +54,7 @@
   font-weight: 600;
 }
 
+.home-library p,
 .home-history :is(small, span),
 .home-history [role="status"],
 .home-history li button:last-child {

@@ -3,7 +3,7 @@ import { providerSettings } from "./providers.js";
 
 function accountGuide() {
   return `<h1>B 站账号</h1>
-    <p>从首页打开 B 站官方片单，在官方页面登录并选择视频。伴读应用只读取公开字幕。</p>`;
+    <p>从首页打开 B 站官方片单，在网页内登录并选择视频。登录仅在官方网页内生效，伴读只读取公开字幕。</p>`;
 }
 
 function modelGuide() {

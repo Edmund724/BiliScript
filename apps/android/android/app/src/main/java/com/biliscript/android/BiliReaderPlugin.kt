@@ -1,13 +1,16 @@
 package com.biliscript.android
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +57,28 @@ class BiliReaderPlugin : Plugin() {
         clipKey = ""
         subscribe()
         notifyListeners("launch", JSObject().put("input", sharedVideo(intent).orEmpty()), true)
+    }
+
+    @PluginMethod
+    fun pickVideo(call: PluginCall) {
+        val entry = libraryEntry(call.getString("page"))
+            ?: return call.reject("找不到官方片单，请返回首页重试。")
+        main.post {
+            val intent = Intent(activity, BiliLibraryActivity::class.java).setData(entry)
+            startActivityForResult(call, intent, "videoPicked")
+        }
+    }
+
+    @ActivityCallback
+    private fun videoPicked(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val response = JSObject()
+        if (result.resultCode == Activity.RESULT_OK) {
+            val id = result.data?.getStringExtra("video")?.takeIf(libraryVideoId::matches)
+                ?: return call.reject("无法识别视频编号，请重新选择视频。")
+            response.put("video", id)
+        }
+        call.resolve(response)
     }
 
     @PluginMethod

@@ -20,6 +20,8 @@ export interface Commands extends Omit<ReaderHost, "requestHostPermission"> {
   clearCache(): Promise<void>;
 }
 
+export type LibraryPage = "watchlater" | "space";
+
 interface ReaderPlugin {
   dispatch(options: { method: keyof Commands; args: unknown[] }): Promise<{ value: unknown }>;
   bind(options: { clipKey: string }): Promise<void>;
@@ -27,6 +29,7 @@ interface ReaderPlugin {
   addListener(event: "back", listener: () => void): Promise<PluginListenerHandle>;
   addListener(event: "launch", listener: (value: { input?: string }) => void): Promise<PluginListenerHandle>;
   play(options: { clipKey: string; seconds?: number }): Promise<void>;
+  pickVideo(options: { page: LibraryPage }): Promise<{ video?: string }>;
   finish(): Promise<void>;
 }
 
