@@ -47,7 +47,7 @@ internal class ReaderHost(
     val events = updates.asSharedFlow()
 
     init {
-        registerMobileCommands(storage, ::evaluate)
+        registerMobileCommands(context.applicationContext, storage, ::evaluate)
         register("startTask") { translations.start(it.getJSONObject(0)) }
         register("cancelTask") { translations.cancel(it.getJSONObject(0)) }
         register("loadSubtitles") { args ->
@@ -98,8 +98,8 @@ internal class ReaderHost(
             .put("clip", clip)
             .put("pages", result.optJSONArray("pages"))
             .put("secondary", result.optJSONObject("secondary"))
-            .put("overview", JSONObject.NULL)
-            .put("noteDraft", "")
+            .put("overview", result.get("overview"))
+            .put("noteDraft", result.getString("noteDraft"))
             .put("highlights", JSONArray())
             .put("activeTasks", JSONArray())
         return ReaderEvent(JSONObject()
