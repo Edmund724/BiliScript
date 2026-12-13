@@ -145,5 +145,12 @@ API 36 模拟器在中间包 `7e74a2b3` 取证时曾五次退出，其中三次�
 1. 按 [Android README](README.md) 构建并归档三包。以 `aapt dump badging`、`aapt dump permissions`、`apksigner verify --print-certs`（Debug）和 `zipalign -c -P 16 -v 4` 检查 APK，另查 QuickJS ELF 加载段。用 `adb shell pm path com.biliscript.android` 找到已装 APK，以 `sha256sum` 对照当轮本地主包。
 2. 每轮只连一台无个人数据的 AVD，记录初始设置。先装旧包，在默认库写入上述数据，保存字段值，强停应用，再用 `adb install -r` 覆盖。冷启动后依次检查覆盖、片单清除、删历史和清缓存。
 3. 独立首装前，在专用 AVD 卸载旧应用和仪器包，安装新主包，走完引导。安装原版仪器包，执行 `adb shell am instrument -w -r com.biliscript.android.test/androidx.test.runner.AndroidJUnitRunner`，再按 README 跑三个专项。补充界面测试后恢复原版仪器包、通知权限及标志、软键盘、旋转、挖孔、活动销毁和超时设置。关停并保留 AVD，再切换系统。
-4. 本机脚本在工件目录，复跑时另建结果目录。在仓库根目录用 PowerShell 7 加载 `. .scratch/issue-210/env.ps1`。先 API 36 再 37，以下以 36 为例。运行 `& "$out/complete-upgrade.ps1" 36`。同一 AVD 先按 `216-extra/complete/REPLAY.md`、`lancheck/complete-net/REPLAY.md` 做补充测试，再按 `portrait/REPLAY.md` 运行 `& "$out/portrait/accept.ps1" 36 -Attached`。旧包对照见 `216-extra/COMPARE.md`。实站遇到 412、风控或二次验证立即停止。
-5. 仓库根运行 `pnpm typecheck`、`pnpm lint:ts`、`pnpm lint:comments`、`pnpm test --maxWorkers=2`、`pnpm build`、`pnpm build:firefox`、`pnpm harness:browser`、`pnpm smoke:firefox` 和 `pnpm dlx web-ext lint -s dist-firefox`。按 `scripts/build_release.py` 的 `build_source_zip` 生成源码包并比对条目与内容。
+4. 仓库根运行 `pnpm typecheck`、`pnpm lint:ts`、`pnpm lint:comments`、`pnpm test --maxWorkers=2`、`pnpm build`、`pnpm build:firefox`、`pnpm harness:browser`、`pnpm smoke:firefox` 和 `pnpm dlx web-ext lint -s dist-firefox`。按 `scripts/build_release.py` 的 `build_source_zip` 生成源码包并比对条目与内容。
+
+### 用本机归档包复跑设备验收
+
+脚本校验本次归档 APK 的哈希和签名。升级和首装入口都会拒绝已有结果，部分输出由脚本自身所在目录决定。每轮只运行新副本。
+
+1. 在空目录（如 `.scratch/replay/`）下保留原层次，复制 `issue-210/` 中的脚本、夹具源码及输入。包括 `baseline/`、`complete/` 的 APK、提交和哈希记录，`213/journey.apk`、`214/upgrade.apk`、`portrait/approved.sha256`，`214/`、`217/`、`accepted/` 的参考图和布局，以及转写、网络专项所需的仪器包与权限清单。另复制同级 `android-07f06c2f/` 下两版的 `tests.csv`。
+2. 不复制旧结果目录，包括 `complete/upgrade/`、`portrait/avd/`、`portrait/` 和 `portrait/window/` 下的 `36/`、`37/`，以及专项采集、临时构建和端点状态。将副本 `env.ps1` 中的 `$out` 设为 `$PSScriptRoot`，将其余固定输入、输出根路径改到副本。保留本机 SDK、JDK 和项目路径。
+3. 在仓库根目录用 PowerShell 7 加载 `. .scratch/replay/issue-210/env.ps1`，确认 `$out` 指向副本。先运行 `& "$out/complete-upgrade.ps1" 36`。同一 AVD 按副本的 `216-extra/complete/REPLAY.md`、`lancheck/complete-net/REPLAY.md` 做补充测试，再按 `portrait/REPLAY.md` 运行 `& "$out/portrait/accept.ps1" 36 -Attached`。各说明中的脚本和环境路径均用副本。关停后将 API 参数换成 37 重复。旧包对照见 `216-extra/COMPARE.md`。实站遇到 412、风控或二次验证立即停止。
