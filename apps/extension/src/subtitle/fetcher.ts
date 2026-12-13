@@ -42,6 +42,7 @@ import {
   formatAsrFailureNoticeMessage
 } from "@biliscript/core/settings/asr-failure-notice";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
+import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 import { ensureReaderShell } from "../reader/lazy-shell.js";
 import { isPlayerAiLoaded, loadPlayerAi } from "../ai/lazy-player-ai.js";
 import {
@@ -1230,6 +1231,25 @@ export async function loadAsrSubtitle({
 }: LoadAsrSubtitleOptions = {}): Promise<void> {
   if (!getSiteCapabilities(state.clip.site).supportsAsr) {
     throw new Error("当前站点不支持语音转写字幕。");
+  }
+  const sidePanelBridge = getSidePanelBridgeRuntime();
+  if (sidePanelBridge && state.clip.site === "youtube" && allowTranscribe) {
+    const bridged = await sidePanelBridge.fetchSubtitles({ manualAsr: true });
+    if (runId !== undefined) {
+      ensureRunActive(runId, state.clip.fetchRunId);
+    }
+    if (bridged && bridged.subtitleBody.length > 0) {
+      return;
+    }
+    if (bridged?.noSubtitleReason === "asr-offline-model-required") {
+      return;
+    }
+    if (bridged?.noSubtitleReason && bridged.noSubtitleReason !== "asr-empty") {
+      throw new Error(
+        formatAsrFailureNoticeMessage(bridged.noSubtitleReason, bridged.noSubtitleDetail || "")
+      );
+    }
+    throw new Error("语音转写未识别到有效字幕内容。");
   }
   if (runId !== undefined) {
     ensureRunActive(runId, state.clip.fetchRunId);

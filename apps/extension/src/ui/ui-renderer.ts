@@ -9,7 +9,7 @@ import {
   onActiveHostChange
 } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isNode } from "@biliscript/reader/shared/cross-doc";
-import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
+import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { detectActiveSite, getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
@@ -112,9 +112,9 @@ export function buildUiHtml(): string {
                 <button id="${ids.readingSettingsBtn}" type="button" class="biliscript-reading-icon-btn" title="设置" aria-label="设置" aria-pressed="false">
                   ${READING_HEADER_ICONS.settings}
                 </button>
-                <button id="${ids.readingCloseBtn}" type="button" class="biliscript-reading-icon-btn" title="退出" aria-label="退出阅读视图">
+                ${capabilities.supportsPanelClose !== false ? `<button id="${ids.readingCloseBtn}" type="button" class="biliscript-reading-icon-btn" title="退出" aria-label="退出阅读视图">
                   ${READING_HEADER_ICONS.close}
-                </button>
+                </button>` : ""}
               </div>
             </header>
             <p id="${DETACHED_NOTICE_ID}" class="biliscript-reading-detached-notice" role="status" aria-live="polite" hidden></p>
@@ -270,7 +270,7 @@ export function refreshDetachButton(
     button.hidden = detached ? detachedMode === "pip" : !showInHeader;
   }
   if (closeBtn) {
-    closeBtn.hidden = detached;
+    closeBtn.hidden = detached || getRuntimeCapabilities().supportsPanelClose === false;
   }
 }
 
@@ -610,6 +610,10 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     if (shortcuts.toggleReader && matchShortcutEvent(event, shortcuts.toggleReader)) {
       event.preventDefault();
       event.stopPropagation();
+      if (isNativeSidePanelHost()) {
+        window.close();
+        return;
+      }
       exitReaderShell({ reason: "manual" }).catch((error) =>
         logWarn("[BILISCRIPT] toggle reader shortcut failed", error)
       );
@@ -832,7 +836,8 @@ export function ensureUiReady({ forceRecreate = false }: { forceRecreate?: boole
     root = openerDoc.createElement("div");
     root.id = ids.root;
     root.innerHTML = buildUiHtml();
-    openerDoc.body.appendChild(root);
+    const mountContainer = openerDoc.getElementById("biliscriptSidePanelRoot") ?? openerDoc.body;
+    mountContainer.appendChild(root);
     uiState.setEventsBound(false);
   }
 

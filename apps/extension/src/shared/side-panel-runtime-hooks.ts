@@ -1,0 +1,60 @@
+import { state } from "@biliscript/reader/core/state";
+import type {
+  SidePanelBridgeCommentsResult,
+  SidePanelBridgeResolveAudioSourceMessage,
+  SidePanelBridgeSubtitlesResult,
+  SidePanelBridgeSyncPlayerSubtitlesMessage,
+  SidePanelPlaybackState,
+  SidePanelPlayerCommand,
+  SidePanelResolvedAudioSource
+} from "./side-panel-protocol.js";
+
+export interface SidePanelBridgeRuntime {
+  readonly tabId: number;
+  getVideoUrl(): string;
+  getPlaybackState(): SidePanelPlaybackState;
+  sendPlayerCommand(payload: SidePanelPlayerCommand): Promise<SidePanelPlaybackState | null>;
+  fetchSubtitles(options?: {
+    forceRefresh?: boolean;
+    manualAsr?: boolean;
+  }): Promise<SidePanelBridgeSubtitlesResult | null>;
+  fetchComments(limit?: number): Promise<SidePanelBridgeCommentsResult | null>;
+  syncPlayerSubtitles(
+    payload: Omit<SidePanelBridgeSyncPlayerSubtitlesMessage, "type">
+  ): Promise<void>;
+  resolveAudioSource(
+    payload: Omit<SidePanelBridgeResolveAudioSourceMessage, "type">
+  ): Promise<SidePanelResolvedAudioSource | null>;
+}
+
+const SIDE_PANEL_BRIDGE_SLOT_KEY = "__BILISCRIPT_SIDE_PANEL_BRIDGE__";
+
+declare global {
+  var __BILISCRIPT_SIDE_PANEL_BRIDGE__: SidePanelBridgeRuntime | null | undefined;
+}
+
+export function registerSidePanelBridgeRuntime(
+  runtime: SidePanelBridgeRuntime | null
+): () => void {
+  globalThis[SIDE_PANEL_BRIDGE_SLOT_KEY] = runtime;
+  return () => {
+    if (globalThis[SIDE_PANEL_BRIDGE_SLOT_KEY] === runtime) {
+      globalThis[SIDE_PANEL_BRIDGE_SLOT_KEY] = null;
+    }
+  };
+}
+
+export function getSidePanelBridgeRuntime(): SidePanelBridgeRuntime | null {
+  return globalThis[SIDE_PANEL_BRIDGE_SLOT_KEY] ?? null;
+}
+
+export function resolveActiveVideoUrl(): string {
+  const bridge = getSidePanelBridgeRuntime();
+  if (bridge) {
+    return String(bridge.getVideoUrl() || state.clip.currentUrl || "").trim();
+  }
+  if (typeof location !== "undefined" && location.href) {
+    return location.href;
+  }
+  return String(state.clip.currentUrl || "").trim();
+}

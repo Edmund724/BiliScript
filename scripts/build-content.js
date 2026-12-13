@@ -133,6 +133,14 @@ const RESIDENT_RT_EXPORTS = [
     ],
   },
   {
+    id: "shared/side-panel-runtime-hooks.ts",
+    names: [
+      "registerSidePanelBridgeRuntime",
+      "getSidePanelBridgeRuntime",
+      "resolveActiveVideoUrl",
+    ],
+  },
+  {
     id: "ai/lazy-player-ai.ts",
     names: ["loadPlayerAi", "isPlayerAiLoaded"],
   },

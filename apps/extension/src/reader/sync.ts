@@ -28,6 +28,7 @@ import { closestSubtitleItem, findSubtitleItem, SUBTITLE_ITEM_CLASS } from "@bil
 import { isSubtitleClickOutsideAbLoop } from "./subtitle-loop.js";
 import { getActiveVideoPlayerController } from "./video-player-controller.js";
 import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 
 let syncScope: DisposableContext | null = null;
 let hadSelectionOnPointerDown = false;
@@ -56,12 +57,18 @@ export function syncReadingViewPlayback(forceScroll = false, overrideTime?: numb
     return;
   }
 
-  const bound = bindReadingViewVideo(getRuntimeVideoElement() || state.reader.readingVideoEl);
-  if (!bound) {
-    return;
+  const bridge = getSidePanelBridgeRuntime();
+  let currentTime: number;
+  if (bridge) {
+    const rawTime = overrideTime !== undefined ? overrideTime : bridge.getPlaybackState().currentTime;
+    currentTime = Number.isFinite(Number(rawTime)) && Number(rawTime) >= 0 ? Number(rawTime) : 0;
+  } else {
+    const bound = bindReadingViewVideo(getRuntimeVideoElement() || state.reader.readingVideoEl);
+    if (!bound) {
+      return;
+    }
+    currentTime = overrideTime !== undefined ? overrideTime : (Number(bound.currentTime || 0) || 0);
   }
-
-  const currentTime = overrideTime !== undefined ? overrideTime : (Number(bound.currentTime || 0) || 0);
   const clipSig = String(state.clip.currentClipSignature || "");
   const isLoopReplayReset =
     overrideTime === undefined &&
@@ -115,7 +122,9 @@ interface ActiveItemCache {
 }
 
 export function syncReadingOverviewActiveChapter(
-  currentTime: unknown = state.reader.readingVideoEl?.currentTime || 0
+  currentTime: unknown = getSidePanelBridgeRuntime()?.getPlaybackState().currentTime ??
+    state.reader.readingVideoEl?.currentTime ??
+    0
 ): void {
   const seconds = Number(currentTime);
   const time = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
@@ -292,14 +301,30 @@ export function seekReadingTarget(
     scrollBehavior = "auto"
   }: { resumePlayback?: boolean; scrollBehavior?: "auto" | "smooth" } = {}
 ) {
+  const raw = Number(seconds);
+  const nextTime = Math.max(0, Number.isFinite(raw) ? raw : 0);
+  const bridge = getSidePanelBridgeRuntime();
+  if (bridge) {
+    subtitleScrollFollow.resumeAuto();
+    state.reader.setNextScrollBehavior(scrollBehavior);
+    updateReaderFollowState(nextTime);
+    void bridge
+      .sendPlayerCommand({
+        command: "seek",
+        time: nextTime,
+        autoPlay: resumePlayback
+      })
+      .catch((error) => logWarn("[BILISCRIPT] side-panel seek command failed", error));
+    syncReadingViewPlayback(true, nextTime);
+    return nextTime;
+  }
+
   const video = bindReadingViewVideo();
   if (!video) {
     showSubtitleNotice(PLAYER_MISSING);
     return null;
   }
 
-  const raw = Number(seconds);
-  const nextTime = Math.max(0, Number.isFinite(raw) ? raw : 0);
   subtitleScrollFollow.resumeAuto();
   state.reader.setNextScrollBehavior(scrollBehavior);
   updateReaderFollowState(nextTime);

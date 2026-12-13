@@ -2,6 +2,7 @@ import { state } from "@biliscript/reader/core/state";
 import { parseBvid, parseYoutubeVideoId } from "@biliscript/core/shared/brand";
 import { decodeBiliEpisodeStorageKey, detectSiteFromUrl } from "@biliscript/reader/shared/site";
 import { extractPageIndex, extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
+import { resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
 
 function doesClipMatchPage(href: string): boolean {
   const c = state.clip;
@@ -21,7 +22,7 @@ function doesClipMatchPage(href: string): boolean {
 }
 
 export function isSubtitleInHandOrInFlight(): boolean {
-  if (!doesClipMatchPage(location.href)) return false;
+  if (!doesClipMatchPage(resolveActiveVideoUrl())) return false;
   return (
     state.clip.subtitleBody.length > 0 ||
     state.clip.subtitleFetchState === "loading" ||

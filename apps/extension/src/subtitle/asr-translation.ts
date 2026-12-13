@@ -3,6 +3,7 @@ import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hyb
 import type { ProbeChromeTranslatorAvailabilityFn } from "../ai/subtitle-translate-fallback.js";
 import type { SubtitleTranslateProviderResolution } from "../ai/subtitle-translate-config.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
+import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { createSubtitleChunkScheduler } from "./chunk-scheduler.js";
 import { clearTranslatedSubtitleCache } from "./cache.js";
@@ -194,7 +195,8 @@ export async function ensureAsrSecondarySubtitle(
   let firstFatalError: unknown = null;
   report(done, failed);
 
-  const runtimeVideo = getSiteRuntimeVideoElement();
+  const bridge = getSidePanelBridgeRuntime();
+  const runtimeVideo = bridge ? null : getSiteRuntimeVideoElement();
   const scheduler = createSubtitleChunkScheduler<TranslatedTrackPrimaryChunk>({
     chunks: hydrated.pendingChunks.map((chunk) => ({
       index: chunk.index,
@@ -203,7 +205,13 @@ export async function ensureAsrSecondarySubtitle(
       payload: chunk
     })),
     video: runtimeVideo,
-    getCurrentTimeSec: () => getSiteRuntimeVideoElement()?.currentTime ?? 0,
+    getCurrentTimeSec: () => {
+      const activeBridge = getSidePanelBridgeRuntime();
+      if (activeBridge) {
+        return activeBridge.getPlaybackState().currentTime;
+      }
+      return getSiteRuntimeVideoElement()?.currentTime ?? 0;
+    },
     preloadWindowSec: 90,
     maxConcurrency: 2,
     firstScreenSolo: true,

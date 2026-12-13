@@ -1,4 +1,5 @@
 import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
+import { resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
 import { buildSubtitleSearchHtml } from "@biliscript/reader/reader/subtitle-tab-ui";
 import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
@@ -829,7 +830,7 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
   nodes.toggle.dataset.on = on ? "true" : "false";
   nodes.toggle.disabled = picker.switchDisabled;
 
-  const onShorts = isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
+  const onShorts = isYoutubeShortsPage(resolveActiveVideoUrl());
   nodes.shortsOverlayRow.hidden = !onShorts;
   if (onShorts) {
     const overlayOn = nodes.shortsOverlayToggle.dataset.on === "true";

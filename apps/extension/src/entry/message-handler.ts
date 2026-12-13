@@ -52,6 +52,7 @@ import type {
 import { registerContentScriptDispatcher } from "../shared/messaging.js";
 import {
   isBrowserSidePanelModeEnabled,
+  isSidePanelOpenForTab,
   setSidePanelOpenForTab
 } from "../shared/side-panel-page-state.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
@@ -61,11 +62,35 @@ const sidePanelTabBridgeLoader = createLazyLoader<SidePanelTabBridgeModule>(
   () => import("../reader/side-panel-tab-bridge.js")
 );
 
+function syncSidePanelBridgeForOpenState(open: boolean): void {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return;
+  }
+  if (open) {
+    void sidePanelTabBridgeLoader
+      .load()
+      .then((mod) => mod.syncSidePanelTabBridgeOpenState(true))
+      .catch((error) => logWarn("[BILISCRIPT] side-panel tab bridge load failed", error));
+  } else if (sidePanelTabBridgeLoader.isLoaded()) {
+    void sidePanelTabBridgeLoader
+      .load()
+      .then((mod) => mod.syncSidePanelTabBridgeOpenState(false))
+      .catch(() => {});
+  }
+}
+
 export function bindRuntimeEvents() {
   if (state.ui.runtimeEventsBound) {
     return;
   }
   uiState.setRuntimeEventsBound(true);
+
+  contentEventBus.on("side-panel:state-changed", ({ open }) => {
+    syncSidePanelBridgeForOpenState(Boolean(open));
+  });
+  if (isSidePanelOpenForTab()) {
+    syncSidePanelBridgeForOpenState(true);
+  }
 
   registerContentScriptDispatcher(dispatchContentScriptMessage);
   chrome.runtime.onMessage.addListener((rawMessage, _sender, sendResponse: SendResponse) => {
@@ -189,19 +214,6 @@ const contentMessageHandlerTable = {
     const open = Boolean(message.open);
     setSidePanelOpenForTab(open);
     contentEventBus.emit("side-panel:state-changed", { open });
-    if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-      if (open) {
-        void sidePanelTabBridgeLoader
-          .load()
-          .then((mod) => mod.syncSidePanelTabBridgeOpenState(true))
-          .catch((error) => logWarn("[BILISCRIPT] side-panel tab bridge load failed", error));
-      } else if (sidePanelTabBridgeLoader.isLoaded()) {
-        void sidePanelTabBridgeLoader
-          .load()
-          .then((mod) => mod.syncSidePanelTabBridgeOpenState(false))
-          .catch(() => {});
-      }
-    }
     sendResponse({ ok: true });
     return false;
   },

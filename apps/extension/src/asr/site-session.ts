@@ -1,5 +1,6 @@
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import type { SiteId } from "@biliscript/reader/shared/site";
+import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 import { getSubtitleCacheKey } from "../subtitle/cache.js";
 import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import type { TrackIdentity } from "@biliscript/core/subtitle/source-key";
@@ -47,6 +48,16 @@ async function resolveYoutubeAudioTrackId(
     return "";
   }
   try {
+    if (!customProber) {
+      const sidePanelBridge = getSidePanelBridgeRuntime();
+      if (sidePanelBridge) {
+        const resolved = await sidePanelBridge.resolveAudioSource({ bvid: videoId });
+        if (resolved && resolved.site === "youtube") {
+          return String(resolved.audioTrackId || "").trim();
+        }
+        return "";
+      }
+    }
     const prober =
       customProber ?? (await youtubeAudioSourceLoader.load()).probeYoutubeAudioTrack;
     const probed = await prober(videoId);

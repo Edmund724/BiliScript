@@ -1,4 +1,4 @@
-import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
+import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { suppressUntil } from "../ai/player-ai-state.js";
 import { buildReaderModeUrl, replaceReaderModeUrl } from "../bilibili/reader-url.js";
 import { isBrowserSidePanelModeEnabled } from "../shared/side-panel-page-state.js";
@@ -111,6 +111,16 @@ export async function checkYoutubeBroadcastRestricted(): Promise<string | null> 
   if (!isYoutubeSiteActive()) {
     return null;
   }
+  if (isNativeSidePanelHost()) {
+    if (isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)) {
+      renderUnsupportedPageToast(
+        YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
+        UNSUPPORTED_PAGE_TOAST_DURATION_MS
+      );
+      return YOUTUBE_BROADCAST_RESTRICTED_MESSAGE;
+    }
+    return null;
+  }
   const targetId = extractYoutubeVideoId(location.href);
   try {
     const resp = await sendRuntimeMessage({ type: "youtube-page-snapshot" });
@@ -143,7 +153,12 @@ export async function checkYoutubeBroadcastRestricted(): Promise<string | null> 
 }
 
 function shouldSyncReaderModeUrl(url: string = location.href): boolean {
-  return !isBrowserSidePanelModeEnabled() && !isYoutubeSiteActive() && supportsReaderModeUrlSync(url);
+  return (
+    !isNativeSidePanelHost() &&
+    !isBrowserSidePanelModeEnabled() &&
+    !isYoutubeSiteActive() &&
+    supportsReaderModeUrlSync(url)
+  );
 }
 
 function resolveDetachedWindowTitle(): string {
@@ -862,7 +877,7 @@ export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<v
     }
     const preserveFocusRestore = pendingDetachedExitFocusRestore;
     pendingDetachedExitFocusRestore = false;
-    if (!isYoutubeSiteActive() && isReaderMode()) {
+    if (!isNativeSidePanelHost() && !isYoutubeSiteActive() && isReaderMode()) {
       replaceReaderModeUrl(stripReaderModeUrl(location.href));
     }
     const reader = await ensureReaderDomain();
@@ -871,7 +886,7 @@ export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<v
       preserveFocusRestore
     });
     removeReaderStyles();
-    if (exitReason === "manual") {
+    if (exitReason === "manual" && !isNativeSidePanelHost()) {
       rememberAutoOpenSuppression(exitUrl);
     }
     contentEventBus.emit("reader:closed");

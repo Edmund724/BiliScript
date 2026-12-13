@@ -51,15 +51,27 @@ export function supportsBrowserSidePanel(): boolean {
   return !isFirefoxRuntime();
 }
 
+export function isNativeSidePanelHost(
+  doc: Document | undefined = typeof document !== "undefined" ? document : undefined
+): boolean {
+  try {
+    return doc?.documentElement?.dataset?.biliscriptSidePanel === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function getRuntimeCapabilities(): RuntimeCapabilities {
   const isFirefox = isFirefoxRuntime();
+  const nativeSidePanel = isNativeSidePanelHost();
   return {
     isFirefox,
     hasEmbeddedPlayer: true,
     supportsHoverExplain: true,
-    supportsPanelResize: true,
+    supportsPanelResize: !nativeSidePanel,
+    ...(nativeSidePanel ? { supportsPanelClose: false } : {}),
     supportsBrowserSidePanel: supportsBrowserSidePanel(),
-    supportsDetachedWindow: true,
+    supportsDetachedWindow: !nativeSidePanel,
     supportsShortcuts: true,
     supportsHostPermissionRecovery: true,
     supportsAgentBridge: true,

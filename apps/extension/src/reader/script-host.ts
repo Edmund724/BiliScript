@@ -1,4 +1,4 @@
-import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
+import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { isFestivalPage } from "../bilibili/video-id-shared.js";
 import { findReaderPlayerHost } from "../bilibili/video-probe.js";
@@ -187,8 +187,6 @@ function syncBiliWideDockLayout(areaWidth: number, doc: Document = document): vo
   }
 }
 
-const { supportsPanelResize } = getRuntimeCapabilities();
-
 export function hasScriptAnchor(): boolean {
   if (typeof window === "undefined") {
     return false;
@@ -200,7 +198,7 @@ export function hasScriptAnchor(): boolean {
 }
 
 export function waitForScriptAnchor(timeoutMs = 2000): Promise<boolean> {
-  if (typeof window === "undefined" || !canPinInViewport()) {
+  if (typeof window === "undefined" || isNativeSidePanelHost() || !canPinInViewport()) {
     return Promise.resolve(true);
   }
   if (isYoutubeSite()) {
@@ -241,7 +239,7 @@ export function waitForScriptAnchor(timeoutMs = 2000): Promise<boolean> {
 }
 
 export function openScriptHost(): void {
-  if (isReaderDetached()) {
+  if (isReaderDetached() || isNativeSidePanelHost()) {
     return;
   }
   if (hostScope && !hostScope.isDisposed()) {
@@ -252,7 +250,7 @@ export function openScriptHost(): void {
   applyScriptRect();
   bindScriptHostListeners(scope);
   scope.setInterval(checkReanchor, REANCHOR_INTERVAL_MS);
-  if (!supportsPanelResize) return;
+  if (!getRuntimeCapabilities().supportsPanelResize) return;
   bindPanelResizeHandle(scope, {
     getMinWidth: () => {
       if (document.getElementById(ids.readingView)?.getAttribute(SCRIPT_DOCK_ATTR) === "drawer") {
@@ -305,7 +303,7 @@ export function openScriptHost(): void {
 }
 
 export function relayoutScriptHost(): void {
-  if (isReaderDetached()) {
+  if (isReaderDetached() || isNativeSidePanelHost()) {
     return;
   }
   scheduleScriptLayout();

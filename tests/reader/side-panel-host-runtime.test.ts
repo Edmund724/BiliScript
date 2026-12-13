@@ -1,0 +1,631 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { resetModuleState, setLocationUrl, setupEnvironment } from "../setup.js";
+import type {
+  SidePanelBridgeContentMessage,
+  SidePanelBridgeSubtitlesResult,
+  SidePanelIntent,
+  SidePanelPlaybackState,
+  SidePanelTabBridgeEvent,
+  SidePanelTabUpdatedEvent,
+  SidePanelTabVideoContext
+} from "../../apps/extension/src/shared/side-panel-protocol.js";
+import type { SidePanelHostHandle } from "../../apps/extension/src/side-panel/host-bootstrap.js";
+import type { ResponseOf } from "../../apps/extension/src/shared/messaging-protocol.js";
+
+const VIDEO_A_URL = "https://www.bilibili.com/video/BV1test000001/?p=1";
+const VIDEO_B_URL = "https://www.bilibili.com/video/BV1test000002/?p=2";
+
+function makeContext(overrides: Partial<SidePanelTabVideoContext> = {}): SidePanelTabVideoContext {
+  const playback: SidePanelPlaybackState = {
+    currentTime: 12,
+    duration: 180,
+    paused: false,
+    playbackRate: 1,
+    loopRange: null,
+    ...overrides.playback
+  };
+  return {
+    url: VIDEO_A_URL,
+    site: "bilibili",
+    clipKey: "bilibili:BV1test000001:p1",
+    title: "测试视频 A",
+    author: "测试UP主",
+    duration: 180,
+    bvid: "BV1test000001",
+    aid: "1001",
+    cid: "2001",
+    pageIndex: 1,
+    totalPages: 2,
+    pages: [
+      { page: 1, cid: "2001", part: "第一话", duration: 180 },
+      { page: 2, cid: "2002", part: "第二话", duration: 200 }
+    ],
+    playback,
+    subtitleFetchState: "ready",
+    subtitlesReady: true,
+    ...overrides
+  };
+}
+
+function makeSubtitlesResult(
+  context: SidePanelTabVideoContext,
+  overrides: Partial<SidePanelBridgeSubtitlesResult> = {}
+): SidePanelBridgeSubtitlesResult {
+  const body = [
+    { from: 0, to: 10, content: "第一句字幕" },
+    { from: 10, to: 25, content: "第二句字幕" },
+    { from: 25, to: 40, content: "第三句字幕" }
+  ];
+  return {
+    context,
+    subtitleFetchState: "ready",
+    subtitles: [
+      { id: "track-zh", lan: "zh-CN", lanDoc: "中文", subtitleUrl: "https://example.com/zh.json" }
+    ],
+    selectedSubtitleId: "track-zh",
+    selectedSubtitleUrl: "https://example.com/zh.json",
+    selectedSubtitleLang: "中文",
+    subtitleTrackIsManual: true,
+    subtitleBody: body,
+    rawSubtitleBody: body,
+    aiSubtitleBody: body,
+    secondarySubtitle: { id: "", url: "", body: [], state: "idle" },
+    chapters: [{ from: 0, to: 60, title: "开场" }],
+    ...overrides
+  };
+}
+
+function createMockHost(tabId: number, initialUrl = VIDEO_A_URL) {
+  const root = document.createElement("main");
+  root.id = "biliscriptSidePanelRoot";
+  document.body.appendChild(root);
+
+  const intentListeners = new Set<(intent: SidePanelIntent) => void>();
+  const tabUpdatedListeners = new Set<(event: SidePanelTabUpdatedEvent) => void>();
+  const tabEventListeners = new Set<(event: SidePanelTabBridgeEvent) => void>();
+  const closeListeners = new Set<(reason?: string) => void>();
+  let currentUrl = initialUrl;
+  let disposed = false;
+
+  const host: SidePanelHostHandle = {
+    root,
+    tabId,
+    windowId: 1,
+    getCurrentUrl: () => currentUrl,
+    onIntent(listener) {
+      intentListeners.add(listener);
+      return () => intentListeners.delete(listener);
+    },
+    onTabUpdated(listener) {
+      tabUpdatedListeners.add(listener);
+      return () => tabUpdatedListeners.delete(listener);
+    },
+    onTabEvent(listener) {
+      tabEventListeners.add(listener);
+      return () => tabEventListeners.delete(listener);
+    },
+    onClose(listener) {
+      closeListeners.add(listener);
+      return () => closeListeners.delete(listener);
+    },
+    dispose: vi.fn(() => {
+      disposed = true;
+      intentListeners.clear();
+      tabUpdatedListeners.clear();
+      tabEventListeners.clear();
+      closeListeners.clear();
+    })
+  };
+
+  return {
+    host,
+    isDisposed: () => disposed,
+    emitIntent(intent: SidePanelIntent) {
+      for (const fn of [...intentListeners]) fn(intent);
+    },
+    emitTabUpdated(event: Partial<SidePanelTabUpdatedEvent> & { url: string }) {
+      currentUrl = event.url;
+      const full: SidePanelTabUpdatedEvent = {
+        type: "side-panel-tab-updated",
+        tabId: event.tabId ?? tabId,
+        url: event.url,
+        ...(event.status !== undefined ? { status: event.status } : {})
+      };
+      for (const fn of [...tabUpdatedListeners]) fn(full);
+    },
+    emitTabEvent(event: SidePanelTabBridgeEvent) {
+      for (const fn of [...tabEventListeners]) fn(event);
+    },
+    emitClose(reason?: string) {
+      for (const fn of [...closeListeners]) fn(reason);
+    }
+  };
+}
+
+async function flushMicrotasks(turns = 6): Promise<void> {
+  for (let i = 0; i < turns; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => {
+  beforeEach(() => {
+    resetModuleState();
+    setupEnvironment();
+    document.documentElement.removeAttribute("data-biliscript-side-panel");
+    document.body.innerHTML = "";
+  });
+
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-biliscript-side-panel");
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    resetModuleState();
+  });
+
+  it("原生侧边栏宿主裁剪调宽手柄、退出与拆出窗口按钮，页内覆盖模式保留全部控件", async () => {
+    const capsMod = await import("../../apps/extension/src/shared/runtime-capabilities.js");
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+
+    expect(capsMod.isNativeSidePanelHost()).toBe(false);
+    const overlayCaps = capsMod.getRuntimeCapabilities();
+    expect(overlayCaps.supportsPanelResize).toBe(true);
+    expect(overlayCaps.supportsDetachedWindow).toBe(true);
+    expect(overlayCaps.supportsPanelClose).toBeUndefined();
+
+    document.body.innerHTML = uiRenderer.buildUiHtml();
+    expect(document.getElementById("biliscript-reading-resize-handle")).not.toBeNull();
+    expect(document.getElementById("biliscript-reading-detach-btn")).not.toBeNull();
+    expect(document.getElementById("biliscript-reading-close-btn")).not.toBeNull();
+
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    expect(capsMod.isNativeSidePanelHost()).toBe(true);
+    const panelCaps = capsMod.getRuntimeCapabilities();
+    expect(panelCaps.supportsPanelResize).toBe(false);
+    expect(panelCaps.supportsDetachedWindow).toBe(false);
+    expect(panelCaps.supportsPanelClose).toBe(false);
+    expect(panelCaps.supportsTts).toBe(true);
+    expect(panelCaps.supportsBuiltinOfflineAsr).toBe(true);
+    expect(panelCaps.supportsHoverExplain).toBe(true);
+    expect(panelCaps.supportsMcp).toBe(true);
+
+    document.body.innerHTML = uiRenderer.buildUiHtml();
+    expect(document.getElementById("biliscript-reading-resize-handle")).toBeNull();
+    expect(document.getElementById("biliscript-reading-detach-btn")).toBeNull();
+    expect(document.getElementById("biliscript-reading-close-btn")).toBeNull();
+  });
+
+  it("侧栏绑定 tabId 上下文（含有限重试）、消费 playback-update 跟随、发 seek/setLoopRange/sync-player-subtitles", async () => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const mockHost = createMockHost(77, VIDEO_A_URL);
+    const contextA = makeContext();
+    const subtitlesA = makeSubtitlesResult(contextA);
+
+    let getContextCalls = 0;
+    const sentMessages: Array<{ tabId: number; message: SidePanelBridgeContentMessage }> = [];
+
+    const sendTabMessage = vi.fn(
+      async <M extends SidePanelBridgeContentMessage>(
+        tabId: number,
+        message: M
+      ): Promise<ResponseOf<M>> => {
+        sentMessages.push({ tabId, message });
+        if (message.type === "side-panel-bridge-get-context") {
+          getContextCalls += 1;
+          if (getContextCalls === 1) {
+            throw new Error("Could not establish connection. Receiving end does not exist.");
+          }
+          return { ok: true, context: contextA } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-fetch-subtitles") {
+          return { ok: true, result: subtitlesA } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-player-command") {
+          const payload = message.payload;
+          const nextPlayback: SidePanelPlaybackState = {
+            currentTime: payload.command === "seek" ? payload.time : contextA.playback.currentTime,
+            duration: contextA.duration,
+            paused: payload.command === "pause",
+            playbackRate: payload.command === "setPlaybackRate" ? payload.rate : 1,
+            loopRange: payload.command === "setLoopRange" ? payload.range : null
+          };
+          return { ok: true, playback: nextPlayback } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-sync-player-subtitles") {
+          return { ok: true } as ResponseOf<M>;
+        }
+        return { ok: false, error: "unexpected" } as ResponseOf<M>;
+      }
+    );
+
+    const { state, clipState, transitionReaderShell } = await import(
+      "../../packages/reader/src/core/state.js"
+    );
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+    const { registerReaderPorts, notifyReaderPresenter, requestSubtitleRefresh } = await import(
+      "../../apps/extension/src/reader/reader-bus.js"
+    );
+    const { seekReadingTarget, syncReadingViewPlayback } = await import(
+      "../../apps/extension/src/reader/sync.js"
+    );
+    const syncPlaybackSpy = vi.fn((forceScroll?: boolean, overrideTime?: number) => {
+      syncReadingViewPlayback(forceScroll, overrideTime);
+    });
+    registerReaderPorts({
+      noteManualReaderInteraction: vi.fn(),
+      syncReadingViewPlayback: syncPlaybackSpy,
+      flushReadingSubtitleToIndex: () => true
+    });
+
+    const { startSidePanelRuntime } = await import(
+      "../../apps/extension/src/side-panel/side-panel-runtime.js"
+    );
+    const { startSubtitleRangeLoop, disposeReaderPlayerSession } = await import(
+      "../../apps/extension/src/reader/player-session.js"
+    );
+
+    const runtime = await startSidePanelRuntime({
+      host: mockHost.host,
+      sendTabMessage,
+      loadSettings: async () => ({ ...DEFAULT_SETTINGS }),
+      saveSettings: async () => {},
+      retryDelaysMs: [0, 0],
+      bindSettingsWatcher: () => {},
+      applyPrePaintTheme: async () => {},
+      enterReaderShell: async () => {
+        const container = document.createElement("div");
+        container.id = "biliscript-root";
+        container.innerHTML = uiRenderer.buildUiHtml();
+        mockHost.host.root?.appendChild(container);
+        const view = document.getElementById("biliscript-reading-view");
+        if (view) {
+          view.hidden = false;
+          view.classList.add("open");
+        }
+        const list = document.getElementById("biliscript-reading-subtitle");
+        if (list) {
+          list.innerHTML = subtitlesA.subtitleBody
+            .map(
+              (item, index) =>
+                `<div class="biliscript-reading-item" data-index="${index}" data-subtitle-index="${index}" data-seconds="${item.from}">${item.content}</div>`
+            )
+            .join("");
+        }
+        transitionReaderShell("open");
+        await requestSubtitleRefresh();
+      },
+      ensureReaderDomain: async () => ({ focusReadingView: vi.fn() })
+    });
+
+    expect(getContextCalls).toBe(2);
+    expect(state.clip.bvid).toBe("BV1test000001");
+    expect(state.clip.subtitleBody).toHaveLength(3);
+    expect(sentMessages.every((entry) => entry.tabId === 77)).toBe(true);
+
+    mockHost.emitTabEvent({
+      kind: "playback-update",
+      playback: { currentTime: 18.5, duration: 180, paused: false, playbackRate: 1, loopRange: null }
+    });
+    expect(syncPlaybackSpy).toHaveBeenCalledWith(false, 18.5);
+    expect(runtime.bridge?.getPlaybackState().currentTime).toBe(18.5);
+    expect(
+      document.querySelector('.biliscript-reading-item[data-index="1"]')?.classList.contains("is-active")
+    ).toBe(true);
+
+    const sought = seekReadingTarget(27.5, { resumePlayback: true });
+    expect(sought).toBe(27.5);
+    await flushMicrotasks();
+    expect(
+      sentMessages.some(
+        (entry) =>
+          entry.tabId === 77 &&
+          entry.message.type === "side-panel-bridge-player-command" &&
+          entry.message.payload.command === "seek" &&
+          entry.message.payload.time === 27.5 &&
+          entry.message.payload.autoPlay === true
+      )
+    ).toBe(true);
+
+    const loopResult = await startSubtitleRangeLoop(1, 1);
+    expect(loopResult?.ok).toBe(true);
+    expect(
+      sentMessages.some(
+        (entry) =>
+          entry.tabId === 77 &&
+          entry.message.type === "side-panel-bridge-player-command" &&
+          entry.message.payload.command === "setLoopRange" &&
+          entry.message.payload.range !== null &&
+          entry.message.payload.range.start === 10
+      )
+    ).toBe(true);
+
+    disposeReaderPlayerSession("user-exit");
+    await flushMicrotasks();
+    expect(
+      sentMessages.some(
+        (entry) =>
+          entry.tabId === 77 &&
+          entry.message.type === "side-panel-bridge-player-command" &&
+          entry.message.payload.command === "setLoopRange" &&
+          entry.message.payload.range === null
+      )
+    ).toBe(true);
+
+    clipState.applySecondarySubtitle({
+      id: "translate-en",
+      url: "",
+      body: [
+        { from: 0, to: 10, content: "First line" },
+        { from: 10, to: 25, content: "Second line" }
+      ]
+    });
+    notifyReaderPresenter({ kind: "secondary-subtitle-ready" });
+    await flushMicrotasks();
+
+    const syncCall = sentMessages.find(
+      (entry) => entry.message.type === "side-panel-bridge-sync-player-subtitles"
+    );
+    expect(syncCall?.tabId).toBe(77);
+    if (syncCall?.message.type === "side-panel-bridge-sync-player-subtitles") {
+      expect(syncCall.message.secondary?.id).toBe("translate-en");
+      expect(syncCall.message.secondary?.body).toHaveLength(2);
+    }
+
+    runtime.dispose();
+  });
+
+  it("收到 clip-changed 与 tab-updated 换片/刷新后自动切换会话或重连同步", async () => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const mockHost = createMockHost(88, VIDEO_A_URL);
+    const contextA = makeContext();
+    const contextB = makeContext({
+      url: VIDEO_B_URL,
+      clipKey: "bilibili:BV1test000002:p2",
+      title: "测试视频 B",
+      bvid: "BV1test000002",
+      cid: "3002",
+      pageIndex: 2
+    });
+    let activeContext = contextA;
+
+    const syncCalls: SidePanelBridgeContentMessage[] = [];
+    const sendTabMessage = vi.fn(
+      async <M extends SidePanelBridgeContentMessage>(
+        _tabId: number,
+        message: M
+      ): Promise<ResponseOf<M>> => {
+        if (message.type === "side-panel-bridge-get-context") {
+          return { ok: true, context: activeContext } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-fetch-subtitles") {
+          return { ok: true, result: makeSubtitlesResult(activeContext) } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-sync-player-subtitles") {
+          syncCalls.push(message);
+          return { ok: true } as ResponseOf<M>;
+        }
+        return { ok: true } as ResponseOf<M>;
+      }
+    );
+
+    const { state, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
+    const { registerReaderPorts, requestSubtitleRefresh } = await import(
+      "../../apps/extension/src/reader/reader-bus.js"
+    );
+    registerReaderPorts({
+      noteManualReaderInteraction: vi.fn(),
+      syncReadingViewPlayback: vi.fn(),
+      flushReadingSubtitleToIndex: () => true
+    });
+
+    const switchEvents: string[] = [];
+    const urlChangeEvents: string[] = [];
+    contentEventBus.on("clip:switch-start", (ev) => switchEvents.push(ev.signature));
+    contentEventBus.on("host:url-change", (ev) => urlChangeEvents.push(ev.url));
+
+    const { startSidePanelRuntime } = await import(
+      "../../apps/extension/src/side-panel/side-panel-runtime.js"
+    );
+
+    const runtime = await startSidePanelRuntime({
+      host: mockHost.host,
+      sendTabMessage,
+      loadSettings: async () => ({ ...DEFAULT_SETTINGS }),
+      saveSettings: async () => {},
+      retryDelaysMs: [0],
+      bindSettingsWatcher: () => {},
+      applyPrePaintTheme: async () => {},
+      enterReaderShell: async () => {
+        transitionReaderShell("open");
+        await requestSubtitleRefresh();
+      },
+      ensureReaderDomain: async () => ({ focusReadingView: vi.fn() })
+    });
+
+    expect(state.clip.bvid).toBe("BV1test000001");
+
+    mockHost.emitTabUpdated({ url: VIDEO_A_URL, status: "complete" });
+    await flushMicrotasks(10);
+    expect(syncCalls).toHaveLength(1);
+    expect(switchEvents).toHaveLength(0);
+
+    activeContext = contextB;
+    mockHost.emitTabEvent({
+      kind: "clip-changed",
+      url: VIDEO_B_URL,
+      clipKey: "bilibili:BV1test000002:p2"
+    });
+    await flushMicrotasks(10);
+
+    expect(state.clip.bvid).toBe("BV1test000002");
+    expect(state.clip.cid).toBe("3002");
+    expect(state.clip.pageIndex).toBe(2);
+    expect(switchEvents).toEqual(["bilibili:BV1test000002:p2"]);
+    expect(urlChangeEvents).toEqual([VIDEO_B_URL]);
+
+    runtime.dispose();
+  });
+
+  it("视频页刷新后 query-state 返回 open:true 时自动重新挂载 side-panel-tab-bridge 恢复播放推送", async () => {
+    globalThis.__BILISCRIPT_SIDE_PANEL_PAGE_STATE__ = undefined;
+    setLocationUrl(VIDEO_A_URL);
+    const video = document.createElement("video");
+    Object.defineProperty(video, "duration", { configurable: true, get: () => 90 });
+    Object.defineProperty(video, "currentTime", { configurable: true, value: 15, writable: true });
+    Object.defineProperty(video, "paused", { configurable: true, get: () => false });
+    document.body.appendChild(video);
+
+    const forwardedEvents: unknown[] = [];
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: {
+        ...globalThis.chrome.runtime,
+        getURL: vi.fn((path = "") => `chrome-extension://test/${path}`),
+        sendMessage: vi.fn((message: Record<string, unknown>, cb?: (resp: unknown) => void) => {
+          if (message.type === "side-panel-query-state") {
+            cb?.({ ok: true, enabled: true, open: true });
+            return;
+          }
+          if (message.type === "side-panel-tab-event") {
+            forwardedEvents.push(message.event);
+            cb?.({ ok: true, delivered: true });
+            return;
+          }
+          cb?.({ ok: true });
+        }),
+        onMessage: {
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          hasListener: vi.fn(() => false)
+        }
+      },
+      storage: {
+        ...globalThis.chrome.storage,
+        sync: {
+          ...globalThis.chrome.storage.sync,
+          get: vi.fn(async () => ({ readerSplitLayout: true }))
+        }
+      }
+    });
+
+    const { bindRuntimeEvents } = await import(
+      "../../apps/extension/src/entry/message-handler.js"
+    );
+    const { initSidePanelPageState } = await import(
+      "../../apps/extension/src/shared/side-panel-page-state.js"
+    );
+
+    bindRuntimeEvents();
+    initSidePanelPageState();
+
+    await vi.waitFor(() => {
+      video.dispatchEvent(new Event("play"));
+      expect(
+        forwardedEvents.some(
+          (ev) =>
+            typeof ev === "object" &&
+            ev !== null &&
+            Reflect.get(ev, "kind") === "playback-update"
+        )
+      ).toBe(true);
+    });
+
+    const bridgeMod = await import("../../apps/extension/src/reader/side-panel-tab-bridge.js");
+    bridgeMod.syncSidePanelTabBridgeOpenState(false);
+  });
+
+  it("消费 overview / quick-action / open-settings 意图，且 visibilitychange 隐藏不断流不断端口", async () => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const mockHost = createMockHost(99, VIDEO_A_URL);
+    const contextA = makeContext();
+
+    const enteredCalls: Array<Record<string, unknown>> = [];
+    const uiCommands: Array<unknown[]> = [];
+    const focusSpy = vi.fn();
+
+    const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { subscribeUiCommand } = await import("../../apps/extension/src/reader/reader-bus.js");
+    subscribeUiCommand((...args) => {
+      uiCommands.push(args);
+    });
+
+    const { startSidePanelRuntime } = await import(
+      "../../apps/extension/src/side-panel/side-panel-runtime.js"
+    );
+
+    const runtime = await startSidePanelRuntime({
+      host: mockHost.host,
+      sendTabMessage: async <M extends SidePanelBridgeContentMessage>(
+        _tabId: number,
+        message: M
+      ): Promise<ResponseOf<M>> => {
+        if (message.type === "side-panel-bridge-get-context") {
+          return { ok: true, context: contextA } as ResponseOf<M>;
+        }
+        return { ok: true, result: makeSubtitlesResult(contextA) } as ResponseOf<M>;
+      },
+      loadSettings: async () => ({ ...DEFAULT_SETTINGS }),
+      saveSettings: async () => {},
+      retryDelaysMs: [0],
+      bindSettingsWatcher: () => {},
+      applyPrePaintTheme: async () => {},
+      enterReaderShell: async (opts) => {
+        enteredCalls.push(opts as unknown as Record<string, unknown>);
+        transitionReaderShell("open");
+      },
+      ensureReaderDomain: async () => ({ focusReadingView: focusSpy })
+    });
+
+    mockHost.emitIntent({ action: "overview", manual: true, readerUrl: VIDEO_A_URL });
+    mockHost.emitIntent({
+      action: "quick-action",
+      readerUrl: VIDEO_A_URL,
+      chat: { prompt: "总结这个视频", mode: "summary", turnKind: "player-ai" }
+    });
+    mockHost.emitIntent({ action: "open-settings", section: "appearance" });
+    mockHost.emitIntent({ action: "focus" });
+
+    await vi.waitFor(() => {
+      expect(focusSpy).toHaveBeenCalledTimes(1);
+    });
+
+    expect(enteredCalls).toContainEqual(
+      expect.objectContaining({ intent: "overview", readerUrl: VIDEO_A_URL })
+    );
+    expect(enteredCalls).toContainEqual(
+      expect.objectContaining({
+        intent: "chat",
+        prompt: "总结这个视频",
+        chatMode: "summary",
+        chatTurnKind: "player-ai"
+      })
+    );
+    expect(uiCommands).toContainEqual(["open-settings", { target: "appearance" }]);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden"
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushMicrotasks(6);
+
+    expect(mockHost.isDisposed()).toBe(false);
+    expect(mockHost.host.dispose).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible"
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushMicrotasks(6);
+    expect(mockHost.isDisposed()).toBe(false);
+
+    runtime.dispose();
+    expect(mockHost.isDisposed()).toBe(true);
+  });
+});

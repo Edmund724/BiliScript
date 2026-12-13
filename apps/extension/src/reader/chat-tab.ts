@@ -110,6 +110,7 @@ import {
 } from "../live/live-companion-session.js";
 import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
+import { getSidePanelBridgeRuntime, resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { VideoFrameCaptureRequest } from "@biliscript/core/ai/types";
@@ -791,7 +792,7 @@ const chatDomain = createChatTabDomain({
   isSessionClosed: () => sessionClosed,
   isReaderTranscribing,
   asrNotice: els.asrNotice,
-  pageBvid: () => extractVideoId(location.href),
+  pageBvid: () => extractVideoId(resolveActiveVideoUrl()),
   startSubtitleFetch,
   subscribeStatusPhase: subscribeSubtitleStatusPhase,
   onWaitingChange: (waiting) => composer.setSubtitleWaitUi(waiting),
@@ -804,11 +805,14 @@ const chatDomain = createChatTabDomain({
     }
     if (
       sessionClosed ||
-      pending.clipSignature !== computeCurrentClipSignature() ||
+      pending.clipSignature !== (state.clip.currentClipSignature || computeCurrentClipSignature(resolveActiveVideoUrl())) ||
       isPinnedContextStrict(chatSessionState.currentConversationMeta) ||
       chatDomain.isTurnActive()
     ) {
-      if (sessionClosed || pending.clipSignature !== computeCurrentClipSignature()) {
+      if (
+        sessionClosed ||
+        pending.clipSignature !== (state.clip.currentClipSignature || computeCurrentClipSignature(resolveActiveVideoUrl()))
+      ) {
         clearPendingQuickActionRetry();
       }
       return false;
@@ -841,6 +845,11 @@ const chatDomain = createChatTabDomain({
     nativeVideoState.setEnabled(false);
   },
   getPlaybackCursorSeconds: () => {
+    const bridge = getSidePanelBridgeRuntime();
+    if (bridge) {
+      const remoteTime = Number(bridge.getPlaybackState().currentTime);
+      return Number.isFinite(remoteTime) && remoteTime >= 0 ? remoteTime : undefined;
+    }
     const video =
       state.clip.site === "youtube"
         ? getSiteRuntimeVideoElement()
@@ -910,7 +919,8 @@ const chatDomain = createChatTabDomain({
   consumeAttachedSlashSkill: (expectedSkillId) => slashSkillsUi.consumeAttachedSkill(expectedSkillId),
   getMcpSelection: () => chatMcpMenu.getSelection(),
   onTurnCommitted: (info) => {
-    const committedShortsVideoId = isYoutubeShortsPage(location.href) ? extractYoutubeVideoId(location.href) : "";
+    const activeUrl = resolveActiveVideoUrl();
+    const committedShortsVideoId = isYoutubeShortsPage(activeUrl) ? extractYoutubeVideoId(activeUrl) : "";
     if (committedShortsVideoId) {
       shortsSwipeCoordinator.clearDraft(committedShortsVideoId);
     }
@@ -1104,15 +1114,21 @@ function activateSessionTriggers(): void {
   }));
   syncChatNativeVideoUi();
 
-  let clipSignature = computeCurrentClipSignature();
-  let activeShortsVideoId = isYoutubeShortsPage(location.href) ? extractYoutubeVideoId(location.href) : "";
+  const resolveChatClipSig = () =>
+    getSidePanelBridgeRuntime()
+      ? state.clip.currentClipSignature || computeCurrentClipSignature(resolveActiveVideoUrl())
+      : computeCurrentClipSignature();
+  let clipSignature = resolveChatClipSig();
+  const initialActiveUrl = resolveActiveVideoUrl();
+  let activeShortsVideoId = isYoutubeShortsPage(initialActiveUrl) ? extractYoutubeVideoId(initialActiveUrl) : "";
   scope.track(contentEventBus.on("host:url-change", () => {
-    const nextSignature = computeCurrentClipSignature();
+    const nextSignature = resolveChatClipSig();
     if (nextSignature === clipSignature) {
       return;
     }
     const prevShortsVideoId = activeShortsVideoId;
-    const nextShortsVideoId = isYoutubeShortsPage(location.href) ? extractYoutubeVideoId(location.href) : "";
+    const nextActiveUrl = resolveActiveVideoUrl();
+    const nextShortsVideoId = isYoutubeShortsPage(nextActiveUrl) ? extractYoutubeVideoId(nextActiveUrl) : "";
     if (prevShortsVideoId && els.input) {
       shortsSwipeCoordinator.saveDraft(prevShortsVideoId, els.input.value);
     }

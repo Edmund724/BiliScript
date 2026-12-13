@@ -24,7 +24,8 @@ import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
-import { getSourceAudioUrl } from "./audio-source.js";
+import { getSourceAudioUrl, PlayurlRestrictedError } from "./audio-source.js";
+import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 import {
   createOffscreenChunkHost,
   type AudioStreamSource,
@@ -184,8 +185,10 @@ export async function runAsrPipeline({
     });
   } else {
     onProgress?.("无字幕轨，正在获取音频流…");
-    const source = await getSourceAudioUrl(
-      {
+    const sidePanelBridge = !sourceTransport ? getSidePanelBridgeRuntime() : null;
+    let source: { url: string | undefined; backupUrls: string[] };
+    if (sidePanelBridge) {
+      const resolved = await sidePanelBridge.resolveAudioSource({
         bvid,
         cid,
         ...(contentKind !== undefined ? { contentKind } : {}),
@@ -193,9 +196,31 @@ export async function runAsrPipeline({
         ...(epId !== undefined ? { epId } : {}),
         ...(expectedDurationSec !== undefined ? { expectedDurationSec } : {}),
         ...(isPreviewHint !== undefined ? { isPreviewHint } : {})
-      },
-      sourceTransport
-    );
+      });
+      if (!resolved || resolved.site !== "bilibili") {
+        throw new Error("无法通过侧边栏桥接解析当前视频音轨。");
+      }
+      if (resolved.status === "restricted") {
+        throw new PlayurlRestrictedError(resolved.reason, resolved.message);
+      }
+      source = {
+        url: resolved.url,
+        backupUrls: [...resolved.backupUrls]
+      };
+    } else {
+      source = await getSourceAudioUrl(
+        {
+          bvid,
+          cid,
+          ...(contentKind !== undefined ? { contentKind } : {}),
+          ...(aid !== undefined ? { aid } : {}),
+          ...(epId !== undefined ? { epId } : {}),
+          ...(expectedDurationSec !== undefined ? { expectedDurationSec } : {}),
+          ...(isPreviewHint !== undefined ? { isPreviewHint } : {})
+        },
+        sourceTransport
+      );
+    }
 
     onProgress?.("音频下载与解码中…");
     hostResult = await host({
