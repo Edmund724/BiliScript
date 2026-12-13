@@ -18,6 +18,7 @@ export interface SidePanelBridgeRuntime {
   readonly tabId: number;
   getVideoUrl(): string;
   getPlaybackState(): SidePanelPlaybackState;
+  subscribePlayback(listener: (playback: SidePanelPlaybackState) => void): () => void;
   sendPlayerCommand(payload: SidePanelPlayerCommand): Promise<SidePanelPlaybackState | null>;
   fetchSubtitles(options?: {
     forceRefresh?: boolean;

@@ -1,4 +1,15 @@
-import type { LiveSettingsTarget } from "../../live/fullscreen-live-overlay.js";
+import {
+  SETTINGS_SUBPAGE_IDS,
+  VOICE_SEARCH_LIVE_SEGMENTS,
+  resolveSettingsSubpageId,
+  resolveSettingsUiTarget,
+  resolveSettingsViewFromDomId,
+  resolveVoiceSearchLiveSegment,
+  type SettingsOpenTarget,
+  type SettingsSubpageId,
+  type SettingsViewId,
+  type VoiceSearchLiveSegment
+} from "@biliscript/reader/ui/settings/sections";
 import {
   registerReaderSettingsBackInterceptor,
   registerReaderSettingsCloseListener
@@ -15,32 +26,18 @@ import {
 import { resolveSettingsCapabilities, type SettingsCapabilities, type SettingsElements } from "./elements.js";
 import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
 
-export type SettingsSubpageId =
-  | "ai-providers"
-  | "voice-search-live"
-  | "ai-prompt"
-  | "subtitle"
-  | "notes"
-  | "appearance"
-  | "system"
-  | "shortcuts"
-  | "agent";
-
-export type VoiceSearchLiveSegment = "asr" | "search" | "live";
-
-export type SettingsViewId = "root" | SettingsSubpageId | "agent-address";
-
-export type SettingsOpenTarget =
-  | LiveSettingsTarget
-  | "asr"
-  | "search"
-  | "appearance"
-  | "note-export"
-  | "shortcuts"
-  | "agent"
-  | "agent-address";
-
-const VOICE_SEARCH_LIVE_SEGMENTS: readonly VoiceSearchLiveSegment[] = ["asr", "search", "live"];
+export {
+  SETTINGS_SUBPAGE_IDS,
+  VOICE_SEARCH_LIVE_SEGMENTS,
+  resolveSettingsSubpageId,
+  resolveSettingsUiTarget,
+  resolveSettingsViewFromDomId,
+  resolveVoiceSearchLiveSegment,
+  type SettingsOpenTarget,
+  type SettingsSubpageId,
+  type SettingsViewId,
+  type VoiceSearchLiveSegment
+};
 
 export function resolveVoiceSearchLiveTitle(
   caps: Pick<SettingsCapabilities, "liveAvailable"> = resolveSettingsCapabilities()

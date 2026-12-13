@@ -330,6 +330,16 @@ const sidePanelController =
           });
         },
         clearUnsupportedPageFeedback,
+        fallbackActionClick: async (tab) => {
+          await triggerReaderEntryInTab({
+            mode: "enter",
+            tabId: tab.id ?? 0,
+            ...(tab.url !== undefined ? { url: tab.url } : {})
+          });
+        },
+        fallbackCommand: async (command, commandTab) => {
+          await handleCommand(command, commandTab);
+        },
         logWarn
       });
 

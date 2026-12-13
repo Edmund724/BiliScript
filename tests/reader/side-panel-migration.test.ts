@@ -44,6 +44,7 @@ import {
   openDetachedWindowHost
 } from "../../apps/extension/src/reader/detached-window.js";
 import {
+  applyReaderMigrationSnapshot,
   captureReaderMigrationSnapshot,
   imagePartToMigrationDraftImage,
   migrationDraftImageToImagePart,
@@ -77,6 +78,8 @@ import {
   dispatchContentScriptMessage
 } from "../../apps/extension/src/entry/message-handler.js";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
+import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 import { setLocationUrl } from "../setup.js";
 
@@ -600,5 +603,190 @@ describe("反向即时迁移：浏览器原生侧边栏 -> 页内覆盖面板", 
     expect(state.reader.readingSettingsExpanded).toBe(true);
     const appearanceView = document.getElementById("biliscriptSettingsSubpageAppearance");
     expect(appearanceView?.hidden).toBe(false);
+  });
+
+  it("浏览器侧边栏模式开启时，视频页收到非迁移 reader-enter / reader-restore / reader-toggle 绝不弹出页内覆盖", async () => {
+    setLocationUrl(BILI_VIDEO_URL);
+    buildReaderDom();
+    syncSidePanelModePreference(true);
+    transitionReaderShell("closed");
+
+    const enterReply = vi.fn();
+    expect(
+      dispatchContentScriptMessage({ type: "reader-enter", readerUrl: BILI_VIDEO_URL }, enterReply)
+    ).toBe(false);
+    expect(enterReply).toHaveBeenCalledWith({ ok: true });
+
+    const restoreReply = vi.fn();
+    expect(
+      dispatchContentScriptMessage({ type: "reader-restore", readerUrl: BILI_VIDEO_URL }, restoreReply)
+    ).toBe(false);
+    expect(restoreReply).toHaveBeenCalledWith({ ok: true });
+
+    const toggleReply = vi.fn();
+    expect(
+      dispatchContentScriptMessage({ type: "reader-toggle", readerUrl: BILI_VIDEO_URL }, toggleReply)
+    ).toBe(false);
+    expect(toggleReply).toHaveBeenCalledWith({ ok: true, open: false });
+
+    expect(isReaderViewOpen()).toBe(false);
+    expect(domainMocks.ensureReaderDomain).not.toHaveBeenCalled();
+  });
+
+  it("真实路径迁移水合：直接通过真实 chat-tab.ts applyMigrationState 还原活跃对话、文本草稿与 ImagePart 附图并由 captureReaderMigrationSnapshot 完整回读", async () => {
+    setLocationUrl(BILI_VIDEO_URL);
+    const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
+    document.body.innerHTML = `<div id="${ids.root}">${uiRenderer.buildUiHtml()}</div>`;
+
+    const view = document.getElementById(ids.readingView);
+    if (view) {
+      view.hidden = false;
+      view.classList.add("open");
+    }
+    transitionReaderShell("open");
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1xx411c7mD");
+    clipState.setCid("2001");
+    clipState.setTitle("真实迁移测试视频");
+    clipState.setCurrentUrl(BILI_VIDEO_URL);
+    clipState.setSubtitleBody([{ from: 0, to: 10, content: "字幕内容" }]);
+    clipState.setSubtitleFetchState("ready");
+
+    const memLocal = createMemoryStorageArea();
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: {
+        ...globalThis.chrome?.runtime,
+        id: "test-ext-id",
+        getURL: vi.fn((path = "") => `chrome-extension://test-ext-id/${path}`),
+        sendMessage: vi.fn((message: { type?: string }, cb?: (resp: unknown) => void) => {
+          if (message?.type === "ai-providers-list") {
+            cb?.({
+              ok: true,
+              providers: [
+                {
+                  id: "prov-test",
+                  name: "Test AI",
+                  protocol: "openai",
+                  enabled: true,
+                  hasApiKey: true,
+                  models: ["gpt-4o-mini"]
+                }
+              ]
+            });
+            return;
+          }
+          if (message?.type === "get-settings") {
+            cb?.({ ok: true, settings: { ...DEFAULT_SETTINGS } });
+            return;
+          }
+          if (message?.type === "subtitle-cache") {
+            cb?.({ handled: false });
+            return;
+          }
+          cb?.({ ok: true });
+        }),
+        onMessage: {
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          hasListener: vi.fn(() => false)
+        }
+      },
+      storage: {
+        ...globalThis.chrome?.storage,
+        local: memLocal,
+        sync: {
+          get: vi.fn(async () => ({})),
+          set: vi.fn(async () => {})
+        },
+        onChanged: {
+          addListener: vi.fn(),
+          removeListener: vi.fn()
+        }
+      }
+    });
+
+    const { saveConversationEntry } = await import(
+      "../../apps/extension/src/chat/conversation-storage.js"
+    );
+    const { createSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
+    const { configureSubtitleCacheStoreForTests } = await import(
+      "../../apps/extension/src/subtitle/store-client.js"
+    );
+    configureSubtitleCacheStoreForTests(createSubtitleIdbStore({ indexedDB: null }));
+
+    const convOther = {
+      id: mustConversationId("conv-real-other"),
+      kind: "chat" as const,
+      title: "旧对话",
+      contextKey: "video:BV1xx411c7mD|2001",
+      contextTitle: "真实迁移测试视频",
+      contextUrl: BILI_VIDEO_URL,
+      isVideoContext: true,
+      createdAt: 1000,
+      updatedAt: 1000,
+      contextRef: { bvid: "BV1xx411c7mD", cid: "2001", url: BILI_VIDEO_URL, title: "真实迁移测试视频" },
+      messages: [{ role: "user" as const, content: "旧对话消息" }]
+    };
+    const convTarget = {
+      id: mustConversationId("conv-real-target"),
+      kind: "chat" as const,
+      title: "目标迁移对话",
+      contextKey: "video:BV1xx411c7mD|2001",
+      contextTitle: "真实迁移测试视频",
+      contextUrl: BILI_VIDEO_URL,
+      isVideoContext: true,
+      createdAt: 2000,
+      updatedAt: 2000,
+      contextRef: { bvid: "BV1xx411c7mD", cid: "2001", url: BILI_VIDEO_URL, title: "真实迁移测试视频" },
+      messages: [
+        { role: "user" as const, content: "目标对话提问内容" },
+        { role: "assistant" as const, content: "目标对话历史回答" }
+      ]
+    };
+    await saveConversationEntry(convOther, { maxCount: 0 });
+    await saveConversationEntry(convTarget, { maxCount: 0 });
+
+    const realChatTab = await vi.importActual<
+      typeof import("../../apps/extension/src/reader/chat-tab.js")
+    >("../../apps/extension/src/reader/chat-tab.js");
+    domainMocks.ensureReaderChatTab.mockResolvedValue(realChatTab);
+
+    const snapshot: SidePanelMigrationSnapshot = {
+      activeTab: "chat",
+      activeConversationId: "conv-real-target",
+      chatDraft: {
+        text: "真实路径未发送草稿",
+        images: [{ dataUrl: "data:image/png;base64,QUJDRA==", mimeType: "image/png" }]
+      },
+      settings: { open: false }
+    };
+
+    try {
+      await applyReaderMigrationSnapshot(snapshot);
+
+      const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement | null;
+      const messages = document.getElementById(ids.readingChatMessages);
+      const imageStrip = document.getElementById(ids.readingChatImageStrip);
+
+      expect(getReaderActiveScriptTab()).toBe("chat");
+      expect(input?.value).toBe("真实路径未发送草稿");
+      expect(messages?.textContent).toContain("目标对话提问内容");
+      expect(messages?.textContent).toContain("目标对话历史回答");
+      expect(imageStrip?.querySelectorAll("img").length).toBeGreaterThan(0);
+
+      const roundTripped = captureReaderMigrationSnapshot();
+      expect(roundTripped).toEqual({
+        activeTab: "chat",
+        activeConversationId: "conv-real-target",
+        chatDraft: {
+          text: "真实路径未发送草稿",
+          images: [{ dataUrl: "data:image/png;base64,QUJDRA==", mimeType: "image/png" }]
+        },
+        settings: { open: false }
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -101,9 +101,11 @@ import {
 import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../chat/slash-skills.js";
 import {
   createSettingsNavigator,
+  resolveSettingsSubpageId,
+  resolveSettingsUiTarget,
   resolveSystemHubTitle,
-  resolveVoiceSearchLiveTitle,
-  type SettingsSubpageId
+  resolveVoiceSearchLiveSegment,
+  resolveVoiceSearchLiveTitle
 } from "./settings/navigation.js";
 import {
   WATCHED_SCALAR_SYNC_KEYS,
@@ -776,27 +778,6 @@ export function disposeReaderSettingsPanel(): void {
   renderSettingsHost = null;
 }
 
-const SETTINGS_SUBPAGES: readonly SettingsSubpageId[] = [
-  "ai-providers",
-  "voice-search-live",
-  "ai-prompt",
-  "subtitle",
-  "notes",
-  "appearance",
-  "system",
-  "shortcuts",
-  "agent"
-];
-
-function findSettingsSubpageId(value: string): SettingsSubpageId | null {
-  for (const id of SETTINGS_SUBPAGES) {
-    if (id === value) {
-      return id;
-    }
-  }
-  return null;
-}
-
 function resolveCurrentSettingsSection(): string {
   const view = navigator.getActiveSettingsView();
   if (view === "voice-search-live") {
@@ -804,10 +785,6 @@ function resolveCurrentSettingsSection(): string {
   }
   return view;
 }
-
-registerSettingsMigrationHooks({
-  getActiveSection: resolveCurrentSettingsSection
-});
 
 export async function openSettingsSection(section?: string): Promise<void> {
   ensureReaderSettingsStyles();
@@ -818,23 +795,29 @@ export async function openSettingsSection(section?: string): Promise<void> {
     navigator.navigateSettingsView("root", { focusOnEnter: false, animate: false });
     return;
   }
-  if (normalized === "asr" || normalized === "search" || normalized === "live") {
-    navigator.focusSettingsView("voice-search-live", { segment: normalized });
+  const target = resolveSettingsUiTarget(normalized);
+  if (target === "asr" || target === "live") {
+    navigator.focusSettingsView("voice-search-live", { segment: target });
     return;
   }
-  if (normalized === "gemini-key") {
+  const segment = resolveVoiceSearchLiveSegment(normalized);
+  if (segment) {
+    navigator.focusSettingsView("voice-search-live", { segment });
+    return;
+  }
+  if (target === "gemini-key") {
     await openLiveSettings("gemini-key");
     return;
   }
-  if (normalized === "note-export") {
+  if (target === "note-export") {
     navigator.focusSettingsView("notes");
     return;
   }
-  if (normalized === "agent-address") {
+  if (target === "agent-address") {
     await openAgentAddressSettings();
     return;
   }
-  const subpage = findSettingsSubpageId(normalized);
+  const subpage = resolveSettingsSubpageId(target ?? normalized);
   if (subpage) {
     navigator.focusSettingsView(subpage);
   }

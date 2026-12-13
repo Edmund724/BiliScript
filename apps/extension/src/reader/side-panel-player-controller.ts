@@ -35,11 +35,15 @@ interface RemoteRangeSession {
   videoKey: string;
   segments: VideoRangeSegment[];
   activeIndex: number;
+  lastPaused?: boolean;
+  pendingAdvance?: { previousTo: number } | null;
+  unsubscribePlayback?: (() => void) | null;
   onSegmentChange?: (index: number, segment: VideoRangeSegment) => void;
   onComplete?: () => void;
   onStop?: (reason: VideoRangeStopReason) => void;
 }
 
+const LOOP_EDGE_EPSILON = 0.08;
 const OUT_OF_RANGE_TOLERANCE = 0.5;
 const NOT_READY_ERROR = "当前视频播放器尚未就绪，请等待视频加载完成后再试。";
 
@@ -126,6 +130,8 @@ export function createSidePanelVideoPlayerController(
       return false;
     }
     activeSession = null;
+    prev.unsubscribePlayback?.();
+    prev.unsubscribePlayback = null;
     if (options.sendRemoteClear !== false && prev.mode === "ab-loop") {
       void deps.getBridge()?.sendPlayerCommand({ command: "setLoopRange", range: null }).catch(() => {});
     }
@@ -134,6 +140,83 @@ export function createSidePanelVideoPlayerController(
       emitState(reason);
     }
     return true;
+  }
+
+  function handleSequencePlaybackUpdate(
+    session: RemoteRangeSession,
+    playback: SidePanelPlaybackState
+  ): void {
+    if (activeSession !== session || session.mode !== "sequence") {
+      return;
+    }
+    const currentKey = deps.getVideoKey();
+    if (session.videoKey && currentKey && currentKey !== session.videoKey) {
+      clearSession("video-change", { sendRemoteClear: false });
+      return;
+    }
+    const paused = Boolean(playback.paused);
+    if (session.lastPaused !== paused) {
+      session.lastPaused = paused;
+      emitState();
+    }
+    if (paused) {
+      return;
+    }
+    const seg = session.segments[session.activeIndex];
+    if (!seg) {
+      clearSession("video-unavailable", { sendRemoteClear: false });
+      return;
+    }
+    const currentTime = Number(playback.currentTime);
+    if (!Number.isFinite(currentTime)) {
+      return;
+    }
+    if (
+      session.pendingAdvance &&
+      seg.to < session.pendingAdvance.previousTo &&
+      currentTime >= session.pendingAdvance.previousTo - LOOP_EDGE_EPSILON
+    ) {
+      return;
+    }
+    if (currentTime < seg.to - LOOP_EDGE_EPSILON) {
+      return;
+    }
+    const nextIndex = session.activeIndex + 1;
+    if (nextIndex < session.segments.length) {
+      const nextSeg = session.segments[nextIndex];
+      if (!nextSeg) {
+        return;
+      }
+      session.activeIndex = nextIndex;
+      session.pendingAdvance = { previousTo: seg.to };
+      emitState();
+      session.onSegmentChange?.(nextIndex, { ...nextSeg });
+      const activeBridge = deps.getBridge();
+      if (!activeBridge) {
+        clearSession("video-unavailable", { sendRemoteClear: false });
+        return;
+      }
+      void activeBridge
+        .sendPlayerCommand({ command: "seek", time: nextSeg.from, autoPlay: true })
+        .then(
+          () => {
+            if (activeSession === session) {
+              session.pendingAdvance = null;
+              deps.onAfterSeek?.(nextSeg.from);
+            }
+          },
+          () => {
+            if (activeSession === session) {
+              session.pendingAdvance = null;
+            }
+          }
+        );
+      return;
+    }
+    const onComplete = session.onComplete;
+    void deps.getBridge()?.sendPlayerCommand({ command: "pause" }).catch(() => {});
+    clearSession("completed", { sendRemoteClear: false });
+    onComplete?.();
   }
 
   async function startAbLoop(range: {
@@ -244,11 +327,18 @@ export function createSidePanelVideoPlayerController(
       videoKey: deps.getVideoKey(),
       segments,
       activeIndex: idx,
+      lastPaused: false,
+      pendingAdvance: null,
       ...(options.onSegmentChange ? { onSegmentChange: options.onSegmentChange } : {}),
       ...(options.onComplete ? { onComplete: options.onComplete } : {}),
       ...(options.onStop ? { onStop: options.onStop } : {})
     };
     activeSession = session;
+    if (typeof bridge.subscribePlayback === "function") {
+      session.unsubscribePlayback = bridge.subscribePlayback((playback) => {
+        handleSequencePlaybackUpdate(session, playback);
+      });
+    }
     const first = segments[idx];
     if (!first) {
       return { ok: false, action: "seek", error: "连播片段列表不能为空。" };

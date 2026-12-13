@@ -46,6 +46,8 @@ export interface SidePanelControllerDeps {
   persistSidePanelMode?: (enabled: boolean) => Promise<void>;
   restoreOverlayInTab?: (tabId: number, migration?: SidePanelMigrationSnapshot) => Promise<void>;
   clearUnsupportedPageFeedback?: (tabId: number) => Promise<void>;
+  fallbackActionClick?: (tab: SidePanelTabRef) => Promise<void> | void;
+  fallbackCommand?: (command: string, commandTab?: SidePanelTabRef) => Promise<void> | void;
   logWarn?: (message: string, detail?: unknown) => void;
 }
 
@@ -118,6 +120,33 @@ function isPositiveTabId(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
 
+function isSidePanelPageUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "chrome-extension:" && parsed.protocol !== "moz-extension:") {
+      return false;
+    }
+    const expectedPath = `/${SIDE_PANEL_PAGE_PATH.replace(/^\/+/, "")}`;
+    return parsed.pathname === expectedPath;
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedSidePanelMigrationSender(sender: MessageSender): boolean {
+  if (sender.tab !== undefined) {
+    return false;
+  }
+  const runtimeId = typeof chrome !== "undefined" ? chrome.runtime?.id : undefined;
+  if (sender.id !== undefined && runtimeId && sender.id !== runtimeId) {
+    return false;
+  }
+  if (sender.url !== undefined && !isSidePanelPageUrl(sender.url)) {
+    return false;
+  }
+  return true;
+}
+
 function isSidePanelClientMessage(value: unknown): value is SidePanelPortClientMessage {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return false;
@@ -170,6 +199,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
 
   let sidePanelModeEnabled = false;
   let modeInitialized = false;
+  let modeMutationSeq = 0;
   let initPromise: Promise<void> | null = null;
   let shortcutOverrides: Partial<Record<"toggleReader" | "generateOverview", string>> = {};
 
@@ -353,10 +383,13 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
         ]);
       }
 
+      const seqBeforeRead = modeMutationSeq;
       try {
         const settings = await deps.readSettings();
         if (settings) {
-          sidePanelModeEnabled = settings.readerSplitLayout === true;
+          if (modeMutationSeq === seqBeforeRead) {
+            sidePanelModeEnabled = settings.readerSplitLayout === true;
+          }
           shortcutOverrides = settings.shortcuts ? { ...settings.shortcuts } : {};
         }
       } catch (error) {
@@ -379,6 +412,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     const changed = next !== sidePanelModeEnabled;
     sidePanelModeEnabled = next;
     modeInitialized = true;
+    modeMutationSeq += 1;
 
     const api = getApi();
     if (!api) {
@@ -461,38 +495,54 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     }
   }
 
-  function handleActionClick(tab: SidePanelTabRef): boolean {
-    const api = getApi();
-    if (!api || !sidePanelModeEnabled) {
-      return false;
-    }
-    if (!isPositiveTabId(tab.id) || !isSupportedPage(tab.url)) {
-      return false;
-    }
-    const tabId = tab.id;
+  function executeActionClick(api: SidePanelApiAdapter, tabId: number, tabUrl: string | undefined): void {
     const openPort = openPanelPorts.get(tabId);
     if (openPort) {
       postHostMessage(openPort, { type: "side-panel-close", reason: "toggle" });
     } else {
       void openPanelSync(api, tabId, {
         action: "open",
-        ...(tab.url ? { readerUrl: tab.url } : {})
+        ...(tabUrl ? { readerUrl: tabUrl } : {})
       }).catch(() => {});
     }
     void deps.clearUnsupportedPageFeedback?.(tabId).catch(() => {});
+  }
+
+  function handleActionClick(tab: SidePanelTabRef): boolean {
+    const api = getApi();
+    if (!api) {
+      return false;
+    }
+    const tabId = tab.id;
+    if (!isPositiveTabId(tabId) || !isSupportedPage(tab.url)) {
+      return false;
+    }
+    if (!modeInitialized && initPromise) {
+      void initPromise.then(() => {
+        if (sidePanelModeEnabled) {
+          executeActionClick(api, tabId, tab.url);
+        } else {
+          void Promise.resolve(deps.fallbackActionClick?.(tab)).catch(() => {});
+        }
+      });
+      return true;
+    }
+    if (!sidePanelModeEnabled) {
+      return false;
+    }
+    executeActionClick(api, tabId, tab.url);
     return true;
   }
 
-  function handleCommand(command: string, commandTab?: SidePanelTabRef): SidePanelCommandResult {
-    const spec = COMMAND_ACTION_MAP[command];
-    if (!spec) {
+  function evaluateAndExecuteCommand(
+    api: SidePanelApiAdapter,
+    spec: { commandKind: "toggle" | "overview"; actionKey: "toggleReader" | "generateOverview" },
+    tabId: number,
+    tabUrl: string | undefined
+  ): SidePanelCommandResult {
+    if (!sidePanelModeEnabled) {
       return "fallback";
     }
-    const api = getApi();
-    if (!api || !sidePanelModeEnabled) {
-      return "fallback";
-    }
-
     const configured = shortcutOverrides[spec.actionKey];
     if (configured === "") {
       return "ignored";
@@ -501,11 +551,6 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       return "fallback";
     }
 
-    if (!commandTab || !isPositiveTabId(commandTab.id) || !isSupportedPage(commandTab.url)) {
-      return "fallback";
-    }
-
-    const tabId = commandTab.id;
     if (spec.commandKind === "toggle") {
       const openPort = openPanelPorts.get(tabId);
       if (openPort) {
@@ -513,7 +558,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       } else {
         void openPanelSync(api, tabId, {
           action: "open",
-          ...(commandTab.url ? { readerUrl: commandTab.url } : {})
+          ...(tabUrl ? { readerUrl: tabUrl } : {})
         }).catch(() => {});
       }
       void deps.clearUnsupportedPageFeedback?.(tabId).catch(() => {});
@@ -523,7 +568,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     const overviewIntent: SidePanelIntent = {
       action: "overview",
       manual: true,
-      ...(commandTab.url ? { readerUrl: commandTab.url } : {})
+      ...(tabUrl ? { readerUrl: tabUrl } : {})
     };
     if (!deliverIntentToOpenPort(tabId, overviewIntent)) {
       void openPanelSync(api, tabId, overviewIntent).catch(() => {});
@@ -532,11 +577,50 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     return "handled";
   }
 
+  function handleCommand(command: string, commandTab?: SidePanelTabRef): SidePanelCommandResult {
+    const spec = COMMAND_ACTION_MAP[command];
+    if (!spec) {
+      return "fallback";
+    }
+    const api = getApi();
+    if (!api) {
+      return "fallback";
+    }
+    const tabId = commandTab?.id;
+    if (!commandTab || !isPositiveTabId(tabId) || !isSupportedPage(commandTab.url)) {
+      return "fallback";
+    }
+    if (!modeInitialized && initPromise) {
+      void initPromise.then(() => {
+        const result = evaluateAndExecuteCommand(api, spec, tabId, commandTab.url);
+        if (result === "fallback") {
+          void Promise.resolve(deps.fallbackCommand?.(command, commandTab)).catch(() => {});
+        }
+      });
+      return "handled";
+    }
+    return evaluateAndExecuteCommand(api, spec, tabId, commandTab.url);
+  }
+
+  function scheduleColdStartReconcile(api: SidePanelApiAdapter, tabId: number): void {
+    const pending = initPromise ?? initialize();
+    void pending.then(() => {
+      if (!sidePanelModeEnabled) {
+        void applyTabDisabled(api, tabId, "mode-disabled");
+      }
+    });
+  }
+
   function resolveSenderTabAction(
     sender: MessageSender,
     requireMode: boolean,
     sendError: (error: string) => void
-  ): { tabId: number; tabUrl: string | undefined; api: SidePanelApiAdapter } | null {
+  ): {
+    tabId: number;
+    tabUrl: string | undefined;
+    api: SidePanelApiAdapter;
+    optimisticColdStart: boolean;
+  } | null {
     const tabId = sender.tab?.id;
     if (!isPositiveTabId(tabId)) {
       sendError("找不到当前标签页。");
@@ -547,16 +631,19 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       sendError("当前浏览器不支持原生侧边栏。");
       return null;
     }
-    if (requireMode && !sidePanelModeEnabled) {
-      sendError("浏览器侧边栏模式未开启。");
-      return null;
-    }
     const tabUrl = sender.tab?.url;
     if (tabUrl !== undefined && !isSupportedPage(tabUrl)) {
       sendError("当前网页不是受支持的视频页。");
       return null;
     }
-    return { tabId, tabUrl, api };
+    const optimisticColdStart = Boolean(
+      requireMode && !modeInitialized && !sidePanelModeEnabled && tabUrl !== undefined && isSupportedPage(tabUrl)
+    );
+    if (requireMode && !sidePanelModeEnabled && !optimisticColdStart) {
+      sendError("浏览器侧边栏模式未开启。");
+      return null;
+    }
+    return { tabId, tabUrl, api, optimisticColdStart };
   }
 
   function handleOpenRequest(
@@ -569,11 +656,12 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       sendResponse({ ok: false, error })
     );
     if (!ctx) return "answered";
-    const { tabId, tabUrl, api } = ctx;
+    const { tabId, tabUrl, api, optimisticColdStart } = ctx;
     const enabledByRequest = enableMode && !sidePanelModeEnabled;
     if (enableMode) {
       sidePanelModeEnabled = true;
       modeInitialized = true;
+      modeMutationSeq += 1;
     }
     const intent: SidePanelIntent = message.intent ?? {
       action: "open",
@@ -586,17 +674,24 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     };
     if (deliverIntentToOpenPort(tabId, intent)) {
       commitEnabledMode();
+      if (optimisticColdStart) {
+        scheduleColdStartReconcile(api, tabId);
+      }
       sendResponse({ ok: true, alreadyOpen: true });
       return "answered";
     }
     void openPanelSync(api, tabId, intent).then(
       () => {
         commitEnabledMode();
+        if (optimisticColdStart) {
+          scheduleColdStartReconcile(api, tabId);
+        }
         sendResponse({ ok: true, alreadyOpen: false });
       },
       (error) => {
         if (enabledByRequest) {
           sidePanelModeEnabled = false;
+          modeMutationSeq += 1;
           void applyTabDisabled(api, tabId, "mode-disabled");
         }
         sendResponse({ ok: false, error: getErrorMessage(error) || "打开侧边栏失败。" });
@@ -614,10 +709,13 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       sendResponse({ ok: false, error })
     );
     if (!ctx) return "answered";
-    const { tabId, tabUrl, api } = ctx;
+    const { tabId, tabUrl, api, optimisticColdStart } = ctx;
     const openPort = openPanelPorts.get(tabId);
     if (openPort) {
       postHostMessage(openPort, { type: "side-panel-close", reason: "toggle" });
+      if (optimisticColdStart) {
+        scheduleColdStartReconcile(api, tabId);
+      }
       sendResponse({ ok: true, open: false });
       return "answered";
     }
@@ -626,7 +724,12 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       ...(tabUrl ? { readerUrl: tabUrl } : {})
     };
     void openPanelSync(api, tabId, intent).then(
-      () => sendResponse({ ok: true, open: true }),
+      () => {
+        if (optimisticColdStart) {
+          scheduleColdStartReconcile(api, tabId);
+        }
+        sendResponse({ ok: true, open: true });
+      },
       (error) => sendResponse({ ok: false, error: getErrorMessage(error) || "打开侧边栏失败。" })
     );
     return "hold";
@@ -634,9 +737,13 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
 
   function handleMigrateToOverlay(
     message: MigrateToOverlayMessage,
-    _sender: MessageSender,
+    sender: MessageSender,
     sendResponse: MigrateToOverlayReply
   ): MessageReplyDecision {
+    if (!isAllowedSidePanelMigrationSender(sender)) {
+      sendResponse({ ok: false, error: "仅允许原生侧边栏发起反向迁移请求。" });
+      return "answered";
+    }
     const tabId = message.tabId;
     if (!isPositiveTabId(tabId)) {
       sendResponse({ ok: false, error: "找不到当前标签页。" });
@@ -645,6 +752,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     const api = getApi();
     sidePanelModeEnabled = false;
     modeInitialized = true;
+    modeMutationSeq += 1;
 
     const targetWindowId = isPositiveTabId(message.windowId)
       ? message.windowId
@@ -752,12 +860,23 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
           openPanelWindowIds.set(nextTabId, rawMessage.windowId);
         }
 
-        if (!sidePanelModeEnabled) {
-          postHostMessage(port, { type: "side-panel-close", reason: "mode-disabled" });
+        const finalizeHello = () => {
+          if (openPanelPorts.get(nextTabId) !== port) {
+            return;
+          }
+          if (!sidePanelModeEnabled) {
+            postHostMessage(port, { type: "side-panel-close", reason: "mode-disabled" });
+            return;
+          }
+          sendTabStateNotification(nextTabId, true);
+          flushPendingIntent(nextTabId, port);
+        };
+
+        if (!modeInitialized && initPromise) {
+          void initPromise.then(finalizeHello, finalizeHello);
           return;
         }
-        sendTabStateNotification(nextTabId, true);
-        flushPendingIntent(nextTabId, port);
+        finalizeHello();
         return;
       }
 
@@ -765,7 +884,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
         if (isPositiveTabId(rawMessage.windowId)) {
           openPanelWindowIds.set(nextTabId, rawMessage.windowId);
         }
-        flushPendingIntent(nextTabId, port);
+        if (modeInitialized && sidePanelModeEnabled) {
+          flushPendingIntent(nextTabId, port);
+        }
       }
     });
 

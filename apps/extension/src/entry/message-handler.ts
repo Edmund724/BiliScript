@@ -132,10 +132,14 @@ function handleReaderShellEnter(
   message: Msg<ReaderShellEntryType>,
   sendResponse: ContentScriptReply<ReaderShellEntryType>
 ): boolean {
+  const migration = message.type === "reader-enter" ? message.migration : undefined;
+  if (!migration && !isNativeSidePanelHost() && isBrowserSidePanelModeEnabled()) {
+    sendResponse({ ok: true });
+    return false;
+  }
   return runAsyncMessage(
     sendResponse,
     async () => {
-      const migration = message.type === "reader-enter" ? message.migration : undefined;
       if (migration) {
         syncSidePanelModePreference(false);
         setSidePanelOpenForTab(false);
@@ -198,8 +202,12 @@ const contentMessageHandlerTable = {
       await (await ensureReaderShell()).exitReaderShell({ reason: "manual" });
       return { ok: true };
     }),
-  "reader-toggle": (message, sendResponse) =>
-    runAsyncMessage(
+  "reader-toggle": (message, sendResponse) => {
+    if (!isNativeSidePanelHost() && isBrowserSidePanelModeEnabled()) {
+      sendResponse({ ok: true, open: false });
+      return false;
+    }
+    return runAsyncMessage(
       sendResponse,
       async () => {
         const shell = await ensureReaderShell();
@@ -211,7 +219,8 @@ const contentMessageHandlerTable = {
         return { ok: true, open: true };
       },
       "[BILISCRIPT] reading shell toggle failed"
-    ),
+    );
+  },
   "live-session-takeover": (_message, sendResponse) => {
     try {
       requestLiveCompanionStop("takeover");

@@ -8,6 +8,7 @@ import {
   state,
   triggerSubtitleSessionBoundary
 } from "@biliscript/reader/core/state";
+import { resolveSettingsUiTarget } from "@biliscript/reader/ui/settings/sections";
 import { getSettings } from "../core/runtime.js";
 import { bindSettingsWatcher } from "../reader/init-essentials.js";
 import { ensureReaderDomain, type ReaderDomain } from "../reader/lazy-reader.js";
@@ -210,31 +211,7 @@ function waitDelay(ms: number): Promise<void> {
 export function mapSidePanelSettingsSectionToTarget(
   section?: string
 ): UiSettingsTarget | undefined {
-  const normalized = String(section || "").trim().toLowerCase();
-  switch (normalized) {
-    case "appearance":
-    case "theme":
-    case "display":
-      return "appearance";
-    case "shortcuts":
-      return "shortcuts";
-    case "asr":
-    case "voice":
-      return "asr";
-    case "live":
-      return "live";
-    case "gemini-key":
-      return "gemini-key";
-    case "note-export":
-    case "export":
-      return "note-export";
-    case "agent":
-      return "agent";
-    case "agent-address":
-      return "agent-address";
-    default:
-      return undefined;
-  }
+  return resolveSettingsUiTarget(section);
 }
 
 function buildClipIdentity(context: SidePanelTabVideoContext): string {
@@ -386,9 +363,27 @@ export async function startSidePanelRuntime(
   let currentContext: SidePanelTabVideoContext | null = null;
   let currentClipIdentity = "";
   let playbackState: SidePanelPlaybackState = defaultPlaybackState();
+  const playbackListeners = new Set<(playback: SidePanelPlaybackState) => void>();
   let liveStatus: SidePanelLiveStatusSnapshot = defaultLiveStatusSnapshot();
   const liveStatusListeners = new Set<(status: SidePanelLiveStatusSnapshot) => void>();
   let switchSeq = 0;
+
+  function clonePlaybackState(playback: SidePanelPlaybackState): SidePanelPlaybackState {
+    return {
+      ...playback,
+      loopRange: playback.loopRange ? { ...playback.loopRange } : null
+    };
+  }
+
+  function applyPlaybackUpdate(next: SidePanelPlaybackState): void {
+    playbackState = clonePlaybackState(next);
+    for (const listener of [...playbackListeners]) {
+      try {
+        listener(clonePlaybackState(playbackState));
+      } catch {
+      }
+    }
+  }
 
   function applyLiveStatus(next: SidePanelLiveStatusSnapshot): SidePanelLiveStatusSnapshot {
     liveStatus = cloneLiveStatusSnapshot(next);
@@ -558,10 +553,13 @@ export async function startSidePanelRuntime(
   const bridge: SidePanelBridgeRuntime = {
     tabId: host.tabId,
     getVideoUrl: () => state.clip.currentUrl || currentContext?.url || host.getCurrentUrl() || "",
-    getPlaybackState: () => ({
-      ...playbackState,
-      loopRange: playbackState.loopRange ? { ...playbackState.loopRange } : null
-    }),
+    getPlaybackState: () => clonePlaybackState(playbackState),
+    subscribePlayback(listener) {
+      playbackListeners.add(listener);
+      return () => {
+        playbackListeners.delete(listener);
+      };
+    },
     async sendPlayerCommand(payload: SidePanelPlayerCommand): Promise<SidePanelPlaybackState | null> {
       if (disposed) {
         return null;
@@ -957,10 +955,7 @@ export async function startSidePanelRuntime(
         return;
       }
       if (event.kind === "playback-update") {
-        playbackState = {
-          ...event.playback,
-          loopRange: event.playback.loopRange ? { ...event.playback.loopRange } : null
-        };
+        applyPlaybackUpdate(event.playback);
         if (isReaderViewOpen()) {
           try {
             readerPorts.syncReadingViewPlayback(false, playbackState.currentTime);
@@ -1011,6 +1006,7 @@ export async function startSidePanelRuntime(
     }
     disposed = true;
     switchSeq += 1;
+    playbackListeners.clear();
     liveStatusListeners.clear();
     while (cleanups.length > 0) {
       const fn = cleanups.pop();

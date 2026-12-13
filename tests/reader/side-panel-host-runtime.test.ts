@@ -628,4 +628,127 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     runtime.dispose();
     expect(mockHost.isDisposed()).toBe(true);
   });
+
+  it("侧栏看点连播（startRangeSequence）消费 playback-update 自动跨段推进，尾段触发 pause 与 onComplete 且解绑订阅", async () => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const mockHost = createMockHost(81, VIDEO_A_URL);
+    const contextA = makeContext({
+      playback: { currentTime: 0, duration: 180, paused: false, playbackRate: 1, loopRange: null }
+    });
+
+    const playerCommands: Array<Record<string, unknown>> = [];
+    const sendTabMessage = vi.fn(
+      async <M extends SidePanelBridgeContentMessage>(
+        _tabId: number,
+        message: M
+      ): Promise<ResponseOf<M>> => {
+        if (message.type === "side-panel-bridge-get-context") {
+          return { ok: true, context: contextA } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-fetch-subtitles") {
+          return { ok: true, result: makeSubtitlesResult(contextA) } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-player-command") {
+          playerCommands.push(message.payload as unknown as Record<string, unknown>);
+          const payload = message.payload;
+          return {
+            ok: true,
+            playback: {
+              currentTime: payload.command === "seek" ? payload.time : 40,
+              duration: 180,
+              paused: payload.command === "pause",
+              playbackRate: 1,
+              loopRange: null
+            }
+          } as ResponseOf<M>;
+        }
+        return { ok: true } as ResponseOf<M>;
+      }
+    );
+
+    const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { startSidePanelRuntime } = await import(
+      "../../apps/extension/src/side-panel/side-panel-runtime.js"
+    );
+    const { createSidePanelVideoPlayerController } = await import(
+      "../../apps/extension/src/reader/side-panel-player-controller.js"
+    );
+
+    const runtime = await startSidePanelRuntime({
+      host: mockHost.host,
+      sendTabMessage,
+      loadSettings: async () => ({ ...DEFAULT_SETTINGS }),
+      saveSettings: async () => {},
+      retryDelaysMs: [0],
+      bindSettingsWatcher: () => {},
+      applyPrePaintTheme: async () => {},
+      enterReaderShell: async () => {
+        transitionReaderShell("open");
+      },
+      ensureReaderDomain: async () => ({ focusReadingView: vi.fn() })
+    });
+
+    const controller = createSidePanelVideoPlayerController({
+      getBridge: () => runtime.bridge,
+      getSite: () => "bilibili",
+      getDurationFallback: () => 180,
+      getVideoKey: () => "bilibili:BV1test000001:p1"
+    });
+
+    const onSegmentChange = vi.fn();
+    const onComplete = vi.fn();
+    const onStop = vi.fn();
+
+    const startRes = await controller.startRangeSequence(
+      [
+        { from: 10, to: 20, label: "第一段" },
+        { from: 30, to: 40, label: "第二段" }
+      ],
+      { onSegmentChange, onComplete, onStop }
+    );
+    expect(startRes.ok).toBe(true);
+    expect(onSegmentChange).toHaveBeenNthCalledWith(1, 0, { from: 10, to: 20, label: "第一段" });
+    expect(playerCommands).toEqual([{ command: "seek", time: 10, autoPlay: true }]);
+
+    mockHost.emitTabEvent({
+      kind: "playback-update",
+      playback: { currentTime: 15, duration: 180, paused: false, playbackRate: 1, loopRange: null }
+    });
+    expect(onSegmentChange).toHaveBeenCalledTimes(1);
+
+    mockHost.emitTabEvent({
+      kind: "playback-update",
+      playback: { currentTime: 20, duration: 180, paused: true, playbackRate: 1, loopRange: null }
+    });
+    expect(onSegmentChange).toHaveBeenCalledTimes(1);
+
+    mockHost.emitTabEvent({
+      kind: "playback-update",
+      playback: { currentTime: 19.95, duration: 180, paused: false, playbackRate: 1, loopRange: null }
+    });
+    await flushMicrotasks();
+    expect(onSegmentChange).toHaveBeenNthCalledWith(2, 1, { from: 30, to: 40, label: "第二段" });
+    expect(playerCommands).toContainEqual({ command: "seek", time: 30, autoPlay: true });
+    expect(controller.getRangeState()).toMatchObject({ mode: "sequence", activeIndex: 1 });
+
+    mockHost.emitTabEvent({
+      kind: "playback-update",
+      playback: { currentTime: 40, duration: 180, paused: false, playbackRate: 1, loopRange: null }
+    });
+    await flushMicrotasks();
+    expect(playerCommands).toContainEqual({ command: "pause" });
+    expect(onStop).toHaveBeenCalledWith("completed");
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(controller.getRangeState()).toEqual({ mode: "idle" });
+
+    const countAfterComplete = playerCommands.length;
+    mockHost.emitTabEvent({
+      kind: "playback-update",
+      playback: { currentTime: 45, duration: 180, paused: false, playbackRate: 1, loopRange: null }
+    });
+    expect(playerCommands).toHaveLength(countAfterComplete);
+
+    controller.dispose();
+    runtime.dispose();
+  });
 });

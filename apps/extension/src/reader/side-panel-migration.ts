@@ -6,6 +6,7 @@ import {
   type ReaderScriptTab
 } from "@biliscript/reader/reader/state";
 import { activeById } from "@biliscript/reader/shared/active-host";
+import { resolveSettingsViewFromDomId } from "@biliscript/reader/ui/settings/sections";
 import { replaceReaderModeUrl } from "../bilibili/reader-url.js";
 import { isReaderMode, stripReaderModeUrl } from "../bilibili/video-id-shared.js";
 import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
@@ -94,27 +95,13 @@ export function migrationDraftImageToImagePart(
   return { mime, data: rawUrl };
 }
 
-const SETTINGS_SUBPAGE_DOM_ID_MAP: Readonly<Record<string, string>> = {
-  biliscriptSettingsRootView: "root",
-  biliscriptSettingsSubpageAiProviders: "ai-providers",
-  biliscriptSettingsSubpageVoiceSearchLive: "voice-search-live",
-  biliscriptSettingsSubpageAiPrompt: "ai-prompt",
-  biliscriptSettingsSubpageSubtitle: "subtitle",
-  biliscriptSettingsSubpageNotes: "notes",
-  biliscriptSettingsSubpageAppearance: "appearance",
-  biliscriptSettingsSubpageSystemHub: "system",
-  biliscriptSettingsSubpageShortcuts: "shortcuts",
-  biliscriptSettingsSubpageAgent: "agent",
-  biliscriptAgentBridgeAddressView: "agent-address"
-};
-
 function detectSettingsSectionFromDom(): string | undefined {
   const host = activeById(ids.readingSettingsHost);
   const visible = host?.querySelector<HTMLElement>(".biliscript-settings-view:not([hidden])");
   if (!visible?.id) {
     return undefined;
   }
-  return SETTINGS_SUBPAGE_DOM_ID_MAP[visible.id];
+  return resolveSettingsViewFromDomId(visible.id);
 }
 
 function normalizeMigrationTab(tab: SidePanelMigrationTab | undefined): ReaderScriptTab {

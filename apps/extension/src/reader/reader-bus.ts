@@ -2,6 +2,7 @@
 import { logWarn } from "@biliscript/core/shared/logging";
 import type { ReaderHost } from "@biliscript/reader";
 import type { ReaderScriptTab } from "@biliscript/reader/reader/state";
+import type { SettingsUiTarget } from "@biliscript/reader/ui/settings/sections";
 
 export type ContentSeamCapabilities = Pick<ReaderHost, "saveSettings">;
 
@@ -16,15 +17,7 @@ export type ReaderPresenterEvent =
 
 export type ReaderPresenterHandler = (event: ReaderPresenterEvent) => void;
 
-export type UiSettingsTarget =
-  | "live"
-  | "gemini-key"
-  | "appearance"
-  | "note-export"
-  | "shortcuts"
-  | "asr"
-  | "agent"
-  | "agent-address";
+export type UiSettingsTarget = SettingsUiTarget;
 
 export type UiCommandArgs =
   | [name: "project-tab", payload: { tab: ReaderScriptTab }]

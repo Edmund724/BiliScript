@@ -83,6 +83,7 @@ function createHarness(options?: {
   initialSettings?: SidePanelSettingsSnapshot;
   tabs?: SidePanelTabRef[];
   sidePanelOverride?: SidePanelApiAdapter | undefined;
+  readSettingsOverride?: () => Promise<SidePanelSettingsSnapshot | null>;
 }) {
   const calls: string[] = [];
   const sidePanel: SidePanelApiAdapter = {
@@ -107,16 +108,20 @@ function createHarness(options?: {
   const persistSidePanelMode = vi.fn(async (_enabled: boolean) => {});
   const restoreOverlayInTab = vi.fn(async (_tabId: number, _migration?: unknown) => {});
   const clearUnsupportedPageFeedback = vi.fn(async (_tabId: number) => {});
+  const fallbackActionClick = vi.fn(async (_tab: SidePanelTabRef) => {});
+  const fallbackCommand = vi.fn(async (_command: string, _tab?: SidePanelTabRef) => {});
   const logWarn = vi.fn();
 
   const controller = createSidePanelController({
     getSidePanel: () => activeSidePanel,
-    readSettings: vi.fn(async () => settings),
+    readSettings: vi.fn(options?.readSettingsOverride ?? (async () => settings)),
     queryAllTabs: vi.fn(async () => tabs),
     notifyTabStateChanged,
     persistSidePanelMode,
     restoreOverlayInTab,
     clearUnsupportedPageFeedback,
+    fallbackActionClick,
+    fallbackCommand,
     logWarn
   });
 
@@ -128,6 +133,8 @@ function createHarness(options?: {
     persistSidePanelMode,
     restoreOverlayInTab,
     clearUnsupportedPageFeedback,
+    fallbackActionClick,
+    fallbackCommand,
     logWarn,
     setTabs(next: SidePanelTabRef[]) {
       tabs = next;
@@ -596,6 +603,223 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
       noop.handleQueryState({ type: "side-panel-query-state" }, { tab: { id: 1 } }, queryReply)
     ).toBe("answered");
     expect(queryReply).toHaveBeenCalledWith({ ok: true, enabled: false, open: false });
+  });
+
+  it("SW 冷唤醒：attachPort 收到 side-panel-hello 等待 initPromise 落定，true 时不误关并通知状态，false 时才关闭", async () => {
+    let resolveSettingsTrue!: (v: SidePanelSettingsSnapshot) => void;
+    const settingsTruePromise = new Promise<SidePanelSettingsSnapshot>((resolve) => {
+      resolveSettingsTrue = resolve;
+    });
+    const hTrue = createHarness({
+      tabs: [{ id: 101, url: BILI_VIDEO_A }],
+      readSettingsOverride: () => settingsTruePromise
+    });
+    const initTrue = hTrue.controller.initialize();
+
+    const portOpen = createFakePort();
+    hTrue.controller.attachPort(portOpen.port);
+    portOpen.emitMessage({ type: "side-panel-hello", tabId: 101, windowId: 1 });
+    portOpen.emitMessage({ type: "side-panel-ready", tabId: 101, windowId: 1 });
+
+    expect(portOpen.posted).toEqual([]);
+    expect(hTrue.notifyTabStateChanged).not.toHaveBeenCalled();
+
+    resolveSettingsTrue({ readerSplitLayout: true });
+    await initTrue;
+
+    expect(portOpen.posted).toEqual([]);
+    expect(hTrue.notifyTabStateChanged).toHaveBeenCalledWith(101, true);
+
+    let resolveSettingsFalse!: (v: SidePanelSettingsSnapshot) => void;
+    const settingsFalsePromise = new Promise<SidePanelSettingsSnapshot>((resolve) => {
+      resolveSettingsFalse = resolve;
+    });
+    const hFalse = createHarness({
+      readSettingsOverride: () => settingsFalsePromise
+    });
+    const initFalse = hFalse.controller.initialize();
+
+    const portClose = createFakePort();
+    const portDisconnected = createFakePort();
+    hFalse.controller.attachPort(portClose.port);
+    hFalse.controller.attachPort(portDisconnected.port);
+    portClose.emitMessage({ type: "side-panel-hello", tabId: 102, windowId: 2 });
+    portDisconnected.emitMessage({ type: "side-panel-hello", tabId: 103, windowId: 2 });
+    portDisconnected.emitDisconnect();
+
+    expect(portClose.posted).toEqual([]);
+    resolveSettingsFalse({ readerSplitLayout: false });
+    await initFalse;
+
+    expect(portClose.posted).toContainEqual({ type: "side-panel-close", reason: "mode-disabled" });
+    expect(hFalse.notifyTabStateChanged).not.toHaveBeenCalledWith(102, true);
+    expect(portDisconnected.posted).toEqual([]);
+  });
+
+  it("SW 冷唤醒：handleOpenRequest / handleToggleRequest 零前置异步放行，初始化发现实际关闭时自动对账禁用", async () => {
+    let resolveSettings!: (v: SidePanelSettingsSnapshot) => void;
+    const settingsPromise = new Promise<SidePanelSettingsSnapshot>((resolve) => {
+      resolveSettings = resolve;
+    });
+    const { controller, sidePanel } = createHarness({
+      readSettingsOverride: () => settingsPromise
+    });
+    const initP = controller.initialize();
+    vi.mocked(sidePanel.setOptions).mockClear();
+    vi.mocked(sidePanel.open).mockClear();
+
+    let openSyncCalled = false;
+    vi.mocked(sidePanel.open).mockImplementationOnce(async () => {
+      openSyncCalled = true;
+    });
+    const openReply = vi.fn();
+    expect(
+      controller.handleOpenRequest(
+        { type: "side-panel-open-request", intent: { action: "open", readerUrl: BILI_VIDEO_A } },
+        { tab: { id: 111, url: BILI_VIDEO_A } },
+        openReply
+      )
+    ).toBe("hold");
+    expect(openSyncCalled).toBe(true);
+    expect(sidePanel.open).toHaveBeenCalledWith({ tabId: 111 });
+
+    let toggleSyncCalled = false;
+    vi.mocked(sidePanel.open).mockImplementationOnce(async () => {
+      toggleSyncCalled = true;
+    });
+    const toggleReply = vi.fn();
+    expect(
+      controller.handleToggleRequest(
+        { type: "side-panel-toggle-request" },
+        { tab: { id: 112, url: YT_VIDEO } },
+        toggleReply
+      )
+    ).toBe("hold");
+    expect(toggleSyncCalled).toBe(true);
+    expect(sidePanel.open).toHaveBeenCalledWith({ tabId: 112 });
+
+    await vi.waitFor(() => {
+      expect(openReply).toHaveBeenCalledWith({ ok: true, alreadyOpen: false });
+      expect(toggleReply).toHaveBeenCalledWith({ ok: true, open: true });
+    });
+
+    resolveSettings({ readerSplitLayout: false });
+    await initP;
+
+    await vi.waitFor(() => {
+      expect(sidePanel.setOptions).toHaveBeenCalledWith({ tabId: 111, enabled: false });
+      expect(sidePanel.setOptions).toHaveBeenCalledWith({ tabId: 112, enabled: false });
+    });
+  });
+
+  it("SW 冷唤醒：handleActionClick / handleCommand 不误回退页内覆盖，等待初始化后按真实模式分发", async () => {
+    let resolveEnabled!: (v: SidePanelSettingsSnapshot) => void;
+    const enabledPromise = new Promise<SidePanelSettingsSnapshot>((resolve) => {
+      resolveEnabled = resolve;
+    });
+    const hEnabled = createHarness({
+      readSettingsOverride: () => enabledPromise
+    });
+    const initEnabled = hEnabled.controller.initialize();
+    vi.mocked(hEnabled.sidePanel.open).mockClear();
+
+    expect(hEnabled.controller.handleActionClick({ id: 121, url: BILI_VIDEO_A })).toBe(true);
+    expect(
+      hEnabled.controller.handleCommand("generate-overview", { id: 122, url: YT_VIDEO })
+    ).toBe("handled");
+    expect(hEnabled.sidePanel.open).not.toHaveBeenCalled();
+    expect(hEnabled.fallbackActionClick).not.toHaveBeenCalled();
+    expect(hEnabled.fallbackCommand).not.toHaveBeenCalled();
+
+    resolveEnabled({ readerSplitLayout: true });
+    await initEnabled;
+
+    expect(hEnabled.sidePanel.open).toHaveBeenCalledWith({ tabId: 121 });
+    expect(hEnabled.sidePanel.open).toHaveBeenCalledWith({ tabId: 122 });
+    expect(hEnabled.fallbackActionClick).not.toHaveBeenCalled();
+    expect(hEnabled.fallbackCommand).not.toHaveBeenCalled();
+
+    let resolveDisabled!: (v: SidePanelSettingsSnapshot) => void;
+    const disabledPromise = new Promise<SidePanelSettingsSnapshot>((resolve) => {
+      resolveDisabled = resolve;
+    });
+    const hDisabled = createHarness({
+      readSettingsOverride: () => disabledPromise
+    });
+    const initDisabled = hDisabled.controller.initialize();
+    vi.mocked(hDisabled.sidePanel.open).mockClear();
+
+    const clickTab = { id: 123, url: BILI_VIDEO_A };
+    const cmdTab = { id: 124, url: YT_VIDEO };
+    expect(hDisabled.controller.handleActionClick(clickTab)).toBe(true);
+    expect(hDisabled.controller.handleCommand("toggle-reader", cmdTab)).toBe("handled");
+
+    resolveDisabled({ readerSplitLayout: false });
+    await initDisabled;
+
+    expect(hDisabled.sidePanel.open).not.toHaveBeenCalled();
+    expect(hDisabled.fallbackActionClick).toHaveBeenCalledWith(clickTab);
+    expect(hDisabled.fallbackCommand).toHaveBeenCalledWith("toggle-reader", cmdTab);
+  });
+
+  it("handleMigrateToOverlay 拒绝内容脚本、非 side-panel 页面与跨扩展发送方，仅放行合法侧边栏页", async () => {
+    const { controller, restoreOverlayInTab } = createHarness({
+      initialSettings: { readerSplitLayout: true }
+    });
+    await controller.initialize();
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: { ...globalThis.chrome?.runtime, id: "ext-self-id" }
+    });
+
+    try {
+      const contentReply = vi.fn();
+      expect(
+        controller.handleMigrateToOverlay(
+          { type: "side-panel-migrate-to-overlay", tabId: 91 },
+          { tab: { id: 91, url: BILI_VIDEO_A }, id: "ext-self-id" },
+          contentReply
+        )
+      ).toBe("answered");
+      expect(contentReply).toHaveBeenCalledWith(expect.objectContaining({ ok: false }));
+      expect(controller.isModeEnabled()).toBe(true);
+      expect(restoreOverlayInTab).not.toHaveBeenCalled();
+
+      const wrongUrlReply = vi.fn();
+      expect(
+        controller.handleMigrateToOverlay(
+          { type: "side-panel-migrate-to-overlay", tabId: 91 },
+          { id: "ext-self-id", url: "chrome-extension://ext-self-id/onboarding.html" },
+          wrongUrlReply
+        )
+      ).toBe("answered");
+      expect(wrongUrlReply).toHaveBeenCalledWith(expect.objectContaining({ ok: false }));
+
+      const foreignReply = vi.fn();
+      expect(
+        controller.handleMigrateToOverlay(
+          { type: "side-panel-migrate-to-overlay", tabId: 91 },
+          { id: "other-ext-id", url: "chrome-extension://other-ext-id/side-panel.html" },
+          foreignReply
+        )
+      ).toBe("answered");
+      expect(foreignReply).toHaveBeenCalledWith(expect.objectContaining({ ok: false }));
+
+      const validReply = vi.fn();
+      expect(
+        controller.handleMigrateToOverlay(
+          { type: "side-panel-migrate-to-overlay", tabId: 91 },
+          { id: "ext-self-id", url: "chrome-extension://ext-self-id/side-panel.html" },
+          validReply
+        )
+      ).toBe("hold");
+      await vi.waitFor(() => {
+        expect(validReply).toHaveBeenCalledWith({ ok: true });
+      });
+      expect(controller.isModeEnabled()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
