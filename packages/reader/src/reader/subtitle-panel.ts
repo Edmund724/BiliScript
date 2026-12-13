@@ -1,3 +1,4 @@
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import { resolveTargetLang } from "@biliscript/core/subtitle/selection";
@@ -115,6 +116,25 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     .filter(task => task.kind === "asr" || task.kind === "translation")
     .map(task => [task.kind, task.requestId]));
   status.textContent = snapshot.activeTasks.find(task => tasks.has(task.kind))?.progress ?? "";
+
+  type AsrWaiter = {
+    resolve: (result: { ok: true } | { ok: false; cancelled?: boolean; error?: string; reported?: boolean }) => void;
+    onProgress?: (message: string) => void;
+  };
+  const asrWaiters = new Set<AsrWaiter>();
+  function settleAsrWaiters(
+    result: { ok: true } | { ok: false; cancelled?: boolean; error?: string; reported?: boolean }
+  ): void {
+    if (!asrWaiters.size) return;
+    const pending = [...asrWaiters];
+    asrWaiters.clear();
+    for (const waiter of pending) {
+      waiter.resolve(result);
+    }
+  }
+  session.track(() => {
+    settleAsrWaiters({ ok: false, cancelled: true });
+  });
 
   function syncToolbar(): void {
     const empty = clipState.subtitleBody.length === 0;
@@ -241,35 +261,93 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     if (!result.ok && !result.cancelled) report(result.error);
   }
 
+  async function startAsrTask(): Promise<boolean> {
+    if (tasks.has("asr")) {
+      return true;
+    }
+    const requestId = crypto.randomUUID();
+    tasks.set("asr", requestId);
+    context.clearError("asr");
+    status.textContent = "正在转写…";
+    syncToolbar();
+    try {
+      await client.host.startTask({ kind: "asr", clipKey, requestId });
+      return true;
+    } catch (error) {
+      if (session.disposed || tasks.get("asr") !== requestId) return false;
+      tasks.delete("asr");
+      status.textContent = "";
+      render();
+      report(error, "asr");
+      settleAsrWaiters({
+        ok: false,
+        error: readErrorMessage(error, "语音转写启动失败，请重试。"),
+        reported: true
+      });
+      return false;
+    }
+  }
+
+  async function cancelActiveAsr(): Promise<void> {
+    const active = tasks.get("asr");
+    if (!active) {
+      settleAsrWaiters({ ok: false, cancelled: true });
+      return;
+    }
+    await client.host.cancelTask({ clipKey, requestId: active });
+  }
+
+  function ensureAsrReady(options?: {
+    onProgress?: (message: string) => void;
+  }): Promise<{ ok: true } | { ok: false; cancelled?: boolean; error?: string; reported?: boolean }> {
+    if (clipState.subtitleBody.length > 0) {
+      return Promise.resolve({ ok: true });
+    }
+    if (session.disposed) {
+      return Promise.resolve({ ok: false, cancelled: true });
+    }
+    return new Promise((resolve) => {
+      const waiter: AsrWaiter = {
+        resolve,
+        ...(options?.onProgress ? { onProgress: options.onProgress } : {})
+      };
+      asrWaiters.add(waiter);
+      const initialProgress = status.textContent || "正在转写…";
+      options?.onProgress?.(initialProgress);
+      if (!tasks.has("asr")) {
+        void startAsrTask();
+      }
+    });
+  }
+
   async function toggleTask(kind: "asr" | "translation"): Promise<void> {
     const active = tasks.get(kind);
     if (active) {
       await client.host.cancelTask({ clipKey, requestId: active });
       return;
     }
-    if (kind === "translation") {
-      hasChosenBilingual = true;
-      if (secondary) {
-        state.patchSettings({ bilingualSubtitles: !state.settings.bilingualSubtitles });
-        render();
-        return;
-      }
+    if (kind === "asr") {
+      await startAsrTask();
+      return;
+    }
+    hasChosenBilingual = true;
+    if (secondary) {
+      state.patchSettings({ bilingualSubtitles: !state.settings.bilingualSubtitles });
+      render();
+      return;
     }
     const requestId = crypto.randomUUID();
     tasks.set(kind, requestId);
-    if (kind === "asr") context.clearError(kind);
-    status.textContent = kind === "asr" ? "正在转写…" : "正在翻译…";
+    status.textContent = "正在翻译…";
     syncToolbar();
     const targetLanguage = resolveTargetLang(clipState.selectedSubtitleLang, state.settings.readerBilingualTargetLang);
     try {
-      await client.host.startTask(kind === "asr"
-        ? { kind, clipKey, requestId }
-        : { kind, clipKey, requestId, targetLanguage, trackId: clipState.selectedSubtitleId });
+      await client.host.startTask({ kind, clipKey, requestId, targetLanguage, trackId: clipState.selectedSubtitleId });
     } catch (error) {
       if (session.disposed || tasks.get(kind) !== requestId) return;
       tasks.delete(kind);
       status.textContent = "";
-      if (kind === "translation") clearSecondary();
+      clearSecondary();
       render();
       report(error, kind);
     }
@@ -305,6 +383,10 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
       return true;
     },
     hasChosenBilingual: () => hasChosenBilingual || Boolean(secondary) || tasks.has("translation"),
+    isAsrActive: () => tasks.has("asr"),
+    startAsrIfIdle: () => startAsrTask(),
+    ensureAsrReady,
+    cancelActiveAsr,
     applySettings(settings: Partial<KnownSettings>) {
       if (settings.bilingualDisplayOrder || settings.bilingualSubtitles !== undefined) render();
     },
@@ -314,6 +396,11 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
       if (tasks.get(kind) !== event.requestId) return;
       if (event.type === "progress") {
         status.textContent = event.message;
+        if (kind === "asr") {
+          for (const waiter of asrWaiters) {
+            waiter.onProgress?.(event.message);
+          }
+        }
         return;
       }
       if (event.type === "translation-delta") {
@@ -325,8 +412,20 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
         status.textContent = "";
         if (event.type === "translation-ready") applySecondary(event.subtitles);
         else if (kind === "translation") clearSecondary();
-        if (event.type === "asr-ready") replaceTrack(event.subtitles);
+        if (event.type === "asr-ready") {
+          snapshot.asrEligible = false;
+          replaceTrack(event.subtitles);
+        }
         if (event.type === "failed") report(event.error, kind);
+        if (kind === "asr") {
+          if (event.type === "asr-ready") {
+            settleAsrWaiters({ ok: true });
+          } else if (event.type === "cancelled") {
+            settleAsrWaiters({ ok: false, cancelled: true });
+          } else if (event.type === "failed") {
+            settleAsrWaiters({ ok: false, error: event.error, reported: true });
+          }
+        }
       }
       render();
     }

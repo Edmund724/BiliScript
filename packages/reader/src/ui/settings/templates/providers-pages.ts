@@ -198,12 +198,13 @@ export function buildAsrPreferencesHtml(): string {
         <section class="biliscript-set-group" data-settings-section="asr-preferences">
           <div class="biliscript-set-h">转写策略</div>
           <div class="biliscript-set-card">
-            <div class="biliscript-set-check biliscript-toggle-row asr-fallback-checkbox">
-              <span class="biliscript-toggle-text">无字幕时自动生成字幕</span>
-              <label class="biliscript-toggle-switch">
-                <input id="${ids.asrAutoFallback}" type="checkbox" class="biliscript-toggle-input" aria-label="无字幕时自动生成字幕" />
-                <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-              </label>
+            <div class="biliscript-set-row" data-settings-item="asr-auto-fallback">
+              <label class="biliscript-set-label" for="${ids.asrAutoFallback}">无字幕语音转写</label>
+              <select id="${ids.asrAutoFallback}" class="biliscript-set-select" aria-label="无字幕语音转写策略">
+                <option value="always">全部自动</option>
+                <option value="on-demand">按需自动</option>
+                <option value="manual">从不自动</option>
+              </select>
             </div>
           </div>
         </section>`;

@@ -270,7 +270,7 @@ export const ASR_STREAM_END_ACTION = "asr-stream-end" as const;
 export const ASR_STREAM_ERROR_ACTION = "asr-stream-error" as const;
 
 export type AsrDecodeSourceMode = "url" | "stream";
-export type AsrTriggerMode = "auto" | "manual";
+export type AsrTriggerMode = "auto" | "on-demand" | "manual";
 
 export const ASR_TASK_PREPARE = "asr-decode-prepare" as const;
 export const ASR_TASK_CLEANUP = "asr-decode-cleanup" as const;

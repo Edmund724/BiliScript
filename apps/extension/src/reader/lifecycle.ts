@@ -105,6 +105,7 @@ import {
   registerOverviewUiActions,
   renderReadingOverview as renderReadingOverviewUi
 } from "./overview-ui.js";
+import { ensureOnDemandAsrSubtitle } from "./on-demand-asr.js";
 import { nativeVideoState } from "./native-video-state.js";
 import { registerReaderOverviewSource } from "./live-overview-source.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
@@ -168,6 +169,7 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   getOverviewConfig: () => resolveOverviewConfigFromSettings(state.settings),
   nativeVideo: nativeVideoState,
   ensureSubtitleFetch: () => maybeRefreshReaderSubtitleInBackground(),
+  ensureOnDemandAsr: () => ensureOnDemandAsrSubtitle(),
   ensureCommunitySignals: (opts) =>
     import("../subtitle/fetcher.js").then((mod) =>
       mod

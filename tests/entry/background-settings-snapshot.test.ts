@@ -220,7 +220,7 @@ describe("热路径命中：四个读 handler 二次调用 storage 读为 0", ()
         activeAsrProviderId: "whisper",
         activeKey: "sk-local",
         asrLanguage: "auto",
-        asrAutoFallback: true,
+        asrAutoFallback: "always",
         asrSiliconFlowPreBillingDismissed: false,
         asrSiliconFlowPaidConfirmed: false
       });

@@ -94,6 +94,8 @@ export function mountChatPanel(
   sendBtn.dataset.readerAction = "chat-send";
 
   let active: { requestId: string; conversationId: ConversationId; turn: ChatAssistantTurn } | undefined;
+  let preparingAsr = false;
+  let prepareSeq = 0;
   let loading: "snapshot" | "history" | undefined;
   let saving = false;
   let updating = false;
@@ -178,16 +180,16 @@ export function mountChatPanel(
     onNotice: notice,
     chatRuntime: {
       sendTurn,
-      isTurnActive: () => Boolean(active),
+      isTurnActive: () => Boolean(active || preparingAsr),
       stopActiveStream: () => void stop()
     }
   });
 
   function sync(): void {
-    showHistory.disabled = startNew.disabled = Boolean(active || loading || saving);
+    showHistory.disabled = startNew.disabled = Boolean(active || preparingAsr || loading || saving);
     input.readOnly = Boolean(loading);
-    composer.setStreamingUiState(Boolean(active));
-    if (loading || saving || (updating && !active)) sendBtn.disabled = true;
+    composer.setStreamingUiState(Boolean(active || preparingAsr));
+    if (loading || saving || (updating && !active && !preparingAsr)) sendBtn.disabled = true;
   }
 
   function begin(requestId: string, conversationId: ConversationId): ChatAssistantTurn {
@@ -198,7 +200,31 @@ export function mountChatPanel(
 
   async function sendTurn(text: string): Promise<"accepted" | "ignored"> {
     const content = text.trim();
-    if (session.disposed || !content || active || loading || saving || updating) return "ignored";
+    if (session.disposed || !content || active || preparingAsr || loading || saving || updating) return "ignored";
+    if (
+      clipState.subtitleBody.length === 0 &&
+      snapshot.asrEligible === true &&
+      context.options.supportsAsr !== false
+    ) {
+      const seq = ++prepareSeq;
+      preparingAsr = true;
+      sync();
+      const result = await context.ensureSubtitlesForAiAction({
+        onProgress: (message) => {
+          if (!session.disposed && seq === prepareSeq) {
+            notice(message || "正在进行语音转写，完成后自动发送…");
+          }
+        },
+        isCancelled: () => seq !== prepareSeq
+      });
+      if (session.disposed || seq !== prepareSeq) return "ignored";
+      preparingAsr = false;
+      if (!result.ok) {
+        sync();
+        if (result.error) notice(result.error);
+        return "ignored";
+      }
+    }
     const conversationId = chatSessionState.currentConversationId || generateConversationId();
     const requestId = crypto.randomUUID();
     applyConversationIdentity({ id: conversationId });
@@ -224,6 +250,18 @@ export function mountChatPanel(
   }
 
   async function stop(): Promise<void> {
+    if (preparingAsr && !session.disposed) {
+      prepareSeq += 1;
+      preparingAsr = false;
+      notice("");
+      sync();
+      try {
+        await context.cancelActiveAsr();
+      } catch (error) {
+        if (!session.disposed) notice(`停止失败，请重试。${readErrorMessage(error, "")}`);
+      }
+      return;
+    }
     const task = active;
     if (!task || session.disposed) return;
     composer.setStreamingUiState(true, { stopping: true });

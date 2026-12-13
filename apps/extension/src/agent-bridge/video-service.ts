@@ -48,6 +48,7 @@ import {
 } from "../subtitle/direct-subtitle-cache.js";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
+import { shouldAutoTranscribeOnVideoOpen } from "@biliscript/core/settings/validators";
 import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import type { TrackIdentity } from "@biliscript/core/subtitle/source-key";
 import type {
@@ -226,7 +227,7 @@ async function defaultAsrRuntime(): Promise<AsrRuntime> {
         ).every(Boolean)
       : undefined;
   return {
-    enabled: snapshot.asrAutoFallback,
+    enabled: shouldAutoTranscribeOnVideoOpen(snapshot.asrAutoFallback),
     provider,
     providerCount: snapshot.providers.filter((item) => item.enabled !== false).length,
     hasApiKey: Boolean(provider && snapshot.activeKey),

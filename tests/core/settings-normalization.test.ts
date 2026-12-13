@@ -900,4 +900,50 @@ describe("readerBilingualTargetLang 与显式单/双语 downloadFormat 归一化
     expect(migrated.liveInterpretTargetLang).toBe("ko");
     expect(migrated.readerBilingualTargetLang).toBe("ko");
   });
+
+  it("asrAutoFallback 三档策略默认 on-demand，旧布尔值无损迁移 true→always、false→on-demand，读写与 onInstalled 口径一致", async () => {
+    const {
+      normalizeAsrAutoFallback,
+      shouldAutoTranscribeOnVideoOpen,
+      shouldAutoTranscribeOnDemand
+    } = await import("@biliscript/core/settings/validators");
+    const { normalizeSettings, normalizeSettingsPatch, getMergedSettings, saveSettings } =
+      await loadStoreModule();
+
+    expect(DEFAULT_SETTINGS.asrAutoFallback).toBe("on-demand");
+    expect(normalizeAsrAutoFallback(true)).toBe("always");
+    expect(normalizeAsrAutoFallback(false)).toBe("on-demand");
+    expect(normalizeAsrAutoFallback("always")).toBe("always");
+    expect(normalizeAsrAutoFallback("on-demand")).toBe("on-demand");
+    expect(normalizeAsrAutoFallback("manual")).toBe("manual");
+    expect(normalizeAsrAutoFallback("invalid")).toBe("on-demand");
+    expect(normalizeAsrAutoFallback(undefined)).toBe("on-demand");
+
+    expect(shouldAutoTranscribeOnVideoOpen("always")).toBe(true);
+    expect(shouldAutoTranscribeOnVideoOpen(true)).toBe(true);
+    expect(shouldAutoTranscribeOnVideoOpen("on-demand")).toBe(false);
+    expect(shouldAutoTranscribeOnVideoOpen(false)).toBe(false);
+    expect(shouldAutoTranscribeOnVideoOpen("manual")).toBe(false);
+
+    expect(shouldAutoTranscribeOnDemand("always")).toBe(true);
+    expect(shouldAutoTranscribeOnDemand("on-demand")).toBe(true);
+    expect(shouldAutoTranscribeOnDemand(false)).toBe(true);
+    expect(shouldAutoTranscribeOnDemand("manual")).toBe(false);
+
+    expect(normalizeSettings({ asrAutoFallback: true }).asrAutoFallback).toBe("always");
+    expect(normalizeSettings({ asrAutoFallback: false }).asrAutoFallback).toBe("on-demand");
+    expect(normalizeSettings({ asrAutoFallback: "manual" }).asrAutoFallback).toBe("manual");
+    expect(normalizeSettingsPatch({ asrAutoFallback: true })).toEqual({ asrAutoFallback: "always" });
+    expect(normalizeSettingsPatch({ asrAutoFallback: false })).toEqual({ asrAutoFallback: "on-demand" });
+
+    syncGetMock.mockImplementation(async (defaults) => ({ ...defaults, asrAutoFallback: true }));
+    expect((await getMergedSettings()).asrAutoFallback).toBe("always");
+
+    syncGetMock.mockImplementation(async (defaults) => ({ ...defaults, asrAutoFallback: false }));
+    expect((await getMergedSettings()).asrAutoFallback).toBe("on-demand");
+
+    syncSetMock.mockClear();
+    await saveSettings({ asrAutoFallback: "manual" });
+    expect(syncSetMock).toHaveBeenCalledWith({ asrAutoFallback: "manual" });
+  });
 });

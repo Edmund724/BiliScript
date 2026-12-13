@@ -234,12 +234,12 @@ beforeEach(async () => {
   cache.setSubtitleCacheWriteInterceptorForTests(null);
   coreState.state.setSettings({
     ...DEFAULT_SETTINGS,
-    asrAutoFallback: true,
+    asrAutoFallback: "always",
     activeAsrProviderId: "p1",
     asrLanguage: "zh"
   });
   await chrome.storage.sync.set({
-    asrAutoFallback: true,
+    asrAutoFallback: "always",
     activeAsrProviderId: "p1",
     asrLanguage: "zh"
   });
@@ -284,10 +284,10 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
     expect(asrDecodeCount).toBe(0);
   });
 
-  it("同视频仅内存 ASR 正文（缓存未落盘）且关闭 asrAutoFallback 时重抓空轨：保留 ASR 伪轨与正文", async () => {
+  it("同视频仅内存 ASR 正文（缓存未落盘）且策略为 manual 时重抓空轨：保留 ASR 伪轨与正文", async () => {
     const { state, clipState } = coreState;
-    await chrome.storage.sync.set({ asrAutoFallback: false });
-    state.setSettings({ ...state.settings, asrAutoFallback: false });
+    await chrome.storage.sync.set({ asrAutoFallback: "manual" });
+    state.setSettings({ ...state.settings, asrAutoFallback: "manual" });
     clipState.setBvid("BV1test000000");
     clipState.setCid("101");
     clipState.setVideoDuration(300);
@@ -310,10 +310,10 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
     expect(state.clip.subtitleBody).toEqual(ASR_BODY);
   });
 
-  it("刷新/回访（内存无轨但 IDB 有有效 ASR 缓存，即使关闭自动回退）：bundle.tracks 为空时重种 ASR 伪轨并恢复 ready", async () => {
+  it("刷新/回访（内存无轨但 IDB 有有效 ASR 缓存，即使策略为 manual）：bundle.tracks 为空时重种 ASR 伪轨并恢复 ready", async () => {
     const { state } = coreState;
-    await chrome.storage.sync.set({ asrAutoFallback: false });
-    state.setSettings({ ...state.settings, asrAutoFallback: false });
+    await chrome.storage.sync.set({ asrAutoFallback: "manual" });
+    state.setSettings({ ...state.settings, asrAutoFallback: "manual" });
     await cache.persistAsrSubtitleToCache({
       bvid: "BV1test000000",
       cid: "101",
@@ -338,8 +338,8 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
 
   it("切换到不同视频（不同 bvid/cid）：不串带旧视频的内存 ASR 伪轨", async () => {
     const { state, clipState } = coreState;
-    await chrome.storage.sync.set({ asrAutoFallback: false });
-    state.setSettings({ ...state.settings, asrAutoFallback: false });
+    await chrome.storage.sync.set({ asrAutoFallback: "manual" });
+    state.setSettings({ ...state.settings, asrAutoFallback: "manual" });
     clipState.setBvid("BV1oldvideo00");
     clipState.setCid("999");
     clipState.setSubtitles([{ ...selection.createAsrPseudoTrack("自配平台转写（中文）") }]);
@@ -466,10 +466,10 @@ describe("loadAsrSubtitle：显式切回 ASR 伪轨（缓存 / 重建 / 失败�
     expect(asrDecodeCount).toBe(0);
   });
 
-  it("缓存缺失但配置了 ASR provider（即使自动回退关闭）：切回 ASR 伪轨主动触发转写并落盘", async () => {
+  it("缓存缺失但配置了 ASR provider（即使策略为 manual）：切回 ASR 伪轨主动触发转写并落盘", async () => {
     const { state, clipState } = coreState;
-    await chrome.storage.sync.set({ asrAutoFallback: false });
-    state.setSettings({ ...state.settings, asrAutoFallback: false });
+    await chrome.storage.sync.set({ asrAutoFallback: "manual" });
+    state.setSettings({ ...state.settings, asrAutoFallback: "manual" });
 
     clipState.setBvid("BV1test000000");
     clipState.setCid("101");

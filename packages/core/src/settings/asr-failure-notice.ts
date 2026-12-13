@@ -110,8 +110,8 @@ const COPY_TABLE: Record<StandardReason, CopyEntry> = {
     isAsrFailureKind: true
   },
   "asr-disabled": {
-    cause: "语音转写开关已关闭。",
-    remedyText: "可在设置页开启「无字幕时自动生成字幕」后再试",
+    cause: "未开启自动语音转写。",
+    remedyText: "可点击手动转写，或在设置页调整「无字幕语音转写」策略",
     remedy: "open-settings",
     allowDetail: false,
     retryOnSend: true,
@@ -269,6 +269,18 @@ export function canOfferManualAsrReason(reason: NoSubtitleReason): boolean {
     reason === "youtube-captions-unavailable" ||
     reason === "asr-disabled" ||
     reason === "asr-siliconflow-paid-blocked"
+  );
+}
+
+export function canTriggerOnDemandAsrReason(reason: NoSubtitleReason): boolean {
+  return (
+    reason === null ||
+    reason === "asr-disabled" ||
+    reason === "youtube-no-subtitles" ||
+    reason === "no-asr-config" ||
+    reason === "asr-auth" ||
+    reason === "asr-siliconflow-paid-blocked" ||
+    reason === "asr-offline-model-required"
   );
 }
 

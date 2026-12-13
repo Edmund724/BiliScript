@@ -7,7 +7,6 @@ import { initToggleSwitch, syncToggleSwitch } from "../../packages/reader/src/ui
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
 const TOGGLE_IDS = [
-  "asrAutoFallback",
   "enableCostGuard",
   "allowPaidSearchProviders",
   "autoGenerateOverview",
@@ -386,7 +385,7 @@ describe("设置面板集成：接线与水合", () => {
     const host = document.getElementById("biliscript-reading-settings-host")!;
     const sent: { type: string }[] = [];
     installSettingsPanelBus({
-      "get-settings": () => ({ ok: true, settings: { includeDateInFilename: true, asrAutoFallback: true } })
+      "get-settings": () => ({ ok: true, settings: { includeDateInFilename: true, asrAutoFallback: "always" } })
     });
     const origSendMessage = chrome.runtime.sendMessage;
     chrome.runtime.sendMessage = ((message: { type: string }, callback?: (response?: unknown) => void) => {

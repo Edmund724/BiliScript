@@ -139,8 +139,8 @@ describe("resolveAsrSetupPlan：配置类 ASR 阻塞的三态解析", () => {
   });
 });
 
-describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就绪且关闭开关时返回 disabled", () => {
-  it("开关关闭 + 无 ASR 平台 → kind 直接为 no-provider（不强制先开自动开关）", async () => {
+describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就绪且非全部自动时返回 disabled", () => {
+  it("按需/手动策略 + 无 ASR 平台 → kind 直接为 no-provider（旧布尔 false 迁移为 on-demand）", async () => {
     const { resolveAsrSetupState } = await import("../../apps/extension/src/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
@@ -151,43 +151,43 @@ describe("resolveAsrSetupState：缺平台/缺 Key 优先引导配平台，就�
     ).toEqual({
       kind: "no-provider",
       providerId: "",
-      asrAutoFallback: false,
+      asrAutoFallback: "on-demand",
       providerStatus: "no-provider",
       targetProviderId: "",
       needsProviderSetup: true
     });
   });
 
-  it("开关关闭 + 激活平台缺 Key → kind 直接为 missing-key 且带 providerId", async () => {
+  it("手动策略 + 激活平台缺 Key → kind 直接为 missing-key 且带 providerId", async () => {
     const { resolveAsrSetupState } = await import("../../apps/extension/src/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
-        asrAutoFallback: false,
+        asrAutoFallback: "manual",
         activeAsrProviderId: "asr-1",
         providers: [MISSING_KEY_PROVIDER]
       })
     ).toEqual({
       kind: "missing-key",
       providerId: "asr-1",
-      asrAutoFallback: false,
+      asrAutoFallback: "manual",
       providerStatus: "missing-key",
       targetProviderId: "asr-1",
       needsProviderSetup: true
     });
   });
 
-  it("开关关闭 + 平台与 Key 均就绪 → kind 为 disabled、needsProviderSetup=false", async () => {
+  it("按需或手动策略 + 平台与 Key 均就绪 → kind 为 disabled、needsProviderSetup=false", async () => {
     const { resolveAsrSetupState } = await import("../../apps/extension/src/asr/asr-setup.js");
     expect(
       resolveAsrSetupState({
-        asrAutoFallback: false,
+        asrAutoFallback: "on-demand",
         activeAsrProviderId: "asr-1",
         providers: [ASR_PROVIDER]
       })
     ).toEqual({
       kind: "disabled",
       providerId: "",
-      asrAutoFallback: false,
+      asrAutoFallback: "on-demand",
       providerStatus: "provider-config",
       targetProviderId: "asr-1",
       needsProviderSetup: false
@@ -252,21 +252,22 @@ describe("openReaderAsrSetup：缺 Key → 编辑精确记录并聚焦 Key", () 
   });
 });
 
-describe("openReaderAsrSetup：自动转写关闭 → 启用路径", () => {
-  it("不弹编辑器，定位到自动转写开关；打开并落盘成功后回到原任务续跑", async () => {
+describe("openReaderAsrSetup：非全部自动 → 策略选择器定位路径", () => {
+  it("不弹编辑器，定位到策略选择器；切换为「全部自动」并落盘成功后回到原任务续跑", async () => {
     const { panel, leaf, core, host, refresh } = await mountPanel({
       "asr-providers-list": () => ({ ok: true, providers: [ASR_PROVIDER] }),
-      "get-settings": () => ({ ok: true, settings: { asrAutoFallback: false, activeAsrProviderId: "asr-1" } })
+      "get-settings": () => ({ ok: true, settings: { asrAutoFallback: "manual", activeAsrProviderId: "asr-1" } })
     });
     await panel.openReaderAsrSetup();
     expect(document.querySelector(".provider-editor-dialog")).toBeNull();
-    const toggle = host.querySelector<HTMLInputElement>("#asrAutoFallback");
-    expect(toggle).not.toBeNull();
-    expect(document.activeElement).toBe(toggle);
+    const select = host.querySelector<HTMLSelectElement>("#asrAutoFallback");
+    expect(select).not.toBeNull();
+    const trigger = select!.parentElement?.querySelector<HTMLButtonElement>(".custom-select-trigger");
+    expect(document.activeElement).toBe(trigger ?? select);
     expect(leaf.peekAsrSetupResumeToken()).toMatchObject({ kind: "disabled" });
 
-    toggle!.checked = true;
-    toggle!.dispatchEvent(new Event("change", { bubbles: true }));
+    select!.value = "always";
+    select!.dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => {
       expect(refresh).toHaveBeenCalledTimes(1);
     });
@@ -274,16 +275,16 @@ describe("openReaderAsrSetup：自动转写关闭 → 启用路径", () => {
     expect(core.state.reader.readingSettingsExpanded).toBe(false);
   });
 
-  it("开关落盘失败不续跑、保留意图与设置抽屉", async () => {
+  it("策略落盘失败不续跑、保留意图与设置抽屉", async () => {
     const { panel, leaf, core, host, refresh } = await mountPanel({
       "asr-providers-list": () => ({ ok: true, providers: [ASR_PROVIDER] }),
-      "get-settings": () => ({ ok: true, settings: { asrAutoFallback: false, activeAsrProviderId: "asr-1" } }),
+      "get-settings": () => ({ ok: true, settings: { asrAutoFallback: "manual", activeAsrProviderId: "asr-1" } }),
       "save-settings": () => ({ ok: false, error: "写入失败" })
     });
     await panel.openReaderAsrSetup();
-    const toggle = host.querySelector<HTMLInputElement>("#asrAutoFallback")!;
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    const select = host.querySelector<HTMLSelectElement>("#asrAutoFallback")!;
+    select.value = "always";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => {
       expect(core.state.reader.readingSettingsExpanded).toBe(true);
     });
@@ -291,8 +292,8 @@ describe("openReaderAsrSetup：自动转写关闭 → 启用路径", () => {
     expect(leaf.peekAsrSetupResumeToken()).not.toBeNull();
   });
 
-  it("开关关闭 + 无 ASR 平台：直接进入新增 ASR 编辑器，保存后不强制开启自动转写并按手动转写续跑", async () => {
-    let settings = { asrAutoFallback: false, activeAsrProviderId: "" };
+  it("非全部自动 + 无 ASR 平台：直接进入新增 ASR 编辑器，保存后不强制切到全部自动并按手动转写续跑", async () => {
+    let settings = { asrAutoFallback: "manual", activeAsrProviderId: "" };
     let providers: Array<Record<string, unknown>> = [];
     const savedSettingsPayloads: Array<Record<string, unknown>> = [];
     const { panel, leaf, core, refresh } = await mountPanel({
@@ -328,14 +329,14 @@ describe("openReaderAsrSetup：自动转写关闭 → 启用路径", () => {
       expect(refresh).toHaveBeenCalledTimes(1);
     });
     expect(refresh).toHaveBeenCalledWith({ manualAsr: true });
-    expect(settings.asrAutoFallback).toBe(false);
-    expect(savedSettingsPayloads.some((patch) => patch.asrAutoFallback === true)).toBe(false);
+    expect(settings.asrAutoFallback).toBe("manual");
+    expect(savedSettingsPayloads.some((patch) => patch.asrAutoFallback === "always")).toBe(false);
     expect(leaf.peekAsrSetupResumeToken()).toBeNull();
     expect(core.state.reader.readingSettingsExpanded).toBe(false);
   });
 
-  it("开关关闭 + 激活平台缺 Key：直接进入编辑 ASR 并聚焦 Key，保存后不强制开启自动转写并按手动转写续跑", async () => {
-    let settings = { asrAutoFallback: false, activeAsrProviderId: "asr-1" };
+  it("非全部自动 + 激活平台缺 Key：直接进入编辑 ASR 并聚焦 Key，保存后不强制切到全部自动并按手动转写续跑", async () => {
+    let settings = { asrAutoFallback: "manual", activeAsrProviderId: "asr-1" };
     const savedSettingsPayloads: Array<Record<string, unknown>> = [];
     const { panel, leaf, core, refresh } = await mountPanel({
       "asr-providers-list": () => ({ ok: true, providers: [MISSING_KEY_PROVIDER] }),
@@ -365,13 +366,13 @@ describe("openReaderAsrSetup：自动转写关闭 → 启用路径", () => {
       expect(refresh).toHaveBeenCalledTimes(1);
     });
     expect(refresh).toHaveBeenCalledWith({ manualAsr: true });
-    expect(settings.asrAutoFallback).toBe(false);
-    expect(savedSettingsPayloads.some((patch) => patch.asrAutoFallback === true)).toBe(false);
+    expect(settings.asrAutoFallback).toBe("manual");
+    expect(savedSettingsPayloads.some((patch) => patch.asrAutoFallback === "always")).toBe(false);
     expect(core.state.reader.readingSettingsExpanded).toBe(false);
   });
 
-  it("开关关闭 + 已有平台但因 asr-auth 鉴权失败：直接打开编辑框聚焦 Key，保存后按手动转写续跑且不开启自动转写", async () => {
-    let settings = { asrAutoFallback: false, activeAsrProviderId: "asr-1" };
+  it("非全部自动 + 已有平台但因 asr-auth 鉴权失败：直接打开编辑框聚焦 Key，保存后按手动转写续跑且不切换策略", async () => {
+    let settings = { asrAutoFallback: "manual", activeAsrProviderId: "asr-1" };
     const { panel, leaf, core, refresh } = await mountPanel({
       "asr-providers-list": () => ({ ok: true, providers: [ASR_PROVIDER] }),
       "get-settings": () => ({ ok: true, settings }),
@@ -395,7 +396,7 @@ describe("openReaderAsrSetup：自动转写关闭 → 启用路径", () => {
       expect(refresh).toHaveBeenCalledTimes(1);
     });
     expect(refresh).toHaveBeenCalledWith({ manualAsr: true });
-    expect(settings.asrAutoFallback).toBe(false);
+    expect(settings.asrAutoFallback).toBe("manual");
     expect(core.state.reader.readingSettingsExpanded).toBe(false);
   });
 });

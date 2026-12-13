@@ -40,6 +40,7 @@ const fields = {
   allowPaidSearchProviders: validators.normalizeAllowPaidSearchProviders,
   activeSearchProviderId: validators.normalizeDefaultModel,
   activeAsrProviderId: validators.normalizeDefaultModel,
+  asrAutoFallback: validators.normalizeAsrAutoFallback,
   asrLanguage: normalizeAsrLanguage,
   subtitleSegmentationStrategy: validators.normalizeSubtitleSegmentationStrategy,
   subtitleTranslateProviderId: validators.normalizeSubtitleTranslateProviderId,
@@ -137,8 +138,10 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Comm
     },
     async getSettings() {
       const preferences = await storage.get("sync", "androidPreferences") as { mode?: string; palette?: string } | undefined;
+      const stored = (await read(storage)).settings;
       return {
-        ...DEFAULT_SETTINGS, ...(await read(storage)).settings,
+        ...DEFAULT_SETTINGS, ...stored,
+        asrAutoFallback: validators.normalizeAsrAutoFallback(stored.asrAutoFallback),
         readerTheme: preferences?.mode ?? "system",
         readerPalette: preferences?.palette ?? DEFAULT_SETTINGS.readerPalette
       };

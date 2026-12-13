@@ -651,7 +651,9 @@ describe("时间戳悬停弹幕持久化、刷新恢复与跨视图复用", () =
         report: () => {},
         clearError: () => {},
         jumpLabel: "跳转",
-        settingsReady: Promise.resolve()
+        settingsReady: Promise.resolve(),
+        ensureSubtitlesForAiAction: async () => ({ ok: true }),
+        cancelActiveAsr: async () => {}
       },
       undefined,
       undefined

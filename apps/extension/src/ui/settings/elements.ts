@@ -215,7 +215,7 @@ export function collectElements(host: HTMLElement) {
     asrProvidersList: byIdIn<HTMLElement>(dom.asrProvidersList),
     asrProvidersEmpty: byIdIn<HTMLElement>(dom.asrProvidersEmpty),
     addAsrProviderBtn: byIdIn<HTMLButtonElement>(dom.addAsrProviderBtn),
-    asrAutoFallback: byIdIn<HTMLInputElement>(dom.asrAutoFallback),
+    asrAutoFallback: byIdIn<HTMLSelectElement>(dom.asrAutoFallback),
     searchProvidersList: byIdIn<HTMLElement>(dom.searchProvidersList),
     searchProvidersEmpty: byIdIn<HTMLElement>(dom.searchProvidersEmpty),
     searchProvidersDanglingHint: byIdIn<HTMLElement>(dom.searchProvidersDanglingHint),

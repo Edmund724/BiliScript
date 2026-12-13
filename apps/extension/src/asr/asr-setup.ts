@@ -1,4 +1,8 @@
-import type { Settings } from "@biliscript/core/settings/defaults";
+import type { AsrAutoFallbackMode, Settings } from "@biliscript/core/settings/defaults";
+import {
+  normalizeAsrAutoFallback,
+  shouldAutoTranscribeOnVideoOpen
+} from "@biliscript/core/settings/validators";
 import { getSettings } from "../core/runtime.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
@@ -15,7 +19,7 @@ export interface AsrSetupPlan {
 export interface AsrSetupState {
   kind: AsrSetupKind;
   providerId: string;
-  asrAutoFallback: boolean;
+  asrAutoFallback: AsrAutoFallbackMode;
   providerStatus: AsrProviderSetupKind;
   targetProviderId: string;
   needsProviderSetup: boolean;
@@ -64,12 +68,12 @@ function resolveAsrProviderState(input: AsrSetupInput): {
 }
 
 export function resolveAsrSetupState(input: AsrSetupInput): AsrSetupState {
-  const asrAutoFallback = input.asrAutoFallback === true;
+  const asrAutoFallback = normalizeAsrAutoFallback(input.asrAutoFallback);
   const { providerStatus, targetProviderId } = resolveAsrProviderState(input);
   const needsProviderSetup = providerStatus === "no-provider" || providerStatus === "missing-key";
   const kind: AsrSetupKind = needsProviderSetup
     ? providerStatus
-    : asrAutoFallback
+    : shouldAutoTranscribeOnVideoOpen(asrAutoFallback)
       ? "provider-config"
       : "disabled";
   const providerId = kind === "disabled" ? "" : targetProviderId;

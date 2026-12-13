@@ -22,6 +22,14 @@ export { resumeReaderFollowPlayback, resetReaderScrollFollow } from "./sync.js";
 
 export { refreshReadingSubtitleSearch, moveReadingSubtitleSearch, clearReadingSubtitleSearch } from "./lifecycle.js";
 export { updateReadingTranscribeBanner, isReaderTranscribing } from "./transcribe-banner.js";
+export {
+  ensureOnDemandAsrSubtitle,
+  runWithOnDemandAsr,
+  type EnsureOnDemandAsrDeps,
+  type EnsureOnDemandAsrOptions,
+  type EnsureOnDemandAsrResult,
+  type RunWithOnDemandAsrResult
+} from "./on-demand-asr.js";
 
 export {
   openReaderExplainCard,

@@ -309,7 +309,7 @@ function createScalarHooks(ctx: MountedSettingsHost): ScalarBindingRuntimeHooks 
     },
     onAsrAutoFallbackSaved: (val, elements) => {
       if (mounted !== ctx || !ctx.capabilities.asrAvailable) return;
-      if (val && peekAsrSetupResumeToken() !== null) {
+      if (val === "always" && peekAsrSetupResumeToken() !== null) {
         void setupFlows.continueAsrSetupAfterToggleEnabled(elements);
       }
     },

@@ -218,14 +218,15 @@ describe("设置项即时保存与生效", () => {
       addListenerCalls.push(fn);
     });
     installMessageBus({
-      "get-settings": () => ({ ok: true, settings: { ...DEFAULT_SETTINGS, asrAutoFallback: true } })
+      "get-settings": () => ({ ok: true, settings: { ...DEFAULT_SETTINGS, asrAutoFallback: "always" } })
     });
     const host = await mountPanel();
 
-    const asrToggle = host.querySelector<HTMLInputElement>("#asrAutoFallback")!;
+    const asrSelect = host.querySelector<HTMLSelectElement>("#asrAutoFallback")!;
     const paidToggle = host.querySelector<HTMLInputElement>("#allowPaidSearchProviders")!;
     const maxCallsSlider = host.querySelector<HTMLInputElement>("#webSearchMaxToolCalls")!;
-    expect(asrToggle.checked).toBe(true);
+    expect(asrSelect.value).toBe("always");
+    expect(Array.from(asrSelect.options).map((o) => o.value)).toEqual(["always", "on-demand", "manual"]);
     expect(paidToggle.checked).toBe(false);
 
     expect(() => {
@@ -240,9 +241,35 @@ describe("设置项即时保存与生效", () => {
       }
     }).not.toThrow();
 
-    expect(asrToggle.checked).toBe(true);
+    expect(asrSelect.value).toBe("always");
     expect(paidToggle.checked).toBe(true);
     expect(maxCallsSlider.value).toBe("5");
+  });
+
+  it("asrAutoFallback 三档选择器切换时保存对应策略并同步外部旧布尔值迁移", async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    installMessageBus({
+      "get-settings": () => ({ ok: true, settings: { ...DEFAULT_SETTINGS, asrAutoFallback: false } }),
+      "save-settings": (msg) => {
+        saved.push((msg.settings as Record<string, unknown>) || {});
+        return { ok: true };
+      }
+    });
+    const host = await mountPanel();
+    const asrSelect = host.querySelector<HTMLSelectElement>("#asrAutoFallback")!;
+    expect(asrSelect.value).toBe("on-demand");
+
+    asrSelect.value = "manual";
+    asrSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => {
+      expect(saved).toContainEqual({ asrAutoFallback: "manual" });
+    });
+
+    asrSelect.value = "always";
+    asrSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => {
+      expect(saved).toContainEqual({ asrAutoFallback: "always" });
+    });
   });
 });
 
@@ -632,7 +659,7 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
           readerThemeUserSet: true,
           readerPalette: "flyme",
           readerFontSizeScale: 110,
-          asrAutoFallback: true,
+          asrAutoFallback: "always",
           webSearchMaxToolCalls: 5
         }
       }),

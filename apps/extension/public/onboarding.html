@@ -313,7 +313,7 @@
                 <h3 id="asrCardTitle" class="card-title">无字幕语音转写（ASR）</h3>
                 <span id="asrReadyBadge" class="status-pill" data-ready="false">未配置</span>
               </div>
-              <p class="card-subtitle">默认按需手动转写，也可按需开启无字幕自动转写；推荐阿里云百炼（国内直连，每月 10h 免费），亦支持 Groq（需国外网络）、腾讯云 ASR、DeepSeek 或本地 Whisper。</p>
+              <p class="card-subtitle">默认按需自动转写（触发 AI 总结、对话、概览或 AI 字幕时自动转写）；推荐阿里云百炼（国内直连，每月 10h 免费），亦支持 Groq（需国外网络）、腾讯云 ASR、DeepSeek 或本地 Whisper。</p>
 
               <div class="field-group">
                 <label for="asrPresetSelect">转写平台</label>
@@ -460,17 +460,13 @@
                 </div>
               </details>
 
-              <div class="biliscript-set-check biliscript-toggle-row onboarding-toggle-row">
-                <span class="biliscript-toggle-text">无字幕视频自动语音转写</span>
-                <label class="biliscript-toggle-switch">
-                  <input
-                    id="asrAutoFallbackToggle"
-                    type="checkbox"
-                    class="biliscript-toggle-input"
-                    aria-label="无字幕视频自动语音转写"
-                  />
-                  <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-                </label>
+              <div class="field-group">
+                <label for="asrAutoFallbackSelect">无字幕语音转写策略</label>
+                <select id="asrAutoFallbackSelect" name="asrAutoFallback" aria-label="无字幕语音转写策略">
+                  <option value="always">全部自动</option>
+                  <option value="on-demand" selected>按需自动</option>
+                  <option value="manual">从不自动</option>
+                </select>
               </div>
 
               <div class="card-actions">
