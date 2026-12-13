@@ -49,6 +49,16 @@ export const BILI_HOST_SELECTORS = freeze({
     `${BPX}.bpx-state-web-fullscreen`
   ] as const),
   playerWebFullscreenToggle: freeze([".bpx-player-ctrl-web", ".squirtle-video-pagefullscreen"] as const),
+  playerNextButtons: freeze([
+    ".bpx-player-ctrl-next",
+    ".squirtle-video-next",
+    ".bilibili-player-video-btn-next"
+  ] as const),
+  watchLaterPlaylistItems: freeze([
+    ".action-list-item-wrap",
+    ".action-list-item",
+    ".player-auxiliary-playlist-item"
+  ] as const),
   playerIframes: freeze([
     `${BILI_PLAYER} iframe`,
     `${BPX} iframe`,

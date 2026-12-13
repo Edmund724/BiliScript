@@ -163,3 +163,22 @@ it("Android 默认 asrAutoFallback 为 on-demand，保存与 .json 导入按 tru
   await settings.saveSettings({ asrAutoFallback: "manual" });
   expect((await settings.getSettings()).asrAutoFallback).toBe("manual");
 });
+
+it("Android 默认关闭桌面稍后再看移除按钮，导入含该字段的桌面 .json 备份正常兼容", async () => {
+  const { settings } = worker();
+  expect((await settings.getSettings()).enableWatchLaterRemoveButton).toBe(false);
+
+  await settings.importSettings(JSON.stringify({
+    app: "biliscript",
+    schemaVersion: 1,
+    includesSecrets: false,
+    settings: {
+      enableWatchLaterRemoveButton: true,
+      summaryIncludeComments: true
+    }
+  }));
+
+  const current = await settings.getSettings();
+  expect(current.summaryIncludeComments).toBe(true);
+  expect(current.enableWatchLaterRemoveButton).toBe(false);
+});

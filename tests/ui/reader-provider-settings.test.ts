@@ -88,4 +88,8 @@ it("共享设置面板渲染三档 asrAutoFallback 选择器，迁移旧布尔�
   select.value = "manual";
   select.dispatchEvent(new Event("change", { bubbles: true }));
   await vi.waitFor(() => expect(host.settings.asrAutoFallback).toBe("manual"));
+
+  expect(host.client.capabilities.hasEmbeddedPlayer).toBe(false);
+  expect(root.querySelector("#enableWatchLaterRemoveButton")).toBeNull();
+  expect(root.querySelector('[data-settings-section="player-behavior"]')).toBeNull();
 });

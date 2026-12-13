@@ -145,6 +145,14 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </label>
           </div>
 
+          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="watchlater-remove-button">
+            <span class="biliscript-toggle-text">在稍后再看播放器显示移除按钮</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.enableWatchLaterRemoveButton}" type="checkbox" class="biliscript-toggle-input" aria-label="在稍后再看播放器显示移除按钮" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+
           <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="enhanced-player-subtitles">
             <span class="biliscript-toggle-text">增强播放器字幕与实时翻译入口</span>
             <label class="biliscript-toggle-switch">

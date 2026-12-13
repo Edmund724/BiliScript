@@ -32,6 +32,7 @@ export interface ClipSignatureEpisodeHint {
 const BILI_HOST = "www.bilibili.com";
 const BILI_ORIGIN = "https://www.bilibili.com";
 const POS_INT_RE = /^[1-9]\d*$/;
+const WATCHLATER_PATH_RE = /^\/(?:list\/watchlater|medialist\/play\/watchlater(?:\/[^/]+)?)\/?$/;
 const MEDIALIST_PATH_RE = /^\/medialist\/play\/.+$/;
 const ANY_PLAYLIST_RE = /^\/(?:list\/(?:watchlater|ml\d+|\d+)\/?|medialist\/play\/.+)$/;
 const FESTIVAL_PATH_RE = /^\/festival\/[^/]+\/?$/;
@@ -70,8 +71,8 @@ export function stripReaderModeUrl(url: string): string {
 }
 
 export function isWatchlaterPage(url: string): boolean {
-  const pathname = tryUrl(url)?.pathname.replace(/\/+$/, "");
-  return pathname === "/list/watchlater" || pathname === "/medialist/play/watchlater";
+  const p = parseBiliUrl(url);
+  return Boolean(p && WATCHLATER_PATH_RE.test(p.pathname));
 }
 
 export function isMedialistPage(url: string): boolean {
@@ -191,6 +192,33 @@ export function avToBvid(aidStr: string): string {
   bytes[4] = b7;
   bytes[7] = b4;
   return bytes.join("");
+}
+
+export function bvidToAid(bvidStr: string): string {
+  const raw = String(bvidStr || "").trim();
+  if (!/^BV1[0-9A-Za-z]{9}$/.test(raw)) return "";
+  const bytes = [...raw];
+  const b3 = bytes[3] ?? "";
+  const b4 = bytes[4] ?? "";
+  const b7 = bytes[7] ?? "";
+  const b9 = bytes[9] ?? "";
+  bytes[3] = b9;
+  bytes[9] = b3;
+  bytes[4] = b7;
+  bytes[7] = b4;
+  let tmp = 0n;
+  for (let i = 3; i < bytes.length; i += 1) {
+    const ch = bytes[i] ?? "";
+    const idx = BV_ALPHABET.indexOf(ch);
+    if (idx < 0) return "";
+    tmp = tmp * BV_BASE + BigInt(idx);
+  }
+  const decoded = tmp ^ BV_XOR_CODE;
+  if ((decoded & BV_MAX_AID) === 0n) return "";
+  const aid = decoded ^ BV_MAX_AID;
+  if (aid <= 0n || aid >= BV_MAX_AID) return "";
+  const aidStr = aid.toString();
+  return avToBvid(aidStr) === raw ? aidStr : "";
 }
 
 export function computeCurrentClipSignature(

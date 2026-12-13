@@ -597,6 +597,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   {
     kind: "toggle",
+    key: "enableWatchLaterRemoveButton",
+    getElement: (el) => el.enableWatchLaterRemoveButton,
+    watchSync: true
+  },
+  {
+    kind: "toggle",
     key: "enableEnhancedPlayerSubtitles",
     getElement: (el) => el.enableEnhancedPlayerSubtitles
   },

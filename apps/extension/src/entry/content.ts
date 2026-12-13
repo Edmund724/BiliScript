@@ -45,6 +45,10 @@ import { ensureReaderDomain } from "../reader/lazy-reader.js";
 import { registerContentCapabilities } from "../reader/reader-bus.js";
 
 import { bindRuntimeEvents, bindUrlChangeHandler, startSubtitlePrefetch } from "./message-handler.js";
+import {
+  bindWatchLaterRemoveWatcher,
+  syncWatchLaterRemoveForCurrentRoute
+} from "./watchlater-route-sync.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { ensureReaderStyles, removeReaderStyles } from "../shared/style-injector.js";
 import { registerDebugLogGate } from "../shared/debug-log-gate.js";
@@ -142,6 +146,9 @@ function init(): void {
   if (siteCaps.supportsExtraPlaybackRates) {
     playbackRateFeature.bindWatcher();
   }
+  if (siteCaps.supportsWatchLaterRemoveButton) {
+    bindWatchLaterRemoveWatcher();
+  }
   loadScriptButton().catch((error) => {
     logWarn("[BILISCRIPT] script-button module load failed", error);
   });
@@ -175,6 +182,9 @@ function init(): void {
       const currentCaps = getSiteCapabilities(state.clip.site);
       if (currentCaps.supportsExtraPlaybackRates && settings.enableExtraPlaybackRates) {
         playbackRateFeature.start();
+      }
+      if (currentCaps.supportsWatchLaterRemoveButton) {
+        void syncWatchLaterRemoveForCurrentRoute();
       }
       if (currentCaps.supportsPlayerQuickAiButton && !quickActionStartupDecided) {
         if (settings.enablePlayerAiQuickAction) {

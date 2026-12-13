@@ -22,6 +22,7 @@ const TOGGLE_IDS = [
   "autoOpenReader",
   "timestampSeekAutoPlay",
   "enableExtraPlaybackRates",
+  "enableWatchLaterRemoveButton",
   "enableEnhancedPlayerSubtitles",
   "includeDateInFilename",
   "includeTimestampInBody",

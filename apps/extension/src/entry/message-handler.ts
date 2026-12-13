@@ -6,6 +6,7 @@ import {
   createClipSwitchTransaction,
   isIdempotentClipSignatureRewrite
 } from "./clip-switch-transaction.js";
+import { syncWatchLaterRemoveForCurrentRoute } from "./watchlater-route-sync.js";
 import {
   getErrorMessage,
   isStaleRunError
@@ -293,7 +294,10 @@ export function bindUrlChangeHandler() {
     logWarn
   });
 
-  const handleUrlChange = () => transaction.handleUrlChange();
+  const handleUrlChange = () => {
+    transaction.handleUrlChange();
+    void syncWatchLaterRemoveForCurrentRoute();
+  };
   window.addEventListener("popstate", handleUrlChange);
   window.addEventListener("hashchange", handleUrlChange);
   contentEventBus.on("host:url-change", handleUrlChange);
