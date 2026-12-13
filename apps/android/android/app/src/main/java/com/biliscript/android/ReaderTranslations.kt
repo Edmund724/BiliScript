@@ -45,14 +45,14 @@ internal class ReaderTranslations(
         require(input.optString("kind") == "translation") { "当前版本仅支持双语字幕翻译。" }
         val key = input.getString("clipKey")
         val id = input.getString("requestId")
-        val target = input.getString("targetLanguage")
-        require(id.isNotBlank() && target in setOf("zh", "en")) { "字幕翻译参数无效，请重新开启双语字幕。" }
+        val target = input.opt("targetLanguage")
+        require(target is String && target.isNotBlank()) { "缺少翻译目标语言，请在阅读设置中重新选择。" }
         require(current.value?.clipKey == key) { "当前视频已切换，请重新打开视频。" }
         check(!active.containsKey(key)) { "视频正在翻译，请等待完成或先停止翻译。" }
         val args = JSONArray().put(key).put(input.opt("trackId")).put(target)
         val source = evaluate(
             "biliscriptCore.reader.prepareTranslation(...$args).then(JSON.stringify)",
-            "没有可翻译的字幕，请检查网络连接或切换字幕轨。"
+            "无法准备翻译，请检查字幕轨、目标语言和翻译平台设置。"
         )
         val task = Task(key, id, JSONObject(source), http.fork())
         active[key] = task
