@@ -55,14 +55,8 @@ export function secondaryContentFor(main: AlignableMainSegment): string | null {
   return secondaryAlignmentFor(ready.body).query(main);
 }
 
-export function createReadySecondaryLineResolver(): SecondaryLineResolver | undefined {
-  const ready = getReadySecondarySubtitle();
-  if (!ready) {
-    return undefined;
-  }
-  return createSecondaryLineResolverForBody(ready.body, (items) =>
-    memoizedAlignmentForBody(items)
-  );
+export function createReadySecondaryLineResolver(ready: ReadySecondarySubtitle): SecondaryLineResolver | undefined {
+  return createSecondaryLineResolverForBody(ready.body, memoizedAlignmentForBody);
 }
 
 export function createSecondaryLineResolver(): SecondaryLineResolver | undefined {

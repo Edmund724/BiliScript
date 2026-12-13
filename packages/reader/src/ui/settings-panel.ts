@@ -49,7 +49,12 @@ function preferencesHtml(): string {
     </div>`;
 }
 
-export function mountSettingsPanel(root: HTMLElement, client: ReaderClient, session: DisposableContext): void {
+export function mountSettingsPanel(
+  root: HTMLElement,
+  client: ReaderClient,
+  session: DisposableContext,
+  onSaved?: (changes: Partial<KnownSettings>) => void
+): void {
   const status = root.ownerDocument.createElement("p");
   status.setAttribute("role", "status");
   status.textContent = "正在读取设置…";
@@ -73,7 +78,9 @@ export function mountSettingsPanel(root: HTMLElement, client: ReaderClient, sess
       if (session.disposed) return;
       report("");
       await client.host.saveSettings(changes);
+      if (session.disposed) return;
       Object.assign(settings, changes);
+      onSaved?.(changes);
     }
 
     bindProviderSettings(root, client, session, settings, save, report);
@@ -148,7 +155,7 @@ export function mountSettingsPanel(root: HTMLElement, client: ReaderClient, sess
     const retry = root.ownerDocument.createElement("button");
     retry.type = "button";
     retry.textContent = "重新读取";
-    retry.addEventListener("click", () => mountSettingsPanel(root, client, session), { once: true, signal: session.signal });
+    retry.addEventListener("click", () => mountSettingsPanel(root, client, session, onSaved), { once: true, signal: session.signal });
     root.replaceChildren(status, retry);
   });
 }

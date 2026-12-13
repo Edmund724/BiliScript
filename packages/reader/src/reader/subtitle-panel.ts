@@ -5,8 +5,8 @@ import { clipState, state } from "../core/state.js";
 import type { ReaderEvent, ReaderSubtitles } from "../host/contracts.js";
 import { isElementNode } from "../shared/cross-doc.js";
 import { requirePanelElement } from "../shared/panel-element.js";
-import { buildSrt } from "../notes/render.js";
-import { createSecondaryLineResolver } from "../subtitle/alignment.js";
+import { getReadySecondarySubtitle } from "../subtitle/alignment.js";
+import { buildSubtitleDownload } from "../subtitle/download.js";
 import { getReadingSubtitleItems } from "../subtitle/items.js";
 import {
   buildReadingSubtitleItemHtml,
@@ -60,7 +60,6 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   root.querySelector(`#${ids.readingSearchNextBtn}`)?.addEventListener("click", () => search.move(1), { signal });
 
   let selected = -1;
-  let highlights = snapshot.highlights;
   let secondary = snapshot.secondary;
   let hasChosenBilingual = false;
   function applySecondary(track: ReaderSubtitles): void {
@@ -71,7 +70,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   if (secondary) applySecondary(secondary);
 
   function syncHighlights(): void {
-    for (const mark of highlights) {
+    for (const mark of snapshot.highlights) {
       if (mark.source === "subtitle" && mark.subtitleIndex !== undefined) {
         findSubtitleItem(list, mark.subtitleIndex)?.classList.add("is-note-highlighted");
       }
@@ -79,7 +78,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     control("highlight").setAttribute("aria-pressed", String(isHighlighted()));
   }
   function isHighlighted(): boolean {
-    return highlights.some(mark => mark.source === "subtitle" && mark.subtitleIndex === selected);
+    return snapshot.highlights.some(mark => mark.source === "subtitle" && mark.subtitleIndex === selected);
   }
   setReadingSubtitleBatchHook((from, to) => {
     search.handleRangeAppended(from, to);
@@ -122,11 +121,15 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     syncToolbar();
   }
   render();
+  function clearSecondary(): void {
+    secondary = undefined;
+    clipState.clearSecondarySubtitle();
+  }
   function replaceTrack(track: ReaderSubtitles): void {
     selected = -1;
     actions.hidden = true;
-    secondary = undefined;
-    clipState.clearSecondarySubtitle();
+    clearSecondary();
+    snapshot.clip.subtitleBody = track.body;
     clipState.setSubtitleBody(track.body);
     clipState.setSelectedSubtitleId(track.trackId ?? "");
     clipState.setSelectedSubtitleLang(track.language ?? "");
@@ -169,8 +172,8 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     if (!item) return;
     const index = selected;
     const next = isHighlighted()
-      ? highlights.filter(mark => mark.source !== "subtitle" || mark.subtitleIndex !== index)
-      : [...highlights, {
+      ? snapshot.highlights.filter(mark => mark.source !== "subtitle" || mark.subtitleIndex !== index)
+      : [...snapshot.highlights, {
           source: "subtitle" as const,
           id: crypto.randomUUID(),
           subtitleIndex: index,
@@ -183,7 +186,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     try {
       await client.host.saveHighlights(clipKey, next);
       if (session.disposed) return;
-      highlights = next;
+      snapshot.highlights = next;
       findSubtitleItem(list, index)?.classList.remove("is-note-highlighted");
       syncHighlights();
     } finally {
@@ -192,15 +195,17 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   }
 
   async function exportSubtitles(): Promise<void> {
-    const secondaryFor = createSecondaryLineResolver();
-    const result = await client.host.exportArtifact({
-      clipKey,
-      kind: "subtitles",
-      mode: "share",
-      fileName: `${clipState.title || clipKey}.srt`,
-      format: secondaryFor ? "srt-bilingual" : "srt",
-      text: buildSrt(clipState.subtitleBody, secondaryFor, state.settings)
-    });
+    await context.settingsReady;
+    if (session.disposed) return;
+    const ready = tasks.has("translation") ? null : getReadySecondarySubtitle();
+    const { file, notice } = buildSubtitleDownload(
+      clipState, state.settings, clipState.subtitleBody,
+      ready && secondary?.language ? { ...ready, language: secondary.language } : ready,
+      state.settings.downloadFormat
+    );
+    if (notice) status.textContent = notice;
+    if (!file) return;
+    const result = await client.host.exportArtifact({ clipKey, kind: "subtitles", mode: "share", ...file });
     if (!result.ok && !result.cancelled) report(result.error);
   }
 
@@ -231,7 +236,8 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
       if (session.disposed || tasks.get(kind) !== requestId) return;
       tasks.delete(kind);
       status.textContent = "";
-      syncToolbar();
+      if (kind === "translation") clearSecondary();
+      render();
       report(error);
     }
   }
@@ -277,6 +283,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
         tasks.delete(kind);
         status.textContent = "";
         if (event.type === "translation-ready") applySecondary(event.subtitles);
+        else if (kind === "translation") clearSecondary();
         if (event.type === "asr-ready") replaceTrack(event.subtitles);
         if (event.type === "failed") report(event.error);
       }
