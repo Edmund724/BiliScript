@@ -816,10 +816,27 @@ function collectWordsFromList(rawWords: unknown, target: TranscriptWord[]): void
         : typeof item.word === "string"
           ? item.word
           : "";
-    const word = rawWord.trim();
-    if (!word || !Number.isFinite(beginMs) || !Number.isFinite(endMs)) {
+    const baseWord = rawWord.trim();
+    const rawPunctuation =
+      typeof item.punctuation === "string"
+        ? item.punctuation
+        : typeof item.punc === "string"
+          ? item.punc
+          : "";
+    const punctuation = rawPunctuation.trim();
+    if (!baseWord) {
+      if (punctuation && target.length > 0) {
+        const prev = target[target.length - 1];
+        if (prev && !prev.word.endsWith(punctuation)) {
+          prev.word = `${prev.word}${punctuation}`;
+        }
+      }
       continue;
     }
+    if (!Number.isFinite(beginMs) || !Number.isFinite(endMs)) {
+      continue;
+    }
+    const word = punctuation && !baseWord.endsWith(punctuation) ? `${baseWord}${punctuation}` : baseWord;
     const start = Math.max(0, beginMs / 1000);
     const end = Math.max(start, endMs / 1000);
     target.push({ word, start, end });

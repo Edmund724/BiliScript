@@ -68,6 +68,8 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   let selected = -1;
   let secondary = snapshot.secondary;
   let hasChosenBilingual = false;
+  let appliedSegmentationStrategy: KnownSettings["subtitleSegmentationStrategy"] | undefined;
+  let resegmentRequestSeq = 0;
   function applySecondary(track: ReaderSubtitles): void {
     secondary = track;
     clipState.applySecondarySubtitle({ id: track.trackId ?? "", url: "", body: track.body });
@@ -158,6 +160,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     clipState.clearSecondarySubtitle();
   }
   function replaceTrack(track: ReaderSubtitles): void {
+    resegmentRequestSeq += 1;
     selected = pendingIndex = -1;
     actions.hidden = true;
     clearSecondary();
@@ -165,6 +168,30 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     clipState.setSubtitleBody(track.body);
     clipState.setSelectedSubtitleId(track.trackId ?? "");
     clipState.setSelectedSubtitleLang(track.language ?? "");
+  }
+
+  async function reloadCurrentTrackForSegmentation(): Promise<void> {
+    const trackId = clipState.selectedSubtitleId;
+    if (!trackId || tasks.size) {
+      return;
+    }
+    const requestSeq = ++resegmentRequestSeq;
+    try {
+      const track = await client.host.loadSubtitles(clipKey, trackId);
+      if (session.disposed || requestSeq !== resegmentRequestSeq || tasks.size || clipState.selectedSubtitleId !== trackId) {
+        return;
+      }
+      selected = pendingIndex = -1;
+      actions.hidden = true;
+      snapshot.clip.subtitleBody = track.body;
+      clipState.setSubtitleBody(track.body);
+      render();
+    } catch (error) {
+      if (session.disposed || requestSeq !== resegmentRequestSeq) {
+        return;
+      }
+      report(error);
+    }
   }
   for (const track of clipState.subtitles) {
     const option = root.ownerDocument.createElement("option");
@@ -304,8 +331,20 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
       return true;
     },
     hasChosenBilingual: () => hasChosenBilingual || Boolean(secondary) || tasks.has("translation"),
-    applySettings(settings: Partial<KnownSettings>) {
-      if (settings.bilingualDisplayOrder || settings.bilingualSubtitles !== undefined) render();
+    applySettings(settings: Partial<KnownSettings>, initial = false) {
+      let needsRender = Boolean(settings.bilingualDisplayOrder || settings.bilingualSubtitles !== undefined);
+      if (settings.subtitleSegmentationStrategy !== undefined) {
+        const nextStrategy = settings.subtitleSegmentationStrategy;
+        if (initial) {
+          appliedSegmentationStrategy = nextStrategy;
+        } else if (nextStrategy !== appliedSegmentationStrategy) {
+          appliedSegmentationStrategy = nextStrategy;
+          if (!tasks.size && clipState.selectedSubtitleId && clipState.subtitleBody.length > 0) {
+            void reloadCurrentTrackForSegmentation();
+          }
+        }
+      }
+      if (needsRender) render();
     },
     handle(event: ReaderEvent) {
       if (!("requestId" in event)) return;

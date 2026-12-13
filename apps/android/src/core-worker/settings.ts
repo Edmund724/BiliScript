@@ -216,6 +216,11 @@ export async function asrConfig(storage: StoragePort, providerId?: string) {
   return { provider: normalizeAsrProvider(row), apiKey: row ? keyFor(row, config) : "", settings };
 }
 
+export async function readSegmentationStrategy(storage: StoragePort) {
+  const { settings } = await read(storage);
+  return validators.normalizeSubtitleSegmentationStrategy(settings.subtitleSegmentationStrategy);
+}
+
 export async function translationConfig(storage: StoragePort) {
   const config = await read(storage);
   const { settings, ai, asr } = config;

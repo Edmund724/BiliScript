@@ -320,9 +320,9 @@ describe("阿里云百炼 Paraformer-v2 完整四步管线与时间戳规范化"
       ],
       words: [
         { word: "大家", start: 0.12, end: 0.7 },
-        { word: "好", start: 0.7, end: 1.5 },
+        { word: "好，", start: 0.7, end: 1.5 },
         { word: "欢迎", start: 1.6, end: 2.3 },
-        { word: "来到今天的分享", start: 2.3, end: 4.25 }
+        { word: "来到今天的分享。", start: 2.3, end: 4.25 }
       ]
     });
   });
@@ -407,6 +407,38 @@ describe("阿里云百炼 Paraformer-v2 完整四步管线与时间戳规范化"
 
     const submitBody = JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body));
     expect(submitBody.parameters).toEqual({ language_hints: ["en"] });
+  });
+
+  it("normalizeDashScopeTranscriptPayload 完整保留中英文词级独立 punctuation 字段且不重复拼接", () => {
+    const normalized = normalizeDashScopeTranscriptPayload({
+      transcripts: [
+        {
+          text: "Welcome back, everyone! Ready? Yes.",
+          sentences: [
+            {
+              begin_time: 0,
+              end_time: 2600,
+              text: "Welcome back, everyone! Ready? Yes.",
+              words: [
+                { begin_time: 0, end_time: 400, text: "Welcome", punctuation: "" },
+                { begin_time: 420, end_time: 800, text: "back", punctuation: ", " },
+                { begin_time: 820, end_time: 1400, text: "everyone", punctuation: "!" },
+                { begin_time: 1600, end_time: 2100, text: "Ready?", punctuation: "?" },
+                { begin_time: 2200, end_time: 2600, text: "Yes", punctuation: "." }
+              ]
+            }
+          ]
+        }
+      ]
+    });
+
+    expect(normalized.words).toEqual([
+      { word: "Welcome", start: 0, end: 0.4 },
+      { word: "back,", start: 0.42, end: 0.8 },
+      { word: "everyone!", start: 0.82, end: 1.4 },
+      { word: "Ready?", start: 1.6, end: 2.1 },
+      { word: "Yes.", start: 2.2, end: 2.6 }
+    ]);
   });
 });
 

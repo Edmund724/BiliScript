@@ -15,6 +15,7 @@ import {
 import {
   ASR_AUDIO_TRACK_SUFFIX_PREFIX,
   ASR_SOURCE_KEY_PREFIX,
+  SEGMENTATION_ALGORITHM_VERSION,
   TRANSLATED_SOURCE_KEY_PREFIX,
   isAsrVariantSourceKey,
   subtitleSourceKey,
@@ -154,7 +155,7 @@ export function buildSegmentationSignature(input: SegmentationSignatureInput = {
       : "auto";
   const langFamily = getLangFamily(input.lang) || String(input.lang ?? "").trim().toLowerCase();
   const basis = [
-    "seg-v1",
+    SEGMENTATION_ALGORITHM_VERSION,
     strategy,
     langFamily,
     stableNumericField(input.maxWords),

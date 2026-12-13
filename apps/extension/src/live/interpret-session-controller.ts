@@ -9,6 +9,7 @@ import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { createDisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { getYoutubeTranslationLanguages } from "@biliscript/core/subtitle/youtube-tlang";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
+import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
 import { getSettings } from "../core/runtime.js";
 import { state, clipState, registerSubtitleSessionBoundaryHooks } from "@biliscript/reader/core/state";
 import type { SubtitleBodyItem } from "@biliscript/reader/core/state";
@@ -30,6 +31,7 @@ import {
   resolveMainTrackSourceLan,
   resolveNativeSecondaryPartner
 } from "@biliscript/core/subtitle/bilingual-policy";
+import { segmentSubtitles } from "@biliscript/core/subtitle/segmentation";
 import {
   canUseNativeBilingualPair,
   createAsrPseudoTrack,
@@ -40,6 +42,7 @@ import {
   isPlatformAutoTrack,
   resolveTargetLang,
   resolveTrackTarget,
+  sortSubtitleBodyByFrom,
   upsertAsrPseudoTrack
 } from "@biliscript/core/subtitle/selection";
 import {
@@ -287,6 +290,7 @@ export function createInterpretSessionController(
   const activeChunkPromises = new Map<number, Promise<void>>();
   const isAsrDoneChunk = new Set<number>();
   const chunkTimeRanges = new Map<number, { startSec: number; endSec: number }>();
+  const rawAsrChunkItems = new Map<number, SubtitleBodyItem[]>();
   let activeChunkPlan: AudioChunkPlan = {
     firstChunkSeconds: CHUNK_DURATION_SEC,
     chunkSeconds: CHUNK_DURATION_SEC
@@ -855,17 +859,50 @@ export function createInterpretSessionController(
     }
   }
 
+  function segmentAsrItemsForSession(items: readonly SubtitleBodyItem[]): SubtitleBodyItem[] {
+    if (!Array.isArray(items) || items.length === 0) {
+      return [];
+    }
+    const sortedInput = sortSubtitleBodyByFrom(items) ?? [];
+    if (sortedInput.length === 0) {
+      return [];
+    }
+    const strategy = normalizeSubtitleSegmentationStrategy(state.settings?.subtitleSegmentationStrategy);
+    const segmented = segmentSubtitles(sortedInput, {
+      strategy,
+      selectedSubtitleId: "asr",
+      selectedSubtitleLang: activeAsrLabel,
+      origin: "asr"
+    });
+    const sorted = sortSubtitleBodyByFrom(segmented);
+    return Array.isArray(sorted) ? sorted : [];
+  }
+
+  function collectRawAsrItems(): SubtitleBodyItem[] {
+    if (rawAsrChunkItems.size === 0) {
+      return [];
+    }
+    const combined: SubtitleBodyItem[] = [];
+    const orderedChunks = Array.from(rawAsrChunkItems.entries()).sort(([a], [b]) => a - b);
+    for (const [, chunkList] of orderedChunks) {
+      combined.push(...chunkList);
+    }
+    const sorted = sortSubtitleBodyByFrom(combined);
+    return Array.isArray(sorted) ? sorted : [];
+  }
+
   async function persistPrimaryIfAsr(currentGeneration: number): Promise<void> {
     if (activeSessionKind !== "asr" || !activeTrackSession || isSessionStale(currentGeneration)) {
       return;
     }
-    const sortedPrimary = activeTrackSession.getPrimaryItems();
-    if (sortedPrimary.length === 0) {
+    const rawPrimary = collectRawAsrItems();
+    const persistItems = rawPrimary.length > 0 ? rawPrimary : activeTrackSession.getPrimaryItems();
+    if (persistItems.length === 0) {
       return;
     }
     seedAsrPseudoTrackIfNeeded(activeAsrLabel);
     await acceptSubtitle({
-      body: sortedPrimary,
+      body: persistItems,
       selectedSubtitleId: "asr",
       selectedSubtitleUrl: "",
       selectedSubtitleLang: activeAsrLabel,
@@ -890,17 +927,17 @@ export function createInterpretSessionController(
           cid: activeCid,
           site: activeSite,
           identity: primaryAsrIdentity,
-          body: sortedPrimary
+          body: persistItems
         });
         if (saveResult?.ok !== false) {
           needsTranslatedCacheInvalidation = false;
         }
         return;
       }
-      await saveCache(primaryCacheKey, sortedPrimary);
+      await saveCache(primaryCacheKey, persistItems);
       return;
     }
-    const saveResult = await saveCache(primaryCacheKey, sortedPrimary);
+    const saveResult = await saveCache(primaryCacheKey, persistItems);
     if (saveResult?.ok !== false && needsTranslatedCacheInvalidation && activeBvid && activeCid) {
       needsTranslatedCacheInvalidation = false;
       await clearTranslatedCache({
@@ -1212,6 +1249,7 @@ export function createInterpretSessionController(
     activeChunkPromises.clear();
     isAsrDoneChunk.clear();
     chunkTimeRanges.clear();
+    rawAsrChunkItems.clear();
     activeChunkPlan = {
       firstChunkSeconds: CHUNK_DURATION_SEC,
       chunkSeconds: CHUNK_DURATION_SEC
@@ -1526,13 +1564,16 @@ export function createInterpretSessionController(
       if (isSessionStale(currentGeneration)) return false;
 
       let primaryItems: SubtitleBodyItem[] | null = null;
+      let rawPrimaryForAccept: SubtitleBodyItem[] | null = null;
       if (state.clip.subtitleFetchState === "ready" && state.clip.subtitleBody?.length) {
         primaryItems = [...state.clip.subtitleBody];
+        rawPrimaryForAccept = primaryItems;
       } else {
         const cached = await loadCache(primaryCacheKey);
         if (isSessionStale(currentGeneration)) return false;
         if (Array.isArray(cached) && cached.length > 0) {
-          primaryItems = cached;
+          rawPrimaryForAccept = cached;
+          primaryItems = segmentAsrItemsForSession(cached);
         }
       }
 
@@ -1551,7 +1592,7 @@ export function createInterpretSessionController(
         markPrimaryChunksReadyInAsr(primaryItems);
         seedAsrPseudoTrackIfNeeded(activeAsrLabel);
         await acceptSubtitle({
-          body: primaryItems,
+          body: rawPrimaryForAccept ?? primaryItems,
           selectedSubtitleId: "asr",
           selectedSubtitleUrl: "",
           selectedSubtitleLang: activeAsrLabel,
@@ -1667,7 +1708,9 @@ export function createInterpretSessionController(
           }
 
           if (!snapshot) {
-            session.setPrimaryChunk(chunkIdx, items);
+            rawAsrChunkItems.set(chunkIdx, items);
+            const segmentedItems = segmentAsrItemsForSession(items);
+            session.setPrimaryChunk(chunkIdx, segmentedItems);
             isAsrDoneChunk.add(chunkIdx);
             overlay?.onTrackSync?.();
 
@@ -1692,12 +1735,14 @@ export function createInterpretSessionController(
           ).sort((a, b) => a - b);
           let hasUnwindowedUpdate = false;
           for (const idx of changedIndices) {
-            const nextItems = snapshot.chunkItems.get(idx) ?? (idx === chunkIdx ? items : []);
+            const rawNextItems = snapshot.chunkItems.get(idx) ?? (idx === chunkIdx ? items : []);
+            rawAsrChunkItems.set(idx, rawNextItems);
+            const segmentedNextItems = segmentAsrItemsForSession(rawNextItems);
             if (idx !== chunkIdx) {
               session.invalidateChunk(idx);
               hasUnwindowedUpdate = true;
             }
-            session.setPrimaryChunk(idx, nextItems);
+            session.setPrimaryChunk(idx, segmentedNextItems);
             isAsrDoneChunk.add(idx);
             const range = resolveChunkRange(idx);
             scheduler?.upsertChunk(

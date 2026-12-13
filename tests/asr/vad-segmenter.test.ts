@@ -1,9 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_VAD_MAX_MERGE_GAP_SEC,
   VAD_FRAME_SEC,
   VAD_HARD_MAX_SEC,
   VAD_SAMPLE_RATE,
+  VAD_TARGET_MAX_SEC,
+  VAD_TARGET_MIN_SEC,
+  VAD_VALLEY_SEARCH_START_SEC,
   segmentSpeechProbabilities
 } from "@biliscript/core/asr/vad-segmenter";
 import { scorePcmWithEnergyVad } from "@biliscript/core/asr/energy-vad";
@@ -12,8 +16,14 @@ function framesForSec(sec: number): number {
   return Math.round(sec / VAD_FRAME_SEC);
 }
 
-describe("前端 VAD 语音段合并、25 秒谷底切分与静音过滤（asr/vad-segmenter）", () => {
-  it("将相邻短语音段按停顿边界合并为 8–15 秒目标窗，不跨越长静音", () => {
+describe("前端 VAD 句级语音段合并、12 秒谷底切分与静音过滤（asr/vad-segmenter）", () => {
+  it("将短语段按短换气合并至 3–8 秒句级/短句群目标窗，自然句间停顿（0.8–1.5s）直接落切不强行合并", () => {
+    expect(VAD_TARGET_MIN_SEC).toBe(3);
+    expect(VAD_TARGET_MAX_SEC).toBe(8);
+    expect(VAD_HARD_MAX_SEC).toBe(12);
+    expect(VAD_VALLEY_SEARCH_START_SEC).toBe(8);
+    expect(DEFAULT_VAD_MAX_MERGE_GAP_SEC).toBe(0.5);
+
     const probs: number[] = [];
     const pushVal = (sec: number, prob: number) => {
       const count = framesForSec(sec);
@@ -31,27 +41,39 @@ describe("前端 VAD 语音段合并、25 秒谷底切分与静音过滤（asr/v
     }
 
     const segments = segmentSpeechProbabilities(probs);
-    expect(segments.length).toBeGreaterThanOrEqual(2);
+    expect(segments.length).toBeGreaterThanOrEqual(4);
     for (const seg of segments) {
-      expect(seg.durationSec).toBeLessThanOrEqual(15.5);
+      expect(seg.durationSec).toBeLessThanOrEqual(VAD_TARGET_MAX_SEC + 0.5);
     }
-    expect(segments[0]?.durationSec).toBeGreaterThanOrEqual(8);
-    expect(segments[0]?.durationSec).toBeLessThanOrEqual(15);
+    expect(segments[0]?.durationSec).toBeGreaterThanOrEqual(VAD_TARGET_MIN_SEC);
+    expect(segments[0]?.durationSec).toBeLessThanOrEqual(VAD_TARGET_MAX_SEC);
 
-    const gapAcrossSilence = segments.find((seg) => seg.startSec > 20);
-    expect(gapAcrossSilence).toBeDefined();
-    expect(gapAcrossSilence?.durationSec).toBeGreaterThanOrEqual(8);
-    expect(gapAcrossSilence?.durationSec).toBeLessThanOrEqual(15);
     const hasSilenceBridge = segments.some((seg) => seg.startSec < 18 && seg.endSec > 22);
     expect(hasSilenceBridge).toBe(false);
+
+    const naturalSentenceProbs: number[] = [];
+    const pushNatural = (sec: number, prob: number) => {
+      for (let i = 0; i < framesForSec(sec); i += 1) naturalSentenceProbs.push(prob);
+    };
+    pushNatural(2.5, 0.92);
+    pushNatural(1.0, 0.03);
+    pushNatural(2.6, 0.92);
+    pushNatural(1.2, 0.03);
+    pushNatural(2.4, 0.92);
+
+    const sentenceSegments = segmentSpeechProbabilities(naturalSentenceProbs);
+    expect(sentenceSegments).toHaveLength(3);
+    for (const seg of sentenceSegments) {
+      expect(seg.durationSec).toBeLessThan(4.5);
+    }
   });
 
-  it("超 25 秒连续语音在 [15s, 25s] 区间按最低语音概率谷底切分且单段不超过 25 秒", () => {
-    const totalFrames = framesForSec(55);
+  it("超 12 秒连续语音在 [8s, 12s] 区间按最低语音概率谷底切分且单段不超过 12 秒", () => {
+    const totalFrames = framesForSec(30);
     const probs = new Float32Array(totalFrames).fill(0.92);
 
-    const valley1 = framesForSec(19.2);
-    const valley2 = framesForSec(38.4);
+    const valley1 = framesForSec(9.6);
+    const valley2 = framesForSec(19.2);
     for (let d = -2; d <= 2; d += 1) {
       probs[valley1 + d] = 0.56;
       probs[valley2 + d] = 0.54;
@@ -62,12 +84,12 @@ describe("前端 VAD 语音段合并、25 秒谷底切分与静音过滤（asr/v
     for (const seg of segments) {
       expect(seg.durationSec).toBeLessThanOrEqual(VAD_HARD_MAX_SEC + 1e-6);
     }
-    expect(segments[0]?.endSec).toBeCloseTo(19.2, 0);
-    expect(segments[0]?.durationSec).toBeGreaterThanOrEqual(15);
-    expect(segments[0]?.durationSec).toBeLessThanOrEqual(25);
-    expect(segments[1]?.endSec).toBeCloseTo(38.4, 0);
-    expect(segments[1]?.durationSec).toBeGreaterThanOrEqual(15);
-    expect(segments[1]?.durationSec).toBeLessThanOrEqual(25);
+    expect(segments[0]?.endSec).toBeCloseTo(9.6, 0);
+    expect(segments[0]?.durationSec).toBeGreaterThanOrEqual(VAD_VALLEY_SEARCH_START_SEC);
+    expect(segments[0]?.durationSec).toBeLessThanOrEqual(VAD_HARD_MAX_SEC);
+    expect(segments[1]?.endSec).toBeCloseTo(19.2, 0);
+    expect(segments[1]?.durationSec).toBeGreaterThanOrEqual(VAD_VALLEY_SEARCH_START_SEC);
+    expect(segments[1]?.durationSec).toBeLessThanOrEqual(VAD_HARD_MAX_SEC);
   });
 
   it("自动跳过纯静音、片头片尾无语音区间及低于最小语音时长的偶发脉冲", () => {

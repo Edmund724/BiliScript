@@ -135,7 +135,7 @@ export function interpolateSentenceTimestamps({
     }));
   }
 
-  const weights = sentences.map((s) => Math.max(1, s.length));
+  const weights = sentences.map((s) => Math.max(1, countNormChars(s)));
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
 
   const out: RichSubtitleItem[] = [];

@@ -4,6 +4,7 @@ import {
   TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
   createCloudAsrTranscriber,
   createHeadlessAsrPreviewSessionController,
+  isKnownTimestamplessAsrModel,
   isOpenRouterAsrProvider,
   normalizeTencentFlashExhaustedMonth,
   readAsrFailureSummary,
@@ -128,7 +129,12 @@ export async function runAndroidAsr(
       provider,
       transcribe,
       videoMeta: { title: clip.title ?? "", description: clip.description ?? "" },
-      vadMode: !provider.supportsTimestamps || isOpenRouterAsrProvider(provider) ? "vad" : "fixed",
+      vadMode:
+        !provider.supportsTimestamps ||
+        isKnownTimestamplessAsrModel(provider) ||
+        isOpenRouterAsrProvider(provider)
+          ? "vad"
+          : "fixed",
       concurrency: Math.min(2, resolveAsrConcurrency(provider)),
       engineOptions: {
         maxPendingChunks: 1,

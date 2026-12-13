@@ -487,4 +487,69 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     expect(host.subscribers.size).toBe(0);
     expect(host.cancelled).toEqual([]);
   });
+
+  it("设置面板默认断句策略文案已澄清为自动规则断句，在线切换策略即时重算并刷新阅读轨", async () => {
+    const { buildSegmentationHtml } = await import("@biliscript/reader/ui/settings/templates/content-pages");
+    const html = buildSegmentationHtml();
+    expect(html).toContain("自动规则断句（AI / 语音转写字幕）");
+    expect(html).not.toContain("智能识别");
+
+    const { segmentSubtitles } = await import("@biliscript/core/subtitle/segmentation");
+    const rawAsr = [
+      { from: 0, to: 0.8, content: "Hello everyone" },
+      { from: 0.9, to: 1.6, content: "welcome back." },
+      { from: 1.7, to: 2.5, content: "Next sentence." }
+    ];
+    const host = memoryClient();
+    host.videos.A!.clip.selectedSubtitleId = "asr";
+    host.videos.A!.clip.selectedSubtitleLang = "en";
+    host.videos.A!.clip.subtitleBody = segmentSubtitles(rawAsr, {
+      strategy: "auto",
+      selectedSubtitleId: "asr",
+      selectedSubtitleLang: "en",
+      origin: "asr"
+    });
+    host.client.host.loadSubtitles = async () => ({
+      trackId: "asr",
+      language: "en",
+      body: segmentSubtitles(rawAsr, {
+        strategy: host.settings.subtitleSegmentationStrategy,
+        selectedSubtitleId: "asr",
+        selectedSubtitleLang: "en",
+        origin: "asr"
+      })
+    });
+
+    const handle = reader.mountReader(document.body, host.client, "A");
+    try {
+      node("#biliscript-reading-tab-subtitle").click();
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll(".biliscript-reading-item")).toHaveLength(2);
+      });
+
+      action("settings").click();
+      await vi.waitFor(() => expect(node<HTMLSelectElement>("#subtitleSegmentationStrategy").value).toBe("auto"));
+      const select = node<HTMLSelectElement>("#subtitleSegmentationStrategy");
+      expect(select.options[0]?.textContent).toBe("自动规则断句（AI / 语音转写字幕）");
+
+      select.value = "off";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(host.settings.subtitleSegmentationStrategy).toBe("off"));
+      action("settings").click();
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll(".biliscript-reading-item")).toHaveLength(3);
+      });
+
+      action("settings").click();
+      select.value = "auto";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(host.settings.subtitleSegmentationStrategy).toBe("auto"));
+      action("settings").click();
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll(".biliscript-reading-item")).toHaveLength(2);
+      });
+    } finally {
+      handle.dispose();
+    }
+  });
 });

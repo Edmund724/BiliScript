@@ -32,6 +32,7 @@ export const ASR_AUDIO_TRACK_SUFFIX_PREFIX = ":track~" as const;
 
 const TRANSLATED_VARIANT_ROOT = "translate-";
 export const TRANSLATED_SOURCE_KEY_PREFIX = `id_${TRANSLATED_VARIANT_ROOT}`;
+export const SEGMENTATION_ALGORITHM_VERSION = "seg-v2";
 
 export function translatedTrackId(targetLang: unknown): string {
   return `${TRANSLATED_VARIANT_ROOT}${String(targetLang || "").trim()}`;

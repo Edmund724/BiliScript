@@ -4,14 +4,23 @@ import { state, clipState } from "../../packages/reader/src/core/state.js";
 import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
 import { acceptSubtitle, configureCommitUi } from "../../apps/extension/src/subtitle/commit.js";
 import {
+  DEFAULT_RULE_PAUSE_TIMEOUT_MS,
+  EN_DANGLING_TAIL_WORDS,
+  EN_PAUSE_WORDS,
+  SEGMENTATION_ALGORITHM_VERSION,
+  ZH_PAUSE_WORDS,
   toAtomicSubtitleEvents,
   fromAtomicSubtitleEvents,
   expandCoarseEvents,
   mergeSubtitlesByRule,
   breakSubtitlesByStats,
   hasNormalPunctuationDensity,
+  segmentSubtitles,
   shouldSegmentTrack
 } from "@biliscript/core/subtitle/segmentation";
+import { normalizeDashScopeTranscriptPayload } from "@biliscript/core/asr/adapters/dashscope-paraformer";
+import { synthesizeChunk } from "@biliscript/core/asr/pipeline";
+import { buildSegmentationSignature } from "../../apps/extension/src/subtitle/cache.js";
 
 vi.mock("../../apps/extension/src/subtitle/core.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/core.js")>();
@@ -367,5 +376,247 @@ describe("验收 3：设置项归一与按轨道类型智能挂载（commit.ts�
         items: sample
       })
     ).toBe(false);
+  });
+});
+
+describe("Issue #223：词级标点回填、换气静音校准、停顿词收紧与软窗口防悬空硬切", () => {
+  it("阿里云百炼独立词标点端到端保真，按真实句界断行且不粘连后句首主语 I", () => {
+    const payload = {
+      transcripts: [
+        {
+          text: "We fixed the rendering bug! I just wanted to show you, right now? Yes.",
+          sentences: [
+            {
+              begin_time: 0,
+              end_time: 5200,
+              text: "We fixed the rendering bug! I just wanted to show you, right now? Yes.",
+              words: [
+                { begin_time: 0, end_time: 250, text: "We", punctuation: "" },
+                { begin_time: 270, end_time: 550, text: "fixed", punctuation: "" },
+                { begin_time: 570, end_time: 720, text: "the", punctuation: "" },
+                { begin_time: 740, end_time: 1200, text: "rendering", punctuation: "" },
+                { begin_time: 1220, end_time: 1650, text: "bug", punctuation: "!" },
+                { begin_time: 1850, end_time: 1980, text: "I", punctuation: "" },
+                { begin_time: 2000, end_time: 2280, text: "just", punctuation: "" },
+                { begin_time: 2300, end_time: 2680, text: "wanted", punctuation: "" },
+                { begin_time: 2700, end_time: 2850, text: "to", punctuation: "" },
+                { begin_time: 2870, end_time: 3180, text: "show", punctuation: "" },
+                { begin_time: 3200, end_time: 3450, text: "you", punctuation: "," },
+                { begin_time: 3500, end_time: 3820, text: "right", punctuation: "" },
+                { begin_time: 3840, end_time: 4200, text: "now", punctuation: "?" },
+                { begin_time: 4450, end_time: 5200, text: "Yes", punctuation: "." }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+
+    const normalized = normalizeDashScopeTranscriptPayload(payload);
+    const synthesized = synthesizeChunk({ startSec: 0, durationSec: 5.5, result: normalized });
+    const segmented = segmentSubtitles(synthesized, {
+      strategy: "auto",
+      selectedSubtitleId: "asr",
+      selectedSubtitleLang: "asr-en",
+      origin: "asr"
+    });
+
+    expect(segmented.map((item) => item.content)).toEqual([
+      "We fixed the rendering bug!",
+      "I just wanted to show you, right now?",
+      "Yes."
+    ]);
+  });
+
+  it("段级正文含标点而词级时间戳缺失标点时，按归一化字符偏移精确回填标点并跳过小数点与域名点", () => {
+    const enEvents = expandCoarseEvents(
+      [
+        {
+          from: 0,
+          to: 5,
+          content: "Wait, $10! Node.js 3.14 works, right?",
+          words: [
+            { word: "Wait", start: 0.0, end: 0.4 },
+            { word: "ten", start: 0.45, end: 0.8 },
+            { word: "dollars", start: 0.85, end: 1.2 },
+            { word: "Node", start: 1.4, end: 1.7 },
+            { word: "js", start: 1.7, end: 2.0 },
+            { word: "3", start: 2.1, end: 2.3 },
+            { word: "14", start: 2.3, end: 2.6 },
+            { word: "works", start: 2.7, end: 3.1 },
+            { word: "right", start: 3.2, end: 3.8 }
+          ]
+        }
+      ],
+      "en"
+    );
+    expect(enEvents.map((ev) => ev.text)).toEqual([
+      "Wait,",
+      "ten",
+      "dollars",
+      "Node",
+      "js",
+      "3",
+      "14",
+      "works,",
+      "right?"
+    ]);
+
+    const itnTail = expandCoarseEvents(
+      [
+        {
+          from: 0,
+          to: 3,
+          content: "Wait, $10!",
+          words: [
+            { word: "Wait", start: 0.0, end: 0.5 },
+            { word: "ten", start: 0.6, end: 1.1 },
+            { word: "dollars", start: 1.2, end: 2.0 }
+          ]
+        }
+      ],
+      "en"
+    );
+    expect(itnTail.map((ev) => ev.text)).toEqual(["Wait,", "ten", "dollars!"]);
+
+    const zhEvents = expandCoarseEvents(
+      [
+        {
+          from: 0,
+          to: 4,
+          content: "大家好，欢迎来到今天的分享！其实，很简单。",
+          words: [
+            { word: "大家", start: 0.0, end: 0.5 },
+            { word: "好", start: 0.5, end: 0.8 },
+            { word: "欢迎", start: 0.9, end: 1.3 },
+            { word: "来到", start: 1.3, end: 1.6 },
+            { word: "今天的", start: 1.6, end: 2.0 },
+            { word: "分享", start: 2.0, end: 2.4 },
+            { word: "其实", start: 2.6, end: 3.0 },
+            { word: "很", start: 3.1, end: 3.4 },
+            { word: "简单", start: 3.4, end: 3.9 }
+          ]
+        }
+      ],
+      "zh"
+    );
+    expect(zhEvents.map((ev) => ev.text)).toEqual([
+      "大家",
+      "好，",
+      "欢迎",
+      "来到",
+      "今天的",
+      "分享！",
+      "其实，",
+      "很",
+      "简单。"
+    ]);
+  });
+
+  it("静音超时阈值校准至 500ms：550ms 句间换气自然断行，300ms 句内停顿保持连贯", () => {
+    expect(DEFAULT_RULE_PAUSE_TIMEOUT_MS).toBeGreaterThanOrEqual(450);
+    expect(DEFAULT_RULE_PAUSE_TIMEOUT_MS).toBeLessThanOrEqual(600);
+
+    const events = [
+      { text: "We", startMs: 0, endMs: 200 },
+      { text: "shipped", startMs: 220, endMs: 520 },
+      { text: "the", startMs: 820, endMs: 960 },
+      { text: "release", startMs: 980, endMs: 1400 },
+      { text: "I", startMs: 1950, endMs: 2080 },
+      { text: "just", startMs: 2100, endMs: 2350 },
+      { text: "checked", startMs: 2380, endMs: 2750 },
+      { text: "metrics", startMs: 2780, endMs: 3200 }
+    ];
+
+    const merged = mergeSubtitlesByRule(events, { lang: "en" });
+    expect(merged.map((ev) => ev.text)).toEqual([
+      "We shipped the release",
+      "I just checked metrics"
+    ]);
+  });
+
+  it("中英文停顿词表剔除高频句中修饰词，且软窗口优先在停顿间隙或从句标点断开、严禁悬空词硬切", () => {
+    for (const removed of ["just", "like", "now", "right", "actually", "literally"]) {
+      expect(EN_PAUSE_WORDS.has(removed)).toBe(false);
+    }
+    for (const removed of ["那么", "同时", "相反", "甚至", "其实"]) {
+      expect(ZH_PAUSE_WORDS).not.toContain(removed);
+    }
+
+    const withInternalPause = [
+      { text: "we", startMs: 0, endMs: 180 },
+      { text: "ran", startMs: 200, endMs: 380 },
+      { text: "a", startMs: 400, endMs: 480 },
+      { text: "full", startMs: 500, endMs: 700 },
+      { text: "benchmark", startMs: 720, endMs: 1120 },
+      { text: "across", startMs: 1140, endMs: 1450 },
+      { text: "three", startMs: 1470, endMs: 1700 },
+      { text: "different", startMs: 1720, endMs: 2100 },
+      { text: "browsers", startMs: 2120, endMs: 2520 },
+      { text: "yesterday", startMs: 2540, endMs: 3000 },
+      { text: "I", startMs: 3320, endMs: 3440 },
+      { text: "just", startMs: 3460, endMs: 3680 },
+      { text: "wanted", startMs: 3700, endMs: 4020 },
+      { text: "to", startMs: 4040, endMs: 4160 },
+      { text: "point", startMs: 4180, endMs: 4460 },
+      { text: "out", startMs: 4480, endMs: 4680 },
+      { text: "the", startMs: 4700, endMs: 4820 },
+      { text: "latency", startMs: 4840, endMs: 5250 },
+      { text: "drop", startMs: 5270, endMs: 5560 }
+    ];
+    const pauseSplit = mergeSubtitlesByRule(withInternalPause, { lang: "en" });
+    expect(pauseSplit.map((ev) => ev.text)).toEqual([
+      "we ran a full benchmark across three different browsers yesterday",
+      "I just wanted to point out the latency drop"
+    ]);
+
+    const danglingCases = [
+      "engineering teams spent several weeks optimizing memory allocation patterns for streaming video playback in the browser runtime today",
+      "developers carefully reviewed every single network request inside the background service worker and will deploy the patch tonight",
+      "architectural reviews highlighted several subtle performance bottlenecks across our audio processing pipeline I would strongly recommend testing"
+    ];
+    for (const sentence of danglingCases) {
+      const atomic = expandCoarseEvents([{ from: 0, to: 14, content: sentence }], "en");
+      const lines = mergeSubtitlesByRule(atomic, { lang: "en" });
+      expect(lines.length).toBeGreaterThanOrEqual(2);
+      for (let i = 0; i < lines.length - 1; i += 1) {
+        const words = lines[i].text.split(/\s+/).filter(Boolean);
+        const lastWord = (words[words.length - 1] ?? "").toLowerCase().replace(/[^a-z']/g, "");
+        expect(EN_DANGLING_TAIL_WORDS.has(lastWord), `line ended on dangling word "${lastWord}": ${lines[i].text}`).toBe(false);
+      }
+    }
+
+    const zhLong =
+      "今天我们来详细聊聊前端工程化里的增量构建机制，因为当项目规模不断扩大以后，全量重新打包会非常耗时，而且热更新也会变得越来越慢。";
+    const zhAtomic = expandCoarseEvents([{ from: 0, to: 12, content: zhLong }], "zh");
+    const zhLines = mergeSubtitlesByRule(zhAtomic, { lang: "zh" });
+    expect(zhLines.map((ev) => ev.text).join("")).toBe(zhLong);
+    for (const line of zhLines) {
+      expect(line.text.length).toBeGreaterThanOrEqual(10);
+      expect(line.text.length).toBeLessThanOrEqual(30);
+    }
+
+    const zhMultiSentence = expandCoarseEvents(
+      [{ from: 0, to: 6, content: "第一句话说完了。第二句话也说完了。" }],
+      "zh"
+    );
+    const zhSplit = mergeSubtitlesByRule(zhMultiSentence, { lang: "zh" });
+    expect(zhSplit.map((ev) => ev.text)).toEqual(["第一句话说完了。", "第二句话也说完了。"]);
+
+    const zhCompound = expandCoarseEvents(
+      [{ from: 0, to: 4, content: "这件事只不过是一个小误会而已" }],
+      "zh"
+    );
+    expect(zhCompound.some((ev) => ev.text === "只")).toBe(false);
+  });
+
+  it("分段算法版本号升级至 seg-v2 以隔离旧分段缓存", () => {
+    expect(SEGMENTATION_ALGORITHM_VERSION).toBe("seg-v2");
+    const sigAuto = buildSegmentationSignature({ strategy: "auto", lang: "en" });
+    const sigRule = buildSegmentationSignature({ strategy: "rule", lang: "en" });
+    const sigOff = buildSegmentationSignature({ strategy: "off", lang: "en" });
+    expect(sigAuto).toMatch(/^seg_/);
+    expect(sigAuto).not.toBe(sigRule);
+    expect(sigAuto).not.toBe(sigOff);
   });
 });

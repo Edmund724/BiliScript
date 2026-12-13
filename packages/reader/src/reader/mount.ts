@@ -240,7 +240,7 @@ function mountSnapshot(
     updateTheme();
     overview.applySettings();
     chat?.applySettings();
-    subtitle.applySettings(settings);
+    subtitle.applySettings(settings, initial);
   }
   return (event) => {
     if (event.type === "settings") settingsChanged(event.changes);

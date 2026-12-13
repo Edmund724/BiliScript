@@ -1980,5 +1980,94 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         controller.dispose();
       }
     });
+
+    it("流式语音转写分片增量在写入播放器主轨与下游翻译前经过与文摘面板一致的规则重断句，同时缓存保留原始词级条目", async () => {
+      let streamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
+      const persistedPrimaryBatches: unknown[][] = [];
+      const translatedInputs: SubtitleBodyItem[][] = [];
+      const rawChunkItems = [
+        {
+          from: 0,
+          to: 4.5,
+          content: "Welcome back to the channel. I just wanted to show you this.",
+          words: [
+            { word: "Welcome", start: 0.0, end: 0.4 },
+            { word: "back", start: 0.45, end: 0.7 },
+            { word: "to", start: 0.75, end: 0.9 },
+            { word: "the", start: 0.92, end: 1.05 },
+            { word: "channel", start: 1.08, end: 1.6 },
+            { word: "I", start: 2.2, end: 2.35 },
+            { word: "just", start: 2.38, end: 2.65 },
+            { word: "wanted", start: 2.68, end: 3.1 },
+            { word: "to", start: 3.12, end: 3.28 },
+            { word: "show", start: 3.3, end: 3.65 },
+            { word: "you", start: 3.68, end: 3.9 },
+            { word: "this", start: 3.95, end: 4.4 }
+          ]
+        }
+      ];
+
+      const { controller, startTranslate, setSubtitle } = setupTest({
+        currentTime: 0.5,
+        saveCache: vi.fn(async (_key: string, items: unknown[]) => {
+          persistedPrimaryBatches.push(items);
+          return { ok: true as const };
+        }),
+        runAsr: vi.fn(async (args) => {
+          streamCb = args.onStreamEvent;
+        }),
+        translateTrack: vi.fn<typeof translateSubtitleTrack>(async ({ items }) => {
+          translatedInputs.push(items);
+          return asTrackResult(
+            items.map((it) => ({ ...it, content: `译: ${it.content}` })),
+            items
+          );
+        })
+      });
+
+      try {
+        expect(await startTranslate("zh", "bilingual")).toBe(true);
+        expect(streamCb).toBeDefined();
+
+        await streamCb!({
+          type: "chunk-result",
+          record: {
+            index: 0,
+            startSec: 0,
+            durationSec: 10,
+            result: { text: rawChunkItems[0]!.content }
+          },
+          items: rawChunkItems
+        });
+
+        await vi.waitFor(() => expect(translatedInputs.length).toBeGreaterThanOrEqual(1));
+
+        const expectedSegmentedTexts = [
+          "Welcome back to the channel.",
+          "I just wanted to show you this."
+        ];
+        expect(translatedInputs[0]?.map((it) => it.content)).toEqual(expectedSegmentedTexts);
+        expect(state.clip.subtitleBody.map((it) => it.content)).toEqual(expectedSegmentedTexts);
+        expect(state.clip.rawSubtitleBody[0]?.words).toHaveLength(12);
+        const hasPersistedWords = persistedPrimaryBatches.some((batch) => {
+          const first = batch[0];
+          return (
+            typeof first === "object" &&
+            first !== null &&
+            "words" in first &&
+            Array.isArray(first.words) &&
+            first.words.length === 12
+          );
+        });
+        expect(hasPersistedWords).toBe(true);
+        expect(setSubtitle).toHaveBeenLastCalledWith(
+          "Welcome back to the channel.",
+          "译: Welcome back to the channel.",
+          expect.any(Number)
+        );
+      } finally {
+        controller.dispose();
+      }
+    });
   });
 });
