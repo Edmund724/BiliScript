@@ -5,7 +5,7 @@ import { createReaderClient } from "./host-adapters/client.js";
 import { homePage } from "./pages/home.js";
 import { settingsPage } from "./pages/settings.js";
 import { onboarding, setupPage } from "./pages/setup.js";
-import { dispatch, native, type Preferences } from "./plugins/reader.js";
+import { dispatch, native, type Preferences, type ReaderTarget } from "./plugins/reader.js";
 import { createRouter } from "./router/index.js";
 
 const app = document.getElementById("app")!;
@@ -69,7 +69,7 @@ async function start() {
   const openAiSetup = () => push(setupPage(back));
   const openSettings = () => push(settingsPage(preferences, save, back, openAiSetup, report));
 
-  async function open(input: string, replace = false) {
+  async function open(input: string, replace = false, target?: ReaderTarget) {
     const element = document.createElement("section");
     element.className = "mobile-reader";
     element.innerHTML = `<nav><button type="button">返回</button></nav>
@@ -96,6 +96,9 @@ async function start() {
       const result = await dispatch("open", input);
       if (router.current() !== element) return;
       if (result.type === "load-error") throw new Error(result.error);
+      if (target && target.clipKey !== result.clipKey) {
+        throw new Error("视频或分 P 已变更，请在本地历史中重新选择视频。");
+      }
       const { pages, clip } = result.snapshot;
       if (pages && pages.length > 1) {
         const selector = document.createElement("select");
@@ -124,9 +127,10 @@ async function start() {
           }
         },
         supportsHighlights: false,
-        supportsExport: false,
-        supportsAsr: false
+        supportsExport: false
       };
+      if (target?.kind) options.initialTab = target.kind === "asr" ? "subtitle" : target.kind;
+      if (target?.conversationId) options.initialConversationId = target.conversationId;
       refreshReader = async () => {
         const ready = await reader.refreshSettings().catch(error => {
           report(error);
@@ -151,16 +155,20 @@ async function start() {
     }
   }
 
-  await native.addListener("launch", ({ input }) => {
-    if (input !== undefined) {
+  await native.addListener("launch", launch => {
+    notice.hidden = true;
+    router.clear();
+    if (!("clipKey" in launch) && launch.input !== undefined) {
       external = true;
-      notice.hidden = true;
-      router.clear();
-      void open(input);
+      void open(launch.input);
       return;
     }
+    external = false;
     const home = homePage(input => void open(input), openSettings);
-    if (preferences.onboarded) push(home);
+    if ("clipKey" in launch) {
+      push(home);
+      void open(launch.input, false, launch);
+    } else if (preferences.onboarded) push(home);
     else push(onboarding(async patch => {
       await save(patch);
       push(home, true);

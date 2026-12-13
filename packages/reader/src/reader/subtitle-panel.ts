@@ -49,7 +49,6 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   const selector = requirePanelElement<HTMLSelectElement>(root, "select");
   const control = (action: string) => requirePanelElement<HTMLButtonElement>(root, `[data-reader-action="${action}"]`);
   const { supportsAsr, supportsExport, supportsSeek, supportsNotes } = context.options;
-  control("asr").hidden = supportsAsr === false;
   control("export-subtitles").hidden = control("quote").hidden = supportsExport === false;
   control("seek").hidden = supportsSeek === false;
   control("highlight").hidden = supportsNotes === false || context.options.supportsHighlights === false;
@@ -119,6 +118,8 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
 
   function syncToolbar(): void {
     const empty = clipState.subtitleBody.length === 0;
+    const canStartAsr = snapshot.asrEligible === undefined || (snapshot.asrEligible && empty);
+    control("asr").hidden = supportsAsr === false || (!canStartAsr && !tasks.has("asr"));
     control("translation").setAttribute("aria-pressed", String(Boolean(secondary && state.settings.bilingualSubtitles)));
     control("translation").disabled = !tasks.has("translation") && (empty || tasks.has("asr") || selector.disabled);
     control("asr").disabled = !tasks.has("asr") && (tasks.has("translation") || selector.disabled);

@@ -1,4 +1,5 @@
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+import type { ConversationId } from "@biliscript/core/shared/brand";
 import type { ReaderEvent, ReaderHost } from "@biliscript/reader";
 
 export interface Preferences {
@@ -22,12 +23,22 @@ export interface Commands extends Omit<ReaderHost, "requestHostPermission"> {
 
 export type LibraryPage = "watchlater" | "space";
 
+export interface ReaderTarget {
+  input: string;
+  clipKey: string;
+  kind?: "asr" | "overview" | "chat";
+  conversationId?: ConversationId;
+  restored?: boolean;
+}
+
+export type ReaderLaunch = { input?: string } | ReaderTarget;
+
 interface ReaderPlugin {
   dispatch(options: { method: keyof Commands; args: unknown[] }): Promise<{ value: unknown }>;
   bind(options: { clipKey: string }): Promise<void>;
   addListener(event: "readerEvent", listener: (value: ReaderEvent) => void): Promise<PluginListenerHandle>;
   addListener(event: "back", listener: () => void): Promise<PluginListenerHandle>;
-  addListener(event: "launch", listener: (value: { input?: string }) => void): Promise<PluginListenerHandle>;
+  addListener(event: "launch", listener: (value: ReaderLaunch) => void): Promise<PluginListenerHandle>;
   play(options: { clipKey: string; seconds?: number }): Promise<void>;
   pickVideo(options: { page: LibraryPage }): Promise<{ video?: string }>;
   finish(): Promise<void>;

@@ -108,6 +108,7 @@ export type ReaderTask = ReaderTaskId & (
 
 export interface ReaderSnapshot {
   clip: AiContext;
+  asrEligible?: boolean;
   conversationId?: ConversationId;
   overview: OverviewAnalysis | null;
   secondary?: ReaderSubtitles;
