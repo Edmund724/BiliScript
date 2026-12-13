@@ -6,6 +6,7 @@ import type {
 import { BAILIAN_ASR_BASE_URL } from "../../settings/presets.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 import { logWarn } from "../../shared/logging.js";
+import { mergePunctuationIntoWordList } from "../../subtitle/text-classification.js";
 import type { AsrProvider } from "../asr-provider-normalize.js";
 import { classifyAsrFailure, type AsrFailureKind } from "../failure-kind.js";
 import { blobToUint8Array, encodeMultipartFormData, type MultipartPart } from "../multipart.js";
@@ -824,19 +825,21 @@ function collectWordsFromList(rawWords: unknown, target: TranscriptWord[]): void
           ? item.punc
           : "";
     const punctuation = rawPunctuation.trim();
-    if (!baseWord) {
-      if (punctuation && target.length > 0) {
-        const prev = target[target.length - 1];
-        if (prev && !prev.word.endsWith(punctuation)) {
-          prev.word = `${prev.word}${punctuation}`;
-        }
+    const word = mergePunctuationIntoWordList(
+      target,
+      baseWord,
+      punctuation,
+      (prev) => prev.word,
+      (prev, next) => {
+        prev.word = next;
       }
+    );
+    if (word === null) {
       continue;
     }
     if (!Number.isFinite(beginMs) || !Number.isFinite(endMs)) {
       continue;
     }
-    const word = punctuation && !baseWord.endsWith(punctuation) ? `${baseWord}${punctuation}` : baseWord;
     const start = Math.max(0, beginMs / 1000);
     const end = Math.max(start, endMs / 1000);
     target.push({ word, start, end });

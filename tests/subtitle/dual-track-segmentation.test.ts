@@ -6,7 +6,7 @@ const { settingsStoreMock, runtimeSettingsMock } = vi.hoisted(() => ({
   settingsStoreMock: {
     getMergedSettings: vi.fn(async () => ({
       includeTimestampInBody: true,
-      subtitleSegmentationStrategy: "off" as const
+      subtitleSegmentationStrategy: "off" as "auto" | "rule" | "stats" | "off"
     }))
   },
   runtimeSettingsMock: {
@@ -536,5 +536,49 @@ describe("Issue #188: 字幕原始轴与阅读断句双轨分离及在线联动"
     });
     expect(mentionsOff.some((item) => item.target === videoId)).toBe(true);
     expect(mentionsOff.some((item) => item.target === segOnlyVideoId)).toBe(false);
+  });
+
+  it("B5: context-resolver 在 seg-v2 签名未命中时禁止静默回退旧 seg-v1 断句缓存", async () => {
+    const store = createSubtitleIdbStore({ useSharedMemoryBacking: false });
+    configureSubtitleCacheStoreForTests(store);
+
+    const videoId = "segV2Test01";
+    const storageKey = resolveVideoStorageKey("youtube", videoId, YOUTUBE_UNIT_CID);
+    const trackKey = buildSubtitleSourceKey("yt-auto-segv2", "", "English");
+    const rawItems: SubtitleBodyItem[] = [
+      { from: 0, to: 2, content: "rawFreshLineOne." },
+      { from: 2, to: 4, content: "rawFreshLineTwo." }
+    ];
+    await store.putRawTrack({
+      bvid: storageKey.bvid,
+      cid: storageKey.cid,
+      trackKey,
+      lang: "English",
+      kind: "youtube-auto",
+      items: rawItems
+    });
+    await store.putSegmentedTrack({
+      bvid: storageKey.bvid,
+      cid: storageKey.cid,
+      trackKey,
+      segmentationSig: "seg_legacy_v1_sig",
+      items: [{ from: 0, to: 4, content: "staleSegV1MergedContent" }]
+    });
+
+    settingsStoreMock.getMergedSettings.mockResolvedValue({
+      includeTimestampInBody: true,
+      subtitleSegmentationStrategy: "auto"
+    });
+
+    const restored = await resolveAiConversationContext({
+      site: "youtube",
+      bvid: videoId,
+      cid: YOUTUBE_UNIT_CID,
+      selectedSubtitleId: "yt-auto-segv2",
+      subtitleLang: "English",
+      isVideoContext: true
+    });
+    expect(restored.subtitleBody).toEqual(rawItems);
+    expect(restored.subtitleBody?.map((item) => item.content)).not.toContain("staleSegV1MergedContent");
   });
 });

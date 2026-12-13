@@ -753,8 +753,6 @@ export function createTranslatedTrackSessionCore<
   }
 
   async function loadCachedInternal(): Promise<SubtitleBodyItem[]> {
-    const segRaw = String(runtime.getSegmentationStrategy?.() ?? "auto").trim().toLowerCase();
-    const useLegacy = segRaw !== "rule" && segRaw !== "stats" && segRaw !== "off";
     const raw = deps.loadCustomCache
       ? await deps.loadCustomCache(legacyCacheKey)
       : await storage.loadTrack({
@@ -762,8 +760,7 @@ export function createTranslatedTrackSessionCore<
           cid,
           sourceTrackKey: sourceKey,
           targetLang: canonicalTargetLang,
-          translationSig,
-          ...(useLegacy ? { legacyCacheKey } : {})
+          translationSig
         });
     return Array.isArray(raw) ? sortSubtitleItemsByFrom(raw.filter(isUsableSubtitleItem)) : [];
   }

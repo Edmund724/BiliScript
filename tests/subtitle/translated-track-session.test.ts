@@ -1068,4 +1068,86 @@ describe("TranslatedTrackSession deepened interface", () => {
     expect(session.querySecondaryLine(1.5)).toBe("拆分后的第一句。");
     expect(session.querySecondaryLine(5.5)).toBe("拆分后的第二句。");
   });
+
+  it("冷启动 ASR 首片到达后按真实主轨校准协议签名，英文 ASR 缺省 asr-auto 不误判中文且重开可命中缓存", async () => {
+    const calibratedEnglishChunk: SubtitleBodyItem[] = [
+      {
+        from: 0,
+        to: 4.2,
+        content: "Today we explain how modern browsers schedule rendering tasks."
+      },
+      {
+        from: 4.5,
+        to: 8.6,
+        content: "Every single frame stays responsive under heavy workloads."
+      }
+    ];
+    const capturedInputs: TranslatedTrackTranslateInput[] = [];
+
+    const coldSession = createTranslatedTrackSession(
+      {
+        bvid: "BV1coldAsr1",
+        cid: "401",
+        protocolProbeItems: [{ from: 0, to: 1, content: "probe" }],
+        source: resolveTranslatedTrackSource({ isAsrSource: true }, "zh")
+      },
+      {
+        translateTrack: async (input) => {
+          capturedInputs.push(input);
+          return {
+            mode: "cc-json",
+            items: input.items,
+            translations: [
+              { from: 0, to: 4.2, content: "今天我们解释现代浏览器如何调度渲染任务。" },
+              { from: 4.5, to: 8.6, content: "重负载下每一帧都保持流畅响应。" }
+            ]
+          };
+        }
+      }
+    );
+
+    expect(coldSession.protocolMode).toBe("boundary-v3");
+    coldSession.setSourceTrackLan("asr-en");
+    coldSession.setPrimaryChunk(0, calibratedEnglishChunk);
+    expect(coldSession.protocolMode).toBe("cc-json");
+
+    await coldSession.translateChunk({ chunkIndex: 0, chunkFromSec: 0, chunkToSec: 60 });
+    expect(capturedInputs[0]?.trackLan).toBe("asr-en");
+
+    const reopenedSession = createTranslatedTrackSession({
+      bvid: "BV1coldAsr1",
+      cid: "401",
+      primaryItems: calibratedEnglishChunk,
+      source: resolveTranslatedTrackSource({ isAsrSource: true, trackLan: "asr-en" }, "zh")
+    });
+    expect(reopenedSession.protocolMode).toBe("cc-json");
+    expect(reopenedSession.translationSig).toBe(coldSession.translationSig);
+
+    const hydrated = await reopenedSession.hydrate({ mode: "cache-only" });
+    expect(hydrated.status).toBe("ready");
+    expect(hydrated.secondaryItems).toEqual([
+      { from: 0, to: 4.2, content: "今天我们解释现代浏览器如何调度渲染任务。" },
+      { from: 4.5, to: 8.6, content: "重负载下每一帧都保持流畅响应。" }
+    ]);
+  });
+
+  it("tr-v2 路径不回退未迁移的 chrome.storage.local 遗留翻译缓存", async () => {
+    const primary: SubtitleBodyItem[] = [{ from: 0, to: 4, content: "Legacy fallback check." }];
+    const session = createTranslatedTrackSession({
+      bvid: "BV1legacyTr",
+      cid: "501",
+      primaryItems: primary,
+      source: resolveTranslatedTrackSource({ isAsrSource: true, trackLan: "asr-en" }, "zh")
+    });
+    await chrome.storage.local.set({
+      [session.legacyCacheKey]: {
+        body: [{ from: 0, to: 4, content: "极早期旧版超长缓存" }],
+        updatedAt: Date.now()
+      }
+    });
+
+    const hydrated = await session.hydrate({ mode: "cache-only" });
+    expect(hydrated.status).toBe("pending");
+    expect(hydrated.secondaryItems).toEqual([]);
+  });
 });

@@ -14,6 +14,7 @@ import {
   isNonSpeechSegment,
   isNoSpaceLanguage,
   joinSubtitleText,
+  mergePunctuationIntoWordList,
   splitTextIntoSentences
 } from "./text-classification.js";
 
@@ -108,7 +109,7 @@ export { SEGMENTATION_ALGORITHM_VERSION };
 export const DEFAULT_RULE_PAUSE_TIMEOUT_MS = 500;
 
 const SENTENCE_END_RE = /[。！？.!?…]["'”’」』）\])]*$/u;
-const CLAUSE_END_RE = /[，、；：,;；:]["'”’」』）\])]*$/u;
+const CLAUSE_END_RE = /[，、；：,;:]["'”’」』）\])]*$/u;
 const STATS_CLAUSE_END_RE = /[，、；：,;]["'”’」』）\])]*$/u;
 const CJK_INTERNAL_SPLIT_PUNCT_RE = /([。！？!?…，、；：,]+["'”’」』）\])]*)/u;
 const CJK_TRAILING_PUNCT_ONLY_RE = /^[。！？!?…，、；：,]+["'”’」』）\])]*$/u;
@@ -892,16 +893,18 @@ function resolveWordTimestamps(
   for (const item of words) {
     const baseWord = String(item?.word ?? item?.text ?? "").trim();
     const punct = typeof item?.punctuation === "string" ? item.punctuation.trim() : "";
-    if (!baseWord) {
-      if (punct && out.length > 0) {
-        const prev = out[out.length - 1];
-        if (prev && !prev.text.endsWith(punct)) {
-          prev.text = `${prev.text}${punct}`;
-        }
+    const wordText = mergePunctuationIntoWordList(
+      out,
+      baseWord,
+      punct,
+      (prev) => prev.text,
+      (prev, next) => {
+        prev.text = next;
       }
+    );
+    if (wordText === null) {
       continue;
     }
-    const wordText = punct && !baseWord.endsWith(punct) ? `${baseWord}${punct}` : baseWord;
     const rawStartMs: Milliseconds = Number.isFinite(Number(item?.startMs))
       ? clampMs(Number(item.startMs))
       : secToMs(item?.start);
@@ -1065,7 +1068,6 @@ function measureBuffer(events: readonly AtomicSubtitleEvent[], lang?: string): {
 
 interface SoftSplitCandidate {
   splitLen: number;
-  dangling: boolean;
   clausePunct: boolean;
   gapMs: number;
   pauseWord: boolean;
@@ -1118,13 +1120,11 @@ function pickSoftSplitIndex(
     if (!leftEv || !rightEv) {
       continue;
     }
-    const dangling = isDanglingTailText(leftEv.text, options.isCjk);
-    if (dangling) {
+    if (isDanglingTailText(leftEv.text, options.isCjk)) {
       continue;
     }
     safeInWindow.push({
       splitLen: k,
-      dangling,
       clausePunct: CLAUSE_END_RE.test(leftEv.text),
       gapMs: Math.max(0, rightEv.startMs - leftEv.endMs),
       pauseWord: isPauseWord(rightEv.text, options.isCjk)

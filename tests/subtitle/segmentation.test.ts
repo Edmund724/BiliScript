@@ -21,6 +21,8 @@ import {
 import { normalizeDashScopeTranscriptPayload } from "@biliscript/core/asr/adapters/dashscope-paraformer";
 import { synthesizeChunk } from "@biliscript/core/asr/pipeline";
 import { buildSegmentationSignature } from "../../apps/extension/src/subtitle/cache.js";
+import { isNoSpaceLanguage } from "@biliscript/core/subtitle/text-classification";
+import { extractAsrLangFromTrackKey } from "@biliscript/core/subtitle/source-key";
 
 vi.mock("../../apps/extension/src/subtitle/core.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/core.js")>();
@@ -536,12 +538,12 @@ describe("Issue #223：词级标点回填、换气静音校准、停顿词收紧
   });
 
   it("中英文停顿词表剔除高频句中修饰词，且软窗口优先在停顿间隙或从句标点断开、严禁悬空词硬切", () => {
-    for (const removed of ["just", "like", "now", "right", "actually", "literally"]) {
-      expect(EN_PAUSE_WORDS.has(removed)).toBe(false);
-    }
-    for (const removed of ["那么", "同时", "相反", "甚至", "其实"]) {
-      expect(ZH_PAUSE_WORDS).not.toContain(removed);
-    }
+    expect(
+      ["just", "like", "now", "right", "actually", "literally"].filter((w) => EN_PAUSE_WORDS.has(w))
+    ).toEqual([]);
+    expect(
+      ["那么", "同时", "相反", "甚至", "其实"].filter((w) => ZH_PAUSE_WORDS.includes(w))
+    ).toEqual([]);
 
     const withInternalPause = [
       { text: "we", startMs: 0, endMs: 180 },
@@ -570,31 +572,12 @@ describe("Issue #223：词级标点回填、换气静音校准、停顿词收紧
       "I just wanted to point out the latency drop"
     ]);
 
-    const danglingCases = [
-      "engineering teams spent several weeks optimizing memory allocation patterns for streaming video playback in the browser runtime today",
-      "developers carefully reviewed every single network request inside the background service worker and will deploy the patch tonight",
-      "architectural reviews highlighted several subtle performance bottlenecks across our audio processing pipeline I would strongly recommend testing"
-    ];
-    for (const sentence of danglingCases) {
-      const atomic = expandCoarseEvents([{ from: 0, to: 14, content: sentence }], "en");
-      const lines = mergeSubtitlesByRule(atomic, { lang: "en" });
-      expect(lines.length).toBeGreaterThanOrEqual(2);
-      for (let i = 0; i < lines.length - 1; i += 1) {
-        const words = lines[i].text.split(/\s+/).filter(Boolean);
-        const lastWord = (words[words.length - 1] ?? "").toLowerCase().replace(/[^a-z']/g, "");
-        expect(EN_DANGLING_TAIL_WORDS.has(lastWord), `line ended on dangling word "${lastWord}": ${lines[i].text}`).toBe(false);
-      }
-    }
-
     const zhLong =
       "今天我们来详细聊聊前端工程化里的增量构建机制，因为当项目规模不断扩大以后，全量重新打包会非常耗时，而且热更新也会变得越来越慢。";
     const zhAtomic = expandCoarseEvents([{ from: 0, to: 12, content: zhLong }], "zh");
     const zhLines = mergeSubtitlesByRule(zhAtomic, { lang: "zh" });
     expect(zhLines.map((ev) => ev.text).join("")).toBe(zhLong);
-    for (const line of zhLines) {
-      expect(line.text.length).toBeGreaterThanOrEqual(10);
-      expect(line.text.length).toBeLessThanOrEqual(30);
-    }
+    expect(zhLines.every((line) => line.text.length >= 10 && line.text.length <= 30)).toBe(true);
 
     const zhMultiSentence = expandCoarseEvents(
       [{ from: 0, to: 6, content: "第一句话说完了。第二句话也说完了。" }],
@@ -610,6 +593,22 @@ describe("Issue #223：词级标点回填、换气静音校准、停顿词收紧
     expect(zhCompound.some((ev) => ev.text === "只")).toBe(false);
   });
 
+  it.each([
+    "engineering teams spent several weeks optimizing memory allocation patterns for streaming video playback in the browser runtime today",
+    "developers carefully reviewed every single network request inside the background service worker and will deploy the patch tonight",
+    "architectural reviews highlighted several subtle performance bottlenecks across our audio processing pipeline I would strongly recommend testing"
+  ])("英文长句软切分严禁以悬空尾词落刀：%s", (sentence) => {
+    const atomic = expandCoarseEvents([{ from: 0, to: 14, content: sentence }], "en");
+    const lines = mergeSubtitlesByRule(atomic, { lang: "en" });
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    const danglingTails = lines.slice(0, -1).map((line) => {
+      const words = line.text.split(/\s+/).filter(Boolean);
+      const lastWord = (words[words.length - 1] ?? "").toLowerCase().replace(/[^a-z']/g, "");
+      return EN_DANGLING_TAIL_WORDS.has(lastWord) ? lastWord : null;
+    }).filter(Boolean);
+    expect(danglingTails).toEqual([]);
+  });
+
   it("分段算法版本号升级至 seg-v2 以隔离旧分段缓存", () => {
     expect(SEGMENTATION_ALGORITHM_VERSION).toBe("seg-v2");
     const sigAuto = buildSegmentationSignature({ strategy: "auto", lang: "en" });
@@ -618,5 +617,36 @@ describe("Issue #223：词级标点回填、换气静音校准、停顿词收紧
     expect(sigAuto).toMatch(/^seg_/);
     expect(sigAuto).not.toBe(sigRule);
     expect(sigAuto).not.toBe(sigOff);
+  });
+
+  it.each([
+    ["asr-zh", true],
+    ["asr-zh-CN", true],
+    ["asr-ja", true],
+    ["asr-ko", true],
+    ["ai-zh", true],
+    ["zho", true],
+    ["chi", true],
+    ["jpn", true],
+    ["kor", true],
+    ["kr", true],
+    ["th", true],
+    ["asr-en", false],
+    ["asr-auto", false],
+    ["auto", false],
+    ["en-US", false],
+    ["语音转写", true],
+    ["Hello world", false]
+  ] as const)("isNoSpaceLanguage 统一复用 getLangFamily 处理前缀与别名：%s -> %s", (input, expected) => {
+    expect(isNoSpaceLanguage(input)).toBe(expected);
+  });
+
+  it.each([
+    ["id_asr:bailian:paraformer-v2:auto", "auto"],
+    ["id_asr:bailian:paraformer-v2:zh:track~en-us", "zh"],
+    ["id_asr:siliconflow:SenseVoiceSmall:en:track~audio-1", "en"],
+    ["id_cc-en", ""]
+  ] as const)("extractAsrLangFromTrackKey 剥离 :track~ 后缀提取真实语种：%s -> %s", (trackKey, expected) => {
+    expect(extractAsrLangFromTrackKey(trackKey)).toBe(expected);
   });
 });

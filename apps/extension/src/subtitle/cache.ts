@@ -221,11 +221,17 @@ export function buildTranslationSignature(input: TranslationSignatureInput = {})
     .map((entry) => `${entry.source.toLowerCase()}=${entry.target}|${entry.note || ""}`)
     .join("\n");
   const glossaryHash = fnv1a32(matchedTerms).toString(36);
-  const segRaw = String(input.segmentationStrategy ?? "").trim().toLowerCase();
-  const segToken = segRaw === "rule" || segRaw === "stats" || segRaw === "off" ? segRaw : "";
-  const basis = segToken
-    ? [TRANSLATION_ALGORITHM_VERSION, model, protocolVersion, targetLang, promptHash, glossaryHash, segToken].join("|")
-    : [TRANSLATION_ALGORITHM_VERSION, model, protocolVersion, targetLang, promptHash, glossaryHash].join("|");
+  const segRaw = String(input.segmentationStrategy ?? "auto").trim().toLowerCase();
+  const segToken = segRaw === "rule" || segRaw === "stats" || segRaw === "off" ? segRaw : "auto";
+  const basis = [
+    TRANSLATION_ALGORITHM_VERSION,
+    model,
+    protocolVersion,
+    targetLang,
+    promptHash,
+    glossaryHash,
+    segToken
+  ].join("|");
   return `tr_${fnv1a32(basis).toString(36)}`;
 }
 
@@ -663,7 +669,7 @@ export async function loadTranslatedSubtitleTrack({
       return stored;
     }
 
-    if (legacyCacheKey) {
+    if (legacyCacheKey && !translationSig) {
       const migrated = await tryMigrateLegacyStorageEntry(legacyCacheKey);
       if (migrated) {
         return migrated;

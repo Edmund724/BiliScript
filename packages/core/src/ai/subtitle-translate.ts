@@ -366,8 +366,8 @@ export interface TranslateSubtitleTrackResult {
 }
 
 const DEFAULT_MAX_CHUNK_CHARS = 1000;
-export const INDEX_TRANSLATE_BOUNDARY_MAX_CHUNK_CHARS = 360;
-export const INDEX_TRANSLATE_BOUNDARY_MAX_CHUNK_EVENTS = 16;
+const INDEX_TRANSLATE_BOUNDARY_MAX_CHUNK_CHARS = 360;
+const INDEX_TRANSLATE_BOUNDARY_MAX_CHUNK_EVENTS = 16;
 
 function splitCcItemsIntoBatches(
   items: readonly SubtitleBodyItem[],
