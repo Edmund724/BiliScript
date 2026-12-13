@@ -1,0 +1,124 @@
+package com.biliscript.android
+
+import android.content.Context
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class ReaderEvent(payload: JSONObject) {
+    val type: String = payload.getString("type")
+    val clipKey: String = payload.getString("clipKey")
+    val json: String = payload.toString()
+}
+
+internal typealias ReaderCommand = suspend (JSONArray) -> String
+
+internal class ReaderHost(
+    context: Context,
+    private val storage: NativeStorage = NativeStorage(context),
+    private val http: NativeHttp = NativeHttp()
+) {
+    private val runtime = CoreRuntime(context) {
+        storage.bind(this)
+        http.bind(this)
+    }
+    private val mutex = Mutex()
+    private val commands = ConcurrentHashMap<String, ReaderCommand>()
+    private val current = MutableStateFlow<ReaderEvent?>(null)
+    private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
+
+    val state = current.asStateFlow()
+    val events = updates.asSharedFlow()
+
+    init {
+        register("loadSubtitles") { args ->
+            val clipKey = args.opt(0)
+            val trackId = args.opt(1)
+            require(args.length() in 1..2 && clipKey is String && (trackId == null || trackId is String)) {
+                "字幕请求参数无效，请指定视频标识和可选的字幕轨道编号。"
+            }
+            loadSubtitles(clipKey, trackId)
+        }
+    }
+
+    fun register(method: String, command: ReaderCommand) {
+        check(commands.putIfAbsent(method, command) == null) { "阅读器命令已注册，请检查模块配置。" }
+    }
+
+    suspend fun dispatch(method: String, args: JSONArray): String {
+        val command = commands[method] ?: error("当前版本不支持此阅读器命令，请检查可用功能。")
+        return command(args)
+    }
+
+    fun subscribe(clipKey: String) = events.onSubscription {
+        current.value?.let { emit(it) }
+    }.filter { it.clipKey == clipKey }
+
+    suspend fun publish(event: ReaderEvent) {
+        if (event.type == "snapshot") current.value = event
+        updates.emit(event)
+    }
+
+    suspend fun open(input: String): ReaderEvent = mutex.withLock {
+        val result = JSONObject(evaluate(
+            "biliscriptCore.reader.open(${JSONObject.quote(input)}).then(JSON.stringify)",
+            "无法读取 B 站视频信息，请检查视频链接、访问权限和网络连接。"
+        ))
+        val clipKey = result.getString("clipKey")
+        val clip = result.getJSONObject("clip")
+        val snapshot = JSONObject()
+            .put("clip", clip)
+            .put("overview", JSONObject.NULL)
+            .put("noteDraft", "")
+            .put("highlights", JSONArray())
+            .put("activeTasks", JSONArray())
+        val event = ReaderEvent(JSONObject()
+            .put("type", "snapshot")
+            .put("clipKey", clipKey)
+            .put("snapshot", snapshot))
+        publish(event)
+        event
+    }
+
+    suspend fun loadSubtitles(clipKey: String, trackId: String? = null): String = mutex.withLock {
+        require(clipKey == current.value?.clipKey) { "当前视频已切换，请重新打开视频。" }
+        val args = JSONArray().put(clipKey)
+        if (trackId != null) args.put(trackId)
+        evaluate(
+            "biliscriptCore.reader.loadSubtitles(...$args).then(JSON.stringify)",
+            "无法读取指定字幕，请检查轨道和网络连接后重试。"
+        )
+    }
+
+    private suspend fun evaluate(expression: String, message: String): String = try {
+        runtime.evaluate(expression)
+    } catch (cancelled: CancellationException) {
+        current.value = null
+        throw cancelled
+    } catch (_: Exception) {
+        error(message)
+    }
+
+    suspend fun close() = withContext(NonCancellable) {
+        mutex.withLock {
+            current.value = null
+            try {
+                runtime.close()
+            } finally {
+                http.close()
+                storage.close()
+            }
+        }
+    }
+}

@@ -33,7 +33,9 @@ internal fun HttpUrl.belongsTo(domain: String) =
 
 private fun HttpUrl.isBiliSite() = belongsTo("bilibili.com") || belongsTo("hdslb.com")
 
-private fun HttpUrl.isBiliRoute() = isBiliSite() || (isHttps && port == 443 && host in shortLinks)
+private fun HttpUrl.isShortLink() = isHttps && port == 443 && host in shortLinks
+
+private fun HttpUrl.isBiliRoute() = isBiliSite() || isShortLink()
 
 private fun HttpUrl.requireHttps(): HttpUrl {
     require(isHttps && username.isEmpty() && password.isEmpty())
@@ -87,6 +89,8 @@ internal class HttpNetwork(base: OkHttpClient) {
 
     fun open(exchange: HttpExchange, options: JSONObject, body: ByteArray?): Response {
         var request = initialRequest(options, body)
+        val shortLinksOnly = options.optBoolean("shortLinksOnly")
+        if (shortLinksOnly) require(request.url.isShortLink())
         val referrer = safeReferrer(options.optString("referrer"))
         var include = options.optString("credentials") == "include" && request.url.isBiliRoute()
         var hops = 0
@@ -105,6 +109,7 @@ internal class HttpNetwork(base: OkHttpClient) {
             if (include && url.isBiliSite()) cookies.accept(url, response.headers)
             val location = response.header("Location")
             if (location == null || response.code !in redirects) return response
+            if (shortLinksOnly && url.resolve(location)?.isShortLink() != true) return response
 
             response.close()
             require(++hops <= 10)

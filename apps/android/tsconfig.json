@@ -6,6 +6,7 @@
   },
   "include": [
     "../../packages/core/env/wintercg-minimal.d.ts",
+    "../../packages/core/src/shared/build-target.d.ts",
     "src/core-worker/**/*.ts"
   ]
 }

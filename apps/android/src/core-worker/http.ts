@@ -6,6 +6,10 @@ import type {
 
 type ResponseHead = Pick<HttpStreamResponse, "url" | "status" | "headers">;
 
+export interface AndroidHttpPort extends HttpStreamPort {
+  resolveShortLink(url: string): Promise<URL>;
+}
+
 declare function __httpReserve(): string;
 declare function __httpOpen(id: string, request: string, body: Uint8Array | null): Promise<string>;
 declare function __httpRead(id: string): Promise<Uint8Array | null>;
@@ -27,7 +31,9 @@ async function readBytes(stream: AsyncIterable<Uint8Array>): Promise<Uint8Array>
   return bytes;
 }
 
-async function request({ signal, body, ...options }: HttpStreamRequest): Promise<HttpStreamResponse> {
+async function request({
+  signal, body, ...options
+}: HttpStreamRequest & { shortLinksOnly?: boolean }): Promise<HttpStreamResponse> {
   signal?.throwIfAborted();
   const id = __httpReserve();
   let closed = false;
@@ -94,6 +100,19 @@ async function request({ signal, body, ...options }: HttpStreamRequest): Promise
   }
 }
 
-export function createHttpPort(): HttpStreamPort {
-  return { supportsStreaming: true, request };
+async function resolveShortLink(url: string): Promise<URL> {
+  const response = await request({ url, credentials: "omit", shortLinksOnly: true });
+  try {
+    const location = response.headers.location;
+    if (!location || ![301, 302, 303, 307, 308].includes(response.status)) {
+      throw new Error("B 站短链未返回视频地址，请检查链接。");
+    }
+    return new URL(location, response.url);
+  } finally {
+    await response.cancel();
+  }
+}
+
+export function createHttpPort(): AndroidHttpPort {
+  return { supportsStreaming: true, request, resolveShortLink };
 }

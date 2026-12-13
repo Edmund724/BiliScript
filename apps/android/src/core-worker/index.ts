@@ -1,4 +1,24 @@
 import "./wintercg";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
+import { createHttpPort } from "./http";
+import { createPublicReader } from "./public-reader";
+import { createStoragePort } from "./storage";
 
-Object.assign(globalThis, { biliscriptCore: { parseBiliTargetInput } });
+let http: ReturnType<typeof createHttpPort> | undefined;
+let storage: ReturnType<typeof createStoragePort> | undefined;
+let reader: ReturnType<typeof createPublicReader> | undefined;
+
+const biliscriptCore = {
+  parseBiliTargetInput,
+  get http() {
+    return http ??= createHttpPort();
+  },
+  get storage() {
+    return storage ??= createStoragePort();
+  },
+  get reader() {
+    return reader ??= createPublicReader(this.http, this.storage);
+  }
+};
+
+Object.assign(globalThis, { biliscriptCore });

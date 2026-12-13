@@ -1,0 +1,233 @@
+package com.biliscript.android
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.IOException
+import java.net.Proxy
+import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+private const val VIDEO = "BV1mAam6tEL8"
+private const val SHORT_LINK = "https://b23.tv/$VIDEO"
+private const val PRIMARY_KEY = "bilibili|$VIDEO|101"
+
+private class PublicVideoServer {
+    val chineseReads = AtomicInteger()
+    val unexpectedReads = AtomicInteger()
+    val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { it.request().serve() }.build()
+
+    private fun Request.json(text: String) = reply(200, text.toByteArray())
+
+    private fun Request.serve(): Response = when (url.host) {
+        "b23.tv" -> reply(302, headers = arrayOf("Location", when (url.encodedPath) {
+            "/second" -> "https://m.bilibili.com/video/av42?p=2"
+            "/foreign" -> "https://www.bilibili.com.example.org/video/$VIDEO"
+            "/insecure" -> "http://www.bilibili.com/video/$VIDEO"
+            else -> "https://www.bilibili.com/video/$VIDEO"
+        }))
+        "bili2233.cn" -> reply(307, headers = arrayOf("Location", "https://b23.tv/second"))
+        "aisubtitle.hdslb.com" -> when (url.encodedPath) {
+            "/zh" -> {
+                chineseReads.incrementAndGet()
+                json("""{"body":[{"from":0,"to":50,"content":"公开字幕"}]}""")
+            }
+            "/en" -> json("""{"body":[{"from":0,"to":50,"content":"Public captions"}]}""")
+            else -> reply(404)
+        }
+        "api.bilibili.com" -> api()
+        else -> {
+            unexpectedReads.incrementAndGet()
+            reply(412)
+        }
+    }
+
+    private fun Request.api(): Response = when (url.encodedPath) {
+        "/x/frontend/finger/spi" -> json("""{"code":0,"data":{"b_3":"fixture3","b_4":"fixture4"}}""")
+        "/x/tag/archive/tags" -> json("""{"code":0,"data":[]}""")
+        "/x/web-interface/view" -> when (url.query) {
+            "bvid=$VIDEO", "aid=42" -> json("""
+                {"code":0,"data":{"aid":42,"bvid":"$VIDEO","title":"公开演示","owner":{"name":"作者"},
+                  "desc":"00:00 开场\n00:20 讲解\n00:40 结尾","pages":[
+                    {"page":1,"part":"第一段","cid":101,"duration":60},
+                    {"page":2,"part":"第二段","cid":102,"duration":80}]}}
+            """)
+            "aid=43" -> json("""{"code":0,"data":{"aid":43,"bvid":"BVrejected","cid":103}}""")
+            else -> reply(404)
+        }
+        "/pgc/view/web/season" -> json("""
+            {"code":0,"result":{"season_title":"番剧","episodes":[
+                {"id":6,"aid":50,"cid":200},{"id":7,"aid":51,"cid":201,"show_title":"第二话","duration":90000}]}}
+        """)
+        "/pugv/view/web/season" -> json("""
+            {"code":0,"data":{"title":"课堂","episodes":[{"id":7,"cid":301,"aid":61,"title":"第一课","duration":75}]}}
+        """)
+        "/x/player/wbi/v2", "/x/player/v2" -> when (url.queryParameter("cid")) {
+            "101" -> json("""
+                {"code":0,"data":{"login_mid":0,"subtitle":{"subtitles":[
+                  {"id_str":"11","lan":"zh-CN","lan_doc":"中文","subtitle_url":"//aisubtitle.hdslb.com/zh?private=fixture"},
+                  {"id_str":"12","lan":"en","lan_doc":"英语","subtitle_url":"//aisubtitle.hdslb.com/en"}]}}}
+            """)
+            "102" -> json("""{"code":0,"data":{"need_login_subtitle":true,"subtitle":{"subtitles":[]}}}""")
+            "103" -> json("""{"code":-352,"message":"private=fixture"}""")
+            "201", "301" -> json("""{"code":0,"data":{"view_points":[{"from":0,"to":30,"content":"重点"}]}}""")
+            else -> reply(404)
+        }
+        else -> reply(404)
+    }
+}
+
+private fun ReaderEvent.snapshot() = JSONObject(json).getJSONObject("snapshot")
+private fun ReaderEvent.clip() = snapshot().getJSONObject("clip")
+
+@RunWith(AndroidJUnit4::class)
+class ReaderHostTest {
+    private val server = PublicVideoServer()
+    private val publicVideo = InstrumentationRegistry.getArguments().getString("publicVideo")
+    private val shortLink = publicVideo ?: SHORT_LINK
+    private val stages = ConcurrentLinkedQueue<String>()
+    private val shortLinkClient = publicVideo?.let {
+        OkHttpClient.Builder().addInterceptor { chain ->
+            val url = chain.request().url
+            val stage = when {
+                url.host in setOf("b23.tv", "bili2233.cn") -> "短链"
+                url.encodedPath == "/x/frontend/finger/spi" -> "匿名标识"
+                url.encodedPath == "/x/web-interface/view" -> "元信息"
+                url.encodedPath == "/x/tag/archive/tags" -> "标签"
+                url.encodedPath.startsWith("/x/player/") -> "字幕列表"
+                url.host.endsWith(".hdslb.com") -> "字幕正文"
+                else -> "视频页"
+            }
+            try {
+                val response = chain.proceed(chain.request())
+                val code = Regex(""""code"\s*:\s*(-?\d{1,8})\b""")
+                    .find(response.peekBody(512).string())?.groupValues?.get(1)
+                stages.add("$stage HTTP ${response.code} code ${code ?: "-"}")
+                response
+            } catch (failure: IOException) {
+                stages.add("$stage ${failure.javaClass.simpleName} ${failure.cause?.javaClass?.simpleName}")
+                throw failure
+            }
+        }.build()
+    } ?: server.client
+
+    private fun exercise(
+        client: OkHttpClient = server.client,
+        verify: suspend ReaderHost.() -> Unit
+    ) = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = "reader-${UUID.randomUUID()}.db"
+        val reader = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        try {
+            reader.verify()
+        } finally {
+            reader.close()
+            context.deleteDatabase(database)
+        }
+    }
+
+    @Test
+    fun publicShortLink() = exercise(shortLinkClient) {
+        val event = runCatching { open(shortLink) }.getOrElse { throw AssertionError(stages.joinToString()) }
+        val clip = event.clip()
+        assertEquals("snapshot", event.type)
+        assertTrue(clip.getString("title").isNotBlank())
+        assertTrue(clip.getString("cid").isNotBlank())
+        assertTrue(clip.getString("bvid").startsWith("BV"))
+        assertTrue(stages.joinToString(), clip.getString("subtitleFetchState") in setOf("ready", "empty"))
+        assertEquals(0, server.unexpectedReads.get())
+    }
+
+    @Test
+    fun shortLinksRejectForeignAndInsecureRedirectsWithoutContactingTheirDestinations() = exercise {
+        assertTrue(runCatching { open("https://b23.tv/foreign") }.isFailure)
+        assertTrue(runCatching { open("https://b23.tv/insecure") }.isFailure)
+        assertEquals(0, server.unexpectedReads.get())
+    }
+
+    @Test
+    fun publicCaptionsAndChaptersReachTheReaderAndCacheWithoutExposingSignedLinks() = exercise {
+        val event = open(VIDEO)
+        assertEquals(PRIMARY_KEY, event.clipKey)
+        assertEquals(event, state.value)
+        assertEquals(event, subscribe(PRIMARY_KEY).first())
+        assertTrue(event.snapshot().isNull("overview"))
+        assertEquals("", event.snapshot().getString("noteDraft"))
+        assertEquals(0, event.snapshot().getJSONArray("highlights").length())
+        assertEquals(0, event.snapshot().getJSONArray("activeTasks").length())
+        val clip = event.clip()
+        assertEquals("ready", clip.getString("subtitleFetchState"))
+        assertTrue(clip.isNull("noSubtitleReason"))
+        assertEquals("公开字幕", clip.getJSONArray("subtitleBody").getJSONObject(0).getString("content"))
+        val chapters = clip.getJSONArray("chapters")
+        assertEquals(3, chapters.length())
+        assertEquals("description", chapters.getJSONObject(0).getString("source"))
+        assertEquals(60, chapters.getJSONObject(2).getInt("to"))
+        assertFalse(event.json.contains("private="))
+        assertFalse(event.json.contains("fixture3"))
+        val english = JSONObject(dispatch("loadSubtitles", JSONArray().put(PRIMARY_KEY).put("12")))
+        assertEquals("12", english.getString("trackId"))
+        assertEquals("en", english.getString("language"))
+        assertEquals("Public captions", english.getJSONArray("body").getJSONObject(0).getString("content"))
+        assertEquals("11", JSONObject(loadSubtitles(PRIMARY_KEY)).getString("trackId"))
+        assertEquals(1, server.chineseReads.get())
+        assertTrue(runCatching { dispatch("storage", JSONArray()) }.isFailure)
+    }
+
+    @Test
+    fun avAndSecondShortDomainResolveTheCorrectPartAndLoginGate() = exercise {
+        assertEquals(PRIMARY_KEY, open("av42").clipKey)
+        val event = open("https://bili2233.cn/demo")
+        assertEquals("bilibili|$VIDEO|102", event.clipKey)
+        val clip = event.clip()
+        assertEquals(2, clip.getInt("pageIndex"))
+        assertEquals("第二段", clip.getString("pageTitle"))
+        assertEquals("empty", clip.getString("subtitleFetchState"))
+        assertEquals("bili-login-required", clip.getString("noSubtitleReason"))
+        assertEquals(0, clip.getJSONArray("subtitleBody").length())
+        assertEquals(0, clip.getJSONArray("chapters").length())
+        assertTrue(runCatching { loadSubtitles(PRIMARY_KEY) }.isFailure)
+    }
+
+    @Test
+    fun seriesAndCourseWithSameEpisodeNumberHaveDistinctIdentities() = exercise {
+        val episode = open("https://www.bilibili.com/bangumi/play/ep7")
+        assertEquals("bilibili|pgc~7|201", episode.clipKey)
+        assertEquals("番剧 · 第二话", episode.clip().getString("title"))
+        assertEquals(90, episode.clip().getInt("videoDuration"))
+        val lesson = open("cheese:ss3")
+        assertEquals("bilibili|cheese~7|301", lesson.clipKey)
+        assertEquals("课堂 · 第一课", lesson.clip().getString("title"))
+        assertEquals("native", lesson.clip().getJSONArray("chapters").getJSONObject(0).getString("source"))
+    }
+
+    @Test
+    fun siteRefusalKeepsMetadataAndReportsFailureOnlyForTheSubscribedClip() = exercise {
+        coroutineScope {
+            val next = async(start = CoroutineStart.UNDISPATCHED) {
+                subscribe("bilibili|BVrejected|103").first()
+            }
+            open(VIDEO)
+            val snapshot = open("av43")
+            assertEquals(snapshot, next.await())
+            assertEquals("error", snapshot.clip().getString("subtitleFetchState"))
+            assertFalse(snapshot.json.contains("private="))
+            assertTrue(runCatching { loadSubtitles(snapshot.clipKey) }.isFailure)
+        }
+    }
+}
