@@ -1,32 +1,26 @@
 import { sleepWithAbort } from "@biliscript/core/ai/index-translate";
 import type { AiContext } from "@biliscript/core/ai/types";
 import {
-  ASR_PROVIDER_KEYS_STORAGE,
-  ASR_PROVIDERS_STORAGE,
   TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
   createCloudAsrTranscriber,
   createHeadlessAsrPreviewSessionController,
   isOpenRouterAsrProvider,
-  normalizeAsrProvider,
   normalizeTencentFlashExhaustedMonth,
   readAsrFailureSummary,
-  resolveActiveAsrProviderId,
   resolveAsrConcurrency,
   runHeadlessAsrPipeline,
   shouldRequireSiliconFlowManualConfirm,
-  type AsrPreviewSessionSnapshot,
-  type AsrProvider
+  type AsrPreviewSessionSnapshot
 } from "@biliscript/core/asr";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
-import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
 import { formatAsrFailureNoticeMessage } from "@biliscript/core/settings/asr-failure-notice";
-import { readProviderKeysMap } from "@biliscript/core/settings/config-backup";
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
 import { ASR_SUBTITLE_TRACK_ID } from "@biliscript/core/subtitle/selection";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { getAudioUrls } from "./asr-audio-source";
 import { androidAudioDecode } from "./audio-decode";
+import { asrConfig } from "./settings";
 
 declare function __asrProgress(json: string): void;
 
@@ -40,34 +34,16 @@ interface AsrTask {
   language?: string;
 }
 
-async function readKey(storage: StoragePort, provider: AsrProvider) {
-  if (provider.type === "deepseek-asr") {
-    const records = await storage.get("sync", "aiProviders");
-    const keys = readProviderKeysMap(await storage.get("local", "aiProviderKeys"));
-    return resolveAiCredentialKey("deepseek-asr", Array.isArray(records) ? records : [], keys).key;
-  }
-  const keys = readProviderKeysMap(await storage.get("local", ASR_PROVIDER_KEYS_STORAGE));
-  return Object.hasOwn(keys, provider.id) ? keys[provider.id] : undefined;
-}
-
 async function readConfig(storage: StoragePort, task: AsrTask) {
-  const settings = await storage.getMany("sync", [
-    ASR_PROVIDERS_STORAGE, "activeAsrProviderId", "asrLanguage", "subtitleSegmentationStrategy",
-    "asrSiliconFlowPaidConfirmed"
-  ]);
-  const raw = settings[ASR_PROVIDERS_STORAGE];
-  const providers = (Array.isArray(raw) ? raw : []).map(normalizeAsrProvider).filter(item => item !== null);
-  const id = task.providerId?.trim() || resolveActiveAsrProviderId(providers, String(settings.activeAsrProviderId ?? ""));
-  const selected = providers.find(item => item.id === id);
+  const { provider: selected, settings, apiKey } = await asrConfig(storage, task.providerId);
   if (!selected?.enabled || selected.type === "builtin-offline" || !/^https:\/\//i.test(selected.baseUrl)) {
     throw new AsrNotice("未配置可用的云端语音识别平台，请选择已启用的 HTTPS 平台。");
   }
   if (shouldRequireSiliconFlowManualConfirm(selected, {
-    asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true
+    asrSiliconFlowPaidConfirmed: selected.id === settings.activeAsrProviderId && settings.asrSiliconFlowPaidConfirmed === true
   })) {
     throw new AsrNotice(formatAsrFailureNoticeMessage("asr-siliconflow-paid-blocked"));
   }
-  const apiKey = await readKey(storage, selected);
   if (!apiKey) throw new AsrNotice("语音识别平台缺少密钥，请检查平台设置后重试。");
   const language = normalizeAsrLanguage(task.language || settings.asrLanguage);
   return {

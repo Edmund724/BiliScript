@@ -1,26 +1,28 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAndroidAsr } from "../../apps/android/src/core-worker/asr.js";
 import { createHttpPort } from "../../apps/android/src/core-worker/http.js";
+import { createSettings } from "../../apps/android/src/core-worker/settings.js";
 import { createStoragePort } from "../../apps/android/src/core-worker/storage.js";
 
 const clip = { bvid: "BV1q9He6SEyX", cid: "42428139464" };
 const task = { clipKey: "test-clip", requestId: "test-request" };
 const provider = {
-  id: "groq",
+  id: "groq", name: "Groq", presetId: "groq-whisper", apiKey: "fixture",
   type: "openai-transcriptions",
   baseUrl: "https://api.groq.com/openai/v1",
   model: "whisper-large-v3"
 };
 const audioUrl = "https://upos-test.bilivideo.com/audio.m4s";
 
-function startWorker(seconds: number, responses: number[]) {
-  const settings = new Map<string, unknown>([
-    ["sync.asrProviders", [provider]],
-    ["local.asrProviderKeys", { groq: "fixture" }]
-  ]);
+async function startWorker(seconds: number, responses: number[]) {
+  const rows = new Map<string, string>();
   vi.stubGlobal("__bsStorage", {
     totalBytes: () => 0,
-    read: (scope: string, key: string) => JSON.stringify(settings.get(`${scope}.${key}`))
+    read: (scope: string, key: string) => rows.get(scope + key),
+    write(scope: string, json: string) {
+      const entries: { key: string; json: string }[] = JSON.parse(json);
+      entries.forEach(item => rows.set(scope + item.key, item.json));
+    }
   });
   const controller = new AbortController();
   const samples = new Int16Array(16_000).fill(4096);
@@ -60,7 +62,12 @@ function startWorker(seconds: number, responses: number[]) {
     blocked.get(id)?.();
     blocked.delete(id);
   });
-  const result = runAndroidAsr(task, { ...clip, videoDuration: seconds }, createHttpPort(), createStoragePort(), controller.signal);
+  const http = createHttpPort();
+  const storage = createStoragePort();
+  const settings = createSettings(storage, http);
+  await settings.saveProviders("asr", [provider]);
+  await settings.saveSettings({ activeAsrProviderId: provider.id, asrLanguage: "en" });
+  const result = runAndroidAsr(task, { ...clip, videoDuration: seconds }, http, storage, controller.signal);
   return { result, controller, closeAudio, reads: () => reads, uploads, blocked, progress };
 }
 
@@ -72,7 +79,7 @@ afterEach(() => {
 describe("Android QuickJS 转写任务", () => {
   it("上传阻塞时暂停长视频解码，取消同时解除队列等待、关闭解码和所有在途请求", async () => {
     vi.useFakeTimers();
-    const job = startWorker(660, []);
+    const job = await startWorker(660, []);
     await vi.advanceTimersByTimeAsync(0);
     expect(job.blocked.size).toBe(2);
     expect(job.reads()).toBeLessThan(240);
@@ -86,12 +93,12 @@ describe("Android QuickJS 转写任务", () => {
 
   it("限流遵守 Retry-After，再次提交同一片并生成字幕", async () => {
     vi.useFakeTimers();
-    const job = startWorker(2, [429, 200]);
+    const job = await startWorker(2, [429, 200]);
     await vi.advanceTimersByTimeAsync(1999);
     expect(job.uploads).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     await expect(job.result).resolves.toMatchObject({
-      trackId: "asr", language: "auto", body: [{ content: "已识别的人声", from: 0, to: 2 }]
+      trackId: "asr", language: "en", body: [{ content: "已识别的人声", from: 0, to: 2 }]
     });
     expect(job.uploads).toHaveLength(2);
     expect(job.closeAudio).toHaveBeenCalledOnce();
@@ -99,7 +106,7 @@ describe("Android QuickJS 转写任务", () => {
 
   it("退避期间取消立即结束，未消耗剩余的重试时间或重发音频", async () => {
     vi.useFakeTimers();
-    const job = startWorker(2, [429, 200]);
+    const job = await startWorker(2, [429, 200]);
     await vi.advanceTimersByTimeAsync(0);
     expect(job.uploads).toHaveLength(1);
     job.controller.abort();
@@ -109,7 +116,7 @@ describe("Android QuickJS 转写任务", () => {
   });
 
   it("已出现预览后鉴权失败，拒绝返回残缺成稿且不转发平台原文", async () => {
-    const job = startWorker(20, [200, 401]);
+    const job = await startWorker(20, [200, 401]);
     await expect(job.result).rejects.toThrow(/API Key/);
     await expect(job.result).rejects.not.toThrow(/private-response/);
     expect(job.progress.join("")).toContain("已识别的人声");

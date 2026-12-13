@@ -1,9 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { SILICONFLOW_BILLING_CUTOFF_MS } from "@biliscript/core/asr/siliconflow-billing-guard";
+import { runAndroidAsr } from "../../apps/android/src/core-worker/asr";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
 import { createSettings, generationConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
 import { createStoragePort } from "../../apps/android/src/core-worker/storage";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function worker(...replies: string[]) {
   const rows = new Map<string, string>();
@@ -97,6 +102,27 @@ it("搜索、语音和翻译密钥不随平台列表返回，硅基翻译只复�
   expect(await settings.testProvider("search", search)).toEqual({ ok: true });
   await settings.saveProviders("asr", [{ ...voice, baseUrl: "https://other.test" }]);
   await expect(translationConfig(app.storage)).rejects.toThrow("硅基");
+});
+
+it("导入或切换平台不会沿用硅基流动付费授权，下载前即停止转写", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(SILICONFLOW_BILLING_CUTOFF_MS);
+  const { settings, storage, requests } = worker();
+  const voice = {
+    id: "paid", presetId: "siliconflow-sensevoice", name: "硅基", type: "openai-transcriptions",
+    baseUrl: "https://api.siliconflow.cn/v1", model: "XingChenAGI/XingChenASR-V3.2", apiKey: "fixture"
+  };
+  await settings.importSettings(JSON.stringify({
+    app: "biliscript", schemaVersion: 1, includesSecrets: true, providers: { asr: [voice, speech] },
+    settings: { activeAsrProviderId: voice.id, asrSiliconFlowPaidConfirmed: true }
+  }));
+  await expect(runAndroidAsr(task, {}, createHttpPort(), storage)).rejects.toThrow("按量计费");
+  await settings.saveSettings({ asrSiliconFlowPaidConfirmed: true });
+  expect((await settings.getSettings()).asrSiliconFlowPaidConfirmed).toBe(true);
+  await settings.saveSettings({ activeAsrProviderId: speech.id });
+  await settings.saveSettings({ activeAsrProviderId: voice.id });
+  await expect(runAndroidAsr(task, {}, createHttpPort(), storage)).rejects.toThrow("按量计费");
+  expect(requests).toHaveLength(0);
 });
 
 it("AI 测试通过协议适配器发送净化后的密钥，拒绝改址复用与上游回显", async () => {

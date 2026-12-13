@@ -98,6 +98,8 @@ private class AsrServer : EventListener() {
     }
 
     private fun Request.transcribe(): Response {
+        check(header("Cookie") == null)
+        if (url.host == "api.groq.com") check(header("Authorization") == "Bearer test-only")
         val body = Buffer().also { checkNotNull(this.body).writeTo(it) }
         if (url.host == "asr.cloud.tencent.com" && body.size > 5 * 1024 * 1024) return reply(413)
         if (url.host == "api.groq.com" && body.size > 25 * 1024 * 1024) return reply(413)
@@ -141,27 +143,23 @@ class AsrTaskTest {
     private val storage = NativeStorage(context, database)
     private val observer = CoreRuntime(context, storage)
 
-    private suspend fun configure() = observer.evaluate("""
-        (async () => {
-            const s = biliscriptCore.storage;
-            await s.set("sync", "asrProviders", [
-              {id:"tencent",type:"tencent-asr",baseUrl:"https://asr.tencentcloudapi.com",model:"16k_zh"},
-              {id:"groq",type:"openai-transcriptions",baseUrl:"https://api.groq.com/openai/v1",model:"whisper-large-v3"},
-              {id:"router",type:"openai-transcriptions",baseUrl:"https://openrouter.ai/api/v1",
-                model:"fish-audio/transcribe-2-pro:free",supportsTimestamps:false}
-            ]);
-            await s.set("local", "asrProviderKeys", {
-              tencent:JSON.stringify({appId:"12345",secretId:"test-id",secretKey:"test-only"}),
-              groq:"test-only",router:"test-only"
-            });
-            return "ok";
-        })()
-    """)
+    private suspend fun ReaderHost.configure() {
+        val tencent = JSONObject().put("appId", "12345").put("secretId", "test-id").put("secretKey", "test-only")
+        val providers = JSONArray("""
+            [
+              {"id":"tencent","presetId":"tencent-asr","model":"16k_zh","apiKey":${JSONObject.quote(tencent.toString())}},
+              {"id":"groq","presetId":"groq-whisper","model":"whisper-large-v3","apiKey":"test-only"},
+              {"id":"router","presetId":"openrouter-asr","supportsTimestamps":false,"apiKey":"test-only"}
+            ]
+        """)
+        dispatch("saveProviders", JSONArray().put("asr").put(providers))
+        dispatch("saveSettings", JSONArray().put(JSONObject().put("activeAsrProviderId", "groq")))
+    }
 
     private fun exercise(verify: suspend ReaderHost.() -> Unit) = runBlocking {
         val reader = ReaderHost(context, storage, NativeHttp(server.client))
         try {
-            configure()
+            reader.configure()
             withTimeout(240_000) { reader.verify() }
         } finally {
             observer.close()
@@ -174,14 +172,14 @@ class AsrTaskTest {
         }
     }
 
-    private suspend fun ReaderHost.start(provider: String) = dispatch("startTask", JSONArray().put(JSONObject()
+    private suspend fun ReaderHost.start(provider: String?) = dispatch("startTask", JSONArray().put(JSONObject()
         .put("kind", "asr").put("providerId", provider).put("clipKey", CLIP).put("requestId", REQUEST)))
 
     private suspend fun ReaderHost.cancel(clipKey: String, requestId: String) = dispatch("cancelTask",
         JSONArray().put(JSONObject().put("clipKey", clipKey).put("requestId", requestId)))
 
     private suspend fun ReaderHost.runTask(
-        provider: String,
+        provider: String?,
         during: suspend ReaderHost.() -> Unit = {}
     ) = coroutineScope {
         assertEquals(CLIP, open(VIDEO).clipKey)
@@ -209,7 +207,7 @@ class AsrTaskTest {
         result to previews
     }
 
-    private suspend fun ReaderHost.transcribe(provider: String, expectedSeconds: Double, firstStart: Double) {
+    private suspend fun ReaderHost.transcribe(provider: String?, expectedSeconds: Double, firstStart: Double) {
         val (result, previews) = runTask(provider)
         assertEquals(listOf("/denied", "/low.m4s"), server.downloads.toList())
         assertEquals("uploads=${server.uploads}", "asr-ready", result.type)
@@ -274,7 +272,7 @@ class AsrTaskTest {
     @Test
     fun groqReadsMultipartWhisperTimestamps() = exercise {
         server.seconds = 20
-        transcribe("groq", 22.4, 0.25)
+        transcribe(null, 22.4, 0.25)
     }
 
     private suspend fun ReaderHost.cancelDuring(host: String, checkProgress: suspend ReaderHost.() -> Unit = {}) {

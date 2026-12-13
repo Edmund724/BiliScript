@@ -1,6 +1,7 @@
 import {
   INDEX_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_ID, resolveSubtitleTranslateProviderConfig
 } from "@biliscript/core/ai/subtitle-translate-config";
+import { normalizeAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
@@ -12,7 +13,7 @@ import { resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
 import type { ReaderHost, ReaderProviderInput, ReaderProviderKind, ReaderTask } from "@biliscript/reader/host/contracts";
 import type { GenerationConfig } from "./ai";
 import { listModels, testProvider } from "./provider-probes";
-import { families, family, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
+import { families, family, keyFor, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
 
 const storageKey = "androidProviderSettings";
 type Config = Providers & { settings: Partial<KnownSettings> };
@@ -40,6 +41,7 @@ const fields = {
   activeSearchProviderId: validators.normalizeDefaultModel,
   activeAsrProviderId: validators.normalizeDefaultModel,
   asrLanguage: normalizeAsrLanguage,
+  subtitleSegmentationStrategy: validators.normalizeSubtitleSegmentationStrategy,
   subtitleTranslateProviderId: validators.normalizeSubtitleTranslateProviderId,
   subtitleTranslateModel: validators.normalizeSubtitleTranslateModel,
   subtitleTranslateGlossary: validators.normalizeSubtitleTranslateGlossary,
@@ -73,6 +75,9 @@ function importBackup(text: string, config: Config) {
   if (!result.ok) throw new Error(result.error);
   const { settings, providers, includesSecrets } = result.backup;
   Object.assign(config.settings, settings);
+  if (providers?.asr?.length || settings.activeAsrProviderId !== undefined) {
+    config.settings.asrSiliconFlowPaidConfirmed = false;
+  }
   if (!providers) return;
   const translationKey = providers.subtitleTranslateSiliconFlowKey;
   if ((includesSecrets && translationKey) || settings.subtitleTranslateProviderId === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
@@ -97,7 +102,11 @@ function reconcile({ settings, ai, asr, search }: Config) {
   const selected = active.find(item => item.id === settings.defaultModel) ?? active[0];
   settings.defaultModel = selected?.id ?? "";
   settings.defaultAiModel = resolveCatalogModel(selected, settings.defaultAiModel);
-  if (!asr.some(item => item.enabled && item.id === settings.activeAsrProviderId)) settings.activeAsrProviderId = "";
+  const activeAsr = resolveActiveAsrProviderId(asr.filter(item => item.enabled), settings.activeAsrProviderId);
+  if (activeAsr !== settings.activeAsrProviderId) {
+    settings.activeAsrProviderId = activeAsr;
+    settings.asrSiliconFlowPaidConfirmed = false;
+  }
   if (!search.some(item => item.enabled && item.id === settings.activeSearchProviderId)) settings.activeSearchProviderId = "";
   const id = settings.subtitleTranslateProviderId;
   if (!id || id === INDEX_TRANSLATE_PROVIDER_ID) return;
@@ -136,7 +145,14 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Comm
     },
     async saveSettings(changes) {
       const config = await read(storage);
-      Object.assign(config.settings, settingsPatch(changes));
+      const patch = settingsPatch(changes);
+      if (patch.activeAsrProviderId !== undefined && patch.activeAsrProviderId !== config.settings.activeAsrProviderId) {
+        config.settings.asrSiliconFlowPaidConfirmed = false;
+      }
+      if (typeof changes.asrSiliconFlowPaidConfirmed === "boolean") {
+        config.settings.asrSiliconFlowPaidConfirmed = changes.asrSiliconFlowPaidConfirmed;
+      }
+      Object.assign(config.settings, patch);
       await save(config);
     },
     async listProviders(kind) {
@@ -147,6 +163,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Comm
       const config = await read(storage);
       const rows = inputs.map(input => normalize(group, input, config[group]));
       if (new Set(rows.map(item => item.id)).size !== rows.length) throw new Error("平台标识重复，请重新添加。");
+      if (group === "asr") config.settings.asrSiliconFlowPaidConfirmed = false;
       config[group] = rows;
       await save(config);
       return publicRows(group, config);
@@ -189,6 +206,14 @@ export async function generationConfig(
     return row?.enabled ? [{ ...row, apiKey: item.apiKey }] : [];
   });
   return { settings, provider: { ...provider, model }, searchProviders };
+}
+
+export async function asrConfig(storage: StoragePort, providerId?: string) {
+  const config = await read(storage);
+  const { settings, asr } = config;
+  const id = providerId?.trim() || settings.activeAsrProviderId;
+  const row = asr.find(item => item.id === id && item.enabled);
+  return { provider: normalizeAsrProvider(row), apiKey: row ? keyFor(row, config) : "", settings };
 }
 
 export async function translationConfig(storage: StoragePort) {

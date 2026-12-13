@@ -162,6 +162,10 @@ export function providerSettings(root: HTMLElement) {
     }
     select(aiGroup, "思考强度", [...AI_THINKING_LEVEL_VALUES], v => v === "default" ? "跟随模型" : v === "off" ? "关闭" : v,
       v => v === settings.aiThinkingLevel, v => ({ aiThinkingLevel: v }));
+    select(aiGroup, "概览包含热评", [false, true], v => v ? "开启" : "关闭", v => v === settings.summaryIncludeComments,
+      v => ({ summaryIncludeComments: v }));
+    select(aiGroup, "概览包含弹幕", [false, true], v => v ? "开启" : "关闭", v => v === settings.summaryIncludeDanmaku,
+      v => ({ summaryIncludeDanmaku: v }));
     select(aiGroup, "字幕翻译", [{ ...index, label: "Index-Translate（免密钥）" }, ...models], v => v.label,
       v => v.id === settings.subtitleTranslateProviderId && v.model === settings.subtitleTranslateModel,
       v => ({ subtitleTranslateProviderId: v.id, subtitleTranslateModel: v.model }));
