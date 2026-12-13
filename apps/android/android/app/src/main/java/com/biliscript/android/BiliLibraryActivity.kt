@@ -6,6 +6,8 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
+import android.os.Process
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -81,11 +83,16 @@ private object LibraryBrowser {
 }
 
 class BiliLibraryActivity : ComponentActivity() {
+    private companion object {
+        var activePickers = 0
+    }
+
     private var browser: WebView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         check(Application.getProcessName() == "$packageName:bili_auth")
+        activePickers++
         val entry = intent.data?.takeIf(::libraryPage) ?: return finish()
         val web = LibraryBrowser.create(this)
         browser = web
@@ -138,7 +145,7 @@ class BiliLibraryActivity : ComponentActivity() {
         gravity = Gravity.CENTER_VERTICAL
         addView(Button(context).apply {
             text = "关闭"
-            setOnClickListener { finish() }
+            setOnClickListener { if (browser != null) finish() }
         })
         addView(TextView(context).apply {
             text = if (intent.data == libraryEntry("space")) "个人空间 · 收藏与订阅" else "稍后再看"
@@ -183,5 +190,12 @@ class BiliLibraryActivity : ComponentActivity() {
     override fun onDestroy() {
         destroyBrowser()
         super.onDestroy()
+        activePickers--
+        if (!isFinishing || isChangingConfigurations || activePickers != 0) return
+        // 等系统处理完 finish 的结果与销毁事务，若已重开片单则保留进程。
+        Looper.myQueue().addIdleHandler {
+            if (activePickers == 0) Process.killProcess(Process.myPid())
+            false
+        }
     }
 }
