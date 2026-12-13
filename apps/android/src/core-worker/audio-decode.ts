@@ -2,7 +2,8 @@ import { VAD_SAMPLE_RATE } from "@biliscript/core/asr/vad-segmenter";
 import type { AudioDecodePort } from "@biliscript/core/ports/audio-decode";
 
 declare function __audioOpen(urlsJson: string): Promise<void>;
-declare function __audioRead(): Promise<Uint8Array>;
+declare function __audioRead(): Promise<void>;
+declare function __audioTake(): Uint8Array;
 declare function __audioClose(): void;
 
 export const androidAudioDecode: AudioDecodePort = {
@@ -17,8 +18,9 @@ export const androidAudioDecode: AudioDecodePort = {
     try {
       await __audioOpen(JSON.stringify(urls));
       while (!isAborted()) {
-        const segment = await __audioRead();
+        await __audioRead();
         signal?.throwIfAborted();
+        const segment = __audioTake();
         if (!segment.byteLength) return;
         yield { segment };
       }
