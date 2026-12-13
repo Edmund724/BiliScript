@@ -21,6 +21,7 @@ const TOGGLE_IDS = [
   "noteIncludeKeyframes",
   "noteIncludeDateInFilename",
   "autoOpenReader",
+  "showVideoPageReaderButton",
   "timestampSeekAutoPlay",
   "enableExtraPlaybackRates",
   "enableEnhancedPlayerSubtitles",

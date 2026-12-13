@@ -97,6 +97,7 @@ export interface KnownSettings {
   showReaderDetachButton: boolean;
   detachedWindowMode: DetachedWindowMode;
   autoOpenReader: boolean;
+  showVideoPageReaderButton: boolean;
   timestampSeekAutoPlay: boolean;
   chatHistoryMaxCount: ChatHistoryMaxCount;
   videoCacheMaxMb: VideoCacheMaxMb;
@@ -195,6 +196,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showReaderDetachButton: true,
   detachedWindowMode: "pip",
   autoOpenReader: false,
+  showVideoPageReaderButton: true,
   timestampSeekAutoPlay: true,
   chatHistoryMaxCount: 0,
   videoCacheMaxMb: 150,

@@ -153,6 +153,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "showReaderThemeButton",
   "showReaderDetachButton",
   "detachedWindowMode",
+  "showVideoPageReaderButton",
   "timestampSeekAutoPlay",
   "summaryIncludeComments",
   "summaryIncludeDanmaku",

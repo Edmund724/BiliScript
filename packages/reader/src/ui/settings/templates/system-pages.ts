@@ -46,10 +46,10 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </label>
           </div>
 
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">侧边分栏模式（不遮挡网页）</span>
+          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="browser-side-panel">
+            <span class="biliscript-toggle-text">浏览器侧边栏模式（独立容器，不遮挡网页）</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.readerSplitLayout}" type="checkbox" class="biliscript-toggle-input" aria-label="侧边分栏模式（不遮挡网页）" />
+              <input id="${ids.readerSplitLayout}" type="checkbox" class="biliscript-toggle-input" aria-label="浏览器侧边栏模式（独立容器，不遮挡网页）" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
@@ -96,6 +96,7 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </select>
           </div>
         </div>
+        <p id="${ids.sidePanelOverlayOnlyHint}" class="biliscript-set-hint" data-settings-item="side-panel-overlay-only-hint" hidden>开启浏览器侧边栏模式后，独立窗口按钮与独立窗口模式仅在页内覆盖模式生效</p>
       </section>
 
       <section class="biliscript-set-group" data-settings-section="chat-reading" data-settings-subgroup="chat" aria-labelledby="${ids.chatPreferencesHeading}">
@@ -125,6 +126,15 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             <span class="biliscript-toggle-text">进入视频页自动展开文摘面板</span>
             <label class="biliscript-toggle-switch">
               <input id="${ids.autoOpenReader}" type="checkbox" class="biliscript-toggle-input" aria-label="进入视频页自动展开文摘面板" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+          <p id="${ids.autoOpenReaderSidePanelHint}" class="biliscript-set-hint" data-settings-item="auto-open-reader-side-panel-hint" hidden>侧边栏模式下新开视频标签页需首次点击或快捷键唤起，同标签页换片与刷新自动保持</p>
+
+          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="video-page-reader-button">
+            <span class="biliscript-toggle-text">在视频页显示文摘按钮</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.showVideoPageReaderButton}" type="checkbox" class="biliscript-toggle-input" aria-label="在视频页显示文摘按钮" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>

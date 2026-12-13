@@ -16,7 +16,8 @@ import {
 import {
   SYNC_SETTINGS_READ_DEFAULTS,
   mergeSettingsWithDefaults,
-  saveSettings
+  saveSettings,
+  stripUnsupportedRuntimeSettingsPatch
 } from "../core/settings-store.js";
 import { createSaveSettingsHandler } from "@biliscript/core/settings/save-settings-handler";
 import {
@@ -959,7 +960,7 @@ async function initializeSettingsStorage() {
   applyPlayerAiQuickActionDefaultOnMigration(syncCurrent);
   applySubtitleTranslateDefaultMigration(syncCurrent);
   applyNoteIncludeDateMigration(syncCurrent);
-  await writeSnapshotKeys(mergeSettingsWithDefaults(syncCurrent));
+  await writeSnapshotKeys(stripUnsupportedRuntimeSettingsPatch(mergeSettingsWithDefaults(syncCurrent)));
 }
 
 async function autoActivateSearchPresets(): Promise<void> {

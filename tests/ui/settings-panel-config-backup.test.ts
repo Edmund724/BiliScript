@@ -1092,4 +1092,65 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
       disposeReaderSettingsPanel();
     }
   });
+
+  it("桌面配置备份完整导出并导入恢复 showVideoPageReaderButton，Firefox 导入不覆写云同步 readerSplitLayout 原值", async () => {
+    const { exportConfigBackup, importConfigBackup, parseAndValidateConfigBackup } = await import(
+      "../../apps/extension/src/core/config-backup.js"
+    );
+
+    const sourceSync = createMemoryStorage({
+      showVideoPageReaderButton: false,
+      readerSplitLayout: false
+    });
+    const sourceLocal = createMemoryStorage({});
+    const exported = await exportConfigBackup({
+      storage: { sync: sourceSync.area, local: sourceLocal.area }
+    });
+    expect(exported.settings.showVideoPageReaderButton).toBe(false);
+
+    const parsed = parseAndValidateConfigBackup(JSON.stringify(exported));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+
+    const chromiumTargetSync = createMemoryStorage({ showVideoPageReaderButton: true });
+    const chromiumTargetLocal = createMemoryStorage({});
+    const mergedChromium = await importConfigBackup(parsed, {
+      mode: "merge",
+      storage: { sync: chromiumTargetSync.area, local: chromiumTargetLocal.area }
+    });
+    expect(mergedChromium.settings.showVideoPageReaderButton).toBe(false);
+    expect(chromiumTargetSync.data.showVideoPageReaderButton).toBe(false);
+
+    vi.spyOn(chrome.runtime, "getURL").mockImplementation((path) => `moz-extension://test/${path}`);
+
+    const ffMergeSync = createMemoryStorage({
+      readerSplitLayout: true,
+      showVideoPageReaderButton: true
+    });
+    const ffMergeLocal = createMemoryStorage({});
+    const ffMerged = await importConfigBackup(parsed, {
+      mode: "merge",
+      storage: { sync: ffMergeSync.area, local: ffMergeLocal.area }
+    });
+    expect(ffMerged.settings.showVideoPageReaderButton).toBe(false);
+    expect(ffMerged.settings.readerSplitLayout).toBe(true);
+    expect(ffMergeSync.data.showVideoPageReaderButton).toBe(false);
+    expect(ffMergeSync.data.readerSplitLayout).toBe(true);
+
+    const ffOverwriteSync = createMemoryStorage({
+      readerSplitLayout: true,
+      showVideoPageReaderButton: true
+    });
+    const ffOverwriteLocal = createMemoryStorage({});
+    const ffOverwritten = await importConfigBackup(parsed, {
+      mode: "overwrite",
+      storage: { sync: ffOverwriteSync.area, local: ffOverwriteLocal.area }
+    });
+    expect(ffOverwritten.settings.showVideoPageReaderButton).toBe(false);
+    expect(ffOverwritten.settings.readerSplitLayout).toBe(true);
+    expect(ffOverwriteSync.data.showVideoPageReaderButton).toBe(false);
+    expect(ffOverwriteSync.data.readerSplitLayout).toBe(true);
+  });
 });

@@ -111,6 +111,7 @@ import {
   disposeScalarBindings,
   hydrateScalarSettings,
   saveSettingField,
+  syncBrowserSidePanelAvailability,
   syncPlayerLiveQuickActionAvailability,
   syncPlayerQuickPromptVisibility,
   type ScalarBindingRuntimeHooks
@@ -235,7 +236,18 @@ function applySiteSettingsGating(
   elements: SettingsElements,
   capabilities: SettingsCapabilities
 ): void {
-  const { siteCaps, liveAvailable, asrAvailable, agentAvailable } = capabilities;
+  const { siteCaps, sidePanelAvailable, liveAvailable, asrAvailable, agentAvailable } = capabilities;
+
+  const sidePanelRow = elements.readerSplitLayout.closest<HTMLElement>(".biliscript-toggle-row");
+  setElementGated(sidePanelRow, !sidePanelAvailable);
+  if (!sidePanelAvailable) {
+    setElementGated(elements.sidePanelOverlayOnlyHint, true);
+    setElementGated(elements.autoOpenReaderSidePanelHint, true);
+  } else {
+    elements.sidePanelOverlayOnlyHint.removeAttribute("aria-hidden");
+    elements.autoOpenReaderSidePanelHint.removeAttribute("aria-hidden");
+  }
+  syncBrowserSidePanelAvailability(elements, sidePanelAvailable);
 
   const voiceSearchLiveTitle = resolveVoiceSearchLiveTitle(capabilities);
   elements.voiceSearchLiveLabel.textContent = voiceSearchLiveTitle;

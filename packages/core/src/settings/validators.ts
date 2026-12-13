@@ -402,6 +402,8 @@ export function normalizeDetachedWindowMode(value: unknown): DetachedWindowMode 
 
 export const normalizeAutoOpenReader = BOOL_FALSE;
 
+export const normalizeShowVideoPageReaderButton = BOOL_TRUE;
+
 export function normalizeSecondarySubtitleLang(value: unknown): string {
   const normalized = toString(value).trim();
   if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(normalized)) {

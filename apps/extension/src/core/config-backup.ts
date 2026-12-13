@@ -57,7 +57,7 @@ import {
   SEARCH_PROVIDER_ORDER_STORAGE,
   SEARCH_PROVIDERS_STORAGE
 } from "../search/search-provider-store.js";
-import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
+import { supportsBrowserSidePanel, supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import {
   AI_PROVIDER_KEYS_STORAGE,
   AI_PROVIDER_MODELS_LOCAL_KEY,
@@ -73,7 +73,11 @@ import {
   collectPermissionMatchPatterns,
   type HostPermissionResult
 } from "./host-permissions.js";
-import { mergeSettingsWithDefaults, normalizeSettingsPatch } from "./settings-store.js";
+import {
+  mergeSettingsWithDefaults,
+  normalizeSettingsPatch,
+  stripUnsupportedRuntimeSettingsPatch
+} from "./settings-store.js";
 
 export {
   CONFIG_BACKUP_APP,
@@ -372,13 +376,23 @@ export async function importConfigBackup(
   const localRemove: string[] = [];
 
   let finalSettings: Settings;
+  const preserveSidePanelPref = !supportsBrowserSidePanel();
   if (mode === "overwrite") {
     finalSettings = mergeSettingsWithDefaults(backup.settings);
     for (const key of KNOWN_SETTING_KEYS) {
+      if (preserveSidePanelPref && key === "readerSplitLayout") {
+        continue;
+      }
       syncWrite[key] = finalSettings[key];
     }
+    if (preserveSidePanelPref) {
+      finalSettings = mergeSettingsWithDefaults({
+        ...finalSettings,
+        readerSplitLayout: currentSync?.readerSplitLayout
+      });
+    }
   } else {
-    const patch = normalizeSettingsPatch(backup.settings);
+    const patch = stripUnsupportedRuntimeSettingsPatch(normalizeSettingsPatch(backup.settings));
     for (const [key, value] of Object.entries(patch)) {
       if (value !== undefined) {
         syncWrite[key] = value;

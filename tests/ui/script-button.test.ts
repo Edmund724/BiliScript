@@ -46,7 +46,11 @@ afterEach(async () => {
     const { disposeEnhancedSubtitleControl } = await import(
       "../../apps/extension/src/bilibili/enhanced-subtitle-control.js"
     );
+    const { disposePlayerControlBar } = await import(
+      "../../apps/extension/src/ui/player-control-bar.js"
+    );
     disposeEnhancedSubtitleControl();
+    disposePlayerControlBar();
   }
   loadedScriptButton = null;
   document.body.innerHTML = "";
@@ -613,5 +617,313 @@ describe("script-button 独立窗口态挂载与聚焦路由", () => {
 
     resetActiveReaderHost();
     expect(document.getElementById("biliscript-script-button")).toBeNull();
+  });
+});
+
+function setTestPageUrl(url: string): void {
+  if (new URL(url).origin !== location.origin) {
+    (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({
+      url
+    });
+  } else {
+    setLocationUrl(url);
+  }
+}
+
+function createBiliPlayerControlBarHtml(): string {
+  return `
+    <div class="bpx-player-container">
+      <div class="bpx-player-video-wrap"><video src="blob:test"></video></div>
+      <div class="bpx-player-control-wrap">
+        <div class="bpx-player-control-bottom-right">
+          <div class="bpx-player-ctrl-btn bpx-player-ctrl-playbackrate">倍速</div>
+          <div class="bpx-player-ctrl-btn bpx-player-ctrl-subtitle">
+            <div class="bpx-player-ctrl-subtitle-result">字幕</div>
+            <div class="bpx-player-ctrl-subtitle-menu"></div>
+          </div>
+          <div class="bpx-player-ctrl-btn bpx-player-ctrl-volume"></div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function makeYoutubeActionsHtml(surface: "watch" | "shorts"): string {
+  if (surface === "shorts") {
+    return `
+      <ytd-reel-video-renderer is-active>
+        <div id="shorts-player"><video src="blob:yt"></video></div>
+        <div id="actions"></div>
+      </ytd-reel-video-renderer>`;
+  }
+  return `
+    <ytd-watch-flexy>
+      <div id="movie_player"><video src="blob:yt"></video></div>
+      <div id="above-the-fold">
+        <div id="actions">
+          <div id="actions-inner">
+            <ytd-menu-renderer><div id="top-level-buttons-computed"></div></ytd-menu-renderer>
+          </div>
+        </div>
+      </div>
+    </ytd-watch-flexy>`;
+}
+
+function createDeferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function emitSyncStorageChange(
+  listeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void>,
+  changes: Record<string, chrome.storage.StorageChange>
+): void {
+  listeners.forEach((listener) => listener(changes, "sync"));
+}
+
+describe("showVideoPageReaderButton 同步开关：首屏零闪现、全场景隐藏与能力解耦", () => {
+  afterEach(() => {
+    setTestPageUrl(NORMAL_PAGE_URL);
+  });
+
+  it("首屏偏好未读回前绝不挂载按钮，读回为 false 时全程零闪现，读回为 true 时挂载", async () => {
+    document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
+    const prefDeferred = createDeferred<Record<string, unknown>>();
+    const origSyncGet = chrome.storage.sync.get;
+    chrome.storage.sync.get = vi.fn(() => prefDeferred.promise) as typeof chrome.storage.sync.get;
+    try {
+      await loadModule();
+      expect(document.getElementById("biliscript-script-button")).toBeNull();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+      prefDeferred.resolve({ showVideoPageReaderButton: false });
+      await vi.advanceTimersByTimeAsync(201);
+      expect(document.getElementById("biliscript-script-button")).toBeNull();
+    } finally {
+      chrome.storage.sync.get = origSyncGet;
+    }
+  });
+
+  it("首屏延迟读回为 true 时立即挂载按钮，且运行期响应 sync 变更即时移除与恢复", async () => {
+    const listeners: Array<
+      (changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void
+    > = [];
+    vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
+      listeners.push(fn);
+    });
+    const prefDeferred = createDeferred<Record<string, unknown>>();
+    const origSyncGet = chrome.storage.sync.get;
+    chrome.storage.sync.get = vi.fn(() => prefDeferred.promise) as typeof chrome.storage.sync.get;
+    document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
+
+    try {
+      await loadModule();
+      expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+      prefDeferred.resolve({ showVideoPageReaderButton: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+
+      emitSyncStorageChange(listeners, {
+        showVideoPageReaderButton: { oldValue: true, newValue: false }
+      });
+      expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+      emitSyncStorageChange(listeners, {
+        showVideoPageReaderButton: { oldValue: false, newValue: true }
+      });
+      expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+    } finally {
+      chrome.storage.sync.get = origSyncGet;
+    }
+  });
+
+  it.each([
+    {
+      name: "B 站普通视频页",
+      url: "https://www.bilibili.com/video/BV1test000001/",
+      html: `${makeToolbarHtml()}<video src="blob:test"></video>`
+    },
+    {
+      name: "B 站稍后再看列表页",
+      url: "https://www.bilibili.com/list/watchlater?bvid=BV1test000002",
+      html: `${makeToolbarHtml()}<video src="blob:test"></video>`
+    },
+    {
+      name: "B 站收藏夹播单页",
+      url: "https://www.bilibili.com/list/ml4110522184?oid=1&bvid=BV1test000003",
+      html: `${makeToolbarHtml()}<video src="blob:test"></video>`
+    },
+    {
+      name: "B 站活动专题页",
+      url: "https://www.bilibili.com/festival/demo?bvid=BV1test000004",
+      html: `${makeToolbarHtml()}<video src="blob:test"></video>`
+    },
+    {
+      name: "B 站番剧播放页",
+      url: "https://www.bilibili.com/bangumi/play/ep123456",
+      html: `${makeToolbarHtml()}<video src="blob:test"></video>`
+    },
+    {
+      name: "B 站课堂播放页",
+      url: "https://www.bilibili.com/cheese/play/ep654321",
+      html: `${makeToolbarHtml()}<video src="blob:test"></video>`
+    }
+  ])("关闭开关时 $name 不挂载页内文摘按钮", async ({ url, html }) => {
+    await chrome.storage.sync.set({ showVideoPageReaderButton: false });
+    setTestPageUrl(url);
+    document.body.innerHTML = html;
+
+    await loadModule();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+  });
+
+  it("独立窗口弹出期间关闭开关亦不回显文摘按钮，重新开启后即时回显并可再次隐藏", async () => {
+    const listeners: Array<
+      (changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void
+    > = [];
+    vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
+      listeners.push(fn);
+    });
+    await chrome.storage.sync.set({ showVideoPageReaderButton: false });
+    document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
+
+    const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { setActiveReaderHost, resetActiveReaderHost } = await import(
+      "../../packages/reader/src/shared/active-host.js"
+    );
+    const { READER_READY_ATTR } = await import("../../apps/extension/src/reader/presentation-fields.js");
+
+    const childDoc = document.implementation.createHTMLDocument("Detached");
+    childDoc.documentElement.setAttribute("data-biliscript-reader-mode", "1");
+    childDoc.body.setAttribute("data-biliscript-reader-mode", "1");
+    const view = childDoc.createElement("section");
+    view.id = "biliscript-reading-view";
+    view.classList.add("open");
+    view.setAttribute(READER_READY_ATTR, "1");
+    childDoc.body.appendChild(view);
+
+    const childWin = new EventTarget() as unknown as Window & { closed: boolean };
+    childWin.closed = false;
+
+    transitionReaderShell("open");
+    setActiveReaderHost(childDoc, childWin);
+
+    await loadModule();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+    emitSyncStorageChange(listeners, {
+      showVideoPageReaderButton: { oldValue: false, newValue: true }
+    });
+    expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+
+    emitSyncStorageChange(listeners, {
+      showVideoPageReaderButton: { oldValue: true, newValue: false }
+    });
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+    resetActiveReaderHost();
+    transitionReaderShell("closed");
+  });
+
+  it.each([
+    {
+      name: "YouTube 普通播放页",
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      surface: "watch" as const
+    },
+    {
+      name: "YouTube 直播页",
+      url: "https://www.youtube.com/live/dQw4w9WgXcQ",
+      surface: "watch" as const
+    },
+    {
+      name: "YouTube Shorts",
+      url: "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+      surface: "shorts" as const
+    }
+  ])("$name 关闭时不挂载文摘按钮，开启时即时恢复、再关闭时即时移除", async ({ url, surface }) => {
+    const listeners: Array<
+      (changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void
+    > = [];
+    vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
+      listeners.push(fn);
+    });
+    await chrome.storage.sync.set({ showVideoPageReaderButton: false });
+    setTestPageUrl(url);
+    document.body.innerHTML = makeYoutubeActionsHtml(surface);
+
+    await loadModule();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+    emitSyncStorageChange(listeners, {
+      showVideoPageReaderButton: { oldValue: false, newValue: true }
+    });
+    await vi.advanceTimersByTimeAsync(201);
+    expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+
+    emitSyncStorageChange(listeners, {
+      showVideoPageReaderButton: { oldValue: true, newValue: false }
+    });
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+  });
+
+  it("关闭页内文摘按钮时，页面快捷键、增强播放器字幕与播放器伴看快捷按钮均独立正常工作", async () => {
+    await chrome.storage.sync.set({
+      showVideoPageReaderButton: false,
+      enableEnhancedPlayerSubtitles: true,
+      enablePlayerLiveQuickAction: true,
+      liveProviders: [
+        {
+          id: "live-moss",
+          presetId: "moss-live",
+          name: "MOSS",
+          type: "moss-live",
+          baseUrl: "https://api.mosi.cn",
+          model: "moss-live-1.0",
+          enabled: true
+        }
+      ]
+    });
+    await chrome.storage.local.set({
+      liveProviderKeys: { "live-moss": "sk-live-ready" }
+    });
+
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
+    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { registerContentScriptDispatcher } = await import("../../apps/extension/src/shared/messaging.js");
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      showVideoPageReaderButton: false,
+      enableEnhancedPlayerSubtitles: true,
+      enablePlayerLiveQuickAction: true
+    });
+    const dispatcher = vi.fn(() => true);
+    registerContentScriptDispatcher(dispatcher);
+
+    document.body.innerHTML = `${makeToolbarHtml()}${createBiliPlayerControlBarHtml()}`;
+
+    await loadModule();
+    await vi.advanceTimersByTimeAsync(400);
+
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", code: "KeyB", altKey: true, bubbles: true }));
+    expect(dispatcher).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "reader-toggle" }),
+      expect.any(Function)
+    );
+
+    const enhancedSubtitleHost = document.querySelector('[data-biliscript-subtitle-enhanced="true"]');
+    expect(enhancedSubtitleHost).not.toBeNull();
+
+    const playerLiveBtn = document.getElementById("biliscript-player-live-quick-action");
+    expect(playerLiveBtn).not.toBeNull();
   });
 });
