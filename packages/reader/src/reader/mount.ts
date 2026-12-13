@@ -8,14 +8,26 @@ import { bindReaderSession, type ReaderClient } from "../host/session.js";
 import { requirePanelElement } from "../shared/panel-element.js";
 import { mountNoteDrawer } from "../notes/drawer.js";
 import { attachSegmentedControl } from "../ui/segmented-control.js";
-import { mountSettingsPanel } from "../ui/settings-panel.js";
+import type { mountSettingsPanel } from "../ui/settings-panel.js";
 import { setWidgetHost } from "../ui/widget-player.js";
 import { mountOverview } from "./overview-panel.js";
 import { ids, setReaderActiveScriptTab } from "./state.js";
 import { mountSubtitlePanel } from "./subtitle-panel.js";
 import { buildReaderTabsHtml } from "./tabs.js";
 
+export type ReaderOptions = (
+  | { openSettings(): void; mountSettings?: never }
+  | { mountSettings: typeof mountSettingsPanel; openSettings?: never }
+) & {
+  openAiSetup?(): void;
+  supportsNotes?: boolean;
+  supportsExport?: boolean;
+  supportsAsr?: boolean;
+  supportsSeek?: boolean;
+};
+
 export interface ReadingPanelContext {
+  options: ReaderOptions;
   client: ReaderClient;
   session: DisposableContext;
   clipKey: string;
@@ -53,7 +65,8 @@ function mountSnapshot(
   client: ReaderClient,
   clipKey: string,
   initial: ReaderSnapshot,
-  session: DisposableContext
+  session: DisposableContext,
+  options: ReaderOptions
 ): (event: ReaderEvent) => void {
   const snapshot = { ...initial, clip: { ...initial.clip } };
   const { clip } = snapshot;
@@ -98,6 +111,10 @@ function mountSnapshot(
   }
   async function seek(seconds: number): Promise<boolean> {
     if (session.disposed) return false;
+    if (options.supportsSeek === false) {
+      activateTab(0);
+      return subtitle.reveal(seconds);
+    }
     try {
       await client.player.seek({ clipKey, seconds, ...(clip.pageIndex !== undefined ? { pageIndex: clip.pageIndex } : {}) });
       return true;
@@ -107,14 +124,14 @@ function mountSnapshot(
     }
   }
   setWidgetHost({ seek });
-  const jumpLabel = client.capabilities.hasEmbeddedPlayer
+  const jumpLabel = options.supportsSeek === false ? "定位字幕" : client.capabilities.hasEmbeddedPlayer
     ? "跳播此处"
     : clip.site === "youtube" ? "在 YouTube 跳播此处" : "在 B 站跳播此处";
   let changes: Partial<KnownSettings> = {};
   const settingsReady = client.host.getSettings().then(settings => {
     if (!session.disposed) applySettings({ ...settings, ...changes }, true);
   }).catch(report);
-  const context = { session, client, snapshot, clipKey, report, seek, jumpLabel, settingsReady };
+  const context = { options, session, client, snapshot, clipKey, report, seek, jumpLabel, settingsReady };
   const names = ["subtitle", "overview", "chat"] as const;
   const panels = [
     element(`#${ids.readingTabBodySubtitle}`),
@@ -125,7 +142,7 @@ function mountSnapshot(
   const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   const settingsRoot = element(`#${ids.readingSettingsPanel}`);
   const settingsButton = element('[data-reader-action="settings"]');
-  let activeIndex = 1;
+  let activeIndex = options.openAiSetup ? 0 : 1;
   const segments = attachSegmentedControl({
     tablist,
     getTabs: () => tabs,
@@ -160,11 +177,25 @@ function mountSnapshot(
 
   const overview = mountOverview(panels[1], context);
   const subtitle = mountSubtitlePanel(panels[0], context);
-  const chat = mountChatPanel(panels[2], client, clipKey, snapshot, session);
-  const notes = mountNoteDrawer(element("[data-reader-notes]"), client, clipKey, snapshot, session);
-  element('[data-reader-action="notes"]').addEventListener("click", () => notes.open(), { signal });
+  const chat = options.openAiSetup ? undefined : mountChatPanel(panels[2], client, clipKey, snapshot, session);
+  if (options.openAiSetup) {
+    panels[2].innerHTML = '<p>AI 对话需要配置模型密钥。</p><button type="button">查看配置指引</button>';
+    panels[2].querySelector("button")?.addEventListener("click", options.openAiSetup, { signal });
+  }
+  const notesButton = element('[data-reader-action="notes"]');
+  if (options.supportsNotes === false) {
+    notesButton.remove();
+  } else {
+    const notes = mountNoteDrawer(element("[data-reader-notes]"), client, clipKey, snapshot, session);
+    notesButton.addEventListener("click", () => notes.open(), { signal });
+  }
+  if (options.openSettings) {
+    settingsButton.removeAttribute("aria-expanded");
+    settingsButton.removeAttribute("aria-controls");
+  }
   let settingsMounted = false;
   settingsButton.addEventListener("click", () => {
+    if (options.openSettings) return options.openSettings();
     const expanded = Boolean(settingsRoot.hidden);
     settingsRoot.hidden = !expanded;
     state.reader.setSettingsExpanded(expanded);
@@ -173,7 +204,7 @@ function mountSnapshot(
     tablist.hidden = expanded;
     activateTab(activeIndex);
     if (!settingsMounted) {
-      mountSettingsPanel(settingsRoot, client, session, settingsChanged);
+      options.mountSettings(settingsRoot, client, session, settingsChanged);
       settingsMounted = true;
     }
   }, { signal });
@@ -202,11 +233,11 @@ function mountSnapshot(
     if (event.type === "settings") settingsChanged(event.changes);
     overview.handle(event);
     subtitle.handle(event);
-    chat.handle(event);
+    chat?.handle(event);
   };
 }
 
-export function mountReader(root: HTMLElement, client: ReaderClient, clipKey: string): { dispose(): void } {
+export function mountReader(root: HTMLElement, client: ReaderClient, clipKey: string, options: ReaderOptions): { dispose(): void } {
   const loading = root.ownerDocument.createElement("p");
   loading.setAttribute("role", "status");
   loading.textContent = "正在加载文摘…";
@@ -235,7 +266,7 @@ export function mountReader(root: HTMLElement, client: ReaderClient, clipKey: st
       const child = parent.createChild();
       current = child;
       try {
-        const dispatch = mountSnapshot(root, client, clipKey, event.snapshot, child);
+        const dispatch = mountSnapshot(root, client, clipKey, event.snapshot, child, options);
         if (!child.disposed) handle = dispatch;
       } catch (error) {
         if (!child.disposed) showError(error);

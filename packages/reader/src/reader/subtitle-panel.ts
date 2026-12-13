@@ -47,6 +47,12 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   const actions = requirePanelElement(root, "[data-reader-selection]");
   const selector = requirePanelElement<HTMLSelectElement>(root, "select");
   const control = (action: string) => requirePanelElement<HTMLButtonElement>(root, `[data-reader-action="${action}"]`);
+  const { supportsAsr, supportsExport, supportsSeek, supportsNotes } = context.options;
+  control("asr").hidden = supportsAsr === false;
+  control("export-subtitles").hidden = control("quote").hidden = supportsExport === false;
+  control("seek").hidden = supportsSeek === false;
+  control("highlight").hidden = supportsNotes === false;
+  const hasActions = Boolean(actions.querySelector("button:not([hidden])"));
   const search = createSubtitleSearch({
     getSubtitleList: () => list,
     getSearchInput: () => input,
@@ -80,7 +86,17 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   function isHighlighted(): boolean {
     return snapshot.highlights.some(mark => mark.source === "subtitle" && mark.subtitleIndex === selected);
   }
+  let pendingIndex = -1;
+  function scrollToSelection(): void {
+    if (pendingIndex < 0) return;
+    const button = findSubtitleItem(list, pendingIndex);
+    if (!button) return;
+    pendingIndex = -1;
+    button.classList.add("is-active");
+    button.scrollIntoView({ block: "center" });
+  }
   setReadingSubtitleBatchHook((from, to) => {
+    scrollToSelection();
     search.handleRangeAppended(from, to);
     syncHighlights();
   });
@@ -126,7 +142,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     clipState.clearSecondarySubtitle();
   }
   function replaceTrack(track: ReaderSubtitles): void {
-    selected = -1;
+    selected = pendingIndex = -1;
     actions.hidden = true;
     clearSecondary();
     snapshot.clip.subtitleBody = track.body;
@@ -250,7 +266,8 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
       selected = Number(button.dataset.index);
       list.querySelector(".is-active")?.classList.remove("is-active");
       button.classList.add("is-active");
-      actions.hidden = false;
+      pendingIndex = -1;
+      actions.hidden = !hasActions;
       syncHighlights();
       return;
     }
@@ -263,7 +280,16 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     if (kind === "asr" || kind === "translation") void toggleTask(kind).catch(report);
   }, { signal });
   return {
-    hasChosenBilingual: () => hasChosenBilingual || tasks.has("translation"),
+    reveal(seconds: number): boolean {
+      const index = clipState.subtitleBody.findIndex(item => item.to > seconds);
+      if (index < 0) return false;
+      list.querySelector(".is-active")?.classList.remove("is-active");
+      selected = pendingIndex = index;
+      ensureReadingSubtitleRenderedUpTo(index);
+      scrollToSelection();
+      return true;
+    },
+    hasChosenBilingual: () => hasChosenBilingual || Boolean(secondary) || tasks.has("translation"),
     applySettings(settings: Partial<KnownSettings>) {
       if (settings.bilingualDisplayOrder || settings.bilingualSubtitles !== undefined) render();
     },
