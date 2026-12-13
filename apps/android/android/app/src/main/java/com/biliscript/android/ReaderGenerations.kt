@@ -64,7 +64,7 @@ internal class ReaderGenerations(
                 )
                 input.put("transcriptMode", mode.ifEmpty { null })
                 task.job = scope.launch(start = CoroutineStart.LAZY) {
-                    publish(lease.finish { run(task, clip, lease) })
+                    publish(run(task, clip, lease))
                 }
                 active[key to kind] = task
                 task.job.start()
@@ -94,7 +94,7 @@ internal class ReaderGenerations(
         return ReaderEvent(payload)
     }
 
-    private suspend fun run(task: Generation, clip: JSONObject, lease: KeepAliveLease?): ReaderEvent {
+    private suspend fun run(task: Generation, clip: JSONObject, lease: KeepAliveLease?) = lease.finish { release ->
         var terminal = try {
             if (task.finished.isCompleted) task.event("cancelled") else generate(task, clip, lease)
         } catch (_: Exception) {
@@ -103,7 +103,11 @@ internal class ReaderGenerations(
             task.network.close()
         }
         task.finished.complete(false)
-        if (task.finished.await()) terminal = task.event("cancelled")
+        if (task.finished.await()) {
+            // 保存已停止的回答仍需共享引擎，资源清理完即可退出前台服务。
+            terminal = task.event("cancelled")
+            release(ReaderEvent(terminal))
+        }
         runtimeAccess.withLock {
             try {
                 val result = task.result(terminal)
@@ -119,7 +123,7 @@ internal class ReaderGenerations(
                 active.remove(task.key to task.kind, task)
             }
         }
-        return ReaderEvent(terminal)
+        ReaderEvent(terminal)
     }
 
     private suspend fun generate(task: Generation, clip: JSONObject, lease: KeepAliveLease?): JSONObject = coroutineScope {

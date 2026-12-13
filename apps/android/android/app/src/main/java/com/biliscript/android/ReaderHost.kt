@@ -55,12 +55,18 @@ internal suspend fun KeepAlivePort?.submit(
     }
 }
 
-internal suspend fun KeepAliveLease?.finish(run: suspend () -> ReaderEvent): ReaderEvent {
+internal suspend fun KeepAliveLease?.finish(run: suspend (release: (ReaderEvent) -> Unit) -> ReaderEvent): ReaderEvent {
+    var held = this
     var terminal: ReaderEvent? = null
     try {
-        return run().also { terminal = it }
+        terminal = run { stopped ->
+            val lease = held
+            held = null
+            lease?.release(stopped)
+        }
+        return terminal
     } finally {
-        this?.release(terminal)
+        held?.release(terminal)
     }
 }
 
@@ -170,7 +176,7 @@ internal class ReaderHost(
     suspend fun open(input: String): ReaderEvent = navigation.withLock {
         val event = runtimeAccess.withLock {
             check(!closed) { "阅读器已关闭，请重新打开应用。" }
-            readSnapshot(input).also { current.value = it }
+            readSnapshot(input)
         }
         // 快照按视频切换顺序发送，等待订阅者时允许其回调字幕命令。
         updates.emit(event)
@@ -192,28 +198,28 @@ internal class ReaderHost(
             .put("overview", result.get("overview"))
             .put("noteDraft", result.getString("noteDraft"))
             .put("highlights", JSONArray())
-        return snapshotEvent(clipKey, snapshot)
+        return synchronized(asrTasks) {
+            updateActiveAsr(clipKey, snapshot)
+            ReaderEvent(JSONObject()
+                .put("type", "snapshot")
+                .put("clipKey", clipKey)
+                .put("snapshot", snapshot)).also { current.value = it }
+        }
     }
 
-    private fun snapshotEvent(clipKey: String, snapshot: JSONObject): ReaderEvent {
+    private fun updateActiveAsr(clipKey: String, snapshot: JSONObject) {
         val active = JSONArray()
         asrTasks[clipKey]?.let { active.put(it.snapshot()) }
         snapshot.put("activeTasks", active)
-        return ReaderEvent(JSONObject()
-            .put("type", "snapshot")
-            .put("clipKey", clipKey)
-            .put("snapshot", snapshot))
     }
 
-    private fun refresh(clipKey: String, fields: JSONObject? = null) {
-        val currentVideo = current.value?.takeIf { it.clipKey == clipKey } ?: return
-        val snapshot = JSONObject(currentVideo.json).getJSONObject("snapshot")
+    private fun refresh(clipKey: String, fields: JSONObject? = null) = current.updateSnapshot(clipKey) { snapshot ->
         val clip = snapshot.getJSONObject("clip")
         if (fields != null && clip.getString("subtitleFetchState") != "ready") {
             fields.keys().forEach { clip.put(it, fields.get(it)) }
             snapshot.put("asrEligible", false)
         }
-        current.value = snapshotEvent(clipKey, snapshot)
+        updateActiveAsr(clipKey, snapshot)
     }
 
     private suspend fun startAsr(task: JSONObject): String {
@@ -237,10 +243,11 @@ internal class ReaderHost(
         val clip = eligibleSnapshot().getJSONObject("clip")
         val running = AsrTask(application, storage, http.fork(), scope, request, clip)
         return keepAlive.submit(task, clip, running::cancel) { lease ->
-            runtimeAccess.withLock {
-                val snapshot = eligibleSnapshot()
+            // 转写使用独立引擎，登记和停止不应等待其他视频的网络请求。
+            synchronized(asrTasks) {
+                eligibleSnapshot()
                 asrTasks[clipKey] = running
-                current.value = snapshotEvent(clipKey, snapshot)
+                refresh(clipKey)
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     publish(lease.finish { runAsr(running, lease) })
                 }
@@ -253,14 +260,16 @@ internal class ReaderHost(
         var fields: JSONObject? = null
         try {
             fields = running.run(lease) { event ->
-                runtimeAccess.withLock { refresh(clipKey) }
+                refresh(clipKey)
                 publish(event)
             }
         } finally {
-            withContext(NonCancellable) {
-                runtimeAccess.withLock {
-                    if (asrTasks.remove(clipKey, running)) refresh(clipKey, fields)
-                }
+            fun finish() = synchronized(asrTasks) {
+                if (asrTasks.remove(clipKey, running)) refresh(clipKey, fields)
+            }
+            // 同一视频可能正在重新读取字幕缓存，成稿要在打开完成后再合入。
+            if (fields == null) finish() else withContext(NonCancellable) {
+                runtimeAccess.withLock { finish() }
             }
         }
         return running.terminal(fields)
@@ -275,15 +284,13 @@ internal class ReaderHost(
             "无法读取指定字幕，请检查轨道和网络连接后重试。"
         ).also { json ->
             val track = JSONObject(json)
-            val event = JSONObject(checkNotNull(current.value).json)
-            val snapshot = event.getJSONObject("snapshot")
-            val clip = snapshot.getJSONObject("clip")
-            if (clip.optString("selectedSubtitleId") != track.optString("trackId")) {
+            current.updateSnapshot(clipKey) { snapshot ->
+                val clip = snapshot.getJSONObject("clip")
+                if (clip.optString("selectedSubtitleId") == track.optString("trackId")) return@also
                 snapshot.remove("secondary")
                 clip.put("selectedSubtitleId", track.opt("trackId"))
                     .put("selectedSubtitleLang", track.opt("language"))
                     .put("subtitleBody", track.getJSONArray("body"))
-                current.value = ReaderEvent(event)
             }
         }
     }
@@ -301,7 +308,7 @@ internal class ReaderHost(
         http.close()
         runtimeAccess.withLock {
             closed = true
-            current.value = null
+            synchronized(asrTasks) { current.value = null }
         }
         try {
             asrTasks.values.forEach { it.cancel() }

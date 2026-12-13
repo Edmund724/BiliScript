@@ -36,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val VIDEO = "BV1mAam6tEL8"
+private const val OTHER_VIDEO = "BV1mAam6tEL9"
 private const val CLIP = "bilibili|$VIDEO|101"
 private const val REQUEST = "transcribe"
 
@@ -44,6 +45,8 @@ internal class AsrServer : EventListener() {
     val uploads = ConcurrentLinkedQueue<Double>()
     val playRequests = AtomicInteger()
     val paused = CompletableDeferred<Call>()
+    val opening = CompletableDeferred<Unit>()
+    val resumeOpen = CountDownLatch(1)
     private val cancelled = CountDownLatch(1)
     private val sequence = AtomicInteger()
     var pauseHost: String? = null
@@ -70,7 +73,14 @@ internal class AsrServer : EventListener() {
         "api.bilibili.com" -> when (url.encodedPath) {
             "/x/frontend/finger/spi" -> json("""{"code":0,"data":{"b_3":"fixture3","b_4":"fixture4"}}""")
             "/x/tag/archive/tags" -> json("""{"code":0,"data":[]}""")
-            "/x/web-interface/view" -> json("""
+            "/x/web-interface/view" -> if (url.queryParameter("bvid") == OTHER_VIDEO) {
+                opening.complete(Unit)
+                check(resumeOpen.await(30, TimeUnit.SECONDS))
+                json("""
+                    {"code":0,"data":{"aid":43,"bvid":"$OTHER_VIDEO","title":"下一段","owner":{"name":"作者"},
+                      "pages":[{"page":1,"cid":102,"duration":60}]}}
+                """)
+            } else json("""
                 {"code":0,"data":{"aid":42,"bvid":"$VIDEO","title":"长音轨","owner":{"name":"作者"},
                   "pages":[{"page":1,"cid":101,"duration":$seconds}]}}
             """)
@@ -310,6 +320,54 @@ class AsrTaskTest {
     @Test
     fun cancellingDownloadStopsOnlyTheMatchingRequestAndReleasesTheClip() = exercise {
         cancelDuring("upos-b.bilivideo.com")
+        assertTrue(server.uploads.isEmpty())
+    }
+
+    private suspend fun ReaderHost.duringNavigation(verify: suspend ReaderHost.() -> Unit) = coroutineScope {
+        val next = async { open(OTHER_VIDEO) }
+        try {
+            withTimeout(10_000) { server.opening.await() }
+            withTimeout(5_000) { verify() }
+        } finally {
+            server.resumeOpen.countDown()
+        }
+        assertEquals("bilibili|$OTHER_VIDEO|102", next.await().clipKey)
+    }
+
+    private suspend fun ReaderHost.stopTranscription() = coroutineScope {
+        val terminal = async(start = CoroutineStart.UNDISPATCHED) {
+            events.first { it.type == "cancelled" && it.requestId == REQUEST }
+        }
+        cancel(CLIP, REQUEST)
+        assertEquals(CLIP, terminal.await().clipKey)
+        assertEquals(null, activeTask(CLIP))
+        assertEquals(0, JSONObject(checkNotNull(state.value).json).getJSONObject("snapshot").getJSONArray("activeTasks").length())
+    }
+
+    @Test
+    fun cancellingDownloadDoesNotWaitForAnotherVideosMetadata() = exercise {
+        server.pauseHost = "upos-b.bilivideo.com"
+        open(VIDEO)
+        start("groq")
+        val download = server.paused.await()
+        duringNavigation {
+            stopTranscription()
+            assertTrue(download.isCanceled())
+            assertFalse(context.cacheDir.list()!!.any { it.startsWith("biliscript-audio-") && it.endsWith(".m4s") })
+        }
+    }
+
+    @Test
+    fun stoppingAnAsrSubmissionWhileNavigationIsPendingDoesNotLoseCancellation() = exercise {
+        server.pauseHost = "upos-b.bilivideo.com"
+        open(VIDEO)
+        duringNavigation {
+            coroutineScope {
+                val submitted = async(start = CoroutineStart.UNDISPATCHED) { start("groq") }
+                stopTranscription()
+                submitted.await()
+            }
+        }
         assertTrue(server.uploads.isEmpty())
     }
 
