@@ -14,6 +14,11 @@ function bytes(input: BufferSource): Uint8Array {
     : new Uint8Array(input);
 }
 
+function nativeBytes(input: BufferSource) {
+  const view = bytes(input);
+  return view.byteLength === view.buffer.byteLength ? view : view.slice();
+}
+
 function join(parts: Uint8Array[]) {
   const result = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let offset = 0;
@@ -59,7 +64,7 @@ class WorkerTextDecoder implements TextDecoder {
   }
 
   decode(input: BufferSource = new Uint8Array(), { stream = false }: TextDecodeOptions = {}) {
-    const data = this.#pending.length ? join([this.#pending, bytes(input)]) : bytes(input);
+    const data = this.#pending.length ? join([this.#pending, bytes(input)]) : nativeBytes(input);
     const result = __winterDecode(data, this.fatal, stream);
     if (result == null) {
       this.#pending = new Uint8Array();
@@ -93,7 +98,7 @@ const workerCrypto: Crypto = {
   subtle: {
     async digest(algorithm, data) {
       if (algorithmName(algorithm) !== "SHA-256") throw new TypeError("只支持 SHA-256 摘要");
-      return __winterSha256(bytes(data).slice()).buffer;
+      return __winterSha256(nativeBytes(data)).buffer;
     },
     async importKey(format, keyData, algorithm, extractable, keyUsages) {
       if (format !== "raw" || typeof algorithm === "string" || algorithmName(algorithm) !== "HMAC"
@@ -115,7 +120,7 @@ const workerCrypto: Crypto = {
       if (!raw || algorithmName(algorithm) !== "HMAC" || !key.usages.includes("sign")) {
         throw new TypeError("需要允许签名的 HMAC 密钥");
       }
-      return __winterHmac(raw, bytes(data).slice()).buffer;
+      return __winterHmac(raw, nativeBytes(data)).buffer;
     }
   }
 };

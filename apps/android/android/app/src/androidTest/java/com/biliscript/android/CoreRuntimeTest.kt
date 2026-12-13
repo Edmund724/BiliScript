@@ -130,6 +130,14 @@ class CoreRuntimeTest {
         assertEquals("a, b|test.txt|bcd|255", actual)
     }
 
+    @Test
+    fun rejectedPromiseDoesNotReuseThePreviousResult() = runBlocking {
+        assertEquals("first", runtime.evaluate("Promise.resolve('first')"))
+        val rejected = runCatching { runtime.evaluate("Promise.reject(new Error('invalid'))") }
+        assertEquals(true, rejected.isFailure)
+        assertEquals("last", runtime.evaluate("Promise.resolve('last')"))
+    }
+
     private suspend fun submitConcurrently(count: Int) = coroutineScope {
         List(count) {
             async(Dispatchers.Default) {
