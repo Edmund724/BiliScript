@@ -5,7 +5,7 @@ import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
-import androidx.test.core.app.ActivityScenario
+import android.provider.Settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -66,7 +66,7 @@ class ReaderTaskServiceTest {
         val database = "service-${UUID.randomUUID()}.db"
         val host = ReaderHost(app, NativeStorage(app, database), NativeHttp(client), keepAlive = app.keepAlive)
         try {
-            withTimeout(30_000) { host.verify() }
+            withTimeout(30_000) { host.withApplicationReader(verify) }
         } finally {
             stream.cancel()
             host.close()
@@ -76,6 +76,32 @@ class ReaderTaskServiceTest {
                 load(null)
                 if (containsAlias(database)) deleteEntry(database)
             }
+        }
+    }
+
+    private suspend fun ReaderHost.withApplicationReader(verify: suspend ReaderHost.() -> Unit) {
+        // 插件从 Application 取只读宿主。临时注入真实宿主，避免 WebView 回跳时访问公网和用户数据库。
+        val field = ReaderApplication::class.java.getDeclaredField("reader\$delegate").apply { isAccessible = true }
+        val original = field.get(app)
+        try {
+            field.set(app, lazyOf(this))
+            check(app.reader === this)
+            verify()
+        } finally {
+            field.set(app, original)
+        }
+    }
+
+    private suspend fun <T> inActivity(type: Class<out MainActivity>, run: suspend () -> T): T {
+        val activity = instrumentation.startActivitySync(Intent(app, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            return run()
+        } finally {
+            val automatic = Settings.Global.getInt(app.contentResolver, Settings.Global.ALWAYS_FINISH_ACTIVITIES, 0) == 1
+            instrumentation.runOnMainSync {
+                if (automatic) activity.moveTaskToBack(true) else activity.finish()
+            }
+            awaitCondition { activity.isDestroyed }
         }
     }
 
@@ -133,32 +159,45 @@ class ReaderTaskServiceTest {
         awaitCondition { service() == null }
     }
 
-    private suspend fun ReaderHost.verifyChat(input: String) {
-        val restored = open(input)
+    private suspend fun ReaderHost.verifyChat(restored: ReaderEvent) {
         assertEquals(VIDEO_KEY, restored.clipKey)
         assertEquals("conv-1", JSONObject(restored.json).getJSONObject("snapshot").getString("conversationId"))
         val saved = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1")))
         assertEquals("部分回答，已完成", saved.getJSONArray("messages").getJSONObject(1).getString("content"))
     }
 
-    private suspend fun openNotification(notification: Notification): Intent {
-        val launch = CompletableDeferred<Intent>()
+    private suspend fun verifyWebView(activity: MainActivity) {
+        awaitCondition {
+            val rendered = CompletableDeferred<Boolean>()
+            instrumentation.runOnMainSync {
+                activity.bridge.webView.evaluateJavascript("""
+                    document.querySelector('.mobile-reader h1')?.innerText === '访谈' &&
+                    document.querySelector('[role=tabpanel]:not([hidden]) .chat-messages')?.innerText.includes('部分回答，已完成')
+                """) { rendered.complete(it == "true") }
+            }
+            rendered.await()
+        }
+    }
+
+    private suspend fun openNotification(notification: Notification) {
+        val launch = CompletableDeferred<MainActivity>()
         val monitor = ActivityLifecycleMonitorRegistry.getInstance()
         val callback = ActivityLifecycleCallback { activity, stage ->
-            if (activity is MainActivity && stage == Stage.PRE_ON_CREATE) {
-                // 在插件触网前取出通知目标，交给使用独立数据库和固定 HTTP 响应的宿主打开。
-                launch.complete(activity.intent)
-                activity.intent = Intent()
-                activity.finish()
-            }
+            if (activity is MainActivity && activity !is ShareActivity && stage == Stage.RESUMED) launch.complete(activity)
         }
-        return ActivityScenario.launch(ShareActivity::class.java).use {
+        inActivity(ShareActivity::class.java) {
             monitor.addLifecycleCallback(callback)
             try {
                 val options = ActivityOptions.makeBasic()
                     .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
                 notification.contentIntent.send(app, 0, null, null, null, null, options.toBundle())
-                launch.await()
+                val activity = launch.await()
+                try {
+                    verifyWebView(activity)
+                } finally {
+                    instrumentation.runOnMainSync { activity.finish() }
+                    awaitCondition { activity.isDestroyed }
+                }
             } finally {
                 monitor.removeLifecycleCallback(callback)
             }
@@ -167,7 +206,7 @@ class ReaderTaskServiceTest {
 
     @Test
     fun cancellingAudioLeavesOtherChatRunningAndCompletionRestoresItsClip() = exercise("granted") {
-        val call = ActivityScenario.launch(MainActivity::class.java).use {
+        val call = inActivity(MainActivity::class.java) {
             val download = startAudio()
             startChat()
             download
@@ -182,25 +221,21 @@ class ReaderTaskServiceTest {
         assertEquals("[]", dispatch("listConversations", JSONArray()))
         assertEquals(0, JSONObject(loadSubtitles(AUDIO_KEY)).getJSONArray("body").length())
         finishChat()
-        val intent = openNotification(notification("视频对话已完成"))
-        assertEquals(READER_TASK_ACTIVITY, intent.component?.className)
-        assertEquals(OPEN_READER_TASK, intent.action)
-        assertEquals(VIDEO_KEY, intent.getStringExtra("clipKey"))
-        assertEquals("conv-1", intent.getStringExtra("conversationId"))
-        verifyChat(checkNotNull(intent.getStringExtra("input")))
+        openNotification(notification("视频对话已完成"))
+        verifyChat(checkNotNull(state.value))
     }
 
     @Test
     fun deniedPermissionStillPersistsAfterActivityDestruction() = exercise("denied") {
-        ActivityScenario.launch(MainActivity::class.java).use { startChat() }
+        inActivity(MainActivity::class.java) { startChat() }
         finishChat()
-        verifyChat(VIDEO)
+        verifyChat(open(VIDEO))
     }
 
     @Test
     @SdkSuppress(minSdkVersion = 35)
     fun systemTimeoutStopsDownloadAndService() = exercise("timeout") {
-        val call = ActivityScenario.launch(MainActivity::class.java).use { startAudio() }
+        val call = inActivity(MainActivity::class.java) { startAudio() }
         notification("语音转写已达到系统后台运行时限")
         verifyAudioStopped(call)
         awaitCondition { service() == null }

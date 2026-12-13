@@ -43,7 +43,9 @@ Gradle 的 `preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单�
 
 ### 前台服务与通知
 
-仅连接一台可丢弃的 Android 14 或 15 模拟器，将 `adb` 加入 PATH。以下命令会更改调试应用的通知权限。`ReaderTaskServiceTest` 使用独立数据库和固定 HTTP 响应。未授权时验证 Activity 销毁后对话仍能保存。授权后并行执行两个视频的任务，通过系统通知的 `PendingIntent` 取消音轨下载，检查文件清理、对话续写和停服。点击完成通知时，测试在插件联网前截取 Activity 收到的目标，用隔离宿主重开视频并核对会话。
+仅连接一台可丢弃的 Android 14 或 15 模拟器，将 `adb` 加入 PATH。以下命令会更改调试应用的通知权限。`ReaderTaskServiceTest` 让原生插件和 WebView 共用接入独立数据库、固定 HTTP 响应的 `ReaderHost`。未授权时验证 Activity 销毁后对话仍能保存。授权后并行执行两个视频的任务，通过通知的 `PendingIntent` 取消音轨下载，核对文件清理、对话续写和停服。打开完成通知后，测试读取 WebView 中的视频标题和当前对话页的完整回答。
+
+默认由测试结束 Activity。要验证系统自动销毁，在开发者选项中打开“不保留活动”，确认 `adb shell dumpsys activity processes | Select-String mAlwaysFinishActivities` 显示 `true`。此时测试将应用移至后台，等系统销毁 Activity 后再发送后续回答。仅用 `adb shell settings put global always_finish_activities 1` 写入设置时，需重启模拟器并确认开关生效。验证后恢复原设置。
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
