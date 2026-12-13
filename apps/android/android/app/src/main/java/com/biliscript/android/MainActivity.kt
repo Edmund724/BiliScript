@@ -10,6 +10,7 @@ import com.getcapacitor.BridgeActivity
 import kotlinx.coroutines.sync.Mutex
 
 class ReaderApplication : Application() {
+    internal val keepAlive by lazy { AndroidKeepAlive(this) }
     internal val reader by lazy { ReaderHost(this) }
     internal val navigation = Mutex()
 }
@@ -17,6 +18,16 @@ class ReaderApplication : Application() {
 class ShareActivity : MainActivity()
 
 open class MainActivity : BridgeActivity() {
+    override fun onStart() {
+        super.onStart()
+        (application as ReaderApplication).keepAlive.started()
+    }
+
+    override fun onStop() {
+        (application as ReaderApplication).keepAlive.stopped()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(BiliReaderPlugin::class.java)
         super.onCreate(savedInstanceState)

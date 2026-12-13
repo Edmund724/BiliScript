@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <queries>
         <package android:name="tv.danmaku.bili" />
         <package android:name="com.bilibili.app.in" />
@@ -12,6 +16,11 @@
         android:name=".ReaderApplication"
         android:label="BiliScript"
         android:theme="@style/AppTheme.NoActionBar">
+        <service
+            android:name=".ReaderTaskService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <receiver android:name=".CancelReaderTask" android:exported="false" />
         <activity
             android:name=".BiliLibraryActivity"
             android:exported="false"
@@ -28,6 +37,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity-alias
+            android:name=".ReaderTaskActivity"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
         <activity
             android:name=".ShareActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden|keyboard|density"
