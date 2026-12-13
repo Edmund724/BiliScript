@@ -1,0 +1,83 @@
+import type { WebSearchRuntime } from "@biliscript/core/ai/ladder";
+import { canAttemptNativeWebSearch } from "@biliscript/core/ai/native-web-search";
+import type { AiContext, ResolvedAiProvider } from "@biliscript/core/ai/types";
+import { fetchBiliDanmakuResult } from "@biliscript/core/bilibili/danmaku";
+import { fetchHotCommentsResultJson } from "@biliscript/core/bilibili/hot-comments";
+import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
+import { resolveSearchChain } from "@biliscript/core/search/search-chain-resolve";
+import { executeWebSearch } from "@biliscript/core/search/search-executor";
+import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import type { KnownSettings } from "@biliscript/core/settings/defaults";
+import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
+
+export type SearchConfig = SearchProvider & { apiKey?: string };
+
+function responseTransport(http: HttpStreamPort, signal: AbortSignal): HttpStreamPort {
+  return {
+    supportsStreaming: http.supportsStreaming,
+    async request(request) {
+      const response = await http.request({ ...request, signal });
+      if (!response.ok) await response.cancel();
+      return response;
+    }
+  };
+}
+
+export function communityTools(http: HttpStreamPort, clip: AiContext, signal: AbortSignal) {
+  const transport = responseTransport(http, signal);
+  const author = clip.authorMid ? { authorMid: clip.authorMid } : {};
+  return {
+    fetchHotComments: () => fetchHotCommentsResultJson(transport, clip.aid ?? "", undefined, {
+      ...author,
+      includeHighLikedReplies: true
+    }),
+    fetchDanmakuSummary: () => fetchBiliDanmakuResult({
+      ...author,
+      cid: clip.cid ?? "",
+      durationSeconds: clip.videoDuration ?? 0,
+      signal
+    }, { http: transport })
+  };
+}
+
+export async function loadCommunity(this: { http: HttpStreamPort }, clip: AiContext) {
+  const tools = communityTools(this.http, clip, new AbortController().signal);
+  const [comments, danmaku] = await Promise.all([tools.fetchHotComments(), tools.fetchDanmakuSummary()]);
+  return { comments, danmaku };
+}
+
+export function webSearch(
+  http: HttpStreamPort,
+  signal: AbortSignal,
+  settings: KnownSettings,
+  provider: ResolvedAiProvider,
+  providers: SearchConfig[]
+): WebSearchRuntime | undefined {
+  if (!settings.webSearchEnabled) return;
+  const activeId = settings.activeSearchProviderId;
+  const { chain } = resolveSearchChain({
+    providers: providers.map(item => item.presetId === "custom" ? { ...item, presetId: item.type } : item),
+    keys: Object.fromEntries(providers.map(item => [item.id, item.apiKey ?? ""])),
+    presets: SEARCH_PROVIDER_PRESETS,
+    mode: activeId ? "single" : "smart",
+    activeId,
+    allowPaid: settings.allowPaidSearchProviders
+  });
+  if (!chain.length && !canAttemptNativeWebSearch(provider)) return;
+  const transport = responseTransport(http, signal);
+  return {
+    maxToolCalls: settings.webSearchMaxToolCalls,
+    nativeOnly: !chain.length,
+    async executeSearch(query) {
+      for (const candidate of chain) {
+        signal.throwIfAborted();
+        try {
+          return await executeWebSearch({ ...candidate.provider, apiKey: candidate.apiKey }, query, { http: transport }, signal);
+        } catch {
+          signal.throwIfAborted();
+        }
+      }
+      throw new Error("搜索平台不可用，请检查搜索设置和平台额度。");
+    }
+  };
+}
