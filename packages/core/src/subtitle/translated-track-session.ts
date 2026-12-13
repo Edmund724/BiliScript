@@ -42,6 +42,7 @@ export type TranslationProtocolMode = SubtitleTranslateProtocolMode;
 export type TranslatedTrackSourceSpec =
   | {
       isAsrSource: true;
+      trackLan?: string;
       targetLang: string;
     }
   | {
@@ -65,6 +66,7 @@ export interface TranslatedTrackSourceRef {
   selectedSubtitleId?: string;
   selectedSubtitleUrl?: string;
   selectedSubtitleLang?: string;
+  trackLan?: string;
 }
 
 export function resolveTranslatedTrackSource(
@@ -73,8 +75,10 @@ export function resolveTranslatedTrackSource(
 ): TranslatedTrackSourceSpec {
   const normalizedTargetLang = String(targetLang || "").trim();
   if (trackRef.isAsrSource) {
+    const asrTrackLan = String(trackRef.trackLan || trackRef.track?.lan || "").trim();
     return {
       isAsrSource: true,
+      ...(asrTrackLan ? { trackLan: asrTrackLan } : {}),
       targetLang: normalizedTargetLang
     };
   }
@@ -96,8 +100,10 @@ export function resolveTranslatedTrackSource(
   );
   const isAsrSource = trackKind === "asr" || (!selectedUrl && (!selectedId || selectedId === "asr"));
   if (isAsrSource) {
+    const asrTrackLan = String(trackRef.trackLan || matchedTrack?.lan || trackRef.track?.lan || "").trim();
     return {
       isAsrSource: true,
+      ...(asrTrackLan ? { trackLan: asrTrackLan } : {}),
       targetLang: normalizedTargetLang
     };
   }
@@ -423,6 +429,7 @@ export interface TranslatedTrackSessionCore<
     currentTimeSec: number,
     activePrimaryRange?: { from: number; to: number } | null
   ): string;
+  setSourceTrackLan(trackLan: string): void;
   setPrimaryChunk(chunkIndex: number, items: readonly SubtitleBodyItem[]): void;
   invalidateChunk(chunkIndex: number): void;
   getPrimaryItems(): SubtitleBodyItem[];
@@ -549,7 +556,9 @@ export function createTranslatedTrackSessionCore<
   const selectedId = source.isAsrSource ? "" : String(source.selectedSubtitleId || "").trim();
   const selectedUrl = source.isAsrSource ? "" : String(source.selectedSubtitleUrl || "").trim();
   const selectedLang = source.isAsrSource ? "" : String(source.selectedSubtitleLang || "").trim();
-  const trackLan = source.isAsrSource ? "asr-zh" : String(source.trackLan || "").trim();
+  let trackLan = source.isAsrSource
+    ? String(source.trackLan || "").trim() || "asr-auto"
+    : String(source.trackLan || "").trim();
 
   const rawSourceKey: string = source.isAsrSource
     ? "asr"
@@ -596,6 +605,8 @@ export function createTranslatedTrackSessionCore<
   let hasUnflushedStreamingCues = false;
   let persistenceLockedForMixedFallback = false;
   let persistQueue: Promise<void> = Promise.resolve();
+  let needsColdStartProtocolCalibration =
+    !Array.isArray(options.primaryItems) || options.primaryItems.length === 0;
 
   function invalidateSecondaryCache(): void {
     cachedDisplaySecondary = null;
@@ -640,11 +651,12 @@ export function createTranslatedTrackSessionCore<
   }
 
   function resolveProtocol(probeItems?: readonly SubtitleBodyItem[]): TranslationProtocolMode {
+    const currentPrimary = getPrimaryItems();
     const itemsForProbe =
       probeItems && probeItems.length > 0
         ? probeItems
-        : options.primaryItems && options.primaryItems.length > 0
-          ? options.primaryItems
+        : currentPrimary.length > 0
+          ? currentPrimary
           : options.protocolProbeItems && options.protocolProbeItems.length > 0
             ? options.protocolProbeItems
             : [];
@@ -667,6 +679,25 @@ export function createTranslatedTrackSessionCore<
       return resolveProtocolFn(protocolInput);
     }
     return resolveSubtitleTranslateProtocolMode(protocolInput);
+  }
+
+  function calibrateColdStartProtocolIfNeeded(probeItems?: readonly SubtitleBodyItem[]): void {
+    if (
+      !needsColdStartProtocolCalibration ||
+      explicitProtocolMode !== undefined ||
+      completedSecondaryByChunk.size > 0 ||
+      streamingCuesByChunk.size > 0
+    ) {
+      return;
+    }
+    const realItems = probeItems && probeItems.length > 0 ? probeItems : getPrimaryItems();
+    if (realItems.length === 0) {
+      return;
+    }
+    const nextProtocol = resolveProtocol(realItems);
+    protocolMode = nextProtocol;
+    translationSig = computeSignature(nextProtocol);
+    needsColdStartProtocolCalibration = false;
   }
 
   function computeSignature(protocol: TranslationProtocolMode): string {
@@ -798,7 +829,13 @@ export function createTranslatedTrackSessionCore<
       activeGlossary = next.glossary;
     }
     explicitProtocolMode = next.protocolMode;
-    protocolMode = next.protocolMode ?? resolveProtocol(next.protocolItems);
+    const currentPrimary = getPrimaryItems();
+    protocolMode =
+      next.protocolMode ??
+      resolveProtocol(currentPrimary.length > 0 ? currentPrimary : next.protocolItems);
+    if (currentPrimary.length > 0 || next.protocolMode !== undefined) {
+      needsColdStartProtocolCalibration = false;
+    }
     const nextSig = computeSignature(protocolMode);
     const changed = nextSig !== translationSig;
     translationSig = nextSig;
@@ -1088,10 +1125,39 @@ export function createTranslatedTrackSessionCore<
       return "";
     },
 
+    setSourceTrackLan(nextTrackLan: string): void {
+      if (!source.isAsrSource) {
+        return;
+      }
+      const clean = String(nextTrackLan || "").trim();
+      if (!clean || clean === trackLan) {
+        return;
+      }
+      trackLan = clean;
+      if (
+        completedSecondaryByChunk.size === 0 &&
+        streamingCuesByChunk.size === 0 &&
+        explicitProtocolMode === undefined
+      ) {
+        const currentPrimary = getPrimaryItems();
+        if (currentPrimary.length > 0) {
+          protocolMode = resolveProtocol(currentPrimary);
+          translationSig = computeSignature(protocolMode);
+          needsColdStartProtocolCalibration = false;
+        } else {
+          protocolMode = resolveProtocol();
+          translationSig = computeSignature(protocolMode);
+        }
+      }
+    },
+
     setPrimaryChunk(chunkIndex: number, items: readonly SubtitleBodyItem[]): void {
       const sortedItems = sortSubtitleItemsByFrom(items);
       primaryByChunk.set(chunkIndex, sortedItems);
       primaryRevisionByChunk.set(chunkIndex, (primaryRevisionByChunk.get(chunkIndex) ?? 0) + 1);
+      if (sortedItems.length > 0) {
+        calibrateColdStartProtocolIfNeeded(getPrimaryItems());
+      }
       if (doneChunks.has(chunkIndex) && !isChunkSpeechCovered(sortedItems, collectCompletedSecondary())) {
         doneChunks.delete(chunkIndex);
       }
@@ -1182,6 +1248,8 @@ export function createTranslatedTrackSessionCore<
       if (isStale() || signal?.aborted) {
         return { status: "aborted", items: [] };
       }
+
+      calibrateColdStartProtocolIfNeeded(items);
 
       const revisionAtStart = primaryRevisionByChunk.get(chunkIndex) ?? 0;
       const allPrimary = getPrimaryItems();

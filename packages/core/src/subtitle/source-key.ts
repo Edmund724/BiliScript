@@ -116,6 +116,20 @@ export function isAsrVariantSourceKey(sourceKey: unknown): boolean {
   return String(sourceKey || "").startsWith(ASR_SOURCE_KEY_PREFIX);
 }
 
+export function extractAsrLangFromTrackKey(trackKey: unknown): string {
+  const raw = String(trackKey || "");
+  if (!isAsrVariantSourceKey(raw)) {
+    return "";
+  }
+  let rest = raw.slice(ASR_SOURCE_KEY_PREFIX.length);
+  const trackIdx = rest.lastIndexOf(ASR_AUDIO_TRACK_SUFFIX_PREFIX);
+  if (trackIdx !== -1) {
+    rest = rest.slice(0, trackIdx);
+  }
+  const lastColon = rest.lastIndexOf(":");
+  return lastColon === -1 ? "" : rest.slice(lastColon + 1).trim();
+}
+
 export function isTranslatedVariantSourceKey(sourceKey: unknown): boolean {
   return String(sourceKey || "").startsWith(TRANSLATED_SOURCE_KEY_PREFIX);
 }

@@ -18,6 +18,7 @@ import {
   SEGMENTATION_ALGORITHM_VERSION,
   TRANSLATED_SOURCE_KEY_PREFIX,
   TRANSLATION_ALGORITHM_VERSION,
+  extractAsrLangFromTrackKey,
   isAsrVariantSourceKey,
   subtitleSourceKey,
   type TrackIdentity
@@ -1067,19 +1068,6 @@ export interface CachedAsrSubtitleTrack {
   lang: string;
   trackKey: string;
   cacheKey: string;
-}
-
-function extractAsrLangFromTrackKey(trackKey: string): string {
-  if (!isAsrVariantSourceKey(trackKey)) {
-    return "";
-  }
-  let rest = trackKey.slice(ASR_SOURCE_KEY_PREFIX.length);
-  const trackIdx = rest.lastIndexOf(ASR_AUDIO_TRACK_SUFFIX_PREFIX);
-  if (trackIdx !== -1) {
-    rest = rest.slice(0, trackIdx);
-  }
-  const lastColon = rest.lastIndexOf(":");
-  return lastColon === -1 ? "" : rest.slice(lastColon + 1).trim();
 }
 
 function matchesRequestedAsrAudioTrack(trackKey: string, requestedAudioTrackId: string): boolean {
