@@ -69,7 +69,7 @@
     "otherAs": 1,
     "nonNull": 2
   },
-  "apps/extension/src/chat/slash-skills.ts": {
+  "packages/reader/src/chat/slash-skills.ts": {
     "otherAs": 1
   },
   "apps/extension/src/chat/tab-domain.ts": {

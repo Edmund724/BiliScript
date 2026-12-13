@@ -3,6 +3,7 @@ import { detectSiteFromUrl, extractYoutubeVideoId, normalizeSiteId, type SiteId 
 import { resolveVideoStorageIdentity, type AiArtifactFamily } from "../subtitle/idb-leaf.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 import {
+  cleanTitle,
   countVideoNoteDraftChars,
   mergeAppendedDraftMarkdown,
   normMd,

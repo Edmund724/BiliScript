@@ -11,7 +11,7 @@ export function normMd(raw: unknown): { markdown: string; truncated: boolean } {
 
 export const countVideoNoteDraftChars = (md: string): number => String(md || "").trim().length;
 
-const cleanTitle = (h: string) => String(h || "").replace(/^#{1,6}\s+/, "").replace(/\s+/g, " ").trim();
+export const cleanTitle = (h: string) => String(h || "").replace(/^#{1,6}\s+/, "").replace(/\s+/g, " ").trim();
 const titleKey = (h: string) => cleanTitle(h).replace(/\s+#+\s*$/, "").toLowerCase();
 const parseH = (line: string) => {
   const m = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
