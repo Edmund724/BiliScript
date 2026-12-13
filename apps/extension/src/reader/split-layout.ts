@@ -1,7 +1,7 @@
 import { isPlayerFullscreen } from "../bilibili/fullscreen.js";
 import { isSupportedBilibiliPage } from "../bilibili/video-id-shared.js";
 import { CUSTOM_PANEL_WIDTH_STORAGE_MIN } from "@biliscript/core/settings/validators";
-import { detectSiteFromUrl } from "../shared/site.js";
+import { detectSiteFromUrl } from "@biliscript/reader/shared/site";
 import {
   isYoutubeSplitFullscreen,
   isYoutubeSplitLayoutEligible

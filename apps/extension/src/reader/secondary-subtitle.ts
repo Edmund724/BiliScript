@@ -5,7 +5,7 @@ import {
   state,
   triggerSubtitleSessionBoundary,
   type SecondarySubtitleState
-} from "../core/state.js";
+} from "@biliscript/reader/core/state";
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import {
   normalizeBilingualDisplayOrder,
@@ -15,7 +15,7 @@ import type { SubtitleTrack } from "../bilibili/gateway.js";
 import type { LiveInterpretTargetLang } from "@biliscript/core/settings/interpret-subtitle-preferences";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { extractYoutubeVideoId } from "../shared/site.js";
+import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import {

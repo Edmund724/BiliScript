@@ -41,7 +41,7 @@ vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) 
 
 describe("字幕就绪通知全程恰一次（链级防回焊锁）", () => {
   let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
-  let state: typeof import("../../apps/extension/src/core/state.js").state;
+  let state: typeof import("../../packages/reader/src/core/state.js").state;
   let notifyReaderPresenter: MockedFunction<
     typeof import("../../apps/extension/src/reader/reader-bus.js").notifyReaderPresenter
   >;
@@ -83,7 +83,7 @@ describe("字幕就绪通知全程恰一次（链级防回焊锁）", () => {
     const bus = await import("../../apps/extension/src/reader/reader-bus.js");
     notifyReaderPresenter = vi.mocked(bus.notifyReaderPresenter);
     notifyReaderPresenter.mockClear();
-    const stateMod = await import("../../apps/extension/src/core/state.js");
+    const stateMod = await import("../../packages/reader/src/core/state.js");
     state = stateMod.state;
     stateMod.transitionReaderShell("open");
     fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");

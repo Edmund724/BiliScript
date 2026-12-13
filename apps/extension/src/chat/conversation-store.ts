@@ -20,7 +20,7 @@ import { isLiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-
 import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
-import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import { isStorageArea, type StorageArea } from "@biliscript/core/shared/storage-area";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
 import { normalizeTextAttachmentParts } from "@biliscript/core/shared/text-attachments";
@@ -39,7 +39,7 @@ import {
 } from "./conversation-storage.js";
 import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
 import type { AiContext } from "@biliscript/core/ai/types";
-import { confirmDialog } from "../ui/confirm-dialog.js";
+import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import {
   applyContextToMain,
   applyConversationIdentity,

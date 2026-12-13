@@ -1,5 +1,5 @@
 import { buildVideoNotePrompt } from "@biliscript/core/notes/note-prompts";
-import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { getSiteCapabilities, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   normalizeSlashSkillMeta,

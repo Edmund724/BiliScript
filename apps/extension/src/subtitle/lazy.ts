@@ -1,6 +1,6 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
-import { createLazyLoader } from "../shared/lazy-import.js";
-import type { SubtitleBodyItem } from "../core/state.js";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
+import type { SubtitleBodyItem } from "@biliscript/reader/core/state";
 import type {
   AsrTranslationArgs,
   AsrTranslationResult

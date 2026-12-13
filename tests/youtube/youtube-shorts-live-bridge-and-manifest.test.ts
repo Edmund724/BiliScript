@@ -150,7 +150,7 @@ describe("YouTube Shorts / Live 清单声明、Agent Bridge 路由与三态受�
   });
 
   it("Agent Bridge 页内命令放行 /shorts/* 与 live-replay 的 /live/*，对 live-now 与 upcoming 返回统一受限错误", async () => {
-    const { clipState } = await import("../../apps/extension/src/core/state.js");
+    const { clipState } = await import("../../packages/reader/src/core/state.js");
     const {
       getAgentBridgeComments,
       getAgentBridgeSubtitles,

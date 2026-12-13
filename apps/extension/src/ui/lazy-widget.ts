@@ -1,10 +1,10 @@
-import { onActiveHostChange } from "../shared/active-host.js";
-import { isElementNode, isNode } from "../shared/cross-doc.js";
-import { WIDGET_BLOCK_ATTR, WIDGET_BLOCK_SELECTOR } from "./markdown-block-constants.js";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { isElementNode, isNode } from "@biliscript/reader/shared/cross-doc";
+import { WIDGET_BLOCK_ATTR, WIDGET_BLOCK_SELECTOR } from "@biliscript/reader/ui/markdown-block-constants";
 import {
   createViewportHydrator,
   resolveIntersectionObserver
-} from "./viewport-hydrate.js";
+} from "@biliscript/reader/ui/viewport-hydrate";
 import {
   WIDGET_MAX_ACTIVE_INSTANCES,
   disposeAllWidgets,

@@ -3,7 +3,7 @@ import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { formatClock } from "@biliscript/core/shared/clock-text";
-import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
 import type { ReadingSubtitleItem } from "../../apps/extension/src/subtitle/core.js";
 import type { TestState } from "./reader-test-env.js";
 
@@ -33,8 +33,8 @@ function singleTrackItemHtml(item: ReadingSubtitleItem, withHours: boolean): str
 }
 
 let state: TestState;
-let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let core: typeof import("../../apps/extension/src/subtitle/core.js");
 let alignment: typeof import("../../apps/extension/src/subtitle/alignment.js");
 let render: typeof import("../../apps/extension/src/reader/batched-render.js");
@@ -153,10 +153,10 @@ beforeEach(async () => {
   setLocationUrl(READER_MODE_URL);
   Element.prototype.scrollIntoView = () => {};
 
-  const coreState = await import("../../apps/extension/src/core/state.js");
+  const coreState = await import("../../packages/reader/src/core/state.js");
   state = coreState.state as TestState;
   clipState = coreState.clipState;
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   core = await import("../../apps/extension/src/subtitle/core.js");
   alignment = await import("../../apps/extension/src/subtitle/alignment.js");
   vi.mocked(alignment.secondaryAlignmentFor).mockClear();

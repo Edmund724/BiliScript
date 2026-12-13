@@ -12,12 +12,12 @@ import {
   type SlashSkillDefinition,
   type SlashSkillMeta
 } from "../chat/slash-skills.js";
-import { isElementNode, resolveNodeDocument } from "../shared/cross-doc.js";
+import { isElementNode, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   createSuggestionMenuMotion,
   type SuggestionNavSource
-} from "../ui/suggestion-menu-motion.js";
+} from "@biliscript/reader/ui/suggestion-menu-motion";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 
 export interface CreateChatSlashSkillsUiDeps {

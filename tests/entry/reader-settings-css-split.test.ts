@@ -14,7 +14,7 @@ const SETTINGS_CSS_FILES = [
 const COMPONENT_CSS = "packages/reader/src/styles/custom-select.css";
 const INJECTOR = "apps/extension/src/shared/style-injector.ts";
 const SETTINGS_PANEL = "apps/extension/src/ui/settings-panel.ts";
-const COMPONENT_MODULE = "apps/extension/src/ui/custom-select.ts";
+const COMPONENT_MODULE = "apps/extension/src/ui/desktop-controls.ts";
 
 const SETTINGS_MARKERS = ["biliscript-reading-settings-host", "provider-editor-"];
 const COMPONENT_MARKER = "custom-select-";
@@ -108,7 +108,7 @@ describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
     expect(panel).toMatch(/whenReaderSettingsStylesReady/);
   });
 
-  it("组件表接线：injector 暴露 ensureCustomSelectStyles 与路径，组件模块顶挂载，不塞进设置三件套数组", () => {
+  it("组件表接线：injector 暴露 ensureCustomSelectStyles 与路径，桌面宿主挂载，不塞进设置三件套数组", () => {
     const injector = read(INJECTOR);
     expect(injector).toMatch(/export function ensureCustomSelectStyles/);
     expect(injector).toMatch(/entry\/styles\/custom-select\.css/);
@@ -127,13 +127,14 @@ describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
     expect(read(COMPONENT_MODULE)).toMatch(/ensureCustomSelectStyles\(\)/);
 
     const build = read("scripts/build.js");
-    expect(build).toMatch(/const stylesDir = path\.join\(extensionRoot, "entry\/styles"\);/);
-    expect(build).toMatch(/const cssEntries = fs\s*\n\s*\.readdirSync\(stylesDir\)/);
+    expect(build).toContain('path.join(extensionRoot, "entry/styles")');
+    expect(build).toContain('path.join(root, "packages/reader/src/styles")');
 
     const declaredStyles = [...injector.matchAll(/"entry\/styles\/[a-z-]+\.css"/g)].map((match) => match[0].slice(1, -1));
     expect(declaredStyles).toContain("entry/styles/custom-select.css");
     for (const rel of declaredStyles) {
-      expect(existsSync(join(ROOT, "apps", "extension", "src", rel)), `injector 声明的 ${rel} 不在入口目录里`).toBe(true);
+      const sources = [join(ROOT, "apps/extension/src", rel), join(ROOT, "packages/reader/src", rel.slice("entry/".length))];
+      expect(sources.filter((source) => existsSync(source)), rel).toHaveLength(1);
     }
   });
 

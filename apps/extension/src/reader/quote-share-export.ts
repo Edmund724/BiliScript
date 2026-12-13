@@ -3,8 +3,8 @@ import {
   getActiveReaderWindow,
   getOpenerDocument,
   getOpenerWindow,
-} from "../shared/active-host.js";
-import { isBlobLike } from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/active-host";
+import { isBlobLike } from "@biliscript/reader/shared/cross-doc";
 import { BILISCRIPT_FONT_SANS, BILISCRIPT_FONT_SERIF } from "@biliscript/core/shared/font-tokens";
 import { logWarn } from "@biliscript/core/shared/logging";
 

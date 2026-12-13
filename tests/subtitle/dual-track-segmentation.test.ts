@@ -27,7 +27,7 @@ vi.mock("../../apps/extension/src/core/runtime.js", async (importOriginal) => {
   };
 });
 
-import { state, clipState } from "../../apps/extension/src/core/state.js";
+import { state, clipState } from "../../packages/reader/src/core/state.js";
 import {
   computeContextStateSignature,
   createReaderContextPayload
@@ -71,8 +71,8 @@ import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-st
 import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
 import { copySubtitleTranscript, downloadSubtitle } from "../../apps/extension/src/subtitle/ui.js";
-import { YOUTUBE_UNIT_CID, resolveVideoStorageKey } from "../../apps/extension/src/shared/site.js";
-import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import { YOUTUBE_UNIT_CID, resolveVideoStorageKey } from "../../packages/reader/src/shared/site.js";
+import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
 
 const YOUTUBE_AUTO_FRAGMENTS: SubtitleBodyItem[] = [
   { from: 0.0, to: 0.6, content: "Hello everyone" },

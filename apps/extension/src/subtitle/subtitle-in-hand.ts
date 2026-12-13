@@ -1,6 +1,6 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { parseBvid, parseYoutubeVideoId } from "@biliscript/core/shared/brand";
-import { decodeBiliEpisodeStorageKey, detectSiteFromUrl } from "../shared/site.js";
+import { decodeBiliEpisodeStorageKey, detectSiteFromUrl } from "@biliscript/reader/shared/site";
 import { extractPageIndex, extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 
 function doesClipMatchPage(href: string): boolean {

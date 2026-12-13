@@ -16,7 +16,7 @@ import { renderReadingOverview, onReadingOverviewClick } from "../../apps/extens
 import { closeReadingView, handleReaderPresenterNotification } from "../../apps/extension/src/reader/lifecycle.js";
 import { openReaderSettingsMode, closeReaderSettingsMode } from "../../apps/extension/src/reader/settings-mode.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import type { ReaderOverviewSnapshot } from "../../apps/extension/src/reader/overview-coordinator.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
 

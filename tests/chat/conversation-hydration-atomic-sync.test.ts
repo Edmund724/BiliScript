@@ -39,7 +39,7 @@ import { OFFSCREEN_CHAT_PORT_NAME, type ChatPortMessage } from "../../apps/exten
 import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
 import { persistLiveTextToolRecord, type CompletedLiveTextToolRecord } from "../../apps/extension/src/live/live-text-tool-records.js";
 import { MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO, isLiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
-import { YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
+import { YOUTUBE_UNIT_CID } from "../../packages/reader/src/shared/site.js";
 import type {
   SubtitleCacheMessage,
   SubtitleCacheOkResponse,

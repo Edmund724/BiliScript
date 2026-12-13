@@ -5,7 +5,7 @@ import {
   renderMarkdown,
   splitMarkdownTail,
   stripThinkBlocks
-} from "../../apps/extension/src/ui/markdown.js";
+} from "../../packages/reader/src/ui/markdown.js";
 
 const CORPUS = [
   "第一段\n\n第二段开头，仍在增长\n\n第三段",

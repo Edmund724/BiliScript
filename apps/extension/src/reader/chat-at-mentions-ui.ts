@@ -5,16 +5,16 @@ import {
   stripAtMentionToken,
   type AtMentionItem
 } from "../chat/at-mentions.js";
-import { isElementNode, resolveNodeDocument } from "../shared/cross-doc.js";
+import { isElementNode, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import {
   createComposerStripMotion,
   type ComposerStripMotion
-} from "../ui/composer-strip-motion.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+} from "@biliscript/reader/ui/composer-strip-motion";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
   createSuggestionMenuMotion,
   type SuggestionNavSource
-} from "../ui/suggestion-menu-motion.js";
+} from "@biliscript/reader/ui/suggestion-menu-motion";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 
 const CANDIDATES_TTL_MS = 5000;

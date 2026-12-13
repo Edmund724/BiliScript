@@ -7,7 +7,7 @@ interface PlayerAiDomain {
   schedulePlayerAiQuickActionSync(delayMs?: number): void;
 }
 
-import { createLazyLoader } from "../shared/lazy-import.js";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 
 const loader = createLazyLoader<PlayerAiDomain>(() => import("./player-ai.js"));
 

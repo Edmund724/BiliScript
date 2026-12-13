@@ -1,6 +1,6 @@
 import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
 import type { ToolDescriptor, ToolExecutionContext } from "@biliscript/core/ai/tool-registry";
-import type { SiteId } from "../shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import {
   CONTROL_VIDEO_PLAYER_TOOL_NAME,

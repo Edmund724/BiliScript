@@ -52,7 +52,7 @@ vi.mock("../../apps/extension/src/search/search-provider-store.js", () => ({
   }
 }));
 
-import { closeConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { closeConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
 import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { flushMicrotasks, resetProviderEditorState, waitForFast } from "../helpers/reset-provider-editor-state.js";
 

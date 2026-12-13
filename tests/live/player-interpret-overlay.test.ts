@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
 
 const mockTranslate = vi.hoisted(() => ({
   translateSubtitleTrack: vi.fn(async (input: { items: SubtitleBodyItem[]; targetLang: string }) => ({
@@ -93,7 +93,7 @@ describe("播放器双语字幕叠层升级验收", () => {
   });
 
   it("1) 原生 en-US(3条) 与 zh-CN(2条、错开 0.3s) 异构双轨独立二分命中与局部防闪烁更新", async () => {
-    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     const { acceptSubtitle, acceptSecondarySubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
     const { createInterpretSubtitleOverlay } = await import("../../apps/extension/src/live/player-interpret.js");
     const { createInterpretSessionController } = await import(
@@ -231,7 +231,7 @@ describe("播放器双语字幕叠层升级验收", () => {
   });
 
   it("2) 纯中文单轨未开双语不挂载叠层；开启 zh -> en 双语后挂载并由 blurSecondary 作用于英文副行，缩放 75%-150% 防抖落盘", async () => {
-    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
     const interpret = await import("../../apps/extension/src/live/player-interpret.js");
 
@@ -541,7 +541,7 @@ describe("播放器双语字幕叠层升级验收", () => {
   });
 
   it("6) YouTube #movie_player 叠层挂载、ytp-autohide 避让、原生字幕接管与无字幕不回落 ASR", async () => {
-    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     const {
       createInterpretSubtitleOverlay,
       detectPlayerControlBarState,
@@ -636,7 +636,7 @@ describe("播放器双语字幕叠层升级验收", () => {
   it("7) 译文在上时「模糊副字幕」始终锚定译文节点而不误模糊原文，且局部 reset-style 不重置全局双语语序", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
-    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
     const interpret = await import("../../apps/extension/src/live/player-interpret.js");
 
@@ -744,7 +744,7 @@ describe("播放器双语字幕叠层升级验收", () => {
   });
 
   it("8) 存储变更监听：默认免密钥与硅基流动源下切主对话 AI 不中断实时字幕；术语表、硅基流动密钥与自定义 AI 变更按需刷新", async () => {
-    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
     const interpret = await import("../../apps/extension/src/live/player-interpret.js");
     const {

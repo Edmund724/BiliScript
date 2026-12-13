@@ -9,7 +9,7 @@ import {
 } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { SILICONFLOW_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import { createAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
-import { dismissConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { dismissConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
 import type { TestState } from "./reader-test-env.js";
 
 const { gatewayMock, gatewayCoreMock, summarizeChainMock } = vi.hoisted(() => ({
@@ -62,7 +62,7 @@ const SILICONFLOW_V32 = {
 };
 
 let state: TestState;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
@@ -154,8 +154,8 @@ beforeEach(async () => {
   summarizeChainMock.loadAsrSubtitle.mockReset();
   summarizeChainMock.loadAsrSubtitle.mockResolvedValue(undefined);
 
-  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   statusBus = await import("@biliscript/core/shared/subtitle-status-bus");

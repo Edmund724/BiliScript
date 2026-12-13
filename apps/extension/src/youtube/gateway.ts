@@ -1,5 +1,5 @@
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { extractYoutubeVideoId } from "../shared/site.js";
+import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "./broadcast-phase.js";
 import type {
   Chapter,

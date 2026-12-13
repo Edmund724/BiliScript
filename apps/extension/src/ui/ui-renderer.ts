@@ -1,15 +1,16 @@
+import { installDesktopReaderControls } from "./desktop-controls.js";
 import type { DetachedWindowMode } from "@biliscript/core/settings/defaults";
-import { state, uiState } from "../core/state.js";
+import { state, uiState } from "@biliscript/reader/core/state";
 import {
   activeById,
   getActiveReaderDocument,
   getOpenerDocument,
   isReaderDetached,
   onActiveHostChange
-} from "../shared/active-host.js";
-import { isElementNode, isNode } from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/active-host";
+import { isElementNode, isNode } from "@biliscript/reader/shared/cross-doc";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
-import { detectActiveSite, getSiteCapabilities } from "../shared/site.js";
+import { detectActiveSite, getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   isEditableKeyboardTarget,
@@ -17,18 +18,18 @@ import {
   matchShortcutEvent,
   resolveShortcuts
 } from "../shared/shortcuts.js";
-import { READING_HEADER_ICONS } from "./reading-header-icons.js";
-import { READING_RESET_ICON } from "./reading-icons.js";
-import { renderUiIcon } from "./icon-registry.js";
-import { themeButtonView } from "./theme-button.js";
+import { READING_HEADER_ICONS } from "@biliscript/reader/ui/reading-header-icons";
+import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { themeButtonView } from "@biliscript/reader/ui/theme-button";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,
   isChatDisplaySliderAvailable,
   type ChatDisplaySettingKey
 } from "../reader/chat-display-settings.js";
 import { dispatchChatTabOutsideClick } from "../reader/reader-bus.js";
-import { getReaderActiveScriptTab, ids, isReaderViewOpen } from "../reader/state.js";
-import type { ReaderScriptTab } from "../reader/state.js";
+import { getReaderActiveScriptTab, ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
+import type { ReaderScriptTab } from "@biliscript/reader/reader/state";
 import { openNoteDraftOverlay } from "../reader/script-tab-activation.js";
 import { CHAT_MORE_LABEL_EMPTY_DRAFT } from "../reader/note-draft-header-ui.js";
 import { closeReaderSettingsMode, hasReaderSettingsOverlayOpen, openReaderSettingsMode, stepBackReaderSettings } from "../reader/settings-mode.js";
@@ -44,13 +45,13 @@ import { buildChatTabBodyHtml } from "../reader/chat-template.js";
 import { buildSubtitleTabBodyHtml, bindSubtitleTabEvents } from "../reader/subtitle-tab-ui.js";
 import { buildExplainPopHtml, buildExplainCardHostHtml, bindReadingExplainEvents } from "../reader/explain-pop-ui.js";
 import { buildOverviewExportButtonHtml, buildOverviewTabBodyHtml, bindReadingOverviewEvents } from "../reader/overview-ui.js";
-import { attachSegmentedControl, type SegmentedControlHandle } from "./segmented-control.js";
+import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
 import {
   cancelAllPanelOverlapTransitions,
   cancelPanelOverlapTransition,
   cleanupClosingPanel,
   runPanelOverlapTransition
-} from "./panel-switch-motion.js";
+} from "@biliscript/reader/ui/panel-switch-motion";
 
 export const DETACH_BTN_ID = ids.readingDetachBtn;
 export const DETACHED_NOTICE_ID = "biliscript-reading-detached-notice";
@@ -193,7 +194,7 @@ export function buildUiHtml(): string {
   `;
 }
 
-export type { ReaderScriptTab } from "../reader/state.js";
+export type { ReaderScriptTab } from "@biliscript/reader/reader/state";
 
 const SCRIPT_TAB_DEFS: Array<{
   name: ReaderScriptTab;
@@ -784,6 +785,7 @@ export function bindUiEvents(): void {
 }
 
 export function ensureUiReady({ forceRecreate = false }: { forceRecreate?: boolean } = {}): void {
+  installDesktopReaderControls();
   const openerDoc = getOpenerDocument();
   if (!forceRecreate && isReaderDetached() && activeById(ids.readingView)) {
     let root = openerDoc.getElementById(ids.root);

@@ -1,6 +1,6 @@
-import { isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
+import { isHtmlElement, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
-import { READING_SPEAKER_ICON, READING_STOP_ICON } from "../ui/reading-icons.js";
+import { READING_SPEAKER_ICON, READING_STOP_ICON } from "@biliscript/reader/ui/reading-icons";
 import {
   CHAT_SPEECH_PORT_NAME,
   TTS_UNSUPPORTED_ERROR,

@@ -8,7 +8,7 @@ import {
   type MossLiveVideoContext
 } from "../../apps/extension/src/live/moss-live-protocol.js";
 import { buildGeminiSetupTools } from "../../apps/extension/src/live/offscreen-gemini-live-client.js";
-import { buildPlayerLiveQuickActionIconSvg } from "../../apps/extension/src/ui/icons.js";
+import { buildPlayerLiveQuickActionIconSvg } from "../../packages/reader/src/ui/icons.js";
 import {
   createLiveRoomBridge,
   startLiveRoomCompanion,

@@ -22,8 +22,8 @@ import {
 } from "@biliscript/core/asr/protocol";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { createLazyLoader } from "../shared/lazy-import.js";
-import type { BiliContentKind, SiteId } from "../shared/site.js";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
+import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import { getSourceAudioUrl } from "./audio-source.js";
 import {
   createOffscreenChunkHost,

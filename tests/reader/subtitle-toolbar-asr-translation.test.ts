@@ -18,8 +18,8 @@ const ASR_TRACK: SubtitleTrack = {
 
 let tabUi: typeof import("../../apps/extension/src/reader/subtitle-tab-ui.js");
 let toolbar: import("../../apps/extension/src/reader/subtitle-tab-ui.js").SubtitleToolbar;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
-let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
 
 function translationPicker(overrides: Partial<BilingualPickerView> = {}): BilingualPickerView {
   return {
@@ -130,8 +130,8 @@ beforeEach(async () => {
   location.href = READER_MODE_URL;
   tabUi = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
   toolbar = tabUi.createSubtitleToolbar();
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
-  state = (await import("../../apps/extension/src/core/state.js")).state;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("../../packages/reader/src/core/state.js")).state;
   state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true });
   mountAnchor();
 });

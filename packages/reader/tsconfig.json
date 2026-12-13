@@ -13,6 +13,7 @@
     "noUnusedParameters": true
   },
   "include": [
+    "../core/src/shared/build-target.d.ts",
     "src/**/*.ts"
   ],
   "exclude": [

@@ -23,9 +23,9 @@ import {
   type NoSubtitleReason,
   type ReaderAsrPreviewIsland,
   type ReaderAsrPreviewSession
-} from "../core/state.js";
+} from "@biliscript/reader/core/state";
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
-import { activeById } from "../shared/active-host.js";
+import { activeById } from "@biliscript/reader/shared/active-host";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
   isElementNode,
@@ -34,8 +34,8 @@ import {
   resolveCreationDocument,
   scheduleMigratingFrame,
   type MigratingFrameHandle
-} from "../shared/cross-doc.js";
-import { getSiteCapabilities } from "../shared/site.js";
+} from "@biliscript/reader/shared/cross-doc";
+import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { getSubtitleStatusPhase, subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -44,7 +44,7 @@ import {
   collapseBanner,
   expandBanner,
   isBannerVisuallyOpen
-} from "../ui/banner-motion.js";
+} from "@biliscript/reader/ui/banner-motion";
 import {
   getReadingSubtitleItems,
   getReadingSubtitlePlaceholderText,
@@ -62,7 +62,7 @@ import {
 import { beginReaderAsrSetupFlow } from "./setup-resume.js";
 import { bindOfflineAsrBannerBus, syncOfflineAsrBanner } from "./offline-asr-banner.js";
 import { persistSiliconFlowPreBillingDismissed } from "./siliconflow-billing-ui.js";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 import {
   applySubtitleHighlightsToList,
   refreshSubtitleHighlightsFromStore
@@ -73,7 +73,7 @@ import {
   findSubtitleItem,
   indexSubtitleItems
 } from "./subtitle-item-dom.js";
-import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
+import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { subtitleScrollFollow } from "./subtitle-scroll-follow.js";
 import {
   findLiteralMatches,

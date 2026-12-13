@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
+import { YOUTUBE_UNIT_CID } from "../../packages/reader/src/shared/site.js";
 
 const lazy = vi.hoisted(() => ({
   nativeCalls: [] as unknown[][],
@@ -37,7 +37,7 @@ vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
       subtitleId?: string;
     }) => {
       lazy.primaryCalls.push([url, lang, runId, subtitleId]);
-      const { clipState } = await import("../../apps/extension/src/core/state.js");
+      const { clipState } = await import("../../packages/reader/src/core/state.js");
       clipState.setSelectedSubtitleId(subtitleId);
       clipState.setSelectedSubtitleUrl(url);
       clipState.setSelectedSubtitleLang(lang);
@@ -110,8 +110,8 @@ function expectTranslation(outcome: EnsureOutcome | SelectionOutcome) {
 }
 
 let module: SecondaryModule;
-let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
-let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
+let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
 
 const EN_TRACK = {
   id: "2121827445538866944",
@@ -182,7 +182,7 @@ function seedTranslationClip(tracks: unknown[] = [ASR_TRACK], mainId = "asr", bo
 beforeEach(async () => {
   resetModuleState();
   module = await import("../../apps/extension/src/reader/secondary-subtitle.js");
-  const stateModule = await import("../../apps/extension/src/core/state.js");
+  const stateModule = await import("../../packages/reader/src/core/state.js");
   state = stateModule.state;
   clipState = stateModule.clipState;
   lazy.nativeCalls = [];

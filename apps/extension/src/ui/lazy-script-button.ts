@@ -2,7 +2,7 @@ interface ScriptButtonDomain {
   removeScriptButton(): void;
 }
 
-import { createLazyLoader } from "../shared/lazy-import.js";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 
 const loader = createLazyLoader<ScriptButtonDomain>(() => import("./script-button.js"));
 

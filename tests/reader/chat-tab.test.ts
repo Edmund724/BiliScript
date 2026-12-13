@@ -54,7 +54,7 @@ vi.mock("../../apps/extension/src/chat/image-compress.js", async (importOriginal
 });
 
 let state: TestState;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
 let explainIntent: typeof import("../../apps/extension/src/reader/explain-intent.js");
@@ -131,8 +131,8 @@ async function waitFor(predicate: () => boolean, { timeoutMs = 1000 } = {}): Pro
 
 async function loadShell() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   explainIntent = await import("../../apps/extension/src/reader/explain-intent.js");
@@ -2532,7 +2532,7 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
   it("空草稿收归 ⋮ 菜单、非空跨三标签浮出与清空关闭跨标签焦点兜底（#99）", async () => {
     seedReadyContext();
     const { activateScriptTab, openNoteDraftOverlay } = await import("../../apps/extension/src/reader/script-tab-activation.js");
-    const { getReaderActiveScriptTab } = await import("../../apps/extension/src/reader/state.js");
+    const { getReaderActiveScriptTab } = await import("../../packages/reader/src/reader/state.js");
 
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();

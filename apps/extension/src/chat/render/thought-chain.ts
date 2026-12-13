@@ -1,10 +1,10 @@
-import { getActiveReaderDocument, onActiveHostChange } from "../../shared/active-host.js";
-import { resolveNodeDocument, resolveNodeWindow, safeRemoveListener } from "../../shared/cross-doc.js";
-import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
-import { renderUiIcon } from "../../ui/icon-registry.js";
-import { createNumberFlow, type NumberFlowController } from "../../ui/number-flow.js";
-import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "../../ui/source-site-icons.js";
-import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "../../ui/spring-motion.js";
+import { getActiveReaderDocument, onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { resolveNodeDocument, resolveNodeWindow, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
+import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { createNumberFlow, type NumberFlowController } from "@biliscript/reader/ui/number-flow";
+import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "@biliscript/reader/ui/source-site-icons";
+import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { formatExternalUrlViaLabel } from "@biliscript/core/shared/external-content";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";

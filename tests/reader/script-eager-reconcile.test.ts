@@ -21,13 +21,13 @@ vi.mock("../../apps/extension/src/reader/overview-coordinator.js", async (import
 
 let state: TestState;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
   shell = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
 }
 
 beforeEach(async () => {

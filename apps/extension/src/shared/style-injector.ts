@@ -1,5 +1,5 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
-import { getActiveReaderDocument, getOpenerDocument } from "./active-host.js";
+import { getActiveReaderDocument, getOpenerDocument } from "@biliscript/reader/shared/active-host";
 import { sendRuntimeMessage } from "./messaging.js";
 import type {
   ContentStyleInsertMessage,

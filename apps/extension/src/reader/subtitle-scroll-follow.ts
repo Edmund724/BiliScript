@@ -1,16 +1,16 @@
-import { state } from "../core/state.js";
-import { activeById, onActiveHostChange } from "../shared/active-host.js";
+import { state } from "@biliscript/reader/core/state";
+import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { formatClock } from "@biliscript/core/shared/clock-text";
-import { resolveNodeWindow } from "../shared/cross-doc.js";
-import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
+import { resolveNodeWindow } from "@biliscript/reader/shared/cross-doc";
+import { isPanelResizing, prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerAnimations,
   cancelTriggerExit
-} from "../ui/trigger-motion.js";
+} from "@biliscript/reader/ui/trigger-motion";
 import { registerDetachedDocumentCleanup } from "./detached-window.js";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";
 
 export type SubtitleFollowMode = "auto" | "manual";

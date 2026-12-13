@@ -12,10 +12,10 @@ const SLOT_MODULES = [
   "apps/extension/src/shared/messaging.ts",
   "packages/core/src/shared/logging.ts",
   "apps/extension/src/reader/reader-bus.ts",
-  "apps/extension/src/core/state.ts",
+  "packages/reader/src/core/state.ts",
   "apps/extension/src/shared/style-injector.ts",
   "apps/extension/src/shared/content-event-bus.ts",
-  "apps/extension/src/shared/active-host.ts",
+  "packages/reader/src/shared/active-host.ts",
   "apps/extension/src/shared/watch-storage-keys.ts",
   "apps/extension/src/reader/live-overview-source.ts"
 ];

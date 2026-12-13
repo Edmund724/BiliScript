@@ -1,4 +1,4 @@
-import { extractYoutubeVideoId } from "../shared/site.js";
+import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "./broadcast-phase.js";
 
 export const SHORTS_PAID_DWELL_MS = 2500;

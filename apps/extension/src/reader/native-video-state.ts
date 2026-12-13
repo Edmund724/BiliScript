@@ -11,14 +11,14 @@ import {
   collapseBanner,
   expandBanner,
   isBannerVisuallyOpen
-} from "../ui/banner-motion.js";
+} from "@biliscript/reader/ui/banner-motion";
 import {
   decodeVideoStorageBvid,
   detectSiteFromUrl,
   isEncodedYoutubeStorageBvid,
   type SiteId,
   type YoutubeBroadcastPhase
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 
 export type NativeVideoScope = "overview" | "chat";
 

@@ -1,1 +1,14 @@
-export { UI_ICON_PATHS, type UiIconName } from "./ui-icons.generated.js";
+export { renderUiIcon, UI_ICON_PATHS, type UiIconName } from "./icon-registry.js";
+export { initCustomSelect, rebuildCustomSelectOptions, setCustomSelectValue } from "./custom-select.js";
+export { initToggleSwitch, syncToggleSwitch } from "./toggle-switch.js";
+export { attachSegmentedControl } from "./segmented-control.js";
+export { initRangeSlider, bindResettableRangeSlider } from "./range-slider.js";
+export { confirmDialog, dismissConfirmDialog, type ConfirmDialogOptions } from "./confirm-dialog.js";
+export { createFocusScope, mountPanelModalShell } from "./focus-scope.js";
+export { createUndoCapsuleController } from "./undo-capsule.js";
+export { themeButtonView } from "./theme-button.js";
+export { renderMarkdown, hydrateMarkdownContent, createMarkdownStreamSession } from "./markdown.js";
+export { hydrateMath } from "./lazy-math.js";
+export { hydrateMermaid } from "./lazy-mermaid.js";
+export { hydrateSvg } from "./lazy-svg.js";
+export { hydrateNativeWidgets } from "./lazy-native-widget.js";

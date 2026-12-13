@@ -1,5 +1,5 @@
-import { state } from "../core/state.js";
-import { activeById, getActiveReaderWindow } from "../shared/active-host.js";
+import { state } from "@biliscript/reader/core/state";
+import { activeById, getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,
   isHtmlButton,
@@ -8,7 +8,7 @@ import {
   resolveNodeDocument,
   resolveNodeWindow,
   writeActiveClipboardText,
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 
 import {
@@ -18,7 +18,7 @@ import {
 } from "@biliscript/core/settings/asr-failure-notice";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { formatClock } from "@biliscript/core/shared/clock-text";
-import { getSiteCapabilities } from "../shared/site.js";
+import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { normalizeChapterSource, type ChapterSource } from "@biliscript/core/shared/video-dto";
 import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import {
@@ -27,13 +27,13 @@ import {
 } from "@biliscript/core/shared/overview-sections";
 import { dispatchNoteExport } from "../notes/export-actions.js";
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
-import { getNoteExportActionVisual, syncNoteExportIconButton } from "../ui/note-export-visual.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
-import { READING_COPY_ICON, READING_PLAY_ICON, READING_RESET_ICON, READING_SHARE_ICON } from "../ui/reading-icons.js";
-import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
-import { collapseBanner } from "../ui/banner-motion.js";
-import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
-import { ids } from "./state.js";
+import { getNoteExportActionVisual, syncNoteExportIconButton } from "@biliscript/reader/ui/note-export-visual";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { READING_COPY_ICON, READING_PLAY_ICON, READING_RESET_ICON, READING_SHARE_ICON } from "@biliscript/reader/ui/reading-icons";
+import { flashCopyFailure, flashCopySuccess } from "@biliscript/reader/ui/copy-feedback";
+import { collapseBanner } from "@biliscript/reader/ui/banner-motion";
+import { bindScrollTopRecede, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
+import { ids } from "@biliscript/reader/reader/state";
 import { isReaderTranscribing } from "./transcribe-banner.js";
 import { jumpReadingTarget, syncReadingOverviewActiveChapter } from "./sync.js";
 import { withReader } from "../ui/reader-gate.js";

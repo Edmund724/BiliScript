@@ -5,11 +5,11 @@ import {
   type SecondarySubtitleState,
   type State,
   type SubtitleBodyItem
-} from "../core/state.js";
+} from "@biliscript/reader/core/state";
 import { getActiveAsrPreviewSession, getRenderableSubtitleItems } from "../core/reader-transcribing.js";
 import type { Settings } from "@biliscript/core/settings/defaults";
 import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
-import { detectActiveSite, getSiteCapabilities, type SiteId } from "../shared/site.js";
+import { detectActiveSite, getSiteCapabilities, type SiteId } from "@biliscript/reader/shared/site";
 import { readSitePageMetadata } from "./site-page-metadata.js";
 import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import { createSecondaryLineResolver } from "./alignment.js";

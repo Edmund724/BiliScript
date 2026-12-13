@@ -4,7 +4,7 @@ import {
   type HistoricalVideoFrameSession
 } from "../chat/historical-video-frame.js";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
-import type { BiliContentKind, SiteId } from "../shared/site.js";
+import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import {
   fromLegacyVideoStoragePair,
   toLegacyVideoStoragePair,

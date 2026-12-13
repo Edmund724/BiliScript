@@ -19,7 +19,7 @@ const fetchMocks = vi.hoisted(() => ({
   }))
 }));
 
-vi.mock("../../apps/extension/src/ui/lazy-model-catalog.js", () => ({
+vi.mock("../../packages/reader/src/ui/lazy-model-catalog.js", () => ({
   loadedModelCatalog: () => catalogGate.loaded,
   loadModelCatalog: async () => {
     if (catalogGate.loaded) {

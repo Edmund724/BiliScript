@@ -2,7 +2,7 @@ import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-me
 import { resolveDirectSubtitleStore } from "../subtitle/direct-store.js";
 import type { SubtitleIdbStore } from "../subtitle/idb-store.js";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
-import type { SiteId } from "../shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 import {
   createSegmentCacheStoreOps,
   segmentCacheKeyStringFields

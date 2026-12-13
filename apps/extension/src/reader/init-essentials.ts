@@ -1,4 +1,4 @@
-import { state, uiState } from "../core/state.js";
+import { state, uiState } from "@biliscript/reader/core/state";
 import { getSettings } from "../core/runtime.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -7,7 +7,7 @@ import {
   applyReadingViewPresentation,
   hydrateReaderStateFromSettings
 } from "./lazy-reader-presentation.js";
-import { isReaderViewOpen } from "./state.js";
+import { isReaderViewOpen } from "@biliscript/reader/reader/state";
 import { ensureReaderDomain } from "./lazy-reader.js";
 import { READER_SETTINGS_WATCH_KEYS } from "./presentation-fields.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";

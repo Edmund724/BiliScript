@@ -1,7 +1,7 @@
 import { ensureRunActive, isStaleRunError, getErrorMessage, makeStaleRunError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, logWarn } from "@biliscript/core/shared/logging";
-import { state, clipState, registerSubtitleSessionBoundaryHooks } from "../core/state.js";
-import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
+import { state, clipState, registerSubtitleSessionBoundaryHooks } from "@biliscript/reader/core/state";
+import type { NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/core/state";
 import { buildAsrPreviewClipKey } from "../core/reader-transcribing.js";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { isPlayurlRestrictedError } from "./audio-source.js";
@@ -13,7 +13,7 @@ import { normalizeAsrVideoMetadata, readAsrFailureSummary } from "./protocol.js"
 import type { AsrAttemptOutcome, AsrTriggerMode, AsrVideoMetadata } from "./protocol.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "./site-session.js";
 import { shouldBlockSiliconFlowAutoFallback } from "@biliscript/core/asr/siliconflow-billing-guard";
-import type { BiliContentKind, SiteId } from "../shared/site.js";
+import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import {
   loadSubtitleFromCache,
   findCachedAsrSubtitleTrack,

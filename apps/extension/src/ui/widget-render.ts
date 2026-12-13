@@ -1,23 +1,23 @@
 import { registerDetachedDocumentCleanup } from "../reader/detached-window.js";
-import { onActiveHostChange } from "../shared/active-host.js";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,
   isHtmlElement,
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import {
   GRAPHIC_TOOLS_CLASS,
   ensureGraphicCardToolbar
-} from "./graphic-card-shell.js";
+} from "@biliscript/reader/ui/graphic-card-shell";
 import {
   WIDGET_BLOCK_ATTR,
   WIDGET_BLOCK_SELECTOR,
   WIDGET_SOURCE_SELECTOR
-} from "./markdown-block-constants.js";
-import { resolveIntersectionObserver } from "./viewport-hydrate.js";
+} from "@biliscript/reader/ui/markdown-block-constants";
+import { resolveIntersectionObserver } from "@biliscript/reader/ui/viewport-hydrate";
 import {
   WIDGET_DEFAULT_HEIGHT,
   WIDGET_HANDSHAKE_TIMEOUT_MS,

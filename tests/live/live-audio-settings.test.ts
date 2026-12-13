@@ -41,7 +41,7 @@ function createController() {
 describe("live/live-audio-settings 同源持久化与同步", () => {
   it("同标签页提交只发一次保存，并同步四项控制器与浮窗", async () => {
     const audio = await import("../../apps/extension/src/live/live-audio-settings.js");
-    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { state } = await import("../../packages/reader/src/core/state.js");
     const controller = createController();
     const onSync = vi.fn();
     const unwatch = audio.watchLiveAudioSettings(() => controller, onSync);
@@ -82,7 +82,7 @@ describe("live/live-audio-settings 同源持久化与同步", () => {
   it("浮窗预览只推控制器不落盘，提交落盘不重复下发，服务端回包落盘且不回弹控制器", async () => {
     const audio = await import("../../apps/extension/src/live/live-audio-settings.js");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
-    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { state } = await import("../../packages/reader/src/core/state.js");
     state.setSettings({ ...DEFAULT_SETTINGS, liveVoiceVolume: 100, liveVoiceSpeed: 1 });
     const controller = createController();
     const onSync = vi.fn();
@@ -132,7 +132,7 @@ describe("live/live-audio-settings 同源持久化与同步", () => {
       listeners.push(listener);
     });
     const audio = await import("../../apps/extension/src/live/live-audio-settings.js");
-    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { state } = await import("../../packages/reader/src/core/state.js");
     const controller = createController();
     controller.setVolume(1.375);
     controller.setSpeed(1.25);

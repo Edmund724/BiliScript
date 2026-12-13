@@ -1,12 +1,12 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { getRenderableSubtitleItems } from "../core/reader-transcribing.js";
-import { activeById } from "../shared/active-host.js";
+import { activeById } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,
   isHtmlElement,
   prefersActiveReducedMotion,
   resolveNodeDocument
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import {
   getHostPermissionGateStatus,
   toPermissionMatchPattern
@@ -16,14 +16,14 @@ import { classifyOverviewSetupError } from "@biliscript/core/settings/overview-s
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { getErrorMessage, isAbortedMarkerError } from "@biliscript/core/shared/error-helpers";
 import { ensureReaderChatStyles } from "../shared/style-injector.js";
-import { hydrateMarkdownContent, renderMarkdown } from "../ui/markdown.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
-import { createFocusScope, type FocusScope } from "../ui/focus-scope.js";
+import { hydrateMarkdownContent, renderMarkdown } from "@biliscript/reader/ui/markdown";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { createFocusScope, type FocusScope } from "@biliscript/reader/ui/focus-scope";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { resolveWebSearchRuntime } from "../search/search-runtime.js";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
-import { ids } from "./state.js";
+import { bindScrollTopRecede, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
+import { ids } from "@biliscript/reader/reader/state";
 import { setPendingExplainIntent } from "./explain-intent.js";
 import { registerExplainCardClickHandler } from "./explain-pop-ui.js";
 import { beginReaderAiSetupFlow, invalidateReaderSetupFlows } from "./setup-resume.js";
@@ -40,7 +40,7 @@ import {
   applyElementTriggerOrigin,
   cancelTriggerExit,
   captureTriggerRect
-} from "../ui/trigger-motion.js";
+} from "@biliscript/reader/ui/trigger-motion";
 
 type ExplainCardPhase = "loading" | "ready" | "error";
 

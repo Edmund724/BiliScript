@@ -1,8 +1,8 @@
 import type { CommittedChatTurnInfo } from "../chat/chat-runtime.js";
 import { isVideoNoteTurn } from "../chat/protocol.js";
 import { chatSessionState } from "../chat/chat-state.js";
-import { state } from "../core/state.js";
-import { stripThinkBlocks } from "../ui/markdown.js";
+import { state } from "@biliscript/reader/core/state";
+import { stripThinkBlocks } from "@biliscript/reader/ui/markdown";
 import {
   dispatchNoteExport,
   type DispatchNoteExportOptions,

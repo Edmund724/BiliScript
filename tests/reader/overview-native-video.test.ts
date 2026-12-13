@@ -14,7 +14,7 @@ import {
   renderReadingOverview,
   type OverviewUiActions
 } from "../../apps/extension/src/reader/overview-ui.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 
 const OFFICIAL_GEMINI_PROVIDER = {
   protocol: "gemini" as const,

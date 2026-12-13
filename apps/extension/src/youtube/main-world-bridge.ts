@@ -4,7 +4,7 @@ import type {
   YoutubePageSnapshot
 } from "../shared/messaging-protocol.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { extractYoutubeVideoId } from "../shared/site.js";
+import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import {
   resolveYoutubeBroadcastPhase,
   type YoutubeBroadcastPhase

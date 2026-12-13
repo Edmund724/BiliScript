@@ -1,9 +1,9 @@
-import { ids } from "./state.js";
-import { state } from "../core/state.js";
-import { READING_CHEVRON_DOWN_ICON } from "../ui/reading-icons.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+import { ids } from "@biliscript/reader/reader/state";
+import { state } from "@biliscript/reader/core/state";
+import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
-import { getSiteCapabilities, type SiteId } from "../shared/site.js";
+import { getSiteCapabilities, type SiteId } from "@biliscript/reader/shared/site";
 
 export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
   const liveEnabled = supportsLiveCompanion() && getSiteCapabilities(site).supportsLiveCompanion;

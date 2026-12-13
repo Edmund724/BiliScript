@@ -57,17 +57,17 @@ function targetNode(target: AttrTarget) {
   return document.getElementById(ids.readingView) as HTMLElement;
 }
 
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
 let presentation: typeof import("../../apps/extension/src/reader/presentation.js");
 let state: TestState;
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
   shell = await import("../../apps/extension/src/reader/index.js");
   presentation = await import("../../apps/extension/src/reader/presentation.js");
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
 }
 
 beforeEach(async () => {
@@ -342,7 +342,7 @@ describe("E. 行为：表声明的职责与 DOM 真实读写一致", () => {
 
   it("E3. 守卫收敛：body 全集属性在非阅读页被清，视图内 follow 不受守卫管辖", async () => {
     setLocationUrl(NORMAL_PAGE_URL);
-    const pageState = await import("../../apps/extension/src/reader/state.js");
+    const pageState = await import("../../apps/extension/src/reader/page-state.js");
     pageState.bindNormalPageStateGuard();
 
     document.body.setAttribute("data-biliscript-reader-theme", "dark");

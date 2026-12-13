@@ -18,8 +18,8 @@ import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
 } from "../../apps/extension/src/chat/chat-state.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
-import type { ClipState } from "../../apps/extension/src/core/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
+import type { ClipState } from "../../packages/reader/src/core/state.js";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;

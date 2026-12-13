@@ -1,4 +1,4 @@
-import { buildPlayerAiQuickActionIconSvg } from "../ui/icons.js";
+import { buildPlayerAiQuickActionIconSvg } from "@biliscript/reader/ui/icons";
 import { bindPanelPreloadOnButton } from "../ui/panel-preload.js";
 import {
   findActivePlayerHost,
@@ -11,8 +11,8 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import { getSettings } from "../core/runtime.js";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { exitPlayerFullscreenIfNeeded } from "../bilibili/fullscreen.js";
-import { isReaderDetached } from "../shared/active-host.js";
-import { state } from "../core/state.js";
+import { isReaderDetached } from "@biliscript/reader/shared/active-host";
+import { state } from "@biliscript/reader/core/state";
 import { playerAiState } from "./player-ai-state.js";
 import { logInfoAlways } from "@biliscript/core/shared/logging";
 import {

@@ -108,8 +108,8 @@ vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
 }));
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let shell: typeof import("../../apps/extension/src/reader/index.js");
 let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
@@ -214,10 +214,10 @@ beforeEach(async () => {
   setupResumeMock.beginReaderAsrSetupFlow.mockReset();
   setupResumeMock.beginReaderAsrSetupFlow.mockResolvedValue(undefined);
 
-  const stateMod = await import("../../apps/extension/src/core/state.js");
+  const stateMod = await import("../../packages/reader/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   shell = await import("../../apps/extension/src/reader/index.js");
   await import("../../apps/extension/src/reader/lifecycle.js");
@@ -836,7 +836,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
     shell.renderReadingView();
     expect(triggerText()).toBe("抓取中…");
 
-    const customSelect = await import("../../apps/extension/src/ui/custom-select.js");
+    const customSelect = await import("../../packages/reader/src/ui/custom-select.js");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
     const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
 
@@ -951,7 +951,7 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
     toolbar.render();
     toolbar.bindEvents();
 
-    const customSelect = await import("../../apps/extension/src/ui/custom-select.js");
+    const customSelect = await import("../../packages/reader/src/ui/custom-select.js");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
 
     statusBus.publishSubtitleStatusPhase("subtitle-ready");

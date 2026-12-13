@@ -1,7 +1,7 @@
-import { state } from "../core/state.js";
-import { activeById, onActiveHostChange } from "../shared/active-host.js";
+import { state } from "@biliscript/reader/core/state";
+import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import type { VideoKey } from "@biliscript/core/shared/brand";
-import { isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
+import { isHtmlElement, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { logWarn } from "@biliscript/core/shared/logging";
 import {
   animateFlipEnter,
@@ -9,7 +9,7 @@ import {
   cancelFlipAnimations,
   cancelFlipExitGhosts,
   captureFlipSnapshot
-} from "../ui/flip-motion.js";
+} from "@biliscript/reader/ui/flip-motion";
 import {
   addVideoHighlight,
   loadVideoHighlights,
@@ -21,7 +21,7 @@ import {
 } from "../notes/highlights-store.js";
 import { findSubtitleItem, SUBTITLE_ITEM_CLASS } from "./subtitle-item-dom.js";
 import { showSubtitleNotice } from "./subtitle-notice.js";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 import {
   invalidateReaderUndoAction,
   pushReaderUndoAction

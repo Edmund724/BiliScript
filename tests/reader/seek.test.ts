@@ -4,20 +4,20 @@ import { mockPlayerRects, mountPlayerChain, mountReaderSkeleton } from "../helpe
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
 let subtitleScrollFollow: typeof import("../../apps/extension/src/reader/subtitle-scroll-follow.js").subtitleScrollFollow;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let video: HTMLVideoElement;
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const coreState = await import("../../apps/extension/src/core/state.js");
+  const coreState = await import("../../packages/reader/src/core/state.js");
   state = coreState.state as TestState;
   transitionReaderShell = coreState.transitionReaderShell;
   shell = await import("../../apps/extension/src/reader/index.js");
   subtitleScrollFollow = (await import("../../apps/extension/src/reader/subtitle-scroll-follow.js")).subtitleScrollFollow;
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
 }
 
 beforeEach(async () => {

@@ -750,9 +750,9 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
     const childCreateElementSpy = vi.spyOn(childDoc, "createElement");
     const childRemoveListenerSpy = vi.spyOn(childWin, "removeEventListener");
 
-    const { setActiveReaderHost, resetActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
+    const { setActiveReaderHost, resetActiveReaderHost } = await import("../../packages/reader/src/shared/active-host.js");
     const { clearDetachedHostDocument } = await import("../../apps/extension/src/reader/detached-window.js");
-    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../packages/reader/src/ui/custom-select.js");
     const { createModelCombobox } = await import("../../apps/extension/src/ui/model-picker.js");
     const { createReaderChatModelPanel } = await import("../../apps/extension/src/reader/chat-model-panel.js");
     const { openQuoteShareModal, isQuoteShareModalOpen, closeQuoteShareModal } = await import(
@@ -886,7 +886,7 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
     });
     const childCreateElementSpy = vi.spyOn(childDoc, "createElement");
 
-    const { setActiveReaderHost, resetActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
+    const { setActiveReaderHost, resetActiveReaderHost } = await import("../../packages/reader/src/shared/active-host.js");
     const { createReaderChatModelPanel } = await import("../../apps/extension/src/reader/chat-model-panel.js");
     const { openQuoteShareModal, closeQuoteShareModal } = await import("../../apps/extension/src/reader/quote-share-modal.js");
     const { chatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js");
@@ -938,8 +938,8 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
 
   it("mountViewInDetachedHost / teardownDetachedViewHost 原子执行挂载、跨宿主切换清理与归位解绑", async () => {
     const mod = await loadDetachedModule();
-    const { isReaderDetached, getActiveReaderDocument } = await import("../../apps/extension/src/shared/active-host.js");
-    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { isReaderDetached, getActiveReaderDocument } = await import("../../packages/reader/src/shared/active-host.js");
+    const { state } = await import("../../packages/reader/src/core/state.js");
 
     const win1 = new StubChildWindow({ width: 520, height: 700 });
     const win2 = new StubChildWindow({ width: 540, height: 720 });

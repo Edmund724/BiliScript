@@ -1,5 +1,5 @@
 import { parseBvid } from "@biliscript/core/shared/brand";
-import { decodeBiliEpisodeStorageKey, type BiliContentKind } from "../shared/site.js";
+import { decodeBiliEpisodeStorageKey, type BiliContentKind } from "@biliscript/reader/shared/site";
 import { contentFetchJson } from "../bilibili/content-transport.js";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import {

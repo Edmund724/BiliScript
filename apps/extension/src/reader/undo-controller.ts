@@ -1,13 +1,13 @@
-import { activeById, getOpenerDocument, onActiveHostChange } from "../shared/active-host.js";
+import { activeById, getOpenerDocument, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isHtmlElement,
   resolveNodeWindow,
   safeRemoveListener,
   scheduleMigratingFrame,
   type MigratingFrameHandle
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { isConfirmDialogOpen } from "../ui/confirm-dialog.js";
+import { isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
 import {
   UNDO_CAPSULE_DEFAULT_BOTTOM_PX,
   createUndoCapsuleController,
@@ -16,9 +16,9 @@ import {
   type UndoAction,
   type UndoCapsuleController,
   type UndoInvalidateMatcher
-} from "../ui/undo-capsule.js";
+} from "@biliscript/reader/ui/undo-capsule";
 import { registerDetachedDocumentCleanup } from "./detached-window.js";
-import { ids, isReaderViewOpen } from "./state.js";
+import { ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
 
 const MODAL_SEL = '[data-panel-modal-host="1"]:not([data-biliscript-closing="1"]),.confirm-dialog-host,dialog[open]';
 const LAYOUT_ATTRS = ["hidden", "class", "data-biliscript-reader-follow", "data-biliscript-reader-ready", "data-biliscript-closing"];

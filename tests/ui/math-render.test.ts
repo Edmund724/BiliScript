@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import katex from "katex";
-import { MATH_BLOCK_ATTR, MATH_BLOCK_SELECTOR } from "../../apps/extension/src/ui/markdown.js";
+import { MATH_BLOCK_ATTR, MATH_BLOCK_SELECTOR } from "../../packages/reader/src/ui/markdown.js";
 import {
   MathRenderLruCache,
   buildMathCacheKey,
@@ -8,7 +8,7 @@ import {
   getMathCacheSize,
   hydrateMathPlaceholders,
   MATH_CACHE_LIMIT
-} from "../../apps/extension/src/ui/math-render.js";
+} from "../../packages/reader/src/ui/math-render.js";
 
 describe("math-render LRU 缓存与水合测试", () => {
   beforeEach(() => {

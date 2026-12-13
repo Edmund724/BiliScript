@@ -10,8 +10,8 @@ import {
   type HostPermissionResult,
   type ProviderOriginsProxyResult
 } from "../core/host-permissions.js";
-import { getActiveReaderDocument, onActiveHostChange } from "../shared/active-host.js";
-import { safeRemoveListener } from "../shared/cross-doc.js";
+import { getActiveReaderDocument, onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 
 export type HostPermissionRecoveryTrigger = "grant" | "recheck";
 export type HostPermissionTerminalStatus = "ipc-error" | "invalid-origin";

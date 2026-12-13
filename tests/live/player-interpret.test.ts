@@ -457,7 +457,7 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
 
   it("控制栏同传按钮跟随真实 CC 字幕状态且 togglePlayerInterpretMenu 可开关菜单", async () => {
     const interpret = await import("../../apps/extension/src/live/player-interpret.js");
-    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { state } = await import("../../packages/reader/src/core/state.js");
     const { notifyReaderPresenter } = await import("../../apps/extension/src/reader/reader-bus.js");
     const wrap = document.createElement("div");
     wrap.id = "biliscript-player-interpret-quick-action-wrap";
@@ -624,7 +624,7 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     Object.defineProperty(document, "pictureInPictureElement", { value: null, configurable: true });
 
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
-    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     const { acceptSubtitle, acceptSecondarySubtitle } = await import(
       "../../apps/extension/src/subtitle/commit.js"
     );
@@ -710,7 +710,7 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
 
   it("播放器控制栏挂载判据不耦合文摘面板 bilingualSubtitles 开关，仅依据播放器自身显示模式或活跃态同步", async () => {
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
-    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     const { shouldSyncPlayerInterpretOnMount } = await import(
       "../../apps/extension/src/ui/player-control-bar.js"
     );
@@ -735,7 +735,7 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
 
   it("字幕菜单打开期间弹出宿主页轻 DOM 确认框时，Escape 仅取消确认框而不被菜单捕获吞掉", async () => {
     const { confirmDialog, isConfirmDialogOpen } = await import(
-      "../../apps/extension/src/ui/confirm-dialog.js"
+      "../../packages/reader/src/ui/confirm-dialog.js"
     );
     const { closeInterpretSubtitleMenu } = await import("../../apps/extension/src/live/player-interpret.js");
 
@@ -837,7 +837,7 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     playerHost.appendChild(videoWrap);
 
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
-    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
     const { applyInterpretMenuChoice, disposePlayerInterpret, getInterpretSessionState } =
       await import("../../apps/extension/src/live/player-interpret.js");

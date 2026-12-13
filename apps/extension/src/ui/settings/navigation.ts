@@ -3,17 +3,17 @@ import {
   registerReaderSettingsBackInterceptor,
   registerReaderSettingsCloseListener
 } from "../../reader/settings-mode.js";
-import { ids } from "../../reader/state.js";
-import { activeById } from "../../shared/active-host.js";
+import { ids } from "@biliscript/reader/reader/state";
+import { activeById } from "@biliscript/reader/shared/active-host";
 import type { AiCredentialLinkTarget } from "../ai-credential-link.js";
 import {
   cancelNavTransition,
   runHorizontalLayerTransition,
   supportsWebAnimations,
   type NavDirection
-} from "../nav-motion.js";
+} from "@biliscript/reader/ui/nav-motion";
 import { resolveSettingsCapabilities, type SettingsCapabilities, type SettingsElements } from "./elements.js";
-import { attachSegmentedControl, type SegmentedControlHandle } from "../segmented-control.js";
+import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
 
 export type SettingsSubpageId =
   | "ai-providers"

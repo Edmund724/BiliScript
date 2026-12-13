@@ -90,7 +90,7 @@ import {
   createReaderContextPayload
 } from "@biliscript/core/settings/context-payload";
 import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 import {
   HISTORY_STORAGE_KEY,
   readConversationById,
@@ -119,7 +119,7 @@ import type { OrdinaryConversation } from "../../apps/extension/src/chat/convers
 import type { CreateChatTabDomainDeps } from "../../apps/extension/src/chat/tab-domain.js";
 import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
 import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import { createSubtitleIdbStore, type SubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
 import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
@@ -127,7 +127,7 @@ import {
   YOUTUBE_UNIT_CID,
   encodeVideoStorageBvid,
   resolveVideoStorageKey
-} from "../../apps/extension/src/shared/site.js";
+} from "../../packages/reader/src/shared/site.js";
 import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 
@@ -317,13 +317,13 @@ async function captureChatTabDomainDepsOnYoutube(videoId: string) {
 
   const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
-  const freshState = (await import("../../apps/extension/src/core/state.js")).state;
+  const freshState = (await import("../../packages/reader/src/core/state.js")).state;
   freshState.clip.setSite("youtube");
   freshState.clip.setBvid(videoId);
   freshState.clip.setCid(YOUTUBE_UNIT_CID);
 
   await import("../../apps/extension/src/reader/chat-tab.js");
-  const { ids: freshIds } = await import("../../apps/extension/src/reader/state.js");
+  const { ids: freshIds } = await import("../../packages/reader/src/reader/state.js");
   const sendBtn = document.getElementById(freshIds.readingChatSendBtn) as HTMLButtonElement | null;
   return { capturedDeps: capturedDeps as CreateChatTabDomainDeps | null, sendBtn };
 }
@@ -770,7 +770,7 @@ describe("context-assembly 跨站装配与 chat-tab 运行时门控", () => {
   it("chat-tab 在 YouTube 下读取主播放器播放游标并向 capturePageVideoFrame 透传站点感知 getVideo", async () => {
     const rawVideoId = "ab_cd-12_ef";
     const { capturedDeps } = await captureChatTabDomainDepsOnYoutube(rawVideoId);
-    const { state: activeState } = await import("../../apps/extension/src/core/state.js");
+    const { state: activeState } = await import("../../packages/reader/src/core/state.js");
     const typedDeps = capturedDeps!;
 
     const ytHost = document.createElement("div");

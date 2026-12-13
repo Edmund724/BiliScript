@@ -79,7 +79,7 @@ function stubChromeByType(): void {
 }
 
 let state: TestState;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 let modelOptionValue: typeof import("../../apps/extension/src/reader/chat-model-panel.js").buildModelOptionValue;
@@ -88,8 +88,8 @@ let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js
 
 async function loadShell() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
   const modelPanelMod = await import("../../apps/extension/src/reader/chat-model-panel.js");
   modelOptionValue = modelPanelMod.buildModelOptionValue;

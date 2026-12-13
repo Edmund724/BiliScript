@@ -27,7 +27,7 @@ vi.mock("../../apps/extension/src/bilibili/reader-url.js", async (importOriginal
 });
 
 type Shell = typeof import("../../apps/extension/src/reader/shell.js");
-type StateModule = typeof import("../../apps/extension/src/core/state.js");
+type StateModule = typeof import("../../packages/reader/src/core/state.js");
 
 let shell: Shell;
 let stateModule: StateModule;
@@ -40,7 +40,7 @@ beforeEach(async () => {
   setLocationUrl(NORMAL_PAGE_URL);
   ensureReaderDomainMock.mockReset();
   ensureUiReadyMock.mockClear();
-  stateModule = await import("../../apps/extension/src/core/state.js");
+  stateModule = await import("../../packages/reader/src/core/state.js");
   shell = await import("../../apps/extension/src/reader/shell.js");
   warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 });

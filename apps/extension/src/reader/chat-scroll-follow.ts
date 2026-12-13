@@ -1,13 +1,13 @@
-import { getActiveReaderWindow, onActiveHostChange } from "../shared/active-host.js";
-import { isEditableTarget, isHtmlElement, isNode, scheduleMigratingFrame } from "../shared/cross-doc.js";
+import { getActiveReaderWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { isEditableTarget, isHtmlElement, isNode, scheduleMigratingFrame } from "@biliscript/reader/shared/cross-doc";
 import { isScrollbarPointerEvent } from "../chat/render/smooth-scroll-follow.js";
-import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "../ui/spring-motion.js";
+import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerAnimations,
   cancelTriggerExit
-} from "../ui/trigger-motion.js";
+} from "@biliscript/reader/ui/trigger-motion";
 import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";
 
 export const DEFAULT_FOLLOW_THRESHOLD_PX = 40;

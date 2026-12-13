@@ -1,4 +1,4 @@
-import type { SiteId } from "../shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 import type {
   AgentBridgeChapter,
   AgentBridgePage,

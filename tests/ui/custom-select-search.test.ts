@@ -4,7 +4,7 @@ import {
   CUSTOM_SELECT_SEARCH_THRESHOLD,
   initCustomSelect,
   rebuildCustomSelectOptions
-} from "../../apps/extension/src/ui/custom-select.js";
+} from "../../packages/reader/src/ui/custom-select.js";
 
 function createSelect(options: string[], id = "testSelect"): HTMLSelectElement {
   const select = document.createElement("select");

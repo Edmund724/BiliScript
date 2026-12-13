@@ -306,7 +306,7 @@ describe("宿主主题 <html dark> 与主题文案通用化", () => {
   });
 
   it("将主题展示文案统一为「跟随当前站点」且保留 bilibili 枚举键", async () => {
-    const { themeButtonView } = await import("../../apps/extension/src/ui/theme-button.js");
+    const { themeButtonView } = await import("../../packages/reader/src/ui/theme-button.js");
     const { buildSystemPagesHtml } = await import("../../apps/extension/src/ui/settings/templates/system-pages.js");
     const { deriveSettingsSummaries } = await import("../../apps/extension/src/ui/settings/summaries.js");
 
@@ -400,7 +400,7 @@ describe("YouTube script-host 右栏锚定、剧场降级与实时重排", () =>
     view.id = "biliscript-reading-view";
     document.body.appendChild(view);
 
-    const { clipState } = await import("../../apps/extension/src/core/state.js");
+    const { clipState } = await import("../../packages/reader/src/core/state.js");
     clipState.setSite("youtube");
     const host = await import("../../apps/extension/src/reader/script-host.js");
     host.openScriptHost();
@@ -439,7 +439,7 @@ describe("YouTube script-host 右栏锚定、剧场降级与实时重排", () =>
 
 describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
   it("YouTube 页面隐藏 4 项 B 站专属设置、保留播放器快捷 AI 按钮与 Index-Translate", async () => {
-    const { clipState, transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
+    const { clipState, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
     const { requestUiCommand } = await import("../../apps/extension/src/reader/reader-bus.js");
     const { isSettingsViewAllowed, isVoiceSearchLiveSegmentAllowed } = await import("../../apps/extension/src/ui/settings/navigation.js");
     const settingsPanel = await import("../../apps/extension/src/ui/settings-panel.js");
@@ -539,7 +539,7 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
 
   it("B 站页面保留全部 5 项设置入口可用", async () => {
     setTestUrl(NORMAL_PAGE_URL);
-    const { clipState, transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
+    const { clipState, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
     const settingsPanel = await import("../../apps/extension/src/ui/settings-panel.js");
     const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 
@@ -566,8 +566,8 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
 
 describe("YouTube 视频绑定、PageContext、独立窗口 SPA 换片保持与离开关闭", () => {
   it("resolvePageContext 支持 YouTube 单单元 CID 与 video-bind / seek 跳过预览视频", async () => {
-    const { clipState, state } = await import("../../apps/extension/src/core/state.js");
-    const { YOUTUBE_UNIT_CID } = await import("../../apps/extension/src/shared/site.js");
+    const { clipState, state } = await import("../../packages/reader/src/core/state.js");
+    const { YOUTUBE_UNIT_CID } = await import("../../packages/reader/src/shared/site.js");
     const { resolvePageContext } = await import("../../apps/extension/src/reader/page-context.js");
     const { bindReadingViewVideo, unbindReadingViewVideoSync } = await import("../../apps/extension/src/reader/video-bind.js");
     const { seekReadingTarget } = await import("../../apps/extension/src/reader/sync.js");
@@ -615,7 +615,7 @@ describe("YouTube 视频绑定、PageContext、独立窗口 SPA 换片保持与�
     const pipHarness = expectDetachedShellOpen("pip");
     pipHarness.setupOpenerMocks(pipHarness.childWin);
 
-    const { clipState, state } = await import("../../apps/extension/src/core/state.js");
+    const { clipState, state } = await import("../../packages/reader/src/core/state.js");
     const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     const shell = await import("../../apps/extension/src/reader/shell.js");
     const lifecycle = await import("../../apps/extension/src/reader/lifecycle.js");
@@ -676,8 +676,8 @@ describe("YouTube 视频绑定、PageContext、独立窗口 SPA 换片保持与�
     const pipHarness = expectDetachedShellOpen("pip");
     pipHarness.setupOpenerMocks(pipHarness.childWin);
 
-    const { clipState, state } = await import("../../apps/extension/src/core/state.js");
-    const { detectSiteFromUrl, isYoutubeWatchPage } = await import("../../apps/extension/src/shared/site.js");
+    const { clipState, state } = await import("../../packages/reader/src/core/state.js");
+    const { detectSiteFromUrl, isYoutubeWatchPage } = await import("../../packages/reader/src/shared/site.js");
     const { computeCurrentClipSignature, isReaderMode, isSupportedVideoPage } = await import(
       "../../apps/extension/src/bilibili/video-id-shared.js"
     );
@@ -686,7 +686,7 @@ describe("YouTube 视频绑定、PageContext、独立窗口 SPA 换片保持与�
     const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     const shell = await import("../../apps/extension/src/reader/shell.js");
     const { notifyReaderPresenter } = await import("../../apps/extension/src/reader/reader-bus.js");
-    const { enforceNormalPageStateIfNeeded } = await import("../../apps/extension/src/reader/state.js");
+    const { enforceNormalPageStateIfNeeded } = await import("../../apps/extension/src/reader/page-state.js");
     const scriptBtnMod = await import("../../apps/extension/src/ui/script-button.js");
     const { player, secondary } = makeYoutubeWatchDom();
     mockElementRect(player, makeRect(24, 80, 960, 540));
@@ -786,10 +786,10 @@ describe("YouTube 视频绑定、PageContext、独立窗口 SPA 换片保持与�
 
   it("无 biliscript_reader 参数的 YouTube /watch 在 bindNormalPageStateGuard 下打开阅读器异步等待期间保留 data-biliscript-reader-mode=1 且退出后清除", async () => {
     const { clipState, getReaderShellState, state, transitionReaderShell } = await import(
-      "../../apps/extension/src/core/state.js"
+      "../../packages/reader/src/core/state.js"
     );
     const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
-    const readerState = await import("../../apps/extension/src/reader/state.js");
+    const readerState = await import("../../apps/extension/src/reader/page-state.js");
     const shell = await import("../../apps/extension/src/reader/shell.js");
     const scriptBtnMod = await import("../../apps/extension/src/ui/script-button.js");
 
@@ -836,7 +836,7 @@ describe("YouTube 视频绑定、PageContext、独立窗口 SPA 换片保持与�
 
 describe("YouTube player-ai 与控制栏按钮独立挂载、隔离、点击总结与 SPA 卸载", () => {
   it("在 #movie_player 独立挂载悬浮 AI 按钮与底部控制栏翻译按钮，互不连坐且支持悬停显隐、防双击冒泡、退全屏与 SPA 卸载", async () => {
-    const { clipState, state } = await import("../../apps/extension/src/core/state.js");
+    const { clipState, state } = await import("../../packages/reader/src/core/state.js");
     const playerAi = await import("../../apps/extension/src/ai/player-ai.js");
     const playerControlBar = await import("../../apps/extension/src/ui/player-control-bar.js");
     const { player, video } = makeYoutubeWatchDom();

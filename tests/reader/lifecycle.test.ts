@@ -7,9 +7,9 @@ import { READER_READY_ATTR } from "../../apps/extension/src/reader/presentation-
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let impl: typeof shell;
 let scriptHost: typeof import("../../apps/extension/src/reader/script-host.js");
 
@@ -24,11 +24,11 @@ vi.mock("../../apps/extension/src/reader/script-host.js", async (importActual) =
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateMod = await import("../../apps/extension/src/core/state.js");
+  const stateMod = await import("../../packages/reader/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
   shell = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   scriptHost = await import("../../apps/extension/src/reader/script-host.js");
   impl = shell;
   return { state, shell, ids };
@@ -241,7 +241,7 @@ describe("reader 生命周期", () => {
     const video = document.querySelector("video") as HTMLVideoElement;
     expect(syncRunning()).toBe(true);
     state.reader.setSettingsExpanded(true);
-    const { confirmDialogWithResult, isConfirmDialogOpen } = await import("../../apps/extension/src/ui/confirm-dialog.js");
+    const { confirmDialogWithResult, isConfirmDialogOpen } = await import("../../packages/reader/src/ui/confirm-dialog.js");
     const pendingConfirmation = confirmDialogWithResult({ message: "等待授权" });
     expect(isConfirmDialogOpen()).toBe(true);
 
@@ -338,7 +338,7 @@ describe("reader 生命周期", () => {
     document.body.appendChild(select);
     shell.renderReadingView();
 
-    const customSelect = await import("../../apps/extension/src/ui/custom-select.js");
+    const customSelect = await import("../../packages/reader/src/ui/custom-select.js");
     const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");

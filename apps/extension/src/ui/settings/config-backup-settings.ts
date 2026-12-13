@@ -19,14 +19,14 @@ import {
   type HostPermissionResult,
   type ProviderOriginsProxyResult
 } from "../../core/host-permissions.js";
-import { activeById } from "../../shared/active-host.js";
-import { isElementNode } from "../../shared/cross-doc.js";
-import { ids as sharedIds } from "../../shared/dom-ids.js";
+import { activeById } from "@biliscript/reader/shared/active-host";
+import { isElementNode } from "@biliscript/reader/shared/cross-doc";
+import { ids as sharedIds } from "@biliscript/reader/shared/dom-ids";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { mountPanelModalShell, type PanelModalShell } from "../focus-scope.js";
-import { initToggleSwitch, syncToggleSwitch } from "../toggle-switch.js";
-import { invalidatePanelUndoAction } from "../undo-capsule.js";
+import { mountPanelModalShell, type PanelModalShell } from "@biliscript/reader/ui/focus-scope";
+import { initToggleSwitch, syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
+import { invalidatePanelUndoAction } from "@biliscript/reader/ui/undo-capsule";
 import type { SettingsElements } from "./elements.js";
 
 export interface ConfigBackupSettingsController {

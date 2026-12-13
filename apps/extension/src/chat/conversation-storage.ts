@@ -11,7 +11,7 @@ import {
   normalizeSiteId,
   resolveVideoStorageKey,
   type SiteId
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import {
   createYoutubeVideoRef,
   fromLegacyVideoStoragePair,

@@ -1,6 +1,6 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
-import { detectActiveSite } from "../shared/site.js";
+import { detectActiveSite } from "@biliscript/reader/shared/site";
 import { getYoutubeVideoElement, isIgnoredYoutubeVideoCandidate } from "../youtube/host-adapter.js";
 import { readerPorts } from "./reader-bus.js";
 

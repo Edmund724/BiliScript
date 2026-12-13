@@ -11,11 +11,11 @@ import {
   requiresAsrSetup
 } from "@biliscript/core/settings/asr-failure-notice";
 import { buildCanonicalVideoUrl } from "../bilibili/video-id-shared.js";
-import { getSiteCapabilities } from "../shared/site.js";
+import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
 import { isPinnedContextStrict } from "./context-load.js";
 import { isPinnedYoutubeCacheEvicted } from "./conversation-store.js";
-import type { ClipState, NoSubtitleReason, SubtitleFetchState } from "../core/state.js";
+import type { ClipState, NoSubtitleReason, SubtitleFetchState } from "@biliscript/reader/core/state";
 import type { ChatNoticeSlot } from "../reader/chat-notices.js";
 
 interface SubtitleReadiness {

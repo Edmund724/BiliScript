@@ -38,9 +38,9 @@ vi.mock("../../apps/extension/src/subtitle/lazy.js", async (importActual) => {
 });
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
 let reader: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 let runOverviewMock: Mock;
 let loadCachedOverviewMock: Mock;
@@ -57,11 +57,11 @@ function chromeStub(): ChromeStub {
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
   statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
-  const stateMod = await import("../../apps/extension/src/core/state.js");
+  const stateMod = await import("../../packages/reader/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
   reader = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   const analysis = await import("../../apps/extension/src/ai/analysis.js");
   runOverviewMock = vi.mocked(analysis.runOverviewAnalysis);
   loadCachedOverviewMock = vi.mocked(analysis.loadCachedOverviewAnalysis);

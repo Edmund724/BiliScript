@@ -5,7 +5,7 @@ import {
   diffDualInstanceAllowlist,
   sourcesFromMap,
 } from "../../scripts/build-guards.js";
-import { moduleIdToAbsPath, viewModuleId } from "../../scripts/b2-shared-closure.js";
+import { moduleIdToAbsPath } from "../../scripts/b2-shared-closure.js";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -16,9 +16,9 @@ const MARKER = "BILISCRIPT_DUAL_INSTANCE_STATEFUL";
 function parseAllowlist() {
   const entries = [];
   for (const match of read(BUILD_CONTENT).matchAll(
-    /\{ source: (?:viewModuleId\()?"([^"]+)"\)?, mutable: (true|false)(?:, (?:chromiumOnly|firefoxOnly): true)? \}/g
+    /\{ source: "([^"]+)", mutable: (true|false)(?:, (?:chromiumOnly|firefoxOnly): true)? \}/g
   )) {
-    entries.push({ source: match[0].includes("viewModuleId(") ? viewModuleId(match[1]) : match[1], mutable: match[2] === "true" });
+    entries.push({ source: match[1], mutable: match[2] === "true" });
   }
   return entries;
 }

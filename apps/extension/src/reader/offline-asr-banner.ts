@@ -26,14 +26,14 @@ import type { Settings } from "@biliscript/core/settings/defaults";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import { getSettings } from "../core/runtime.js";
-import { clipState, state, type NoSubtitleReason, type SubtitleFetchState } from "../core/state.js";
-import { activeById } from "../shared/active-host.js";
+import { clipState, state, type NoSubtitleReason, type SubtitleFetchState } from "@biliscript/reader/core/state";
+import { activeById } from "@biliscript/reader/shared/active-host";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { isElementNode, resolveCreationDocument } from "../shared/cross-doc.js";
+import { isElementNode, resolveCreationDocument } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
-import { getSiteCapabilities } from "../shared/site.js";
+import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { ensureOfflineAsrStyles } from "../shared/style-injector.js";
 import {
@@ -41,11 +41,11 @@ import {
   collapseBanner,
   expandBanner,
   isBannerVisuallyOpen
-} from "../ui/banner-motion.js";
+} from "@biliscript/reader/ui/banner-motion";
 import { getReadingSubtitleItems } from "../subtitle/core.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { notifyReaderPresenter } from "./reader-bus.js";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 
 export const READING_OFFLINE_ASR_BANNER_ID = "biliscript-reading-offline-asr-banner";
 

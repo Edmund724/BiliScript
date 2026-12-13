@@ -1,4 +1,4 @@
-import { activeById, onActiveHostChange } from "../shared/active-host.js";
+import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isEditableTarget,
   isElementNode,
@@ -8,7 +8,7 @@ import {
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener,
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
@@ -42,7 +42,7 @@ import {
   isYoutubeAutoTranslateTrackId
 } from "@biliscript/core/subtitle/youtube-tlang";
 import type { SubtitleTrack } from "../bilibili/gateway.js";
-import { isReaderViewOpen, isReadingSubtitleBodyVisible, ids } from "./state.js";
+import { isReaderViewOpen, isReadingSubtitleBodyVisible, ids } from "@biliscript/reader/reader/state";
 import {
   FOLLOW_BUTTON_LABEL,
   isElementScrollable,
@@ -51,18 +51,18 @@ import {
   subtitleScrollFollow
 } from "./subtitle-scroll-follow.js";
 import { READER_SETTINGS_WATCH_KEYS } from "./presentation-fields.js";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { withReader } from "../ui/reader-gate.js";
-import { initCustomSelect, rebuildCustomSelectOptions, setCustomSelectSlots, setCustomSelectState, setCustomSelectValue } from "../ui/custom-select.js";
-import { READING_COPY_ICON, READING_DOWNLOAD_ICON, READING_RESET_ICON } from "../ui/reading-icons.js";
-import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
+import { initCustomSelect, rebuildCustomSelectOptions, setCustomSelectSlots, setCustomSelectState, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
+import { READING_COPY_ICON, READING_DOWNLOAD_ICON, READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
+import { flashCopyFailure, flashCopySuccess } from "@biliscript/reader/ui/copy-feedback";
 import {
   canUseTransientBlur,
   syncScrollTopRecedeState,
   getSpringLinearPreset,
   isPanelResizing,
   prefersReducedMotion
-} from "../ui/spring-motion.js";
+} from "@biliscript/reader/ui/spring-motion";
 import { registerDetachedDocumentCleanup } from "./detached-window.js";
 import {
   handleMainSubtitleSwitched,

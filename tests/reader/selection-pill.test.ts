@@ -7,8 +7,8 @@ import {
   computeSelectionPopPosition,
   formatSelectionTimestampCopy
 } from "../../apps/extension/src/reader/explain-pop-ui.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
-import { clipState } from "../../apps/extension/src/core/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
+import { clipState } from "../../packages/reader/src/core/state.js";
 import {
   addVideoHighlight,
   loadVideoHighlights,

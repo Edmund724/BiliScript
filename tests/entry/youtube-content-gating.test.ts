@@ -132,7 +132,7 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
     setCrossOriginLocation(YT_WATCH_URL);
     stubYoutubeRuntime();
 
-    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { state } = await import("../../packages/reader/src/core/state.js");
     await import("../../apps/extension/src/entry/content.js");
     await vi.waitFor(() => {
       expect(mocks.loadScriptButton).toHaveBeenCalledTimes(1);
@@ -146,7 +146,7 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
 
   it("Agent Bridge 快照在 YouTube 与 B 站下均按需懒加载返回快照", async () => {
     setCrossOriginLocation(YT_WATCH_URL);
-    const { clipState } = await import("../../apps/extension/src/core/state.js");
+    const { clipState } = await import("../../packages/reader/src/core/state.js");
     const { dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
 
     clipState.setSite("youtube");
@@ -176,7 +176,7 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
 
   it("YouTube SPA 离开 watch 页至首页时关闭阅读面板并调用 resetClipState() 清理状态", async () => {
     setCrossOriginLocation(YT_WATCH_URL);
-    const { clipState, transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
+    const { clipState, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
     const { bindUrlChangeHandler } = await import("../../apps/extension/src/entry/message-handler.js");
 
     clipState.setSite("youtube");
@@ -200,7 +200,7 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
       document.body.innerHTML = `<div class="ep-item on"><a href="/bangumi/play/ep229832" data-cid="101">第1集</a></div>`;
       vi.resetModules();
 
-      const { clipState } = await import("../../apps/extension/src/core/state.js");
+      const { clipState } = await import("../../packages/reader/src/core/state.js");
       const { bindUrlChangeHandler } = await import("../../apps/extension/src/entry/message-handler.js");
 
       clipState.setSite("bilibili");

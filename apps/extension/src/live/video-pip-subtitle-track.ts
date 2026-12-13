@@ -2,7 +2,7 @@ import {
   registerSubtitleSessionBoundaryHooks,
   type SubtitleBodyItem,
   type SubtitleSessionBoundarySnapshot
-} from "../core/state.js";
+} from "@biliscript/reader/core/state";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { buildSecondaryAlignment } from "../subtitle/alignment.js";

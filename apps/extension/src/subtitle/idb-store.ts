@@ -6,7 +6,7 @@ import {
   normalizeLiveTextToolRecord
 } from "@biliscript/core/settings/live-text-tool-history";
 import type { SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
-import { normalizeSiteId } from "../shared/site.js";
+import { normalizeSiteId } from "@biliscript/reader/shared/site";
 import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "@biliscript/core/shared/video-ref";
 import { isAsrVariantSourceKey } from "@biliscript/core/subtitle/source-key";
 import {

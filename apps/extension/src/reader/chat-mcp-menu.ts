@@ -24,17 +24,17 @@ import {
   type ChatMcpLocalPrefs,
   type ChatMcpSelection
 } from "../chat/mcp-prefs.js";
-import { resolveNodeDocument } from "../shared/cross-doc.js";
+import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   createCollapsibleController,
   type CollapsibleController
-} from "../ui/collapsible-motion.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
-import { READING_CHEVRON_DOWN_ICON } from "../ui/reading-icons.js";
-import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
+} from "@biliscript/reader/ui/collapsible-motion";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
+import { isPanelResizing, prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
 
 export const ENABLE_AGENT_BRIDGE_STORAGE_KEY = "enableAgentBridge";
 

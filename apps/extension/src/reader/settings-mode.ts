@@ -1,7 +1,7 @@
-import { state } from "../core/state.js";
-import { activeById, getActiveReaderDocument } from "../shared/active-host.js";
-import { isHtmlElement } from "../shared/cross-doc.js";
-import { getReaderActiveScriptTab, ids } from "./state.js";
+import { state } from "@biliscript/reader/core/state";
+import { activeById, getActiveReaderDocument } from "@biliscript/reader/shared/active-host";
+import { isHtmlElement } from "@biliscript/reader/shared/cross-doc";
+import { getReaderActiveScriptTab, ids } from "@biliscript/reader/reader/state";
 import { hasReaderSettingsDropdownOpen } from "./settings-dropdown-open.js";
 import { invalidateReaderSetupFlows } from "./setup-resume.js";
 
@@ -11,8 +11,8 @@ import {
   cancelNavTransition,
   runHorizontalLayerTransition,
   supportsWebAnimations
-} from "../ui/nav-motion.js";
-import { cancelPanelOverlapTransition } from "../ui/panel-switch-motion.js";
+} from "@biliscript/reader/ui/nav-motion";
+import { cancelPanelOverlapTransition } from "@biliscript/reader/ui/panel-switch-motion";
 
 const TAB_BUTTON_IDS = {
   subtitle: ids.readingTabSubtitle,

@@ -57,8 +57,8 @@ function createPending<T = void>() {
 let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
 let commit: typeof import("../../apps/extension/src/subtitle/commit.js");
 let storageHost: ChromeHost;
-let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
-let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
+let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
 let gateway: MockedObject<typeof import("../../apps/extension/src/bilibili/gateway.js")>;
 let core: MockedObject<typeof import("../../apps/extension/src/subtitle/core.js")>;
 let readerBus: MockedObject<typeof import("../../apps/extension/src/reader/reader-bus.js")>;
@@ -75,7 +75,7 @@ function secondaryCacheKey() {
 async function importEpoch() {
   fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
   commit = await import("../../apps/extension/src/subtitle/commit.js");
-  const stateModule = await import("../../apps/extension/src/core/state.js");
+  const stateModule = await import("../../packages/reader/src/core/state.js");
   state = stateModule.state;
   clipState = stateModule.clipState;
   gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));

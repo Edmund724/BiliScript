@@ -273,10 +273,10 @@ describe("字幕跟随状态机（纯状态机单测）", () => {
 
 describe("字幕精读列表跟随滚动集成（DOM + sync + subtitle-tab-ui + lifecycle）", () => {
   let state: TestState;
-let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
   let shell: typeof import("../../apps/extension/src/reader/index.js");
   let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
-  let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+  let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
   let tabUi: typeof import("../../apps/extension/src/reader/subtitle-tab-ui.js");
   let video: HTMLVideoElement;
 
@@ -284,12 +284,12 @@ let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js
     resetModuleState();
     document.body.innerHTML = "";
     setLocationUrl(READER_MODE_URL);
-    const stateMod = await import("../../apps/extension/src/core/state.js");
+    const stateMod = await import("../../packages/reader/src/core/state.js");
     state = stateMod.state as TestState;
     transitionReaderShell = stateMod.transitionReaderShell;
     shell = await import("../../apps/extension/src/reader/index.js");
     readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
-    ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+    ids = (await import("../../packages/reader/src/reader/state.js")).ids;
     tabUi = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
 
     mountReaderSkeleton(ids);

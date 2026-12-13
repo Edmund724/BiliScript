@@ -1,6 +1,6 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { getRenderableSubtitleItems } from "../core/reader-transcribing.js";
-import { activeById, onActiveHostChange } from "../shared/active-host.js";
+import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
   isElementNode,
@@ -13,18 +13,18 @@ import {
   scheduleActiveAnimationFrame,
   writeActiveClipboardText,
   type ActiveAnimationFrameHandle,
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import type { NoteHighlightSource } from "../notes/highlights-store.js";
 import { withReader } from "../ui/reader-gate.js";
-import { flashCopySweep } from "../ui/copy-feedback.js";
+import { flashCopySweep } from "@biliscript/reader/ui/copy-feedback";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerAnimations,
   cancelTriggerExit
-} from "../ui/trigger-motion.js";
-import { ids } from "./state.js";
+} from "@biliscript/reader/ui/trigger-motion";
+import { ids } from "@biliscript/reader/reader/state";
 import {
   closestSubtitleItem,
   findSubtitleItem,

@@ -2,7 +2,7 @@ import { logWarn } from "@biliscript/core/shared/logging";
 import { requestUiCommand, subscribeTabIntent } from "./reader-bus.js";
 import { saveReaderScriptTab } from "./script-tab-persistence.js";
 import { createSerialQueue } from "./serial-queue.js";
-import { getReaderActiveScriptTab, setReaderActiveScriptTab, type ReaderScriptTab } from "./state.js";
+import { getReaderActiveScriptTab, setReaderActiveScriptTab, type ReaderScriptTab } from "@biliscript/reader/reader/state";
 import { closeReaderSettingsMode } from "./settings-mode.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
 import { ensureReaderDomain } from "./lazy-reader.js";

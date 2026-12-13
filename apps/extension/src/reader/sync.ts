@@ -1,6 +1,6 @@
-import { state } from "../core/state.js";
-import { activeById, getActiveReaderWindow, isReaderDetached } from "../shared/active-host.js";
-import { isElementNode, requireActiveById } from "../shared/cross-doc.js";
+import { state } from "@biliscript/reader/core/state";
+import { activeById, getActiveReaderWindow, isReaderDetached } from "@biliscript/reader/shared/active-host";
+import { isElementNode, requireActiveById } from "@biliscript/reader/shared/cross-doc";
 import {
   findActiveSubtitleIndexInItems,
   findActiveChapterIndex,
@@ -12,7 +12,7 @@ import {
   ids,
   isReadingOverviewBodyVisible,
   isReadingSubtitleBodyVisible
-} from "./state.js";
+} from "@biliscript/reader/reader/state";
 import {
   projectReaderFollowUi,
   subtitleScrollFollow

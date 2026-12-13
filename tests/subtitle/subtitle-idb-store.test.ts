@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
-import { state, clipState } from "../../apps/extension/src/core/state.js";
+import { state, clipState } from "../../packages/reader/src/core/state.js";
 import { acceptSubtitle, configureCommitUi } from "../../apps/extension/src/subtitle/commit.js";
 import {
   DEFAULT_SUBTITLE_CACHE_MAX_BYTES,

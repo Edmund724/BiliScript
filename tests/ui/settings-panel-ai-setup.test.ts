@@ -16,7 +16,7 @@ vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: false, error: "not used" }))
 }));
 
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 import { registerDebugGate } from "@biliscript/core/shared/logging";
 import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import * as settingsPanel from "../../apps/extension/src/ui/settings-panel.js";

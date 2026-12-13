@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import {
   normalizeChatLineHeight,
   normalizeChatParagraphSpacing,
@@ -9,7 +9,7 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { SaveSettingsResponse } from "../shared/messaging-protocol.js";
 import { supportsTtsSpeech } from "../shared/runtime-capabilities.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { bindResettableRangeSlider, type ResettableRangeSlider } from "../ui/range-slider.js";
+import { bindResettableRangeSlider, type ResettableRangeSlider } from "@biliscript/reader/ui/range-slider";
 import { applyReadingViewTypography } from "./presentation.js";
 
 export type ChatDisplaySettingKey =

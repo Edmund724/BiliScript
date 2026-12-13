@@ -1,21 +1,21 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { toPermissionMatchPattern } from "../core/host-permissions.js";
 import { normalizeSettingField } from "../core/settings-store.js";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
-import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "../shared/active-host.js";
-import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
+import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { readLiveCredentialReady, watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import {
   extractYoutubeVideoId,
   getSiteCapabilities
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
-import { cancelComposerStripMotion } from "../ui/composer-strip-motion.js";
+import { confirmDialog, dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
+import { cancelComposerStripMotion } from "@biliscript/reader/ui/composer-strip-motion";
 import { buildVideoNotePrompt } from "@biliscript/core/notes/note-prompts";
 import {
   captureLiveClipSignature,
@@ -49,7 +49,7 @@ import { subscribeQuickPromptsChange } from "../chat/quick-prompt-cache.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { isReaderTranscribing } from "./transcribe-banner.js";
-import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
+import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { requestReaderManualAsr } from "./manual-asr-trigger.js";
 import { createExplainIntentController } from "./explain-intent.js";
 import { createReaderChatLists } from "./chat-lists.js";
@@ -100,7 +100,7 @@ import { activateScriptTab, consumeNoteDraftReturnTab } from "./script-tab-activ
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { ensureReaderChatStyles } from "../shared/style-injector.js";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 import {
   ensureFullscreenOverlay,
   getFullscreenLiveOverlay,

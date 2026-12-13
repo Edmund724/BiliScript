@@ -2,7 +2,7 @@ import {
   createHistoricalVideoFrameSession,
   type HistoricalVideoFrameSnapshot
 } from "../chat/historical-video-frame.js";
-import { getActiveReaderDocument, getActiveReaderWindow } from "../shared/active-host.js";
+import { getActiveReaderDocument, getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
 import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { logWarn } from "@biliscript/core/shared/logging";
 import {
@@ -10,7 +10,7 @@ import {
   getSiteCapabilities,
   normalizeSiteId,
   type SiteId
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import {
   createYoutubeVideoRef,
   fromLegacyVideoStoragePair,

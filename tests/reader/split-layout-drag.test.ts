@@ -25,7 +25,7 @@ vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
 }));
 
 type ScriptHost = typeof import("../../apps/extension/src/reader/script-host.js");
-type CoreState = typeof import("../../apps/extension/src/core/state.js");
+type CoreState = typeof import("../../packages/reader/src/core/state.js");
 
 let scriptHost: ScriptHost;
 let coreState: CoreState;
@@ -89,7 +89,7 @@ function runRafSynchronously(): void {
 
 async function loadModules(): Promise<void> {
   setLocationUrl(BILI_VIDEO_URL);
-  coreState = await import("../../apps/extension/src/core/state.js");
+  coreState = await import("../../packages/reader/src/core/state.js");
   scriptHost = await import("../../apps/extension/src/reader/script-host.js");
 }
 

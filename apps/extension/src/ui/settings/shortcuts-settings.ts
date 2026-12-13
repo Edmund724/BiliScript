@@ -1,5 +1,5 @@
 import type { Settings } from "@biliscript/core/settings/defaults";
-import { state } from "../../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import {
   DEFAULT_SHORTCUTS,
   SHORTCUT_ACTION_IDS,
@@ -14,10 +14,10 @@ import {
   type ShortcutActionId,
   type ShortcutBindings
 } from "../../shared/shortcuts.js";
-import { isElementNode, isNode } from "../../shared/cross-doc.js";
+import { isElementNode, isNode } from "@biliscript/reader/shared/cross-doc";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { renderUiIcon } from "../icon-registry.js";
-import { READING_RESET_ICON } from "../reading-icons.js";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
 import { SETTINGS_PANEL_DOM_IDS } from "./dom-ids.js";
 import { setStatus, type SettingsElements } from "./elements.js";
 import type { KnownSettingsPatch } from "./scalar-engine.js";

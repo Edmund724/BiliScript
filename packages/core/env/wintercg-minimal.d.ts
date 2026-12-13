@@ -189,5 +189,3 @@ declare function setTimeout(handler: () => void, timeout?: number): number;
 declare function clearTimeout(id?: number): void;
 declare function setInterval(handler: () => void, timeout?: number): number;
 declare function clearInterval(id?: number): void;
-
-declare const __BILISCRIPT_TARGET__: string | undefined;

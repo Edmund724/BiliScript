@@ -21,8 +21,8 @@ afterEach(() => {
 describe("notes/export-actions 与 subtitle/ui 独立窗口导出路由", () => {
   it("独立窗口聚焦时，笔记复制/下载与 Obsidian URI 触发走活跃宿主文档与窗口", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
     const clip = coreState.state.clip as unknown as {
@@ -74,8 +74,8 @@ describe("notes/export-actions 与 subtitle/ui 独立窗口导出路由", () => 
 
   it("独立窗口聚焦时，字幕复制与下载走活跃宿主剪贴板与文档", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
     const subtitleUi = await import("../../apps/extension/src/subtitle/ui.js");
 
     const clip = coreState.state.clip as unknown as {
@@ -112,8 +112,8 @@ describe("notes/export-actions 与 subtitle/ui 独立窗口导出路由", () => 
 describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => {
   it("obsidian 模式下剥离 think 块、执行关键帧钩子、重写深链并支持超长剪贴板回退", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
@@ -205,8 +205,8 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
 
   it("download 模式携带子目录或 autoTrigger 时优先走后台 download-note-artifact，未授权时无缝回退活跃宿主 Blob 下载", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
@@ -330,8 +330,8 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
 
   it("dispatchNoteExport 支持 options.target 显式覆盖默认导出目标", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
@@ -406,8 +406,8 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
 
   it("download 模式无子目录且非 autoTrigger 时直接走活跃宿主 Blob 下载不调用后台通道", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
@@ -468,8 +468,8 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
 
   it("关键帧截图仅在下载本地 .md 时内嵌，Obsidian（含自动导出）与复制笔记统一转为无图深链时刻行", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const {
       clearTurnCapturedFrameCache,
@@ -625,8 +625,8 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
 
   it("视频笔记文件名日期前缀由 noteIncludeDateInFilename 独立控制，与字幕导出 includeDateInFilename 解耦", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
     const subtitleUi = await import("../../apps/extension/src/subtitle/ui.js");
@@ -731,8 +731,8 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
 
   it("自动解析活跃视频的会话笔记与对话历史兜底，并支持显式覆盖与关闭自动注入", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const {
       chatSessionStateForTests,
@@ -882,8 +882,8 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
 
   it("noteExportTarget 为 obsidian 时隐藏态 noteDownloadSubdir 被严格忽略，切回 download 后恢复生效", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
 
@@ -993,7 +993,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
 
   it("copyNoteDraftMarkdown 直接格式化草稿正文（剥离 think、转写关键帧、时刻深链）且不套用模板", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
     activeHost.setActiveReaderHost(realm.doc, realm.win);
 

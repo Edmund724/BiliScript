@@ -1,12 +1,12 @@
 import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
-import { state } from "../core/state.js";
-import { activeById, getOpenerDocument, onActiveHostChange } from "../shared/active-host.js";
+import { state } from "@biliscript/reader/core/state";
+import { activeById, getOpenerDocument, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { showSubtitleNotice } from "./subtitle-notice.js";
 import { createPlayerLoopBar, type PlayerLoopBarHandle } from "./player-loop-bar.js";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 import {
   computeSubtitleLoopRange,
   resolveSubtitleIndexForTime,

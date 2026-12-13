@@ -3,7 +3,7 @@ import {
   createHeadlessAsrPreviewSessionController,
   type AsrPreviewSessionController
 } from "@biliscript/core/asr/preview-session";
-import { clipState, state } from "../core/state.js";
+import { clipState, state } from "@biliscript/reader/core/state";
 
 export type { AsrPreviewSessionController };
 

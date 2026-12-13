@@ -8,7 +8,7 @@ import {
   projectReaderSettingsMode,
   registerReaderSettingsCloseListener
 } from "../../apps/extension/src/reader/settings-mode.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import * as settingsPanel from "../../apps/extension/src/ui/settings-panel.js";
 import * as uiRenderer from "../../apps/extension/src/ui/ui-renderer.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";

@@ -11,7 +11,7 @@ import {
 } from "../../apps/extension/src/live/live-tools-bridge.js";
 import type { LiveOverviewSource } from "../../apps/extension/src/live/live-overview-context.js";
 import { runVideoBackendTask } from "../../apps/extension/src/live/video-backend-task.js";
-import type { ClipState } from "../../apps/extension/src/core/state.js";
+import type { ClipState } from "../../packages/reader/src/core/state.js";
 
 function expectSubtitleResult(result: LiveToolResult): LiveSubtitleSearchResult | LiveSubtitlesAroundTimeResult {
   expect(result.ok).toBe(true);
@@ -959,7 +959,7 @@ describe("control_bilibili_player", () => {
     });
 
     it("initializes text tool host on demand when chat/reader DOM does not exist and returns summary", async () => {
-      const { state } = await import("../../apps/extension/src/core/state.js");
+      const { state } = await import("../../packages/reader/src/core/state.js");
       const { createLiveToolsBridge: createFreshBridge } = await import("../../apps/extension/src/live/live-tools-bridge.js");
       Object.assign(state.clip, makeClip());
 
@@ -1015,7 +1015,7 @@ describe("control_bilibili_player", () => {
     });
 
     it("returns explicit failure when text model provider is unavailable without throwing", async () => {
-      const { state } = await import("../../apps/extension/src/core/state.js");
+      const { state } = await import("../../packages/reader/src/core/state.js");
       const { createLiveToolsBridge: createFreshBridge } = await import("../../apps/extension/src/live/live-tools-bridge.js");
       Object.assign(state.clip, makeClip());
 

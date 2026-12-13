@@ -15,7 +15,6 @@ const {
 const {
   READER_PACKAGE_PREFIX,
   workspaceOwner,
-  viewModuleId,
   workspaceSourceRoots,
   metaInputToModuleId,
   moduleIdToAbsPath,
@@ -67,7 +66,7 @@ const legacyFiles = [
 
 const RESIDENT_RT_EXPORTS = [
   {
-    id: "core/state.ts",
+    id: "@biliscript/reader/core/state.ts",
     names: [
       "state",
       "clipState",
@@ -115,7 +114,7 @@ const RESIDENT_RT_EXPORTS = [
     ],
   },
   {
-    id: viewModuleId("shared/lazy-import.ts"),
+    id: "@biliscript/reader/shared/lazy-import.ts",
     names: ["createLazyLoader"],
   },
   {
@@ -127,15 +126,15 @@ const RESIDENT_RT_EXPORTS = [
     names: ["loadPlayerAi", "isPlayerAiLoaded"],
   },
   {
-    id: viewModuleId("reader/lazy-reader.ts"),
+    id: "reader/lazy-reader.ts",
     names: ["ensureReaderDomain"],
   },
   {
-    id: viewModuleId("reader/lazy-shell.ts"),
+    id: "reader/lazy-shell.ts",
     names: ["ensureReaderShell"],
   },
   {
-    id: viewModuleId("reader/auto-open-suppression.ts"),
+    id: "reader/auto-open-suppression.ts",
     names: [
       "rememberAutoOpenSuppression",
       "clearAutoOpenSuppression",
@@ -173,46 +172,46 @@ const ALL_GROUPS = {
   },
   "g-app": {
     entries: [
-      viewModuleId("ui/ui-renderer.ts"),
-      viewModuleId("reader/shell.ts"),
-      viewModuleId("reader/presentation.ts"),
-      viewModuleId("reader/index.ts"),
-      viewModuleId("reader/overview-coordinator.ts"),
-      viewModuleId("ui/confirm-dialog.ts"),
+      "ui/ui-renderer.ts",
+      "reader/shell.ts",
+      "reader/presentation.ts",
+      "reader/index.ts",
+      "reader/overview-coordinator.ts",
+      "@biliscript/reader/ui/confirm-dialog.ts",
       "bilibili/gateway.ts",
       "asr/active-fallback.ts",
       "asr/pipeline.ts",
       "asr/fallback.ts",
       "ai/subtitle-translate.ts",
-      viewModuleId("reader/chat-tab.ts"),
+      "reader/chat-tab.ts",
       "ai/analysis.ts",
       "ai/explain.ts",
       "ai/completion.ts",
       "ai/active-provider.ts",
-      viewModuleId("chat/conversation-storage.ts"),
-      viewModuleId("chat/chat-state.ts"),
+      "chat/conversation-storage.ts",
+      "chat/chat-state.ts",
       "core/provider-http-offscreen.ts",
       "live/live-companion-session.ts",
       "live/player-interpret.ts",
       "agent-bridge/content.ts",
       "agent-bridge/content-subtitles.ts",
       "agent-bridge/frame.ts",
-      viewModuleId("ui/settings-panel.ts"),
-      viewModuleId("ui/provider-editor.ts"),
+      "ui/settings-panel.ts",
+      "ui/provider-editor.ts",
       "@biliscript/core/ai/model-catalog.ts",
     ],
   },
   "g-mermaid": {
-    entries: [viewModuleId("ui/mermaid-render.ts")],
+    entries: ["@biliscript/reader/ui/mermaid-render.ts"],
   },
   "g-math": {
-    entries: [viewModuleId("ui/math-render.ts")],
+    entries: ["@biliscript/reader/ui/math-render.ts"],
   },
   "g-live-room": {
     entries: [
       "live/live-room-entry.ts",
       "live/live-room-settings.ts",
-      viewModuleId("ui/provider-editor.ts"),
+      "ui/provider-editor.ts",
       "@biliscript/core/ai/model-catalog.ts",
     ],
     chromiumOnly: true,
@@ -268,7 +267,7 @@ const mermaidSlimAlias = {
     });
     buildApi.onResolve({ filter: /^mermaid$/ }, (args) => {
       const importer = path.resolve(args.importer);
-      const mermaidRenderSource = moduleIdToAbsPath(viewModuleId("ui/mermaid-render.ts"), extensionRoot);
+      const mermaidRenderSource = moduleIdToAbsPath("@biliscript/reader/ui/mermaid-render.ts", extensionRoot);
       if (args.path !== "mermaid" || importer !== mermaidRenderSource) return undefined;
       return { path: fs.realpathSync(slimMermaidEntry) };
     });
@@ -669,13 +668,14 @@ function collectDualInstanceSources() {
 const DUAL_INSTANCE_STATEFUL_MARKER = "BILISCRIPT_DUAL_INSTANCE_STATEFUL";
 
 const DUAL_INSTANCE_ALLOWLIST = [
-  { source: "core/state.ts", mutable: true },
-  { source: viewModuleId("reader/lazy-reader.ts"), mutable: true },
-  { source: viewModuleId("reader/reader-bus.ts"), mutable: true },
-  { source: viewModuleId("reader/state.ts"), mutable: true },
-  { source: viewModuleId("shared/active-host.ts"), mutable: true },
+  { source: "@biliscript/reader/core/state.ts", mutable: true },
+  { source: "reader/lazy-reader.ts", mutable: true },
+  { source: "reader/reader-bus.ts", mutable: true },
+  { source: "@biliscript/reader/reader/state.ts", mutable: true },
+  { source: "reader/page-state.ts", mutable: false },
+  { source: "@biliscript/reader/shared/active-host.ts", mutable: true },
   { source: "shared/content-event-bus.ts", mutable: true, chromiumOnly: true },
-  { source: viewModuleId("shared/lazy-import.ts"), mutable: true },
+  { source: "@biliscript/reader/shared/lazy-import.ts", mutable: true },
   { source: "@biliscript/core/shared/logging.ts", mutable: true },
   { source: "shared/messaging.ts", mutable: true },
   { source: "shared/style-injector.ts", mutable: true },
@@ -684,11 +684,11 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "@biliscript/core/bilibili/video-id-shared.ts", mutable: false },
   { source: "@biliscript/core/settings/defaults.ts", mutable: false },
   { source: "core/runtime.ts", mutable: false },
-  { source: viewModuleId("reader/presentation-fields.ts"), mutable: false },
+  { source: "reader/presentation-fields.ts", mutable: false },
   { source: "@biliscript/core/shared/brand.ts", mutable: false },
-  { source: viewModuleId("shared/dom-ids.ts"), mutable: false, firefoxOnly: true },
+  { source: "@biliscript/reader/shared/dom-ids.ts", mutable: false, firefoxOnly: true },
   { source: "@biliscript/core/shared/error-helpers.ts", mutable: false },
-  { source: viewModuleId("shared/site.ts"), mutable: false },
+  { source: "@biliscript/reader/shared/site.ts", mutable: false },
   { source: "@biliscript/core/shared/site.ts", mutable: false },
   { source: "@biliscript/core/shared/typed-event-bus.ts", mutable: false },
   { source: "subtitle/subtitle-in-hand.ts", mutable: false },
@@ -907,7 +907,7 @@ async function assertStaticSeedGuards(groupResults) {
   ];
   const [readerInputs, scriptBtnInputs, playerAiInputs] = await Promise.all([
     collectStaticInputs({
-      entries: [viewModuleId("reader/lifecycle.ts")],
+      entries: ["reader/lifecycle.ts"],
       extensionRoot,
       targetPlatform,
       esbuildTarget,
@@ -1456,6 +1456,7 @@ ${subtitleExportsSnippet}`;
         format: "iife",
         platform: "browser",
         minify: true,
+        charset: "utf8",
         sourcemap: true,
         metafile: true,
         target: esbuildTarget,

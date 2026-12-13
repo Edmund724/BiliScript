@@ -1,8 +1,8 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
 import type { AiProvider, ChapterItem } from "@biliscript/core/ai/types";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import {
   createOverviewCoordinator,
   type CreateOverviewCoordinatorDeps,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { findSubtitlePreviewAtTime, linkifyAssistantTimestamps } from "../../apps/extension/src/ui/timestamp-nav.js";
+import { findSubtitlePreviewAtTime, linkifyAssistantTimestamps } from "../../packages/reader/src/ui/timestamp-nav.js";
 
 function makeDeps() {
   return {

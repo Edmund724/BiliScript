@@ -10,7 +10,7 @@ import {
   type BiliResolvedTarget
 } from "../bilibili/video-id-shared.js";
 import { parseBvid, parseYoutubeVideoId, type Bvid, type YoutubeVideoId } from "@biliscript/core/shared/brand";
-import { extractYoutubeVideoIdFromTarget, type SiteId } from "../shared/site.js";
+import { extractYoutubeVideoIdFromTarget, type SiteId } from "@biliscript/reader/shared/site";
 
 export interface OpenVideoInput {
   video: string;

@@ -4,9 +4,9 @@ const renderMock = vi.hoisted(() => ({
   hydrateMermaidPlaceholders: vi.fn(async () => {})
 }));
 
-vi.mock("../../apps/extension/src/ui/mermaid-render.js", () => renderMock);
+vi.mock("../../packages/reader/src/ui/mermaid-render.js", () => renderMock);
 
-vi.mock("../../apps/extension/src/core/state.js", () => ({
+vi.mock("../../packages/reader/src/core/state.js", () => ({
   state: { reader: { readingTheme: "light" } }
 }));
 
@@ -30,11 +30,11 @@ class IOStub {
   }
 }
 
-type LazyMermaidModule = typeof import("../../apps/extension/src/ui/lazy-mermaid.js");
+type LazyMermaidModule = typeof import("../../packages/reader/src/ui/lazy-mermaid.js");
 
 async function loadModule(): Promise<LazyMermaidModule> {
   vi.resetModules();
-  return import("../../apps/extension/src/ui/lazy-mermaid.js");
+  return import("../../packages/reader/src/ui/lazy-mermaid.js");
 }
 
 function mountBlock(state = "pending"): Element {

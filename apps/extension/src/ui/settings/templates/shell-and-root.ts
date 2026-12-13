@@ -1,6 +1,6 @@
-import { READING_HEADER_ICONS } from "../../reading-header-icons.js";
-import { READING_RESET_ICON } from "../../reading-icons.js";
-import { renderUiIcon } from "../../icon-registry.js";
+import { READING_HEADER_ICONS } from "@biliscript/reader/ui/reading-header-icons";
+import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,
   type ChatDisplaySettingKey

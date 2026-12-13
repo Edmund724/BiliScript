@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
-import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
-import { state } from "../../apps/extension/src/core/state.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import { createSubtitleSearch } from "../../apps/extension/src/reader/subtitle-search.js";
 import { indexSubtitleItems } from "../../apps/extension/src/reader/subtitle-item-dom.js";
 

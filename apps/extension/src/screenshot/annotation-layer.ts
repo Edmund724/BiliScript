@@ -1,5 +1,5 @@
-import { isElementNode } from "../shared/cross-doc.js";
-import { renderUiIcon, type UiIconName } from "../ui/icon-registry.js";
+import { isElementNode } from "@biliscript/reader/shared/cross-doc";
+import { renderUiIcon, type UiIconName } from "@biliscript/reader/ui/icon-registry";
 import {
   isMeaningfulAnnotation,
   renderAnnotationList,

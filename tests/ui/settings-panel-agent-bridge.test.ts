@@ -5,7 +5,7 @@ import {
   buildAgentBridgeInstallPrompt,
   buildAgentBridgeMcpConfig
 } from "../../apps/extension/src/ui/agent-bridge-install-dialog.js";
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 

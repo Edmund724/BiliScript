@@ -5,7 +5,7 @@ import { createOffscreenLifetime, type OffscreenCloseRequest } from "./offscreen
 import { ASR_DECODE_PORT_NAME, ASR_DECODE_ACTION, ASR_PROBE_ACTION, ASR_MSG_ERROR, ASR_MSG_PROBE_RESULT } from "../asr/protocol.js";
 import { createSubtitleBodySlot } from "./offscreen-subtitle-slot.js";
 import { attachOffscreenChatPort } from "./offscreen-chat-port.js";
-import { createLazyLoader } from "../shared/lazy-import.js";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../chat/protocol.js";
 import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
 import { attachMossLivePort } from "../live/offscreen-moss-port.js";
@@ -15,7 +15,7 @@ import {
   OFFLINE_ASR_MODEL_PORT_NAME,
   isOffscreenOfflineAsrModelMessage
 } from "../asr/offline-model-protocol.js";
-import type { BiliContentKind } from "../shared/site.js";
+import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import type {
   AgentBridgeOffscreenAsrMessage,
   AgentBridgeOffscreenCollectionsMessage,

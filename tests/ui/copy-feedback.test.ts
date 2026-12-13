@@ -9,9 +9,9 @@ import {
   flashCopyFailure,
   flashCopySuccess,
   flashCopySweep
-} from "../../apps/extension/src/ui/copy-feedback.js";
-import { enhanceMarkdownCodeBlocks } from "../../apps/extension/src/ui/markdown.js";
-import { READING_CHECK_ICON, READING_COPY_ICON } from "../../apps/extension/src/ui/reading-icons.js";
+} from "../../packages/reader/src/ui/copy-feedback.js";
+import { enhanceMarkdownCodeBlocks } from "../../packages/reader/src/ui/markdown.js";
+import { READING_CHECK_ICON, READING_COPY_ICON } from "../../packages/reader/src/ui/reading-icons.js";
 
 describe("复制成功反馈控制器 (flashCopySuccess / flashCopySweep)", () => {
   let button: HTMLButtonElement;

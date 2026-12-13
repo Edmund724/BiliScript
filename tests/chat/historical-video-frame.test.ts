@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { encodeVideoStorageBvid } from "../../apps/extension/src/shared/site.js";
+import { encodeVideoStorageBvid } from "../../packages/reader/src/shared/site.js";
 import {
   IDLE_VIDEO_DISPOSE_MS,
   MAX_CLAMP_DRIFT_SECONDS,

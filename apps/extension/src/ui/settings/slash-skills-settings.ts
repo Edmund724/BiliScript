@@ -12,8 +12,8 @@ import {
   type CustomSlashSkill,
   type CustomSlashSkillErrorField
 } from "../../chat/slash-skills.js";
-import { onActiveHostChange } from "../../shared/active-host.js";
-import { resolveNodeDocument } from "../../shared/cross-doc.js";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   animateFlipEnter,
@@ -21,7 +21,7 @@ import {
   cancelFlipAnimations,
   cancelFlipExitGhosts,
   captureKeyedFlipSnapshot
-} from "../flip-motion.js";
+} from "@biliscript/reader/ui/flip-motion";
 import {
   cancelFormShake,
   createFormErrorSlot,
@@ -29,12 +29,12 @@ import {
   shakeFormTarget,
   shakeFormTargets,
   type FormErrorSlotController
-} from "../form-error-feedback.js";
-import { renderUiIcon } from "../icon-registry.js";
+} from "@biliscript/reader/ui/form-error-feedback";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
   invalidatePanelUndoAction,
   pushPanelUndoAction
-} from "../undo-capsule.js";
+} from "@biliscript/reader/ui/undo-capsule";
 import type { SettingsElements } from "./elements.js";
 
 export interface SlashSkillsSettingsDeps {

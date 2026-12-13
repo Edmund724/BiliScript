@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { setActiveReaderHost, resetActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
+import { setActiveReaderHost, resetActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
 import { createChatSuggestionsSlot } from "../../apps/extension/src/reader/chat-suggestions-slot.js";
 import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
 import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
@@ -18,7 +18,7 @@ import {
   resetQuickPromptCacheForTests,
   writeCachedQuickPrompts
 } from "../../apps/extension/src/chat/quick-prompt-cache.js";
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 
 interface MockAnimCall {
   target: Element;

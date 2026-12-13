@@ -689,8 +689,8 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
 
     it("T2-F12-05: shell state and view open flag stay consistent after failed detach", async () => {
       const h = await bootHarness({ pipMode: "reject", popupMode: "blocked" });
-      const { getReaderShellState } = await import("../../apps/extension/src/core/state.js");
-      const { isReaderViewOpen } = await import("../../apps/extension/src/reader/state.js");
+      const { getReaderShellState } = await import("../../packages/reader/src/core/state.js");
+      const { isReaderViewOpen } = await import("../../packages/reader/src/reader/state.js");
       await h.openReaderInPage();
       await h.attemptDetachReader();
       expect(getReaderShellState()).toBe("open");

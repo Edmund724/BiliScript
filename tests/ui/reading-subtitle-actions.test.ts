@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import type { TestState } from "../reader/reader-test-env.js";
-import { clipState, state as coreState } from "../../apps/extension/src/core/state.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { clipState, state as coreState } from "../../packages/reader/src/core/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import * as uiRenderer from "../../apps/extension/src/ui/ui-renderer.js";
 import { resetUiState, waitForFast } from "../helpers/reset-ui-state.js";
 

@@ -11,12 +11,12 @@ import {
   createReaderChatComposer
 } from "../../apps/extension/src/reader/chat-tab-composer.js";
 import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../apps/extension/src/shared/active-host.js";
-import { cancelComposerStripMotion } from "../../apps/extension/src/ui/composer-strip-motion.js";
+} from "../../packages/reader/src/shared/active-host.js";
+import { cancelComposerStripMotion } from "../../packages/reader/src/ui/composer-strip-motion.js";
 
 interface FakeAnimationCall {
   el: Element;

@@ -5,13 +5,13 @@ import {
 import { getRuntimeVideoElement as defaultGetVideo } from "../bilibili/video-probe.js";
 import { extractPageIndex, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 import { resolveVideoPageFromMeta } from "@biliscript/core/bilibili/video-api";
-import { isDomExceptionNamed } from "../shared/dom-utils.js";
+import { isDomExceptionNamed } from "@biliscript/reader/shared/dom-utils";
 import {
   detectSiteFromUrl,
   extractYoutubeVideoId,
   resolveVideoStorageKey,
   type BiliContentKind
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import { createYoutubeVideoRef, toLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
 import { getYoutubeVideoElement } from "../youtube/host-adapter.js";
 

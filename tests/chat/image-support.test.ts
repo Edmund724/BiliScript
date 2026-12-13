@@ -189,7 +189,7 @@ describe("supportsImages：截帧工具能力查询", () => {
 
 describe("真实目录链路（默认懒加载接缝，不注入替身）", () => {
   it("deepseek-v4-pro（目录仅文本）→ 提示；gpt-4o（目录含图）→ 无提示；未知模型 → 无提示", async () => {
-    const lazy = await import("../../apps/extension/src/ui/lazy-model-catalog.js");
+    const lazy = await import("../../packages/reader/src/ui/lazy-model-catalog.js");
     expect(lazy.loadedModelCatalog()).toBeNull();
 
     seedProvider({ id: "p1", presetId: "deepseek", baseUrl: DEEPSEEK_BASE_URL });

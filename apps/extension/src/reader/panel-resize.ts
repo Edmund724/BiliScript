@@ -1,12 +1,12 @@
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { CUSTOM_PANEL_WIDTH_MIN } from "@biliscript/core/settings/validators";
-import { isReaderDetached } from "../shared/active-host.js";
-import { isElementNode, prefersActiveReducedMotion } from "../shared/cross-doc.js";
+import { isReaderDetached } from "@biliscript/reader/shared/active-host";
+import { isElementNode, prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 
 const RESIZING_VIEW_ATTR = "data-biliscript-script-resizing";
 const SNAPPED_VIEW_ATTR = "data-biliscript-script-snapped";

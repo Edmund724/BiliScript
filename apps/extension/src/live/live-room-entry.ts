@@ -1,4 +1,4 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
 import { ensurePlayerAiStyles } from "../shared/style-injector.js";
@@ -21,7 +21,7 @@ import {
 } from "./player-live-toggle.js";
 import type { MossLiveRoomContext, MossLiveToolCall } from "./moss-live-protocol.js";
 import type { LiveToolResult } from "./live-tools-bridge.js";
-import { buildPlayerLiveQuickActionIconSvg } from "../ui/icons.js";
+import { buildPlayerLiveQuickActionIconSvg } from "@biliscript/reader/ui/icons";
 
 export interface LiveRoomBridgeDeps {
   getUrl?: () => string;

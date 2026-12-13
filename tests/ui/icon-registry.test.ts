@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { renderUiIcon, UI_ICON_PATHS, UI_ICON_STROKE_WIDTH, type UiIconName } from "../../apps/extension/src/ui/icon-registry.js";
-import { READING_HEADER_ICONS } from "../../apps/extension/src/ui/reading-header-icons.js";
+import { renderUiIcon, UI_ICON_PATHS, UI_ICON_STROKE_WIDTH, type UiIconName } from "../../packages/reader/src/ui/icon-registry.js";
+import { READING_HEADER_ICONS } from "../../packages/reader/src/ui/reading-header-icons.js";
 import {
   READING_CHECK_ICON,
   READING_CHEVRON_DOWN_ICON,
@@ -16,7 +16,7 @@ import {
   READING_SHARE_ICON,
   READING_SPEAKER_ICON,
   READING_STOP_ICON
-} from "../../apps/extension/src/ui/reading-icons.js";
+} from "../../packages/reader/src/ui/reading-icons.js";
 
 function collectTsFiles(dir: string): string[] {
   const out: string[] = [];
@@ -77,13 +77,13 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
       "apps/extension/src/live"
     ];
     const exemptMaxCounts = new Map<string, number>([
-      ["apps/extension/src/ui/icon-registry.ts", 1],
-      ["apps/extension/src/ui/source-site-icons.ts", 1],
-      ["apps/extension/src/ui/icons.ts", 6],
+      ["packages/reader/src/ui/icon-registry.ts", 1],
+      ["packages/reader/src/ui/source-site-icons.ts", 1],
+      ["packages/reader/src/ui/icons.ts", 6],
       ["apps/extension/src/reader/chat-suggestions-slot.ts", 1],
       ["apps/extension/src/reader/chat-template.ts", 2],
       ["apps/extension/src/reader/quote-share-export.ts", 6],
-      ["apps/extension/src/ui/svg-render.ts", 2]
+      ["packages/reader/src/ui/svg-render.ts", 2]
     ]);
 
     const violations: string[] = [];

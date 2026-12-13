@@ -1,7 +1,7 @@
 import { sleep } from "@biliscript/core/shared/utils";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { buildReaderModeUrl, isSupportedPage } from "../bilibili/video-id-shared.js";
-import { isToastEligibleHostPage } from "../shared/site.js";
+import { isToastEligibleHostPage } from "@biliscript/reader/shared/site";
 import { DEFAULT_SHORTCUTS } from "@biliscript/core/shared/shortcut-defaults";
 import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/current-default-prompts";
 import { normalizePlayerAiQuickPrompt } from "@biliscript/core/settings/validators";

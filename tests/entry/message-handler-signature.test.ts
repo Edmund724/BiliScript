@@ -9,7 +9,7 @@ import {
   type ReaderContextPayload
 } from "@biliscript/core/settings/context-payload";
 import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
-import { state, type ClipState } from "../../apps/extension/src/core/state.js";
+import { state, type ClipState } from "../../packages/reader/src/core/state.js";
 
 function seedReadyClip() {
   state.setSettings({ ...DEFAULT_SETTINGS, includeTimestampInBody: true });

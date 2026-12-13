@@ -4,8 +4,8 @@ import {
   state,
   clipState,
   triggerSubtitleSessionBoundary
-} from "../core/state.js";
-import type { SubtitleBodyItem } from "../core/state.js";
+} from "@biliscript/reader/core/state";
+import type { SubtitleBodyItem } from "@biliscript/reader/core/state";
 import { parseBvid } from "@biliscript/core/shared/brand";
 import {
   computeCurrentClipSignature,
@@ -19,7 +19,7 @@ import {
   getSiteCapabilities,
   isYoutubeAutoOpenEligible,
   type SiteId
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import {
   YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
   isYoutubeBroadcastRestricted,
@@ -51,7 +51,7 @@ import {
   retryAsync
 } from "@biliscript/core/shared/error-helpers";
 import { logInfo, logWarn, shouldDebugLog } from "@biliscript/core/shared/logging";
-import { isReaderViewOpen } from "../reader/state.js";
+import { isReaderViewOpen } from "@biliscript/reader/reader/state";
 import { isAutoOpenSuppressedForUrl } from "../reader/auto-open-suppression.js";
 import { readVideoTitle, readVideoAuthor, readUploadDate, readVideoDescription, invalidateDerived } from "./core.js";
 import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";

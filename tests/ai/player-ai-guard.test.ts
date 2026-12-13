@@ -109,7 +109,7 @@ async function loadContentScript(settings: Partial<Settings>) {
   await loadScriptButton();
   await flushMicrotasks();
   const aiState = await getPlayerAiState();
-  return { state: (await import("../../apps/extension/src/core/state.js")).state, playerAiState: aiState };
+  return { state: (await import("../../packages/reader/src/core/state.js")).state, playerAiState: aiState };
 }
 
 function makePlayerDom(): Element {
@@ -334,7 +334,7 @@ describe("player-ai 启停守卫", () => {
     const { loadPlayerAi } = await import("../../apps/extension/src/ai/lazy-player-ai.js");
     await loadPlayerAi();
     await flushMicrotasks();
-    const state = (await import("../../apps/extension/src/core/state.js")).state;
+    const state = (await import("../../packages/reader/src/core/state.js")).state;
     await getPlayerAiState();
 
     expect(pendingGetSettingsCallback).not.toBeNull();

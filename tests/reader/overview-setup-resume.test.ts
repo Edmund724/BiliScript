@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
 import type { AiProvider, ChapterItem } from "@biliscript/core/ai/types";
 import type { OverviewUiActions } from "../../apps/extension/src/reader/overview-ui.js";
 import type { AiSetupSession, AiSetupTarget } from "../../apps/extension/src/ui/settings-panel.js";
@@ -51,11 +51,11 @@ interface RunArgs {
 }
 
 interface HarnessModules {
-  ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+  ids: typeof import("../../packages/reader/src/reader/state.js").ids;
   overviewUi: typeof import("../../apps/extension/src/reader/overview-ui.js");
   coordinatorMod: typeof import("../../apps/extension/src/reader/overview-coordinator.js");
   setupResume: typeof import("../../apps/extension/src/reader/setup-resume.js");
-  state: typeof import("../../apps/extension/src/core/state.js");
+  state: typeof import("../../packages/reader/src/core/state.js");
 }
 
 interface Harness {
@@ -90,8 +90,8 @@ function seedClip() {
 
 async function loadModules(): Promise<HarnessModules> {
   const [stateMod, readerState, overviewUi, coordinatorMod, setupResume] = await Promise.all([
-    import("../../apps/extension/src/core/state.js"),
-    import("../../apps/extension/src/reader/state.js"),
+    import("../../packages/reader/src/core/state.js"),
+    import("../../packages/reader/src/reader/state.js"),
     import("../../apps/extension/src/reader/overview-ui.js"),
     import("../../apps/extension/src/reader/overview-coordinator.js"),
     import("../../apps/extension/src/reader/setup-resume.js")

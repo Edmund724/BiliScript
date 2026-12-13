@@ -2,7 +2,7 @@ import { createLiquidGlassLens } from "./liquid-glass-lens.js";
 import type { LiveAudioSettingsPatch } from "./live-audio-settings.js";
 import type { LiveChatController, LiveChatState } from "./live-chat-controller.js";
 import type { LiveFailureKind } from "./live-session-tracker.js";
-import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
+import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { createLiveOverlayTranscriptMerger } from "./live-transcript-merger.js";
 import type { MossLiveSessionContext, MossLiveTranscriptEvent } from "./moss-live-protocol.js";
 import { LIVE_VOICE_SPEED_STEPS, normalizeLiveVoiceSpeed } from "@biliscript/core/settings/live-voice-speed";
@@ -26,8 +26,8 @@ import {
   animateTriggerExit,
   cancelTriggerExit,
   captureTriggerRect
-} from "../ui/trigger-motion.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+} from "@biliscript/reader/ui/trigger-motion";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 
 import {
   resolveLiveFailureActions,

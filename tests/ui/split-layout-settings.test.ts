@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
-import { state, transitionReaderShell } from "../../apps/extension/src/core/state.js";
+import { state, transitionReaderShell } from "../../packages/reader/src/core/state.js";
 import { SPLIT_ROOT_ATTR } from "../../apps/extension/src/reader/split-layout.js";
 import { closeScriptHost, openScriptHost } from "../../apps/extension/src/reader/script-host.js";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";

@@ -12,7 +12,7 @@ import {
   type OptionalApiPermission,
   type PermissionGrantParams
 } from "../core/host-permissions.js";
-import { isHtmlButton } from "../shared/cross-doc.js";
+import { isHtmlButton } from "@biliscript/reader/shared/cross-doc";
 import {
   normalizeReaderPalette,
   normalizeReaderTheme,

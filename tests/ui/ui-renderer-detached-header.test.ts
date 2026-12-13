@@ -45,10 +45,10 @@ vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) 
   };
 });
 
-import { state, transitionReaderShell } from "../../apps/extension/src/core/state.js";
+import { state, transitionReaderShell } from "../../packages/reader/src/core/state.js";
 import { applyReadingViewPresentation } from "../../apps/extension/src/reader/presentation.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
-import { isReaderDetached, resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
+import { isReaderDetached, resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
 import {
   DETACHED_NOTICE_ID,
   DETACH_BTN_ID,

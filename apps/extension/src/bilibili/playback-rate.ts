@@ -1,12 +1,12 @@
 import { getRuntimeVideoElement } from "./video-probe.js";
 import { observePlayerContainer } from "./player-control-mount.js";
 import { PLAYBACK_RATE_CONTAINER_SELECTOR } from "./host-adapter.js";
-import { prefersActiveReducedMotion } from "../shared/cross-doc.js";
+import { prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
 import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { ensurePlaybackRateStyles, removePlaybackRateStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
-import { createNumberFlow, type NumberFlowController } from "../ui/number-flow.js";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { createNumberFlow, type NumberFlowController } from "@biliscript/reader/ui/number-flow";
 
 const ENHANCED_ATTR = "data-biliscript-rate-enhanced";
 const ACTIVE_RATE_ATTR = "data-biliscript-rate-active";

@@ -3,7 +3,7 @@ import {
   isYoutubeBroadcastRestricted,
   type YoutubeBroadcastPhase
 } from "@biliscript/core/shared/site";
-import { parseYoutubeRouteSurface } from "../shared/site.js";
+import { parseYoutubeRouteSurface } from "@biliscript/reader/shared/site";
 
 export {
   YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,

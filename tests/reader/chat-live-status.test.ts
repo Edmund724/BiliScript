@@ -137,7 +137,7 @@ interface FakePort {
 }
 
 let state: TestState;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 const ports: FakePort[] = [];
 
 function seedReadyContext(): void {
@@ -216,8 +216,8 @@ beforeEach(async () => {
     return port;
   });
 
-  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   await chrome.storage.sync.set({
     liveProviders: [{ id: "moss-chat-test", type: "moss-live", enabled: true }]
   });

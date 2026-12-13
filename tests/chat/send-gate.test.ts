@@ -13,7 +13,7 @@ import { chatSessionState, chatSessionStateForTests, resetChatSessionStateForTes
 import type { ChatSessionContextSnapshot } from "../../apps/extension/src/chat/chat-state.js";
 import { createReaderContextPayload } from "@biliscript/core/settings/context-payload";
 import { buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
-import type { ClipState } from "../../apps/extension/src/core/state.js";
+import type { ClipState } from "../../packages/reader/src/core/state.js";
 
 function clip(overrides: Record<string, unknown> = {}): ClipState {
   return {

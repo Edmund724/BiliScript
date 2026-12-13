@@ -1,5 +1,5 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { findPlayerHostFromVideo, isPlayerHostElement } from "./host-selectors.js";
 
 export function findReaderPlayerHost(video: Element | null | undefined): Element | null {

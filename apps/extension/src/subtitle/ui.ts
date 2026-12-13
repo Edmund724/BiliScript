@@ -1,11 +1,11 @@
 import { buildSrt, buildTxt, buildVtt } from "../notes/render.js";
-import { getActiveReaderDocument, getActiveReaderWindow } from "../shared/active-host.js";
-import { writeActiveClipboardText } from "../shared/cross-doc.js";
+import { getActiveReaderDocument, getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
+import { writeActiveClipboardText } from "@biliscript/reader/shared/cross-doc";
 import { sanitizeFileName } from "@biliscript/core/shared/string-utils";
 import { formatLocalDate } from "@biliscript/core/shared/utils";
 import { getSettings } from "../core/runtime.js";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { normalizeDownloadFormat } from "@biliscript/core/settings/validators";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
 import { resolveTimelineExportSubtitleBody } from "./core.js";

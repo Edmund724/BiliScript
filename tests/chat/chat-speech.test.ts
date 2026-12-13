@@ -13,7 +13,7 @@ import {
   type ChatSpeechSpeakOptions,
   type ChatSpeechVoice
 } from "../../apps/extension/src/chat/chat-speech.js";
-import { renderMarkdown } from "../../apps/extension/src/ui/markdown.js";
+import { renderMarkdown } from "../../packages/reader/src/ui/markdown.js";
 
 class FakeSpeechEngine implements ChatSpeechEngine {
   voices: ChatSpeechVoice[] = [];

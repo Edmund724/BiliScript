@@ -1,8 +1,8 @@
 import { buildContextKey } from "@biliscript/core/ai/conversation";
-import { detectSiteFromUrl, extractYoutubeVideoId, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { detectSiteFromUrl, extractYoutubeVideoId, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import { resolveVideoStorageIdentity, type AiArtifactFamily } from "../subtitle/idb-leaf.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
-import { stripThinkBlocks } from "../ui/markdown.js";
+import { stripThinkBlocks } from "@biliscript/reader/ui/markdown";
 
 export const VIDEO_NOTE_DRAFT_FAMILY: AiArtifactFamily = "biliscript_lvs_analysis_final_";
 export const VIDEO_NOTE_DRAFT_SUFFIX = "note_draft_v1";

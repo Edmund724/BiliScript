@@ -13,7 +13,7 @@ import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol
 import {
   MERMAID_BLOCK_ATTR,
   MERMAID_SOURCE_CLASS
-} from "../../apps/extension/src/ui/markdown-block-constants.js";
+} from "../../packages/reader/src/ui/markdown-block-constants.js";
 
 const mermaidBoundary = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -117,16 +117,16 @@ function mountRightAnchor(): void {
   document.body.appendChild(anchor);
 }
 
-let state: typeof import("../../apps/extension/src/core/state.js").state;
-let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
-let getReaderShellState: typeof import("../../apps/extension/src/core/state.js").getReaderShellState;
+let state: typeof import("../../packages/reader/src/core/state.js").state;
+let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
+let getReaderShellState: typeof import("../../packages/reader/src/core/state.js").getReaderShellState;
 let contentEventBus: typeof import("../../apps/extension/src/shared/content-event-bus.js").contentEventBus;
-let activeHost: typeof import("../../apps/extension/src/shared/active-host.js");
+let activeHost: typeof import("../../packages/reader/src/shared/active-host.js");
 let styleInjector: typeof import("../../apps/extension/src/shared/style-injector.js");
 let detachedWindow: typeof import("../../apps/extension/src/reader/detached-window.js");
 let shell: typeof import("../../apps/extension/src/reader/shell.js");
 let presentation: typeof import("../../apps/extension/src/reader/presentation.js");
-let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let readerState: typeof import("../../packages/reader/src/reader/state.js");
 let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
 let settingsMode: typeof import("../../apps/extension/src/reader/settings-mode.js");
 let commandPalette: typeof import("../../apps/extension/src/reader/command-palette.js");
@@ -176,7 +176,7 @@ beforeAll(async () => {
     import("../../apps/extension/src/reader/index.js"),
     import("../../apps/extension/src/reader/chat-tab.js"),
     import("../../apps/extension/src/reader/command-palette.js"),
-    import("../../apps/extension/src/ui/mermaid-render.js")
+    import("../../packages/reader/src/ui/mermaid-render.js")
   ]);
   document.head.innerHTML = "";
   document.body.innerHTML = "";
@@ -287,14 +287,14 @@ beforeEach(async () => {
     clipTxModule,
     videoSharedModule
   ] = await Promise.all([
-    import("../../apps/extension/src/core/state.js"),
+    import("../../packages/reader/src/core/state.js"),
     import("../../apps/extension/src/shared/content-event-bus.js"),
-    import("../../apps/extension/src/shared/active-host.js"),
+    import("../../packages/reader/src/shared/active-host.js"),
     import("../../apps/extension/src/shared/style-injector.js"),
     import("../../apps/extension/src/reader/detached-window.js"),
     import("../../apps/extension/src/reader/shell.js"),
     import("../../apps/extension/src/reader/presentation.js"),
-    import("../../apps/extension/src/reader/state.js"),
+    import("../../packages/reader/src/reader/state.js"),
     import("../../apps/extension/src/reader/reader-bus.js"),
     import("../../apps/extension/src/reader/settings-mode.js"),
     import("../../apps/extension/src/reader/command-palette.js"),

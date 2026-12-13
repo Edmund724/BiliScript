@@ -42,7 +42,7 @@ function chromeStub(): { runtime: { sendMessage: Mock } } {
 interface PanelHarness {
   panel: typeof import("../../apps/extension/src/ui/settings-panel.js");
   leaf: typeof import("../../apps/extension/src/reader/setup-resume.js");
-  core: typeof import("../../apps/extension/src/core/state.js");
+  core: typeof import("../../packages/reader/src/core/state.js");
   host: HTMLElement;
   sent: SentMessage[];
   refresh: Mock;
@@ -63,7 +63,7 @@ async function mountPanel(overrides: Record<string, MessageResponder> = {}): Pro
   const [panel, leaf, state, readerBus] = await Promise.all([
     import("../../apps/extension/src/ui/settings-panel.js"),
     import("../../apps/extension/src/reader/setup-resume.js"),
-    import("../../apps/extension/src/core/state.js"),
+    import("../../packages/reader/src/core/state.js"),
     import("../../apps/extension/src/reader/reader-bus.js")
   ]);
   const refresh = vi.fn(async () => undefined);
@@ -415,7 +415,7 @@ describe("字幕空态：配置类 ASR 补救投影为实际设置动作", () =>
     const [panel, leaf, core, readerBus, reader] = await Promise.all([
       import("../../apps/extension/src/ui/settings-panel.js"),
       import("../../apps/extension/src/reader/setup-resume.js"),
-      import("../../apps/extension/src/core/state.js"),
+      import("../../packages/reader/src/core/state.js"),
       import("../../apps/extension/src/reader/reader-bus.js"),
       import("../../apps/extension/src/reader/index.js")
     ]);

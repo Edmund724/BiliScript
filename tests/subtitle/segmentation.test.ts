@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { state, clipState } from "../../apps/extension/src/core/state.js";
+import { state, clipState } from "../../packages/reader/src/core/state.js";
 import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
 import { acceptSubtitle, configureCommitUi } from "../../apps/extension/src/subtitle/commit.js";
 import {

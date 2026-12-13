@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import type { SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
 import type { AiProvider, ChapterItem } from "@biliscript/core/ai/types";
 import type { OverviewUiActions } from "../../apps/extension/src/reader/overview-ui.js";
 import {
@@ -88,7 +88,7 @@ async function createHarness(options: {
   onActiveDocumentChange?: (listener: () => void) => () => void;
 } = {}) {
   const [readerState, overviewUi, coordinatorMod, settingsMode] = await Promise.all([
-    import("../../apps/extension/src/reader/state.js"),
+    import("../../packages/reader/src/reader/state.js"),
     import("../../apps/extension/src/reader/overview-ui.js"),
     import("../../apps/extension/src/reader/overview-coordinator.js"),
     import("../../apps/extension/src/reader/settings-mode.js")

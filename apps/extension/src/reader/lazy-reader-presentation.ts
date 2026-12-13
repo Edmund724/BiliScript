@@ -1,4 +1,4 @@
-import { createLazyLoader } from "../shared/lazy-import.js";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import type { Settings } from "@biliscript/core/settings/defaults";
 
 interface PresentationDomain {

@@ -1,17 +1,17 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import type { KnownSettings, NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
 import { getReaderOverviewSource } from "../reader/live-overview-source.js";
-import { getActiveReaderDocument, getActiveReaderWindow } from "../shared/active-host.js";
-import { writeActiveClipboardText } from "../shared/cross-doc.js";
+import { getActiveReaderDocument, getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
+import { writeActiveClipboardText } from "@biliscript/reader/shared/cross-doc";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { createSecondaryLineResolver } from "../subtitle/alignment.js";
 import { sanitizeFileName } from "@biliscript/core/shared/string-utils";
-import { cleanYoutubeWatchUrl, detectSiteFromUrl, type SiteId } from "../shared/site.js";
+import { cleanYoutubeWatchUrl, detectSiteFromUrl, type SiteId } from "@biliscript/reader/shared/site";
 import { formatLocalDate } from "@biliscript/core/shared/utils";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { stripThinkBlocks } from "../ui/markdown.js";
+import { stripThinkBlocks } from "@biliscript/reader/ui/markdown";
 import { loadVideoHighlights, resolveHighlightVideoKey } from "./highlights-store.js";
 import {
   formatNoteKeyframeCaptionLines,

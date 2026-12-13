@@ -49,7 +49,7 @@ import {
 } from "../../apps/extension/src/reader/shell.js";
 import { READER_READY_ATTR } from "../../apps/extension/src/reader/presentation-fields.js";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
-import { state, transitionReaderShell } from "../../apps/extension/src/core/state.js";
+import { state, transitionReaderShell } from "../../packages/reader/src/core/state.js";
 import { playerAiState } from "../../apps/extension/src/ai/player-ai-state.js";
 import { ensureReaderStyles, removeReaderStyles } from "../../apps/extension/src/shared/style-injector.js";
 

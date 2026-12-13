@@ -18,7 +18,7 @@ import {
   extractYoutubeVideoId,
   getSiteCapabilities,
   type SiteId
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import {
   shortsSwipeCoordinator,
@@ -36,8 +36,8 @@ import type {
   HotComment,
   HotCommentsStatus
 } from "@biliscript/core/ai/types";
-import type { ConfirmDialogOptions } from "../ui/confirm-dialog.js";
-import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../core/state.js";
+import type { ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog";
+import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "@biliscript/reader/core/state";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import {
   getHostPermissionGateStatus,

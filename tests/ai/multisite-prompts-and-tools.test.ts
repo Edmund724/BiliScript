@@ -41,7 +41,7 @@ import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js"
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
 import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import type { ChapterItem } from "@biliscript/core/ai/types";
-import { clipState } from "../../apps/extension/src/core/state.js";
+import { clipState } from "../../packages/reader/src/core/state.js";
 import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
@@ -859,8 +859,8 @@ describe("划词解释与快捷提问站点参数化", () => {
       resolveWebSearchRuntime: vi.fn(async () => ({}))
     }));
 
-    const { clipState: freshClipState } = await import("../../apps/extension/src/core/state.js");
-    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { clipState: freshClipState } = await import("../../packages/reader/src/core/state.js");
+    const { ids } = await import("../../packages/reader/src/reader/state.js");
     const { openReaderExplainCard, closeReaderExplainCard } = await import("../../apps/extension/src/reader/explain-card.js");
 
     document.body.innerHTML = `<div id="${ids.readingExplainCard}" hidden></div>`;

@@ -23,10 +23,10 @@ vi.mock("../../apps/extension/src/ai/explain.js", () => ({
 }));
 
 let state: TestState;
-let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
-let transitionReaderShell: (typeof import("../../apps/extension/src/core/state.js"))["transitionReaderShell"];
+let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
+let transitionReaderShell: (typeof import("../../packages/reader/src/core/state.js"))["transitionReaderShell"];
 let reader: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let explainIntent: typeof import("../../apps/extension/src/reader/explain-intent.js");
 let ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
@@ -74,12 +74,12 @@ function flushAnimationFrames(maxRounds = 30) {
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
   explainIntent = await import("../../apps/extension/src/reader/explain-intent.js");
-  const stateModule = await import("../../apps/extension/src/core/state.js");
+  const stateModule = await import("../../packages/reader/src/core/state.js");
   state = stateModule.state as TestState;
   clipState = stateModule.clipState;
   transitionReaderShell = stateModule.transitionReaderShell;
   reader = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   ensureReaderChatTab = (await import("../../apps/extension/src/reader/lazy-chat-tab.js")).ensureReaderChatTab;
 }

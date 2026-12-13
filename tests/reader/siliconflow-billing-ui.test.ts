@@ -13,9 +13,9 @@ import {
   SILICONFLOW_ASR_PRESET_ID
 } from "@biliscript/core/settings/presets";
 import { createAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
-import { clipState, state } from "../../apps/extension/src/core/state.js";
+import { clipState, state } from "../../packages/reader/src/core/state.js";
 import { requestReaderManualAsr } from "../../apps/extension/src/reader/manual-asr-trigger.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import { makeStaleRunError } from "@biliscript/core/shared/error-helpers";
 import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import {
@@ -23,7 +23,7 @@ import {
   projectSubtitleList,
   syncSiliconFlowPreBillingBanner
 } from "../../apps/extension/src/reader/transcribe-banner.js";
-import { dismissConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { dismissConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
 import { createProviderSettingsHost } from "../../apps/extension/src/ui/provider-settings-host.js";
 import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../../apps/extension/src/ui/settings/dom-ids.js";

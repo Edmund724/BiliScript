@@ -598,7 +598,7 @@ describe("pipeline 时间戳合成与偏移合并", () => {
   });
 
   it("转写与视频切换解耦：runId 过期（fetchRunId 前进）不再中止管线", async () => {
-    const { clipState } = await import("../../apps/extension/src/core/state.js");
+    const { clipState } = await import("../../packages/reader/src/core/state.js");
     clipState.setFetchRunId(99);
 
     const body = await pipeline.runAsrPipeline({

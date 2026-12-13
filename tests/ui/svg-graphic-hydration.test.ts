@@ -11,7 +11,7 @@ import {
   renderMarkdown,
   SVG_BLOCK_ATTR,
   SVG_SOURCE_SELECTOR
-} from "../../apps/extension/src/ui/markdown.js";
+} from "../../packages/reader/src/ui/markdown.js";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm, type DetachedRealm } from "../helpers/detached-realm.js";
 
@@ -453,8 +453,8 @@ describe("一键复制、朗读过滤与独立窗口跨文档行为", () => {
 
   it("独立窗口跨 Realm 下使用目标文档创建 SVG 与工具栏，宿主归位时断开观察器防泄漏", async () => {
     realm = createDetachedRealm({ innerHeight: 500 });
-    const activeHost = await import("../../apps/extension/src/shared/active-host.js");
-    const lazySvg = await import("../../apps/extension/src/ui/lazy-svg.js");
+    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const lazySvg = await import("../../packages/reader/src/ui/lazy-svg.js");
 
     const disconnectSpy = vi.fn();
     const observeSpy = vi.fn();
