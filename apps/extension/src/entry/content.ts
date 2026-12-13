@@ -52,6 +52,7 @@ import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { supportsBrowserSidePanel } from "../shared/runtime-capabilities.js";
 import {
   initSidePanelPageState,
+  isBrowserSidePanelModeEnabled,
   syncSidePanelModePreference
 } from "../shared/side-panel-page-state.js";
 
@@ -115,15 +116,18 @@ function init(): void {
     }
   };
   const shouldEnterReaderMode = isReaderMode() || consumeReaderReloadRestoreState(location.href);
-  const browserSidePanelCapable = supportsBrowserSidePanel();
-  if (shouldEnterReaderMode && !browserSidePanelCapable) {
+  if (shouldEnterReaderMode) {
     transitionReaderShell("entering");
-    void Promise.all([ensureReaderStyles(), applyPrePaintReaderTheme()]).then(() => {
-      if (getReaderShellState() !== "closed") {
-        markReaderModeAttrs();
-      }
-    });
-  } else if (!shouldEnterReaderMode) {
+    void Promise.all([ensureReaderStyles(), applyPrePaintReaderTheme()])
+      .then(() => {
+        if (getReaderShellState() !== "closed" && !isBrowserSidePanelModeEnabled()) {
+          markReaderModeAttrs();
+        } else if (isBrowserSidePanelModeEnabled()) {
+          removeReaderStyles();
+        }
+      })
+      .catch(() => {});
+  } else {
     removeReaderStyles();
     clearReaderModePageState();
   }

@@ -407,8 +407,7 @@
     opacity: 0.5;
   }
 
-  .biliscript-toggle-row.is-disabled .biliscript-toggle-switch,
-  .biliscript-set-row.is-disabled .custom-select-trigger {
+  .biliscript-toggle-row.is-disabled .biliscript-toggle-switch {
     cursor: not-allowed;
   }
 

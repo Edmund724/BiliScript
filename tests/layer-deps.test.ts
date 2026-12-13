@@ -29,6 +29,7 @@ const LAYERS = [
   "reader",
   "screenshot",
   "search",
+  "side-panel",
   "subtitle",
   "ui",
   "youtube",

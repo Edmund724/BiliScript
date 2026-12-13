@@ -213,6 +213,10 @@
   cursor: default;
 }
 
+#biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-row.is-disabled .custom-select-trigger {
+  cursor: not-allowed;
+}
+
 #biliscript-reading-view .custom-select-trigger:disabled .custom-select-value,
 #biliscript-reading-view .custom-select-trigger:disabled .custom-select-arrow {
   opacity: 0.45;
