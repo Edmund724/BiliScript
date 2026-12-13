@@ -198,6 +198,125 @@
   }
 }
 
+.biliscript-watchlater-remove-wrap {
+  align-items: center;
+  bottom: 72px;
+  display: inline-flex;
+  flex: 0 0 36px;
+  height: 36px;
+  justify-content: center;
+  margin: 0;
+  min-width: 36px;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 14px;
+  transform: translateX(8px);
+  transition: opacity 0.15s ease-out,
+    transform var(--biliscript-reader-duration-base, 250ms) var(--biliscript-reader-ease-bounce, cubic-bezier(0.3, 1.2, 0.4, 1));
+  width: 36px;
+  z-index: 30;
+}
+
+.bpx-player-container:is([data-screen="full"], [data-screen="web"], .bpx-state-fullscreen, .bpx-state-web-fullscreen)
+  .biliscript-watchlater-remove-wrap,
+:fullscreen .biliscript-watchlater-remove-wrap {
+  bottom: 84px;
+}
+
+.biliscript-watchlater-remove-wrap.is-active,
+.biliscript-watchlater-remove-wrap:hover,
+.biliscript-watchlater-remove-wrap:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+
+#biliscript-watchlater-remove-btn {
+  -webkit-appearance: none;
+  appearance: none;
+  align-items: center;
+  align-self: center;
+  background: transparent;
+  border: none;
+  border-radius: var(--biliscript-radius-pill, 999px);
+  box-sizing: border-box;
+  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.92);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 100%;
+  justify-content: center;
+  line-height: 0;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  position: relative;
+  transition:
+    background-color 0.15s ease-out,
+    color 0.15s ease-out,
+    opacity 0.15s ease-out,
+    transform 0.15s ease-out;
+  width: 100%;
+}
+
+#biliscript-watchlater-remove-btn svg {
+  display: block;
+  filter: drop-shadow(0 1px 2px rgba(var(--biliscript-primitive-color-slate-900-rgb, 15, 23, 42), 0.45));
+  flex: 0 0 auto;
+  height: 24px;
+  overflow: visible;
+  width: 24px;
+}
+
+#biliscript-watchlater-remove-btn:hover:not(:disabled),
+#biliscript-watchlater-remove-btn:focus-visible:not(:disabled) {
+  background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 21, 21, 21), 0.52);
+  color: var(--biliscript-reader-danger, rgb(var(--biliscript-primitive-color-red-400-rgb, 242, 85, 90)));
+}
+
+#biliscript-watchlater-remove-btn:active:not(:disabled) {
+  transform: scale(var(--biliscript-reader-press-scale, 0.97));
+}
+
+#biliscript-watchlater-remove-btn:disabled:not([aria-busy="true"], [data-busy="1"]) {
+  background: transparent;
+  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.36);
+  cursor: not-allowed;
+  opacity: 1;
+  transform: none;
+}
+
+#biliscript-watchlater-remove-btn:is([aria-busy="true"], [data-busy="1"]) {
+  cursor: wait;
+  opacity: var(--btn-busy-opacity, 0.72);
+  transform: none;
+}
+
+#biliscript-watchlater-remove-btn:focus-visible {
+  outline: 2px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.95);
+  outline-offset: 2px;
+}
+
+#biliscript-watchlater-remove-btn.is-error {
+  color: var(--biliscript-reader-danger, rgb(var(--biliscript-primitive-color-red-400-rgb, 242, 85, 90)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .biliscript-watchlater-remove-wrap {
+    transition: opacity 0.15s ease-out;
+  }
+
+  #biliscript-watchlater-remove-btn {
+    transition: background-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out;
+  }
+
+  #biliscript-watchlater-remove-btn:active {
+    transform: none;
+  }
+}
+
 @property --biliscript-live-glass-tint-scale {
   syntax: "<number>";
   inherits: true;

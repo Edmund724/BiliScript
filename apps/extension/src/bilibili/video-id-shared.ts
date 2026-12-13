@@ -1,5 +1,6 @@
 import {
   avToBvid,
+  bvidToAid,
   buildCanonicalVideoUrl,
   buildReaderModeUrl,
   cleanVideoUrl as cleanVideoUrlPure,
@@ -32,6 +33,7 @@ import {
 
 export {
   avToBvid,
+  bvidToAid,
   buildCanonicalVideoUrl,
   buildReaderModeUrl,
   extractAid,

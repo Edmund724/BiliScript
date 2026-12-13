@@ -1,0 +1,692 @@
+import {
+  extractBiliCsrfFromCookie,
+  normalizeWatchLaterAid,
+  removeFromBiliWatchLater
+} from "@biliscript/core/bilibili/watchlater-api";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { state } from "@biliscript/reader/core/state";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
+import {
+  findActivePlayerHost,
+  getActivePlayerSiteCapabilities,
+  releasePlayerAiStyles,
+  retainPlayerAiStyles
+} from "../ui/player-host-probe.js";
+import { BILI_HOST_SELECTORS, isPlayerHostElement } from "./host-adapter.js";
+import { DEFAULT_PLAYER_CONTAINER_SELECTOR, observePlayerContainer } from "./player-control-mount.js";
+import { bvidToAid, extractAid, extractBvid, isWatchlaterPage } from "./video-id-shared.js";
+
+export const WATCHLATER_REMOVE_BUTTON_ID = "biliscript-watchlater-remove-btn" as const;
+export const WATCHLATER_REMOVE_WRAP_CLASS = "biliscript-watchlater-remove-wrap" as const;
+export const WATCHLATER_REMOVE_SETTING_KEY = "enableWatchLaterRemoveButton" as const;
+
+const STYLE_OWNER = "watchlater-remove";
+const DEFAULT_BUTTON_LABEL = "从稍后再看移除当前视频";
+const REMOVED_BUTTON_LABEL = "当前视频已从稍后再看移除";
+const CURSOR_IDLE_HIDE_MS = 1900;
+const FRAME_RETRY_BUDGET = 20;
+const ACTIVE_CLASS_RE = /(?:^|[\s_-])(?:active|playing)(?:$|[\s_-])|\bon\b/i;
+const DELETE_ACTION_RE = /delete|remove|del|移除|删除/i;
+
+interface CursorSync {
+  host: HTMLElement;
+  wrap: HTMLElement;
+  scope: DisposableContext;
+  hideTimer: number;
+}
+
+interface WatchLaterPlaylistContext {
+  readonly hasPlaylist: boolean;
+  readonly activeIndex: number;
+  readonly nextItem: HTMLElement | null;
+}
+
+let observerScope: DisposableContext | null = null;
+let layoutScope: DisposableContext | null = null;
+let cursorSync: CursorSync | null = null;
+let mountedWrap: HTMLElement | null = null;
+let mountedHost: HTMLElement | null = null;
+let syncTimerHandle = 0;
+let retryCount = 0;
+let frameRetriesLeft = FRAME_RETRY_BUDGET;
+let submitting = false;
+let sessionGeneration = 0;
+let lastSyncedAid = "";
+const removedAids = new Set<string>();
+
+function isWatchLaterRemoveEnabledFromSettings(settings: unknown): boolean {
+  if (!settings || typeof settings !== "object") {
+    return false;
+  }
+  return Reflect.get(settings, WATCHLATER_REMOVE_SETTING_KEY) === true;
+}
+
+function shouldMountWatchLaterRemoveButton(): boolean {
+  return (
+    getActivePlayerSiteCapabilities().supportsWatchLaterRemoveButton &&
+    isWatchLaterRemoveEnabledFromSettings(state.settings) &&
+    isWatchlaterPage(location.href)
+  );
+}
+
+function getFullscreenPlayerHost(): HTMLElement | null {
+  const fsElement =
+    document.fullscreenElement instanceof HTMLElement
+      ? document.fullscreenElement
+      : null;
+  if (fsElement && isPlayerHostElement(fsElement)) {
+    return fsElement;
+  }
+  return null;
+}
+
+function resolveWatchLaterPlayerHost(): HTMLElement | null {
+  return getFullscreenPlayerHost() ?? findActivePlayerHost();
+}
+
+function isMountedStable(): boolean {
+  const wrap = mountedWrap;
+  const host = mountedHost;
+  const button = wrap?.firstElementChild;
+  if (!(wrap instanceof HTMLElement) || !(host instanceof HTMLElement) || !(button instanceof HTMLButtonElement)) {
+    return false;
+  }
+  return wrap.isConnected && host.isConnected && wrap.parentElement === host && resolveWatchLaterPlayerHost() === host;
+}
+
+function clearMountRecord(): void {
+  mountedWrap = null;
+  mountedHost = null;
+}
+
+function resetRetryCount(): void {
+  retryCount = 0;
+  frameRetriesLeft = FRAME_RETRY_BUDGET;
+}
+
+function cancelScheduledSync(): void {
+  if (!syncTimerHandle) {
+    return;
+  }
+  if (syncTimerHandle < 0) {
+    window.cancelAnimationFrame(-syncTimerHandle);
+  } else {
+    window.clearTimeout(syncTimerHandle);
+  }
+  syncTimerHandle = 0;
+}
+
+function scheduleRetry(): void {
+  if (frameRetriesLeft > 0) {
+    frameRetriesLeft -= 1;
+    syncWatchLaterRemoveButton(0);
+    return;
+  }
+  const delay = Math.min(100 * (retryCount + 1), 1000);
+  retryCount += 1;
+  syncWatchLaterRemoveButton(delay);
+}
+
+function clearCursorHideTimer(sync: CursorSync): void {
+  if (sync.hideTimer) {
+    window.clearTimeout(sync.hideTimer);
+    sync.hideTimer = 0;
+  }
+}
+
+function unbindCursorSync(): void {
+  if (!cursorSync) {
+    return;
+  }
+  clearCursorHideTimer(cursorSync);
+  cursorSync.scope.dispose();
+  cursorSync = null;
+}
+
+function bindCursorSync(wrap: HTMLElement): void {
+  const host = wrap.parentElement instanceof HTMLElement ? wrap.parentElement : null;
+  if (!host) {
+    return;
+  }
+  if (cursorSync && cursorSync.host === host && cursorSync.wrap === wrap) {
+    return;
+  }
+  unbindCursorSync();
+  const scope = createDisposableContext();
+  const sync: CursorSync = {
+    host,
+    wrap,
+    scope,
+    hideTimer: 0
+  };
+  const hideForIdle = (): void => {
+    sync.hideTimer = 0;
+    wrap.classList.remove("is-active");
+  };
+  const showForCursorActivity = (): void => {
+    if (!wrap.isConnected) {
+      wrap.classList.remove("is-active");
+      return;
+    }
+    wrap.classList.add("is-active");
+    clearCursorHideTimer(sync);
+    sync.hideTimer = window.setTimeout(hideForIdle, CURSOR_IDLE_HIDE_MS);
+  };
+  const hideImmediately = (): void => {
+    clearCursorHideTimer(sync);
+    wrap.classList.remove("is-active");
+  };
+  scope.addListener(host, "mousemove", showForCursorActivity, { passive: true });
+  scope.addListener(host, "mouseenter", showForCursorActivity, { passive: true });
+  scope.addListener(host, "mouseleave", hideImmediately, { passive: true });
+  cursorSync = sync;
+}
+
+function isActionableElement(el: HTMLElement): boolean {
+  if (!el.isConnected || el.hidden) {
+    return false;
+  }
+  if (el instanceof HTMLButtonElement && el.disabled) {
+    return false;
+  }
+  if (
+    el.getAttribute("aria-disabled") === "true" ||
+    el.getAttribute("data-disabled") === "true" ||
+    el.classList.contains("bpx-state-disabled") ||
+    el.classList.contains("disabled") ||
+    el.classList.contains("is-disabled")
+  ) {
+    return false;
+  }
+  if (
+    el.style.display === "none" ||
+    el.style.visibility === "hidden" ||
+    el.style.pointerEvents === "none"
+  ) {
+    return false;
+  }
+  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+    const computed = window.getComputedStyle(el);
+    if (
+      computed.display === "none" ||
+      computed.visibility === "hidden" ||
+      computed.opacity === "0" ||
+      computed.pointerEvents === "none"
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function resolveHrefToBiliUrl(rawHref: string | null): string {
+  const trimmed = (rawHref || "").trim();
+  if (!trimmed) {
+    return "";
+  }
+  try {
+    return new URL(trimmed, "https://www.bilibili.com").toString();
+  } catch {
+    return "";
+  }
+}
+
+function extractAidFromPlaylistItem(item: HTMLElement): string {
+  const attrTargets = [item, ...Array.from(item.querySelectorAll<HTMLElement>("[data-aid], [data-oid], [data-bvid], [data-key]"))];
+  for (const el of attrTargets) {
+    const directAid = normalizeWatchLaterAid(el.getAttribute("data-aid") || el.getAttribute("data-oid"));
+    if (directAid) {
+      return directAid;
+    }
+    const rawKey = (el.getAttribute("data-bvid") || el.getAttribute("data-key") || "").trim();
+    if (rawKey) {
+      const fromBv = bvidToAid(rawKey);
+      if (fromBv) {
+        return fromBv;
+      }
+      const keyAid = normalizeWatchLaterAid(rawKey);
+      if (keyAid) {
+        return keyAid;
+      }
+    }
+  }
+  const links = Array.from(item.querySelectorAll<HTMLAnchorElement>("a[href]"));
+  for (const link of links) {
+    const resolved = resolveHrefToBiliUrl(link.getAttribute("href"));
+    if (!resolved) {
+      continue;
+    }
+    const linkAid = extractAid(resolved);
+    if (linkAid) {
+      return linkAid;
+    }
+    const linkBvid = extractBvid(resolved);
+    if (linkBvid) {
+      const converted = bvidToAid(linkBvid);
+      if (converted) {
+        return converted;
+      }
+    }
+  }
+  return "";
+}
+
+function isPlaylistItemMarkedActive(item: HTMLElement): boolean {
+  if (
+    item.getAttribute("aria-current") === "true" ||
+    item.getAttribute("data-active") === "true" ||
+    ACTIVE_CLASS_RE.test(item.className || "")
+  ) {
+    return true;
+  }
+  return Boolean(
+    item.querySelector("[aria-current='true'], [data-active='true'], .action-list-item-active, .player-auxiliary-playlist-item-active")
+  );
+}
+
+function collectWatchLaterPlaylistItems(): HTMLElement[] {
+  for (const selector of BILI_HOST_SELECTORS.watchLaterPlaylistItems) {
+    const matches = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(
+      (node) => node.isConnected && !node.closest("[data-biliscript-extension-node]")
+    );
+    if (matches.length > 0) {
+      return matches;
+    }
+  }
+  return [];
+}
+
+function findWatchLaterPlaylistContext(currentAid: string): WatchLaterPlaylistContext {
+  const items = collectWatchLaterPlaylistItems();
+  if (items.length === 0) {
+    return { hasPlaylist: false, activeIndex: -1, nextItem: null };
+  }
+  let activeIndex = items.findIndex((item) => isPlaylistItemMarkedActive(item));
+  if (activeIndex < 0 && currentAid) {
+    activeIndex = items.findIndex((item) => extractAidFromPlaylistItem(item) === currentAid);
+  }
+  if (activeIndex < 0) {
+    return { hasPlaylist: true, activeIndex: -1, nextItem: null };
+  }
+  let nextItem: HTMLElement | null = null;
+  for (let i = activeIndex + 1; i < items.length; i += 1) {
+    const candidate = items[i];
+    if (!candidate || !isActionableElement(candidate)) {
+      continue;
+    }
+    const candidateAid = extractAidFromPlaylistItem(candidate);
+    if (candidateAid && (candidateAid === currentAid || removedAids.has(candidateAid))) {
+      continue;
+    }
+    nextItem = candidate;
+    break;
+  }
+  return { hasPlaylist: true, activeIndex, nextItem };
+}
+
+function resolveCurrentWatchLaterAid(): string {
+  const href = location.href;
+  const urlAid = extractAid(href);
+  if (urlAid) {
+    return urlAid;
+  }
+  const urlBvid = extractBvid(href);
+  if (urlBvid) {
+    const converted = bvidToAid(urlBvid);
+    if (converted) {
+      return converted;
+    }
+  }
+  const items = collectWatchLaterPlaylistItems();
+  const activeItem = items.find((item) => isPlaylistItemMarkedActive(item));
+  if (activeItem) {
+    const domAid = extractAidFromPlaylistItem(activeItem);
+    if (domAid) {
+      return domAid;
+    }
+  }
+  const clipAid = normalizeWatchLaterAid(state.clip.aid);
+  if (clipAid && (!urlBvid || state.clip.bvid === urlBvid)) {
+    return clipAid;
+  }
+  if (state.clip.bvid && (!urlBvid || state.clip.bvid === urlBvid)) {
+    const clipBvidAid = bvidToAid(state.clip.bvid);
+    if (clipBvidAid) {
+      return clipBvidAid;
+    }
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const initialAid = normalizeWatchLaterAid(window.__INITIAL_STATE__?.aid);
+      if (initialAid && !urlBvid) {
+        return initialAid;
+      }
+    } catch {
+    }
+  }
+  return "";
+}
+
+function findNativeNextEpisodeButton(host: HTMLElement | null): HTMLElement | null {
+  const roots: ParentNode[] = host ? [host, document] : [document];
+  for (const root of roots) {
+    for (const selector of BILI_HOST_SELECTORS.playerNextButtons) {
+      const candidates = Array.from(root.querySelectorAll<HTMLElement>(selector));
+      for (const candidate of candidates) {
+        if (candidate.closest("[data-biliscript-extension-node]")) {
+          continue;
+        }
+        if (isActionableElement(candidate)) {
+          return candidate;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function isDeleteControlNode(el: Element): boolean {
+  const descriptor = [
+    el.getAttribute("aria-label"),
+    el.getAttribute("title"),
+    typeof el.className === "string" ? el.className : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return DELETE_ACTION_RE.test(descriptor);
+}
+
+function findPlaylistItemClickTarget(item: HTMLElement): HTMLElement {
+  const candidates = Array.from(item.querySelectorAll<HTMLElement>("a[href], [role='button'], button"));
+  for (const candidate of candidates) {
+    if (!isActionableElement(candidate) || isDeleteControlNode(candidate)) {
+      continue;
+    }
+    return candidate;
+  }
+  return item;
+}
+
+function advanceWatchLaterAfterRemove(
+  host: HTMLElement | null,
+  currentAid: string
+): { readonly advanced: boolean; readonly isLast: boolean } {
+  const playlist = findWatchLaterPlaylistContext(currentAid);
+  if (playlist.hasPlaylist && playlist.activeIndex >= 0) {
+    if (!playlist.nextItem) {
+      return { advanced: false, isLast: true };
+    }
+    const nativeNext = findNativeNextEpisodeButton(host);
+    if (nativeNext) {
+      nativeNext.click();
+      return { advanced: true, isLast: false };
+    }
+    findPlaylistItemClickTarget(playlist.nextItem).click();
+    return { advanced: true, isLast: false };
+  }
+  const nativeNext = findNativeNextEpisodeButton(host);
+  if (nativeNext) {
+    nativeNext.click();
+    return { advanced: true, isLast: false };
+  }
+  return { advanced: false, isLast: true };
+}
+
+function syncButtonActionState(button: HTMLButtonElement): void {
+  if (submitting) {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    return;
+  }
+  button.removeAttribute("aria-busy");
+  const currentAid = resolveCurrentWatchLaterAid();
+  if (currentAid !== lastSyncedAid) {
+    lastSyncedAid = currentAid;
+    button.classList.remove("is-error");
+  }
+  if (currentAid && removedAids.has(currentAid)) {
+    button.disabled = true;
+    button.dataset.watchlaterRemoved = "true";
+    button.classList.remove("is-error");
+    button.title = REMOVED_BUTTON_LABEL;
+    button.setAttribute("aria-label", REMOVED_BUTTON_LABEL);
+    return;
+  }
+  button.disabled = false;
+  delete button.dataset.watchlaterRemoved;
+  if (!button.classList.contains("is-error")) {
+    button.title = DEFAULT_BUTTON_LABEL;
+    button.setAttribute("aria-label", DEFAULT_BUTTON_LABEL);
+  }
+}
+
+function stopButtonPropagation(event: Event): void {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+async function handleWatchLaterRemoveClick(event: MouseEvent): Promise<void> {
+  event.preventDefault();
+  event.stopPropagation();
+  if (submitting || !shouldMountWatchLaterRemoveButton()) {
+    return;
+  }
+  const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+  if (!button || button.disabled) {
+    return;
+  }
+  const aid = resolveCurrentWatchLaterAid();
+  if (!aid) {
+    const message = "移除失败：未识别到当前视频编号";
+    button.classList.add("is-error");
+    button.title = message;
+    button.setAttribute("aria-label", message);
+    return;
+  }
+  if (removedAids.has(aid)) {
+    syncButtonActionState(button);
+    return;
+  }
+  const csrf = extractBiliCsrfFromCookie(document.cookie);
+  if (!csrf) {
+    const message = "移除失败：未检测到 B 站登录凭据（bili_jct）";
+    button.classList.add("is-error");
+    button.title = message;
+    button.setAttribute("aria-label", message);
+    return;
+  }
+
+  submitting = true;
+  const activeGeneration = sessionGeneration;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  button.classList.remove("is-error");
+  const host = mountedHost ?? resolveWatchLaterPlayerHost();
+
+  try {
+    const http = createBrowserHttpStreamPort({ cache: "no-store" });
+    await removeFromBiliWatchLater({ aid, csrf }, { http });
+    if (activeGeneration !== sessionGeneration) {
+      return;
+    }
+    removedAids.add(aid);
+    button.classList.remove("is-error");
+    if (shouldMountWatchLaterRemoveButton() && resolveCurrentWatchLaterAid() === aid) {
+      advanceWatchLaterAfterRemove(host, aid);
+    }
+  } catch (error) {
+    if (activeGeneration !== sessionGeneration) {
+      return;
+    }
+    const message = `移除失败：${getErrorMessage(error)}`;
+    if (button.isConnected) {
+      button.classList.add("is-error");
+      button.title = message;
+      button.setAttribute("aria-label", message);
+    }
+  } finally {
+    if (activeGeneration === sessionGeneration) {
+      submitting = false;
+      if (button.isConnected) {
+        syncButtonActionState(button);
+      }
+    }
+  }
+}
+
+function mountButtonToHost(playerHost: HTMLElement): void {
+  retainPlayerAiStyles(STYLE_OWNER);
+  const existing = document.getElementById(WATCHLATER_REMOVE_BUTTON_ID);
+  const existingWrap = existing?.closest(`.${WATCHLATER_REMOVE_WRAP_CLASS}`);
+
+  let button: HTMLButtonElement | null = existing instanceof HTMLButtonElement ? existing : null;
+  let wrap = existingWrap instanceof HTMLElement ? existingWrap : null;
+  if (!wrap) {
+    wrap = document.createElement("div");
+    wrap.className = WATCHLATER_REMOVE_WRAP_CLASS;
+    wrap.setAttribute("data-biliscript-extension-node", "watchlater-remove");
+  }
+  if (!button) {
+    button = document.createElement("button");
+    button.id = WATCHLATER_REMOVE_BUTTON_ID;
+    button.type = "button";
+    button.className = "biliscript-watchlater-remove-btn";
+    button.title = DEFAULT_BUTTON_LABEL;
+    button.setAttribute("aria-label", DEFAULT_BUTTON_LABEL);
+    button.innerHTML = renderUiIcon("trash", { size: 24, strokeWidth: 1.85 });
+    button.addEventListener("click", handleWatchLaterRemoveClick, true);
+    button.addEventListener("dblclick", stopButtonPropagation, true);
+  }
+
+  if (button.parentElement !== wrap) {
+    wrap.replaceChildren(button);
+  }
+  if (wrap.parentElement !== playerHost) {
+    playerHost.appendChild(wrap);
+  }
+  bindCursorSync(wrap);
+  syncButtonActionState(button);
+
+  mountedWrap = wrap;
+  mountedHost = playerHost;
+  resetRetryCount();
+}
+
+export function removeWatchLaterRemoveButton(): void {
+  clearMountRecord();
+  unbindCursorSync();
+  document
+    .getElementById(WATCHLATER_REMOVE_BUTTON_ID)
+    ?.closest(`.${WATCHLATER_REMOVE_WRAP_CLASS}`)
+    ?.remove();
+}
+
+function performSync(): void {
+  if (!shouldMountWatchLaterRemoveButton()) {
+    removeWatchLaterRemoveButton();
+    resetRetryCount();
+    return;
+  }
+
+  if (isMountedStable()) {
+    const button = mountedWrap?.firstElementChild;
+    if (button instanceof HTMLButtonElement) {
+      syncButtonActionState(button);
+    }
+    resetRetryCount();
+    return;
+  }
+
+  const host = resolveWatchLaterPlayerHost();
+  if (!host) {
+    removeWatchLaterRemoveButton();
+    scheduleRetry();
+    return;
+  }
+
+  mountButtonToHost(host);
+}
+
+export function syncWatchLaterRemoveButton(delayMs = 0): void {
+  cancelScheduledSync();
+  if (delayMs <= 0) {
+    const rafId = window.requestAnimationFrame(() => {
+      syncTimerHandle = 0;
+      performSync();
+    });
+    syncTimerHandle = -rafId;
+    return;
+  }
+  syncTimerHandle = window.setTimeout(() => {
+    syncTimerHandle = 0;
+    performSync();
+  }, delayMs);
+}
+
+function startObserver(): void {
+  if (observerScope || !document.body) {
+    return;
+  }
+  const scope = createDisposableContext();
+  observerScope = scope;
+  observePlayerContainer({
+    containerSelector: DEFAULT_PLAYER_CONTAINER_SELECTOR,
+    containerObserveOptions: {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class", "data-screen"]
+    },
+    signal: scope.signal,
+    onMutations: () => {
+      syncWatchLaterRemoveButton(0);
+    }
+  });
+}
+
+function bindLayoutEvents(): void {
+  if (layoutScope) {
+    return;
+  }
+  const scope = createDisposableContext();
+  layoutScope = scope;
+  const schedule = () => syncWatchLaterRemoveButton(80);
+  scope.addListener(window, "resize", schedule, { passive: true });
+  scope.addListener(window, "scroll", schedule, { passive: true });
+  scope.addListener(window, "pageshow", schedule, { passive: true });
+  scope.addListener(document, "fullscreenchange", () => syncWatchLaterRemoveButton(0));
+  scope.addListener(document, "webkitfullscreenchange", () => syncWatchLaterRemoveButton(0));
+  scope.addListener(window.visualViewport, "resize", schedule, { passive: true });
+}
+
+export function startWatchLaterRemoveButton(): void {
+  if (!shouldMountWatchLaterRemoveButton()) {
+    removeWatchLaterRemoveButton();
+    return;
+  }
+  retainPlayerAiStyles(STYLE_OWNER);
+  bindLayoutEvents();
+  startObserver();
+  syncWatchLaterRemoveButton(0);
+}
+
+export function stopWatchLaterRemoveButton(): void {
+  if (observerScope) {
+    observerScope.dispose();
+    observerScope = null;
+  }
+  if (layoutScope) {
+    layoutScope.dispose();
+    layoutScope = null;
+  }
+  cancelScheduledSync();
+  resetRetryCount();
+  sessionGeneration += 1;
+  submitting = false;
+  lastSyncedAid = "";
+  removedAids.clear();
+  removeWatchLaterRemoveButton();
+  releasePlayerAiStyles(STYLE_OWNER);
+}

@@ -36,6 +36,7 @@ export interface SiteCapabilities {
   readonly supportsPlayerInterpretOverlay: boolean;
   readonly supportsPlayerQuickAiButton: boolean;
   readonly supportsExtraPlaybackRates: boolean;
+  readonly supportsWatchLaterRemoveButton: boolean;
   readonly supportsEnhancedPlayerSubtitles: boolean;
   readonly supportsCurrentFrameCapture: boolean;
   readonly supportsHistoricalFrameCapture: boolean;
@@ -52,6 +53,7 @@ const BILIBILI_CAPABILITIES: SiteCapabilities = Object.freeze({
   supportsPlayerInterpretOverlay: true,
   supportsPlayerQuickAiButton: true,
   supportsExtraPlaybackRates: true,
+  supportsWatchLaterRemoveButton: true,
   supportsEnhancedPlayerSubtitles: true,
   supportsCurrentFrameCapture: true,
   supportsHistoricalFrameCapture: true,
@@ -68,6 +70,7 @@ const SITE_CAPABILITIES: Record<SiteId, SiteCapabilities> = Object.freeze({
     supportsLiveCompanion: false,
     supportsDanmaku: false,
     supportsExtraPlaybackRates: false,
+    supportsWatchLaterRemoveButton: false,
     supportsEnhancedPlayerSubtitles: false,
     supportsMultiPage: false
   })
