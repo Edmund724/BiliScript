@@ -1,8 +1,11 @@
 package com.biliscript.android
 
+import android.content.ClipboardManager
+import android.content.Context
 import org.json.JSONObject
 
 internal fun ReaderHost.registerMobileCommands(
+    context: Context,
     storage: NativeStorage,
     evaluate: suspend (String, String) -> String
 ) {
@@ -10,6 +13,23 @@ internal fun ReaderHost.registerMobileCommands(
         val input = args.opt(0)
         require(input is String && input.isNotBlank()) { "请输入 B 站视频链接或视频编号。" }
         open(input).json
+    }
+    register("pasteVideo") {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        val text = clipboard?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+        val link = Regex("""https://(?:(?:www\.|m\.)?bilibili\.com|b23\.tv|bili2233\.cn)/[^\s，。】]+""",
+            RegexOption.IGNORE_CASE).find(text)?.value
+        val input = link ?: text.takeIf { it.matches(Regex("""(?i)BV[a-z0-9]+|av\d+|(?:bangumi|pgc|cheese|pugv):(?:ep|ss)\d+""")) }
+        require(!input.isNullOrEmpty()) { "剪贴板中未找到 B 站视频，请复制视频链接或编号后重试。" }
+        JSONObject.quote(input)
+    }
+    register("listHistory") { args ->
+        val keyword = JSONObject.quote(args.optString(0))
+        evaluate("biliscriptCore.reader.history.list($keyword).then(JSON.stringify)", "无法读取本地历史，请稍后重试。")
+    }
+    register("deleteHistory") { args ->
+        val key = JSONObject.quote(args.getString(0))
+        evaluate("biliscriptCore.reader.history.remove($key).then(() => 'null')", "无法删除本地历史，请稍后重试。")
     }
     register("getSettings") {
         evaluate("biliscriptCore.reader.getSettings().then(JSON.stringify)", "无法读取阅读设置，请重试。")

@@ -1,6 +1,7 @@
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { resolveTargetLang } from "@biliscript/core/subtitle/selection";
 import { createTranslationStore } from "./translation";
+import { createHistory } from "./history";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
@@ -73,6 +74,7 @@ function videoTransport(http: AndroidHttpPort, referrer: string): JsonTransport 
 export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) {
   let active: ActiveClip | undefined;
   const translations = createTranslationStore(storage);
+  const history = createHistory(storage);
 
   async function getSettings() {
     const value = await storage.get("sync", "androidPreferences") as { mode?: string; palette?: string } | undefined;
@@ -172,7 +174,7 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
       ? await translations.restore(clipKey, clip.selectedSubtitleId, clip.subtitleBody,
           resolveTargetLang(clip.selectedSubtitleLang, DEFAULT_SETTINGS.readerBilingualTargetLang))
       : undefined;
-    return { clipKey, clip, pages, secondary };
+    return { clipKey, clip, pages, secondary, ...await history.record(clipKey, clip) };
   }
 
   async function loadSubtitles(clipKey: string, trackId?: string) {
@@ -187,5 +189,5 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
     return translations.prepare(clipKey, selected, body, language, targetLanguage);
   }
 
-  return { open, getSettings, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
+  return { history, open, getSettings, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
 }
