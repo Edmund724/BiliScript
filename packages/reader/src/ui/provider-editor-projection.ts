@@ -9,10 +9,10 @@ import {
   resolveAsrPresetModelAnnotation,
   type TencentAsrEngineSetting
 } from "@biliscript/core/settings/presets";
-import { resolvePresetCredentialMeta } from "@biliscript/reader/ui/preset-credentials";
+import { resolvePresetCredentialMeta } from "./preset-credentials.js";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "@biliscript/core/ai/protocol-adapter";
 import { buildModelPickerField } from "./model-picker.js";
-import { rebuildCustomSelectOptions, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
+import { rebuildCustomSelectOptions, setCustomSelectValue } from "./custom-select.js";
 import {
   PROVIDER_FAMILY_ROWS,
   type FamilyEditorDeclaration,
@@ -24,7 +24,7 @@ import {
   type ProviderPresetPolicy
 } from "./provider-preset-policy.js";
 import type { ProviderRowPreset } from "./provider-row.js";
-import type { LiveVoice } from "../live/live-provider-store.js";
+export interface LiveVoice { id: string; name: string }
 
 export interface EditorDraft {
   presetId: string;

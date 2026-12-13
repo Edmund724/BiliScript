@@ -55,7 +55,9 @@ import {
   type SettingsElements
 } from "./elements.js";
 
-export { clearStatusClearTimer };
+import { buildSingleSettingPatch, syncOverviewAutoGenerateAvailability } from "@biliscript/reader/ui/settings/scalar-engine";
+
+export { buildSingleSettingPatch, clearStatusClearTimer };
 
 export interface ScalarBindingRuntimeHooks {
   onAgentBridgeSaved?: (val: boolean, elements: SettingsElements) => void;
@@ -212,15 +214,6 @@ interface SelectCommitted {
 interface SliderCommitted {
   readonly value: number;
   readonly extras?: KnownSettingsPatch;
-}
-
-export function buildSingleSettingPatch<K extends KnownSettingKey>(
-  key: K,
-  value: KnownSettings[K]
-): KnownSettingsPatch {
-  const patch: KnownSettingsPatch = {};
-  patch[key] = value;
-  return patch;
 }
 
 const persistLiveAudioField: ScalarFieldPersist = (patch) =>
@@ -820,21 +813,6 @@ export function syncPlayerLiveQuickActionAvailability(
   if (hint) {
     hint.textContent = disabled ? PLAYER_LIVE_QUICK_ACTION_HINT_TEXT : "";
     hint.hidden = gated || !disabled;
-  }
-}
-
-function syncOverviewAutoGenerateAvailability(elements: SettingsElements): void {
-  const hasAnySection =
-    elements.overviewAiSummary.checked ||
-    elements.overviewAiChapters.checked ||
-    elements.overviewAiQuotes.checked;
-  const disabled = !hasAnySection;
-  const autoRow = elements.autoGenerateOverview.closest<HTMLElement>(".biliscript-toggle-row");
-  elements.autoGenerateOverview.disabled = disabled;
-  syncToggleSwitch(elements.autoGenerateOverview);
-  autoRow?.classList.toggle("is-disabled", disabled);
-  if (autoRow) {
-    autoRow.title = disabled ? "至少开启一项 AI 概览内容后生效" : "";
   }
 }
 

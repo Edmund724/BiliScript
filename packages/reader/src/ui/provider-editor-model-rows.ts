@@ -1,10 +1,9 @@
-import { isHtmlElement } from "@biliscript/reader/shared/cross-doc";
-import { stripNetworkErrorPrefix } from "../core/provider-store.js";
+import { isHtmlElement } from "../shared/cross-doc.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import type { CatalogModelMeta } from "@biliscript/core/ai/model-catalog";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
-import { loadedModelCatalog } from "@biliscript/reader/ui/lazy-model-catalog";
+import { renderUiIcon } from "./icon-registry.js";
+import { loadedModelCatalog } from "./lazy-model-catalog.js";
 import type { EditorDraftView } from "./provider-editor-projection.js";
 import { PROVIDER_FAMILY_ROWS, type ProviderEditorKind } from "./provider-family.js";
 import type { ProviderRowPreset } from "./provider-row.js";
@@ -24,7 +23,7 @@ export function modelRowHtml(value: string): string {
 
 export function formatModelTestError(raw: unknown, fallback = "未知错误"): string {
   const text = (typeof raw === "string" ? raw : readErrorMessage(raw, fallback)).trim();
-  const stripped = stripNetworkErrorPrefix(text);
+  const stripped = text.replace(/^网络错误[：:]\s*/, "").trim();
   return stripped || fallback;
 }
 

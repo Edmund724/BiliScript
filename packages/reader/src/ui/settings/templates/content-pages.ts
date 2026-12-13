@@ -1,7 +1,7 @@
 import {
   CHROME_TRANSLATOR_PROVIDER_ID,
   isChromeBuiltInTranslatorSupported
-} from "../../../ai/subtitle-translate-config.js";
+} from "@biliscript/core/ai/subtitle-translate-config";
 import { SILICONFLOW_API_KEY_URL } from "@biliscript/core/settings/presets";
 import { NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
@@ -14,59 +14,7 @@ export function buildContentPagesHtml(): string {
     ? `\n              <option value="${CHROME_TRANSLATOR_PROVIDER_ID}">Chrome 内置翻译（本地免 Key）</option>`
     : "";
   return `    <div id="${ids.subpageAiPrompt}" class="biliscript-settings-view" hidden>
-      <section class="biliscript-set-group" data-settings-section="overview">
-        <div class="biliscript-set-h">视频概览</div>
-        <div class="biliscript-set-card">
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">进入视频自动生成概览</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.autoGenerateOverview}" type="checkbox" class="biliscript-toggle-input" aria-label="进入视频自动生成概览" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">AI 生成全片简介</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.overviewAiSummary}" type="checkbox" class="biliscript-toggle-input" aria-label="AI 生成全片简介" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">AI 生成章节与小结</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.overviewAiChapters}" type="checkbox" class="biliscript-toggle-input" aria-label="AI 生成章节与小结" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">AI 精选金句</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.overviewAiQuotes}" type="checkbox" class="biliscript-toggle-input" aria-label="AI 精选金句" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-        </div>
-      </section>
-
-      <section class="biliscript-set-group" data-settings-section="chat">
-        <div class="biliscript-set-h">AI 对话</div>
-        <div class="biliscript-set-card">
-          <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带评论区参考；关闭时 AI 仍可在需要时按需调用评论工具查询">
-            <span class="biliscript-toggle-text">对话初始上下文附带评论区</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeComments}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带评论区" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-          <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带 UP 主与精选弹幕（仅 B 站生效）；关闭时 AI 仍可在需要时按需调用弹幕工具查询">
-            <span class="biliscript-toggle-text">对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-        </div>
-      </section>
+      ${buildOverviewPreferencesHtml()}
 
       <section class="biliscript-set-group" data-settings-section="system-prompt">
         <div class="biliscript-set-card biliscript-set-collapsible" data-settings-collapsible="system-prompt" data-expanded="false">
@@ -123,20 +71,7 @@ export function buildContentPagesHtml(): string {
     </div>
 
     <div id="${ids.subpageSubtitle}" class="biliscript-settings-view" hidden>
-      <section class="biliscript-set-group" data-settings-section="segmentation">
-        <div class="biliscript-set-h">字幕断句</div>
-        <div class="biliscript-set-card">
-          <div class="biliscript-set-row">
-            <label class="biliscript-set-label" for="${ids.subtitleSegmentationStrategy}">断句策略</label>
-            <select id="${ids.subtitleSegmentationStrategy}" class="biliscript-set-select">
-              <option value="auto">智能识别（AI / 语音转写）</option>
-              <option value="rule">规则重断句</option>
-              <option value="stats">统计分布断句</option>
-              <option value="off">关闭</option>
-            </select>
-          </div>
-        </div>
-      </section>
+      ${buildSegmentationHtml()}
 
       <section class="biliscript-set-group" data-settings-section="subtitle">
         <div class="biliscript-set-header-row">
@@ -220,39 +155,7 @@ export function buildContentPagesHtml(): string {
         </div>
       </section>
 
-      <section class="biliscript-set-group" data-settings-section="export">
-        <div class="biliscript-set-h">字幕导出</div>
-        <div class="biliscript-set-card">
-          <div class="biliscript-set-row">
-            <label class="biliscript-set-label" for="${ids.downloadFormat}">下载格式</label>
-            <select id="${ids.downloadFormat}" class="biliscript-set-select">
-              <option value="srt">SRT（仅主轨）</option>
-              <option value="srt-bilingual">SRT（双语）</option>
-              <option value="vtt">VTT（仅主轨）</option>
-              <option value="vtt-bilingual">VTT（双语）</option>
-              <option value="vtt-secondary">VTT（仅副轨）</option>
-              <option value="txt">TXT（仅主轨）</option>
-              <option value="txt-bilingual">TXT（双语）</option>
-            </select>
-          </div>
-
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">导出文件名包含日期</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.includeDateInFilename}" type="checkbox" class="biliscript-toggle-input" aria-label="导出文件名包含日期" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-
-          <div class="biliscript-set-check biliscript-toggle-row" title="仅影响导出纯文本字幕与复制字幕，不影响视频笔记与 AI 对话">
-            <span class="biliscript-toggle-text">导出与复制纯文本字幕保留时间戳</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.includeTimestampInBody}" type="checkbox" class="biliscript-toggle-input" aria-label="导出与复制纯文本字幕保留时间戳" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-        </div>
-      </section>
+      ${buildSubtitleExportHtml()}
     </div>
 
     <div id="${ids.subpageNotes}" class="biliscript-settings-view" hidden>
@@ -396,4 +299,116 @@ export function buildContentPagesHtml(): string {
         </div>
       </section>
     </div>`;
+}
+
+export function buildOverviewPreferencesHtml(): string {
+  const ids = SETTINGS_PANEL_DOM_IDS;
+  return `<section class="biliscript-set-group" data-settings-section="overview">
+        <div class="biliscript-set-h">视频概览</div>
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">进入视频自动生成概览</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.autoGenerateOverview}" type="checkbox" class="biliscript-toggle-input" aria-label="进入视频自动生成概览" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">AI 生成全片简介</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.overviewAiSummary}" type="checkbox" class="biliscript-toggle-input" aria-label="AI 生成全片简介" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">AI 生成章节与小结</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.overviewAiChapters}" type="checkbox" class="biliscript-toggle-input" aria-label="AI 生成章节与小结" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">AI 精选金句</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.overviewAiQuotes}" type="checkbox" class="biliscript-toggle-input" aria-label="AI 精选金句" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="biliscript-set-group" data-settings-section="chat">
+        <div class="biliscript-set-h">AI 对话</div>
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带评论区参考；关闭时 AI 仍可在需要时按需调用评论工具查询">
+            <span class="biliscript-toggle-text">对话初始上下文附带评论区</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.summaryIncludeComments}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带评论区" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+          <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带 UP 主与精选弹幕（仅 B 站生效）；关闭时 AI 仍可在需要时按需调用弹幕工具查询">
+            <span class="biliscript-toggle-text">对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+        </div>
+      </section>`;
+}
+
+export function buildSegmentationHtml(): string {
+  const ids = SETTINGS_PANEL_DOM_IDS;
+  return `<section class="biliscript-set-group" data-settings-section="segmentation">
+        <div class="biliscript-set-h">字幕断句</div>
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-row">
+            <label class="biliscript-set-label" for="${ids.subtitleSegmentationStrategy}">断句策略</label>
+            <select id="${ids.subtitleSegmentationStrategy}" class="biliscript-set-select">
+              <option value="auto">智能识别（AI / 语音转写）</option>
+              <option value="rule">规则重断句</option>
+              <option value="stats">统计分布断句</option>
+              <option value="off">关闭</option>
+            </select>
+          </div>
+        </div>
+      </section>`;
+}
+
+export function buildSubtitleExportHtml(): string {
+  const ids = SETTINGS_PANEL_DOM_IDS;
+  return `<section class="biliscript-set-group" data-settings-section="export">
+        <div class="biliscript-set-h">字幕导出</div>
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-row">
+            <label class="biliscript-set-label" for="${ids.downloadFormat}">下载格式</label>
+            <select id="${ids.downloadFormat}" class="biliscript-set-select">
+              <option value="srt">SRT（仅主轨）</option>
+              <option value="srt-bilingual">SRT（双语）</option>
+              <option value="vtt">VTT（仅主轨）</option>
+              <option value="vtt-bilingual">VTT（双语）</option>
+              <option value="vtt-secondary">VTT（仅副轨）</option>
+              <option value="txt">TXT（仅主轨）</option>
+              <option value="txt-bilingual">TXT（双语）</option>
+            </select>
+          </div>
+
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">导出文件名包含日期</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.includeDateInFilename}" type="checkbox" class="biliscript-toggle-input" aria-label="导出文件名包含日期" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+
+          <div class="biliscript-set-check biliscript-toggle-row" title="仅影响导出纯文本字幕与复制字幕，不影响视频笔记与 AI 对话">
+            <span class="biliscript-toggle-text">导出与复制纯文本字幕保留时间戳</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.includeTimestampInBody}" type="checkbox" class="biliscript-toggle-input" aria-label="导出与复制纯文本字幕保留时间戳" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+        </div>
+      </section>`;
 }

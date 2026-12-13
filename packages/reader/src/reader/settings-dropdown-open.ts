@@ -1,4 +1,4 @@
-import { getActiveReaderDocument } from "@biliscript/reader/shared/active-host";
+import { getActiveReaderDocument } from "../shared/active-host.js";
 
 export function hasReaderSettingsDropdownOpen(): boolean {
   return getActiveReaderDocument().querySelector(
