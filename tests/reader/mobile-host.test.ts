@@ -162,6 +162,47 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     expect(document.body.textContent).not.toContain("过期增量");
   });
 
+  it("同片重试转写时撤下上次错误，迟到的失败不影响新字幕", () => {
+    const host = memoryClient();
+    host.videos.A!.clip.subtitleBody = [];
+    host.videos.A!.asrEligible = true;
+    reader.mountReader(document.body, host.client, "A");
+    node("#biliscript-reading-tab-subtitle").click();
+    action("asr").click();
+    const failure = { type: "failed", clipKey: "A", requestId: host.tasks[0]!.requestId, error: "语音转写服务拒绝了请求" } as const;
+    host.emit(failure);
+    const alert = node('[aria-label="文摘面板"] > [role="alert"]');
+    expect(alert.hidden).toBe(false);
+    expect(alert.textContent).toBe(failure.error);
+    action("asr").click();
+    expect(alert.hidden).toBe(true);
+    host.emit(failure);
+    host.emit({ type: "asr-ready", clipKey: "A", requestId: host.tasks[1]!.requestId,
+      subtitles: { body: [{ from: 0, to: 2, content: "重试成稿" }] } });
+    expect(node(".biliscript-reading-item").textContent).toContain("重试成稿");
+    expect(alert.hidden).toBe(true);
+  });
+
+  it("转写重试和成功都保留后来出现的同文案概览错误", () => {
+    const host = memoryClient();
+    reader.mountReader(document.body, host.client, "A");
+    node("#biliscript-reading-tab-subtitle").click();
+    action("asr").click();
+    const failure = { type: "failed", clipKey: "A", error: "服务拒绝了请求" } as const;
+    host.emit({ ...failure, requestId: host.tasks[0]!.requestId });
+    node("#biliscript-reading-tab-overview").click();
+    node('[data-overview-action="refresh"]').click();
+    host.emit({ ...failure, requestId: host.tasks[1]!.requestId });
+    node("#biliscript-reading-tab-subtitle").click();
+    action("asr").click();
+    const alert = node('[aria-label="文摘面板"] > [role="alert"]');
+    expect(alert.hidden).toBe(false);
+    host.emit({ type: "asr-ready", clipKey: "A", requestId: host.tasks[2]!.requestId,
+      subtitles: { body: [{ from: 0, to: 2, content: "重试成稿" }] } });
+    expect(alert.hidden).toBe(false);
+    expect(alert.textContent).toBe(failure.error);
+  });
+
   it("概览增量展示摘要，费用确认仅重试一次生成", async () => {
     const host = memoryClient();
     host.videos.A!.overview = null;

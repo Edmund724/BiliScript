@@ -1,8 +1,10 @@
 package com.biliscript.android
 
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -11,6 +13,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.KeyStore
 import java.util.UUID
 
@@ -26,6 +32,36 @@ class MobileSettingsTest {
         KeyStore.getInstance("AndroidKeyStore").apply {
             load(null)
             if (containsAlias(database)) deleteEntry(database)
+        }
+    }
+
+    @Test
+    fun localNameFailureIsScopedToItsProbeAndDoesNotExposeTheAddress() = runBlocking {
+        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> = throw UnknownHostException(hostname)
+        }).addInterceptor { chain ->
+            val request = chain.request()
+            if (request.url.host == "public.test") throw SocketTimeoutException(request.url.toString())
+            chain.proceed(request)
+        }.build()
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        try {
+            suspend fun probe(hostname: String, key: String): String {
+                val provider = JSONObject().put("id", "demo").put("baseUrl", "https://$hostname/v1")
+                    .put("models", JSONArray().put("model")).put("apiKey", key)
+                val result = JSONObject(host.dispatch("testProvider", JSONArray().put("ai").put(provider)))
+                assertFalse(result.getBoolean("ok"))
+                val message = result.getString("error")
+                assertFalse(message.contains(hostname) || message.contains(marker))
+                return message
+            }
+            val local = probe("demo.local", marker)
+            assertTrue(local.contains("局域网") == (Build.VERSION.SDK_INT >= 37))
+            assertFalse(probe("demo.local", "").contains("局域网"))
+            assertFalse(probe("public.test", marker).contains("局域网"))
+            assertFalse(probe("localhost", marker).contains("局域网"))
+        } finally {
+            host.close()
         }
     }
 

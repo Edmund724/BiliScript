@@ -3,7 +3,7 @@ import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { mountChatPanel, type ChatDraft } from "../chat/panel.js";
 import { clipState, state, transitionReaderShell } from "../core/state.js";
-import type { ReaderEvent, ReaderSnapshot } from "../host/contracts.js";
+import type { ReaderEvent, ReaderSnapshot, ReaderTask } from "../host/contracts.js";
 import { bindReaderSession, type ReaderClient } from "../host/session.js";
 import { requirePanelElement } from "../shared/panel-element.js";
 import { mountNoteDrawer } from "../notes/drawer.js";
@@ -38,7 +38,8 @@ export interface ReadingPanelContext {
   snapshot: ReaderSnapshot;
   seek(seconds: number): Promise<boolean>;
   reveal(seconds: number): boolean;
-  report(error: unknown): void;
+  report(error: unknown, source?: ReaderTask["kind"]): void;
+  clearError(source: ReaderTask["kind"]): void;
   updateSettings(patch: Partial<KnownSettings>): void;
   jumpLabel: string;
   settingsReady: Promise<void>;
@@ -118,10 +119,18 @@ function mountSnapshot(
   const element = (selector: string) => requirePanelElement(view, selector);
   element(`#${ids.readingMeta}`).textContent = clipState.title || "未命名视频";
   const alert = element('[role="alert"]');
-  function report(error: unknown): void {
+  let errorSource: ReaderTask["kind"] | undefined;
+  function report(error: unknown, source?: ReaderTask["kind"]): void {
     if (session.disposed) return;
+    errorSource = source;
     alert.hidden = false;
     alert.textContent = getErrorMessage(error, "操作失败，请重试。");
+  }
+  function clearError(source: ReaderTask["kind"]): void {
+    if (errorSource !== source) return;
+    errorSource = undefined;
+    alert.hidden = true;
+    alert.textContent = "";
   }
   function reveal(seconds: number): boolean {
     activateTab(0);
@@ -147,7 +156,7 @@ function mountSnapshot(
     if (!session.disposed) applySettings({ ...settings, ...changes }, true);
   }).catch(report);
   const context: ReadingPanelContext = {
-    options, session, client, snapshot, clipKey, report, seek, reveal, updateSettings: settingsChanged, jumpLabel, settingsReady
+    options, session, client, snapshot, clipKey, report, clearError, seek, reveal, updateSettings: settingsChanged, jumpLabel, settingsReady
   };
   const panels = [
     element(`#${ids.readingTabBodySubtitle}`),

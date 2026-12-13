@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.application") version "8.13.2" apply false
+    id("com.android.application") version "9.4.1" apply false
 }
 
-extra["compileSdkVersion"] = 36
-extra["androidxAppCompatVersion"] = "1.7.1"
+extra["compileSdkVersion"] = 37
+extra["androidxAppCompatVersion"] = "1.8.0"

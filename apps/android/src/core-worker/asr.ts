@@ -25,6 +25,7 @@ import {
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { getAudioUrls } from "./asr-audio-source";
 import { androidAudioDecode } from "./audio-decode";
+import { LocalNetworkFailure } from "./http";
 import { asrConfig } from "./settings";
 
 declare function __asrProgress(json: string): void;
@@ -97,6 +98,30 @@ function createPreview(
   });
 }
 
+function cloudTranscriber(http: HttpStreamPort, storage: StoragePort): ReturnType<typeof createCloudAsrTranscriber> {
+  return args => {
+    let local: LocalNetworkFailure | undefined;
+    const upload = createCloudAsrTranscriber({
+      http: {
+        supportsStreaming: http.supportsStreaming,
+        request: request => http.request(request).catch(error => {
+          if (error instanceof LocalNetworkFailure) local = error;
+          throw error;
+        })
+      },
+      tencent: {
+        flashQuotaStore: {
+          async getExhaustedMonth() {
+            return normalizeTencentFlashExhaustedMonth(await storage.get("local", TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE));
+          },
+          markExhaustedMonth: month => storage.set("local", TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE, month)
+        }
+      }
+    });
+    return upload(args).catch(error => { throw local ?? error; });
+  };
+}
+
 export async function runAndroidAsr(
   task: AsrTask,
   clip: AiContext,
@@ -116,23 +141,12 @@ export async function runAndroidAsr(
     const urls = await getAudioUrls(clip, http, signal);
     signal.throwIfAborted();
     const preview = createPreview(task, storage, signal, language, clip.videoDuration ?? 0, segmentation);
-    const transcribe = createCloudAsrTranscriber({
-      http,
-      tencent: {
-        flashQuotaStore: {
-          async getExhaustedMonth() {
-            return normalizeTencentFlashExhaustedMonth(await storage.get("local", TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE));
-          },
-          markExhaustedMonth: month => storage.set("local", TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE, month)
-        }
-      }
-    });
     const body = await runHeadlessAsrPipeline({
       audioDecode: androidAudioDecode,
       source: { kind: "url", urls, signal },
       signal,
       provider,
-      transcribe,
+      transcribe: cloudTranscriber(http, storage),
       videoMeta: { title: clip.title ?? "", description: clip.description ?? "" },
       vadMode:
         !provider.supportsTimestamps ||
@@ -149,7 +163,9 @@ export async function runAndroidAsr(
         }),
         onChunkError(_chunk, error) {
           const kind = readAsrFailureSummary(error)?.kind ?? "asr-unknown";
-          controller.abort(new AsrNotice(formatAsrFailureNoticeMessage(kind)));
+          const message = error instanceof LocalNetworkFailure
+            ? error.notice("语音转写服务") : formatAsrFailureNoticeMessage(kind);
+          controller.abort(new AsrNotice(message));
         }
       },
       onStreamEvent: preview.handleStreamEvent

@@ -32,7 +32,7 @@ function chat() {
   };
 }
 
-function nativeBindings(...replies: string[]) {
+function nativeBindings(...replies: (string | null)[]) {
   const rows = new Map<string, string>();
   const events: { type: string }[] = [];
   const requests: string[] = [];
@@ -66,11 +66,14 @@ function nativeBindings(...replies: string[]) {
     }
   });
   vi.stubGlobal("__aiEvent", (event: string) => events.push(JSON.parse(event)));
+  vi.stubGlobal("__httpLocalNotice", (service: string) => service + "连接失败，请检查局域网。");
   vi.stubGlobal("__httpReserve", () => String(requests.length));
   vi.stubGlobal("__httpOpen", async (id: string, input: string, body: Uint8Array) => {
     requests.push(new TextDecoder().decode(body));
     const url = JSON.parse(input).url;
-    const data = new TextEncoder().encode(replies[Number(id)]);
+    const reply = replies[Number(id)];
+    if (reply === null) return null;
+    const data = new TextEncoder().encode(reply);
     calls.set(id, [data.slice(0, 5), data.slice(5)]);
     return JSON.stringify({ status: 200, url, headers: {} });
   });
@@ -88,10 +91,41 @@ function answer(content: string) {
   return chunk({ reasoning_content: "思考" }, null) + chunk({ content }, "stop") + "data: [DONE]\n\n";
 }
 
-it("安卓对话保留历史和搜索证据，流式传递思考与正文，禁用画面工具", async () => {
+function searchCall() {
   const tool = { name: "web_search", arguments: JSON.stringify({ query: "关键词" }) };
+  return chunk({ tool_calls: [{ index: 0, id: "one", type: "function", function: tool }] }, "tool_calls") + "data: [DONE]\n\n";
+}
+
+it("局域网搜索失败仍可完成公网对话，提示只发给用户", async () => {
+  const { worker, requests, events } = nativeBindings(searchCall(), null, answer("回答"));
+  await worker.generate(chat(), clip, {
+    ...config, settings: { activeSearchProviderId: "one" },
+    searchProviders: [{ ...config.searchProviders[0]!, presetId: "custom", baseUrl: "https://demo.local" }]
+  });
+  expect(events).toContainEqual(expect.objectContaining({
+    type: "chat", event: { type: "notice", data: "搜索服务连接失败，请检查局域网。", code: "LOCAL_NETWORK" }
+  }));
+  expect(requests[2]).not.toContain("局域网");
+  expect(events.at(-1)).toMatchObject({ event: { type: "done" } });
+});
+
+it("局域网搜索失败后备选服务成功，只发送搜索结果", async () => {
+  const { worker, requests, events } = nativeBindings(
+    searchCall(), null, JSON.stringify({ results: [{ url: "https://example.test/ref", title: "备用来源" }] }), answer("回答")
+  );
+  await worker.generate(chat(), clip, {
+    ...config, searchProviders: [
+      { ...config.searchProviders[0]!, presetId: "custom", baseUrl: "https://demo.local" },
+      { id: "two", name: "Exa", enabled: true, presetId: "exa", baseUrl: "https://example.test", type: "exa", apiKey: "fixture" }
+    ]
+  });
+  expect(requests[3]).toContain("备用来源");
+  expect(JSON.stringify(events)).not.toContain("局域网");
+});
+
+it("安卓对话保留历史和搜索证据，流式传递思考与正文，禁用画面工具", async () => {
   const { worker, requests, events, calls } = nativeBindings(
-    chunk({ tool_calls: [{ index: 0, id: "one", type: "function", function: tool }] }, "tool_calls") + "data: [DONE]\n\n",
+    searchCall(),
     JSON.stringify({ results: [{ url: "https://example.test/ref", title: "来源", content: "搜索结果" }] }),
     answer("回答 00:10")
   );

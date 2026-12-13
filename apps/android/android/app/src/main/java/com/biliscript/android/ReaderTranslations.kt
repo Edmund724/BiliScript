@@ -95,7 +95,7 @@ internal class ReaderTranslations(
         } catch (_: CancellationException) {
             task.event("cancelled")
         } catch (_: Exception) {
-            task.event("failed").put("error", "字幕翻译失败，请检查网络或稍后重试。")
+            task.event("failed").put("error", task.network.failureMessage("字幕翻译服务", "字幕翻译失败，请检查网络或稍后重试。"))
         } finally {
             task.network.close()
         }

@@ -14,7 +14,7 @@ const provider = {
 };
 const audioUrl = "https://upos-test.bilivideo.com/audio.m4s";
 
-async function startWorker(seconds: number, responses: number[]) {
+async function startWorker(seconds: number, responses: (number | null)[]) {
   const rows = new Map<string, string>();
   vi.stubGlobal("__bsStorage", {
     totalBytes: () => 0,
@@ -41,6 +41,7 @@ async function startWorker(seconds: number, responses: number[]) {
   const blocked = new Map<string, () => void>();
   const bodies = new Map<string, unknown>();
   vi.stubGlobal("__httpReserve", () => String(++nextId));
+  vi.stubGlobal("__httpLocalNotice", (service: string) => service + "连接失败，请检查局域网。");
   vi.stubGlobal("__httpOpen", async (id: string, json: string) => {
     const { method, url } = JSON.parse(json);
     if (method === "GET") {
@@ -49,6 +50,7 @@ async function startWorker(seconds: number, responses: number[]) {
     }
     uploads.push(url);
     const status = responses.shift();
+    if (status === null) return null;
     if (!status) return new Promise((_, reject) => blocked.set(id, () => reject(new Error("cancelled"))));
     bodies.set(id, status === 200 ? { text: "已识别的人声" } : { error: "private-response" });
     return JSON.stringify({ status, headers: { "retry-after": "2" }, url });
@@ -77,6 +79,13 @@ afterEach(() => {
 });
 
 describe("Android QuickJS 转写任务", () => {
+  it("局域网连接失败取消另一片上传，保留失败片的局域网提示", async () => {
+    const job = await startWorker(120, [0, null]);
+    await expect(job.result).rejects.toThrow("语音转写服务连接失败，请检查局域网。");
+    expect(job.blocked.size).toBe(0);
+    expect(job.uploads).toHaveLength(2);
+  });
+
   it("上传阻塞时暂停长视频解码，取消同时解除队列等待、关闭解码和所有在途请求", async () => {
     vi.useFakeTimers();
     const job = await startWorker(660, []);

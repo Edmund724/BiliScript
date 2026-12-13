@@ -117,7 +117,8 @@ export async function generate(
     const { conversationId, messages } = task;
     const user = messages.at(-1);
     if (user?.role !== "user" || !user.content.trim()) throw new Error("请输入提问内容后重试。");
-    const search = webSearch(this.http, signal, settings, provider, searchProviders);
+    let searchNotice: string | undefined;
+    const search = webSearch(this.http, signal, settings, provider, searchProviders, data => { searchNotice = data; });
     await runLadderChat({
       msg: {
         context: { ...clip, aiSystemPrompt: settings.aiSystemPrompt },
@@ -135,7 +136,11 @@ export async function generate(
         postMessage(message) {
           const event = chatEvent(message);
           if (!event) return;
-          if (event.type === "notice") event.data = redact(event.data);
+          if (event.type === "notice") {
+            if (searchNotice) Object.assign(event, { data: searchNotice, code: "LOCAL_NETWORK" });
+            else event.data = redact(event.data);
+            searchNotice = undefined;
+          }
           emit({ clipKey, requestId, type: "chat", conversationId, event });
         }
       }

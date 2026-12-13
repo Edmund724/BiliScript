@@ -23,12 +23,14 @@
         <receiver android:name=".CancelReaderTask" android:exported="false" />
         <activity
             android:name=".BiliLibraryActivity"
+            android:screenOrientation="portrait"
             android:exported="false"
             android:process=":bili_auth"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden|keyboard|density"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".MainActivity"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden|keyboard|density"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
@@ -43,6 +45,7 @@
             android:targetActivity=".MainActivity" />
         <activity
             android:name=".ShareActivity"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden|keyboard|density"
             android:exported="true"
             android:excludeFromRecents="true"

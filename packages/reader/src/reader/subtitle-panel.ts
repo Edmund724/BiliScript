@@ -438,6 +438,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     }
     const requestId = crypto.randomUUID();
     tasks.set(kind, requestId);
+    if (kind === "asr") context.clearError(kind);
     status.textContent = kind === "asr" ? "正在转写…" : "正在翻译…";
     syncToolbar();
     const targetLanguage = resolveTargetLang(resolveSourceLan(), state.settings.readerBilingualTargetLang);
@@ -451,7 +452,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
       status.textContent = "";
       if (kind === "translation") clearSecondary();
       render();
-      report(error);
+      report(error, kind);
     }
   }
 
@@ -541,7 +542,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
             trackId: event.subtitles.trackId ?? ASR_SUBTITLE_TRACK_ID
           });
         }
-        if (event.type === "failed") report(event.error);
+        if (event.type === "failed") report(event.error, kind);
       }
       render();
     }

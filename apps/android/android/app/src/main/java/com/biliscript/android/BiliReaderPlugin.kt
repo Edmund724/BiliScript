@@ -200,6 +200,8 @@ class BiliReaderPlugin : Plugin() {
                 if (longTask) main.post { requestNotifications() }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: LocalNetworkFailure) {
+                call.reject(e.message, "LOCAL_NETWORK")
             } catch (e: IllegalStateException) {
                 call.reject(e.message)
             } catch (e: IllegalArgumentException) {
