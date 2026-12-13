@@ -84,6 +84,7 @@
 
 .biliscript-reader-panel .biliscript-reading-search {
   flex: none;
+  height: 44px;
   min-width: 0;
 }
 

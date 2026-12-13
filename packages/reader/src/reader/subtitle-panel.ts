@@ -98,8 +98,8 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   function syncToolbar(): void {
     const empty = clipState.subtitleBody.length === 0;
     control("translation").setAttribute("aria-pressed", String(Boolean(secondary && state.settings.bilingualSubtitles)));
-    control("translation").disabled = empty || tasks.has("asr") || selector.disabled;
-    control("asr").disabled = tasks.has("translation") || selector.disabled;
+    control("translation").disabled = !tasks.has("translation") && (empty || tasks.has("asr") || selector.disabled);
+    control("asr").disabled = !tasks.has("asr") && (tasks.has("translation") || selector.disabled);
     control("translation").textContent = tasks.has("translation") ? "停止翻译" : "双语字幕";
     control("asr").textContent = tasks.has("asr") ? "停止转写" : "语音转写";
     control("export-subtitles").disabled = empty;
@@ -130,7 +130,6 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     clipState.setSubtitleBody(track.body);
     clipState.setSelectedSubtitleId(track.trackId ?? "");
     clipState.setSelectedSubtitleLang(track.language ?? "");
-    render();
   }
   for (const track of clipState.subtitles) {
     const option = root.ownerDocument.createElement("option");
@@ -150,8 +149,11 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     syncToolbar();
     try {
       const track = await client.host.loadSubtitles(clipKey, selector.value);
-      if (!session.disposed) replaceTrack({ ...track, trackId: selector.value });
+      if (session.disposed) return;
+      replaceTrack({ ...track, trackId: selector.value });
+      render();
     } catch (error) {
+      if (session.disposed) return;
       selector.value = clipState.selectedSubtitleId;
       report(error);
     } finally {
@@ -185,7 +187,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
       findSubtitleItem(list, index)?.classList.remove("is-note-highlighted");
       syncHighlights();
     } finally {
-      button.disabled = false;
+      if (!session.disposed) button.disabled = false;
     }
   }
 
