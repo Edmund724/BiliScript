@@ -572,6 +572,7 @@ async function uploadWavToTemporaryOss({
     });
   }
 
+  await response.cancel();
   return `oss://${key}`;
 }
 
