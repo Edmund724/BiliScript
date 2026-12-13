@@ -60,6 +60,12 @@ internal class NativeStorage(
     fun getCacheTotalBytes(): Long =
         db.compileStatement("SELECT COALESCE(SUM(bytes), 0) FROM cache").use { it.simpleQueryForLong() }
 
+    fun readCacheEntry(key: String): String? = readBlob("cache", key)?.decodeToString()
+
+    fun removeCacheEntry(key: String) {
+        cacheLock.withLock { db.delete("cache", "name = ?", arrayOf(key)) }
+    }
+
     fun clearCache() {
         cacheLock.withLock { db.delete("cache", null, null) }
     }

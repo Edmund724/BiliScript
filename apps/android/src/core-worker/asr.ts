@@ -14,6 +14,7 @@ import {
   resolveAsrConcurrency,
   runHeadlessAsrPipeline,
   shouldRequireSiliconFlowManualConfirm,
+  type AsrPreviewSessionSnapshot,
   type AsrProvider
 } from "@biliscript/core/asr";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
@@ -29,8 +30,11 @@ import { androidAudioDecode } from "./audio-decode";
 
 declare function __asrProgress(json: string): void;
 
+export class AsrNotice extends Error {}
+
 interface AsrTask {
   clipKey: string;
+  previewKey?: string;
   requestId: string;
   providerId?: string;
   language?: string;
@@ -56,15 +60,15 @@ async function readConfig(storage: StoragePort, task: AsrTask) {
   const id = task.providerId?.trim() || resolveActiveAsrProviderId(providers, String(settings.activeAsrProviderId ?? ""));
   const selected = providers.find(item => item.id === id);
   if (!selected?.enabled || selected.type === "builtin-offline" || !/^https:\/\//i.test(selected.baseUrl)) {
-    throw new Error("未配置可用的云端语音识别平台，请选择已启用的 HTTPS 平台。");
+    throw new AsrNotice("未配置可用的云端语音识别平台，请选择已启用的 HTTPS 平台。");
   }
   if (shouldRequireSiliconFlowManualConfirm(selected, {
     asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true
   })) {
-    throw new Error(formatAsrFailureNoticeMessage("asr-siliconflow-paid-blocked"));
+    throw new AsrNotice(formatAsrFailureNoticeMessage("asr-siliconflow-paid-blocked"));
   }
   const apiKey = await readKey(storage, selected);
-  if (!apiKey) throw new Error("语音识别平台缺少密钥，请检查平台设置后重试。");
+  if (!apiKey) throw new AsrNotice("语音识别平台缺少密钥，请检查平台设置后重试。");
   const language = normalizeAsrLanguage(task.language || settings.asrLanguage);
   return {
     provider: { ...selected, apiKey, language },
@@ -72,7 +76,10 @@ async function readConfig(storage: StoragePort, task: AsrTask) {
   };
 }
 
-function createPreview(task: AsrTask, signal: AbortSignal, language: string, duration: number, strategy: unknown) {
+function createPreview(
+  task: AsrTask, storage: StoragePort, signal: AbortSignal, language: string, duration: number, strategy: unknown
+) {
+  let nextSaveMs = 0;
   let completed = 0;
   let total: number | null = null;
   return createHeadlessAsrPreviewSessionController({
@@ -88,11 +95,22 @@ function createPreview(task: AsrTask, signal: AbortSignal, language: string, dur
       completed = completedChunkIndices.length;
       total = totalChunks;
       const fraction = totalChunks === completed ? 1 : duration > 0 ? Math.min(coveredDurationSec / duration, 1) : undefined;
-      __asrProgress(JSON.stringify({
-        message: `已转写 ${completed} 个音频片段`,
-        fraction,
-        preview: { islands, coveredDurationSec, completedChunkIndices, totalChunks }
-      }));
+      const preview = { islands, coveredDurationSec, completedChunkIndices, totalChunks } satisfies Pick<
+        AsrPreviewSessionSnapshot, "islands" | "coveredDurationSec" | "completedChunkIndices" | "totalChunks"
+      >;
+      const progress = { message: `已转写 ${completed} 个音频片段`, fraction, preview };
+      const now = performance.now();
+      if (!task.previewKey || now < nextSaveMs) {
+        __asrProgress(JSON.stringify(progress));
+        return;
+      }
+      nextSaveMs = now + 10_000;
+      void storage.writeCacheEntry(task.previewKey, { ...progress, requestId: task.requestId }, {
+        family: "asr-preview", clipKey: task.clipKey
+      }).then(
+        () => __asrProgress(JSON.stringify({ ...progress, persisted: true })),
+        () => __asrProgress(JSON.stringify(progress))
+      );
     }
   });
 }
@@ -115,7 +133,7 @@ export async function runAndroidAsr(
     __asrProgress(JSON.stringify({ message: "正在获取 B 站音轨", fraction: 0 }));
     const urls = await getAudioUrls(clip, http, signal);
     signal.throwIfAborted();
-    const preview = createPreview(task, signal, language, clip.videoDuration ?? 0, segmentation);
+    const preview = createPreview(task, storage, signal, language, clip.videoDuration ?? 0, segmentation);
     const transcribe = createCloudAsrTranscriber({
       http,
       tencent: {
@@ -144,13 +162,13 @@ export async function runAndroidAsr(
         }),
         onChunkError(_chunk, error) {
           const kind = readAsrFailureSummary(error)?.kind ?? "asr-unknown";
-          controller.abort(new Error(formatAsrFailureNoticeMessage(kind)));
+          controller.abort(new AsrNotice(formatAsrFailureNoticeMessage(kind)));
         }
       },
       onStreamEvent: preview.handleStreamEvent
     });
     signal.throwIfAborted();
-    if (!body.length) throw new Error(formatAsrFailureNoticeMessage("asr-empty"));
+    if (!body.length) throw new AsrNotice(formatAsrFailureNoticeMessage("asr-empty"));
     return { body, trackId: ASR_SUBTITLE_TRACK_ID, language, sourceKey };
   } catch (error) {
     signal.throwIfAborted();

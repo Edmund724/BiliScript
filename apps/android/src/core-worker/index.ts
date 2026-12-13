@@ -2,7 +2,7 @@ import "./wintercg";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
-import { runAndroidAsr } from "./asr";
+import { AsrNotice, runAndroidAsr } from "./asr";
 import { createHttpPort } from "./http";
 import { createPublicReader, saveAsr } from "./public-reader";
 import { createStoragePort } from "./storage";
@@ -21,6 +21,9 @@ const biliscriptCore = {
       signal?.throwIfAborted();
       if (!__asrBeginSave()) throw new Error("语音转写已取消。");
       return saveAsr(this.storage, task.clipKey, clip, result);
+    }).catch((error: unknown) => {
+      if (error instanceof AsrNotice) return { error: error.message };
+      throw error;
     });
   },
   get http() {

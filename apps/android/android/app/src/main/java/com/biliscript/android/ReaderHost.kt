@@ -93,7 +93,7 @@ internal class ReaderHost(
 
     fun subscribe(clipKey: String) = events.onSubscription {
         current.value?.let { emit(it) }
-        tasks[clipKey]?.preview?.let { emit(it) }
+        tasks[clipKey]?.replayPreview()?.let { emit(it) }
     }.filter { it.clipKey == clipKey }
 
     suspend fun publish(event: ReaderEvent) {
