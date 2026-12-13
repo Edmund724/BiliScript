@@ -1,4 +1,3 @@
-import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { createTranslationStore } from "./translation";
 import { createHistory } from "./history";
 import type { AiContext } from "@biliscript/core/ai/types";
@@ -20,7 +19,7 @@ import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-poli
 import { loadPreferredNativeSubtitleCore, type SubtitleBodyCacheAdapter } from "@biliscript/core/subtitle/body";
 import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
 import { parseSubtitleCacheKey, SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
-import { ASR_SUBTITLE_TRACK_ID, createAsrPseudoTrack, resolveTargetLang } from "@biliscript/core/subtitle/selection";
+import { ASR_SUBTITLE_TRACK_ID, createAsrPseudoTrack } from "@biliscript/core/subtitle/selection";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { isAsrVariantSourceKey, subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import type { ReaderSubtitles } from "@biliscript/reader/host/contracts";
@@ -123,7 +122,7 @@ function videoTransport(http: AndroidHttpPort, referrer: string): JsonTransport 
 
 export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) {
   let active: ActiveClip | undefined;
-  const translations = createTranslationStore(storage);
+  const translations = createTranslationStore(storage, http);
   const history = createHistory(storage);
 
   async function readTrack({ clipKey, unit, tracks, transport }: ActiveClip, trackId?: string) {
@@ -220,8 +219,7 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
         : `${unit.contentKind}:ep${epId}`
     }));
     const secondary = clip.selectedSubtitleId && clip.subtitleBody?.length
-      ? await translations.restore(clipKey, clip.selectedSubtitleId, clip.subtitleBody,
-          resolveTargetLang(clip.selectedSubtitleLang, DEFAULT_SETTINGS.readerBilingualTargetLang))
+      ? await translations.restore(clipKey, clip.selectedSubtitleId, clip.subtitleBody, clip.selectedSubtitleLang)
       : undefined;
     const asrEligible = emptyTracks && !unit.isPreview && !clip.noSubtitleReason && clip.subtitleFetchState === "empty";
     return { clipKey, clip, asrEligible, pages, secondary, ...await history.record(clipKey, clip) };

@@ -7,6 +7,7 @@ import com.getcapacitor.JSObject
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.net.Proxy
+import java.security.KeyStore
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -24,6 +25,7 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okio.Buffer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -72,7 +74,9 @@ internal class PublicVideoServer {
             check(header("User-Agent") == "Index-Translate-Client/1.0")
             check(header("Origin") == "https://index-translate.bilibili.com")
             check(header("Cookie") == null && header("Authorization").isNullOrBlank())
-            val data = """data: {"choices":[{"delta":{"content":"[{\"id\":\"0\",\"translation\":\"Public captions\"}]"}}]}"""
+            val prompt = Buffer().apply { body!!.writeTo(this) }.readUtf8()
+            check(prompt.contains("日语"))
+            val data = """data: {"choices":[{"delta":{"content":"[{\"id\":\"0\",\"translation\":\"公開字幕\"}]"}}]}"""
             reply(200, "$data\n\ndata: [DONE]\n\n".toByteArray(), "Content-Type", "text/event-stream")
         }
         else -> {
@@ -183,11 +187,12 @@ class ReaderHostTest {
             try {
                 val preferences = JSONObject("""{"mode":"dark","palette":"editorial","onboarded":true}""")
                 first.dispatch("savePreferences", JSONArray().put(preferences))
+                first.dispatch("saveSettings", JSONArray().put(JSONObject().put("readerBilingualTargetLang", "ja")))
                 val opened = JSONObject(first.dispatch("open", JSONArray().put(VIDEO)))
                 val snapshot = opened.getJSONObject("snapshot")
                 assertEquals("zh-CN", snapshot.getJSONObject("clip").getString("selectedSubtitleLang"))
                 assertEquals("第二段", snapshot.getJSONArray("pages").getJSONObject(1).getString("title"))
-                val task = JSONObject().put("kind", "translation").put("targetLanguage", "en")
+                val task = JSONObject().put("kind", "translation").put("targetLanguage", "ja")
                     .put("clipKey", PRIMARY_KEY).put("trackId", "11").put("requestId", "read-1")
                 val events = async(start = CoroutineStart.UNDISPATCHED) {
                     withTimeout(10_000) { first.events.take(2).toList() }
@@ -196,7 +201,7 @@ class ReaderHostTest {
                 val (delta, ready) = events.await()
                 assertEquals("translation-delta", delta.type)
                 assertEquals("translation-ready", ready.type)
-                assertEquals("Public captions", JSONObject(delta.json).getJSONArray("items").getJSONObject(0).getString("content"))
+                assertEquals("公開字幕", JSONObject(delta.json).getJSONArray("items").getJSONObject(0).getString("content"))
                 assertTrue(first.dispatch("cacheBytes", JSONArray()).toLong() > 0)
             } finally {
                 first.close()
@@ -204,7 +209,8 @@ class ReaderHostTest {
             val next = create()
             try {
                 val restored = next.open(VIDEO).snapshot().getJSONObject("secondary")
-                assertEquals("Public captions", restored.getJSONArray("body").getJSONObject(0).getString("content"))
+                assertEquals("ja", restored.getString("language"))
+                assertEquals("公開字幕", restored.getJSONArray("body").getJSONObject(0).getString("content"))
                 assertEquals(1, server.chineseReads.get())
                 assertEquals(1, server.translationReads.get())
                 next.dispatch("clearCache", JSONArray())
@@ -220,6 +226,10 @@ class ReaderHostTest {
             }
         } finally {
             context.deleteDatabase(database)
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                deleteEntry(database)
+            }
         }
     }
 

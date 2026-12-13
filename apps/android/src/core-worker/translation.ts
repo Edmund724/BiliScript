@@ -5,9 +5,10 @@ import type { ActiveClipEvictionLease, StoragePort } from "@biliscript/core/port
 import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
+import { parseInterpretTargetLang, resolveTargetLang } from "@biliscript/core/subtitle/selection";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 
-import { translationConfig } from "./settings";
+import { createSettings, translationConfig } from "./settings";
 
 declare function __translationCue(item: string): void;
 
@@ -21,19 +22,24 @@ function cacheKey(clipKey: string, track: string, items: SubtitleBodyItem[], tar
   return `${SUBTITLE_CACHE_KEY_PREFIX}translation_${clipKey}_${signature}`;
 }
 
-export function createTranslationStore(storage: StoragePort) {
+export function createTranslationStore(storage: StoragePort, http: HttpStreamPort) {
+  const settings = createSettings(storage, http);
   const pending = new Map<string, { key: string; lease: ActiveClipEvictionLease }>();
 
   return {
-    async restore(clipKey: string, track: string, items: SubtitleBodyItem[], target: string) {
-      const config = await translationConfig(storage).catch(() => null);
-      if (!config) return;
+    async restore(clipKey: string, track: string, items: SubtitleBodyItem[], source: string | undefined) {
+      const resolved = await Promise.all([settings.getSettings(), translationConfig(storage)]).catch(() => null);
+      if (!resolved) return;
+      const [{ readerBilingualTargetLang }, config] = resolved;
+      const target = resolveTargetLang(source, readerBilingualTargetLang);
       const key = cacheKey(clipKey, track, items, target, config);
       const result = await storage.get("cache", key);
       if (result) await storage.touchCacheEntry(key);
       return result;
     },
-    async prepare(clipKey: string, track: string, items: SubtitleBodyItem[], source: string | undefined, target: string) {
+    async prepare(clipKey: string, track: string, items: SubtitleBodyItem[], source: string | undefined, language: string) {
+      const target = parseInterpretTargetLang(language);
+      if (!target) throw new Error("字幕翻译目标语言无效，请在阅读设置中重新选择。");
       const config = await translationConfig(storage);
       const key = cacheKey(clipKey, track, items, target, config);
       pending.set(clipKey, { key, lease: storage.acquireActiveClipLock(clipKey) });
