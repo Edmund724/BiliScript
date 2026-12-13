@@ -1,8 +1,14 @@
 import { getActiveReaderDocument } from "../shared/active-host.js";
 import { formatClock, parseClock } from "@biliscript/core/shared/clock-text";
+import {
+  findDanmakuPreviewAtTime,
+  type DanmakuPreviewItem
+} from "@biliscript/core/shared/danmaku-digest";
 import { isTextNode, resolveNodeDocument } from "../shared/cross-doc.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { animateTriggerEnter, animateTriggerExit, cancelTriggerExit } from "./trigger-motion.js";
+
+export { findDanmakuPreviewAtTime, type DanmakuPreviewItem };
 
 export interface SubtitlePreviewItem {
   from?: unknown;
@@ -21,7 +27,14 @@ export interface TimestampNavDeps {
   notice?: (message: string, autoHideMs?: number) => void;
   seek?: (seconds: number) => number | null;
   getSubtitlePreview?: (seconds: number) => SubtitlePreviewMatch | null;
+  getDanmakuPreview?: (seconds: number) => readonly DanmakuPreviewItem[] | null | undefined;
   tooltipContainer?: HTMLElement | null;
+}
+
+interface TimestampTooltipContent {
+  time: string;
+  subtitleText: string | null;
+  danmakuItems: readonly DanmakuPreviewItem[];
 }
 
 const TIMESTAMP_CITATION_PATTERN = /(\[|【)?(\d{1,3}:\d{2}(?::\d{2})?)(\]|】)?/g;
@@ -101,7 +114,7 @@ function ensureTooltipHostListeners(host: HTMLElement): void {
     return;
   }
   boundTooltipHosts.add(host);
-  host.addEventListener("scroll", () => hideTimestampTooltip(host, true), { passive: true });
+  host.addEventListener("scroll", () => hideTimestampTooltip(host, true), { passive: true, capture: true });
   host.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") {
       return;
@@ -119,7 +132,7 @@ function ensureTooltipHostListeners(host: HTMLElement): void {
 function showTimestampTooltip(
   host: HTMLElement,
   anchor: HTMLElement,
-  preview: SubtitlePreviewMatch
+  preview: TimestampTooltipContent
 ): void {
   ensureTooltipHostListeners(host);
   const state = getTooltipHostState(host);
@@ -145,12 +158,56 @@ function showTimestampTooltip(
   hintEl.className = "chat-timestamp-tooltip-hint";
   hintEl.textContent = "点击跳转";
   head.append(timeEl, hintEl);
+  tip.append(head);
 
-  const textEl = doc.createElement("div");
-  textEl.className = "chat-timestamp-tooltip-text";
-  textEl.textContent = preview.text;
+  const hasSubtitle = Boolean(preview.subtitleText);
+  if (preview.subtitleText) {
+    const textEl = doc.createElement("div");
+    textEl.className = "chat-timestamp-tooltip-text";
+    textEl.textContent = preview.subtitleText;
+    tip.append(textEl);
+  }
 
-  tip.append(head, textEl);
+  if (preview.danmakuItems.length > 0) {
+    const danmakuBox = doc.createElement("div");
+    danmakuBox.className = "chat-timestamp-tooltip-danmaku";
+    if (hasSubtitle) {
+      danmakuBox.dataset.hasSubtitle = "1";
+    }
+    const labelEl = doc.createElement("div");
+    labelEl.className = "chat-timestamp-tooltip-danmaku-label";
+    labelEl.textContent = "弹幕";
+    const listEl = doc.createElement("ul");
+    listEl.className = "chat-timestamp-tooltip-danmaku-list";
+    for (const item of preview.danmakuItems) {
+      const li = doc.createElement("li");
+      li.className = "chat-timestamp-tooltip-danmaku-item";
+      const dmTime = doc.createElement("span");
+      dmTime.className = "chat-timestamp-tooltip-danmaku-time";
+      dmTime.textContent = item.time;
+      li.append(dmTime);
+      if (item.isUp) {
+        const upTag = doc.createElement("span");
+        upTag.className = "chat-timestamp-tooltip-danmaku-up";
+        upTag.textContent = "[UP]";
+        li.append(upTag);
+      }
+      const dmText = doc.createElement("span");
+      dmText.className = "chat-timestamp-tooltip-danmaku-text";
+      dmText.textContent = item.content;
+      li.append(dmText);
+      if (item.count > 1) {
+        const countEl = doc.createElement("span");
+        countEl.className = "chat-timestamp-tooltip-danmaku-count";
+        countEl.textContent = `×${item.count}`;
+        li.append(countEl);
+      }
+      listEl.append(li);
+    }
+    danmakuBox.append(labelEl, listEl);
+    tip.append(danmakuBox);
+  }
+
   tip.addEventListener("mouseenter", () => clearTooltipHideTimer(state));
   tip.addEventListener("mouseleave", () => scheduleHideTimestampTooltip(host));
 
@@ -321,19 +378,35 @@ export function linkifyAssistantTimestamps(root: Node | null | undefined, deps: 
       button.dataset.timestampSeconds = String(seconds);
       button.textContent = timestamp;
       button.setAttribute("aria-label", `跳转到视频 ${timestamp}`);
-      if (!deps.getSubtitlePreview) {
+      const hasPreview = Boolean(deps.getSubtitlePreview || deps.getDanmakuPreview);
+      const resolveHost = (): HTMLElement => {
+        if (deps.tooltipContainer && deps.tooltipContainer.contains(button)) {
+          return deps.tooltipContainer;
+        }
+        return (
+          button.closest<HTMLElement>(
+            ".chat-messages, .chat-note-draft-preview, .biliscript-reading-chat"
+          ) ||
+          deps.tooltipContainer ||
+          getActiveReaderDocument().body
+        );
+      };
+      if (!hasPreview) {
         button.setAttribute("title", `跳转到 ${timestamp}`);
       } else {
-        const resolveHost = () =>
-          deps.tooltipContainer ||
-          button.closest<HTMLElement>(".chat-messages") ||
-          getActiveReaderDocument().body;
         const triggerShow = () => {
-          const preview = deps.getSubtitlePreview?.(seconds);
-          if (!preview) {
+          const subtitle = deps.getSubtitlePreview?.(seconds) ?? null;
+          const danmakuItems = (deps.getDanmakuPreview?.(seconds) ?? []).filter(
+            (item): item is DanmakuPreviewItem => Boolean(item && item.content)
+          );
+          if (!subtitle && danmakuItems.length === 0) {
             return;
           }
-          showTimestampTooltip(resolveHost(), button, preview);
+          showTimestampTooltip(resolveHost(), button, {
+            time: subtitle?.time || formatClock(seconds, { hours: "auto" }),
+            subtitleText: subtitle?.text ?? null,
+            danmakuItems
+          });
         };
         const triggerScheduleHide = () => {
           scheduleHideTimestampTooltip(resolveHost());
@@ -344,12 +417,8 @@ export function linkifyAssistantTimestamps(root: Node | null | undefined, deps: 
         button.addEventListener("blur", () => hideTimestampTooltip(resolveHost(), true));
       }
       button.addEventListener("click", () => {
-        if (deps.getSubtitlePreview) {
-          const host =
-            deps.tooltipContainer ||
-            button.closest<HTMLElement>(".chat-messages") ||
-            getActiveReaderDocument().body;
-          hideTimestampTooltip(host, true);
+        if (hasPreview) {
+          hideTimestampTooltip(resolveHost(), true);
         }
         void jumpToAssistantTimestamp(seconds, timestamp, deps);
       });

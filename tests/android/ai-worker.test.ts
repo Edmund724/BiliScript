@@ -32,10 +32,11 @@ function chat() {
   };
 }
 
-function nativeBindings(...replies: (string | null)[]) {
+function nativeBindings(...replies: (string | Uint8Array | null)[]) {
   const rows = new Map<string, string>();
   const events: { type: string }[] = [];
   const requests: string[] = [];
+  const requestUrls: string[] = [];
   const calls = new Map<string, Uint8Array[]>();
   const clips: string[] = [];
   let lockDepth = 0;
@@ -57,30 +58,35 @@ function nativeBindings(...replies: (string | null)[]) {
     },
     activeClips: () => JSON.stringify(clips),
     totalBytes: () => 0,
-    read: (_scope: string, key: string) => rows.get(key),
+    read: (_scope: string, key: string) => rows.get(key) ?? null,
     metadata: () => "[]",
     touch: () => {},
     write(_scope: string, json: string) {
       const values: { key: string; json: string }[] = JSON.parse(json);
       values.forEach(row => rows.set(row.key, row.json));
+    },
+    remove(_scope: string, json: string) {
+      const keys: string[] = JSON.parse(json);
+      keys.forEach(key => rows.delete(key));
     }
   });
   vi.stubGlobal("__aiEvent", (event: string) => events.push(JSON.parse(event)));
   vi.stubGlobal("__httpLocalNotice", (service: string) => service + "连接失败，请检查局域网。");
   vi.stubGlobal("__httpReserve", () => String(requests.length));
-  vi.stubGlobal("__httpOpen", async (id: string, input: string, body: Uint8Array) => {
-    requests.push(new TextDecoder().decode(body));
+  vi.stubGlobal("__httpOpen", async (id: string, input: string, body: Uint8Array | null) => {
+    requests.push(body ? new TextDecoder().decode(body) : "");
     const url = JSON.parse(input).url;
+    requestUrls.push(url);
     const reply = replies[Number(id)];
     if (reply === null) return null;
-    const data = new TextEncoder().encode(reply);
+    const data = reply instanceof Uint8Array ? reply : new TextEncoder().encode(reply);
     calls.set(id, [data.slice(0, 5), data.slice(5)]);
     return JSON.stringify({ status: 200, url, headers: {} });
   });
   vi.stubGlobal("__httpRead", async (id: string) => calls.get(id)?.shift() ?? null);
   vi.stubGlobal("__httpCancel", (id: string) => calls.delete(id));
   const worker = { http: createHttpPort(), storage: createStoragePort(), generate };
-  return { worker, requests, events, calls };
+  return { worker, requests, requestUrls, events, calls, rows };
 }
 
 function chunk(delta: unknown, reason: string | null) {
@@ -224,4 +230,60 @@ it("长视频接力只推送全片摘要文字，缓存命中不重复推送", a
   expect(events.filter(event => event.type === "overview-delta"))
     .toEqual([{ ...task, type: "overview-delta", text: "全片" }, { ...task, type: "overview-delta", text: "摘要" }]);
   expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "全片摘要" } });
+});
+
+function encodeVarintBytes(value: number): number[] {
+  const bytes: number[] = [];
+  let v = value >>> 0;
+  while (v >= 0x80) {
+    bytes.push((v & 0x7f) | 0x80);
+    v >>>= 7;
+  }
+  bytes.push(v);
+  return bytes;
+}
+
+function encodeDanmakuSegReply(items: Array<{ progressMs: number; content: string; weight: number }>): Uint8Array {
+  const encoder = new TextEncoder();
+  const body: number[] = [];
+  for (const item of items) {
+    const textBytes = encoder.encode(item.content);
+    const elem = [
+      (2 << 3) | 0, ...encodeVarintBytes(item.progressMs),
+      (3 << 3) | 0, 1,
+      (7 << 3) | 2, ...encodeVarintBytes(textBytes.length), ...textBytes,
+      (11 << 3) | 0, ...encodeVarintBytes(item.weight)
+    ];
+    body.push((1 << 3) | 2, ...encodeVarintBytes(elem.length), ...elem);
+  }
+  return new Uint8Array(body);
+}
+
+it("隔离运行上下文生成首轮含弹幕对话时，经共享 StoragePort 将 danmakuDigest 落盘到会话并清理临时键", async () => {
+  const dmBytes = encodeDanmakuSegReply([
+    { progressMs: 12_000, content: "高权弹幕勘误：单位是秒", weight: 10 },
+    { progressMs: 12_500, content: "高权弹幕勘误：单位是秒", weight: 9 }
+  ]);
+  const { requestUrls, rows } = nativeBindings(dmBytes, answer("首轮总结见 00:12"));
+  const initial = { ...chat(), messages: [{ role: "user" as const, content: "总结视频" }] };
+  const sharedHistory = createHistory(createStoragePort());
+  await sharedHistory.begin(initial, clip);
+
+  vi.resetModules();
+  const isolatedAi = await import("../../apps/android/src/core-worker/ai");
+  await isolatedAi.generate.call(
+    { http: createHttpPort(), storage: createStoragePort() },
+    initial,
+    clip,
+    { ...config, settings: { summaryIncludeDanmaku: true } }
+  );
+
+  await sharedHistory.finish(task.clipKey, "chat", { role: "assistant", content: "首轮总结见 00:12" });
+
+  const saved = await sharedHistory.loadConversation(task.clipKey, initial.conversationId);
+  expect(saved?.danmakuDigest?.featuredItems).toEqual([
+    { timeSec: 12, content: "高权弹幕勘误：单位是秒", count: 2, weight: 10, isUp: false }
+  ]);
+  expect(rows.has(`androidPendingChatDanmaku:${task.clipKey}`)).toBe(false);
+  expect(requestUrls.filter((u) => u.includes("dm/web/seg.so"))).toHaveLength(1);
 });

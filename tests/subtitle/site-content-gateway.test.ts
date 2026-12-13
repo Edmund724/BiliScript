@@ -211,6 +211,66 @@ describe("site-content-gateway：双站社区信号账本与 DOM 元数据收口
     expect(ledger.danmakuNotice).toContain("HTTP 412");
   });
 
+  it("fetchSiteDanmakuWithLedger 命中本地持久化缓存时不请求接口，强刷 refresh: true 时回源并更新缓存", async () => {
+    const persisted = new Map<string, DanmakuDigest>();
+    const cacheKeyOf = (t: { site: string; videoId?: string; cid?: string }) =>
+      `${t.site}:${t.videoId ?? ""}:${t.cid ?? ""}`;
+    const loadCachedDanmaku = vi.fn(async (target: { site: string; videoId?: string; cid?: string }) => {
+      return persisted.get(cacheKeyOf(target)) ?? null;
+    });
+    const saveCachedDanmaku = vi.fn(
+      async (target: { site: string; videoId?: string; cid?: string }, digest: DanmakuDigest) => {
+        persisted.set(cacheKeyOf(target), digest);
+      }
+    );
+
+    const firstDigest: DanmakuDigest = {
+      upItems: [{ timeSec: 15, content: "首次拉取的 UP 弹幕", count: 1, weight: 10, isUp: true }],
+      featuredItems: [{ timeSec: 40, content: "首次高频弹幕", count: 4, weight: 9, isUp: false }],
+      sampledSegments: 1,
+      totalSegments: 1,
+      totalRawCount: 5
+    };
+    const refreshedDigest: DanmakuDigest = {
+      upItems: [{ timeSec: 18, content: "强刷后的 UP 弹幕", count: 2, weight: 10, isUp: true }],
+      featuredItems: [],
+      sampledSegments: 1,
+      totalSegments: 1,
+      totalRawCount: 2
+    };
+    const fetchDanmaku = vi
+      .fn<() => Promise<DanmakuResult>>()
+      .mockResolvedValueOnce({ digest: firstDigest, status: "present" })
+      .mockResolvedValueOnce({ digest: refreshedDigest, status: "present" });
+
+    const firstLedger = createFakeLedger();
+    const initial = await fetchSiteDanmakuWithLedger(
+      { site: "bilibili", videoId: "BV1cache0001", cid: "5001", durationSeconds: 200 },
+      { clipState: firstLedger, fetchDanmaku, loadCachedDanmaku, saveCachedDanmaku }
+    );
+    expect(initial).toEqual({ digest: firstDigest, status: "present" });
+    expect(fetchDanmaku).toHaveBeenCalledTimes(1);
+    expect(saveCachedDanmaku).toHaveBeenCalledTimes(1);
+
+    const refreshedPageLedger = createFakeLedger();
+    const fromCache = await fetchSiteDanmakuWithLedger(
+      { site: "bilibili", videoId: "BV1cache0001", cid: "5001", durationSeconds: 200 },
+      { clipState: refreshedPageLedger, fetchDanmaku, loadCachedDanmaku, saveCachedDanmaku }
+    );
+    expect(fromCache).toEqual({ digest: firstDigest, status: "present" });
+    expect(fetchDanmaku).toHaveBeenCalledTimes(1);
+    expect(refreshedPageLedger.danmakuDigest).toEqual(firstDigest);
+    expect(refreshedPageLedger.danmakuStatus).toBe("present");
+
+    const forced = await fetchSiteDanmakuWithLedger(
+      { site: "bilibili", videoId: "BV1cache0001", cid: "5001", durationSeconds: 200, refresh: true },
+      { clipState: refreshedPageLedger, fetchDanmaku, loadCachedDanmaku, saveCachedDanmaku }
+    );
+    expect(forced).toEqual({ digest: refreshedDigest, status: "present" });
+    expect(fetchDanmaku).toHaveBeenCalledTimes(2);
+    expect(persisted.get("bilibili:BV1cache0001:5001")).toEqual(refreshedDigest);
+  });
+
   it("ensureSiteCommunitySignals 并行拉取双通道、按站点门控且合并为单次 presenter 通知", async () => {
     const comments: HotComment[] = [{ uname: "观众", like: 10, message: "有理有据" }];
     const ledger = createFakeLedger();
@@ -370,6 +430,27 @@ describe("site-content-gateway：双站社区信号账本与 DOM 元数据收口
     expect(clipState.danmakuDigest).toEqual(videoADigest);
     expect(clipState.danmakuStatus).toBe("present");
     expect(clipState.danmakuNotice).toBe("");
+
+    fetchDanmaku.mockClear();
+    const loadCachedDanmaku = vi.fn(async (target: { videoId?: string; cid?: string }) =>
+      target.videoId === "BV1videoB000" && target.cid === "2002" ? videoBDigest : null
+    );
+    const cachedOtherVideo = await ensureSiteCommunitySignals(
+      {
+        site: "bilibili",
+        videoId: "BV1videoB000",
+        cid: "2002",
+        includeComments: false,
+        includeDanmaku: true,
+        refresh: false,
+        notifyPresenter: false
+      },
+      { fetchDanmaku, loadCachedDanmaku }
+    );
+    expect(cachedOtherVideo.danmaku).toEqual({ digest: videoBDigest, status: "present" });
+    expect(loadCachedDanmaku).toHaveBeenCalledTimes(1);
+    expect(fetchDanmaku).not.toHaveBeenCalled();
+    expect(clipState.danmakuDigest).toEqual(videoADigest);
   });
 
   it("readSitePageMetadata 按站点委托 B 站与 YouTube host-adapter 提取页面元数据", () => {

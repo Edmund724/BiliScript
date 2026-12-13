@@ -176,7 +176,8 @@ describe("IndexedDB v1 → v4 零损升级与新仓库结构", () => {
       biliscript_lvs_l1_index_: 100,
       biliscript_lvs_analysis_final_: 100,
       biliscript_lvs_analysis_: 20,
-      biliscript_lvs_summary_: 20
+      biliscript_lvs_summary_: 20,
+      biliscript_danmaku_digest_: 100
     });
 
     let clock = 1000;

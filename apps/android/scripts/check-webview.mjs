@@ -5,7 +5,7 @@ const allowedCoreModules = new Set([
   "settings/current-default-prompts", "settings/defaults", "settings/interpret-subtitle-preferences",
   "settings/live-text-tool-history", "settings/live-voice-speed", "settings/reader-transcribing",
   "settings/search-mode", "settings/thinking-levels", "settings/validators", "settings/version",
-  "shared/brand", "shared/bytes", "shared/clock-text", "shared/error-helpers", "shared/external-content",
+  "shared/brand", "shared/bytes", "shared/clock-text", "shared/danmaku-digest", "shared/error-helpers", "shared/external-content",
   "shared/font-tokens", "shared/logging", "shared/overview-sections", "shared/reader-theme", "shared/site",
   "shared/string-utils", "shared/subtitle-status-bus", "shared/text-attachments", "shared/text-primitives",
   "shared/typed-event-bus", "shared/utils", "shared/video-dto", "shared/video-player-control", "shared/video-ref",

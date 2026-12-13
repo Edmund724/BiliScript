@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
+import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { mountChatPanel, type ChatDraft } from "../chat/panel.js";
@@ -60,6 +61,10 @@ function applyClip(clip: ReaderSnapshot["clip"]): void {
   clipState.setSelectedSubtitleId(clip.selectedSubtitleId ?? "");
   clipState.setSelectedSubtitleLang(clip.selectedSubtitleLang ?? clip.subtitleLang ?? "");
   clipState.setSubtitleBody(clip.subtitleBody ?? []);
+  const danmakuDigest = compactDanmakuDigest(clip.danmakuDigest);
+  clipState.setDanmakuDigest(danmakuDigest);
+  clipState.setDanmakuStatus(danmakuDigest ? "present" : (clip.danmakuStatus ?? "empty"));
+  clipState.setDanmakuNotice("");
   clipState.clearSecondarySubtitle();
   state.reader.setActiveSubtitleIndex(-1);
   state.reader.setActiveChapterIndex(-1);

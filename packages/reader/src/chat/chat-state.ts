@@ -1,4 +1,4 @@
-import type { AiContext } from "@biliscript/core/ai/types";
+import type { AiContext, DanmakuDigest } from "@biliscript/core/ai/types";
 import { buildContextKey } from "@biliscript/core/ai/conversation";
 import type { ThinkingLevelValue } from "@biliscript/core/ai/thinking-levels";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
@@ -47,6 +47,7 @@ export interface CurrentConversationMeta {
   resolvedContext?: AiContext | null;
   transcriptMode?: ChatTranscriptMode;
   summaryAnchor?: ConversationSummaryAnchor;
+  danmakuDigest?: DanmakuDigest | null;
 }
 
 type ChatSessionGuardedState = {

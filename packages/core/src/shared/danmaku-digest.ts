@@ -1,0 +1,276 @@
+import type { StoragePort } from "../ports/storage.js";
+import { formatClock } from "./clock-text.js";
+import type { DanmakuDigest, DanmakuDigestItem } from "./video-dto.js";
+
+export const DANMAKU_DIGEST_CACHE_PREFIX = "biliscript_danmaku_digest_";
+
+export const DEFAULT_DANMAKU_PERSIST_MAX_UP_ITEMS = 30;
+export const DEFAULT_DANMAKU_PERSIST_MAX_FEATURED_ITEMS = 50;
+export const DEFAULT_DANMAKU_PERSIST_MAX_ITEM_CHARS = 120;
+
+export const DANMAKU_PREVIEW_WINDOW_SEC = 10;
+export const DANMAKU_PREVIEW_MAX_ITEMS = 3;
+export const DANMAKU_PREVIEW_MAX_ITEM_CHARS = 90;
+
+export interface CompactDanmakuDigestOptions {
+  maxUpItems?: number;
+  maxFeaturedItems?: number;
+  maxItemChars?: number;
+}
+
+export interface FindDanmakuPreviewOptions {
+  windowSec?: number;
+  maxItems?: number;
+  maxItemChars?: number;
+}
+
+export interface DanmakuPreviewItem {
+  timeSec: number;
+  time: string;
+  content: string;
+  count: number;
+  weight: number;
+  isUp: boolean;
+}
+
+export interface DanmakuDigestCachePort {
+  load(clipKey: string): Promise<DanmakuDigest | null>;
+  save(clipKey: string, digest: DanmakuDigest): Promise<void>;
+  remove(clipKey: string): Promise<void>;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function normalizeNonNegativeInt(value: unknown, fallback = 0): number {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) {
+    return fallback;
+  }
+  return Math.floor(num);
+}
+
+function normalizeDanmakuItem(
+  raw: unknown,
+  isUp: boolean,
+  maxItemChars: number
+): DanmakuDigestItem | null {
+  if (!isPlainObject(raw)) {
+    return null;
+  }
+  const rawTime = Number(raw.timeSec);
+  if (!Number.isFinite(rawTime) || rawTime < 0) {
+    return null;
+  }
+  const cleaned = String(raw.content ?? "").replace(/\s+/g, " ").trim();
+  if (!cleaned) {
+    return null;
+  }
+  const content = cleaned.length > maxItemChars ? cleaned.slice(0, maxItemChars).trimEnd() : cleaned;
+  if (!content) {
+    return null;
+  }
+  const count = Math.max(1, normalizeNonNegativeInt(raw.count, 1));
+  const hasWeight = raw.weight !== undefined && Number.isFinite(Number(raw.weight));
+  return {
+    timeSec: Math.floor(rawTime),
+    content,
+    count,
+    ...(hasWeight ? { weight: normalizeNonNegativeInt(raw.weight, 0) } : {}),
+    isUp
+  };
+}
+
+function compactDanmakuItemList(
+  rawList: unknown,
+  isUp: boolean,
+  maxItems: number,
+  maxItemChars: number
+): DanmakuDigestItem[] {
+  if (!Array.isArray(rawList) || maxItems <= 0) {
+    return [];
+  }
+  const out: DanmakuDigestItem[] = [];
+  for (const raw of rawList) {
+    const item = normalizeDanmakuItem(raw, isUp, maxItemChars);
+    if (!item) {
+      continue;
+    }
+    out.push(item);
+    if (out.length >= maxItems) {
+      break;
+    }
+  }
+  return out;
+}
+
+export function compactDanmakuDigest(
+  raw: unknown,
+  options: CompactDanmakuDigestOptions = {}
+): DanmakuDigest | null {
+  if (!isPlainObject(raw)) {
+    return null;
+  }
+  const maxUpItems = Math.max(0, Math.floor(options.maxUpItems ?? DEFAULT_DANMAKU_PERSIST_MAX_UP_ITEMS));
+  const maxFeaturedItems = Math.max(
+    0,
+    Math.floor(options.maxFeaturedItems ?? DEFAULT_DANMAKU_PERSIST_MAX_FEATURED_ITEMS)
+  );
+  const maxItemChars = Math.max(
+    20,
+    Math.floor(options.maxItemChars ?? DEFAULT_DANMAKU_PERSIST_MAX_ITEM_CHARS)
+  );
+
+  const upItems = compactDanmakuItemList(raw.upItems, true, maxUpItems, maxItemChars);
+  const featuredItems = compactDanmakuItemList(
+    raw.featuredItems,
+    false,
+    maxFeaturedItems,
+    maxItemChars
+  );
+  if (upItems.length === 0 && featuredItems.length === 0) {
+    return null;
+  }
+
+  return {
+    upItems,
+    featuredItems,
+    sampledSegments: normalizeNonNegativeInt(raw.sampledSegments, 0),
+    totalSegments: normalizeNonNegativeInt(raw.totalSegments, 0),
+    totalRawCount: normalizeNonNegativeInt(raw.totalRawCount, 0)
+  };
+}
+
+export function findDanmakuPreviewAtTime(
+  digest: DanmakuDigest | null | undefined,
+  seconds: number,
+  options: FindDanmakuPreviewOptions = {}
+): DanmakuPreviewItem[] {
+  if (!digest || !Number.isFinite(seconds) || seconds < 0) {
+    return [];
+  }
+  const windowSec = Math.max(0, Number(options.windowSec ?? DANMAKU_PREVIEW_WINDOW_SEC));
+  const maxItems = Math.max(1, Math.floor(Number(options.maxItems ?? DANMAKU_PREVIEW_MAX_ITEMS)));
+  const maxItemChars = Math.max(
+    20,
+    Math.floor(Number(options.maxItemChars ?? DANMAKU_PREVIEW_MAX_ITEM_CHARS))
+  );
+
+  const candidates = new Map<
+    string,
+    { timeSec: number; content: string; count: number; weight: number; isUp: boolean }
+  >();
+
+  const collect = (items: readonly DanmakuDigestItem[] | undefined, forceUp: boolean): void => {
+    if (!Array.isArray(items)) {
+      return;
+    }
+    for (const raw of items) {
+      if (!raw) {
+        continue;
+      }
+      const rawTime = Number(raw.timeSec);
+      if (!Number.isFinite(rawTime) || rawTime < 0) {
+        continue;
+      }
+      const timeSec = Math.floor(rawTime);
+      if (Math.abs(timeSec - seconds) > windowSec) {
+        continue;
+      }
+      const content = String(raw.content ?? "").replace(/\s+/g, " ").trim();
+      if (!content) {
+        continue;
+      }
+      const count = Math.max(1, normalizeNonNegativeInt(raw.count, 1));
+      const weight = normalizeNonNegativeInt(raw.weight, 0);
+      const isUp = forceUp || raw.isUp === true;
+      const dedupeKey = `${timeSec}\u0000${content.toLowerCase()}`;
+      const existing = candidates.get(dedupeKey);
+      if (!existing) {
+        candidates.set(dedupeKey, { timeSec, content, count, weight, isUp });
+        continue;
+      }
+      existing.isUp = existing.isUp || isUp;
+      existing.weight = Math.max(existing.weight, weight);
+      existing.count = Math.max(existing.count, count);
+    }
+  };
+
+  collect(digest.upItems, true);
+  collect(digest.featuredItems, false);
+
+  if (candidates.size === 0) {
+    return [];
+  }
+
+  return [...candidates.values()]
+    .sort((a, b) => {
+      if (a.isUp !== b.isUp) {
+        return a.isUp ? -1 : 1;
+      }
+      if (b.weight !== a.weight) {
+        return b.weight - a.weight;
+      }
+      if (b.count !== a.count) {
+        return b.count - a.count;
+      }
+      const distDiff = Math.abs(a.timeSec - seconds) - Math.abs(b.timeSec - seconds);
+      if (distDiff !== 0) {
+        return distDiff;
+      }
+      return a.timeSec - b.timeSec;
+    })
+    .slice(0, maxItems)
+    .map((item) => ({
+      timeSec: item.timeSec,
+      time: formatClock(item.timeSec, { hours: "auto" }),
+      content:
+        item.content.length > maxItemChars
+          ? `${item.content.slice(0, maxItemChars).trimEnd()}…`
+          : item.content,
+      count: item.count,
+      weight: item.weight,
+      isUp: item.isUp
+    }));
+}
+
+export function buildDanmakuDigestCacheKey(clipKey: string): string {
+  const clean = String(clipKey ?? "").trim();
+  return clean ? `${DANMAKU_DIGEST_CACHE_PREFIX}${clean}` : "";
+}
+
+export function createDanmakuDigestCache(storage: StoragePort): DanmakuDigestCachePort {
+  return {
+    async load(clipKey: string): Promise<DanmakuDigest | null> {
+      const key = buildDanmakuDigestCacheKey(clipKey);
+      if (!key) {
+        return null;
+      }
+      const raw = await storage.get("cache", key);
+      return compactDanmakuDigest(raw);
+    },
+    async save(clipKey: string, digest: DanmakuDigest): Promise<void> {
+      const cleanClipKey = String(clipKey ?? "").trim();
+      const key = buildDanmakuDigestCacheKey(cleanClipKey);
+      if (!key) {
+        return;
+      }
+      const compact = compactDanmakuDigest(digest);
+      if (!compact) {
+        return;
+      }
+      await storage.writeCacheEntry(key, compact, {
+        family: DANMAKU_DIGEST_CACHE_PREFIX,
+        clipKey: cleanClipKey
+      });
+    },
+    async remove(clipKey: string): Promise<void> {
+      const key = buildDanmakuDigestCacheKey(clipKey);
+      if (!key) {
+        return;
+      }
+      await storage.remove("cache", key);
+    }
+  };
+}

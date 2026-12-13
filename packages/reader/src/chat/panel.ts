@@ -5,10 +5,11 @@ import {
   generateConversationId
 } from "@biliscript/core/ai/conversation";
 import type { ConversationId } from "@biliscript/core/shared/brand";
+import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { AI_THINKING_LEVEL_VALUES, normalizeThinkingLevel } from "@biliscript/core/settings/thinking-levels";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
-import { state } from "../core/state.js";
+import { clipState, state } from "../core/state.js";
 import type { ReaderEvent } from "../host/contracts.js";
 import type { ReadingPanelContext } from "../reader/mount.js";
 import { exportReaderNote } from "../notes/export-actions.js";
@@ -150,7 +151,8 @@ export function mountChatPanel(
 
   const renderer = createChatStreamRenderer({
     messages,
-    getTimestampNavDeps: () => readerTimestamps(client, clipKey, snapshot, session, notice),
+    getTimestampNavDeps: () =>
+      readerTimestamps(client, clipKey, snapshot, session, notice, { tooltipContainer: messages }),
     onNotice: notice,
     ...(appendNote ? { onAppendToNote: (_: number, raw: string) => appendNote(raw) } : {}),
     ...(context.options.supportsExport === false ? {} : {
@@ -237,6 +239,9 @@ export function mountChatPanel(
 
   async function persist(id: ConversationId): Promise<void> {
     const meta = chatSessionState.currentConversationMeta;
+    const danmakuDigest = compactDanmakuDigest(
+      meta?.danmakuDigest ?? chatSessionState.contextData?.danmakuDigest ?? clip.danmakuDigest
+    );
     const now = Date.now();
     const conversation: OrdinaryConversation = {
       id, kind: "chat",
@@ -245,7 +250,8 @@ export function mountChatPanel(
       title: meta?.title || chatSessionState.chatHistory[0]?.content.slice(0, 48) || "新对话",
       createdAt: meta?.createdAt ?? now, updatedAt: now, messages: chatSessionState.chatHistory.slice(),
       ...(meta?.summaryAnchor ? { summaryAnchor: meta.summaryAnchor } : {}),
-      ...(meta?.transcriptMode ? { transcriptMode: meta.transcriptMode } : {})
+      ...(meta?.transcriptMode ? { transcriptMode: meta.transcriptMode } : {}),
+      ...(danmakuDigest ? { danmakuDigest } : {})
     };
     applyConversationIdentity({ meta: conversation });
     saving = true;
@@ -258,6 +264,39 @@ export function mountChatPanel(
       saving = false;
       if (!session.disposed) sync();
     }
+  }
+
+  async function syncPersistedConversationMeta(id: ConversationId): Promise<void> {
+    try {
+      const conversation = await host.loadConversation(id);
+      if (session.disposed || chatSessionState.currentConversationId !== id) return;
+      if (!conversation || conversation.kind !== "chat" || conversation.id !== id) return;
+      const danmakuDigest = compactDanmakuDigest(conversation.danmakuDigest);
+      const prevMeta = chatSessionState.currentConversationMeta;
+      const nextMeta = {
+        ...prevMeta,
+        id: conversation.id,
+        title: conversation.title,
+        createdAt: conversation.createdAt,
+        updatedAt: conversation.updatedAt,
+        contextKey: conversation.contextKey,
+        contextTitle: conversation.contextTitle,
+        contextUrl: conversation.contextUrl,
+        isVideoContext: conversation.isVideoContext !== false,
+        contextRef: conversation.contextRef ?? prevMeta?.contextRef ?? null,
+        ...(conversation.transcriptMode ? { transcriptMode: conversation.transcriptMode } : {}),
+        ...(conversation.summaryAnchor ? { summaryAnchor: conversation.summaryAnchor } : {}),
+        ...(danmakuDigest ? { danmakuDigest } : {})
+      };
+      if (!danmakuDigest) {
+        delete nextMeta.danmakuDigest;
+      }
+      applyConversationIdentity({ meta: nextMeta });
+      if (danmakuDigest && !clipState.danmakuDigest) {
+        clipState.setDanmakuDigest(danmakuDigest);
+        clipState.setDanmakuStatus("present");
+      }
+    } catch {}
   }
 
   function handle(event: ReaderEvent): void {
@@ -324,8 +363,12 @@ export function mountChatPanel(
         const thinking = turn.getThinking?.();
         appendChatHistory({ role: "assistant", content, ...(stopped ? { stopped } : {}), ...(thinking ? { thinking } : {}) });
         if (!stopped) recordSessionNoteReply({ contextKey: clipKey, markdown: content, capturedFrames: [], isVideoNote: false });
-        if (client.capabilities.persistsChatTurns) sync();
-        else void persist(conversationId);
+        if (client.capabilities.persistsChatTurns) {
+          sync();
+          void syncPersistedConversationMeta(conversationId);
+        } else {
+          void persist(conversationId);
+        }
         return;
       }
       default: {

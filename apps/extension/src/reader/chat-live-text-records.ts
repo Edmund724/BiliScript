@@ -117,8 +117,10 @@ export function createChatLiveTextRecords(deps: ChatLiveTextRecordsDeps): ChatLi
     hydrateMarkdownContent(root);
     const navDeps = deps.getTimestampNavDeps?.();
     if (navDeps) {
+      const tooltipContainer = root.closest<HTMLElement>(".biliscript-reading-chat") ?? root;
+      const scopedNavDeps: TimestampNavDeps = { ...navDeps, tooltipContainer };
       root.querySelectorAll<HTMLElement>(".chat-live-tool-record-markdown").forEach((el) => {
-        linkifyAssistantTimestamps(el, navDeps);
+        linkifyAssistantTimestamps(el, scopedNavDeps);
       });
     }
   }

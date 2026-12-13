@@ -14,6 +14,7 @@ import {
 import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { isCid } from "@biliscript/core/shared/brand";
+import { createDanmakuDigestCache } from "@biliscript/core/shared/danmaku-digest";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
 import { loadPreferredNativeSubtitleCore, type SubtitleBodyCacheAdapter } from "@biliscript/core/subtitle/body";
@@ -124,6 +125,7 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
   let active: ActiveClip | undefined;
   const translations = createTranslationStore(storage, http);
   const history = createHistory(storage);
+  const danmakuCache = createDanmakuDigestCache(storage);
 
   async function readTrack({ clipKey, unit, tracks, transport }: ActiveClip, trackId?: string) {
     if (!tracks) throw new Error("未能获取字幕列表，请重新打开视频。");
@@ -221,6 +223,11 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
     const secondary = clip.selectedSubtitleId && clip.subtitleBody?.length
       ? await translations.restore(clipKey, clip.selectedSubtitleId, clip.subtitleBody, clip.selectedSubtitleLang)
       : undefined;
+    const cachedDanmaku = await danmakuCache.load(clipKey).catch(() => null);
+    if (cachedDanmaku) {
+      clip.danmakuDigest = cachedDanmaku;
+      clip.danmakuStatus = "present";
+    }
     const asrEligible = emptyTracks && !unit.isPreview && !clip.noSubtitleReason && clip.subtitleFetchState === "empty";
     return { clipKey, clip, asrEligible, pages, secondary, ...await history.record(clipKey, clip) };
   }

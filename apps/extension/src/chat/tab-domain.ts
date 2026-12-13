@@ -1,6 +1,10 @@
 import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
-import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
+import {
+  findDanmakuPreviewAtTime,
+  findSubtitlePreviewAtTime,
+  type TimestampNavDeps
+} from "@biliscript/reader/ui/timestamp-nav";
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog";
 import type { CaptureCurrentVideoFrame, ImagePart } from "@biliscript/core/ai/types";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
@@ -390,6 +394,30 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     const targetContextKey = String(
       chatSessionState.currentConversationMeta?.contextKey || chatSessionState.currentContextKey || ""
     ).trim();
+    const resolveDanmakuDigest = () => {
+      const turnDigest = runtime.getActiveTurnDanmakuDigest();
+      if (turnDigest) {
+        return turnDigest;
+      }
+      if (chatSessionState.currentConversationMeta?.danmakuDigest) {
+        return chatSessionState.currentConversationMeta.danmakuDigest;
+      }
+      if (chatSessionState.contextData?.danmakuDigest) {
+        return chatSessionState.contextData.danmakuDigest;
+      }
+      if (chatSessionState.currentConversationMeta?.resolvedContext?.danmakuDigest) {
+        return chatSessionState.currentConversationMeta.resolvedContext.danmakuDigest;
+      }
+      const liveKey = String(chatSessionState.liveContextKey || "").trim();
+      const isSameLiveVideo = !targetContextKey || !liveKey || targetContextKey === liveKey;
+      const danmakuDisabledForActiveChat =
+        Boolean(chatSessionState.currentConversationMeta) &&
+        chatSessionState.contextData?.summaryIncludeDanmaku === false;
+      if (isSameLiveVideo && !danmakuDisabledForActiveChat) {
+        return deps.clip()?.danmakuDigest ?? null;
+      }
+      return null;
+    };
     return {
       contextUrl: String(chatSessionState.contextData?.url || chatSessionState.currentConversationMeta?.contextUrl || "").trim(),
       isContextValid: () => {
@@ -408,6 +436,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
           chatSessionState.currentConversationMeta?.resolvedContext?.subtitleBody;
         return findSubtitlePreviewAtTime(body, seconds);
       },
+      getDanmakuPreview: (seconds: number) => findDanmakuPreviewAtTime(resolveDanmakuDigest(), seconds),
       tooltipContainer: deps.messages
     };
   }
