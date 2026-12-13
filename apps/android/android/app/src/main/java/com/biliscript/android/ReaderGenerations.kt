@@ -108,8 +108,7 @@ internal class ReaderGenerations(
 
     private suspend fun generate(task: Generation, clip: JSONObject): JSONObject = coroutineScope {
         val events = Channel<String>(Channel.UNLIMITED)
-        val runtime = CoreRuntime(context) {
-            storage.bind(this)
+        val runtime = CoreRuntime(context, storage) {
             task.network.bind(this)
             function("__aiEvent") { args ->
                 events.trySend(args.single() as String)

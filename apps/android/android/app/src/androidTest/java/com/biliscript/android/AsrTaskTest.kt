@@ -342,7 +342,13 @@ class AsrTaskTest {
         assertFalse(result.json.contains("private-response"))
         assertFalse(result.json.contains("test-only"))
         assertTrue(server.uploads.isNotEmpty())
-        assertEquals(0L, storage.getCacheTotalBytes())
+        val key = "androidHistory:$CLIP"
+        assertEquals("""["$key"]""", observer.evaluate("biliscriptCore.storage.listKeys('cache').then(JSON.stringify)"))
+        val history = JSONObject(checkNotNull(storage.readCacheEntry(key)))
+        assertEquals(3, history.length())
+        assertEquals("https://www.bilibili.com/video/$VIDEO/", history.getString("input"))
+        assertEquals("长音轨", history.getString("title"))
+        assertEquals("作者", history.getString("author"))
         assertEquals(0, JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length())
     }
 

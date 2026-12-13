@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
 import { abortGeneration, generate, type GenerationConfig } from "../../apps/android/src/core-worker/ai";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
@@ -35,7 +35,25 @@ function nativeBindings(...replies: string[]) {
   const events: unknown[] = [];
   const requests: string[] = [];
   const calls = new Map<string, Uint8Array[]>();
+  const clips: string[] = [];
+  let lockDepth = 0;
+  onTestFinished(() => {
+    expect(clips).toEqual([]);
+    expect(lockDepth).toBe(0);
+  });
   vi.stubGlobal("__bsStorage", {
+    lockCache() { lockDepth++; },
+    unlockCache() {
+      expect(lockDepth).toBeGreaterThan(0);
+      lockDepth--;
+    },
+    acquireClip(key: string) { clips.push(key); },
+    releaseClip(key: string) {
+      const index = clips.indexOf(key);
+      expect(index).toBeGreaterThanOrEqual(0);
+      clips.splice(index, 1);
+    },
+    activeClips: () => JSON.stringify(clips),
     totalBytes: () => 0,
     read: (_scope: string, key: string) => rows.get(key),
     metadata: () => "[]",
@@ -118,6 +136,7 @@ it("阻塞读取时停止生成立即取消原生请求并停止派发事件", a
   vi.stubGlobal("__httpCancel", cancel);
   const job = worker.generate(chat(), clip, config);
   await reading;
+  expect(worker.storage.getActiveClipKeys()).toEqual(new Set([task.clipKey]));
   abortGeneration();
   expect(cancel).toHaveBeenCalledWith("0");
   await expect(job).rejects.toMatchObject({ name: "AbortError" });
