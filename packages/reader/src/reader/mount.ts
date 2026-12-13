@@ -175,6 +175,7 @@ function mountSnapshot(
     const { readerTheme, readerPalette } = state.settings;
     view.dataset.theme = readerTheme === "dark" || (readerTheme !== "light" && systemDark?.matches) ? "dark" : "light";
     view.dataset.palette = readerPalette;
+    view.dataset.biliscriptReduceTransparency = state.settings.reduceTransparency ? "1" : "0";
   }
   systemDark?.addEventListener?.("change", updateTheme, { signal });
   updateTheme();
@@ -225,12 +226,15 @@ export function mountReader(root: HTMLElement, client: ReaderClient, clipKey: st
         handle?.(event);
         return;
       }
+      handle = undefined;
       current?.dispose();
-      current = parent.createChild();
+      const child = parent.createChild();
+      current = child;
       try {
-        handle = mountSnapshot(root, client, clipKey, event.snapshot, current);
+        const dispatch = mountSnapshot(root, client, clipKey, event.snapshot, child);
+        if (!child.disposed) handle = dispatch;
       } catch (error) {
-        showError(error);
+        if (!child.disposed) showError(error);
       }
     });
     session.track(() => loading.remove());

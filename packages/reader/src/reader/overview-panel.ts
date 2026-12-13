@@ -54,7 +54,11 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
     if (action === "share-quote") {
       openReaderQuote(target.dataset.quote ?? "", client, clipKey, target);
     } else if (action === "copy-quote") {
-      void client.host.exportArtifact({ kind: "note", clipKey, fileName: "金句.md", markdown: target.dataset.quote ?? "", mode: "clipboard" }).catch(report);
+      void client.host.exportArtifact({
+        kind: "note", clipKey, fileName: "金句.md", markdown: target.dataset.quote ?? "", mode: "clipboard"
+      }).then(result => {
+        if (!result.ok && !result.cancelled) report(result.error);
+      }).catch(report);
     } else if (action === "cancel" && requestId) {
       void client.host.cancelTask({ clipKey, requestId }).catch(report);
     } else if (!action) {
@@ -64,7 +68,10 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
       requestId = id;
       text = progress = "";
       render();
-      void client.host.startTask({ kind: "overview", clipKey, requestId: id, forceRefresh: action !== "generate", sections: resolveOverviewConfigFromSettings(state.settings).sections }).catch(error => {
+      void client.host.startTask({
+        kind: "overview", clipKey, requestId: id, forceRefresh: action !== "generate",
+        sections: resolveOverviewConfigFromSettings(state.settings).sections
+      }).catch(error => {
         if (session.disposed || id !== requestId) return;
         requestId = undefined;
         report(error);
