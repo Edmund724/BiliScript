@@ -1,0 +1,169 @@
+package com.biliscript.android
+
+import android.content.Context
+import com.dokar.quickjs.binding.asyncFunction
+import com.dokar.quickjs.binding.function
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class ReaderGenerations(
+    private val context: Context,
+    private val storage: NativeStorage,
+    private val http: NativeHttp,
+    private val runtimeAccess: Mutex,
+    private val current: MutableStateFlow<ReaderEvent?>,
+    private val evaluate: suspend (String, String) -> String,
+    private val publish: suspend (ReaderEvent) -> Unit
+) {
+    private val lifetime = SupervisorJob()
+    private val scope = CoroutineScope(lifetime + Dispatchers.Default)
+    private val active = ConcurrentHashMap<Pair<String, String>, Generation>()
+
+    suspend fun start(input: JSONObject): String = runtimeAccess.withLock {
+        val key = input.getString("clipKey")
+        val kind = input.getString("kind")
+        val id = input.getString("requestId")
+        require(id.isNotBlank()) { "缺少任务编号，请重新生成。" }
+        val snapshot = current.value
+        require(snapshot != null && snapshot.clipKey == key) { "当前视频已切换，请重新打开视频。" }
+        check(lifetime.isActive && !active.containsKey(key to kind) &&
+            active.values.none { it.key == key && it.id == id }) { "当前任务仍在生成，请等待完成或先停止生成。" }
+        if (kind == "chat") {
+            val messages = input.getJSONArray("messages")
+            require(input.getString("conversationId").isNotBlank() &&
+                messages.optJSONObject(messages.length() - 1)?.optString("role") == "user") {
+                "缺少对话或提问内容，请重新发送。"
+            }
+        }
+        val clip = JSONObject(snapshot.json).getJSONObject("snapshot").getJSONObject("clip")
+        val args = JSONArray().put(input).put(clip)
+        evaluate("biliscriptCore.reader.history.begin(...$args).then(() => 'null')", "无法读取对话，请检查设备存储后重试。")
+        val task = Generation(input, http.fork())
+        task.job = scope.launch(start = CoroutineStart.LAZY) { run(task, clip) }
+        active[key to kind] = task
+        task.job.start()
+        "null"
+    }
+
+    suspend fun cancel(input: JSONObject): Boolean {
+        val key = input.getString("clipKey")
+        val id = input.getString("requestId")
+        fun find() = active.values.find { it.key == key && it.id == id }
+        val task = find() ?: runtimeAccess.withLock { find() } ?: return false
+        task.stop()
+        task.job.join()
+        return true
+    }
+
+    fun replay(event: ReaderEvent, offsets: MutableMap<String, Long>): ReaderEvent {
+        val tasks = active.values.filter { it.key == event.clipKey }
+        if (tasks.isEmpty()) return event
+        val payload = JSONObject(event.json)
+        val snapshot = payload.getJSONObject("snapshot")
+        for (task in tasks) {
+            task.conversationId?.let { snapshot.put("conversationId", it) }
+            snapshot.getJSONArray("activeTasks").put(task.preview(offsets))
+        }
+        return ReaderEvent(payload)
+    }
+
+    private suspend fun run(task: Generation, clip: JSONObject) {
+        var terminal = try {
+            generate(task, clip)
+        } catch (_: Exception) {
+            task.failed("生成失败，请检查 AI 平台、密钥和网络连接后重试。")
+        } finally {
+            task.network.close()
+        }
+        task.finished.complete(false)
+        if (task.finished.await()) terminal = task.event("cancelled")
+        runtimeAccess.withLock {
+            try {
+                val result = task.result(terminal)
+                val args = JSONArray().put(task.key).put(task.kind).put(result)
+                evaluate("biliscriptCore.reader.history.finish(...$args).then(() => 'null')", "无法保存生成结果，请检查存储空间。")
+                if (result != null) {
+                    if (task.kind == "chat") current.updateSnapshot(task.key, "conversationId", task.conversationId)
+                    else current.updateSnapshot(task.key, "overview", result)
+                }
+            } catch (_: Exception) {
+                terminal = task.failed("无法保存生成结果，请检查设备存储空间后重试。")
+            } finally {
+                active.remove(task.key to task.kind)
+            }
+        }
+        publish(ReaderEvent(terminal))
+    }
+
+    private suspend fun generate(task: Generation, clip: JSONObject): JSONObject = coroutineScope {
+        val events = Channel<String>(Channel.UNLIMITED)
+        val runtime = CoreRuntime(context) {
+            storage.bind(this)
+            task.network.bind(this)
+            function("__aiEvent") { args ->
+                events.trySend(args.single() as String)
+                Unit
+            }
+            asyncFunction("__aiWaitStop") { task.finished.await() }
+            function("__aiComplete") { task.finished.complete(false) }
+        }
+        var terminal: JSONObject? = null
+        val stream = launch {
+            for (raw in events) {
+                val event = JSONObject(raw)
+                if (task.accept(event)) publish(ReaderEvent(event, task.offset))
+                else terminal = event
+            }
+        }
+        val error = try {
+            // 同一 QuickJS 实例串行求值，停止信号须在当前求值内唤醒 AbortController。
+            runtime.evaluate("""
+                (async () => {
+                    const task = ${task.input};
+                    let stopped = false;
+                    __aiWaitStop().then(cancel => {
+                        if (cancel) {
+                            stopped = true;
+                            biliscriptCore.abortGeneration();
+                        }
+                    });
+                    try {
+                        const config = await biliscriptCore.generationConfig(task).catch(() => null);
+                        if (!config) return "无法读取 AI 配置，请在设置中检查平台、模型和密钥后重试。";
+                        if (!stopped) await biliscriptCore.generate(task, $clip, config);
+                        return "";
+                    } catch (error) {
+                        if (error?.message?.startsWith("费用确认：")) return error.message;
+                        throw error;
+                    } finally {
+                        __aiComplete();
+                    }
+                })()
+            """)
+        } finally {
+            events.close()
+            runtime.close()
+            stream.join()
+        }
+        if (error.isNotBlank()) task.failed(error) else checkNotNull(terminal)
+    }
+
+    suspend fun close() {
+        runtimeAccess.withLock {
+            lifetime.complete()
+            active.values.forEach { it.stop() }
+        }
+        lifetime.join()
+    }
+}

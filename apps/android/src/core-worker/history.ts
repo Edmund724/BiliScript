@@ -1,6 +1,14 @@
 import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import type { AiContext } from "@biliscript/core/ai/types";
-import type { StoragePort } from "@biliscript/core/ports/storage";
+import { buildAiContextRef } from "@biliscript/core/ai/conversation";
+import {
+  type ChatSessionMessage,
+  type OrdinaryConversation,
+  toConversationSummaryItem
+} from "@biliscript/core/ai/conversation-types";
+import { isConversationId, type ConversationId } from "@biliscript/core/shared/brand";
+import type { ReaderTask } from "@biliscript/reader/host/contracts";
+import type { ActiveClipEvictionLease, StoragePort } from "@biliscript/core/ports/storage";
 import { decodeBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
 
 const historyFamily = "androidHistory:";
@@ -16,6 +24,84 @@ interface HistoryClip {
 }
 
 export function createHistory(storage: StoragePort) {
+  const pending = new Map<string, { lease: ActiveClipEvictionLease; conversation: OrdinaryConversation | undefined }>();
+
+  function conversationKey(clipKey: string, id: ConversationId) {
+    if (!isConversationId(id)) throw new Error("请选择有效的对话。");
+    return conversationPrefix(clipKey) + id;
+  }
+
+  async function loadConversation(clipKey: string, id: ConversationId) {
+    const inflight = pending.get(clipKey)?.conversation;
+    if (inflight?.id === id) return inflight;
+    const value = await storage.get("user-asset", conversationKey(clipKey, id));
+    return (value as OrdinaryConversation | undefined) ?? null;
+  }
+
+  async function listConversations(clipKey: string) {
+    const keys = await storage.listKeys("user-asset", conversationPrefix(clipKey));
+    const summaries = [];
+    for (const key of keys) {
+      const summary = toConversationSummaryItem(await storage.get("user-asset", key));
+      if (summary?.kind === "chat") summaries.push(summary);
+    }
+    return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async function saveConversation(clipKey: string, value: OrdinaryConversation) {
+    if (value.kind !== "chat" || value.contextKey !== clipKey || !Array.isArray(value.messages)) {
+      throw new Error("对话与当前视频不匹配，请重新打开视频。");
+    }
+    await storage.set("user-asset", conversationKey(clipKey, value.id), value);
+  }
+
+  async function deleteConversation(clipKey: string, id: ConversationId) {
+    await storage.remove("user-asset", conversationKey(clipKey, id));
+  }
+
+  async function saveNoteDraft(clipKey: string, markdown: string) {
+    await storage.set("user-asset", draftKey(clipKey), markdown);
+  }
+
+  async function begin(task: Extract<ReaderTask, { kind: "chat" | "overview" }>, clip: AiContext) {
+    const { clipKey } = task;
+    const key = task.kind === "chat" ? clipKey : overviewFamily + clipKey;
+    if (pending.has(key)) throw new Error("当前任务正在生成，请先停止。");
+    let conversation: OrdinaryConversation | undefined;
+    if (task.kind === "chat") {
+      const { conversationId: id, messages } = task;
+      const previous = await loadConversation(clipKey, id);
+      const now = Date.now();
+      conversation = {
+        ...previous, kind: "chat", id, contextKey: clipKey, isVideoContext: true, messages,
+        contextRef: buildAiContextRef(clip), contextTitle: clip.title ?? "", contextUrl: clip.url ?? "",
+        title: previous?.title || messages[0]?.content.slice(0, 48) || "新对话",
+        createdAt: previous?.createdAt ?? now, updatedAt: now
+      };
+    }
+    pending.set(key, { lease: storage.acquireActiveClipLock(clipKey), conversation });
+  }
+
+  async function finish(clipKey: string, kind: "overview" | "chat", result: OverviewAnalysis | ChatSessionMessage | null) {
+    const key = kind === "chat" ? clipKey : overviewFamily + clipKey;
+    const job = pending.get(key);
+    if (!job) throw new Error("生成任务已失效，请重试。");
+    pending.delete(key);
+    try {
+      if (!result) return;
+      if (job.conversation && "role" in result) {
+        const conversation = job.conversation;
+        await saveConversation(clipKey, {
+          ...conversation, messages: [...conversation.messages, result], updatedAt: Date.now()
+        });
+      } else if (kind === "overview") {
+        await storage.writeCacheEntry(key, result, { family: overviewFamily, clipKey });
+      }
+    } finally {
+      job.lease.release();
+    }
+  }
+
   async function restore(clipKey: string) {
     const overview = await storage.get("cache", overviewFamily + clipKey) as OverviewAnalysis | undefined;
     const noteDraft = await storage.get("user-asset", draftKey(clipKey));
@@ -33,7 +119,8 @@ export function createHistory(storage: StoragePort) {
       author: clip.author ?? ""
     };
     await storage.writeCacheEntry(historyFamily + clipKey, entry, { family: historyFamily, clipKey });
-    return restored;
+    const conversationId = (await listConversations(clipKey))[0]?.id;
+    return { ...restored, conversationId };
   }
 
   async function list(keyword: string) {
@@ -68,5 +155,11 @@ export function createHistory(storage: StoragePort) {
     await storage.remove("cache", entries.map(entry => entry.key));
   }
 
-  return { record, list, remove };
+  return {
+    record, list, remove, begin, finish, saveNoteDraft,
+    listConversations, loadConversation, saveConversation, deleteConversation,
+    async loadOverview(clipKey: string) {
+      return await storage.get("cache", overviewFamily + clipKey) ?? null;
+    }
+  };
 }

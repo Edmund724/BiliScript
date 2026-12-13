@@ -1,0 +1,76 @@
+package com.biliscript.android
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal fun MutableStateFlow<ReaderEvent?>.updateSnapshot(key: String, name: String, value: Any?) {
+    val event = this.value?.takeIf { it.clipKey == key } ?: return
+    val payload = JSONObject(event.json)
+    payload.getJSONObject("snapshot").put(name, value)
+    this.value = ReaderEvent(payload)
+}
+
+internal fun ReaderHost.registerHistoryCommands(
+    access: Mutex,
+    current: MutableStateFlow<ReaderEvent?>,
+    evaluate: suspend (String, String) -> String
+) {
+    fun selected(key: String): JSONObject {
+        val event = current.value
+        require(event != null && event.clipKey == key) { "当前视频已切换，请重新打开视频。" }
+        return JSONObject(event.json).getJSONObject("snapshot")
+    }
+
+    suspend fun history(method: String, args: JSONArray): String = evaluate(
+        "biliscriptCore.reader.history.$method(...$args).then(value => JSON.stringify(value ?? null))",
+        "无法读写本地阅读记录，请检查设备存储空间后重试。"
+    )
+
+    register("loadCommunity") { args ->
+        val clip = selected(args.getString(0)).getJSONObject("clip")
+        evaluate("biliscriptCore.loadCommunity($clip).then(JSON.stringify)", "无法加载热评和弹幕，请检查网络连接后重试。")
+    }
+    register("loadOverview") { args ->
+        history("loadOverview", JSONArray().put(args.getString(0)))
+    }
+    register("saveNoteDraft") { args ->
+        access.withLock {
+            val key = args.getString(0)
+            val markdown = args.getString(1)
+            history("saveNoteDraft", JSONArray().put(key).put(markdown))
+            current.updateSnapshot(key, "noteDraft", markdown)
+            "null"
+        }
+    }
+    register("listConversations") {
+        val key = current.value?.clipKey ?: return@register "[]"
+        history("listConversations", JSONArray().put(key))
+    }
+    register("loadConversation") { args ->
+        val key = current.value?.clipKey ?: return@register "null"
+        history("loadConversation", JSONArray().put(key).put(args.getString(0)))
+    }
+    register("saveConversation") { args ->
+        access.withLock {
+            val value = args.getJSONObject(0)
+            val key = value.getString("contextKey")
+            history("saveConversation", JSONArray().put(key).put(value))
+            current.updateSnapshot(key, "conversationId", value.getString("id"))
+            "null"
+        }
+    }
+    register("deleteConversation") { args ->
+        access.withLock {
+            val key = current.value?.clipKey ?: return@withLock "null"
+            val id = args.getString(0)
+            history("deleteConversation", JSONArray().put(key).put(id))
+            if (selected(key).optString("conversationId") == id) {
+                current.updateSnapshot(key, "conversationId", null)
+            }
+            "null"
+        }
+    }
+}
