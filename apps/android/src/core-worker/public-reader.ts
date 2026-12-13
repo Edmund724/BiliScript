@@ -32,8 +32,12 @@ import {
   sortSubtitleBodyByFrom
 } from "@biliscript/core/subtitle/selection";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
-import { isAsrVariantSourceKey, subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
-import type { ReaderSubtitles } from "@biliscript/reader/host/contracts";
+import {
+  extractAsrLangFromTrackKey,
+  isAsrVariantSourceKey,
+  subtitleSourceKey
+} from "@biliscript/core/subtitle/source-key";
+import type { ReaderLoadedSubtitles, ReaderSubtitles } from "@biliscript/reader/host/contracts";
 import type { AndroidHttpPort } from "./http";
 import { readSegmentationStrategy } from "./settings";
 
@@ -77,6 +81,18 @@ function confirmsEmptyTracks(payload: unknown): boolean {
   const { subtitle } = data;
   if (!subtitle || typeof subtitle !== "object" || !("subtitles" in subtitle)) return false;
   return Array.isArray(subtitle.subtitles) && subtitle.subtitles.length === 0;
+}
+
+function isReaderSubtitles(value: unknown): value is ReaderSubtitles {
+  if (!value || typeof value !== "object") return false;
+  const body = Reflect.get(value, "body");
+  if (!Array.isArray(body)) return false;
+  const trackId = Reflect.get(value, "trackId");
+  const language = Reflect.get(value, "language");
+  return (
+    (trackId === undefined || typeof trackId === "string") &&
+    (language === undefined || typeof language === "string")
+  );
 }
 
 function resolveAsrMetadata(language: string, body: readonly SubtitleBodyItem[]) {
@@ -160,7 +176,7 @@ async function readAsr(storage: StoragePort, { clipKey, unit }: ActiveClip) {
     if (parsed?.kind !== "raw" || !isAsrVariantSourceKey(parsed.trackKey)) continue;
     const body = await subtitleCache(storage, clipKey).load(key);
     if (body?.length) {
-      const rawLanguage = parsed.trackKey.slice(parsed.trackKey.lastIndexOf(":") + 1);
+      const rawLanguage = extractAsrLangFromTrackKey(parsed.trackKey);
       const resolved = resolveAsrMetadata(rawLanguage, body);
       return { body, language: resolved.language, trackLan: resolved.trackLan, trackId: ASR_SUBTITLE_TRACK_ID };
     }
@@ -293,7 +309,7 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
     return { clipKey, clip, asrEligible, pages, secondary, ...await history.record(clipKey, clip) };
   }
 
-  async function loadSubtitles(clipKey: string, trackId?: string): Promise<ReaderSubtitles> {
+  async function loadSubtitleTrack(clipKey: string, trackId?: string): Promise<ReaderSubtitles> {
     if (active?.clipKey !== clipKey) throw new Error("当前视频已切换，请重新打开视频。");
     if (trackId === ASR_SUBTITLE_TRACK_ID || (trackId === undefined && !active.tracks?.length)) {
       const cached = await readAsr(storage, active);
@@ -314,8 +330,19 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
     return { body, trackId: loaded.track.id, language: loaded.track.lan };
   }
 
+  async function loadSubtitles(clipKey: string, trackId?: string): Promise<ReaderLoadedSubtitles> {
+    const track = await loadSubtitleTrack(clipKey, trackId);
+    if (!track.trackId || !track.body.length) {
+      return track;
+    }
+    const restored = await translations.restore(clipKey, track.trackId, track.body, track.language);
+    return isReaderSubtitles(restored) && restored.body.length > 0
+      ? { ...track, secondary: restored }
+      : track;
+  }
+
   async function prepareTranslation(clipKey: string, trackId: string | null, targetLanguage: string) {
-    const { body, trackId: selected, language } = await loadSubtitles(clipKey, trackId ?? undefined);
+    const { body, trackId: selected, language } = await loadSubtitleTrack(clipKey, trackId ?? undefined);
     if (!body.length || !selected) throw new Error("没有可翻译的字幕，请选择其他字幕轨。");
     const parsedTarget = parseInterpretTargetLang(targetLanguage);
     const effectiveTarget =

@@ -170,4 +170,39 @@ describe("Android 阅读器与桌面共享规则断句及在线策略切换", ()
     const offTrack = await reader.loadSubtitles(opened.clipKey, "ai-1");
     expect(offTrack.body).toEqual(rawAi);
   });
+
+  it("切换断句策略后 loadSubtitles 不返回旧策略译文，切回已缓存策略时自动恢复对应副轨", async () => {
+    const rawAi = [
+      { from: 0.2, to: 0.8, content: "Hello everyone" },
+      { from: 0.9, to: 1.5, content: "welcome back." },
+      { from: 1.6, to: 2.2, content: "Next line." }
+    ];
+    const env = createAndroidEnv(
+      [{ id_str: "ai-1", lan: "ai-en", lan_doc: "English (AI)", subtitle_url: "//aisubtitle.hdslb.com/ai-en" }],
+      rawAi
+    );
+    await env.settings.saveSettings({ readerBilingualTargetLang: "zh" });
+    const reader = env.reader();
+    const opened = await reader.open(VIDEO);
+
+    await reader.prepareTranslation(opened.clipKey, "ai-1", "zh");
+    const autoSecondary = {
+      trackId: "index-translate:ai-1:zh",
+      language: "zh",
+      body: [
+        { from: 0.2, to: 1.5, content: "大家好，欢迎回来。" },
+        { from: 1.6, to: 2.2, content: "下一句。" }
+      ]
+    };
+    await reader.finishTranslation(opened.clipKey, autoSecondary);
+
+    await env.settings.saveSettings({ subtitleSegmentationStrategy: "off" });
+    const offLoaded = await reader.loadSubtitles(opened.clipKey, "ai-1");
+    expect(offLoaded.body).toEqual(rawAi);
+    expect(offLoaded.secondary).toBeUndefined();
+
+    await env.settings.saveSettings({ subtitleSegmentationStrategy: "auto" });
+    const autoLoaded = await reader.loadSubtitles(opened.clipKey, "ai-1");
+    expect(autoLoaded.secondary).toEqual(autoSecondary);
+  });
 });

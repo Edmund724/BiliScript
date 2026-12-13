@@ -2,11 +2,45 @@ package com.biliscript.android
 
 import android.content.ClipboardManager
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
+
+private fun invalidateSecondaryOnSettingsChange(
+    current: MutableStateFlow<ReaderEvent?>,
+    method: String,
+    args: JSONArray
+) {
+    val key = current.value?.clipKey ?: return
+    if (method == "importSettings") {
+        current.updateSnapshot(key) { it.remove("secondary") }
+        return
+    }
+    if (method != "saveSettings") return
+    val changes = args.optJSONObject(0) ?: return
+    val segmentationChanged = changes.has("subtitleSegmentationStrategy")
+    val providerChanged =
+        changes.has("subtitleTranslateProviderId") || changes.has("subtitleTranslateModel")
+    val targetChanged = changes.has("readerBilingualTargetLang")
+    if (!segmentationChanged && !providerChanged && !targetChanged) return
+    current.updateSnapshot(key) { snapshot ->
+        val existing = snapshot.optJSONObject("secondary") ?: return@updateSnapshot
+        if (segmentationChanged || providerChanged) {
+            snapshot.remove("secondary")
+            return@updateSnapshot
+        }
+        val nextTarget = changes.optString("readerBilingualTargetLang").trim().lowercase()
+        val existingLang = existing.optString("language").trim().lowercase()
+        if (nextTarget.isEmpty() || existingLang.substringBefore("-") != nextTarget.substringBefore("-")) {
+            snapshot.remove("secondary")
+        }
+    }
+}
 
 internal fun ReaderHost.registerMobileCommands(
     context: Context,
     storage: NativeStorage,
+    current: MutableStateFlow<ReaderEvent?>,
     evaluate: suspend (String, String) -> String
 ) {
     register("open") { args ->
@@ -48,7 +82,9 @@ internal fun ReaderHost.registerMobileCommands(
             evaluate(
                 "biliscriptCore.settings.$method(...JSON.parse($input)).then(value => JSON.stringify(value ?? null))",
                 message
-            )
+            ).also {
+                invalidateSecondaryOnSettingsChange(current, method, args)
+            }
         }
     }
     register("getPreferences") {

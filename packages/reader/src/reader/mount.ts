@@ -39,6 +39,7 @@ export interface ReadingPanelContext {
   seek(seconds: number): Promise<boolean>;
   reveal(seconds: number): boolean;
   report(error: unknown): void;
+  updateSettings(patch: Partial<KnownSettings>): void;
   jumpLabel: string;
   settingsReady: Promise<void>;
 }
@@ -145,7 +146,9 @@ function mountSnapshot(
   const settingsReady = client.host.getSettings().then(settings => {
     if (!session.disposed) applySettings({ ...settings, ...changes }, true);
   }).catch(report);
-  const context = { options, session, client, snapshot, clipKey, report, seek, reveal, jumpLabel, settingsReady };
+  const context: ReadingPanelContext = {
+    options, session, client, snapshot, clipKey, report, seek, reveal, updateSettings: settingsChanged, jumpLabel, settingsReady
+  };
   const panels = [
     element(`#${ids.readingTabBodySubtitle}`),
     element(`#${ids.readingTabBodyOverview}`),

@@ -188,4 +188,42 @@ describe("Android core-worker 自动检测语音转写语种实时收敛与同�
     const prepared = await reader.prepareTranslation(opened.clipKey, "asr", "zh");
     expect(prepared.target).toBe("zh");
   });
+
+  it("多音轨 ASR 缓存键剥离 :track~ 后缀后正确解析语种与 trackLan", async () => {
+    const env = createAndroidWorkerEnv("大家好，今天测试多音轨语音转写缓存。");
+    const reader = env.reader();
+    const opened = await reader.open(VIDEO);
+    const autoMultiTrackKey = subtitleSourceKey({
+      kind: "asr",
+      providerId: "groq",
+      model: "whisper-large-v3",
+      lang: "auto",
+      audioTrackId: "en.4"
+    });
+    await saveAsr(env.storage, opened.clipKey, opened.clip, {
+      sourceKey: autoMultiTrackKey,
+      body: [{ from: 0, to: 4, content: "大家好，今天测试多音轨语音转写缓存。" }],
+      language: "auto"
+    });
+
+    const reopened = await env.reader().open(VIDEO);
+    expect(reopened.clip.selectedSubtitleLang).toBe("zh");
+    expect(reopened.clip.subtitleOptions?.[0]?.lan).toBe("asr-zh");
+
+    const explicitJaKey = subtitleSourceKey({
+      kind: "asr",
+      providerId: "groq",
+      model: "whisper-large-v3",
+      lang: "ja",
+      audioTrackId: "ja.2"
+    });
+    await saveAsr(env.storage, opened.clipKey, opened.clip, {
+      sourceKey: explicitJaKey,
+      body: [{ from: 0, to: 4, content: "12345" }],
+      language: "ja"
+    });
+    const reopenedJa = await env.reader().open(VIDEO);
+    expect(reopenedJa.clip.selectedSubtitleLang).toBe("ja");
+    expect(reopenedJa.clip.subtitleOptions?.[0]?.lan).toBe("asr-ja");
+  });
 });

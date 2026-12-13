@@ -111,7 +111,7 @@ internal class ReaderHost(
     val events = updates.asSharedFlow()
 
     init {
-        registerMobileCommands(application, storage, ::evaluate)
+        registerMobileCommands(application, storage, current, ::evaluate)
         registerHistoryCommands(runtimeAccess, current, ::evaluate)
         register("startTask") { args ->
             val task = args.taskArgument()
@@ -287,7 +287,11 @@ internal class ReaderHost(
             current.updateSnapshot(clipKey) { snapshot ->
                 val clip = snapshot.getJSONObject("clip")
                 val sameTrack = clip.optString("selectedSubtitleId") == track.optString("trackId")
-                if (!sameTrack) {
+                val bodyChanged = clip.optJSONArray("subtitleBody")?.toString() != track.getJSONArray("body").toString()
+                val restored = track.optJSONObject("secondary")
+                if (restored != null) {
+                    snapshot.put("secondary", restored)
+                } else if (!sameTrack || bodyChanged) {
                     snapshot.remove("secondary")
                 }
                 clip.put("selectedSubtitleId", track.opt("trackId"))
