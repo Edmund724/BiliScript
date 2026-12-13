@@ -512,6 +512,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       }
     });
 
+    const bridgeMod = await import("../../apps/extension/src/reader/side-panel-tab-bridge.js");
     const { bindRuntimeEvents } = await import(
       "../../apps/extension/src/entry/message-handler.js"
     );
@@ -534,7 +535,6 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       ).toBe(true);
     });
 
-    const bridgeMod = await import("../../apps/extension/src/reader/side-panel-tab-bridge.js");
     bridgeMod.syncSidePanelTabBridgeOpenState(false);
   });
 
