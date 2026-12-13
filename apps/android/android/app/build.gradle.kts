@@ -16,7 +16,7 @@ android {
     defaultConfig {
         applicationId = "com.biliscript.android"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         versionName = appVersion
         versionCode = major * 1_000_000 + minor * 1_000 + patch
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
