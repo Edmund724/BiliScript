@@ -87,7 +87,8 @@ class NativeAudioTest {
             try {
                 await __audioOpen(JSON.stringify(${JSONArray(urls.toList())}));
                 for (;;) {
-                    const pcm = await __audioRead();
+                    await __audioRead();
+                    const pcm = __audioTake();
                     if (!(pcm instanceof Uint8Array)) throw new Error("PCM 类型错误");
                     __capture(pcm);
                     if (!pcm.length) return "done";

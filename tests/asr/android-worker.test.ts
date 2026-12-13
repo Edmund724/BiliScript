@@ -29,7 +29,8 @@ function startWorker(seconds: number, responses: number[]) {
   const progress: string[] = [];
   let reads = 0;
   vi.stubGlobal("__audioOpen", async () => {});
-  vi.stubGlobal("__audioRead", async () => reads++ < seconds ? pcm : new Uint8Array());
+  vi.stubGlobal("__audioRead", async () => { reads++; });
+  vi.stubGlobal("__audioTake", () => reads <= seconds ? pcm : new Uint8Array());
   vi.stubGlobal("__audioClose", closeAudio);
   vi.stubGlobal("__asrProgress", (json: string) => progress.push(json));
 
