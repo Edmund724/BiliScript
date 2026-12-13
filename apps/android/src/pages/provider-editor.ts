@@ -12,8 +12,9 @@ export function providerAction(element: HTMLElement, status: HTMLOutputElement) 
     status.textContent = message;
     try {
       await perform();
-    } catch {
-      status.textContent = failure;
+    } catch (error) {
+      status.textContent = error instanceof Error && "code" in error && error.code === "LOCAL_NETWORK"
+        ? error.message : failure;
     } finally {
       element.inert = false;
       element.ariaBusy = "false";

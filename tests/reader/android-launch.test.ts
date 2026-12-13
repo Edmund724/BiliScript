@@ -60,6 +60,47 @@ function activePanel() {
   return document.querySelector('[role="tabpanel"]:not([hidden])');
 }
 
+it("获取模型列表时展示局域网提示，其他错误仍隐藏原文", async () => {
+  const app = await webview();
+  const { providerEditor } = await import("../../apps/android/src/pages/provider-editor.js");
+  const item = { id: "demo", name: "Demo", baseUrl: "https://demo.local/v1", hasSavedKey: true };
+  const { form } = providerEditor({
+    kind: "ai", presets: [item], item, async save() {}, async remove() {}, cancel() {}
+  });
+  document.body.append(form);
+  const button = form.querySelector<HTMLButtonElement>("[data-list]")!;
+  const output = form.querySelector("output")!;
+  const notice = "模型列表服务连接失败，请改用可信的公网 HTTPS 地址。";
+  app.commands.listModels = async () => { throw Object.assign(new Error(notice), { code: "LOCAL_NETWORK" }); };
+  button.click();
+  await vi.waitFor(() => expect(output.textContent).toBe(notice));
+  app.commands.listModels = async () => { throw new Error("private-response"); };
+  button.click();
+  await vi.waitFor(() => expect(output.textContent).toContain("手动填写模型 ID"));
+  expect(output.textContent).not.toContain("private-response");
+});
+
+it("搜索受限后继续显示回答和局域网提示，切换视频后不带入提示", async () => {
+  const app = await webview();
+  const conversationId = generateConversationId();
+  const requestId = "chat-1";
+  app.videos.A!.activeTasks = [{ kind: "chat", conversationId, requestId, partialText: "正在回答" }];
+  app.launch({ ...videoA, kind: "chat", conversationId });
+  await vi.waitFor(() => expect(activePanel()?.textContent).toContain("正在回答"));
+  const chat = { type: "chat" as const, clipKey: "A", requestId, conversationId };
+  const notice = { type: "notice" as const, data: "搜索服务连接失败，请改用可信的公网 HTTPS 地址。", code: "LOCAL_NETWORK" };
+  app.event({ ...chat, event: notice });
+  app.event({ ...chat, event: { type: "token", data: "最终回答" } });
+  app.event({ ...chat, event: { type: "done" } });
+  expect(activePanel()?.textContent).toContain("最终回答");
+  const alert = () => document.querySelector('#app > [role="alert"]:not([hidden])');
+  expect(alert()?.textContent).toContain(notice.data);
+  app.launch(videoB);
+  await vi.waitFor(() => expect(activePanel()?.textContent).toContain("B 的字幕"));
+  app.event({ ...chat, event: notice });
+  expect(alert()).toBeNull();
+});
+
 async function openOlderChat() {
   const app = await webview();
   const conversationId = generateConversationId();

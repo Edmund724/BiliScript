@@ -4,6 +4,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import org.json.JSONObject
 
+internal class LocalNetworkFailure(service: String) : IllegalStateException(localNetworkNotice(service))
+
 internal fun ReaderHost.registerMobileCommands(
     context: Context,
     storage: NativeStorage,
@@ -45,10 +47,30 @@ internal fun ReaderHost.registerMobileCommands(
     for ((method, message) in settingsCommands) {
         register(method) { args ->
             val input = JSONObject.quote(args.toString())
-            evaluate(
-                "biliscriptCore.settings.$method(...JSON.parse($input)).then(value => JSON.stringify(value ?? null))",
-                message
-            )
+            val call = "biliscriptCore.settings.$method(...JSON.parse($input))"
+            if (method != "testProvider" && method != "listModels") {
+                return@register evaluate("$call.then(value => JSON.stringify(value ?? null))", message)
+            }
+            // 平台适配器会统一转换网络异常。在同一次串行求值中读取连接结果，避免误用上次失败。
+            val probe = JSONObject(evaluate("""
+                (async () => {
+                    __httpTakeLocalFailure();
+                    const value = await $call.catch(() => undefined);
+                    const localFailure = __httpTakeLocalFailure() && (!value || value.ok === false);
+                    return JSON.stringify({ value, localFailure });
+                })()
+            """, message))
+            if (!probe.getBoolean("localFailure")) {
+                check(probe.has("value")) { message }
+                return@register probe.get("value").toString()
+            }
+            if (method == "listModels") throw LocalNetworkFailure("模型列表服务")
+            val service = when (args.optString(0)) {
+                "asr" -> "语音转写服务"
+                "search" -> "搜索服务"
+                else -> "AI 服务"
+            }
+            JSONObject().put("ok", false).put("error", localNetworkNotice(service)).toString()
         }
     }
     register("getPreferences") {

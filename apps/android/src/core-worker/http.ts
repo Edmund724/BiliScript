@@ -11,9 +11,16 @@ export interface AndroidHttpPort extends HttpStreamPort {
 }
 
 declare function __httpReserve(): string;
-declare function __httpOpen(id: string, request: string, body: Uint8Array | null): Promise<string>;
+declare function __httpOpen(id: string, request: string, body: Uint8Array | null): Promise<string | null>;
+declare function __httpLocalNotice(service: string): string;
 declare function __httpRead(id: string): Promise<Uint8Array | null>;
 declare function __httpCancel(id: string): void;
+
+export class LocalNetworkFailure extends Error {
+  notice(service: string) {
+    return __httpLocalNotice(service);
+  }
+}
 
 async function readBytes(stream: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
@@ -51,6 +58,7 @@ async function request({
     const payload = typeof body === "string" ? new TextEncoder().encode(body) : body?.slice();
     const raw = await __httpOpen(id, JSON.stringify(options), payload ?? null);
     signal?.throwIfAborted();
+    if (raw === null) throw new LocalNetworkFailure("无法连接局域网服务，请检查网络。");
     const head: ResponseHead = JSON.parse(raw);
     const stream: AsyncIterable<Uint8Array> = {
       async *[Symbol.asyncIterator]() {

@@ -257,6 +257,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     }
     const requestId = crypto.randomUUID();
     tasks.set(kind, requestId);
+    if (kind === "asr") context.clearError(kind);
     status.textContent = kind === "asr" ? "正在转写…" : "正在翻译…";
     syncToolbar();
     const targetLanguage = resolveTargetLang(clipState.selectedSubtitleLang, state.settings.readerBilingualTargetLang);
@@ -270,7 +271,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
       status.textContent = "";
       if (kind === "translation") clearSecondary();
       render();
-      report(error);
+      report(error, kind);
     }
   }
 
@@ -325,7 +326,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
         if (event.type === "translation-ready") applySecondary(event.subtitles);
         else if (kind === "translation") clearSecondary();
         if (event.type === "asr-ready") replaceTrack(event.subtitles);
-        if (event.type === "failed") report(event.error);
+        if (event.type === "failed") report(event.error, kind);
       }
       render();
     }

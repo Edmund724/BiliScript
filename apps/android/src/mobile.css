@@ -15,8 +15,6 @@ body {
   box-sizing: border-box;
   height: 100vh;
   height: 100dvh;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
-    env(safe-area-inset-bottom) env(safe-area-inset-left);
   overflow-wrap: anywhere;
 }
 
@@ -82,8 +80,16 @@ body {
 #app > [role="alert"] {
   padding-inline: var(--biliscript-space-lg);
   color: var(--biliscript-reader-danger);
+}
+
+#app > [role="alert"] span {
+  max-height: 30dvh;
   overflow: auto;
-  max-height: 30%;
+}
+
+#app > [role="alert"] button {
+  flex: none;
+  white-space: nowrap;
 }
 
 .mobile-page form,
@@ -262,13 +268,13 @@ body {
 }
 
 @media (max-height: 350px) {
-  #app #biliscript-reading-view .biliscript-reading-script-panel:has(.reader-conversation #biliscript-reading-chat-input:focus) {
+  #app #biliscript-reading-view .biliscript-reading-script-panel:has(.reader-conversation) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto auto minmax(0, 1fr);
   }
 
-  #app .biliscript-reading-script-panel:has(.reader-conversation #biliscript-reading-chat-input:focus) {
+  #app .biliscript-reading-script-panel:has(.reader-conversation) {
     .biliscript-reader-header {
       grid-column: 2;
       grid-row: 1;
