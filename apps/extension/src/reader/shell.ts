@@ -1,3 +1,4 @@
+import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
 import { suppressUntil } from "../ai/player-ai-state.js";
 import { buildReaderModeUrl, replaceReaderModeUrl } from "../bilibili/reader-url.js";
 import {
@@ -635,6 +636,7 @@ export function enterReaderShellOnUrlNavigation(
 }
 
 export function detachReaderShell(): Promise<boolean> {
+  if (!getRuntimeCapabilities().supportsDetachedWindow) return Promise.resolve(false);
   return shellTransactionQueue.enqueue(async () => {
     registerDetachedModeSwitchHandler((mode) => switchDetachedWindowMode(mode));
     if (pendingDetachedExternalClose || !isReaderViewOpen()) {

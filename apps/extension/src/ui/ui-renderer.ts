@@ -9,7 +9,7 @@ import {
   onActiveHostChange
 } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isNode } from "@biliscript/reader/shared/cross-doc";
-import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
+import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
 import { detectActiveSite, getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
@@ -87,6 +87,7 @@ function buildChatMoreSliderRowHtml(
 }
 
 export function buildUiHtml(): string {
+  const capabilities = getRuntimeCapabilities();
   const themeView = themeButtonView(state.reader.readingTheme, state.reader.readingThemeMode);
   const detachHiddenAttr = state.settings?.showReaderDetachButton === false ? " hidden" : "";
   const themeHiddenAttr = state.settings?.showReaderThemeButton === false ? " hidden" : "";
@@ -102,9 +103,9 @@ export function buildUiHtml(): string {
                   ${renderUiIcon("notebookPen")}
                   <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" aria-hidden="true" hidden></span>
                 </button>
-                <button id="${DETACH_BTN_ID}" type="button" class="biliscript-reading-icon-btn" title="弹出独立窗口" aria-label="弹出独立窗口" aria-pressed="false"${detachHiddenAttr}>
+                ${capabilities.supportsDetachedWindow ? `<button id="${DETACH_BTN_ID}" type="button" class="biliscript-reading-icon-btn" title="弹出独立窗口" aria-label="弹出独立窗口" aria-pressed="false"${detachHiddenAttr}>
                   ${READING_HEADER_ICONS.detach}
-                </button>
+                </button>` : ""}
                 <button id="${ids.readingThemeSelect}" type="button" class="biliscript-reading-icon-btn" title="主题：${themeView.title}" aria-label="主题：${themeView.title}"${themeHiddenAttr}>
                   ${themeView.icon}
                 </button>
@@ -185,10 +186,9 @@ export function buildUiHtml(): string {
               ${buildChatTabBodyHtml()}
             </div>
 
-            ${buildExplainPopHtml()}
-            ${buildExplainCardHostHtml()}
+            ${capabilities.supportsHoverExplain ? buildExplainPopHtml() + buildExplainCardHostHtml() : ""}
       </aside>
-      <div id="${ids.readingResizeHandle}" class="biliscript-reading-resize-handle" aria-hidden="true"></div>
+      ${capabilities.supportsPanelResize ? `<div id="${ids.readingResizeHandle}" class="biliscript-reading-resize-handle" aria-hidden="true"></div>` : ""}
     </section>
   `;
 }
@@ -284,6 +284,7 @@ function mountReadingTabsControl(): void {
   if (!tablist) return;
   readingTabsControl = attachSegmentedControl({
     tablist,
+    enableKeyboard: getRuntimeCapabilities().supportsShortcuts,
     getTabs: () =>
       SCRIPT_TAB_DEFS
         .map((def) => activeById(def.buttonId, "button"))
@@ -469,9 +470,11 @@ subscribeUiCommand((...args) => {
           ? "youtube"
           : state.clip.site;
       const siteCaps = getSiteCapabilities(site);
+      const capabilities = getRuntimeCapabilities();
+      if (target === "shortcuts" && !capabilities.supportsShortcuts) return;
       if (
         (target === "live" || target === "gemini-key") &&
-        (!supportsLiveCompanion() || !siteCaps.supportsLiveCompanion)
+        (!capabilities.supportsLiveCompanion || !siteCaps.supportsLiveCompanion)
       ) {
         return;
       }
@@ -482,7 +485,10 @@ subscribeUiCommand((...args) => {
         void beginReaderAsrSetupFlow();
         return;
       }
-      if ((target === "agent" || target === "agent-address") && !siteCaps.supportsAgentBridge) {
+      if (
+        (target === "agent" || target === "agent-address") &&
+        (!capabilities.supportsAgentBridge || !siteCaps.supportsAgentBridge)
+      ) {
         return;
       }
       openReaderSettingsPanel();
@@ -672,7 +678,7 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     }
   };
   doc.addEventListener("click", onDocClick);
-  doc.addEventListener("keydown", onDocKeydown);
+  if (getRuntimeCapabilities().supportsShortcuts) doc.addEventListener("keydown", onDocKeydown);
   (globalThis as ActiveHostDocCleanupHost)[ACTIVE_HOST_DOC_CLEANUP_KEY] = () => {
     try {
       doc.removeEventListener("click", onDocClick);
@@ -690,7 +696,7 @@ export function bindUiEvents(): void {
   const readingHeader = readingView?.querySelector<HTMLElement>(".biliscript-reading-header") ?? null;
 
   bindSubtitleTabEvents();
-  bindReadingExplainEvents();
+  if (getRuntimeCapabilities().supportsHoverExplain) bindReadingExplainEvents();
   bindReadingOverviewEvents();
 
   for (const def of SCRIPT_TAB_DEFS) {

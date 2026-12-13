@@ -1,3 +1,4 @@
+import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
 import { isPlayerFullscreen } from "../bilibili/fullscreen.js";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { isFestivalPage } from "../bilibili/video-id-shared.js";
@@ -196,6 +197,12 @@ function syncBiliWideDockLayout(areaWidth: number, doc: Document = document): vo
   }
 }
 
+const { supportsSplitLayout, supportsPanelResize } = getRuntimeCapabilities();
+
+function isSplitLayoutEnabled(): boolean {
+  return supportsSplitLayout && state.settings?.readerSplitLayout === true;
+}
+
 function buildSplitLayoutContext(
   readingView: HTMLElement | null = document.getElementById(ids.readingView),
   openOverride?: boolean
@@ -204,7 +211,7 @@ function buildSplitLayoutContext(
     openOverride ??
     Boolean(readingView && !readingView.classList.contains("closing") && hostScope && !hostScope.isDisposed());
   return {
-    enabled: state.settings?.readerSplitLayout === true,
+    enabled: isSplitLayoutEnabled(),
     viewportWidth: getViewportRightBound(),
     url: typeof location !== "undefined" ? location.href : "",
     detached: isReaderDetached(),
@@ -278,6 +285,8 @@ export function openScriptHost(): void {
   hostScope = scope;
   applyScriptRect();
   bindScriptHostListeners(scope);
+  scope.setInterval(checkReanchor, REANCHOR_INTERVAL_MS);
+  if (!supportsPanelResize) return;
   bindPanelResizeHandle(scope, {
     getMinWidth: () => {
       const splitConstraints = splitLayout.getResizeConstraints(buildSplitLayoutContext());
@@ -356,7 +365,6 @@ export function openScriptHost(): void {
         });
     }
   });
-  scope.setInterval(checkReanchor, REANCHOR_INTERVAL_MS);
 }
 
 export function relayoutScriptHost(): void {
@@ -544,7 +552,7 @@ function bindScriptHostListeners(scope: DisposableContext): void {
   if (youtubeSite) {
     bindYoutubeWatchFlexyObserver(scope);
   } else {
-    bindBiliPlayerObserver(scope, state.settings?.readerSplitLayout === true);
+    bindBiliPlayerObserver(scope, isSplitLayoutEnabled());
   }
   scope.addListener(document, "fullscreenchange", onFullscreenChange);
   scope.addListener(document, "webkitfullscreenchange", onFullscreenChange);
@@ -635,7 +643,7 @@ function checkReanchor(): void {
   if (isYoutubeSite()) {
     bindYoutubeWatchFlexyObserver(hostScope);
   } else {
-    bindBiliPlayerObserver(hostScope, state.settings?.readerSplitLayout === true);
+    bindBiliPlayerObserver(hostScope, isSplitLayoutEnabled());
   }
   scheduleScriptLayout(findScriptAnchor() ?? undefined);
 }
@@ -758,7 +766,7 @@ function applyScriptRect(finding?: AnchorFinding): void {
     return;
   }
   if (!youtubeSite && hostScope && !hostScope.isDisposed()) {
-    bindBiliPlayerObserver(hostScope, state.settings?.readerSplitLayout === true);
+    bindBiliPlayerObserver(hostScope, isSplitLayoutEnabled());
   }
 
   if (!youtubeSite && isBiliWidescreenMode()) {

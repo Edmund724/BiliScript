@@ -10,6 +10,7 @@ import {
   type HostPermissionResult,
   type ProviderOriginsProxyResult
 } from "../core/host-permissions.js";
+import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
 import { getActiveReaderDocument, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 
@@ -159,7 +160,7 @@ export function createHostPermissionRecovery<Token>(
 
   function arm(nextOrigin: string, nextToken: Token): void {
     const normalized = toPermissionMatchPattern(nextOrigin);
-    if (disposed || !normalized) {
+    if (disposed || !normalized || !getRuntimeCapabilities().supportsHostPermissionRecovery) {
       invalidate();
       return;
     }

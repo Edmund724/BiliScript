@@ -16,7 +16,7 @@ beforeEach(async () => {
 
 function registerCapabilities(target: ReaderBus, overrides: Partial<Capabilities> = {}) {
   target.registerContentCapabilities({
-    persistSettings: () => {},
+    saveSettings: async () => {},
     ...overrides
   });
 }
@@ -28,7 +28,7 @@ describe("reader-bus 槽表跨实例共享", () => {
 
   it("settings persist：常驻实例注册，懒加载区实例调用命中并透传补丁", () => {
     const persist = vi.fn();
-    registerCapabilities(resident, { persistSettings: persist });
+    registerCapabilities(resident, { saveSettings: persist });
 
     lazy.persistReaderSettingsThroughSeam({ readerTheme: "dark", readerThemeUserSet: true });
 

@@ -1,3 +1,4 @@
+import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
 import { buildSubtitleSearchHtml } from "@biliscript/reader/reader/subtitle-tab-ui";
 import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
@@ -95,7 +96,7 @@ ensureBilingualSubtitleStyles();
 export function buildSubtitleTabBodyHtml(): string {
   return `
             <div class="biliscript-reading-sub-toolbar">
-              ${buildSubtitleSearchHtml(true)}
+              ${buildSubtitleSearchHtml(getRuntimeCapabilities().supportsShortcuts)}
               <select
                 id="${ids.readingSubtitleSelect}"
                 class="biliscript-reading-track-select"
@@ -1292,7 +1293,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
     unbindHostListeners();
     boundShortcutDoc = doc;
     boundReleaseWin = win;
-    doc.addEventListener("keydown", onDocumentSearchShortcut);
+    if (getRuntimeCapabilities().supportsShortcuts) doc.addEventListener("keydown", onDocumentSearchShortcut);
     win.addEventListener("pointerup", onScrollPointerRelease, { passive: true });
     win.addEventListener("pointercancel", onScrollPointerRelease, { passive: true });
     win.addEventListener("blur", onScrollPointerRelease, { passive: true });

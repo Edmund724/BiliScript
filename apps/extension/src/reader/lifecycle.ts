@@ -119,17 +119,13 @@ import { warmUpInitialQuickPrompts } from "./quick-prompts.js";
 import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
-import { disposeAllWidgets, setWidgetSeekHandler } from "../ui/lazy-widget.js";
+import { disposeAllWidgets } from "../ui/lazy-widget.js";
 
 installDesktopReaderWidgets();
 registerReaderPorts({
   syncReadingViewPlayback,
   noteManualReaderInteraction,
   flushReadingSubtitleToIndex: ensureReadingSubtitleRenderedUpTo
-});
-
-setWidgetSeekHandler((seconds) => {
-  jumpReadingTarget(seconds);
 });
 
 subscribeReaderPresenter(handleReaderPresenterNotification);
@@ -301,7 +297,6 @@ export const renderReadingView = viewRender.render;
 export const READER_VIEW_PROJECTIONS = viewRender.projections;
 
 import {
-  jumpReadingTarget,
   startReadingViewSync,
   stopReadingViewSync,
   syncReadingViewPlayback,
