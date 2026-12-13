@@ -1,6 +1,6 @@
-# Android 无头宿主
+# Android 阅读器
 
-需要 PATH 上的 pnpm 12、JDK 17、Android SDK Platform 36。配置 `JAVA_HOME` 和 `ANDROID_HOME`。在仓库根目录运行以下 PowerShell 命令。
+需要 Node.js 22.18 或更高版本、PATH 上的 pnpm 12、JDK 17、Android SDK Platform 36。配置 `JAVA_HOME` 和 `ANDROID_HOME`。在仓库根目录运行以下 PowerShell 命令。
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -9,7 +9,11 @@ Set-Location apps/android/android
 .\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin
 ```
 
-Gradle 的 `preBuild` 会打包 QuickJS 入口，生成 `app/src/main/assets/biliscript-core.js`。调试 APK 包含 `arm64-v8a` 和 `x86_64`，没有 Activity 或 WebView 入口。
+Gradle 的 `preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单独的 pnpm 构建步骤。调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`，包含 `arm64-v8a` 和 `x86_64`。
+
+- QuickJS 使用 `tsconfig.json`，输出 `app/src/main/assets/biliscript-core.js`。
+- Capacitor 使用 `tsconfig.webview.json`，从 `src/main.ts` 启动，页面和分块脚本写入 `app/src/main/assets/public/`。原生插件在 Activity 中注册，打包脚本直接生成 Capacitor 配置和空插件清单。
+- `scripts/check-webview.mjs` 检查所有静态和动态导入，仅允许阅读器使用的核心工具和数据类型进入视图包，并检查页面和产物中的 `chrome` 引用。新增网络、AI 或 ASR 调用应由原生宿主执行。
 
 凭据由本机 Android Keystore 密钥加密。SQLite 数据库不参与系统云备份或设备间迁移，同库的笔记和会话历史也仅保留在本机。
 

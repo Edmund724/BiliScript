@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && node scripts/build-core-worker.mjs",
-    "typecheck": "tsc --noEmit"
+    "build": "pnpm typecheck && node scripts/build-core-worker.mjs && node scripts/build-webview.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit"
   },
   "dependencies": {
     "@biliscript/core": "workspace:*",

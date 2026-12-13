@@ -8,13 +8,13 @@
 - **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、设置合并、LRU 缓存算法与显式宿主端口契约。
 - **`packages/reader`（`@biliscript/reader`）**：桌面扩展和 WebView 共用的 DOM 视图、`/ui` 控件与 `/styles/*` 样式。独立页面导入 `@biliscript/reader/styles/index.css`，用 `mountReader` 绑定宿主与当前视频。切换视频只释放前台订阅，宿主按 `clipKey` 保存后台进度与结果。
 - **`apps/android`（`@biliscript/android`）**：移动端原生宿主。无头入口在 `src/core-worker/`，Gradle 工程、Kotlin 源码与生成的应用资源均在 `android/`。
-- **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区包仅依赖已有的 `@biliscript/core`，原生依赖由 Gradle 管理。
+- **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区依赖 `@biliscript/core`、`@biliscript/reader`、`@capacitor/core` 和 `@capacitor/android`。Gradle 从 Android 工作区的 `node_modules` 加载 Capacitor 原生库。
 
 ## Android 运行时边界
 
 - WebView 只负责挂载 `@biliscript/reader` 及渲染。Kotlin `ReaderHost` 独立于 Activity 和 WebView 生命周期，按 [阅读器宿主契约](../../packages/reader/src/host/contracts.ts) 交换可序列化的命令参数、结果和事件。视图重建时重新订阅宿主状态。原生视图可复用同一门面。
 - Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，以 Keystore 和 SQLite 实现 `StoragePort`，以 OkHttp 实现 `HttpStreamPort`。视图不持有 JS 上下文或原生资源句柄。
-- 在仓库根运行 `pnpm --filter @biliscript/android build` 可独立检查并打包 worker。Gradle 的 `preBuild` 同步生成 `apps/android/android/app/src/main/assets/biliscript-core.js`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
+- 在仓库根运行 `pnpm --filter @biliscript/android build` 可独立检查并打包 worker 与 WebView。Gradle 的 `preBuild` 同步生成 `app/src/main/assets/` 下的 `biliscript-core.js`、Capacitor 配置和 `public/` 前台资源。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
 
 ## TypeScript 编译隔离边界
 
@@ -24,6 +24,7 @@
 - **中环 `@biliscript/reader`**：`"lib": ["ES2022", "DOM", "DOM.Iterable"]`，允许消费标准 DOM/CSSOM API 与 `@biliscript/core` 子路径，严禁引入 `chrome.*` 扩展 API 与宿主页面脚本抓取逻辑。
 - **外环 `apps/extension`**：`apps/extension/tsconfig.json` 继承根编译选项并显式引入 `apps/extension/chrome-types.d.ts`，消费 `@biliscript/core` 子路径，负责扩展清单、Service Worker、离屏文档、经典内容脚本注入及权限网关。
 - **Android worker** 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型。打包工具运行在构建机，独立于 worker 编译范围。
+- **Android WebView** 的 `tsconfig.webview.json` 继承阅读器的 DOM 编译配置。`scripts/check-webview.mjs` 按 esbuild 完整依赖图限制可进入视图的核心模块，覆盖懒加载分块，禁止引入 worker、扩展入口和未获准的核心模块。打包前检查 HTML 和所有待写入的产物，禁止引入伪造的 `chrome` 全局对象。
 
 ## 子路径导出与打包体积保护
 

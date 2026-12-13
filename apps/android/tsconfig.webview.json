@@ -3,6 +3,7 @@
   "include": [
     "../../packages/core/src/shared/build-target.d.ts",
     "capacitor.config.ts",
+    "style.d.ts",
     "src/**/*.ts"
   ],
   "exclude": ["src/core-worker", "node_modules"]

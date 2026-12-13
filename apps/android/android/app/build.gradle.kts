@@ -37,7 +37,7 @@ kotlin {
     }
 }
 
-val bundleCoreWorker by tasks.registering(Exec::class) {
+val bundleAndroidAssets by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
     if (System.getProperty("os.name").startsWith("Windows")) {
         commandLine("cmd", "/d", "/c", "pnpm", "build")
@@ -45,17 +45,20 @@ val bundleCoreWorker by tasks.registering(Exec::class) {
         commandLine("pnpm", "build")
     }
     inputs.files(fileTree(rootDir.parentFile) {
-        include("src/**", "scripts/**", "tsconfig.json", "package.json")
+        include("src/**", "scripts/**", "tsconfig*.json", "package.json", "capacitor.config.ts", "index.html", "style.d.ts")
     })
     inputs.files(fileTree(workspace.resolve("packages/core")) {
         include("src/**", "env/**", "tsconfig.json", "package.json")
     })
-    inputs.file(workspace.resolve("pnpm-lock.yaml"))
-    outputs.file("src/main/assets/biliscript-core.js")
+    inputs.files(fileTree(workspace.resolve("packages/reader")) {
+        include("src/**", "tsconfig.json", "package.json")
+    })
+    inputs.files(workspace.resolve("pnpm-lock.yaml"), workspace.resolve("tsconfig.json"))
+    outputs.dir("src/main/assets")
 }
 
 tasks.named("preBuild") {
-    dependsOn(bundleCoreWorker)
+    dependsOn(bundleAndroidAssets)
 }
 
 dependencies {
