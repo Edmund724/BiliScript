@@ -84,6 +84,7 @@ function createHarness(options?: {
   tabs?: SidePanelTabRef[];
   sidePanelOverride?: SidePanelApiAdapter | undefined;
   readSettingsOverride?: () => Promise<SidePanelSettingsSnapshot | null>;
+  queryAllTabsOverride?: () => Promise<SidePanelTabRef[]>;
 }) {
   const calls: string[] = [];
   const sidePanel: SidePanelApiAdapter = {
@@ -115,7 +116,7 @@ function createHarness(options?: {
   const controller = createSidePanelController({
     getSidePanel: () => activeSidePanel,
     readSettings: vi.fn(options?.readSettingsOverride ?? (async () => settings)),
-    queryAllTabs: vi.fn(async () => tabs),
+    queryAllTabs: vi.fn(options?.queryAllTabsOverride ?? (async () => tabs)),
     notifyTabStateChanged,
     persistSidePanelMode,
     restoreOverlayInTab,
@@ -760,6 +761,43 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
     expect(hDisabled.sidePanel.open).not.toHaveBeenCalled();
     expect(hDisabled.fallbackActionClick).toHaveBeenCalledWith(clickTab);
     expect(hDisabled.fallbackCommand).toHaveBeenCalledWith("toggle-reader", cmdTab);
+  });
+
+  it("SW 冷唤醒：modeReadyPromise 仅等待 readSettings，不阻塞在 setPanelBehavior 或 reconcileAllTabs 上且 open 失败记录告警", async () => {
+    let resolveBehavior!: () => void;
+    let resolveTabs!: (tabs: SidePanelTabRef[]) => void;
+    const tabsPromise = new Promise<SidePanelTabRef[]>((resolve) => {
+      resolveTabs = resolve;
+    });
+    const h = createHarness({
+      initialSettings: { readerSplitLayout: true },
+      queryAllTabsOverride: () => tabsPromise
+    });
+    vi.mocked(h.sidePanel.setPanelBehavior).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveBehavior = resolve;
+        })
+    );
+    vi.mocked(h.sidePanel.open).mockRejectedValueOnce(new Error("user gesture expired"));
+
+    const initP = h.controller.initialize();
+
+    expect(h.controller.handleActionClick({ id: 131, url: BILI_VIDEO_A })).toBe(true);
+    expect(h.controller.handleCommand("generate-overview", { id: 132, url: YT_VIDEO })).toBe("handled");
+
+    await vi.waitFor(() => {
+      expect(h.sidePanel.open).toHaveBeenCalledWith({ tabId: 131 });
+      expect(h.sidePanel.open).toHaveBeenCalledWith({ tabId: 132 });
+      expect(h.logWarn).toHaveBeenCalledWith(
+        "[BILISCRIPT] sidePanel.open failed on action click",
+        expect.any(Error)
+      );
+    });
+
+    resolveBehavior();
+    resolveTabs([{ id: 131, url: BILI_VIDEO_A }]);
+    await initP;
   });
 
   it("handleMigrateToOverlay 拒绝内容脚本、非 side-panel 页面与跨扩展发送方，仅放行合法侧边栏页", async () => {

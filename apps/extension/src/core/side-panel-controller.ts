@@ -200,6 +200,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
   let sidePanelModeEnabled = false;
   let modeInitialized = false;
   let modeMutationSeq = 0;
+  let modeReadyPromise: Promise<void> | null = null;
   let initPromise: Promise<void> | null = null;
   let shortcutOverrides: Partial<Record<"toggleReader" | "generateOverview", string>> = {};
 
@@ -373,17 +374,8 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
 
   async function initialize(): Promise<void> {
     const api = getApi();
-    const run = (async () => {
-      if (api) {
-        await Promise.allSettled([
-          Promise.resolve(api.setPanelBehavior({ openPanelOnActionClick: false })).catch((error) => {
-            warn("[BILISCRIPT] sidePanel setPanelBehavior failed", error);
-          }),
-          applyGlobalDisabled(api)
-        ]);
-      }
-
-      const seqBeforeRead = modeMutationSeq;
+    const seqBeforeRead = modeMutationSeq;
+    const readSettingsTask = (async () => {
       try {
         const settings = await deps.readSettings();
         if (settings) {
@@ -397,7 +389,19 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       } finally {
         modeInitialized = true;
       }
+    })();
+    modeReadyPromise = readSettingsTask;
 
+    const run = (async () => {
+      const setupTask = api
+        ? Promise.allSettled([
+            Promise.resolve(api.setPanelBehavior({ openPanelOnActionClick: false })).catch((error) => {
+              warn("[BILISCRIPT] sidePanel setPanelBehavior failed", error);
+            }),
+            applyGlobalDisabled(api)
+          ])
+        : Promise.resolve();
+      await Promise.all([setupTask, readSettingsTask]);
       if (api) {
         await reconcileAllTabs();
       }
@@ -503,7 +507,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       void openPanelSync(api, tabId, {
         action: "open",
         ...(tabUrl ? { readerUrl: tabUrl } : {})
-      }).catch(() => {});
+      }).catch((error) => {
+        warn("[BILISCRIPT] sidePanel.open failed on action click", error);
+      });
     }
     void deps.clearUnsupportedPageFeedback?.(tabId).catch(() => {});
   }
@@ -517,8 +523,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     if (!isPositiveTabId(tabId) || !isSupportedPage(tab.url)) {
       return false;
     }
-    if (!modeInitialized && initPromise) {
-      void initPromise.then(() => {
+    const pendingMode = !modeInitialized ? (modeReadyPromise ?? initPromise) : null;
+    if (pendingMode) {
+      void pendingMode.then(() => {
         if (sidePanelModeEnabled) {
           executeActionClick(api, tabId, tab.url);
         } else {
@@ -559,7 +566,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
         void openPanelSync(api, tabId, {
           action: "open",
           ...(tabUrl ? { readerUrl: tabUrl } : {})
-        }).catch(() => {});
+        }).catch((error) => {
+          warn("[BILISCRIPT] sidePanel.open failed on toggle command", error);
+        });
       }
       void deps.clearUnsupportedPageFeedback?.(tabId).catch(() => {});
       return "handled";
@@ -571,7 +580,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       ...(tabUrl ? { readerUrl: tabUrl } : {})
     };
     if (!deliverIntentToOpenPort(tabId, overviewIntent)) {
-      void openPanelSync(api, tabId, overviewIntent).catch(() => {});
+      void openPanelSync(api, tabId, overviewIntent).catch((error) => {
+        warn("[BILISCRIPT] sidePanel.open failed on overview command", error);
+      });
     }
     void deps.clearUnsupportedPageFeedback?.(tabId).catch(() => {});
     return "handled";
@@ -590,8 +601,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     if (!commandTab || !isPositiveTabId(tabId) || !isSupportedPage(commandTab.url)) {
       return "fallback";
     }
-    if (!modeInitialized && initPromise) {
-      void initPromise.then(() => {
+    const pendingMode = !modeInitialized ? (modeReadyPromise ?? initPromise) : null;
+    if (pendingMode) {
+      void pendingMode.then(() => {
         const result = evaluateAndExecuteCommand(api, spec, tabId, commandTab.url);
         if (result === "fallback") {
           void Promise.resolve(deps.fallbackCommand?.(command, commandTab)).catch(() => {});
@@ -603,7 +615,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
   }
 
   function scheduleColdStartReconcile(api: SidePanelApiAdapter, tabId: number): void {
-    const pending = initPromise ?? initialize();
+    const pending = modeReadyPromise ?? initPromise ?? initialize();
     void pending.then(() => {
       if (!sidePanelModeEnabled) {
         void applyTabDisabled(api, tabId, "mode-disabled");
@@ -802,8 +814,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       });
     };
 
-    if (!modeInitialized && initPromise) {
-      void initPromise.then(replyCurrent, replyCurrent);
+    const pendingMode = !modeInitialized ? (modeReadyPromise ?? initPromise) : null;
+    if (pendingMode) {
+      void pendingMode.then(replyCurrent, replyCurrent);
       return "hold";
     }
     replyCurrent();
@@ -872,8 +885,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
           flushPendingIntent(nextTabId, port);
         };
 
-        if (!modeInitialized && initPromise) {
-          void initPromise.then(finalizeHello, finalizeHello);
+        const pendingMode = !modeInitialized ? (modeReadyPromise ?? initPromise) : null;
+        if (pendingMode) {
+          void pendingMode.then(finalizeHello, finalizeHello);
           return;
         }
         finalizeHello();
