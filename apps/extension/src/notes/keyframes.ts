@@ -4,6 +4,7 @@ import {
 } from "../chat/historical-video-frame.js";
 import { getActiveReaderDocument, getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
 import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
+import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import {
   extractYoutubeVideoId,
@@ -379,11 +380,37 @@ export async function resolveNoteKeyframes(
     getSiteCapabilities(site).supportsHistoricalFrameCapture;
   const createSession =
     options.createHistoricalSession ??
-    ((input) =>
-      createHistoricalVideoFrameSession(
+    ((input) => {
+      const bridge = getSidePanelBridgeRuntime();
+      if (bridge) {
+        return {
+          async capture(targetTime, captureOptions) {
+            const result = await bridge.captureVideoFrames(
+              {
+                request: { times: [targetTime], spanSeconds: 0 },
+                site: input.site,
+                bvid: input.bvid,
+                cid: input.cid
+              },
+              captureOptions?.signal
+            );
+            const list = Array.isArray(result) ? result : [result];
+            return list
+              .filter((item) => Boolean(item?.image?.data))
+              .map((item) => ({
+                jpegBytes: new Uint8Array(base64ToBytes(item.image.data)),
+                currentTime: item.currentTime,
+                targetTime: item.targetTime ?? targetTime
+              }));
+          },
+          close() {}
+        };
+      }
+      return createHistoricalVideoFrameSession(
         input,
         options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}
-      ));
+      );
+    });
   const reencode = options.reencodeDataUrl ?? ((input) => reencodeKeyframeDataUrl(input));
 
   const candidatePool: NoteKeyframeCandidate[] = [];

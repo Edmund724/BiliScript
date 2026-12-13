@@ -2,6 +2,7 @@ import {
   ASR_AUTO_FALLBACK_LABELS,
   ASR_AUTO_FALLBACK_MODES,
   DEFAULT_SETTINGS,
+  SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS,
   type KnownSettings
 } from "@biliscript/core/settings/defaults";
 import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
@@ -175,6 +176,9 @@ export function providerSettings(root: HTMLElement) {
     select(aiGroup, "字幕翻译", [{ ...index, label: "Index-Translate（免密钥）" }, ...models], v => v.label,
       v => v.id === settings.subtitleTranslateProviderId && v.model === settings.subtitleTranslateModel,
       v => ({ subtitleTranslateProviderId: v.id, subtitleTranslateModel: v.model }));
+    select(aiGroup, "断句策略", [...SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS], v => v.label,
+      v => v.value === settings.subtitleSegmentationStrategy,
+      v => ({ subtitleSegmentationStrategy: v.value }));
     const asrGroup = group("asr", asr);
     if (asr.some(enabled)) {
       select(asrGroup, "语音平台", asr.filter(enabled), v => v.name, v => v.id === settings.activeAsrProviderId,

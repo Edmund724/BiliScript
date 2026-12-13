@@ -1,5 +1,8 @@
 import type { StreamingSubtitleCue } from "@biliscript/core/subtitle/streaming-parser";
-import { isNonSpeechSegment } from "@biliscript/core/subtitle/text-classification";
+import {
+  inferSubtitleLangFromText,
+  isNonSpeechSegment
+} from "@biliscript/core/subtitle/lang-family";
 import { isAbortLikeError } from "@biliscript/core/ai/index-translate";
 import { isChromeBuiltInTranslatorSupported } from "./subtitle-translate-config.js";
 import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
@@ -228,13 +231,7 @@ const LANG_PRIMARY_ALIASES: Record<string, string> = {
 const TRADITIONAL_CHINESE_SUBTAGS = new Set(["hant", "tw", "hk", "mo"]);
 const GENERIC_BCP47_RE = /^([a-z]{2,3})(?:-[a-z0-9]{2,8})*$/i;
 const ASR_SYNTHETIC_PREFIX_RE = /^asr(?:[-_]|$)/i;
-
-const KANA_CHAR_RE = /[\u3040-\u309F\u30A0-\u30FF\u31F0-\u31FF]/g;
-const HANGUL_CHAR_RE = /[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/g;
-const HAN_CHAR_RE = /\p{Script=Han}/gu;
-const CYRILLIC_CHAR_RE = /\p{Script=Cyrillic}/gu;
-const GREEK_CHAR_RE = /\p{Script=Greek}/gu;
-const LATIN_CHAR_RE = /[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF]/g;
+const UNKNOWN_LANG_TOKENS = new Set(["auto", "unknown", "und", "asr", "ai"]);
 
 function makeAbortError(signal?: AbortSignal | null): Error {
   if (signal?.reason instanceof Error) {
@@ -331,11 +328,14 @@ export function normalizeChromeTranslatorLang(raw: unknown): string {
     return "";
   }
   const lower = original.toLowerCase();
-  if (lower === "auto" || lower === "unknown" || lower === "und" || lower === "asr") {
+  if (UNKNOWN_LANG_TOKENS.has(lower)) {
     return "";
   }
 
   const normalizedTag = lower.replace(/_/g, "-").replace(/^(?:ai|asr)-/, "");
+  if (UNKNOWN_LANG_TOKENS.has(normalizedTag)) {
+    return "";
+  }
   if (normalizedTag && GENERIC_BCP47_RE.test(normalizedTag)) {
     const subtags = normalizedTag.split("-");
     const primary = subtags[0];
@@ -427,48 +427,9 @@ export function normalizeChromeTranslatorLang(raw: unknown): string {
   return "";
 }
 
-function countMatches(text: string, re: RegExp): number {
-  const matches = text.match(re);
-  return matches ? matches.length : 0;
-}
-
 export function inferLanguageFromSubtitleText(text: string): string {
-  const sample = String(text ?? "").trim();
-  if (!sample) {
-    return "";
-  }
-  const kanaCount = countMatches(sample, KANA_CHAR_RE);
-  const hangulCount = countMatches(sample, HANGUL_CHAR_RE);
-  const hanCount = countMatches(sample, HAN_CHAR_RE);
-  const cyrillicCount = countMatches(sample, CYRILLIC_CHAR_RE);
-  const greekCount = countMatches(sample, GREEK_CHAR_RE);
-  const latinCount = countMatches(sample, LATIN_CHAR_RE);
-
-  const totalLetters = kanaCount + hangulCount + hanCount + cyrillicCount + greekCount + latinCount;
-  if (totalLetters === 0) {
-    return "";
-  }
-
-  if (kanaCount >= 2 || kanaCount / totalLetters >= 0.05) {
-    return "ja";
-  }
-  if (hangulCount >= 2 || hangulCount / totalLetters >= 0.15) {
-    return "ko";
-  }
-  if (hanCount / totalLetters >= 0.2) {
-    return "zh-Hans";
-  }
-  if (cyrillicCount / totalLetters >= 0.3) {
-    return "ru";
-  }
-  if (greekCount / totalLetters >= 0.3) {
-    return "el";
-  }
-  if (latinCount / totalLetters >= 0.3) {
-    return "en";
-  }
-
-  return "";
+  const inferred = inferSubtitleLangFromText(text);
+  return inferred ? normalizeChromeTranslatorLang(inferred) : "";
 }
 
 function buildSubtitleLanguageSample(items: readonly SubtitleBodyItem[]): string {
@@ -558,7 +519,10 @@ export async function resolveChromeTranslatorSourceLanguage(input: {
   scope?: unknown;
 }): Promise<ResolveChromeTranslatorSourceLangResult> {
   const { targetLanguage, items, sourceLang, trackLan, selectedSubtitleLang, signal, scope } = input;
-  const rawCandidates = [sourceLang, trackLan, selectedSubtitleLang];
+  const isAsrTrack = isAsrSyntheticLangTag(trackLan) || isAsrSyntheticLangTag(sourceLang);
+  const rawCandidates = isAsrTrack
+    ? [sourceLang, trackLan]
+    : [sourceLang, trackLan, selectedSubtitleLang];
 
   let explicitLang = "";
   let syntheticAsrHint = "";

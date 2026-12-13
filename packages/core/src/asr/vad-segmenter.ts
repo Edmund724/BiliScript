@@ -2,17 +2,17 @@ export const VAD_SAMPLE_RATE = 16000;
 export const VAD_FRAME_SAMPLES = 512;
 export const VAD_FRAME_SEC = VAD_FRAME_SAMPLES / VAD_SAMPLE_RATE;
 
-export const VAD_TARGET_MIN_SEC = 8;
-export const VAD_TARGET_MAX_SEC = 15;
-export const VAD_HARD_MAX_SEC = 25;
-export const VAD_VALLEY_SEARCH_START_SEC = 15;
+export const VAD_TARGET_MIN_SEC = 3;
+export const VAD_TARGET_MAX_SEC = 8;
+export const VAD_HARD_MAX_SEC = 12;
+export const VAD_VALLEY_SEARCH_START_SEC = 8;
 
 export const DEFAULT_VAD_SPEECH_THRESHOLD = 0.5;
 export const DEFAULT_VAD_NEG_THRESHOLD = 0.35;
 export const DEFAULT_VAD_MIN_SPEECH_SEC = 0.25;
 export const DEFAULT_VAD_MIN_SILENCE_SEC = 0.3;
 export const DEFAULT_VAD_SPEECH_PAD_SEC = 0.12;
-export const DEFAULT_VAD_MAX_MERGE_GAP_SEC = 2.0;
+export const DEFAULT_VAD_MAX_MERGE_GAP_SEC = 0.5;
 
 export interface VadSegmenterOptions {
   readonly sampleRate?: number;

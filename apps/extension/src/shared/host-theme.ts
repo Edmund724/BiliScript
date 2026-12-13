@@ -225,7 +225,10 @@ export function detectBilibiliHostTheme(doc: Document = document): ResolvedReade
   if (!doc || !doc.documentElement) {
     return null;
   }
-  if (doc.documentElement.getAttribute("data-biliscript-onboarding") === "1") {
+  if (
+    doc.documentElement.getAttribute("data-biliscript-onboarding") === "1" ||
+    doc.documentElement.getAttribute("data-biliscript-side-panel") === "1"
+  ) {
     return null;
   }
 
@@ -378,7 +381,8 @@ export function watchExternalThemeChanges(
 
   let observer: MutationObserver | null = null;
   const isStandaloneExtensionPage =
-    doc?.documentElement?.getAttribute("data-biliscript-onboarding") === "1";
+    doc?.documentElement?.getAttribute("data-biliscript-onboarding") === "1" ||
+    doc?.documentElement?.getAttribute("data-biliscript-side-panel") === "1";
   if (!isStandaloneExtensionPage && typeof MutationObserver === "function" && doc?.documentElement) {
     observer = new MutationObserver(notify);
     const observeOpts: MutationObserverInit = {

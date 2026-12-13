@@ -668,4 +668,338 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     expect(node<HTMLTextAreaElement>('[data-reader-action="chat-input"]').value).toBe("取消前的草稿");
     chatMount.dispose();
   });
+
+  it("设置面板默认断句策略文案已澄清为自动规则断句，在线切换策略即时重算并刷新阅读轨", async () => {
+    const { SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS } = await import("@biliscript/core/settings/defaults");
+    const { buildSegmentationHtml } = await import("@biliscript/reader/ui/settings/templates/content-pages");
+    const expectedAutoLabel = SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS[0]?.label ?? "";
+    const html = buildSegmentationHtml();
+    expect(expectedAutoLabel).toContain("自动规则断句");
+    expect(html).toContain(expectedAutoLabel);
+    expect(html).not.toContain("智能识别");
+
+    const { segmentSubtitles } = await import("@biliscript/core/subtitle/segmentation");
+    const rawAsr = [
+      { from: 0, to: 0.8, content: "Hello everyone" },
+      { from: 0.9, to: 1.6, content: "welcome back." },
+      { from: 1.7, to: 2.5, content: "Next sentence." }
+    ];
+    const host = memoryClient();
+    host.videos.A!.clip.selectedSubtitleId = "asr";
+    host.videos.A!.clip.selectedSubtitleLang = "en";
+    host.videos.A!.clip.subtitleBody = segmentSubtitles(rawAsr, {
+      strategy: "auto",
+      selectedSubtitleId: "asr",
+      selectedSubtitleLang: "en",
+      origin: "asr"
+    });
+    host.client.host.loadSubtitles = async () => ({
+      trackId: "asr",
+      language: "en",
+      body: segmentSubtitles(rawAsr, {
+        strategy: host.settings.subtitleSegmentationStrategy,
+        selectedSubtitleId: "asr",
+        selectedSubtitleLang: "en",
+        origin: "asr"
+      })
+    });
+
+    const handle = reader.mountReader(document.body, host.client, "A");
+    try {
+      node("#biliscript-reading-tab-subtitle").click();
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll(".biliscript-reading-item")).toHaveLength(2);
+      });
+
+      action("settings").click();
+      await vi.waitFor(() => expect(node<HTMLSelectElement>("#subtitleSegmentationStrategy").value).toBe("auto"));
+      const select = node<HTMLSelectElement>("#subtitleSegmentationStrategy");
+      expect(select.options[0]?.textContent).toBe(expectedAutoLabel);
+
+      select.value = "off";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(host.settings.subtitleSegmentationStrategy).toBe("off"));
+      action("settings").click();
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll(".biliscript-reading-item")).toHaveLength(3);
+      });
+
+      action("settings").click();
+      select.value = "auto";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(host.settings.subtitleSegmentationStrategy).toBe("auto"));
+      action("settings").click();
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll(".biliscript-reading-item")).toHaveLength(2);
+      });
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  it("切换断句策略时清理旧双语副轨，显示态按新策略恢复或重译，隐藏态清旧副轨待手动重译", async () => {
+    const { segmentSubtitles } = await import("@biliscript/core/subtitle/segmentation");
+    const rawAsr = [
+      { from: 0, to: 0.8, content: "Hello everyone" },
+      { from: 0.9, to: 1.6, content: "welcome back." },
+      { from: 1.7, to: 2.5, content: "Next sentence." }
+    ];
+    const autoBody = segmentSubtitles(rawAsr, {
+      strategy: "auto",
+      selectedSubtitleId: "asr",
+      selectedSubtitleLang: "en",
+      origin: "asr"
+    });
+    const offBody = segmentSubtitles(rawAsr, {
+      strategy: "off",
+      selectedSubtitleId: "asr",
+      selectedSubtitleLang: "en",
+      origin: "asr"
+    });
+    const autoSecondary = {
+      language: "zh",
+      body: [
+        { from: 0, to: 1.6, content: "大家好，欢迎回来。" },
+        { from: 1.7, to: 2.5, content: "下一句。" }
+      ]
+    };
+    let cachedAutoSecondary: typeof autoSecondary | undefined = autoSecondary;
+
+    const host = memoryClient();
+    host.settings.readerBilingualTargetLang = "zh";
+    host.videos.A!.clip.selectedSubtitleId = "asr";
+    host.videos.A!.clip.selectedSubtitleLang = "en";
+    host.videos.A!.clip.subtitleBody = autoBody;
+    host.videos.A!.secondary = autoSecondary;
+    host.client.host.loadSubtitles = async () =>
+      host.settings.subtitleSegmentationStrategy === "auto"
+        ? { trackId: "asr", language: "en", body: autoBody, ...(cachedAutoSecondary ? { secondary: cachedAutoSecondary } : {}) }
+        : { trackId: "asr", language: "en", body: offBody };
+
+    const handle = reader.mountReader(document.body, host.client, "A");
+    try {
+      node("#biliscript-reading-tab-subtitle").click();
+      await vi.waitFor(() => {
+        expect(document.body.textContent).toContain("大家好，欢迎回来。");
+      });
+
+      host.settings.subtitleSegmentationStrategy = "off";
+      host.emit({ type: "settings", clipKey: "A", changes: { subtitleSegmentationStrategy: "off" } });
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll(".biliscript-reading-item")).toHaveLength(3);
+      });
+      expect(document.body.textContent).not.toContain("大家好，欢迎回来。");
+      await vi.waitFor(() => expect(host.tasks.filter((t) => t.kind === "translation")).toHaveLength(1));
+      const offTask = host.tasks.find((t) => t.kind === "translation")!;
+      expect(offTask).toMatchObject({ kind: "translation", targetLanguage: "zh", trackId: "asr" });
+      host.emit({
+        type: "translation-ready",
+        clipKey: "A",
+        requestId: offTask.requestId,
+        subtitles: {
+          language: "zh",
+          body: [
+            { from: 0, to: 0.8, content: "大家好" },
+            { from: 0.9, to: 1.6, content: "欢迎回来。" },
+            { from: 1.7, to: 2.5, content: "下一句。" }
+          ]
+        }
+      });
+      expect(document.body.textContent).toContain("欢迎回来。");
+
+      host.settings.subtitleSegmentationStrategy = "auto";
+      host.emit({ type: "settings", clipKey: "A", changes: { subtitleSegmentationStrategy: "auto" } });
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll(".biliscript-reading-item")).toHaveLength(2);
+      });
+      expect(document.body.textContent).toContain("大家好，欢迎回来。");
+      expect(host.tasks.filter((t) => t.kind === "translation")).toHaveLength(1);
+
+      action("translation").click();
+      expect(action("translation").getAttribute("aria-pressed")).toBe("false");
+      cachedAutoSecondary = undefined;
+      host.settings.subtitleSegmentationStrategy = "off";
+      host.emit({ type: "settings", clipKey: "A", changes: { subtitleSegmentationStrategy: "off" } });
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll(".biliscript-reading-item")).toHaveLength(3);
+      });
+      expect(host.tasks.filter((t) => t.kind === "translation")).toHaveLength(1);
+
+      action("translation").click();
+      await vi.waitFor(() => expect(host.tasks.filter((t) => t.kind === "translation")).toHaveLength(2));
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  it("自动语种无字幕转写完成或命中缓存后，单语隐藏目标选择器，双语开启后过滤同族并对齐异族目标", async () => {
+    const host = memoryClient();
+    host.settings.readerBilingualTargetLang = "zh";
+    host.videos.A!.clip.subtitleBody = [];
+    host.videos.A!.clip.subtitleOptions = [];
+    host.videos.A!.clip.selectedSubtitleId = "";
+    host.videos.A!.clip.selectedSubtitleLang = "";
+    host.videos.A!.asrEligible = true;
+
+    const handle = reader.mountReader(document.body, host.client, "A");
+    try {
+      node("#biliscript-reading-tab-subtitle").click();
+      const targetSelect = node<HTMLSelectElement>('[aria-label="双语目标语言"]');
+      const translationBtn = node<HTMLButtonElement>('[data-reader-action="translation"]');
+      expect(targetSelect.hidden).toBe(true);
+      expect(translationBtn.disabled).toBe(true);
+      expect(translationBtn.hasAttribute("aria-busy")).toBe(false);
+
+      action("asr").click();
+      const asrReq = host.tasks.find((task) => task.kind === "asr")!;
+      host.emit({
+        type: "asr-ready",
+        clipKey: "A",
+        requestId: asrReq.requestId,
+        subtitles: {
+          trackId: "asr",
+          language: "auto",
+          body: [{ from: 0, to: 5, content: "大家好，欢迎来到今天的中文技术分享。" }]
+        }
+      });
+
+      expect(targetSelect.hidden).toBe(true);
+      expect(translationBtn.disabled).toBe(false);
+
+      action("translation").click();
+      const trReq = host.tasks.find((task) => task.kind === "translation")!;
+      expect(trReq).toMatchObject({ kind: "translation", targetLanguage: "en", trackId: "asr" });
+      expect(targetSelect.hidden).toBe(false);
+      expect(targetSelect.disabled).toBe(true);
+      expect(targetSelect.getAttribute("aria-busy")).toBe("true");
+      const zhOptionValues = Array.from(targetSelect.options).map((o) => o.value);
+      expect(zhOptionValues).not.toContain("zh");
+      expect(zhOptionValues).toContain("en");
+      expect(targetSelect.value).toBe("en");
+
+      host.emit({
+        type: "translation-ready",
+        clipKey: "A",
+        requestId: trReq.requestId,
+        subtitles: { language: "en", body: [{ from: 0, to: 5, content: "Hello everyone." }] }
+      });
+      expect(targetSelect.hidden).toBe(false);
+      expect(targetSelect.disabled).toBe(false);
+      expect(targetSelect.hasAttribute("aria-busy")).toBe(false);
+
+      targetSelect.value = "ja";
+      targetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(host.settings.readerBilingualTargetLang).toBe("ja"));
+      await vi.waitFor(() =>
+        expect(host.tasks.filter((task) => task.kind === "translation")).toHaveLength(2)
+      );
+      expect(host.tasks.at(-1)).toMatchObject({ kind: "translation", targetLanguage: "ja" });
+    } finally {
+      handle.dispose();
+    }
+
+    const hostEn = memoryClient();
+    hostEn.settings.readerBilingualTargetLang = "en";
+    hostEn.videos.A!.clip.selectedSubtitleId = "asr";
+    hostEn.videos.A!.clip.selectedSubtitleLang = "auto";
+    hostEn.videos.A!.clip.subtitleOptions = [
+      { id: "asr", lan: "asr-auto", lanDoc: "语音转写", subtitleUrl: "", source: "asr", origin: "asr" }
+    ];
+    hostEn.videos.A!.clip.subtitleBody = [
+      { from: 0, to: 4, content: "Welcome back to the channel, today we build an engine." }
+    ];
+    const handleEn = reader.mountReader(document.body, hostEn.client, "A");
+    try {
+      node("#biliscript-reading-tab-subtitle").click();
+      const targetSelect = node<HTMLSelectElement>('[aria-label="双语目标语言"]');
+      expect(targetSelect.hidden).toBe(true);
+      action("translation").click();
+      await vi.waitFor(() => expect(targetSelect.hidden).toBe(false));
+      expect(targetSelect.value).toBe("zh");
+      expect(Array.from(targetSelect.options).map((o) => o.value)).not.toContain("en");
+      expect(hostEn.tasks.find((task) => task.kind === "translation")).toMatchObject({
+        kind: "translation",
+        targetLanguage: "zh"
+      });
+    } finally {
+      handleEn.dispose();
+    }
+  });
+
+  it("目标语言在初始设置落盘前切换不被覆写，外部目标语言变更清旧副轨，且 replaceTrack 同步轨道下拉", async () => {
+    let releaseSettings!: () => void;
+    const pendingSettings = new Promise<void>((resolve) => {
+      releaseSettings = resolve;
+    });
+    const host = memoryClient();
+    host.settings.readerBilingualTargetLang = "en";
+    host.client.host.getSettings = async () => {
+      await pendingSettings;
+      return roundTrip({ ...DEFAULT_SETTINGS, readerBilingualTargetLang: "en" });
+    };
+    host.videos.A!.clip.selectedSubtitleId = "zh-1";
+    host.videos.A!.clip.selectedSubtitleLang = "zh";
+    host.videos.A!.clip.subtitleOptions = [
+      { id: "zh-1", lan: "zh", lanDoc: "中文", subtitleUrl: "" }
+    ];
+    host.videos.A!.clip.subtitleBody = [{ from: 0, to: 5, content: "中文原文" }];
+    host.videos.A!.secondary = { language: "en", body: [{ from: 0, to: 5, content: "English line" }] };
+
+    const handle = reader.mountReader(document.body, host.client, "A");
+    try {
+      node("#biliscript-reading-tab-subtitle").click();
+      const targetSelect = node<HTMLSelectElement>('[aria-label="双语目标语言"]');
+      expect(targetSelect.hidden).toBe(false);
+
+      targetSelect.value = "ja";
+      targetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(host.tasks.filter((t) => t.kind === "translation")).toHaveLength(1));
+      const jaTask = host.tasks[0]!;
+      expect(jaTask).toMatchObject({ kind: "translation", targetLanguage: "ja" });
+
+      releaseSettings();
+      await pendingSettings;
+      await vi.waitFor(() => expect(targetSelect.value).toBe("ja"));
+      expect(host.settings.readerBilingualTargetLang).toBe("ja");
+
+      host.emit({
+        type: "translation-ready",
+        clipKey: "A",
+        requestId: jaTask.requestId,
+        subtitles: { language: "ja", body: [{ from: 0, to: 5, content: "日本語の字幕" }] }
+      });
+      expect(document.body.textContent).toContain("日本語の字幕");
+
+      host.emit({ type: "settings", clipKey: "A", changes: { readerBilingualTargetLang: "ko" } });
+      await vi.waitFor(() => expect(host.tasks.filter((t) => t.kind === "translation")).toHaveLength(2));
+      expect(document.body.textContent).not.toContain("日本語の字幕");
+      expect(host.tasks[1]).toMatchObject({ kind: "translation", targetLanguage: "ko" });
+      host.emit({
+        type: "translation-ready",
+        clipKey: "A",
+        requestId: host.tasks[1]!.requestId,
+        subtitles: { language: "ko", body: [{ from: 0, to: 5, content: "한국어 자막" }] }
+      });
+
+      host.videos.A!.asrEligible = true;
+      action("asr").click();
+      const asrTask = host.tasks.find((t) => t.kind === "asr")!;
+      host.emit({
+        type: "asr-ready",
+        clipKey: "A",
+        requestId: asrTask.requestId,
+        subtitles: {
+          trackId: "asr",
+          language: "auto",
+          body: [{ from: 0, to: 5, content: "语音转写中文" }]
+        }
+      });
+      const trackSelect = node<HTMLSelectElement>('[aria-label="字幕轨"]');
+      expect(trackSelect.hidden).toBe(false);
+      expect(Array.from(trackSelect.options).map((o) => o.value)).toEqual(["asr", "zh-1"]);
+      expect(trackSelect.value).toBe("asr");
+    } finally {
+      handle.dispose();
+    }
+  });
 });

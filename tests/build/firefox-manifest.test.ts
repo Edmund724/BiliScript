@@ -15,6 +15,7 @@ import {
   extractOfficialHttpsHostPermissions,
   loadExtensionPresets,
 } from "../../scripts/firefox-manifest.js";
+import { findFirefoxSidePanelViolations } from "../../scripts/build.js";
 
 const chromiumManifest = JSON.parse(readFileSync("apps/extension/public/manifest.json", "utf8")) as {
   minimum_chrome_version?: string;
@@ -117,14 +118,23 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     }
   });
 
-  it("转换 background 为 scripts 数组，移除 minimum_chrome_version、offscreen 与 tts", () => {
+  it("转换 background 为 scripts 数组，移除 minimum_chrome_version、offscreen、tts 与 sidePanel", () => {
     const snapshot = JSON.stringify(chromiumManifest);
-    const derived = deriveFirefoxManifest(chromiumManifest, {
-      presets: PRESETS,
-      asrPresets: ASR_PROVIDER_PRESETS,
-    });
+    const derived = deriveFirefoxManifest(
+      {
+        ...chromiumManifest,
+        side_panel: { default_path: "side-panel.html" },
+      },
+      {
+        presets: PRESETS,
+        asrPresets: ASR_PROVIDER_PRESETS,
+      }
+    );
 
+    expect(chromiumManifest.permissions).toContain("sidePanel");
+    expect("side_panel" in chromiumManifest).toBe(false);
     expect("minimum_chrome_version" in derived).toBe(false);
+    expect("side_panel" in derived).toBe(false);
     expect(derived.background).toEqual({
       scripts: ["entry/background.js"],
       type: "module",
@@ -133,6 +143,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
 
     expect(derived.permissions).not.toContain("offscreen");
     expect(derived.permissions).not.toContain("tts");
+    expect(derived.permissions).not.toContain("sidePanel");
     expect(derived.permissions).toEqual([
       "storage",
       "unlimitedStorage",
@@ -143,6 +154,44 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     ]);
 
     expect(JSON.stringify(chromiumManifest)).toBe(snapshot);
+  });
+
+  it("Firefox sidePanel 纯净剥离守卫准确识别 side-panel 产物、manifest 权限与 background 引用", () => {
+    const derived = deriveFirefoxManifest(chromiumManifest, {
+      presets: PRESETS,
+      asrPresets: ASR_PROVIDER_PRESETS,
+    });
+    expect(
+      findFirefoxSidePanelViolations({
+        relativeFiles: ["manifest.json", "onboarding.html", "entry/background.js"],
+        manifest: derived,
+        backgroundText: "const ok = true;",
+      })
+    ).toEqual([]);
+
+    expect(
+      findFirefoxSidePanelViolations({
+        relativeFiles: [
+          "manifest.json",
+          "side-panel.html",
+          "entry/side-panel-entry.js",
+          "entry/styles/side-panel.css",
+        ],
+        manifest: {
+          ...derived,
+          permissions: [...derived.permissions, "sidePanel"],
+          side_panel: { default_path: "side-panel.html" },
+        },
+        backgroundText: "chrome.sidePanel.open({ tabId: 1 });",
+      })
+    ).toEqual([
+      "asset:side-panel.html",
+      "asset:entry/side-panel-entry.js",
+      "asset:entry/styles/side-panel.css",
+      "manifest:permissions:sidePanel",
+      "manifest:side_panel",
+      "background:.sidePanel",
+    ]);
   });
 
   it("注入 browser_specific_settings.gecko 合规字段且不声明 gecko_android", () => {

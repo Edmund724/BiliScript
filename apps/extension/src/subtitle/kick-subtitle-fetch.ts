@@ -2,6 +2,8 @@ import { isStaleRunError } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { ensureSummarizeChain, type SummarizeChain } from "./lazy.js";
 import { isSubtitleInHandOrInFlight } from "./subtitle-in-hand.js";
+import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
+import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 
 function hasReadyVideoDuration(): boolean {
   if (typeof document === "undefined") {
@@ -126,7 +128,7 @@ export async function kickSubtitleFetch(
   if (policy.skipIfInHandOrInFlight && isSubtitleInHandOrInFlight()) {
     return true;
   }
-  if (policy.awaitVideoMetadata) {
+  if (policy.awaitVideoMetadata && !isNativeSidePanelHost() && !getSidePanelBridgeRuntime()) {
     await waitForLightweightVideoMetadata(5000, policy.signal);
     if (policy.signal?.aborted) {
       return true;

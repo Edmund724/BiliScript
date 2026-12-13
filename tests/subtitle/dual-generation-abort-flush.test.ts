@@ -182,7 +182,7 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
     await vi.advanceTimersByTimeAsync(200);
 
     expect(capture.onCueReady).toBeDefined();
-    expect(setSubtitle).toHaveBeenCalledWith("", "第一句流式译文", expect.any(Number));
+    expect(setSubtitle).toHaveBeenCalledWith("First ASR sentence", "第一句流式译文", expect.any(Number));
 
     const pageBeforeFlush = await idbStore.getPageRecord("BV1switch001", "101");
     expect(pageBeforeFlush?.translatedTracks ?? {}).toEqual({});

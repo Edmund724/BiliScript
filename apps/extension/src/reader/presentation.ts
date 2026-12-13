@@ -31,6 +31,7 @@ import {
 import { syncNoteExportIconButton } from "@biliscript/reader/ui/note-export-visual";
 import { hydrateMermaid } from "@biliscript/reader/ui/lazy-mermaid";
 import { syncMountedWidgetThemes } from "../ui/lazy-widget.js";
+import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { READER_APPLY_FIELDS } from "./presentation-fields.js";
 
 export function hydrateReaderStateFromSettings(settings: Partial<Settings> = state.settings) {
@@ -99,7 +100,7 @@ export function applyChatInputGlow(view?: HTMLElement | null): void {
   }
   const enabled = normalizeChatInputGlow(state.settings?.chatInputGlow);
   setGlowDataset(readingView, enabled);
-  if (isReaderDetached()) {
+  if (isReaderDetached() || isNativeSidePanelHost()) {
     setGlowDataset(getActiveReaderDocument().documentElement, enabled);
   }
 }
@@ -111,7 +112,7 @@ export function applyReduceTransparency(view?: HTMLElement | null): void {
   }
   const enabled = normalizeReduceTransparency(state.settings?.reduceTransparency);
   setReduceTransparencyDataset(readingView, enabled);
-  if (isReaderDetached()) {
+  if (isReaderDetached() || isNativeSidePanelHost()) {
     setReduceTransparencyDataset(getActiveReaderDocument().documentElement, enabled);
   }
 }
@@ -126,7 +127,7 @@ export function applyReadingViewTypography(view?: HTMLElement | null): void {
   const paraSpacing = normalizeChatParagraphSpacing(state.settings?.chatParagraphSpacing);
 
   setTypographyVars(readingView, fontScale, lineHeight, paraSpacing);
-  if (isReaderDetached()) {
+  if (isReaderDetached() || isNativeSidePanelHost()) {
     setTypographyVars(getActiveReaderDocument().documentElement, fontScale, lineHeight, paraSpacing);
   }
 }

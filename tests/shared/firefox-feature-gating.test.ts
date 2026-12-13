@@ -65,7 +65,6 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
       hasEmbeddedPlayer: true,
       supportsHoverExplain: true,
       supportsPanelResize: true,
-      supportsSplitLayout: true,
       supportsDetachedWindow: true,
       supportsShortcuts: true,
       supportsHostPermissionRecovery: true,
@@ -80,12 +79,14 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.supportsTtsSpeech()).toBe(true);
     expect(caps.supportsLiveCompanion()).toBe(true);
     expect(caps.supportsBuiltinOfflineAsr()).toBe(true);
+    expect(caps.supportsBrowserSidePanel()).toBe(true);
     expect(caps.getRuntimeCapabilities()).toEqual({
       ...desktop,
       isFirefox: false,
       supportsTts: true,
       supportsLiveCompanion: true,
-      supportsBuiltinOfflineAsr: true
+      supportsBuiltinOfflineAsr: true,
+      supportsBrowserSidePanel: true
     });
 
     stubRuntimeScheme("moz-extension");
@@ -93,12 +94,14 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.supportsTtsSpeech()).toBe(false);
     expect(caps.supportsLiveCompanion()).toBe(false);
     expect(caps.supportsBuiltinOfflineAsr()).toBe(false);
+    expect(caps.supportsBrowserSidePanel()).toBe(false);
     expect(caps.getRuntimeCapabilities()).toEqual({
       ...desktop,
       isFirefox: true,
       supportsTts: false,
       supportsLiveCompanion: false,
-      supportsBuiltinOfflineAsr: false
+      supportsBuiltinOfflineAsr: false,
+      supportsBrowserSidePanel: false
     });
 
     vi.stubGlobal("speechSynthesis", {
@@ -109,12 +112,14 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.supportsTtsSpeech()).toBe(true);
     expect(caps.supportsLiveCompanion()).toBe(false);
     expect(caps.supportsBuiltinOfflineAsr()).toBe(false);
+    expect(caps.supportsBrowserSidePanel()).toBe(false);
     expect(caps.getRuntimeCapabilities()).toEqual({
       ...desktop,
       isFirefox: true,
       supportsTts: true,
       supportsLiveCompanion: false,
-      supportsBuiltinOfflineAsr: false
+      supportsBuiltinOfflineAsr: false,
+      supportsBrowserSidePanel: false
     });
   });
 

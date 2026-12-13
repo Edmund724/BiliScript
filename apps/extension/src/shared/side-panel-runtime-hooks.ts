@@ -1,0 +1,78 @@
+import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
+import { state } from "@biliscript/reader/core/state";
+import type {
+  SidePanelBridgeCaptureScreenshotResponse,
+  SidePanelBridgeCaptureVideoFramesMessage,
+  SidePanelBridgeCommentsResult,
+  SidePanelBridgeResolveAudioSourceMessage,
+  SidePanelBridgeSubtitlesResult,
+  SidePanelBridgeSyncPlayerSubtitlesMessage,
+  SidePanelLiveAction,
+  SidePanelLiveStatusSnapshot,
+  SidePanelPlaybackState,
+  SidePanelPlayerCommand,
+  SidePanelResolvedAudioSource
+} from "./side-panel-protocol.js";
+
+export interface SidePanelBridgeRuntime {
+  readonly tabId: number;
+  getVideoUrl(): string;
+  getPlaybackState(): SidePanelPlaybackState;
+  subscribePlayback(listener: (playback: SidePanelPlaybackState) => void): () => void;
+  sendPlayerCommand(payload: SidePanelPlayerCommand): Promise<SidePanelPlaybackState | null>;
+  fetchSubtitles(options?: {
+    forceRefresh?: boolean;
+    manualAsr?: boolean;
+  }): Promise<SidePanelBridgeSubtitlesResult | null>;
+  fetchComments(limit?: number): Promise<SidePanelBridgeCommentsResult | null>;
+  syncPlayerSubtitles(
+    payload: Omit<SidePanelBridgeSyncPlayerSubtitlesMessage, "type">
+  ): Promise<void>;
+  resolveAudioSource(
+    payload: Omit<SidePanelBridgeResolveAudioSourceMessage, "type">
+  ): Promise<SidePanelResolvedAudioSource | null>;
+  captureScreenshot(options: {
+    theme: "light" | "dark";
+    palette: "flyme" | "editorial";
+  }): Promise<SidePanelBridgeCaptureScreenshotResponse>;
+  cancelScreenshot(): Promise<void>;
+  captureVideoFrames(
+    payload: Omit<SidePanelBridgeCaptureVideoFramesMessage, "type">,
+    signal?: AbortSignal
+  ): Promise<CapturedVideoFrame | CapturedVideoFrame[]>;
+  getLiveStatus(): SidePanelLiveStatusSnapshot;
+  subscribeLiveStatus(listener: (status: SidePanelLiveStatusSnapshot) => void): () => void;
+  sendLiveAction(payload: SidePanelLiveAction): Promise<SidePanelLiveStatusSnapshot | null>;
+}
+
+const SIDE_PANEL_BRIDGE_SLOT_KEY = "__BILISCRIPT_SIDE_PANEL_BRIDGE__";
+
+declare global {
+  var __BILISCRIPT_SIDE_PANEL_BRIDGE__: SidePanelBridgeRuntime | null | undefined;
+}
+
+export function registerSidePanelBridgeRuntime(
+  runtime: SidePanelBridgeRuntime | null
+): () => void {
+  globalThis[SIDE_PANEL_BRIDGE_SLOT_KEY] = runtime;
+  return () => {
+    if (globalThis[SIDE_PANEL_BRIDGE_SLOT_KEY] === runtime) {
+      globalThis[SIDE_PANEL_BRIDGE_SLOT_KEY] = null;
+    }
+  };
+}
+
+export function getSidePanelBridgeRuntime(): SidePanelBridgeRuntime | null {
+  return globalThis[SIDE_PANEL_BRIDGE_SLOT_KEY] ?? null;
+}
+
+export function resolveActiveVideoUrl(): string {
+  const bridge = getSidePanelBridgeRuntime();
+  if (bridge) {
+    return String(bridge.getVideoUrl() || state.clip.currentUrl || "").trim();
+  }
+  if (typeof location !== "undefined" && location.href) {
+    return location.href;
+  }
+  return String(state.clip.currentUrl || "").trim();
+}

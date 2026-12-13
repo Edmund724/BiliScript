@@ -6,6 +6,7 @@ import type {
 import { BAILIAN_ASR_BASE_URL } from "../../settings/presets.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 import { logWarn } from "../../shared/logging.js";
+import { mergePunctuationIntoWordList } from "../../subtitle/text-classification.js";
 import type { AsrProvider } from "../asr-provider-normalize.js";
 import { classifyAsrFailure, type AsrFailureKind } from "../failure-kind.js";
 import { blobToUint8Array, encodeMultipartFormData, type MultipartPart } from "../multipart.js";
@@ -816,8 +817,27 @@ function collectWordsFromList(rawWords: unknown, target: TranscriptWord[]): void
         : typeof item.word === "string"
           ? item.word
           : "";
-    const word = rawWord.trim();
-    if (!word || !Number.isFinite(beginMs) || !Number.isFinite(endMs)) {
+    const baseWord = rawWord.trim();
+    const rawPunctuation =
+      typeof item.punctuation === "string"
+        ? item.punctuation
+        : typeof item.punc === "string"
+          ? item.punc
+          : "";
+    const punctuation = rawPunctuation.trim();
+    const word = mergePunctuationIntoWordList(
+      target,
+      baseWord,
+      punctuation,
+      (prev) => prev.word,
+      (prev, next) => {
+        prev.word = next;
+      }
+    );
+    if (word === null) {
+      continue;
+    }
+    if (!Number.isFinite(beginMs) || !Number.isFinite(endMs)) {
       continue;
     }
     const start = Math.max(0, beginMs / 1000);

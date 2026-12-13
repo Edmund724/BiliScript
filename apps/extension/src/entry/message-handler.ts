@@ -47,15 +47,53 @@ import type {
   ContentScriptMessage,
   ContentScriptMessageType,
   ResponseOf,
-  SendResponse
+  SendResponse,
+  SidePanelBridgeContentMessage
 } from "../shared/messaging-protocol.js";
 import { registerContentScriptDispatcher } from "../shared/messaging.js";
+import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
+import {
+  isBrowserSidePanelModeEnabled,
+  isSidePanelOpenForTab,
+  setSidePanelOpenForTab,
+  syncSidePanelModePreference
+} from "../shared/side-panel-page-state.js";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
+
+type SidePanelTabBridgeModule = typeof import("../reader/side-panel-tab-bridge.js");
+const sidePanelTabBridgeLoader = createLazyLoader<SidePanelTabBridgeModule>(
+  () => import("../reader/side-panel-tab-bridge.js")
+);
+
+function syncSidePanelBridgeForOpenState(open: boolean): void {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return;
+  }
+  if (open) {
+    void sidePanelTabBridgeLoader
+      .load()
+      .then((mod) => mod.syncSidePanelTabBridgeOpenState(true))
+      .catch((error) => logWarn("[BILISCRIPT] side-panel tab bridge load failed", error));
+  } else if (sidePanelTabBridgeLoader.isLoaded()) {
+    void sidePanelTabBridgeLoader
+      .load()
+      .then((mod) => mod.syncSidePanelTabBridgeOpenState(false))
+      .catch(() => {});
+  }
+}
 
 export function bindRuntimeEvents() {
   if (state.ui.runtimeEventsBound) {
     return;
   }
   uiState.setRuntimeEventsBound(true);
+
+  contentEventBus.on("side-panel:state-changed", ({ open }) => {
+    syncSidePanelBridgeForOpenState(Boolean(open));
+  });
+  if (isSidePanelOpenForTab()) {
+    syncSidePanelBridgeForOpenState(true);
+  }
 
   registerContentScriptDispatcher(dispatchContentScriptMessage);
   chrome.runtime.onMessage.addListener((rawMessage, _sender, sendResponse: SendResponse) => {
@@ -95,9 +133,19 @@ function handleReaderShellEnter(
   message: Msg<ReaderShellEntryType>,
   sendResponse: ContentScriptReply<ReaderShellEntryType>
 ): boolean {
+  const migration = message.type === "reader-enter" ? message.migration : undefined;
+  if (!migration && !isNativeSidePanelHost() && isBrowserSidePanelModeEnabled()) {
+    sendResponse({ ok: true });
+    return false;
+  }
   return runAsyncMessage(
     sendResponse,
     async () => {
+      if (migration) {
+        syncSidePanelModePreference(false);
+        setSidePanelOpenForTab(false);
+        state.patchSettings({ readerSplitLayout: false });
+      }
       const shell = await ensureReaderShell();
       const chat = message.type === "reader-enter" ? message.chat : undefined;
       const overview = message.type === "reader-enter" ? message.overview : undefined;
@@ -115,6 +163,9 @@ function handleReaderShellEnter(
         ...(chat?.mode !== undefined ? { chatMode: chat.mode } : {}),
         ...(chat?.turnKind !== undefined ? { chatTurnKind: chat.turnKind } : {})
       });
+      if (migration) {
+        await shell.applyReaderMigrationSnapshot(migration);
+      }
       return { ok: true };
     },
     "[BILISCRIPT] reading shell enter failed"
@@ -132,6 +183,18 @@ function handleAgentBridgeMessage<K extends ContentScriptMessageType>(
   return runAsyncMessage(sendResponse, async () => run(await import("../agent-bridge/content.js")));
 }
 
+function handleSidePanelBridgeMessage<K extends SidePanelBridgeContentMessage["type"]>(
+  sendResponse: ContentScriptReply<K>,
+  run: (mod: SidePanelTabBridgeModule) => Promise<ResponseOf<Msg<K>>> | ResponseOf<Msg<K>>
+): boolean {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return runAsyncMessage(sendResponse, () =>
+      Promise.reject(new Error("当前浏览器不支持原生侧边栏。"))
+    );
+  }
+  return runAsyncMessage(sendResponse, async () => run(await sidePanelTabBridgeLoader.load()));
+}
+
 const contentMessageHandlerTable = {
   "reader-enter": handleReaderShellEnter,
   "reader-restore": handleReaderShellEnter,
@@ -140,8 +203,12 @@ const contentMessageHandlerTable = {
       await (await ensureReaderShell()).exitReaderShell({ reason: "manual" });
       return { ok: true };
     }),
-  "reader-toggle": (message, sendResponse) =>
-    runAsyncMessage(
+  "reader-toggle": (message, sendResponse) => {
+    if (!isNativeSidePanelHost() && isBrowserSidePanelModeEnabled()) {
+      sendResponse({ ok: true, open: false });
+      return false;
+    }
+    return runAsyncMessage(
       sendResponse,
       async () => {
         const shell = await ensureReaderShell();
@@ -153,7 +220,8 @@ const contentMessageHandlerTable = {
         return { ok: true, open: true };
       },
       "[BILISCRIPT] reading shell toggle failed"
-    ),
+    );
+  },
   "live-session-takeover": (_message, sendResponse) => {
     try {
       requestLiveCompanionStop("takeover");
@@ -163,6 +231,63 @@ const contentMessageHandlerTable = {
     }
     return false;
   },
+  "side-panel-state-changed": (message, sendResponse) => {
+    const open = Boolean(message.open);
+    setSidePanelOpenForTab(open);
+    contentEventBus.emit("side-panel:state-changed", { open });
+    if (
+      open &&
+      !isNativeSidePanelHost() &&
+      (isReaderViewOpen() || getReaderShellState() === "entering" || isReaderMode())
+    ) {
+      void ensureReaderShell()
+        .then((shell) => shell.closeOverlayForSidePanelMigration())
+        .catch((error) => logWarn("[BILISCRIPT] close overlay on side-panel open failed", error));
+    }
+    sendResponse({ ok: true });
+    return false;
+  },
+  "side-panel-bridge-get-context": (_m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) => ({
+      ok: true,
+      context: mod.collectSidePanelTabContext()
+    })),
+  "side-panel-bridge-fetch-subtitles": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeFetchSubtitles(m)
+    ),
+  "side-panel-bridge-fetch-comments": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeFetchComments(m)
+    ),
+  "side-panel-bridge-player-command": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgePlayerCommand(m)
+    ),
+  "side-panel-bridge-sync-player-subtitles": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeSyncPlayerSubtitles(m)
+    ),
+  "side-panel-bridge-resolve-audio-source": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeResolveAudioSource(m)
+    ),
+  "side-panel-bridge-capture-screenshot": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeCaptureScreenshot(m)
+    ),
+  "side-panel-bridge-cancel-screenshot": (_m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeCancelScreenshot()
+    ),
+  "side-panel-bridge-capture-video-frames": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeCaptureVideoFrames(m)
+    ),
+  "side-panel-bridge-live-action": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeLiveAction(m)
+    ),
   "agent-bridge-snapshot": (_m, sendResponse) =>
     handleAgentBridgeMessage(sendResponse, async (mod) => ({
       ok: true,
@@ -252,9 +377,11 @@ export function bindUrlChangeHandler() {
     },
     enforceNormalPageStateIfNeeded,
     isReaderViewOpen,
-    isReaderMode: (url: string) => supportsReaderModeUrlSync(url) && isReaderMode(url),
+    isReaderMode: (url: string) =>
+      !isBrowserSidePanelModeEnabled() && supportsReaderModeUrlSync(url) && isReaderMode(url),
     isSupportedVideoPage,
     shouldAutoOpen: (url: string) =>
+      !isBrowserSidePanelModeEnabled() &&
       Boolean(
         state.settings?.autoOpenReader &&
           isAutoOpenEligible(url) &&

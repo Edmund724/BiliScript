@@ -121,6 +121,7 @@ import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import { disposeAllWidgets } from "../ui/lazy-widget.js";
+import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 
 installDesktopReaderWidgets();
 registerReaderPorts({
@@ -588,8 +589,10 @@ function bindReloadRestoreOnPageHide(): void {
 }
 
 export async function enterReaderMode(mode: "open" | "restore" = "open") {
-  persistReaderReloadRestoreState(false);
-  bindReloadRestoreOnPageHide();
+  if (!isNativeSidePanelHost()) {
+    persistReaderReloadRestoreState(false);
+    bindReloadRestoreOnPageHide();
+  }
   const readingView = requireReadingView();
   captureReaderReturnFocus(readingView);
   readerPanelScope?.dispose();

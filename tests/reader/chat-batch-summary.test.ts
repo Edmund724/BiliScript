@@ -470,6 +470,17 @@ describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () =>
     expect(bar.textContent).toContain("成功 1 · 跳过 1 · 失败 0");
   });
 
+  it("原生侧栏无法控制网页切集时不挂载批量总结入口与配置浮层", () => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    try {
+      uiRenderer.ensureUiReady({ forceRecreate: true });
+      expect(document.getElementById(ids.readingChatBatchBtn)).toBeNull();
+      expect(document.getElementById(ids.readingChatBatchPopover)).toBeNull();
+    } finally {
+      delete document.documentElement.dataset.biliscriptSidePanel;
+    }
+  });
+
   it("YouTube 页面因站点能力门控不挂载批量总结顶栏入口与配置浮层", () => {
     state.clip.site = "youtube";
     uiRenderer.ensureUiReady({ forceRecreate: true });

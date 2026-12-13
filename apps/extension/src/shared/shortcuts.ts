@@ -373,6 +373,17 @@ export function areShortcutCombosEquivalent(
   );
 }
 
+export function isDefaultChromeCommandCombo(
+  actionId: "toggleReader" | "generateOverview",
+  combo: string,
+  isMac = isMacShortcutPlatform()
+): boolean {
+  if (!combo) {
+    return false;
+  }
+  return areShortcutCombosEquivalent(combo, DEFAULT_SHORTCUTS[actionId], isMac);
+}
+
 export function eventToShortcutCombo(
   event: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "isComposing" | "keyCode">,
   isMac = isMacShortcutPlatform()

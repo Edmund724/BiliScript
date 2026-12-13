@@ -13,6 +13,7 @@ import {
   normalizeSiliconFlowTranslateModel
 } from "../ai/subtitle-translate-config.js";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
+import { supportsBrowserSidePanel } from "../shared/runtime-capabilities.js";
 import {
   booleanField,
   normalizeDownloadFormat,
@@ -73,6 +74,7 @@ import {
   normalizeReaderSplitLayout,
   normalizeDetachedWindowMode,
   normalizeAutoOpenReader,
+  normalizeShowVideoPageReaderButton,
   normalizeChatHistoryMaxCount,
   normalizeVideoCacheMaxMb,
   normalizeReaderFontSizeScale,
@@ -185,6 +187,7 @@ const SETTINGS_SCHEMA_SPECS = {
   showReaderDetachButton: [booleanField(true), true],
   detachedWindowMode: [normalizeDetachedWindowMode, true],
   autoOpenReader: [normalizeAutoOpenReader, true],
+  showVideoPageReaderButton: [normalizeShowVideoPageReaderButton, true],
   timestampSeekAutoPlay: [booleanField(true), true],
   chatHistoryMaxCount: [normalizeChatHistoryMaxCount],
   videoCacheMaxMb: [normalizeVideoCacheMaxMb],
@@ -413,6 +416,20 @@ export async function getMergedSettings(timeoutMs = 5000): Promise<Settings> {
   return mergeSettingsWithDefaults(syncSettings);
 }
 
+export function stripUnsupportedRuntimeSettingsPatch<T extends Partial<KnownSettings>>(
+  patch: T
+): Omit<T, "readerSplitLayout"> | T {
+  if (supportsBrowserSidePanel() || !Object.prototype.hasOwnProperty.call(patch, "readerSplitLayout")) {
+    return patch;
+  }
+  const { readerSplitLayout: _preserved, ...rest } = patch;
+  return rest;
+}
+
 export async function saveSettings(settings: unknown): Promise<void> {
-  await chrome.storage.sync.set(normalizeSettingsPatch(settings));
+  const patch = stripUnsupportedRuntimeSettingsPatch(normalizeSettingsPatch(settings));
+  if (Object.keys(patch).length === 0) {
+    return;
+  }
+  await chrome.storage.sync.set(patch);
 }

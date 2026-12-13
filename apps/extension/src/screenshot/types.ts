@@ -50,7 +50,7 @@ export interface ScreenshotOverlayOptions {
 }
 
 export type ScreenshotOverlayResult =
-  | { kind: "confirm"; blob: Blob; rect: Rect }
+  | { kind: "confirm"; blob: Blob; rect: Rect; width?: number; height?: number }
   | { kind: "cancel"; reason: "user" | "resize" | "error" };
 
 export function isResizeHandle(value: unknown): value is ResizeHandle {

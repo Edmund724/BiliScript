@@ -76,6 +76,7 @@ export interface ReaderAsrPreviewSession {
   coveredDurationSec: number;
   islands: ReaderAsrPreviewIsland[];
   segmentedPreviewItems: SubtitleBodyItem[];
+  detectedTrackLan?: string;
 }
 
 export type ReaderShellState = "closed" | "entering" | "open" | "exiting";

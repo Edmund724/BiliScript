@@ -70,7 +70,6 @@ export function bindSettingsWatcher() {
       }
       if (isReaderViewOpen()) {
         const layoutChanged =
-          Object.prototype.hasOwnProperty.call(changes, "readerSplitLayout") ||
           Object.prototype.hasOwnProperty.call(changes, "customPanelWidthEnabled") ||
           Object.prototype.hasOwnProperty.call(changes, "customPanelWidth");
         const asrPolicyChanged = Object.prototype.hasOwnProperty.call(changes, "asrAutoFallback");

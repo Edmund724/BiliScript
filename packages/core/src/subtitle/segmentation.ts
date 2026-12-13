@@ -9,7 +9,14 @@ import {
 import { getSharedZhWordSegmenter } from "../shared/text-primitives.js";
 import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
 import { classifySubtitleTrack, type SubtitleTrackKind } from "./selection.js";
-import { isNonSpeechSegment, isNoSpaceLanguage, joinSubtitleText } from "./text-classification.js";
+import { SEGMENTATION_ALGORITHM_VERSION } from "./source-key.js";
+import {
+  isNonSpeechSegment,
+  isNoSpaceLanguage,
+  joinSubtitleText,
+  mergePunctuationIntoWordList,
+  splitTextIntoSentences
+} from "./text-classification.js";
 
 export type SubtitleSegmentationStrategy = "auto" | "rule" | "stats" | "off";
 
@@ -28,6 +35,7 @@ export interface BrandedAtomicSubtitleEvent extends AtomicSubtitleEvent {
 export interface CoarseWordTimestamp {
   word?: unknown;
   text?: unknown;
+  punctuation?: unknown;
   start?: unknown;
   end?: unknown;
   startMs?: unknown;
@@ -97,58 +105,215 @@ export interface SegmentSubtitlesOptions {
   statsOptions?: StatsBreakOptions;
 }
 
+export { SEGMENTATION_ALGORITHM_VERSION };
+export const DEFAULT_RULE_PAUSE_TIMEOUT_MS = 500;
+
 const SENTENCE_END_RE = /[。！？.!?…]["'”’」』）\])]*$/u;
-const COMMA_END_RE = /[,，、]["'”’」』）\])]*$/u;
+const CLAUSE_END_RE = /[，、；：,;:]["'”’」』）\])]*$/u;
 const STATS_CLAUSE_END_RE = /[，、；：,;]["'”’」』）\])]*$/u;
-const CJK_INTERNAL_SPLIT_PUNCT_RE = /([，、；：,]+)/u;
+const CJK_INTERNAL_SPLIT_PUNCT_RE = /([。！？!?…，、；：,]+["'”’」』）\])]*)/u;
+const CJK_TRAILING_PUNCT_ONLY_RE = /^[。！？!?…，、；：,]+["'”’」』）\])]*$/u;
+const CJK_OPENING_BRACKET_TAIL_RE = /[（(\[「『【“‘]$/u;
+const BACKFILL_PUNCT_RE = /[。！？.!?…，、；：,;]/u;
+const WORD_TRAILING_PUNCT_RE = /[。！？.!?…，、；：,;]["'”’」』）\])]*$/u;
+const NORM_CHAR_RE = /[\p{L}\p{N}]/u;
+const GAP_PUNCT_RE = /^["'”’」』）\])]*([。！？.!?…，、；：,;]+)/u;
+const ASCII_INLINE_SEP_RE = /^[.,:;]+$/;
+const ASCII_WORD_CHAR_RE = /^[A-Za-z0-9]$/;
 
 export const EN_PAUSE_WORDS: ReadonlySet<string> = new Set([
-  "actually",
-  "also",
   "although",
   "and",
   "anyway",
-  "as",
-  "basically",
   "because",
   "but",
-  "eventually",
-  "frankly",
-  "honestly",
-  "hopefully",
   "however",
   "if",
   "instead",
-  "it's",
-  "just",
-  "let's",
-  "like",
-  "literally",
-  "maybe",
   "meanwhile",
   "nevertheless",
   "nonetheless",
-  "now",
-  "okay",
-  "or",
   "otherwise",
-  "perhaps",
-  "personally",
-  "probably",
-  "right",
   "since",
   "so",
-  "suddenly",
-  "that's",
   "then",
-  "there's",
   "therefore",
   "though",
   "thus",
   "unless",
   "until",
-  "well",
+  "whereas",
   "while"
+]);
+
+export const EN_DANGLING_TAIL_WORDS: ReadonlySet<string> = new Set([
+  "a",
+  "an",
+  "the",
+  "about",
+  "above",
+  "across",
+  "after",
+  "against",
+  "along",
+  "among",
+  "around",
+  "as",
+  "at",
+  "before",
+  "behind",
+  "below",
+  "beneath",
+  "beside",
+  "between",
+  "beyond",
+  "by",
+  "despite",
+  "during",
+  "except",
+  "for",
+  "from",
+  "in",
+  "inside",
+  "into",
+  "near",
+  "of",
+  "off",
+  "on",
+  "onto",
+  "out",
+  "outside",
+  "over",
+  "past",
+  "per",
+  "since",
+  "through",
+  "throughout",
+  "till",
+  "to",
+  "toward",
+  "towards",
+  "under",
+  "underneath",
+  "until",
+  "unto",
+  "up",
+  "upon",
+  "via",
+  "with",
+  "within",
+  "without",
+  "and",
+  "but",
+  "or",
+  "nor",
+  "so",
+  "yet",
+  "because",
+  "although",
+  "though",
+  "while",
+  "whereas",
+  "if",
+  "unless",
+  "whether",
+  "than",
+  "that",
+  "which",
+  "who",
+  "whom",
+  "whose",
+  "where",
+  "when",
+  "why",
+  "how",
+  "i",
+  "you",
+  "he",
+  "she",
+  "it",
+  "we",
+  "they",
+  "i'm",
+  "i've",
+  "i'll",
+  "i'd",
+  "you're",
+  "you've",
+  "you'll",
+  "you'd",
+  "he's",
+  "he'll",
+  "he'd",
+  "she's",
+  "she'll",
+  "she'd",
+  "it's",
+  "it'll",
+  "it'd",
+  "we're",
+  "we've",
+  "we'll",
+  "we'd",
+  "they're",
+  "they've",
+  "they'll",
+  "they'd",
+  "that's",
+  "there's",
+  "what's",
+  "who's",
+  "let's",
+  "am",
+  "is",
+  "are",
+  "was",
+  "were",
+  "be",
+  "been",
+  "being",
+  "do",
+  "does",
+  "did",
+  "have",
+  "has",
+  "had",
+  "will",
+  "would",
+  "shall",
+  "should",
+  "can",
+  "could",
+  "may",
+  "might",
+  "must",
+  "don't",
+  "doesn't",
+  "didn't",
+  "won't",
+  "wouldn't",
+  "shan't",
+  "shouldn't",
+  "can't",
+  "cannot",
+  "couldn't",
+  "mightn't",
+  "mustn't",
+  "isn't",
+  "aren't",
+  "wasn't",
+  "weren't",
+  "haven't",
+  "hasn't",
+  "hadn't",
+  "not",
+  "my",
+  "your",
+  "his",
+  "her",
+  "its",
+  "our",
+  "their"
 ]);
 
 export const ZH_PAUSE_WORDS: readonly string[] = [
@@ -161,13 +326,8 @@ export const ZH_PAUSE_WORDS: readonly string[] = [
   "不过",
   "所以",
   "因此",
-  "其实",
   "另外",
   "而且",
-  "甚至",
-  "相反",
-  "同时",
-  "那么",
   "比如",
   "因为",
   "如果",
@@ -177,12 +337,18 @@ export const ZH_PAUSE_WORDS: readonly string[] = [
 
 const ZH_PAUSE_BOUNDARY_RE = new RegExp(`(${ZH_PAUSE_WORDS.join("|")})`, "gu");
 
-const DEFAULT_PAUSE_TIMEOUT_MS = 1000;
+const DEFAULT_PAUSE_TIMEOUT_MS = DEFAULT_RULE_PAUSE_TIMEOUT_MS;
 const DEFAULT_MAX_WORDS = 15;
 const DEFAULT_MAX_CJK_CHARS = 30;
 const DEFAULT_RULE_MAX_DURATION_MS = 10000;
 const DEFAULT_EN_LONG_SENTENCE_THRESHOLD = 100;
 const DEFAULT_CJK_LONG_SENTENCE_THRESHOLD = 42;
+const DEFAULT_MIN_PAUSE_WORDS = 5;
+const DEFAULT_MIN_PAUSE_CJK_CHARS = 10;
+const SOFT_LOOKBACK_WORDS = 6;
+const SOFT_LOOKBACK_CJK_CHARS = 10;
+const SIGNIFICANT_PAUSE_GAP_MS = 80;
+const PAUSE_GAP_TIE_TOLERANCE_MS = 20;
 
 const DEFAULT_STATS_MAX_DURATION_MS = 7000;
 const DEFAULT_STATS_SCORE_THRESHOLD = 1.2;
@@ -221,7 +387,7 @@ function msToSec(ms: Milliseconds): Seconds {
   return ms > 0 ? msToSeconds(ms) : toNonNegativeSeconds(0);
 }
 
-function countWesternWords(text: string): number {
+export function countWesternWords(text: string): number {
   const trimmed = String(text ?? "").trim();
   if (!trimmed) {
     return 0;
@@ -236,7 +402,7 @@ function countWesternWords(text: string): number {
   return count;
 }
 
-function countCompactChars(text: string): number {
+export function countCompactChars(text: string): number {
   return String(text ?? "").replace(/\s+/g, "").length;
 }
 
@@ -258,6 +424,28 @@ function isPauseWord(text: string, isCjk: boolean): boolean {
   }
   const firstToken = trimmed.split(/\s+/)[0] ?? "";
   return EN_PAUSE_WORDS.has(normalizeEnglishTokenForPause(firstToken));
+}
+
+function isDanglingTailText(text: string, isCjk: boolean): boolean {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed) {
+    return false;
+  }
+  if (SENTENCE_END_RE.test(trimmed) || CLAUSE_END_RE.test(trimmed)) {
+    return false;
+  }
+  if (isCjk) {
+    if (CJK_OPENING_BRACKET_TAIL_RE.test(trimmed)) {
+      return true;
+    }
+    return ZH_PAUSE_WORDS.some((word) => trimmed === word);
+  }
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const lastToken = tokens[tokens.length - 1] ?? "";
+  if (!lastToken || /[(\["'“‘]$/.test(lastToken)) {
+    return true;
+  }
+  return EN_DANGLING_TAIL_WORDS.has(normalizeEnglishTokenForPause(lastToken));
 }
 
 function computeEffectiveEndMs(
@@ -374,6 +562,77 @@ function splitLongCjkPiece(piece: string): string[] {
   return out;
 }
 
+function splitCjkClauseOnPauseWords(clause: string): string[] {
+  const wordSegmenter = getSharedZhWordSegmenter();
+  if (!wordSegmenter) {
+    const matches = [...clause.matchAll(ZH_PAUSE_BOUNDARY_RE)];
+    if (matches.length === 0) {
+      return [clause];
+    }
+    const out: string[] = [];
+    let lastIndex = 0;
+    for (const match of matches) {
+      const idx = match.index ?? 0;
+      if (idx > lastIndex) {
+        const before = clause.slice(lastIndex, idx);
+        if (before) {
+          out.push(before);
+        }
+        lastIndex = idx;
+      }
+    }
+    const tail = clause.slice(lastIndex);
+    if (tail) {
+      out.push(tail);
+    }
+    return out;
+  }
+
+  const boundaries = new Set<number>([0, clause.length]);
+  const wordStarts: number[] = [];
+  for (const seg of wordSegmenter.segment(clause)) {
+    if (seg.segment) {
+      boundaries.add(seg.index);
+      boundaries.add(seg.index + seg.segment.length);
+      wordStarts.push(seg.index);
+    }
+  }
+
+  const splitPoints: number[] = [];
+  for (const start of wordStarts) {
+    if (start <= 0) {
+      continue;
+    }
+    const matched = ZH_PAUSE_WORDS.find(
+      (word) => clause.startsWith(word, start) && boundaries.has(start + word.length)
+    );
+    if (matched) {
+      splitPoints.push(start);
+    }
+  }
+
+  if (splitPoints.length === 0) {
+    return [clause];
+  }
+
+  const out: string[] = [];
+  let lastIndex = 0;
+  for (const idx of splitPoints) {
+    if (idx > lastIndex) {
+      const before = clause.slice(lastIndex, idx);
+      if (before) {
+        out.push(before);
+      }
+      lastIndex = idx;
+    }
+  }
+  const tail = clause.slice(lastIndex);
+  if (tail) {
+    out.push(tail);
+  }
+  return out;
+}
+
 function splitCjkTextIntoFragments(text: string): string[] {
   const spaceGroups = text.split(/\s+/).filter(Boolean);
   const punctClauses: string[] = [];
@@ -381,7 +640,7 @@ function splitCjkTextIntoFragments(text: string): string[] {
   for (const group of spaceGroups) {
     const parts = group.split(CJK_INTERNAL_SPLIT_PUNCT_RE).filter(Boolean);
     for (const part of parts) {
-      if (/^[，、；：,]+$/u.test(part) && punctClauses.length > 0) {
+      if (CJK_TRAILING_PUNCT_ONLY_RE.test(part) && punctClauses.length > 0) {
         punctClauses[punctClauses.length - 1] += part;
       } else {
         punctClauses.push(part);
@@ -391,26 +650,7 @@ function splitCjkTextIntoFragments(text: string): string[] {
 
   const pauseSplit: string[] = [];
   for (const clause of punctClauses) {
-    const matches = [...clause.matchAll(ZH_PAUSE_BOUNDARY_RE)];
-    if (matches.length === 0) {
-      pauseSplit.push(clause);
-      continue;
-    }
-    let lastIndex = 0;
-    for (const match of matches) {
-      const idx = match.index ?? 0;
-      if (idx > lastIndex) {
-        const before = clause.slice(lastIndex, idx);
-        if (before) {
-          pauseSplit.push(before);
-        }
-        lastIndex = idx;
-      }
-    }
-    const tail = clause.slice(lastIndex);
-    if (tail) {
-      pauseSplit.push(tail);
-    }
+    pauseSplit.push(...splitCjkClauseOnPauseWords(clause));
   }
 
   const fragments: string[] = [];
@@ -431,6 +671,219 @@ function hasInternalPauseConjunction(text: string): boolean {
   return false;
 }
 
+interface SegNormChar {
+  ch: string;
+  origStart: number;
+  origEnd: number;
+}
+
+interface WordNormSpan {
+  startNorm: number;
+  endNorm: number;
+}
+
+function buildSegmentNormChars(segmentText: string): SegNormChar[] {
+  const out: SegNormChar[] = [];
+  for (let idx = 0; idx < segmentText.length; ) {
+    const cp = segmentText.codePointAt(idx);
+    const rawChar = cp !== undefined ? String.fromCodePoint(cp) : segmentText.charAt(idx);
+    const nextIdx = idx + rawChar.length;
+    const folded = rawChar.normalize("NFKC").toLowerCase();
+    for (const fc of folded) {
+      if (NORM_CHAR_RE.test(fc)) {
+        out.push({ ch: fc, origStart: idx, origEnd: nextIdx });
+      }
+    }
+    idx = nextIdx;
+  }
+  return out;
+}
+
+function normalizeWordChars(text: string): string {
+  const folded = text.normalize("NFKC").toLowerCase();
+  let out = "";
+  for (const ch of folded) {
+    if (NORM_CHAR_RE.test(ch)) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function extractGapPunctuation(
+  gapSlice: string,
+  isAtEnd: boolean,
+  prevNormChar: string,
+  nextNormChar: string
+): string {
+  const trimmedStart = gapSlice.trimStart();
+  if (!trimmedStart) {
+    return "";
+  }
+  const match = GAP_PUNCT_RE.exec(trimmedStart);
+  const punct = match?.[1];
+  if (!punct) {
+    return "";
+  }
+  if (
+    !isAtEnd &&
+    ASCII_INLINE_SEP_RE.test(punct) &&
+    !/\s/u.test(gapSlice) &&
+    ASCII_WORD_CHAR_RE.test(prevNormChar) &&
+    ASCII_WORD_CHAR_RE.test(nextNormChar)
+  ) {
+    return "";
+  }
+  return punct;
+}
+
+function backfillWordPunctuationFromSegmentText(
+  segmentText: string,
+  wordEvents: readonly BrandedAtomicSubtitleEvent[]
+): BrandedAtomicSubtitleEvent[] {
+  if (wordEvents.length === 0 || !BACKFILL_PUNCT_RE.test(segmentText)) {
+    return wordEvents.map((ev) => ({ ...ev }));
+  }
+
+  const segNorm = buildSegmentNormChars(segmentText);
+  if (segNorm.length === 0) {
+    return wordEvents.map((ev) => ({ ...ev }));
+  }
+
+  const wordNorms = wordEvents.map((ev) => normalizeWordChars(ev.text));
+  const spans: Array<WordNormSpan | null> = new Array(wordEvents.length).fill(null);
+
+  const matchesAt = (pos: number, needle: string): boolean => {
+    if (pos < 0 || pos + needle.length > segNorm.length) {
+      return false;
+    }
+    for (let j = 0; j < needle.length; j += 1) {
+      if (segNorm[pos + j]?.ch !== needle[j]) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  let cursor = 0;
+  let totalWordNormChars = 0;
+  let matchedWordNormChars = 0;
+  let lastMatchedEndNorm = 0;
+  let lastContentWordIdx = -1;
+
+  for (let i = 0; i < wordNorms.length; i += 1) {
+    const wNorm = wordNorms[i] ?? "";
+    if (!wNorm) {
+      continue;
+    }
+    totalWordNormChars += wNorm.length;
+    lastContentWordIdx = i;
+
+    if (matchesAt(cursor, wNorm)) {
+      spans[i] = { startNorm: cursor, endNorm: cursor + wNorm.length };
+      cursor += wNorm.length;
+      matchedWordNormChars += wNorm.length;
+      lastMatchedEndNorm = cursor;
+      continue;
+    }
+
+    const maxLookahead = wNorm.length >= 2 ? Math.max(12, wNorm.length * 3) : 4;
+    const searchLimit = Math.min(segNorm.length - wNorm.length, cursor + maxLookahead);
+    let nextNonEmptyNorm = "";
+    if (wNorm.length === 1) {
+      for (let k = i + 1; k < wordNorms.length; k += 1) {
+        const candidate = wordNorms[k] ?? "";
+        if (candidate) {
+          nextNonEmptyNorm = candidate;
+          break;
+        }
+      }
+    }
+
+    let foundPos = -1;
+    for (let pos = cursor + 1; pos <= searchLimit; pos += 1) {
+      if (!matchesAt(pos, wNorm)) {
+        continue;
+      }
+      if (wNorm.length === 1 && (!nextNonEmptyNorm || !matchesAt(pos + 1, nextNonEmptyNorm))) {
+        continue;
+      }
+      foundPos = pos;
+      break;
+    }
+
+    if (foundPos >= 0) {
+      spans[i] = { startNorm: foundPos, endNorm: foundPos + wNorm.length };
+      cursor = foundPos + wNorm.length;
+      matchedWordNormChars += wNorm.length;
+      lastMatchedEndNorm = cursor;
+    }
+  }
+
+  const result: BrandedAtomicSubtitleEvent[] = wordEvents.map((ev) => ({ ...ev }));
+  if (totalWordNormChars === 0 || matchedWordNormChars === 0) {
+    return result;
+  }
+
+  let trailingUnmatchedWordChars = 0;
+  for (let i = result.length - 1; i >= 0; i -= 1) {
+    if (spans[i] !== null) {
+      break;
+    }
+    trailingUnmatchedWordChars += (wordNorms[i] ?? "").length;
+  }
+
+  for (let i = 0; i < result.length; i += 1) {
+    const ev = result[i];
+    if (!ev || WORD_TRAILING_PUNCT_RE.test(ev.text)) {
+      continue;
+    }
+    const span = spans[i];
+    if (span) {
+      const lastChar = segNorm[span.endNorm - 1];
+      if (!lastChar) {
+        continue;
+      }
+      if (span.endNorm < segNorm.length) {
+        const nextChar = segNorm[span.endNorm];
+        if (!nextChar) {
+          continue;
+        }
+        const gapSlice = segmentText.slice(lastChar.origEnd, nextChar.origStart);
+        const punct = extractGapPunctuation(gapSlice, false, lastChar.ch, nextChar.ch);
+        if (punct) {
+          ev.text = `${ev.text}${punct}`;
+        }
+      } else if (i === lastContentWordIdx) {
+        const tailSlice = segmentText.slice(lastChar.origEnd);
+        const punct = extractGapPunctuation(tailSlice, true, lastChar.ch, "");
+        if (punct) {
+          ev.text = `${ev.text}${punct}`;
+        }
+      }
+    } else if (
+      i === lastContentWordIdx &&
+      lastMatchedEndNorm > 0 &&
+      lastMatchedEndNorm < segNorm.length &&
+      trailingUnmatchedWordChars > 0
+    ) {
+      const remainingSegChars = segNorm.length - lastMatchedEndNorm;
+      if (remainingSegChars <= trailingUnmatchedWordChars * 3 + 4) {
+        const finalChar = segNorm[segNorm.length - 1];
+        if (finalChar) {
+          const tailSlice = segmentText.slice(finalChar.origEnd);
+          const punct = extractGapPunctuation(tailSlice, true, finalChar.ch, "");
+          if (punct) {
+            ev.text = `${ev.text}${punct}`;
+          }
+        }
+      }
+    }
+  }
+
+  return result;
+}
+
 function resolveWordTimestamps(
   words: CoarseWordTimestamp[],
   parentStartMs: Milliseconds,
@@ -438,8 +891,18 @@ function resolveWordTimestamps(
 ): BrandedAtomicSubtitleEvent[] {
   const out: BrandedAtomicSubtitleEvent[] = [];
   for (const item of words) {
-    const wordText = String(item?.word ?? item?.text ?? "").trim();
-    if (!wordText) {
+    const baseWord = String(item?.word ?? item?.text ?? "").trim();
+    const punct = typeof item?.punctuation === "string" ? item.punctuation.trim() : "";
+    const wordText = mergePunctuationIntoWordList(
+      out,
+      baseWord,
+      punct,
+      (prev) => prev.text,
+      (prev, next) => {
+        prev.text = next;
+      }
+    );
+    if (wordText === null) {
       continue;
     }
     const rawStartMs: Milliseconds = Number.isFinite(Number(item?.startMs))
@@ -543,7 +1006,7 @@ export function expandCoarseEvents(
     if (Array.isArray(item?.words) && item.words.length > 0) {
       const wordEvents = resolveWordTimestamps(item.words, startMs, effectiveEndMs);
       if (wordEvents.length > 0) {
-        out.push(...wordEvents);
+        out.push(...backfillWordPunctuationFromSegmentText(text, wordEvents));
         continue;
       }
     }
@@ -560,7 +1023,7 @@ export function expandCoarseEvents(
     }
 
     const compactLen = countCompactChars(text);
-    const hasInternalSeparator = /[，、；：,\s]/u.test(text.slice(0, -1));
+    const hasInternalSeparator = /[。！？!?…，、；：,\s]/u.test(text.slice(0, -1));
     const isCoarseCjk =
       (compactLen > 6 && (hasInternalSeparator || hasInternalPauseConjunction(text))) ||
       compactLen > DEFAULT_MAX_CJK_CHARS;
@@ -603,6 +1066,154 @@ function measureBuffer(events: readonly AtomicSubtitleEvent[], lang?: string): {
   };
 }
 
+interface SoftSplitCandidate {
+  splitLen: number;
+  clausePunct: boolean;
+  gapMs: number;
+  pauseWord: boolean;
+}
+
+function pickSoftSplitIndex(
+  buffer: readonly BrandedAtomicSubtitleEvent[],
+  nextEv: BrandedAtomicSubtitleEvent,
+  options: {
+    isCjk: boolean;
+    maxWords: number;
+    maxCjkChars: number;
+  }
+): number {
+  const n = buffer.length;
+  if (n <= 1) {
+    return n;
+  }
+
+  const prefixMetrics: number[] = new Array(n + 1).fill(0);
+  for (let i = 0; i < n; i += 1) {
+    const ev = buffer[i];
+    const unit = ev
+      ? options.isCjk
+        ? countCompactChars(ev.text)
+        : countWesternWords(ev.text)
+      : 0;
+    prefixMetrics[i + 1] = (prefixMetrics[i] ?? 0) + unit;
+  }
+
+  const totalMetric = prefixMetrics[n] ?? 0;
+  const minFloor = options.isCjk
+    ? Math.min(DEFAULT_MIN_PAUSE_CJK_CHARS, Math.max(1, Math.floor(options.maxCjkChars * 0.5)))
+    : Math.min(DEFAULT_MIN_PAUSE_WORDS, Math.max(1, Math.floor(options.maxWords * 0.5)));
+  const lookbackSpan = options.isCjk ? SOFT_LOOKBACK_CJK_CHARS : SOFT_LOOKBACK_WORDS;
+  const windowFloor = Math.max(minFloor, totalMetric - lookbackSpan);
+
+  const safeInWindow: SoftSplitCandidate[] = [];
+  let firstWindowSplitLen = n;
+
+  for (let k = 1; k <= n; k += 1) {
+    if ((prefixMetrics[k] ?? 0) < windowFloor && k < n) {
+      continue;
+    }
+    if (k < firstWindowSplitLen) {
+      firstWindowSplitLen = k;
+    }
+    const leftEv = buffer[k - 1];
+    const rightEv = k < n ? buffer[k] : nextEv;
+    if (!leftEv || !rightEv) {
+      continue;
+    }
+    if (isDanglingTailText(leftEv.text, options.isCjk)) {
+      continue;
+    }
+    safeInWindow.push({
+      splitLen: k,
+      clausePunct: CLAUSE_END_RE.test(leftEv.text),
+      gapMs: Math.max(0, rightEv.startMs - leftEv.endMs),
+      pauseWord: isPauseWord(rightEv.text, options.isCjk)
+    });
+  }
+
+  if (safeInWindow.length === 0) {
+    for (let k = firstWindowSplitLen - 1; k >= 1; k -= 1) {
+      const leftEv = buffer[k - 1];
+      if (leftEv && !isDanglingTailText(leftEv.text, options.isCjk)) {
+        return k;
+      }
+    }
+    return n;
+  }
+
+  for (let i = safeInWindow.length - 1; i >= 0; i -= 1) {
+    const candidate = safeInWindow[i];
+    if (candidate?.clausePunct) {
+      return candidate.splitLen;
+    }
+  }
+
+  let maxGap = 0;
+  for (const candidate of safeInWindow) {
+    if (candidate.gapMs > maxGap) {
+      maxGap = candidate.gapMs;
+    }
+  }
+
+  if (maxGap >= SIGNIFICANT_PAUSE_GAP_MS) {
+    let best: SoftSplitCandidate | null = null;
+    for (const candidate of safeInWindow) {
+      if (candidate.gapMs < maxGap - PAUSE_GAP_TIE_TOLERANCE_MS) {
+        continue;
+      }
+      if (!best) {
+        best = candidate;
+        continue;
+      }
+      if (candidate.pauseWord && !best.pauseWord) {
+        best = candidate;
+      } else if (candidate.pauseWord === best.pauseWord) {
+        if (
+          candidate.gapMs > best.gapMs ||
+          (candidate.gapMs === best.gapMs && candidate.splitLen > best.splitLen)
+        ) {
+          best = candidate;
+        }
+      }
+    }
+    if (best) {
+      return best.splitLen;
+    }
+  }
+
+  if (maxGap > 0) {
+    for (let i = safeInWindow.length - 1; i >= 0; i -= 1) {
+      const candidate = safeInWindow[i];
+      if (candidate && candidate.pauseWord && candidate.gapMs > 0) {
+        return candidate.splitLen;
+      }
+    }
+    let bestGap: SoftSplitCandidate | null = null;
+    for (const candidate of safeInWindow) {
+      if (
+        !bestGap ||
+        candidate.gapMs > bestGap.gapMs ||
+        (candidate.gapMs === bestGap.gapMs && candidate.splitLen > bestGap.splitLen)
+      ) {
+        bestGap = candidate;
+      }
+    }
+    if (bestGap) {
+      return bestGap.splitLen;
+    }
+  }
+
+  for (let i = safeInWindow.length - 1; i >= 0; i -= 1) {
+    const candidate = safeInWindow[i];
+    if (candidate?.pauseWord) {
+      return candidate.splitLen;
+    }
+  }
+
+  const fallback = safeInWindow[safeInWindow.length - 1];
+  return fallback ? fallback.splitLen : n;
+}
+
 function mergeSubtitlesByRuleInternal(
   events: readonly AtomicSubtitleEvent[],
   options: MergeRuleOptions,
@@ -622,12 +1233,18 @@ function mergeSubtitlesByRuleInternal(
     if (buffer.length === 0) {
       return;
     }
-    const { joinedText, isCjk } = measureBuffer(buffer, lang);
+    const { joinedText, isCjk, wordCount, cjkChars } = measureBuffer(buffer, lang);
     const threshold =
       options.longSentenceThreshold ??
       (isCjk ? DEFAULT_CJK_LONG_SENTENCE_THRESHOLD : DEFAULT_EN_LONG_SENTENCE_THRESHOLD);
+    const exceedsRuleLimit = isCjk ? cjkChars > maxCjkChars : wordCount > maxWords;
 
-    if (allowSecondaryResplit && !usePause && joinedText.length > threshold && buffer.length > 1) {
+    if (
+      allowSecondaryResplit &&
+      !usePause &&
+      buffer.length > 1 &&
+      (joinedText.length > threshold || exceedsRuleLimit)
+    ) {
       const resplit = mergeSubtitlesByRuleInternal(
         buffer,
         { ...options, usePause: true },
@@ -650,6 +1267,22 @@ function mergeSubtitlesByRuleInternal(
       endMs: lastBuf.endMs
     });
     buffer = [];
+  };
+
+  const flushBufferSoft = (nextEv: BrandedAtomicSubtitleEvent, isCjk: boolean) => {
+    if (buffer.length === 0) {
+      return;
+    }
+    const splitLen = pickSoftSplitIndex(buffer, nextEv, {
+      isCjk,
+      maxWords,
+      maxCjkChars
+    });
+    const head = buffer.slice(0, splitLen);
+    const tail = buffer.slice(splitLen);
+    buffer = head;
+    flushBuffer();
+    buffer = tail;
   };
 
   for (const rawEv of events) {
@@ -677,18 +1310,39 @@ function mergeSubtitlesByRuleInternal(
     if (firstBuf && prev) {
       const gapMs = ev.startMs - prev.endMs;
       const durationMs = ev.endMs - firstBuf.startMs;
-      const { isCjk, wordCount, cjkChars } = measureBuffer(buffer, lang);
+      const { joinedText, isCjk, wordCount, cjkChars } = measureBuffer(buffer, lang);
       const reachedLimit = isCjk ? cjkChars >= maxCjkChars : wordCount >= maxWords;
+      const nextMetricExceedsLimit = isCjk
+        ? cjkChars + countCompactChars(ev.text) > maxCjkChars
+        : wordCount + countWesternWords(ev.text) > maxWords;
+      const threshold =
+        options.longSentenceThreshold ??
+        (isCjk ? DEFAULT_CJK_LONG_SENTENCE_THRESHOLD : DEFAULT_EN_LONG_SENTENCE_THRESHOLD);
+      const wouldExceedCharLimit =
+        usePause && !isCjk && joinSubtitleText(joinedText, ev.text, lang).length > threshold;
+      const pauseWordMeetsMin = isCjk
+        ? cjkChars >= DEFAULT_MIN_PAUSE_CJK_CHARS
+        : wordCount >= DEFAULT_MIN_PAUSE_WORDS;
+      const canSplitOnPauseWord =
+        usePause &&
+        pauseWordMeetsMin &&
+        isPauseWord(ev.text, isCjk) &&
+        (gapMs > 0 || CLAUSE_END_RE.test(prev.text)) &&
+        !isDanglingTailText(prev.text, isCjk);
 
-      const shouldFlush =
+      const hardFlush =
         SENTENCE_END_RE.test(prev.text) ||
         gapMs > pauseTimeoutMs ||
-        durationMs > maxDurationMs ||
-        (COMMA_END_RE.test(prev.text) && reachedLimit) ||
-        (usePause && (reachedLimit || (buffer.length >= 2 && isPauseWord(ev.text, isCjk))));
+        (CLAUSE_END_RE.test(prev.text) && reachedLimit) ||
+        canSplitOnPauseWord;
 
-      if (shouldFlush) {
+      if (hardFlush) {
         flushBuffer();
+      } else if (
+        durationMs > maxDurationMs ||
+        (usePause && (reachedLimit || nextMetricExceedsLimit || wouldExceedCharLimit))
+      ) {
+        flushBufferSoft(ev, isCjk);
       }
     }
 
@@ -879,6 +1533,111 @@ export function hasNormalPunctuationDensity(items: readonly CoarseSubtitleInput[
     return true;
   }
   return punctuatedCues / cueCount >= 0.15 || (totalChars > 0 && punctCount / totalChars >= 0.01);
+}
+
+const COMPLETE_BOUNDARY_MAX_DURATION_MS = DEFAULT_RULE_MAX_DURATION_MS;
+const COMPLETE_BOUNDARY_MULTI_SENTENCE_MAX_DURATION_MS = 7000;
+const COMPLETE_BOUNDARY_MAX_WESTERN_WORDS = 18;
+const COMPLETE_BOUNDARY_MAX_CJK_CHARS = 35;
+const COMPLETE_BOUNDARY_MIN_SENTENCE_END_RATIO = 0.45;
+const COMPLETE_BOUNDARY_MIN_MIXED_SENTENCE_RATIO = 0.3;
+const COMPLETE_BOUNDARY_MIN_MIXED_PUNCT_RATIO = 0.85;
+const COMPLETE_BOUNDARY_MAX_DANGLING_RATIO = 0.1;
+const COMPLETE_BOUNDARY_MAX_SHORT_FRAGMENT_RATIO = 0.2;
+const COMPLETE_BOUNDARY_SHORT_FRAGMENT_DURATION_MS = 1500;
+const COMPLETE_BOUNDARY_SHORT_FRAGMENT_WORDS = 3;
+const COMPLETE_BOUNDARY_SHORT_FRAGMENT_CJK_CHARS = 6;
+
+export function hasCompleteSentenceBoundaries(
+  items: readonly CoarseSubtitleInput[],
+  lang?: string
+): boolean {
+  if (!Array.isArray(items) || items.length === 0) {
+    return false;
+  }
+
+  let speechCount = 0;
+  let sentenceEndCount = 0;
+  let punctEndCount = 0;
+  let danglingCount = 0;
+  let shortUnpunctuatedFragmentCount = 0;
+  const langIsNoSpace = Boolean(lang && isNoSpaceLanguage(lang));
+
+  for (const item of items) {
+    const text = String(item?.content ?? "").trim();
+    if (!text || isNonSpeechSegment(text)) {
+      continue;
+    }
+
+    speechCount += 1;
+    const isCjk = langIsNoSpace || isNoSpaceLanguage(text);
+    const fromSec = Number(item?.from ?? 0);
+    const toSec = Number(item?.to ?? 0);
+    const durationMs =
+      Number.isFinite(fromSec) && Number.isFinite(toSec) && toSec > fromSec
+        ? (toSec - fromSec) * 1000
+        : 0;
+
+    if (durationMs > COMPLETE_BOUNDARY_MAX_DURATION_MS) {
+      return false;
+    }
+
+    const compactChars = countCompactChars(text);
+    const westernWords = isCjk ? 0 : countWesternWords(text);
+    if (isCjk ? compactChars > COMPLETE_BOUNDARY_MAX_CJK_CHARS : westernWords > COMPLETE_BOUNDARY_MAX_WESTERN_WORDS) {
+      return false;
+    }
+
+    if (
+      durationMs > COMPLETE_BOUNDARY_MULTI_SENTENCE_MAX_DURATION_MS &&
+      splitTextIntoSentences(text).length >= 2
+    ) {
+      return false;
+    }
+
+    const hasSentenceEnd = SENTENCE_END_RE.test(text);
+    const hasClauseEnd = !hasSentenceEnd && CLAUSE_END_RE.test(text);
+    if (hasSentenceEnd) {
+      sentenceEndCount += 1;
+      punctEndCount += 1;
+    } else if (hasClauseEnd) {
+      punctEndCount += 1;
+    } else {
+      if (isDanglingTailText(text, isCjk)) {
+        danglingCount += 1;
+      }
+      const isShortFragment = isCjk
+        ? compactChars <= COMPLETE_BOUNDARY_SHORT_FRAGMENT_CJK_CHARS
+        : westernWords <= COMPLETE_BOUNDARY_SHORT_FRAGMENT_WORDS;
+      if (isShortFragment && (durationMs === 0 || durationMs < COMPLETE_BOUNDARY_SHORT_FRAGMENT_DURATION_MS)) {
+        shortUnpunctuatedFragmentCount += 1;
+      }
+    }
+  }
+
+  if (speechCount === 0) {
+    return false;
+  }
+
+  const sentenceEndRatio = sentenceEndCount / speechCount;
+  const punctEndRatio = punctEndCount / speechCount;
+  const hasGoodSentenceDensity =
+    sentenceEndRatio >= COMPLETE_BOUNDARY_MIN_SENTENCE_END_RATIO ||
+    (sentenceEndRatio >= COMPLETE_BOUNDARY_MIN_MIXED_SENTENCE_RATIO &&
+      punctEndRatio >= COMPLETE_BOUNDARY_MIN_MIXED_PUNCT_RATIO);
+  if (!hasGoodSentenceDensity) {
+    return false;
+  }
+
+  if (speechCount < 5 ? danglingCount > 0 : danglingCount / speechCount > COMPLETE_BOUNDARY_MAX_DANGLING_RATIO) {
+    return false;
+  }
+
+  if (shortUnpunctuatedFragmentCount / speechCount > COMPLETE_BOUNDARY_MAX_SHORT_FRAGMENT_RATIO) {
+    return false;
+  }
+
+  return true;
 }
 
 export function shouldSegmentTrack({

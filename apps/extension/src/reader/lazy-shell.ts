@@ -1,6 +1,7 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import type { DetachedWindowMode } from "@biliscript/core/settings/defaults";
+import type { SidePanelMigrationSnapshot } from "../shared/side-panel-protocol.js";
 import type {
   EnterReaderShellOptions,
   EnterReaderShellOnUrlNavigationOptions,
@@ -17,6 +18,8 @@ interface ReaderShellDomain {
   detachReaderShell(): Promise<boolean>;
   redockReaderShell(): Promise<boolean>;
   switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<boolean>;
+  applyReaderMigrationSnapshot(snapshot: SidePanelMigrationSnapshot): Promise<void>;
+  closeOverlayForSidePanelMigration(): Promise<void>;
 }
 
 const loader = createLazyLoader<ReaderShellDomain>(() => import("./shell.js"));

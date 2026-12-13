@@ -1005,13 +1005,13 @@ async function evalReader(expression) {
   return result.result?.value;
 }
 
-async function applyAppearance({ theme, palette, splitLayout = true, panelWidth = 460 }) {
+async function applyAppearance({ theme, palette, panelWidth = 460 }) {
   await worker.evaluate(`(async () => {
     await chrome.storage.sync.set({
       readerTheme: ${JSON.stringify(theme)},
       readerThemeUserSet: true,
       readerPalette: ${JSON.stringify(palette)},
-      readerSplitLayout: ${Boolean(splitLayout)},
+      readerSplitLayout: false,
       customPanelWidthEnabled: true,
       customPanelWidth: ${Number(panelWidth)}
     });
@@ -1524,7 +1524,7 @@ try {
       aiThinkingLevel: 'high',
       customPanelWidthEnabled: true,
       customPanelWidth: 460,
-      readerSplitLayout: true,
+      readerSplitLayout: false,
       autoGenerateOverview: false,
       bilingualSubtitles: false,
       secondarySubtitleLang: 'en',
@@ -1581,7 +1581,7 @@ try {
     { timeoutMs: 40000, intervalMs: 300 }
   );
 
-  await applyAppearance({ theme: "light", palette: "flyme", splitLayout: true, panelWidth: 460 });
+  await applyAppearance({ theme: "light", palette: "flyme", panelWidth: 460 });
   await click(`document.getElementById('biliscript-reading-tab-overview')`);
   await waitFor("概览内容渲染就绪", () => evalReader(renderOverviewScript()), {
     timeoutMs: 10000,
@@ -1589,7 +1589,7 @@ try {
   });
   await captureStoreShot("01-overview-flyme-light.png", "#f6f7f8");
 
-  await applyAppearance({ theme: "dark", palette: "flyme", splitLayout: true, panelWidth: 460 });
+  await applyAppearance({ theme: "dark", palette: "flyme", panelWidth: 460 });
   await click(`document.getElementById('biliscript-reading-tab-subtitle')`);
   await waitFor(
     "字幕页签激活",
@@ -1603,7 +1603,7 @@ try {
   await enableBilingualInPanel();
   await captureStoreShot("02-bilingual-flyme-dark.png", "#141517");
 
-  await applyAppearance({ theme: "light", palette: "editorial", splitLayout: true, panelWidth: 460 });
+  await applyAppearance({ theme: "light", palette: "editorial", panelWidth: 460 });
   await click(`document.getElementById('biliscript-reading-tab-chat')`);
   await waitFor(
     "Editorial 对话页签就绪",
@@ -1615,7 +1615,7 @@ try {
   );
   await captureStoreShot("03-ai-chat-editorial-light.png", "#faf6f0");
 
-  await applyAppearance({ theme: "light", palette: "flyme", splitLayout: true, panelWidth: 460 });
+  await applyAppearance({ theme: "light", palette: "flyme", panelWidth: 460 });
   await click(`document.getElementById('biliscript-reading-chat-more-btn')`);
   await click(`document.getElementById('biliscript-reading-chat-history-btn')`);
   await waitFor(
@@ -1660,7 +1660,7 @@ try {
   await captureStoreShot("04-generative-ui-flyme-light.png", "#f6f7f8");
 
   if (withSixth) {
-    await applyAppearance({ theme: "dark", palette: "flyme", splitLayout: true, panelWidth: 460 });
+    await applyAppearance({ theme: "dark", palette: "flyme", panelWidth: 460 });
     await click(`document.getElementById('biliscript-reading-chat-model-chip')`);
     await waitFor(
       "模型与思考强度弹层展开",

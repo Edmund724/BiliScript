@@ -11,6 +11,16 @@ import type { SubtitleSegmentationStrategy } from "../subtitle/segmentation.js";
 import type { ShortcutBindings } from "../shared/shortcut-defaults.js";
 export type { SubtitleSegmentationStrategy, BilingualDisplayOrder, ShortcutBindings };
 
+export const SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS: ReadonlyArray<{
+  readonly value: SubtitleSegmentationStrategy;
+  readonly label: string;
+}> = [
+  { value: "auto", label: "自动规则断句（平台自动 / 语音转写字幕）" },
+  { value: "rule", label: "规则重断句" },
+  { value: "stats", label: "统计分布断句" },
+  { value: "off", label: "关闭" }
+];
+
 export type DetachedWindowMode = "pip" | "popup";
 export type AsrAutoFallbackMode = "always" | "on-demand" | "manual";
 export const ASR_AUTO_FALLBACK_MODES: readonly AsrAutoFallbackMode[] = [
@@ -108,6 +118,7 @@ export interface KnownSettings {
   showReaderDetachButton: boolean;
   detachedWindowMode: DetachedWindowMode;
   autoOpenReader: boolean;
+  showVideoPageReaderButton: boolean;
   timestampSeekAutoPlay: boolean;
   chatHistoryMaxCount: ChatHistoryMaxCount;
   videoCacheMaxMb: VideoCacheMaxMb;
@@ -207,6 +218,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showReaderDetachButton: true,
   detachedWindowMode: "pip",
   autoOpenReader: false,
+  showVideoPageReaderButton: true,
   timestampSeekAutoPlay: true,
   chatHistoryMaxCount: 0,
   videoCacheMaxMb: 150,

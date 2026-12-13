@@ -50,6 +50,7 @@ export interface ReadingPanelContext {
   reveal(seconds: number): boolean;
   report(error: unknown, source?: ReaderTask["kind"]): void;
   clearError(source: ReaderTask["kind"]): void;
+  updateSettings(patch: Partial<KnownSettings>): void;
   jumpLabel: string;
   settingsReady: Promise<void>;
   ensureSubtitlesForAiAction(options?: {
@@ -227,6 +228,7 @@ function mountSnapshot(
     clearError,
     seek,
     reveal,
+    updateSettings: settingsChanged,
     jumpLabel,
     settingsReady,
     ensureSubtitlesForAiAction,
@@ -330,7 +332,7 @@ function mountSnapshot(
     updateTheme();
     overview.applySettings();
     chat?.applySettings();
-    subtitle.applySettings(normalized);
+    subtitle.applySettings(normalized, initial);
   }
   return (event) => {
     if (event.type === "settings") settingsChanged(event.changes);

@@ -10,8 +10,12 @@ import {
 } from "@biliscript/core/settings/defaults";
 import { resetDetachedWindowBounds } from "../../core/detached-bounds-store.js";
 import { requestProviderOriginsViaBackground } from "../../core/host-permissions.js";
-import { buildDefaultPreferencePatch, normalizeSettingField } from "../../core/settings-store.js";
-import { state } from "@biliscript/reader/core/state";
+import {
+  buildDefaultPreferencePatch,
+  normalizeSettingField,
+  stripUnsupportedRuntimeSettingsPatch
+} from "../../core/settings-store.js";
+import { getReaderShellState, isReaderViewOpen, state } from "@biliscript/reader/core/state";
 import { normalizeReaderTheme } from "@biliscript/core/settings/validators";
 import {
   applyLiveAudioSettings,
@@ -39,10 +43,18 @@ import {
   resolveReaderThemeMode,
   writeThemeSnapshot
 } from "../../shared/host-theme.js";
+import { isNativeSidePanelHost, supportsBrowserSidePanel } from "../../shared/runtime-capabilities.js";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import type { SaveSettingsResponse } from "../../shared/messaging-protocol.js";
+import { stripReaderModeUrl } from "../../bilibili/video-id-shared.js";
+import { syncSidePanelModePreference } from "../../shared/side-panel-page-state.js";
+import { getSidePanelBridgeRuntime } from "../../shared/side-panel-runtime-hooks.js";
+import {
+  captureReaderMigrationSnapshot,
+  closeOverlayForSidePanelMigration
+} from "../../reader/side-panel-migration.js";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
-import { initCustomSelect, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
+import { initCustomSelect, setCustomSelectState, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
 import { bindResettableRangeSlider, setResettableRangeValue } from "@biliscript/reader/ui/range-slider";
 import { withReader } from "../reader-gate.js";
 import { initToggleSwitch, syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
@@ -230,6 +242,63 @@ const persistAgentBridgeEnabledField: ScalarFieldPersist = async (patch) => {
       return { ok: false, error: permission.error || "未授权本机连接权限" };
     }
   }
+  return sendRuntimeMessage({ type: "save-settings", settings: patch });
+};
+
+const persistReaderSplitLayoutField: ScalarFieldPersist = (patch) => {
+  const next = patch.readerSplitLayout === true;
+  if (
+    next &&
+    supportsBrowserSidePanel() &&
+    !isNativeSidePanelHost() &&
+    (isReaderViewOpen() || getReaderShellState() === "entering")
+  ) {
+    const migration = captureReaderMigrationSnapshot();
+    const readerUrl = stripReaderModeUrl(location.href);
+    const openPromise = sendRuntimeMessage({
+      type: "side-panel-open-request",
+      enableSidePanelMode: true,
+      intent: {
+        action: "hydrate-migration",
+        readerUrl,
+        migration
+      }
+    });
+    return openPromise.then(async (resp) => {
+      if (!resp?.ok) {
+        return { ok: false, error: resp?.error || "打开浏览器侧边栏失败，请重试。" };
+      }
+      syncSidePanelModePreference(true);
+      await closeOverlayForSidePanelMigration();
+      return { ok: true };
+    });
+  }
+
+  if (!next && isNativeSidePanelHost()) {
+    const migration = captureReaderMigrationSnapshot();
+    const hostHandle = typeof window !== "undefined" ? window.__BILISCRIPT_SIDE_PANEL_HOST__ : undefined;
+    const bridge = getSidePanelBridgeRuntime();
+    const tabId = hostHandle?.tabId || bridge?.tabId || 0;
+    if (tabId > 0) {
+      const windowId = hostHandle?.windowId;
+      return sendRuntimeMessage({
+        type: "side-panel-migrate-to-overlay",
+        tabId,
+        ...(windowId !== undefined ? { windowId } : {}),
+        migration
+      }).then((resp) => {
+        if (!resp?.ok) {
+          return { ok: false, error: resp?.error || "切换页内覆盖模式失败，请重试。" };
+        }
+        try {
+          window.close();
+        } catch {
+        }
+        return { ok: true };
+      });
+    }
+  }
+
   return sendRuntimeMessage({ type: "save-settings", settings: patch });
 };
 
@@ -580,6 +649,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   {
     kind: "toggle",
+    key: "showVideoPageReaderButton",
+    getElement: (el) => el.showVideoPageReaderButton,
+    watchSync: true
+  },
+  {
+    kind: "toggle",
     key: "timestampSeekAutoPlay",
     getElement: (el) => el.timestampSeekAutoPlay,
     watchSync: true
@@ -627,11 +702,7 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     key: "readerSplitLayout",
     getElement: (el) => el.readerSplitLayout,
     watchSync: true,
-    onApply: () => {
-      if (state.reader.readingViewOpen) {
-        withReader("split layout change", (reader) => reader.relayoutScriptHost());
-      }
-    }
+    persist: persistReaderSplitLayoutField
   },
   {
     kind: "toggle",
@@ -821,6 +892,34 @@ export function syncPlayerLiveQuickActionAvailability(
   }
 }
 
+const SIDE_PANEL_OVERLAY_ONLY_HINT_TEXT = "仅在页内覆盖模式生效";
+
+export function syncBrowserSidePanelAvailability(
+  elements: SettingsElements,
+  sidePanelAvailable = supportsBrowserSidePanel()
+): void {
+  const active = sidePanelAvailable && elements.readerSplitLayout.checked;
+
+  const detachRow = elements.showReaderDetachButton.closest<HTMLElement>(".biliscript-toggle-row");
+  elements.showReaderDetachButton.disabled = active;
+  syncToggleSwitch(elements.showReaderDetachButton);
+  detachRow?.classList.toggle("is-disabled", active);
+  if (detachRow) {
+    detachRow.title = active ? SIDE_PANEL_OVERLAY_ONLY_HINT_TEXT : "";
+  }
+
+  const detachedModeRow = elements.detachedWindowMode.closest<HTMLElement>(".biliscript-set-row");
+  elements.detachedWindowMode.disabled = active;
+  setCustomSelectState(elements.detachedWindowMode, { disabled: active });
+  detachedModeRow?.classList.toggle("is-disabled", active);
+  if (detachedModeRow) {
+    detachedModeRow.title = active ? SIDE_PANEL_OVERLAY_ONLY_HINT_TEXT : "";
+  }
+
+  elements.sidePanelOverlayOnlyHint.hidden = !active;
+  elements.autoOpenReaderSidePanelHint.hidden = !active;
+}
+
 function syncScalarSideEffects(key: KnownSettingKey, elements: SettingsElements): void {
   if (
     key === "overviewAiSummary" ||
@@ -837,6 +936,12 @@ function syncScalarSideEffects(key: KnownSettingKey, elements: SettingsElements)
     syncNoteExportTargetAvailability(elements);
   } else if (key === "readerPalette") {
     syncChatInputGlowAvailability(elements);
+  } else if (
+    key === "readerSplitLayout" ||
+    key === "showReaderDetachButton" ||
+    key === "detachedWindowMode"
+  ) {
+    syncBrowserSidePanelAvailability(elements);
   }
 }
 
@@ -1080,7 +1185,8 @@ async function resetPreferences(
   }
   setBusy(elements, true);
   try {
-    const payload = buildDefaultPreferencePatch();
+    const defaultPayload = buildDefaultPreferencePatch();
+    const payload = stripUnsupportedRuntimeSettingsPatch(defaultPayload);
     const resp = await sendRuntimeMessage({ type: "save-settings", settings: payload });
     if (!resp?.ok) {
       setStatus(elements, resp?.error || "重置失败", true);
@@ -1094,15 +1200,15 @@ async function resetPreferences(
       withReader("reset reader layout", (reader) => reader.relayoutScriptHost());
     }
     applyChatDisplaySettings({
-      chatLineHeight: payload.chatLineHeight,
-      chatParagraphSpacing: payload.chatParagraphSpacing,
-      speechVoiceVolume: payload.speechVoiceVolume
+      chatLineHeight: defaultPayload.chatLineHeight,
+      chatParagraphSpacing: defaultPayload.chatParagraphSpacing,
+      speechVoiceVolume: defaultPayload.speechVoiceVolume
     });
     applyLiveAudioSettings({
-      liveVoiceVolume: payload.liveVoiceVolume,
-      liveVoiceSpeed: payload.liveVoiceSpeed,
-      liveShareVideoAudio: payload.liveShareVideoAudio,
-      liveVoicePriority: payload.liveVoicePriority
+      liveVoiceVolume: defaultPayload.liveVoiceVolume,
+      liveVoiceSpeed: defaultPayload.liveVoiceSpeed,
+      liveShareVideoAudio: defaultPayload.liveShareVideoAudio,
+      liveVoicePriority: defaultPayload.liveVoicePriority
     });
     await deps.reloadSettings();
     setStatus(elements, "已恢复默认设置");

@@ -7,7 +7,18 @@ import {
   releasePlayerAiStyles,
   retainPlayerAiStyles
 } from "../ui/player-host-probe.js";
-import { sendRuntimeMessage } from "../shared/messaging.js";
+import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
+import {
+  initSidePanelPageState,
+  isBrowserSidePanelModeEnabled
+} from "../shared/side-panel-page-state.js";
+import type { SidePanelIntent } from "../shared/side-panel-protocol.js";
+import { watchStorageKeys } from "../shared/watch-storage-keys.js";
+import { DEFAULT_SETTINGS, type PlayerAiActionMode } from "@biliscript/core/settings/defaults";
+import {
+  normalizePlayerAiActionMode,
+  normalizePlayerAiQuickPrompt
+} from "@biliscript/core/settings/validators";
 import { getSettings } from "../core/runtime.js";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { exitPlayerFullscreenIfNeeded } from "../bilibili/fullscreen.js";
@@ -50,6 +61,101 @@ let playerAiSubtitleControlCalibrated = false;
 const PLAYER_AI_HIT_SIZE_PX = 36;
 const PLAYER_AI_ICON_SIZE_PX = 26;
 const PLAYER_AI_BASE_COLOR = "#f6f7f8";
+const SIDE_PANEL_CLICK_DEBOUNCE_MS = 300;
+
+let cachedPlayerAiActionMode: PlayerAiActionMode = DEFAULT_SETTINGS.playerAiActionMode;
+let cachedPlayerAiQuickPrompt: string = DEFAULT_SETTINGS.playerAiQuickPrompt;
+let playerAiActionPrefUnwatch: (() => void) | null = null;
+let sidePanelClickSuppressedUntil = 0;
+
+function readCachedPlayerAiActionConfig(): { mode: PlayerAiActionMode; prompt: string } {
+  const mode = normalizePlayerAiActionMode(
+    state.settings?.playerAiActionMode ?? cachedPlayerAiActionMode
+  );
+  const prompt = normalizePlayerAiQuickPrompt(
+    state.settings?.playerAiQuickPrompt ?? cachedPlayerAiQuickPrompt
+  );
+  return { mode, prompt };
+}
+
+function initPlayerAiActionConfigCache(): void {
+  if (state.settings?.playerAiActionMode !== undefined) {
+    cachedPlayerAiActionMode = normalizePlayerAiActionMode(state.settings.playerAiActionMode);
+  }
+  if (state.settings?.playerAiQuickPrompt !== undefined) {
+    cachedPlayerAiQuickPrompt = normalizePlayerAiQuickPrompt(state.settings.playerAiQuickPrompt);
+  }
+  if (!playerAiActionPrefUnwatch) {
+    playerAiActionPrefUnwatch = watchStorageKeys(
+      (changes) => {
+        if (changes.playerAiActionMode) {
+          const nextMode = normalizePlayerAiActionMode(
+            changes.playerAiActionMode.newValue === undefined
+              ? DEFAULT_SETTINGS.playerAiActionMode
+              : changes.playerAiActionMode.newValue
+          );
+          cachedPlayerAiActionMode = nextMode;
+          state.patchSettings({ playerAiActionMode: nextMode });
+        }
+        if (changes.playerAiQuickPrompt) {
+          const nextPrompt = normalizePlayerAiQuickPrompt(
+            changes.playerAiQuickPrompt.newValue === undefined
+              ? DEFAULT_SETTINGS.playerAiQuickPrompt
+              : changes.playerAiQuickPrompt.newValue
+          );
+          cachedPlayerAiQuickPrompt = nextPrompt;
+          state.patchSettings({ playerAiQuickPrompt: nextPrompt });
+        }
+      },
+      { sync: ["playerAiActionMode", "playerAiQuickPrompt"] }
+    );
+  }
+  void Promise.resolve(
+    chrome.storage?.sync?.get?.(["playerAiActionMode", "playerAiQuickPrompt"])
+  )
+    .then((data) => {
+      if (!data || typeof data !== "object") {
+        return;
+      }
+      if (Object.prototype.hasOwnProperty.call(data, "playerAiActionMode")) {
+        cachedPlayerAiActionMode = normalizePlayerAiActionMode(data.playerAiActionMode);
+        state.patchSettings({ playerAiActionMode: cachedPlayerAiActionMode });
+      }
+      if (Object.prototype.hasOwnProperty.call(data, "playerAiQuickPrompt")) {
+        cachedPlayerAiQuickPrompt = normalizePlayerAiQuickPrompt(data.playerAiQuickPrompt);
+        state.patchSettings({ playerAiQuickPrompt: cachedPlayerAiQuickPrompt });
+      }
+    })
+    .catch(() => {});
+}
+
+function disposePlayerAiActionConfigCache(): void {
+  playerAiActionPrefUnwatch?.();
+  playerAiActionPrefUnwatch = null;
+}
+
+function buildSidePanelQuickActionIntent(): SidePanelIntent {
+  const { mode, prompt } = readCachedPlayerAiActionConfig();
+  if (mode === "overview") {
+    return {
+      action: "overview",
+      readerUrl: location.href,
+      manual: true
+    };
+  }
+  if (mode === "note") {
+    return {
+      action: "quick-action",
+      readerUrl: location.href,
+      chat: { mode: "note", turnKind: "video-note" }
+    };
+  }
+  return {
+    action: "quick-action",
+    readerUrl: location.href,
+    chat: { mode, prompt, turnKind: "player-ai" }
+  };
+}
 
 function isPlayerAiQuickActionMountedStable(): boolean {
   const wrap = playerAiQuickActionMountedWrap;
@@ -97,6 +203,8 @@ export function resetPlayerAiQuickActionRetryCount(): void {
 }
 
 export function startPlayerAiQuickAction(): void {
+  initSidePanelPageState();
+  initPlayerAiActionConfigCache();
   retainPlayerAiStyles(STYLE_OWNER);
   bindPlayerAiQuickActionLayoutEvents();
   startPlayerAiQuickActionObserver();
@@ -104,6 +212,8 @@ export function startPlayerAiQuickAction(): void {
 }
 
 export function stopPlayerAiQuickAction(): void {
+  disposePlayerAiActionConfigCache();
+  sidePanelClickSuppressedUntil = 0;
   if (playerAiObserverScope) {
     playerAiObserverScope.dispose();
     playerAiObserverScope = null;
@@ -430,22 +540,39 @@ function syncPlayerAiQuickActionVisuals(button: HTMLElement): void {
   button.style.setProperty("--biliscript-player-ai-action-icon-size", `${PLAYER_AI_ICON_SIZE_PX}px`);
 }
 
-async function handlePlayerAiQuickActionClick(event: MouseEvent): Promise<void> {
-  event.preventDefault();
-  event.stopPropagation();
-  if (playerAiState.playerAiQuickActionSubmitting || Date.now() < playerAiState.playerAiQuickActionSuppressedUntil) {
-    return;
+function finishPlayerAiButtonState(
+  button: HTMLButtonElement | null,
+  buttonWrap: HTMLElement | null | undefined,
+  buttonHost: HTMLElement | null | undefined,
+  error?: unknown
+): void {
+  if (error !== undefined) {
+    const message = `AI 快捷操作失败：${getErrorMessage(error)}`;
+    if (button && buttonWrap && !button.isConnected && buttonHost?.isConnected) {
+      buttonHost.appendChild(buttonWrap);
+    }
+    if (button?.isConnected) {
+      button.classList.add("is-error");
+      button.title = message;
+      button.setAttribute("aria-label", message);
+    }
+  } else if (button) {
+    button.classList.remove("is-error");
+    button.title = "用 AI 分析这期视频";
+    button.setAttribute("aria-label", "用 AI 分析这期视频");
   }
-
-  playerAiState.setSubmitting(true);
-  const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
-  const buttonWrap = button?.parentElement;
-  const buttonHost = buttonWrap?.parentElement;
+  playerAiState.setSubmitting(false);
   if (button) {
-    button.disabled = true;
-    button.setAttribute("aria-busy", "true");
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
   }
+}
 
+async function runLegacyPlayerAiQuickActionClick(
+  button: HTMLButtonElement | null,
+  buttonWrap: HTMLElement | null | undefined,
+  buttonHost: HTMLElement | null | undefined
+): Promise<void> {
   try {
     state.setSettings(await getSettings());
     if (!state.settings?.enablePlayerAiQuickAction) {
@@ -458,26 +585,70 @@ async function handlePlayerAiQuickActionClick(event: MouseEvent): Promise<void> 
     if (!resp?.ok) {
       throw new Error(resp?.error || "打开 AI 对话失败");
     }
-    if (button) {
-      button.classList.remove("is-error");
-      button.title = "用 AI 分析这期视频";
-      button.setAttribute("aria-label", "用 AI 分析这期视频");
-    }
+    finishPlayerAiButtonState(button, buttonWrap, buttonHost);
   } catch (error) {
-    const message = `AI 快捷操作失败：${getErrorMessage(error)}`;
-    if (button && buttonWrap && !button.isConnected && buttonHost?.isConnected) {
-      buttonHost.appendChild(buttonWrap);
-    }
-    if (button?.isConnected) {
-      button.classList.add("is-error");
-      button.title = message;
-      button.setAttribute("aria-label", message);
-    }
-  } finally {
-    playerAiState.setSubmitting(false);
-    if (button) {
-      button.disabled = false;
-      button.removeAttribute("aria-busy");
-    }
+    finishPlayerAiButtonState(button, buttonWrap, buttonHost, error);
   }
+}
+
+function handlePlayerAiQuickActionClick(event: MouseEvent): void {
+  event.preventDefault();
+  event.stopPropagation();
+  const now = Date.now();
+  if (
+    playerAiState.playerAiQuickActionSubmitting ||
+    now < playerAiState.playerAiQuickActionSuppressedUntil ||
+    now < sidePanelClickSuppressedUntil
+  ) {
+    return;
+  }
+
+  playerAiState.setSubmitting(true);
+  const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+  const buttonWrap = button?.parentElement;
+  const buttonHost = buttonWrap?.parentElement;
+  if (button) {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+  }
+
+  if (isBrowserSidePanelModeEnabled()) {
+    sidePanelClickSuppressedUntil = now + SIDE_PANEL_CLICK_DEBOUNCE_MS;
+    const intent = buildSidePanelQuickActionIntent();
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: "side-panel-open-request",
+          intent
+        },
+        (rawResp: unknown) => {
+          const runtimeError = consumeRuntimeLastError();
+          let ok = false;
+          let respError: unknown;
+          if (rawResp && typeof rawResp === "object" && !Array.isArray(rawResp)) {
+            ok = Reflect.get(rawResp, "ok") === true;
+            respError = Reflect.get(rawResp, "error");
+          }
+          if (runtimeError || !ok) {
+            finishPlayerAiButtonState(
+              button,
+              buttonWrap,
+              buttonHost,
+              new Error(runtimeError || (typeof respError === "string" && respError) || "打开侧边栏失败")
+            );
+            return;
+          }
+          finishPlayerAiButtonState(button, buttonWrap, buttonHost);
+        }
+      );
+      if (!isReaderDetached()) {
+        void exitPlayerFullscreenIfNeeded().catch(() => {});
+      }
+    } catch (error) {
+      finishPlayerAiButtonState(button, buttonWrap, buttonHost, error);
+    }
+    return;
+  }
+
+  void runLegacyPlayerAiQuickActionClick(button, buttonWrap, buttonHost);
 }

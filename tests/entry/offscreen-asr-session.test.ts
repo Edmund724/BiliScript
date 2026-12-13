@@ -601,9 +601,8 @@ describe("createAsrDecodeSession：直走 VAD、自适应切换、纯静音完�
       durationSec: number;
       result: TranscriptionResult;
     };
-    expect(chunkMsg.result.segments).toEqual([
-      { start: 0, end: chunkMsg.durationSec, text: "纯文本识别结果" }
-    ]);
+    expect(chunkMsg.result.segments).toBeUndefined();
+    expect(chunkMsg.result.text).toBe("纯文本识别结果");
     expect(posted.find((m) => m.type === "done")).toMatchObject({ failedChunks: 0 });
   });
 
@@ -648,8 +647,9 @@ describe("createAsrDecodeSession：直走 VAD、自适应切换、纯静音完�
     }>;
     expect(results.length).toBeGreaterThanOrEqual(2);
     expect(results[0].result.segments).toBeUndefined();
-    expect(results[1].durationSec).toBeLessThanOrEqual(25);
-    expect(results[1].result.segments).toHaveLength(1);
+    expect(results[1].durationSec).toBeLessThanOrEqual(12.5);
+    expect(results[1].result.segments).toBeUndefined();
+    expect(results[1].result.text).toContain("纯文本片-");
   });
 
   it("纯静音音频在 Silero 初始化失败后自动降级能量阈值 VAD，零片完结为 DONE 且不调用云端适配器", async () => {

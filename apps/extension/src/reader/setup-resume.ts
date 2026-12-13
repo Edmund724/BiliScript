@@ -1,6 +1,7 @@
 import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
 import type { AsrSetupKind } from "../asr/asr-setup.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
+import { resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
 
 export type ReaderAiSetupScope = "overview" | "explain" | "chat";
 export type ReaderSetupScope = "all" | ReaderAiSetupScope | "asr";
@@ -48,7 +49,8 @@ let asrSetupEpoch = 0;
 let pendingAsrToken: AsrSetupResumeToken | null = null;
 
 export function currentPageVideoKey(): string {
-  return `${extractBvid(location.href)}|${extractPageIndex(location.href)}`;
+  const activeUrl = resolveActiveVideoUrl();
+  return `${extractBvid(activeUrl)}|${extractPageIndex(activeUrl)}`;
 }
 
 export function setAsrSetupResumeToken(token: AsrSetupResumeToken): void {

@@ -4,7 +4,7 @@ import type {
   AsrProviderPreset,
   SearchProviderPreset
 } from "@biliscript/core/settings/presets";
-import type { AiProvider, CapturedVideoFrame, ImagePart, ProviderListEntry, SubtitleBodyItem } from "@biliscript/core/ai/types";
+import type { AiProvider, CapturedVideoFrame, ImagePart, ProviderListEntry, SubtitleBodyItem, VideoFrameCaptureRequest } from "@biliscript/core/ai/types";
 import type { ToolApprovalDecision } from "@biliscript/core/ai/tool-registry";
 import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import type { ChatMsg } from "../ai/ladder.js";
@@ -55,8 +55,81 @@ import type {
   VideoFrameQualityWarning,
   VideoFrameResolution
 } from "@biliscript/core/shared/video-frame-detail";
-import type { BiliContentKind } from "@biliscript/reader/shared/site";
+import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
+import {
+  isValidSidePanelIntent,
+  isValidSidePanelMigrationSnapshot,
+  isValidSidePanelTabBridgeEvent,
+  SIDE_PANEL_PAGE_PATH,
+  SIDE_PANEL_PORT_NAME,
+  type SidePanelBridgeCommentsResult,
+  type SidePanelBridgeScreenshotResult,
+  type SidePanelBridgeSecondarySubtitle,
+  type SidePanelBridgeSubtitlesResult,
+  type SidePanelChatIntentPayload,
+  type SidePanelCloseCommand,
+  type SidePanelCloseReason,
+  type SidePanelHelloMessage,
+  type SidePanelIntent,
+  type SidePanelIntentCommand,
+  type SidePanelLiveAction,
+  type SidePanelLiveStatusSnapshot,
+  type SidePanelLoopRange,
+  type SidePanelMigrationChatDraft,
+  type SidePanelMigrationDraftImage,
+  type SidePanelMigrationSettings,
+  type SidePanelMigrationSnapshot,
+  type SidePanelMigrationTab,
+  type SidePanelPlaybackState,
+  type SidePanelPlayerCommand,
+  type SidePanelPortClientMessage,
+  type SidePanelPortHostMessage,
+  type SidePanelReadyMessage,
+  type SidePanelResolvedAudioSource,
+  type SidePanelTabBridgeEvent,
+  type SidePanelTabEventPortMessage,
+  type SidePanelTabUpdatedEvent,
+  type SidePanelTabVideoContext,
+  type SidePanelVideoPageItem
+} from "./side-panel-protocol.js";
+
+export {
+  isValidSidePanelIntent,
+  isValidSidePanelMigrationSnapshot,
+  isValidSidePanelTabBridgeEvent,
+  SIDE_PANEL_PAGE_PATH,
+  SIDE_PANEL_PORT_NAME,
+  type SidePanelBridgeCommentsResult,
+  type SidePanelBridgeScreenshotResult,
+  type SidePanelBridgeSecondarySubtitle,
+  type SidePanelBridgeSubtitlesResult,
+  type SidePanelChatIntentPayload,
+  type SidePanelCloseCommand,
+  type SidePanelCloseReason,
+  type SidePanelHelloMessage,
+  type SidePanelIntent,
+  type SidePanelIntentCommand,
+  type SidePanelLiveAction,
+  type SidePanelLiveStatusSnapshot,
+  type SidePanelLoopRange,
+  type SidePanelMigrationChatDraft,
+  type SidePanelMigrationDraftImage,
+  type SidePanelMigrationSettings,
+  type SidePanelMigrationSnapshot,
+  type SidePanelMigrationTab,
+  type SidePanelPlaybackState,
+  type SidePanelPlayerCommand,
+  type SidePanelPortClientMessage,
+  type SidePanelPortHostMessage,
+  type SidePanelReadyMessage,
+  type SidePanelResolvedAudioSource,
+  type SidePanelTabBridgeEvent,
+  type SidePanelTabEventPortMessage,
+  type SidePanelTabUpdatedEvent,
+  type SidePanelTabVideoContext,
+  type SidePanelVideoPageItem
+};
 
 export type ReaderEnterChatPayload = {
   prompt?: string;
@@ -73,6 +146,7 @@ export type ReaderEnterMessage = {
   readerUrl?: string;
   chat?: ReaderEnterChatPayload;
   overview?: ReaderEnterOverviewPayload;
+  migration?: SidePanelMigrationSnapshot;
 };
 
 export type ReaderEnterResponse =
@@ -141,11 +215,156 @@ export type AgentBridgeFrameResponse =
   | { ok: true; result: AgentBridgeFramesResult }
   | { ok: false; error?: string };
 
+export type SidePanelStateChangedMessage = {
+  type: "side-panel-state-changed";
+  open: boolean;
+};
+
+export type SidePanelStateChangedResponse =
+  | { ok: true }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeGetContextMessage = {
+  type: "side-panel-bridge-get-context";
+};
+
+export type SidePanelBridgeGetContextResponse =
+  | { ok: true; context: SidePanelTabVideoContext }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeFetchSubtitlesMessage = {
+  type: "side-panel-bridge-fetch-subtitles";
+  forceRefresh?: boolean;
+  manualAsr?: boolean;
+};
+
+export type SidePanelBridgeFetchSubtitlesResponse =
+  | { ok: true; result: SidePanelBridgeSubtitlesResult }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeFetchCommentsMessage = {
+  type: "side-panel-bridge-fetch-comments";
+  limit?: number;
+};
+
+export type SidePanelBridgeFetchCommentsResponse =
+  | { ok: true; result: SidePanelBridgeCommentsResult }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgePlayerCommandMessage = {
+  type: "side-panel-bridge-player-command";
+  payload: SidePanelPlayerCommand;
+};
+
+export type SidePanelBridgePlayerCommandResponse =
+  | { ok: true; playback: SidePanelPlaybackState }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeSyncPlayerSubtitlesMessage = {
+  type: "side-panel-bridge-sync-player-subtitles";
+  primary?: {
+    id: string;
+    url: string;
+    lang: string;
+    body: SubtitleBodyItem[];
+  };
+  secondary?: {
+    id: string;
+    url: string;
+    body: SubtitleBodyItem[];
+  } | null;
+};
+
+export type SidePanelBridgeSyncPlayerSubtitlesResponse =
+  | { ok: true }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeResolveAudioSourceMessage = {
+  type: "side-panel-bridge-resolve-audio-source";
+  bvid?: string;
+  cid?: string;
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
+  expectedDurationSec?: number;
+  isPreviewHint?: boolean;
+};
+
+export type SidePanelBridgeResolveAudioSourceResponse =
+  | { ok: true; source: SidePanelResolvedAudioSource }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeCaptureScreenshotMessage = {
+  type: "side-panel-bridge-capture-screenshot";
+  theme?: "light" | "dark";
+  palette?: "flyme" | "editorial";
+};
+
+export type SidePanelBridgeCaptureScreenshotResponse =
+  | { ok: true; result: SidePanelBridgeScreenshotResult }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeCancelScreenshotMessage = {
+  type: "side-panel-bridge-cancel-screenshot";
+};
+
+export type SidePanelBridgeCancelScreenshotResponse =
+  | { ok: true; cancelled: boolean }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeCaptureVideoFramesMessage = {
+  type: "side-panel-bridge-capture-video-frames";
+  request?: VideoFrameCaptureRequest;
+  site?: SiteId;
+  bvid?: string;
+  cid?: string;
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
+};
+
+export type SidePanelBridgeCaptureVideoFramesResponse =
+  | { ok: true; frame: CapturedVideoFrame }
+  | { ok: true; frames: CapturedVideoFrame[] }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeLiveActionMessage = {
+  type: "side-panel-bridge-live-action";
+  payload: SidePanelLiveAction;
+};
+
+export type SidePanelBridgeLiveActionResponse =
+  | { ok: true; status: SidePanelLiveStatusSnapshot }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeContentMessage =
+  | SidePanelBridgeGetContextMessage
+  | SidePanelBridgeFetchSubtitlesMessage
+  | SidePanelBridgeFetchCommentsMessage
+  | SidePanelBridgePlayerCommandMessage
+  | SidePanelBridgeSyncPlayerSubtitlesMessage
+  | SidePanelBridgeResolveAudioSourceMessage
+  | SidePanelBridgeCaptureScreenshotMessage
+  | SidePanelBridgeCancelScreenshotMessage
+  | SidePanelBridgeCaptureVideoFramesMessage
+  | SidePanelBridgeLiveActionMessage;
+
 export type ContentScriptMessage =
   | ReaderEnterMessage
   | ReaderCloseMessage
   | ReaderToggleMessage
   | ReaderRestoreMessage
+  | SidePanelStateChangedMessage
+  | SidePanelBridgeGetContextMessage
+  | SidePanelBridgeFetchSubtitlesMessage
+  | SidePanelBridgeFetchCommentsMessage
+  | SidePanelBridgePlayerCommandMessage
+  | SidePanelBridgeSyncPlayerSubtitlesMessage
+  | SidePanelBridgeResolveAudioSourceMessage
+  | SidePanelBridgeCaptureScreenshotMessage
+  | SidePanelBridgeCancelScreenshotMessage
+  | SidePanelBridgeCaptureVideoFramesMessage
+  | SidePanelBridgeLiveActionMessage
   | LiveSessionTakeoverMessage
   | AgentBridgeSnapshotMessage
   | AgentBridgeSubtitlesMessage
@@ -941,6 +1160,53 @@ export type CaptureVisibleTabResponse =
   | { ok: true; dataUrl: string }
   | { ok: false; error: string };
 
+export type SidePanelOpenRequestMessage = {
+  type: "side-panel-open-request";
+  enableSidePanelMode?: boolean;
+  intent?: SidePanelIntent;
+};
+
+export type SidePanelOpenRequestResponse =
+  | { ok: true; alreadyOpen: boolean }
+  | { ok: false; error?: string };
+
+export type SidePanelToggleRequestMessage = {
+  type: "side-panel-toggle-request";
+  intent?: SidePanelIntent;
+};
+
+export type SidePanelToggleRequestResponse =
+  | { ok: true; open: boolean }
+  | { ok: false; error?: string };
+
+export type SidePanelMigrateToOverlayMessage = {
+  type: "side-panel-migrate-to-overlay";
+  tabId: number;
+  windowId?: number;
+  migration?: SidePanelMigrationSnapshot;
+};
+
+export type SidePanelMigrateToOverlayResponse =
+  | { ok: true }
+  | { ok: false; error?: string };
+
+export type SidePanelQueryStateMessage = {
+  type: "side-panel-query-state";
+};
+
+export type SidePanelQueryStateResponse =
+  | { ok: true; enabled: boolean; open: boolean }
+  | { ok: false; error?: string };
+
+export type SidePanelTabEventMessage = {
+  type: "side-panel-tab-event";
+  event: SidePanelTabBridgeEvent;
+};
+
+export type SidePanelTabEventResponse =
+  | { ok: true; delivered: boolean }
+  | { ok: false; error?: string };
+
 export type BackgroundMessage =
   | GetSettingsMessage
   | SaveSettingsMessage
@@ -1002,7 +1268,12 @@ export type BackgroundMessage =
   | ContentStyleReadMessage
   | ContentChunkLoadMessage
   | CrossVideoTabMessage
-  | CaptureVisibleTabMessage;
+  | CaptureVisibleTabMessage
+  | SidePanelOpenRequestMessage
+  | SidePanelToggleRequestMessage
+  | SidePanelMigrateToOverlayMessage
+  | SidePanelQueryStateMessage
+  | SidePanelTabEventMessage;
 
 export type BackgroundMessageType = BackgroundMessage["type"];
 
@@ -1683,6 +1954,47 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     reply: "async",
     shape: (message) =>
       message.activateTab === undefined || typeof message.activateTab === "boolean"
+  }),
+  "side-panel-open-request": registerBackgroundMessage<
+    SidePanelOpenRequestMessage,
+    SidePanelOpenRequestResponse
+  >({
+    reply: "branch",
+    shape: (message) =>
+      (message.enableSidePanelMode === undefined || typeof message.enableSidePanelMode === "boolean") &&
+      (message.intent === undefined || isValidSidePanelIntent(message.intent))
+  }),
+  "side-panel-toggle-request": registerBackgroundMessage<
+    SidePanelToggleRequestMessage,
+    SidePanelToggleRequestResponse
+  >({
+    reply: "branch",
+    shape: (message) => message.intent === undefined || isValidSidePanelIntent(message.intent)
+  }),
+  "side-panel-migrate-to-overlay": registerBackgroundMessage<
+    SidePanelMigrateToOverlayMessage,
+    SidePanelMigrateToOverlayResponse
+  >({
+    reply: "branch",
+    shape: (message) =>
+      typeof message.tabId === "number" &&
+      Number.isInteger(message.tabId) &&
+      message.tabId > 0 &&
+      (message.windowId === undefined || (typeof message.windowId === "number" && Number.isInteger(message.windowId))) &&
+      (message.migration === undefined || isValidSidePanelMigrationSnapshot(message.migration))
+  }),
+  "side-panel-query-state": registerBackgroundMessage<
+    SidePanelQueryStateMessage,
+    SidePanelQueryStateResponse
+  >({
+    reply: "branch"
+  }),
+  "side-panel-tab-event": registerBackgroundMessage<
+    SidePanelTabEventMessage,
+    SidePanelTabEventResponse
+  >({
+    reply: "sync",
+    shape: (message) => isValidSidePanelTabBridgeEvent(message.event)
   })
 } satisfies {
   readonly [K in BackgroundMessageType]: BackgroundMessageRegistration<
@@ -1704,6 +2016,17 @@ export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends ReaderCloseMessage ? ReaderCloseResponse
   : M extends ReaderToggleMessage ? ReaderToggleResponse
   : M extends ReaderRestoreMessage ? ReaderRestoreResponse
+  : M extends SidePanelStateChangedMessage ? SidePanelStateChangedResponse
+  : M extends SidePanelBridgeGetContextMessage ? SidePanelBridgeGetContextResponse
+  : M extends SidePanelBridgeFetchSubtitlesMessage ? SidePanelBridgeFetchSubtitlesResponse
+  : M extends SidePanelBridgeFetchCommentsMessage ? SidePanelBridgeFetchCommentsResponse
+  : M extends SidePanelBridgePlayerCommandMessage ? SidePanelBridgePlayerCommandResponse
+  : M extends SidePanelBridgeSyncPlayerSubtitlesMessage ? SidePanelBridgeSyncPlayerSubtitlesResponse
+  : M extends SidePanelBridgeResolveAudioSourceMessage ? SidePanelBridgeResolveAudioSourceResponse
+  : M extends SidePanelBridgeCaptureScreenshotMessage ? SidePanelBridgeCaptureScreenshotResponse
+  : M extends SidePanelBridgeCancelScreenshotMessage ? SidePanelBridgeCancelScreenshotResponse
+  : M extends SidePanelBridgeCaptureVideoFramesMessage ? SidePanelBridgeCaptureVideoFramesResponse
+  : M extends SidePanelBridgeLiveActionMessage ? SidePanelBridgeLiveActionResponse
   : M extends LiveSessionTakeoverMessage ? LiveSessionTakeoverResponse
   : M extends AgentBridgeSnapshotMessage ? AgentBridgeSnapshotResponse
   : M extends AgentBridgeSubtitlesMessage ? AgentBridgeSubtitlesResponse

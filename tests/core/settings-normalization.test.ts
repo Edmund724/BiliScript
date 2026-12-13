@@ -455,6 +455,28 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
     expect(persisted.defaultModel).toBe("deepseek-p1");
     expect(persisted.defaultAiModel).toBe("deepseek-chat");
   });
+
+  it("Firefox 运行时 initializeSettingsStorage 不写入或覆写云同步 readerSplitLayout 原值", async () => {
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: {
+        ...globalThis.chrome?.runtime,
+        getURL: vi.fn((path: string) => `moz-extension://test/${path}`)
+      }
+    });
+    await import("../../apps/extension/src/entry/background.js");
+    const onInstalledListener = vi.mocked(chrome.runtime.onInstalled.addListener).mock
+      .calls[0][0] as unknown as () => unknown;
+    syncGetMock.mockImplementation(async (defaults) => ({
+      ...defaults,
+      readerSplitLayout: true
+    }));
+
+    syncSetMock.mockClear();
+    await onInstalledListener();
+    const persisted = syncSetMock.mock.calls[0][0];
+    expect(Object.prototype.hasOwnProperty.call(persisted, "readerSplitLayout")).toBe(false);
+  });
 });
 
 describe("normalizeSettings：文摘面板排版设置归一", () => {
@@ -1007,5 +1029,46 @@ describe("readerBilingualTargetLang 与显式单/双语 downloadFormat 归一化
     const validLegacy = legacyParsed as Extract<typeof legacyParsed, { ok: true }>;
     await importConfigBackup(validLegacy, { mode: "overwrite", storage: targetStorage });
     expect(targetSyncMap.get("enableWatchLaterRemoveButton")).toBe(false);
+  });
+});
+
+describe("showVideoPageReaderButton 归一化与 Firefox readerSplitLayout 云同步保护", () => {
+  it("showVideoPageReaderButton 默认开启，非法值回落 true，纳入恢复默认偏好", async () => {
+    const {
+      normalizeSettings,
+      normalizeSettingsPatch,
+      buildDefaultPreferencePatch
+    } = await loadStoreModule();
+    expect(DEFAULT_SETTINGS.showVideoPageReaderButton).toBe(true);
+    expect(normalizeSettings({}).showVideoPageReaderButton).toBe(true);
+    expect(normalizeSettings({ showVideoPageReaderButton: false }).showVideoPageReaderButton).toBe(false);
+    expect(normalizeSettings({ showVideoPageReaderButton: "false" }).showVideoPageReaderButton).toBe(true);
+    expect(normalizeSettingsPatch({ showVideoPageReaderButton: false })).toEqual({
+      showVideoPageReaderButton: false
+    });
+    expect(normalizeSettingsPatch({ showVideoPageReaderButton: 0 })).toEqual({
+      showVideoPageReaderButton: true
+    });
+    expect(buildDefaultPreferencePatch().showVideoPageReaderButton).toBe(true);
+  });
+
+  it("Firefox 运行时 saveSettings 不写入或覆写云同步 readerSplitLayout 原值", async () => {
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: {
+        ...globalThis.chrome?.runtime,
+        getURL: vi.fn((path: string) => `moz-extension://test/${path}`)
+      }
+    });
+    const { saveSettings } = await loadStoreModule();
+
+    syncSetMock.mockClear();
+    await saveSettings({ readerTheme: "dark", readerSplitLayout: false });
+    expect(syncSetMock).toHaveBeenCalledTimes(1);
+    expect(syncSetMock.mock.calls[0][0]).toEqual({ readerTheme: "dark" });
+
+    syncSetMock.mockClear();
+    await saveSettings({ readerSplitLayout: false });
+    expect(syncSetMock).not.toHaveBeenCalled();
   });
 });

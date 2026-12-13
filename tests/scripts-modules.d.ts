@@ -771,3 +771,12 @@ declare module "*/scripts/bundle-size-diff.mjs" {
     }
   ): string;
 }
+
+declare module "*/scripts/build.js" {
+  export function findFirefoxSidePanelViolations(options?: {
+    relativeFiles?: readonly string[];
+    manifest?: { permissions?: readonly string[]; [key: string]: unknown } | null;
+    backgroundText?: string;
+  }): string[];
+  export function findFirefoxWasmViolations(relativeFiles?: readonly string[]): string[];
+}

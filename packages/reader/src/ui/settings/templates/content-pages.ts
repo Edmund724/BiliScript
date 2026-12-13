@@ -5,6 +5,7 @@ import {
 import { SILICONFLOW_API_KEY_URL } from "@biliscript/core/settings/presets";
 import { NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
+import { SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS } from "@biliscript/core/settings/defaults";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 import { CHEVRON_DOWN_SVG } from "./shell-and-root.js";
 
@@ -360,16 +361,16 @@ export function buildOverviewPreferencesHtml(): string {
 
 export function buildSegmentationHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
+  const optionsHtml = SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS
+    .map((option) => `<option value="${option.value}">${option.label}</option>`)
+    .join("\n              ");
   return `<section class="biliscript-set-group" data-settings-section="segmentation">
         <div class="biliscript-set-h">字幕断句</div>
         <div class="biliscript-set-card">
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.subtitleSegmentationStrategy}">断句策略</label>
             <select id="${ids.subtitleSegmentationStrategy}" class="biliscript-set-select">
-              <option value="auto">智能识别（AI / 语音转写）</option>
-              <option value="rule">规则重断句</option>
-              <option value="stats">统计分布断句</option>
-              <option value="off">关闭</option>
+              ${optionsHtml}
             </select>
           </div>
         </div>

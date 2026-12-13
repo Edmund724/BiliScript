@@ -127,6 +127,12 @@ import {
 } from "../live/live-companion-session.js";
 import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
+import { getSidePanelBridgeRuntime, resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
+import type { SidePanelMigrationChatDraft } from "../shared/side-panel-protocol.js";
+import {
+  migrationDraftImageToImagePart,
+  registerChatMigrationHooks
+} from "./side-panel-migration.js";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { VideoFrameCaptureRequest } from "@biliscript/core/ai/types";
@@ -813,7 +819,7 @@ const chatDomain = createChatTabDomain({
   isSessionClosed: () => sessionClosed,
   isReaderTranscribing,
   asrNotice: els.asrNotice,
-  pageBvid: () => extractVideoId(location.href),
+  pageBvid: () => extractVideoId(resolveActiveVideoUrl()),
   startSubtitleFetch,
   subscribeStatusPhase: subscribeSubtitleStatusPhase,
   onWaitingChange: (waiting) => composer.setSubtitleWaitUi(waiting),
@@ -827,11 +833,14 @@ const chatDomain = createChatTabDomain({
     }
     if (
       sessionClosed ||
-      pending.clipSignature !== computeCurrentClipSignature() ||
+      pending.clipSignature !== (state.clip.currentClipSignature || computeCurrentClipSignature(resolveActiveVideoUrl())) ||
       isPinnedContextStrict(chatSessionState.currentConversationMeta) ||
       chatDomain.isTurnActive()
     ) {
-      if (sessionClosed || pending.clipSignature !== computeCurrentClipSignature()) {
+      if (
+        sessionClosed ||
+        pending.clipSignature !== (state.clip.currentClipSignature || computeCurrentClipSignature(resolveActiveVideoUrl()))
+      ) {
         clearPendingQuickActionRetry();
       }
       return false;
@@ -864,6 +873,11 @@ const chatDomain = createChatTabDomain({
     nativeVideoState.setEnabled(false);
   },
   getPlaybackCursorSeconds: () => {
+    const bridge = getSidePanelBridgeRuntime();
+    if (bridge) {
+      const remoteTime = Number(bridge.getPlaybackState().currentTime);
+      return Number.isFinite(remoteTime) && remoteTime >= 0 ? remoteTime : undefined;
+    }
     const video =
       state.clip.site === "youtube"
         ? getSiteRuntimeVideoElement()
@@ -874,6 +888,21 @@ const chatDomain = createChatTabDomain({
       : undefined;
   },
   captureCurrentVideoFrame: async (request?: VideoFrameCaptureRequest, signal?: AbortSignal) => {
+    const bridge = getSidePanelBridgeRuntime();
+    if (bridge) {
+      return bridge.captureVideoFrames(
+        {
+          ...(request !== undefined ? { request } : {}),
+          site: state.clip.site,
+          bvid: state.clip.bvid,
+          cid: state.clip.cid,
+          ...(state.clip.contentKind !== "ugc" ? { contentKind: state.clip.contentKind } : {}),
+          ...(state.clip.aid ? { aid: state.clip.aid } : {}),
+          ...(state.clip.epId ? { epId: state.clip.epId } : {})
+        },
+        signal
+      );
+    }
     if (request === undefined || (typeof request === "object" && !("times" in request))) {
       const detail = typeof request === "object" ? request.detail : undefined;
       const frame = await capturePageVideoFrame({
@@ -933,7 +962,8 @@ const chatDomain = createChatTabDomain({
   consumeAttachedSlashSkill: (expectedSkillId) => slashSkillsUi.consumeAttachedSkill(expectedSkillId),
   getMcpSelection: () => chatMcpMenu.getSelection(),
   onTurnCommitted: (info) => {
-    const committedShortsVideoId = isYoutubeShortsPage(location.href) ? extractYoutubeVideoId(location.href) : "";
+    const activeUrl = resolveActiveVideoUrl();
+    const committedShortsVideoId = isYoutubeShortsPage(activeUrl) ? extractYoutubeVideoId(activeUrl) : "";
     if (committedShortsVideoId) {
       shortsSwipeCoordinator.clearDraft(committedShortsVideoId);
     }
@@ -1460,15 +1490,21 @@ function activateSessionTriggers(): void {
   }));
   syncChatNativeVideoUi();
 
-  let clipSignature = computeCurrentClipSignature();
-  let activeShortsVideoId = isYoutubeShortsPage(location.href) ? extractYoutubeVideoId(location.href) : "";
+  const resolveChatClipSig = () =>
+    getSidePanelBridgeRuntime()
+      ? state.clip.currentClipSignature || computeCurrentClipSignature(resolveActiveVideoUrl())
+      : computeCurrentClipSignature();
+  let clipSignature = resolveChatClipSig();
+  const initialActiveUrl = resolveActiveVideoUrl();
+  let activeShortsVideoId = isYoutubeShortsPage(initialActiveUrl) ? extractYoutubeVideoId(initialActiveUrl) : "";
   scope.track(contentEventBus.on("host:url-change", () => {
-    const nextSignature = computeCurrentClipSignature();
+    const nextSignature = resolveChatClipSig();
     if (nextSignature === clipSignature) {
       return;
     }
     const prevShortsVideoId = activeShortsVideoId;
-    const nextShortsVideoId = isYoutubeShortsPage(location.href) ? extractYoutubeVideoId(location.href) : "";
+    const nextActiveUrl = resolveActiveVideoUrl();
+    const nextShortsVideoId = isYoutubeShortsPage(nextActiveUrl) ? extractYoutubeVideoId(nextActiveUrl) : "";
     if (prevShortsVideoId && els.input) {
       shortsSwipeCoordinator.saveDraft(prevShortsVideoId, els.input.value);
     }
@@ -2002,6 +2038,48 @@ export async function startChatScreenshot(): Promise<void> {
   surfaceStack.closeAll("all");
   await screenshotSession.start();
 }
+
+export async function applyMigrationState(patch: {
+  activeConversationId?: string;
+  chatDraft?: SidePanelMigrationChatDraft;
+}): Promise<void> {
+  await ensureChatTabActivated({ consumeIntent: false });
+  if (patch.activeConversationId) {
+    if (chatSessionState.currentConversationId !== patch.activeConversationId) {
+      await chatDomain.loadConversations();
+      const opened = await chatDomain.openConversation(patch.activeConversationId);
+      if (opened) {
+        pendingQuote = null;
+        lastObservedConversationId = chatSessionState.currentConversationId;
+        chatQuoteUi.hidePop({ immediate: true });
+        chatQuoteUi.clearQuote();
+      }
+    }
+  }
+  if (patch.chatDraft) {
+    if (typeof patch.chatDraft.text === "string") {
+      els.input.value = patch.chatDraft.text;
+      slashSkillsUi.syncFromInput();
+    }
+    if (Array.isArray(patch.chatDraft.images) && patch.chatDraft.images.length > 0) {
+      const parts = patch.chatDraft.images
+        .map(migrationDraftImageToImagePart)
+        .filter((part): part is NonNullable<typeof part> => part !== null);
+      if (parts.length > 0) {
+        inputImages.clear();
+        inputImages.restoreImages(parts);
+      }
+    }
+    composer.autosizeInput();
+    composer.updateSendBtnState();
+  }
+}
+
+registerChatMigrationHooks({
+  getActiveConversationId: () => chatSessionState.currentConversationId || undefined,
+  getDraftText: () => els.input.value,
+  getDraftImages: () => inputImages.getImages()
+});
 
 function bindEvents(): void {
   if (eventsBound) {

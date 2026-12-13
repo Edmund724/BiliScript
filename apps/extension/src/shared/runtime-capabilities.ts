@@ -44,22 +44,41 @@ export function supportsBuiltinOfflineAsr(): boolean {
   return !isFirefoxRuntime();
 }
 
+export function supportsBrowserSidePanel(): boolean {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return false;
+  }
+  return !isFirefoxRuntime();
+}
+
+export function isNativeSidePanelHost(
+  doc: Document | undefined = typeof document !== "undefined" ? document : undefined
+): boolean {
+  try {
+    return doc?.documentElement?.dataset?.biliscriptSidePanel === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function getRuntimeCapabilities(): RuntimeCapabilities {
   const isFirefox = isFirefoxRuntime();
+  const nativeSidePanel = isNativeSidePanelHost();
   return {
     isFirefox,
     hasEmbeddedPlayer: true,
     supportsHoverExplain: true,
-    supportsPanelResize: true,
-    supportsSplitLayout: true,
-    supportsDetachedWindow: true,
+    supportsPanelResize: !nativeSidePanel,
+    ...(nativeSidePanel ? { supportsPanelClose: false } : {}),
+    supportsBrowserSidePanel: supportsBrowserSidePanel(),
+    supportsDetachedWindow: !nativeSidePanel,
     supportsShortcuts: true,
     supportsHostPermissionRecovery: true,
     supportsAgentBridge: true,
     supportsMcp: true,
     supportsScreenshot: true,
     supportsVideoFrames: true,
-    supportsBatchSummary: true,
+    supportsBatchSummary: !nativeSidePanel,
     supportsTts: supportsTtsSpeech(),
     supportsLiveCompanion: !isFirefox,
     supportsBuiltinOfflineAsr: supportsBuiltinOfflineAsr()

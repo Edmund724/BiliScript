@@ -12,6 +12,7 @@ import {
 import { registerDetachedDocumentCleanup } from "./detached-window.js";
 import { ids } from "@biliscript/reader/reader/state";
 import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";
+import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 
 export type SubtitleFollowMode = "auto" | "manual";
 
@@ -465,6 +466,11 @@ export function formatFollowButtonClock(seconds: unknown): string | null {
 function resolveCurrentPlaybackSeconds(overrideSeconds?: number): number | undefined {
   if (overrideSeconds !== undefined) {
     return overrideSeconds;
+  }
+  const bridge = getSidePanelBridgeRuntime();
+  if (bridge) {
+    const remote = Number(bridge.getPlaybackState().currentTime);
+    return Number.isFinite(remote) && remote >= 0 ? remote : undefined;
   }
   const video = state.reader.readingVideoEl;
   if (!video) {

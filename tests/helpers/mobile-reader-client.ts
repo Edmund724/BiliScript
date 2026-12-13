@@ -38,7 +38,7 @@ export function memoryClient() {
     capabilities: {
       isFirefox: false, hasEmbeddedPlayer: false, supportsTts: false, supportsLiveCompanion: false,
       supportsBuiltinOfflineAsr: false, supportsHoverExplain: false, supportsPanelResize: false,
-      supportsSplitLayout: false, supportsDetachedWindow: false, supportsShortcuts: false,
+      supportsBrowserSidePanel: false, supportsDetachedWindow: false, supportsShortcuts: false,
       supportsHostPermissionRecovery: false, supportsAgentBridge: false, supportsMcp: false,
       supportsScreenshot: false, supportsVideoFrames: false
     },

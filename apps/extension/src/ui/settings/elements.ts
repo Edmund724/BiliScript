@@ -1,10 +1,11 @@
 import { state } from "@biliscript/reader/core/state";
-import { getRuntimeCapabilities, supportsLiveCompanion } from "../../shared/runtime-capabilities.js";
+import { getRuntimeCapabilities } from "../../shared/runtime-capabilities.js";
 import { detectActiveSite, getSiteCapabilities, type SiteCapabilities } from "@biliscript/reader/shared/site";
 import { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId } from "@biliscript/reader/ui/settings/dom-ids";
 
 export interface SettingsCapabilities {
   readonly siteCaps: SiteCapabilities;
+  readonly sidePanelAvailable: boolean;
   readonly liveAvailable: boolean;
   readonly asrAvailable: boolean;
   readonly agentAvailable: boolean;
@@ -21,7 +22,8 @@ export function resolveSettingsCapabilities(): SettingsCapabilities {
   const runtimeCaps = getRuntimeCapabilities();
   return {
     siteCaps,
-    liveAvailable: supportsLiveCompanion() && siteCaps.supportsLiveCompanion,
+    sidePanelAvailable: runtimeCaps.supportsBrowserSidePanel,
+    liveAvailable: runtimeCaps.supportsLiveCompanion && siteCaps.supportsLiveCompanion,
     asrAvailable: siteCaps.supportsAsr,
     agentAvailable: siteCaps.supportsAgentBridge,
     playerQuickAiAvailable: siteCaps.supportsPlayerQuickAiButton,
@@ -116,6 +118,7 @@ export function collectElements(host: HTMLElement) {
     chatInputGlow: byIdIn<HTMLInputElement>(dom.chatInputGlow),
     reduceTransparency: byIdIn<HTMLInputElement>(dom.reduceTransparency),
     readerSplitLayout: byIdIn<HTMLInputElement>(dom.readerSplitLayout),
+    sidePanelOverlayOnlyHint: byIdIn<HTMLElement>(dom.sidePanelOverlayOnlyHint),
     showReaderThemeButton: byIdIn<HTMLInputElement>(dom.showReaderThemeButton),
     showReaderDetachButton: byIdIn<HTMLInputElement>(dom.showReaderDetachButton),
     readerFontSizeScaleContainer: byIdIn<HTMLElement>(dom.readerFontSizeScaleContainer),
@@ -144,6 +147,8 @@ export function collectElements(host: HTMLElement) {
     liveRoomPermissionBtn: byIdIn<HTMLButtonElement>(dom.liveRoomPermissionBtn),
     detachedWindowMode: byIdIn<HTMLSelectElement>(dom.detachedWindowMode),
     autoOpenReader: byIdIn<HTMLInputElement>(dom.autoOpenReader),
+    autoOpenReaderSidePanelHint: byIdIn<HTMLElement>(dom.autoOpenReaderSidePanelHint),
+    showVideoPageReaderButton: byIdIn<HTMLInputElement>(dom.showVideoPageReaderButton),
     timestampSeekAutoPlay: byIdIn<HTMLInputElement>(dom.timestampSeekAutoPlay),
     enableExtraPlaybackRates: byIdIn<HTMLInputElement>(dom.enableExtraPlaybackRates),
     enableWatchLaterRemoveButton: byIdIn<HTMLInputElement>(dom.enableWatchLaterRemoveButton),

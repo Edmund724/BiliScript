@@ -9,10 +9,11 @@ import {
   onActiveHostChange
 } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isNode } from "@biliscript/reader/shared/cross-doc";
-import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
+import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { detectActiveSite, getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
+  isDefaultChromeCommandCombo,
   isEditableKeyboardTarget,
   isShortcutRecordingActive,
   matchShortcutEvent,
@@ -116,9 +117,9 @@ export function buildUiHtml(): string {
                 <button id="${ids.readingSettingsBtn}" type="button" class="biliscript-reading-icon-btn" title="设置" aria-label="设置" aria-pressed="false">
                   ${READING_HEADER_ICONS.settings}
                 </button>
-                <button id="${ids.readingCloseBtn}" type="button" class="biliscript-reading-icon-btn" title="退出" aria-label="退出阅读视图">
+                ${capabilities.supportsPanelClose !== false ? `<button id="${ids.readingCloseBtn}" type="button" class="biliscript-reading-icon-btn" title="退出" aria-label="退出阅读视图">
                   ${READING_HEADER_ICONS.close}
-                </button>
+                </button>` : ""}
               </div>
             </header>
             <p id="${DETACHED_NOTICE_ID}" class="biliscript-reading-detached-notice" role="status" aria-live="polite" hidden></p>
@@ -275,7 +276,7 @@ export function refreshDetachButton(
     button.hidden = detached ? detachedMode === "pip" : !showInHeader;
   }
   if (closeBtn) {
-    closeBtn.hidden = detached;
+    closeBtn.hidden = detached || getRuntimeCapabilities().supportsPanelClose === false;
   }
 }
 
@@ -613,6 +614,15 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       return;
     }
     if (shortcuts.toggleReader && matchShortcutEvent(event, shortcuts.toggleReader)) {
+      if (isNativeSidePanelHost()) {
+        if (isDefaultChromeCommandCombo("toggleReader", shortcuts.toggleReader)) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        window.close();
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       exitReaderShell({ reason: "manual" }).catch((error) =>
@@ -621,6 +631,12 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       return;
     }
     if (shortcuts.generateOverview && matchShortcutEvent(event, shortcuts.generateOverview)) {
+      if (
+        isNativeSidePanelHost() &&
+        isDefaultChromeCommandCombo("generateOverview", shortcuts.generateOverview)
+      ) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       void runGenerateOverviewShortcut();
@@ -651,7 +667,11 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       });
       return;
     }
-    if (shortcuts.toggleDetachedWindow && matchShortcutEvent(event, shortcuts.toggleDetachedWindow)) {
+    if (
+      getRuntimeCapabilities().supportsDetachedWindow &&
+      shortcuts.toggleDetachedWindow &&
+      matchShortcutEvent(event, shortcuts.toggleDetachedWindow)
+    ) {
       event.preventDefault();
       event.stopPropagation();
       const run = isReaderDetached() ? redockReaderShell() : detachReaderShell();
@@ -837,7 +857,8 @@ export function ensureUiReady({ forceRecreate = false }: { forceRecreate?: boole
     root = openerDoc.createElement("div");
     root.id = ids.root;
     root.innerHTML = buildUiHtml();
-    openerDoc.body.appendChild(root);
+    const mountContainer = openerDoc.getElementById("biliscriptSidePanelRoot") ?? openerDoc.body;
+    mountContainer.appendChild(root);
     uiState.setEventsBound(false);
   }
 

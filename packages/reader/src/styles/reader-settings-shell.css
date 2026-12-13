@@ -383,6 +383,7 @@
   .biliscript-set-card > .biliscript-entry-row[hidden],
   .biliscript-set-card > .biliscript-action-entry-row[hidden],
   .biliscript-set-card > .biliscript-toggle-row[hidden],
+  .biliscript-set-card > .biliscript-set-hint[hidden],
   .biliscript-set-card > .biliscript-set-textarea[hidden] {
     display: none;
   }
@@ -401,7 +402,8 @@
     gap: var(--biliscript-space-sm);
   }
 
-  .biliscript-toggle-row.is-disabled {
+  .biliscript-toggle-row.is-disabled,
+  .biliscript-set-row.is-disabled {
     opacity: 0.5;
   }
 

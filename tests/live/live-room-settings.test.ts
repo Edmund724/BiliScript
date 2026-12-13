@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { closeLiveRoomSettings, openLiveRoomSettings } from "../../apps/extension/src/live/live-room-settings.js";
 
@@ -36,6 +36,10 @@ function createDeps() {
     reconnect: vi.fn(async () => true)
   };
 }
+
+beforeAll(async () => {
+  await import("../../apps/extension/src/ui/provider-editor.js");
+});
 
 beforeEach(() => {
   resetModuleState();

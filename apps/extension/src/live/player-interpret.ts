@@ -191,6 +191,7 @@ export interface InterpretSubtitleOverlayDeps {
   getTargetLang: () => LiveInterpretTargetLang;
   getDisplayMode: () => InterpretSubtitleDisplayMode;
   getSessionKind?: () => InterpretSessionKind;
+  isTranslationSkipped?: () => boolean;
   getDisplayOrder?: () => BilingualDisplayOrder;
   getFontScale?: () => number;
   getBlurSecondary?: () => boolean;
@@ -823,8 +824,9 @@ export function createInterpretSubtitleOverlay(
       rootEl.insertBefore(expectedFirst, expectedSecond);
     }
 
-    const isNativeSingle = deps.getSessionKind?.() === "native-single";
-    const lines = isNativeSingle
+    const isSourceOnly =
+      deps.getSessionKind?.() === "native-single" || deps.isTranslationSkipped?.() === true;
+    const lines = isSourceOnly
       ? { showOriginal: true, showTranslation: false }
       : resolveInterpretSubtitleLines(original, deps.getTargetLang(), deps.getDisplayMode());
     const showOriginal = lines.showOriginal && Boolean(original.trim());
@@ -1025,6 +1027,7 @@ export interface InterpretSubtitleMenuPreferences {
   targetLang: string;
   displayMode: string;
   sessionKind?: InterpretSessionKind;
+  translationSkipped?: boolean;
   sourceLan?: string;
   nativeTracks?: ReadonlyArray<InterpretNativeTrackOption>;
   activeNativePrimaryId?: string;
@@ -1480,6 +1483,7 @@ async function renderMenu(): Promise<void> {
     targetLang,
     displayMode,
     sessionKind = "idle",
+    translationSkipped = false,
     sourceLan = "",
     nativeTracks = [],
     activeNativePrimaryId = "",
@@ -1492,8 +1496,9 @@ async function renderMenu(): Promise<void> {
   } = prefs;
   const running = sessionState === "connected" || sessionState === "connecting";
   const isNativeSingle = running && sessionKind === "native-single";
+  const isSourceOnly = isNativeSingle || (running && translationSkipped === true);
   const isNativePair = running && sessionKind === "native-pair";
-  const bilingualOn = running && !isNativeSingle && (isNativePair || displayMode !== "translation");
+  const bilingualOn = running && !isSourceOnly && (isNativePair || displayMode !== "translation");
   const availableOptions = getAvailableTargetLangOptions(sourceLan);
   const currentLang = sourceLan
     ? resolveTargetLang(sourceLan, targetLang)
@@ -1537,7 +1542,7 @@ async function renderMenu(): Promise<void> {
       if (selected) selectedItem = item;
     }
     for (const option of availableOptions) {
-      const selected = running && !isNativeSingle && !isNativePair && option.value === currentLang;
+      const selected = running && !isSourceOnly && !isNativePair && option.value === currentLang;
       const item = buildLangItem(option.value, selected, showAiBadges);
       item.addEventListener("click", () =>
         void choose({ kind: "translation", targetLang: option.value })
@@ -2024,6 +2029,7 @@ const interpretSubtitleOverlay = createInterpretSubtitleOverlay({
   getDisplayMode: () =>
     interpretController?.getSnapshot().displayMode || state.settings?.liveInterpretDisplayMode || "auto",
   getSessionKind: () => interpretController?.getSnapshot().sessionKind ?? "idle",
+  isTranslationSkipped: () => interpretController?.getSnapshot().translationSkipped === true,
   getDisplayOrder: () => state.settings?.bilingualDisplayOrder || "original-first",
   getFontScale: () =>
     normalizeInterpretFontScale(state.settings?.liveInterpretFontScale ?? INTERPRET_SUBTITLE_SCALE_DEFAULT),
@@ -2368,6 +2374,8 @@ function ensureInterpretController(): InterpretSessionController {
           syncNativePlayerSubtitleTakeover(active, findVideoPlayerHost());
           if (!active) {
             interpretSubtitleOverlay.unmount();
+          } else {
+            interpretSubtitleOverlay.syncAppearance();
           }
           syncPlayerInterpretQuickAction();
           ensureVideoPipCoordinator().onInterpretStateChange(snapshot);
@@ -2543,6 +2551,7 @@ function buildPlayerInterpretMenuDeps(): InterpretSubtitleMenuDeps {
         targetLang: String(settings.liveInterpretTargetLang || "zh"),
         displayMode: String(settings.liveInterpretDisplayMode || "auto"),
         sessionKind: snapshot.sessionKind,
+        translationSkipped: snapshot.translationSkipped === true,
         sourceLan: snapshot.sourceLan,
         nativeTracks: snapshot.nativeTracks,
         activeNativePrimaryId: snapshot.activeNativePrimaryId,

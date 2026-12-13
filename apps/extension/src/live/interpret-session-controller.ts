@@ -9,10 +9,11 @@ import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { createDisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { getYoutubeTranslationLanguages } from "@biliscript/core/subtitle/youtube-tlang";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
+import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
 import { getSettings } from "../core/runtime.js";
 import { state, clipState, registerSubtitleSessionBoundaryHooks } from "@biliscript/reader/core/state";
 import type { SubtitleBodyItem } from "@biliscript/reader/core/state";
-import { findActiveSubtitleIndex, findActiveSubtitleIndexInItems } from "../subtitle/core.js";
+import { findActiveSubtitleIndexInItems } from "../subtitle/core.js";
 import { acceptSubtitle } from "../subtitle/commit.js";
 import {
   clearTranslatedSubtitleCache,
@@ -30,16 +31,21 @@ import {
   resolveMainTrackSourceLan,
   resolveNativeSecondaryPartner
 } from "@biliscript/core/subtitle/bilingual-policy";
+import { segmentSubtitles } from "@biliscript/core/subtitle/segmentation";
 import {
   canUseNativeBilingualPair,
   createAsrPseudoTrack,
   findManualForeignTrackForAiRefine,
   findTrackByRef,
+  getLangFamily,
   isAsrSubtitleTrack,
   isLoadableNativeTrack,
   isPlatformAutoTrack,
+  isSameLangFamily,
+  resolveAsrTrackLan,
   resolveTargetLang,
   resolveTrackTarget,
+  sortSubtitleBodyByFrom,
   upsertAsrPseudoTrack
 } from "@biliscript/core/subtitle/selection";
 import {
@@ -127,6 +133,7 @@ export interface InterpretSessionSnapshot {
   sourceLan: string;
   targetLang: LiveInterpretTargetLang;
   displayMode: InterpretSubtitleDisplayMode;
+  translationSkipped?: boolean;
   nativePairAvailable: boolean;
   youtubeOfficialAvailable?: boolean;
   youtubeOfficialKind?: "none" | "native" | "tlang";
@@ -288,6 +295,8 @@ export function createInterpretSessionController(
   const activeChunkPromises = new Map<number, Promise<void>>();
   const isAsrDoneChunk = new Set<number>();
   const chunkTimeRanges = new Map<number, { startSec: number; endSec: number }>();
+  const rawAsrChunkItems = new Map<number, SubtitleBodyItem[]>();
+  const segmentedAsrChunkItems = new Map<number, SubtitleBodyItem[]>();
   let activeChunkPlan: AudioChunkPlan = {
     firstChunkSeconds: CHUNK_DURATION_SEC,
     chunkSeconds: CHUNK_DURATION_SEC
@@ -301,6 +310,11 @@ export function createInterpretSessionController(
   let preferredNativePrimaryId = "";
   let preferredNativeSecondaryId = "";
   let activeAsrLabel = buildAsrSubtitleLabel(undefined);
+  let activeAsrConfiguredLang = "auto";
+  let activeAsrTrackLan = "asr-auto";
+  let asrTranslationSkipped = false;
+  let asrStreamInFlight = false;
+  let asrUpgradeInFlight = false;
   let activeProviderRes: SubtitleTranslateProviderResolution | undefined;
   let activeFallbackController: RuntimeSubtitleFallbackController | null = null;
   let activeTrackSourceSpec: TranslatedTrackSourceSpec | null = null;
@@ -426,7 +440,11 @@ export function createInterpretSessionController(
       tracks: state.clip.subtitles,
       selectedSubtitleId: state.clip.selectedSubtitleId,
       selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
-      asrLanguage: state.settings?.asrLanguage
+      asrLanguage: state.settings?.asrLanguage,
+      ...(activeSessionKind === "asr" && stateVal !== "idle"
+        ? { detectedAsrTrackLan: activeAsrTrackLan }
+        : {}),
+      subtitleBody: state.clip.subtitleBody
     });
   }
 
@@ -475,6 +493,10 @@ export function createInterpretSessionController(
       selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
       ...(options?.mainTrack !== undefined ? { mainTrack: options.mainTrack } : {}),
       asrLanguage: state.settings?.asrLanguage,
+      ...(activeSessionKind === "asr" && stateVal !== "idle"
+        ? { detectedAsrTrackLan: activeAsrTrackLan }
+        : {}),
+      subtitleBody: state.clip.subtitleBody,
       configuredTargetLang: resolveConfiguredTargetLang(),
       ...(options?.targetLangOverride !== undefined
         ? { targetLangOverride: options.targetLangOverride }
@@ -502,6 +524,7 @@ export function createInterpretSessionController(
       sourceLan: plan.sourceLan,
       targetLang: normalizeLiveInterpretTargetLang(plan.targetLang),
       displayMode: resolveConfiguredDisplayMode(),
+      translationSkipped: stateVal !== "idle" && asrTranslationSkipped,
       nativePairAvailable: !isYoutube && plan.canNativePair,
       youtubeOfficialAvailable: Boolean(youtubeOfficial),
       youtubeOfficialKind: youtubeOfficial ? youtubeOfficial.kind : "none",
@@ -553,7 +576,23 @@ export function createInterpretSessionController(
     await flushSubtitleCache(snapBvid && snapCid ? { bvid: snapBvid, cid: snapCid } : undefined);
   }
 
+  function collectSegmentedAsrItems(): SubtitleBodyItem[] {
+    if (segmentedAsrChunkItems.size === 0) {
+      return [];
+    }
+    const combined: SubtitleBodyItem[] = [];
+    const orderedChunks = Array.from(segmentedAsrChunkItems.entries()).sort(([a], [b]) => a - b);
+    for (const [, chunkList] of orderedChunks) {
+      combined.push(...chunkList);
+    }
+    const sorted = sortSubtitleBodyByFrom(combined);
+    return Array.isArray(sorted) ? sorted : [];
+  }
+
   function getActivePrimaryItems(): readonly SubtitleBodyItem[] {
+    if (activeSessionKind === "asr" && segmentedAsrChunkItems.size > 0) {
+      return collectSegmentedAsrItems();
+    }
     if (activeTrackSession) {
       const items = activeTrackSession.getPrimaryItems();
       if (items.length > 0) {
@@ -564,7 +603,7 @@ export function createInterpretSessionController(
   }
 
   function getActiveSecondaryItems(): readonly SubtitleBodyItem[] {
-    if (stateVal === "idle" || activeSessionKind === "native-single") {
+    if (stateVal === "idle" || activeSessionKind === "native-single" || asrTranslationSkipped) {
       return [];
     }
     if (activeSessionKind === "native-pair") {
@@ -698,8 +737,8 @@ export function createInterpretSessionController(
     if (!(rangeTo > rangeFrom)) {
       return false;
     }
-    const body = state.clip.subtitleBody;
-    const activeIdx = findActiveSubtitleIndex(currentTime);
+    const body = getActivePrimaryItems();
+    const activeIdx = findActiveSubtitleIndexInItems(body, currentTime);
     if (activeIdx >= 0 && activeIdx < body.length) {
       const activeItem = body[activeIdx];
       if (activeItem) {
@@ -764,6 +803,14 @@ export function createInterpretSessionController(
       return;
     }
     const currentChunkIndex = resolveChunkIndexAtTime(currentTime);
+    if (activeSessionKind === "asr" && asrTranslationSkipped) {
+      if (isAsrDoneChunk.has(currentChunkIndex)) {
+        syncCurrentSubtitles(currentTime, generation);
+      } else {
+        showNotice("正在转写字幕...", 2000);
+      }
+      return;
+    }
     if (activeTrackSession?.isChunkDone(currentChunkIndex)) {
       syncCurrentSubtitles(currentTime, generation);
     } else {
@@ -810,14 +857,14 @@ export function createInterpretSessionController(
     if (isSessionStale(expectedGeneration) || stateVal !== "connected") {
       return;
     }
-    const primaryBody = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
+    const primaryBody = getActivePrimaryItems();
     const primaryIdx = findActiveSubtitleIndexInItems(primaryBody, currentTime);
     const activePrimary =
       primaryIdx >= 0 && primaryIdx < primaryBody.length ? primaryBody[primaryIdx] : null;
     const originalText = activePrimary ? String(activePrimary.content || "").trim() : "";
 
     let translationText = "";
-    if (activeSessionKind === "native-single") {
+    if (activeSessionKind === "native-single" || asrTranslationSkipped) {
       translationText = "";
     } else if (activeSessionKind === "native-pair") {
       const secondaryBody = playerSecondarySlot.body;
@@ -843,30 +890,108 @@ export function createInterpretSessionController(
       const now = Date.now();
       if (now - lastTranslatingNoticeAt > 2000) {
         lastTranslatingNoticeAt = now;
-        showNotice("正在转写并翻译字幕...", 2000);
+        showNotice(asrTranslationSkipped ? "正在转写字幕..." : "正在转写并翻译字幕...", 2000);
       }
     }
     emitSubtitleIfChanged("", "", expectedGeneration);
   }
 
-  function seedAsrPseudoTrackIfNeeded(label = activeAsrLabel): void {
+  function syncAsrPseudoTrack(label = activeAsrLabel, trackLan = activeAsrTrackLan): void {
     const existing = state.clip.subtitles || [];
-    if (!existing.some((t) => isAsrSubtitleTrack(t))) {
-      clipState.setSubtitles(upsertAsrPseudoTrack(existing, { ...createAsrPseudoTrack(label) }));
+    const currentAsr = existing.find((t) => isAsrSubtitleTrack(t));
+    if (currentAsr && currentAsr.lan === trackLan && currentAsr.lanDoc === label) {
+      return;
     }
+    clipState.setSubtitles(
+      upsertAsrPseudoTrack(existing, { ...createAsrPseudoTrack(label, trackLan) })
+    );
+  }
+
+  function convergeAsrTrackLan(): boolean {
+    if (getLangFamily(activeAsrTrackLan)) {
+      return false;
+    }
+    const nextLan = resolveAsrTrackLan({
+      configuredLanguage: activeAsrConfiguredLang,
+      trackLan: activeAsrTrackLan,
+      items: collectRawAsrItems()
+    });
+    if (nextLan === activeAsrTrackLan) {
+      return false;
+    }
+    activeAsrTrackLan = nextLan;
+    if (getLangFamily(activeAsrTrackLan)) {
+      syncAsrPseudoTrack(activeAsrLabel, activeAsrTrackLan);
+    }
+    overlay?.onStateChange?.(getSnapshot());
+    return true;
+  }
+
+  function enterAsrSameLanguageShortCircuit(): void {
+    asrTranslationSkipped = true;
+    activeTrackSession = null;
+    activeTrackSourceSpec = null;
+    activeFallbackController = null;
+    scheduler?.stop();
+    scheduler = null;
+    processingAbortController?.abort();
+    processingAbortController = null;
+    activeChunkPromises.clear();
+    clearPlayerSecondarySlot();
+    syncAsrPseudoTrack(activeAsrLabel, activeAsrTrackLan);
+    overlay?.onStateChange?.(getSnapshot());
+  }
+
+  function segmentAsrItemsForSession(items: readonly SubtitleBodyItem[]): SubtitleBodyItem[] {
+    if (!Array.isArray(items) || items.length === 0) {
+      return [];
+    }
+    const sortedInput = sortSubtitleBodyByFrom(items) ?? [];
+    if (sortedInput.length === 0) {
+      return [];
+    }
+    const strategy = normalizeSubtitleSegmentationStrategy(state.settings?.subtitleSegmentationStrategy);
+    const segmented = segmentSubtitles(sortedInput, {
+      strategy,
+      selectedSubtitleId: "asr",
+      selectedSubtitleLang: activeAsrLabel,
+      trackLan: activeAsrTrackLan,
+      origin: "asr"
+    });
+    const sorted = sortSubtitleBodyByFrom(segmented);
+    return Array.isArray(sorted) ? sorted : [];
+  }
+
+  function collectRawAsrItems(): SubtitleBodyItem[] {
+    if (rawAsrChunkItems.size === 0) {
+      return [];
+    }
+    const combined: SubtitleBodyItem[] = [];
+    const orderedChunks = Array.from(rawAsrChunkItems.entries()).sort(([a], [b]) => a - b);
+    for (const [, chunkList] of orderedChunks) {
+      combined.push(...chunkList);
+    }
+    const sorted = sortSubtitleBodyByFrom(combined);
+    return Array.isArray(sorted) ? sorted : [];
   }
 
   async function persistPrimaryIfAsr(currentGeneration: number): Promise<void> {
-    if (activeSessionKind !== "asr" || !activeTrackSession || isSessionStale(currentGeneration)) {
+    if (activeSessionKind !== "asr" || isSessionStale(currentGeneration)) {
       return;
     }
-    const sortedPrimary = activeTrackSession.getPrimaryItems();
-    if (sortedPrimary.length === 0) {
+    const rawPrimary = collectRawAsrItems();
+    const persistItems =
+      rawPrimary.length > 0
+        ? rawPrimary
+        : Array.isArray(state.clip.rawSubtitleBody) && state.clip.rawSubtitleBody.length > 0
+          ? state.clip.rawSubtitleBody
+          : (activeTrackSession?.getPrimaryItems() ?? []);
+    if (persistItems.length === 0) {
       return;
     }
-    seedAsrPseudoTrackIfNeeded(activeAsrLabel);
+    syncAsrPseudoTrack(activeAsrLabel, activeAsrTrackLan);
     await acceptSubtitle({
-      body: sortedPrimary,
+      body: persistItems,
       selectedSubtitleId: "asr",
       selectedSubtitleUrl: "",
       selectedSubtitleLang: activeAsrLabel,
@@ -891,17 +1016,17 @@ export function createInterpretSessionController(
           cid: activeCid,
           site: activeSite,
           identity: primaryAsrIdentity,
-          body: sortedPrimary
+          body: persistItems
         });
         if (saveResult?.ok !== false) {
           needsTranslatedCacheInvalidation = false;
         }
         return;
       }
-      await saveCache(primaryCacheKey, sortedPrimary);
+      await saveCache(primaryCacheKey, persistItems);
       return;
     }
-    const saveResult = await saveCache(primaryCacheKey, sortedPrimary);
+    const saveResult = await saveCache(primaryCacheKey, persistItems);
     if (saveResult?.ok !== false && needsTranslatedCacheInvalidation && activeBvid && activeCid) {
       needsTranslatedCacheInvalidation = false;
       await clearTranslatedCache({
@@ -1074,16 +1199,16 @@ export function createInterpretSessionController(
             hasPrimaryCommittedCues: session.hasCommittedSecondaryCues(),
             items: chunkItems,
             targetLang: activeTrackSourceSpec.targetLang,
-            ...(!activeTrackSourceSpec.isAsrSource
-              ? {
+            ...(activeTrackSourceSpec.isAsrSource
+              ? { trackLan: activeAsrTrackLan }
+              : {
                   ...(activeTrackSourceSpec.trackLan !== undefined
                     ? { trackLan: activeTrackSourceSpec.trackLan }
                     : {}),
                   ...(activeTrackSourceSpec.selectedSubtitleLang
                     ? { selectedSubtitleLang: activeTrackSourceSpec.selectedSubtitleLang }
                     : {})
-                }
-              : {}),
+                }),
             ...(signal !== undefined ? { signal } : {}),
             onSwitch: async ({ toProvider, isMidTrack }) => {
               activeProviderRes = toProvider;
@@ -1176,16 +1301,19 @@ export function createInterpretSessionController(
     const video = boundVideo || getVideoElement();
     const initialTime = video?.currentTime ?? 0;
     const initialChunks = session.getPrimaryChunks().map((chunk) => {
-      if (!chunkTimeRanges.has(chunk.index) && chunk.endSec > chunk.startSec) {
+      const recordedRange = chunkTimeRanges.get(chunk.index);
+      const startSec = recordedRange ? recordedRange.startSec : chunk.startSec;
+      const endSec = recordedRange ? recordedRange.endSec : chunk.endSec;
+      if (!recordedRange && endSec > startSec) {
         chunkTimeRanges.set(chunk.index, {
-          startSec: chunk.startSec,
-          endSec: chunk.endSec
+          startSec,
+          endSec
         });
       }
       return {
         index: chunk.index,
-        startSec: chunk.startSec,
-        endSec: chunk.endSec,
+        startSec,
+        endSec,
         status: session.isChunkDone(chunk.index) ? ("done" as const) : ("pending" as const)
       };
     });
@@ -1213,6 +1341,8 @@ export function createInterpretSessionController(
     activeChunkPromises.clear();
     isAsrDoneChunk.clear();
     chunkTimeRanges.clear();
+    rawAsrChunkItems.clear();
+    segmentedAsrChunkItems.clear();
     activeChunkPlan = {
       firstChunkSeconds: CHUNK_DURATION_SEC,
       chunkSeconds: CHUNK_DURATION_SEC
@@ -1225,6 +1355,11 @@ export function createInterpretSessionController(
     needsTranslatedCacheInvalidation = false;
     activeL1Index = null;
     activeAsrLabel = buildAsrSubtitleLabel(undefined);
+    activeAsrConfiguredLang = "auto";
+    activeAsrTrackLan = "asr-auto";
+    asrTranslationSkipped = false;
+    asrStreamInFlight = false;
+    asrUpgradeInFlight = false;
     lastOverlayOriginal = null;
     lastOverlayTranslation = null;
     clearPlayerSecondarySlot();
@@ -1502,7 +1637,7 @@ export function createInterpretSessionController(
       }
 
       activeSessionKind = "asr";
-      const targetLang = resolveCurrentTargetLang();
+      const targetLang = normalizeLiveInterpretTargetLang(resolveConfiguredTargetLang());
       activeSessionTargetLang = targetLang;
 
       const asrSettings = await getSettings();
@@ -1520,54 +1655,96 @@ export function createInterpretSessionController(
       });
       if (isSessionStale(currentGeneration)) return false;
       activeAsrLabel = asrTarget.sourceLabel;
+      activeAsrConfiguredLang = asrTarget.runtime.asrLanguage;
+      const existingAsrTrack = (state.clip.subtitles || []).find((track) => isAsrSubtitleTrack(track));
+      activeAsrTrackLan = resolveAsrTrackLan({
+        configuredLanguage: activeAsrConfiguredLang,
+        trackLan: existingAsrTrack?.lan
+      });
       primaryAsrIdentity = asrTarget.identity;
       primaryCacheKey = asrTarget.cacheKey;
 
-      activeProviderRes = await resolveTranslateProvider();
-      if (isSessionStale(currentGeneration)) return false;
-
       let primaryItems: SubtitleBodyItem[] | null = null;
-      if (state.clip.subtitleFetchState === "ready" && state.clip.subtitleBody?.length) {
+      let rawPrimaryForAccept: SubtitleBodyItem[] | null = null;
+      const hasReadyPrimaryInMemory =
+        state.clip.subtitleFetchState === "ready" && Boolean(state.clip.subtitleBody?.length);
+      if (hasReadyPrimaryInMemory) {
         primaryItems = [...state.clip.subtitleBody];
+        rawPrimaryForAccept =
+          Array.isArray(state.clip.rawSubtitleBody) && state.clip.rawSubtitleBody.length > 0
+            ? [...state.clip.rawSubtitleBody]
+            : primaryItems;
       } else {
         const cached = await loadCache(primaryCacheKey);
         if (isSessionStale(currentGeneration)) return false;
         if (Array.isArray(cached) && cached.length > 0) {
+          rawPrimaryForAccept = cached;
           primaryItems = cached;
         }
       }
 
-      const probeItems = [{ from: 0, to: 1, content: "probe" }];
-      const session = createControllerTrackSession({
-        currentGeneration,
-        bvid,
-        cid,
-        source: resolveTranslatedTrackSource({ isAsrSource: true }, targetLang),
-        ...(primaryItems !== null ? { primaryItems } : {}),
-        protocolProbeItems: probeItems
-      });
-      activeTrackSession = session;
-
       if (primaryItems && primaryItems.length > 0) {
-        markPrimaryChunksReadyInAsr(primaryItems);
-        seedAsrPseudoTrackIfNeeded(activeAsrLabel);
-        await acceptSubtitle({
-          body: primaryItems,
+        activeAsrTrackLan = resolveAsrTrackLan({
+          configuredLanguage: activeAsrConfiguredLang,
+          trackLan: activeAsrTrackLan,
+          items: primaryItems
+        });
+        syncAsrPseudoTrack(activeAsrLabel, activeAsrTrackLan);
+        const acceptedPrimary = await acceptSubtitle({
+          body: rawPrimaryForAccept ?? primaryItems,
           selectedSubtitleId: "asr",
           selectedSubtitleUrl: "",
           selectedSubtitleLang: activeAsrLabel,
           skipHotComments: true
         });
         if (isSessionStale(currentGeneration)) return false;
+        const resolvedPrimaryItems =
+          acceptedPrimary.length > 0
+            ? acceptedPrimary
+            : hasReadyPrimaryInMemory
+              ? primaryItems
+              : segmentAsrItemsForSession(rawPrimaryForAccept ?? primaryItems);
+        markPrimaryChunksReadyInAsr(resolvedPrimaryItems);
+
+        if (isSameLangFamily(activeAsrTrackLan, targetLang)) {
+          asrTranslationSkipped = true;
+          activeTrackSession = null;
+          clearPlayerSecondarySlot();
+          updateState("connected");
+          bindVideoLifecycle();
+          const video = boundVideo || getVideoElement();
+          if (video) {
+            syncCurrentSubtitles(video.currentTime, currentGeneration);
+          }
+          overlay?.onTrackSync?.();
+          return true;
+        }
+
+        activeProviderRes = await resolveTranslateProvider();
+        if (isSessionStale(currentGeneration)) return false;
+
+        const session = createControllerTrackSession({
+          currentGeneration,
+          bvid,
+          cid,
+          source: resolveTranslatedTrackSource(
+            { isAsrSource: true, trackLan: activeAsrTrackLan },
+            targetLang
+          ),
+          primaryItems: resolvedPrimaryItems,
+          protocolProbeItems: resolvedPrimaryItems
+        });
+        activeTrackSession = session;
+
         activeL1Index = await readCachedL1VideoIndex(state.clip);
         if (isSessionStale(currentGeneration)) return false;
 
-        const cachedLoadTranslator = buildLoadTranslator(primaryItems);
+        const cachedLoadTranslator = buildLoadTranslator(resolvedPrimaryItems);
         const hydrated = await session.hydrate({
           mode: "translate",
           ...(cachedLoadTranslator !== undefined ? { loadTranslator: cachedLoadTranslator } : {}),
           acceptOnHit: true,
-          protocolItems: primaryItems
+          protocolItems: resolvedPrimaryItems
         });
         if (hydrated.status === "aborted" || isSessionStale(currentGeneration)) return false;
 
@@ -1629,21 +1806,53 @@ export function createInterpretSessionController(
 
       const runAsr = customRunAsr ?? (await asrPipelineLoader.load()).runAsrPipeline;
       if (isSessionStale(currentGeneration)) return false;
-      const probeLoadTranslator = buildLoadTranslator(probeItems);
-      const hydrated = await session.hydrate({
-        mode: "translate",
-        ...(probeLoadTranslator !== undefined ? { loadTranslator: probeLoadTranslator } : {}),
-        acceptOnHit: false,
-        protocolItems: probeItems
-      });
-      if (hydrated.status === "aborted" || isSessionStale(currentGeneration)) return false;
 
+      const initiallySameLang = isSameLangFamily(activeAsrTrackLan, targetLang);
       activeChunkPlan = resolveSessionChunkPlan(asrTarget.runtime.activeProvider?.type);
       needsTranslatedCacheInvalidation = true;
-      showNotice("正在转写并翻译字幕...", 3000);
-      startScheduledTranslation(currentGeneration, session, false);
+
+      if (initiallySameLang) {
+        asrTranslationSkipped = true;
+        activeTrackSession = null;
+        processingAbortController?.abort();
+        processingAbortController = null;
+        syncAsrPseudoTrack(activeAsrLabel, activeAsrTrackLan);
+        showNotice("正在转写字幕...", 3000);
+        updateState("connected");
+        bindVideoLifecycle();
+        overlay?.onTrackSync?.();
+      } else {
+        activeProviderRes = await resolveTranslateProvider();
+        if (isSessionStale(currentGeneration)) return false;
+
+        const probeItems = [{ from: 0, to: 1, content: "probe" }];
+        const session = createControllerTrackSession({
+          currentGeneration,
+          bvid,
+          cid,
+          source: resolveTranslatedTrackSource(
+            { isAsrSource: true, trackLan: activeAsrTrackLan },
+            targetLang
+          ),
+          protocolProbeItems: probeItems
+        });
+        activeTrackSession = session;
+
+        const probeLoadTranslator = buildLoadTranslator(probeItems);
+        const hydrated = await session.hydrate({
+          mode: "translate",
+          ...(probeLoadTranslator !== undefined ? { loadTranslator: probeLoadTranslator } : {}),
+          acceptOnHit: false,
+          protocolItems: probeItems
+        });
+        if (hydrated.status === "aborted" || isSessionStale(currentGeneration)) return false;
+
+        showNotice("正在转写并翻译字幕...", 3000);
+        startScheduledTranslation(currentGeneration, session, false);
+      }
 
       const asrSignal = acquisitionAbortController?.signal;
+      asrStreamInFlight = true;
       const videoMeta = normalizeAsrVideoMetadata({
         title: state.clip.title,
         description: state.clip.description
@@ -1660,9 +1869,15 @@ export function createInterpretSessionController(
             return;
           }
           const { record, items = [], snapshot } = event;
-          if (isSessionStale(currentGeneration) || acquisitionAbortController?.signal.aborted) {
+          if (
+            asrSignal?.aborted ||
+            acquisitionAbortController?.signal !== asrSignal ||
+            sessionAcquisitionVersion !== clipState.acquisitionVersion ||
+            stateVal === "idle"
+          ) {
             return;
           }
+          const activeGen = generation;
           const chunkIdx = record.index;
           if (
             Number.isFinite(record.startSec) &&
@@ -1677,8 +1892,28 @@ export function createInterpretSessionController(
           }
 
           if (!snapshot) {
-            session.setPrimaryChunk(chunkIdx, items);
+            rawAsrChunkItems.set(chunkIdx, items);
+            convergeAsrTrackLan();
+            if (!asrTranslationSkipped && isSameLangFamily(activeAsrTrackLan, activeSessionTargetLang)) {
+              enterAsrSameLanguageShortCircuit();
+            }
+            const segmentedItems = segmentAsrItemsForSession(items);
+            segmentedAsrChunkItems.set(chunkIdx, segmentedItems);
             isAsrDoneChunk.add(chunkIdx);
+
+            if (asrTranslationSkipped || asrUpgradeInFlight) {
+              await persistPrimaryIfAsr(activeGen);
+              overlay?.onTrackSync?.();
+              const video = boundVideo || getVideoElement();
+              if (video) {
+                syncCurrentSubtitles(video.currentTime, activeGen);
+              }
+              return;
+            }
+
+            const currentSession = activeTrackSession;
+            currentSession?.setPrimaryChunk(chunkIdx, segmentedItems);
+            currentSession?.setSourceTrackLan(activeAsrTrackLan);
             overlay?.onTrackSync?.();
 
             const range = resolveChunkRange(chunkIdx);
@@ -1700,15 +1935,43 @@ export function createInterpretSessionController(
           const changedIndices = Array.from(
             new Set<number>([chunkIdx, ...snapshot.updatedChunkIndices])
           ).sort((a, b) => a - b);
-          let hasUnwindowedUpdate = false;
           for (const idx of changedIndices) {
-            const nextItems = snapshot.chunkItems.get(idx) ?? (idx === chunkIdx ? items : []);
-            if (idx !== chunkIdx) {
-              session.invalidateChunk(idx);
-              hasUnwindowedUpdate = true;
-            }
-            session.setPrimaryChunk(idx, nextItems);
+            const rawNextItems = snapshot.chunkItems.get(idx) ?? (idx === chunkIdx ? items : []);
+            rawAsrChunkItems.set(idx, rawNextItems);
+          }
+          convergeAsrTrackLan();
+          if (!asrTranslationSkipped && isSameLangFamily(activeAsrTrackLan, activeSessionTargetLang)) {
+            enterAsrSameLanguageShortCircuit();
+          }
+
+          let hasUnwindowedUpdate = false;
+          const currentSession = asrTranslationSkipped || asrUpgradeInFlight ? null : activeTrackSession;
+          for (const idx of changedIndices) {
+            const rawNextItems = rawAsrChunkItems.get(idx) ?? [];
+            const segmentedNextItems = segmentAsrItemsForSession(rawNextItems);
+            segmentedAsrChunkItems.set(idx, segmentedNextItems);
             isAsrDoneChunk.add(idx);
+            if (currentSession) {
+              if (idx !== chunkIdx) {
+                currentSession.invalidateChunk(idx);
+                hasUnwindowedUpdate = true;
+              }
+              currentSession.setPrimaryChunk(idx, segmentedNextItems);
+            }
+          }
+          currentSession?.setSourceTrackLan(activeAsrTrackLan);
+
+          if (asrTranslationSkipped || asrUpgradeInFlight) {
+            await persistPrimaryIfAsr(activeGen);
+            overlay?.onTrackSync?.();
+            const video = boundVideo || getVideoElement();
+            if (video) {
+              syncCurrentSubtitles(video.currentTime, activeGen);
+            }
+            return;
+          }
+
+          for (const idx of changedIndices) {
             const range = resolveChunkRange(idx);
             scheduler?.upsertChunk(
               {
@@ -1719,6 +1982,7 @@ export function createInterpretSessionController(
               { resetStatus: true }
             );
           }
+
           overlay?.onTrackSync?.();
 
           const runningPromises: Promise<void>[] = [];
@@ -1732,15 +1996,26 @@ export function createInterpretSessionController(
           if (runningPromises.length > 0) {
             await Promise.all(runningPromises);
           } else if (hasUnwindowedUpdate) {
-            await session.persistCurrent();
+            await currentSession?.persistCurrent();
           }
         }
-      }).catch((error) => {
-        if (!isSessionStale(currentGeneration) && !acquisitionAbortController?.signal.aborted) {
-          showNotice(`字幕生成失败：${readErrorMessage(error) || String(error)}`, 6000);
-          void stopInternal();
-        }
-      });
+      })
+        .catch((error) => {
+          if (
+            !asrSignal?.aborted &&
+            acquisitionAbortController?.signal === asrSignal &&
+            sessionAcquisitionVersion === clipState.acquisitionVersion &&
+            stateVal !== "idle"
+          ) {
+            showNotice(`字幕生成失败：${readErrorMessage(error) || String(error)}`, 6000);
+            void stopInternal();
+          }
+        })
+        .finally(() => {
+          if (acquisitionAbortController?.signal === asrSignal) {
+            asrStreamInFlight = false;
+          }
+        });
 
       return true;
     } catch (err) {
@@ -1749,6 +2024,100 @@ export function createInterpretSessionController(
         await stopInternal();
       }
       return false;
+    }
+  }
+
+  async function upgradeShortCircuitedLiveAsrToTranslation(
+    targetLang: LiveInterpretTargetLang
+  ): Promise<boolean> {
+    if (
+      !acquisitionAbortController ||
+      acquisitionAbortController.signal.aborted ||
+      !activeBvid ||
+      !activeCid
+    ) {
+      await stopInternal();
+      return startInternal();
+    }
+    generation += 1;
+    const currentGeneration = generation;
+    overlay?.setSessionGeneration?.(currentGeneration);
+
+    asrUpgradeInFlight = true;
+    try {
+      scheduler?.stop();
+      scheduler = null;
+      processingAbortController?.abort();
+      const nextProc = new AbortController();
+      acquisitionAbortController.signal.addEventListener("abort", () => nextProc.abort(), {
+        once: true
+      });
+      processingAbortController = nextProc;
+      activeChunkPromises.clear();
+      activeTrackSession = null;
+      activeTrackSourceSpec = null;
+      activeFallbackController = null;
+      clearPlayerSecondarySlot();
+
+      asrTranslationSkipped = false;
+      activeSessionTargetLang = targetLang;
+      overlay?.onStateChange?.(getSnapshot());
+
+      activeProviderRes = activeProviderRes ?? (await resolveTranslateProvider());
+      if (isSessionStale(currentGeneration)) return false;
+
+      const probeItems = [{ from: 0, to: 1, content: "probe" }];
+      const session = createControllerTrackSession({
+        currentGeneration,
+        bvid: activeBvid,
+        cid: activeCid,
+        source: resolveTranslatedTrackSource(
+          { isAsrSource: true, trackLan: activeAsrTrackLan },
+          targetLang
+        ),
+        protocolProbeItems: probeItems
+      });
+
+      const reconcileRawChunksToSession = (): void => {
+        const orderedRawChunks = Array.from(rawAsrChunkItems.entries()).sort(([a], [b]) => a - b);
+        for (const [idx, chunkRawItems] of orderedRawChunks) {
+          const segmented = segmentedAsrChunkItems.get(idx) ?? segmentAsrItemsForSession(chunkRawItems);
+          segmentedAsrChunkItems.set(idx, segmented);
+          session.setPrimaryChunk(idx, segmented);
+          isAsrDoneChunk.add(idx);
+        }
+      };
+
+      reconcileRawChunksToSession();
+
+      const existingPrimary = session.getPrimaryItems();
+      const protocolItems = existingPrimary.length > 0 ? existingPrimary : probeItems;
+      const loadTranslator = buildLoadTranslator(protocolItems);
+      const hydrated = await session.hydrate({
+        mode: "translate",
+        ...(loadTranslator !== undefined ? { loadTranslator } : {}),
+        acceptOnHit: existingPrimary.length > 0,
+        protocolItems
+      });
+      if (hydrated.status === "aborted" || isSessionStale(currentGeneration)) return false;
+
+      reconcileRawChunksToSession();
+      session.setSourceTrackLan(activeAsrTrackLan);
+      activeTrackSession = session;
+      asrUpgradeInFlight = false;
+
+      startScheduledTranslation(currentGeneration, session, true);
+      return true;
+    } catch (err) {
+      if (!isSessionStale(currentGeneration)) {
+        showNotice(readErrorMessage(err) || String(err), 6000);
+        await stopInternal();
+      }
+      return false;
+    } finally {
+      if (generation === currentGeneration) {
+        asrUpgradeInFlight = false;
+      }
     }
   }
 
@@ -1838,10 +2207,13 @@ export function createInterpretSessionController(
     if (intent.sourceTrackId) {
       preferredNativePrimaryId = intent.sourceTrackId;
     }
-    const resolvedLang = normalizeLiveInterpretTargetLang(
-      resolveTargetLang(resolveCurrentSourceLan(), intent.targetLang),
-      intent.targetLang
-    );
+    const isNativeClip = currentNativeTracks().length > 0;
+    const resolvedLang = isNativeClip
+      ? normalizeLiveInterpretTargetLang(
+          resolveTargetLang(resolveCurrentSourceLan(), intent.targetLang),
+          intent.targetLang
+        )
+      : normalizeLiveInterpretTargetLang(intent.targetLang);
     const prevLang = resolveConfiguredTargetLang();
     const langChanged =
       resolvedLang !== prevLang ||
@@ -1851,6 +2223,7 @@ export function createInterpretSessionController(
     const modeKindChanged =
       stateVal !== "idle" &&
       (activeSessionKind === "native-single" ||
+        asrTranslationSkipped ||
         (activeSessionKind === "native-pair" && state.clip.site !== "youtube"));
     const onShorts = isOnShortsSurface();
     const patch = {
@@ -1867,6 +2240,14 @@ export function createInterpretSessionController(
 
     if (stateVal === "idle") {
       return startInternal();
+    }
+    if (
+      activeSessionKind === "asr" &&
+      (asrTranslationSkipped || asrUpgradeInFlight) &&
+      asrStreamInFlight &&
+      !isSameLangFamily(activeAsrTrackLan, resolvedLang)
+    ) {
+      return upgradeShortCircuitedLiveAsrToTranslation(resolvedLang);
     }
     if (langChanged || sourceTrackChanged || modeKindChanged) {
       await stopInternal();

@@ -432,7 +432,7 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
       if (String(url).includes("audio.bilivideo.com")) {
         return new Response(fmp4Sample, { status: 200 });
       }
-      return new Response(JSON.stringify({ text: "硅基流动免费语音识别文本" }), {
+      return new Response(JSON.stringify({ text: "硅基流动免费语音识别第一句。第二句按有效字符权重插值！" }), {
         status: 200,
         headers: { "Content-Type": "application/json" }
       });
@@ -515,14 +515,28 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
     const chunkResults = port.posted.filter((msg) => msg.type === "chunk-result");
     expect(chunkResults.length).toBeGreaterThanOrEqual(1);
     const firstChunkMsg = chunkResults[0] as {
+      index: number;
       startSec: number;
       durationSec: number;
       result: { text?: string; segments?: Array<{ start: number; end: number; text: string }> };
     };
-    expect(firstChunkMsg.result.segments).toHaveLength(1);
-    expect(firstChunkMsg.result.segments?.[0]?.text).toBe("硅基流动免费语音识别文本");
-    expect(firstChunkMsg.result.segments?.[0]?.start).toBe(0);
-    expect(firstChunkMsg.result.segments?.[0]?.end).toBeCloseTo(firstChunkMsg.durationSec, 3);
+    expect(firstChunkMsg.result.segments).toBeUndefined();
+    expect(firstChunkMsg.result.text).toBe("硅基流动免费语音识别第一句。第二句按有效字符权重插值！");
+
+    const synthesized = mergeChunkResults([
+      {
+        index: firstChunkMsg.index,
+        startSec: firstChunkMsg.startSec,
+        durationSec: firstChunkMsg.durationSec,
+        result: firstChunkMsg.result
+      }
+    ]);
+    expect(synthesized).toHaveLength(2);
+    expect(synthesized[0]?.content).toBe("硅基流动免费语音识别第一句。");
+    expect(synthesized[1]?.content).toBe("第二句按有效字符权重插值！");
+    expect(synthesized[0]?.from).toBeCloseTo(firstChunkMsg.startSec, 3);
+    expect(synthesized[1]?.to).toBeCloseTo(firstChunkMsg.startSec + firstChunkMsg.durationSec, 3);
+    expect(synthesized[0]?.to).toBeCloseTo(synthesized[1]?.from ?? 0, 6);
 
     const doneMsg = port.posted.find((msg) => msg.type === "done");
     expect(doneMsg).toMatchObject({
@@ -642,11 +656,11 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
     expect(chunkResults.length).toBeGreaterThanOrEqual(2);
     const secondChunk = chunkResults[1] as {
       durationSec: number;
-      result: { segments?: Array<{ start: number; end: number; text: string }> };
+      result: { text?: string; segments?: Array<{ start: number; end: number; text: string }> };
     };
-    expect(secondChunk.durationSec).toBeLessThanOrEqual(25);
-    expect(secondChunk.result.segments).toHaveLength(1);
-    expect(secondChunk.result.segments?.[0]?.text).toContain("自定义纯文本片段-");
+    expect(secondChunk.durationSec).toBeLessThanOrEqual(12.5);
+    expect(secondChunk.result.segments).toBeUndefined();
+    expect(secondChunk.result.text).toContain("自定义纯文本片段-");
   });
 
   it("长视频背压：120 片连续 VAD 切片经 waitForQueueSlot 节流不撞队列上限", async () => {

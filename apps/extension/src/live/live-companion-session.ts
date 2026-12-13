@@ -7,9 +7,13 @@ import {
   subscribeReaderOverviewSource
 } from "../reader/live-overview-source.js";
 import {
+  requestUiCommand,
   setLiveCompanionStopHandler,
   subscribeReaderPresenter
 } from "../reader/reader-bus.js";
+import { consumeRuntimeLastError } from "../shared/messaging.js";
+import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
+import { isBrowserSidePanelModeEnabled } from "../shared/side-panel-page-state.js";
 import type { FullscreenLiveOverlay, LiveSettingsTarget } from "./fullscreen-live-overlay.js";
 import type { LiveChatController } from "./live-chat-controller.js";
 import {
@@ -100,7 +104,31 @@ export function setLiveSessionHooks(hooks: LiveSessionConsumerHooks | null): voi
   bindSessionPageLifecycle();
 }
 
+export function subscribeLiveSessionStatus(listener: () => void): () => void {
+  return liveOverlayBinding.subscribeStatus(listener);
+}
+
 export async function openLiveCompanionSettings(target: LiveSettingsTarget): Promise<void> {
+  if (isNativeSidePanelHost()) {
+    requestUiCommand("open-settings", { target });
+    return;
+  }
+  if (isBrowserSidePanelModeEnabled()) {
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: "side-panel-open-request",
+          intent: { action: "open-settings", section: target }
+        },
+        () => {
+          consumeRuntimeLastError();
+        }
+      );
+    } catch {
+    }
+    await exitPlayerFullscreenIfNeeded();
+    return;
+  }
   await exitPlayerFullscreenIfNeeded();
   const shell = await ensureReaderShell();
   await shell.enterReaderShell({ readerUrl: "", intent: "open", settingsTarget: target });

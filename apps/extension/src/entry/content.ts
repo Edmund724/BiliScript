@@ -53,6 +53,12 @@ import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { ensureReaderStyles, removeReaderStyles } from "../shared/style-injector.js";
 import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
+import { supportsBrowserSidePanel } from "../shared/runtime-capabilities.js";
+import {
+  initSidePanelPageState,
+  isBrowserSidePanelModeEnabled,
+  syncSidePanelModePreference
+} from "../shared/side-panel-page-state.js";
 
 let quickActionStartupDecided = false;
 
@@ -116,17 +122,22 @@ function init(): void {
   const shouldEnterReaderMode = isReaderMode() || consumeReaderReloadRestoreState(location.href);
   if (shouldEnterReaderMode) {
     transitionReaderShell("entering");
-    void Promise.all([ensureReaderStyles(), applyPrePaintReaderTheme()]).then(() => {
-      if (getReaderShellState() !== "closed") {
-        markReaderModeAttrs();
-      }
-    });
+    void Promise.all([ensureReaderStyles(), applyPrePaintReaderTheme()])
+      .then(() => {
+        if (getReaderShellState() !== "closed" && !isBrowserSidePanelModeEnabled()) {
+          markReaderModeAttrs();
+        } else if (isBrowserSidePanelModeEnabled()) {
+          removeReaderStyles();
+        }
+      })
+      .catch(() => {});
   } else {
     removeReaderStyles();
     clearReaderModePageState();
   }
 
   bindRuntimeEvents();
+  initSidePanelPageState();
   bindSettingsWatcher();
   registerContentCapabilities({
     async saveSettings(patch) {
@@ -179,6 +190,8 @@ function init(): void {
     try {
       const settings = await getSettings();
       state.setSettings(settings);
+      const sidePanelModeActive = supportsBrowserSidePanel() && Boolean(settings.readerSplitLayout);
+      syncSidePanelModePreference(sidePanelModeActive);
       const currentCaps = getSiteCapabilities(state.clip.site);
       if (currentCaps.supportsExtraPlaybackRates && settings.enableExtraPlaybackRates) {
         playbackRateFeature.start();
@@ -193,8 +206,14 @@ function init(): void {
           playerAiFeature.stop();
         }
       }
+      if (sidePanelModeActive) {
+        rollbackEntering();
+        removeReaderStyles();
+        clearReaderModePageState();
+      }
       let isAutoOpen = Boolean(
-        settings.autoOpenReader &&
+        !sidePanelModeActive &&
+          settings.autoOpenReader &&
           isAutoOpenEligible(location.href) &&
           !isAutoOpenSuppressedForUrl(location.href)
       );
@@ -204,10 +223,10 @@ function init(): void {
           playerAiFeature.stop();
         } else if (isYoutubeLiveRoute) {
           if (currentCaps.supportsPlayerQuickAiButton && settings.enablePlayerAiQuickAction) playerAiFeature.start();
-          if (!shouldEnterReaderMode && !isAutoOpen) startSubtitlePrefetch();
+          if ((sidePanelModeActive || !shouldEnterReaderMode) && !isAutoOpen) startSubtitlePrefetch();
         }
       }
-      if (shouldEnterReaderMode || isAutoOpen) {
+      if (!sidePanelModeActive && (shouldEnterReaderMode || isAutoOpen)) {
         if (getReaderShellState() === "closed") {
           transitionReaderShell("entering");
         }

@@ -15,8 +15,12 @@ import {
 } from "./youtube-tlang.js";
 import {
   getLangFamily,
+  inferSubtitleLangFromItems,
+  inferSubtitleLangFromText,
   isSameLangFamily,
   parseInterpretTargetLang,
+  resolveAsrTrackLan,
+  toAsrTrackLan,
   toCanonicalTargetLangBcp47,
   subtitlePrimaryLangTag
 } from "./lang-family.js";
@@ -44,6 +48,8 @@ export {
   classifySubtitleTrack,
   findTrackByRef,
   getLangFamily,
+  inferSubtitleLangFromItems,
+  inferSubtitleLangFromText,
   isAsrSubtitleTrack,
   isLoadableNativeTrack,
   isPlatformAutoTrack,
@@ -51,9 +57,11 @@ export {
   normalizeSubtitleTracks,
   parseInterpretTargetLang,
   pickPreferredSubtitle,
+  resolveAsrTrackLan,
   resolveSubtitleTrackOrigin,
   resolveTrackTarget,
   subtitlePrimaryLangTag,
+  toAsrTrackLan,
   toCanonicalTargetLangBcp47,
   type PreferredSubtitleContext,
   type SubtitleTrackCandidate,

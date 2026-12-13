@@ -260,4 +260,85 @@ describe("createStreamingSubtitleParser：增量流式 JSON 字幕解析", () =>
     const ccGroupIds = createStreamingSubtitleParser({ items, mode: "cc-json" });
     expect(ccGroupIds.feed('{"groups":[{"ids":["0","1"],"translation":"甲乙"}]}')).toEqual([]);
   });
+
+  it("boundary-v3 流式解析对超长多句合组即时执行二次拆分护栏，并在 resetStreamAttempt 重放时精确去重", () => {
+    const events: AtomicSubtitleEvent[] = [
+      { text: "First part of talk", startMs: 0, endMs: 1800 },
+      { text: "ends right here.", startMs: 1850, endMs: 3600 },
+      { text: "Second sentence starts", startMs: 4200, endMs: 6000 },
+      { text: "and keeps going.", startMs: 6050, endMs: 7800 },
+      { text: "Third sentence wraps", startMs: 8400, endMs: 10200 },
+      { text: "everything up.", startMs: 10250, endMs: 12000 }
+    ];
+    const emitted: StreamingSubtitleCue[] = [];
+    const onCueReady = vi.fn((cue: StreamingSubtitleCue) => {
+      emitted.push(cue);
+    });
+
+    const parser = createStreamingSubtitleParser({
+      events,
+      sourceLang: "en",
+      mode: "boundary-v3",
+      onCueReady
+    });
+
+    const payload = JSON.stringify({
+      groups: [
+        {
+          ids: ["0", "5"],
+          translation:
+            "第一段发言在这里结束，包含完整的背景交代。第二句话紧接着展开，详细说明核心原理。第三句话做最后的总结收尾。"
+        }
+      ]
+    });
+    const chunks = sliceUtf8Randomly(new TextEncoder().encode(payload), 20261214, 5, 12);
+    feedChunksAndRecordCounts(parser, chunks, emitted);
+
+    expect(emitted).toHaveLength(3);
+    expect(emitted.map((c) => c.translation)).toEqual([
+      "第一段发言在这里结束，包含完整的背景交代。",
+      "第二句话紧接着展开，详细说明核心原理。",
+      "第三句话做最后的总结收尾。"
+    ]);
+    expect(emitted.map((c) => c.subIndex)).toEqual([0, 1, 2]);
+    expect(emitted[0]).toMatchObject({ startIndex: 0, endIndex: 1, from: 0, to: 3.6 });
+    expect(emitted[1]).toMatchObject({ startIndex: 2, endIndex: 3, from: 4.2, to: 7.8 });
+    expect(emitted[2]).toMatchObject({ startIndex: 4, endIndex: 5, from: 8.4, to: 12 });
+
+    parser.resetStreamAttempt();
+    parser.feed(payload);
+    expect(onCueReady).toHaveBeenCalledTimes(3);
+  });
+
+  it("底层事件少于译文句数时，流式拆分护栏按 subIndex 唯一去重且不丢失子句", () => {
+    const events: AtomicSubtitleEvent[] = [
+      { text: "long unsegmented block part one", startMs: 0, endMs: 5000 },
+      { text: "long unsegmented block part two", startMs: 5000, endMs: 10000 }
+    ];
+    const emitted: StreamingSubtitleCue[] = [];
+    const parser = createStreamingSubtitleParser({
+      events,
+      sourceLang: "en",
+      mode: "boundary-v3",
+      onCueReady: (cue) => emitted.push(cue)
+    });
+
+    parser.feed(
+      JSON.stringify({
+        groups: [
+          {
+            ids: ["0", "1"],
+            translation: "第一句很短。第二句稍微长一点点用来拉高权重。第三句收尾。"
+          }
+        ]
+      })
+    );
+
+    expect(emitted).toHaveLength(3);
+    expect(emitted.map((c) => c.subIndex)).toEqual([0, 1, 2]);
+    expect(emitted[0].from).toBe(0);
+    expect(emitted[2].to).toBe(10);
+    expect(emitted[0].to).toBeLessThanOrEqual(emitted[1].from);
+    expect(emitted[1].to).toBeLessThanOrEqual(emitted[2].from);
+  });
 });

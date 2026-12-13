@@ -335,6 +335,7 @@ export function clearSharedSlots() {
   delete slots.__BILISCRIPT_SUBTITLE_STATUS_BACKEND__;
   delete slots.__BILISCRIPT_ACTIVE_HOST__;
   delete slots.__BILISCRIPT_WATCH_STORAGE_KEYS__;
+  delete slots.__BILISCRIPT_SIDE_PANEL_PAGE_STATE__;
   delete slots.__BILISCRIPT_AUTO_OPEN_SUPPRESSION__;
   delete slots.__BILISCRIPT_CONTENT_SCRIPT_LOADED__;
   (slots[Symbol.for("biliscript.subtitleStoreReset")] as (() => void) | undefined)?.();

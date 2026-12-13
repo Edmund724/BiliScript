@@ -1,8 +1,10 @@
 import type { SubtitleBodyItem } from "../shared/video-dto.js";
 import {
+  buildCueDedupeKey,
   joinEventsSliceText,
   parseGroupIdRange,
   parseSingleEventId,
+  splitOversizedBoundaryCue,
   stripTrailingCommasOutsideStrings
 } from "./boundary-protocol.js";
 import type { AtomicSubtitleEvent } from "./segmentation.js";
@@ -10,6 +12,7 @@ import type { AtomicSubtitleEvent } from "./segmentation.js";
 export interface StreamingSubtitleCue {
   startIndex: number;
   endIndex: number;
+  subIndex?: number;
   from: number;
   to: number;
   text: string;
@@ -138,18 +141,18 @@ export function createStreamingSubtitleParser(
     cues = [];
   }
 
-  function buildCueFromObject(rawObject: string): StreamingSubtitleCue | null {
+  function buildCuesFromObject(rawObject: string): StreamingSubtitleCue[] {
     let parsed: unknown;
     try {
       parsed = JSON.parse(stripTrailingCommasOutsideStrings(rawObject));
     } catch {
       halted = true;
-      return null;
+      return [];
     }
 
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       halted = true;
-      return null;
+      return [];
     }
 
     const rawIds = "ids" in parsed ? parsed.ids : undefined;
@@ -171,7 +174,7 @@ export function createStreamingSubtitleParser(
 
     if (!range) {
       halted = true;
-      return null;
+      return [];
     }
 
     const { startIndex, endIndex } = range;
@@ -183,47 +186,80 @@ export function createStreamingSubtitleParser(
       (maxItemCount !== undefined && endIndex >= maxItemCount)
     ) {
       halted = true;
-      return null;
+      return [];
     }
 
     expectedNextIndex = endIndex + 1;
 
-    const globalStart = startIndex + indexOffset;
-    const globalEnd = endIndex + indexOffset;
-    const dedupeKey = `${globalStart}:${globalEnd}`;
-    if (emittedKeys.has(dedupeKey)) {
-      return null;
-    }
-    emittedKeys.add(dedupeKey);
-
-    let from: number;
-    let to: number;
-    let text: string;
+    const explicitTranslation = String(rawTranslation ?? "").trim();
+    const fallbackTranslation =
+      !explicitTranslation && rawTranslation === undefined
+        ? String(rawTextField ?? "").trim()
+        : "";
+    const translation = explicitTranslation || fallbackTranslation;
     const rawText = String(rawTextField ?? "").trim();
+
+    let candidates: StreamingSubtitleCue[];
 
     switch (source.kind) {
       case "events": {
         const startEv = source.events[startIndex];
         const endEv = source.events[endIndex];
         if (!startEv || !endEv) {
-          return null;
+          return [];
         }
         const slice = source.events.slice(startIndex, endIndex + 1);
-        from = startEv.startMs / 1000;
-        to = endEv.endMs / 1000;
-        text = joinEventsSliceText(slice, sourceLang) || rawText;
+        const rawCue: StreamingSubtitleCue = {
+          startIndex,
+          endIndex,
+          from: startEv.startMs / 1000,
+          to: endEv.endMs / 1000,
+          text: joinEventsSliceText(slice, sourceLang) || rawText,
+          translation
+        };
+        const guarded =
+          mode !== "cc-json"
+            ? splitOversizedBoundaryCue(
+                rawCue,
+                slice,
+                ...(sourceLang !== undefined ? [{ sourceLang }] : [])
+              )
+            : [rawCue];
+        candidates = guarded.map((part) => ({
+          startIndex: part.startIndex + indexOffset,
+          endIndex: part.endIndex + indexOffset,
+          ...(part.subIndex !== undefined ? { subIndex: part.subIndex } : {}),
+          from: part.from,
+          to: part.to,
+          text: part.text,
+          translation: part.translation
+        }));
         break;
       }
       case "items": {
-        from = Number(source.items[startIndex]?.from) || 0;
-        to = Number(source.items[endIndex]?.to) || 0;
-        text = String(source.items[startIndex]?.content ?? rawText).trim();
+        candidates = [
+          {
+            startIndex: startIndex + indexOffset,
+            endIndex: endIndex + indexOffset,
+            from: Number(source.items[startIndex]?.from) || 0,
+            to: Number(source.items[endIndex]?.to) || 0,
+            text: String(source.items[startIndex]?.content ?? rawText).trim(),
+            translation
+          }
+        ];
         break;
       }
       case "raw": {
-        from = Number(rawFrom) || 0;
-        to = Number(rawTo) || 0;
-        text = rawText;
+        candidates = [
+          {
+            startIndex: startIndex + indexOffset,
+            endIndex: endIndex + indexOffset,
+            from: Number(rawFrom) || 0,
+            to: Number(rawTo) || 0,
+            text: rawText,
+            translation
+          }
+        ];
         break;
       }
       default: {
@@ -232,24 +268,19 @@ export function createStreamingSubtitleParser(
       }
     }
 
-    const explicitTranslation = String(rawTranslation ?? "").trim();
-    const fallbackTranslation =
-      !explicitTranslation && rawTranslation === undefined
-        ? String(rawTextField ?? "").trim()
-        : "";
+    const emitted: StreamingSubtitleCue[] = [];
+    for (const cue of candidates) {
+      const dedupeKey = buildCueDedupeKey(cue);
+      if (emittedKeys.has(dedupeKey)) {
+        continue;
+      }
+      emittedKeys.add(dedupeKey);
+      cues.push(cue);
+      onCueReady?.(cue);
+      emitted.push(cue);
+    }
 
-    const cue: StreamingSubtitleCue = {
-      startIndex: globalStart,
-      endIndex: globalEnd,
-      from,
-      to,
-      text,
-      translation: explicitTranslation || fallbackTranslation
-    };
-
-    cues.push(cue);
-    onCueReady?.(cue);
-    return cue;
+    return emitted;
   }
 
   function scanPendingBuffer(): StreamingSubtitleCue[] {
@@ -381,9 +412,9 @@ export function createStreamingSubtitleParser(
           if (elementBraceDepth === 0 && targetArrayBracketDepth === 1 && currentObjectStart >= 0) {
             const rawObject = buffer.slice(currentObjectStart, scanIndex + 1);
             currentObjectStart = -1;
-            const emitted = buildCueFromObject(rawObject);
-            if (emitted) {
-              newlyEmitted.push(emitted);
+            const emitted = buildCuesFromObject(rawObject);
+            if (emitted.length > 0) {
+              newlyEmitted.push(...emitted);
             }
           }
         }

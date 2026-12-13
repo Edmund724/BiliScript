@@ -886,4 +886,80 @@ describe("VideoPipSubtitleCoordinator（原生视频画中画字幕会话协调�
     });
     expect(managed.getCueSnapshot().map((c) => c.text)).toEqual(["Hello PiP\n播放器独立中文译文"]);
   });
+
+  it("同语种 ASR 短路态在 PiP 仅渲染原文，且无用户显式选择时跨集续播沿用设置中的 liveInterpretTargetLang", async () => {
+    const { video, tracks } = createPipMockVideo();
+    setDocumentPipState(true, video);
+
+    const harness = createCoordinatorHarness({
+      video,
+      snapshot: {
+        state: "connected",
+        sessionKind: "asr",
+        sourceLan: "asr-zh",
+        targetLang: "en",
+        displayMode: "translation",
+        translationSkipped: true,
+        hasNativeTracks: false,
+        nativeTracks: []
+      },
+      activePrimaryItems: [
+        { from: 0, to: 4, content: "中文原文字幕第一句。" },
+        { from: 4, to: 8, content: "中文原文字幕第二句。" }
+      ],
+      activeSecondaryItems: [{ from: 0, to: 4, content: "Residual English" }],
+      clip: {
+        subtitleFetchState: "ready",
+        selectedSubtitleId: "asr",
+        subtitleBody: [{ from: 0, to: 4, content: "中文原文字幕第一句。" }],
+        secondarySubtitleBody: []
+      },
+      settings: {
+        liveInterpretTargetLang: "zh",
+        liveInterpretDisplayMode: "bilingual"
+      }
+    });
+    track(harness.coordinator);
+    harness.coordinator.onInterpretStateChange(
+      harness.setSnapshot({
+        state: "connected",
+        sessionKind: "asr",
+        translationSkipped: true
+      })
+    );
+
+    const managed = tracks[0]!;
+    expect(managed.mode).toBe("showing");
+    expect(managed.getCueSnapshot().map((c) => c.text)).toEqual([
+      "中文原文字幕第一句。",
+      "中文原文字幕第二句。"
+    ]);
+
+    contentEventBus.emit("clip:switch-start", {
+      url: "https://www.bilibili.com/video/BV1pipShortCircuit?p=2",
+      signature: "BV1pipShortCircuit:2",
+      runId: 2
+    });
+    expect(managed.getCueSnapshot()).toHaveLength(0);
+
+    harness.setSnapshot({
+      state: "idle",
+      sessionKind: "idle",
+      translationSkipped: false,
+      hasNativeTracks: true,
+      nativeTracks: [{ id: "p2-en", lan: "en-US", label: "English", isAuto: false }]
+    });
+    harness.setClip({
+      subtitleFetchState: "ready",
+      selectedSubtitleId: "p2-en",
+      subtitleBody: [{ from: 0, to: 5, content: "Next clip English line" }]
+    });
+    harness.coordinator.onPresenterEvent({ kind: "subtitle-ready" });
+
+    await vi.waitFor(() => expect(harness.applyResumeChoice).toHaveBeenCalledTimes(1));
+    expect(harness.resumeChoices[0]).toEqual({
+      kind: "translation",
+      targetLang: "zh"
+    });
+  });
 });

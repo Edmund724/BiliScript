@@ -19,7 +19,8 @@ import {
   applyReadingViewPresentation,
   hydrateReaderStateFromSettings
 } from "../reader/presentation.js";
-import { hasReaderSettingsOverlayOpen, stepBackReaderSettings } from "../reader/settings-mode.js";
+import { hasReaderSettingsOverlayOpen, openReaderSettingsMode, stepBackReaderSettings } from "../reader/settings-mode.js";
+import { registerSettingsMigrationHooks } from "../reader/side-panel-migration.js";
 import { peekAsrSetupResumeToken } from "../reader/setup-resume.js";
 import { ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
 import {
@@ -100,7 +101,10 @@ import {
 import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../chat/slash-skills.js";
 import {
   createSettingsNavigator,
+  resolveSettingsSubpageId,
+  resolveSettingsUiTarget,
   resolveSystemHubTitle,
+  resolveVoiceSearchLiveSegment,
   resolveVoiceSearchLiveTitle
 } from "./settings/navigation.js";
 import {
@@ -111,6 +115,7 @@ import {
   disposeScalarBindings,
   hydrateScalarSettings,
   saveSettingField,
+  syncBrowserSidePanelAvailability,
   syncPlayerLiveQuickActionAvailability,
   syncPlayerQuickPromptVisibility,
   type ScalarBindingRuntimeHooks
@@ -235,7 +240,18 @@ function applySiteSettingsGating(
   elements: SettingsElements,
   capabilities: SettingsCapabilities
 ): void {
-  const { siteCaps, liveAvailable, asrAvailable, agentAvailable } = capabilities;
+  const { siteCaps, sidePanelAvailable, liveAvailable, asrAvailable, agentAvailable } = capabilities;
+
+  const sidePanelRow = elements.readerSplitLayout.closest<HTMLElement>(".biliscript-toggle-row");
+  setElementGated(sidePanelRow, !sidePanelAvailable);
+  if (!sidePanelAvailable) {
+    setElementGated(elements.sidePanelOverlayOnlyHint, true);
+    setElementGated(elements.autoOpenReaderSidePanelHint, true);
+  } else {
+    elements.sidePanelOverlayOnlyHint.removeAttribute("aria-hidden");
+    elements.autoOpenReaderSidePanelHint.removeAttribute("aria-hidden");
+  }
+  syncBrowserSidePanelAvailability(elements, sidePanelAvailable);
 
   const voiceSearchLiveTitle = resolveVoiceSearchLiveTitle(capabilities);
   elements.voiceSearchLiveLabel.textContent = voiceSearchLiveTitle;
@@ -675,6 +691,9 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   });
 
   bindExternalSync(ctx);
+  registerSettingsMigrationHooks({
+    getActiveSection: resolveCurrentSettingsSection
+  });
 
   return ctx;
 }
@@ -754,12 +773,58 @@ export function renderReaderSettingsPanel(): Promise<void> {
 }
 
 export function disposeReaderSettingsPanel(): void {
+  registerSettingsMigrationHooks(null);
   navigator.dispose();
   teardownMountedHost();
   closeAgentBridgeInstallDialog();
   closeAgentBridgePairDialog();
   renderSettingsPromise = null;
   renderSettingsHost = null;
+}
+
+function resolveCurrentSettingsSection(): string {
+  const view = navigator.getActiveSettingsView();
+  if (view === "voice-search-live") {
+    return navigator.getActiveVoiceSearchLiveSegment();
+  }
+  return view;
+}
+
+export async function openSettingsSection(section?: string): Promise<void> {
+  ensureReaderSettingsStyles();
+  openReaderSettingsMode();
+  await renderReaderSettingsPanel();
+  const normalized = String(section || "").trim().toLowerCase();
+  if (!normalized || normalized === "root") {
+    navigator.navigateSettingsView("root", { focusOnEnter: false, animate: false });
+    return;
+  }
+  const target = resolveSettingsUiTarget(normalized);
+  if (target === "asr" || target === "live") {
+    navigator.focusSettingsView("voice-search-live", { segment: target });
+    return;
+  }
+  const segment = resolveVoiceSearchLiveSegment(normalized);
+  if (segment) {
+    navigator.focusSettingsView("voice-search-live", { segment });
+    return;
+  }
+  if (target === "gemini-key") {
+    await openLiveSettings("gemini-key");
+    return;
+  }
+  if (target === "note-export") {
+    navigator.focusSettingsView("notes");
+    return;
+  }
+  if (target === "agent-address") {
+    await openAgentAddressSettings();
+    return;
+  }
+  const subpage = resolveSettingsSubpageId(target ?? normalized);
+  if (subpage) {
+    navigator.focusSettingsView(subpage);
+  }
 }
 
 export function openLiveSettings(target: LiveSettingsTarget): Promise<void> {

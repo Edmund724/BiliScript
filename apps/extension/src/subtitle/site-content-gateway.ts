@@ -15,6 +15,7 @@ import {
 } from "../bilibili/gateway.js";
 import { state, clipState } from "@biliscript/reader/core/state";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
+import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 import {
   formatDanmakuIssueNotice,
   formatHotCommentsIssueNotice
@@ -344,7 +345,17 @@ export async function fetchSiteHotCommentsWithLedger(
 
   try {
     let outcome: HotCommentsResult;
-    switch (site) {
+    const sidePanelBridge = targetMatchesGlobalClip ? getSidePanelBridgeRuntime() : null;
+    if (sidePanelBridge && !deps.fetchBiliHotComments && !deps.fetchYoutubeHotComments) {
+      const bridged = await sidePanelBridge.fetchComments(limit);
+      outcome = bridged
+        ? {
+            comments: bridged.comments,
+            status: bridged.status,
+            ...(bridged.notice ? { error: bridged.notice } : {})
+          }
+        : { comments: [], status: "fetch_failed", error: "侧边栏热评桥接不可用" };
+    } else switch (site) {
       case "youtube": {
         const fetchYoutube =
           deps.fetchYoutubeHotComments ??

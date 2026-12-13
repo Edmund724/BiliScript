@@ -219,6 +219,11 @@ export async function asrConfig(storage: StoragePort, providerId?: string) {
   return { provider: normalizeAsrProvider(row), apiKey: row ? keyFor(row, config) : "", settings };
 }
 
+export async function readSegmentationStrategy(storage: StoragePort) {
+  const { settings } = await read(storage);
+  return validators.normalizeSubtitleSegmentationStrategy(settings.subtitleSegmentationStrategy);
+}
+
 export async function translationConfig(storage: StoragePort) {
   const config = await read(storage);
   const { settings, ai, asr } = config;
@@ -228,5 +233,9 @@ export async function translationConfig(storage: StoragePort) {
     siliconFlowApiKey: ai.find(item => item.enabled && item.id === SILICONFLOW_TRANSLATE_PROVIDER_ID)?.apiKey ?? "",
     activeAsrProviderId: settings.activeAsrProviderId, chromeTranslatorSupported: false
   });
-  return { provider, glossary: settings.subtitleTranslateGlossary ?? "" };
+  return {
+    provider,
+    glossary: settings.subtitleTranslateGlossary ?? "",
+    segmentationStrategy: validators.normalizeSubtitleSegmentationStrategy(settings.subtitleSegmentationStrategy)
+  };
 }

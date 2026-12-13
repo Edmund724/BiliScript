@@ -212,6 +212,7 @@ function pickSegmentedTrackForSource(
     if (exact && Array.isArray(exact.items) && exact.items.length > 0) {
       return exact;
     }
+    return null;
   }
   const matching = segmentedTracks
     .filter((entry) => entry.trackKey === trackKey)

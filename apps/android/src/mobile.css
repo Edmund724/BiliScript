@@ -123,6 +123,19 @@ body {
   border: 1px solid var(--biliscript-reader-border);
 }
 
+#app select:disabled:not([aria-busy="true"]) {
+  border-color: var(--btn-disabled-border);
+  background: var(--btn-disabled-bg);
+  color: var(--btn-disabled-text);
+  box-shadow: var(--btn-disabled-shadow);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+#app select:disabled[aria-busy="true"] {
+  opacity: 1;
+}
+
 .mobile-page button.primary {
   margin-top: var(--biliscript-space-lg);
   width: 100%;
@@ -140,6 +153,8 @@ body {
 
 #app [aria-busy="true"] {
   cursor: wait;
+  box-shadow: none;
+  transform: none;
 }
 
 .mobile-row {

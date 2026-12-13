@@ -44,15 +44,17 @@ describe("saveSettings ASR 默认项部分保存", () => {
   });
 
   it("payload 里的 asrProviders 被白名单剔除（写回走 asr-providers-save）", async () => {
-    const { saveSettings } = await loadModule();
-    await saveSettings({
+    const { normalizeSettingsPatch, saveSettings } = await loadModule();
+    const input = {
       asrProviders: [
         { id: "p1", name: "P1", type: "openai-transcriptions", baseUrl: "https://x", model: "m", apiKey: "secret" }
       ]
-    });
-    const payload = extractSetPayload();
-    expect(payload).toEqual({});
-    expect(payload).not.toHaveProperty("asrProviders");
+    };
+    const patch = normalizeSettingsPatch(input);
+    expect(patch).toEqual({});
+    expect(patch).not.toHaveProperty("asrProviders");
+    await saveSettings(input);
+    expect(syncSetMock).not.toHaveBeenCalled();
   });
 
   it("ASR 标量与 asrProviders 混合提交时，仅标量落盘", async () => {

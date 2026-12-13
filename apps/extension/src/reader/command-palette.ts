@@ -2,8 +2,10 @@ import { state } from "@biliscript/reader/core/state";
 import {
   activeById,
   getActiveReaderDocument,
+  isReaderDetached,
   onActiveHostChange,
 } from "@biliscript/reader/shared/active-host";
+import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { isElementNode, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
@@ -214,6 +216,7 @@ async function jumpToSubtitleTime(seconds: number): Promise<void> {
 
 function buildStaticCommands(): CommandPaletteItem[] {
   const shortcuts = resolveShortcuts(state.settings);
+  const capabilities = getRuntimeCapabilities();
   const currentThinking = normalizeThinkingLevel(state.settings?.aiThinkingLevel);
   const currentTheme = state.reader.readingTheme === "dark" ? "dark" : "light";
 
@@ -280,19 +283,23 @@ function buildStaticCommands(): CommandPaletteItem[] {
         await chat.openChatHistoryPopover();
       }
     },
-    {
-      id: "chat-screenshot-ask",
-      group: "AI 与摘要",
-      title: "截图提问",
-      subtitle: "截取当前页面区域并带入 AI 对话提问",
-      keywords: "screenshot capture crop image chat ask 截图 截屏 框选 提问 图片",
-      run: async () => {
-        closeCommandPalette({ restoreFocus: false, immediate: true });
-        await activateScriptTab("chat", { consumeIntent: false });
-        const chat = await ensureReaderChatTab();
-        void chat.startChatScreenshot();
-      }
-    },
+    ...(capabilities.supportsScreenshot
+      ? [
+          {
+            id: "chat-screenshot-ask",
+            group: "AI 与摘要",
+            title: "截图提问",
+            subtitle: "截取当前页面区域并带入 AI 对话提问",
+            keywords: "screenshot capture crop image chat ask 截图 截屏 框选 提问 图片",
+            run: async () => {
+              closeCommandPalette({ restoreFocus: false, immediate: true });
+              await activateScriptTab("chat", { consumeIntent: false });
+              const chat = await ensureReaderChatTab();
+              void chat.startChatScreenshot();
+            }
+          }
+        ]
+      : []),
     {
       id: "subtitle-focus-search",
       group: "字幕跳转",
@@ -391,16 +398,20 @@ function buildStaticCommands(): CommandPaletteItem[] {
         requestUiCommand("open-settings");
       }
     },
-    {
-      id: "open-shortcuts-settings",
-      group: "界面与设置",
-      title: "自定义快捷键",
-      subtitle: "查看并修改全部快捷键绑定",
-      keywords: "shortcuts hotkeys keybindings keyboard 快捷键 按键 绑定 设置",
-      run: () => {
-        requestUiCommand("open-settings", { target: "shortcuts" });
-      }
-    },
+    ...(capabilities.supportsShortcuts
+      ? [
+          {
+            id: "open-shortcuts-settings",
+            group: "界面与设置",
+            title: "自定义快捷键",
+            subtitle: "查看并修改全部快捷键绑定",
+            keywords: "shortcuts hotkeys keybindings keyboard 快捷键 按键 绑定 设置",
+            run: () => {
+              requestUiCommand("open-settings", { target: "shortcuts" });
+            }
+          }
+        ]
+      : []),
     {
       id: "toggle-theme",
       group: "界面与设置",
@@ -413,6 +424,26 @@ function buildStaticCommands(): CommandPaletteItem[] {
         reader.updateReaderPreferences({ readerTheme: next }, { persist: true });
       }
     },
+    ...(capabilities.supportsDetachedWindow
+      ? [
+          {
+            id: "toggle-detached-window",
+            group: "界面与设置",
+            title: isReaderDetached() ? "归位回页面" : "弹出独立窗口",
+            subtitle: isReaderDetached() ? "将文摘窗口归位回当前视频页" : "在独立小窗中打开文摘面板",
+            keywords: "detach popout redock window 独立窗口 弹出 归位 小窗",
+            ...shortcutKbdProp(shortcuts, "toggleDetachedWindow"),
+            run: async () => {
+              const shell = await ensureReaderShell();
+              if (isReaderDetached()) {
+                await shell.redockReaderShell();
+              } else {
+                await shell.detachReaderShell();
+              }
+            }
+          }
+        ]
+      : []),
     {
       id: "toggle-reader",
       group: "界面与设置",
@@ -420,6 +451,10 @@ function buildStaticCommands(): CommandPaletteItem[] {
       keywords: "close exit hide reader sidebar 关闭 收起 退出 侧边栏",
       ...shortcutKbdProp(shortcuts, "toggleReader"),
       run: async () => {
+        if (isNativeSidePanelHost()) {
+          window.close();
+          return;
+        }
         const shell = await ensureReaderShell();
         await shell.exitReaderShell({ reason: "manual" });
       }

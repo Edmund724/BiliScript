@@ -68,7 +68,12 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "content-style-read": "branch",
   "content-chunk-load": "branch",
   "cross-video-tab": "async",
-  "capture-visible-tab": "async"
+  "capture-visible-tab": "async",
+  "side-panel-open-request": "branch",
+  "side-panel-toggle-request": "branch",
+  "side-panel-migrate-to-overlay": "branch",
+  "side-panel-query-state": "branch",
+  "side-panel-tab-event": "sync"
 };
 
 const SHAPE_REGISTERED_TYPES = [
@@ -111,6 +116,10 @@ const SHAPE_REGISTERED_TYPES = [
   "search-providers-delete",
   "search-providers-save",
   "segment-cache",
+  "side-panel-migrate-to-overlay",
+  "side-panel-open-request",
+  "side-panel-tab-event",
+  "side-panel-toggle-request",
   "subtitle-cache",
   "subtitle-translate-siliconflow-key-save",
   "tencent-asr-flash-quota",
@@ -259,5 +268,11 @@ describe("SW 消息注册表：payload 最小 schema 判据", () => {
     expect(tencentQuota({ type: "tencent-asr-flash-quota", op: "set" })).toBe(false);
     expect(tencentQuota({ type: "tencent-asr-flash-quota", op: "set", month: "" })).toBe(false);
     expect(tencentQuota({ type: "tencent-asr-flash-quota" })).toBe(false);
+
+    const sidePanelOpen = shapeOf("side-panel-open-request");
+    expect(sidePanelOpen({ type: "side-panel-open-request" })).toBe(true);
+    expect(sidePanelOpen({ type: "side-panel-open-request", intent: { action: "overview", manual: true } })).toBe(true);
+    expect(sidePanelOpen({ type: "side-panel-open-request", intent: { action: "unknown" } })).toBe(false);
+    expect(sidePanelOpen({ type: "side-panel-open-request", intent: "bad" })).toBe(false);
   });
 });

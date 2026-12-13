@@ -24,6 +24,7 @@ import type { TrackIdentity } from "@biliscript/core/subtitle/source-key";
 import {
   ASR_SUBTITLE_TRACK_ID,
   createAsrPseudoTrack,
+  resolveAsrTrackLan,
   upsertAsrPseudoTrack
 } from "@biliscript/core/subtitle/selection";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
@@ -102,9 +103,11 @@ function setNoSubtitleReasonWithDetail(reason: NoSubtitleReason, detail: string)
   clipState.setNoSubtitleDetail(detail);
 }
 
-function seedAsrPseudoTrack(sourceLabel: string): void {
+function seedAsrPseudoTrack(sourceLabel: string, trackLan?: string): void {
   clipState.setSubtitles(
-    upsertAsrPseudoTrack(state.clip.subtitles || [], { ...createAsrPseudoTrack(sourceLabel) })
+    upsertAsrPseudoTrack(state.clip.subtitles || [], {
+      ...createAsrPseudoTrack(sourceLabel, trackLan)
+    })
   );
 }
 
@@ -160,6 +163,7 @@ export interface CreateAsrFallbackDeps {
 export interface ActiveAsrTranscribe {
   promise: Promise<AsrSharedTranscribeResult>;
   sourceLabel: string;
+  configuredLanguage?: string;
   videoKey: string;
   abortController: AbortController;
 }
@@ -231,6 +235,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     cacheKey,
     identity,
     sourceLabel,
+    configuredLanguage,
     providerType,
     isStale,
     statusMessage,
@@ -253,6 +258,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     cacheKey: string;
     identity: TrackIdentity;
     sourceLabel: string;
+    configuredLanguage?: string;
     providerType?: string;
     isStale: () => boolean;
     statusMessage: string;
@@ -295,7 +301,16 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
         return "empty";
       }
-      return finishAsrFallback({ runId, body: sharedBody, sourceLabel });
+      return finishAsrFallback({
+        runId,
+        body: sharedBody,
+        sourceLabel,
+        ...(configuredLanguage !== undefined
+          ? { configuredLanguage }
+          : active.configuredLanguage !== undefined
+            ? { configuredLanguage: active.configuredLanguage }
+            : {})
+      });
     }
 
     let emptyDiag = "";
@@ -318,6 +333,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         clipKey,
         ...(initialPlan !== undefined ? { plan: initialPlan } : {}),
         sourceLabel,
+        ...(configuredLanguage !== undefined ? { configuredLanguage } : {}),
         signal: previewDetachController.signal,
         isActive: isRunCurrent,
         onUpdate: () => {
@@ -422,6 +438,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     activeAsrTranscribes.set(cacheKey, {
       promise: transcribePromise,
       sourceLabel,
+      ...(configuredLanguage !== undefined ? { configuredLanguage } : {}),
       videoKey,
       abortController: transcribeAbortController
     });
@@ -459,26 +476,35 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       return "done";
     }
 
-    return finishAsrFallback({ runId, body, sourceLabel, outcome });
+    return finishAsrFallback({
+      runId,
+      body,
+      sourceLabel,
+      ...(configuredLanguage !== undefined ? { configuredLanguage } : {}),
+      outcome
+    });
   }
 
   async function tryAcceptCachedAsr({
     runId,
     cacheKey,
     body,
-    sourceLabel
+    sourceLabel,
+    configuredLanguage
   }: {
     runId: number;
     cacheKey: string;
     body: SubtitleItem[] | null | undefined;
     sourceLabel: string;
+    configuredLanguage?: string;
   }): Promise<boolean> {
     if (!Array.isArray(body) || body.length === 0) {
       return false;
     }
     const cachedCheck = validateSubtitleByDuration(body, state.clip.videoDuration);
     if (cachedCheck.ok) {
-      seedAsrPseudoTrack(sourceLabel);
+      const trackLan = resolveAsrTrackLan({ configuredLanguage, items: body });
+      seedAsrPseudoTrack(sourceLabel, trackLan);
       await acceptSubtitle({
         body,
         selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
@@ -714,7 +740,15 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
 
       const cachedBody = await loadSubtitleFromCache(cacheKey);
       ensureRunActive(runId, state.clip.fetchRunId);
-      if (await tryAcceptCachedAsr({ runId, cacheKey, body: cachedBody, sourceLabel })) {
+      if (
+        await tryAcceptCachedAsr({
+          runId,
+          cacheKey,
+          body: cachedBody,
+          sourceLabel,
+          configuredLanguage: target.runtime.asrLanguage
+        })
+      ) {
         return "done";
       }
 
@@ -765,6 +799,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         cacheKey,
         identity,
         sourceLabel,
+        configuredLanguage: target.runtime.asrLanguage,
         ...(target.runtime.activeProvider.type ? { providerType: target.runtime.activeProvider.type } : {}),
         isStale,
         statusMessage:
@@ -842,7 +877,8 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
             runId,
             cacheKey: cachedRecord.cacheKey,
             body: cachedRecord.body,
-            sourceLabel: label
+            sourceLabel: label,
+            configuredLanguage: cachedRecord.lang || language
           })
         ) {
           return "done";
@@ -852,7 +888,8 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       if (!force && Array.isArray(fallbackBody) && fallbackBody.length > 0) {
         const fallbackCheck = validateSubtitleByDuration(fallbackBody, state.clip.videoDuration);
         if (fallbackCheck.ok) {
-          seedAsrPseudoTrack(defaultLabel);
+          const trackLan = resolveAsrTrackLan({ configuredLanguage: language, items: fallbackBody });
+          seedAsrPseudoTrack(defaultLabel, trackLan);
           await acceptSubtitle({
             body: fallbackBody,
             selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
@@ -918,6 +955,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         cacheKey: preferredCacheKey,
         identity: preferredIdentity,
         sourceLabel: defaultLabel,
+        configuredLanguage: language,
         ...(activeProvider.type ? { providerType: activeProvider.type } : {}),
         isStale,
         statusMessage: "正在使用语音转写生成字幕…",
@@ -989,7 +1027,15 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         broadcastSubtitleStatus("asr-done");
         return;
       }
-      await finishAsrFallback({ runId, body: sharedBody, sourceLabel: active.sourceLabel, outcome: shared.outcome });
+      await finishAsrFallback({
+        runId,
+        body: sharedBody,
+        sourceLabel: active.sourceLabel,
+        ...(active.configuredLanguage !== undefined
+          ? { configuredLanguage: active.configuredLanguage }
+          : {}),
+        outcome: shared.outcome
+      });
     } catch (error) {
       if (signal?.aborted || isStaleRunError(error)) {
         throw makeStaleRunError();
@@ -1003,15 +1049,18 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     runId,
     body,
     sourceLabel,
+    configuredLanguage,
     outcome
   }: {
     runId: number;
     body: SubtitleItem[];
     sourceLabel: string;
+    configuredLanguage?: string;
     outcome?: AsrAttemptOutcome;
   }): Promise<"done"> {
     ensureRunActive(runId, state.clip.fetchRunId);
-    seedAsrPseudoTrack(sourceLabel);
+    const trackLan = resolveAsrTrackLan({ configuredLanguage, items: body });
+    seedAsrPseudoTrack(sourceLabel, trackLan);
     await acceptSubtitle({
       body,
       selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
