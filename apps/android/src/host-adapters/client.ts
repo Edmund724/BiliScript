@@ -39,9 +39,7 @@ export async function createReaderClient(preferences: Preferences, report: (erro
   const client: ReaderClient = {
     host,
     player: {
-      async seek() {
-        throw new Error("当前无法跳播，请在 B 站打开视频。");
-      }
+      seek: target => native.play(target)
     },
     capabilities: {
       isFirefox: false,
