@@ -1,4 +1,5 @@
 import { resolveAsrSetupState } from "../../asr/asr-setup.js";
+import { shouldAutoTranscribeOnVideoOpen } from "@biliscript/core/settings/validators";
 import { isSiliconFlowXingChenBillingTarget } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { requestOptionalPermissionViaBackground } from "../../core/host-permissions.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
@@ -147,7 +148,7 @@ async function continueAsrSetupAfterToggleEnabled(
   const providerHost = getProviderHost();
   const [settings, providers] = await Promise.all([getSettings(), loadAsrProviders(providerHost)]);
   const setupState = resolveAsrSetupState({
-    asrAutoFallback: true,
+    asrAutoFallback: "always",
     activeAsrProviderId: settings.activeAsrProviderId,
     providers
   });
@@ -294,15 +295,19 @@ async function openReaderAsrSetup(deps: SetupFlowDeps): Promise<void> {
   const effectiveProviderId = editProviderDespiteAutoDisabled
     ? setupState.targetProviderId
     : setupState.providerId;
-  const resumeManualAsr = !setupState.asrAutoFallback && effectiveKind !== "disabled";
+  const resumeManualAsr =
+    !shouldAutoTranscribeOnVideoOpen(setupState.asrAutoFallback) && effectiveKind !== "disabled";
   setAsrSetupResumeToken({
     videoKey: currentPageVideoKey(),
     kind: effectiveKind,
     ...(resumeManualAsr ? { manualAsr: true } : {})
   });
   if (effectiveKind === "disabled") {
-    setStatus(elements, "请先开启「无字幕时自动生成字幕」以自动转写视频语音");
-    elements.asrAutoFallback.focus();
+    setStatus(elements, "可在此调整「无字幕语音转写」策略（设为「全部自动」后打开无字幕视频将自动转写）");
+    const trigger = elements.asrAutoFallback.parentElement?.querySelector<HTMLButtonElement>(
+      ".custom-select-trigger"
+    );
+    (trigger ?? elements.asrAutoFallback).focus();
     return;
   }
   const banner =

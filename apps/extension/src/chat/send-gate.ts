@@ -8,8 +8,12 @@ import {
   buildAsrNoSubtitleMessage,
   canOfferManualAsrReason,
   canRetryNoSubtitleOnSend,
+  canTriggerOnDemandAsrReason,
   requiresAsrSetup
 } from "@biliscript/core/settings/asr-failure-notice";
+import type { AsrAutoFallbackMode } from "@biliscript/core/settings/defaults";
+import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
+import type { EnsureOnDemandAsrResult } from "../reader/on-demand-asr.js";
 import { buildCanonicalVideoUrl } from "../bilibili/video-id-shared.js";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
@@ -102,6 +106,8 @@ export interface CreateSendGateDeps {
   onRetrySubtitleReady?: () => boolean | Promise<boolean>;
   hasPendingAutoResume?: () => boolean;
   startManualAsr?: () => Promise<void> | void;
+  ensureOnDemandAsr?: () => Promise<EnsureOnDemandAsrResult>;
+  getAsrAutoFallback?: () => AsrAutoFallbackMode | boolean | undefined;
   replayInFlight: () => Promise<void> | null;
   isSessionClosed: () => boolean;
   isReaderTranscribing: () => boolean;
@@ -129,6 +135,7 @@ export interface SendGate {
 export function createSendGate(deps: CreateSendGateDeps): SendGate {
   let asrWaitingActive = false;
   let waitingUiActive = false;
+  let onDemandAsrPending = false;
   let waitGeneration = 0;
   let cancelledWaitGeneration = -1;
   let noSubtitleBlocked = false;
@@ -176,6 +183,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
   let waitToken = 0;
   let activeWaitFinish: ((ok: boolean) => void) | null = null;
   let kickCurrentWait: (() => void) | null = null;
+  let cancelOnDemandAsrWait: (() => void) | null = null;
 
   async function pollContext(): Promise<{ ok: boolean; pending: boolean }> {
     if (deps.isSessionClosed()) {
@@ -315,6 +323,9 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
         setAsrTranscribingActive(true);
         noSubtitleBlocked = false;
         deps.inputNotice.clear();
+        if (onDemandAsrPending) {
+          showWaitNotice();
+        }
       } else if (phase === "asr-done" || phase === "subtitle-ready") {
         setAsrTranscribingActive(false);
         noSubtitleBlocked = false;
@@ -468,6 +479,14 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
   function showNoSubtitleNotice(reason: NoSubtitleReason | undefined, opts?: { passive?: boolean }): void {
     const resolvedReason = reason ?? null;
     const notice = buildNoSubtitleNotice(resolvedReason);
+    const passiveOnDemandHint =
+      opts?.passive === true &&
+      resolvedReason === "asr-disabled" &&
+      deps.getAsrAutoFallback !== undefined &&
+      normalizeAsrAutoFallback(deps.getAsrAutoFallback()) === "on-demand";
+    const noticeMessage = passiveOnDemandHint
+      ? "当前视频无字幕，发送消息时将自动转写"
+      : notice.message;
     const isPaidBlocked = resolvedReason === "asr-siliconflow-paid-blocked";
     const manualAction = canOfferManualAsr(resolvedReason)
       ? {
@@ -481,7 +500,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     if (!opts?.passive) {
       noSubtitleBlocked = true;
     }
-    deps.inputNotice.show(notice.message, 0, {
+    deps.inputNotice.show(noticeMessage, 0, {
       ...(manualAction ? { leadingActions: [manualAction] } : {}),
       action: { label: "重新抓取", actionId: "retry-fetch", onClick: retrySubtitleFetch },
       openSettingsAction: notice.openSettings,
@@ -691,9 +710,56 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
       showReadFailedNotice();
       return { pass: false, kind: "read-failed" };
     }
-    const finalReadiness = readinessFromSnapshot(chatSessionState.contextData, {
+    let finalReadiness = readinessFromSnapshot(chatSessionState.contextData, {
       asrTranscribingActive: chatSessionState.asrTranscribingActive
     });
+    if (
+      isNoSubtitleEmpty(finalReadiness) &&
+      sameLiveVideo &&
+      deps.ensureOnDemandAsr &&
+      canTriggerOnDemandAsrReason(chatSessionState.contextData.noSubtitleReason ?? null)
+    ) {
+      onDemandAsrPending = true;
+      let cancelledByGate = false;
+      let myCancel!: () => void;
+      const cancelGate = new Promise<void>((resolve) => {
+        myCancel = () => {
+          cancelledByGate = true;
+          resolve();
+        };
+        cancelOnDemandAsrWait = myCancel;
+      });
+      try {
+        await Promise.race([
+          Promise.resolve(deps.ensureOnDemandAsr()).then(
+            () => undefined,
+            () => undefined
+          ),
+          cancelGate
+        ]);
+      } finally {
+        if (cancelOnDemandAsrWait === myCancel) {
+          onDemandAsrPending = false;
+          cancelOnDemandAsrWait = null;
+          clearWaitNotice();
+        }
+      }
+      if (
+        cancelledByGate ||
+        deps.isSessionClosed() ||
+        cancelledWaitGeneration === currentWaitGeneration
+      ) {
+        return { pass: false, kind: "cancelled" };
+      }
+      await deps.loadContextState({ forceRefresh: false, silent: true, preserveInput: true }).catch(() => null);
+      if (!chatSessionState.contextData) {
+        showReadFailedNotice();
+        return { pass: false, kind: "read-failed" };
+      }
+      finalReadiness = readinessFromSnapshot(chatSessionState.contextData, {
+        asrTranscribingActive: chatSessionState.asrTranscribingActive
+      });
+    }
     if (isNoSubtitleEmpty(finalReadiness)) {
       noSubtitleBlocked = true;
       showNoSubtitleNotice(chatSessionState.contextData.noSubtitleReason);
@@ -725,7 +791,14 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
         deps.inputNotice.clear(NO_SUBTITLE_NOTICE_TAG);
       }
       cancelledWaitGeneration = waitGeneration;
+      onDemandAsrPending = false;
+      const cancelOnDemand = cancelOnDemandAsrWait;
+      cancelOnDemandAsrWait = null;
+      cancelOnDemand?.();
       cancelSubtitleWait();
+      if (waitingUiActive || asrWaitingActive) {
+        clearWaitNotice();
+      }
     },
     bindStatusBus,
     unbindStatusBus,

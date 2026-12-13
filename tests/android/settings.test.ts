@@ -139,3 +139,27 @@ it("AI 测试通过协议适配器发送净化后的密钥，拒绝改址复用�
   expect(await settings.testProvider("ai", { ...saved, baseUrl: "https://other.test/v1" })).toMatchObject({ ok: false });
   expect(requests).toHaveLength(2);
 });
+
+it("Android 默认 asrAutoFallback 为 on-demand，保存与 .json 导入按 true→always、false→on-demand 迁移", async () => {
+  const { settings } = worker();
+  expect((await settings.getSettings()).asrAutoFallback).toBe("on-demand");
+
+  await settings.importSettings(JSON.stringify({
+    app: "biliscript",
+    schemaVersion: 1,
+    includesSecrets: false,
+    settings: { asrAutoFallback: true }
+  }));
+  expect((await settings.getSettings()).asrAutoFallback).toBe("always");
+
+  await settings.importSettings(JSON.stringify({
+    app: "biliscript",
+    schemaVersion: 1,
+    includesSecrets: false,
+    settings: { asrAutoFallback: false }
+  }));
+  expect((await settings.getSettings()).asrAutoFallback).toBe("on-demand");
+
+  await settings.saveSettings({ asrAutoFallback: "manual" });
+  expect((await settings.getSettings()).asrAutoFallback).toBe("manual");
+});

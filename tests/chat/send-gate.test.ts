@@ -1146,5 +1146,120 @@ describe("发送闸 createSendGate", () => {
       await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
       expect(activeTag).toBe("no-subtitle");
     });
+
+    it("按需自动（on-demand）策略：发送时自动触发 ensureOnDemandAsr 并续发，被动提示显示「发送消息时将自动转写」", async () => {
+      let currentClip = clip({ subtitleFetchState: "empty", noSubtitleReason: "asr-disabled" });
+      chatSessionStateForTests.contextData = snapshotFromClip(currentClip);
+      const waitingCalls: boolean[] = [];
+      let triggerPhase!: (phase: string) => void;
+      const ensureOnDemandAsr = vi.fn(async () => {
+        triggerPhase("asr-transcribing");
+        currentClip = readyClip();
+        triggerPhase("asr-done");
+        return { ok: true as const, status: "transcribed" as const };
+      });
+      const h = makeHarness({
+        clip: () => currentClip,
+        startManualAsr: vi.fn(),
+        getAsrAutoFallback: () => "on-demand",
+        ensureOnDemandAsr,
+        onWaitingChange: (waiting) => waitingCalls.push(waiting),
+        loadContextState: vi.fn(async () => {
+          const next = snapshotFromClip(currentClip);
+          chatSessionStateForTests.liveContextData = next;
+          chatSessionStateForTests.contextData = next;
+          return true;
+        })
+      });
+      triggerPhase = h.firePhase;
+      h.gate.bindStatusBus();
+
+      h.gate.syncNoSubtitleNotice();
+      expect(h.mocks.showInputNotice).toHaveBeenCalledWith(
+        "当前视频无字幕，发送消息时将自动转写",
+        0,
+        expect.objectContaining({ tag: "no-subtitle" })
+      );
+
+      await expect(h.gate.ensureContextForSend()).resolves.toEqual({ pass: true });
+      expect(ensureOnDemandAsr).toHaveBeenCalledTimes(1);
+      expect(waitingCalls).toEqual([true, false]);
+    });
+
+    it("从不自动（manual）策略：发送时返回 manual-only 阻断并提示「未开启自动语音转写」，不自动放行", async () => {
+      const currentClip = clip({ subtitleFetchState: "empty", noSubtitleReason: "asr-disabled" });
+      chatSessionStateForTests.contextData = snapshotFromClip(currentClip);
+      const ensureOnDemandAsr = vi.fn(async () => ({
+        ok: false as const,
+        status: "manual-only" as const,
+        reason: "asr-disabled" as const
+      }));
+      const h = makeHarness({
+        clip: () => currentClip,
+        startManualAsr: vi.fn(),
+        getAsrAutoFallback: () => "manual",
+        ensureOnDemandAsr,
+        loadContextState: vi.fn(async () => {
+          const next = snapshotFromClip(currentClip);
+          chatSessionStateForTests.liveContextData = next;
+          chatSessionStateForTests.contextData = next;
+          return true;
+        })
+      });
+      h.gate.bindStatusBus();
+
+      await expect(h.gate.ensureContextForSend()).resolves.toEqual({ pass: false, kind: "no-subtitle" });
+      expect(ensureOnDemandAsr).toHaveBeenCalledTimes(1);
+      expect(h.mocks.showInputNotice).toHaveBeenLastCalledWith(
+        expect.stringContaining("自动转写未开启"),
+        0,
+        expect.objectContaining({ tag: "no-subtitle" })
+      );
+    });
+
+    it("按需转写等待期间调用 cancel() 立即复位等待态并返回 cancelled，不阻塞至底层 ASR 结束", async () => {
+      let currentClip = clip({ subtitleFetchState: "empty", noSubtitleReason: "asr-disabled" });
+      chatSessionStateForTests.contextData = snapshotFromClip(currentClip);
+      const waitingCalls: boolean[] = [];
+      let releaseAsr!: () => void;
+      let triggerPhase!: (phase: string) => void;
+      const ensureOnDemandAsr = vi.fn(
+        () =>
+          new Promise<{ ok: true; status: "transcribed" }>((resolve) => {
+            triggerPhase("asr-transcribing");
+            releaseAsr = () => {
+              currentClip = readyClip();
+              resolve({ ok: true, status: "transcribed" });
+            };
+          })
+      );
+      const h = makeHarness({
+        clip: () => currentClip,
+        startManualAsr: vi.fn(),
+        getAsrAutoFallback: () => "on-demand",
+        ensureOnDemandAsr,
+        onWaitingChange: (waiting) => waitingCalls.push(waiting),
+        loadContextState: vi.fn(async () => {
+          const next = snapshotFromClip(currentClip);
+          chatSessionStateForTests.liveContextData = next;
+          chatSessionStateForTests.contextData = next;
+          return true;
+        })
+      });
+      triggerPhase = h.firePhase;
+      h.gate.bindStatusBus();
+
+      const pending = h.gate.ensureContextForSend();
+      await vi.waitFor(() => expect(ensureOnDemandAsr).toHaveBeenCalledTimes(1));
+      expect(waitingCalls).toEqual([true]);
+
+      h.gate.cancel();
+      expect(waitingCalls).toEqual([true, false]);
+      await expect(pending).resolves.toEqual({ pass: false, kind: "cancelled" });
+
+      releaseAsr();
+      await Promise.resolve();
+      expect(waitingCalls).toEqual([true, false]);
+    });
   });
 });

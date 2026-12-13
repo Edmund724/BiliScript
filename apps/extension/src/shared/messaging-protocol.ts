@@ -1,4 +1,4 @@
-import type { NoteExportTarget, PlayerAiActionMode, Settings } from "@biliscript/core/settings/defaults";
+import type { AsrAutoFallbackMode, NoteExportTarget, PlayerAiActionMode, Settings } from "@biliscript/core/settings/defaults";
 import type {
   AiProviderPreset,
   AsrProviderPreset,
@@ -636,7 +636,7 @@ export type GetAsrRuntimeConfigResponse =
       activeAsrProviderId: string;
       activeKey: string;
       asrLanguage?: string;
-      asrAutoFallback: boolean;
+      asrAutoFallback: AsrAutoFallbackMode;
       asrSiliconFlowPreBillingDismissed?: boolean;
       asrSiliconFlowPaidConfirmed?: boolean;
       tencentFlashExhaustedMonth?: string;

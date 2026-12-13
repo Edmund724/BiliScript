@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
 import { state } from "@biliscript/reader/core/state";
 import { getSettings } from "../core/runtime.js";
 import { getFullscreenHost } from "../bilibili/fullscreen.js";
@@ -2162,6 +2163,9 @@ function bindInterpretLifecycleListeners(): void {
           if (changes.bilingualSubtitles) {
             setAppearance("bilingualSubtitles", changes.bilingualSubtitles.newValue === true);
           }
+          if (changes.asrAutoFallback) {
+            patch.asrAutoFallback = normalizeAsrAutoFallback(changes.asrAutoFallback.newValue);
+          }
           if (changes.bilingualDisplayOrder && typeof changes.bilingualDisplayOrder.newValue === "string") {
             setAppearance(
               "bilingualDisplayOrder",
@@ -2308,6 +2312,7 @@ function bindInterpretLifecycleListeners(): void {
           "enableEnhancedPlayerSubtitles",
           "asrProviders",
           "activeAsrProviderId",
+          "asrAutoFallback",
           "aiProviders",
           "activeAiProviderId",
           "subtitleTranslateProviderId",

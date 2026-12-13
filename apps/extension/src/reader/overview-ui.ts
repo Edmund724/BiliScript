@@ -16,6 +16,7 @@ import {
   getAsrFailureNotice,
   requiresAsrSetup
 } from "@biliscript/core/settings/asr-failure-notice";
+import { shouldAutoTranscribeOnDemand } from "@biliscript/core/settings/validators";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
@@ -351,14 +352,14 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
   if (isReaderTranscribing()) {
     return `
       <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
-        <div class="biliscript-reading-placeholder-title">${autoGenerate ? "概览等字幕就绪后自动生成" : "字幕转写中，就绪后可手动生成概览"}</div>
+        <div class="biliscript-reading-placeholder-title">${autoGenerate || snapshot.pendingManualOverview ? "概览等字幕就绪后自动生成" : "字幕转写中，就绪后可手动生成概览"}</div>
       </div>
     `;
   }
   if (fetchState === "loading") {
     return `
       <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
-        <div class="biliscript-reading-placeholder-title">${autoGenerate ? "字幕抓取中，就绪后自动生成概览" : "字幕抓取中，就绪后可手动生成概览"}</div>
+        <div class="biliscript-reading-placeholder-title">${autoGenerate || snapshot.pendingManualOverview ? "字幕抓取中，就绪后自动生成概览" : "字幕抓取中，就绪后可手动生成概览"}</div>
       </div>
     `;
   }
@@ -373,22 +374,35 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
       <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="open-transcribe-settings">前往设置</button>`;
   } else if (noSubtitleReason) {
     const notice = getAsrFailureNotice(noSubtitleReason);
-    if (snapshot.switchedFromNativeVideo) {
-      title = "已切换回字幕模式，当前视频暂无可用字幕";
-      copy = [notice.cause, notice.remedyText].filter(Boolean).join(" ") || copy;
-    } else {
-      title = notice.cause || title;
-      copy = notice.remedyText || copy;
-    }
-    const isPaidBlocked = noSubtitleReason === "asr-siliconflow-paid-blocked";
-    if (canOfferManualAsrReason(noSubtitleReason)) {
+    const isOnDemandIdleEmpty =
+      noSubtitleReason === "asr-disabled" &&
+      !snapshot.switchedFromNativeVideo &&
+      shouldAutoTranscribeOnDemand(state.settings?.asrAutoFallback);
+    if (isOnDemandIdleEmpty) {
+      title = "当前视频无字幕";
+      copy = "点击生成概览将自动语音转写并生成概览。";
       manualAsrAction = `
-        <button type="button" class="biliscript-reading-mini-btn${isPaidBlocked ? "" : " is-primary"}" data-overview-action="manual-asr">使用语音转写</button>`;
-    }
-    if (requiresAsrSetup(noSubtitleReason)) {
-      const setupLabel = isPaidBlocked ? "切换免费平台" : "前往设置";
+        <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="generate">生成概览</button>`;
       settingsAction = `
-        <button type="button" class="biliscript-reading-mini-btn${!manualAsrAction || isPaidBlocked ? " is-primary" : ""}" data-overview-action="open-transcribe-settings">${setupLabel}</button>`;
+        <button type="button" class="biliscript-reading-mini-btn" data-overview-action="open-transcribe-settings">前往设置</button>`;
+    } else {
+      if (snapshot.switchedFromNativeVideo) {
+        title = "已切换回字幕模式，当前视频暂无可用字幕";
+        copy = [notice.cause, notice.remedyText].filter(Boolean).join(" ") || copy;
+      } else {
+        title = notice.cause || title;
+        copy = notice.remedyText || copy;
+      }
+      const isPaidBlocked = noSubtitleReason === "asr-siliconflow-paid-blocked";
+      if (canOfferManualAsrReason(noSubtitleReason)) {
+        manualAsrAction = `
+          <button type="button" class="biliscript-reading-mini-btn${isPaidBlocked ? "" : " is-primary"}" data-overview-action="manual-asr">使用语音转写</button>`;
+      }
+      if (requiresAsrSetup(noSubtitleReason)) {
+        const setupLabel = isPaidBlocked ? "切换免费平台" : "前往设置";
+        settingsAction = `
+          <button type="button" class="biliscript-reading-mini-btn${!manualAsrAction || isPaidBlocked ? " is-primary" : ""}" data-overview-action="open-transcribe-settings">${setupLabel}</button>`;
+      }
     }
   } else if (snapshot.switchedFromNativeVideo) {
     const notice = getAsrFailureNotice(null);

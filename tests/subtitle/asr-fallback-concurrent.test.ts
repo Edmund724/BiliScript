@@ -88,7 +88,7 @@ beforeEach(() => {
   clipState.setSubtitleFetchState("idle");
   state.settings = {
     ...state.settings,
-    asrAutoFallback: true,
+    asrAutoFallback: "always",
     activeAsrProviderId: "p1",
     asrLanguage: "auto"
   };

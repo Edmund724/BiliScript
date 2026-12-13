@@ -5,6 +5,7 @@ import {
 import { DEFAULT_SETTINGS, type DownloadFormat } from "@biliscript/core/settings/defaults";
 import { getNotePromptPresetLabel } from "@biliscript/core/notes/note-prompts";
 import {
+  normalizeAsrAutoFallback,
   normalizeDownloadFormat,
   normalizeNoteExportTarget,
   normalizeReaderFontSizeScale,
@@ -45,7 +46,7 @@ export interface SettingsSummaryContext {
 
 export interface SettingsSummaryFormValues {
   aiDefaultModelLabel: string;
-  asrAutoFallback: boolean;
+  asrAutoFallback: unknown;
   webSearchMaxToolCalls?: unknown;
   autoGenerateOverview?: boolean;
   overviewAiSummary?: boolean;
@@ -161,7 +162,14 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
     } else {
       const parts: string[] = [];
       if (asrReady) {
-        parts.push(form.asrAutoFallback ? "自动转写" : "手动转写");
+        const asrMode = normalizeAsrAutoFallback(form.asrAutoFallback);
+        parts.push(
+          asrMode === "always"
+            ? "自动转写"
+            : asrMode === "on-demand"
+              ? "按需转写"
+              : "手动转写"
+        );
       }
       if (searchReady) {
         parts.push("联网开");
@@ -268,7 +276,7 @@ export function syncAllSummaries(elements: SettingsElements, context: SettingsSu
   const derived = deriveSettingsSummaries({
     form: {
       aiDefaultModelLabel: resolveSelectedModelLabel(elements.aiDefaultModel),
-      asrAutoFallback: elements.asrAutoFallback.checked,
+      asrAutoFallback: elements.asrAutoFallback.value,
       webSearchMaxToolCalls: elements.webSearchMaxToolCalls.value,
       autoGenerateOverview: elements.autoGenerateOverview.checked,
       overviewAiSummary: elements.overviewAiSummary.checked,

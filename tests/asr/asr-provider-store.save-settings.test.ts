@@ -29,11 +29,11 @@ beforeEach(() => {
 });
 
 describe("saveSettings ASR 默认项部分保存", () => {
-  it("只传 asrAutoFallback:false 时，payload 仅含该 key", async () => {
+  it("只传 asrAutoFallback 时，payload 仅含该 key 且旧布尔 false 迁移为 on-demand", async () => {
     const { saveSettings } = await loadModule();
     await saveSettings({ asrAutoFallback: false });
     const payload = extractSetPayload();
-    expect(payload).toEqual({ asrAutoFallback: false });
+    expect(payload).toEqual({ asrAutoFallback: "on-demand" });
     expect(payload).not.toHaveProperty("activeAsrProviderId");
   });
 
@@ -58,35 +58,39 @@ describe("saveSettings ASR 默认项部分保存", () => {
   it("ASR 标量与 asrProviders 混合提交时，仅标量落盘", async () => {
     const { saveSettings } = await loadModule();
     await saveSettings({
-      asrAutoFallback: false,
+      asrAutoFallback: "manual",
       asrProviders: [{ id: "p1", type: "openai-transcriptions", baseUrl: "https://x", model: "m" }]
     });
-    expect(extractSetPayload()).toEqual({ asrAutoFallback: false });
+    expect(extractSetPayload()).toEqual({ asrAutoFallback: "manual" });
   });
 
   it("ASR 项与 AI 项混合部分保存，互不影响", async () => {
     const { saveSettings } = await loadModule();
-    await saveSettings({ aiThinkingLevel: "high", asrAutoFallback: false });
+    await saveSettings({ aiThinkingLevel: "high", asrAutoFallback: "manual" });
     const payload = extractSetPayload();
-    expect(payload).toEqual({ aiThinkingLevel: "high", asrAutoFallback: false });
+    expect(payload).toEqual({ aiThinkingLevel: "high", asrAutoFallback: "manual" });
     expect(payload).not.toHaveProperty("defaultModel");
   });
 
-  it("asrAutoFallback 仅显式 true 开启，非布尔值归一化为 false", async () => {
+  it("asrAutoFallback 支持三档枚举与旧布尔迁移，非法值归一化为 on-demand", async () => {
     const { saveSettings } = await loadModule();
     await saveSettings({ asrAutoFallback: "no" });
-    expect(extractSetPayload().asrAutoFallback).toBe(false);
+    expect(extractSetPayload().asrAutoFallback).toBe("on-demand");
     await saveSettings({ asrAutoFallback: 0 });
-    expect(syncSetMock).toHaveBeenLastCalledWith({ asrAutoFallback: false });
+    expect(syncSetMock).toHaveBeenLastCalledWith({ asrAutoFallback: "on-demand" });
     await saveSettings({ asrAutoFallback: true });
-    expect(syncSetMock).toHaveBeenLastCalledWith({ asrAutoFallback: true });
+    expect(syncSetMock).toHaveBeenLastCalledWith({ asrAutoFallback: "always" });
+    await saveSettings({ asrAutoFallback: false });
+    expect(syncSetMock).toHaveBeenLastCalledWith({ asrAutoFallback: "on-demand" });
+    await saveSettings({ asrAutoFallback: "manual" });
+    expect(syncSetMock).toHaveBeenLastCalledWith({ asrAutoFallback: "manual" });
   });
 
   it("undefined 值的 ASR 项不写入 payload", async () => {
     const { saveSettings } = await loadModule();
-    await saveSettings({ asrProviders: undefined, asrAutoFallback: false });
+    await saveSettings({ asrProviders: undefined, asrAutoFallback: "manual" });
     const payload = extractSetPayload();
-    expect(payload).toEqual({ asrAutoFallback: false });
+    expect(payload).toEqual({ asrAutoFallback: "manual" });
     expect(payload).not.toHaveProperty("asrProviders");
   });
 });
@@ -104,11 +108,11 @@ describe("getMergedSettings ASR 默认项", () => {
     const s = await getMergedSettings();
     expect(s).not.toHaveProperty("asrProviders");
     expect(s.activeAsrProviderId).toBe("");
-    expect(s.asrAutoFallback).toBe(false);
+    expect(s.asrAutoFallback).toBe("on-demand");
     expect(s.asrLanguage).toBe("auto");
   });
 
-  it("已显式保存 asrAutoFallback: true 的存量存储升级后保留开启状态，不强制迁移关闭", async () => {
+  it("已显式保存 asrAutoFallback: true 的存量存储升级后迁移为 always，不强制写回", async () => {
     vi.stubGlobal("chrome", {
       ...globalThis.chrome,
       storage: {
@@ -121,11 +125,11 @@ describe("getMergedSettings ASR 默认项", () => {
     });
     const { getMergedSettings } = await loadModule();
     const s = await getMergedSettings();
-    expect(s.asrAutoFallback).toBe(true);
+    expect(s.asrAutoFallback).toBe("always");
     expect(syncSetMock).not.toHaveBeenCalled();
   });
 
-  it("存储遗留的 asrProviders 不进设置快照，ASR 标量照常归一化", async () => {
+  it("存储遗留的 asrProviders 不进设置快照，旧布尔 false 迁移为 on-demand", async () => {
     vi.stubGlobal("chrome", {
       ...globalThis.chrome,
       storage: {
@@ -152,7 +156,7 @@ describe("getMergedSettings ASR 默认项", () => {
     const s = await getMergedSettings();
     expect(s).not.toHaveProperty("asrProviders");
     expect(s.activeAsrProviderId).toBe("p1");
-    expect(s.asrAutoFallback).toBe(false);
+    expect(s.asrAutoFallback).toBe("on-demand");
     expect(s.asrLanguage).toBe("en");
   });
 });

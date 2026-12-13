@@ -2,6 +2,7 @@ import { AGENT_BRIDGE_ORIGIN_PATTERN } from "../../agent-bridge/protocol.js";
 import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
 import {
   DEFAULT_SETTINGS,
+  type AsrAutoFallbackMode,
   type DetachedWindowMode,
   type KnownSettingKey,
   type KnownSettings,
@@ -61,7 +62,7 @@ export { buildSingleSettingPatch, clearStatusClearTimer };
 
 export interface ScalarBindingRuntimeHooks {
   onAgentBridgeSaved?: (val: boolean, elements: SettingsElements) => void;
-  onAsrAutoFallbackSaved?: (val: boolean, elements: SettingsElements) => void;
+  onAsrAutoFallbackSaved?: (val: AsrAutoFallbackMode, elements: SettingsElements) => void;
   onDetachedWindowModeChanged?: (val: DetachedWindowMode, elements: SettingsElements) => void;
   onDownloadsPermissionNeeded?: (elements: SettingsElements) => Promise<void> | void;
 }
@@ -649,16 +650,14 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     key: "aiSystemPrompt",
     getElement: (el) => el.aiSystemPrompt
   },
-  {
-    kind: "toggle",
+  defineSelectBinding({
     key: "asrAutoFallback",
     getElement: (el) => el.asrAutoFallback,
-    patchState: false,
     watchSync: true,
     onSaved: (val, hooks, elements) => {
       hooks.onAsrAutoFallbackSaved?.(val, elements);
     }
-  },
+  }),
   {
     kind: "slider",
     key: "liveVoiceVolume",

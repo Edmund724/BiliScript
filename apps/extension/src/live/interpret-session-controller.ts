@@ -64,6 +64,7 @@ import {
 } from "@biliscript/core/asr/chunker";
 import { loadActiveAsrFallback } from "../asr/active-fallback.js";
 import { resolveActiveAsrRuntimeState, type AsrProviderListEntry } from "../asr/asr-setup.js";
+import { shouldAutoTranscribeOnDemand } from "@biliscript/core/settings/validators";
 import {
   SILICONFLOW_MANUAL_CONFIRM_MESSAGE,
   SILICONFLOW_MANUAL_CONFIRM_TITLE,
@@ -1582,6 +1583,15 @@ export function createInterpretSessionController(
         return false;
       }
 
+      if (!shouldAutoTranscribeOnDemand(asrSettings.asrAutoFallback)) {
+        showNotice(
+          "当前视频无字幕且已设为「从不自动」转写，请在文摘面板点击「使用语音转写」手动触发",
+          6000
+        );
+        await stopInternal();
+        return false;
+      }
+
       if (shouldRequireSiliconFlowManualConfirm(asrTarget.runtime.activeProvider, asrSettings)) {
         const confirmed = await confirmModal({
           title: SILICONFLOW_MANUAL_CONFIRM_TITLE,
@@ -1642,7 +1652,7 @@ export function createInterpretSessionController(
         bvid,
         cid,
         site,
-        trigger: "manual",
+        trigger: "on-demand",
         ...(videoMeta !== undefined ? { videoMeta } : {}),
         ...(asrSignal !== undefined ? { signal: asrSignal } : {}),
         onStreamEvent: async (event) => {

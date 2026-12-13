@@ -29,6 +29,11 @@ import {
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/presets";
+import type { AsrAutoFallbackMode } from "@biliscript/core/settings/defaults";
+import {
+  shouldAutoTranscribeOnDemand,
+  shouldAutoTranscribeOnVideoOpen
+} from "@biliscript/core/settings/validators";
 import { sleep } from "@biliscript/core/shared/utils";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
@@ -104,7 +109,7 @@ function seedAsrPseudoTrack(sourceLabel: string): void {
 }
 
 export interface AsrSettings {
-  asrAutoFallback?: boolean;
+  asrAutoFallback?: AsrAutoFallbackMode | boolean;
   activeAsrProviderId?: string;
   asrLanguage?: string;
   asrSiliconFlowPreBillingDismissed?: boolean;
@@ -175,7 +180,11 @@ export interface LoadAsrTrackOptions {
 }
 
 export interface AsrFallback {
-  maybeRunAsrFallback: (args: { runId: number; manual?: boolean }) => Promise<AsrFallbackOutcome>;
+  maybeRunAsrFallback: (args: {
+    runId: number;
+    manual?: boolean;
+    trigger?: AsrTriggerMode;
+  }) => Promise<AsrFallbackOutcome>;
   loadAsrTrack: (args: LoadAsrTrackOptions) => Promise<AsrFallbackOutcome>;
   awaitActiveAsrTranscribe: (args: { runId: number; bvid: string; cid: string }) => Promise<void>;
   hasActiveAsrTranscribe: (args: { bvid: string; cid: string }) => boolean;
@@ -598,10 +607,12 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
 
   async function maybeRunAsrFallback({
     runId,
-    manual = false
+    manual = false,
+    trigger
   }: {
     runId: number;
     manual?: boolean;
+    trigger?: AsrTriggerMode;
   }): Promise<AsrFallbackOutcome> {
     let bvid = "";
     let cid = "";
@@ -609,8 +620,14 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     try {
       ensureRunActive(runId, state.clip.fetchRunId);
 
+      const effectiveTrigger: AsrTriggerMode = trigger ?? (manual ? "manual" : "auto");
       const settings = state.settings || (await getSettings());
-      const enabled = manual || settings.asrAutoFallback === true;
+      const enabled =
+        effectiveTrigger === "manual"
+          ? true
+          : effectiveTrigger === "on-demand"
+            ? shouldAutoTranscribeOnDemand(settings.asrAutoFallback)
+            : shouldAutoTranscribeOnVideoOpen(settings.asrAutoFallback);
       if (!enabled) {
         setNoSubtitleReasonWithDetail("asr-disabled", "");
         return "skip";
@@ -686,7 +703,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         expectedDurationSec: state.clip.videoDuration,
         isPreviewHint: state.clip.isPreview,
         site,
-        trigger: manual ? "manual" : "auto",
+        trigger: effectiveTrigger,
         ...(videoMeta !== undefined ? { videoMeta } : {}),
         videoKey,
         cacheKey,
@@ -694,7 +711,10 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         sourceLabel,
         ...(target.runtime.activeProvider.type ? { providerType: target.runtime.activeProvider.type } : {}),
         isStale,
-        statusMessage: manual ? "正在使用语音转写生成字幕…" : "无字幕轨，正在使用语音转写生成字幕…",
+        statusMessage:
+          effectiveTrigger === "auto"
+            ? "无字幕轨，正在使用语音转写生成字幕…"
+            : "正在使用语音转写生成字幕…",
         recordNoSubtitleReason: true
       });
     } catch (error) {

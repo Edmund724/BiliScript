@@ -141,7 +141,7 @@ function buildActiveOfflineRuntime() {
     setupState: {
       kind: "provider-config" as const,
       providerId: "asr-offline-1",
-      asrAutoFallback: true,
+      asrAutoFallback: "always" as const,
       providerStatus: "provider-config" as const,
       targetProviderId: "asr-offline-1",
       needsProviderSetup: false
@@ -297,14 +297,14 @@ describe("ASR 自动兜底与手动转写未下载拦截（严禁静默下载）
     clipState.setCid("202");
     clipState.setVideoDuration(120);
     clipState.setFetchRunId(1);
-    state.patchSettings({ asrAutoFallback: true, activeAsrProviderId: "asr-offline-1" });
+    state.patchSettings({ asrAutoFallback: "always", activeAsrProviderId: "asr-offline-1" });
 
     const runAsrPipeline = vi.fn(async () => []);
     const commitNoSubtitle = vi.fn(async () => {});
     const queryOfflineModelStatus = vi.fn(async () => makeSnapshot({ phase: "not-installed" }));
 
     const fallback = createAsrFallback({
-      getSettings: async () => ({ asrAutoFallback: true, activeAsrProviderId: "asr-offline-1" }),
+      getSettings: async () => ({ asrAutoFallback: "always", activeAsrProviderId: "asr-offline-1" }),
       loadProviders: async () => [
         {
           id: "asr-offline-1",
@@ -351,7 +351,7 @@ describe("视频页一键下载转写横幅全交互流程", () => {
   function makeBannerDeps(overrides: Partial<SyncOfflineAsrBannerDeps> = {}): SyncOfflineAsrBannerDeps {
     return {
       resolveRuntime: async () => buildActiveOfflineRuntime(),
-      readSettings: async () => ({ asrAutoFallback: true, activeAsrProviderId: "asr-offline-1" }),
+      readSettings: async () => ({ asrAutoFallback: "always", activeAsrProviderId: "asr-offline-1" }),
       sendModelOp: vi.fn(async (): Promise<OfflineAsrModelResponse> => ({
         ok: true,
         status: makeSnapshot({ phase: "not-installed" })

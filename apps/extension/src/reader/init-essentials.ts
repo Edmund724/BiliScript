@@ -73,13 +73,19 @@ export function bindSettingsWatcher() {
           Object.prototype.hasOwnProperty.call(changes, "readerSplitLayout") ||
           Object.prototype.hasOwnProperty.call(changes, "customPanelWidthEnabled") ||
           Object.prototype.hasOwnProperty.call(changes, "customPanelWidth");
+        const asrPolicyChanged = Object.prototype.hasOwnProperty.call(changes, "asrAutoFallback");
         void (async () => {
           try {
             await hydrateReaderStateFromSettings(next);
             await applyReadingViewPresentation();
-            if (layoutChanged) {
+            if (layoutChanged || asrPolicyChanged) {
               const reader = await ensureReaderDomain();
-              reader.relayoutScriptHost();
+              if (layoutChanged) {
+                reader.relayoutScriptHost();
+              }
+              if (asrPolicyChanged) {
+                reader.renderReadingOverview();
+              }
             }
           } catch (error) {
             logWarn("[BILISCRIPT] failed to apply reader presentation after storage change", error);

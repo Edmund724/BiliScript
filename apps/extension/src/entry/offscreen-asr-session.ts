@@ -41,6 +41,11 @@ import {
 } from "@biliscript/core/asr/vad-pipeline";
 import type { SileroVadRunner } from "../asr/silero-vad.js";
 import { TENCENT_ASR_AUTO_ENGINE, VAD_TIMESTAMP_HINT_LABEL } from "@biliscript/core/settings/presets";
+import type { AsrAutoFallbackMode } from "@biliscript/core/settings/defaults";
+import {
+  shouldAutoTranscribeOnDemand,
+  shouldAutoTranscribeOnVideoOpen
+} from "@biliscript/core/settings/validators";
 import { setTencentFlashExhaustedMonthMemory } from "../asr/tencent-flash-quota.js";
 import { shouldBlockSiliconFlowAutoFallback } from "@biliscript/core/asr/siliconflow-billing-guard";
 import {
@@ -70,7 +75,7 @@ const ASR_PROBE_PROVIDER_ID = "__asr-probe__";
 export type AsrAdapterFn = (args: AsrTranscribeArgs) => Promise<TranscriptionResult>;
 
 export interface AsrRuntimeConfig {
-  asrAutoFallback?: boolean;
+  asrAutoFallback?: AsrAutoFallbackMode | boolean;
   activeAsrProviderId?: string;
   providers?: AsrProvider[];
   activeKey?: string;
@@ -153,9 +158,13 @@ export function makeAsrSkipError(cause: unknown, reason = ""): Error & { code: s
 
 export function resolveAsrProvider(
   config: AsrRuntimeConfig,
-  options: { manual?: boolean } = {}
+  options: { manual?: boolean; trigger?: AsrTriggerMode } = {}
 ): AsrProvider & { apiKey: string } {
-  if (!options.manual && config.asrAutoFallback !== true) {
+  const trigger: AsrTriggerMode = options.trigger ?? (options.manual ? "manual" : "auto");
+  if (trigger === "auto" && !shouldAutoTranscribeOnVideoOpen(config.asrAutoFallback)) {
+    throw makeAsrSkipError("ASR 自动回退未开启", "asr-disabled");
+  }
+  if (trigger === "on-demand" && !shouldAutoTranscribeOnDemand(config.asrAutoFallback)) {
     throw makeAsrSkipError("ASR 自动回退未开启", "asr-disabled");
   }
   const providers = config.providers || [];
@@ -341,7 +350,9 @@ function parseAsrTask(raw: unknown): AsrTask {
   const videoMeta = normalizeAsrVideoMetadata(raw.videoMeta);
   return {
     ...(raw.sourceMode === "stream" || raw.sourceMode === "url" ? { sourceMode: raw.sourceMode } : {}),
-    ...(raw.trigger === "auto" || raw.trigger === "manual" ? { trigger: raw.trigger } : {}),
+    ...(raw.trigger === "auto" || raw.trigger === "on-demand" || raw.trigger === "manual"
+      ? { trigger: raw.trigger }
+      : {}),
     ...(typeof raw.audioUrl === "string" ? { audioUrl: raw.audioUrl } : {}),
     ...(Array.isArray(raw.backupUrls)
       ? { backupUrls: raw.backupUrls.filter((u): u is string => typeof u === "string") }
@@ -407,7 +418,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
     port.onDisconnect.addListener(onDisconnect);
     try {
       const sourceMode: AsrDecodeSourceMode = task.sourceMode === "stream" ? "stream" : "url";
-      const manual = task.trigger === "manual";
+      const trigger: AsrTriggerMode = task.trigger ?? "auto";
       const audioUrl = String(task.audioUrl || "").trim();
       if (sourceMode === "url" && !audioUrl) {
         throw new Error("asr-decode 任务参数不完整");
@@ -417,7 +428,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       let provider: AsrProvider & { apiKey: string };
       try {
         runtimeConfig = await ports.loadRuntimeConfig();
-        provider = resolveAsrProvider(runtimeConfig, { manual });
+        provider = resolveAsrProvider(runtimeConfig, { trigger });
         providerRef = provider;
         if (provider.type === "tencent-asr") {
           setTencentFlashExhaustedMonthMemory(runtimeConfig.tencentFlashExhaustedMonth ?? "");

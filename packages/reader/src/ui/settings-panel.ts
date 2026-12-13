@@ -1,6 +1,10 @@
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import { DEFAULT_WEB_SEARCH_MAX_TOOL_CALLS, normalizeWebSearchMaxToolCalls } from "@biliscript/core/settings/search-mode";
-import { normalizeDownloadFormat, normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
+import {
+  normalizeAsrAutoFallback,
+  normalizeDownloadFormat,
+  normalizeSubtitleSegmentationStrategy
+} from "@biliscript/core/settings/validators";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import type { ReaderClient } from "../host/session.js";
@@ -23,7 +27,7 @@ import { initToggleSwitch, syncToggleSwitch } from "./toggle-switch.js";
 
 const toggles = [
   "autoGenerateOverview", "overviewAiSummary", "overviewAiChapters", "overviewAiQuotes",
-  "summaryIncludeComments", "summaryIncludeDanmaku", "enableCostGuard", "asrAutoFallback",
+  "summaryIncludeComments", "summaryIncludeDanmaku", "enableCostGuard",
   "allowPaidSearchProviders", "includeDateInFilename", "includeTimestampInBody"
 ] as const;
 
@@ -123,17 +127,18 @@ export function mountSettingsPanel(
     }
     syncOverviewAutoGenerateAvailability(overview);
 
-    function bindSelect<K extends "downloadFormat" | "subtitleSegmentationStrategy">(
+    function bindSelect<K extends "asrAutoFallback" | "downloadFormat" | "subtitleSegmentationStrategy">(
       key: K, normalize: (raw: unknown) => KnownSettings[K]
     ): void {
       const control = requirePanelElement<HTMLSelectElement>(root, "#" + ids[key]);
-      control.value = settings[key];
+      control.value = normalize(settings[key]);
       control.addEventListener("change", () => {
         void commit(control, buildSingleSettingPatch(key, normalize(control.value)), () => {
-          control.value = settings[key];
+          control.value = normalize(settings[key]);
         });
       }, { signal: session.signal });
     }
+    bindSelect("asrAutoFallback", normalizeAsrAutoFallback);
     bindSelect("downloadFormat", normalizeDownloadFormat);
     bindSelect("subtitleSegmentationStrategy", normalizeSubtitleSegmentationStrategy);
 

@@ -12,6 +12,17 @@ import type { ShortcutBindings } from "../shared/shortcut-defaults.js";
 export type { SubtitleSegmentationStrategy, BilingualDisplayOrder, ShortcutBindings };
 
 export type DetachedWindowMode = "pip" | "popup";
+export type AsrAutoFallbackMode = "always" | "on-demand" | "manual";
+export const ASR_AUTO_FALLBACK_MODES: readonly AsrAutoFallbackMode[] = [
+  "always",
+  "on-demand",
+  "manual"
+];
+export const ASR_AUTO_FALLBACK_LABELS: Readonly<Record<AsrAutoFallbackMode, string>> = Object.freeze({
+  always: "全部自动",
+  "on-demand": "按需自动",
+  manual: "从不自动"
+});
 export type DownloadFormat =
   | "srt"
   | "srt-bilingual"
@@ -73,7 +84,7 @@ export interface KnownSettings {
   liveInterpretPositionPreset: InterpretSubtitlePositionPreset;
   liveInterpretProportionalScale: boolean;
   liveInterpretFadeTransition: boolean;
-  asrAutoFallback: boolean;
+  asrAutoFallback: AsrAutoFallbackMode;
   asrLanguage: string;
   asrSiliconFlowPreBillingDismissed: boolean;
   asrSiliconFlowPaidConfirmed: boolean;
@@ -171,7 +182,7 @@ export const DEFAULT_SETTINGS: Settings = {
   liveInterpretPositionPreset: "bottom-center",
   liveInterpretProportionalScale: true,
   liveInterpretFadeTransition: false,
-  asrAutoFallback: false,
+  asrAutoFallback: "on-demand",
   asrLanguage: "auto",
   asrSiliconFlowPreBillingDismissed: false,
   asrSiliconFlowPaidConfirmed: false,

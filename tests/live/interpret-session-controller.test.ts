@@ -1549,13 +1549,13 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       );
     }
 
-    it("asrAutoFallback=false 时点击单语与双语 AI 字幕均按 trigger=manual 执行 ASR 转写与流式翻译，不报自动回退未开启", async () => {
-      state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: false });
+    it("asrAutoFallback=on-demand 时点击单语与双语 AI 字幕均按 trigger=on-demand 执行 ASR 转写与流式翻译，不报自动回退未开启", async () => {
+      state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: "on-demand" });
       clipState.setSubtitleFetchState("empty");
       clipState.setSubtitleBody([]);
       clipState.setSubtitles([]);
       mockSettingsMessage({
-        asrAutoFallback: false,
+        asrAutoFallback: "on-demand",
         activeAsrProviderId: "mock-asr",
         asrLanguage: "auto"
       });
@@ -1578,7 +1578,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
               observedTriggers.push(hostArgs.trigger);
               const resolved = resolveAsrProvider(
                 {
-                  asrAutoFallback: false,
+                  asrAutoFallback: "on-demand",
                   activeAsrProviderId: "mock-asr",
                   activeKey: "sk-asr-test",
                   asrLanguage: "auto",
@@ -1595,7 +1595,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
                     }
                   ]
                 },
-                { manual: hostArgs.trigger === "manual" }
+                hostArgs.trigger ? { trigger: hostArgs.trigger } : {}
               );
               expect(resolved.id).toBe("mock-asr");
               const rec0 = {
@@ -1624,7 +1624,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
             expect.any(Number)
           )
         );
-        expect(observedTriggers).toEqual(["manual"]);
+        expect(observedTriggers).toEqual(["on-demand"]);
         expect(
           showNotice.mock.calls.some(([msg]) => String(msg).includes("ASR 自动回退未开启"))
         ).toBe(false);
@@ -1646,24 +1646,58 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
             expect.any(Number)
           )
         );
-        expect(observedTriggers).toEqual(["manual", "manual"]);
+        expect(observedTriggers).toEqual(["on-demand", "on-demand"]);
       } finally {
         controller.dispose();
       }
     });
 
-    it("asrAutoFallback=false 且无字幕视频已有 ASR 缓存时，点击 AI 字幕优先复用缓存直接翻译且不触发 ASR", async () => {
+    it("asrAutoFallback=manual 且无缓存时点击单语或双语 AI 字幕均阻断并提示，不自动触发 ASR", async () => {
+      state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: "manual" });
+      clipState.setSubtitleFetchState("empty");
+      clipState.setSubtitleBody([]);
+      clipState.setSubtitles([]);
+      mockSettingsMessage({
+        asrAutoFallback: "manual",
+        activeAsrProviderId: "mock-asr",
+        asrLanguage: "auto"
+      });
+
+      const runAsr = vi.fn(async () => []);
+      const { controller, showNotice } = setupTest({
+        currentTime: 2,
+        runAsr
+      });
+
+      try {
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "translation", targetLang: "zh" })
+        ).toBe(false);
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "bilingual", targetLang: "ja" })
+        ).toBe(false);
+        expect(runAsr).not.toHaveBeenCalled();
+        expect(showNotice).toHaveBeenCalledWith(
+          expect.stringContaining("从不自动"),
+          6000
+        );
+      } finally {
+        controller.dispose();
+      }
+    });
+
+    it("asrAutoFallback=manual 且无字幕视频已有 ASR 缓存时，点击 AI 字幕优先复用缓存直接翻译且不触发 ASR", async () => {
       vi.spyOn(Date, "now").mockReturnValue(SILICONFLOW_BILLING_CUTOFF_MS + 1000);
       state.setSettings({
         ...DEFAULT_SETTINGS,
-        asrAutoFallback: false,
+        asrAutoFallback: "manual",
         asrSiliconFlowPaidConfirmed: false
       });
       clipState.setSubtitleFetchState("empty");
       clipState.setSubtitleBody([]);
       clipState.setSubtitles([]);
       mockSettingsMessage({
-        asrAutoFallback: false,
+        asrAutoFallback: "manual",
         activeAsrProviderId: "p-sf",
         asrLanguage: "auto",
         asrSiliconFlowPaidConfirmed: false
@@ -1723,7 +1757,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
     });
 
     it("未配置 ASR 平台或未填 API Key 时点击播放器 AI 字幕阻断并提示，不调用 runAsr", async () => {
-      state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: false });
+      state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: "on-demand" });
       clipState.setSubtitleFetchState("empty");
       clipState.setSubtitleBody([]);
       clipState.setSubtitles([]);
@@ -1786,7 +1820,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       vi.spyOn(Date, "now").mockReturnValue(SILICONFLOW_BILLING_CUTOFF_MS + 1000);
       state.setSettings({
         ...DEFAULT_SETTINGS,
-        asrAutoFallback: false,
+        asrAutoFallback: "on-demand",
         asrSiliconFlowPaidConfirmed: false
       });
       clipState.setSubtitleFetchState("empty");
@@ -1794,7 +1828,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       clipState.setSubtitles([]);
 
       mockSettingsMessage({
-        asrAutoFallback: false,
+        asrAutoFallback: "on-demand",
         activeAsrProviderId: "p-sf",
         asrLanguage: "auto",
         asrSiliconFlowPaidConfirmed: false
@@ -1878,7 +1912,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         expect(await confirmPromise).toBe(true);
         expect(saveSettings).toHaveBeenCalledWith({ asrSiliconFlowPaidConfirmed: true });
         expect(state.settings.asrSiliconFlowPaidConfirmed).toBe(true);
-        expect(runAsr).toHaveBeenCalledWith(expect.objectContaining({ trigger: "manual" }));
+        expect(runAsr).toHaveBeenCalledWith(expect.objectContaining({ trigger: "on-demand" }));
         expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
       } finally {
         Object.defineProperty(document, "fullscreenElement", {

@@ -210,7 +210,7 @@ describe("resolveAsrRuntimeSnapshot（后台 ASR 运行时解析）", () => {
       activeKey: "sk-local",
       permissionOrigins: ["https://asr.example/v1"],
       asrLanguage: "auto",
-      asrAutoFallback: true,
+      asrAutoFallback: "always",
       asrSiliconFlowPreBillingDismissed: false,
       asrSiliconFlowPaidConfirmed: false
     });
@@ -239,7 +239,7 @@ describe("resolveAsrRuntimeSnapshot（后台 ASR 运行时解析）", () => {
       activeKey: "",
       permissionOrigins: [],
       asrLanguage: "zh",
-      asrAutoFallback: false,
+      asrAutoFallback: "on-demand",
       asrSiliconFlowPreBillingDismissed: false,
       asrSiliconFlowPaidConfirmed: false
     });
@@ -406,7 +406,7 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler 协议适配）
       ],
       activeAsrProviderId: "p1",
       activeKey: "sk-local",
-      asrAutoFallback: false,
+      asrAutoFallback: "on-demand",
       asrSiliconFlowPreBillingDismissed: true,
       asrSiliconFlowPaidConfirmed: true
     });
@@ -441,7 +441,7 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler 协议适配）
       ok: true,
       activeAsrProviderId: "asr_tx",
       asrLanguage: "zh",
-      asrAutoFallback: true,
+      asrAutoFallback: "always",
       tencentFlashExhaustedMonth: "2026-12"
     });
   });

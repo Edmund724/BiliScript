@@ -51,6 +51,7 @@ import { subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-s
 import { isReaderTranscribing } from "./transcribe-banner.js";
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { requestReaderManualAsr } from "./manual-asr-trigger.js";
+import { ensureOnDemandAsrSubtitle } from "./on-demand-asr.js";
 import { createExplainIntentController } from "./explain-intent.js";
 import { createReaderChatLists } from "./chat-lists.js";
 import { createReaderChatFeedback } from "@biliscript/reader/reader/chat-notices";
@@ -797,6 +798,7 @@ const chatDomain = createChatTabDomain({
   onWaitingChange: (waiting) => composer.setSubtitleWaitUi(waiting),
   hasPendingAutoResume: () => Boolean(pendingQuickActionRetry),
   startManualAsr,
+  ensureOnDemandAsr: () => ensureOnDemandAsrSubtitle({ isStillActive: () => !sessionClosed }),
   onRetrySubtitleReady: async () => {
     const pending = pendingQuickActionRetry;
     if (!pending) {
@@ -1218,6 +1220,7 @@ function activateSessionTriggers(): void {
   const unwatchNoteSettings = watchStorageKeys((changes) => {
     const patch: Record<string, unknown> = {};
     const keys = [
+      "asrAutoFallback",
       "notePromptPreset",
       "noteCustomPrompt",
       "noteExportTarget",
@@ -1234,6 +1237,9 @@ function activateSessionTriggers(): void {
     if (Object.keys(patch).length > 0) {
       state.patchSettings(patch);
     }
+    if ("asrAutoFallback" in patch) {
+      chatDomain.syncNoSubtitleNotice();
+    }
     if ("notePromptPreset" in patch) {
       noteBar.refresh();
     }
@@ -1243,6 +1249,7 @@ function activateSessionTriggers(): void {
     }
   }, {
     sync: [
+      "asrAutoFallback",
       "notePromptPreset",
       "noteCustomPrompt",
       "noteExportTarget",

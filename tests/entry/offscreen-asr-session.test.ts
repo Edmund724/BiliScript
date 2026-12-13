@@ -154,7 +154,7 @@ afterEach(() => {
 });
 
 describe("resolveAsrProvider 配置解析与结构化 skip 原因", () => {
-  it("关闭自动回退时抛 asr-disabled，manual=true 绕过门禁", () => {
+  it("三档策略门禁：auto 仅放行 always，on-demand 放行 always/on-demand 并阻断 manual，manual 始终放行", () => {
     expect(() => resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, asrAutoFallback: false })).toThrowError(
       expect.objectContaining({
         code: "asr-skip",
@@ -162,11 +162,31 @@ describe("resolveAsrProvider 配置解析与结构化 skip 原因", () => {
         message: "ASR 自动回退未开启"
       })
     );
+    expect(() => resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, asrAutoFallback: "on-demand" })).toThrowError(
+      expect.objectContaining({ code: "asr-skip", reason: "asr-disabled" })
+    );
+    expect(() => resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, asrAutoFallback: "manual" })).toThrowError(
+      expect.objectContaining({ code: "asr-skip", reason: "asr-disabled" })
+    );
     const { asrAutoFallback: _omitted, ...withoutFlag } = RUNTIME_CONFIG_BASE;
     expect(() => resolveAsrProvider(withoutFlag)).toThrowError(
       expect.objectContaining({ code: "asr-skip", reason: "asr-disabled" })
     );
+
+    expect(
+      resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, asrAutoFallback: "on-demand" }, { trigger: "on-demand" }).id
+    ).toBe("p1");
+    expect(
+      resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, asrAutoFallback: "always" }, { trigger: "on-demand" }).id
+    ).toBe("p1");
+    expect(() =>
+      resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, asrAutoFallback: "manual" }, { trigger: "on-demand" })
+    ).toThrowError(expect.objectContaining({ code: "asr-skip", reason: "asr-disabled" }));
+
     expect(resolveAsrProvider(withoutFlag, { manual: true }).id).toBe("p1");
+    expect(
+      resolveAsrProvider({ ...RUNTIME_CONFIG_BASE, asrAutoFallback: "manual" }, { trigger: "manual" }).id
+    ).toBe("p1");
   });
 
   it("平台列表为空抛 no-asr-config；activeAsrProviderId 为空或悬空回退首项；配置齐全附 Key 与语言", () => {

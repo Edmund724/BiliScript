@@ -39,7 +39,7 @@ function installOnboardingRuntimeMock(initial: {
     readerTheme: "light",
     readerThemeUserSet: false,
     readerPalette: "flyme",
-    asrAutoFallback: false,
+    asrAutoFallback: "on-demand",
     webSearchEnabled: true,
     defaultModel: "",
     defaultAiModel: "",
@@ -986,28 +986,33 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     ctrl.dispose();
   });
 
-  it("无字幕自动语音转写开关默认关闭，未勾选时保存转写平台不自动打开，存量 true 保持开启", async () => {
-    const rawToggle = document.getElementById("asrAutoFallbackToggle") as HTMLInputElement;
-    expect(rawToggle.hasAttribute("checked")).toBe(false);
-    expect(rawToggle.checked).toBe(false);
+  it("无字幕自动语音转写策略默认按需自动（on-demand），支持三档选择与旧布尔值无损迁移", async () => {
+    const rawSelect = document.getElementById("asrAutoFallbackSelect") as HTMLSelectElement;
+    expect(rawSelect.value).toBe("on-demand");
+    expect(Array.from(rawSelect.options).map((o) => o.value)).toEqual(["always", "on-demand", "manual"]);
     const asrSubtitle = document.querySelector("#onboardingAsrForm .card-subtitle")?.textContent ?? "";
-    expect(asrSubtitle).toContain("默认按需手动转写");
-    expect(asrSubtitle).toContain("自动转写");
+    expect(asrSubtitle).toContain("按需自动转写");
 
     const store = installOnboardingRuntimeMock({ settings: { asrAutoFallback: undefined } });
     const ctrl = await mountOnboardingPage(document);
-    const toggle = document.getElementById("asrAutoFallbackToggle") as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
+    const select = document.getElementById("asrAutoFallbackSelect") as HTMLSelectElement;
+    expect(select.value).toBe("on-demand");
 
     const asrKey = document.getElementById("asrApiKeyInput") as HTMLInputElement;
     const asrForm = document.getElementById("onboardingAsrForm") as HTMLFormElement;
-    asrKey.value = "sk-bailian-default-off";
+    asrKey.value = "sk-bailian-default-on-demand";
     asrForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
     await waitForFast(() => {
       expect(store.getAsrProviders()).toHaveLength(1);
     });
-    expect(store.getSettings().asrAutoFallback).toBe(false);
-    expect(toggle.checked).toBe(false);
+    expect(store.getSettings().asrAutoFallback).toBe("on-demand");
+    expect(select.value).toBe("on-demand");
+
+    select.value = "manual";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => {
+      expect(store.getSettings().asrAutoFallback).toBe("manual");
+    });
     ctrl.dispose();
 
     loadOnboardingDom();
@@ -1018,29 +1023,36 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     const dsBtn = document.getElementById("aiDeepSeekAsrBtn") as HTMLButtonElement;
     aiPreset.value = "deepseek";
     aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
-    aiKey.value = "sk-ds-default-off";
+    aiKey.value = "sk-ds-default-on-demand";
     aiKey.dispatchEvent(new Event("input", { bubbles: true }));
     dsBtn.click();
     await waitForFast(() => {
       expect(deepseekStore.getAsrProviders()).toHaveLength(1);
     });
-    expect(deepseekStore.getSettings().asrAutoFallback).toBe(false);
+    expect(deepseekStore.getSettings().asrAutoFallback).toBe("on-demand");
     deepseekCtrl.dispose();
 
     loadOnboardingDom();
-    const legacyStore = installOnboardingRuntimeMock({ settings: { asrAutoFallback: true } });
-    const legacyCtrl = await mountOnboardingPage(document);
-    const legacyToggle = document.getElementById("asrAutoFallbackToggle") as HTMLInputElement;
-    expect(legacyToggle.checked).toBe(true);
+    const legacyTrueStore = installOnboardingRuntimeMock({ settings: { asrAutoFallback: true } });
+    const legacyTrueCtrl = await mountOnboardingPage(document);
+    const legacyTrueSelect = document.getElementById("asrAutoFallbackSelect") as HTMLSelectElement;
+    expect(legacyTrueSelect.value).toBe("always");
     (document.getElementById("asrApiKeyInput") as HTMLInputElement).value = "sk-bailian-legacy-on";
     (document.getElementById("onboardingAsrForm") as HTMLFormElement).dispatchEvent(
       new Event("submit", { cancelable: true, bubbles: true })
     );
     await waitForFast(() => {
-      expect(legacyStore.getAsrProviders()).toHaveLength(1);
+      expect(legacyTrueStore.getAsrProviders()).toHaveLength(1);
     });
-    expect(legacyStore.getSettings().asrAutoFallback).toBe(true);
-    legacyCtrl.dispose();
+    expect(legacyTrueStore.getSettings().asrAutoFallback).toBe("always");
+    legacyTrueCtrl.dispose();
+
+    loadOnboardingDom();
+    const legacyFalseStore = installOnboardingRuntimeMock({ settings: { asrAutoFallback: false } });
+    const legacyFalseCtrl = await mountOnboardingPage(document);
+    const legacyFalseSelect = document.getElementById("asrAutoFallbackSelect") as HTMLSelectElement;
+    expect(legacyFalseSelect.value).toBe("on-demand");
+    legacyFalseCtrl.dispose();
   });
 
   it("区分真禁用态与异步校验繁忙态：在途提交带 aria-busy，已选用快捷按钮真禁用不带 aria-busy", async () => {

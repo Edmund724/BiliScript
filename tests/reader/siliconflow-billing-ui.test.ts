@@ -73,7 +73,7 @@ function makeRuntime(activeProvider: typeof SILICONFLOW_V32 | typeof SILICONFLOW
     setupState: {
       kind: "provider-config" as const,
       providerId: activeProvider.id,
-      asrAutoFallback: true,
+      asrAutoFallback: "always" as const,
       providerStatus: "provider-config" as const,
       targetProviderId: activeProvider.id,
       needsProviderSetup: false

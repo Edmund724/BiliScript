@@ -44,8 +44,8 @@ const COPY_TABLE: Record<string, { cause: string; remedyText: string; remedy: st
     remedy: "open-settings"
   },
   "asr-disabled": {
-    cause: "语音转写开关已关闭。",
-    remedyText: "可在设置页开启「无字幕时自动生成字幕」后再试",
+    cause: "未开启自动语音转写。",
+    remedyText: "可点击手动转写，或在设置页调整「无字幕语音转写」策略",
     remedy: "open-settings"
   },
   "asr-auth": {

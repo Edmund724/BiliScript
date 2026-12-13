@@ -734,7 +734,7 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     const { deriveSettingsSummaries } = await import("../../apps/extension/src/ui/settings/summaries.js");
     const baseForm = {
       aiDefaultModelLabel: "DeepSeek·deepseek-chat",
-      asrAutoFallback: true,
+      asrAutoFallback: "always",
       enablePlayerAiQuickAction: false,
       speechVoiceVolume: 100,
       downloadFormat: "srt",
@@ -860,7 +860,7 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       listeners.push(fn);
     });
     const host = await mountPanel({
-      "get-settings": () => ({ ok: true, settings: { asrAutoFallback: true, videoCacheMaxMb: 150, enableDebugLogs: false } }),
+      "get-settings": () => ({ ok: true, settings: { asrAutoFallback: "always", videoCacheMaxMb: 150, enableDebugLogs: false } }),
       "asr-providers-list": () => ({
         ok: true,
         providers: [{ id: "asr-1", name: "SiliconFlow 硅基流动", enabled: true, hasSavedKey: true }]
@@ -878,7 +878,7 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     for (const listener of listeners) {
       listener(
         {
-          asrAutoFallback: { oldValue: true, newValue: false },
+          asrAutoFallback: { oldValue: "always", newValue: "on-demand" },
           videoCacheMaxMb: { oldValue: 150, newValue: 300 },
           enableDebugLogs: { oldValue: false, newValue: true }
         },
@@ -886,8 +886,20 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       );
     }
     await waitForFast(() => {
-      expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("手动转写 · 联网开");
+      expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("按需转写 · 联网开");
       expect(host.querySelector("#systemHubSummary")?.textContent).toBe("缓存 300 MB · 调试");
+    });
+
+    for (const listener of listeners) {
+      listener(
+        {
+          asrAutoFallback: { oldValue: "on-demand", newValue: "manual" }
+        },
+        "sync"
+      );
+    }
+    await waitForFast(() => {
+      expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("手动转写 · 联网开");
     });
   });
 });

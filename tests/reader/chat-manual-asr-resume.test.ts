@@ -22,7 +22,8 @@ const { gatewayMock, gatewayCoreMock, summarizeChainMock } = vi.hoisted(() => ({
     isBiliUrl: vi.fn(() => true)
   },
   summarizeChainMock: {
-    loadAsrSubtitle: vi.fn(async (_options?: { runId?: number; allowTranscribe?: boolean }) => {})
+    loadAsrSubtitle: vi.fn(async (_options?: { runId?: number; allowTranscribe?: boolean }) => {}),
+    runOnDemandAsr: vi.fn(async (_options?: { runId?: number }) => "skip" as "done" | "skip" | "empty" | "error")
   }
 }));
 
@@ -39,7 +40,8 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 
 vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(async () => ({
-    loadAsrSubtitle: summarizeChainMock.loadAsrSubtitle
+    loadAsrSubtitle: summarizeChainMock.loadAsrSubtitle,
+    runOnDemandAsr: summarizeChainMock.runOnDemandAsr
   }))
 }));
 
@@ -149,12 +151,15 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   ports.length = 0;
   asrProviders = [];
-  runtimeSettings = { asrAutoFallback: false, asrSiliconFlowPaidConfirmed: false };
+  runtimeSettings = { asrAutoFallback: "manual", asrSiliconFlowPaidConfirmed: false };
   saveSettingsCalls = [];
   summarizeChainMock.loadAsrSubtitle.mockReset();
   summarizeChainMock.loadAsrSubtitle.mockResolvedValue(undefined);
+  summarizeChainMock.runOnDemandAsr.mockReset();
+  summarizeChainMock.runOnDemandAsr.mockResolvedValue("skip");
 
   state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+  state.settings.asrAutoFallback = "manual";
   ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
@@ -402,5 +407,91 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
       expect(ports[0].postMessage).toHaveBeenCalledTimes(1);
     });
     expect((ports[0].postMessage.mock.calls[0][0] as { prompt?: string }).prompt).toBe(prompt);
+  });
+
+  it("按需自动（on-demand）策略：打开对话页不自动转写，点播放器 AI 一键总结自动触发转写并续发", async () => {
+    runtimeSettings = { asrAutoFallback: "on-demand", asrSiliconFlowPaidConfirmed: false };
+    state.settings.asrAutoFallback = "on-demand";
+    seedNoSubtitleClip("asr-disabled");
+
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    expect(summarizeChainMock.runOnDemandAsr).not.toHaveBeenCalled();
+    expect(document.querySelector(".chat-context-notice")?.textContent).toContain("发送消息时将自动转写");
+
+    let finishQuickAsr!: () => void;
+    summarizeChainMock.runOnDemandAsr.mockImplementationOnce(async () => {
+      statusBus.publishSubtitleStatusPhase("asr-transcribing");
+      await new Promise<void>((resolve) => {
+        finishQuickAsr = resolve;
+      });
+      completeAsrWithSubtitles("按需一键总结字幕");
+      return "done";
+    });
+
+    const quickPromise = chat.runQuickActionPrompt("一键总结按需转写");
+    await vi.waitFor(() => expect(summarizeChainMock.runOnDemandAsr).toHaveBeenCalledTimes(1));
+    expect(ports).toHaveLength(0);
+
+    finishQuickAsr();
+    await expect(quickPromise).resolves.toBe(true);
+    await vi.waitFor(() => {
+      expect(ports).toHaveLength(1);
+      expect(ports[0].postMessage).toHaveBeenCalledTimes(1);
+    });
+    expect((ports[0].postMessage.mock.calls[0][0] as { prompt?: string }).prompt).toBe("一键总结按需转写");
+  });
+
+  it("按需自动（on-demand）策略：对话页主动发送消息自动触发转写并续发原消息", async () => {
+    runtimeSettings = { asrAutoFallback: "on-demand", asrSiliconFlowPaidConfirmed: false };
+    state.settings.asrAutoFallback = "on-demand";
+    seedNoSubtitleClip("asr-disabled");
+
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    summarizeChainMock.runOnDemandAsr.mockImplementationOnce(async () => {
+      statusBus.publishSubtitleStatusPhase("asr-transcribing");
+      completeAsrWithSubtitles("按需对话发消息字幕");
+      return "done";
+    });
+
+    const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
+    const sendBtn = document.getElementById(ids.readingChatSendBtn) as HTMLButtonElement;
+    input.value = "按需转写后请回答我的问题";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    sendBtn.click();
+
+    await vi.waitFor(() => expect(summarizeChainMock.runOnDemandAsr).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => {
+      expect(ports).toHaveLength(1);
+      expect(ports[0].postMessage).toHaveBeenCalledTimes(1);
+    });
+    expect((ports[0].postMessage.mock.calls[0][0] as { prompt?: string }).prompt).toBe("按需转写后请回答我的问题");
+  });
+
+  it("从不自动（manual）策略：一键总结与发消息均不触发按需转写，等待显式手动点击", async () => {
+    runtimeSettings = { asrAutoFallback: "manual", asrSiliconFlowPaidConfirmed: false };
+    state.settings.asrAutoFallback = "manual";
+    seedNoSubtitleClip("asr-disabled");
+
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+    await expect(chat.runQuickActionPrompt("手动模式一键总结")).resolves.toBe(false);
+    expect(summarizeChainMock.runOnDemandAsr).not.toHaveBeenCalled();
+    expect(ports).toHaveLength(0);
+
+    const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
+    const sendBtn = document.getElementById(ids.readingChatSendBtn) as HTMLButtonElement;
+    input.value = "手动模式提问";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    sendBtn.click();
+
+    await vi.waitFor(() => {
+      expect(document.querySelector(".chat-context-notice")?.textContent).toContain("自动转写未开启");
+    });
+    expect(summarizeChainMock.runOnDemandAsr).not.toHaveBeenCalled();
+    expect(ports).toHaveLength(0);
   });
 });
