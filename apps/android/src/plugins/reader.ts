@@ -28,7 +28,7 @@ export interface ReaderTarget {
   clipKey: string;
   kind?: "asr" | "overview" | "chat";
   conversationId?: ConversationId;
-  restored?: boolean;
+  external?: boolean;
 }
 
 export type ReaderLaunch = { input?: string } | ReaderTarget;

@@ -99,13 +99,15 @@ export function mountChatPanel(
   let confirming = false;
   let historyVersion = 0;
   let hydratingRequest: string | undefined;
+  const target = context.options.initialConversationId;
+  const selectedId = target && (!draft || draft.conversationId === target) ? target : snapshot.conversationId;
   const resumed = snapshot.activeTasks.find(task =>
-    task.kind === "chat" && (!snapshot.conversationId || !task.conversationId || task.conversationId === snapshot.conversationId)
+    task.kind === "chat" && (!selectedId || !task.conversationId || task.conversationId === selectedId)
   );
   const queued: ReaderEvent[] = [];
   let snapshotId: ConversationId | "" = snapshot.conversationId ?? resumed?.conversationId ?? "";
   const keepLocalSelection = !resumed && draft?.text && draft.snapshotId === snapshotId;
-  const initialId = keepLocalSelection ? draft.conversationId : snapshotId;
+  const initialId = keepLocalSelection ? draft.conversationId : selectedId ?? snapshotId;
   function getDraft(): ChatDraft {
     const conversationId = loading === "snapshot" ? initialId : chatSessionState.currentConversationId;
     return { snapshotId, conversationId, text: input.value };

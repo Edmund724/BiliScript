@@ -158,16 +158,17 @@ async function start() {
   await native.addListener("launch", launch => {
     notice.hidden = true;
     router.clear();
-    if (!("clipKey" in launch) && launch.input !== undefined) {
+    const target = "clipKey" in launch ? launch : undefined;
+    if (launch.input !== undefined && (!target || target.external)) {
       external = true;
-      void open(launch.input);
+      void open(launch.input, false, target);
       return;
     }
     external = false;
     const home = homePage(input => void open(input), openSettings);
-    if ("clipKey" in launch) {
+    if (target) {
       push(home);
-      void open(launch.input, false, launch);
+      void open(target.input, false, target);
     } else if (preferences.onboarded) push(home);
     else push(onboarding(async patch => {
       await save(patch);

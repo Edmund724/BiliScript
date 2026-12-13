@@ -13,6 +13,7 @@ async function webview() {
   document.body.innerHTML = '<div id="app"></div>';
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   const host = memoryClient();
+  const routes = [videoA, videoB];
   const listeners = new Map<string, (value?: unknown) => void>();
   const event = (value: ReaderEvent) => listeners.get("readerEvent")!(roundTrip(value));
   function replay(clipKey: string) {
@@ -23,12 +24,13 @@ async function webview() {
     getPreferences: () => ({ onboarded: true }),
     listHistory: () => [],
     open(input: string) {
-      const video = [videoA, videoB].find(item => item.input === input);
+      const video = routes.find(item => item.input === input);
       if (!video) throw new Error("找不到对应视频");
       return { type: "snapshot", clipKey: video.clipKey, snapshot: host.videos[video.clipKey] };
     }
   };
   const plugin = {
+    finish: vi.fn(async () => {}),
     async addListener(name: string, listener: (value?: unknown) => void) {
       listeners.set(name, listener);
     },
@@ -44,7 +46,7 @@ async function webview() {
   await vi.waitFor(() => expect(listeners.has("launch")).toBe(true));
   const launch = (value: ReaderLaunch) => listeners.get("launch")!(value);
   const back = () => listeners.get("back")!();
-  return { ...host, commands, event, replay, launch, back };
+  return { ...host, routes, commands, event, replay, launch, back, finish: plugin.finish };
 }
 
 afterEach(async () => {
@@ -58,7 +60,7 @@ function activePanel() {
   return document.querySelector('[role="tabpanel"]:not([hidden])');
 }
 
-it("冷启动通知打开指定对话，切至其他视频后重新订阅进度，不重复生成", async () => {
+async function openOlderChat() {
   const app = await webview();
   const conversationId = generateConversationId();
   app.videos.A!.conversationId = generateConversationId();
@@ -69,6 +71,29 @@ it("冷启动通知打开指定对话，切至其他视频后重新订阅进度�
   });
   app.launch({ ...videoA, kind: "chat", conversationId });
   await vi.waitFor(() => expect(activePanel()?.textContent).toContain(`回答 ${conversationId}`));
+  return { app, conversationId };
+}
+
+it("从旧通知新建对话，重订阅默认会话保留草稿，切换会话不带入草稿", async () => {
+  const { app } = await openOlderChat();
+  const input = () => activePanel()!.querySelector<HTMLTextAreaElement>('[data-reader-action="chat-input"]')!;
+  await vi.waitFor(() => expect(input().readOnly).toBe(false));
+  activePanel()!.querySelector<HTMLButtonElement>('[data-reader-action="chat-new"]')!.click();
+  input().value = "尚未发送的问题";
+  input().dispatchEvent(new Event("input", { bubbles: true }));
+  app.replay("A");
+  expect(input().value).toBe("尚未发送的问题");
+  expect(activePanel()?.querySelector(".chat-msg-assistant")).toBeNull();
+  const next = generateConversationId();
+  app.videos.A!.conversationId = next;
+  app.replay("A");
+  await vi.waitFor(() => expect(activePanel()?.textContent).toContain(`回答 ${next}`));
+  expect(input().value).toBe("");
+  expect(app.tasks).toEqual([]);
+});
+
+it("冷启动通知打开指定对话，切至其他视频后重新订阅进度，不重复生成", async () => {
+  const { app, conversationId } = await openOlderChat();
   app.replay("A");
   await vi.waitFor(() => expect(activePanel()?.textContent).toContain(`回答 ${conversationId}`));
   app.videos.B!.activeTasks = [{ kind: "overview", requestId: "B-1", partialText: "正在生成 B" }];
@@ -80,12 +105,35 @@ it("冷启动通知打开指定对话，切至其他视频后重新订阅进度�
   app.videos.B!.overview!.summary = "完成的概览 B";
   app.replay("B");
   expect(activePanel()?.textContent).toContain("完成的概览 B");
-  app.launch({ ...videoA, restored: true });
+  app.launch(videoA);
   await vi.waitFor(() => expect(activePanel()?.textContent).toContain("A 的字幕"));
   app.back();
   expect(document.querySelector(".mobile-home:not([hidden])")).not.toBeNull();
   expect(app.tasks).toEqual([]);
   expect(app.cancelled).toEqual([]);
+});
+
+it("分享视频后切换分 P，重建时恢复当前分 P，返回直接结束分享页", async () => {
+  const app = await webview();
+  const page2 = { input: `${videoA.input}?p=2`, clipKey: "B" };
+  app.routes.push(page2);
+  const pages = [{ input: videoA.input, title: "上" }, { input: page2.input, title: "下" }];
+  Object.assign(app.videos.A!, { pages });
+  Object.assign(app.videos.B!, { pages });
+  app.videos.A!.clip.pageIndex = 1;
+  app.videos.B!.clip.pageIndex = 2;
+  const selector = () => document.querySelector<HTMLSelectElement>('[aria-label="选择分 P"]')!;
+  app.launch({ input: videoA.input });
+  await vi.waitFor(() => expect(selector().value).toBe(videoA.input));
+  selector().value = page2.input;
+  selector().dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(activePanel()?.textContent).toContain("B 的字幕"));
+  app.launch({ ...page2, kind: "overview", external: true });
+  await vi.waitFor(() => expect(activePanel()?.textContent).toContain("B 的概览"));
+  expect(selector().value).toBe(page2.input);
+  app.back();
+  expect(app.finish).toHaveBeenCalledOnce();
+  expect(document.querySelector(".mobile-home")).toBeNull();
 });
 
 it("无字幕视频可手动转写，通知恢复同一请求并在成稿后隐藏入口", async () => {

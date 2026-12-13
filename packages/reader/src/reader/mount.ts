@@ -82,8 +82,6 @@ function mountSnapshot(
   options: ReaderOptions
 ): (event: ReaderEvent) => void {
   const snapshot = { ...initial, clip: { ...initial.clip } };
-  const target = options.initialConversationId;
-  if (target && (!resume.draft || resume.draft.conversationId === target)) snapshot.conversationId = target;
   const { clip } = snapshot;
   const { signal } = session;
   const view = root.ownerDocument.createElement("section");
@@ -196,7 +194,7 @@ function mountSnapshot(
     mountNoteDrawer(element("[data-reader-notes]"), client, clipKey, snapshot, session, options.supportsExport !== false);
   if (notes) notesButton.addEventListener("click", notes.open, { signal });
   else notesButton.remove();
-  const setup = target ? undefined : options.openAiSetup;
+  const setup = options.initialConversationId ? undefined : options.openAiSetup;
   const chat = setup ? undefined : mountChatPanel(panels[2], context, notes?.append, resume.draft);
   if (chat) session.track(() => { resume.draft = chat.getDraft(); });
   if (setup) {
