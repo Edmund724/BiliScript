@@ -11,6 +11,8 @@ Set-Location apps/android/android
 
 Gradle 的 `preBuild` 会打包 QuickJS 入口，生成 `app/src/main/assets/biliscript-core.js`。调试 APK 包含 `arm64-v8a` 和 `x86_64`，没有 Activity 或 WebView 入口。
 
+凭据由本机 Android Keystore 密钥加密。SQLite 数据库不参与系统云备份或设备间迁移，同库的笔记和会话历史也仅保留在本机。
+
 ## 仪器测试
 
 连接 Android 10（API 29）或更高版本的设备或模拟器，在 `apps/android/android` 下运行。默认使用固定 HTTP 响应，覆盖原生运行时、存储、重定向、公开字幕、章节和登录限制。
