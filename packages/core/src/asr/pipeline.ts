@@ -9,7 +9,7 @@ import { isNonSpeechSegment, joinSubtitleText } from "../subtitle/text-classific
 import { resolveAsrConcurrency, type AsrProvider } from "./asr-provider-normalize.js";
 import { buildChunkPlan, type AudioChunkPlan, type AudioChunkPlanInput } from "./chunker.js";
 import type { VadFrameScorer } from "./energy-vad.js";
-import { createTranscriptionEngine } from "./engine.js";
+import { createTranscriptionEngine, type TranscriptionEngineOptions } from "./engine.js";
 import { classifyAsrFailure } from "./failure-kind.js";
 import {
   ASR_MSG_CHUNK_PLAN,
@@ -1177,6 +1177,9 @@ export interface HeadlessAsrPipelineArgs {
   readonly vadMode?: "fixed" | "vad";
   readonly createVadScorer?: () => Promise<VadFrameScorer> | VadFrameScorer;
   readonly concurrency?: number;
+  readonly engineOptions?: Pick<TranscriptionEngineOptions,
+    "maxPendingChunks" | "adaptiveRateLimit" | "onChunkError" | "sleepFor"
+  >;
   readonly decodeRetries?: number;
   readonly skipFailedSegments?: boolean;
   readonly signal?: AbortSignal | null;
@@ -1271,6 +1274,7 @@ export async function runHeadlessAsrPipeline(
   });
 
   const engine = createTranscriptionEngine({
+    ...args.engineOptions,
     concurrency: args.concurrency ?? resolveAsrConcurrency(provider),
     isAborted,
     ...(onProgress ? { onProgress } : {}),
@@ -1325,6 +1329,11 @@ export async function runHeadlessAsrPipeline(
       return decoder.decode(item.segment);
     };
     const onChunk = async (chunk: WavChunk): Promise<boolean> => {
+      if (args.engineOptions?.maxPendingChunks !== undefined &&
+          !await engine.waitForQueueSlot({ signal: signal ?? null })) {
+        signal?.throwIfAborted();
+        return false;
+      }
       const ok = engine.push(chunk);
       if (ok) {
         emitEvent({
