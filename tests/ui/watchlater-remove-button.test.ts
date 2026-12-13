@@ -15,8 +15,7 @@ let removeMod: WatchLaterRemoveModule;
 let routeSyncMod: WatchLaterRouteSyncModule;
 
 function setWatchLaterSetting(enabled: boolean): void {
-  const patch: Record<string, unknown> = { [removeMod.WATCHLATER_REMOVE_SETTING_KEY]: enabled };
-  stateMod.state.patchSettings(patch);
+  stateMod.state.patchSettings({ enableWatchLaterRemoveButton: enabled });
 }
 
 function setFullscreenElement(el: Element | null): void {

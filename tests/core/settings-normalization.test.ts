@@ -946,4 +946,66 @@ describe("readerBilingualTargetLang 与显式单/双语 downloadFormat 归一化
     await saveSettings({ asrAutoFallback: "manual" });
     expect(syncSetMock).toHaveBeenCalledWith({ asrAutoFallback: "manual" });
   });
+
+  it("enableWatchLaterRemoveButton 默认关闭，归一化校验与 .json 配置备份导入导出兼容", async () => {
+    const {
+      SETTINGS_SCHEMA,
+      normalizeSettingField,
+      normalizeSettings,
+      normalizeSettingsPatch
+    } = await loadStoreModule();
+    const {
+      exportConfigBackup,
+      importConfigBackup,
+      parseAndValidateConfigBackup,
+      serializeConfigBackup
+    } = await import("../../apps/extension/src/core/config-backup.js");
+    const { createMemoryStorageArea } = await import("../helpers/memory-storage-area.js");
+
+    expect(DEFAULT_SETTINGS.enableWatchLaterRemoveButton).toBe(false);
+    expect(SETTINGS_SCHEMA.enableWatchLaterRemoveButton.defaultValue).toBe(false);
+    expect(SETTINGS_SCHEMA.enableWatchLaterRemoveButton.resetPreference).toBe(true);
+    expect(normalizeSettingField("enableWatchLaterRemoveButton", true)).toBe(true);
+    expect(normalizeSettingField("enableWatchLaterRemoveButton", false)).toBe(false);
+    expect(normalizeSettingField("enableWatchLaterRemoveButton", "truthy")).toBe(false);
+    expect(normalizeSettingField("enableWatchLaterRemoveButton", undefined)).toBe(false);
+    expect(normalizeSettings({}).enableWatchLaterRemoveButton).toBe(false);
+    expect(normalizeSettingsPatch({ enableWatchLaterRemoveButton: true })).toEqual({
+      enableWatchLaterRemoveButton: true
+    });
+
+    const sourceSyncMap = new Map<string, unknown>([["enableWatchLaterRemoveButton", true]]);
+    const sourceStorage = {
+      sync: createMemoryStorageArea(sourceSyncMap),
+      local: createMemoryStorageArea(new Map())
+    };
+    const exported = await exportConfigBackup({ storage: sourceStorage });
+    expect(exported.settings.enableWatchLaterRemoveButton).toBe(true);
+
+    const parsed = parseAndValidateConfigBackup(serializeConfigBackup(exported));
+    expect(parsed.ok).toBe(true);
+    const validParsed = parsed as Extract<typeof parsed, { ok: true }>;
+
+    const targetSyncMap = new Map<string, unknown>([["enableWatchLaterRemoveButton", false]]);
+    const targetStorage = {
+      sync: createMemoryStorageArea(targetSyncMap),
+      local: createMemoryStorageArea(new Map())
+    };
+    await importConfigBackup(validParsed, { mode: "merge", storage: targetStorage });
+    expect(targetSyncMap.get("enableWatchLaterRemoveButton")).toBe(true);
+
+    const legacyParsed = parseAndValidateConfigBackup(
+      serializeConfigBackup({
+        app: "biliscript",
+        schemaVersion: 1,
+        exportedAt: "2026-12-10T00:00:00.000Z",
+        includesSecrets: false,
+        settings: { readerTheme: "dark" }
+      })
+    );
+    expect(legacyParsed.ok).toBe(true);
+    const validLegacy = legacyParsed as Extract<typeof legacyParsed, { ok: true }>;
+    await importConfigBackup(validLegacy, { mode: "overwrite", storage: targetStorage });
+    expect(targetSyncMap.get("enableWatchLaterRemoveButton")).toBe(false);
+  });
 });

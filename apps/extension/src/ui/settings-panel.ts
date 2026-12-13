@@ -283,6 +283,10 @@ function applySiteSettingsGating(
   const extraRatesRow = elements.enableExtraPlaybackRates.closest<HTMLElement>(".biliscript-toggle-row");
   setElementGated(extraRatesRow, !siteCaps.supportsExtraPlaybackRates);
 
+  const watchLaterRemoveRow =
+    elements.enableWatchLaterRemoveButton.closest<HTMLElement>(".biliscript-toggle-row");
+  setElementGated(watchLaterRemoveRow, !capabilities.watchLaterRemoveAvailable);
+
   const enhancedSubtitlesRow =
     elements.enableEnhancedPlayerSubtitles.closest<HTMLElement>(".biliscript-toggle-row");
   setElementGated(enhancedSubtitlesRow, !siteCaps.supportsPlayerInterpretOverlay);

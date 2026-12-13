@@ -1,5 +1,5 @@
 import { state } from "@biliscript/reader/core/state";
-import { supportsLiveCompanion } from "../../shared/runtime-capabilities.js";
+import { getRuntimeCapabilities, supportsLiveCompanion } from "../../shared/runtime-capabilities.js";
 import { detectActiveSite, getSiteCapabilities, type SiteCapabilities } from "@biliscript/reader/shared/site";
 import { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId } from "@biliscript/reader/ui/settings/dom-ids";
 
@@ -9,6 +9,7 @@ export interface SettingsCapabilities {
   readonly asrAvailable: boolean;
   readonly agentAvailable: boolean;
   readonly playerQuickAiAvailable: boolean;
+  readonly watchLaterRemoveAvailable: boolean;
 }
 
 export function resolveSettingsCapabilities(): SettingsCapabilities {
@@ -17,12 +18,14 @@ export function resolveSettingsCapabilities(): SettingsCapabilities {
       ? "youtube"
       : state.clip.site;
   const siteCaps = getSiteCapabilities(site);
+  const runtimeCaps = getRuntimeCapabilities();
   return {
     siteCaps,
     liveAvailable: supportsLiveCompanion() && siteCaps.supportsLiveCompanion,
     asrAvailable: siteCaps.supportsAsr,
     agentAvailable: siteCaps.supportsAgentBridge,
-    playerQuickAiAvailable: siteCaps.supportsPlayerQuickAiButton
+    playerQuickAiAvailable: siteCaps.supportsPlayerQuickAiButton,
+    watchLaterRemoveAvailable: runtimeCaps.hasEmbeddedPlayer && siteCaps.supportsWatchLaterRemoveButton
   };
 }
 
@@ -143,6 +146,7 @@ export function collectElements(host: HTMLElement) {
     autoOpenReader: byIdIn<HTMLInputElement>(dom.autoOpenReader),
     timestampSeekAutoPlay: byIdIn<HTMLInputElement>(dom.timestampSeekAutoPlay),
     enableExtraPlaybackRates: byIdIn<HTMLInputElement>(dom.enableExtraPlaybackRates),
+    enableWatchLaterRemoveButton: byIdIn<HTMLInputElement>(dom.enableWatchLaterRemoveButton),
     enableEnhancedPlayerSubtitles: byIdIn<HTMLInputElement>(dom.enableEnhancedPlayerSubtitles),
     includeDateInFilename: byIdIn<HTMLInputElement>(dom.includeDateInFilename),
     autoGenerateOverview: byIdIn<HTMLInputElement>(dom.autoGenerateOverview),

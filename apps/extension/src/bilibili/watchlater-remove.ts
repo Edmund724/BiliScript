@@ -56,17 +56,10 @@ let sessionGeneration = 0;
 let lastSyncedAid = "";
 const removedAids = new Set<string>();
 
-function isWatchLaterRemoveEnabledFromSettings(settings: unknown): boolean {
-  if (!settings || typeof settings !== "object") {
-    return false;
-  }
-  return Reflect.get(settings, WATCHLATER_REMOVE_SETTING_KEY) === true;
-}
-
 function shouldMountWatchLaterRemoveButton(): boolean {
   return (
     getActivePlayerSiteCapabilities().supportsWatchLaterRemoveButton &&
-    isWatchLaterRemoveEnabledFromSettings(state.settings) &&
+    Boolean(state.settings?.enableWatchLaterRemoveButton) &&
     isWatchlaterPage(location.href)
   );
 }

@@ -136,6 +136,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   autoOpenReader: "autoOpenReader",
   timestampSeekAutoPlay: "timestampSeekAutoPlay",
   enableExtraPlaybackRates: "enableExtraPlaybackRates",
+  enableWatchLaterRemoveButton: "enableWatchLaterRemoveButton",
   enableEnhancedPlayerSubtitles: "enableEnhancedPlayerSubtitles",
   downloadFormat: "downloadFormat",
   includeDateInFilename: "includeDateInFilename",

@@ -189,6 +189,7 @@ const SETTINGS_SCHEMA_SPECS = {
   chatHistoryMaxCount: [normalizeChatHistoryMaxCount],
   videoCacheMaxMb: [normalizeVideoCacheMaxMb],
   enableExtraPlaybackRates: [boolFalse, true],
+  enableWatchLaterRemoveButton: [boolFalse, true],
   enableEnhancedPlayerSubtitles: [booleanField(true), true],
   noteExportTemplate: [normalizeNoteExportTemplate],
   obsidianVaultName: [normalizeObsidianVaultName],

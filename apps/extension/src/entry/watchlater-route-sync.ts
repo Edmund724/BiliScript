@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { state } from "@biliscript/reader/core/state";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
@@ -9,54 +10,19 @@ export const WATCHLATER_REMOVE_SETTING_KEY = "enableWatchLaterRemoveButton" as c
 
 let watcherBound = false;
 
-export function isWatchLaterRemoveEnabledInSettings(settings: unknown): boolean {
-  if (!settings || typeof settings !== "object") {
-    return false;
-  }
-  return Reflect.get(settings, WATCHLATER_REMOVE_SETTING_KEY) === true;
-}
-
-export function patchWatchLaterRemoveSetting(enabled: boolean): void {
-  const patch: Record<string, unknown> = { [WATCHLATER_REMOVE_SETTING_KEY]: enabled };
-  state.patchSettings(patch);
-}
-
-async function hydrateWatchLaterRemoveSettingIfMissing(): Promise<void> {
-  if (state.settings && Reflect.get(state.settings, WATCHLATER_REMOVE_SETTING_KEY) !== undefined) {
-    return;
-  }
-  const syncStorage = typeof chrome !== "undefined" ? chrome.storage?.sync : undefined;
-  if (!syncStorage?.get) {
-    return;
-  }
-  try {
-    const data = await syncStorage.get(WATCHLATER_REMOVE_SETTING_KEY);
-    if (data && Reflect.get(data, WATCHLATER_REMOVE_SETTING_KEY) !== undefined) {
-      patchWatchLaterRemoveSetting(Boolean(Reflect.get(data, WATCHLATER_REMOVE_SETTING_KEY)));
-    }
-  } catch {
-  }
-}
-
 export async function syncWatchLaterRemoveForCurrentRoute(): Promise<void> {
-  const onWatchLaterPage =
+  const allowed =
     getSiteCapabilities(state.clip.site).supportsWatchLaterRemoveButton &&
+    Boolean(state.settings?.enableWatchLaterRemoveButton) &&
     isWatchlaterPage(location.href);
-  if (onWatchLaterPage) {
-    await hydrateWatchLaterRemoveSettingIfMissing();
-    if (
-      getSiteCapabilities(state.clip.site).supportsWatchLaterRemoveButton &&
-      isWatchLaterRemoveEnabledInSettings(state.settings) &&
-      isWatchlaterPage(location.href)
-    ) {
-      try {
-        const mod = await loadWatchLaterRemove();
-        mod.startWatchLaterRemoveButton();
-      } catch (error) {
-        logWarn("[BILISCRIPT] watchlater-remove load failed", error);
-      }
-      return;
+  if (allowed) {
+    try {
+      const mod = await loadWatchLaterRemove();
+      mod.startWatchLaterRemoveButton();
+    } catch (error) {
+      logWarn("[BILISCRIPT] watchlater-remove load failed", error);
     }
+    return;
   }
   if (!isWatchLaterRemoveLoaded()) {
     return;
@@ -80,8 +46,11 @@ export function bindWatchLaterRemoveWatcher(): void {
       if (!change) {
         return;
       }
-      const enabled = change.newValue === undefined ? false : Boolean(change.newValue);
-      patchWatchLaterRemoveSetting(enabled);
+      const enabled =
+        change.newValue === undefined
+          ? DEFAULT_SETTINGS.enableWatchLaterRemoveButton
+          : Boolean(change.newValue);
+      state.patchSettings({ enableWatchLaterRemoveButton: enabled });
       void syncWatchLaterRemoveForCurrentRoute();
     },
     { sync: [WATCHLATER_REMOVE_SETTING_KEY] }

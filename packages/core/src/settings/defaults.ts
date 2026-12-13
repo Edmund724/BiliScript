@@ -112,6 +112,7 @@ export interface KnownSettings {
   chatHistoryMaxCount: ChatHistoryMaxCount;
   videoCacheMaxMb: VideoCacheMaxMb;
   enableExtraPlaybackRates: boolean;
+  enableWatchLaterRemoveButton: boolean;
   enableEnhancedPlayerSubtitles: boolean;
   noteExportTemplate: string;
   obsidianVaultName: string;
@@ -210,6 +211,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatHistoryMaxCount: 0,
   videoCacheMaxMb: 150,
   enableExtraPlaybackRates: false,
+  enableWatchLaterRemoveButton: false,
   enableEnhancedPlayerSubtitles: true,
   noteExportTemplate: "",
   obsidianVaultName: "",

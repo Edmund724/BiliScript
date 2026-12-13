@@ -513,6 +513,7 @@ describe("恢复默认偏好按钮", () => {
       customPanelWidthEnabled: DEFAULT_SETTINGS.customPanelWidthEnabled,
       customPanelWidth: DEFAULT_SETTINGS.customPanelWidth,
       enablePlayerAiQuickAction: DEFAULT_SETTINGS.enablePlayerAiQuickAction,
+      enableWatchLaterRemoveButton: DEFAULT_SETTINGS.enableWatchLaterRemoveButton,
       chatLineHeight: DEFAULT_SETTINGS.chatLineHeight,
       chatParagraphSpacing: DEFAULT_SETTINGS.chatParagraphSpacing,
       speechVoiceVolume: DEFAULT_SETTINGS.speechVoiceVolume,
@@ -1200,5 +1201,22 @@ describe("实时伴看播放器开关未就绪防呆提示", () => {
     });
     expect(row.classList.contains("is-disabled")).toBe(true);
     expect(hint.hidden).toBe(false);
+  });
+
+  it("播放器交互中的稍后再看移除按钮开关默认关闭，切换时实时保存", async () => {
+    const sent = installMessageBus();
+    const host = await mountPanel();
+    const toggle = host.querySelector<HTMLInputElement>("#enableWatchLaterRemoveButton")!;
+    expect(toggle.checked).toBe(false);
+
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await waitForFast(() => {
+      const saved = sent
+        .filter((message) => message.type === "save-settings")
+        .map((message) => message.settings);
+      expect(saved).toContainEqual({ enableWatchLaterRemoveButton: true });
+    });
   });
 });
