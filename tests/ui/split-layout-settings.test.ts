@@ -105,8 +105,6 @@ describe("Chromium 浏览器侧边栏模式设置与关联控件联动", () => {
     });
 
     const { host, sent } = await mountPanel({ readerSplitLayout: false });
-    transitionReaderShell("open");
-    openScriptHost();
 
     const appearanceSubpage = requireElement<HTMLElement>(host, "#biliscriptSettingsSubpageAppearance");
     const toggle = requireElement<HTMLInputElement>(appearanceSubpage, "#readerSplitLayout");

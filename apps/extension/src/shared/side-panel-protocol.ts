@@ -13,6 +13,33 @@ import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 export const SIDE_PANEL_PORT_NAME = "biliscript-side-panel" as const;
 export const SIDE_PANEL_PAGE_PATH = "side-panel.html" as const;
 
+export interface SidePanelMigrationDraftImage {
+  dataUrl: string;
+  mimeType: string;
+  name?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface SidePanelMigrationChatDraft {
+  text: string;
+  images?: SidePanelMigrationDraftImage[];
+}
+
+export interface SidePanelMigrationSettings {
+  open: boolean;
+  section?: string;
+}
+
+export type SidePanelMigrationTab = "subtitle" | "subtitles" | "overview" | "chat";
+
+export interface SidePanelMigrationSnapshot {
+  activeTab: SidePanelMigrationTab;
+  activeConversationId?: string;
+  chatDraft?: SidePanelMigrationChatDraft;
+  settings?: SidePanelMigrationSettings;
+}
+
 export type SidePanelChatIntentPayload = {
   prompt?: string;
   mode?: PlayerAiActionMode;
@@ -44,6 +71,7 @@ export type SidePanelIntent =
   | {
       action: "hydrate-migration";
       readerUrl?: string;
+      migration?: SidePanelMigrationSnapshot;
     };
 
 export type SidePanelCloseReason =
@@ -253,11 +281,23 @@ export type SidePanelStateChangedResponse =
 
 export type SidePanelOpenRequestMessage = {
   type: "side-panel-open-request";
+  enableSidePanelMode?: boolean;
   intent?: SidePanelIntent;
 };
 
 export type SidePanelOpenRequestResponse =
   | { ok: true; alreadyOpen: boolean }
+  | { ok: false; error?: string };
+
+export type SidePanelMigrateToOverlayMessage = {
+  type: "side-panel-migrate-to-overlay";
+  tabId: number;
+  windowId?: number;
+  migration?: SidePanelMigrationSnapshot;
+};
+
+export type SidePanelMigrateToOverlayResponse =
+  | { ok: true }
   | { ok: false; error?: string };
 
 export type SidePanelToggleRequestMessage = {
@@ -373,26 +413,44 @@ const SIDE_PANEL_INTENT_ACTIONS: ReadonlySet<string> = new Set<SidePanelIntent["
   "hydrate-migration"
 ]);
 
-export function isValidSidePanelIntent(value: unknown): value is SidePanelIntent {
-  if (!value || typeof value !== "object" || Array.isArray(value) || !("action" in value)) {
-    return false;
+const SIDE_PANEL_MIGRATION_TABS: ReadonlySet<string> = new Set<SidePanelMigrationTab>([
+  "subtitle",
+  "subtitles",
+  "overview",
+  "chat"
+]);
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v && typeof v === "object" && !Array.isArray(v));
+}
+
+export function isValidSidePanelMigrationSnapshot(
+  value: unknown
+): value is SidePanelMigrationSnapshot {
+  if (!isPlainObject(value)) return false;
+  const { activeTab, activeConversationId, chatDraft, settings } = value;
+  if (typeof activeTab !== "string" || !SIDE_PANEL_MIGRATION_TABS.has(activeTab)) return false;
+  if (activeConversationId !== undefined && typeof activeConversationId !== "string") return false;
+  if (chatDraft !== undefined) {
+    if (!isPlainObject(chatDraft) || typeof chatDraft.text !== "string") return false;
+    if (chatDraft.images !== undefined && !Array.isArray(chatDraft.images)) return false;
   }
-  const action = Reflect.get(value, "action");
-  return typeof action === "string" && SIDE_PANEL_INTENT_ACTIONS.has(action);
+  if (settings !== undefined) {
+    if (!isPlainObject(settings) || typeof settings.open !== "boolean") return false;
+    if (settings.section !== undefined && typeof settings.section !== "string") return false;
+  }
+  return true;
+}
+
+export function isValidSidePanelIntent(value: unknown): value is SidePanelIntent {
+  if (!isPlainObject(value)) return false;
+  const { action, migration } = value;
+  if (typeof action !== "string" || !SIDE_PANEL_INTENT_ACTIONS.has(action)) return false;
+  return action !== "hydrate-migration" || migration === undefined || isValidSidePanelMigrationSnapshot(migration);
 }
 
 export function isValidSidePanelTabBridgeEvent(value: unknown): value is SidePanelTabBridgeEvent {
-  if (!value || typeof value !== "object" || Array.isArray(value) || !("kind" in value)) {
-    return false;
-  }
-  const kind = Reflect.get(value, "kind");
-  if (kind === "playback-update") {
-    const playback = Reflect.get(value, "playback");
-    return Boolean(playback && typeof playback === "object" && !Array.isArray(playback));
-  }
-  if (kind === "clip-changed") {
-    const url = Reflect.get(value, "url");
-    return typeof url === "string" && url.length > 0;
-  }
-  return false;
+  if (!isPlainObject(value)) return false;
+  if (value.kind === "playback-update") return isPlainObject(value.playback);
+  return value.kind === "clip-changed" && typeof value.url === "string" && value.url.length > 0;
 }

@@ -104,6 +104,8 @@ function createHarness(options?: {
   };
   let tabs: SidePanelTabRef[] = options?.tabs ?? [];
   const notifyTabStateChanged = vi.fn(async (_tabId: number, _open: boolean) => {});
+  const persistSidePanelMode = vi.fn(async (_enabled: boolean) => {});
+  const restoreOverlayInTab = vi.fn(async (_tabId: number, _migration?: unknown) => {});
   const clearUnsupportedPageFeedback = vi.fn(async (_tabId: number) => {});
   const logWarn = vi.fn();
 
@@ -112,6 +114,8 @@ function createHarness(options?: {
     readSettings: vi.fn(async () => settings),
     queryAllTabs: vi.fn(async () => tabs),
     notifyTabStateChanged,
+    persistSidePanelMode,
+    restoreOverlayInTab,
     clearUnsupportedPageFeedback,
     logWarn
   });
@@ -121,6 +125,8 @@ function createHarness(options?: {
     sidePanel,
     calls,
     notifyTabStateChanged,
+    persistSidePanelMode,
+    restoreOverlayInTab,
     clearUnsupportedPageFeedback,
     logWarn,
     setTabs(next: SidePanelTabRef[]) {
@@ -420,6 +426,158 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
       )
     ).toBe("answered");
     expect(reply).toHaveBeenCalledWith({ ok: false, error: "浏览器侧边栏模式未开启。" });
+  });
+
+  it("正向即时迁移：side-panel-open-request(enableSidePanelMode:true) 零前置异步开侧栏、投递迁移快照、持久化并全量对账；失败自动回滚", async () => {
+    const { controller, sidePanel, persistSidePanelMode } = createHarness({
+      initialSettings: { readerSplitLayout: false },
+      tabs: [
+        { id: 81, windowId: 1, url: BILI_VIDEO_A },
+        { id: 82, windowId: 1, url: YT_VIDEO }
+      ]
+    });
+    await controller.initialize();
+    expect(controller.isModeEnabled()).toBe(false);
+    vi.mocked(sidePanel.setOptions).mockClear();
+    vi.mocked(sidePanel.open).mockClear();
+
+    const migration = {
+      activeTab: "chat" as const,
+      activeConversationId: "conv-mig-1",
+      chatDraft: {
+        text: "迁移测试草稿",
+        images: [{ dataUrl: "data:image/png;base64,QUJD", mimeType: "image/png" }]
+      },
+      settings: { open: true, section: "appearance" }
+    };
+
+    let openCalledSync = false;
+    vi.mocked(sidePanel.open).mockImplementationOnce(async () => {
+      openCalledSync = true;
+    });
+
+    const reply = vi.fn();
+    const decision = controller.handleOpenRequest(
+      {
+        type: "side-panel-open-request",
+        enableSidePanelMode: true,
+        intent: {
+          action: "hydrate-migration",
+          readerUrl: BILI_VIDEO_A,
+          migration
+        }
+      },
+      { tab: { id: 81, url: BILI_VIDEO_A } },
+      reply
+    );
+
+    expect(decision).toBe("hold");
+    expect(openCalledSync).toBe(true);
+    expect(controller.isModeEnabled()).toBe(true);
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({
+      tabId: 81,
+      path: SIDE_PANEL_PAGE_PATH,
+      enabled: true
+    });
+    expect(sidePanel.open).toHaveBeenCalledWith({ tabId: 81 });
+
+    await vi.waitFor(() => {
+      expect(reply).toHaveBeenCalledWith({ ok: true, alreadyOpen: false });
+    });
+    expect(persistSidePanelMode).toHaveBeenCalledWith(true);
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({
+      tabId: 82,
+      path: SIDE_PANEL_PAGE_PATH,
+      enabled: true
+    });
+
+    const port = createFakePort();
+    controller.attachPort(port.port);
+    port.emitMessage({ type: "side-panel-hello", tabId: 81, windowId: 1 });
+    expect(port.posted).toContainEqual({
+      type: "side-panel-intent",
+      tabId: 81,
+      intent: {
+        action: "hydrate-migration",
+        readerUrl: BILI_VIDEO_A,
+        migration
+      }
+    });
+
+    controller.setModeEnabled(false);
+    port.emitDisconnect();
+    vi.mocked(sidePanel.open).mockRejectedValueOnce(new Error("user gesture expired"));
+    const failReply = vi.fn();
+    controller.handleOpenRequest(
+      {
+        type: "side-panel-open-request",
+        enableSidePanelMode: true,
+        intent: { action: "hydrate-migration", readerUrl: BILI_VIDEO_A, migration }
+      },
+      { tab: { id: 81, url: BILI_VIDEO_A } },
+      failReply
+    );
+    await vi.waitFor(() => {
+      expect(failReply).toHaveBeenCalledWith({ ok: false, error: "user gesture expired" });
+    });
+    expect(controller.isModeEnabled()).toBe(false);
+  });
+
+  it("反向即时迁移：side-panel-migrate-to-overlay 同步关闭并禁用同窗口全部原生侧栏实例、持久化设置并通知目标页展开水合", async () => {
+    const { controller, sidePanel, persistSidePanelMode, restoreOverlayInTab } = createHarness({
+      initialSettings: { readerSplitLayout: true },
+      tabs: [
+        { id: 91, windowId: 10, url: BILI_VIDEO_A },
+        { id: 92, windowId: 10, url: BILI_VIDEO_B },
+        { id: 93, windowId: 20, url: YT_VIDEO }
+      ]
+    });
+    await controller.initialize();
+
+    const port91 = createFakePort();
+    const port92 = createFakePort();
+    const port93 = createFakePort();
+    controller.attachPort(port91.port);
+    controller.attachPort(port92.port);
+    controller.attachPort(port93.port);
+    port91.emitMessage({ type: "side-panel-hello", tabId: 91, windowId: 10 });
+    port92.emitMessage({ type: "side-panel-hello", tabId: 92, windowId: 10 });
+    port93.emitMessage({ type: "side-panel-hello", tabId: 93, windowId: 20 });
+
+    vi.mocked(sidePanel.setOptions).mockClear();
+
+    const migration = {
+      activeTab: "chat" as const,
+      activeConversationId: "conv-91",
+      chatDraft: { text: "反向迁移草稿" },
+      settings: { open: true, section: "appearance" }
+    };
+    const reply = vi.fn();
+    const decision = controller.handleMigrateToOverlay(
+      {
+        type: "side-panel-migrate-to-overlay",
+        tabId: 91,
+        windowId: 10,
+        migration
+      },
+      {},
+      reply
+    );
+
+    expect(decision).toBe("hold");
+    expect(controller.isModeEnabled()).toBe(false);
+    expect(port91.posted).toContainEqual({ type: "side-panel-close", reason: "mode-disabled" });
+    expect(port92.posted).toContainEqual({ type: "side-panel-close", reason: "mode-disabled" });
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({ enabled: false });
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({ tabId: 91, enabled: false });
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({ tabId: 92, enabled: false });
+    expect(persistSidePanelMode).toHaveBeenCalledWith(false);
+    expect(restoreOverlayInTab).toHaveBeenCalledTimes(1);
+    expect(restoreOverlayInTab).toHaveBeenCalledWith(91, migration);
+
+    await vi.waitFor(() => {
+      expect(reply).toHaveBeenCalledWith({ ok: true });
+    });
   });
 
   it("Noop 控制器在 Firefox 下安全降级不抛错", async () => {

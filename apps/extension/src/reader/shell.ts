@@ -84,10 +84,14 @@ import {
 } from "./undo-controller.js";
 
 export { isReaderShellIntact };
+export {
+  applyReaderMigrationSnapshot,
+  closeOverlayForSidePanelMigration
+} from "./side-panel-migration.js";
 
 export type ReaderShellIntent = "open" | "restore" | "chat" | "overview";
 
-export type ReaderShellExitReason = "manual" | "navigation";
+export type ReaderShellExitReason = "manual" | "navigation" | "migration";
 
 export interface ExitReaderShellOptions {
   skipTransition?: boolean;
@@ -890,7 +894,9 @@ export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<v
       rememberAutoOpenSuppression(exitUrl);
     }
     contentEventBus.emit("reader:closed");
-    reader.restoreReadingViewFocus();
+    if (exitReason !== "migration") {
+      reader.restoreReadingViewFocus();
+    }
   }).catch((error) => {
     if (getReaderShellState() === "exiting") {
       transitionReaderShell("open");

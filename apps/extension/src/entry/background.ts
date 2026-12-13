@@ -320,6 +320,15 @@ const sidePanelController =
         notifyTabStateChanged: async (tabId, open) => {
           await sendMessageToTab(tabId, { type: "side-panel-state-changed", open });
         },
+        persistSidePanelMode: async (enabled) => {
+          await saveSettingsWithInvalidate({ readerSplitLayout: enabled });
+        },
+        restoreOverlayInTab: async (tabId, migration) => {
+          await sendMessageToTab(tabId, {
+            type: "reader-enter",
+            ...(migration ? { migration } : {})
+          });
+        },
         clearUnsupportedPageFeedback,
         logWarn
       });
@@ -797,6 +806,7 @@ const messageHandlerTable = {
   "capture-visible-tab": handleCaptureVisibleTab,
   "side-panel-open-request": sidePanelController.handleOpenRequest,
   "side-panel-toggle-request": sidePanelController.handleToggleRequest,
+  "side-panel-migrate-to-overlay": sidePanelController.handleMigrateToOverlay,
   "side-panel-query-state": sidePanelController.handleQueryState,
   "side-panel-tab-event": sidePanelController.handleTabEvent
 } satisfies BackgroundMessageHandlers;

@@ -71,6 +71,7 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "capture-visible-tab": "async",
   "side-panel-open-request": "branch",
   "side-panel-toggle-request": "branch",
+  "side-panel-migrate-to-overlay": "branch",
   "side-panel-query-state": "branch",
   "side-panel-tab-event": "sync"
 };
@@ -115,6 +116,7 @@ const SHAPE_REGISTERED_TYPES = [
   "search-providers-delete",
   "search-providers-save",
   "segment-cache",
+  "side-panel-migrate-to-overlay",
   "side-panel-open-request",
   "side-panel-tab-event",
   "side-panel-toggle-request",

@@ -14,7 +14,7 @@ import {
   normalizeSettingField,
   stripUnsupportedRuntimeSettingsPatch
 } from "../../core/settings-store.js";
-import { state } from "@biliscript/reader/core/state";
+import { getReaderShellState, isReaderViewOpen, state } from "@biliscript/reader/core/state";
 import { normalizeReaderTheme } from "@biliscript/core/settings/validators";
 import {
   applyLiveAudioSettings,
@@ -42,9 +42,16 @@ import {
   resolveReaderThemeMode,
   writeThemeSnapshot
 } from "../../shared/host-theme.js";
-import { supportsBrowserSidePanel } from "../../shared/runtime-capabilities.js";
+import { isNativeSidePanelHost, supportsBrowserSidePanel } from "../../shared/runtime-capabilities.js";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import type { SaveSettingsResponse } from "../../shared/messaging-protocol.js";
+import { stripReaderModeUrl } from "../../bilibili/video-id-shared.js";
+import { syncSidePanelModePreference } from "../../shared/side-panel-page-state.js";
+import { getSidePanelBridgeRuntime } from "../../shared/side-panel-runtime-hooks.js";
+import {
+  captureReaderMigrationSnapshot,
+  closeOverlayForSidePanelMigration
+} from "../../reader/side-panel-migration.js";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { initCustomSelect, setCustomSelectState, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
 import { bindResettableRangeSlider, setResettableRangeValue } from "@biliscript/reader/ui/range-slider";
@@ -234,6 +241,63 @@ const persistAgentBridgeEnabledField: ScalarFieldPersist = async (patch) => {
       return { ok: false, error: permission.error || "未授权本机连接权限" };
     }
   }
+  return sendRuntimeMessage({ type: "save-settings", settings: patch });
+};
+
+const persistReaderSplitLayoutField: ScalarFieldPersist = (patch) => {
+  const next = patch.readerSplitLayout === true;
+  if (
+    next &&
+    supportsBrowserSidePanel() &&
+    !isNativeSidePanelHost() &&
+    (isReaderViewOpen() || getReaderShellState() === "entering")
+  ) {
+    const migration = captureReaderMigrationSnapshot();
+    const readerUrl = stripReaderModeUrl(location.href);
+    const openPromise = sendRuntimeMessage({
+      type: "side-panel-open-request",
+      enableSidePanelMode: true,
+      intent: {
+        action: "hydrate-migration",
+        readerUrl,
+        migration
+      }
+    });
+    return openPromise.then(async (resp) => {
+      if (!resp?.ok) {
+        return { ok: false, error: resp?.error || "打开浏览器侧边栏失败，请重试。" };
+      }
+      syncSidePanelModePreference(true);
+      await closeOverlayForSidePanelMigration();
+      return { ok: true };
+    });
+  }
+
+  if (!next && isNativeSidePanelHost()) {
+    const migration = captureReaderMigrationSnapshot();
+    const hostHandle = typeof window !== "undefined" ? window.__BILISCRIPT_SIDE_PANEL_HOST__ : undefined;
+    const bridge = getSidePanelBridgeRuntime();
+    const tabId = hostHandle?.tabId || bridge?.tabId || 0;
+    if (tabId > 0) {
+      const windowId = hostHandle?.windowId;
+      return sendRuntimeMessage({
+        type: "side-panel-migrate-to-overlay",
+        tabId,
+        ...(windowId !== undefined ? { windowId } : {}),
+        migration
+      }).then((resp) => {
+        if (!resp?.ok) {
+          return { ok: false, error: resp?.error || "切换页内覆盖模式失败，请重试。" };
+        }
+        try {
+          window.close();
+        } catch {
+        }
+        return { ok: true };
+      });
+    }
+  }
+
   return sendRuntimeMessage({ type: "save-settings", settings: patch });
 };
 
@@ -630,7 +694,8 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     kind: "toggle",
     key: "readerSplitLayout",
     getElement: (el) => el.readerSplitLayout,
-    watchSync: true
+    watchSync: true,
+    persist: persistReaderSplitLayoutField
   },
   {
     kind: "toggle",

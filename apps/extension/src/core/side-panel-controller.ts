@@ -14,6 +14,7 @@ import {
   SIDE_PANEL_PORT_NAME,
   type SidePanelCloseReason,
   type SidePanelIntent,
+  type SidePanelMigrationSnapshot,
   type SidePanelPortClientMessage,
   type SidePanelPortHostMessage
 } from "../shared/side-panel-protocol.js";
@@ -27,6 +28,7 @@ export interface SidePanelApiAdapter {
 
 export interface SidePanelTabRef {
   id?: number;
+  windowId?: number;
   url?: string;
   status?: string;
 }
@@ -41,6 +43,8 @@ export interface SidePanelControllerDeps {
   readSettings: () => Promise<SidePanelSettingsSnapshot | null>;
   queryAllTabs: () => Promise<SidePanelTabRef[]>;
   notifyTabStateChanged: (tabId: number, open: boolean) => Promise<void>;
+  persistSidePanelMode?: (enabled: boolean) => Promise<void>;
+  restoreOverlayInTab?: (tabId: number, migration?: SidePanelMigrationSnapshot) => Promise<void>;
   clearUnsupportedPageFeedback?: (tabId: number) => Promise<void>;
   logWarn?: (message: string, detail?: unknown) => void;
 }
@@ -51,6 +55,8 @@ type OpenRequestMessage = Extract<BackgroundMessage, { type: "side-panel-open-re
 type OpenRequestReply = (response: BackgroundResponseOf<"side-panel-open-request">) => void;
 type ToggleRequestMessage = Extract<BackgroundMessage, { type: "side-panel-toggle-request" }>;
 type ToggleRequestReply = (response: BackgroundResponseOf<"side-panel-toggle-request">) => void;
+type MigrateToOverlayMessage = Extract<BackgroundMessage, { type: "side-panel-migrate-to-overlay" }>;
+type MigrateToOverlayReply = (response: BackgroundResponseOf<"side-panel-migrate-to-overlay">) => void;
 type QueryStateMessage = Extract<BackgroundMessage, { type: "side-panel-query-state" }>;
 type QueryStateReply = (response: BackgroundResponseOf<"side-panel-query-state">) => void;
 type TabEventMessage = Extract<BackgroundMessage, { type: "side-panel-tab-event" }>;
@@ -82,6 +88,11 @@ export interface SidePanelController {
     message: ToggleRequestMessage,
     sender: MessageSender,
     sendResponse: ToggleRequestReply
+  ): MessageReplyDecision;
+  handleMigrateToOverlay(
+    message: MigrateToOverlayMessage,
+    sender: MessageSender,
+    sendResponse: MigrateToOverlayReply
   ): MessageReplyDecision;
   handleQueryState(
     message: QueryStateMessage,
@@ -139,6 +150,10 @@ export function createNoopSidePanelController(): SidePanelController {
       sendResponse({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
       return "answered";
     },
+    handleMigrateToOverlay(_message, _sender, sendResponse) {
+      sendResponse({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
+      return "answered";
+    },
     handleQueryState(_message, _sender, sendResponse) {
       sendResponse({ ok: true, enabled: false, open: false });
       return "answered";
@@ -159,6 +174,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
   let shortcutOverrides: Partial<Record<"toggleReader" | "generateOverview", string>> = {};
 
   const openPanelPorts = new Map<number, chrome.runtime.Port>();
+  const openPanelWindowIds = new Map<number, number>();
   const pendingIntents = new Map<number, SidePanelIntent>();
   const enabledTabs = new Set<number>();
 
@@ -437,6 +453,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     }
     enabledTabs.delete(tabId);
     pendingIntents.delete(tabId);
+    openPanelWindowIds.delete(tabId);
     const port = openPanelPorts.get(tabId);
     if (port) {
       openPanelPorts.delete(tabId);
@@ -515,44 +532,75 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     return "handled";
   }
 
+  function resolveSenderTabAction(
+    sender: MessageSender,
+    requireMode: boolean,
+    sendError: (error: string) => void
+  ): { tabId: number; tabUrl: string | undefined; api: SidePanelApiAdapter } | null {
+    const tabId = sender.tab?.id;
+    if (!isPositiveTabId(tabId)) {
+      sendError("找不到当前标签页。");
+      return null;
+    }
+    const api = getApi();
+    if (!api) {
+      sendError("当前浏览器不支持原生侧边栏。");
+      return null;
+    }
+    if (requireMode && !sidePanelModeEnabled) {
+      sendError("浏览器侧边栏模式未开启。");
+      return null;
+    }
+    const tabUrl = sender.tab?.url;
+    if (tabUrl !== undefined && !isSupportedPage(tabUrl)) {
+      sendError("当前网页不是受支持的视频页。");
+      return null;
+    }
+    return { tabId, tabUrl, api };
+  }
+
   function handleOpenRequest(
     message: OpenRequestMessage,
     sender: MessageSender,
     sendResponse: OpenRequestReply
   ): MessageReplyDecision {
-    const tabId = sender.tab?.id;
-    if (!isPositiveTabId(tabId)) {
-      sendResponse({ ok: false, error: "找不到当前标签页。" });
-      return "answered";
+    const enableMode = message.enableSidePanelMode === true;
+    const ctx = resolveSenderTabAction(sender, !enableMode, (error) =>
+      sendResponse({ ok: false, error })
+    );
+    if (!ctx) return "answered";
+    const { tabId, tabUrl, api } = ctx;
+    const enabledByRequest = enableMode && !sidePanelModeEnabled;
+    if (enableMode) {
+      sidePanelModeEnabled = true;
+      modeInitialized = true;
     }
-    const api = getApi();
-    if (!api) {
-      sendResponse({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
-      return "answered";
-    }
-    if (!sidePanelModeEnabled) {
-      sendResponse({ ok: false, error: "浏览器侧边栏模式未开启。" });
-      return "answered";
-    }
-    const tabUrl = sender.tab?.url;
-    if (tabUrl !== undefined && !isSupportedPage(tabUrl)) {
-      sendResponse({ ok: false, error: "当前网页不是受支持的视频页。" });
-      return "answered";
-    }
-
     const intent: SidePanelIntent = message.intent ?? {
       action: "open",
       ...(tabUrl ? { readerUrl: tabUrl } : {})
     };
-
+    const commitEnabledMode = () => {
+      if (!enableMode) return;
+      void deps.persistSidePanelMode?.(true).catch(() => {});
+      void reconcileAllTabs();
+    };
     if (deliverIntentToOpenPort(tabId, intent)) {
+      commitEnabledMode();
       sendResponse({ ok: true, alreadyOpen: true });
       return "answered";
     }
-
     void openPanelSync(api, tabId, intent).then(
-      () => sendResponse({ ok: true, alreadyOpen: false }),
-      (error) => sendResponse({ ok: false, error: getErrorMessage(error) || "打开侧边栏失败。" })
+      () => {
+        commitEnabledMode();
+        sendResponse({ ok: true, alreadyOpen: false });
+      },
+      (error) => {
+        if (enabledByRequest) {
+          sidePanelModeEnabled = false;
+          void applyTabDisabled(api, tabId, "mode-disabled");
+        }
+        sendResponse({ ok: false, error: getErrorMessage(error) || "打开侧边栏失败。" });
+      }
     );
     return "hold";
   }
@@ -562,33 +610,17 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     sender: MessageSender,
     sendResponse: ToggleRequestReply
   ): MessageReplyDecision {
-    const tabId = sender.tab?.id;
-    if (!isPositiveTabId(tabId)) {
-      sendResponse({ ok: false, error: "找不到当前标签页。" });
-      return "answered";
-    }
-    const api = getApi();
-    if (!api) {
-      sendResponse({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
-      return "answered";
-    }
-    if (!sidePanelModeEnabled) {
-      sendResponse({ ok: false, error: "浏览器侧边栏模式未开启。" });
-      return "answered";
-    }
-    const tabUrl = sender.tab?.url;
-    if (tabUrl !== undefined && !isSupportedPage(tabUrl)) {
-      sendResponse({ ok: false, error: "当前网页不是受支持的视频页。" });
-      return "answered";
-    }
-
+    const ctx = resolveSenderTabAction(sender, true, (error) =>
+      sendResponse({ ok: false, error })
+    );
+    if (!ctx) return "answered";
+    const { tabId, tabUrl, api } = ctx;
     const openPort = openPanelPorts.get(tabId);
     if (openPort) {
       postHostMessage(openPort, { type: "side-panel-close", reason: "toggle" });
       sendResponse({ ok: true, open: false });
       return "answered";
     }
-
     const intent: SidePanelIntent = message.intent ?? {
       action: "open",
       ...(tabUrl ? { readerUrl: tabUrl } : {})
@@ -596,6 +628,54 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     void openPanelSync(api, tabId, intent).then(
       () => sendResponse({ ok: true, open: true }),
       (error) => sendResponse({ ok: false, error: getErrorMessage(error) || "打开侧边栏失败。" })
+    );
+    return "hold";
+  }
+
+  function handleMigrateToOverlay(
+    message: MigrateToOverlayMessage,
+    _sender: MessageSender,
+    sendResponse: MigrateToOverlayReply
+  ): MessageReplyDecision {
+    const tabId = message.tabId;
+    if (!isPositiveTabId(tabId)) {
+      sendResponse({ ok: false, error: "找不到当前标签页。" });
+      return "answered";
+    }
+    const api = getApi();
+    sidePanelModeEnabled = false;
+    modeInitialized = true;
+
+    const targetWindowId = isPositiveTabId(message.windowId)
+      ? message.windowId
+      : openPanelWindowIds.get(tabId);
+    const tabsToDisable = new Set<number>([tabId]);
+    for (const [openTabId] of openPanelPorts.entries()) {
+      const openWinId = openPanelWindowIds.get(openTabId);
+      if (targetWindowId === undefined || openWinId === undefined || openWinId === targetWindowId) {
+        tabsToDisable.add(openTabId);
+      }
+    }
+    if (api) {
+      void applyGlobalDisabled(api);
+    }
+    for (const id of tabsToDisable) {
+      void applyTabDisabled(api, id, "mode-disabled");
+    }
+    void deps.persistSidePanelMode?.(false).catch((error) => {
+      warn("[BILISCRIPT] sidePanel persistSidePanelMode(false) failed", error);
+    });
+    if (api) {
+      void reconcileAllTabs();
+    }
+
+    if (!deps.restoreOverlayInTab) {
+      sendResponse({ ok: true });
+      return "answered";
+    }
+    void deps.restoreOverlayInTab(tabId, message.migration).then(
+      () => sendResponse({ ok: true }),
+      (error) => sendResponse({ ok: false, error: getErrorMessage(error) || "切换页内覆盖模式失败。" })
     );
     return "hold";
   }
@@ -662,11 +742,15 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
         if (boundTabId !== null && boundTabId !== nextTabId) {
           if (openPanelPorts.get(boundTabId) === port) {
             openPanelPorts.delete(boundTabId);
+            openPanelWindowIds.delete(boundTabId);
             sendTabStateNotification(boundTabId, false);
           }
         }
         boundTabId = nextTabId;
         openPanelPorts.set(nextTabId, port);
+        if (isPositiveTabId(rawMessage.windowId)) {
+          openPanelWindowIds.set(nextTabId, rawMessage.windowId);
+        }
 
         if (!sidePanelModeEnabled) {
           postHostMessage(port, { type: "side-panel-close", reason: "mode-disabled" });
@@ -678,6 +762,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       }
 
       if (rawMessage.type === "side-panel-ready" && openPanelPorts.get(nextTabId) === port) {
+        if (isPositiveTabId(rawMessage.windowId)) {
+          openPanelWindowIds.set(nextTabId, rawMessage.windowId);
+        }
         flushPendingIntent(nextTabId, port);
       }
     });
@@ -688,6 +775,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       }
       if (openPanelPorts.get(boundTabId) === port) {
         openPanelPorts.delete(boundTabId);
+        openPanelWindowIds.delete(boundTabId);
         sendTabStateNotification(boundTabId, false);
       }
       boundTabId = null;
@@ -709,6 +797,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     handleCommand,
     handleOpenRequest,
     handleToggleRequest,
+    handleMigrateToOverlay,
     handleQueryState,
     handleTabEvent,
     attachPort

@@ -111,6 +111,11 @@ import {
 import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { getSidePanelBridgeRuntime, resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
+import type { SidePanelMigrationChatDraft } from "../shared/side-panel-protocol.js";
+import {
+  migrationDraftImageToImagePart,
+  registerChatMigrationHooks
+} from "./side-panel-migration.js";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { VideoFrameCaptureRequest } from "@biliscript/core/ai/types";
@@ -1642,6 +1647,48 @@ export async function startChatScreenshot(): Promise<void> {
   surfaceStack.closeAll("all");
   await screenshotSession.start();
 }
+
+export async function applyMigrationState(patch: {
+  activeConversationId?: string;
+  chatDraft?: SidePanelMigrationChatDraft;
+}): Promise<void> {
+  await ensureChatTabActivated({ consumeIntent: false });
+  if (patch.activeConversationId) {
+    if (chatSessionState.currentConversationId !== patch.activeConversationId) {
+      await chatDomain.loadConversations();
+      const opened = await chatDomain.openConversation(patch.activeConversationId);
+      if (opened) {
+        pendingQuote = null;
+        lastObservedConversationId = chatSessionState.currentConversationId;
+        chatQuoteUi.hidePop({ immediate: true });
+        chatQuoteUi.clearQuote();
+      }
+    }
+  }
+  if (patch.chatDraft) {
+    if (typeof patch.chatDraft.text === "string") {
+      els.input.value = patch.chatDraft.text;
+      slashSkillsUi.syncFromInput();
+    }
+    if (Array.isArray(patch.chatDraft.images) && patch.chatDraft.images.length > 0) {
+      const parts = patch.chatDraft.images
+        .map(migrationDraftImageToImagePart)
+        .filter((part): part is NonNullable<typeof part> => part !== null);
+      if (parts.length > 0) {
+        inputImages.clear();
+        inputImages.restoreImages(parts);
+      }
+    }
+    composer.autosizeInput();
+    composer.updateSendBtnState();
+  }
+}
+
+registerChatMigrationHooks({
+  getActiveConversationId: () => chatSessionState.currentConversationId || undefined,
+  getDraftText: () => els.input.value,
+  getDraftImages: () => inputImages.getImages()
+});
 
 function bindEvents(): void {
   if (eventsBound) {

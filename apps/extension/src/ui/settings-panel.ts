@@ -19,7 +19,8 @@ import {
   applyReadingViewPresentation,
   hydrateReaderStateFromSettings
 } from "../reader/presentation.js";
-import { hasReaderSettingsOverlayOpen, stepBackReaderSettings } from "../reader/settings-mode.js";
+import { hasReaderSettingsOverlayOpen, openReaderSettingsMode, stepBackReaderSettings } from "../reader/settings-mode.js";
+import { registerSettingsMigrationHooks } from "../reader/side-panel-migration.js";
 import { peekAsrSetupResumeToken } from "../reader/setup-resume.js";
 import { ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
 import {
@@ -101,7 +102,8 @@ import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../chat/slash-skills.js";
 import {
   createSettingsNavigator,
   resolveSystemHubTitle,
-  resolveVoiceSearchLiveTitle
+  resolveVoiceSearchLiveTitle,
+  type SettingsSubpageId
 } from "./settings/navigation.js";
 import {
   WATCHED_SCALAR_SYNC_KEYS,
@@ -683,6 +685,9 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   });
 
   bindExternalSync(ctx);
+  registerSettingsMigrationHooks({
+    getActiveSection: resolveCurrentSettingsSection
+  });
 
   return ctx;
 }
@@ -762,12 +767,77 @@ export function renderReaderSettingsPanel(): Promise<void> {
 }
 
 export function disposeReaderSettingsPanel(): void {
+  registerSettingsMigrationHooks(null);
   navigator.dispose();
   teardownMountedHost();
   closeAgentBridgeInstallDialog();
   closeAgentBridgePairDialog();
   renderSettingsPromise = null;
   renderSettingsHost = null;
+}
+
+const SETTINGS_SUBPAGES: readonly SettingsSubpageId[] = [
+  "ai-providers",
+  "voice-search-live",
+  "ai-prompt",
+  "subtitle",
+  "notes",
+  "appearance",
+  "system",
+  "shortcuts",
+  "agent"
+];
+
+function findSettingsSubpageId(value: string): SettingsSubpageId | null {
+  for (const id of SETTINGS_SUBPAGES) {
+    if (id === value) {
+      return id;
+    }
+  }
+  return null;
+}
+
+function resolveCurrentSettingsSection(): string {
+  const view = navigator.getActiveSettingsView();
+  if (view === "voice-search-live") {
+    return navigator.getActiveVoiceSearchLiveSegment();
+  }
+  return view;
+}
+
+registerSettingsMigrationHooks({
+  getActiveSection: resolveCurrentSettingsSection
+});
+
+export async function openSettingsSection(section?: string): Promise<void> {
+  ensureReaderSettingsStyles();
+  openReaderSettingsMode();
+  await renderReaderSettingsPanel();
+  const normalized = String(section || "").trim().toLowerCase();
+  if (!normalized || normalized === "root") {
+    navigator.navigateSettingsView("root", { focusOnEnter: false, animate: false });
+    return;
+  }
+  if (normalized === "asr" || normalized === "search" || normalized === "live") {
+    navigator.focusSettingsView("voice-search-live", { segment: normalized });
+    return;
+  }
+  if (normalized === "gemini-key") {
+    await openLiveSettings("gemini-key");
+    return;
+  }
+  if (normalized === "note-export") {
+    navigator.focusSettingsView("notes");
+    return;
+  }
+  if (normalized === "agent-address") {
+    await openAgentAddressSettings();
+    return;
+  }
+  const subpage = findSettingsSubpageId(normalized);
+  if (subpage) {
+    navigator.focusSettingsView(subpage);
+  }
 }
 
 export function openLiveSettings(target: LiveSettingsTarget): Promise<void> {

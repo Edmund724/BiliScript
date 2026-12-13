@@ -32,6 +32,7 @@ import type {
   SidePanelBridgeSubtitlesResult,
   SidePanelBridgeSyncPlayerSubtitlesMessage,
   SidePanelIntent,
+  SidePanelMigrationSnapshot,
   SidePanelPlaybackState,
   SidePanelPlayerCommand,
   SidePanelResolvedAudioSource,
@@ -65,6 +66,7 @@ export interface StartSidePanelRuntimeOptions {
   ensureReaderDomain?: () => Promise<Pick<ReaderDomain, "focusReadingView">>;
   bindSettingsWatcher?: () => void;
   applyPrePaintTheme?: (settings?: Partial<Settings> | null) => Promise<void>;
+  applyMigrationSnapshot?: (snapshot: SidePanelMigrationSnapshot) => Promise<void>;
 }
 
 export interface SidePanelRuntimeHandle {
@@ -305,6 +307,12 @@ export async function startSidePanelRuntime(
   const loadReaderDomain = options.ensureReaderDomain ?? ensureReaderDomain;
   const bindWatcher = options.bindSettingsWatcher ?? bindSettingsWatcher;
   const applyPrePaint = options.applyPrePaintTheme ?? applyPrePaintReaderTheme;
+  const applyMigration =
+    options.applyMigrationSnapshot ??
+    (async (snapshot: SidePanelMigrationSnapshot) => {
+      const shell = await ensureReaderShell();
+      await shell.applyReaderMigrationSnapshot(snapshot);
+    });
 
   if (host.tabId <= 0) {
     return {
@@ -725,8 +733,13 @@ export async function startSidePanelRuntime(
         if (!isReaderViewOpen()) {
           await enterShell({ readerUrl, intent: "open" });
         }
-        const reader = await loadReaderDomain();
-        reader.focusReadingView();
+        if (intent.migration) {
+          await applyMigration(intent.migration);
+        }
+        if (!intent.migration?.settings?.open) {
+          const reader = await loadReaderDomain();
+          reader.focusReadingView();
+        }
         return;
       }
       default: {

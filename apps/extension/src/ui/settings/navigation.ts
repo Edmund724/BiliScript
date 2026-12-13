@@ -111,6 +111,7 @@ export interface SettingsNavigator {
   openSettingsTarget(target: SettingsOpenTarget): Promise<void>;
   focusSettingsView(view: SettingsSubpageId, options?: { segment?: VoiceSearchLiveSegment }): void;
   syncCapabilities(caps?: SettingsCapabilities): void;
+  getActiveSettingsView(): SettingsViewId;
   getActiveVoiceSearchLiveSegment(): VoiceSearchLiveSegment;
   flushPendingTarget(): void;
   dispose(): void;
@@ -811,6 +812,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     openSettingsTarget,
     focusSettingsView,
     syncCapabilities,
+    getActiveSettingsView: () => activeSettingsView,
     getActiveVoiceSearchLiveSegment: () => activeVoiceSearchLiveSegment,
     flushPendingTarget,
     dispose

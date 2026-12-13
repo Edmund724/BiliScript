@@ -50,10 +50,12 @@ import type {
   SidePanelBridgeContentMessage
 } from "../shared/messaging-protocol.js";
 import { registerContentScriptDispatcher } from "../shared/messaging.js";
+import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import {
   isBrowserSidePanelModeEnabled,
   isSidePanelOpenForTab,
-  setSidePanelOpenForTab
+  setSidePanelOpenForTab,
+  syncSidePanelModePreference
 } from "../shared/side-panel-page-state.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 
@@ -133,6 +135,12 @@ function handleReaderShellEnter(
   return runAsyncMessage(
     sendResponse,
     async () => {
+      const migration = message.type === "reader-enter" ? message.migration : undefined;
+      if (migration) {
+        syncSidePanelModePreference(false);
+        setSidePanelOpenForTab(false);
+        state.patchSettings({ readerSplitLayout: false });
+      }
       const shell = await ensureReaderShell();
       const chat = message.type === "reader-enter" ? message.chat : undefined;
       const overview = message.type === "reader-enter" ? message.overview : undefined;
@@ -150,6 +158,9 @@ function handleReaderShellEnter(
         ...(chat?.mode !== undefined ? { chatMode: chat.mode } : {}),
         ...(chat?.turnKind !== undefined ? { chatTurnKind: chat.turnKind } : {})
       });
+      if (migration) {
+        await shell.applyReaderMigrationSnapshot(migration);
+      }
       return { ok: true };
     },
     "[BILISCRIPT] reading shell enter failed"
@@ -214,6 +225,15 @@ const contentMessageHandlerTable = {
     const open = Boolean(message.open);
     setSidePanelOpenForTab(open);
     contentEventBus.emit("side-panel:state-changed", { open });
+    if (
+      open &&
+      !isNativeSidePanelHost() &&
+      (isReaderViewOpen() || getReaderShellState() === "entering" || isReaderMode())
+    ) {
+      void ensureReaderShell()
+        .then((shell) => shell.closeOverlayForSidePanelMigration())
+        .catch((error) => logWarn("[BILISCRIPT] close overlay on side-panel open failed", error));
+    }
     sendResponse({ ok: true });
     return false;
   },

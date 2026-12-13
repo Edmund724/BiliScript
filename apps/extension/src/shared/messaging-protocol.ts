@@ -59,6 +59,7 @@ import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
 import {
   isValidSidePanelIntent,
+  isValidSidePanelMigrationSnapshot,
   isValidSidePanelTabBridgeEvent,
   SIDE_PANEL_PAGE_PATH,
   SIDE_PANEL_PORT_NAME,
@@ -85,6 +86,13 @@ import {
   type SidePanelIntent,
   type SidePanelIntentCommand,
   type SidePanelLoopRange,
+  type SidePanelMigrateToOverlayMessage,
+  type SidePanelMigrateToOverlayResponse,
+  type SidePanelMigrationChatDraft,
+  type SidePanelMigrationDraftImage,
+  type SidePanelMigrationSettings,
+  type SidePanelMigrationSnapshot,
+  type SidePanelMigrationTab,
   type SidePanelOpenRequestMessage,
   type SidePanelOpenRequestResponse,
   type SidePanelPlaybackState,
@@ -110,6 +118,7 @@ import {
 
 export {
   isValidSidePanelIntent,
+  isValidSidePanelMigrationSnapshot,
   isValidSidePanelTabBridgeEvent,
   SIDE_PANEL_PAGE_PATH,
   SIDE_PANEL_PORT_NAME,
@@ -136,6 +145,13 @@ export {
   type SidePanelIntent,
   type SidePanelIntentCommand,
   type SidePanelLoopRange,
+  type SidePanelMigrateToOverlayMessage,
+  type SidePanelMigrateToOverlayResponse,
+  type SidePanelMigrationChatDraft,
+  type SidePanelMigrationDraftImage,
+  type SidePanelMigrationSettings,
+  type SidePanelMigrationSnapshot,
+  type SidePanelMigrationTab,
   type SidePanelOpenRequestMessage,
   type SidePanelOpenRequestResponse,
   type SidePanelPlaybackState,
@@ -174,6 +190,7 @@ export type ReaderEnterMessage = {
   readerUrl?: string;
   chat?: ReaderEnterChatPayload;
   overview?: ReaderEnterOverviewPayload;
+  migration?: SidePanelMigrationSnapshot;
 };
 
 export type ReaderEnterResponse =
@@ -1108,6 +1125,7 @@ export type BackgroundMessage =
   | CaptureVisibleTabMessage
   | SidePanelOpenRequestMessage
   | SidePanelToggleRequestMessage
+  | SidePanelMigrateToOverlayMessage
   | SidePanelQueryStateMessage
   | SidePanelTabEventMessage;
 
@@ -1796,7 +1814,9 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     SidePanelOpenRequestResponse
   >({
     reply: "branch",
-    shape: (message) => message.intent === undefined || isValidSidePanelIntent(message.intent)
+    shape: (message) =>
+      (message.enableSidePanelMode === undefined || typeof message.enableSidePanelMode === "boolean") &&
+      (message.intent === undefined || isValidSidePanelIntent(message.intent))
   }),
   "side-panel-toggle-request": registerBackgroundMessage<
     SidePanelToggleRequestMessage,
@@ -1804,6 +1824,18 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "branch",
     shape: (message) => message.intent === undefined || isValidSidePanelIntent(message.intent)
+  }),
+  "side-panel-migrate-to-overlay": registerBackgroundMessage<
+    SidePanelMigrateToOverlayMessage,
+    SidePanelMigrateToOverlayResponse
+  >({
+    reply: "branch",
+    shape: (message) =>
+      typeof message.tabId === "number" &&
+      Number.isInteger(message.tabId) &&
+      message.tabId > 0 &&
+      (message.windowId === undefined || (typeof message.windowId === "number" && Number.isInteger(message.windowId))) &&
+      (message.migration === undefined || isValidSidePanelMigrationSnapshot(message.migration))
   }),
   "side-panel-query-state": registerBackgroundMessage<
     SidePanelQueryStateMessage,
