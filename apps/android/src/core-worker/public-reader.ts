@@ -16,9 +16,10 @@ import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
 import { loadPreferredNativeSubtitleCore, type SubtitleBodyCacheAdapter } from "@biliscript/core/subtitle/body";
 import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
-import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
+import { parseSubtitleCacheKey, SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
+import { ASR_SUBTITLE_TRACK_ID, createAsrPseudoTrack } from "@biliscript/core/subtitle/selection";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
-import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
+import { isAsrVariantSourceKey, subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import type { AndroidHttpPort } from "./http";
 
 interface ActiveClip {
@@ -52,6 +53,55 @@ function subtitleCache(storage: StoragePort, clipKey: string): SubtitleBodyCache
     save: (key, body) => storage.writeCacheEntry(key, body, { family: SUBTITLE_CACHE_KEY_PREFIX, clipKey }),
     clear: (key) => storage.remove("cache", key)
   };
+}
+
+function confirmsEmptyTracks(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object" || !("data" in payload)) return false;
+  const { data } = payload;
+  if (!data || typeof data !== "object" || !("subtitle" in data)) return false;
+  const { subtitle } = data;
+  if (!subtitle || typeof subtitle !== "object" || !("subtitles" in subtitle)) return false;
+  return Array.isArray(subtitle.subtitles) && subtitle.subtitles.length === 0;
+}
+
+function asrFields(body: SubtitleBodyItem[], language: string) {
+  return {
+    subtitleBody: body,
+    subtitleOptions: [createAsrPseudoTrack("语音转写", `asr-${language}`)],
+    selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
+    selectedSubtitleLang: language,
+    subtitleSource: "offscreen_asr",
+    subtitleFetchState: "ready",
+    noSubtitleReason: null
+  } satisfies AiContext;
+}
+
+export async function saveAsr(
+  storage: StoragePort, clipKey: string, clip: AiContext,
+  result: { sourceKey: string; body: SubtitleBodyItem[]; language: string }
+) {
+  const body = normalizeSubtitleItems(result.body);
+  if (!body.length) throw new Error("未识别到有效字幕，请检查音轨和转写语言。");
+  const key = `${SUBTITLE_CACHE_KEY_PREFIX}${clip.bvid}_${clip.cid}_${result.sourceKey}`;
+  await subtitleCache(storage, clipKey).save(key, body);
+  return asrFields(body, result.language);
+}
+
+async function readAsr(storage: StoragePort, { clipKey, unit }: ActiveClip) {
+  if (unit.isPreview) return null;
+  const entries = await storage.listCacheEntries(SUBTITLE_CACHE_KEY_PREFIX);
+  const latest = entries.filter(item => item.clipKey === clipKey)
+    .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+  for (const { key } of latest) {
+    const parsed = parseSubtitleCacheKey(key);
+    if (parsed?.kind !== "raw" || !isAsrVariantSourceKey(parsed.trackKey)) continue;
+    const body = await subtitleCache(storage, clipKey).load(key);
+    if (body?.length) {
+      const language = parsed.trackKey.slice(parsed.trackKey.lastIndexOf(":") + 1);
+      return { body, language, trackId: ASR_SUBTITLE_TRACK_ID };
+    }
+  }
+  return null;
 }
 
 function videoTransport(http: AndroidHttpPort, referrer: string): JsonTransport {
@@ -107,7 +157,13 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
     const url = buildCanonicalVideoUrl(storageBvid, pageIndex, "bilibili");
     const transport = videoTransport(http, url);
     const clipKey = buildBilingualVideoKey("bilibili", storageBvid, cid);
-    const bundle = await fetchSubtitleBundle(transport, unit.subtitleBundleParams).catch(() => null);
+    // 核心会过滤缺少下载地址的轨道，只有接口明确返回空列表才能启动付费转写。
+    let emptyTracks = false;
+    const bundle = await fetchSubtitleBundle(async request => {
+      const payload = await transport(request);
+      emptyTracks = confirmsEmptyTracks(payload);
+      return payload;
+    }, unit.subtitleBundleParams).catch(() => null);
     const tracks = bundle?.tracks ?? null;
     const clip: AiContext = {
       site: "bilibili",
@@ -148,12 +204,20 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
         clip.selectedSubtitleId = loaded.track.id;
         clip.selectedSubtitleLang = loaded.track.lanDoc || loaded.track.lan;
       }
+    } else {
+      const cached = await readAsr(storage, active);
+      if (cached) Object.assign(clip, asrFields(cached.body, cached.language));
     }
-    return { clipKey, clip };
+    const asrEligible = emptyTracks && !unit.isPreview && !clip.noSubtitleReason && clip.subtitleFetchState === "empty";
+    return { clipKey, clip, asrEligible };
   }
 
   async function loadSubtitles(clipKey: string, trackId?: string) {
     if (active?.clipKey !== clipKey) throw new Error("当前视频已切换，请重新打开视频。");
+    if (trackId === ASR_SUBTITLE_TRACK_ID || (trackId === undefined && !active.tracks?.length)) {
+      const cached = await readAsr(storage, active);
+      if (cached) return cached;
+    }
     const loaded = await readTrack(active, trackId);
     return loaded ? { body: loaded.body, trackId: loaded.track.id, language: loaded.track.lan } : { body: [] };
   }

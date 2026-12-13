@@ -1,8 +1,13 @@
 import "./wintercg";
+import type { AiContext } from "@biliscript/core/ai/types";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
+import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
+import { runAndroidAsr } from "./asr";
 import { createHttpPort } from "./http";
-import { createPublicReader } from "./public-reader";
+import { createPublicReader, saveAsr } from "./public-reader";
 import { createStoragePort } from "./storage";
+
+declare function __asrBeginSave(): boolean;
 
 let http: ReturnType<typeof createHttpPort> | undefined;
 let storage: ReturnType<typeof createStoragePort> | undefined;
@@ -10,6 +15,14 @@ let reader: ReturnType<typeof createPublicReader> | undefined;
 
 const biliscriptCore = {
   parseBiliTargetInput,
+  runAsr(task: Parameters<typeof runAndroidAsr>[0], clip: AiContext, signal?: AbortSignal) {
+    return withActiveClipEvictionLock(this.storage, task.clipKey, async () => {
+      const result = await runAndroidAsr(task, clip, this.http, this.storage, signal);
+      signal?.throwIfAborted();
+      if (!__asrBeginSave()) throw new Error("语音转写已取消。");
+      return saveAsr(this.storage, task.clipKey, clip, result);
+    });
+  },
   get http() {
     return http ??= createHttpPort();
   },
