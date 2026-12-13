@@ -259,7 +259,7 @@ function encodeDanmakuSegReply(items: Array<{ progressMs: number; content: strin
   return new Uint8Array(body);
 }
 
-it("隔离运行上下文生成首轮含弹幕对话时，经共享 StoragePort 将 danmakuDigest 落盘到会话并清理临时键", async () => {
+it("隔离运行上下文生成首轮含弹幕对话时，经宿主内存回调将 danmakuDigest 传给 finish 落盘且不写 local 临时键", async () => {
   const dmBytes = encodeDanmakuSegReply([
     { progressMs: 12_000, content: "高权弹幕勘误：单位是秒", weight: 10 },
     { progressMs: 12_500, content: "高权弹幕勘误：单位是秒", weight: 9 }
@@ -269,21 +269,33 @@ it("隔离运行上下文生成首轮含弹幕对话时，经共享 StoragePort 
   const sharedHistory = createHistory(createStoragePort());
   await sharedHistory.begin(initial, clip);
 
+  let capturedDanmaku: unknown;
   vi.resetModules();
   const isolatedAi = await import("../../apps/android/src/core-worker/ai");
   await isolatedAi.generate.call(
     { http: createHttpPort(), storage: createStoragePort() },
     initial,
     clip,
-    { ...config, settings: { summaryIncludeDanmaku: true } }
+    { ...config, settings: { summaryIncludeDanmaku: true } },
+    undefined,
+    (digestJson) => {
+      capturedDanmaku = JSON.parse(digestJson);
+    }
   );
 
-  await sharedHistory.finish(task.clipKey, "chat", { role: "assistant", content: "首轮总结见 00:12" });
+  expect([...rows.keys()].filter((key) => key.startsWith("androidPendingChatDanmaku:"))).toEqual([]);
+  await sharedHistory.finish(
+    task.clipKey,
+    "chat",
+    { role: "assistant", content: "首轮总结见 00:12" },
+    undefined,
+    capturedDanmaku
+  );
 
   const saved = await sharedHistory.loadConversation(task.clipKey, initial.conversationId);
   expect(saved?.danmakuDigest?.featuredItems).toEqual([
     { timeSec: 12, content: "高权弹幕勘误：单位是秒", count: 2, weight: 10, isUp: false }
   ]);
-  expect(rows.has(`androidPendingChatDanmaku:${task.clipKey}`)).toBe(false);
+  expect([...rows.keys()].filter((key) => key.startsWith("androidPendingChatDanmaku:"))).toEqual([]);
   expect(requestUrls.filter((u) => u.includes("dm/web/seg.so"))).toHaveLength(1);
 });

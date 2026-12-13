@@ -111,7 +111,12 @@ internal class ReaderGenerations(
         runtimeAccess.withLock {
             try {
                 val result = task.result(terminal)
-                val args = JSONArray().put(task.key).put(task.kind).put(result).put(task.input.opt("transcriptMode"))
+                val args = JSONArray()
+                    .put(task.key)
+                    .put(task.kind)
+                    .put(result)
+                    .put(task.input.opt("transcriptMode"))
+                    .put(task.input.opt("danmakuDigest"))
                 evaluate("biliscriptCore.reader.history.finish(...$args).then(() => 'null')", "无法保存生成结果，请检查存储空间。")
                 if (result != null) {
                     if (task.kind == "chat") current.updateSnapshot(task.key, "conversationId", task.conversationId)
@@ -137,6 +142,12 @@ internal class ReaderGenerations(
             asyncFunction("__aiWaitStop") { task.finished.await() }
             function("__aiTranscriptMode") { args ->
                 task.input.put("transcriptMode", args.single() as String)
+                Unit
+            }
+            function("__aiDanmakuDigest") { args ->
+                val raw = args.single() as? String
+                if (raw.isNullOrBlank()) task.input.remove("danmakuDigest")
+                else task.input.put("danmakuDigest", JSONObject(raw))
                 Unit
             }
             function("__aiComplete") { task.finished.complete(false) }
@@ -167,7 +178,7 @@ internal class ReaderGenerations(
                     try {
                         const config = await biliscriptCore.generationConfig(task).catch(() => null);
                         if (!config) return "无法读取 AI 配置，请在设置中检查平台、模型和密钥后重试。";
-                        if (!stopped) await biliscriptCore.generate(task, $clip, config, __aiTranscriptMode);
+                        if (!stopped) await biliscriptCore.generate(task, $clip, config, __aiTranscriptMode, __aiDanmakuDigest);
                         return "";
                     } catch (error) {
                         if (error?.message?.startsWith("费用确认：")) return error.message;
