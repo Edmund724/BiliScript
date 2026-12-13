@@ -1,0 +1,307 @@
+package com.biliscript.android
+
+import android.util.Base64
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.IOException
+import java.net.Proxy
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.KeyStore
+import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okio.Buffer
+import okio.ByteString.Companion.encodeUtf8
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+private const val VIDEO = "BV1mAam6tEL8"
+private const val CLIP = "bilibili|$VIDEO|101"
+private const val REQUEST = "transcribe"
+
+private class AsrServer : EventListener() {
+    val downloads = ConcurrentLinkedQueue<String>()
+    val uploads = ConcurrentLinkedQueue<Double>()
+    val playRequests = AtomicInteger()
+    val paused = CompletableDeferred<Call>()
+    private val cancelled = CountDownLatch(1)
+    private val sequence = AtomicInteger()
+    var pauseHost: String? = null
+    var seconds = 3
+    var denyUpload = false
+    var subtitleData = """{"subtitle":{"subtitles":[]}}"""
+    val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).eventListener(this).addInterceptor {
+        if (it.request().url.host == pauseHost) {
+            paused.complete(it.call())
+            cancelled.await(30, TimeUnit.SECONDS)
+            throw IOException("测试请求已中断")
+        }
+        it.request().serve()
+    }.build()
+
+    override fun canceled(call: Call) {
+        if (call.request().url.host == pauseHost) cancelled.countDown()
+    }
+
+    private fun Request.json(text: String) = reply(200, text.toByteArray())
+
+    private fun Request.serve(): Response = when (url.host) {
+        "api.bilibili.com" -> when (url.encodedPath) {
+            "/x/frontend/finger/spi" -> json("""{"code":0,"data":{"b_3":"fixture3","b_4":"fixture4"}}""")
+            "/x/tag/archive/tags" -> json("""{"code":0,"data":[]}""")
+            "/x/web-interface/view" -> json("""
+                {"code":0,"data":{"aid":42,"bvid":"$VIDEO","title":"长音轨","owner":{"name":"作者"},
+                  "pages":[{"page":1,"cid":101,"duration":$seconds}]}}
+            """)
+            "/x/player/wbi/v2", "/x/player/v2" -> json("""{"code":0,"data":$subtitleData}""")
+            "/x/player/playurl" -> {
+                playRequests.incrementAndGet()
+                json("""
+                {"code":0,"data":{"dash":{"audio":[
+                  {"id":30280,"bandwidth":192000,"baseUrl":"https://upos-a.bilivideo.com/high"},
+                  {"id":30216,"bandwidth":64000,"baseUrl":"https://peer.mcdn.bilivideo.cn/peer",
+                   "backupUrl":["https://upos-a.bilivideo.com/denied","https://upos-b.bilivideo.com/low.m4s"]}]}}}
+                """)
+            }
+            else -> reply(404)
+        }
+        "aisubtitle.hdslb.com" -> json("""{"body":[{"from":0,"to":3,"content":"原生字幕"}]}""")
+        "asr.cloud.tencent.com", "api.groq.com", "openrouter.ai" -> transcribe()
+        else -> {
+            downloads += url.encodedPath
+            when (url.encodedPath) {
+                "/low.m4s" -> reply(200, aacFixture(seconds = seconds))
+                else -> reply(403)
+            }
+        }
+    }
+
+    private fun Request.transcribe(): Response {
+        if (denyUpload) return reply(401)
+        val body = Buffer().also { checkNotNull(this.body).writeTo(it) }
+        val limit = if (url.host == "asr.cloud.tencent.com") 5 else 25
+        if (body.size > limit * 1024 * 1024) return reply(413)
+        val wav = when (url.host) {
+            "openrouter.ai" -> {
+                val input = JSONObject(body.readUtf8()).getJSONObject("input_audio")
+                Buffer().write(Base64.decode(input.getString("data"), Base64.DEFAULT))
+            }
+            "api.groq.com" -> body.apply { skip(indexOf("RIFF".encodeUtf8())) }
+            else -> body
+        }
+        val header = wav.readByteArray(44)
+        val data = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        val size = data.getInt(40)
+        if (String(header, 0, 4) != "RIFF" || String(header, 8, 8) != "WAVEfmt " ||
+            data.getShort(20).toInt() != 1 || data.getShort(22).toInt() != 1 ||
+            data.getInt(24) != 16_000 || data.getShort(34).toInt() != 16 ||
+            size <= 0 || size > wav.size || data.getInt(4) != size + 36
+        ) return reply(415)
+        val duration = size / 32_000.0
+        uploads += duration
+        val text = "语音片段" + sequence.incrementAndGet()
+        return when (url.host) {
+            "asr.cloud.tencent.com" -> json("""
+                {"code":0,"flash_result":[{"channel_id":0,"sentence_list":[
+                  {"start_time":250,"end_time":${(duration * 1000).toInt()},"text":"$text"}]}]}
+            """)
+            "api.groq.com" -> json("""{"text":"$text","segments":[{"start":0.25,"end":$duration,"text":"$text"}]}""")
+            else -> json("""{"text":"$text"}""")
+        }
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class AsrTaskTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val server = AsrServer()
+    private val database = "asr-${UUID.randomUUID()}.db"
+    private val storage = NativeStorage(context, database)
+    private val observer = CoreRuntime(context, storage)
+
+    private suspend fun configure() = observer.evaluate("""
+        (async () => {
+            const s = biliscriptCore.storage;
+            await s.set("sync", "asrProviders", [
+              {id:"tencent",type:"tencent-asr",baseUrl:"https://asr.tencentcloudapi.com",model:"16k_zh"},
+              {id:"groq",type:"openai-transcriptions",baseUrl:"https://api.groq.com/openai/v1",model:"whisper-large-v3"},
+              {id:"router",type:"openai-transcriptions",baseUrl:"https://openrouter.ai/api/v1",
+                model:"fish-audio/transcribe-2-pro:free",supportsTimestamps:false}
+            ]);
+            await s.set("local", "asrProviderKeys", {
+              tencent:JSON.stringify({appId:"12345",secretId:"test-id",secretKey:"test-only"}),
+              groq:"test-only",router:"test-only"
+            });
+            return "ok";
+        })()
+    """)
+
+    private fun exercise(verify: suspend ReaderHost.() -> Unit) = runBlocking {
+        val reader = ReaderHost(context, storage, NativeHttp(server.client))
+        try {
+            configure()
+            withTimeout(240_000) { reader.verify() }
+        } finally {
+            observer.close()
+            reader.close()
+            context.deleteDatabase(database)
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                if (containsAlias(database)) deleteEntry(database)
+            }
+        }
+    }
+
+    private suspend fun ReaderHost.start(provider: String) = dispatch("startTask", JSONArray().put(JSONObject()
+        .put("kind", "asr").put("providerId", provider).put("clipKey", CLIP).put("requestId", REQUEST)))
+
+    private suspend fun ReaderHost.cancel(clipKey: String, requestId: String) = dispatch("cancelTask",
+        JSONArray().put(JSONObject().put("clipKey", clipKey).put("requestId", requestId)))
+
+    private suspend fun ReaderHost.runTask(
+        provider: String,
+        during: suspend ReaderHost.() -> Unit = {}
+    ) = coroutineScope {
+        assertEquals(CLIP, open(VIDEO).clipKey)
+        val previews = mutableListOf<JSONObject>()
+        val terminal = async(start = CoroutineStart.UNDISPATCHED) {
+            subscribe(CLIP).first { event ->
+                val payload = JSONObject(event.json)
+                if (event.type != "snapshot") assertEquals(REQUEST, payload.getString("requestId"))
+                payload.optJSONObject("preview")?.let(previews::add)
+                event.type in setOf("asr-ready", "cancelled", "failed")
+            }
+        }
+        start(provider)
+        during()
+        val result = terminal.await()
+        val snapshot = JSONObject(checkNotNull(state.value).json).getJSONObject("snapshot")
+        assertEquals(0, snapshot.getJSONArray("activeTasks").length())
+        assertEquals("[]", observer.evaluate("JSON.stringify([...biliscriptCore.storage.getActiveClipKeys()])"))
+        assertFalse(context.cacheDir.list()!!.any { it.startsWith("biliscript-audio-") && it.endsWith(".m4s") })
+        result to previews
+    }
+
+    private suspend fun ReaderHost.transcribe(provider: String, expectedSeconds: Double, firstStart: Double) {
+        val (result, previews) = runTask(provider)
+        assertEquals(listOf("/denied", "/low.m4s"), server.downloads.toList())
+        assertEquals("uploads=${server.uploads}", "asr-ready", result.type)
+        assertTrue(server.uploads.size >= 2)
+        assertTrue(previews.size >= 2)
+        val island = previews.first().getJSONArray("islands").getJSONObject(0)
+        assertTrue(island.getJSONArray("items").length() > 0)
+        assertEquals(server.uploads.size, previews.last().getJSONArray("completedChunkIndices").length())
+        val subtitles = JSONObject(result.json).getJSONObject("subtitles")
+        val items = subtitles.getJSONArray("body")
+        assertEquals("asr", subtitles.getString("trackId"))
+        assertEquals(firstStart, items.getJSONObject(0).getDouble("from"), 0.05)
+        assertEquals(expectedSeconds, items.getJSONObject(items.length() - 1).getDouble("to"), 0.8)
+        assertEquals(items.toString(), JSONObject(loadSubtitles(CLIP)).getJSONArray("body").toString())
+        val reopened = JSONObject(open(VIDEO).json).getJSONObject("snapshot")
+        assertEquals(items.toString(), reopened.getJSONObject("clip").getJSONArray("subtitleBody").toString())
+        assertEquals(0, reopened.getJSONArray("activeTasks").length())
+    }
+
+    @Test
+    fun tencentFlashKeepsServerTimestampsAcrossTenMinutes() = exercise {
+        server.seconds = 601
+        transcribe("tencent", 601.6, 0.25)
+        assertEquals(601.6, server.uploads.sum(), 0.001)
+    }
+
+    @Test
+    fun openRouterGetsClientVadTimestampsAcrossTenMinutes() = exercise {
+        server.seconds = 601
+        transcribe("router", 601.6, 0.0)
+        assertTrue(server.uploads.all { it <= 25.032 })
+    }
+
+    @Test
+    fun groqReadsMultipartWhisperTimestamps() = exercise {
+        server.seconds = 20
+        transcribe("groq", 22.4, 0.25)
+    }
+
+    private suspend fun ReaderHost.cancelDuring(host: String) {
+        server.pauseHost = host
+        val (result, _) = runTask("groq") {
+            val call = withTimeout(15_000) { server.paused.await() }
+            val tasks = JSONObject(checkNotNull(state.value).json).getJSONObject("snapshot").getJSONArray("activeTasks")
+            assertEquals(REQUEST, tasks.getJSONObject(0).getString("requestId"))
+            val retained = observer.evaluate("""
+                (async () => {
+                    const s = biliscriptCore.storage;
+                    await s.writeCacheEntry("asset", "kept", {family:"test", clipKey:"$CLIP"});
+                    await s.evictCacheToBudget(0);
+                    return await s.get("cache", "asset") ?? "evicted";
+                })()
+            """)
+            assertEquals("kept", retained)
+            cancel("$CLIP-other", REQUEST)
+            cancel(CLIP, "stale")
+            assertFalse(call.isCanceled())
+            cancel(CLIP, REQUEST)
+            assertTrue(call.isCanceled())
+        }
+        assertEquals("cancelled", result.type)
+        assertTrue(runCatching { loadSubtitles(CLIP) }.isFailure)
+        val bytes = observer.evaluate("biliscriptCore.storage.evictCacheToBudget(0).then(r => String(r.remainingBytes))")
+        assertEquals("0", bytes)
+    }
+
+    @Test
+    fun cancellingDownloadStopsOnlyTheMatchingRequestAndReleasesTheClip() = exercise {
+        cancelDuring("upos-b.bilivideo.com")
+        assertTrue(server.uploads.isEmpty())
+    }
+
+    @Test
+    fun cancellingUploadReleasesTheClipWithoutSavingSubtitles() = exercise {
+        cancelDuring("api.groq.com")
+    }
+
+    @Test
+    fun failedUploadReleasesTheClipWithoutSavingSubtitles() = exercise {
+        server.denyUpload = true
+        val (result, _) = runTask("groq")
+        assertEquals("failed", result.type)
+        assertEquals(0L, storage.getCacheTotalBytes())
+        assertTrue(runCatching { loadSubtitles(CLIP) }.isFailure)
+    }
+
+    private suspend fun ReaderHost.checkBlocked(data: String) {
+        server.subtitleData = data
+        open(VIDEO)
+        assertTrue(runCatching { start("groq") }.isFailure)
+        assertEquals(0, server.playRequests.get())
+    }
+
+    @Test
+    fun captionedAndUnconfirmedVideosDoNotStartAudioRequests() = exercise {
+        checkBlocked("""{"subtitle":{"subtitles":[{"id":1,"lan":"zh-CN","subtitle_url":"//aisubtitle.hdslb.com/zh"}]}}""")
+        checkBlocked("""{"subtitle":{"subtitles":[{"id":2,"lan":"ai-zh","subtitle_url":"//aisubtitle.hdslb.com/ai"}]}}""")
+        checkBlocked("""{"subtitle":{"subtitles":[{"id":3,"lan":"zh-CN"}]}}""")
+        checkBlocked("""{"need_login_subtitle":true,"subtitle":{"subtitles":[]}}""")
+        checkBlocked("""{}""")
+    }
+}
