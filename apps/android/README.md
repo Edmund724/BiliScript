@@ -34,5 +34,5 @@ Gradle 的 `preBuild` 会打包 QuickJS 入口，生成 `app/src/main/assets/bil
 应用层持有 `ReaderHost(context)`。调用 `open(input)` 打开视频，使用返回事件的 `clipKey` 订阅 `subscribe(clipKey)`。切换视图时取消前台订阅，释放宿主时调用 `close()`。
 
 - `state` 保存当前视频快照，`events` 分发事件。`subscribe` 先提供匹配的已有快照，再按 `clipKey` 接收更新。`ReaderEvent.json` 对齐[阅读器事件契约](../../packages/reader/src/host/contracts.ts)。
-- `dispatch("loadSubtitles", args)` 接收 JSON 数组 `[clipKey, trackId?]`，返回序列化的 `ReaderSubtitles`。轨道下载地址留在 worker 内。原生模块通过 `register` 注册命令，通过 `publish` 发布事件。
+- `dispatch("loadSubtitles", args)` 接收 JSON 数组 `[clipKey, trackId?]`，返回序列化的 `ReaderSubtitles`。轨道下载地址留在 worker 内。原生模块通过 `register` 注册命令，通过 `publish` 发布增量事件。只有 `open` 可以设置当前视频快照。
 - `snapshot.clip.subtitleFetchState` 为 `ready` 时可读取 `subtitleBody`。空轨为 `empty`，需要登录时 `noSubtitleReason` 为 `bili-login-required`。请求失败为 `error`，保留已有元信息和可解析的简介章节。

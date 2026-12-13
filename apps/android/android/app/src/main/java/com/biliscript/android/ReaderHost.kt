@@ -33,7 +33,8 @@ internal class ReaderHost(
         storage.bind(this)
         http.bind(this)
     }
-    private val mutex = Mutex()
+    private val navigation = Mutex()
+    private val runtimeAccess = Mutex()
     private val commands = ConcurrentHashMap<String, ReaderCommand>()
     private val current = MutableStateFlow<ReaderEvent?>(null)
     private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
@@ -66,11 +67,20 @@ internal class ReaderHost(
     }.filter { it.clipKey == clipKey }
 
     suspend fun publish(event: ReaderEvent) {
-        if (event.type == "snapshot") current.value = event
+        require(event.type != "snapshot") { "只有打开视频时才能切换阅读器快照，请调用 open。" }
         updates.emit(event)
     }
 
-    suspend fun open(input: String): ReaderEvent = mutex.withLock {
+    suspend fun open(input: String): ReaderEvent = navigation.withLock {
+        val event = runtimeAccess.withLock {
+            readSnapshot(input).also { current.value = it }
+        }
+        // 快照按视频切换顺序发送，等待订阅者时允许其回调字幕命令。
+        updates.emit(event)
+        event
+    }
+
+    private suspend fun readSnapshot(input: String): ReaderEvent {
         val result = JSONObject(evaluate(
             "biliscriptCore.reader.open(${JSONObject.quote(input)}).then(JSON.stringify)",
             "无法读取 B 站视频信息，请检查视频链接、访问权限和网络连接。"
@@ -83,15 +93,13 @@ internal class ReaderHost(
             .put("noteDraft", "")
             .put("highlights", JSONArray())
             .put("activeTasks", JSONArray())
-        val event = ReaderEvent(JSONObject()
+        return ReaderEvent(JSONObject()
             .put("type", "snapshot")
             .put("clipKey", clipKey)
             .put("snapshot", snapshot))
-        publish(event)
-        event
     }
 
-    suspend fun loadSubtitles(clipKey: String, trackId: String? = null): String = mutex.withLock {
+    suspend fun loadSubtitles(clipKey: String, trackId: String? = null): String = runtimeAccess.withLock {
         require(clipKey == current.value?.clipKey) { "当前视频已切换，请重新打开视频。" }
         val args = JSONArray().put(clipKey)
         if (trackId != null) args.put(trackId)
@@ -111,7 +119,7 @@ internal class ReaderHost(
     }
 
     suspend fun close() = withContext(NonCancellable) {
-        mutex.withLock {
+        runtimeAccess.withLock {
             current.value = null
             try {
                 runtime.close()

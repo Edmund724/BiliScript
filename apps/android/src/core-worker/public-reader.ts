@@ -1,6 +1,6 @@
 import type { AiContext } from "@biliscript/core/ai/types";
 import { buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
-import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
+import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   fetchBiliTargetUnit,
   fetchSubtitleBodyJson,
@@ -24,6 +24,7 @@ import type { AndroidHttpPort } from "./http";
 interface ActiveClip {
   clipKey: string;
   unit: ResolvedBiliTargetUnit;
+  transport: JsonTransport;
   tracks: SubtitleTrack[] | null;
 }
 
@@ -53,21 +54,23 @@ function subtitleCache(storage: StoragePort, clipKey: string): SubtitleBodyCache
   };
 }
 
-export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) {
-  let active: ActiveClip | undefined;
-
-  const transport: JsonTransport = async (url) => {
+function videoTransport(http: AndroidHttpPort, referrer: string): JsonTransport {
+  return async (url) => {
     const target = new URL(url);
     if (!/(^|\.)(?:bilibili|hdslb)\.com$/i.test(target.hostname)) {
       throw new Error("字幕地址不属于 B 站，请选择其他字幕。");
     }
-    const response = await http.request(buildBiliJsonRequest(url));
+    const response = await http.request({ ...buildBiliJsonRequest(url), referrer });
     if (response.ok) return response.json();
     await response.cancel();
     throw new Error(`B 站请求失败，HTTP ${response.status}`);
   };
+}
 
-  async function readTrack({ clipKey, unit, tracks }: ActiveClip, trackId?: string) {
+export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) {
+  let active: ActiveClip | undefined;
+
+  async function readTrack({ clipKey, unit, tracks, transport }: ActiveClip, trackId?: string) {
     if (!tracks) throw new Error("未能获取字幕列表，请重新打开视频。");
     const candidates = trackId === undefined ? tracks : tracks.filter(track => track.id === trackId);
     if (trackId !== undefined && !candidates.length) throw new Error("字幕轨道不存在，请重新选择。");
@@ -93,11 +96,16 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
     if (!parsed.ok) throw new Error("无法识别视频，请检查 B 站链接或视频编号。");
     const { target } = parsed;
     const options = "pageIndex" in target ? { pageIndex: target.pageIndex } : {};
-    const unit = await fetchBiliTargetUnit(transport, target, options);
-    if (!isCid(unit.cid) || (options.pageIndex && !unit.page)) {
+    const metadata = videoTransport(http, buildUrlFromBiliTarget(target));
+    const unit = await fetchBiliTargetUnit(metadata, target, options);
+    const { meta, storageBvid, cid, page, pageCount, pageIndex, duration } = unit;
+    const expectedPage = unit.contentKind === "ugc" ? options.pageIndex ?? 1 : pageIndex;
+    const invalidPage = page ? page.cid !== cid || page.page !== expectedPage : expectedPage !== 1;
+    if (!isCid(cid) || invalidPage) {
       throw new Error("无法定位视频分 P，请检查链接。");
     }
-    const { meta, storageBvid, cid, pageCount, pageIndex, duration } = unit;
+    const url = buildCanonicalVideoUrl(storageBvid, pageIndex, "bilibili");
+    const transport = videoTransport(http, url);
     const clipKey = buildBilingualVideoKey("bilibili", storageBvid, cid);
     const bundle = await fetchSubtitleBundle(transport, unit.subtitleBundleParams).catch(() => null);
     const tracks = bundle?.tracks ?? null;
@@ -106,7 +114,7 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
       bvid: storageBvid,
       cid,
       aid: unit.aid,
-      url: buildCanonicalVideoUrl(storageBvid, pageIndex, "bilibili"),
+      url,
       title: meta.title,
       author: meta.author,
       ...(meta.authorMid ? { authorMid: meta.authorMid } : {}),
@@ -131,7 +139,7 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
       subtitleFetchState: bundle ? "empty" : "error",
       noSubtitleReason: tracks?.length === 0 ? resolveBiliSubtitleAccessBlocker(meta, bundle) : null
     };
-    active = { clipKey, unit, tracks };
+    active = { clipKey, unit, tracks, transport };
     if (tracks?.length) {
       const loaded = await readTrack(active).catch(() => null);
       clip.subtitleFetchState = loaded ? "ready" : "error";

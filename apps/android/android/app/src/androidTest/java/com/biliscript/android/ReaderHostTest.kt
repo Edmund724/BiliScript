@@ -5,13 +5,19 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.net.Proxy
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -30,7 +36,12 @@ private const val PRIMARY_KEY = "bilibili|$VIDEO|101"
 private class PublicVideoServer {
     val chineseReads = AtomicInteger()
     val unexpectedReads = AtomicInteger()
-    val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { it.request().serve() }.build()
+    val referrers = ConcurrentHashMap<String, String>()
+    val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor {
+        val request = it.request()
+        referrers[request.url.encodedPath] = request.header("Referer").orEmpty()
+        request.serve()
+    }.build()
 
     private fun Request.json(text: String) = reply(200, text.toByteArray())
 
@@ -68,6 +79,14 @@ private class PublicVideoServer {
                     {"page":2,"part":"第二段","cid":102,"duration":80}]}}
             """)
             "aid=43" -> json("""{"code":0,"data":{"aid":43,"bvid":"BVrejected","cid":103}}""")
+            "aid=44" -> json("""
+                {"code":0,"data":{"aid":44,"bvid":"BVmissing","pages":[
+                    {"page":1,"cid":101},{"page":2}]}}
+            """)
+            "aid=45" -> json("""
+                {"code":0,"data":{"aid":45,"bvid":"BVgap","pages":[
+                    {"page":1,"cid":101},{"page":3,"cid":102}]}}
+            """)
             else -> reply(404)
         }
         "/pgc/view/web/season" -> json("""
@@ -202,6 +221,58 @@ class ReaderHostTest {
         assertEquals(0, clip.getJSONArray("subtitleBody").length())
         assertEquals(0, clip.getJSONArray("chapters").length())
         assertTrue(runCatching { loadSubtitles(PRIMARY_KEY) }.isFailure)
+    }
+
+    @Test
+    fun aMissingOrMismatchedPartNeverReadsAnotherPartsSubtitles() = exercise {
+        assertTrue(runCatching { open("https://www.bilibili.com/video/av44?p=2") }.isFailure)
+        assertTrue(runCatching { open("https://www.bilibili.com/video/av45?p=2") }.isFailure)
+        assertFalse(server.referrers.containsKey("/x/player/wbi/v2"))
+        assertFalse(server.referrers.containsKey("/x/player/v2"))
+        assertEquals(null, state.value)
+    }
+
+    @Test
+    fun metadataUsesTheRequestedVideoAndSubtitleReadsUseTheResolvedVideoAsReferrer() = exercise {
+        val root = "https://www.bilibili.com"
+        open("av42")
+        loadSubtitles(PRIMARY_KEY, "12")
+        assertTrue(server.referrers["/x/web-interface/view"] == "$root/video/av42/")
+        assertTrue(server.referrers["/x/tag/archive/tags"] == "$root/video/av42/")
+        assertTrue(server.referrers["/x/player/wbi/v2"] == "$root/video/$VIDEO/")
+        assertTrue(server.referrers["/zh"] == "$root/video/$VIDEO/")
+        assertTrue(server.referrers["/en"] == "$root/video/$VIDEO/")
+        open("cheese:ss3")
+        assertTrue(server.referrers["/pugv/view/web/season"] == "$root/cheese/play/ss3")
+        assertTrue(server.referrers["/x/player/wbi/v2"] == "$root/cheese/play/ep7")
+    }
+
+    @Test
+    fun externalSnapshotsCannotReplaceTheForegroundVideo() = exercise {
+        val stale = open("cheese:ss3")
+        val active = open(VIDEO)
+        assertTrue(runCatching { publish(stale) }.isFailure)
+        assertEquals(active, state.value)
+        assertEquals("11", JSONObject(loadSubtitles(active.clipKey)).getString("trackId"))
+    }
+
+    @Test
+    fun aSlowSubscriberCanReadTheCurrentTrackWithoutBlockingQueuedSnapshots() = exercise {
+        withTimeout(10_000) {
+            val started = CompletableDeferred<Unit>()
+            val snapshots = async(start = CoroutineStart.UNDISPATCHED) {
+                events.take(3).onEach {
+                    started.complete(Unit)
+                    val active = state.first { it?.clipKey == PRIMARY_KEY }
+                    loadSubtitles(checkNotNull(active).clipKey)
+                }.toList()
+            }
+            val episode = open("bangumi:ep7")
+            started.await()
+            val course = open("cheese:ss3")
+            val video = open(VIDEO)
+            assertEquals(listOf(episode, course, video), snapshots.await())
+        }
     }
 
     @Test
