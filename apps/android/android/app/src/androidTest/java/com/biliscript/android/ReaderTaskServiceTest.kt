@@ -159,11 +159,21 @@ class ReaderTaskServiceTest {
         awaitCondition { service() == null }
     }
 
-    private suspend fun ReaderHost.verifyChat(restored: ReaderEvent) {
+    private suspend fun ReaderHost.originalChat() = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1")))
+
+    private suspend fun ReaderHost.saveNewerChat() {
+        assertEquals(VIDEO_KEY, open(VIDEO).clipKey)
+        val newer = originalChat().put("id", "conv-2")
+        newer.put("updatedAt", newer.getLong("updatedAt") + 1)
+        newer.getJSONArray("messages").getJSONObject(1).put("content", "另一段回答")
+        dispatch("saveConversation", JSONArray().put(newer))
+        assertEquals("conv-2", JSONObject(open(VIDEO).json).getJSONObject("snapshot").getString("conversationId"))
+    }
+
+    private suspend fun ReaderHost.verifyChat(restored: ReaderEvent, latest: String) {
         assertEquals(VIDEO_KEY, restored.clipKey)
-        assertEquals("conv-1", JSONObject(restored.json).getJSONObject("snapshot").getString("conversationId"))
-        val saved = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1")))
-        assertEquals("部分回答，已完成", saved.getJSONArray("messages").getJSONObject(1).getString("content"))
+        assertEquals(latest, JSONObject(restored.json).getJSONObject("snapshot").getString("conversationId"))
+        assertEquals("部分回答，已完成", originalChat().getJSONArray("messages").getJSONObject(1).getString("content"))
     }
 
     private suspend fun verifyWebView(activity: MainActivity) {
@@ -221,15 +231,18 @@ class ReaderTaskServiceTest {
         assertEquals("[]", dispatch("listConversations", JSONArray()))
         assertEquals(0, JSONObject(loadSubtitles(AUDIO_KEY)).getJSONArray("body").length())
         finishChat()
-        openNotification(notification("视频对话已完成"))
-        verifyChat(checkNotNull(state.value))
+        val completion = notification("视频对话已完成")
+        saveNewerChat()
+        assertEquals(AUDIO_KEY, open(AUDIO).clipKey)
+        openNotification(completion)
+        verifyChat(checkNotNull(state.value), "conv-2")
     }
 
     @Test
     fun deniedPermissionStillPersistsAfterActivityDestruction() = exercise("denied") {
         inActivity(MainActivity::class.java) { startChat() }
         finishChat()
-        verifyChat(open(VIDEO))
+        verifyChat(open(VIDEO), "conv-1")
     }
 
     @Test
