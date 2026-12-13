@@ -136,6 +136,27 @@ it("分享视频后切换分 P，重建时恢复当前分 P，返回直接结束
   expect(document.querySelector(".mobile-home")).toBeNull();
 });
 
+it("字幕受访问限制或请求失败时分别说明原因，不误报为无字幕", async () => {
+  const app = await webview();
+  const first = app.videos.A!;
+  first.clip.subtitleBody = [];
+  first.clip.subtitleFetchState = "empty";
+  first.clip.noSubtitleReason = "bili-login-required";
+  first.asrEligible = false;
+  const second = app.videos.B!;
+  second.clip.subtitleBody = [];
+  second.clip.subtitleFetchState = "error";
+  second.asrEligible = false;
+  app.launch(videoA);
+  await vi.waitFor(() => expect(activePanel()?.textContent).toContain("需要登录"));
+  app.launch(videoB);
+  await vi.waitFor(() => expect(activePanel()?.textContent).toContain("字幕加载失败"));
+  first.clip.noSubtitleReason = "upower-exclusive";
+  app.launch(videoA);
+  await vi.waitFor(() => expect(activePanel()?.textContent).toContain("充电专属"));
+  expect(app.tasks).toEqual([]);
+});
+
 it("无字幕视频可手动转写，通知恢复同一请求并在成稿后隐藏入口", async () => {
   const app = await webview();
   const video = app.videos.A!;

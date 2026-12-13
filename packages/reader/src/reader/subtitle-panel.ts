@@ -128,13 +128,21 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     control("export-subtitles").disabled = empty;
   }
 
+  function emptySubtitleMessage(): string {
+    const { noSubtitleReason, subtitleFetchState } = snapshot.clip;
+    if (noSubtitleReason === "bili-login-required") return "该视频的字幕需要登录，请在 B 站登录后查看。";
+    if (noSubtitleReason === "upower-exclusive") return "该视频为充电专属，请在 B 站确认观看权限。";
+    if (subtitleFetchState === "error") return "字幕加载失败，请稍后重新打开视频。";
+    return "当前视频无字幕。";
+  }
+
   function render(): void {
     cancelReadingSubtitleAppend();
     clearSubtitleItemIndex(list);
     const items = getReadingSubtitleItems();
     const withHours = shouldShowHoursInNote(clipState, clipState.subtitleBody);
     list.innerHTML = items.slice(0, SUBTITLE_FIRST_BATCH).map(item => buildReadingSubtitleItemHtml(item, withHours)).join("");
-    if (!items.length) list.textContent = "当前视频无字幕。";
+    if (!items.length) list.textContent = emptySubtitleMessage();
     indexSubtitleItems(list);
     if (items.length > SUBTITLE_FIRST_BATCH) {
       startReadingSubtitleAppendTask({ listEl: list, cursor: SUBTITLE_FIRST_BATCH, items, withHours });
