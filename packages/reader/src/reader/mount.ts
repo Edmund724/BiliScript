@@ -21,6 +21,7 @@ export type ReaderOptions = (
 ) & {
   openAiSetup?(): void;
   supportsNotes?: boolean;
+  supportsHighlights?: boolean;
   supportsExport?: boolean;
   supportsAsr?: boolean;
   supportsSeek?: boolean;
@@ -67,6 +68,7 @@ function mountSnapshot(
   client: ReaderClient,
   clipKey: string,
   initial: ReaderSnapshot,
+  previousTab: number | undefined,
   session: DisposableContext,
   options: ReaderOptions
 ): (event: ReaderEvent) => void {
@@ -145,7 +147,7 @@ function mountSnapshot(
   const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   const settingsRoot = element(`#${ids.readingSettingsPanel}`);
   const settingsButton = element('[data-reader-action="settings"]');
-  let activeIndex = options.openAiSetup ? 0 : 1;
+  let activeIndex = previousTab ?? (options.openAiSetup ? 0 : 1);
   const segments = attachSegmentedControl({
     tablist,
     getTabs: () => tabs,
@@ -180,17 +182,15 @@ function mountSnapshot(
 
   const overview = mountOverview(panels[1], context);
   const subtitle = mountSubtitlePanel(panels[0], context);
-  const chat = options.openAiSetup ? undefined : mountChatPanel(panels[2], client, clipKey, snapshot, session);
-  if (options.openAiSetup) {
-    panels[2].innerHTML = '<p>AI 对话需要配置模型密钥。</p><button type="button">查看配置指引</button>';
-    panels[2].querySelector("button")?.addEventListener("click", options.openAiSetup, { signal });
-  }
   const notesButton = element('[data-reader-action="notes"]');
-  if (options.supportsNotes === false) {
-    notesButton.remove();
-  } else {
-    const notes = mountNoteDrawer(element("[data-reader-notes]"), client, clipKey, snapshot, session);
-    notesButton.addEventListener("click", () => notes.open(), { signal });
+  const notes = options.supportsNotes === false ? undefined :
+    mountNoteDrawer(element("[data-reader-notes]"), client, clipKey, snapshot, session, options.supportsExport !== false);
+  if (notes) notesButton.addEventListener("click", notes.open, { signal });
+  else notesButton.remove();
+  const chat = options.openAiSetup ? undefined : mountChatPanel(panels[2], context, notes?.append);
+  if (options.openAiSetup) {
+    panels[2].innerHTML = '<p>请先配置 AI 平台和默认模型。</p><button type="button">配置 AI 平台</button>';
+    panels[2].querySelector("button")?.addEventListener("click", options.openAiSetup, { signal });
   }
   if (options.openSettings) {
     settingsButton.removeAttribute("aria-expanded");
@@ -230,6 +230,7 @@ function mountSnapshot(
     state.patchSettings(settings);
     updateTheme();
     overview.applySettings();
+    chat?.applySettings();
     subtitle.applySettings(settings);
   }
   return (event) => {
@@ -264,12 +265,13 @@ export function mountReader(root: HTMLElement, client: ReaderClient, clipKey: st
         handle?.(event);
         return;
       }
+      const tab = root.querySelector<HTMLElement>('[role="tablist"]')?.dataset.activeIndex;
       handle = undefined;
       current?.dispose();
       const child = parent.createChild();
       current = child;
       try {
-        const dispatch = mountSnapshot(root, client, clipKey, event.snapshot, child, options);
+        const dispatch = mountSnapshot(root, client, clipKey, event.snapshot, tab === undefined ? undefined : Number(tab), child, options);
         if (!child.disposed) handle = dispatch;
       } catch (error) {
         if (!child.disposed) showError(error);

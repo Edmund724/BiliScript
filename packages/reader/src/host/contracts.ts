@@ -20,6 +20,8 @@ import type { OverviewAiSections } from "@biliscript/core/shared/overview-sectio
 import type { DanmakuResult, HotCommentsResult, SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 
 export interface RuntimeCapabilities {
+  readonly persistsChatTurns?: boolean;
+  readonly overviewDeltaFormat?: "text" | "json";
   readonly isFirefox: boolean;
   readonly hasEmbeddedPlayer: boolean;
   readonly supportsTts: boolean;
@@ -91,11 +93,12 @@ export interface ReaderTaskId {
 }
 
 export type ReaderTask = ReaderTaskId & (
-  | { kind: "overview"; forceRefresh?: boolean; sections?: OverviewAiSections }
+  | { kind: "overview"; costConfirmed?: boolean; forceRefresh?: boolean; sections?: OverviewAiSections }
   | { kind: "asr"; providerId?: string; language?: string }
   | { kind: "translation"; targetLanguage: string; trackId?: string }
   | {
       kind: "chat";
+      costConfirmed?: boolean;
       conversationId: ConversationId;
       messages: ChatSessionMessage[];
       providerId?: string;
@@ -115,6 +118,7 @@ export interface ReaderSnapshot {
     kind: ReaderTask["kind"];
     progress?: string;
     partialText?: string;
+    partialThinking?: string;
     conversationId?: ConversationId;
   }>;
 }

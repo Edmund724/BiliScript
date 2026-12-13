@@ -1,4 +1,4 @@
-import { mountReader } from "@biliscript/reader/reader/mount";
+import { mountReader, type ReaderOptions } from "@biliscript/reader/reader/mount";
 import "@biliscript/reader/styles/index.css";
 import "./mobile.css";
 import { createReaderClient } from "./host-adapters/client.js";
@@ -52,7 +52,15 @@ async function start() {
   }
 
   const router = createRouter(app, report);
-  const { push, back } = router;
+  const { push } = router;
+  let refreshReader: (() => Promise<void>) | undefined;
+  function back() {
+    const previous = router.current();
+    router.back();
+    if (previous !== router.current() && router.current()?.classList.contains("mobile-reader")) {
+      void refreshReader?.().catch(report);
+    }
+  }
   let external = false;
   await native.addListener("back", () => {
     if (!external && !notice.hidden) notice.hidden = true;
@@ -69,7 +77,20 @@ async function start() {
     element.querySelector("button")!.onclick = back;
     const root = element.querySelector<HTMLElement>(".reader-root")!;
     let session: ReturnType<typeof mountReader> | undefined;
-    push({ element, dispose: () => session?.dispose() }, replace);
+    push({
+      element,
+      back() {
+        const close = root.querySelector<HTMLElement>(".confirm-dialog-cancel") ??
+          root.querySelector<HTMLElement>("[data-reader-notes]:not([hidden]) [aria-label='关闭笔记']") ??
+          root.querySelector<HTMLElement>(".chat-history-popover:not([hidden]) [aria-label='返回对话']");
+        close?.click();
+        return Boolean(close);
+      },
+      dispose() {
+        refreshReader = undefined;
+        session?.dispose();
+      }
+    }, replace);
     try {
       if (!input) throw new Error("没有找到视频，请重新分享 B 站链接或选中 BV 号、av 号。");
       const result = await dispatch("open", input);
@@ -90,8 +111,8 @@ async function start() {
       play.textContent = "在 B 站客户端打开";
       play.onclick = () => void reader.client.player.seek({ clipKey: result.clipKey }).catch(report);
       element.querySelector("nav")!.append(play);
-      const options = {
-        openSettings, openAiSetup,
+      const options: ReaderOptions = {
+        openSettings,
         async copyTimestamp(seconds: number) {
           if (!clip.url) throw new Error("缺少视频链接，请重新打开视频。");
           const url = new URL(clip.url);
@@ -102,11 +123,23 @@ async function start() {
             throw new Error("时间链接复制失败，请在前台重新复制。");
           }
         },
-        supportsNotes: false,
+        supportsHighlights: false,
         supportsExport: false,
         supportsAsr: false
       };
-      session = mountReader(root, reader.client, result.clipKey, options);
+      refreshReader = async () => {
+        const ready = await reader.refreshSettings().catch(error => {
+          report(error);
+          return false;
+        });
+        if (router.current() !== element) return;
+        if (session && ready === !options.openAiSetup) return;
+        if (ready) delete options.openAiSetup;
+        else options.openAiSetup = openAiSetup;
+        if (session) await native.bind({ clipKey: result.clipKey });
+        else session = mountReader(root, reader.client, result.clipKey, options);
+      };
+      await refreshReader();
     } catch (error) {
       if (router.current() !== element) return;
       if (external) {

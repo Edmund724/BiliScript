@@ -52,7 +52,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   control("asr").hidden = supportsAsr === false;
   control("export-subtitles").hidden = control("quote").hidden = supportsExport === false;
   control("seek").hidden = supportsSeek === false;
-  control("highlight").hidden = supportsNotes === false;
+  control("highlight").hidden = supportsNotes === false || context.options.supportsHighlights === false;
   const hasActions = Boolean(actions.querySelector("button:not([hidden])"));
   const search = createSubtitleSearch({
     getSubtitleList: () => list,
