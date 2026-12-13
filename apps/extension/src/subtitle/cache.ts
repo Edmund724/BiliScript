@@ -15,7 +15,10 @@ import {
 import {
   ASR_AUDIO_TRACK_SUFFIX_PREFIX,
   ASR_SOURCE_KEY_PREFIX,
+  SEGMENTATION_ALGORITHM_VERSION,
   TRANSLATED_SOURCE_KEY_PREFIX,
+  TRANSLATION_ALGORITHM_VERSION,
+  extractAsrLangFromTrackKey,
   isAsrVariantSourceKey,
   subtitleSourceKey,
   type TrackIdentity
@@ -76,6 +79,11 @@ export {
   normalizeSubtitleItems,
   type SubtitleSignatureInput
 } from "@biliscript/core/subtitle/signature";
+
+export {
+  SEGMENTATION_ALGORITHM_VERSION,
+  TRANSLATION_ALGORITHM_VERSION
+};
 
 export {
   AI_ARTIFACTS_IDB_STORE,
@@ -154,7 +162,7 @@ export function buildSegmentationSignature(input: SegmentationSignatureInput = {
       : "auto";
   const langFamily = getLangFamily(input.lang) || String(input.lang ?? "").trim().toLowerCase();
   const basis = [
-    "seg-v1",
+    SEGMENTATION_ALGORITHM_VERSION,
     strategy,
     langFamily,
     stableNumericField(input.maxWords),
@@ -213,11 +221,17 @@ export function buildTranslationSignature(input: TranslationSignatureInput = {})
     .map((entry) => `${entry.source.toLowerCase()}=${entry.target}|${entry.note || ""}`)
     .join("\n");
   const glossaryHash = fnv1a32(matchedTerms).toString(36);
-  const segRaw = String(input.segmentationStrategy ?? "").trim().toLowerCase();
-  const segToken = segRaw === "rule" || segRaw === "stats" || segRaw === "off" ? segRaw : "";
-  const basis = segToken
-    ? ["tr-v1", model, protocolVersion, targetLang, promptHash, glossaryHash, segToken].join("|")
-    : ["tr-v1", model, protocolVersion, targetLang, promptHash, glossaryHash].join("|");
+  const segRaw = String(input.segmentationStrategy ?? "auto").trim().toLowerCase();
+  const segToken = segRaw === "rule" || segRaw === "stats" || segRaw === "off" ? segRaw : "auto";
+  const basis = [
+    TRANSLATION_ALGORITHM_VERSION,
+    model,
+    protocolVersion,
+    targetLang,
+    promptHash,
+    glossaryHash,
+    segToken
+  ].join("|");
   return `tr_${fnv1a32(basis).toString(36)}`;
 }
 
@@ -655,7 +669,7 @@ export async function loadTranslatedSubtitleTrack({
       return stored;
     }
 
-    if (legacyCacheKey) {
+    if (legacyCacheKey && !translationSig) {
       const migrated = await tryMigrateLegacyStorageEntry(legacyCacheKey);
       if (migrated) {
         return migrated;
@@ -1060,19 +1074,6 @@ export interface CachedAsrSubtitleTrack {
   lang: string;
   trackKey: string;
   cacheKey: string;
-}
-
-function extractAsrLangFromTrackKey(trackKey: string): string {
-  if (!isAsrVariantSourceKey(trackKey)) {
-    return "";
-  }
-  let rest = trackKey.slice(ASR_SOURCE_KEY_PREFIX.length);
-  const trackIdx = rest.lastIndexOf(ASR_AUDIO_TRACK_SUFFIX_PREFIX);
-  if (trackIdx !== -1) {
-    rest = rest.slice(0, trackIdx);
-  }
-  const lastColon = rest.lastIndexOf(":");
-  return lastColon === -1 ? "" : rest.slice(lastColon + 1).trim();
 }
 
 function matchesRequestedAsrAudioTrack(trackKey: string, requestedAudioTrackId: string): boolean {

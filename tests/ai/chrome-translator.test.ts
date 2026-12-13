@@ -103,16 +103,24 @@ describe("BCP-47 语种规范化与源语种推断", () => {
     expect(normalizeChromeTranslatorLang("pt-BR")).toBe("pt");
     expect(normalizeChromeTranslatorLang("auto")).toBe("");
     expect(normalizeChromeTranslatorLang("unknown")).toBe("");
+    expect(normalizeChromeTranslatorLang("asr-auto")).toBe("");
+    expect(normalizeChromeTranslatorLang("asr-und")).toBe("");
+    expect(normalizeChromeTranslatorLang("ai-auto")).toBe("");
     expect(normalizeChromeTranslatorLang("")).toBe("");
   });
 
-  it("轻量脚本启发式可区分中日韩俄希英字幕文本", () => {
+  it("轻量脚本启发式委托核心推断，可区分中日韩俄希英欧语种并忽略 URL 与音效标记", () => {
     expect(inferLanguageFromSubtitleText("これはテスト字幕です")).toBe("ja");
     expect(inferLanguageFromSubtitleText("안녕하세요 반갑습니다")).toBe("ko");
     expect(inferLanguageFromSubtitleText("这是一段简体中文字幕")).toBe("zh-Hans");
+    expect(inferLanguageFromSubtitleText("今天讲解 React 和 TypeScript 的状态管理方案")).toBe("zh-Hans");
     expect(inferLanguageFromSubtitleText("Привет мир это тест")).toBe("ru");
     expect(inferLanguageFromSubtitleText("Γεια σου κόσμε δοκιμή")).toBe("el");
     expect(inferLanguageFromSubtitleText("Hello world this is a test")).toBe("en");
+    expect(
+      inferLanguageFromSubtitleText("Bonjour tout le monde, c'est une vidéo pour vous aujourd'hui.")
+    ).toBe("fr");
+    expect(inferLanguageFromSubtitleText("[音乐] ♪ https://example.com/watch")).toBe("");
   });
 
   it("未知源语种或 ASR 伪标签优先调用 LanguageDetector 并释放实例", async () => {
@@ -139,15 +147,32 @@ describe("BCP-47 语种规范化与源语种推断", () => {
     expect(destroy).toHaveBeenCalledTimes(1);
   });
 
-  it("无 LanguageDetector 时回退文本启发式推断", async () => {
+  it("无 LanguageDetector 时回退文本启发式推断，且非中文 ASR 不被展示名或伪标签误判为 zh-Hans", async () => {
     const resolved = await resolveChromeTranslatorSourceLanguage({
       targetLanguage: "zh-Hans",
       trackLan: "asr-zh",
       items: [{ from: 0, to: 2, content: "こんにちは、今日はいい天気ですね" }],
       scope: {}
     });
-
     expect(resolved).toEqual({ sourceLanguage: "ja", isSameLanguage: false });
+
+    const autoEnAsr = await resolveChromeTranslatorSourceLanguage({
+      targetLanguage: "en",
+      trackLan: "asr-auto",
+      selectedSubtitleLang: "自配平台转写（中文）",
+      items: [{ from: 0, to: 2, content: "Hello everyone, welcome back to the show." }],
+      scope: {}
+    });
+    expect(autoEnAsr).toEqual({ sourceLanguage: "en", isSameLanguage: true });
+
+    const convergedEnHint = await resolveChromeTranslatorSourceLanguage({
+      targetLanguage: "zh-Hans",
+      trackLan: "asr-en",
+      selectedSubtitleLang: "自配平台转写（中文）",
+      items: [{ from: 0, to: 2, content: "OK" }],
+      scope: {}
+    });
+    expect(convergedEnHint).toEqual({ sourceLanguage: "en", isSameLanguage: false });
   });
 });
 

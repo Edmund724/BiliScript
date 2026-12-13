@@ -6,8 +6,11 @@ import {
   parseCcTranslationMap,
   salvageTruncatedSubtitleJson,
   splitEventsIntoAiChunks,
+  splitOversizedBoundaryCue,
   takeContinuousCuePrefix
 } from "@biliscript/core/subtitle/boundary-protocol";
+import { buildSecondaryAlignment } from "@biliscript/core/subtitle/alignment";
+import { buildSrt, buildTxt, buildVtt } from "@biliscript/reader/notes/render";
 import {
   buildBoundaryTranslateMessages,
   translateSubtitleTrack
@@ -428,5 +431,191 @@ describe("Tail Retry 与 finalizeAiCues 四重容错闭环端到端验证", () =
     ]);
     expect(finalized.translations[1]!.from).toBeGreaterThanOrEqual(finalized.translations[0]!.to);
     expect(finalized.translations[1]!.to).toBeGreaterThan(finalized.translations[1]!.from);
+  });
+});
+
+describe("Issue #224: 硬切组信号编码、事件上限分块与超长合组确定性二次拆分护栏", () => {
+  it("formatBoundaryEvents 对句末标点与 >=500ms 静音停顿标记 breakAfter，保护缩写且不标末条", () => {
+    const encoded = formatBoundaryEvents([
+      { text: "Dr.", startMs: 0, endMs: 400 },
+      { text: "Smith spoke clearly.", startMs: 450, endMs: 1800 },
+      { text: "Next pause clause", startMs: 1900, endMs: 3000 },
+      { text: "after long breath", startMs: 3600, endMs: 4800 }
+    ]);
+
+    expect(encoded).toEqual([
+      { id: "0", text: "Dr.", pauseMs: 50 },
+      { id: "1", text: "Smith spoke clearly.", pauseMs: 100, breakAfter: true },
+      { id: "2", text: "Next pause clause", pauseMs: 600, breakAfter: true },
+      { id: "3", text: "after long breath" }
+    ]);
+  });
+
+  it("splitEventsIntoAiChunks 支持 maxChunkEvents 事件条数硬上限与 softPauseMs 提前封块", () => {
+    const events: AtomicSubtitleEvent[] = Array.from({ length: 12 }, (_, idx) => ({
+      text: `w${idx}`,
+      startMs: idx * 600 + (idx >= 5 ? 600 : 0),
+      endMs: idx * 600 + 500 + (idx >= 5 ? 600 : 0)
+    }));
+
+    const chunks = splitEventsIntoAiChunks(events, {
+      maxChunkChars: 1000,
+      maxChunkEvents: 6,
+      softPauseMs: 500
+    });
+
+    expect(chunks.map((chunk) => chunk.length)).toEqual([5, 6, 1]);
+    expect(chunks.flat()).toEqual(events);
+  });
+
+  it("buildBoundaryTranslateMessages 强化 breakAfter 硬切组与禁止单组多句吞并规则", () => {
+    const messages = buildBoundaryTranslateMessages(
+      [
+        { text: "First sentence.", startMs: 0, endMs: 2000 },
+        { text: "Second sentence.", startMs: 2600, endMs: 4500 }
+      ],
+      "zh",
+      undefined,
+      { omitTextField: true }
+    );
+
+    expect(messages[0].content).toContain('"breakAfter": true');
+    expect(messages[0].content).toContain("严禁跨过");
+    expect(messages[0].content).toContain("严禁在同一个 group 中合并两个及以上完整句子");
+    expect(JSON.parse(String(messages[1].content))).toEqual([
+      { id: "0", text: "First sentence.", pauseMs: 600, breakAfter: true },
+      { id: "1", text: "Second sentence." }
+    ]);
+  });
+
+  it("超长多句合组优先精确对齐底层句末标点事件边界，保护缩写/小数/域名不误拆", () => {
+    const events: AtomicSubtitleEvent[] = [
+      { text: "Dr. Smith visited", startMs: 0, endMs: 1800 },
+      { text: "example.com for v2.0 specs.", startMs: 1850, endMs: 4200 },
+      { text: "It cost $3.14 today!", startMs: 4500, endMs: 7900 },
+      { text: "Then he wrapped up.", startMs: 8300, endMs: 11200 }
+    ];
+    const cue = {
+      startIndex: 0,
+      endIndex: 3,
+      from: 0,
+      to: 11.2,
+      text: "Dr. Smith visited example.com for v2.0 specs. It cost $3.14 today! Then he wrapped up.",
+      translation:
+        "Dr. Smith visited example.com for v2.0 specs. It cost $3.14 today! Then he wrapped up the entire session cleanly."
+    };
+
+    const split = splitOversizedBoundaryCue(cue, events, { sourceLang: "en" });
+
+    expect(split).toHaveLength(3);
+    expect(split.map((item) => item.translation)).toEqual([
+      "Dr. Smith visited example.com for v2.0 specs.",
+      "It cost $3.14 today!",
+      "Then he wrapped up the entire session cleanly."
+    ]);
+    expect(split.map((item) => [item.from, item.to])).toEqual([
+      [0, 4.2],
+      [4.5, 7.9],
+      [8.3, 11.2]
+    ]);
+    expect(split.map((item) => item.subIndex)).toEqual([0, 1, 2]);
+  });
+
+  it("无标点超长合组优先对齐显著静音间隙；零停顿无锚点时按有效字符权重比例分配起止时间", () => {
+    const pausedEvents: AtomicSubtitleEvent[] = [
+      { text: "part a1", startMs: 0, endMs: 2000 },
+      { text: "part a2", startMs: 2050, endMs: 4000 },
+      { text: "part b1", startMs: 4800, endMs: 6800 },
+      { text: "part b2", startMs: 6850, endMs: 8800 }
+    ];
+    const pausedSplit = splitOversizedBoundaryCue(
+      {
+        startIndex: 0,
+        endIndex: 3,
+        from: 0,
+        to: 8.8,
+        text: "part a1 part a2 part b1 part b2",
+        translation: "前半段在这里说完。后半段在长停顿后继续展开。"
+      },
+      pausedEvents,
+      { sourceLang: "en" }
+    );
+    expect(pausedSplit.map((item) => [item.from, item.to])).toEqual([
+      [0, 4],
+      [4.8, 8.8]
+    ]);
+
+    const flatEvents: AtomicSubtitleEvent[] = [
+      { text: "continuous stream one", startMs: 0, endMs: 4000 },
+      { text: "continuous stream two", startMs: 4000, endMs: 8000 },
+      { text: "continuous stream three", startMs: 8000, endMs: 12000 }
+    ];
+    const weightedSplit = splitOversizedBoundaryCue(
+      {
+        startIndex: 0,
+        endIndex: 2,
+        from: 0,
+        to: 12,
+        text: "continuous stream one continuous stream two continuous stream three",
+        translation: "十个汉字构成的第一句。三十个汉字组成的第二句用来拉大权重占比并验证线性时间比例切分。"
+      },
+      flatEvents,
+      { sourceLang: "en" }
+    );
+    expect(weightedSplit).toHaveLength(2);
+    const [firstWeighted, secondWeighted] = weightedSplit;
+    expect(firstWeighted?.from).toBe(0);
+    expect(secondWeighted?.to).toBe(12);
+    expect(firstWeighted?.to).toBe(secondWeighted?.from);
+    expect(firstWeighted?.to).toBe(3);
+  });
+
+  it("超长合组经 finalizeAiCues 拆分后，文摘双语对齐与 SRT / VTT / TXT 导出逐句贴合且无重复长段落", async () => {
+    const events: AtomicSubtitleEvent[] = [
+      { text: "First sentence of the talk.", startMs: 0, endMs: 4000 },
+      { text: "Second sentence explains caching.", startMs: 4200, endMs: 8400 },
+      { text: "Third sentence wraps up.", startMs: 8600, endMs: 12600 }
+    ];
+    const primaryItems = events.map((ev) => ({
+      from: ev.startMs / 1000,
+      to: ev.endMs / 1000,
+      content: ev.text
+    }));
+
+    const finalized = await finalizeAiCues(
+      [
+        {
+          startIndex: 0,
+          endIndex: 2,
+          from: 0,
+          to: 12.6,
+          text: events.map((e) => e.text).join(" "),
+          translation:
+            "这是演讲的第一句完整内容。第二句详细解释了缓存隔离机制。第三句对全部要点做了收尾总结。"
+        }
+      ],
+      events,
+      { sourceLang: "en", fallbackToOriginal: false }
+    );
+
+    expect(finalized.translations).toHaveLength(3);
+    const alignment = buildSecondaryAlignment(finalized.translations);
+    const alignedPerLine = primaryItems.map((item) => alignment.query(item));
+    expect(alignedPerLine).toEqual([
+      "这是演讲的第一句完整内容。",
+      "第二句详细解释了缓存隔离机制。",
+      "第三句对全部要点做了收尾总结。"
+    ]);
+
+    const secondaryFor = (item: { from?: unknown; to?: unknown }) =>
+      alignment.query({ from: Number(item.from) || 0, to: Number(item.to) || 0 });
+    const srt = buildSrt(primaryItems, secondaryFor);
+    const vtt = buildVtt(primaryItems, secondaryFor);
+    const txt = buildTxt(primaryItems, { includeTimestampInBody: false }, secondaryFor);
+
+    expect(srt).toContain("First sentence of the talk.\n这是演讲的第一句完整内容。");
+    expect(srt).not.toContain("这是演讲的第一句完整内容。第二句详细解释了缓存隔离机制。");
+    expect(vtt).toContain("Second sentence explains caching.\n第二句详细解释了缓存隔离机制。");
+    expect(txt).toContain("Third sentence wraps up.\n  第三句对全部要点做了收尾总结。");
   });
 });

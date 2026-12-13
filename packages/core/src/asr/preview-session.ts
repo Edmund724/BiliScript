@@ -2,7 +2,13 @@ import type { SubtitleSegmentationStrategy } from "../settings/defaults.js";
 import { normalizeSubtitleSegmentationStrategy } from "../settings/validators.js";
 import type { SubtitleBodyItem } from "../shared/video-dto.js";
 import { segmentSubtitles } from "../subtitle/segmentation.js";
-import { ASR_SUBTITLE_TRACK_ID, sortSubtitleBodyByFrom } from "../subtitle/selection.js";
+import {
+  ASR_SUBTITLE_TRACK_ID,
+  getLangFamily,
+  resolveAsrTrackLan,
+  sortSubtitleBodyByFrom,
+  toAsrTrackLan
+} from "../subtitle/selection.js";
 import { resolveChunkPlan, type AudioChunkPlan, type AudioChunkPlanInput } from "./chunker.js";
 import {
   createProgressiveChunkMerger,
@@ -39,6 +45,7 @@ export interface AsrPreviewSessionSnapshot {
   coveredDurationSec: number;
   islands: AsrPreviewIsland[];
   segmentedPreviewItems: SubtitleBodyItem[];
+  detectedTrackLan?: string;
 }
 
 export function computeAsrCoveredDurationSec(records: readonly AsrPreviewChunkMeta[]): number {
@@ -81,6 +88,7 @@ export interface HeadlessAsrPreviewSessionControllerOptions {
   clipKey: string;
   plan?: AudioChunkPlanInput | null;
   sourceLabel: string;
+  configuredLanguage?: string;
   signal: AbortSignal;
   getSegmentationStrategy?: () => SubtitleSegmentationStrategy | unknown;
   isGuardPassing: () => boolean;
@@ -121,6 +129,7 @@ export function createHeadlessAsrPreviewSessionController(
   let latestSegmentedItems: SubtitleBodyItem[] = [];
   let latestCompletedIndices: number[] = [];
   let latestCoveredDurationSec = 0;
+  let detectedTrackLan = toAsrTrackLan(options.configuredLanguage);
 
   let islandSegmentCache = new Map<string, IslandSegmentCacheEntry>();
   let fallbackMerger: ReturnType<typeof createProgressiveChunkMerger> | null = null;
@@ -137,7 +146,8 @@ export function createHeadlessAsrPreviewSessionController(
       completedChunkIndices: latestCompletedIndices,
       coveredDurationSec: latestCoveredDurationSec,
       islands: latestIslands,
-      segmentedPreviewItems: latestSegmentedItems
+      segmentedPreviewItems: latestSegmentedItems,
+      detectedTrackLan
     };
   }
 
@@ -159,6 +169,7 @@ export function createHeadlessAsrPreviewSessionController(
       strategy,
       selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
       selectedSubtitleLang: sourceLabel,
+      trackLan: detectedTrackLan,
       origin: "asr"
     });
     const sorted = sortSubtitleBodyByFrom(segmented);
@@ -226,6 +237,23 @@ export function createHeadlessAsrPreviewSessionController(
         const snapshot =
           providedSnapshot ??
           (fallbackMerger ?? (fallbackMerger = createProgressiveChunkMerger())).push(record);
+        if (!getLangFamily(detectedTrackLan)) {
+          const allRawItems: SubtitleBodyItem[] = [];
+          for (const island of snapshot.islands) {
+            for (const item of island.items) {
+              allRawItems.push(item);
+            }
+          }
+          const nextLan = resolveAsrTrackLan({
+            configuredLanguage: options.configuredLanguage,
+            trackLan: detectedTrackLan,
+            items: allRawItems
+          });
+          if (nextLan !== detectedTrackLan) {
+            detectedTrackLan = nextLan;
+            islandSegmentCache.clear();
+          }
+        }
         const nextCache = new Map<string, IslandSegmentCacheEntry>();
         const nextIslands: AsrPreviewIsland[] = [];
         const nextSegmentedItems: SubtitleBodyItem[] = [];

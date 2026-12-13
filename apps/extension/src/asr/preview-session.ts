@@ -12,6 +12,7 @@ export interface AsrPreviewSessionControllerOptions {
   clipKey: string;
   plan?: AudioChunkPlanInput | null;
   sourceLabel: string;
+  configuredLanguage?: string;
   signal: AbortSignal;
   isActive: () => boolean;
   onUpdate: () => void;
@@ -20,13 +21,14 @@ export interface AsrPreviewSessionControllerOptions {
 export function createAsrPreviewSessionController(
   options: AsrPreviewSessionControllerOptions
 ): AsrPreviewSessionController {
-  const { runId, clipKey, sourceLabel, signal, isActive, onUpdate } = options;
+  const { runId, clipKey, sourceLabel, configuredLanguage, signal, isActive, onUpdate } = options;
 
   return createHeadlessAsrPreviewSessionController({
     runId,
     clipKey,
     ...(options.plan !== undefined ? { plan: options.plan } : {}),
     sourceLabel,
+    ...(configuredLanguage !== undefined ? { configuredLanguage } : {}),
     signal,
     getSegmentationStrategy: () => state.settings?.subtitleSegmentationStrategy,
     isGuardPassing: () => {

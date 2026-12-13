@@ -445,18 +445,24 @@ describe("字幕翻译序号行协议", () => {
     ]);
   });
 
-  it("双通道分流：ai-* 轨、asr 伪轨与无标点长轨走 boundary-v3，精校 CC 轨走 cc-json", () => {
+  it("双通道分流：无标点/碎裂的 ai-*、asr、youtube-auto 与长无标点轨走 boundary-v3；完备句界、精校 CC 及关闭断句策略走 cc-json", () => {
+    const fragmentedItems = [
+      { from: 0, to: 1.4, content: "Hello everyone" },
+      { from: 1.5, to: 2.8, content: "welcome back to" },
+      { from: 2.9, to: 4.2, content: "the subtitle protocol" }
+    ];
+
     expect(
       resolveSubtitleTranslateProtocolMode({
         trackLan: "ai-en",
-        items: originalItems
+        items: fragmentedItems
       })
     ).toBe("boundary-v3");
 
     expect(
       resolveSubtitleTranslateProtocolMode({
         selectedSubtitleId: "asr",
-        items: originalItems
+        items: fragmentedItems
       })
     ).toBe("boundary-v3");
 
@@ -485,7 +491,7 @@ describe("字幕翻译序号行协议", () => {
         trackLan: "en",
         origin: "youtube",
         kind: "asr",
-        items: originalItems
+        items: fragmentedItems
       })
     ).toBe("boundary-v3");
 
@@ -494,7 +500,7 @@ describe("字幕翻译序号行协议", () => {
         selectedSubtitleId: "custom-track",
         trackLan: "en",
         source: "youtube-auto",
-        items: originalItems
+        items: fragmentedItems
       })
     ).toBe("boundary-v3");
 
@@ -507,21 +513,75 @@ describe("字幕翻译序号行协议", () => {
         items: originalItems
       })
     ).toBe("cc-json");
+
+    expect(
+      resolveSubtitleTranslateProtocolMode({
+        trackLan: "ai-en",
+        items: originalItems
+      })
+    ).toBe("cc-json");
+
+    expect(
+      resolveSubtitleTranslateProtocolMode({
+        selectedSubtitleId: "asr",
+        trackLan: "asr-en",
+        items: [
+          { from: 0, to: 3.5, content: "Today we explain how subtitle segmentation works." },
+          { from: 3.8, to: 7.2, content: "Every sentence already has punctuation and standard duration." },
+          { from: 7.6, to: 10.8, content: "Should it stay one to one?" }
+        ]
+      })
+    ).toBe("cc-json");
+
+    expect(
+      resolveSubtitleTranslateProtocolMode({
+        selectedSubtitleId: "asr",
+        segmentationStrategy: "off",
+        items: fragmentedItems
+      })
+    ).toBe("cc-json");
+
+    expect(
+      resolveSubtitleTranslateProtocolMode({
+        trackLan: "en-US",
+        segmentationStrategy: "off",
+        items: unpunctuatedTrack
+      })
+    ).toBe("cc-json");
+
+    expect(
+      resolveSubtitleTranslateProtocolMode({
+        selectedSubtitleId: "asr",
+        trackLan: "asr-en",
+        items: [
+          {
+            from: 0,
+            to: 12.5,
+            content: "First sentence in a coarse chunk. Second sentence also packed inside."
+          }
+        ]
+      })
+    ).toBe("boundary-v3");
   });
 
-  it("translateSubtitleTrack 透传 youtube-auto 的 origin/kind/source 至协议分流并命中 boundary-v3", async () => {
+  it("translateSubtitleTrack 透传 youtube-auto 的 origin/kind/source 至协议分流，无标点碎轨命中 boundary-v3 且关闭断句时锁定 cc-json", async () => {
+    const fragmentedItems = [
+      { from: 0, to: 1.5, content: "Hello everyone" },
+      { from: 1.5, to: 3.0, content: "how are you today" },
+      { from: 3.0, to: 4.5, content: "let us learn something new" }
+    ];
     const mockChatCompletion = vi.fn<typeof chatCompletion>().mockResolvedValue(
       JSON.stringify({
         groups: [
-          { ids: ["0"], translation: "你好。" },
-          { ids: ["1"], translation: "今天怎么样？" },
+          { ids: ["0"], translation: "大家好。" },
+          { ids: ["1"], translation: "你今天怎么样？" },
           { ids: ["2"], translation: "让我们学习新东西。" }
         ]
       })
     );
 
     const result = await translateSubtitleTrack({
-      items: originalItems,
+      items: fragmentedItems,
       targetLang: "zh",
       selectedSubtitleId: "custom-yt-auto",
       trackLan: "en",
@@ -549,9 +609,50 @@ describe("字幕翻译序号行协议", () => {
     expect(result.mode).toBe("boundary-v3");
     expect(mockChatCompletion).toHaveBeenCalledTimes(1);
     expect(result.translations.map((item) => item.content)).toEqual([
-      "你好。",
-      "今天怎么样？",
+      "大家好。",
+      "你今天怎么样？",
       "让我们学习新东西。"
+    ]);
+
+    const ccMock = vi.fn<typeof chatCompletion>().mockResolvedValue(
+      JSON.stringify([
+        { id: "0", translation: "大家好" },
+        { id: "1", translation: "你今天怎么样" },
+        { id: "2", translation: "让我们学习新东西" }
+      ])
+    );
+    const offResult = await translateSubtitleTrack({
+      items: fragmentedItems,
+      targetLang: "zh",
+      segmentationStrategy: "off",
+      selectedSubtitleId: "custom-yt-auto",
+      trackLan: "en",
+      origin: "youtube",
+      kind: "asr",
+      source: "youtube-auto",
+      providerResolution: {
+        provider: {
+          id: "p1",
+          name: "P1",
+          baseUrl: "https://api.test",
+          models: ["m1"],
+          enabled: true,
+          hasSavedKey: true
+        },
+        apiKey: "test-key",
+        baseUrl: "https://api.test",
+        model: "m1",
+        presetId: "custom",
+        isFallback: false
+      },
+      chatCompletionFn: ccMock
+    });
+
+    expect(offResult.mode).toBe("cc-json");
+    expect(offResult.translations).toEqual([
+      { from: 0, to: 1.5, content: "大家好" },
+      { from: 1.5, to: 3.0, content: "你今天怎么样" },
+      { from: 3.0, to: 4.5, content: "让我们学习新东西" }
     ]);
   });
 

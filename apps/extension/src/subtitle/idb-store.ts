@@ -1969,19 +1969,6 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           );
           if (isSubtitleTrackRowOfTier(exactRow, "translated")) {
             hit = exactRow.data;
-          } else {
-            const entries = await withTx(SUBTITLE_TRACKS_IDB_STORE, "readonly", (tx) =>
-              collectCursor(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).index(SUBTITLE_TRACKS_INDEX_PAGE_ID), pageId, (v) =>
-                isSubtitleTrackRowOfTier(v, "translated") ? v.data : null
-              )
-            );
-            const hasExplicit = entries.some(
-              (e) => e.sourceTrackKey === cleanSource && e.targetLang === cleanLang && e.translationSig !== "legacy"
-            );
-            if (!hasExplicit) {
-              const legacyKey = buildTranslatedTrackMapKey(cleanSource, cleanLang, "legacy");
-              hit = entries.find((e) => e.key === legacyKey);
-            }
           }
         } else {
           const candidates = await withTx(SUBTITLE_TRACKS_IDB_STORE, "readonly", (tx) =>

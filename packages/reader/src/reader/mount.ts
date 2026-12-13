@@ -40,6 +40,7 @@ export interface ReadingPanelContext {
   reveal(seconds: number): boolean;
   report(error: unknown, source?: ReaderTask["kind"]): void;
   clearError(source: ReaderTask["kind"]): void;
+  updateSettings(patch: Partial<KnownSettings>): void;
   jumpLabel: string;
   settingsReady: Promise<void>;
 }
@@ -154,7 +155,9 @@ function mountSnapshot(
   const settingsReady = client.host.getSettings().then(settings => {
     if (!session.disposed) applySettings({ ...settings, ...changes }, true);
   }).catch(report);
-  const context = { options, session, client, snapshot, clipKey, report, clearError, seek, reveal, jumpLabel, settingsReady };
+  const context: ReadingPanelContext = {
+    options, session, client, snapshot, clipKey, report, clearError, seek, reveal, updateSettings: settingsChanged, jumpLabel, settingsReady
+  };
   const panels = [
     element(`#${ids.readingTabBodySubtitle}`),
     element(`#${ids.readingTabBodyOverview}`),
@@ -249,7 +252,7 @@ function mountSnapshot(
     updateTheme();
     overview.applySettings();
     chat?.applySettings();
-    subtitle.applySettings(settings);
+    subtitle.applySettings(settings, initial);
   }
   return (event) => {
     if (event.type === "settings") settingsChanged(event.changes);

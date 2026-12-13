@@ -34,7 +34,6 @@ import {
 } from "@biliscript/core/asr/engine";
 import { createEnergyVadScorer, type VadFrameScorer } from "@biliscript/core/asr/energy-vad";
 import {
-  hasResultTimestamps,
   isTimestamplessTextResult,
   streamAsrAudioChunks,
   type WavChunk
@@ -376,14 +375,6 @@ function createChunk0ProbeLatch() {
   };
 }
 
-function withSegmentSpanFallback(result: TranscriptionResult, durationSec: number): TranscriptionResult {
-  const trimmedText = String(result.text || "").trim();
-  if (!trimmedText || hasResultTimestamps(result)) {
-    return result;
-  }
-  return { ...result, segments: [{ start: 0, end: durationSec, text: trimmedText }] };
-}
-
 export function createAsrDecodeSession(ports: AsrSessionPorts) {
   const { onTaskTerminal, loadOfflineRuntime, loadSileroVadRunner } = ports;
   return async function handleAsrDecodeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
@@ -580,16 +571,13 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
         },
         onChunkResult: (chunk, result) => {
           const { durationSec, ...rawAdapterResult } = result;
-          const useDirectSegmentSpan = vadModeActive && (directVadMode || chunk.index > 0);
           port.postMessage({
             type: ASR_MSG_CHUNK_RESULT,
             index: chunk.index,
             startSec: chunk.startSec,
             durationSec,
             overlapLeadSec: chunk.overlapLeadSec ?? 0,
-            result: useDirectSegmentSpan
-              ? withSegmentSpanFallback(rawAdapterResult, durationSec)
-              : rawAdapterResult
+            result: rawAdapterResult
           });
         },
         onProgress: (text) => {

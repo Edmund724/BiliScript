@@ -139,6 +139,39 @@ describe("同声传译字幕浮层", () => {
     expect(original2.hidden).toBe(false);
     expect(translation2.hidden).toBe(false);
     overlayBilingual.dispose();
+
+    const overlayShortCircuitedAuto = createInterpretSubtitleOverlay({
+      getPlayerHost: () => playerHost,
+      getTargetLang: () => "zh",
+      getDisplayMode: () => "auto",
+      getSessionKind: () => "asr",
+      isTranslationSkipped: () => true
+    });
+    overlayShortCircuitedAuto.setSubtitle("这是一条中文语音转写原文。", "");
+    const root3 = overlayShortCircuitedAuto.getElement()!;
+    const original3 = root3.querySelector<HTMLElement>(".biliscript-interpret-subtitle-original")!;
+    const translation3 = root3.querySelector<HTMLElement>(".biliscript-interpret-subtitle-translation")!;
+    expect(root3.hidden).toBe(false);
+    expect(original3.hidden).toBe(false);
+    expect(original3.textContent).toBe("这是一条中文语音转写原文。");
+    expect(original3.getAttribute("data-subtitle-role")).toBe("primary");
+    expect(translation3.hidden).toBe(true);
+    overlayShortCircuitedAuto.dispose();
+
+    const overlayShortCircuitedTranslationMode = createInterpretSubtitleOverlay({
+      getPlayerHost: () => playerHost,
+      getTargetLang: () => "zh",
+      getDisplayMode: () => "translation",
+      getSessionKind: () => "asr",
+      isTranslationSkipped: () => true
+    });
+    overlayShortCircuitedTranslationMode.setSubtitle("仅译文设置下短路也只显示中文原文。", "");
+    const root4 = overlayShortCircuitedTranslationMode.getElement()!;
+    const original4 = root4.querySelector<HTMLElement>(".biliscript-interpret-subtitle-original")!;
+    expect(root4.hidden).toBe(false);
+    expect(original4.hidden).toBe(false);
+    expect(original4.textContent).toBe("仅译文设置下短路也只显示中文原文。");
+    overlayShortCircuitedTranslationMode.dispose();
   });
 
   it("clear 立即清空当前字幕浮层并隐藏", () => {
@@ -205,6 +238,9 @@ function createMenuDeps(overrides: {
   sessionState?: "idle" | "connecting" | "connected";
   targetLang?: string;
   displayMode?: string;
+  sessionKind?: "idle" | "asr" | "native-pair" | "native-single" | "cc-translate";
+  translationSkipped?: boolean;
+  sourceLan?: string;
   youtubeOfficialAvailable?: boolean;
   youtubeOfficialKind?: "none" | "native" | "tlang";
   aiRefineMode?: "off" | "manual-refine" | "foreign-refine";
@@ -213,6 +249,9 @@ function createMenuDeps(overrides: {
   const prefs = {
     targetLang: overrides.targetLang ?? "zh",
     displayMode: overrides.displayMode ?? "translation",
+    ...(overrides.sessionKind !== undefined ? { sessionKind: overrides.sessionKind } : {}),
+    ...(overrides.translationSkipped !== undefined ? { translationSkipped: overrides.translationSkipped } : {}),
+    ...(overrides.sourceLan !== undefined ? { sourceLan: overrides.sourceLan } : {}),
     youtubeOfficialAvailable: overrides.youtubeOfficialAvailable ?? false,
     youtubeOfficialKind: overrides.youtubeOfficialKind ?? "none",
     aiRefineMode: overrides.aiRefineMode ?? "off"
@@ -344,6 +383,40 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     (menu.querySelector('[data-action="off"]') as HTMLButtonElement).click();
     await Promise.resolve();
     expect(choices).toEqual([{ kind: "off" }]);
+  });
+
+  it("同语种短路态下菜单过滤源语种「中文」、保持双语开关关闭，点选外语或开双语即切换跨语种翻译", async () => {
+    const { deps, choices } = createMenuDeps({
+      sessionState: "connected",
+      sessionKind: "asr",
+      sourceLan: "asr-zh",
+      targetLang: "zh",
+      displayMode: "auto",
+      translationSkipped: true
+    });
+    const menu = await openMenu(deps);
+
+    expect(menu.querySelector('[data-lang="zh"]')).toBeNull();
+    expect(menu.querySelector('[data-lang="en"]')).not.toBeNull();
+    expect(menu.querySelector('[data-lang="en"]')?.classList.contains("is-selected")).toBe(false);
+    expect(menu.querySelector(".biliscript-interpret-menu-switch")?.classList.contains("is-on")).toBe(false);
+
+    (menu.querySelector('[data-lang="en"]') as HTMLButtonElement).click();
+    await Promise.resolve();
+    expect(choices[0]).toEqual({ kind: "translation", targetLang: "en" });
+
+    const { deps: deps2, choices: choices2 } = createMenuDeps({
+      sessionState: "connected",
+      sessionKind: "asr",
+      sourceLan: "asr-zh",
+      targetLang: "zh",
+      displayMode: "auto",
+      translationSkipped: true
+    });
+    const menu2 = await openMenu(deps2);
+    (menu2.querySelector(".biliscript-interpret-menu-switch") as HTMLButtonElement).click();
+    await Promise.resolve();
+    expect(choices2[0]).toEqual({ kind: "bilingual", targetLang: "en" });
   });
 
   it("外部指针与 Escape 关闭菜单", async () => {

@@ -1316,4 +1316,38 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
     expect(cachedTrackDone).toBe("done");
     expect(deps.runAsrPipeline).not.toHaveBeenCalled();
   });
+
+  it("asrLanguage=auto 产出英文/日文/中文正文（含预览转就绪与缓存命中）时将伪轨 lan 收敛为真实语种标签", async () => {
+    state.patchSettings({ asrLanguage: "auto" });
+    const englishBody = [
+      { from: 0, to: 5, content: "Welcome back to the channel, today we build a compiler." },
+      { from: 6, to: 290, content: "Thanks for watching until the end." }
+    ];
+    let detectedDuringPreview: string | undefined;
+    deps.runAsrPipeline.mockImplementationOnce(async ({ onStreamEvent }) => {
+      onStreamEvent?.({
+        type: "chunk-result",
+        record: { index: 0, startSec: 0, durationSec: 15, result: { text: englishBody[0]!.content } },
+        items: [englishBody[0]!]
+      });
+      detectedDuringPreview = state.clip.asrPreviewSession?.detectedTrackLan;
+      return englishBody;
+    });
+
+    expect(await fallback.maybeRunAsrFallback({ runId: RUN_ID })).toBe("done");
+    expect(detectedDuringPreview).toBe("asr-en");
+    expect(state.clip.subtitles[0]?.lan).toBe("asr-en");
+
+    clipState.setSubtitles([]);
+    clipState.setSubtitleBody([]);
+    clipState.setSubtitleFetchState("idle");
+    const japaneseBody = [
+      { from: 0, to: 5, content: "こんにちは、本日の動画では最新技術を解説します。" },
+      { from: 6, to: 290, content: "最後までご視聴ありがとうございました。" }
+    ];
+    await saveSubtitleToCache(asrCacheKey({ lang: "auto" }), japaneseBody);
+    expect(await fallback.maybeRunAsrFallback({ runId: RUN_ID })).toBe("done");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+    expect(state.clip.subtitles[0]?.lan).toBe("asr-ja");
+  });
 });

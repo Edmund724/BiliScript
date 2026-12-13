@@ -5,7 +5,14 @@ import type {
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import type { SubtitleBodyItem } from "../shared/video-dto.js";
-import { isNonSpeechSegment, joinSubtitleText } from "../subtitle/text-classification.js";
+import {
+  countEffectiveChars,
+  endsWithSentencePunctuation,
+  hasNoSpaceScript,
+  isNonSpeechSegment,
+  joinSubtitleText,
+  splitTextIntoSentences as splitPunctuatedSentences
+} from "../subtitle/text-classification.js";
 import { resolveAsrConcurrency, type AsrProvider } from "./asr-provider-normalize.js";
 import { buildChunkPlan, type AudioChunkPlan, type AudioChunkPlanInput } from "./chunker.js";
 import type { VadFrameScorer } from "./energy-vad.js";
@@ -31,11 +38,7 @@ import {
 } from "./protocol.js";
 import { streamAsrAudioChunks, type WavChunk } from "./vad-pipeline.js";
 
-const SENTENCE_DELIMITER_RE = /(?:[。！？!?…]+|\.+(?!\d)(?=\s|$|["'”’」』）\)\]]))["'”’」』）\)\]]*|\r?\n+/g;
-const SENTENCE_END_PUNCT_RE = /[。！？.!?…]["'”’」』）\)\]]*$/;
 const STRIP_NORM_RE = /[\s\p{P}\p{S}]/u;
-const NO_SPACE_CHAR_RE =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
 const ASCII_WORD_CHAR_RE = /^[a-z0-9]$/;
 const LEADING_TRIM_PUNCT_RE = /^[，。！？、；：,.!?;:」』）\)\]”’\s]+/;
 const TRAILING_DANGLING_PUNCT_RE = /[，,、；;：:（\(\[「『“‘\s]+$/;
@@ -72,19 +75,12 @@ export function splitTextIntoSentences(text: string, minChars = 4): string[] {
   }
 
   const rawSentences: string[] = [];
-  let lastIndex = 0;
-
-  for (const match of trimmed.matchAll(SENTENCE_DELIMITER_RE)) {
-    const end = (match.index ?? 0) + match[0].length;
-    const piece = trimmed.slice(lastIndex, end).trim();
-    if (piece) {
-      rawSentences.push(piece);
+  for (const line of trimmed.split(/\r?\n+/)) {
+    const cleanLine = line.trim();
+    if (!cleanLine) {
+      continue;
     }
-    lastIndex = end;
-  }
-  const remaining = trimmed.slice(lastIndex).trim();
-  if (remaining) {
-    rawSentences.push(remaining);
+    rawSentences.push(...splitPunctuatedSentences(cleanLine));
   }
 
   if (rawSentences.length <= 1 || minChars <= 0) {
@@ -135,7 +131,7 @@ export function interpolateSentenceTimestamps({
     }));
   }
 
-  const weights = sentences.map((s) => Math.max(1, s.length));
+  const weights = sentences.map((s) => Math.max(1, countEffectiveChars(s)));
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
 
   const out: RichSubtitleItem[] = [];
@@ -234,16 +230,6 @@ function cloneRichItem(item: RichSubtitleItem): RichSubtitleItem {
   return cloned;
 }
 
-function countNormChars(text: string): number {
-  let count = 0;
-  for (const ch of text) {
-    if (!STRIP_NORM_RE.test(ch)) {
-      count += ch.toLowerCase().length;
-    }
-  }
-  return count;
-}
-
 function takeRawPrefixByNormCount(text: string, keepNorm: number): string {
   if (keepNorm <= 0) return "";
   let count = 0;
@@ -290,7 +276,7 @@ function trimWordsKeepPrefix(
   let remaining = keepNormChars;
   for (const w of words) {
     if (remaining <= 0) break;
-    const n = countNormChars(w.word);
+    const n = countEffectiveChars(w.word);
     if (n <= remaining) {
       kept.push({ ...w });
       remaining -= n;
@@ -322,7 +308,7 @@ function trimWordsDropPrefix(
       kept.push({ ...w });
       continue;
     }
-    const n = countNormChars(w.word);
+    const n = countEffectiveChars(w.word);
     if (n <= remainingToDrop) {
       remainingToDrop -= n;
     } else {
@@ -510,7 +496,7 @@ function findBestOverlapMatch(
       }
 
       const matchedStr = tNorm.slice(startT, startT + len);
-      const hasNoSpace = NO_SPACE_CHAR_RE.test(matchedStr);
+      const hasNoSpace = hasNoSpaceScript(matchedStr);
       const exactEdge = tTailSlack === 0 && hHeadSlack === 0;
       if (exactEdge) {
         if (hasNoSpace) {
@@ -779,7 +765,7 @@ function stitchUnclosedTrailingSentence(
 
   const prevItem = prevItems[lastNonSfxIdx];
   const nextItem = nextItems[firstNonSfxIdx];
-  if (!prevItem || !nextItem || SENTENCE_END_PUNCT_RE.test(prevItem.content.trim())) {
+  if (!prevItem || !nextItem || endsWithSentencePunctuation(prevItem.content)) {
     return { prevItems, nextItems };
   }
 

@@ -652,4 +652,108 @@ describe("Index-Translate boundary-v3 与 cc-json 协议适配（真机实测回
     expect(capturedMessages[0][0].content).not.toContain('"text":"...","translation":"..."');
     expect(result.translations).toEqual([{ from: 0, to: 3, content: "大家好，欢迎回来。" }]);
   });
+
+  it("Index-Translate 在 boundary-v3 下收紧字符与事件批次上限，并编码 breakAfter 硬切组信号", async () => {
+    const batchPayloads: Array<Array<{ id: string; text: string; pauseMs?: number; breakAfter?: true }>> = [];
+    const mockChatCompletion = vi.fn<typeof chatCompletion>(async (input) => {
+      const parsed = JSON.parse(String(input.messages[1].content)) as Array<{
+        id: string;
+        text: string;
+        pauseMs?: number;
+        breakAfter?: true;
+      }>;
+      batchPayloads.push(parsed);
+      return JSON.stringify({
+        groups: parsed.map((ev) => ({ ids: [ev.id], translation: `译:${ev.text}` }))
+      });
+    });
+
+    const items = Array.from({ length: 24 }, (_, idx) => ({
+      from: idx * 1.6,
+      to: idx * 1.6 + 1.0,
+      content: `fragment ${idx} spoken text`
+    }));
+
+    const result = await translateSubtitleTrack({
+      items,
+      targetLang: "zh",
+      mode: "boundary-v3",
+      providerResolution: createIndexTranslateResolution("Index-Translate-9B"),
+      indexTranslateOptions: {
+        limiter: createIndexTranslateRateLimiter({ sleep: async () => {} }),
+        baseDelayMs: 0
+      },
+      chatCompletionFn: mockChatCompletion
+    });
+
+    expect(batchPayloads.length).toBeGreaterThanOrEqual(2);
+    expect(batchPayloads.every((batch) => batch.length <= 16)).toBe(true);
+    expect(batchPayloads[0][0]?.breakAfter).toBe(true);
+    expect(batchPayloads[0][batchPayloads[0].length - 1]?.breakAfter).toBeUndefined();
+    expect(result.translations).toHaveLength(24);
+  });
+
+  it("Index-Translate 雪崩合组多句超长译文时，流式 onCueReady 与成稿收口一致拆分为标准短句且不重复触发", async () => {
+    const items = [
+      { from: 0, to: 2.4, content: "First point explains the root cause" },
+      { from: 2.5, to: 4.8, content: "behind subtitle wall collapse" },
+      { from: 5.5, to: 7.8, content: "Second point shows the local guard" },
+      { from: 7.9, to: 10.2, content: "splitting merged sentences cleanly" },
+      { from: 11.0, to: 13.2, content: "Third point keeps every cue short" },
+      { from: 13.3, to: 15.6, content: "across desktop and android players" }
+    ];
+    const mergedTranslation =
+      "第一点解释了字幕墙雪崩塌缩的根本原因。第二点展示了本地护栏如何把超长合组干净拆开。第三点确保桌面和安卓端每条字幕都保持短小清晰。";
+    const streamed: Array<{ from: number; to: number; translation: string; subIndex?: number }> = [];
+
+    const mockChatCompletion = vi.fn<typeof chatCompletion>(async (req) => {
+      const payload = JSON.stringify({
+        groups: [{ ids: ["0", "5"], translation: mergedTranslation }]
+      });
+      req.onEvent?.({ type: "token", data: payload.slice(0, 40) });
+      req.onEvent?.({ type: "token", data: payload.slice(40) });
+      return payload;
+    });
+
+    const result = await translateSubtitleTrack({
+      items,
+      targetLang: "zh",
+      mode: "boundary-v3",
+      providerResolution: createIndexTranslateResolution("Index-Translate-35B-A3B"),
+      indexTranslateOptions: {
+        limiter: createIndexTranslateRateLimiter({ sleep: async () => {} }),
+        baseDelayMs: 0
+      },
+      onCueReady: (cue) => {
+        streamed.push({
+          from: cue.from,
+          to: cue.to,
+          translation: cue.translation,
+          ...(cue.subIndex !== undefined ? { subIndex: cue.subIndex } : {})
+        });
+      },
+      chatCompletionFn: mockChatCompletion
+    });
+
+    expect(streamed).toHaveLength(3);
+    expect(result.translations).toHaveLength(3);
+    expect(result.translations.map((t) => ({ from: t.from, to: t.to, translation: t.content }))).toEqual(
+      streamed.map(({ from, to, translation }) => ({ from, to, translation }))
+    );
+    expect(result.translations[0]).toEqual({
+      from: 0,
+      to: 4.8,
+      content: "第一点解释了字幕墙雪崩塌缩的根本原因。"
+    });
+    expect(result.translations[1]).toEqual({
+      from: 5.5,
+      to: 10.2,
+      content: "第二点展示了本地护栏如何把超长合组干净拆开。"
+    });
+    expect(result.translations[2]).toEqual({
+      from: 11,
+      to: 15.6,
+      content: "第三点确保桌面和安卓端每条字幕都保持短小清晰。"
+    });
+  });
 });

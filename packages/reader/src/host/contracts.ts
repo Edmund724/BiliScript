@@ -88,6 +88,10 @@ export interface ReaderSubtitles {
   language?: string;
 }
 
+export interface ReaderLoadedSubtitles extends ReaderSubtitles {
+  secondary?: ReaderSubtitles;
+}
+
 export interface ReaderTaskId {
   clipKey: string;
   requestId: string;
@@ -167,7 +171,7 @@ export interface ReaderHost {
   deleteProvider(kind: ReaderProviderKind, providerId: string): Promise<ReaderProvider[]>;
   testProvider(kind: ReaderProviderKind, provider: ReaderProviderInput): Promise<{ ok: true } | { ok: false; error: string }>;
   listModels(provider: ReaderProviderInput): Promise<string[]>;
-  loadSubtitles(clipKey: string, trackId?: string): Promise<ReaderSubtitles>;
+  loadSubtitles(clipKey: string, trackId?: string): Promise<ReaderLoadedSubtitles>;
   loadCommunity(clipKey: string): Promise<{ comments: HotCommentsResult; danmaku: DanmakuResult }>;
   loadOverview(clipKey: string): Promise<OverviewAnalysis | null>;
   startTask(task: ReaderTask): Promise<void>;

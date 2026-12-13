@@ -53,7 +53,12 @@ beforeEach(() => {
   clipState.setBvid("BV1test000000");
   clipState.setCid("123456");
   clipState.setVideoDuration(300);
+  clipState.setRawSubtitleBody([]);
   clipState.setSubtitleBody([]);
+  clipState.setAiSubtitleBody([]);
+  clipState.setSelectedSubtitleId("");
+  clipState.setSelectedSubtitleUrl("");
+  clipState.setSelectedSubtitleLang("");
   clipState.setSubtitleFetchState("idle");
   clipState.clearSecondarySubtitle();
   clipState.setSubtitles([]);
@@ -1978,6 +1983,676 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       } finally {
         unsubscribePresenter();
         controller.dispose();
+      }
+    });
+
+    it("流式语音转写分片增量在写入播放器主轨与下游翻译前经过与文摘面板一致的规则重断句，同时缓存保留原始词级条目", async () => {
+      let streamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
+      const persistedPrimaryBatches: unknown[][] = [];
+      const translatedInputs: SubtitleBodyItem[][] = [];
+      const rawChunkItems = [
+        {
+          from: 0,
+          to: 4.5,
+          content: "Welcome back to the channel. I just wanted to show you this.",
+          words: [
+            { word: "Welcome", start: 0.0, end: 0.4 },
+            { word: "back", start: 0.45, end: 0.7 },
+            { word: "to", start: 0.75, end: 0.9 },
+            { word: "the", start: 0.92, end: 1.05 },
+            { word: "channel", start: 1.08, end: 1.6 },
+            { word: "I", start: 2.2, end: 2.35 },
+            { word: "just", start: 2.38, end: 2.65 },
+            { word: "wanted", start: 2.68, end: 3.1 },
+            { word: "to", start: 3.12, end: 3.28 },
+            { word: "show", start: 3.3, end: 3.65 },
+            { word: "you", start: 3.68, end: 3.9 },
+            { word: "this", start: 3.95, end: 4.4 }
+          ]
+        }
+      ];
+
+      const { controller, startTranslate, setSubtitle } = setupTest({
+        currentTime: 0.5,
+        saveCache: vi.fn(async (_key: string, items: unknown[]) => {
+          persistedPrimaryBatches.push(items);
+          return { ok: true as const };
+        }),
+        runAsr: vi.fn(async (args) => {
+          streamCb = args.onStreamEvent;
+        }),
+        translateTrack: vi.fn<typeof translateSubtitleTrack>(async ({ items }) => {
+          translatedInputs.push(items);
+          return asTrackResult(
+            items.map((it) => ({ ...it, content: `译: ${it.content}` })),
+            items
+          );
+        })
+      });
+
+      try {
+        expect(await startTranslate("zh", "bilingual")).toBe(true);
+        expect(streamCb).toBeDefined();
+
+        await streamCb!({
+          type: "chunk-result",
+          record: {
+            index: 0,
+            startSec: 0,
+            durationSec: 10,
+            result: { text: rawChunkItems[0]!.content }
+          },
+          items: rawChunkItems
+        });
+
+        await vi.waitFor(() => expect(translatedInputs.length).toBeGreaterThanOrEqual(1));
+
+        const expectedSegmentedTexts = [
+          "Welcome back to the channel.",
+          "I just wanted to show you this."
+        ];
+        expect(translatedInputs[0]?.map((it) => it.content)).toEqual(expectedSegmentedTexts);
+        expect(state.clip.subtitleBody.map((it) => it.content)).toEqual(expectedSegmentedTexts);
+        expect(state.clip.rawSubtitleBody[0]?.words).toHaveLength(12);
+        const hasPersistedWords = persistedPrimaryBatches.some((batch) => {
+          const first = batch[0];
+          return (
+            typeof first === "object" &&
+            first !== null &&
+            "words" in first &&
+            Array.isArray(first.words) &&
+            first.words.length === 12
+          );
+        });
+        expect(hasPersistedWords).toBe(true);
+        expect(setSubtitle).toHaveBeenLastCalledWith(
+          "Welcome back to the channel.",
+          "译: Welcome back to the channel.",
+          expect.any(Number)
+        );
+      } finally {
+        controller.dispose();
+      }
+    });
+
+    it("中文无字幕视频默认 auto + 目标中文：首片识别为中文后零翻译请求，逐句展示断句后中文原文；切外语后正常启动跨语种翻译", async () => {
+      let streamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
+      let finishAsr!: () => void;
+      const asrDone = new Promise<void>((resolve) => {
+        finishAsr = resolve;
+      });
+      const translateCalls: Array<{ targetLang: string; texts: string[] }> = [];
+
+      const { controller, startTranslate, setSubtitle, onStateChange } = setupTest({
+        currentTime: 0.5,
+        runAsr: vi.fn(async (args) => {
+          streamCb = args.onStreamEvent;
+          await asrDone;
+        }),
+        translateTrack: vi.fn<typeof translateSubtitleTrack>(async ({ items, targetLang }) => {
+          translateCalls.push({
+            targetLang: String(targetLang || ""),
+            texts: items.map((it) => it.content)
+          });
+          return asTrackResult(
+            items.map((it) => ({ ...it, content: `[${targetLang}] ${it.content}` })),
+            items
+          );
+        })
+      });
+
+      try {
+        state.patchSettings({ asrLanguage: "auto", liveInterpretTargetLang: "zh" });
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "auto", targetLang: "zh" })
+        ).toBe(true);
+        expect(streamCb).toBeDefined();
+
+        await streamCb!({
+          type: "chunk-result",
+          record: {
+            index: 0,
+            startSec: 0,
+            durationSec: 15,
+            result: { text: "大家好，今天我们来聊聊系统架构设计。这一节非常实用。" }
+          },
+          items: [
+            { from: 0, to: 4, content: "大家好，今天我们来聊聊系统架构设计。" },
+            { from: 4.5, to: 8, content: "这一节非常实用。" }
+          ]
+        });
+
+        expect(translateCalls).toHaveLength(0);
+        expect(controller.getSnapshot().sourceLan).toBe("asr-zh");
+        expect(controller.getSnapshot().translationSkipped).toBe(true);
+        expect(state.clip.subtitles[0]?.lan).toBe("asr-zh");
+        expect(state.clip.subtitleBody.map((it) => it.content)).toEqual([
+          "大家好，今天我们来聊聊系统架构设计。",
+          "这一节非常实用。"
+        ]);
+        expect(setSubtitle).toHaveBeenLastCalledWith(
+          "大家好，今天我们来聊聊系统架构设计。",
+          "",
+          expect.any(Number)
+        );
+        expect(onStateChange).toHaveBeenCalledWith(
+          expect.objectContaining({ sourceLan: "asr-zh", translationSkipped: true })
+        );
+
+        await streamCb!({
+          type: "chunk-result",
+          record: {
+            index: 1,
+            startSec: 15,
+            durationSec: 15,
+            result: { text: "接下来我们看第二个核心模块。" }
+          },
+          items: [{ from: 15, to: 20, content: "接下来我们看第二个核心模块。" }]
+        });
+        expect(translateCalls).toHaveLength(0);
+        expect(state.clip.subtitleBody).toHaveLength(3);
+
+        expect(
+          await controller.applyMode({
+            kind: "translate",
+            displayMode: "bilingual",
+            targetLang: "en"
+          })
+        ).toBe(true);
+        expect(controller.getSnapshot().translationSkipped).toBe(false);
+        await vi.waitFor(() => expect(translateCalls.length).toBeGreaterThanOrEqual(1));
+        expect(translateCalls[0]?.targetLang).toBe("en");
+        await vi.waitFor(() =>
+          expect(setSubtitle).toHaveBeenLastCalledWith(
+            "大家好，今天我们来聊聊系统架构设计。",
+            "[en] 大家好，今天我们来聊聊系统架构设计。",
+            expect.any(Number)
+          )
+        );
+
+        await streamCb!({
+          type: "chunk-result",
+          record: {
+            index: 2,
+            startSec: 30,
+            durationSec: 15,
+            result: { text: "最后总结一下完整流程。" }
+          },
+          items: [{ from: 30, to: 35, content: "最后总结一下完整流程。" }]
+        });
+        await vi.waitFor(() =>
+          expect(translateCalls.some((call) => call.texts.includes("最后总结一下完整流程。"))).toBe(true)
+        );
+      } finally {
+        finishAsr();
+        controller.dispose();
+      }
+    });
+
+    it("命中本地中文 ASR 缓存且默认目标中文时零翻译请求直接原文字幕；外语无字幕视频默认 auto + 目标中文正常流式翻译", async () => {
+      const cachedChinese: SubtitleBodyItem[] = [
+        { from: 0, to: 5, content: "欢迎来到本期中文技术分享。" },
+        { from: 6, to: 10, content: "下面直接开始演示。" }
+      ];
+      const { controller, translateItems, setSubtitle, runAsr } = setupTest({
+        currentTime: 2,
+        loadCache: vi.fn(async (key: string) => (key.includes("id_asr:") ? cachedChinese : null))
+      });
+
+      try {
+        state.patchSettings({ asrLanguage: "auto", liveInterpretTargetLang: "zh" });
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "auto", targetLang: "zh" })
+        ).toBe(true);
+        expect(runAsr).not.toHaveBeenCalled();
+        expect(translateItems).not.toHaveBeenCalled();
+        expect(controller.getSnapshot().sourceLan).toBe("asr-zh");
+        expect(controller.getSnapshot().translationSkipped).toBe(true);
+        expect(setSubtitle).toHaveBeenLastCalledWith("欢迎来到本期中文技术分享。", "", expect.any(Number));
+
+        expect(
+          await controller.applyMode({
+            kind: "translate",
+            displayMode: "translation",
+            targetLang: "en"
+          })
+        ).toBe(true);
+        expect(controller.getSnapshot().translationSkipped).toBe(false);
+        await vi.waitFor(() => expect(translateItems).toHaveBeenCalledTimes(1));
+        expect(translateItems.mock.calls[0]?.[0]).toMatchObject({ targetLang: "en" });
+      } finally {
+        controller.dispose();
+      }
+
+      clipState.setBvid("BV1enAsr00000");
+      clipState.setCid("654321");
+      clipState.setSubtitleBody([]);
+      clipState.setSubtitles([]);
+      clipState.setSubtitleFetchState("idle");
+
+      let enStreamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
+      const enEnv = setupTest({
+        currentTime: 1,
+        runAsr: vi.fn(async (args) => {
+          enStreamCb = args.onStreamEvent;
+        })
+      });
+      try {
+        state.patchSettings({ asrLanguage: "auto", liveInterpretTargetLang: "zh" });
+        expect(
+          await enEnv.controller.applyMode({ kind: "translate", displayMode: "auto", targetLang: "zh" })
+        ).toBe(true);
+        await enStreamCb!({
+          type: "chunk-result",
+          record: {
+            index: 0,
+            startSec: 0,
+            durationSec: 15,
+            result: { text: "Hello everyone, welcome back to the show." }
+          },
+          items: [{ from: 0, to: 5, content: "Hello everyone, welcome back to the show." }]
+        });
+        expect(enEnv.controller.getSnapshot().sourceLan).toBe("asr-en");
+        expect(enEnv.controller.getSnapshot().translationSkipped).toBe(false);
+        await vi.waitFor(() => expect(enEnv.translateItems).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() =>
+          expect(enEnv.setSubtitle).toHaveBeenLastCalledWith(
+            "Hello everyone, welcome back to the show.",
+            "译: Hello everyone, welcome back to the show.",
+            expect.any(Number)
+          )
+        );
+      } finally {
+        enEnv.controller.dispose();
+      }
+    });
+
+    it("流式 ASR 一旦收敛到具体语种即锁定：外语后续单片汉字噪音不误熔断，中文短路后续拉丁词不反转", async () => {
+      let enStreamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
+      const enTranslateCalls: Array<{ trackLan?: string; texts: string[] }> = [];
+      const enEnv = setupTest({
+        currentTime: 1,
+        runAsr: vi.fn(async (args) => {
+          enStreamCb = args.onStreamEvent;
+        }),
+        translateTrack: vi.fn<typeof translateSubtitleTrack>(async ({ items, trackLan }) => {
+          enTranslateCalls.push({
+            ...(trackLan !== undefined ? { trackLan } : {}),
+            texts: items.map((it) => it.content)
+          });
+          return asTrackResult(
+            items.map((it) => ({ ...it, content: `译: ${it.content}` })),
+            items
+          );
+        })
+      });
+
+      try {
+        state.patchSettings({ asrLanguage: "auto", liveInterpretTargetLang: "zh" });
+        expect(
+          await enEnv.controller.applyMode({ kind: "translate", displayMode: "bilingual", targetLang: "zh" })
+        ).toBe(true);
+
+        await enStreamCb!({
+          type: "chunk-result",
+          record: { index: 0, startSec: 0, durationSec: 8, result: { text: "Hello everyone, welcome back." } },
+          items: [{ from: 0, to: 5, content: "Hello everyone, welcome back." }]
+        });
+        expect(enEnv.controller.getSnapshot().sourceLan).toBe("asr-en");
+        expect(enEnv.controller.getSnapshot().translationSkipped).toBe(false);
+
+        await enStreamCb!({
+          type: "chunk-result",
+          record: { index: 1, startSec: 8, durationSec: 8, result: { text: "字幕组" } },
+          items: [{ from: 8, to: 12, content: "字幕组" }]
+        });
+        await vi.waitFor(() => expect(enTranslateCalls).toHaveLength(2));
+        expect(enEnv.controller.getSnapshot().sourceLan).toBe("asr-en");
+        expect(enEnv.controller.getSnapshot().translationSkipped).toBe(false);
+        expect(enTranslateCalls.map((c) => c.trackLan)).toEqual(["asr-en", "asr-en"]);
+      } finally {
+        enEnv.controller.dispose();
+      }
+
+      clipState.setBvid("BV1zhLock0000");
+      clipState.setCid("222333");
+      clipState.setRawSubtitleBody([]);
+      clipState.setSubtitleBody([]);
+      clipState.setSubtitles([]);
+      clipState.setSubtitleFetchState("idle");
+
+      let zhStreamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
+      const zhEnv = setupTest({
+        currentTime: 1,
+        runAsr: vi.fn(async (args) => {
+          zhStreamCb = args.onStreamEvent;
+        })
+      });
+      try {
+        state.patchSettings({ asrLanguage: "auto", liveInterpretTargetLang: "zh" });
+        expect(
+          await zhEnv.controller.applyMode({ kind: "translate", displayMode: "auto", targetLang: "zh" })
+        ).toBe(true);
+
+        await zhStreamCb!({
+          type: "chunk-result",
+          record: { index: 0, startSec: 0, durationSec: 8, result: { text: "大家好，今天讲解架构设计。" } },
+          items: [{ from: 0, to: 5, content: "大家好，今天讲解架构设计。" }]
+        });
+        expect(zhEnv.controller.getSnapshot().sourceLan).toBe("asr-zh");
+        expect(zhEnv.controller.getSnapshot().translationSkipped).toBe(true);
+
+        await zhStreamCb!({
+          type: "chunk-result",
+          record: { index: 1, startSec: 8, durationSec: 8, result: { text: "TypeScript API React" } },
+          items: [{ from: 8, to: 12, content: "TypeScript API React" }]
+        });
+        expect(zhEnv.controller.getSnapshot().sourceLan).toBe("asr-zh");
+        expect(zhEnv.controller.getSnapshot().translationSkipped).toBe(true);
+        expect(zhEnv.translateItems).not.toHaveBeenCalled();
+      } finally {
+        zhEnv.controller.dispose();
+      }
+    });
+
+    it("短 VAD 分片短路态中途升级跨语种翻译：按 chunkTimeRanges 真实时间窗全量调度，且升级异步窗口内新片对账不丢片", async () => {
+      let streamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
+      let finishAsr!: () => void;
+      const asrDone = new Promise<void>((resolve) => {
+        finishAsr = resolve;
+      });
+      let resolveHydrateGate!: () => void;
+      const hydrateGate = new Promise<void>((resolve) => {
+        resolveHydrateGate = resolve;
+      });
+      const loadCacheMock = vi.fn(async () => null as SubtitleBodyItem[] | null);
+      const translateCalls: Array<{
+        chunkFromSec?: number;
+        chunkToSec?: number;
+        trackLan?: string;
+        texts: string[];
+      }> = [];
+
+      const { controller } = setupTest({
+        currentTime: 2,
+        loadCache: loadCacheMock,
+        runAsr: vi.fn(async (args) => {
+          streamCb = args.onStreamEvent;
+          await asrDone;
+        }),
+        translateTrack: vi.fn<typeof translateSubtitleTrack>(
+          async ({ items, chunkFromSec, chunkToSec, trackLan }) => {
+            translateCalls.push({
+              ...(chunkFromSec !== undefined ? { chunkFromSec } : {}),
+              ...(chunkToSec !== undefined ? { chunkToSec } : {}),
+              ...(trackLan !== undefined ? { trackLan } : {}),
+              texts: items.map((it) => it.content)
+            });
+            return asTrackResult(
+              items.map((it) => ({ ...it, content: `[en] ${it.content}` })),
+              items
+            );
+          }
+        )
+      });
+
+      try {
+        state.patchSettings({ asrLanguage: "auto", liveInterpretTargetLang: "zh" });
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "auto", targetLang: "zh" })
+        ).toBe(true);
+
+        const initialVadChunks = [
+          { index: 0, startSec: 0, durationSec: 5, text: "第一段中文短片。" },
+          { index: 1, startSec: 5, durationSec: 5, text: "第二段中文短片。" },
+          { index: 2, startSec: 10, durationSec: 5, text: "第三段中文短片。" },
+          { index: 3, startSec: 15, durationSec: 5, text: "第四段中文短片。" },
+          { index: 4, startSec: 20, durationSec: 5, text: "第五段中文短片。" }
+        ];
+        await initialVadChunks.reduce(
+          (chain, chunk) =>
+            chain.then(() =>
+              streamCb!({
+                type: "chunk-result",
+                record: {
+                  index: chunk.index,
+                  startSec: chunk.startSec,
+                  durationSec: chunk.durationSec,
+                  result: { text: chunk.text }
+                },
+                items: [{ from: chunk.startSec, to: chunk.startSec + chunk.durationSec, content: chunk.text }]
+              })
+            ),
+          Promise.resolve()
+        );
+        expect(translateCalls).toHaveLength(0);
+        expect(controller.getActivePrimaryItems?.()).toHaveLength(5);
+
+        let hydrateEntered = false;
+        loadCacheMock.mockImplementationOnce(async () => {
+          hydrateEntered = true;
+          await hydrateGate;
+          return null;
+        });
+        const upgradePromise = controller.applyMode({
+          kind: "translate",
+          displayMode: "bilingual",
+          targetLang: "en"
+        });
+        await vi.waitFor(() => expect(hydrateEntered).toBe(true));
+
+        await streamCb!({
+          type: "chunk-result",
+          record: { index: 5, startSec: 25, durationSec: 5, result: { text: "升级窗口内到达第六段。" } },
+          items: [{ from: 25, to: 30, content: "升级窗口内到达第六段。" }],
+          snapshot: {
+            mergedItems: [],
+            islands: [],
+            completedChunkIndices: [0, 1, 2, 3, 4, 5],
+            updatedChunkIndices: [4, 5],
+            chunkItems: new Map([
+              [4, [{ from: 20, to: 25, content: "第五段中文短片已修订。" }]],
+              [5, [{ from: 25, to: 30, content: "升级窗口内到达第六段。" }]]
+            ])
+          }
+        });
+        expect(translateCalls).toHaveLength(0);
+
+        resolveHydrateGate();
+        expect(await upgradePromise).toBe(true);
+
+        await vi.waitFor(() => expect(translateCalls).toHaveLength(6));
+        const rangesSorted = translateCalls
+          .map((c) => [c.chunkFromSec, c.chunkToSec, c.trackLan, c.texts[0]])
+          .sort((a, b) => Number(a[0]) - Number(b[0]));
+        expect(rangesSorted).toEqual([
+          [0, 5, "asr-zh", "第一段中文短片。"],
+          [5, 10, "asr-zh", "第二段中文短片。"],
+          [10, 15, "asr-zh", "第三段中文短片。"],
+          [15, 20, "asr-zh", "第四段中文短片。"],
+          [20, 25, "asr-zh", "第五段中文短片已修订。"],
+          [25, 30, "asr-zh", "升级窗口内到达第六段。"]
+        ]);
+      } finally {
+        finishAsr();
+        controller.dispose();
+      }
+    });
+
+    it("从已就绪内存 ASR 字幕启动翻译时保留 rawSubtitleBody 与词级时间戳，不被二次断句覆写", async () => {
+      const rawAsrWithWords: SubtitleBodyItem[] = [
+        {
+          from: 0,
+          to: 4.5,
+          content: "Welcome back to the channel. I just wanted to show you this.",
+          words: [
+            { word: "Welcome", start: 0, end: 0.4 },
+            { word: "back", start: 0.42, end: 0.7 },
+            { word: "to", start: 0.72, end: 0.85 },
+            { word: "the", start: 0.86, end: 1.0 },
+            { word: "channel.", start: 1.02, end: 1.55 },
+            { word: "I", start: 2.25, end: 2.35 },
+            { word: "just", start: 2.38, end: 2.65 },
+            { word: "wanted", start: 2.68, end: 3.1 },
+            { word: "to", start: 3.12, end: 3.28 },
+            { word: "show", start: 3.3, end: 3.65 },
+            { word: "you", start: 3.68, end: 3.9 },
+            { word: "this.", start: 3.95, end: 4.4 }
+          ]
+        }
+      ];
+      clipState.setSubtitles([
+        { id: "asr", lan: "asr-en", lanDoc: "语音转写", subtitleUrl: "", origin: "asr" }
+      ]);
+      await acceptSubtitle({
+        body: rawAsrWithWords,
+        selectedSubtitleId: "asr",
+        selectedSubtitleUrl: "",
+        selectedSubtitleLang: "语音转写",
+        skipHotComments: true
+      });
+      expect(state.clip.subtitleBody).toHaveLength(2);
+      expect(state.clip.rawSubtitleBody[0]?.words).toHaveLength(12);
+
+      const { controller, startTranslate, translateItems } = setupTest({ currentTime: 0.5 });
+      try {
+        state.patchSettings({ asrLanguage: "auto", liveInterpretTargetLang: "zh" });
+        expect(await startTranslate("zh", "bilingual")).toBe(true);
+        await vi.waitFor(() => expect(translateItems).toHaveBeenCalledTimes(1));
+        await controller.flush();
+
+        expect(state.clip.rawSubtitleBody[0]?.words).toHaveLength(12);
+        expect(state.clip.subtitleBody.map((it) => it.content)).toEqual([
+          "Welcome back to the channel.",
+          "I just wanted to show you this."
+        ]);
+      } finally {
+        controller.dispose();
+      }
+    });
+
+    it("冷启动 ASR 按真实首片与收敛 trackLan 校准协议签名，重开会话直接命中 IDB 缓存零重译", async () => {
+      const idbStore = createSubtitleIdbStore({ indexedDB: null });
+      configureSubtitleCacheStoreForTests(idbStore);
+      clipState.setBvid("BV1coldSig001");
+      clipState.setCid("998877");
+
+      const video = document.createElement("video");
+      Object.defineProperty(video, "currentTime", { value: 1, writable: true, configurable: true });
+      Object.defineProperty(video, "paused", { value: false, writable: true, configurable: true });
+      const providerRes = {
+        provider: {
+          id: "test-ai",
+          name: "Test AI",
+          baseUrl: "https://api.test",
+          models: ["m1"],
+          enabled: true,
+          hasSavedKey: true
+        },
+        apiKey: "sk-test",
+        baseUrl: "https://api.test",
+        model: "m1",
+        presetId: "custom",
+        isFallback: false
+      };
+      const loadAsrProviders = async () => [
+        { id: "mock-asr", name: "Mock ASR", enabled: true, hasSavedKey: true, model: "whisper-1" }
+      ];
+
+      let streamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
+      const firstTranslateCalls: Array<{ trackLan?: string }> = [];
+      const firstController = createInterpretSessionController({
+        video: { getElement: () => video },
+        overlay: { setSubtitle: vi.fn(), clear: vi.fn() },
+        storage: { saveSettings: vi.fn() },
+        media: {
+          resolveTranslateProvider: async () => providerRes,
+          loadAsrProviders,
+          runAsr: async (args) => {
+            streamCb = args.onStreamEvent;
+          },
+          translateTrack: vi.fn<typeof translateSubtitleTrack>(async ({ items, trackLan }) => {
+            firstTranslateCalls.push({ ...(trackLan !== undefined ? { trackLan } : {}) });
+            return {
+              mode: "cc-json",
+              items,
+              translations: items.map((it) => ({ ...it, content: `译: ${it.content}` }))
+            };
+          })
+        }
+      });
+
+      try {
+        state.patchSettings({ asrLanguage: "auto", liveInterpretTargetLang: "zh" });
+        expect(
+          await firstController.applyMode({ kind: "translate", displayMode: "bilingual", targetLang: "zh" })
+        ).toBe(true);
+        await streamCb!({
+          type: "chunk-result",
+          record: {
+            index: 0,
+            startSec: 0,
+            durationSec: 10,
+            result: { text: "Welcome back to the channel. I just wanted to show you this." }
+          },
+          items: [
+            { from: 0, to: 4, content: "Welcome back to the channel." },
+            { from: 4, to: 8, content: "I just wanted to show you this." }
+          ]
+        });
+        await vi.waitFor(() => expect(firstTranslateCalls).toHaveLength(1));
+        expect(firstTranslateCalls[0]?.trackLan).toBe("asr-en");
+        await firstController.flush();
+      } finally {
+        firstController.dispose();
+      }
+
+      const expectedSig = buildTranslationSignature({
+        model: "m1",
+        protocolVersion: "cc-json",
+        targetLang: "zh-CN"
+      });
+      await expect(
+        loadTranslatedSubtitleTrack({
+          bvid: "BV1coldSig001",
+          cid: "998877",
+          sourceTrackKey: "asr",
+          targetLang: "zh-CN",
+          translationSig: expectedSig
+        })
+      ).resolves.toEqual([
+        { from: 0, to: 4, content: "译: Welcome back to the channel." },
+        { from: 4, to: 8, content: "译: I just wanted to show you this." }
+      ]);
+
+      const secondTranslateTrack = vi.fn<typeof translateSubtitleTrack>(async ({ items }) => ({
+        mode: "cc-json",
+        items,
+        translations: items.map((it) => ({ ...it, content: `不应重译: ${it.content}` }))
+      }));
+      const secondSetSubtitle = vi.fn();
+      const secondController = createInterpretSessionController({
+        video: { getElement: () => video },
+        overlay: { setSubtitle: secondSetSubtitle, clear: vi.fn() },
+        storage: { saveSettings: vi.fn() },
+        media: {
+          resolveTranslateProvider: async () => providerRes,
+          loadAsrProviders,
+          translateTrack: secondTranslateTrack
+        }
+      });
+      try {
+        expect(
+          await secondController.applyMode({ kind: "translate", displayMode: "bilingual", targetLang: "zh" })
+        ).toBe(true);
+        expect(secondTranslateTrack).not.toHaveBeenCalled();
+        expect(secondSetSubtitle).toHaveBeenLastCalledWith(
+          "Welcome back to the channel.",
+          "译: Welcome back to the channel.",
+          expect.any(Number)
+        );
+      } finally {
+        secondController.dispose();
       }
     });
   });

@@ -83,7 +83,7 @@ describe("bilingual-policy 纯策略深模块", () => {
     );
   });
 
-  it("resolveMainTrackSourceLan 还原 YouTube tlang 源轨语种并统一 ASR 兜底为 auto", () => {
+  it("resolveMainTrackSourceLan 还原 YouTube tlang 源轨语种并优先使用收敛后的 ASR 语种元数据", () => {
     expect(
       resolveMainTrackSourceLan({
         tracks: [YT_EN],
@@ -92,13 +92,14 @@ describe("bilingual-policy 纯策略深模块", () => {
       })
     ).toBe("en");
 
-    expect(
-      resolveMainTrackSourceLan({
-        tracks: [ASR_TRACK],
-        selectedSubtitleId: "asr",
-        asrLanguage: "en"
-      })
-    ).toBe("asr-en");
+    const ASR_AUTO_TRACK: SubtitleTrack = {
+      id: "asr",
+      lan: "asr-auto",
+      lanDoc: "语音转写",
+      subtitleUrl: "",
+      source: "asr",
+      origin: "asr"
+    };
 
     expect(
       resolveMainTrackSourceLan({
@@ -106,9 +107,72 @@ describe("bilingual-policy 纯策略深模块", () => {
         selectedSubtitleId: "asr",
         asrLanguage: "auto"
       })
+    ).toBe("asr-zh");
+
+    expect(
+      resolveMainTrackSourceLan({
+        tracks: [{ ...ASR_TRACK, lan: "asr-ja" }],
+        selectedSubtitleId: "asr",
+        asrLanguage: "auto"
+      })
+    ).toBe("asr-ja");
+
+    expect(
+      resolveMainTrackSourceLan({
+        tracks: [ASR_AUTO_TRACK],
+        selectedSubtitleId: "asr",
+        asrLanguage: "en"
+      })
+    ).toBe("asr-en");
+
+    expect(
+      resolveMainTrackSourceLan({
+        tracks: [ASR_AUTO_TRACK],
+        selectedSubtitleId: "asr",
+        asrLanguage: "auto",
+        subtitleBody: [{ content: "今天我们来聊聊 TypeScript 架构设计。" }]
+      })
+    ).toBe("asr-zh");
+
+    expect(
+      resolveMainTrackSourceLan({
+        tracks: [ASR_AUTO_TRACK],
+        selectedSubtitleId: "asr",
+        asrLanguage: "auto"
+      })
     ).toBe("auto");
 
     expect(resolveMainTrackSourceLan({ tracks: [] })).toBe("");
+  });
+
+  it("resolveBilingualPlan 在 auto 模式 ASR 收敛为中文/日文后自动剔除同族目标并回退异族默认语言", () => {
+    const zhAsrPlan = resolveBilingualPlan({
+      site: "bilibili",
+      bvid: "BV1asrZh",
+      cid: "1",
+      tracks: [ASR_TRACK],
+      selectedSubtitleId: "asr",
+      asrLanguage: "auto",
+      configuredTargetLang: "zh"
+    });
+    expect(zhAsrPlan.kind).toBe("ai-translation");
+    expect(zhAsrPlan.sourceLan).toBe("asr-zh");
+    expect(zhAsrPlan.targetLang).toBe("en");
+    expect(zhAsrPlan.availableTargetLangOptions.map((o) => o.value)).not.toContain("zh");
+    expect(zhAsrPlan.availableTargetLangOptions.map((o) => o.value)).toContain("en");
+
+    const jaAsrPlan = resolveBilingualPlan({
+      site: "bilibili",
+      bvid: "BV1asrJa",
+      cid: "2",
+      tracks: [{ ...ASR_TRACK, lan: "asr-ja" }],
+      selectedSubtitleId: "asr",
+      asrLanguage: "auto",
+      configuredTargetLang: "ja"
+    });
+    expect(jaAsrPlan.sourceLan).toBe("asr-ja");
+    expect(jaAsrPlan.targetLang).toBe("zh");
+    expect(jaAsrPlan.availableTargetLangOptions.map((o) => o.value)).not.toContain("ja");
   });
 
   it("resolveNativeSecondaryPartner 覆盖显式点选、preferredId、同族非中文回落 zh-CN 与异族兜底", () => {

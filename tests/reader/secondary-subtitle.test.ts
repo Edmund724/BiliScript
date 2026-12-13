@@ -502,7 +502,7 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     await Promise.all([first.settled, switched.settled]);
 
     module.selectSecondaryOption({ value: "auto" });
-    expect(state.settings.readerBilingualTargetLang).toBe("zh");
+    expect(state.settings.readerBilingualTargetLang).toBe("en");
     expect(state.settings.liveInterpretTargetLang).toBe("ko");
   });
 
@@ -790,5 +790,35 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
       targetLang: "en",
       forceRefresh: true
     });
+  });
+
+  it("auto 模式 ASR 收敛为中文/日文后，文摘双语下拉自动剔除同族语言并将默认中文目标对齐至英文", () => {
+    seedTranslationClip([ASR_TRACK], "asr", BODY);
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      asrLanguage: "auto",
+      bilingualSubtitles: true,
+      readerBilingualTargetLang: "zh"
+    });
+    const zhPicker = module.resolveBilingualPickerView();
+    expect(zhPicker.mode).toBe("translation");
+    expect(zhPicker.selectedValue).toBe("en");
+    expect(zhPicker.translationOptions.map((item) => item.value)).not.toContain("zh");
+    expect(zhPicker.translationOptions.map((item) => item.value)).toContain("en");
+
+    seedTranslationClip(
+      [{ ...ASR_TRACK, lan: "asr-auto" }],
+      "asr",
+      [{ from: 0, to: 4, content: "本日の動画では最新技術について解説します。" }]
+    );
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      asrLanguage: "auto",
+      bilingualSubtitles: true,
+      readerBilingualTargetLang: "ja"
+    });
+    const jaPicker = module.resolveBilingualPickerView();
+    expect(jaPicker.selectedValue).toBe("zh");
+    expect(jaPicker.translationOptions.map((item) => item.value)).not.toContain("ja");
   });
 });

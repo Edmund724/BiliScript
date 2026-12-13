@@ -13,6 +13,7 @@ import {
   findTrackByRef,
   getAvailableTargetLangOptions,
   getLangFamily,
+  inferSubtitleLangFromItems,
   isAsrSubtitleTrack,
   isLoadableNativeTrack,
   isMainSubtitleTrack,
@@ -46,6 +47,8 @@ export interface MainTrackSourceLanInput {
   selectedSubtitleUrl?: string;
   mainTrack?: SubtitleTrack | null;
   asrLanguage?: unknown;
+  detectedAsrTrackLan?: unknown;
+  subtitleBody?: readonly { content?: unknown }[] | null;
 }
 
 export interface NativeSecondaryPartnerInput {
@@ -68,6 +71,8 @@ export interface BilingualPlanInput {
   selectedSubtitleUrl?: string;
   mainTrack?: SubtitleTrack | null;
   asrLanguage?: unknown;
+  detectedAsrTrackLan?: unknown;
+  subtitleBody?: readonly { content?: unknown }[] | null;
   configuredTargetLang?: unknown;
   targetLangOverride?: LiveInterpretTargetLang;
   secondarySubtitleLang?: string;
@@ -174,8 +179,20 @@ export function resolveMainTrackSourceLan(input: MainTrackSourceLanInput): strin
     return "";
   }
   if (classifySubtitleTrack(current) === "asr") {
-    const asrLang = String(input.asrLanguage || "auto").trim().toLowerCase();
-    return asrLang === "zh" || asrLang === "en" ? `asr-${asrLang}` : "auto";
+    const trackFamily = getLangFamily(current.lan);
+    if (trackFamily) {
+      return `asr-${trackFamily}`;
+    }
+    const detectedFamily = getLangFamily(input.detectedAsrTrackLan);
+    if (detectedFamily) {
+      return `asr-${detectedFamily}`;
+    }
+    const inferred = inferSubtitleLangFromItems(input.subtitleBody);
+    if (inferred) {
+      return `asr-${inferred}`;
+    }
+    const asrFamily = getLangFamily(input.asrLanguage);
+    return asrFamily ? `asr-${asrFamily}` : "auto";
   }
   return String(current.lan || "");
 }
@@ -354,7 +371,11 @@ export function resolveBilingualPlan(input: BilingualPlanInput): BilingualPlan {
       ? { selectedSubtitleUrl: input.selectedSubtitleUrl }
       : {}),
     ...(input.mainTrack !== undefined ? { mainTrack: input.mainTrack } : {}),
-    ...(input.asrLanguage !== undefined ? { asrLanguage: input.asrLanguage } : {})
+    ...(input.asrLanguage !== undefined ? { asrLanguage: input.asrLanguage } : {}),
+    ...(input.detectedAsrTrackLan !== undefined
+      ? { detectedAsrTrackLan: input.detectedAsrTrackLan }
+      : {}),
+    ...(input.subtitleBody !== undefined ? { subtitleBody: input.subtitleBody } : {})
   });
   const targetLang =
     input.targetLangOverride ?? resolveTargetLang(sourceLan, input.configuredTargetLang);

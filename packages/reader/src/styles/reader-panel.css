@@ -51,9 +51,38 @@
   cursor: pointer;
 }
 
-.biliscript-reader-panel .biliscript-reader-actions button:disabled {
-  color: var(--biliscript-reader-muted);
+.biliscript-reader-panel .biliscript-reader-actions button:disabled:not([aria-busy="true"]) {
+  color: var(--btn-ghost-disabled-text, var(--biliscript-reader-disabled-text));
   cursor: not-allowed;
+}
+
+.biliscript-reader-panel .biliscript-reader-actions select {
+  font-size: var(--biliscript-font-size-base);
+  color: var(--biliscript-reader-text);
+  background: var(--biliscript-reader-surface-2);
+  border: 1px solid var(--biliscript-reader-border);
+  border-radius: var(--biliscript-radius-pill);
+  padding-inline: var(--biliscript-space-md);
+  cursor: pointer;
+}
+
+.biliscript-reader-panel .biliscript-reader-actions select:disabled:not([aria-busy="true"]) {
+  border-color: var(--btn-disabled-border);
+  background: var(--btn-disabled-bg);
+  color: var(--btn-disabled-text);
+  box-shadow: var(--btn-disabled-shadow);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.biliscript-reader-panel .biliscript-reader-actions :is(button, select)[aria-busy="true"] {
+  cursor: wait;
+  box-shadow: none;
+  transform: none;
+}
+
+.biliscript-reader-panel .biliscript-reader-actions select:disabled[aria-busy="true"] {
+  opacity: 1;
 }
 
 .biliscript-reader-panel .biliscript-reader-actions button[aria-pressed="true"] {
