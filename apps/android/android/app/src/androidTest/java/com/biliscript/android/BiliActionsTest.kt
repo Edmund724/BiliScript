@@ -1,0 +1,76 @@
+package com.biliscript.android
+
+import android.content.Intent
+import android.text.SpannableString
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class BiliActionsTest {
+    private fun send(text: String) = Intent(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, text)
+
+    private fun selection(text: String) = Intent(Intent.ACTION_PROCESS_TEXT)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+        .putExtra(Intent.EXTRA_PROCESS_TEXT, SpannableString(text))
+
+    @Test
+    fun onlySharedEntriesResolveToTheExternalTask() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val packages = context.packageManager
+        val shared = send("av42").setPackage(context.packageName).resolveActivity(packages)
+        val selected = selection("av42").setPackage(context.packageName).resolveActivity(packages)
+        val desktop = packages.getLaunchIntentForPackage(context.packageName)!!.component!!
+        assertEquals(ShareActivity::class.java.name, shared!!.className)
+        assertEquals(shared, selected)
+        assertEquals(MainActivity::class.java.name, desktop.className)
+        assertEquals(context.packageName + ".share", packages.getActivityInfo(shared, 0).taskAffinity)
+        assertEquals(context.packageName, packages.getActivityInfo(desktop, 0).taskAffinity)
+    }
+
+    @Test
+    fun extractsOnlyTheVideoFromShareCopyAndStyledSelections() {
+        assertEquals("https://b23.tv/abc", sharedVideo(send("【av42】-哔哩哔哩 https://b23.tv/abc。")))
+        assertEquals("https://bili2233.cn/x", sharedVideo(selection("见 bili2233.cn/x，点开")))
+        assertEquals("BV1mAam6tEL8", sharedVideo(selection("视频BV1mAam6tEL8在这里")))
+        assertEquals("av42", sharedVideo(selection("试试 av42。")))
+        assertEquals("https://www.bilibili.com/video/av42?p=2", sharedVideo(selection("av42?p=2")))
+        assertEquals("https://m.bilibili.com/video/av42?p=3", sharedVideo(send("看 https://m.bilibili.com/video/av42?p=3")))
+        assertEquals("https://www.bilibili.com/bangumi/play/ss1", sharedVideo(selection("番剧 www.bilibili.com/bangumi/play/ss1")))
+        assertEquals("https://www.bilibili.com/cheese/play/ep8", sharedVideo(selection("课程 https://www.bilibili.com/cheese/play/ep8")))
+    }
+
+    @Test
+    fun ignoresUnrelatedOrIncompleteIntents() {
+        assertNull(sharedVideo(send("https://b23.tv.example.org/av42")))
+        assertNull(sharedVideo(send("https://example.org/video/BV1mAam6tEL8")))
+        assertNull(sharedVideo(send("av42").setType("text/html")))
+        assertNull(sharedVideo(send("av42").setAction(Intent.ACTION_PROCESS_TEXT)))
+        assertNull(sharedVideo(send("av42").setAction(Intent.ACTION_MAIN)))
+    }
+
+    @Test
+    fun opensTheSelectedPageWithOptionalMillisecondProgress() {
+        val clip = JSONObject("""{"aid":"12345678901","pageIndex":3}""")
+        assertEquals("bilibili://video/12345678901?page=2", playbackUri(clip, null).toString())
+        assertEquals("bilibili://video/12345678901?page=2&start_progress=8124", playbackUri(clip, 8.1236).toString())
+        assertNull(playbackUri(clip, -1.0))
+        assertNull(playbackUri(clip.put("pageIndex", 0), 0.0))
+    }
+
+    @Test
+    fun usesResolvedEpisodeInsteadOfAidOrSeasonPage() {
+        val clip = JSONObject("""{"aid":"42","pageIndex":3}""")
+        clip.put("url", "https://www.bilibili.com/bangumi/play/ep123")
+        assertEquals("bilibili://bangumi/play/ep123?start_progress=0", playbackUri(clip, 0.0).toString())
+        clip.put("url", "https://www.bilibili.com/cheese/play/ep456")
+        assertEquals("bilibili://cheese/play/ep456?start_progress=8500", playbackUri(clip, 8.5).toString())
+    }
+}

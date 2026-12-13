@@ -53,8 +53,9 @@ async function start() {
 
   const router = createRouter(app, report);
   const { push, back } = router;
+  let external = false;
   await native.addListener("back", () => {
-    if (!notice.hidden) notice.hidden = true;
+    if (!external && !notice.hidden) notice.hidden = true;
     else back();
   });
   const openAiSetup = () => push(setupPage(back));
@@ -70,6 +71,7 @@ async function start() {
     let session: ReturnType<typeof mountReader> | undefined;
     push({ element, dispose: () => session?.dispose() }, replace);
     try {
+      if (!input) throw new Error("没有找到视频，请重新分享 B 站链接或选中 BV 号、av 号。");
       const result = await dispatch("open", input);
       if (router.current() !== element) return;
       if (result.type === "load-error") throw new Error(result.error);
@@ -84,26 +86,53 @@ async function start() {
         selector.onchange = () => void open(selector.value, true);
         element.querySelector("nav")!.append(selector);
       }
-      session = mountReader(root, reader.client, result.clipKey, {
+      const play = document.createElement("button");
+      play.textContent = "在 B 站客户端打开";
+      play.onclick = () => void reader.client.player.seek({ clipKey: result.clipKey }).catch(report);
+      element.querySelector("nav")!.append(play);
+      const options = {
         openSettings, openAiSetup,
-        supportsSeek: false,
+        async copyTimestamp(seconds: number) {
+          if (!clip.url) throw new Error("缺少视频链接，请重新打开视频。");
+          const url = new URL(clip.url);
+          url.searchParams.set("t", String(seconds));
+          try {
+            await navigator.clipboard.writeText(url.href);
+          } catch {
+            throw new Error("时间链接复制失败，请在前台重新复制。");
+          }
+        },
         supportsNotes: false,
         supportsExport: false,
         supportsAsr: false
-      });
+      };
+      session = mountReader(root, reader.client, result.clipKey, options);
     } catch (error) {
       if (router.current() !== element) return;
+      if (external) {
+        root.textContent = error instanceof Error ? error.message : "无法读取视频，请重新分享。";
+        return;
+      }
       back();
       report(error);
     }
   }
 
-  const home = homePage(input => void open(input), openSettings);
-  if (preferences.onboarded) push(home);
-  else push(onboarding(async patch => {
-    await save(patch);
-    push(home, true);
-  }, report));
+  await native.addListener("launch", ({ input }) => {
+    if (input !== undefined) {
+      external = true;
+      notice.hidden = true;
+      router.clear();
+      void open(input);
+      return;
+    }
+    const home = homePage(input => void open(input), openSettings);
+    if (preferences.onboarded) push(home);
+    else push(onboarding(async patch => {
+      await save(patch);
+      push(home, true);
+    }, report));
+  });
 }
 
 void start().catch(report);

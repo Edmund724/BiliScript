@@ -43,5 +43,9 @@ export function createRouter(app: HTMLElement, report: (error: unknown) => void)
     (current.trigger ?? current.element).focus({ preventScroll: true });
   }
 
-  return { push, back, current: () => stack.at(-1)?.element };
+  function clear() {
+    while (stack.length) removeTop();
+  }
+
+  return { push, back, clear, current: () => stack.at(-1)?.element };
 }
