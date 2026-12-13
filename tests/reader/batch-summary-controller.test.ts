@@ -39,7 +39,10 @@ function makePlaylistHarness(
     loopToIndex?: number;
     asrAutoFallback?: AsrAutoFallbackMode;
     existingByBvid?: Record<string, string>;
-    asrBehavior?: (video: BatchCurrentVideoState) => Promise<EnsureOnDemandAsrResult>;
+    asrBehavior?: (
+      video: BatchCurrentVideoState,
+      opts?: { signal?: AbortSignal }
+    ) => Promise<EnsureOnDemandAsrResult>;
     turnBehavior?: (video: BatchCurrentVideoState, prompt: string) => Promise<BatchSummaryTurnResult>;
     switchReturns?: boolean;
     onWaitForSwitch?: (opts: { signal?: AbortSignal }) => Promise<boolean>;
@@ -48,6 +51,7 @@ function makePlaylistHarness(
 ) {
   let cursor = 0;
   const snapshots: Array<BatchSummarySnapshot | null> = [];
+  const suppressEvents: boolean[] = [];
   const startFreshCalls: string[] = [];
   const turnCalls: Array<{ bvid: string; prompt: string }> = [];
   const asrCalls: string[] = [];
@@ -76,11 +80,11 @@ function makePlaylistHarness(
     ensureContextReady: async () => true,
     reloadContext: async () => true,
     findExistingSummary: async (video) => options.existingByBvid?.[video.bvid ?? ""] ?? null,
-    ensureOnDemandAsr: async () => {
+    ensureOnDemandAsr: async (opts) => {
       const current = playlist[cursor]!;
       asrCalls.push(current.bvid ?? "");
       if (options.asrBehavior) {
-        return options.asrBehavior(current);
+        return options.asrBehavior(current, opts);
       }
       playlist[cursor] = { ...current, hasSubtitles: true, subtitleFetchState: "ready", noSubtitleReason: null };
       return { ok: true, status: "transcribed" };
@@ -105,6 +109,9 @@ function makePlaylistHarness(
       options.onWaitForSwitch ? options.onWaitForSwitch(opts) : (options.switchReturns ?? true),
     onSnapshot: (snap) => {
       snapshots.push(snap);
+    },
+    onSuppressAutoAsrChange: (suppressed) => {
+      suppressEvents.push(suppressed);
     }
   };
 
@@ -113,6 +120,7 @@ function makePlaylistHarness(
     controller,
     deps,
     snapshots,
+    suppressEvents,
     startFreshCalls,
     turnCalls,
     asrCalls,
@@ -427,5 +435,56 @@ describe("batch-summary-controller 编排与全终止条件", () => {
     expect(h.controller.getSnapshot()?.stopReason).toBe("no-next-video");
     expect(h.summarized).toEqual(["BV1wl0000001", "BV1wl0000002"]);
     expect(h.controller.getSnapshot()?.successCount).toBe(2);
+  });
+
+  it("always 策略勾选跳过无字幕时抑制自动 ASR、将无字幕/ASR失败原因记为 skipped（受限视频仍记 failed），结束恢复抑制", async () => {
+    const playlist = [
+      makeVideo(1, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: null }),
+      makeVideo(2, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: "asr-empty" }),
+      makeVideo(3, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: "upower-exclusive" }),
+      makeVideo(4)
+    ];
+    const h = makePlaylistHarness(playlist, { asrAutoFallback: "always" });
+
+    h.controller.start({ ...BASE_CONFIG, skipNoSubtitle: true });
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+
+    expect(h.asrCalls).toEqual([]);
+    expect(h.suppressEvents).toEqual([true, false]);
+    expect(h.controller.getSnapshot()?.items.map((item) => [item.bvid, item.outcome])).toEqual([
+      ["BV1batch00001", "skipped"],
+      ["BV1batch00002", "skipped"],
+      ["BV1batch00003", "failed"],
+      ["BV1batch00004", "success"]
+    ]);
+  });
+
+  it("转写阶段点击停止时同步中止传入 ensureOnDemandAsr 的 AbortSignal", async () => {
+    let capturedAsrSignal: AbortSignal | undefined;
+    const h = makePlaylistHarness(
+      [makeVideo(1, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: null })],
+      {
+        asrAutoFallback: "on-demand",
+        asrBehavior: (_video, opts) => {
+          capturedAsrSignal = opts?.signal;
+          return new Promise<EnsureOnDemandAsrResult>((resolve) => {
+            opts?.signal?.addEventListener(
+              "abort",
+              () => resolve({ ok: false, status: "stale", reason: null }),
+              { once: true }
+            );
+          });
+        }
+      }
+    );
+
+    h.controller.start({ ...BASE_CONFIG, skipNoSubtitle: false });
+    await vi.waitFor(() => expect(capturedAsrSignal).toBeDefined());
+    expect(capturedAsrSignal?.aborted).toBe(false);
+
+    await h.controller.stop();
+    expect(capturedAsrSignal?.aborted).toBe(true);
+    expect(h.controller.getSnapshot()?.status).toBe("stopped");
+    expect(h.controller.getSnapshot()?.stopReason).toBe("user-stopped");
   });
 });

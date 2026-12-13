@@ -93,6 +93,7 @@ interface ReaderBusSlots {
   readers: ReaderPresenterHandler[];
   handlers: Partial<ReaderSeamHandlerMap>;
   warnedMissing: Set<ReaderSeamMethod>;
+  autoAsrOnOpenSuppressed?: boolean;
 }
 
 const READER_BUS_SLOT_KEY = "__BILISCRIPT_READER_BUS__";
@@ -338,6 +339,14 @@ export function requestLiveCompanionStop(reason?: "takeover"): void {
   } catch (error) {
     logWarn("[BILISCRIPT] liveCompanionStop handler failed", { error });
   }
+}
+
+export function setAutoAsrOnOpenSuppressed(suppressed: boolean): void {
+  readerBusSlots().autoAsrOnOpenSuppressed = Boolean(suppressed);
+}
+
+export function isAutoAsrOnOpenSuppressed(): boolean {
+  return readerBusSlots().autoAsrOnOpenSuppressed === true;
 }
 
 export const readerPorts: ReaderPortImpls = {

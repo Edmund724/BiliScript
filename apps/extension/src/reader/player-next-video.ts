@@ -2,16 +2,15 @@ import type { PlayerAdvanceResult } from "@biliscript/reader";
 import type { SiteId } from "@biliscript/reader/shared/site";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 
-const BILI_NEXT_BUTTON_SELECTORS = [
-  ...BILI_HOST_SELECTORS.playerNextButtons,
-  `${BILI_HOST_SELECTORS.playerControlWrap} [aria-label="下一个"]`
-] as const;
-
 const YOUTUBE_NEXT_BUTTON_SELECTORS = [
   ".ytp-next-button"
 ] as const;
 
-function isUsableNextButton(element: HTMLElement, site: SiteId): boolean {
+export interface FindNextVideoButtonOptions {
+  readonly preferredHost?: HTMLElement | null;
+}
+
+export function isUsableNextVideoButton(element: HTMLElement, site: SiteId = "bilibili"): boolean {
   if (!element.isConnected || element.hidden || element.closest("[data-biliscript-extension-node]")) {
     return false;
   }
@@ -57,7 +56,11 @@ function hasPlayerContainer(doc: Document, site: SiteId): boolean {
   return false;
 }
 
-export function findNextVideoButton(doc: Document | null, site: SiteId = "bilibili"): HTMLElement | null {
+export function findNextVideoButton(
+  doc: Document | null,
+  site: SiteId = "bilibili",
+  options?: FindNextVideoButtonOptions
+): HTMLElement | null {
   if (!doc) {
     return null;
   }
@@ -65,7 +68,7 @@ export function findNextVideoButton(doc: Document | null, site: SiteId = "bilibi
     for (const selector of YOUTUBE_NEXT_BUTTON_SELECTORS) {
       const candidates = Array.from(doc.querySelectorAll<HTMLElement>(selector));
       for (const candidate of candidates) {
-        if (isUsableNextButton(candidate, site)) {
+        if (isUsableNextVideoButton(candidate, site)) {
           return candidate;
         }
       }
@@ -74,19 +77,26 @@ export function findNextVideoButton(doc: Document | null, site: SiteId = "bilibi
   }
 
   const roots: ParentNode[] = [];
-  for (const rootSelector of BILI_HOST_SELECTORS.playerContainers) {
-    const host = doc.querySelector(rootSelector);
-    if (host) {
-      roots.push(host);
+  const pushUnique = (node: ParentNode | null | undefined): void => {
+    if (node && !roots.includes(node)) {
+      roots.push(node);
     }
+  };
+  const fullscreenEl = doc.fullscreenElement;
+  if (fullscreenEl instanceof HTMLElement) {
+    pushUnique(fullscreenEl);
   }
-  roots.push(doc);
+  pushUnique(options?.preferredHost);
+  for (const rootSelector of BILI_HOST_SELECTORS.playerContainers) {
+    pushUnique(doc.querySelector(rootSelector));
+  }
+  pushUnique(doc);
 
   for (const root of roots) {
-    for (const selector of BILI_NEXT_BUTTON_SELECTORS) {
+    for (const selector of BILI_HOST_SELECTORS.playerNextButtons) {
       const candidates = Array.from(root.querySelectorAll<HTMLElement>(selector));
       for (const candidate of candidates) {
-        if (isUsableNextButton(candidate, site)) {
+        if (isUsableNextVideoButton(candidate, site)) {
           return candidate;
         }
       }

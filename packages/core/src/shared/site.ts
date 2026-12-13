@@ -44,6 +44,7 @@ export interface SiteCapabilities {
   readonly supportsDanmaku: boolean;
   readonly supportsAgentBridge: boolean;
   readonly supportsMultiPage: boolean;
+  readonly supportsBatchSummary: boolean;
 }
 
 const BILIBILI_CAPABILITIES: SiteCapabilities = Object.freeze({
@@ -60,7 +61,8 @@ const BILIBILI_CAPABILITIES: SiteCapabilities = Object.freeze({
   supportsHotComments: true,
   supportsDanmaku: true,
   supportsAgentBridge: true,
-  supportsMultiPage: true
+  supportsMultiPage: true,
+  supportsBatchSummary: true
 });
 
 const SITE_CAPABILITIES: Record<SiteId, SiteCapabilities> = Object.freeze({
@@ -72,7 +74,8 @@ const SITE_CAPABILITIES: Record<SiteId, SiteCapabilities> = Object.freeze({
     supportsExtraPlaybackRates: false,
     supportsWatchLaterRemoveButton: false,
     supportsEnhancedPlayerSubtitles: false,
-    supportsMultiPage: false
+    supportsMultiPage: false,
+    supportsBatchSummary: false
   })
 });
 

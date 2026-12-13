@@ -52,7 +52,8 @@ export const BILI_HOST_SELECTORS = freeze({
   playerNextButtons: freeze([
     ".bpx-player-ctrl-next",
     ".squirtle-video-next",
-    ".bilibili-player-video-btn-next"
+    ".bilibili-player-video-btn-next",
+    `${CTRL_WRAP} [aria-label="下一个"]`
   ] as const),
   watchLaterPlaylistItems: freeze([
     ".action-list-item-wrap",

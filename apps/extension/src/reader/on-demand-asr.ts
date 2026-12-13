@@ -22,13 +22,14 @@ export type EnsureOnDemandAsrResult =
 
 export interface EnsureOnDemandAsrDeps {
   readSettings?: () => Promise<Partial<Settings>>;
-  runOnDemandAsr?: (options: { runId?: number }) => Promise<AsrFallbackOutcome>;
+  runOnDemandAsr?: (options: { runId?: number; signal?: AbortSignal }) => Promise<AsrFallbackOutcome>;
   isTranscribing?: () => boolean;
 }
 
 export interface EnsureOnDemandAsrOptions {
   runId?: number;
   isStillActive?: () => boolean;
+  signal?: AbortSignal;
   deps?: EnsureOnDemandAsrDeps;
 }
 
@@ -43,7 +44,9 @@ function hasReadySubtitles(): boolean {
 export async function ensureOnDemandAsrSubtitle(
   options: EnsureOnDemandAsrOptions = {}
 ): Promise<EnsureOnDemandAsrResult> {
-  if (options.isStillActive && !options.isStillActive()) {
+  const isInactive = (): boolean =>
+    Boolean(options.signal?.aborted) || Boolean(options.isStillActive && !options.isStillActive());
+  if (isInactive()) {
     return { ok: false, status: "stale", reason: state.clip.noSubtitleReason };
   }
   if (hasReadySubtitles()) {
@@ -67,10 +70,7 @@ export async function ensureOnDemandAsrSubtitle(
     const readSettings =
       options.deps?.readSettings ?? (() => getSettings().catch(() => state.settings));
     const settings = await readSettings();
-    if (
-      (options.isStillActive && !options.isStillActive()) ||
-      expectedRunId !== state.clip.fetchRunId
-    ) {
+    if (isInactive() || expectedRunId !== state.clip.fetchRunId) {
       return { ok: false, status: "stale", reason: state.clip.noSubtitleReason };
     }
     const mode: AsrAutoFallbackMode = normalizeAsrAutoFallback(settings.asrAutoFallback);
@@ -89,20 +89,17 @@ export async function ensureOnDemandAsrSubtitle(
   try {
     const runOnDemandAsr =
       options.deps?.runOnDemandAsr ?? (await ensureSummarizeChain()).runOnDemandAsr;
-    if (
-      (options.isStillActive && !options.isStillActive()) ||
-      expectedRunId !== state.clip.fetchRunId
-    ) {
+    if (isInactive() || expectedRunId !== state.clip.fetchRunId) {
       return { ok: false, status: "stale", reason: state.clip.noSubtitleReason };
     }
     if (!runOnDemandAsr) {
       return { ok: false, status: "ineligible", reason: state.clip.noSubtitleReason };
     }
-    const outcome = await runOnDemandAsr({ runId: expectedRunId });
-    if (
-      (options.isStillActive && !options.isStillActive()) ||
-      expectedRunId !== state.clip.fetchRunId
-    ) {
+    const outcome = await runOnDemandAsr({
+      runId: expectedRunId,
+      ...(options.signal ? { signal: options.signal } : {})
+    });
+    if (isInactive() || expectedRunId !== state.clip.fetchRunId) {
       return { ok: false, status: "stale", reason: state.clip.noSubtitleReason };
     }
     if (outcome === "done" && hasReadySubtitles()) {
@@ -116,7 +113,7 @@ export async function ensureOnDemandAsrSubtitle(
     }
     return { ok: false, status: "error", reason: state.clip.noSubtitleReason };
   } catch (error) {
-    if (isStaleRunError(error) || (options.isStillActive && !options.isStillActive())) {
+    if (isStaleRunError(error) || isInactive()) {
       return { ok: false, status: "stale", reason: state.clip.noSubtitleReason };
     }
     return { ok: false, status: "error", reason: state.clip.noSubtitleReason };

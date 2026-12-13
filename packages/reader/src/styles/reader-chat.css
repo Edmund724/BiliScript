@@ -6493,7 +6493,17 @@
   .chat-suggestion-glide-indicator,
   .chat-tools-note-presets,
   .chat-mcp-body,
-  .chat-mcp-expand-toggle svg
+  .chat-mcp-expand-toggle svg,
+  .chat-batch-bar-btn,
+  .chat-batch-summary-item
+) {
+  transition: none;
+}
+
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) :is(
+  .biliscript-reading-chat-batch-popover,
+  .biliscript-reading-chat-batch-popover .chat-batch-btn-secondary,
+  .biliscript-reading-chat-batch-popover .chat-batch-btn-primary
 ) {
   transition: none;
 }

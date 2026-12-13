@@ -61,6 +61,7 @@ let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
 let contentEventBus: typeof import("../../apps/extension/src/shared/content-event-bus.js").contentEventBus;
+let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
 let conversationStorage: typeof import("../../apps/extension/src/chat/conversation-storage.js");
 let storeClient: typeof import("../../apps/extension/src/subtitle/store-client.js");
 let idbStore: SubtitleIdbStore;
@@ -200,6 +201,7 @@ beforeEach(async () => {
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   contentEventBus = (await import("../../apps/extension/src/shared/content-event-bus.js")).contentEventBus;
+  readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
 
   state.settings.playerAiQuickPrompt = "全局默认一键总结词";
   state.settings.summaryIncludeDanmaku = true;
@@ -357,5 +359,122 @@ describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () =>
 
     const summaries = await conversationStorage.listConversationSummaries(storageLocal);
     expect(summaries).toHaveLength(2);
+  });
+
+  it("存在未发送输入草稿时批量连跑不弹确认框且不清空草稿，逐集新建独立会话完成总结", async () => {
+    const { nextBtn } = createPlayerHostDom();
+
+    setLocationUrl("https://www.bilibili.com/video/BV1draft00001/?biliscript_reader=1");
+    state.clip.site = "bilibili";
+    state.clip.bvid = "BV1draft00001";
+    state.clip.cid = "301";
+    state.clip.pageIndex = 1;
+    state.clip.title = "草稿场景第一集";
+    state.clip.currentClipSignature = "BV1draft00001|1";
+    state.clip.subtitleFetchState = "ready";
+    state.clip.subtitleBody = [{ from: 0, to: 15, content: "草稿场景第一集字幕" }];
+
+    nextBtn.addEventListener("click", () => {
+      scheduleAsyncClipSwitch({
+        nextUrl: "https://www.bilibili.com/video/BV1draft00002/?biliscript_reader=1",
+        nextSignature: "BV1draft00002|1",
+        bvid: "BV1draft00002",
+        cid: "302",
+        pageIndex: 1,
+        title: "草稿场景第二集",
+        subtitleContent: "草稿场景第二集字幕",
+        afterLoad: () => {
+          nextBtn.classList.add("bpx-state-hide");
+        }
+      });
+    });
+
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    const chatInput = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
+    chatInput.value = "用户正在编辑的未发送问题草稿";
+
+    const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+    const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+    const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+    batchBtn.click();
+    popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+      new Event("submit", { cancelable: true, bubbles: true })
+    );
+
+    await vi.waitFor(() => {
+      expect(bar.dataset.state).toBe("completed");
+    });
+
+    expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
+    expect(chatInput.value).toBe("用户正在编辑的未发送问题草稿");
+    expect(sentTurns.map((turn) => turn.bvid)).toEqual(["BV1draft00001", "BV1draft00002"]);
+    expect(bar.textContent).toContain("成功 2 · 跳过 0 · 失败 0");
+  });
+
+  it("全局 always 策略下勾选跳过无字幕视频：运行期抑制切集自动 ASR，跳过无字幕视频并在结束后恢复", async () => {
+    const { nextBtn } = createPlayerHostDom();
+    state.settings.asrAutoFallback = "always";
+
+    setLocationUrl("https://www.bilibili.com/video/BV1skip000001/?biliscript_reader=1");
+    state.clip.site = "bilibili";
+    state.clip.bvid = "BV1skip000001";
+    state.clip.cid = "401";
+    state.clip.pageIndex = 1;
+    state.clip.title = "无字幕第一集";
+    state.clip.currentClipSignature = "BV1skip000001|1";
+    state.clip.subtitleFetchState = "empty";
+    state.clip.noSubtitleReason = null;
+    state.clip.subtitleBody = [];
+
+    const suppressedOnNextClick: boolean[] = [];
+    nextBtn.addEventListener("click", () => {
+      suppressedOnNextClick.push(readerBus.isAutoAsrOnOpenSuppressed());
+      scheduleAsyncClipSwitch({
+        nextUrl: "https://www.bilibili.com/video/BV1skip000002/?biliscript_reader=1",
+        nextSignature: "BV1skip000002|1",
+        bvid: "BV1skip000002",
+        cid: "402",
+        pageIndex: 1,
+        title: "有字幕第二集",
+        subtitleContent: "第二集真实字幕",
+        afterLoad: () => {
+          nextBtn.classList.add("bpx-state-hide");
+        }
+      });
+    });
+
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+    const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+    const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+    batchBtn.click();
+    const skipBox = popover.querySelector<HTMLInputElement>('[data-batch-field="skipNoSubtitle"]')!;
+    skipBox.checked = true;
+    popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+      new Event("submit", { cancelable: true, bubbles: true })
+    );
+
+    await vi.waitFor(() => {
+      expect(bar.dataset.state).toBe("completed");
+    });
+
+    expect(suppressedOnNextClick).toEqual([true]);
+    expect(readerBus.isAutoAsrOnOpenSuppressed()).toBe(false);
+    expect(sentTurns.map((turn) => turn.bvid)).toEqual(["BV1skip000002"]);
+    expect(bar.textContent).toContain("成功 1 · 跳过 1 · 失败 0");
+  });
+
+  it("YouTube 页面因站点能力门控不挂载批量总结顶栏入口与配置浮层", () => {
+    state.clip.site = "youtube";
+    uiRenderer.ensureUiReady({ forceRecreate: true });
+
+    expect(document.getElementById(ids.readingChatBatchBtn)).toBeNull();
+    expect(document.getElementById(ids.readingChatBatchPopover)).toBeNull();
   });
 });

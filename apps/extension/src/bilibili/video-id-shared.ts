@@ -143,3 +143,5 @@ export function extractVideoId(url: string = defaultHref()): string {
 export function cleanVideoUrl(href: string = defaultHref()): string {
   return cleanVideoUrlPure(href);
 }
+
+export const WATCHLATER_REMOVE_SETTING_KEY = "enableWatchLaterRemoveButton" as const;

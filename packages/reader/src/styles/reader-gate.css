@@ -973,7 +973,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft), 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
   }
 
-  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .custom-select-dropdown, .biliscript-reading-chat-more-menu),
+  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .custom-select-dropdown, .biliscript-reading-chat-more-menu, .biliscript-reading-chat-batch-popover),
   :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown {
     --select-option-radius: max(0px, calc(var(--select-dropdown-radius, var(--biliscript-radius-panel)) - var(--biliscript-space-sm)));
     border: none;
@@ -1047,7 +1047,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft), 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
   }
 
-  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .custom-select-dropdown, .biliscript-reading-chat-more-menu),
+  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .custom-select-dropdown, .biliscript-reading-chat-more-menu, .biliscript-reading-chat-batch-popover),
   :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown {
     box-shadow: 0 10px 24px rgba(var(--biliscript-primitive-color-black-rgb), 0.4), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
   }
@@ -1410,7 +1410,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   :scope#biliscript-reading-view :is(.biliscript-reading-tab.is-active, .biliscript-reading-item.is-active, .provider-editor-host .ai-provider-model-dropdown),
-  :scope#biliscript-reading-view :is(.biliscript-reading-ov-chapter, .biliscript-reading-ov-quote, .biliscript-reading-placeholder, .biliscript-reading-ov-empty-card, .biliscript-reading-empty, .chat-input-card, .chat-msg-user-body, .biliscript-reading-explain-card-dialog, .confirm-dialog, .agent-bridge-install-dialog, .agent-bridge-install-copy, .biliscript-md-table-dialog, .biliscript-md-svg-dialog, .chat-search-card, .chat-chip, .biliscript-agent-bridge-connect, .biliscript-agent-bridge-secondary, .biliscript-set-input, .biliscript-set-select, .biliscript-set-textarea, .custom-select-trigger, .biliscript-reading-search, .chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .custom-select-dropdown, .provider-editor-dialog, .provider-editor-fetch-dialog, .provider-editor-fetch-list, .biliscript-reading-chat-more-menu),
+  :scope#biliscript-reading-view :is(.biliscript-reading-ov-chapter, .biliscript-reading-ov-quote, .biliscript-reading-placeholder, .biliscript-reading-ov-empty-card, .biliscript-reading-empty, .chat-input-card, .chat-msg-user-body, .biliscript-reading-explain-card-dialog, .confirm-dialog, .agent-bridge-install-dialog, .agent-bridge-install-copy, .biliscript-md-table-dialog, .biliscript-md-svg-dialog, .chat-search-card, .chat-chip, .biliscript-agent-bridge-connect, .biliscript-agent-bridge-secondary, .biliscript-set-input, .biliscript-set-select, .biliscript-set-textarea, .custom-select-trigger, .biliscript-reading-search, .chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .custom-select-dropdown, .provider-editor-dialog, .provider-editor-fetch-dialog, .provider-editor-fetch-list, .biliscript-reading-chat-more-menu, .biliscript-reading-chat-batch-popover),
   :scope#biliscript-reading-view :is(.provider-editor-dialog input[type="text"], .provider-editor-dialog input[type="password"], .provider-editor-fetch-dialog input[type="text"]),
   :scope#biliscript-reading-view .provider-editor-dialog select {
     border: 1px solid var(--biliscript-reader-border);
@@ -1483,7 +1483,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     letter-spacing: 0.02em;
   }
 
-  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .chat-selection-quote-pop, .custom-select-dropdown, .biliscript-reading-chat-more-menu, .biliscript-reading-explain-card-dialog, .confirm-dialog, .agent-bridge-install-dialog, .biliscript-md-table-dialog, .biliscript-md-svg-dialog),
+  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .chat-selection-quote-pop, .custom-select-dropdown, .biliscript-reading-chat-more-menu, .biliscript-reading-chat-batch-popover, .biliscript-reading-explain-card-dialog, .confirm-dialog, .agent-bridge-install-dialog, .biliscript-md-table-dialog, .biliscript-md-svg-dialog),
   :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown {
     --select-option-radius: max(0px, calc(var(--select-dropdown-radius, var(--biliscript-radius-panel)) - var(--biliscript-space-sm) - 1px));
     background: var(--biliscript-surface-elevated);
@@ -1659,7 +1659,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 }
 
 @scope (#biliscript-reading-view[data-biliscript-script-scrolling="1"]) {
-  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .chat-selection-quote-pop, .custom-select-dropdown, .provider-editor-dialog, .provider-editor-fetch-dialog, .biliscript-reading-explain-card-dialog, .biliscript-reading-chat-more-menu, .confirm-dialog, .agent-bridge-install-dialog, .biliscript-md-table-dialog, .biliscript-md-svg-dialog),
+  :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .chat-selection-quote-pop, .custom-select-dropdown, .provider-editor-dialog, .provider-editor-fetch-dialog, .biliscript-reading-explain-card-dialog, .biliscript-reading-chat-more-menu, .biliscript-reading-chat-batch-popover, .confirm-dialog, .agent-bridge-install-dialog, .biliscript-md-table-dialog, .biliscript-md-svg-dialog),
   :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown,
   :scope#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-follow-btn,
   :scope#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-explain-btn,

@@ -50,7 +50,10 @@ export interface CreateBatchSummaryControllerDeps {
   }) => Promise<boolean>;
   reloadContext: () => Promise<boolean>;
   findExistingSummary: (video: BatchCurrentVideoState) => Promise<string | null>;
-  ensureOnDemandAsr: (opts: { isStillActive: () => boolean }) => Promise<EnsureOnDemandAsrResult>;
+  ensureOnDemandAsr: (opts: {
+    isStillActive: () => boolean;
+    signal?: AbortSignal;
+  }) => Promise<EnsureOnDemandAsrResult>;
   startFreshConversation: () => Promise<void>;
   runSummaryTurn: (opts: {
     prompt: string;
@@ -65,6 +68,7 @@ export interface CreateBatchSummaryControllerDeps {
     signal?: AbortSignal;
   }) => Promise<boolean>;
   onSnapshot: (snapshot: BatchSummarySnapshot | null) => void;
+  onSuppressAutoAsrChange?: (suppressed: boolean) => void;
   advanceTimeoutMs?: number;
   contextReadyTimeoutMs?: number;
 }
@@ -86,6 +90,13 @@ function resolveFailureReasonText(reason: NoSubtitleReason, fallback: string): s
   return cause || fallback;
 }
 
+function isSkippableNoSubtitleReason(reason: NoSubtitleReason): boolean {
+  if (canTriggerOnDemandAsrReason(reason)) {
+    return true;
+  }
+  return typeof reason === "string" && reason.startsWith("asr-");
+}
+
 export function createBatchSummaryController(
   deps: CreateBatchSummaryControllerDeps
 ): BatchSummaryController {
@@ -98,9 +109,22 @@ export function createBatchSummaryController(
   let advancing = false;
   let pauseResolvers: Array<() => void> = [];
   let runAbortController: AbortController | null = null;
+  let suppressAutoAsrActive = false;
+
+  function syncAutoAsrSuppression(next: boolean): void {
+    if (suppressAutoAsrActive === next) {
+      return;
+    }
+    suppressAutoAsrActive = next;
+    deps.onSuppressAutoAsrChange?.(next);
+  }
 
   function emit(next: BatchSummarySnapshot | null): void {
     snapshot = next;
+    const isRunningOrPaused = next?.status === "running" || next?.status === "paused";
+    if (!isRunningOrPaused) {
+      syncAutoAsrSuppression(false);
+    }
     deps.onSnapshot(next);
   }
 
@@ -208,6 +232,18 @@ export function createBatchSummaryController(
           if (!shouldContinue) return;
           continue;
         }
+        if (config.skipNoSubtitle && isSkippableNoSubtitleReason(current.noSubtitleReason)) {
+          machine.recordOutcome({
+            outcome: "skipped",
+            reason: "无字幕已跳过",
+            video: current
+          });
+          emit(machine.getSnapshot());
+          previousProcessedVideo = toPreviousIdentity(current);
+          const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
+          if (!shouldContinue) return;
+          continue;
+        }
         if (!canTriggerOnDemandAsrReason(current.noSubtitleReason)) {
           machine.recordOutcome({
             outcome: "failed",
@@ -245,7 +281,8 @@ export function createBatchSummaryController(
         machine.setStage("transcribing");
         emit(machine.getSnapshot());
         const asrResult = await deps.ensureOnDemandAsr({
-          isStillActive: () => isRunActive(expectedRunId)
+          isStillActive: () => isRunActive(expectedRunId),
+          ...(runAbortController ? { signal: runAbortController.signal } : {})
         });
         if (!isRunActive(expectedRunId) || !machine) return;
         if (!asrResult.ok) {
@@ -401,16 +438,23 @@ export function createBatchSummaryController(
     const currentRunId = runId;
     runAbortController?.abort();
     runAbortController = new AbortController();
+    syncAutoAsrSuppression(config.skipNoSubtitle);
     machine = createBatchSummaryStateMachine(config);
     emit(machine.getSnapshot());
-    void runLoop(currentRunId, config).catch((error) => {
-      if (currentRunId !== runId || !machine) return;
-      machine.recordOutcome({
-        outcome: "failed",
-        reason: error instanceof Error ? error.message : String(error || "批量总结异常")
+    void runLoop(currentRunId, config)
+      .catch((error) => {
+        if (currentRunId !== runId || !machine) return;
+        machine.recordOutcome({
+          outcome: "failed",
+          reason: error instanceof Error ? error.message : String(error || "批量总结异常")
+        });
+        emit(machine.finish("user-stopped"));
+      })
+      .finally(() => {
+        if (currentRunId === runId) {
+          syncAutoAsrSuppression(false);
+        }
       });
-      emit(machine.finish("user-stopped"));
-    });
     return true;
   }
 
@@ -439,6 +483,7 @@ export function createBatchSummaryController(
     }
     runId += 1;
     advancing = false;
+    syncAutoAsrSuppression(false);
     const abortCtrl = runAbortController;
     runAbortController = null;
     abortCtrl?.abort();

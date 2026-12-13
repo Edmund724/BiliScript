@@ -20,7 +20,7 @@ export interface SummarizeChain {
     allowTranscribe?: boolean;
     force?: boolean;
   }): Promise<void>;
-  runOnDemandAsr?(options?: { runId?: number }): Promise<AsrFallbackOutcome>;
+  runOnDemandAsr?(options?: { runId?: number; signal?: AbortSignal }): Promise<AsrFallbackOutcome>;
   fetchSubtitleTrackBody?(args: LoadSubtitleArgs): Promise<SubtitleBodyItem[]>;
   loadSecondarySubtitle(args: LoadSubtitleArgs): Promise<void>;
   isYoutubeCoarseTranscriptLoaded?(videoId: string, url: string): Promise<boolean>;

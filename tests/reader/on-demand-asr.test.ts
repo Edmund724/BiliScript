@@ -199,4 +199,31 @@ describe("可复用按需转写并续接接口（ensureOnDemandAsrSubtitle / run
     expect(runOnDemandAsr).toHaveBeenCalledWith({ runId: 5 });
     expect(action).toHaveBeenCalledTimes(1);
   });
+
+  it("传入 AbortSignal 时透传至 runOnDemandAsr，转写途中中止返回 stale", async () => {
+    const abortController = new AbortController();
+    let forwardedSignal: AbortSignal | undefined;
+    const runOnDemandAsr = vi.fn(
+      (opts: { runId?: number; signal?: AbortSignal }) =>
+        new Promise<"done" | "skip" | "empty" | "error">((resolve) => {
+          forwardedSignal = opts.signal;
+          opts.signal?.addEventListener("abort", () => resolve("skip"), { once: true });
+        })
+    );
+
+    const pending = ensureOnDemandAsrSubtitle({
+      signal: abortController.signal,
+      deps: {
+        readSettings: async () => ({ asrAutoFallback: "on-demand" }),
+        runOnDemandAsr,
+        isTranscribing: () => false
+      }
+    });
+
+    await vi.waitFor(() => expect(forwardedSignal).toBe(abortController.signal));
+    abortController.abort();
+
+    const result = await pending;
+    expect(result).toEqual({ ok: false, status: "stale", reason: "asr-disabled" });
+  });
 });
