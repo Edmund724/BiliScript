@@ -132,7 +132,7 @@ describe("自动回退硬阻断（createAsrFallback.maybeRunAsrFallback）", () 
   it("12/14 后未确认（即使 12/14 前已关闭提醒）硬阻断自动转写且零网络调用", async () => {
     state.settings = {
       ...state.settings,
-      asrAutoFallback: true,
+      asrAutoFallback: "always",
       activeAsrProviderId: SILICONFLOW_V32.id,
       asrSiliconFlowPreBillingDismissed: true,
       asrSiliconFlowPaidConfirmed: false
@@ -161,7 +161,7 @@ describe("自动回退硬阻断（createAsrFallback.maybeRunAsrFallback）", () 
   it("12/14 前允许自动转写", async () => {
     state.settings = {
       ...state.settings,
-      asrAutoFallback: true,
+      asrAutoFallback: "always",
       activeAsrProviderId: SILICONFLOW_V32.id,
       asrSiliconFlowPaidConfirmed: false
     };
@@ -186,7 +186,7 @@ describe("自动回退硬阻断（createAsrFallback.maybeRunAsrFallback）", () 
   it("12/14 后已确认或使用豁免模型 SenseVoiceSmall 时允许自动转写", async () => {
     state.settings = {
       ...state.settings,
-      asrAutoFallback: true,
+      asrAutoFallback: "always",
       activeAsrProviderId: SILICONFLOW_SENSEVOICE.id,
       asrSiliconFlowPaidConfirmed: false
     };

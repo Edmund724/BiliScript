@@ -1,4 +1,9 @@
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
+import {
+  normalizeAsrAutoFallback,
+  shouldAutoTranscribeOnDemand,
+  shouldAutoTranscribeOnVideoOpen
+} from "@biliscript/core/settings/validators";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { mountChatPanel, type ChatDraft } from "../chat/panel.js";
@@ -30,6 +35,10 @@ export type ReaderOptions = (
   copyTimestamp?(seconds: number): Promise<void>;
 };
 
+export type ReaderOnDemandAsrResult =
+  | { ok: true }
+  | { ok: false; cancelled?: boolean; error?: string; reported?: boolean };
+
 export interface ReadingPanelContext {
   options: ReaderOptions;
   client: ReaderClient;
@@ -42,6 +51,10 @@ export interface ReadingPanelContext {
   clearError(source: ReaderTask["kind"]): void;
   jumpLabel: string;
   settingsReady: Promise<void>;
+  ensureSubtitlesForAiAction(options?: {
+    onProgress?: (message: string) => void;
+  }): Promise<ReaderOnDemandAsrResult>;
+  cancelActiveAsr(): Promise<void>;
 }
 
 function applyClip(clip: ReaderSnapshot["clip"]): void {
@@ -151,10 +164,64 @@ function mountSnapshot(
     ? "跳播此处"
     : clip.site === "youtube" ? "在 YouTube 跳播此处" : "在 B 站跳播此处";
   let changes: Partial<KnownSettings> = {};
+  let autoAsrTriggered = false;
   const settingsReady = client.host.getSettings().then(settings => {
-    if (!session.disposed) applySettings({ ...settings, ...changes }, true);
+    if (!session.disposed) {
+      applySettings({ ...settings, ...changes }, true);
+      if (
+        !autoAsrTriggered &&
+        options.supportsAsr !== false &&
+        snapshot.asrEligible === true &&
+        clipState.subtitleBody.length === 0 &&
+        shouldAutoTranscribeOnVideoOpen(state.settings.asrAutoFallback)
+      ) {
+        autoAsrTriggered = true;
+        void subtitle.startAsrIfIdle();
+      }
+    }
   }).catch(report);
-  const context = { options, session, client, snapshot, clipKey, report, clearError, seek, reveal, jumpLabel, settingsReady };
+  async function ensureSubtitlesForAiAction(opts?: {
+    onProgress?: (message: string) => void;
+  }): Promise<ReaderOnDemandAsrResult> {
+    if (clipState.subtitleBody.length > 0) {
+      return { ok: true };
+    }
+    if (options.supportsAsr === false || snapshot.asrEligible !== true) {
+      return { ok: true };
+    }
+    await settingsReady;
+    if (session.disposed) {
+      return { ok: false, cancelled: true };
+    }
+    if (clipState.subtitleBody.length > 0) {
+      return { ok: true };
+    }
+    if (subtitle.isAsrActive()) {
+      return subtitle.ensureAsrReady(opts);
+    }
+    if (!shouldAutoTranscribeOnDemand(state.settings.asrAutoFallback)) {
+      return {
+        ok: false,
+        error: "当前视频无字幕且已设为「从不自动」转写，请先在「字幕」页手动点击「语音转写」。"
+      };
+    }
+    return subtitle.ensureAsrReady(opts);
+  }
+  const context: ReadingPanelContext = {
+    options,
+    session,
+    client,
+    snapshot,
+    clipKey,
+    report,
+    clearError,
+    seek,
+    reveal,
+    jumpLabel,
+    settingsReady,
+    ensureSubtitlesForAiAction,
+    cancelActiveAsr: () => subtitle.cancelActiveAsr()
+  };
   const panels = [
     element(`#${ids.readingTabBodySubtitle}`),
     element(`#${ids.readingTabBodyOverview}`),
@@ -244,12 +311,16 @@ function mountSnapshot(
     applySettings(patch, false);
   }
   function applySettings(settings: Partial<KnownSettings>, initial: boolean): void {
-    if (initial && subtitle.hasChosenBilingual()) delete settings.bilingualSubtitles;
-    state.patchSettings(settings);
+    const normalized =
+      settings.asrAutoFallback !== undefined
+        ? { ...settings, asrAutoFallback: normalizeAsrAutoFallback(settings.asrAutoFallback) }
+        : { ...settings };
+    if (initial && subtitle.hasChosenBilingual()) delete normalized.bilingualSubtitles;
+    state.patchSettings(normalized);
     updateTheme();
     overview.applySettings();
     chat?.applySettings();
-    subtitle.applySettings(settings);
+    subtitle.applySettings(normalized);
   }
   return (event) => {
     if (event.type === "settings") settingsChanged(event.changes);

@@ -528,4 +528,99 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     expect(host.subscribers.size).toBe(0);
     expect(host.cancelled).toEqual([]);
   });
+
+  it("无字幕 ASR 三档策略（always / on-demand / manual）：按档控制打开、概览与对话入口自动转写及续跑", async () => {
+    const alwaysHost = memoryClient();
+    alwaysHost.settings.asrAutoFallback = "always";
+    alwaysHost.videos.A!.clip.subtitleBody = [];
+    alwaysHost.videos.A!.overview = null;
+    alwaysHost.videos.A!.asrEligible = true;
+    const alwaysMount = reader.mountReader(document.body, alwaysHost.client, "A");
+    await vi.waitFor(() => expect(alwaysHost.tasks).toMatchObject([{ kind: "asr", clipKey: "A" }]));
+    alwaysMount.dispose();
+
+    const onDemandHost = memoryClient();
+    onDemandHost.settings.asrAutoFallback = "on-demand";
+    onDemandHost.videos.A!.clip.subtitleBody = [];
+    onDemandHost.videos.A!.overview = null;
+    onDemandHost.videos.A!.asrEligible = true;
+    const onDemandMount = reader.mountReader(document.body, onDemandHost.client, "A");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onDemandHost.tasks).toHaveLength(0);
+
+    node('[data-overview-action="generate"]').click();
+    await vi.waitFor(() => expect(onDemandHost.tasks).toMatchObject([{ kind: "asr", clipKey: "A" }]));
+    const ovAsrTask = onDemandHost.tasks[0]!;
+    onDemandHost.videos.A!.clip.subtitleBody = [{ from: 0, to: 5, content: "移动端按需转写字幕" }];
+    onDemandHost.videos.A!.asrEligible = false;
+    onDemandHost.emit({
+      type: "asr-ready",
+      clipKey: "A",
+      requestId: ovAsrTask.requestId,
+      subtitles: { body: onDemandHost.videos.A!.clip.subtitleBody }
+    });
+    await vi.waitFor(() =>
+      expect(onDemandHost.tasks).toMatchObject([
+        { kind: "asr", clipKey: "A" },
+        { kind: "overview", clipKey: "A" }
+      ])
+    );
+    onDemandMount.dispose();
+
+    const chatHost = memoryClient();
+    chatHost.settings.asrAutoFallback = "on-demand";
+    chatHost.videos.A!.clip.subtitleBody = [];
+    chatHost.videos.A!.overview = null;
+    chatHost.videos.A!.asrEligible = true;
+    const chatMount = reader.mountReader(document.body, chatHost.client, "A");
+    node("#biliscript-reading-tab-chat").click();
+    typeText('[data-reader-action="chat-input"]', "移动端按需提问");
+    action("chat-send").click();
+    await vi.waitFor(() => expect(chatHost.tasks).toMatchObject([{ kind: "asr", clipKey: "A" }]));
+    const chatAsrTask = chatHost.tasks[0]!;
+    chatHost.videos.A!.clip.subtitleBody = [{ from: 0, to: 5, content: "对话触发的转写字幕" }];
+    chatHost.videos.A!.asrEligible = false;
+    chatHost.emit({
+      type: "asr-ready",
+      clipKey: "A",
+      requestId: chatAsrTask.requestId,
+      subtitles: { body: chatHost.videos.A!.clip.subtitleBody }
+    });
+    await vi.waitFor(() =>
+      expect(chatHost.tasks).toMatchObject([
+        { kind: "asr", clipKey: "A" },
+        { kind: "chat", clipKey: "A" }
+      ])
+    );
+    chatMount.dispose();
+
+    const manualHost = memoryClient();
+    manualHost.settings.asrAutoFallback = "manual";
+    manualHost.videos.A!.clip.subtitleBody = [];
+    manualHost.videos.A!.overview = null;
+    manualHost.videos.A!.asrEligible = true;
+    const manualMount = reader.mountReader(document.body, manualHost.client, "A");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(manualHost.tasks).toHaveLength(0);
+
+    node('[data-overview-action="generate"]').click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(manualHost.tasks).toHaveLength(0);
+
+    node("#biliscript-reading-tab-chat").click();
+    typeText('[data-reader-action="chat-input"]', "手动模式提问");
+    action("chat-send").click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(manualHost.tasks).toHaveLength(0);
+    expect(node<HTMLTextAreaElement>('[data-reader-action="chat-input"]').value).toBe("手动模式提问");
+
+    node("#biliscript-reading-tab-subtitle").click();
+    action("asr").click();
+    expect(manualHost.tasks).toMatchObject([{ kind: "asr", clipKey: "A" }]);
+    manualMount.dispose();
+  });
 });

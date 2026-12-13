@@ -5,6 +5,8 @@ import {
 } from "@biliscript/core/settings/provider-http-shared";
 export { withOkResponse, type MessageErrorEnvelope };
 import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
+import type { AsrAutoFallbackMode } from "@biliscript/core/settings/defaults";
+import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
 import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import {
   isDeepSeekAsrProvider,
@@ -121,7 +123,7 @@ export function createProviderMessageHandlers<E>({
 export interface AsrRuntimeConfigSettings {
   activeAsrProviderId?: string;
   asrLanguage?: string;
-  asrAutoFallback?: boolean;
+  asrAutoFallback?: AsrAutoFallbackMode | boolean;
   asrSiliconFlowPreBillingDismissed?: boolean;
   asrSiliconFlowPaidConfirmed?: boolean;
 }
@@ -146,7 +148,7 @@ export interface ResolvedAsrRuntimeSnapshot {
   activeKey: string;
   permissionOrigins: string[];
   asrLanguage?: string;
-  asrAutoFallback: boolean;
+  asrAutoFallback: AsrAutoFallbackMode;
   asrSiliconFlowPreBillingDismissed: boolean;
   asrSiliconFlowPaidConfirmed: boolean;
   tencentFlashExhaustedMonth?: string;
@@ -218,7 +220,7 @@ export async function resolveAsrRuntimeSnapshot(
     activeKey,
     permissionOrigins: resolveAsrProviderPermissionOrigins(activeProvider, activeKey),
     ...(settings.asrLanguage !== undefined ? { asrLanguage: settings.asrLanguage } : {}),
-    asrAutoFallback: settings.asrAutoFallback === true,
+    asrAutoFallback: normalizeAsrAutoFallback(settings.asrAutoFallback),
     asrSiliconFlowPreBillingDismissed: settings.asrSiliconFlowPreBillingDismissed === true,
     asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true,
     ...(tencentFlashExhaustedMonth ? { tencentFlashExhaustedMonth } : {})

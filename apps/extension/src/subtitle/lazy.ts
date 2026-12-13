@@ -7,6 +7,7 @@ import type {
 } from "./asr-translation.js";
 import type { SubtitleSegmentationStrategy } from "@biliscript/core/subtitle/segmentation";
 import type { LoadSubtitleArgs } from "./fetcher.js";
+import type { AsrFallbackOutcome } from "../asr/fallback.js";
 
 export type { LoadSubtitleArgs };
 
@@ -19,6 +20,7 @@ export interface SummarizeChain {
     allowTranscribe?: boolean;
     force?: boolean;
   }): Promise<void>;
+  runOnDemandAsr?(options?: { runId?: number }): Promise<AsrFallbackOutcome>;
   fetchSubtitleTrackBody?(args: LoadSubtitleArgs): Promise<SubtitleBodyItem[]>;
   loadSecondarySubtitle(args: LoadSubtitleArgs): Promise<void>;
   isYoutubeCoarseTranscriptLoaded?(videoId: string, url: string): Promise<boolean>;
@@ -44,6 +46,7 @@ async function loadSummarizeChain(): Promise<SummarizeChain> {
     refreshClip: fetcher.refreshClip,
     loadSubtitle: fetcher.loadSubtitle,
     loadAsrSubtitle: fetcher.loadAsrSubtitle,
+    runOnDemandAsr: fetcher.runOnDemandAsr,
     fetchSubtitleTrackBody: fetcher.fetchSubtitleTrackBody,
     loadSecondarySubtitle: fetcher.loadSecondarySubtitle,
     isYoutubeCoarseTranscriptLoaded: fetcher.isYoutubeCoarseTranscriptLoaded,

@@ -1503,6 +1503,7 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
 describe("概览空态手动语音转写（manual-asr）", () => {
   async function mountOverviewManualAsrButton(): Promise<HTMLButtonElement> {
     seedClip();
+    state.settings.asrAutoFallback = "manual";
     state.clip.fetchRunId = 9;
     state.clip.subtitleBody = [];
     state.clip.subtitleFetchState = "empty";
@@ -1576,6 +1577,24 @@ describe("概览空态手动语音转写（manual-asr）", () => {
     await vi.waitFor(() => expect(loadAsrSubtitleMock).toHaveBeenCalledTimes(3));
     await vi.waitFor(() => expect(manualBtn.disabled).toBe(false));
     expect(overviewBody().querySelector("[data-overview-manual-asr-error='1']")).toBeNull();
+  });
+
+  it("按需自动（on-demand）策略下无字幕空态呈现「生成概览」与「前往设置」，从不自动（manual）呈现「使用语音转写」", async () => {
+    seedClip();
+    state.settings.asrAutoFallback = "on-demand";
+    state.clip.subtitleBody = [];
+    state.clip.subtitleFetchState = "empty";
+    state.clip.noSubtitleReason = "asr-disabled";
+
+    await reader.triggerReaderOverviewGeneration({ manual: false });
+    expect(overviewBody().querySelector("button[data-overview-action='generate']")?.textContent).toBe("生成概览");
+    expect(overviewBody().querySelector("button[data-overview-action='open-transcribe-settings']")?.textContent).toBe("前往设置");
+    expect(overviewBody().querySelector("button[data-overview-action='manual-asr']")).toBeNull();
+
+    state.settings.asrAutoFallback = "manual";
+    reader.renderReadingOverview();
+    expect(overviewBody().querySelector("button[data-overview-action='manual-asr']")?.textContent).toBe("使用语音转写");
+    expect(overviewBody().querySelector("button[data-overview-action='open-transcribe-settings']")?.textContent).toBe("前往设置");
   });
 });
 

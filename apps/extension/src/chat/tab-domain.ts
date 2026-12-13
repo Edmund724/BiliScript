@@ -56,6 +56,7 @@ import {
 } from "./conversation-store.js";
 import { createContextLoad, isPinnedContextStrict } from "./context-load.js";
 import { createSendGate, type StartSubtitleFetchOptions } from "./send-gate.js";
+import type { EnsureOnDemandAsrResult } from "../reader/on-demand-asr.js";
 import { createConversationReplay } from "@biliscript/reader/chat/replay";
 
 export {
@@ -130,6 +131,7 @@ export interface CreateChatTabDomainDeps {
   onRetrySubtitleReady?: () => boolean | Promise<boolean>;
   hasPendingAutoResume?: () => boolean;
   startManualAsr?: () => Promise<void> | void;
+  ensureOnDemandAsr?: () => Promise<EnsureOnDemandAsrResult>;
   getProviderId: () => string;
   getSelectedModel: () => string;
   getInputImages?: () => ImagePart[];
@@ -480,7 +482,9 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.onWaitingChange !== undefined ? { onWaitingChange: deps.onWaitingChange } : {}),
     ...(deps.onRetrySubtitleReady !== undefined ? { onRetrySubtitleReady: deps.onRetrySubtitleReady } : {}),
     ...(deps.hasPendingAutoResume !== undefined ? { hasPendingAutoResume: deps.hasPendingAutoResume } : {}),
-    ...(deps.startManualAsr !== undefined ? { startManualAsr: deps.startManualAsr } : {})
+    ...(deps.startManualAsr !== undefined ? { startManualAsr: deps.startManualAsr } : {}),
+    ...(deps.ensureOnDemandAsr !== undefined ? { ensureOnDemandAsr: deps.ensureOnDemandAsr } : {}),
+    getAsrAutoFallback: () => deps.settings().asrAutoFallback
   });
   const defaultExecuteNoteTool = createVideoNotesToolExecutor();
   const defaultEnsureCommunitySignals = async (options: {

@@ -123,6 +123,7 @@ export const READER_PRESENTATION_FIELDS: ReaderPresentationField[] = [
 ];
 
 export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.freeze([
+  "asrAutoFallback",
   "enablePlayerAiQuickAction",
   "enablePlayerLiveQuickAction",
   "playerAiQuickPrompt",

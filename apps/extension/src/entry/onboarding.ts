@@ -24,6 +24,7 @@ import {
 } from "@biliscript/core/settings/presets";
 import { resolvePresetCredentialMeta } from "@biliscript/reader/ui/preset-credentials";
 import {
+  normalizeAsrAutoFallback,
   normalizeReaderPalette,
   validateAiProviders
 } from "@biliscript/core/settings/validators";
@@ -77,7 +78,6 @@ import {
 } from "../ui/provider-preset-policy.js";
 import { createProviderTransactions } from "../ui/provider-transaction.js";
 import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
-import { initToggleSwitch, syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
 
 const ONBOARDING_MODEL_COMBOBOX_CLASSES: ModelComboboxClasses = {
   wrapperSelector: ".model-picker-wrapper",
@@ -530,7 +530,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const keyGuideController = keyGuideDialog
     ? createKeyGuideController(keyGuideDialog, signal)
     : null;
-  const asrAutoFallbackToggle = byId("asrAutoFallbackToggle", "input");
+  const asrAutoFallbackSelect = byId("asrAutoFallbackSelect", "select");
   const asrSaveBtn = byId("asrSaveBtn", "button");
   const asrSaveDirectBtn = byId("asrSaveDirectBtn", "button");
   const asrPermissionHint = byId("asrPermissionHint");
@@ -757,7 +757,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     initCustomSelect(asrPresetSelect, "custom-select-wrapper");
   }
 
-  if (asrAutoFallbackToggle) initToggleSwitch(asrAutoFallbackToggle);
+  if (asrAutoFallbackSelect) {
+    setCustomSelectValue(asrAutoFallbackSelect, DEFAULT_SETTINGS.asrAutoFallback);
+    initCustomSelect(asrAutoFallbackSelect, "custom-select-wrapper");
+  }
 
   function hasUnsavedDraft(): boolean {
     const aiKey = String(aiApiKeyInput?.value || "").trim();
@@ -1482,9 +1485,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       syncAsrPresetMetadata(DEFAULT_ASR_PRESET_ID, { updateFields: true });
     }
 
-    if (asrAutoFallbackToggle) {
-      asrAutoFallbackToggle.checked = currentSettings.asrAutoFallback === true;
-      syncToggleSwitch(asrAutoFallbackToggle);
+    if (asrAutoFallbackSelect) {
+      setCustomSelectValue(
+        asrAutoFallbackSelect,
+        normalizeAsrAutoFallback(currentSettings.asrAutoFallback)
+      );
     }
   }
 
@@ -1939,7 +1944,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       providerId = saveRes.providerId;
       asrProviders = (saveRes.providers ?? []) as AsrProviderListEntry[];
     }
-    const asrAutoFallback = asrAutoFallbackToggle ? asrAutoFallbackToggle.checked : false;
+    const asrAutoFallback = normalizeAsrAutoFallback(
+      asrAutoFallbackSelect ? asrAutoFallbackSelect.value : currentSettings.asrAutoFallback
+    );
     await sendRuntimeMessage({
       type: "save-settings",
       settings: { activeAsrProviderId: providerId, asrAutoFallback }
@@ -2349,7 +2356,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           return;
         }
         const providerId = saveRes.providerId;
-        const asrAutoFallback = asrAutoFallbackToggle ? asrAutoFallbackToggle.checked : false;
+        const asrAutoFallback = normalizeAsrAutoFallback(
+          asrAutoFallbackSelect ? asrAutoFallbackSelect.value : currentSettings.asrAutoFallback
+        );
         await sendRuntimeMessage({
           type: "save-settings",
           settings: { activeAsrProviderId: providerId, asrAutoFallback }
@@ -2405,10 +2414,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     submitAsrForm(true);
   }, { signal });
 
-  asrAutoFallbackToggle?.addEventListener("change", () => {
-    const checked = asrAutoFallbackToggle.checked;
-    currentSettings = { ...currentSettings, asrAutoFallback: checked };
-    void sendRuntimeMessage({ type: "save-settings", settings: { asrAutoFallback: checked } });
+  asrAutoFallbackSelect?.addEventListener("change", () => {
+    const mode = normalizeAsrAutoFallback(asrAutoFallbackSelect.value);
+    currentSettings = { ...currentSettings, asrAutoFallback: mode };
+    void sendRuntimeMessage({ type: "save-settings", settings: { asrAutoFallback: mode } });
   }, { signal });
 
   unwatch = watchStorageKeys(

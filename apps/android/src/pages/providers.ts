@@ -1,4 +1,10 @@
-import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
+import {
+  ASR_AUTO_FALLBACK_LABELS,
+  ASR_AUTO_FALLBACK_MODES,
+  DEFAULT_SETTINGS,
+  type KnownSettings
+} from "@biliscript/core/settings/defaults";
+import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
 import { AI_THINKING_LEVEL_VALUES } from "@biliscript/core/settings/thinking-levels";
 import type { ReaderProvider } from "@biliscript/reader/host/contracts";
 import { dispatch } from "../plugins/reader.js";
@@ -174,6 +180,14 @@ export function providerSettings(root: HTMLElement) {
       select(asrGroup, "语音平台", asr.filter(enabled), v => v.name, v => v.id === settings.activeAsrProviderId,
         v => ({ activeAsrProviderId: v.id }));
     }
+    select(
+      asrGroup,
+      "无字幕语音转写",
+      [...ASR_AUTO_FALLBACK_MODES],
+      v => ASR_AUTO_FALLBACK_LABELS[v],
+      v => v === normalizeAsrAutoFallback(settings.asrAutoFallback),
+      v => ({ asrAutoFallback: v })
+    );
     const searchGroup = group("search", search);
     select(searchGroup, "联网搜索", [false, true], v => v ? "开启" : "关闭", v => v === settings.webSearchEnabled,
       v => ({ webSearchEnabled: v }));

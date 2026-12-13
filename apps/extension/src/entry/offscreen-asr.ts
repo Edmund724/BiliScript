@@ -23,6 +23,7 @@ import {
   type TencentFlashQuotaStore
 } from "../asr/tencent-flash-quota.js";
 import { resolveAsrProviderPermissionOrigins } from "../core/provider-handlers.js";
+import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
 import { createFmp4AdtsStream } from "@biliscript/core/asr/adts";
 import { checkHostPermissionFromOffscreen, type HostPermissionResult } from "../core/host-permissions.js";
 import { base64ToBytes } from "@biliscript/core/shared/bytes";
@@ -114,7 +115,9 @@ function parseAsrRuntimeConfigResponse(
   return {
     ok: true,
     config: {
-      ...(typeof raw.asrAutoFallback === "boolean" ? { asrAutoFallback: raw.asrAutoFallback } : {}),
+      ...(raw.asrAutoFallback !== undefined
+        ? { asrAutoFallback: normalizeAsrAutoFallback(raw.asrAutoFallback) }
+        : {}),
       ...(typeof raw.activeAsrProviderId === "string"
         ? { activeAsrProviderId: raw.activeAsrProviderId }
         : {}),

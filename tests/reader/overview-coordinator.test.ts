@@ -1056,4 +1056,77 @@ describe("自动生成开关与本地缓存复用", () => {
       refresh: true
     });
   });
+
+  it("按需转写收口：被动打开无字幕视频不触发 ASR，显式点击生成（含抓取中点击）自动转写并续跑概览，manual 策略不触发生成", async () => {
+    const clip = {
+      ...seedClip(),
+      subtitleBody: [] as SubtitleBodyItem[],
+      subtitleFetchState: "empty" as "idle" | "loading" | "empty" | "ready",
+      noSubtitleReason: "asr-disabled" as "asr-disabled" | null
+    };
+    const runOverviewAnalysis = vi.fn(async (_args: RunArgs) => SAMPLE_ANALYSIS);
+    const ensureOnDemandAsr = vi.fn<NonNullable<CreateOverviewCoordinatorDeps["ensureOnDemandAsr"]>>(async () => {
+      clip.subtitleBody = [...BODY];
+      clip.subtitleFetchState = "ready";
+      clip.noSubtitleReason = null;
+      return { ok: true, status: "transcribed" };
+    });
+    const coordinator = createOverviewCoordinator({
+      getClip: () => clip,
+      ensureOnDemandAsr,
+      isReadingViewOpen: () => true,
+      resolveProvider: async () => PROVIDER,
+      loadAnalysis: async () =>
+        ({
+          runOverviewAnalysis,
+          loadCachedOverviewAnalysis: async () => null
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
+      confirm: async () => true,
+      registerUiActions: () => {},
+      now: () => 0,
+      setInterval: (() => 1) as unknown as typeof setInterval,
+      clearInterval: (() => {}) as unknown as typeof clearInterval
+    });
+
+    await coordinator.trigger({ manual: false });
+    expect(ensureOnDemandAsr).not.toHaveBeenCalled();
+    expect(runOverviewAnalysis).not.toHaveBeenCalled();
+    expect(coordinator.getPhase()).toBe("empty");
+
+    await coordinator.trigger({ manual: true });
+    expect(ensureOnDemandAsr).toHaveBeenCalledTimes(1);
+    expect(runOverviewAnalysis).toHaveBeenCalledTimes(1);
+    expect(coordinator.getPhase()).toBe("ready");
+
+    clip.bvid = "BV1cold000001";
+    clip.cid = "2001";
+    clip.subtitleBody = [];
+    clip.subtitleFetchState = "loading";
+    clip.noSubtitleReason = null;
+    await coordinator.trigger({ manual: true });
+    expect(ensureOnDemandAsr).toHaveBeenCalledTimes(1);
+    expect(coordinator.getSnapshot()).toMatchObject({ phase: "empty", pendingManualOverview: true });
+
+    clip.subtitleFetchState = "empty";
+    clip.noSubtitleReason = "asr-disabled";
+    await coordinator.trigger();
+    expect(ensureOnDemandAsr).toHaveBeenCalledTimes(2);
+    expect(runOverviewAnalysis).toHaveBeenCalledTimes(2);
+    expect(coordinator.getPhase()).toBe("ready");
+
+    clip.bvid = "BV1manual0002";
+    clip.cid = "2002";
+    clip.subtitleBody = [];
+    clip.subtitleFetchState = "empty";
+    clip.noSubtitleReason = "asr-disabled";
+    ensureOnDemandAsr.mockResolvedValueOnce({
+      ok: false as const,
+      status: "manual-only" as const,
+      reason: "asr-disabled" as const
+    });
+    await coordinator.trigger({ manual: true });
+    expect(ensureOnDemandAsr).toHaveBeenCalledTimes(3);
+    expect(runOverviewAnalysis).toHaveBeenCalledTimes(2);
+    expect(coordinator.getPhase()).toBe("empty");
+  });
 });

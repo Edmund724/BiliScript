@@ -39,6 +39,8 @@ import type {
 import type { ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog";
 import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "@biliscript/reader/core/state";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
+import { canTriggerOnDemandAsrReason } from "@biliscript/core/settings/asr-failure-notice";
+import type { EnsureOnDemandAsrResult } from "./on-demand-asr.js";
 import {
   getHostPermissionGateStatus,
   toPermissionMatchPattern,
@@ -141,6 +143,7 @@ export interface CreateOverviewCoordinatorDeps {
   getOverviewConfig?(): OverviewGenerationConfig;
   nativeVideo?: NativeVideoCoordinatorPort;
   ensureSubtitleFetch?: () => Promise<void> | void;
+  ensureOnDemandAsr?: () => Promise<EnsureOnDemandAsrResult>;
   ensureCommunitySignals?: (options: EnsureOverviewCommunitySignalsOptions) => Promise<void>;
   isReadingViewOpen(): boolean;
   resolveProvider(): Promise<AiProvider>;
@@ -241,6 +244,8 @@ export function createOverviewCoordinator(
   let waitTicker: ReturnType<typeof setInterval> | null = null;
   let cancelRequested = false;
   let pendingManualOverview = false;
+  let onDemandAsrInFlight: Promise<void> | null = null;
+  let onDemandAsrAttemptedKey = "";
   let taskEpoch = 0;
   const changeListeners = new Set<() => void>();
   let lastNotifiedSignature = "";
@@ -759,6 +764,9 @@ export function createOverviewCoordinator(
       }
       return Promise.resolve();
     }
+    if (manual) {
+      onDemandAsrAttemptedKey = "";
+    }
     if (getClipBody().length === 0 && !nativeActive) {
       const identity = currentClipIdentity();
       const clipKey = identity.coordinatorKey;
@@ -769,12 +777,67 @@ export function createOverviewCoordinator(
       if (hasExistingNativeResult && !forceRefresh) {
         return Promise.resolve();
       }
+      const effectiveManual = manual || pendingManualOverview;
       if (manual) {
         pendingManualOverview = true;
       }
       markEmptyPhase();
       renderIfOpen();
       notifyOverviewChanged();
+      if (effectiveManual) {
+        if (onDemandAsrInFlight) {
+          return onDemandAsrInFlight;
+        }
+        const clip = deps.getClip();
+        const fetchState = clip.subtitleFetchState;
+        if (fetchState === "idle" && deps.ensureSubtitleFetch) {
+          void deps.ensureSubtitleFetch();
+          return Promise.resolve();
+        }
+        if (fetchState === "loading") {
+          return Promise.resolve();
+        }
+        if (
+          fetchState === "empty" &&
+          deps.ensureOnDemandAsr &&
+          canTriggerOnDemandAsrReason(clip.noSubtitleReason ?? null) &&
+          onDemandAsrAttemptedKey !== clipKey
+        ) {
+          onDemandAsrAttemptedKey = clipKey;
+          const startEpoch = taskEpoch;
+          const startClipKey = currentClipIdentityKey();
+          const requestedForceRefresh = forceRefresh;
+          const ensureOnDemandAsr = deps.ensureOnDemandAsr;
+          let run: Promise<void> | null = null;
+          run = (async () => {
+            try {
+              const result = await ensureOnDemandAsr();
+              if (disposed || taskEpoch !== startEpoch || currentClipIdentityKey() !== startClipKey) {
+                return;
+              }
+              if (result.ok && getClipBody().length > 0) {
+                await triggerReaderOverviewGeneration({
+                  forceRefresh: requestedForceRefresh,
+                  manual: true
+                });
+                return;
+              }
+              if (!result.ok && result.status !== "manual-only") {
+                pendingManualOverview = false;
+              }
+              markEmptyPhase();
+              renderIfOpen();
+              notifyOverviewChanged();
+            } finally {
+              if (onDemandAsrInFlight === run) {
+                onDemandAsrInFlight = null;
+              }
+            }
+          })();
+          onDemandAsrInFlight = run;
+          return run;
+        }
+      }
       if (identity.site === "youtube" && identity.bvid && identity.cid && hasAnyOverviewAiSection(config.sections)) {
         return hydrateCachedOverviewIfAvailable(clipKey, config.sections).then(() => undefined);
       }
@@ -1032,6 +1095,8 @@ export function createOverviewCoordinator(
     permissionRecovery.invalidate();
     cancelRequested = false;
     pendingManualOverview = false;
+    onDemandAsrInFlight = null;
+    onDemandAsrAttemptedKey = "";
     overview = {
       phase: "idle",
       analysis: null,
@@ -1079,6 +1144,7 @@ export function createOverviewCoordinator(
           phase: "empty",
           analysis: null,
           ...(overview.switchedFromNativeVideo ? { switchedFromNativeVideo: true } : {}),
+          ...(pendingManualOverview ? { pendingManualOverview: true } : {}),
           ...(clip.subtitleFetchState !== undefined ? { subtitleFetchState: clip.subtitleFetchState } : {}),
           ...(clip.noSubtitleReason !== undefined ? { noSubtitleReason: clip.noSubtitleReason } : {})
         };

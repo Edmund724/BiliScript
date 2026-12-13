@@ -43,6 +43,7 @@ import {
 } from "@biliscript/core/settings/asr-failure-notice";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { ensureReaderShell } from "../reader/lazy-shell.js";
+import type { AsrFallbackOutcome } from "../asr/fallback.js";
 import { isPlayerAiLoaded, loadPlayerAi } from "../ai/lazy-player-ai.js";
 import {
   ensureRunActive,
@@ -1282,6 +1283,57 @@ export async function loadAsrSubtitle({
     throw new Error("语音转写未识别到有效字幕内容。");
   }
   throw new Error("语音转写字幕加载失败。");
+}
+
+export async function runOnDemandAsr({
+  runId = state.clip.fetchRunId
+}: {
+  runId?: number;
+} = {}): Promise<AsrFallbackOutcome> {
+  if (!getSiteCapabilities(state.clip.site).supportsAsr) {
+    return "skip";
+  }
+  ensureRunActive(runId, state.clip.fetchRunId);
+  const { loadActiveAsrFallback } = await import("../asr/active-fallback.js");
+  const asrFallback = await loadActiveAsrFallback();
+  ensureRunActive(runId, state.clip.fetchRunId);
+  if (asrFallback.hasActiveAsrTranscribe({ bvid: state.clip.bvid, cid: state.clip.cid })) {
+    await asrFallback.awaitActiveAsrTranscribe({
+      runId,
+      bvid: state.clip.bvid,
+      cid: state.clip.cid
+    });
+    ensureRunActive(runId, state.clip.fetchRunId);
+    return Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0
+      ? "done"
+      : "empty";
+  }
+  const previousReason = state.clip.noSubtitleReason;
+  const result = await asrFallback.maybeRunAsrFallback({
+    runId,
+    trigger: "on-demand"
+  });
+  ensureRunActive(runId, state.clip.fetchRunId);
+  if (result === "done") {
+    return "done";
+  }
+  if (result === "empty") {
+    clipState.setSubtitles([]);
+    await commitNoSubtitle({ noSubtitleReason: clipState.noSubtitleReason, runId });
+    return "empty";
+  }
+  if (result === "skip") {
+    const nextReason = clipState.noSubtitleReason;
+    if (
+      nextReason !== previousReason &&
+      nextReason !== "asr-siliconflow-paid-blocked" &&
+      nextReason !== "asr-offline-model-required"
+    ) {
+      clipState.setSubtitles([]);
+      await commitNoSubtitle({ noSubtitleReason: nextReason, runId });
+    }
+  }
+  return result;
 }
 
 async function loadSecondaryTrackBodyInternal(

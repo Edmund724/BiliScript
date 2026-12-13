@@ -107,7 +107,7 @@ beforeEach(() => {
   clipState.setSubtitleFetchState("idle");
   state.settings = {
     ...state.settings,
-    asrAutoFallback: true,
+    asrAutoFallback: "always",
     activeAsrProviderId: "p1",
     asrLanguage: "auto"
   };
@@ -130,20 +130,41 @@ function stubPendingPipeline() {
 }
 
 describe("maybeRunAsrFallback skip 闸门", () => {
-  it("开关关闭（settings.asrAutoFallback=false）：返回 skip，快速出口先于任务发起", async () => {
-    state.settings.asrAutoFallback = false;
-
-    const result = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
-
-    expect(result).toBe("skip");
+  it("策略为 on-demand 或 manual 时打开视频不自动触发（trigger=auto 返回 skip 并记录 asr-disabled）", async () => {
+    state.settings.asrAutoFallback = "on-demand";
+    const onDemandOpenResult = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    expect(onDemandOpenResult).toBe("skip");
     expect(deps.runAsrPipeline).not.toHaveBeenCalled();
     expect(deps.broadcastSubtitleStatus).not.toHaveBeenCalled();
     expect(deps.commitNoSubtitle).not.toHaveBeenCalled();
     expect(clipState.noSubtitleReason).toBe("asr-disabled");
+
+    clipState.setNoSubtitleReason(null);
+    state.settings.asrAutoFallback = "manual";
+    const manualOpenResult = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    expect(manualOpenResult).toBe("skip");
+    expect(deps.runAsrPipeline).not.toHaveBeenCalled();
+    expect(clipState.noSubtitleReason).toBe("asr-disabled");
   });
 
-  it("开关关闭但 manual=true（配置回流继续手动转写）：绕过自动开关门禁并按 trigger=manual 执行转写", async () => {
-    state.settings.asrAutoFallback = false;
+  it("trigger=on-demand：on-demand 与 always 模式自动放行并透传 trigger=on-demand，manual 模式阻断返回 skip", async () => {
+    deps.runAsrPipeline.mockResolvedValue(TRANSCRIBED_BODY);
+
+    state.settings.asrAutoFallback = "manual";
+    const manualBlocked = await fallback.maybeRunAsrFallback({ runId: RUN_ID, trigger: "on-demand" });
+    expect(manualBlocked).toBe("skip");
+    expect(deps.runAsrPipeline).not.toHaveBeenCalled();
+    expect(clipState.noSubtitleReason).toBe("asr-disabled");
+
+    state.settings.asrAutoFallback = "on-demand";
+    const onDemandDone = await fallback.maybeRunAsrFallback({ runId: RUN_ID, trigger: "on-demand" });
+    expect(onDemandDone).toBe("done");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+    expect(deps.runAsrPipeline).toHaveBeenLastCalledWith(expect.objectContaining({ trigger: "on-demand" }));
+  });
+
+  it("manual=true（配置回流继续手动转写）：即便策略为 manual 也绕过自动策略并按 trigger=manual 执行", async () => {
+    state.settings.asrAutoFallback = "manual";
     deps.runAsrPipeline.mockResolvedValue(TRANSCRIBED_BODY);
 
     const result = await fallback.maybeRunAsrFallback({ runId: RUN_ID, manual: true });
@@ -1182,7 +1203,7 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
     };
     state.settings = {
       ...state.settings,
-      asrAutoFallback: true,
+      asrAutoFallback: "always",
       activeAsrProviderId: "asr-offline-1"
     };
 
@@ -1276,7 +1297,7 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
       hasSavedKey: false
     };
     deps.loadProviders.mockResolvedValue([missingKeyCloudProvider]);
-    state.patchSettings({ asrAutoFallback: false, activeAsrProviderId: "p-groq-nokey" });
+    state.patchSettings({ asrAutoFallback: "manual", activeAsrProviderId: "p-groq-nokey" });
 
     const manualSkip = await fallback.loadAsrTrack({ runId: RUN_ID, allowTranscribe: true });
     expect(manualSkip).toBe("skip");
@@ -1296,7 +1317,7 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
       hasSavedKey: false
     };
     deps.loadProviders.mockResolvedValue([localWhisperNoKey]);
-    state.patchSettings({ asrAutoFallback: false, activeAsrProviderId: "p-local-whisper" });
+    state.patchSettings({ asrAutoFallback: "manual", activeAsrProviderId: "p-local-whisper" });
     deps.runAsrPipeline.mockResolvedValue(TRANSCRIBED_BODY);
 
     const localDone = await fallback.loadAsrTrack({ runId: RUN_ID, allowTranscribe: true });
@@ -1305,7 +1326,7 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
 
     deps.runAsrPipeline.mockClear();
     deps.loadProviders.mockResolvedValue([missingKeyCloudProvider]);
-    state.patchSettings({ asrAutoFallback: false, activeAsrProviderId: "p-groq-nokey" });
+    state.patchSettings({ asrAutoFallback: "manual", activeAsrProviderId: "p-groq-nokey" });
     await saveSubtitleToCache(
       asrCacheKey({ providerId: "p-groq-nokey", model: "whisper-large-v3-turbo", lang: "auto" }),
       TRANSCRIBED_BODY

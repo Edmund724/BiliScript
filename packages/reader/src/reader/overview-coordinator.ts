@@ -29,6 +29,7 @@ export type ReaderOverviewSnapshot<TNativeVideo> =
       readonly phase: "empty";
       readonly analysis: null;
       readonly switchedFromNativeVideo?: boolean;
+      readonly pendingManualOverview?: boolean;
       readonly subtitleFetchState?: SubtitleFetchState;
       readonly noSubtitleReason?: NoSubtitleReason;
     })

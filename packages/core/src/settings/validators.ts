@@ -5,7 +5,9 @@ import {
   isLegacyDefaultPlayerAiQuickPrompt
 } from "./current-default-prompts.js";
 import {
+  ASR_AUTO_FALLBACK_MODES,
   DEFAULT_SETTINGS,
+  type AsrAutoFallbackMode,
   type ChatHistoryMaxCount,
   type DetachedWindowMode,
   type DownloadFormat,
@@ -353,6 +355,24 @@ export const normalizeLiveInterpretPositionPreset = normalizeInterpretPositionPr
 export const normalizeLiveInterpretProportionalScale = BOOL_TRUE;
 
 export const normalizeLiveInterpretFadeTransition = BOOL_FALSE;
+
+export function normalizeAsrAutoFallback(value: unknown): AsrAutoFallbackMode {
+  if (value === true) {
+    return "always";
+  }
+  if (value === false) {
+    return "on-demand";
+  }
+  return oneOfString(ASR_AUTO_FALLBACK_MODES, value, DEFAULT_SETTINGS.asrAutoFallback);
+}
+
+export function shouldAutoTranscribeOnVideoOpen(mode: unknown): boolean {
+  return normalizeAsrAutoFallback(mode) === "always";
+}
+
+export function shouldAutoTranscribeOnDemand(mode: unknown): boolean {
+  return normalizeAsrAutoFallback(mode) !== "manual";
+}
 
 export const normalizeWebSearchEnabled = BOOL_TRUE;
 

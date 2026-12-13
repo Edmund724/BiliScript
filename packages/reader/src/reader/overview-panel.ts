@@ -1,7 +1,7 @@
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
 import { isElementNode } from "../shared/cross-doc.js";
-import { state } from "../core/state.js";
+import { clipState, state } from "../core/state.js";
 import type { ReaderEvent } from "../host/contracts.js";
 import type { ReadingPanelContext } from "./mount.js";
 import { overviewResultPhase } from "./overview-coordinator.js";
@@ -12,6 +12,8 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
   const { client, snapshot, clipKey, session, report } = context;
   const active = snapshot.activeTasks.find(task => task.kind === "overview");
   let requestId = active?.requestId;
+  let preparingAsr = false;
+  let prepareSeq = 0;
   let forceRefresh = Boolean(snapshot.overview);
   let confirming = false;
   session.track(() => {
@@ -34,13 +36,14 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
     const analysis = snapshot.overview;
     const skeleton = resolveZeroTokenChapterSkeleton("milliseconds");
     const { sections } = resolveOverviewConfigFromSettings(state.settings);
-    const strip = requestId ? buildGeneratingStrip({ stripText: progress }) : "";
-    const phase = requestId ? "generating" : analysis ? overviewResultPhase(analysis) : "idle";
+    const busy = Boolean(requestId || preparingAsr);
+    const strip = busy ? buildGeneratingStrip({ stripText: progress }) : "";
+    const phase = busy ? "generating" : analysis ? overviewResultPhase(analysis) : "idle";
     body.innerHTML = strip + (analysis && phase !== "idle"
       ? (phase === "partial" ? buildPartialStrip({ analysis }) : "") +
         buildResultSectionsHtml({ analysis, phase, sections, aiChapters: !skeleton })
       : (skeleton ? buildChapterSkeletonSectionHtml(skeleton) : "") +
-        (requestId ? "" : '<button type="button" data-overview-action="generate">生成概览</button>'));
+        (busy ? "" : '<button type="button" data-overview-action="generate">生成概览</button>'));
     if (requestId && preview.textContent) body.append(preview);
     updatePreview();
     if (context.options.supportsExport === false) {
@@ -64,7 +67,7 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
       }
     }
   }
-  function generate(costConfirmed: boolean) {
+  function startOverviewTask(costConfirmed: boolean) {
     const id = crypto.randomUUID();
     requestId = id;
     text = progress = preview.textContent = "";
@@ -77,6 +80,39 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
       requestId = undefined;
       report(error);
       render();
+    });
+  }
+
+  function generate(costConfirmed: boolean) {
+    if (
+      clipState.subtitleBody.length > 0 ||
+      snapshot.asrEligible !== true ||
+      context.options.supportsAsr === false
+    ) {
+      startOverviewTask(costConfirmed);
+      return;
+    }
+    const seq = ++prepareSeq;
+    preparingAsr = true;
+    text = preview.textContent = "";
+    progress = "正在准备语音转写…";
+    render();
+    void context.ensureSubtitlesForAiAction({
+      onProgress: (message) => {
+        if (session.disposed || seq !== prepareSeq) return;
+        progress = message;
+        render();
+      }
+    }).then(result => {
+      if (session.disposed || seq !== prepareSeq) return;
+      preparingAsr = false;
+      if (!result.ok) {
+        progress = "";
+        if (result.error && !result.reported) report(result.error, "asr");
+        render();
+        return;
+      }
+      startOverviewTask(costConfirmed);
     });
   }
 
@@ -101,13 +137,21 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
       }).then(result => {
         if (!result.ok && !result.cancelled) report(result.error);
       }).catch(report);
-    } else if (action === "cancel" && requestId) {
-      void client.host.cancelTask({ clipKey, requestId }).catch(report);
+    } else if (action === "cancel" && (requestId || preparingAsr)) {
+      if (preparingAsr) {
+        prepareSeq += 1;
+        preparingAsr = false;
+        progress = "";
+        render();
+        void context.cancelActiveAsr().catch(report);
+      } else if (requestId) {
+        void client.host.cancelTask({ clipKey, requestId }).catch(report);
+      }
     } else if (!action) {
       void context.seek(Number(target.dataset.seconds));
     } else if (context.options.openAiSetup) {
       context.options.openAiSetup();
-    } else if (!requestId) {
+    } else if (!requestId && !preparingAsr) {
       forceRefresh = action !== "generate";
       generate(false);
     }

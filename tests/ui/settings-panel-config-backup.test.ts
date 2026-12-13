@@ -1092,4 +1092,51 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
       disposeReaderSettingsPanel();
     }
   });
+
+  it("导入含旧布尔 asrAutoFallback 的 .json 备份自动迁移为 always / on-demand，并保留三档枚举值", async () => {
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const elements = collectElements(host);
+    const { sync, local } = seedRichStorage();
+    let importedCount = 0;
+
+    const controller = bindConfigBackupSettings(elements, {
+      storage: { sync: sync.area, local: local.area },
+      mountHost: host,
+      onImported: () => {
+        importedCount += 1;
+      }
+    });
+
+    const importBackup = async (asrAutoFallback: unknown) => {
+      const payload = {
+        app: "biliscript",
+        schemaVersion: 1,
+        exportedAt: "2026-12-14T00:00:00.000Z",
+        includesSecrets: false,
+        settings: { asrAutoFallback }
+      };
+      const targetCount = importedCount + 1;
+      triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(payload)));
+      const dialog = await vi.waitFor(() => {
+        const el = host.querySelector<HTMLElement>(".biliscript-config-backup-dialog");
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      dialog.querySelector<HTMLButtonElement>('[data-backup-dialog-action="confirm"]')!.click();
+      await vi.waitFor(() => expect(importedCount).toBe(targetCount));
+    };
+
+    try {
+      await importBackup(true);
+      expect(sync.data.asrAutoFallback).toBe("always");
+
+      await importBackup(false);
+      expect(sync.data.asrAutoFallback).toBe("on-demand");
+
+      await importBackup("manual");
+      expect(sync.data.asrAutoFallback).toBe("manual");
+    } finally {
+      controller.dispose();
+    }
+  });
 });
