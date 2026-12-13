@@ -15,6 +15,7 @@ import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import okio.Pipe
@@ -30,13 +31,32 @@ import org.junit.runner.RunWith
 private const val VIDEO_ID = "BV1mAam6tEL8"
 private const val KEY = "bilibili|$VIDEO_ID|101"
 
-private fun chat() = JSONObject()
-    .put("clipKey", KEY).put("kind", "chat").put("requestId", "chat-1").put("conversationId", "conv-1")
+internal fun chat(clipKey: String = KEY) = JSONObject()
+    .put("clipKey", clipKey).put("kind", "chat").put("requestId", "chat-1").put("conversationId", "conv-1")
     .put("messages", JSONArray("""[{"role":"user","content":"介绍这段视频"}]"""))
 
-private fun sse(content: String) =
+internal fun sse(content: String) =
     "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"思考\"}}]}\n\n" +
     "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":${JSONObject.quote(content)}}}]}\n\n"
+
+internal const val CHAT_DONE =
+    "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+
+internal fun Pipe.chatStream(request: Request) = request.reply(200, headers = arrayOf("Content-Type", "text/event-stream"))
+    .newBuilder().body(source.buffer().asResponseBody("text/event-stream".toMediaType())).build().also {
+        val buffer = Buffer().writeUtf8(sse("部分回答"))
+        sink.write(buffer, buffer.size)
+    }
+
+internal suspend fun ReaderHost.configureAi() {
+    val provider = JSONObject("""
+        {"id":"mock","name":"Mock","presetId":"custom","baseUrl":"https://service.test/v1",
+         "protocol":"openai","models":["mock-model"],"apiKey":"fixture"}
+    """)
+    val settings = JSONObject("""{"defaultModel":"mock","defaultAiModel":"mock-model","enableCostGuard":false}""")
+    dispatch("saveProviders", JSONArray().put("ai").put(JSONArray().put(provider)))
+    dispatch("saveSettings", JSONArray().put(settings))
+}
 
 private fun client(ai: Interceptor): OkHttpClient.Builder = PublicVideoServer().client.newBuilder().apply {
     interceptors().add(0) { chain ->
@@ -52,13 +72,7 @@ class ReaderGenerationsTest {
         val database = "generation-${UUID.randomUUID()}.db"
         val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
         try {
-            val provider = JSONObject("""
-                {"id":"mock","name":"Mock","presetId":"custom","baseUrl":"https://service.test/v1",
-                 "protocol":"openai","models":["mock-model"],"apiKey":"fixture"}
-            """)
-            val settings = JSONObject("""{"defaultModel":"mock","defaultAiModel":"mock-model","enableCostGuard":false}""")
-            host.dispatch("saveProviders", JSONArray().put("ai").put(JSONArray().put(provider)))
-            host.dispatch("saveSettings", JSONArray().put(settings))
+            host.configureAi()
             host.open(VIDEO_ID)
             withTimeout(15_000) { host.verify() }
         } finally {
@@ -88,8 +102,7 @@ class ReaderGenerationsTest {
         val client = client { chain ->
             val request = chain.request()
             check(request.method == "POST" && request.header("Cookie") == null)
-            val data = sse(responses.removeFirst()) +
-                "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+            val data = sse(responses.removeFirst()) + CHAT_DONE
             request.reply(200, data.toByteArray(), "Content-Type", "text/event-stream")
         }.build()
         exercise(client) {
@@ -115,10 +128,7 @@ class ReaderGenerationsTest {
         val pipe = Pipe(4096)
         val cancelled = CompletableDeferred<Unit>()
         val client = client { chain ->
-            val buffer = Buffer().writeUtf8(sse("部分回答"))
-            pipe.sink.write(buffer, buffer.size)
-            chain.request().reply(200, headers = arrayOf("Content-Type", "text/event-stream")).newBuilder()
-                .body(pipe.source.buffer().asResponseBody("text/event-stream".toMediaType())).build()
+            pipe.chatStream(chain.request())
         }.eventListener(object : EventListener() {
             override fun canceled(call: Call) {
                 if (call.request().url.host == "service.test") {

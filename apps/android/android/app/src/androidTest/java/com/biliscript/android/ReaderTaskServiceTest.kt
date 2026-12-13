@@ -1,0 +1,208 @@
+package com.biliscript.android
+
+import android.app.ActivityManager
+import android.app.ActivityOptions
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import java.security.KeyStore
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import okhttp3.Call
+import okio.Pipe
+import okio.buffer
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+private const val AUDIO = "BV1mAam6tEL8"
+private const val AUDIO_KEY = "bilibili|$AUDIO|101"
+private const val VIDEO = "BV1mAam6tEL9"
+private const val VIDEO_KEY = "bilibili|$VIDEO|102"
+
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 34)
+class ReaderTaskServiceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = instrumentation.targetContext.applicationContext as ReaderApplication
+    private val manager = app.getSystemService(NotificationManager::class.java)!!
+    private val audio = AsrServer().apply { pauseHost = "upos-b.bilivideo.com" }
+    private val stream = Pipe(4096)
+    private val client = audio.client.newBuilder().apply {
+        interceptors().add(0) { chain ->
+            val request = chain.request()
+            when {
+                request.url.host == "service.test" -> stream.chatStream(request)
+                request.url.encodedPath == "/x/web-interface/view" && request.url.queryParameter("bvid") == VIDEO -> request.reply(200, """
+                    {"code":0,"data":{"aid":43,"bvid":"$VIDEO","title":"访谈","owner":{"name":"作者"},
+                      "pages":[{"page":1,"cid":102,"duration":60}]}}
+                """.toByteArray())
+                else -> chain.proceed(request)
+            }
+        }
+    }.build()
+
+    private fun exercise(mode: String, verify: suspend ReaderHost.() -> Unit) = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("readerService") == mode)
+        assertEquals(mode != "denied", manager.areNotificationsEnabled())
+        val original = manager.activeNotifications.map { it.key }.toSet()
+        val database = "service-${UUID.randomUUID()}.db"
+        val host = ReaderHost(app, NativeStorage(app, database), NativeHttp(client), keepAlive = app.keepAlive)
+        try {
+            withTimeout(30_000) { host.verify() }
+        } finally {
+            stream.cancel()
+            host.close()
+            manager.activeNotifications.filterNot { it.key in original }.forEach { manager.cancel(it.tag, it.id) }
+            app.deleteDatabase(database)
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                if (containsAlias(database)) deleteEntry(database)
+            }
+        }
+    }
+
+    private suspend fun awaitCondition(ready: suspend () -> Boolean) {
+        while (!ready()) {
+            instrumentation.waitForIdleSync()
+            yield()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun service() = app.getSystemService(ActivityManager::class.java)!!.getRunningServices(Int.MAX_VALUE)
+        .singleOrNull { it.service.className == ReaderTaskService::class.java.name }
+
+    private suspend fun notification(title: String): Notification {
+        fun find() = manager.activeNotifications.map { it.notification }.singleOrNull {
+            it.extras.getCharSequence(Notification.EXTRA_TITLE).toString().startsWith(title)
+        }
+        awaitCondition { find() != null }
+        return checkNotNull(find())
+    }
+
+    private fun hasAudioFile() = app.cacheDir.list()!!.any { it.startsWith("biliscript-audio-") && it.endsWith(".m4s") }
+
+    private suspend fun ReaderHost.verifyAudioStopped(call: Call) {
+        state.first { it?.clipKey == AUDIO_KEY &&
+            JSONObject(it.json).getJSONObject("snapshot").getJSONArray("activeTasks").length() == 0 }
+        assertTrue(call.isCanceled())
+        assertFalse(hasAudioFile())
+    }
+
+    private suspend fun ReaderHost.startAudio(): Call {
+        configureAsr()
+        assertEquals(AUDIO_KEY, open(AUDIO).clipKey)
+        dispatch("startTask", JSONArray("""[{"kind":"asr","clipKey":"$AUDIO_KEY","requestId":"chat-1"}]"""))
+        val call = audio.paused.await()
+        assertTrue(hasAudioFile())
+        awaitCondition { service()?.foreground == true }
+        return call
+    }
+
+    private suspend fun ReaderHost.startChat() {
+        configureAi()
+        assertEquals(VIDEO_KEY, open(VIDEO).clipKey)
+        dispatch("startTask", JSONArray().put(chat(VIDEO_KEY)))
+        awaitCondition {
+            val snapshot = JSONObject(subscribe(VIDEO_KEY).first().json).getJSONObject("snapshot")
+            snapshot.getJSONArray("activeTasks").getJSONObject(0).optString("partialText") == "部分回答"
+        }
+        assertTrue(service()?.foreground == true)
+    }
+
+    private suspend fun finishChat() {
+        stream.sink.buffer().use { it.writeUtf8(sse("，已完成") + CHAT_DONE) }
+        awaitCondition { service() == null }
+    }
+
+    private suspend fun ReaderHost.verifyChat(input: String) {
+        val restored = open(input)
+        assertEquals(VIDEO_KEY, restored.clipKey)
+        assertEquals("conv-1", JSONObject(restored.json).getJSONObject("snapshot").getString("conversationId"))
+        val saved = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1")))
+        assertEquals("部分回答，已完成", saved.getJSONArray("messages").getJSONObject(1).getString("content"))
+    }
+
+    private suspend fun openNotification(notification: Notification): Intent {
+        val launch = CompletableDeferred<Intent>()
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        val callback = ActivityLifecycleCallback { activity, stage ->
+            if (activity is MainActivity && stage == Stage.PRE_ON_CREATE) {
+                // 在插件触网前取出通知目标，交给使用独立数据库和固定 HTTP 响应的宿主打开。
+                launch.complete(activity.intent)
+                activity.intent = Intent()
+                activity.finish()
+            }
+        }
+        return ActivityScenario.launch(ShareActivity::class.java).use {
+            monitor.addLifecycleCallback(callback)
+            try {
+                val options = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                notification.contentIntent.send(app, 0, null, null, null, null, options.toBundle())
+                launch.await()
+            } finally {
+                monitor.removeLifecycleCallback(callback)
+            }
+        }
+    }
+
+    @Test
+    fun cancellingAudioLeavesOtherChatRunningAndCompletionRestoresItsClip() = exercise("granted") {
+        val call = ActivityScenario.launch(MainActivity::class.java).use {
+            val download = startAudio()
+            startChat()
+            download
+        }
+        val cancel = notification("语音转写 · 长音轨").actions.single()
+        assertEquals("取消", cancel.title.toString())
+        assertNotEquals(cancel.actionIntent, notification("视频对话 · 访谈").actions.single().actionIntent)
+        cancel.actionIntent.send()
+        assertEquals(AUDIO_KEY, open(AUDIO).clipKey)
+        verifyAudioStopped(call)
+        assertTrue(service()?.foreground == true)
+        assertEquals("[]", dispatch("listConversations", JSONArray()))
+        assertEquals(0, JSONObject(loadSubtitles(AUDIO_KEY)).getJSONArray("body").length())
+        finishChat()
+        val intent = openNotification(notification("视频对话已完成"))
+        assertEquals(READER_TASK_ACTIVITY, intent.component?.className)
+        assertEquals(OPEN_READER_TASK, intent.action)
+        assertEquals(VIDEO_KEY, intent.getStringExtra("clipKey"))
+        assertEquals("conv-1", intent.getStringExtra("conversationId"))
+        verifyChat(checkNotNull(intent.getStringExtra("input")))
+    }
+
+    @Test
+    fun deniedPermissionStillPersistsAfterActivityDestruction() = exercise("denied") {
+        ActivityScenario.launch(MainActivity::class.java).use { startChat() }
+        finishChat()
+        verifyChat(VIDEO)
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 35)
+    fun systemTimeoutStopsDownloadAndService() = exercise("timeout") {
+        val call = ActivityScenario.launch(MainActivity::class.java).use { startAudio() }
+        notification("语音转写已达到系统后台运行时限")
+        verifyAudioStopped(call)
+        awaitCondition { service() == null }
+    }
+}

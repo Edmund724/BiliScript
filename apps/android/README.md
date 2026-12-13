@@ -41,9 +41,40 @@ Gradle 的 `preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单�
 
 短链解析只跟随 `b23.tv` 和 `bili2233.cn` 之间的 HTTPS 跳转。收到官方视频地址后，核心直接读取公开元信息接口，无需下载网页。普通 HTTP 请求仍按网络端口规则处理重定向。匿名访问使用站点下发的标识和 Cookie，公开视频可能需要登录才能读取字幕。
 
+### 前台服务与通知
+
+仅连接一台可丢弃的 Android 14 或 15 模拟器，将 `adb` 加入 PATH。以下命令会更改调试应用的通知权限。`ReaderTaskServiceTest` 使用独立数据库和固定 HTTP 响应。未授权时验证 Activity 销毁后对话仍能保存。授权后并行执行两个视频的任务，通过系统通知的 `PendingIntent` 取消音轨下载，检查文件清理、对话续写和停服。点击完成通知时，测试在插件联网前截取 Activity 收到的目标，用隔离宿主重开视频并核对会话。
+
+```powershell
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+$app = "com.biliscript.android"
+$runner = "$app.test/androidx.test.runner.AndroidJUnitRunner"
+$test = "$app.ReaderTaskServiceTest"
+adb shell pm revoke $app android.permission.POST_NOTIFICATIONS
+adb shell am instrument -w -e class $test -e readerService denied $runner
+adb shell pm grant $app android.permission.POST_NOTIFICATIONS
+adb shell am instrument -w -e class $test -e readerService granted $runner
+```
+
+Android 15 可继续临时缩短系统的 `dataSync` 超时，验证 `Service.onTimeout()` 中断请求并停服。此设置对整台模拟器生效。
+
+```powershell
+$key = "data_sync_fgs_timeout_duration"
+$previous = (adb shell device_config get activity_manager $key).Trim()
+try {
+    adb shell device_config put activity_manager $key 5000
+    adb shell am instrument -w -e class $test -e readerService timeout $runner
+} finally {
+    if ($previous -eq "null") { adb shell device_config delete activity_manager $key }
+    else { adb shell device_config put activity_manager $key $previous }
+}
+```
+
 ## ReaderHost
 
-应用层持有 `ReaderHost(context)`。调用 `open(input)` 打开视频，使用返回事件的 `clipKey` 订阅 `subscribe(clipKey)`。切换视图时取消前台订阅，释放宿主时调用 `close()`。
+`ReaderApplication` 持有 `ReaderHost`。调用 `open(input)` 打开视频，使用返回事件的 `clipKey` 订阅 `subscribe(clipKey)`。切换视图时取消前台订阅，释放宿主时调用 `close()`。转写、概览和对话仅在界面可见时启动，最后一项任务结束即停止前台服务。
 
 - `state` 保存当前视频快照，`events` 分发事件。`subscribe` 先提供匹配的已有快照，再按 `clipKey` 接收更新。`ReaderEvent.json` 对齐[阅读器事件契约](../../packages/reader/src/host/contracts.ts)。
 - `dispatch("loadSubtitles", args)` 接收 JSON 数组 `[clipKey, trackId?]`，返回序列化的 `ReaderSubtitles`。轨道下载地址留在 worker 内。原生模块通过 `register` 注册命令，通过 `publish` 发布增量事件。只有 `open` 可以设置当前视频快照。

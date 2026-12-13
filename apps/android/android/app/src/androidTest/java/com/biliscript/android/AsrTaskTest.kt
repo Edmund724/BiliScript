@@ -39,7 +39,7 @@ private const val VIDEO = "BV1mAam6tEL8"
 private const val CLIP = "bilibili|$VIDEO|101"
 private const val REQUEST = "transcribe"
 
-private class AsrServer : EventListener() {
+internal class AsrServer : EventListener() {
     val downloads = ConcurrentLinkedQueue<String>()
     val uploads = ConcurrentLinkedQueue<Double>()
     val playRequests = AtomicInteger()
@@ -135,6 +135,19 @@ private class AsrServer : EventListener() {
     }
 }
 
+internal suspend fun ReaderHost.configureAsr() {
+    val tencent = JSONObject().put("appId", "12345").put("secretId", "test-id").put("secretKey", "test-only")
+    val providers = JSONArray("""
+        [
+          {"id":"tencent","presetId":"tencent-asr","model":"16k_zh","apiKey":${JSONObject.quote(tencent.toString())}},
+          {"id":"groq","presetId":"groq-whisper","model":"whisper-large-v3","apiKey":"test-only"},
+          {"id":"router","presetId":"openrouter-asr","supportsTimestamps":false,"apiKey":"test-only"}
+        ]
+    """)
+    dispatch("saveProviders", JSONArray().put("asr").put(providers))
+    dispatch("saveSettings", JSONArray().put(JSONObject().put("activeAsrProviderId", "groq")))
+}
+
 @RunWith(AndroidJUnit4::class)
 class AsrTaskTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -143,23 +156,10 @@ class AsrTaskTest {
     private val storage = NativeStorage(context, database)
     private val observer = CoreRuntime(context, storage)
 
-    private suspend fun ReaderHost.configure() {
-        val tencent = JSONObject().put("appId", "12345").put("secretId", "test-id").put("secretKey", "test-only")
-        val providers = JSONArray("""
-            [
-              {"id":"tencent","presetId":"tencent-asr","model":"16k_zh","apiKey":${JSONObject.quote(tencent.toString())}},
-              {"id":"groq","presetId":"groq-whisper","model":"whisper-large-v3","apiKey":"test-only"},
-              {"id":"router","presetId":"openrouter-asr","supportsTimestamps":false,"apiKey":"test-only"}
-            ]
-        """)
-        dispatch("saveProviders", JSONArray().put("asr").put(providers))
-        dispatch("saveSettings", JSONArray().put(JSONObject().put("activeAsrProviderId", "groq")))
-    }
-
     private fun exercise(verify: suspend ReaderHost.() -> Unit) = runBlocking {
         val reader = ReaderHost(context, storage, NativeHttp(server.client))
         try {
-            reader.configure()
+            reader.configureAsr()
             withTimeout(240_000) { reader.verify() }
         } finally {
             observer.close()
@@ -182,7 +182,9 @@ class AsrTaskTest {
         provider: String?,
         during: suspend ReaderHost.() -> Unit = {}
     ) = coroutineScope {
-        assertEquals(CLIP, open(VIDEO).clipKey)
+        val initial = open(VIDEO)
+        assertEquals(CLIP, initial.clipKey)
+        assertTrue(JSONObject(initial.json).getJSONObject("snapshot").getBoolean("asrEligible"))
         val previews = mutableListOf<JSONObject>()
         val terminal = async(start = CoroutineStart.UNDISPATCHED) {
             subscribe(CLIP).first { event ->
@@ -201,6 +203,7 @@ class AsrTaskTest {
         val result = terminal.await()
         val snapshot = JSONObject(checkNotNull(state.value).json).getJSONObject("snapshot")
         assertEquals(0, snapshot.getJSONArray("activeTasks").length())
+        assertEquals(result.type != "asr-ready", snapshot.getBoolean("asrEligible"))
         assertEquals("[]", observer.evaluate("JSON.stringify([...biliscriptCore.storage.getActiveClipKeys()])"))
         assertEquals("[]", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-preview').then(JSON.stringify)"))
         assertFalse(context.cacheDir.list()!!.any { it.startsWith("biliscript-audio-") && it.endsWith(".m4s") })
@@ -229,6 +232,7 @@ class AsrTaskTest {
         assertEquals(expectedSeconds, items.getJSONObject(items.length() - 1).getDouble("to"), tolerance)
         assertEquals(items.toString(), JSONObject(loadSubtitles(CLIP)).getJSONArray("body").toString())
         val reopened = JSONObject(open(VIDEO).json).getJSONObject("snapshot")
+        assertFalse(reopened.getBoolean("asrEligible"))
         assertEquals(items.toString(), reopened.getJSONObject("clip").getJSONArray("subtitleBody").toString())
         assertEquals(0, reopened.getJSONArray("activeTasks").length())
     }
@@ -352,7 +356,7 @@ class AsrTaskTest {
 
     private suspend fun ReaderHost.checkBlocked(data: String) {
         server.subtitleData = data
-        open(VIDEO)
+        assertFalse(JSONObject(open(VIDEO).json).getJSONObject("snapshot").getBoolean("asrEligible"))
         assertTrue(runCatching { start("groq") }.isFailure)
         assertEquals(0, server.playRequests.get())
     }
