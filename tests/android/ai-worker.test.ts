@@ -1,4 +1,6 @@
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import type { ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
+import { createHistory } from "../../apps/android/src/core-worker/history";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
 import { abortGeneration, generate, type GenerationConfig } from "../../apps/android/src/core-worker/ai";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
@@ -32,7 +34,7 @@ function chat() {
 
 function nativeBindings(...replies: string[]) {
   const rows = new Map<string, string>();
-  const events: unknown[] = [];
+  const events: { type: string }[] = [];
   const requests: string[] = [];
   const calls = new Map<string, Uint8Array[]>();
   const clips: string[] = [];
@@ -118,7 +120,7 @@ it("概览缓存保留章节和金句时间，重复请求不再提交模型", a
   await worker.generate({ ...task, kind: "overview" }, clip, config);
   await worker.generate({ ...task, kind: "overview" }, clip, config);
   expect(requests).toHaveLength(1);
-  expect(events).toContainEqual({ ...task, type: "overview-delta", text: content });
+  expect(events).toContainEqual({ ...task, type: "overview-delta", text: "摘要" });
   expect(events.at(-1)).toMatchObject({
     type: "overview-ready",
     analysis: { summary: "摘要", chapters: [{ from: 1 }], quotes: [{ from: 10, content: "金句" }] }
@@ -141,4 +143,51 @@ it("阻塞读取时停止生成立即取消原生请求并停止派发事件", a
   expect(cancel).toHaveBeenCalledWith("0");
   await expect(job).rejects.toMatchObject({ name: "AbortError" });
   expect(events).toEqual([]);
+});
+
+const longClip = {
+  ...clip,
+  videoDuration: 1900,
+  subtitleBody: [
+    { from: 0, to: 12, content: "片头内容" },
+    { from: 912, to: 1900, content: "后段内容" }
+  ]
+};
+
+it("按时间提问后，重开会话追问仍保留首轮的目录前缀", async () => {
+  const { worker, requests } = nativeBindings(answer("第一轮"), answer("第二轮"));
+  const initial = { ...chat(), messages: [{ role: "user" as const, content: "00:10 讲了什么？" }] };
+  const history = createHistory(worker.storage);
+  await history.begin(initial, longClip);
+  let mode: ChatTranscriptMode | undefined;
+  await worker.generate(initial, longClip, config, value => { mode = value; });
+  const reply = { role: "assistant" as const, content: "第一轮" };
+  await history.finish(task.clipKey, "chat", reply, mode);
+  const reopened = createHistory(createStoragePort());
+  const followup = { ...initial, messages: [...initial.messages, reply, { role: "user" as const, content: "谢谢" }] };
+  const transcriptMode = await reopened.begin(followup, longClip);
+  await worker.generate({ ...followup, ...(transcriptMode ? { transcriptMode } : {}) }, longClip, config);
+  await reopened.finish(task.clipKey, "chat", { role: "assistant", content: "第二轮" });
+  expect(JSON.parse(requests[1]).messages[0]).toEqual(JSON.parse(requests[0]).messages[0]);
+  expect((await reopened.loadConversation(task.clipKey, initial.conversationId))?.transcriptMode).toBe("hybrid");
+});
+
+function relayWindow(timestampSeconds: number) {
+  return answer(JSON.stringify({
+    chapters: [{ title: "章节", timestampSeconds, summary: "分段论点", keyEntities: ["术语"] }],
+    keyQuotes: [],
+    nextStateCard: { rollingSummary: "窗口主线", openThreads: [], confirmedEntities: [] }
+  }));
+}
+
+it("长视频接力只推送全片摘要文字，缓存命中不重复推送", async () => {
+  const summary = chunk({ content: '{"summary":"全片' }, null) +
+    chunk({ content: '摘要"}' }, "stop") + "data: [DONE]\n\n";
+  const { worker, events, requests } = nativeBindings(relayWindow(0), relayWindow(912), summary);
+  await worker.generate({ ...task, kind: "overview" }, longClip, config);
+  await worker.generate({ ...task, kind: "overview" }, longClip, config);
+  expect(requests).toHaveLength(3);
+  expect(events.filter(event => event.type === "overview-delta"))
+    .toEqual([{ ...task, type: "overview-delta", text: "全片" }, { ...task, type: "overview-delta", text: "摘要" }]);
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "全片摘要" } });
 });

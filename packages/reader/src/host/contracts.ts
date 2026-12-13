@@ -22,7 +22,6 @@ import type { DanmakuResult, HotCommentsResult, SubtitleBodyItem } from "@bilisc
 
 export interface RuntimeCapabilities {
   readonly persistsChatTurns?: boolean;
-  readonly overviewDeltaFormat?: "text" | "json";
   readonly isFirefox: boolean;
   readonly hasEmbeddedPlayer: boolean;
   readonly supportsTts: boolean;

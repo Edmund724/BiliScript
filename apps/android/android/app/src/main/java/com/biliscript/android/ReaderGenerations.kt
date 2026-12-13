@@ -48,7 +48,11 @@ internal class ReaderGenerations(
         }
         val clip = JSONObject(snapshot.json).getJSONObject("snapshot").getJSONObject("clip")
         val args = JSONArray().put(input).put(clip)
-        evaluate("biliscriptCore.reader.history.begin(...$args).then(() => 'null')", "无法读取对话，请检查设备存储后重试。")
+        val mode = evaluate(
+            "biliscriptCore.reader.history.begin(...$args).then(mode => mode ?? '')",
+            "无法读取对话，请检查设备存储后重试。"
+        )
+        input.put("transcriptMode", mode.ifEmpty { null })
         val task = Generation(input, http.fork())
         task.job = scope.launch(start = CoroutineStart.LAZY) { run(task, clip) }
         active[key to kind] = task
@@ -91,7 +95,7 @@ internal class ReaderGenerations(
         runtimeAccess.withLock {
             try {
                 val result = task.result(terminal)
-                val args = JSONArray().put(task.key).put(task.kind).put(result)
+                val args = JSONArray().put(task.key).put(task.kind).put(result).put(task.input.opt("transcriptMode"))
                 evaluate("biliscriptCore.reader.history.finish(...$args).then(() => 'null')", "无法保存生成结果，请检查存储空间。")
                 if (result != null) {
                     if (task.kind == "chat") current.updateSnapshot(task.key, "conversationId", task.conversationId)
@@ -115,6 +119,10 @@ internal class ReaderGenerations(
                 Unit
             }
             asyncFunction("__aiWaitStop") { task.finished.await() }
+            function("__aiTranscriptMode") { args ->
+                task.input.put("transcriptMode", args.single() as String)
+                Unit
+            }
             function("__aiComplete") { task.finished.complete(false) }
         }
         var terminal: JSONObject? = null
@@ -140,7 +148,7 @@ internal class ReaderGenerations(
                     try {
                         const config = await biliscriptCore.generationConfig(task).catch(() => null);
                         if (!config) return "无法读取 AI 配置，请在设置中检查平台、模型和密钥后重试。";
-                        if (!stopped) await biliscriptCore.generate(task, $clip, config);
+                        if (!stopped) await biliscriptCore.generate(task, $clip, config, __aiTranscriptMode);
                         return "";
                     } catch (error) {
                         if (error?.message?.startsWith("费用确认：")) return error.message;
