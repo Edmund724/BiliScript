@@ -33,6 +33,10 @@ internal fun HttpUrl.belongsTo(domain: String) =
 
 private fun HttpUrl.isBiliSite() = belongsTo("bilibili.com") || belongsTo("hdslb.com")
 
+private fun HttpUrl.isMediaCdn() =
+    belongsTo("bilivideo.com") || belongsTo("akamaized.net") ||
+        (belongsTo("bilivideo.cn") && !belongsTo("mcdn.bilivideo.cn"))
+
 private fun HttpUrl.isShortLink() = isHttps && port == 443 && host in shortLinks
 
 private fun HttpUrl.isBiliRoute() = isBiliSite() || isShortLink()
@@ -87,7 +91,7 @@ internal class HttpNetwork(base: OkHttpClient) {
     private val direct = client.newBuilder().proxy(Proxy.NO_PROXY).build()
     private val cookies = AnonymousCookies()
 
-    fun open(exchange: HttpExchange, options: JSONObject, body: ByteArray?): Response {
+    fun open(exchange: HttpExchange, options: JSONObject, body: ByteArray?, audio: Boolean = false): Response {
         var request = initialRequest(options, body)
         val shortLinksOnly = options.optBoolean("shortLinksOnly")
         if (shortLinksOnly) require(request.url.isShortLink())
@@ -96,11 +100,12 @@ internal class HttpNetwork(base: OkHttpClient) {
         var hops = 0
         while (true) {
             val url = request.url
+            if (audio) require(url.isMediaCdn())
             if (include && url.belongsTo("bilibili.com")) {
                 cookies.initialize { send(exchange, it) }
             }
             val outgoing = request.newBuilder().apply {
-                if (url.isBiliSite()) {
+                if (audio || url.isBiliSite()) {
                     header("Referer", referrer)
                     if (include) cookies.header(url)?.let { header("Cookie", it) }
                 }

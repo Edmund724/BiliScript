@@ -10,11 +10,15 @@ import com.dokar.quickjs.binding.define
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 internal class NativeStorage(
     context: Context,
     databaseName: String = "biliscript.db"
 ) : Closeable {
+    private val cacheLock = ReentrantLock()
+    private val activeClips = mutableMapOf<QuickJs, MutableList<String>>()
     private val keystore = StorageKeystore(databaseName)
     private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 1) {
         override fun onCreate(db: SQLiteDatabase) {
@@ -56,8 +60,14 @@ internal class NativeStorage(
     fun getCacheTotalBytes(): Long =
         db.compileStatement("SELECT COALESCE(SUM(bytes), 0) FROM cache").use { it.simpleQueryForLong() }
 
+    fun readCacheEntry(key: String): String? = readBlob("cache", key)?.decodeToString()
+
+    fun removeCacheEntry(key: String) {
+        cacheLock.withLock { db.delete("cache", "name = ?", arrayOf(key)) }
+    }
+
     fun clearCache() {
-        db.delete("cache", null, null)
+        cacheLock.withLock { db.delete("cache", null, null) }
     }
 
     private fun readBlob(table: String, key: String): ByteArray? {
@@ -133,8 +143,23 @@ internal class NativeStorage(
         return result
     }
 
+    fun unbind(js: QuickJs) {
+        cacheLock.withLock { activeClips.remove(js) }
+    }
+
     fun bind(js: QuickJs) {
         js.define("__bsStorage") {
+            function("lockCache") { cacheLock.lock() }
+            function("unlockCache") { cacheLock.unlock() }
+            function("acquireClip") { args ->
+                cacheLock.withLock { activeClips.getOrPut(js) { mutableListOf() } += args[0] as String }
+            }
+            function("releaseClip") { args ->
+                cacheLock.withLock { activeClips.getValue(js).remove(args[0] as String) }
+            }
+            function("activeClips") {
+                cacheLock.withLock { JSONArray(activeClips.values.flatten()).toString() }
+            }
             function("read") { args ->
                 val scope = args[0] as String
                 val name = args[1] as String

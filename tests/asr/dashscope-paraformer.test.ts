@@ -177,9 +177,10 @@ describe("阿里云百炼 Paraformer-v2 规范化、语言提示与权限/并发
 describe("阿里云百炼 Paraformer-v2 完整四步管线与时间戳规范化", () => {
   it("按序完成获取凭证、OSS 表单上传、异步提交、多轮轮询并下载规范化句/词时间戳", async () => {
     const resultUrl = "https://dashscope-result-wlcb.oss-cn-wulanchabu.aliyuncs.com/result-1.json?Expires=999";
+    const uploadResponse = new Response("", { status: 200 });
     const fetchMock = createSequenceFetch([
       makePolicyResponse(),
-      new Response("", { status: 200 }),
+      uploadResponse,
       makeSubmitResponse("task-001"),
       jsonResponse({ output: { task_id: "task-001", task_status: "PENDING" } }),
       jsonResponse({ output: { task_id: "task-001", task_status: "RUNNING" } }),
@@ -244,6 +245,7 @@ describe("阿里云百炼 Paraformer-v2 完整四步管线与时间戳规范化"
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(uploadResponse.bodyUsed).toBe(true);
 
     const [policyUrl, policyInit] = fetchMock.mock.calls[0] ?? [];
     expect(policyUrl).toBe("https://dashscope.aliyuncs.com/api/v1/uploads?action=getPolicy&model=paraformer-v2");

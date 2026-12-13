@@ -9,7 +9,6 @@ import {
 } from "@biliscript/core/ports/storage";
 import {
   CACHE_FAMILIES,
-  createActiveClipEvictionLockRegistry,
   estimateCacheEntryBytes,
   normalizeCacheBudgetBytes,
   normalizeClipKey,
@@ -25,6 +24,11 @@ import { parseSubtitleCacheKeyRef, SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript
 const cacheFamilies = [...CACHE_FAMILIES].sort((a, b) => b.length - a.length);
 
 declare const __bsStorage: {
+  lockCache(): void;
+  unlockCache(): void;
+  acquireClip(clipKey: string): void;
+  releaseClip(clipKey: string): void;
+  activeClips(): string;
   read(scope: StorageScope, key: string): string | null;
   write(scope: StorageScope, rows: string, evicted: string): void;
   remove(scope: StorageScope, keys: string): void;
@@ -33,6 +37,19 @@ declare const __bsStorage: {
   touch(key: string, nowMs: number): void;
   totalBytes(): number;
 };
+
+function withCacheLock<T>(commit: () => T): T {
+  __bsStorage.lockCache();
+  try {
+    return commit();
+  } finally {
+    __bsStorage.unlockCache();
+  }
+}
+
+function getActiveClipKeys(): ReadonlySet<string> {
+  return new Set<string>(JSON.parse(__bsStorage.activeClips()));
+}
 
 function serialize(value: unknown): string {
   const json = JSON.stringify(value);
@@ -84,7 +101,6 @@ function cacheEntry(
 }
 
 export function createStoragePort(): StoragePort {
-  const locks = createActiveClipEvictionLockRegistry();
   const listeners = new Set<StorageChangeListener>();
 
   function notify(scope: StorageScope, changedKeys: readonly string[]): void {
@@ -93,7 +109,7 @@ export function createStoragePort(): StoragePort {
   }
 
   function plan(entries: CacheEntryMetadata[], maxBytes = DEFAULT_CACHE_LRU_MAX_BYTES) {
-    const protectedClipKeys = locks.getActiveClipKeys();
+    const protectedClipKeys = getActiveClipKeys();
     const active = [...protectedClipKeys];
     const candidates = entries.map((entry) => {
       if (!active.length || !isBiliStorageId(entry.clipKey)) return entry;
@@ -105,21 +121,22 @@ export function createStoragePort(): StoragePort {
   }
 
   function evict(maxBytes?: number): CacheEvictionReport {
-    const { evictedKeys, freedBytes, remainingBytes, protectedClipKeys } = plan(metadata(), maxBytes);
-    if (evictedKeys.length) {
-      __bsStorage.remove("cache", serialize(evictedKeys));
-      notify("cache", evictedKeys);
-    }
-    return { evictedKeys, freedBytes, remainingBytes, protectedClipKeys };
+    const report = withCacheLock(() => {
+      const { evictedKeys, freedBytes, remainingBytes, protectedClipKeys } = plan(metadata(), maxBytes);
+      if (evictedKeys.length) __bsStorage.remove("cache", serialize(evictedKeys));
+      return { evictedKeys, freedBytes, remainingBytes, protectedClipKeys };
+    });
+    notify("cache", report.evictedKeys);
+    return report;
   }
 
   function trim(): void {
     if (__bsStorage.totalBytes() > DEFAULT_CACHE_LRU_MAX_BYTES) evict();
   }
 
-  function write(scope: StorageScope, entries: Record<string, unknown>, options?: CacheWriteOptions): void {
+  function commit(scope: StorageScope, entries: Record<string, unknown>, options?: CacheWriteOptions) {
     const keys = Object.keys(entries);
-    if (!keys.length) return;
+    if (!keys.length) return [];
     const index = new Map(scope === "cache" ? metadata().map((item) => [item.key, item]) : []);
     const rows = keys.map((key) => {
       const value = entries[key];
@@ -133,7 +150,14 @@ export function createStoragePort(): StoragePort {
     const evicted = scope === "cache" ? plan([...index.values()]).evictedKeys : [];
     const discarded = new Set(evicted);
     __bsStorage.write(scope, serialize(rows.filter(({ key }) => !discarded.has(key))), serialize(evicted));
-    notify(scope, [...new Set([...keys, ...evicted])]);
+    return [...new Set([...keys, ...evicted])];
+  }
+
+  function write(scope: StorageScope, entries: Record<string, unknown>, options?: CacheWriteOptions): void {
+    const changed = scope === "cache"
+      ? withCacheLock(() => commit(scope, entries, options))
+      : commit(scope, entries);
+    notify(scope, changed);
   }
 
   trim();
@@ -158,7 +182,9 @@ export function createStoragePort(): StoragePort {
     async remove(scope, keys) {
       const list = typeof keys === "string" ? [keys] : keys;
       if (!list.length) return;
-      __bsStorage.remove(scope, serialize(list));
+      const remove = () => __bsStorage.remove(scope, serialize(list));
+      if (scope === "cache") withCacheLock(remove);
+      else remove();
       notify(scope, list);
     },
     async listKeys(scope, prefix = "") {
@@ -169,7 +195,7 @@ export function createStoragePort(): StoragePort {
       write("cache", { [key.trim()]: value }, options);
     },
     async touchCacheEntry(key, nowMs) {
-      __bsStorage.touch(key, timestamp(nowMs));
+      withCacheLock(() => __bsStorage.touch(key, timestamp(nowMs)));
     },
     async listCacheEntries(family) {
       return queryCacheEntriesReadOnly(metadata(), { family: family ?? "" });
@@ -177,17 +203,21 @@ export function createStoragePort(): StoragePort {
     async getCacheTotalBytes() {
       return __bsStorage.totalBytes();
     },
-    acquireActiveClipLock(clipKey) {
-      const lease = locks.acquire(clipKey);
+    acquireActiveClipLock(rawKey) {
+      const clipKey = normalizeClipKey(rawKey);
+      let held = Boolean(clipKey);
+      if (held) __bsStorage.acquireClip(clipKey);
       return {
-        clipKey: lease.clipKey,
+        clipKey,
         release() {
-          lease.release();
+          if (!held) return;
+          held = false;
+          __bsStorage.releaseClip(clipKey);
           trim();
         }
       };
     },
-    getActiveClipKeys: locks.getActiveClipKeys,
+    getActiveClipKeys,
     async evictCacheToBudget(maxBytes) {
       return evict(maxBytes);
     },

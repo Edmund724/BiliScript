@@ -5,6 +5,7 @@ declare function __winterUnbase64(data: string): Uint8Array;
 declare function __winterSha256(bytes: Uint8Array): Uint8Array<ArrayBuffer>;
 declare function __winterHmac(key: Uint8Array, bytes: Uint8Array): Uint8Array<ArrayBuffer>;
 declare function __winterRandom(count: number): Uint8Array;
+declare function __winterHmacSha1(key: Uint8Array, bytes: Uint8Array): Uint8Array<ArrayBuffer>;
 declare function __winterUuid(): string;
 declare function __winterSegments(text: string, locale: string, granularity: string): string;
 
@@ -79,7 +80,7 @@ class WorkerTextDecoder implements TextDecoder {
   }
 }
 
-const material = new WeakMap<CryptoKey, Uint8Array>();
+const material = new WeakMap<CryptoKey, { raw: Uint8Array; sign: typeof __winterHmac }>();
 
 function algorithmName(algorithm?: string | { name: string }) {
   return (typeof algorithm === "string" ? algorithm : algorithm?.name)?.toUpperCase();
@@ -101,26 +102,27 @@ const workerCrypto: Crypto = {
       return __winterSha256(nativeBytes(data)).buffer;
     },
     async importKey(format, keyData, algorithm, extractable, keyUsages) {
-      if (format !== "raw" || typeof algorithm === "string" || algorithmName(algorithm) !== "HMAC"
-        || algorithmName(algorithm.hash) !== "SHA-256" || !keyData.byteLength
+      const hash = typeof algorithm === "string" ? undefined : algorithmName(algorithm.hash);
+      if (format !== "raw" || algorithmName(algorithm) !== "HMAC"
+        || (hash !== "SHA-256" && hash !== "SHA-1") || !keyData.byteLength
         || !keyUsages.length || keyUsages.some(usage => usage !== "sign" && usage !== "verify")) {
-        throw new TypeError("需要 HMAC-SHA256 原始密钥");
+        throw new TypeError("需要 HMAC-SHA256 或 HMAC-SHA1 原始密钥");
       }
       const key: CryptoKey = Object.freeze({
         type: "secret",
-        algorithm: Object.freeze({ name: "HMAC", hash: Object.freeze({ name: "SHA-256" }) }),
+        algorithm: Object.freeze({ name: "HMAC", hash: Object.freeze({ name: hash }) }),
         extractable,
         usages: Object.freeze([...keyUsages])
       });
-      material.set(key, bytes(keyData).slice());
+      material.set(key, { raw: bytes(keyData).slice(), sign: hash === "SHA-1" ? __winterHmacSha1 : __winterHmac });
       return key;
     },
     async sign(algorithm, key, data) {
-      const raw = material.get(key);
-      if (!raw || algorithmName(algorithm) !== "HMAC" || !key.usages.includes("sign")) {
+      const entry = material.get(key);
+      if (!entry || algorithmName(algorithm) !== "HMAC" || !key.usages.includes("sign")) {
         throw new TypeError("需要允许签名的 HMAC 密钥");
       }
-      return __winterHmac(raw, nativeBytes(data)).buffer;
+      return entry.sign(entry.raw, nativeBytes(data)).buffer;
     }
   }
 };

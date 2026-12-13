@@ -2,11 +2,16 @@ import "./wintercg";
 import { abortGeneration, generate } from "./ai";
 import { loadCommunity } from "./ai-tools";
 import { translate } from "./translation";
+import type { AiContext } from "@biliscript/core/ai/types";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
+import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
+import { AsrNotice, runAndroidAsr } from "./asr";
 import { createHttpPort } from "./http";
-import { createPublicReader } from "./public-reader";
 import { createSettings, generationConfig } from "./settings";
+import { createPublicReader, saveAsr } from "./public-reader";
 import { createStoragePort } from "./storage";
+
+declare function __asrBeginSave(): boolean;
 
 let http: ReturnType<typeof createHttpPort> | undefined;
 let storage: ReturnType<typeof createStoragePort> | undefined;
@@ -23,6 +28,17 @@ const biliscriptCore = {
   },
   abortGeneration,
   loadCommunity,
+  runAsr(task: Parameters<typeof runAndroidAsr>[0], clip: AiContext, signal?: AbortSignal) {
+    return withActiveClipEvictionLock(this.storage, task.clipKey, async () => {
+      const result = await runAndroidAsr(task, clip, this.http, this.storage, signal);
+      signal?.throwIfAborted();
+      if (!__asrBeginSave()) throw new Error("语音转写已取消。");
+      return saveAsr(this.storage, task.clipKey, clip, result);
+    }).catch((error: unknown) => {
+      if (error instanceof AsrNotice) return { error: error.message };
+      throw error;
+    });
+  },
   get http() {
     return http ??= createHttpPort();
   },

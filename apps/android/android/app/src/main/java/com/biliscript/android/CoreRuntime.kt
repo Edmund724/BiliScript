@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 
 internal class CoreRuntime(
     context: Context,
+    private val storage: NativeStorage? = null,
     private val bind: QuickJs.() -> Unit = {}
 ) {
     private val assets = context.applicationContext.assets
@@ -45,8 +46,8 @@ internal class CoreRuntime(
                 checkNotNull(result) { "QuickJS 表达式未返回字符串" }
             } catch (error: CancellationException) {
                 wake?.cancel()
-                js.close()
                 engine = null
+                dispose(js)
                 throw error
             } finally {
                 result = null
@@ -60,14 +61,21 @@ internal class CoreRuntime(
             js.function("__winterResolve") { args -> result = args.single() as? String }
             js.installWinterBindings()
             js.installTimers()
+            storage?.bind(js)
             js.bind()
             val worker = assets.open("biliscript-core.js").bufferedReader().use { it.readText() }
             js.evaluate<Any?>(worker, filename = "biliscript-core.js")
             return js
         } catch (error: Throwable) {
-            js.close()
+            dispose(js)
             throw error
         }
+    }
+
+    private fun dispose(js: QuickJs) {
+        // 取消 evaluate 会直接销毁引擎，JS 的 finally 此时可能没有机会释放锁。
+        storage?.unbind(js)
+        js.close()
     }
 
     private fun QuickJs.installTimers() {
@@ -104,7 +112,7 @@ internal class CoreRuntime(
             try {
                 withContext(dispatcher) {
                     scope.cancel()
-                    engine?.close()
+                    engine?.let(::dispose)
                     engine = null
                 }
             } finally {

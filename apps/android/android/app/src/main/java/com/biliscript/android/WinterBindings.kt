@@ -59,11 +59,15 @@ internal fun QuickJs.installWinterBindings() {
     function("__winterSha256") { args ->
         MessageDigest.getInstance("SHA-256").digest((args[0] as UByteArray).asByteArray()).asUByteArray()
     }
-    function("__winterHmac") { args ->
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec((args[0] as UByteArray).asByteArray(), mac.algorithm))
-        mac.doFinal((args[1] as UByteArray).asByteArray()).asUByteArray()
+    fun bindHmac(name: String, algorithm: String) {
+        function(name) { args ->
+            val mac = Mac.getInstance(algorithm)
+            mac.init(SecretKeySpec((args[0] as UByteArray).asByteArray(), mac.algorithm))
+            mac.doFinal((args[1] as UByteArray).asByteArray()).asUByteArray()
+        }
     }
+    bindHmac("__winterHmac", "HmacSHA256")
+    bindHmac("__winterHmacSha1", "HmacSHA1")
     function("__winterRandom") { args ->
         val count = (args[0] as Number).toInt()
         require(count in 0..65536)

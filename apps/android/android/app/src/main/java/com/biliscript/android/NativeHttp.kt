@@ -88,13 +88,17 @@ internal class HttpExchange : Closeable {
 }
 
 @OptIn(ExperimentalUnsignedTypes::class)
-internal class NativeHttp(private val client: OkHttpClient = OkHttpClient()) : Closeable {
-    private val network = HttpNetwork(client)
+internal class NativeHttp private constructor(private val network: HttpNetwork) : Closeable {
+    constructor(client: OkHttpClient = OkHttpClient()) : this(HttpNetwork(client))
+
     private val active = ConcurrentHashMap<String, HttpExchange>()
     private var nextId = 0L
     private var closed = false
 
-    fun fork() = NativeHttp(client)
+    fun fork() = NativeHttp(network)
+
+    fun openAudio(exchange: HttpExchange, url: String): Response =
+        network.open(exchange, JSONObject().put("url", url), null, audio = true)
 
     fun bind(js: QuickJs) {
         js.function("__httpReserve") { reserve() }

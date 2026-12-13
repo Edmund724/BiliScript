@@ -25,6 +25,14 @@ Gradle 的 `preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单�
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
+以下命令仅验证音频解码和云端转写。测试在 OkHttp 层拦截请求并返回固定响应，无需密钥，不产生转写费用。
+
+```powershell
+.\gradlew.bat :app:connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.biliscript.android.NativeAudioTest,com.biliscript.android.AsrTaskTest'
+```
+
+`NativeAudioTest` 通过系统解码器读取 44.1 和 48 kHz 双声道 AAC，核对混音、抗混叠和 16 kHz 单声道 PCM 帧数。`AsrTaskTest` 使用 601.6 秒音轨验证腾讯云极速版的服务端时间戳和 OpenRouter 的客户端 VAD 时间轴，另用短音轨验证 Groq 的 multipart 上传。测试还检查 WAV 格式和请求体大小、字幕预览和重读、取消与失败后的缓存清理。
+
 显式传入 `publicVideo` 可用真实 B 站短链检查稿件元信息和字幕列表。仅传入公开链接或 BV 号。
 
 ```powershell
@@ -40,3 +48,5 @@ Gradle 的 `preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单�
 - `state` 保存当前视频快照，`events` 分发事件。`subscribe` 先提供匹配的已有快照，再按 `clipKey` 接收更新。`ReaderEvent.json` 对齐[阅读器事件契约](../../packages/reader/src/host/contracts.ts)。
 - `dispatch("loadSubtitles", args)` 接收 JSON 数组 `[clipKey, trackId?]`，返回序列化的 `ReaderSubtitles`。轨道下载地址留在 worker 内。原生模块通过 `register` 注册命令，通过 `publish` 发布增量事件。只有 `open` 可以设置当前视频快照。
 - `snapshot.clip.subtitleFetchState` 为 `ready` 时可读取 `subtitleBody`。空轨为 `empty`，需要登录时 `noSubtitleReason` 为 `bili-login-required`。请求失败为 `error`，保留已有元信息和可解析的简介章节。
+- 字幕接口明确返回空列表、视频可完整访问且没有缓存成稿时，调用 `dispatch("startTask", args)` 启动云端转写。参数形如 `[{"kind":"asr","clipKey":"…","requestId":"…","providerId":"…","language":"zh"}]`。`providerId` 和 `language` 可省略，默认读取当前配置。
+- `snapshot.activeTasks` 列出进行中的任务。`progress` 事件的 `preview.islands` 提供已转写的字幕片段。`asr-ready` 表示成稿已保存，可调用 `loadSubtitles(clipKey, "asr")` 重读。调用 `dispatch("cancelTask", args)` 时传入 `[{"clipKey":"…","requestId":"…"}]`，两个标识都匹配才能取消。取消和失败分别发送 `cancelled` 和 `failed`。
