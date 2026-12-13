@@ -11,6 +11,7 @@ import type {
   StreamChatEvent,
   VideoFrameCaptureRequest
 } from "@biliscript/core/ai/types";
+import type { AsrPreviewSessionSnapshot } from "@biliscript/core/asr/preview-session";
 import type { NoteHighlightItem } from "@biliscript/core/notes/template";
 import type { ExportArtifactResult, ExportDeliveryMode } from "@biliscript/core/ports/export";
 import type { DownloadFormat, KnownSettings, NoteExportTarget } from "@biliscript/core/settings/defaults";
@@ -120,7 +121,12 @@ export interface ReaderSnapshot {
 }
 
 export type ReaderTaskEvent = ReaderTaskId & (
-  | { type: "progress"; message: string; fraction?: number }
+  | {
+      type: "progress";
+      message: string;
+      fraction?: number;
+      preview?: Pick<AsrPreviewSessionSnapshot, "islands" | "coveredDurationSec" | "completedChunkIndices" | "totalChunks">;
+    }
   | { type: "overview-delta"; text: string }
   | { type: "overview-ready"; analysis: OverviewAnalysis }
   | { type: "asr-ready"; subtitles: ReaderSubtitles }

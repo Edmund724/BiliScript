@@ -16,7 +16,7 @@ import org.json.JSONObject
 
 internal class AsrTask(
     context: Context,
-    storage: NativeStorage,
+    private val storage: NativeStorage,
     private val http: NativeHttp,
     scope: CoroutineScope,
     request: JSONObject,
@@ -28,6 +28,8 @@ internal class AsrTask(
     private enum class Phase { RUNNING, CANCELLED, SAVING, FAILED }
 
     private val phase = AtomicReference(Phase.RUNNING)
+    private val previewKey = "asr-preview:$clipKey"
+    private var failure = "语音转写失败，请检查平台配置、音轨和网络连接后重试。"
     private val audio = NativeAudio(context.cacheDir, http)
     private val updates = Channel<JSONObject>(Channel.CONFLATED)
     private val runtime = CoreRuntime(context, storage) {
@@ -41,12 +43,22 @@ internal class AsrTask(
         function("__asrBeginSave") { phase.compareAndSet(Phase.RUNNING, Phase.SAVING) }
     }
     private val worker = scope.async(start = CoroutineStart.LAZY) {
+        request.put("previewKey", previewKey)
         JSONObject(runtime.evaluate("biliscriptCore.runAsr($request, $clip).then(JSON.stringify)"))
     }
 
-    @Volatile var preview: ReaderEvent? = null
-        private set
+    @Volatile private var preview: ReaderEvent? = null
+    @Volatile private var persisted = false
     @Volatile private var message: String? = null
+
+    suspend fun replayPreview(): ReaderEvent? {
+        preview?.let { return it }
+        if (!persisted) return null
+        val cached = withContext(Dispatchers.IO) { storage.readCacheEntry(previewKey) } ?: return null
+        val payload = JSONObject(cached)
+        if (payload.optString("requestId") != requestId) return null
+        return event("progress", payload)
+    }
 
     fun snapshot(): JSONObject = JSONObject()
         .put("requestId", requestId)
@@ -59,7 +71,7 @@ internal class AsrTask(
     fun terminal(fields: JSONObject?): ReaderEvent {
         if (phase.get() == Phase.CANCELLED) return event("cancelled")
         if (fields == null) {
-            return event("failed", JSONObject().put("error", "语音转写失败，请检查平台配置、音轨和网络连接后重试。"))
+            return event("failed", JSONObject().put("error", failure))
         }
         val subtitles = JSONObject()
             .put("body", fields.getJSONArray("subtitleBody"))
@@ -73,13 +85,19 @@ internal class AsrTask(
             for (payload in updates) {
                 if (phase.get() == Phase.CANCELLED) break
                 message = payload.getString("message")
+                persisted = payload.remove("persisted") == true
                 val progress = event("progress", payload)
-                if (payload.has("preview")) preview = progress
+                if (payload.has("preview")) preview = if (persisted) null else progress
                 publish(progress)
             }
         }
         try {
-            worker.await()
+            val result = worker.await()
+            if (result.has("error")) {
+                phase.compareAndSet(Phase.RUNNING, Phase.FAILED)
+                failure = result.getString("error")
+                null
+            } else result
         } catch (_: Exception) {
             phase.compareAndSet(Phase.RUNNING, Phase.FAILED)
             null
@@ -89,7 +107,11 @@ internal class AsrTask(
                 try {
                     closePorts()
                 } finally {
-                    runtime.close()
+                    try {
+                        runtime.close()
+                    } finally {
+                        storage.removeCacheEntry(previewKey)
+                    }
                 }
             }
         }

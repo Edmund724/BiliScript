@@ -47,11 +47,12 @@ private class AsrServer : EventListener() {
     private val cancelled = CountDownLatch(1)
     private val sequence = AtomicInteger()
     var pauseHost: String? = null
+    val requestsBeforePause = AtomicInteger()
     var seconds = 3
     var denyUpload = false
     var subtitleData = """{"subtitle":{"subtitles":[]}}"""
     val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).eventListener(this).addInterceptor {
-        if (it.request().url.host == pauseHost) {
+        if (it.request().url.host == pauseHost && requestsBeforePause.getAndDecrement() <= 0) {
             paused.complete(it.call())
             cancelled.await(30, TimeUnit.SECONDS)
             throw IOException("测试请求已中断")
@@ -119,7 +120,7 @@ private class AsrServer : EventListener() {
         ) return reply(415)
         val duration = size / 32_000.0
         uploads += duration
-        if (denyUpload) return reply(401)
+        if (denyUpload) return reply(401, """{"error":{"message":"private-response test-only"}}""".toByteArray())
         val text = "语音片段" + sequence.incrementAndGet()
         return when (url.host) {
             "asr.cloud.tencent.com" -> json("""
@@ -203,6 +204,7 @@ class AsrTaskTest {
         val snapshot = JSONObject(checkNotNull(state.value).json).getJSONObject("snapshot")
         assertEquals(0, snapshot.getJSONArray("activeTasks").length())
         assertEquals("[]", observer.evaluate("JSON.stringify([...biliscriptCore.storage.getActiveClipKeys()])"))
+        assertEquals("[]", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-preview').then(JSON.stringify)"))
         assertFalse(context.cacheDir.list()!!.any { it.startsWith("biliscript-audio-") && it.endsWith(".m4s") })
         result to previews
     }
@@ -253,7 +255,7 @@ class AsrTaskTest {
         transcribe("groq", 22.4, 0.25)
     }
 
-    private suspend fun ReaderHost.cancelDuring(host: String) {
+    private suspend fun ReaderHost.cancelDuring(host: String, checkProgress: suspend ReaderHost.() -> Unit = {}) {
         server.pauseHost = host
         val (result, _) = runTask("groq") {
             val call = withTimeout(15_000) { server.paused.await() }
@@ -268,6 +270,7 @@ class AsrTaskTest {
                 })()
             """)
             assertEquals("kept", retained)
+            checkProgress()
             cancel("$CLIP-other", REQUEST)
             cancel(CLIP, "stale")
             assertFalse(call.isCanceled())
@@ -288,7 +291,24 @@ class AsrTaskTest {
 
     @Test
     fun cancellingUploadReleasesTheClipWithoutSavingSubtitles() = exercise {
-        cancelDuring("api.groq.com")
+        server.seconds = 20
+        server.requestsBeforePause.set(1)
+        cancelDuring("api.groq.com") {
+            val update = subscribe(CLIP).first { JSONObject(it.json).has("preview") }
+            val stored = JSONObject(observer.evaluate("""
+                (async () => {
+                    const s = biliscriptCore.storage;
+                    const [entry] = await s.listCacheEntries("asr-preview");
+                    return JSON.stringify(await s.get("cache", entry.key));
+                })()
+            """))
+            assertEquals(REQUEST, stored.getString("requestId"))
+            val islands = stored.getJSONObject("preview").getJSONArray("islands").toString()
+            assertEquals(islands, JSONObject(update.json).getJSONObject("preview").getJSONArray("islands").toString())
+            val replay = subscribe(CLIP).first { JSONObject(it.json).has("preview") }
+            assertEquals(islands, JSONObject(replay.json).getJSONObject("preview").getJSONArray("islands").toString())
+            assertEquals(0, JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length())
+        }
     }
 
     @Test
@@ -296,6 +316,9 @@ class AsrTaskTest {
         server.denyUpload = true
         val (result, _) = runTask("groq")
         assertEquals("failed", result.type)
+        assertTrue(JSONObject(result.json).getString("error").contains("更换 API Key"))
+        assertFalse(result.json.contains("private-response"))
+        assertFalse(result.json.contains("test-only"))
         assertTrue(server.uploads.isNotEmpty())
         assertEquals(0L, storage.getCacheTotalBytes())
         assertEquals(0, JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length())
