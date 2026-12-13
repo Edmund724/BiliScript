@@ -113,15 +113,12 @@ internal class ReaderTranslations(
                     result = null
                 }
                 active.remove(task.clipKey)
-                current.value?.takeIf { it.clipKey == task.clipKey }?.let {
-                    val payload = JSONObject(it.json)
-                    val snapshot = payload.getJSONObject("snapshot")
+                current.updateSnapshot(task.clipKey) { snapshot ->
                     snapshot.getJSONObject("clip")
                         .put("selectedSubtitleId", task.source.getString("track"))
                         .put("selectedSubtitleLang", task.source.optString("source"))
                         .put("subtitleBody", task.source.getJSONArray("items"))
                     snapshot.put("secondary", result)
-                    current.value = ReaderEvent(payload)
                 }
             }
             publish(ReaderEvent(terminal))

@@ -1,16 +1,23 @@
 package com.biliscript.android
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal inline fun MutableStateFlow<ReaderEvent?>.updateSnapshot(key: String, edit: (JSONObject) -> Unit) {
+    update { event ->
+        if (event?.clipKey != key) return@update event
+        val payload = JSONObject(event.json)
+        edit(payload.getJSONObject("snapshot"))
+        ReaderEvent(payload)
+    }
+}
+
 internal fun MutableStateFlow<ReaderEvent?>.updateSnapshot(key: String, name: String, value: Any?) {
-    val event = this.value?.takeIf { it.clipKey == key } ?: return
-    val payload = JSONObject(event.json)
-    payload.getJSONObject("snapshot").put(name, value)
-    this.value = ReaderEvent(payload)
+    updateSnapshot(key) { it.put(name, value) }
 }
 
 internal fun ReaderHost.registerHistoryCommands(

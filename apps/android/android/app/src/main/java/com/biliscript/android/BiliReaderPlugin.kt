@@ -56,10 +56,8 @@ class BiliReaderPlugin : Plugin() {
 
     override fun load() {
         application = activity.application as ReaderApplication
-        if (activity !is ShareActivity) {
-            val source = activity.intent.identifier
-            activity.savedStateRegistry.registerSavedStateProvider(STATE) { saveReader(source) }
-        }
+        val initialSource = source(activity.intent)
+        activity.savedStateRegistry.registerSavedStateProvider(STATE) { saveReader(initialSource) }
         notifications = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) application.keepAlive.refreshNotifications()
         }
@@ -69,6 +67,8 @@ class BiliReaderPlugin : Plugin() {
             }
         })
     }
+
+    private fun source(intent: Intent) = if (activity is ShareActivity) sharedVideo(intent) else intent.identifier
 
     private fun saveReader(source: String?): Bundle {
         val saved = Bundle()
@@ -84,19 +84,22 @@ class BiliReaderPlugin : Plugin() {
     }
 
     override fun handleOnNewIntent(intent: Intent) {
-        pendingLaunch = if (activity is ShareActivity) {
-            activity.intent = intent
-            JSObject().put("input", sharedVideo(intent).orEmpty())
-        } else {
-            // Capacitor 重建时先转发原始 Intent，随后才可能收到新通知。
-            val saved = activity.savedStateRegistry.consumeRestoredStateForKey(STATE)
-            val repeated = saved != null && saved.getString("source") == intent.identifier
-            val target = if (repeated) null else taskLaunch(intent)
-            target ?: saved?.takeIf { it.containsKey("clipKey") }?.let {
-                JSObject().put("input", it.getString("input")).put("clipKey", it.getString("clipKey"))
-                    .put("kind", it.getString("kind")).put("conversationId", it.getString("conversationId"))
-                    .put("restored", true)
-            } ?: return
+        // Capacitor 重建时先转发原始 Intent，随后才可能收到新的分享或通知。
+        val saved = activity.savedStateRegistry.consumeRestoredStateForKey(STATE)
+        val incoming = source(intent)
+        val repeated = saved != null && saved.getString("source") == incoming
+        val restored = saved?.takeIf { it.containsKey("clipKey") }?.let {
+            JSObject().put("input", it.getString("input")).put("clipKey", it.getString("clipKey"))
+                .put("kind", it.getString("kind")).put("conversationId", it.getString("conversationId"))
+        }
+        pendingLaunch = when {
+            activity is ShareActivity -> {
+                activity.intent = intent
+                val target = restored?.takeIf { repeated } ?: JSObject().put("input", incoming.orEmpty())
+                target.put("external", true)
+            }
+            repeated -> restored ?: return
+            else -> taskLaunch(intent) ?: restored ?: return
         }
         opened = null
         clipKey = ""
