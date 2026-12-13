@@ -564,7 +564,7 @@ export async function ensureSiteCommunitySignals(
     );
   const effectiveClipState =
     deps.clipState ?? (isolatedDefaultLedger ? createEphemeralCommunityLedger() : undefined);
-  const effectiveRefresh = isolatedDefaultLedger ? true : options.refresh;
+  const hotCommentsRefresh = isolatedDefaultLedger ? true : options.refresh;
   const notifyPresenter = isolatedDefaultLedger ? false : options.notifyPresenter === true;
   const triggerRerender =
     deps.notifyPresenter ?? (() => notifyReaderPresenter({ kind: "rerender" }));
@@ -581,7 +581,7 @@ export async function ensureSiteCommunitySignals(
             ...(options.videoId !== undefined ? { videoId: options.videoId } : {}),
             ...(options.authorMid !== undefined ? { authorMid: options.authorMid } : {}),
             ...(options.limit !== undefined ? { limit: options.limit } : {}),
-            ...(effectiveRefresh !== undefined ? { refresh: effectiveRefresh } : {}),
+            ...(hotCommentsRefresh !== undefined ? { refresh: hotCommentsRefresh } : {}),
             ...(options.includeHighLikedReplies ? { includeHighLikedReplies: true } : {}),
             includeComments: true,
             notifyPresenter
@@ -608,7 +608,7 @@ export async function ensureSiteCommunitySignals(
               ? { durationSeconds: options.durationSeconds }
               : {}),
             ...(options.authorMid !== undefined ? { authorMid: options.authorMid } : {}),
-            ...(effectiveRefresh !== undefined ? { refresh: effectiveRefresh } : {}),
+            ...(options.refresh !== undefined ? { refresh: options.refresh } : {}),
             includeDanmaku: true,
             notifyPresenter
           },

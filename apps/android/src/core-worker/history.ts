@@ -77,7 +77,7 @@ export function createHistory(storage: StoragePort) {
     if (pending.has(key)) throw new Error("当前任务正在生成，请先停止。");
     let conversation: OrdinaryConversation | undefined;
     if (task.kind === "chat") {
-      clearTurnDanmakuDigest(clipKey);
+      await clearTurnDanmakuDigest(storage, clipKey).catch(() => {});
       const { conversationId: id, messages } = task;
       const previous = await loadConversation(clipKey, id);
       const now = Date.now();
@@ -108,7 +108,7 @@ export function createHistory(storage: StoragePort) {
       if (!result) return;
       if (job.conversation && "role" in result) {
         const conversation = job.conversation;
-        const turnDanmaku = consumeTurnDanmakuDigest(clipKey);
+        const turnDanmaku = await consumeTurnDanmakuDigest(storage, clipKey).catch(() => null);
         const nextDanmaku = turnDanmaku ?? compactDanmakuDigest(conversation.danmakuDigest);
         await saveConversation(clipKey, {
           ...conversation,
@@ -121,6 +121,9 @@ export function createHistory(storage: StoragePort) {
         await storage.writeCacheEntry(key, result, { family: overviewFamily, clipKey });
       }
     } finally {
+      if (kind === "chat") {
+        await clearTurnDanmakuDigest(storage, clipKey).catch(() => {});
+      }
       job.lease.release();
     }
   }

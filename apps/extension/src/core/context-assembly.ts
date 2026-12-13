@@ -323,7 +323,6 @@ export async function ensureContextCommunitySignals(options: {
     return ensureSiteCommunitySignals(
       {
         ...requestOptions,
-        refresh: true,
         notifyPresenter: false,
         includeHighLikedReplies: true
       },

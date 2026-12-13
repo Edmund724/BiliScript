@@ -2,8 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrdinaryConversation } from "@biliscript/core/ai/conversation-types";
 import type { ConversationId } from "@biliscript/core/shared/brand";
 import type { DanmakuDigest } from "@biliscript/core/shared/video-dto";
-import { createChatTabDomain, type ChatTabDomain } from "../../apps/extension/src/chat/tab-domain.js";
-import { saveConversationEntry } from "../../apps/extension/src/chat/conversation-storage.js";
+import {
+  applyConversationSyncSignal,
+  createChatTabDomain,
+  type ChatTabDomain
+} from "../../apps/extension/src/chat/tab-domain.js";
+import {
+  getTabClientId,
+  saveConversationEntry
+} from "../../apps/extension/src/chat/conversation-storage.js";
+import { toConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
 import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
 import { createChatLiveTextRecords } from "../../apps/extension/src/reader/chat-live-text-records.js";
 import { saveVideoNoteDraft } from "../../apps/extension/src/notes/note-draft-store.js";
@@ -12,7 +20,13 @@ import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
 } from "../../apps/extension/src/subtitle/store-client.js";
-import { applyProviderPrefs, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
+import {
+  applyProviderPrefs,
+  chatSessionState,
+  resetChatSessionStateForTests
+} from "@biliscript/reader/chat/chat-state";
+import { mountChatPanel } from "@biliscript/reader/chat/panel";
+import type { ReaderHost, ReaderSnapshot, RuntimeCapabilities } from "@biliscript/reader/host/contracts";
 import { clipState } from "@biliscript/reader/core/state";
 import { readerTimestamps } from "@biliscript/reader/chat/timestamps";
 import { linkifyAssistantTimestamps } from "@biliscript/reader/ui/timestamp-nav";
@@ -541,5 +555,244 @@ describe("时间戳悬停弹幕持久化、刷新恢复与跨视图复用", () =
     expect(tip.textContent).toContain("[UP]");
     expect(tip.textContent).toContain("UP 勘误：表格单位应为 ms");
     expect(tip.textContent).toContain("×6");
+  });
+
+  it("persistsChatTurns 宿主首轮生成完毕后同步已落盘的 danmakuDigest，无需重进且不破坏已渲染 DOM 即可悬停预览", async () => {
+    const clipKey = "bilibili:BV1hover00001:1001";
+    const storedConversations = new Map<string, OrdinaryConversation>();
+    let submittedConversationId: ConversationId | "" = "";
+    let submittedRequestId = "";
+
+    const host: ReaderHost = {
+      getSettings: vi.fn(async () => ({}) as Awaited<ReturnType<ReaderHost["getSettings"]>>),
+      saveSettings: vi.fn(async () => {}),
+      listProviders: vi.fn(async () => []),
+      saveProviders: vi.fn(async () => []),
+      deleteProvider: vi.fn(async () => []),
+      testProvider: vi.fn(async () => ({ ok: true as const })),
+      listModels: vi.fn(async () => []),
+      loadSubtitles: vi.fn(async () => ({ body: [] })),
+      loadCommunity: vi.fn(async () => ({
+        comments: { comments: [], status: "empty" as const },
+        danmaku: { digest: null, status: "empty" as const }
+      })),
+      loadOverview: vi.fn(async () => null),
+      startTask: vi.fn(async (task) => {
+        submittedRequestId = task.requestId;
+        submittedConversationId = task.kind === "chat" ? task.conversationId : "";
+      }),
+      cancelTask: vi.fn(async () => {}),
+      listConversations: vi.fn(async () => []),
+      loadConversation: vi.fn(async (id) => storedConversations.get(id) ?? null),
+      saveConversation: vi.fn(async (conv) => {
+        storedConversations.set(conv.id, conv);
+      }),
+      deleteConversation: vi.fn(async (id) => {
+        storedConversations.delete(id);
+      }),
+      saveNoteDraft: vi.fn(async () => {}),
+      saveHighlights: vi.fn(async () => {}),
+      exportArtifact: vi.fn(async () => ({ ok: true as const, mode: "download" as const }))
+    };
+
+    const capabilities: RuntimeCapabilities = {
+      persistsChatTurns: true,
+      isFirefox: false,
+      hasEmbeddedPlayer: false,
+      supportsTts: false,
+      supportsLiveCompanion: false,
+      supportsBuiltinOfflineAsr: false,
+      supportsHoverExplain: false,
+      supportsPanelResize: false,
+      supportsSplitLayout: false,
+      supportsDetachedWindow: false,
+      supportsShortcuts: false,
+      supportsHostPermissionRecovery: false,
+      supportsAgentBridge: false,
+      supportsMcp: false,
+      supportsScreenshot: false,
+      supportsVideoFrames: false
+    };
+
+    const snapshot: ReaderSnapshot = {
+      clip: {
+        site: "bilibili",
+        bvid: "BV1hover00001",
+        cid: "1001",
+        url: VIDEO_A_URL,
+        title: "视频 A",
+        subtitleBody: [{ from: 70, to: 80, content: "移动端首轮字幕" }],
+        danmakuDigest: null
+      },
+      overview: null,
+      noteDraft: "",
+      highlights: [],
+      activeTasks: []
+    };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const session = createDisposableContext();
+    const panel = mountChatPanel(
+      container,
+      {
+        options: { openSettings: () => {} },
+        client: {
+          host,
+          player: { seek: vi.fn(async () => {}) },
+          capabilities,
+          subscribe: () => () => {}
+        },
+        session,
+        clipKey,
+        snapshot,
+        seek: async () => true,
+        reveal: () => true,
+        report: () => {},
+        clearError: () => {},
+        jumpLabel: "跳转",
+        settingsReady: Promise.resolve()
+      },
+      undefined,
+      undefined
+    );
+
+    const textarea = container.querySelector<HTMLTextAreaElement>(".chat-input-editor textarea")!;
+    const sendBtn = container.querySelector<HTMLButtonElement>(".chat-send-btn")!;
+    textarea.value = "请总结视频";
+    textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+    sendBtn.click();
+    await vi.waitFor(() => {
+      expect(submittedConversationId).not.toBe("");
+    });
+
+    const convId = submittedConversationId as ConversationId;
+    storedConversations.set(convId, {
+      id: convId,
+      kind: "chat",
+      title: "请总结视频",
+      contextKey: clipKey,
+      contextTitle: "视频 A",
+      contextUrl: VIDEO_A_URL,
+      isVideoContext: true,
+      createdAt: 1000,
+      updatedAt: 2000,
+      contextRef: { site: "bilibili", bvid: "BV1hover00001", cid: "1001", url: VIDEO_A_URL },
+      messages: [
+        { role: "user", content: "请总结视频" },
+        { role: "assistant", content: "首轮总结见 [01:15]" }
+      ],
+      danmakuDigest: VIDEO_A_DIGEST
+    });
+
+    panel.handle({
+      type: "chat",
+      clipKey,
+      requestId: submittedRequestId,
+      conversationId: convId,
+      event: { type: "token", data: "首轮总结见 [01:15]" }
+    });
+    panel.handle({
+      type: "chat",
+      clipKey,
+      requestId: submittedRequestId,
+      conversationId: convId,
+      event: { type: "done" }
+    });
+
+    const tsBtnBeforeSync = container.querySelector<HTMLButtonElement>(".chat-timestamp-link")!;
+    expect(tsBtnBeforeSync).not.toBeNull();
+    await vi.waitFor(() => {
+      expect(chatSessionState.currentConversationMeta?.danmakuDigest).toEqual(VIDEO_A_DIGEST);
+    });
+    expect(container.querySelector(".chat-timestamp-link")).toBe(tsBtnBeforeSync);
+
+    tsBtnBeforeSync.dispatchEvent(new window.Event("mouseenter"));
+    const tip = container.querySelector<HTMLElement>("[data-chat-timestamp-tooltip]")!;
+    expect(tip).toBeTruthy();
+    expect(tip.querySelector(".chat-timestamp-tooltip-text")?.textContent).toBe("移动端首轮字幕");
+    expect(tip.textContent).toContain("[UP]");
+    expect(tip.textContent).toContain("UP 勘误：表格单位应为 ms");
+    expect(tip.textContent).toContain("×6");
+
+    session.dispose();
+    container.remove();
+  });
+
+  it("跨标签页增量同步 upsert 刷新当前会话时同步更新并清理 currentConversationMeta.danmakuDigest", async () => {
+    const initialConv: OrdinaryConversation = {
+      id: "conv_sync_dm" as ConversationId,
+      kind: "chat",
+      title: "跨标签会话",
+      contextKey: "video:BV1hover00001|1001",
+      contextTitle: "视频 A",
+      contextUrl: VIDEO_A_URL,
+      isVideoContext: true,
+      createdAt: 1000,
+      updatedAt: 2000,
+      contextRef: { site: "bilibili", bvid: "BV1hover00001", cid: "1001", title: "视频 A", url: VIDEO_A_URL },
+      messages: [
+        { role: "user", content: "初始提问" },
+        { role: "assistant", content: "初始回复见 [01:15]" }
+      ]
+    };
+    await saveConversationEntry(initialConv, { storage: localStorageArea });
+
+    resetChatSessionStateForTests();
+    setupConfiguredProviders();
+    const dom = createChatAndViewsDom();
+    const { domain } = createTestDomain(dom, {
+      storage: localStorageArea,
+      tabUrl: VIDEO_A_URL,
+      bvid: "BV1hover00001",
+      cid: "1001",
+      title: "视频 A",
+      subtitleBody: [{ from: 70, to: 80, content: "字幕文本" }],
+      summaryIncludeDanmaku: false,
+      clipDanmakuDigest: null
+    });
+    await domain.loadConversations();
+    await domain.loadContextState({ forceRefresh: true, silent: true });
+    expect(await domain.restoreLatestConversation()).toBe(true);
+    expect(chatSessionState.currentConversationMeta?.danmakuDigest).toBeUndefined();
+
+    const updatedWithDanmaku: OrdinaryConversation = {
+      ...initialConv,
+      updatedAt: 3000,
+      danmakuDigest: VIDEO_A_DIGEST
+    };
+    await saveConversationEntry(updatedWithDanmaku, { storage: localStorageArea, clientId: "other-tab" });
+    const summaryWithDanmaku = toConversationSummaryItem(updatedWithDanmaku)!;
+
+    const changedAdd = await applyConversationSyncSignal(
+      {
+        op: "upsert",
+        originClientId: `${getTabClientId()}-remote`,
+        seq: 1,
+        summary: summaryWithDanmaku
+      },
+      { storage: localStorageArea }
+    );
+    expect(changedAdd).toBe(true);
+    expect(chatSessionState.currentConversationMeta?.danmakuDigest).toEqual(VIDEO_A_DIGEST);
+
+    const updatedWithoutDanmaku: OrdinaryConversation = {
+      ...initialConv,
+      updatedAt: 4000
+    };
+    await saveConversationEntry(updatedWithoutDanmaku, { storage: localStorageArea, clientId: "other-tab" });
+    const summaryWithoutDanmaku = toConversationSummaryItem(updatedWithoutDanmaku)!;
+
+    const changedClear = await applyConversationSyncSignal(
+      {
+        op: "upsert",
+        originClientId: `${getTabClientId()}-remote`,
+        seq: 2,
+        summary: summaryWithoutDanmaku
+      },
+      { storage: localStorageArea }
+    );
+    expect(changedClear).toBe(true);
+    expect(chatSessionState.currentConversationMeta?.danmakuDigest).toBeUndefined();
   });
 });

@@ -1038,6 +1038,12 @@ export async function applyConversationSyncSignal(
           } else {
             delete nextMeta.summaryAnchor;
           }
+          const refreshedDanmakuDigest = compactDanmakuDigest(refreshed.danmakuDigest);
+          if (refreshedDanmakuDigest) {
+            nextMeta.danmakuDigest = refreshedDanmakuDigest;
+          } else {
+            delete nextMeta.danmakuDigest;
+          }
           applyConversationIdentity({
             meta: nextMeta,
             history: refreshed.messages.map((item) => normalizeHistoryMessage(item))

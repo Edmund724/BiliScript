@@ -430,6 +430,27 @@ describe("site-content-gateway：双站社区信号账本与 DOM 元数据收口
     expect(clipState.danmakuDigest).toEqual(videoADigest);
     expect(clipState.danmakuStatus).toBe("present");
     expect(clipState.danmakuNotice).toBe("");
+
+    fetchDanmaku.mockClear();
+    const loadCachedDanmaku = vi.fn(async (target: { videoId?: string; cid?: string }) =>
+      target.videoId === "BV1videoB000" && target.cid === "2002" ? videoBDigest : null
+    );
+    const cachedOtherVideo = await ensureSiteCommunitySignals(
+      {
+        site: "bilibili",
+        videoId: "BV1videoB000",
+        cid: "2002",
+        includeComments: false,
+        includeDanmaku: true,
+        refresh: false,
+        notifyPresenter: false
+      },
+      { fetchDanmaku, loadCachedDanmaku }
+    );
+    expect(cachedOtherVideo.danmaku).toEqual({ digest: videoBDigest, status: "present" });
+    expect(loadCachedDanmaku).toHaveBeenCalledTimes(1);
+    expect(fetchDanmaku).not.toHaveBeenCalled();
+    expect(clipState.danmakuDigest).toEqual(videoADigest);
   });
 
   it("readSitePageMetadata 按站点委托 B 站与 YouTube host-adapter 提取页面元数据", () => {

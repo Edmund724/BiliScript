@@ -26,16 +26,33 @@ export interface GenerationConfig {
 }
 
 let active: AbortController | undefined;
-const lastChatDanmakuByClipKey = new Map<string, DanmakuDigest>();
+const pendingChatDanmakuKey = (clipKey: string) => `androidPendingChatDanmaku:${clipKey}`;
 
-export function clearTurnDanmakuDigest(clipKey: string): void {
-  lastChatDanmakuByClipKey.delete(clipKey);
+export async function clearTurnDanmakuDigest(storage: StoragePort, clipKey: string): Promise<void> {
+  if (!clipKey) return;
+  await storage.remove("local", pendingChatDanmakuKey(clipKey));
 }
 
-export function consumeTurnDanmakuDigest(clipKey: string): DanmakuDigest | null {
-  const digest = lastChatDanmakuByClipKey.get(clipKey) ?? null;
-  lastChatDanmakuByClipKey.delete(clipKey);
-  return digest;
+export async function saveTurnDanmakuDigest(
+  storage: StoragePort,
+  clipKey: string,
+  digest: DanmakuDigest
+): Promise<void> {
+  if (!clipKey) return;
+  const compact = compactDanmakuDigest(digest);
+  if (!compact) return;
+  await storage.set("local", pendingChatDanmakuKey(clipKey), compact);
+}
+
+export async function consumeTurnDanmakuDigest(
+  storage: StoragePort,
+  clipKey: string
+): Promise<DanmakuDigest | null> {
+  if (!clipKey) return null;
+  const key = pendingChatDanmakuKey(clipKey);
+  const raw = await storage.get("local", key);
+  await storage.remove("local", key);
+  return compactDanmakuDigest(raw);
 }
 
 export function abortGeneration() {
@@ -160,7 +177,7 @@ export async function generate(
         chatDanmakuDigest = fetched?.status === "present" ? compactDanmakuDigest(fetched.digest) : null;
       }
       if (chatDanmakuDigest) {
-        lastChatDanmakuByClipKey.set(clipKey, chatDanmakuDigest);
+        await saveTurnDanmakuDigest(this.storage, clipKey, chatDanmakuDigest).catch(() => {});
       }
     }
     let searchNotice: string | undefined;
@@ -170,7 +187,8 @@ export async function generate(
         context: {
           ...clip,
           summaryIncludeDanmaku: settings.summaryIncludeDanmaku === true,
-          ...(chatDanmakuDigest ? { danmakuDigest: chatDanmakuDigest, danmakuStatus: "present" as const } : {}),
+          danmakuDigest: chatDanmakuDigest,
+          danmakuStatus: chatDanmakuDigest ? "present" : "empty",
           aiSystemPrompt: settings.aiSystemPrompt
         },
         prompt: user.content,
@@ -186,7 +204,7 @@ export async function generate(
         const result = await loadOrFetchDanmaku(false);
         const compact = result.status === "present" ? compactDanmakuDigest(result.digest) : null;
         if (compact) {
-          lastChatDanmakuByClipKey.set(clipKey, compact);
+          await saveTurnDanmakuDigest(this.storage, clipKey, compact).catch(() => {});
         }
         return result;
       },
