@@ -1,5 +1,4 @@
 import { isHtmlElement } from "../shared/cross-doc.js";
-import { stripNetworkErrorPrefix } from "../core/provider-store.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import type { CatalogModelMeta } from "@biliscript/core/ai/model-catalog";
@@ -24,7 +23,7 @@ export function modelRowHtml(value: string): string {
 
 export function formatModelTestError(raw: unknown, fallback = "未知错误"): string {
   const text = (typeof raw === "string" ? raw : readErrorMessage(raw, fallback)).trim();
-  const stripped = stripNetworkErrorPrefix(text);
+  const stripped = text.replace(/^网络错误[：:]\s*/, "").trim();
   return stripped || fallback;
 }
 

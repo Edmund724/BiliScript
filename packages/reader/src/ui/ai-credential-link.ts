@@ -18,10 +18,7 @@ import type {
   EditorDraftView,
   LinkedCredentialAction,
   LinkedCredentialActionContext,
-  ProviderEditorDelete,
-  ProviderEditorDraftStash,
-  ProviderEditorKind,
-  ProviderEditorSave
+  ProviderEditorKind
 } from "./provider-editor.js";
 import type { ProviderRowItem, ProviderRowPreset } from "./provider-row.js";
 
@@ -34,7 +31,7 @@ interface AiCredentialLinkProfile {
   showSource: boolean;
 }
 
-const AI_CREDENTIAL_LINK_PROFILES: Readonly<
+export const AI_CREDENTIAL_LINK_PROFILES: Readonly<
   Record<AiCredentialLinkTarget, AiCredentialLinkProfile>
 > = {
   "gemini-live": {
@@ -141,60 +138,6 @@ export function linkedCredentialFor(
     statusText: source ? `${statusText} · ${source}` : statusText,
     ...(label ? { actionLabel: label, onAction } : {})
   };
-}
-
-export interface EnterAiCredentialDeps {
-  target: AiCredentialLinkTarget;
-  plan: AiCredentialPlan;
-  mountHost?: HTMLElement | null;
-  aiPresets: readonly ProviderRowPreset[];
-  onSave: ProviderEditorSave;
-  onDelete?: ProviderEditorDelete;
-  stash?: ProviderEditorDraftStash | null;
-  reopenConsumerEditor?: (stash: ProviderEditorDraftStash, hint: string | null) => void;
-}
-
-export async function enterAiCredentialEditor(
-  deps: EnterAiCredentialDeps
-): Promise<typeof import("./provider-editor.js")> {
-  const profile = AI_CREDENTIAL_LINK_PROFILES[deps.target];
-  const editorModule = await import("./provider-editor.js");
-  const { openProviderEditor } = editorModule;
-  const editingRecord = deps.plan.status === "no-key" || deps.plan.status === "ok"
-    ? deps.plan.record
-    : null;
-  const stash = deps.stash && deps.reopenConsumerEditor ? deps.stash : null;
-  let saved = false;
-  openProviderEditor({
-    kind: "ai",
-    item: editingRecord,
-    ...(editingRecord ? {} : { presetId: profile.aiPresetId }),
-    presets: deps.aiPresets,
-    ...(deps.mountHost ? { mountHost: deps.mountHost } : {}),
-    onSave: deps.onSave,
-    ...(deps.onDelete !== undefined ? { onDelete: deps.onDelete } : {}),
-    initialFocusField: "apiKey",
-    ...(stash
-      ? {
-          submitLabel: `保存并返回${profile.consumerLabel}`,
-          cancelLabel: `返回${profile.consumerLabel}`
-        }
-      : {}),
-    onAfterSave: stash
-      ? () => {
-          saved = true;
-        }
-      : null,
-    onSessionEnd: stash
-      ? () => {
-          deps.reopenConsumerEditor?.(
-            stash,
-            saved ? `AI Key 已保存，请继续保存${profile.consumerLabel}记录` : null
-          );
-        }
-      : null
-  });
-  return editorModule;
 }
 
 export const DEEPSEEK_ASR_PAID_HINT =

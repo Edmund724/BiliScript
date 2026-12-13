@@ -1,16 +1,3 @@
-import { testAiProviderConnection } from "../ai/provider-test.js";
-import { listAsrModels } from "../asr/provider-models.js";
-import { testAsrConnection } from "../asr/provider-test.js";
-import { formatAsrProbeFailureMessage } from "@biliscript/core/settings/asr-failure-notice";
-import {
-  HOST_INVALID_ORIGIN_HINT,
-  requestProviderOriginsViaBackground,
-  toPermissionMatchPattern
-} from "../core/host-permissions.js";
-import { listLiveModels, listLiveVoices, testLiveConnection } from "../live/live-provider-probe.js";
-import type { LiveVoice } from "../live/live-provider-store.js";
-import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
-import { contentEventBus } from "../shared/content-event-bus.js";
 import { isHtmlElement } from "../shared/cross-doc.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
@@ -55,12 +42,13 @@ import {
   type EditorDraftView,
   type EditorFieldIssue,
   type EditorFieldKey,
+  type LiveVoice,
   type ProjectionContext
 } from "./provider-editor-projection.js";
 import { PROVIDER_FAMILY_ROWS, type ProviderEditorKind } from "./provider-family.js";
 import {
   packProviderCredentialDraft,
-  resolveProviderPermissionOrigins,
+  type ProviderPermissionOriginTarget,
   resolveProviderPresetPolicy
 } from "./provider-preset-policy.js";
 import type { ProviderRowItem, ProviderRowPreset } from "./provider-row.js";
@@ -97,6 +85,7 @@ export interface LinkedCredentialAction {
 }
 
 export interface ProviderEditorOpenOptions {
+  services: ProviderEditorServices;
   kind: ProviderEditorKind;
   item?: ProviderRowItem | null;
   presetId?: string;
@@ -144,7 +133,7 @@ export interface KeyReconfirmState {
 
 type BusyActionKind = "save" | "delete" | "test";
 
-interface PlatformProbeIo {
+export interface PlatformProbeIo {
   readonly preflightOrigin: boolean;
   readonly fetchModels?: (params: {
     baseUrl: string;
@@ -165,53 +154,22 @@ interface PlatformProbeIo {
   readonly formatFailure: (error?: string) => string;
 }
 
-const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = {
-  asr: {
-    preflightOrigin: true,
-    fetchModels: listAsrModels,
-    probePlatform: ({ id, presetId, name, type, baseUrl, model, apiKey }) =>
-      testAsrConnection({
-        id,
-        presetId,
-        name,
-        type: type || "openai-transcriptions",
-        baseUrl,
-        model,
-        ...(apiKey ? { apiKey } : {})
-      }),
-    formatFailure: (error) => `失败：${formatAsrProbeFailureMessage(error)}`
-  },
-  live: {
-    preflightOrigin: true,
-    fetchModels: listLiveModels,
-    probePlatform: ({ id, presetId, name, type, baseUrl, model, apiKey }) =>
-      testLiveConnection({
-        id,
-        presetId,
-        name,
-        type: type || "moss-live",
-        baseUrl,
-        model,
-        ...(apiKey ? { apiKey } : {})
-      }),
-    formatFailure: (error) => `失败：${error || "未知错误"}`
-  },
-  search: {
-    preflightOrigin: true,
-    probePlatform: ({ id, presetId, type, baseUrl, apiKey, requiresKey }) => {
-      const parsedType = parseSearchProviderType(type);
-      return testSearchConnection({
-        id,
-        presetId,
-        ...(parsedType !== undefined ? { type: parsedType } : {}),
-        baseUrl,
-        ...(apiKey !== undefined ? { apiKey } : {}),
-        requiresKey
-      });
-    },
-    formatFailure: (error) => error || "连接失败：未知错误"
-  }
-};
+interface EditorRequest {
+  providerId: string;
+  apiKey: string;
+  baseUrl: string;
+}
+
+export interface ProviderEditorServices {
+  probes: Partial<Record<ProviderEditorKind, PlatformProbeIo>>;
+  requestOrigins: (urls: string[]) => Promise<{ ok: boolean; error?: string }>;
+  resolveOrigins: (kind: ProviderEditorKind, target: ProviderPermissionOriginTarget) => string[];
+  invalidOrigin: (url: string) => string | null;
+  testAiProviderConnection: (params: EditorRequest & { protocol: string; model: string; presetId: string }) => Promise<{ ok: boolean; error?: string }>;
+  fetchProviderModels: (params: EditorRequest & { protocol: string }) => Promise<ModelPickerFetchResult>;
+  listLiveVoices?: (params: EditorRequest) => Promise<{ ok: true; voices: LiveVoice[] } | { ok: false }>;
+  onOfflineProbe?: (modelId: string) => void;
+}
 
 const BUSY_CONTROL_SELECTOR = [
   ".provider-editor-test",
@@ -500,7 +458,7 @@ export class ProviderEditorSession {
       workAlive?: () => boolean;
     }
   ): Promise<void> {
-    const permissionPromise = requestProviderOriginsViaBackground([...urls]);
+    const permissionPromise = this.options.services.requestOrigins([...urls]);
     const isAlive = (): boolean => !this.closed && (branches.alive ? branches.alive() : true);
     const isWorkAlive = (): boolean => isAlive() && (branches.workAlive ? branches.workAlive() : true);
     return (async () => {
@@ -673,7 +631,8 @@ export class ProviderEditorSession {
   }
 
   primeVoices(): void {
-    if (this.kind !== "live" || this.voicesLoaded) return;
+    const { listLiveVoices } = this.options.services;
+    if (!listLiveVoices || this.kind !== "live" || this.voicesLoaded) return;
     const preset = PROVIDER_FAMILY_ROWS.live.resolvePreset(this.presets, this.draftState.presetId);
     if (resolveProviderPresetPolicy("live", preset).liveFeatures !== "moss-voice") return;
     const baseUrl = this.draftState.baseUrl.trim();
@@ -772,7 +731,7 @@ export class ProviderEditorSession {
   }
 
   hasInputModelFetcher(): boolean {
-    return Boolean(PLATFORM_PROBE_IO[this.kind]?.fetchModels);
+    return Boolean(this.options.services.probes[this.kind]?.fetchModels);
   }
 
   fetchInputModels(params: {
@@ -780,7 +739,7 @@ export class ProviderEditorSession {
     apiKey?: string;
     providerId?: string;
   }): Promise<ModelPickerFetchResult | null> {
-    const fetchModels = PLATFORM_PROBE_IO[this.kind]?.fetchModels;
+    const fetchModels = this.options.services.probes[this.kind]?.fetchModels;
     if (!fetchModels) {
       return Promise.resolve(null);
     }
@@ -877,7 +836,7 @@ export class ProviderEditorSession {
   async testPlatform(): Promise<void> {
     if (this.isActionBusy() || isConfirmDialogOpen()) return;
     const family = PROVIDER_FAMILY_ROWS[this.kind];
-    const probeIo = PLATFORM_PROBE_IO[this.kind];
+    const probeIo = this.options.services.probes[this.kind];
     if (!family.editor.supportsPlatformTest || !probeIo) return;
     const preset = family.resolvePreset(this.presets, this.draftState.presetId);
     const policy = resolveProviderPresetPolicy(this.kind, preset);
@@ -898,10 +857,7 @@ export class ProviderEditorSession {
           }),
         {
           ok: (resp) => {
-            contentEventBus.emit("offline-asr:status-changed", {
-              modelId: offlineModel,
-              source: "probe"
-            });
+            this.options.services.onOfflineProbe?.(offlineModel);
             if (!resp?.ok) {
               this.showStatus(probeIo.formatFailure(resp?.error), true);
               this.shakeDialogButton(".provider-editor-test");
@@ -986,7 +942,7 @@ export class ProviderEditorSession {
       {
         ...(probeIo.preflightOrigin
           ? {
-              preflightOrigins: resolveProviderPermissionOrigins(this.kind, {
+              preflightOrigins: this.options.services.resolveOrigins(this.kind, {
                 baseUrl,
                 model,
                 ...(this.draftState.presetId ? { presetId: this.draftState.presetId } : {}),
@@ -1126,8 +1082,9 @@ export class ProviderEditorSession {
       this.syncModelRowTestButtonDisabled(row, model);
       return Promise.resolve();
     }
-    if (!toPermissionMatchPattern(baseUrl)) {
-      fail(HOST_INVALID_ORIGIN_HINT, HOST_INVALID_ORIGIN_HINT);
+    const invalidOrigin = this.options.services.invalidOrigin(baseUrl);
+    if (invalidOrigin) {
+      fail(invalidOrigin, invalidOrigin);
       this.syncModelRowTestButtonDisabled(row, model);
       return Promise.resolve();
     }
@@ -1155,7 +1112,7 @@ export class ProviderEditorSession {
       [baseUrl],
       () => {
         probeStartedAt = Date.now();
-        return testAiProviderConnection({
+        return this.options.services.testAiProviderConnection({
           providerId: reconfirm.remoteProviderId,
           baseUrl,
           apiKey,

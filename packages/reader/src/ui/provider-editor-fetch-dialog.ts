@@ -1,7 +1,7 @@
 import { isElementNode, isTagElement, resolveNodeDocument } from "../shared/cross-doc.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
+import { resolveAiModelListTarget } from "@biliscript/core/ai/provider-models";
 import { isConfirmDialogOpen } from "./confirm-dialog.js";
 import { createFocusScope, type FocusScope } from "./focus-scope.js";
 import {
@@ -106,7 +106,7 @@ export class FetchModelsController {
     await this.session.runWithOriginPreflight(
       target.permissionBaseUrls,
       () =>
-        fetchProviderModels({
+        this.session.options.services.fetchProviderModels({
           baseUrl: target.baseUrl,
           apiKey,
           providerId,

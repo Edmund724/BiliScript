@@ -1,7 +1,6 @@
 import { isHtmlElement, resolveCreationDocument } from "../shared/cross-doc.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog } from "./confirm-dialog.js";
 import {
   animateFlipEnter,
@@ -125,7 +124,7 @@ export function buildActiveRadioTail({
   title,
   settingsKey,
   buildSaveSettings
-}: ActiveRadioTailConfig): ActiveRadioTail {
+}: ActiveRadioTailConfig, saveSettings: (settings: Record<string, unknown>) => Promise<{ ok?: boolean; error?: string }>): ActiveRadioTail {
   const radioClass = `${classPrefix}-provider-active-radio`;
   const rowClass = `${classPrefix}-provider-row`;
   let onError: ProviderRowErrorHandler = () => {};
@@ -154,7 +153,7 @@ export function buildActiveRadioTail({
         const savePayload = buildSaveSettings
           ? buildSaveSettings(providerId, prevActiveId)
           : { [settingsKey]: providerId };
-        const resp = await sendRuntimeMessage({ type: "save-settings", settings: savePayload });
+        const resp = await saveSettings(savePayload);
         if (requestSeqByList.get(listNode) !== reqId) return;
         if (!resp?.ok) {
           const respError =
@@ -334,8 +333,7 @@ export function createProviderRow({
         : hasSavedKey
           ? "saved"
           : preset?.access === "keyless" ||
-              (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-                (preset?.type === "builtin-offline" || item.type === "builtin-offline"))
+              preset?.type === "builtin-offline" || item.type === "builtin-offline"
             ? "keyless"
             : "missing";
       const keyStateTitle = credentialStatus

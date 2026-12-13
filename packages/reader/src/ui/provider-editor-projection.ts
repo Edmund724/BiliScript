@@ -24,7 +24,7 @@ import {
   type ProviderPresetPolicy
 } from "./provider-preset-policy.js";
 import type { ProviderRowPreset } from "./provider-row.js";
-import type { LiveVoice } from "../live/live-provider-store.js";
+export interface LiveVoice { id: string; name: string }
 
 export interface EditorDraft {
   presetId: string;
