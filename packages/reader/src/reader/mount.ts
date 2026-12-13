@@ -24,6 +24,7 @@ export type ReaderOptions = (
   supportsExport?: boolean;
   supportsAsr?: boolean;
   supportsSeek?: boolean;
+  copyTimestamp?(seconds: number): Promise<void>;
 };
 
 export interface ReadingPanelContext {
@@ -33,6 +34,7 @@ export interface ReadingPanelContext {
   clipKey: string;
   snapshot: ReaderSnapshot;
   seek(seconds: number): Promise<boolean>;
+  reveal(seconds: number): boolean;
   report(error: unknown): void;
   jumpLabel: string;
   settingsReady: Promise<void>;
@@ -109,12 +111,13 @@ function mountSnapshot(
     alert.hidden = false;
     alert.textContent = getErrorMessage(error, "操作失败，请重试。");
   }
+  function reveal(seconds: number): boolean {
+    activateTab(0);
+    return subtitle.reveal(seconds);
+  }
   async function seek(seconds: number): Promise<boolean> {
     if (session.disposed) return false;
-    if (options.supportsSeek === false) {
-      activateTab(0);
-      return subtitle.reveal(seconds);
-    }
+    if (options.supportsSeek === false) return reveal(seconds);
     try {
       await client.player.seek({ clipKey, seconds, ...(clip.pageIndex !== undefined ? { pageIndex: clip.pageIndex } : {}) });
       return true;
@@ -131,7 +134,7 @@ function mountSnapshot(
   const settingsReady = client.host.getSettings().then(settings => {
     if (!session.disposed) applySettings({ ...settings, ...changes }, true);
   }).catch(report);
-  const context = { options, session, client, snapshot, clipKey, report, seek, jumpLabel, settingsReady };
+  const context = { options, session, client, snapshot, clipKey, report, seek, reveal, jumpLabel, settingsReady };
   const names = ["subtitle", "overview", "chat"] as const;
   const panels = [
     element(`#${ids.readingTabBodySubtitle}`),

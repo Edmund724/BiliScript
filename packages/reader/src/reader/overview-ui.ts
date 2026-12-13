@@ -19,26 +19,27 @@ export interface ZeroTokenChapterSkeleton {
   heading: string;
 }
 
-export function resolveZeroTokenChapterSkeleton(): ZeroTokenChapterSkeleton | null {
+export function resolveZeroTokenChapterSkeleton(precision: "seconds" | "milliseconds" = "seconds"): ZeroTokenChapterSkeleton | null {
   const sharedChapters = normalizeChapters(state.clip.chapters);
   if (sharedChapters.length === 0) {
     return null;
   }
 
   const body = getClipBody();
-  const durationNum = Math.floor(Number(state.clip.videoDuration) || 0);
+  const time = (value: number) => precision === "seconds" ? Math.floor(value) : value;
+  const durationNum = time(Number(state.clip.videoDuration) || 0);
   const lastBodyTo =
     body.length > 0
-      ? Math.floor(Number(body[body.length - 1]?.to ?? body[body.length - 1]?.from) || 0)
+      ? time(Number(body[body.length - 1]?.to ?? body[body.length - 1]?.from) || 0)
       : 0;
   const endSeconds = Math.max(durationNum, lastBodyTo, 0);
 
   const source = normalizeChapterSource(sharedChapters[0]?.source);
   const chapters: AnalysisChapter[] = sharedChapters.map((item, idx) => {
-    const from = Math.max(0, Math.floor(Number(item.from) || 0));
+    const from = time(item.from);
     const next = sharedChapters[idx + 1];
-    const nextFrom = next ? Math.max(0, Math.floor(Number(next.from) || 0)) : null;
-    const explicitTo = Math.floor(Number(item.to) || 0);
+    const nextFrom = next ? time(next.from) : null;
+    const explicitTo = time(item.to);
     const to =
       explicitTo > from
         ? explicitTo

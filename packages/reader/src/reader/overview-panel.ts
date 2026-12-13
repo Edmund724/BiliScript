@@ -19,7 +19,7 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
 
   function render(): void {
     const analysis = snapshot.overview;
-    const skeleton = resolveZeroTokenChapterSkeleton();
+    const skeleton = resolveZeroTokenChapterSkeleton("milliseconds");
     const { sections } = resolveOverviewConfigFromSettings(state.settings);
     const strip = requestId ? buildGeneratingStrip({ stripText: progress }) : "";
     const phase = requestId ? "generating" : analysis ? overviewResultPhase(analysis) : "idle";
@@ -34,11 +34,20 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
       body.append(partial);
     }
     if (!client.capabilities.hasEmbeddedPlayer) {
-      for (const chapter of body.querySelectorAll(".biliscript-reading-ov-chapter-copy")) {
+      for (const chapter of body.querySelectorAll<HTMLElement>(".biliscript-reading-ov-chapter")) {
         const label = body.ownerDocument.createElement("span");
         label.className = "biliscript-reader-jump";
         label.textContent = context.jumpLabel;
-        chapter.append(label);
+        chapter.querySelector(".biliscript-reading-ov-chapter-copy")?.append(label);
+        if (!context.options.copyTimestamp) continue;
+        const seconds = Number(chapter.dataset.seconds);
+        const reveal = context.options.supportsSeek === false ? "" :
+          `<button type="button" data-overview-action="reveal" data-seconds="${seconds}">定位字幕</button>`;
+        chapter.insertAdjacentHTML("afterend", `
+          <div class="biliscript-reader-actions">
+            ${reveal}
+            <button type="button" data-overview-action="copy-timestamp" data-seconds="${seconds}">复制时间链接</button>
+          </div>`);
       }
     }
   }
@@ -53,6 +62,10 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
     const action = target.dataset.overviewAction;
     if (action === "share-quote") {
       openReaderQuote(target.dataset.quote ?? "", client, clipKey, target);
+    } else if (action === "copy-timestamp") {
+      void context.options.copyTimestamp?.(Number(target.dataset.seconds)).catch(report);
+    } else if (action === "reveal") {
+      if (!context.reveal(Number(target.dataset.seconds))) report("此处没有对应字幕，请选择其他章节。");
     } else if (action === "copy-quote") {
       void client.host.exportArtifact({
         kind: "note", clipKey, fileName: "金句.md", markdown: target.dataset.quote ?? "", mode: "clipboard"

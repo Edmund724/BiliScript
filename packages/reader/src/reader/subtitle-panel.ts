@@ -38,6 +38,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     <div id="${ids.readingSubtitleList}" class="biliscript-reading-subtitle"></div>
     <div class="biliscript-reader-actions" data-reader-selection hidden>
       <button type="button" data-reader-action="seek">${context.jumpLabel}</button>
+      ${context.options.copyTimestamp ? '<button type="button" data-reader-action="copy-timestamp">复制时间链接</button>' : ""}
       <button type="button" data-reader-action="highlight">高亮</button>
       <button type="button" data-reader-action="quote">分享金句</button>
     </div>`;
@@ -87,6 +88,12 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     return snapshot.highlights.some(mark => mark.source === "subtitle" && mark.subtitleIndex === selected);
   }
   let pendingIndex = -1;
+  function selectSubtitle(index: number): void {
+    list.querySelector(".is-active")?.classList.remove("is-active");
+    selected = index;
+    actions.hidden = !hasActions;
+    syncHighlights();
+  }
   function scrollToSelection(): void {
     if (pendingIndex < 0) return;
     const button = findSubtitleItem(list, pendingIndex);
@@ -263,17 +270,15 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     const button = event.target.closest("button");
     if (!button) return;
     if (button.dataset.index !== undefined) {
-      selected = Number(button.dataset.index);
-      list.querySelector(".is-active")?.classList.remove("is-active");
-      button.classList.add("is-active");
       pendingIndex = -1;
-      actions.hidden = !hasActions;
-      syncHighlights();
+      selectSubtitle(Number(button.dataset.index));
+      button.classList.add("is-active");
       return;
     }
     const item = clipState.subtitleBody[selected];
     const kind = button.dataset.readerAction;
     if (kind === "seek" && item) void context.seek(item.from);
+    if (kind === "copy-timestamp" && item) void context.options.copyTimestamp?.(item.from).catch(report);
     if (kind === "quote" && item) openReaderQuote(item.content, client, clipKey, button);
     if (kind === "highlight") void toggleHighlight().catch(report);
     if (kind === "export-subtitles") void exportSubtitles().catch(report);
@@ -283,8 +288,8 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     reveal(seconds: number): boolean {
       const index = clipState.subtitleBody.findIndex(item => item.to > seconds);
       if (index < 0) return false;
-      list.querySelector(".is-active")?.classList.remove("is-active");
-      selected = pendingIndex = index;
+      selectSubtitle(index);
+      pendingIndex = index;
       ensureReadingSubtitleRenderedUpTo(index);
       scrollToSelection();
       return true;

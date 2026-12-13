@@ -68,6 +68,40 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     expectNoDesktopControls();
   });
 
+  it("原生章节按毫秒跳播、复制或定位字幕，定位后沿用选中字幕的起点", async () => {
+    const { mountReader } = await import("@biliscript/reader/reader/mount");
+    const host = memoryClient();
+    const video = host.videos.A!;
+    video.overview = null;
+    video.clip.chapters = [{ title: "第二节", from: 8.625, to: 12 }];
+    video.clip.subtitleBody = [
+      { from: 0, to: 8.5, content: "前文" },
+      { from: 8.5, to: 12, content: "正文" }
+    ];
+    video.highlights = [{ source: "subtitle", subtitleIndex: 1, from: 8.5, text: "正文", id: "mark", createdAt: 1 }];
+    const copied: number[] = [];
+    mountReader(document.body, host.client, "A", {
+      openSettings() {},
+      async copyTimestamp(seconds) { copied.push(seconds); }
+    });
+    node(".biliscript-reading-ov-chapter").click();
+    expect(host.targets).toEqual([{ clipKey: "A", pageIndex: 3, seconds: 8.625 }]);
+    node('[data-overview-action="copy-timestamp"]').click();
+    const scroll = vi.fn();
+    node('.biliscript-reading-item[data-index="1"]').scrollIntoView = scroll;
+    node('[data-overview-action="reveal"]').click();
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(node('[aria-label="字幕"]').hidden).toBe(false);
+    expect(node(".biliscript-reading-item.is-active").textContent).toContain("正文");
+    expect(node("[data-reader-selection]").hidden).toBe(false);
+    expect(action("highlight").getAttribute("aria-pressed")).toBe("true");
+    action("copy-timestamp").click();
+    action("seek").click();
+    expect(copied).toEqual([8.625, 8.5]);
+    expect(host.targets.slice(1)).toEqual([{ clipKey: "A", pageIndex: 3, seconds: 8.5 }]);
+    expect(host.tasks).toHaveLength(0);
+  });
+
   it("对话增量与笔记保存、服务商编辑可脱离扩展运行", async () => {
     const host = memoryClient();
     reader.mountReader(document.body, host.client, "A");
