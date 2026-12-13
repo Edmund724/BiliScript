@@ -204,11 +204,11 @@ body {
 
 #app #biliscript-reading-view .reader-conversation .chat-input-bar {
   gap: var(--biliscript-space-xs);
-  margin-top: var(--biliscript-space-xs);
+  margin-top: 0;
 }
 
 #app #biliscript-reading-view .reader-conversation .chat-input-card {
-  padding: var(--biliscript-space-sm);
+  padding: 0 var(--biliscript-space-sm) var(--biliscript-space-xs);
 }
 
 #app #biliscript-reading-view .reader-conversation .chat-note-draft-btn {
@@ -231,7 +231,9 @@ body {
 }
 
 #app #biliscript-reading-view .reader-conversation #biliscript-reading-chat-input {
+  min-height: 44px;
   max-height: 20vh;
+  padding-block: var(--biliscript-space-sm);
 }
 
 #app .reader-conversation .chat-msg-save-note-btn {
