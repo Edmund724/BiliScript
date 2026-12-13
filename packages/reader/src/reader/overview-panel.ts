@@ -1,3 +1,5 @@
+import { parseLooseJson } from "@biliscript/core/ai/json-repair";
+import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
 import { isElementNode } from "../shared/cross-doc.js";
 import { state } from "../core/state.js";
@@ -11,11 +13,34 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
   const { client, snapshot, clipKey, session, report } = context;
   const active = snapshot.activeTasks.find(task => task.kind === "overview");
   let requestId = active?.requestId;
+  let forceRefresh = Boolean(snapshot.overview);
+  let confirming = false;
+  session.track(() => {
+    if (confirming) dismissConfirmDialog();
+  });
   let progress = active?.progress ?? "";
   let text = active?.partialText ?? "";
   const body = root.ownerDocument.createElement("div");
   body.className = "biliscript-reading-overview";
   root.append(body);
+
+  const preview = body.ownerDocument.createElement("p");
+  function updatePreview() {
+    if (!requestId || !text) return;
+    let summary = text;
+    if (client.capabilities.overviewDeltaFormat === "json") {
+      try {
+        const value = parseLooseJson(text);
+        if (!value || typeof value !== "object" || !("summary" in value) || typeof value.summary !== "string") return;
+        summary = value.summary;
+      } catch {
+        return;
+      }
+    }
+    if (!summary || summary === preview.textContent) return;
+    preview.textContent = summary;
+    if (!preview.parentNode) body.append(preview);
+  }
 
   function render(): void {
     const analysis = snapshot.overview;
@@ -28,10 +53,10 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
         buildResultSectionsHtml({ analysis, phase, sections, aiChapters: !skeleton })
       : (skeleton ? buildChapterSkeletonSectionHtml(skeleton) : "") +
         (requestId ? "" : '<button type="button" data-overview-action="generate">生成概览</button>'));
-    if (text && requestId) {
-      const partial = body.ownerDocument.createElement("p");
-      partial.textContent = text;
-      body.append(partial);
+    if (requestId && preview.textContent) body.append(preview);
+    updatePreview();
+    if (context.options.supportsExport === false) {
+      body.querySelectorAll('[data-overview-action="share-quote"]').forEach(button => button.remove());
     }
     if (!client.capabilities.hasEmbeddedPlayer) {
       for (const chapter of body.querySelectorAll<HTMLElement>(".biliscript-reading-ov-chapter")) {
@@ -51,6 +76,22 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
       }
     }
   }
+  function generate(costConfirmed: boolean) {
+    const id = crypto.randomUUID();
+    requestId = id;
+    text = progress = preview.textContent = "";
+    render();
+    void client.host.startTask({
+      kind: "overview", clipKey, requestId: id, forceRefresh, costConfirmed,
+      sections: resolveOverviewConfigFromSettings(state.settings).sections
+    }).catch(error => {
+      if (session.disposed || id !== requestId) return;
+      requestId = undefined;
+      report(error);
+      render();
+    });
+  }
+
   render();
   if (client.capabilities.supportsShortcuts) {
     body.addEventListener("keydown", onReadingOverviewKeyDown, { signal: session.signal });
@@ -79,19 +120,8 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
     } else if (context.options.openAiSetup) {
       context.options.openAiSetup();
     } else if (!requestId) {
-      const id = crypto.randomUUID();
-      requestId = id;
-      text = progress = "";
-      render();
-      void client.host.startTask({
-        kind: "overview", clipKey, requestId: id, forceRefresh: action !== "generate",
-        sections: resolveOverviewConfigFromSettings(state.settings).sections
-      }).catch(error => {
-        if (session.disposed || id !== requestId) return;
-        requestId = undefined;
-        report(error);
-        render();
-      });
+      forceRefresh = action !== "generate";
+      generate(false);
     }
   }, { signal: session.signal });
   return {
@@ -99,8 +129,21 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
     handle(event: ReaderEvent) {
       if (!("requestId" in event) || event.requestId !== requestId) return;
       if (event.type === "progress") progress = event.message;
-      else if (event.type === "overview-delta") text += event.text;
-      else {
+      else if (event.type === "overview-delta") {
+        text += event.text;
+        updatePreview();
+        return;
+      } else if (event.type === "failed" && event.error.startsWith("费用确认：")) {
+        confirming = true;
+        void confirmDialog({ message: event.error, confirmText: "确认本次生成" }).then(ok => {
+          confirming = false;
+          if (session.disposed || event.requestId !== requestId) return;
+          requestId = undefined;
+          if (ok) generate(true);
+          else render();
+        });
+        return;
+      } else {
         if (event.type === "overview-ready") snapshot.overview = event.analysis;
         if (event.type === "failed") report(event.error);
         requestId = undefined;

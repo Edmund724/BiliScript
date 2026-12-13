@@ -20,7 +20,13 @@ const host: ReaderHost = {
   deleteConversation: id => dispatch("deleteConversation", id),
   saveNoteDraft: (clipKey, markdown) => dispatch("saveNoteDraft", clipKey, markdown),
   saveHighlights: (clipKey, highlights) => dispatch("saveHighlights", clipKey, highlights),
-  exportArtifact: artifact => dispatch("exportArtifact", artifact)
+  async exportArtifact(artifact) {
+    if (artifact.mode === "clipboard" && artifact.kind === "note") {
+      await navigator.clipboard.writeText(artifact.markdown);
+      return { ok: true, mode: "clipboard" };
+    }
+    return { ok: false, error: "手机端暂不支持文件导出，请复制文本。" };
+  }
 };
 
 export async function createReaderClient(preferences: Preferences, report: (error: unknown) => void) {
@@ -42,6 +48,8 @@ export async function createReaderClient(preferences: Preferences, report: (erro
       seek: target => native.play(target)
     },
     capabilities: {
+      persistsChatTurns: true,
+      overviewDeltaFormat: "json",
       isFirefox: false,
       hasEmbeddedPlayer: false,
       supportsTts: false,
@@ -70,5 +78,18 @@ export async function createReaderClient(preferences: Preferences, report: (erro
       };
     }
   };
-  return { client, updateTheme };
+  async function refreshSettings() {
+    const target = active;
+    const [settings, providers] = await Promise.all([dispatch("getSettings"), dispatch("listProviders", "ai")]);
+    if (target && target === active) {
+      target.listener({ type: "settings", clipKey: target.clipKey, changes: settings });
+      updateTheme();
+    }
+    return providers.some(provider =>
+      provider.id === settings.defaultModel && provider.id !== "siliconflow-translate" &&
+      provider.enabled !== false && (provider.hasSavedKey || provider.requiresKey === false) &&
+      Boolean(settings.defaultAiModel?.trim() || provider.model?.trim())
+    );
+  }
+  return { client, updateTheme, refreshSettings };
 }

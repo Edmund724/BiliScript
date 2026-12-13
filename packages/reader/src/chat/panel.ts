@@ -6,9 +6,11 @@ import {
 } from "@biliscript/core/ai/conversation";
 import type { ConversationId } from "@biliscript/core/shared/brand";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
-import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
-import type { ReaderEvent, ReaderSnapshot } from "../host/contracts.js";
-import type { ReaderClient } from "../host/session.js";
+import { AI_THINKING_LEVEL_VALUES, normalizeThinkingLevel } from "@biliscript/core/settings/thinking-levels";
+import type { KnownSettings } from "@biliscript/core/settings/defaults";
+import { state } from "../core/state.js";
+import type { ReaderEvent } from "../host/contracts.js";
+import type { ReadingPanelContext } from "../reader/mount.js";
 import { exportReaderNote } from "../notes/export-actions.js";
 import { clearSessionNoteRecords, recordSessionNoteReply } from "../notes/session-note-state.js";
 import { createReaderChatComposer } from "../reader/chat-tab-composer.js";
@@ -37,11 +39,10 @@ import { readerTimestamps } from "./timestamps.js";
 
 export function mountChatPanel(
   root: HTMLElement,
-  client: ReaderClient,
-  clipKey: string,
-  snapshot: ReaderSnapshot,
-  session: DisposableContext
-): { handle(event: ReaderEvent): void } {
+  context: ReadingPanelContext,
+  appendNote: ((markdown: string) => Promise<{ ok: boolean; error?: string }>) | undefined
+) {
+  const { client, clipKey, snapshot, session } = context;
   const { signal } = session;
   const { host } = client;
   const { clip } = snapshot;
@@ -56,8 +57,10 @@ export function mountChatPanel(
         <div class="chat-input-card">
           ${buildChatEditorHtml("聊聊这个视频")}
           <div id="${ids.readingChatInputBar}" class="chat-input-bar">
-            <button type="button" class="chat-note-draft-btn" data-reader-action="chat-history">历史记录</button>
+            <button type="button" class="chat-note-draft-btn" data-reader-action="chat-history" aria-label="历史记录">历史</button>
             <button type="button" class="chat-note-draft-btn" data-reader-action="chat-new">新对话</button>
+            <select aria-label="思考强度" disabled></select>
+            <button type="button" class="chat-note-draft-btn" aria-label="联网搜索" disabled>联网</button>
             ${buildChatSendHtml(false, false)}
           </div>
         </div>
@@ -71,6 +74,12 @@ export function mountChatPanel(
   const back = chatElement<HTMLButtonElement>(root, `#${ids.readingChatHistoryBackBtn}`);
   const showHistory = chatElement<HTMLButtonElement>(root, "[data-reader-action='chat-history']");
   const startNew = chatElement<HTMLButtonElement>(root, "[data-reader-action='chat-new']");
+  const thinking = chatElement<HTMLSelectElement>(root, '[aria-label="思考强度"]');
+  const search = chatElement<HTMLButtonElement>(root, '[aria-label="联网搜索"]');
+  for (const level of AI_THINKING_LEVEL_VALUES) {
+    const label = level === "default" ? "默认" : level === "off" ? "关" : level;
+    thinking.add(new Option(`思考 · ${label}`, level));
+  }
   const status = chatElement(root, ".reader-conversation-status");
   input.dataset.readerAction = "chat-input";
   input.setAttribute("aria-label", "对话输入");
@@ -79,6 +88,7 @@ export function mountChatPanel(
   let active: { requestId: string; conversationId: ConversationId; turn: ChatAssistantTurn } | undefined;
   let loading = false;
   let saving = false;
+  let updating = false;
   let confirming = false;
   let historyVersion = 0;
   let hydratingRequest: string | undefined;
@@ -91,12 +101,51 @@ export function mountChatPanel(
     if (!session.disposed) status.textContent = message;
   }
 
+  function applySettings() {
+    thinking.value = state.settings.aiThinkingLevel;
+    search.setAttribute("aria-pressed", String(state.settings.webSearchEnabled));
+    thinking.disabled = search.disabled = updating;
+  }
+
+  async function changeSettings(patch: Partial<KnownSettings>) {
+    updating = true;
+    thinking.disabled = search.disabled = true;
+    sync();
+    try {
+      await host.saveSettings(patch);
+      if (!session.disposed) state.patchSettings(patch);
+    } catch (error) {
+      notice(readErrorMessage(error, "无法保存对话设置，请重试。"));
+    } finally {
+      updating = false;
+      if (!session.disposed) {
+        applySettings();
+        sync();
+      }
+    }
+  }
+
+  thinking.addEventListener("change", () => void changeSettings({
+    aiThinkingLevel: normalizeThinkingLevel(thinking.value)
+  }), { signal });
+  search.addEventListener("click", () => void changeSettings({
+    webSearchEnabled: !state.settings.webSearchEnabled
+  }), { signal });
+
   const renderer = createChatStreamRenderer({
     messages,
     getTimestampNavDeps: () => readerTimestamps(client, clipKey, snapshot, session, notice),
     onNotice: notice,
-    onSaveNote: (_, raw) => exportReaderNote(host, clipKey, snapshot, raw, "download", signal)
+    ...(appendNote ? { onAppendToNote: (_: number, raw: string) => appendNote(raw) } : {}),
+    ...(context.options.supportsExport === false ? {} : {
+      onSaveNote: (_: number, raw: string) => exportReaderNote(host, clipKey, snapshot, raw, "download", signal)
+    })
   });
+  if (typeof ResizeObserver !== "undefined") {
+    const resize = new ResizeObserver(() => renderer.scrollToBottom(false, { instant: true }));
+    resize.observe(messages);
+    session.track(() => resize.disconnect());
+  }
   const area = renderer.messageArea;
   const replay = createConversationReplay({
     renderer,
@@ -120,7 +169,7 @@ export function mountChatPanel(
     showHistory.disabled = startNew.disabled = Boolean(active) || loading || saving;
     input.readOnly = loading;
     composer.setStreamingUiState(Boolean(active));
-    if (loading || saving) sendBtn.disabled = true;
+    if (loading || saving || (updating && !active)) sendBtn.disabled = true;
   }
 
   function begin(requestId: string, conversationId: ConversationId): ChatAssistantTurn {
@@ -131,7 +180,7 @@ export function mountChatPanel(
 
   async function sendTurn(text: string): Promise<"accepted" | "ignored"> {
     const content = text.trim();
-    if (session.disposed || !content || active || loading || saving) return "ignored";
+    if (session.disposed || !content || active || loading || saving || updating) return "ignored";
     const conversationId = chatSessionState.currentConversationId || generateConversationId();
     const requestId = crypto.randomUUID();
     applyConversationIdentity({ id: conversationId });
@@ -141,15 +190,19 @@ export function mountChatPanel(
     composer.autosizeInput();
     notice("");
     begin(requestId, conversationId);
+    await submit(requestId, conversationId, false);
+    return "accepted";
+  }
+
+  async function submit(requestId: string, conversationId: ConversationId, costConfirmed: boolean) {
     try {
       await host.startTask({
-        kind: "chat", clipKey, requestId, conversationId,
+        kind: "chat", clipKey, requestId, conversationId, costConfirmed,
         messages: chatSessionState.chatHistory.slice()
       });
     } catch (error) {
       handle({ type: "failed", clipKey, requestId, error: readErrorMessage(error, "发送失败，请重试") });
     }
-    return "accepted";
   }
 
   async function stop(): Promise<void> {
@@ -158,7 +211,7 @@ export function mountChatPanel(
     composer.setStreamingUiState(true, { stopping: true });
     try {
       await host.cancelTask({ clipKey, requestId: task.requestId });
-      handle({ type: "cancelled", clipKey, requestId: task.requestId });
+      if (!client.capabilities.persistsChatTurns) handle({ type: "cancelled", clipKey, requestId: task.requestId });
     } catch (error) {
       if (active !== task || session.disposed) return;
       sync();
@@ -214,6 +267,22 @@ export function mountChatPanel(
         return turn.appendToken(update.data);
       case "error":
       case "failed": {
+        if (update.error.startsWith("费用确认：")) {
+          const task = active;
+          confirming = true;
+          void confirmDialog({ message: update.error, confirmText: "确认本次生成" }).then(ok => {
+            confirming = false;
+            if (session.disposed || active !== task) return;
+            if (!ok) {
+              handle({ type: "failed", requestId: task.requestId, clipKey, error: "已取消本次生成。" });
+              return;
+            }
+            turn.reset();
+            task.requestId = crypto.randomUUID();
+            void submit(task.requestId, conversationId, true);
+          });
+          return;
+        }
         const history = chatSessionState.chatHistory;
         const prompt = history.at(-1);
         if (prompt?.role === "user") {
@@ -238,7 +307,8 @@ export function mountChatPanel(
         const thinking = turn.getThinking?.();
         appendChatHistory({ role: "assistant", content, ...(stopped ? { stopped } : {}), ...(thinking ? { thinking } : {}) });
         if (!stopped) recordSessionNoteReply({ contextKey: clipKey, markdown: content, capturedFrames: [], isVideoNote: false });
-        void persist(conversationId);
+        if (client.capabilities.persistsChatTurns) sync();
+        else void persist(conversationId);
         return;
       }
       default: {
@@ -265,6 +335,10 @@ export function mountChatPanel(
       if (session.disposed) return;
       if (conversation?.kind === "chat" && conversation.id === id) {
         notice("");
+        if (resume && conversation.messages.at(-1)?.role === "assistant") {
+          hydratingRequest = undefined;
+          queued.length = 0;
+        }
         applyConversationIdentity({ id, meta: conversation, history: conversation.messages.slice() });
         replay.render();
         await replay.inFlight;
@@ -282,6 +356,8 @@ export function mountChatPanel(
           hydratingRequest = undefined;
           applyConversationIdentity({ id });
           const turn = begin(resumed.requestId, id);
+          notice(resumed.progress ?? "");
+          if (resumed.partialThinking) turn.appendThinking(resumed.partialThinking);
           if (resumed.partialText) turn.appendToken(resumed.partialText);
           queued.splice(0).forEach(handle);
         } else sync();
@@ -364,5 +440,5 @@ export function mountChatPanel(
   });
   const id = snapshot.conversationId ?? resumed?.conversationId;
   if (id) void load(id, Boolean(resumed));
-  return { handle };
+  return { handle, applySettings };
 }

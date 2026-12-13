@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { generateConversationId } from "@biliscript/core/ai/conversation";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { encodeVideoStorageBvid } from "@biliscript/core/shared/site";
 import { memoryClient, roundTrip, snapshot } from "../helpers/mobile-reader-client.js";
@@ -159,6 +160,91 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     host.emit({ ...overview, type: "cancelled" });
     host.emit({ ...overview, type: "overview-delta", text: "过期增量" });
     expect(document.body.textContent).not.toContain("过期增量");
+  });
+
+  it("概览只展示结构化摘要，费用确认仅重试一次生成", async () => {
+    const host = memoryClient();
+    const client = { ...host.client, capabilities: { ...host.client.capabilities, overviewDeltaFormat: "json" as const } };
+    host.videos.A!.overview = null;
+    reader.mountReader(document.body, client, "A");
+    node('[data-overview-action="generate"]').click();
+    const requestId = host.tasks[0]!.requestId;
+    host.emit({ type: "failed", requestId, clipKey: "A", error: "费用确认：字幕较长" });
+    node(".confirm-dialog-confirm").click();
+    await vi.waitFor(() => expect(host.tasks[1]).toMatchObject({ kind: "overview", costConfirmed: true }));
+    const retry = { clipKey: "A", requestId: host.tasks[1]!.requestId };
+    expect(retry.requestId).not.toBe(requestId);
+    host.emit({ ...retry, type: "overview-delta", text: '{"summary":"新摘' });
+    host.emit({ ...retry, type: "overview-delta", text: '要","chapters":[' });
+    expect(node('[aria-label="概览"]').textContent).toContain("新摘要");
+    expect(document.body.textContent).not.toMatch(/summary|chapters/);
+    host.emit({ ...retry, type: "cancelled" });
+    node('[data-overview-action="generate"]').click();
+    expect(host.tasks[2]).toMatchObject({ costConfirmed: false });
+  });
+
+  it("对话按本次费用确认重试，设置即时生效，回答追加至现有草稿", async () => {
+    const host = memoryClient();
+    reader.mountReader(document.body, host.client, "A");
+    node("#biliscript-reading-tab-chat").click();
+    const thinking = node<HTMLSelectElement>('[aria-label="思考强度"]');
+    await vi.waitFor(() => expect(thinking.disabled).toBe(false));
+    thinking.value = "high";
+    thinking.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(thinking.disabled).toBe(false));
+    node('[aria-label="联网搜索"]').click();
+    await vi.waitFor(() => expect(thinking.disabled).toBe(false));
+    expect(host.settings).toMatchObject({ aiThinkingLevel: "high", webSearchEnabled: false });
+    typeText('[data-reader-action="chat-input"]', "分析");
+    action("chat-send").click();
+    host.emit({ type: "failed", requestId: host.tasks[0]!.requestId, clipKey: "A", error: "费用确认：输入较长" });
+    node(".confirm-dialog-confirm").click();
+    await vi.waitFor(() => expect(host.tasks[1]).toMatchObject({
+      kind: "chat", costConfirmed: true, messages: [{ role: "user", content: "分析" }]
+    }));
+    const task = host.tasks.slice(1).find(item => item.kind === "chat")!;
+    const chat = { type: "chat", requestId: task.requestId, conversationId: task.conversationId, clipKey: "A" } as const;
+    host.emit({ ...chat, event: { type: "reasoning", data: "分析原文" } });
+    host.emit({ ...chat, event: { type: "token", data: "分析结果" } });
+    host.emit({ ...chat, event: { type: "done" } });
+    node('[aria-label="追加至笔记"]').click();
+    await vi.waitFor(() => expect(host.videos.A!.noteDraft).toBe("A 的笔记\n\n分析结果"));
+    action("notes").click();
+    expect(node<HTMLTextAreaElement>('[data-reader-action="note-input"]').value).toBe(host.videos.A!.noteDraft);
+  });
+
+  const user = { role: "user", content: "第一问" } as const;
+  const assistant = { role: "assistant", content: "回答完整", thinking: "思考" } as const;
+  it.each([
+    { phase: "原生已写入回答", messages: [user, assistant] },
+    { phase: "原生仍在生成", messages: [user] }
+  ])("恢复时$phase，下一轮仅携带一份完整回答", async ({ messages }) => {
+    const host = memoryClient();
+    const id = generateConversationId();
+    const chat = { type: "chat", requestId: "chat-1", conversationId: id, clipKey: "A" } as const;
+    const video = host.videos.A!;
+    video.conversationId = id;
+    video.activeTasks = [{
+      kind: "chat", requestId: chat.requestId, conversationId: id, partialText: "回答", partialThinking: "思考"
+    }];
+    host.client.host.loadConversation = async () => ({
+      id, kind: "chat", contextKey: "A", contextTitle: "视频 A", contextUrl: "", contextRef: video.clip,
+      isVideoContext: true, createdAt: 1, updatedAt: 2, title: "第一问",
+      messages
+    });
+    reader.mountReader(document.body, host.client, "A");
+    node("#biliscript-reading-tab-chat").click();
+    host.emit({ ...chat, event: { type: "token", data: "完整" } });
+    host.emit({ ...chat, event: { type: "done" } });
+    await vi.waitFor(() => expect(node<HTMLButtonElement>('[data-reader-action="chat-new"]').disabled).toBe(false));
+    expect(document.querySelectorAll(".chat-msg-assistant")).toHaveLength(1);
+    typeText('[data-reader-action="chat-input"]', "追问");
+    action("chat-send").click();
+    expect(host.tasks[0]).toMatchObject({
+      kind: "chat", conversationId: id, messages: [user, assistant, { role: "user", content: "追问" }]
+    });
+    action("chat-send").click();
+    expect(host.cancelled).toEqual([{ clipKey: "A", requestId: host.tasks[0]!.requestId }]);
   });
 
   it("字幕下载按指定轨道、语言和日期导出，即使面板隐藏双语", async () => {

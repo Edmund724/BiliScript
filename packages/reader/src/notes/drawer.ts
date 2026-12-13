@@ -11,7 +11,7 @@ import { hydrateMarkdownContent, renderMarkdownStripped } from "../ui/markdown.j
 import { attachSegmentedControl } from "../ui/segmented-control.js";
 import { linkifyAssistantTimestamps } from "../ui/timestamp-nav.js";
 import { exportReaderNote } from "./export-actions.js";
-import { countVideoNoteDraftChars, MAX_VIDEO_NOTE_DRAFT_CHARS, normMd } from "./note-draft-store.js";
+import { countVideoNoteDraftChars, MAX_VIDEO_NOTE_DRAFT_CHARS, mergeAppendedDraftMarkdown, normMd } from "./note-draft-store.js";
 import { readerTimestamps } from "../chat/timestamps.js";
 
 export function mountNoteDrawer(
@@ -19,8 +19,9 @@ export function mountNoteDrawer(
   client: ReaderClient,
   clipKey: string,
   snapshot: ReaderSnapshot,
-  session: DisposableContext
-): { open(): void } {
+  session: DisposableContext,
+  supportsExport: boolean
+) {
   const { signal } = session;
   root.classList.add("biliscript-reading-chat", "reader-notes");
   root.innerHTML = buildNoteDrawerHtml("save");
@@ -46,6 +47,7 @@ export function mountNoteDrawer(
   editor.maxLength = MAX_VIDEO_NOTE_DRAFT_CHARS;
   editor.value = snapshot.noteDraft;
   download.dataset.readerAction = "note-export";
+  quote.hidden = download.hidden = !supportsExport;
   let saved = editor.value;
   let pending: Promise<void> | undefined;
   let timer = 0;
@@ -177,5 +179,13 @@ export function mountNoteDrawer(
     close(false);
     mode.destroy();
   });
-  return { open };
+  async function append(markdown: string) {
+    const next = mergeAppendedDraftMarkdown(editor.value, markdown);
+    if (next.truncated) return { ok: false, error: "笔记已超出字数上限，请精简草稿后再追加。" };
+    editor.value = next.markdown;
+    sync();
+    await persist();
+    return saved === editor.value ? { ok: true } : { ok: false, error: "笔记保存失败，请打开笔记重试。" };
+  }
+  return { open, append };
 }
