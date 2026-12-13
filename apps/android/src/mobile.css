@@ -190,7 +190,7 @@ body {
   min-height: 44px;
 }
 
-#app .biliscript-reading-overview {
+#app #biliscript-reading-view .biliscript-reading-overview {
   margin-inline: 0;
   padding-inline: var(--biliscript-space-sm);
 }
