@@ -14,6 +14,11 @@ import {
   type SecondaryAlignment
 } from "./alignment.js";
 import {
+  buildCueDedupeKey,
+  resolveSubtitleTranslateProtocolMode,
+  type SubtitleTranslateProtocolMode
+} from "./boundary-protocol.js";
+import {
   classifySubtitleTrack,
   findTrackByRef,
   toCanonicalTargetLangBcp47
@@ -32,7 +37,7 @@ import type { SubtitleTrackCandidate } from "./track-selection-core.js";
 export const TRANSLATION_CHUNK_SEC = 60;
 export const DEFAULT_TRANSLATION_MODEL = "Index-Translate-35B-A3B";
 
-export type TranslationProtocolMode = "boundary-v3" | "cc-json";
+export type TranslationProtocolMode = SubtitleTranslateProtocolMode;
 
 export type TranslatedTrackSourceSpec =
   | {
@@ -138,6 +143,8 @@ export interface TranslatedTrackTranslateInputCore<
 > {
   items: SubtitleBodyItem[];
   targetLang: string;
+  mode?: "auto" | TranslationProtocolMode;
+  segmentationStrategy?: string;
   selectedSubtitleId?: string;
   selectedSubtitleLang?: string;
   trackLan?: string;
@@ -158,6 +165,7 @@ export interface TranslatedTrackTranslateInputCore<
 }
 
 export type ResolveTranslationProtocolFn = (input: {
+  segmentationStrategy?: string;
   selectedSubtitleId?: string;
   selectedSubtitleLang?: string;
   trackLan?: string;
@@ -468,23 +476,6 @@ export function chunkIndexForTimeSec(fromSec: unknown): number {
   return Math.floor((Number(fromSec) || 0) / TRANSLATION_CHUNK_SEC);
 }
 
-function inferDefaultProtocolMode(source: TranslatedTrackSourceSpec): TranslationProtocolMode {
-  if (source.isAsrSource) {
-    return "boundary-v3";
-  }
-  const trackKind = classifySubtitleTrack({
-    id: source.selectedSubtitleId,
-    lan: source.trackLan || source.selectedSubtitleLang,
-    subtitleUrl: source.selectedSubtitleUrl,
-    origin: source.origin,
-    kind: source.kind,
-    source: source.source
-  });
-  return trackKind === "asr" || trackKind === "bili-ai" || trackKind === "youtube-auto"
-    ? "boundary-v3"
-    : "cc-json";
-}
-
 function getTranslatableSpeechItems(items: readonly SubtitleBodyItem[]): SubtitleBodyItem[] {
   return items.filter((item) => {
     const content = String(item?.content ?? "").trim();
@@ -585,6 +576,7 @@ export function createTranslatedTrackSessionCore<
 
   let resolveProtocolFn = deps.resolveProtocolMode;
   let translateTrackFn = deps.translateTrack;
+  let explicitProtocolMode: TranslationProtocolMode | undefined;
   const commitSecondary =
     deps.acceptSecondary === undefined ? runtime.defaultAcceptSecondary : deps.acceptSecondary;
   let resolvedModel = String(
@@ -656,22 +648,25 @@ export function createTranslatedTrackSessionCore<
           : options.protocolProbeItems && options.protocolProbeItems.length > 0
             ? options.protocolProbeItems
             : [];
+    const segmentationStrategy = runtime.getSegmentationStrategy?.();
+    const protocolInput = {
+      ...(segmentationStrategy !== undefined ? { segmentationStrategy } : {}),
+      selectedSubtitleId: source.isAsrSource ? "asr" : selectedId,
+      ...(!source.isAsrSource ? { selectedSubtitleLang: selectedLang } : {}),
+      trackLan,
+      ...(source.isAsrSource
+        ? {}
+        : {
+            ...(source.origin !== undefined ? { origin: source.origin } : {}),
+            ...(source.kind !== undefined ? { kind: source.kind } : {}),
+            ...(source.source !== undefined ? { source: source.source } : {})
+          }),
+      items: itemsForProbe
+    };
     if (resolveProtocolFn) {
-      return resolveProtocolFn({
-        selectedSubtitleId: source.isAsrSource ? "asr" : selectedId,
-        ...(!source.isAsrSource ? { selectedSubtitleLang: selectedLang } : {}),
-        trackLan,
-        ...(source.isAsrSource
-          ? {}
-          : {
-              ...(source.origin !== undefined ? { origin: source.origin } : {}),
-              ...(source.kind !== undefined ? { kind: source.kind } : {}),
-              ...(source.source !== undefined ? { source: source.source } : {})
-            }),
-        items: itemsForProbe
-      });
+      return resolveProtocolFn(protocolInput);
     }
-    return inferDefaultProtocolMode(source);
+    return resolveSubtitleTranslateProtocolMode(protocolInput);
   }
 
   function computeSignature(protocol: TranslationProtocolMode): string {
@@ -802,6 +797,7 @@ export function createTranslatedTrackSessionCore<
     if (next.glossary !== undefined) {
       activeGlossary = next.glossary;
     }
+    explicitProtocolMode = next.protocolMode;
     protocolMode = next.protocolMode ?? resolveProtocol(next.protocolItems);
     const nextSig = computeSignature(protocolMode);
     const changed = nextSig !== translationSig;
@@ -1212,10 +1208,13 @@ export function createTranslatedTrackSessionCore<
         : undefined;
 
       let hadStreamingBeforeCleanup = false;
+      const segmentationStrategy = runtime.getSegmentationStrategy?.();
       try {
         const translated = await translateTrackFn({
           items,
           targetLang,
+          ...(explicitProtocolMode !== undefined ? { mode: explicitProtocolMode } : {}),
+          ...(segmentationStrategy !== undefined ? { segmentationStrategy } : {}),
           selectedSubtitleId: source.isAsrSource ? "asr" : selectedId,
           ...(!source.isAsrSource ? { selectedSubtitleLang: selectedLang } : {}),
           trackLan,
@@ -1262,7 +1261,7 @@ export function createTranslatedTrackSessionCore<
               to: cue.to,
               content: text
             };
-            cueMap.set(`${cue.startIndex}:${cue.endIndex}`, cueItem);
+            cueMap.set(buildCueDedupeKey(cue), cueItem);
             invalidateSecondaryCache();
 
             const previewBody = getDisplaySecondary().slice();

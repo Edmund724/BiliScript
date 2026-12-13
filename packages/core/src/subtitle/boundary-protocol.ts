@@ -1,15 +1,46 @@
+import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
+import { classifySubtitleTrack } from "./selection.js";
 import {
+  DEFAULT_RULE_PAUSE_TIMEOUT_MS,
+  countCompactChars,
+  countWesternWords,
+  hasCompleteSentenceBoundaries,
   mergeSubtitlesByRule,
+  shouldSegmentTrack,
   type AtomicSubtitleEvent,
+  type CoarseSubtitleInput,
   type MergeRuleOptions,
-  type SubtitleOutputItem
+  type SubtitleOutputItem,
+  type SubtitleSegmentationStrategy
 } from "./segmentation.js";
-import { isNonSpeechSegment, joinSubtitleText } from "./text-classification.js";
+import {
+  countEffectiveChars,
+  isNoSpaceLanguage,
+  isNonSpeechSegment,
+  joinSubtitleText,
+  splitTextIntoSentences
+} from "./text-classification.js";
+
+export type SubtitleTranslateProtocolMode = "boundary-v3" | "cc-json";
+
+export interface SubtitleProtocolRouteInput {
+  mode?: "auto" | SubtitleTranslateProtocolMode;
+  segmentationStrategy?: SubtitleSegmentationStrategy | string;
+  selectedSubtitleId?: string;
+  selectedSubtitleLang?: string;
+  trackLan?: string;
+  origin?: SubtitleTrackOrigin;
+  kind?: string;
+  source?: string;
+  items?: readonly CoarseSubtitleInput[];
+  events?: readonly AtomicSubtitleEvent[];
+}
 
 export interface BoundaryInputEvent {
   id: string;
   text: string;
   pauseMs?: number;
+  breakAfter?: true;
 }
 
 export interface RawBoundaryGroup {
@@ -21,10 +52,25 @@ export interface RawBoundaryGroup {
 export interface BoundaryCue {
   startIndex: number;
   endIndex: number;
+  subIndex?: number;
   from: number;
   to: number;
   text: string;
   translation: string;
+}
+
+export interface SplitEventsIntoAiChunksOptions {
+  maxChunkChars?: number;
+  maxChunkEvents?: number;
+  softPauseMs?: number;
+}
+
+export interface SplitOversizedBoundaryCueOptions {
+  sourceLang?: string;
+  maxDurationMs?: number;
+  maxSpanEvents?: number;
+  maxCjkChars?: number;
+  maxWesternWords?: number;
 }
 
 export interface CcSubtitleInputItem {
@@ -52,18 +98,125 @@ export interface FinalizedAiCuesResult {
 
 const DEFAULT_MAX_CHUNK_CHARS = 1000;
 const SOFT_BOUNDARY_PAUSE_MS = 1000;
+export const BOUNDARY_HARD_PAUSE_MS = DEFAULT_RULE_PAUSE_TIMEOUT_MS;
+export const OVERSIZED_CUE_MAX_DURATION_MS = 7500;
+export const OVERSIZED_CUE_MAX_SPAN_EVENTS = 6;
+export const OVERSIZED_CUE_MAX_CJK_CHARS = 42;
+export const OVERSIZED_CUE_MAX_WESTERN_WORDS = 18;
+const SIGNIFICANT_SPLIT_GAP_MS = 250;
+const ANCHOR_MAX_RATIO_DRIFT = 0.25;
+const MIN_SPLIT_SUBCUE_DURATION_MS = 10;
 const SOFT_BOUNDARY_PUNCT_RE = /[。！？.!?…\)）]["'”’」』\]]*$/u;
+const BOUNDARY_SENTENCE_END_RE = /[。！？.!?…]["'”’」』）\])]*$/u;
+
+export function buildCueDedupeKey(cue: {
+  startIndex: number;
+  endIndex: number;
+  subIndex?: number;
+}): string {
+  return cue.subIndex !== undefined
+    ? `${cue.startIndex}:${cue.endIndex}#${cue.subIndex}`
+    : `${cue.startIndex}:${cue.endIndex}`;
+}
+
+export function resolveSubtitleTranslateProtocolMode({
+  mode = "auto",
+  segmentationStrategy,
+  selectedSubtitleId = "",
+  selectedSubtitleLang = "",
+  trackLan = "",
+  origin,
+  kind,
+  source,
+  items = [],
+  events
+}: SubtitleProtocolRouteInput): SubtitleTranslateProtocolMode {
+  if (mode === "boundary-v3" || mode === "cc-json") {
+    return mode;
+  }
+  if (Array.isArray(events) && events.length > 0) {
+    return "boundary-v3";
+  }
+
+  const normalizedStrategy = String(segmentationStrategy ?? "auto").trim().toLowerCase();
+  if (normalizedStrategy === "off") {
+    return "cc-json";
+  }
+
+  const effectiveLang = trackLan || selectedSubtitleLang || undefined;
+  if (hasCompleteSentenceBoundaries(items, effectiveLang)) {
+    return "cc-json";
+  }
+
+  const trackKind = classifySubtitleTrack({
+    id: selectedSubtitleId,
+    lan: trackLan || selectedSubtitleLang,
+    subtitleUrl: "",
+    origin,
+    kind,
+    source
+  });
+  const idLower = String(selectedSubtitleId || "").trim().toLowerCase();
+  const langLower = String(selectedSubtitleLang || "").trim().toLowerCase();
+  if (
+    trackKind === "asr" ||
+    trackKind === "bili-ai" ||
+    trackKind === "youtube-auto" ||
+    idLower.startsWith("ai-") ||
+    langLower.startsWith("ai-") ||
+    langLower.startsWith("asr-")
+  ) {
+    return "boundary-v3";
+  }
+
+  const needsBoundary = shouldSegmentTrack({
+    strategy: "auto",
+    selectedSubtitleId,
+    selectedSubtitleLang,
+    trackLan,
+    ...(origin !== undefined ? { origin } : {}),
+    ...(kind !== undefined ? { kind } : {}),
+    ...(source !== undefined ? { source } : {}),
+    items
+  });
+
+  return needsBoundary ? "boundary-v3" : "cc-json";
+}
+
+function isHardSentenceEndText(text: string): boolean {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed || !BOUNDARY_SENTENCE_END_RE.test(trimmed)) {
+    return false;
+  }
+  return splitTextIntoSentences(`${trimmed} Next`).length >= 2;
+}
 
 export function splitEventsIntoAiChunks(
   events: readonly AtomicSubtitleEvent[],
-  maxChunkChars = DEFAULT_MAX_CHUNK_CHARS
+  maxChunkCharsOrOptions: number | SplitEventsIntoAiChunksOptions = DEFAULT_MAX_CHUNK_CHARS
 ): AtomicSubtitleEvent[][] {
   if (!Array.isArray(events) || events.length === 0) {
     return [];
   }
 
-  const hardLimit = Math.max(1, Math.floor(Number(maxChunkChars) || DEFAULT_MAX_CHUNK_CHARS));
+  const opts: SplitEventsIntoAiChunksOptions =
+    typeof maxChunkCharsOrOptions === "number"
+      ? { maxChunkChars: maxChunkCharsOrOptions }
+      : (maxChunkCharsOrOptions ?? {});
+
+  const hardLimit = Math.max(1, Math.floor(Number(opts.maxChunkChars) || DEFAULT_MAX_CHUNK_CHARS));
+  const hardEventLimit =
+    opts.maxChunkEvents !== undefined && Number.isFinite(opts.maxChunkEvents) && opts.maxChunkEvents > 0
+      ? Math.floor(opts.maxChunkEvents)
+      : Number.POSITIVE_INFINITY;
   const preferredBoundary = Math.floor(hardLimit * 0.8);
+  const preferredEventBoundary = Number.isFinite(hardEventLimit)
+    ? Math.max(1, Math.floor(hardEventLimit * 0.8))
+    : Number.POSITIVE_INFINITY;
+  const softPauseMs =
+    opts.softPauseMs !== undefined && Number.isFinite(opts.softPauseMs) && opts.softPauseMs >= 0
+      ? opts.softPauseMs
+      : SOFT_BOUNDARY_PAUSE_MS;
 
   const chunks: AtomicSubtitleEvent[][] = [];
   let currentChunk: AtomicSubtitleEvent[] = [];
@@ -71,10 +224,16 @@ export function splitEventsIntoAiChunks(
 
   for (let i = 0; i < events.length; i += 1) {
     const curr = events[i];
-    const text = String(curr?.text ?? "");
+    if (!curr) {
+      continue;
+    }
+    const text = String(curr.text ?? "");
     const len = text.length;
 
-    if (currentChunk.length > 0 && currentChars + len > hardLimit) {
+    if (
+      currentChunk.length > 0 &&
+      (currentChars + len > hardLimit || currentChunk.length >= hardEventLimit)
+    ) {
       chunks.push(currentChunk);
       currentChunk = [];
       currentChars = 0;
@@ -84,17 +243,17 @@ export function splitEventsIntoAiChunks(
     currentChars += len;
 
     if (i < events.length - 1) {
-      if (currentChars >= hardLimit) {
+      if (currentChars >= hardLimit || currentChunk.length >= hardEventLimit) {
         chunks.push(currentChunk);
         currentChunk = [];
         currentChars = 0;
         continue;
       }
 
-      if (currentChars >= preferredBoundary) {
+      if (currentChars >= preferredBoundary || currentChunk.length >= preferredEventBoundary) {
         const next = events[i + 1];
         const hasSentenceEnd = SOFT_BOUNDARY_PUNCT_RE.test(text.trim());
-        const hasLongPause = next !== undefined && next.startMs - curr.endMs > SOFT_BOUNDARY_PAUSE_MS;
+        const hasLongPause = next !== undefined && next.startMs - curr.endMs > softPauseMs;
         if (hasSentenceEnd || hasLongPause) {
           chunks.push(currentChunk);
           currentChunk = [];
@@ -119,14 +278,19 @@ export function formatBoundaryEvents(
   }
 
   return events.map((event, index) => {
+    const text = String(event?.text ?? "");
     const encoded: BoundaryInputEvent = {
       id: String(index),
-      text: String(event?.text ?? "")
+      text
     };
-    if (index + 1 < events.length) {
-      const pauseMs = Math.round(events[index + 1].startMs - event.endMs);
+    const nextEvent = index + 1 < events.length ? events[index + 1] : undefined;
+    if (nextEvent !== undefined) {
+      const pauseMs = Math.round(nextEvent.startMs - event.endMs);
       if (pauseMs > 0) {
         encoded.pauseMs = pauseMs;
+      }
+      if (isHardSentenceEndText(text) || pauseMs >= BOUNDARY_HARD_PAUSE_MS) {
+        encoded.breakAfter = true;
       }
     }
     return encoded;
@@ -556,6 +720,290 @@ export function parseCcTranslationMap(
   return result;
 }
 
+interface SplitEventBoundary {
+  index: number;
+  endMs: number;
+  nextStartMs: number;
+  gapMs: number;
+  hasSentenceEnd: boolean;
+  hasSignificantPause: boolean;
+  charRatio: number;
+}
+
+function buildSplitEventBoundaries(
+  sliceEvents: readonly AtomicSubtitleEvent[],
+  totalStartMs: number,
+  totalEndMs: number
+): SplitEventBoundary[] {
+  if (sliceEvents.length < 2) {
+    return [];
+  }
+  const totalDurationMs = Math.max(1, totalEndMs - totalStartMs);
+  const eventWeights = sliceEvents.map((ev) => countEffectiveChars(String(ev?.text ?? "")));
+  const totalEventWeight = eventWeights.reduce((sum, w) => sum + w, 0);
+
+  const boundaries: SplitEventBoundary[] = [];
+  let accWeight = 0;
+  for (let i = 0; i < sliceEvents.length - 1; i += 1) {
+    const curr = sliceEvents[i];
+    const next = sliceEvents[i + 1];
+    if (!curr || !next) {
+      continue;
+    }
+    accWeight += eventWeights[i] ?? 0;
+    const rawEndMs = Math.round(curr.endMs);
+    const rawNextStartMs = Math.round(next.startMs);
+    const endMs = Math.max(totalStartMs, Math.min(totalEndMs, rawEndMs));
+    const nextStartMs = Math.max(endMs, Math.min(totalEndMs, rawNextStartMs));
+    const gapMs = Math.max(0, rawNextStartMs - rawEndMs);
+    const charRatio =
+      totalEventWeight > 0
+        ? accWeight / totalEventWeight
+        : (endMs - totalStartMs) / totalDurationMs;
+    boundaries.push({
+      index: i,
+      endMs,
+      nextStartMs,
+      gapMs,
+      hasSentenceEnd: isHardSentenceEndText(curr.text),
+      hasSignificantPause: gapMs >= SIGNIFICANT_SPLIT_GAP_MS,
+      charRatio
+    });
+  }
+  return boundaries;
+}
+
+function selectSplitAnchors(
+  boundaries: readonly SplitEventBoundary[],
+  targetRatios: readonly number[],
+  totalStartMs: number,
+  totalEndMs: number
+): Array<SplitEventBoundary | null> {
+  const splitCount = targetRatios.length;
+  const anchors: Array<SplitEventBoundary | null> = new Array(splitCount).fill(null);
+  if (boundaries.length === 0 || splitCount === 0) {
+    return anchors;
+  }
+
+  const punctBoundaries = boundaries.filter((b) => b.hasSentenceEnd);
+  if (punctBoundaries.length === splitCount) {
+    let validMonotonic = true;
+    let prevStartMs = totalStartMs;
+    for (const boundary of punctBoundaries) {
+      if (!(boundary.endMs > prevStartMs) || !(boundary.nextStartMs < totalEndMs)) {
+        validMonotonic = false;
+        break;
+      }
+      prevStartMs = boundary.nextStartMs;
+    }
+    if (validMonotonic) {
+      return punctBoundaries.slice();
+    }
+  }
+
+  let minBoundaryIdx = 0;
+  let lastAnchorStartMs = totalStartMs;
+
+  for (let j = 0; j < splitCount; j += 1) {
+    const targetRatio = targetRatios[j] ?? 0;
+    const prevTarget = j === 0 ? 0 : (targetRatios[j - 1] ?? 0);
+    const nextTarget = j === splitCount - 1 ? 1 : (targetRatios[j + 1] ?? 1);
+    const windowMin = Math.max((prevTarget + targetRatio) / 2, targetRatio - ANCHOR_MAX_RATIO_DRIFT);
+    const windowMax = Math.min((targetRatio + nextTarget) / 2, targetRatio + ANCHOR_MAX_RATIO_DRIFT);
+
+    let bestPunct: SplitEventBoundary | null = null;
+    let bestPause: SplitEventBoundary | null = null;
+
+    for (let k = minBoundaryIdx; k < boundaries.length; k += 1) {
+      const candidate = boundaries[k];
+      if (!candidate) {
+        continue;
+      }
+      if (candidate.charRatio < windowMin || candidate.charRatio > windowMax) {
+        continue;
+      }
+      if (!(candidate.endMs > lastAnchorStartMs) || !(candidate.nextStartMs < totalEndMs)) {
+        continue;
+      }
+
+      if (candidate.hasSentenceEnd) {
+        if (!bestPunct) {
+          bestPunct = candidate;
+        } else {
+          const candDist = Math.abs(candidate.charRatio - targetRatio);
+          const bestDist = Math.abs(bestPunct.charRatio - targetRatio);
+          if (
+            candDist + 0.05 < bestDist ||
+            (Math.abs(candDist - bestDist) <= 0.05 && candidate.gapMs > bestPunct.gapMs)
+          ) {
+            bestPunct = candidate;
+          }
+        }
+      } else if (candidate.hasSignificantPause) {
+        if (!bestPause) {
+          bestPause = candidate;
+        } else if (
+          candidate.gapMs > bestPause.gapMs + 50 ||
+          (Math.abs(candidate.gapMs - bestPause.gapMs) <= 50 &&
+            Math.abs(candidate.charRatio - targetRatio) < Math.abs(bestPause.charRatio - targetRatio))
+        ) {
+          bestPause = candidate;
+        }
+      }
+    }
+
+    const chosen = bestPunct ?? bestPause;
+    if (chosen) {
+      anchors[j] = chosen;
+      minBoundaryIdx = chosen.index + 1;
+      lastAnchorStartMs = chosen.nextStartMs;
+    }
+  }
+
+  return anchors;
+}
+
+export function splitOversizedBoundaryCue(
+  cue: BoundaryCue,
+  sliceEvents: readonly AtomicSubtitleEvent[],
+  options: SplitOversizedBoundaryCueOptions = {}
+): BoundaryCue[] {
+  const translation = String(cue.translation ?? "").trim();
+  if (!translation) {
+    return [cue];
+  }
+
+  const clauses = splitTextIntoSentences(translation);
+  if (clauses.length < 2) {
+    return [cue];
+  }
+
+  if (!Number.isFinite(cue.from) || !Number.isFinite(cue.to) || !(cue.to > cue.from)) {
+    return [cue];
+  }
+
+  const totalStartMs = Math.round(cue.from * 1000);
+  const totalEndMs = Math.round(cue.to * 1000);
+  const totalDurationMs = totalEndMs - totalStartMs;
+  if (totalDurationMs < clauses.length * MIN_SPLIT_SUBCUE_DURATION_MS) {
+    return [cue];
+  }
+
+  const maxDurationMs = options.maxDurationMs ?? OVERSIZED_CUE_MAX_DURATION_MS;
+  const maxSpanEvents = options.maxSpanEvents ?? OVERSIZED_CUE_MAX_SPAN_EVENTS;
+  const maxCjkChars = options.maxCjkChars ?? OVERSIZED_CUE_MAX_CJK_CHARS;
+  const maxWesternWords = options.maxWesternWords ?? OVERSIZED_CUE_MAX_WESTERN_WORDS;
+
+  const spanCount = Math.max(sliceEvents.length, cue.endIndex - cue.startIndex + 1);
+  const exceedsLength = isNoSpaceLanguage(translation)
+    ? countCompactChars(translation) > maxCjkChars
+    : countWesternWords(translation) > maxWesternWords;
+  const isOversized =
+    totalDurationMs > maxDurationMs || spanCount >= maxSpanEvents || exceedsLength;
+  if (!isOversized) {
+    return [cue];
+  }
+
+  const clauseWeights = clauses.map((clause) => Math.max(1, countEffectiveChars(clause)));
+  const totalClauseWeight = clauseWeights.reduce((sum, w) => sum + w, 0);
+  const targetRatios: number[] = [];
+  let accClauseWeight = 0;
+  for (let i = 0; i < clauses.length - 1; i += 1) {
+    accClauseWeight += clauseWeights[i] ?? 1;
+    targetRatios.push(accClauseWeight / totalClauseWeight);
+  }
+
+  const boundaries = buildSplitEventBoundaries(sliceEvents, totalStartMs, totalEndMs);
+  const anchors = selectSplitAnchors(boundaries, targetRatios, totalStartMs, totalEndMs);
+
+  const result: BoundaryCue[] = [];
+  let segClauseStart = 0;
+  let segStartMs = totalStartMs;
+  let segEventStart = 0;
+  const lastEventLocalIdx = Math.max(0, sliceEvents.length - 1);
+
+  for (let j = 0; j <= anchors.length; j += 1) {
+    const anchor = j < anchors.length ? (anchors[j] ?? null) : null;
+    const isLastSegment = j === anchors.length;
+    if (!isLastSegment && anchor === null) {
+      continue;
+    }
+
+    const segClauseEnd = j;
+    const segEndMs = anchor !== null ? anchor.endMs : totalEndMs;
+    const segEventEnd = anchor !== null ? anchor.index : lastEventLocalIdx;
+    const subCount = segClauseEnd - segClauseStart + 1;
+    const segDurationMs = segEndMs - segStartMs;
+    if (segDurationMs < subCount) {
+      return [cue];
+    }
+
+    const rawSliceText =
+      sliceEvents.length > 0
+        ? joinEventsSliceText(sliceEvents.slice(segEventStart, segEventEnd + 1), options.sourceLang)
+        : "";
+    const fallbackSegText = rawSliceText || String(cue.text ?? "").trim();
+    const matchedOrigSentences =
+      subCount > 1 ? splitTextIntoSentences(fallbackSegText) : [];
+    const useMatchedOrig = matchedOrigSentences.length === subCount;
+
+    const segWeights = clauseWeights.slice(segClauseStart, segClauseEnd + 1);
+    const segTotalWeight = segWeights.reduce((sum, w) => sum + w, 0);
+    let cursorMs = segStartMs;
+    let segAccWeight = 0;
+
+    for (let r = 0; r < subCount; r += 1) {
+      const clauseIdx = segClauseStart + r;
+      const clauseText = clauses[clauseIdx] ?? "";
+      segAccWeight += segWeights[r] ?? 1;
+      const remaining = subCount - 1 - r;
+      const targetEndMs =
+        r === subCount - 1
+          ? segEndMs
+          : Math.round(segStartMs + (segDurationMs * segAccWeight) / segTotalWeight);
+      const boundedEndMs =
+        r === subCount - 1
+          ? segEndMs
+          : Math.min(segEndMs - remaining, Math.max(cursorMs + 1, targetEndMs));
+
+      const isFirstOverall = clauseIdx === 0;
+      const isLastOverall = clauseIdx === clauses.length - 1;
+      const fromSec = isFirstOverall ? cue.from : Number((cursorMs / 1000).toFixed(3));
+      const toSec = isLastOverall ? cue.to : Number((boundedEndMs / 1000).toFixed(3));
+
+      result.push({
+        startIndex: cue.startIndex + segEventStart,
+        endIndex: Math.min(cue.endIndex, cue.startIndex + segEventEnd),
+        subIndex: clauseIdx,
+        from: fromSec,
+        to: toSec,
+        text: useMatchedOrig ? (matchedOrigSentences[r] ?? fallbackSegText) : fallbackSegText,
+        translation: clauseText
+      });
+
+      cursorMs = boundedEndMs;
+    }
+
+    if (!isLastSegment && anchor !== null) {
+      segClauseStart = j + 1;
+      segStartMs = anchor.nextStartMs;
+      segEventStart = anchor.index + 1;
+    }
+  }
+
+  const valid =
+    result.length === clauses.length &&
+    result.every(
+      (item, idx) =>
+        Number.isFinite(item.from) &&
+        Number.isFinite(item.to) &&
+        item.to > item.from &&
+        (idx === 0 || item.from >= (result[idx - 1]?.to ?? 0))
+    );
+
+  return valid ? result : [cue];
+}
+
 export async function finalizeAiCues(
   cues: readonly BoundaryCue[],
   events: readonly AtomicSubtitleEvent[],
@@ -575,6 +1023,7 @@ export async function finalizeAiCues(
   const continuousPrefix = takeContinuousCuePrefix(cues, events.length, 0);
   const validCues: BoundaryCue[] = [];
   let lastTo: number | null = null;
+  let coveredEnd = -1;
 
   for (const cue of continuousPrefix) {
     const text = String(cue.text ?? "").trim();
@@ -586,27 +1035,49 @@ export async function finalizeAiCues(
     ) {
       break;
     }
-    const safeFrom: number = lastTo !== null && cue.from < lastTo ? lastTo : cue.from;
-    const safeTo: number = cue.to > safeFrom ? cue.to : Number((safeFrom + 0.001).toFixed(3));
-    const translation =
+    const rawTranslation =
       cue.translation && cue.translation.trim().length > 0
         ? cue.translation.trim()
         : fallbackToOriginal
           ? text
           : "";
-    validCues.push({
-      startIndex: cue.startIndex,
-      endIndex: cue.endIndex,
-      from: safeFrom,
-      to: safeTo,
-      text,
-      translation
-    });
-    lastTo = safeTo;
-  }
+    const sliceEvents = events.slice(cue.startIndex, cue.endIndex + 1);
+    const expanded = splitOversizedBoundaryCue(
+      {
+        startIndex: cue.startIndex,
+        endIndex: cue.endIndex,
+        from: cue.from,
+        to: cue.to,
+        text,
+        translation: rawTranslation
+      },
+      sliceEvents,
+      ...(sourceLang !== undefined ? [{ sourceLang }] : [])
+    );
 
-  const lastValidCue = validCues[validCues.length - 1];
-  const coveredEnd = lastValidCue ? lastValidCue.endIndex : -1;
+    for (const part of expanded) {
+      const safeFrom: number = lastTo !== null && part.from < lastTo ? lastTo : part.from;
+      const safeTo: number = part.to > safeFrom ? part.to : Number((safeFrom + 0.001).toFixed(3));
+      const partText = String(part.text ?? "").trim() || text;
+      const partTranslation =
+        part.translation && part.translation.trim().length > 0
+          ? part.translation.trim()
+          : fallbackToOriginal
+            ? partText
+            : "";
+      validCues.push({
+        startIndex: part.startIndex,
+        endIndex: part.endIndex,
+        ...(part.subIndex !== undefined ? { subIndex: part.subIndex } : {}),
+        from: safeFrom,
+        to: safeTo,
+        text: partText,
+        translation: partTranslation
+      });
+      lastTo = safeTo;
+    }
+    coveredEnd = cue.endIndex;
+  }
 
   if (coveredEnd < events.length - 1) {
     const residualStart = coveredEnd + 1;

@@ -7,6 +7,7 @@ import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
 import { parseInterpretTargetLang, resolveTargetLang } from "@biliscript/core/subtitle/selection";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
+import { TRANSLATION_ALGORITHM_VERSION } from "@biliscript/core/subtitle/source-key";
 
 import { createSettings, translationConfig } from "./settings";
 
@@ -15,9 +16,17 @@ declare function __translationCue(item: string): void;
 type TranslationConfig = Awaited<ReturnType<typeof translationConfig>>;
 
 function cacheKey(clipKey: string, track: string, items: SubtitleBodyItem[], target: string, config: TranslationConfig) {
-  const { provider, glossary } = config;
+  const { provider, glossary, segmentationStrategy } = config;
   const signature = fnv1a32(JSON.stringify([
-    track, items, provider.baseUrl, provider.protocol, provider.model, target, glossary
+    TRANSLATION_ALGORITHM_VERSION,
+    track,
+    items,
+    provider.baseUrl,
+    provider.protocol,
+    provider.model,
+    target,
+    glossary,
+    segmentationStrategy
   ]));
   return `${SUBTITLE_CACHE_KEY_PREFIX}translation_${clipKey}_${signature}`;
 }
@@ -62,13 +71,14 @@ export function createTranslationStore(storage: StoragePort, http: HttpStreamPor
 
 export async function translate(
   http: HttpStreamPort,
-  { items, source, target, track, provider, glossary }: TranslationConfig & {
+  { items, source, target, track, provider, glossary, segmentationStrategy }: TranslationConfig & {
     items: SubtitleBodyItem[]; source: string; target: string; track: string
   }
 ) {
   const index = provider.presetId === INDEX_TRANSLATE_PROVIDER_ID;
   const { translations } = await translateSubtitleTrack({
     items,
+    segmentationStrategy,
     selectedSubtitleId: track,
     selectedSubtitleLang: source,
     targetLang: target,

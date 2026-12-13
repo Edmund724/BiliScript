@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
+import { TRANSLATION_ALGORITHM_VERSION } from "@biliscript/core/subtitle/source-key";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 import type { TranslateSubtitleTrackResult } from "../../apps/extension/src/ai/subtitle-translate.js";
@@ -207,13 +209,13 @@ describe("TranslatedTrackSession deepened interface", () => {
     expect(clipState.secondarySubtitle.body).toEqual([{ from: 0, to: 4, content: "第一句精翻" }]);
   });
 
-  it("youtube-auto 轨经 resolveTranslatedTrackSource + hydrate + translateChunk 保持 boundary-v3 与元数据透传", async () => {
+  it("youtube-auto 无标点碎轨经 resolveTranslatedTrackSource + hydrate + translateChunk 保持 boundary-v3 与元数据透传", async () => {
     const { resolveSubtitleTranslateProtocolMode } = await import(
       "../../apps/extension/src/ai/subtitle-translate.js"
     );
     const primary: SubtitleBodyItem[] = [
-      { from: 0, to: 3, content: "Hello world." },
-      { from: 3, to: 6, content: "How are you?" }
+      { from: 0, to: 1.5, content: "Hello everyone" },
+      { from: 1.5, to: 3.0, content: "how are you today" }
     ];
     const capturedProtocolInputs: Array<{
       selectedSubtitleId?: string;
@@ -294,7 +296,7 @@ describe("TranslatedTrackSession deepened interface", () => {
       kind: "asr",
       source: "youtube-auto"
     });
-    expect(session.querySecondaryLine(1)).toBe("译:Hello world.");
+    expect(session.querySecondaryLine(1)).toBe("译:Hello everyone");
   });
 
   it("相邻前一片（chunkIndex - 1）缺失时，previousLines 回溯取更早已完成分块的双语前情", async () => {
@@ -950,5 +952,120 @@ describe("TranslatedTrackSession deepened interface", () => {
     expect(res.status).toBe("incomplete");
     expect(partialSession.isChunkDone(0)).toBe(false);
     expect(partialSession.getSecondaryItems()).toEqual([{ from: 0, to: 4, content: "仅第一句译文" }]);
+  });
+
+  it("关闭断句策略或源轨具备完备句界时会话自动路由至 cc-json 并透传 segmentationStrategy", async () => {
+    const fragmentedAsr: SubtitleBodyItem[] = [
+      { from: 0, to: 1.5, content: "Hello everyone" },
+      { from: 1.5, to: 3.0, content: "welcome back" }
+    ];
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      subtitleTranslateModel: "Index-Translate-35B-A3B",
+      subtitleSegmentationStrategy: "off"
+    });
+    const captured: TranslatedTrackTranslateInput[] = [];
+    const offSession = createTranslatedTrackSession(
+      {
+        bvid: "BV1sessionOff",
+        cid: "200",
+        primaryItems: fragmentedAsr,
+        source: resolveTranslatedTrackSource({ isAsrSource: true }, "zh")
+      },
+      {
+        translateTrack: async (input) => {
+          captured.push(input);
+          return {
+            mode: "cc-json",
+            items: input.items,
+            translations: input.items.map((item) => ({ ...item, content: `译:${item.content}` }))
+          };
+        }
+      }
+    );
+
+    expect(offSession.protocolMode).toBe("cc-json");
+    await offSession.translateChunk({ chunkIndex: 0, chunkFromSec: 0, chunkToSec: 60 });
+    expect(captured[0]?.segmentationStrategy).toBe("off");
+
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      subtitleTranslateModel: "Index-Translate-35B-A3B",
+      subtitleSegmentationStrategy: "auto"
+    });
+    const calibratedAsr: SubtitleBodyItem[] = [
+      { from: 0, to: 3.2, content: "First calibrated sentence." },
+      { from: 3.4, to: 6.8, content: "Second calibrated sentence!" }
+    ];
+    const calibratedSession = createTranslatedTrackSession({
+      bvid: "BV1sessionCal",
+      cid: "201",
+      primaryItems: calibratedAsr,
+      source: resolveTranslatedTrackSource({ isAsrSource: true }, "zh")
+    });
+    expect(calibratedSession.protocolMode).toBe("cc-json");
+  });
+
+  it("流式 onCueReady 收到同区间多 subIndex 拆分子句时不互相覆盖，且旧版 tr-v1 超长合并缓存按新签名自动失效", async () => {
+    const primary: SubtitleBodyItem[] = [
+      { from: 0, to: 4, content: "unpunctuated first half" },
+      { from: 4, to: 8, content: "unpunctuated second half" }
+    ];
+    const emptyHash = fnv1a32("").toString(36);
+    const legacyV1Sig = `tr_${fnv1a32(["tr-v1", "index-translate-35b-a3b", "boundary-v3", "zh-CN", emptyHash, emptyHash].join("|")).toString(36)}`;
+    await idbStore.upsertTranslatedTrack({
+      bvid: "BV1guard01",
+      cid: "301",
+      sourceTrackKey: "asr",
+      targetLang: "zh-CN",
+      translationSig: legacyV1Sig,
+      mode: "boundary-v3",
+      items: [{ from: 0, to: 8, content: "历史旧版整段糊屏超长合并译文。" }]
+    });
+
+    const session = createTranslatedTrackSession(
+      {
+        bvid: "BV1guard01",
+        cid: "301",
+        primaryItems: primary,
+        source: resolveTranslatedTrackSource({ isAsrSource: true }, "zh")
+      },
+      {
+        translateTrack: async (input) => {
+          input.onCueReady?.({
+            startIndex: 0,
+            endIndex: 1,
+            subIndex: 0,
+            from: 0,
+            to: 4,
+            text: "unpunctuated first half",
+            translation: "拆分后的第一句。"
+          });
+          input.onCueReady?.({
+            startIndex: 0,
+            endIndex: 1,
+            subIndex: 1,
+            from: 4,
+            to: 8,
+            text: "unpunctuated second half",
+            translation: "拆分后的第二句。"
+          });
+          return asTrackResult([
+            { from: 0, to: 4, content: "拆分后的第一句。" },
+            { from: 4, to: 8, content: "拆分后的第二句。" }
+          ]);
+        }
+      }
+    );
+
+    expect(TRANSLATION_ALGORITHM_VERSION).toBe("tr-v2");
+    expect(session.translationSig).not.toBe(legacyV1Sig);
+    const hydrated = await session.hydrate({ mode: "cache-only" });
+    expect(hydrated.status).toBe("pending");
+    expect(hydrated.secondaryItems).toEqual([]);
+
+    await session.translateChunk({ chunkIndex: 0, chunkFromSec: 0, chunkToSec: 60 });
+    expect(session.querySecondaryLine(1.5)).toBe("拆分后的第一句。");
+    expect(session.querySecondaryLine(5.5)).toBe("拆分后的第二句。");
   });
 });

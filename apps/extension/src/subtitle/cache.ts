@@ -17,6 +17,7 @@ import {
   ASR_SOURCE_KEY_PREFIX,
   SEGMENTATION_ALGORITHM_VERSION,
   TRANSLATED_SOURCE_KEY_PREFIX,
+  TRANSLATION_ALGORITHM_VERSION,
   isAsrVariantSourceKey,
   subtitleSourceKey,
   type TrackIdentity
@@ -77,6 +78,11 @@ export {
   normalizeSubtitleItems,
   type SubtitleSignatureInput
 } from "@biliscript/core/subtitle/signature";
+
+export {
+  SEGMENTATION_ALGORITHM_VERSION,
+  TRANSLATION_ALGORITHM_VERSION
+};
 
 export {
   AI_ARTIFACTS_IDB_STORE,
@@ -217,8 +223,8 @@ export function buildTranslationSignature(input: TranslationSignatureInput = {})
   const segRaw = String(input.segmentationStrategy ?? "").trim().toLowerCase();
   const segToken = segRaw === "rule" || segRaw === "stats" || segRaw === "off" ? segRaw : "";
   const basis = segToken
-    ? ["tr-v1", model, protocolVersion, targetLang, promptHash, glossaryHash, segToken].join("|")
-    : ["tr-v1", model, protocolVersion, targetLang, promptHash, glossaryHash].join("|");
+    ? [TRANSLATION_ALGORITHM_VERSION, model, protocolVersion, targetLang, promptHash, glossaryHash, segToken].join("|")
+    : [TRANSLATION_ALGORITHM_VERSION, model, protocolVersion, targetLang, promptHash, glossaryHash].join("|");
   return `tr_${fnv1a32(basis).toString(36)}`;
 }
 

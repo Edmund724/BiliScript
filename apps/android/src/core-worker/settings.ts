@@ -230,5 +230,9 @@ export async function translationConfig(storage: StoragePort) {
     siliconFlowApiKey: ai.find(item => item.enabled && item.id === SILICONFLOW_TRANSLATE_PROVIDER_ID)?.apiKey ?? "",
     activeAsrProviderId: settings.activeAsrProviderId, chromeTranslatorSupported: false
   });
-  return { provider, glossary: settings.subtitleTranslateGlossary ?? "" };
+  return {
+    provider,
+    glossary: settings.subtitleTranslateGlossary ?? "",
+    segmentationStrategy: validators.normalizeSubtitleSegmentationStrategy(settings.subtitleSegmentationStrategy)
+  };
 }

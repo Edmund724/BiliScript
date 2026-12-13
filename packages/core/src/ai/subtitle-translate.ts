@@ -51,10 +51,9 @@ import type { AiProtocol } from "./protocol-vocab.js";
 import type { ChatMessage, SubtitleBodyItem } from "./types.js";
 import { chatCompletion, httpStreamPortToProviderTransport, type ChatCompletionInput } from "./completion.js";
 import {
-  shouldSegmentTrack,
   toAtomicSubtitleEvents,
   type AtomicSubtitleEvent,
-  type CoarseSubtitleInput
+  type SubtitleSegmentationStrategy
 } from "../subtitle/segmentation.js";
 import { isNonSpeechSegment } from "../subtitle/text-classification.js";
 import {
@@ -63,14 +62,19 @@ import {
   type StreamingSubtitleCue
 } from "../subtitle/streaming-parser.js";
 import {
+  BOUNDARY_HARD_PAUSE_MS,
+  buildCueDedupeKey,
   finalizeAiCues,
   formatBoundaryEvents,
   formatCcSubtitleItems,
   mapBoundaryGroupsToCues,
   parseCcTranslationMap,
+  resolveSubtitleTranslateProtocolMode,
   salvageTruncatedSubtitleJson,
   splitEventsIntoAiChunks,
-  type BoundaryCue
+  type BoundaryCue,
+  type SubtitleProtocolRouteInput,
+  type SubtitleTranslateProtocolMode
 } from "../subtitle/boundary-protocol.js";
 
 import {
@@ -126,7 +130,9 @@ export type {
   SubtitleGlossaryEntry,
   SubtitleGlossaryInput,
   SubtitlePreviousLine,
-  SubtitleTranslatePromptContext
+  SubtitleProtocolRouteInput,
+  SubtitleTranslatePromptContext,
+  SubtitleTranslateProtocolMode
 };
 
 export {
@@ -154,13 +160,12 @@ export {
   isIndexTranslateProvider,
   isSiliconFlowTranslateProvider,
   normalizeIndexTranslateModel,
+  resolveSubtitleTranslateProtocolMode,
   resolveSubtitleTranslateProviderConfig,
   stripThinkBlocks
 };
 
 export type { RuntimeSubtitleFallbackController };
-
-export type SubtitleTranslateProtocolMode = "boundary-v3" | "cc-json";
 
 export interface SubtitleTranslateRequestInput {
   provider: {
@@ -270,11 +275,11 @@ export function buildBoundaryTranslateMessages(
 
   const systemContent =
     `你是一个专业的音视频字幕智能断句与翻译专家。请将输入的细粒度字幕片段按自然语义合并断句，并翻译为${langName}。\n` +
-    `输入格式为 JSON 数组，每项包含唯一递增字符串索引 "id"、片段文本 "text"，以及可选的与下一片段的静音停顿毫秒数 "pauseMs"。\n\n` +
+    `输入格式为 JSON 数组，每项包含唯一递增字符串索引 "id"、片段文本 "text"，以及可选的与下一片段的静音停顿毫秒数 "pauseMs" 和硬切组标记 "breakAfter": true（表示当前片段已到达句末标点或后接显著静音停顿）。\n\n` +
     `严格遵守以下协议与断句规则：\n` +
     `${formatRule}\n` +
-    `2. 硬性长度上限：空格分隔源语言（如英文等）每组原文 <= 15 词（有自然停顿时目标控制在 8–12 词）；中日韩等无空格分隔源语言每组原文 <= 30 字。超长从句必须在逗号、连词或自然意群处拆分，禁止生成超长单条字幕。\n` +
-    `3. 句界与停顿约束：严禁将两个完整句子合并到同一组；请结合句末标点与 pauseMs 停顿强度判断自然句界，纯音效/音乐标记（如 [Music]、♪）单独成组。\n` +
+    `2. 硬性长度上限：空格分隔源语言（如英文等）每组原文 <= 15 词（有自然停顿时目标控制在 8–12 词）；中日韩等无空格分隔源语言每组原文 <= 30 字。每组译文控制在单屏 1–2 行，超长从句必须在逗号、连词或自然意群处拆分，严禁把多句吞并成超长段落。\n` +
+    `3. 硬句界与停顿约束：凡带有 "breakAfter": true 的片段必须作为该组终点立即切组，严禁跨过 "breakAfter": true 吞并后续片段；严禁在同一个 group 中合并两个及以上完整句子（不得在同一 translation 内塞入多句）；请结合句末标点与 pauseMs 停顿强度判断自然句界，纯音效/音乐标记（如 [Music]、♪）单独成组。\n` +
     `4. 完整覆盖不变量：所有 groups 的 ids 必须从 "0" 开始单调递增、无遗漏、无重叠地精确覆盖全部输入片段一次。` +
     contextBlock;
 
@@ -315,61 +320,13 @@ export function buildSubtitleTranslateMessages(
   return buildCcTranslateMessages(items, targetLang, context);
 }
 
-export interface SubtitleProtocolRouteInput {
-  mode?: "auto" | SubtitleTranslateProtocolMode;
-  selectedSubtitleId?: string;
-  selectedSubtitleLang?: string;
-  trackLan?: string;
-  origin?: SubtitleTrackOrigin;
-  kind?: string;
-  source?: string;
-  items?: readonly CoarseSubtitleInput[];
-  events?: readonly AtomicSubtitleEvent[];
-}
-
-export function resolveSubtitleTranslateProtocolMode({
-  mode = "auto",
-  selectedSubtitleId = "",
-  selectedSubtitleLang = "",
-  trackLan = "",
-  origin,
-  kind,
-  source,
-  items = [],
-  events
-}: SubtitleProtocolRouteInput): SubtitleTranslateProtocolMode {
-  if (mode === "boundary-v3" || mode === "cc-json") {
-    return mode;
-  }
-  if (Array.isArray(events) && events.length > 0) {
-    return "boundary-v3";
-  }
-
-  const idLower = String(selectedSubtitleId || "").trim().toLowerCase();
-  if (idLower.startsWith("ai-")) {
-    return "boundary-v3";
-  }
-
-  const needsBoundary = shouldSegmentTrack({
-    strategy: "auto",
-    selectedSubtitleId,
-    selectedSubtitleLang,
-    trackLan,
-    ...(origin !== undefined ? { origin } : {}),
-    ...(kind !== undefined ? { kind } : {}),
-    ...(source !== undefined ? { source } : {}),
-    items
-  });
-
-  return needsBoundary ? "boundary-v3" : "cc-json";
-}
-
 export interface TranslateSubtitleItemsInput extends SubtitleTranslatePromptContext {
   items: SubtitleBodyItem[];
   events?: readonly AtomicSubtitleEvent[];
   targetLang: string;
   sourceLang?: string;
   mode?: "auto" | SubtitleTranslateProtocolMode;
+  segmentationStrategy?: SubtitleSegmentationStrategy | string;
   selectedSubtitleId?: string;
   selectedSubtitleLang?: string;
   trackLan?: string;
@@ -381,6 +338,7 @@ export interface TranslateSubtitleItemsInput extends SubtitleTranslatePromptCont
   chunkFromSec?: number;
   chunkToSec?: number;
   maxChunkChars?: number;
+  maxChunkEvents?: number;
   providerResolution?: SubtitleTranslateProviderResolution;
   stream?: boolean;
   onCueReady?: (cue: StreamingSubtitleCue) => void;
@@ -408,6 +366,8 @@ export interface TranslateSubtitleTrackResult {
 }
 
 const DEFAULT_MAX_CHUNK_CHARS = 1000;
+export const INDEX_TRANSLATE_BOUNDARY_MAX_CHUNK_CHARS = 360;
+export const INDEX_TRANSLATE_BOUNDARY_MAX_CHUNK_EVENTS = 16;
 
 function splitCcItemsIntoBatches(
   items: readonly SubtitleBodyItem[],
@@ -667,7 +627,7 @@ function emitStreamingCueOnce(
   if (!onCueReady) {
     return;
   }
-  const dedupeKey = `${cue.startIndex}:${cue.endIndex}`;
+  const dedupeKey = buildCueDedupeKey(cue);
   if (emittedKeys.has(dedupeKey)) {
     return;
   }
@@ -915,6 +875,7 @@ async function translateBoundaryChunkWithRecovery(args: {
       emitStreamingCueOnce(onCueReady, emittedKeys, {
         startIndex: cue.startIndex + eventOffset,
         endIndex: cue.endIndex + eventOffset,
+        ...(cue.subIndex !== undefined ? { subIndex: cue.subIndex } : {}),
         from: cue.from,
         to: cue.to,
         text: cue.text,
@@ -1075,13 +1036,15 @@ export async function translateSubtitleTrack(
     targetLang,
     sourceLang,
     mode = "auto",
+    segmentationStrategy,
     selectedSubtitleId,
     selectedSubtitleLang,
     trackLan,
     origin,
     kind,
     source,
-    maxChunkChars = DEFAULT_MAX_CHUNK_CHARS,
+    maxChunkChars,
+    maxChunkEvents,
     providerResolution,
     stream,
     onCueReady,
@@ -1101,6 +1064,7 @@ export async function translateSubtitleTrack(
 
   const resolvedMode = resolveSubtitleTranslateProtocolMode({
     mode,
+    ...(segmentationStrategy !== undefined ? { segmentationStrategy } : {}),
     ...(selectedSubtitleId !== undefined ? { selectedSubtitleId } : {}),
     ...(selectedSubtitleLang !== undefined ? { selectedSubtitleLang } : {}),
     ...(trackLan !== undefined ? { trackLan } : {}),
@@ -1173,7 +1137,20 @@ export async function translateSubtitleTrack(
   const effectiveSourceLang = sourceLang ?? trackLan ?? selectedSubtitleLang;
 
   if (atomicEvents) {
-    const chunks = splitEventsIntoAiChunks(atomicEvents, maxChunkChars);
+    const isCompactBoundaryProvider = isIndexTranslateProvider(resolvedProvider.provider);
+    const effectiveBoundaryMaxChars =
+      maxChunkChars ??
+      (isCompactBoundaryProvider ? INDEX_TRANSLATE_BOUNDARY_MAX_CHUNK_CHARS : DEFAULT_MAX_CHUNK_CHARS);
+    const effectiveBoundaryMaxEvents =
+      maxChunkEvents ??
+      (isCompactBoundaryProvider ? INDEX_TRANSLATE_BOUNDARY_MAX_CHUNK_EVENTS : undefined);
+    const chunks = splitEventsIntoAiChunks(atomicEvents, {
+      maxChunkChars: effectiveBoundaryMaxChars,
+      ...(effectiveBoundaryMaxEvents !== undefined
+        ? { maxChunkEvents: effectiveBoundaryMaxEvents }
+        : {}),
+      ...(isCompactBoundaryProvider ? { softPauseMs: BOUNDARY_HARD_PAUSE_MS } : {})
+    });
     return runRollingTranslationBatches({
       mode: "boundary-v3",
       batches: chunks,
@@ -1195,7 +1172,7 @@ export async function translateSubtitleTrack(
     });
   }
 
-  const batches = splitCcItemsIntoBatches(items, maxChunkChars);
+  const batches = splitCcItemsIntoBatches(items, maxChunkChars ?? DEFAULT_MAX_CHUNK_CHARS);
   return runRollingTranslationBatches({
     mode: "cc-json",
     batches,

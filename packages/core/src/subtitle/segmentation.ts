@@ -10,7 +10,12 @@ import { getSharedZhWordSegmenter } from "../shared/text-primitives.js";
 import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
 import { classifySubtitleTrack, type SubtitleTrackKind } from "./selection.js";
 import { SEGMENTATION_ALGORITHM_VERSION } from "./source-key.js";
-import { isNonSpeechSegment, isNoSpaceLanguage, joinSubtitleText } from "./text-classification.js";
+import {
+  isNonSpeechSegment,
+  isNoSpaceLanguage,
+  joinSubtitleText,
+  splitTextIntoSentences
+} from "./text-classification.js";
 
 export type SubtitleSegmentationStrategy = "auto" | "rule" | "stats" | "off";
 
@@ -381,7 +386,7 @@ function msToSec(ms: Milliseconds): Seconds {
   return ms > 0 ? msToSeconds(ms) : toNonNegativeSeconds(0);
 }
 
-function countWesternWords(text: string): number {
+export function countWesternWords(text: string): number {
   const trimmed = String(text ?? "").trim();
   if (!trimmed) {
     return 0;
@@ -396,7 +401,7 @@ function countWesternWords(text: string): number {
   return count;
 }
 
-function countCompactChars(text: string): number {
+export function countCompactChars(text: string): number {
   return String(text ?? "").replace(/\s+/g, "").length;
 }
 
@@ -1528,6 +1533,111 @@ export function hasNormalPunctuationDensity(items: readonly CoarseSubtitleInput[
     return true;
   }
   return punctuatedCues / cueCount >= 0.15 || (totalChars > 0 && punctCount / totalChars >= 0.01);
+}
+
+const COMPLETE_BOUNDARY_MAX_DURATION_MS = DEFAULT_RULE_MAX_DURATION_MS;
+const COMPLETE_BOUNDARY_MULTI_SENTENCE_MAX_DURATION_MS = 7000;
+const COMPLETE_BOUNDARY_MAX_WESTERN_WORDS = 18;
+const COMPLETE_BOUNDARY_MAX_CJK_CHARS = 35;
+const COMPLETE_BOUNDARY_MIN_SENTENCE_END_RATIO = 0.45;
+const COMPLETE_BOUNDARY_MIN_MIXED_SENTENCE_RATIO = 0.3;
+const COMPLETE_BOUNDARY_MIN_MIXED_PUNCT_RATIO = 0.85;
+const COMPLETE_BOUNDARY_MAX_DANGLING_RATIO = 0.1;
+const COMPLETE_BOUNDARY_MAX_SHORT_FRAGMENT_RATIO = 0.2;
+const COMPLETE_BOUNDARY_SHORT_FRAGMENT_DURATION_MS = 1500;
+const COMPLETE_BOUNDARY_SHORT_FRAGMENT_WORDS = 3;
+const COMPLETE_BOUNDARY_SHORT_FRAGMENT_CJK_CHARS = 6;
+
+export function hasCompleteSentenceBoundaries(
+  items: readonly CoarseSubtitleInput[],
+  lang?: string
+): boolean {
+  if (!Array.isArray(items) || items.length === 0) {
+    return false;
+  }
+
+  let speechCount = 0;
+  let sentenceEndCount = 0;
+  let punctEndCount = 0;
+  let danglingCount = 0;
+  let shortUnpunctuatedFragmentCount = 0;
+  const langIsNoSpace = Boolean(lang && isNoSpaceLanguage(lang));
+
+  for (const item of items) {
+    const text = String(item?.content ?? "").trim();
+    if (!text || isNonSpeechSegment(text)) {
+      continue;
+    }
+
+    speechCount += 1;
+    const isCjk = langIsNoSpace || isNoSpaceLanguage(text);
+    const fromSec = Number(item?.from ?? 0);
+    const toSec = Number(item?.to ?? 0);
+    const durationMs =
+      Number.isFinite(fromSec) && Number.isFinite(toSec) && toSec > fromSec
+        ? (toSec - fromSec) * 1000
+        : 0;
+
+    if (durationMs > COMPLETE_BOUNDARY_MAX_DURATION_MS) {
+      return false;
+    }
+
+    const compactChars = countCompactChars(text);
+    const westernWords = isCjk ? 0 : countWesternWords(text);
+    if (isCjk ? compactChars > COMPLETE_BOUNDARY_MAX_CJK_CHARS : westernWords > COMPLETE_BOUNDARY_MAX_WESTERN_WORDS) {
+      return false;
+    }
+
+    if (
+      durationMs > COMPLETE_BOUNDARY_MULTI_SENTENCE_MAX_DURATION_MS &&
+      splitTextIntoSentences(text).length >= 2
+    ) {
+      return false;
+    }
+
+    const hasSentenceEnd = SENTENCE_END_RE.test(text);
+    const hasClauseEnd = !hasSentenceEnd && CLAUSE_END_RE.test(text);
+    if (hasSentenceEnd) {
+      sentenceEndCount += 1;
+      punctEndCount += 1;
+    } else if (hasClauseEnd) {
+      punctEndCount += 1;
+    } else {
+      if (isDanglingTailText(text, isCjk)) {
+        danglingCount += 1;
+      }
+      const isShortFragment = isCjk
+        ? compactChars <= COMPLETE_BOUNDARY_SHORT_FRAGMENT_CJK_CHARS
+        : westernWords <= COMPLETE_BOUNDARY_SHORT_FRAGMENT_WORDS;
+      if (isShortFragment && (durationMs === 0 || durationMs < COMPLETE_BOUNDARY_SHORT_FRAGMENT_DURATION_MS)) {
+        shortUnpunctuatedFragmentCount += 1;
+      }
+    }
+  }
+
+  if (speechCount === 0) {
+    return false;
+  }
+
+  const sentenceEndRatio = sentenceEndCount / speechCount;
+  const punctEndRatio = punctEndCount / speechCount;
+  const hasGoodSentenceDensity =
+    sentenceEndRatio >= COMPLETE_BOUNDARY_MIN_SENTENCE_END_RATIO ||
+    (sentenceEndRatio >= COMPLETE_BOUNDARY_MIN_MIXED_SENTENCE_RATIO &&
+      punctEndRatio >= COMPLETE_BOUNDARY_MIN_MIXED_PUNCT_RATIO);
+  if (!hasGoodSentenceDensity) {
+    return false;
+  }
+
+  if (speechCount < 5 ? danglingCount > 0 : danglingCount / speechCount > COMPLETE_BOUNDARY_MAX_DANGLING_RATIO) {
+    return false;
+  }
+
+  if (shortUnpunctuatedFragmentCount / speechCount > COMPLETE_BOUNDARY_MAX_SHORT_FRAGMENT_RATIO) {
+    return false;
+  }
+
+  return true;
 }
 
 export function shouldSegmentTrack({
