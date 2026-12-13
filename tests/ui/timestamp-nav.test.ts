@@ -1,5 +1,10 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { findSubtitlePreviewAtTime, linkifyAssistantTimestamps } from "../../packages/reader/src/ui/timestamp-nav.js";
+import {
+  findDanmakuPreviewAtTime,
+  findSubtitlePreviewAtTime,
+  linkifyAssistantTimestamps
+} from "../../packages/reader/src/ui/timestamp-nav.js";
+import type { DanmakuDigest } from "@biliscript/core/shared/video-dto";
 
 function makeDeps() {
   return {
@@ -178,5 +183,147 @@ describe("对话时间戳跳转（parseClock 归一 + nav 哨兵 0）", () => {
       text: "远处的另一段字幕"
     });
     expect(findSubtitlePreviewAtTime(subtitles, 50)).toBeNull();
+  });
+
+  it("悬停同时命中字幕与弹幕时展示原字幕及最多 3 条弹幕（UP 主优先、带 [UP] 与 ×N）", () => {
+    const host = document.createElement("div");
+    host.className = "chat-messages";
+    const body = document.createElement("div");
+    body.textContent = "关键勘误见 [01:00]";
+    host.appendChild(body);
+    document.body.appendChild(host);
+
+    const subtitles = [{ from: 58, to: 64, content: "这里演示参数配置流程" }];
+    const digest: DanmakuDigest = {
+      upItems: [{ timeSec: 59, content: "UP 置顶勘误：端口号应为 8443", count: 1, weight: 6, isUp: true }],
+      featuredItems: [
+        { timeSec: 61, content: "大家注意这里要重启服务", count: 5, weight: 10, isUp: false },
+        { timeSec: 63, content: "已实测生效", count: 2, weight: 9, isUp: false },
+        { timeSec: 64, content: "第四条应被截断不展示", count: 1, weight: 8, isUp: false }
+      ],
+      sampledSegments: 1,
+      totalSegments: 1,
+      totalRawCount: 9
+    };
+
+    linkifyAssistantTimestamps(body, {
+      ...makeDeps(),
+      tooltipContainer: host,
+      getSubtitlePreview: (seconds) => findSubtitlePreviewAtTime(subtitles, seconds),
+      getDanmakuPreview: (seconds) => findDanmakuPreviewAtTime(digest, seconds)
+    });
+
+    const btn = body.querySelector<HTMLButtonElement>(".chat-timestamp-link")!;
+    btn.dispatchEvent(new window.Event("mouseenter"));
+
+    const tooltip = host.querySelector<HTMLElement>("[data-chat-timestamp-tooltip]")!;
+    expect(tooltip).toBeTruthy();
+    expect(tooltip.querySelector(".chat-timestamp-tooltip-text")?.textContent).toBe("这里演示参数配置流程");
+
+    const dmBox = tooltip.querySelector<HTMLElement>(".chat-timestamp-tooltip-danmaku")!;
+    expect(dmBox).toBeTruthy();
+    expect(dmBox.dataset.hasSubtitle).toBe("1");
+
+    const items = [...dmBox.querySelectorAll<HTMLElement>(".chat-timestamp-tooltip-danmaku-item")];
+    expect(items).toHaveLength(3);
+    expect(items[0]?.querySelector(".chat-timestamp-tooltip-danmaku-up")?.textContent).toBe("[UP]");
+    expect(items[0]?.querySelector(".chat-timestamp-tooltip-danmaku-text")?.textContent).toBe(
+      "UP 置顶勘误：端口号应为 8443"
+    );
+    expect(items[0]?.querySelector(".chat-timestamp-tooltip-danmaku-count")).toBeNull();
+    expect(items[1]?.querySelector(".chat-timestamp-tooltip-danmaku-up")).toBeNull();
+    expect(items[1]?.querySelector(".chat-timestamp-tooltip-danmaku-count")?.textContent).toBe("×5");
+    expect(items[2]?.querySelector(".chat-timestamp-tooltip-danmaku-count")?.textContent).toBe("×2");
+
+    host.remove();
+  });
+
+  it("附近无命中弹幕时不渲染空白弹幕区；无字幕但命中弹幕时仍正常弹出并展示弹幕原文", () => {
+    const host = document.createElement("div");
+    host.className = "chat-messages";
+    const body = document.createElement("div");
+    body.textContent = "纯字幕处 [00:10]，无字幕纯弹幕处 [03:00]，空白处 [05:00]";
+    host.appendChild(body);
+    document.body.appendChild(host);
+
+    const subtitles = [{ from: 8, to: 14, content: "开场仅字幕无弹幕" }];
+    const digest: DanmakuDigest = {
+      upItems: [{ timeSec: 178, content: "UP 补充关键背景信息", count: 3, weight: 10, isUp: true }],
+      featuredItems: [],
+      sampledSegments: 1,
+      totalSegments: 1,
+      totalRawCount: 3
+    };
+
+    linkifyAssistantTimestamps(body, {
+      ...makeDeps(),
+      tooltipContainer: host,
+      getSubtitlePreview: (seconds) => findSubtitlePreviewAtTime(subtitles, seconds),
+      getDanmakuPreview: (seconds) => findDanmakuPreviewAtTime(digest, seconds)
+    });
+
+    const buttons = [...body.querySelectorAll<HTMLButtonElement>(".chat-timestamp-link")];
+    expect(buttons).toHaveLength(3);
+
+    buttons[0]!.dispatchEvent(new window.Event("mouseenter"));
+    const subOnlyTip = host.querySelector<HTMLElement>("[data-chat-timestamp-tooltip]")!;
+    expect(subOnlyTip.querySelector(".chat-timestamp-tooltip-text")?.textContent).toBe("开场仅字幕无弹幕");
+    expect(subOnlyTip.querySelector(".chat-timestamp-tooltip-danmaku")).toBeNull();
+
+    buttons[1]!.dispatchEvent(new window.Event("mouseenter"));
+    const dmOnlyTip = host.querySelector<HTMLElement>("[data-chat-timestamp-tooltip]")!;
+    expect(dmOnlyTip.querySelector(".chat-timestamp-tooltip-time")?.textContent).toBe("3:00");
+    expect(dmOnlyTip.querySelector(".chat-timestamp-tooltip-text")).toBeNull();
+    const dmBox = dmOnlyTip.querySelector<HTMLElement>(".chat-timestamp-tooltip-danmaku")!;
+    expect(dmBox).toBeTruthy();
+    expect(dmBox.dataset.hasSubtitle).toBeUndefined();
+    expect(dmBox.textContent).toContain("[UP]");
+    expect(dmBox.textContent).toContain("UP 补充关键背景信息");
+    expect(dmBox.textContent).toContain("×3");
+
+    host.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(host.querySelector("[data-chat-timestamp-tooltip]")).toBeNull();
+
+    buttons[2]!.dispatchEvent(new window.Event("mouseenter"));
+    expect(host.querySelector("[data-chat-timestamp-tooltip]")).toBeNull();
+
+    host.remove();
+  });
+
+  it("时间戳位于笔记草稿容器内时，浮层自动挂载到包含按钮的可见预览容器而非外部消息列表", () => {
+    const chatRoot = document.createElement("div");
+    chatRoot.className = "biliscript-reading-chat";
+    const messages = document.createElement("div");
+    messages.className = "chat-messages";
+    const draftPreview = document.createElement("div");
+    draftPreview.className = "chat-note-draft-preview";
+    draftPreview.textContent = "笔记重点见 [00:30]";
+    chatRoot.append(messages, draftPreview);
+    document.body.appendChild(chatRoot);
+
+    const digest: DanmakuDigest = {
+      upItems: [],
+      featuredItems: [{ timeSec: 32, content: "弹幕补充公式推导", count: 4, weight: 9, isUp: false }],
+      sampledSegments: 1,
+      totalSegments: 1,
+      totalRawCount: 4
+    };
+
+    linkifyAssistantTimestamps(draftPreview, {
+      ...makeDeps(),
+      tooltipContainer: messages,
+      getDanmakuPreview: (seconds) => findDanmakuPreviewAtTime(digest, seconds)
+    });
+
+    const btn = draftPreview.querySelector<HTMLButtonElement>(".chat-timestamp-link")!;
+    btn.dispatchEvent(new window.Event("mouseenter"));
+
+    expect(messages.querySelector("[data-chat-timestamp-tooltip]")).toBeNull();
+    const tooltip = draftPreview.querySelector<HTMLElement>("[data-chat-timestamp-tooltip]")!;
+    expect(tooltip).toBeTruthy();
+    expect(tooltip.textContent).toContain("弹幕补充公式推导");
+    expect(tooltip.textContent).toContain("×4");
+
+    chatRoot.remove();
   });
 });

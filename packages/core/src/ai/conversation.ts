@@ -29,6 +29,7 @@ import {
 import type { AiContext } from "./types.js";
 export type { AiContext };
 import type { ChapterItem, HotComment, ImagePart } from "./types.js";
+import { compactDanmakuDigest } from "../shared/danmaku-digest.js";
 import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 import { isSummaryAnchorValidForMessages } from "./compaction.js";
 import {
@@ -288,6 +289,7 @@ export function normalizeConversations(
       const contextTitle = String(item?.contextTitle || "").trim();
       const contextRef = buildAiContextRef(item?.contextRef || item?.contextSnapshot || item);
       const contextUrl = String(item?.contextUrl || "").trim();
+      const danmakuDigest = compactDanmakuDigest(item?.danmakuDigest);
       const normalized: OrdinaryConversation = {
         id,
         kind: "chat",
@@ -307,7 +309,8 @@ export function normalizeConversations(
         typeof item.summaryAnchor === "object" &&
         isSummaryAnchorValidForMessages(messages, item.summaryAnchor)
           ? { summaryAnchor: { ...item.summaryAnchor } }
-          : {})
+          : {}),
+        ...(danmakuDigest ? { danmakuDigest } : {})
       };
       return normalized;
     })

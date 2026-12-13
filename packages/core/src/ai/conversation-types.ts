@@ -3,6 +3,7 @@ import type {
   AssistantChatMessage,
   ChatToolCall,
   ConversationSummaryAnchor,
+  DanmakuDigest,
   ThinkingBlock,
   ToolChatMessage,
   UserChatMessage
@@ -70,6 +71,7 @@ export interface OrdinaryConversation {
   messages: ChatSessionMessage[];
   transcriptMode?: ChatTranscriptMode;
   summaryAnchor?: ConversationSummaryAnchor;
+  danmakuDigest?: DanmakuDigest;
 }
 
 export interface ConversationSummaryBase {

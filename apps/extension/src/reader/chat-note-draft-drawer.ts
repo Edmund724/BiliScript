@@ -335,7 +335,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     }
     pinOpenerRealmWrappers(setInnerHtmlPreservingOpenerRealm(p, renderMarkdownStripped(trimmed, CHAT_MARKDOWN_OPTIONS)));
     hydrateMarkdownContent(p);
-    linkifyAssistantTimestamps(p, deps.getTimestampNavDeps());
+    linkifyAssistantTimestamps(p, { ...deps.getTimestampNavDeps(), tooltipContainer: p });
     if (canAnimate) {
       const nextEntries = collectPreviewEntries(p);
       const nextKeys = new Set<string>(nextEntries.map(([key]) => key));

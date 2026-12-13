@@ -7,8 +7,9 @@ import {
   formatDanmakuIssueNotice,
   formatHotCommentsIssueNotice
 } from "@biliscript/core/shared/community-prompt";
+import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
-import type { DanmakuResult, HotCommentsResult } from "@biliscript/core/shared/video-dto";
+import type { DanmakuDigest, DanmakuResult, HotCommentsResult } from "@biliscript/core/shared/video-dto";
 import {
   getHostPermissionGateStatus,
   toPermissionMatchPattern,
@@ -110,7 +111,11 @@ export type { ChatPortMessage };
 
 export interface ChatRuntimeStore {
   isCurrent(id: string): boolean;
-  persistCurrent(opts?: { transcriptMode?: ChatTranscriptMode; clearSummaryAnchor?: boolean }): Promise<void>;
+  persistCurrent(opts?: {
+    transcriptMode?: ChatTranscriptMode;
+    clearSummaryAnchor?: boolean;
+    danmakuDigest?: DanmakuDigest | null;
+  }): Promise<void>;
 }
 
 export interface ChatRuntimeUi {
@@ -254,6 +259,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let activeTurnProviderId = "";
   let activeTurnKind: ChatTurnKind = "user";
   let activeTurnTranscriptMode: ChatTranscriptMode | undefined = undefined;
+  let activeTurnDanmakuDigest: DanmakuDigest | null = null;
   let activeTurnWasNativeVideo = false;
   let lastResolvedTranscriptMode: { conversationId: string; mode: ChatTranscriptMode } | null = null;
   let activeExpectedClipSignature = "";
@@ -677,6 +683,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             }
             if (isDanmaku) {
               const dm = signals.danmaku ?? { digest: null, status: "empty" as const };
+              const compacted = compactDanmakuDigest(dm.digest);
+              if (compacted) {
+                activeTurnDanmakuDigest = compacted;
+              }
               requestPort.postMessage({
                 action: "community-fetch-result",
                 requestId: msg.requestId,
@@ -1745,6 +1755,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           }
         }
       }
+      activeTurnDanmakuDigest =
+        isVideoNoteTurn || context.summaryIncludeDanmaku === true
+          ? compactDanmakuDigest(context.danmakuDigest)
+          : null;
       const includeCommentsNotice =
         turnCaps.supportsHotComments && (isVideoNoteTurn || context.summaryIncludeComments === true);
       const includeDanmakuNotice =
@@ -1920,6 +1934,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeTurnProviderId = "";
     activeTurnKind = "user";
     activeTurnTranscriptMode = undefined;
+    activeTurnDanmakuDigest = null;
     activeTurnWasNativeVideo = false;
     activeExpectedClipSignature = "";
     activeToolCalls.clear();
@@ -2067,9 +2082,14 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         activeTurnCapturedFrames,
         committedIndex
       );
-      const persistOpts: { transcriptMode?: ChatTranscriptMode; clearSummaryAnchor?: boolean } = {
+      const persistOpts: {
+        transcriptMode?: ChatTranscriptMode;
+        clearSummaryAnchor?: boolean;
+        danmakuDigest?: DanmakuDigest;
+      } = {
         ...(activeTurnTranscriptMode ? { transcriptMode: activeTurnTranscriptMode } : {}),
-        ...(clearSummaryAnchor ? { clearSummaryAnchor: true } : {})
+        ...(clearSummaryAnchor ? { clearSummaryAnchor: true } : {}),
+        ...(activeTurnDanmakuDigest ? { danmakuDigest: activeTurnDanmakuDigest } : {})
       };
       const existingAnchor = clearSummaryAnchor
         ? undefined
@@ -2437,6 +2457,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeTurnProviderId = "";
     activeTurnKind = "user";
     activeTurnTranscriptMode = undefined;
+    activeTurnDanmakuDigest = null;
     activeTurnWasNativeVideo = false;
     lastResolvedTranscriptMode = null;
     activeExpectedClipSignature = "";
@@ -2466,6 +2487,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     hasPendingPermissionRecovery,
     cancelUserMessageEdit: userMessageEdit.cancel,
     handleUserMessageEditEscape: userMessageEdit.handleEscapeKey,
+    getActiveTurnDanmakuDigest: () => activeTurnDanmakuDigest,
     messageArea
   };
 }

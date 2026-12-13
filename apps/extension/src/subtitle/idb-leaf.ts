@@ -1,4 +1,5 @@
-import type { SubtitleBodyItem, SubtitleWord } from "@biliscript/core/shared/video-dto";
+import type { DanmakuDigest, SubtitleBodyItem, SubtitleWord } from "@biliscript/core/shared/video-dto";
+import { DANMAKU_DIGEST_CACHE_PREFIX } from "@biliscript/core/shared/danmaku-digest";
 import type { ChatToolCall, ConversationSummaryAnchor, ThinkingBlock } from "@biliscript/core/ai/types";
 
 export type { ConversationSummaryAnchor };
@@ -70,7 +71,8 @@ export const AI_ARTIFACT_FAMILIES = [
   "biliscript_lvs_l1_index_",
   "biliscript_lvs_analysis_final_",
   "biliscript_lvs_analysis_",
-  "biliscript_lvs_summary_"
+  "biliscript_lvs_summary_",
+  DANMAKU_DIGEST_CACHE_PREFIX
 ] as const;
 
 export type AiArtifactFamily = (typeof AI_ARTIFACT_FAMILIES)[number];
@@ -79,11 +81,13 @@ export const AI_ARTIFACT_FAMILY_KEEP_VIDEOS: Record<AiArtifactFamily, number> = 
   biliscript_lvs_l1_index_: 100,
   biliscript_lvs_analysis_final_: 100,
   biliscript_lvs_analysis_: 20,
-  biliscript_lvs_summary_: 20
+  biliscript_lvs_summary_: 20,
+  [DANMAKU_DIGEST_CACHE_PREFIX]: 100
 };
 
 const AI_ARTIFACT_FAMILIES_BY_LENGTH: readonly AiArtifactFamily[] = [
   "biliscript_lvs_analysis_final_",
+  DANMAKU_DIGEST_CACHE_PREFIX,
   "biliscript_lvs_l1_index_",
   "biliscript_lvs_analysis_",
   "biliscript_lvs_summary_"
@@ -530,6 +534,7 @@ export type ConversationMessagesRecord =
       kind: "chat";
       messages: PersistedConversationMessage[];
       summaryAnchor?: ConversationSummaryAnchor;
+      danmakuDigest?: DanmakuDigest;
       updatedAt: number;
     }
   | {
@@ -561,6 +566,7 @@ export interface PersistedConversationRecord {
   messages?: PersistedConversationMessage[];
   records?: SettledLiveTextToolRecord[];
   summaryAnchor?: ConversationSummaryAnchor | null;
+  danmakuDigest?: DanmakuDigest;
 }
 
 export interface PruneConversationsResult {

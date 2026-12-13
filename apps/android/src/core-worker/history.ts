@@ -8,9 +8,11 @@ import {
   toConversationSummaryItem
 } from "@biliscript/core/ai/conversation-types";
 import { isConversationId, type ConversationId } from "@biliscript/core/shared/brand";
+import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import type { ReaderTask } from "@biliscript/reader/host/contracts";
 import type { ActiveClipEvictionLease, StoragePort } from "@biliscript/core/ports/storage";
 import { decodeBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
+import { clearTurnDanmakuDigest, consumeTurnDanmakuDigest } from "./ai";
 
 const historyFamily = "androidHistory:";
 export const overviewFamily = "androidOverview:";
@@ -53,7 +55,12 @@ export function createHistory(storage: StoragePort) {
     if (value.kind !== "chat" || value.contextKey !== clipKey || !Array.isArray(value.messages)) {
       throw new Error("对话与当前视频不匹配，请重新打开视频。");
     }
-    await storage.set("user-asset", conversationKey(clipKey, value.id), value);
+    const danmakuDigest = compactDanmakuDigest(value.danmakuDigest);
+    const { danmakuDigest: _dropped, ...base } = value;
+    await storage.set("user-asset", conversationKey(clipKey, value.id), {
+      ...base,
+      ...(danmakuDigest ? { danmakuDigest } : {})
+    });
   }
 
   async function deleteConversation(clipKey: string, id: ConversationId) {
@@ -70,14 +77,17 @@ export function createHistory(storage: StoragePort) {
     if (pending.has(key)) throw new Error("当前任务正在生成，请先停止。");
     let conversation: OrdinaryConversation | undefined;
     if (task.kind === "chat") {
+      clearTurnDanmakuDigest(clipKey);
       const { conversationId: id, messages } = task;
       const previous = await loadConversation(clipKey, id);
       const now = Date.now();
+      const previousDanmaku = compactDanmakuDigest(previous?.danmakuDigest);
       conversation = {
         ...previous, kind: "chat", id, contextKey: clipKey, isVideoContext: true, messages,
         contextRef: buildAiContextRef(clip), contextTitle: clip.title ?? "", contextUrl: clip.url ?? "",
         title: previous?.title || messages[0]?.content.slice(0, 48) || "新对话",
-        createdAt: previous?.createdAt ?? now, updatedAt: now
+        createdAt: previous?.createdAt ?? now, updatedAt: now,
+        ...(previousDanmaku ? { danmakuDigest: previousDanmaku } : {})
       };
     }
     pending.set(key, { lease: storage.acquireActiveClipLock(clipKey), conversation });
@@ -98,9 +108,12 @@ export function createHistory(storage: StoragePort) {
       if (!result) return;
       if (job.conversation && "role" in result) {
         const conversation = job.conversation;
+        const turnDanmaku = consumeTurnDanmakuDigest(clipKey);
+        const nextDanmaku = turnDanmaku ?? compactDanmakuDigest(conversation.danmakuDigest);
         await saveConversation(clipKey, {
           ...conversation,
           ...(transcriptMode ? { transcriptMode } : {}),
+          ...(nextDanmaku ? { danmakuDigest: nextDanmaku } : {}),
           messages: [...conversation.messages, result],
           updatedAt: Date.now()
         });

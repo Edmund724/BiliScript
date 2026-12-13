@@ -38,7 +38,8 @@ import {
   type ConversationSyncSignal
 } from "./conversation-storage.js";
 import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
-import type { AiContext } from "@biliscript/core/ai/types";
+import type { AiContext, DanmakuDigest } from "@biliscript/core/ai/types";
+import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import {
   applyContextToMain,
@@ -206,6 +207,7 @@ export interface ConversationMeta {
   resolvedContext?: AiContext | null;
   transcriptMode?: ChatTranscriptMode;
   summaryAnchor?: ConversationSummaryAnchor;
+  danmakuDigest?: DanmakuDigest | null;
 }
 
 export interface LoadContextStateOptions {
@@ -259,6 +261,7 @@ export interface ConversationDeletion {
 export interface PersistCurrentOptions {
   transcriptMode?: ChatTranscriptMode;
   clearSummaryAnchor?: boolean;
+  danmakuDigest?: DanmakuDigest | null;
 }
 
 export interface ConversationStore {
@@ -473,6 +476,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     const liveData = chatSessionState.liveContextData;
     const liveKey = chatSessionState.liveContextKey;
     const matchesLive = Boolean(liveData && conversation.contextKey && conversation.contextKey === liveKey);
+    const persistedDanmakuDigest = compactDanmakuDigest(conversation.danmakuDigest);
     const meta: CurrentConversationMeta = {
       id: conversation.id,
       title: conversation.title,
@@ -488,7 +492,8 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       ...(conversation.transcriptMode ? { transcriptMode: conversation.transcriptMode } : {}),
       ...(conversation.summaryAnchor && isSummaryAnchorValidForMessages(conversation.messages, conversation.summaryAnchor)
         ? { summaryAnchor: { ...conversation.summaryAnchor } }
-        : {})
+        : {}),
+      ...(persistedDanmakuDigest ? { danmakuDigest: persistedDanmakuDigest } : {})
     };
     applyConversationIdentity({
       id: conversation.id,
@@ -674,6 +679,11 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     const anchorValid = !opts?.clearSummaryAnchor && isSummaryAnchorValidForMessages(normalizedMessages, rawAnchor);
     const nextSummaryAnchor = anchorValid && rawAnchor ? { ...rawAnchor } : undefined;
     const shouldClearSummaryAnchor = Boolean(opts?.clearSummaryAnchor || (rawAnchor && !anchorValid));
+    const nextDanmakuDigest =
+      compactDanmakuDigest(opts?.danmakuDigest) ??
+      (context.summaryIncludeDanmaku === true ? compactDanmakuDigest(context.danmakuDigest) : null) ??
+      compactDanmakuDigest(meta?.danmakuDigest) ??
+      undefined;
     const nextConversation: OrdinaryConversation = {
       id: currentId,
       kind: "chat",
@@ -687,7 +697,8 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       contextRef: meta?.contextRef || buildAiContextRef(context),
       messages: normalizedMessages,
       ...(resolvedTranscriptMode ? { transcriptMode: resolvedTranscriptMode } : {}),
-      ...(nextSummaryAnchor ? { summaryAnchor: nextSummaryAnchor } : {})
+      ...(nextSummaryAnchor ? { summaryAnchor: nextSummaryAnchor } : {}),
+      ...(nextDanmakuDigest ? { danmakuDigest: nextDanmakuDigest } : {})
     };
     const nextSummary = toConversationSummaryItem(nextConversation);
     if (nextSummary) {
@@ -708,7 +719,8 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
         contextRef: nextConversation.contextRef,
         resolvedContext: meta?.resolvedContext ? { ...meta.resolvedContext } : { ...context },
         ...(resolvedTranscriptMode ? { transcriptMode: resolvedTranscriptMode } : {}),
-        ...(nextSummaryAnchor ? { summaryAnchor: nextSummaryAnchor } : {})
+        ...(nextSummaryAnchor ? { summaryAnchor: nextSummaryAnchor } : {}),
+        ...(nextDanmakuDigest ? { danmakuDigest: nextDanmakuDigest } : {})
       }
     });
     await savePersistedConversation(

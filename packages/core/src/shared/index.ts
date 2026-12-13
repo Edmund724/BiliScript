@@ -16,6 +16,7 @@ export * from "./community-context.js";
 export * from "./community-notice.js";
 export * from "./community-prompt.js";
 export * from "./content-error-sentinels.js";
+export * from "./danmaku-digest.js";
 export * from "./error-helpers.js";
 export * from "./external-content.js";
 export * from "./font-tokens.js";

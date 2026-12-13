@@ -1,3 +1,4 @@
+import { DANMAKU_DIGEST_CACHE_PREFIX } from "../shared/danmaku-digest.js";
 import {
   DEFAULT_CACHE_LRU_MAX_BYTES,
   type ActiveClipEvictionLease,
@@ -35,7 +36,8 @@ export const CACHE_FAMILIES = [
   "biliscript_subtitle_cache_",
   "biliscript_lvs_analysis_",
   "biliscript_lvs_analysis_final_",
-  "biliscript_lvs_l1_index_"
+  "biliscript_lvs_l1_index_",
+  DANMAKU_DIGEST_CACHE_PREFIX
 ];
 
 export interface EvictionResult {

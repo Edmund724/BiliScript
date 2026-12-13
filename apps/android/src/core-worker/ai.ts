@@ -2,10 +2,14 @@ import { runOverviewAnalysis } from "@biliscript/core/ai/analysis-orchestrate";
 import type { ChatPortMessage, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import { buildClipOverviewIdentity } from "@biliscript/core/ai/l1-chapter-index";
 import { runLadderChat } from "@biliscript/core/ai/ladder";
-import type { AiContext, ResolvedAiProvider, StreamChatEvent } from "@biliscript/core/ai/types";
+import type { AiContext, DanmakuDigest, ResolvedAiProvider, StreamChatEvent } from "@biliscript/core/ai/types";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
+import {
+  compactDanmakuDigest,
+  createDanmakuDigestCache
+} from "@biliscript/core/shared/danmaku-digest";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
 import type { ReaderTask, ReaderTaskEvent } from "@biliscript/reader/host/contracts";
 import { createAiCache } from "./ai-cache";
@@ -22,6 +26,17 @@ export interface GenerationConfig {
 }
 
 let active: AbortController | undefined;
+const lastChatDanmakuByClipKey = new Map<string, DanmakuDigest>();
+
+export function clearTurnDanmakuDigest(clipKey: string): void {
+  lastChatDanmakuByClipKey.delete(clipKey);
+}
+
+export function consumeTurnDanmakuDigest(clipKey: string): DanmakuDigest | null {
+  const digest = lastChatDanmakuByClipKey.get(clipKey) ?? null;
+  lastChatDanmakuByClipKey.delete(clipKey);
+  return digest;
+}
 
 export function abortGeneration() {
   active?.abort();
@@ -65,9 +80,27 @@ export async function generate(
   const overview = resolveOverviewConfigFromSettings(settings);
   const cache = createAiCache(this.storage, clipKey, overview);
   const lease = this.storage.acquireActiveClipLock(clipKey);
+  const danmakuCache = createDanmakuDigestCache(this.storage);
   active = new AbortController();
   const { signal } = active;
   const tools = communityTools(this.http, clip, signal);
+  async function loadOrFetchDanmaku(forceRefresh: boolean) {
+    if (!forceRefresh) {
+      const cached = await danmakuCache.load(clipKey).catch(() => null);
+      if (cached) {
+        return { digest: cached, status: "present" as const };
+      }
+    }
+    const fetched = await tools.fetchDanmakuSummary();
+    if (fetched.status === "present" && fetched.digest) {
+      const compact = compactDanmakuDigest(fetched.digest);
+      if (compact) {
+        await danmakuCache.save(clipKey, compact).catch(() => {});
+        return { digest: compact, status: "present" as const };
+      }
+    }
+    return fetched;
+  }
   const secrets = [provider.apiKey, ...searchProviders.map(item => item.apiKey)];
   function redact(text: string) {
     for (const key of secrets) {
@@ -89,7 +122,7 @@ export async function generate(
     if (task.kind === "overview") {
       const [comments, danmaku] = await Promise.all([
         overview.includeComments ? tools.fetchHotComments() : undefined,
-        overview.includeDanmaku ? tools.fetchDanmakuSummary() : undefined
+        overview.includeDanmaku ? loadOrFetchDanmaku(task.forceRefresh === true) : undefined
       ]);
       signal.throwIfAborted();
       const analysis = await runOverviewAnalysis({
@@ -117,11 +150,29 @@ export async function generate(
     const { conversationId, messages } = task;
     const user = messages.at(-1);
     if (user?.role !== "user" || !user.content.trim()) throw new Error("请输入提问内容后重试。");
+    let chatDanmakuDigest: DanmakuDigest | null = null;
+    if (settings.summaryIncludeDanmaku) {
+      const existing = compactDanmakuDigest(clip.danmakuDigest);
+      if (existing) {
+        chatDanmakuDigest = existing;
+      } else {
+        const fetched = await loadOrFetchDanmaku(false).catch(() => null);
+        chatDanmakuDigest = fetched?.status === "present" ? compactDanmakuDigest(fetched.digest) : null;
+      }
+      if (chatDanmakuDigest) {
+        lastChatDanmakuByClipKey.set(clipKey, chatDanmakuDigest);
+      }
+    }
     let searchNotice: string | undefined;
     const search = webSearch(this.http, signal, settings, provider, searchProviders, data => { searchNotice = data; });
     await runLadderChat({
       msg: {
-        context: { ...clip, aiSystemPrompt: settings.aiSystemPrompt },
+        context: {
+          ...clip,
+          summaryIncludeDanmaku: settings.summaryIncludeDanmaku === true,
+          ...(chatDanmakuDigest ? { danmakuDigest: chatDanmakuDigest, danmakuStatus: "present" as const } : {}),
+          aiSystemPrompt: settings.aiSystemPrompt
+        },
         prompt: user.content,
         attachments: user.attachments,
         history: messages.slice(0, -1),
@@ -130,7 +181,15 @@ export async function generate(
       },
       provider,
       signal,
-      ...tools,
+      fetchHotComments: tools.fetchHotComments,
+      fetchDanmakuSummary: async () => {
+        const result = await loadOrFetchDanmaku(false);
+        const compact = result.status === "present" ? compactDanmakuDigest(result.digest) : null;
+        if (compact) {
+          lastChatDanmakuByClipKey.set(clipKey, compact);
+        }
+        return result;
+      },
       ...(search ? { webSearch: search } : {}),
       port: {
         postMessage(message) {

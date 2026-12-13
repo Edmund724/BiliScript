@@ -1,4 +1,5 @@
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
+import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import {
   LIVE_TEXT_TOOL_HISTORY_KIND,
   MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO,
@@ -508,11 +509,13 @@ function normalizeConversationMessagesRecord(raw: unknown): ConversationMessages
   if (raw.kind === "chat") {
     if (!Array.isArray(raw.messages)) return null;
     const summaryAnchor = normalizeConversationSummaryAnchor(raw.summaryAnchor);
+    const danmakuDigest = compactDanmakuDigest(raw.danmakuDigest);
     return {
       id,
       kind: "chat",
       messages: raw.messages,
       ...(summaryAnchor ? { summaryAnchor } : {}),
+      ...(danmakuDigest ? { danmakuDigest } : {}),
       updatedAt: raw.updatedAt
     };
   }
@@ -546,7 +549,7 @@ function splitConversationRecord(
 
   const rest: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(src)) {
-    if (k !== "messages" && k !== "records" && k !== "summaryAnchor") rest[k] = v;
+    if (k !== "messages" && k !== "records" && k !== "summaryAnchor" && k !== "danmakuDigest") rest[k] = v;
   }
 
   const pickStr = (a: unknown, b: unknown): string | undefined =>
@@ -578,6 +581,7 @@ function splitConversationRecord(
   };
 
   const summaryAnchor = isLive ? null : normalizeConversationSummaryAnchor(src.summaryAnchor);
+  const danmakuDigest = isLive ? null : compactDanmakuDigest(src.danmakuDigest);
   const body: ConversationMessagesRecord = isLive
     ? { id, kind: "live-text-tool", records: rawRecords, updatedAt }
     : {
@@ -585,6 +589,7 @@ function splitConversationRecord(
         kind: "chat",
         messages: rawMessages,
         ...(summaryAnchor ? { summaryAnchor } : {}),
+        ...(danmakuDigest ? { danmakuDigest } : {}),
         updatedAt
       };
   return { meta, body };
@@ -608,6 +613,9 @@ function assembleConversationRecord(
   };
   if (body && body.kind === "chat" && body.summaryAnchor !== undefined) {
     out.summaryAnchor = cloneValue(body.summaryAnchor);
+  }
+  if (body && body.kind === "chat" && body.danmakuDigest !== undefined) {
+    out.danmakuDigest = cloneValue(body.danmakuDigest);
   }
   return out;
 }

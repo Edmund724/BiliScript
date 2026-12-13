@@ -107,7 +107,10 @@ export function mountNoteDrawer(
       preview.innerHTML = renderMarkdownStripped(normMd(editor.value).markdown, CHAT_MARKDOWN_OPTIONS);
       if (!preview.textContent) preview.textContent = "暂无笔记草稿";
       hydrateMarkdownContent(preview);
-      linkifyAssistantTimestamps(preview, readerTimestamps(client, clipKey, snapshot, session, notice));
+      linkifyAssistantTimestamps(
+        preview,
+        readerTimestamps(client, clipKey, snapshot, session, notice, { tooltipContainer: preview })
+      );
     }
     mode.sync();
     if (moveFocus) tabs[index]?.focus();

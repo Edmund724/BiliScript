@@ -5,6 +5,7 @@ import {
   generateConversationId
 } from "@biliscript/core/ai/conversation";
 import type { ConversationId } from "@biliscript/core/shared/brand";
+import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { AI_THINKING_LEVEL_VALUES, normalizeThinkingLevel } from "@biliscript/core/settings/thinking-levels";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
@@ -150,7 +151,8 @@ export function mountChatPanel(
 
   const renderer = createChatStreamRenderer({
     messages,
-    getTimestampNavDeps: () => readerTimestamps(client, clipKey, snapshot, session, notice),
+    getTimestampNavDeps: () =>
+      readerTimestamps(client, clipKey, snapshot, session, notice, { tooltipContainer: messages }),
     onNotice: notice,
     ...(appendNote ? { onAppendToNote: (_: number, raw: string) => appendNote(raw) } : {}),
     ...(context.options.supportsExport === false ? {} : {
@@ -237,6 +239,9 @@ export function mountChatPanel(
 
   async function persist(id: ConversationId): Promise<void> {
     const meta = chatSessionState.currentConversationMeta;
+    const danmakuDigest = compactDanmakuDigest(
+      meta?.danmakuDigest ?? chatSessionState.contextData?.danmakuDigest ?? clip.danmakuDigest
+    );
     const now = Date.now();
     const conversation: OrdinaryConversation = {
       id, kind: "chat",
@@ -245,7 +250,8 @@ export function mountChatPanel(
       title: meta?.title || chatSessionState.chatHistory[0]?.content.slice(0, 48) || "新对话",
       createdAt: meta?.createdAt ?? now, updatedAt: now, messages: chatSessionState.chatHistory.slice(),
       ...(meta?.summaryAnchor ? { summaryAnchor: meta.summaryAnchor } : {}),
-      ...(meta?.transcriptMode ? { transcriptMode: meta.transcriptMode } : {})
+      ...(meta?.transcriptMode ? { transcriptMode: meta.transcriptMode } : {}),
+      ...(danmakuDigest ? { danmakuDigest } : {})
     };
     applyConversationIdentity({ meta: conversation });
     saving = true;

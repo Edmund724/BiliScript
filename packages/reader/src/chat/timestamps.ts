@@ -1,15 +1,26 @@
 import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { clipState } from "../core/state.js";
 import type { ReaderSnapshot } from "../host/contracts.js";
 import type { ReaderClient } from "../host/session.js";
-import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
+import {
+  findDanmakuPreviewAtTime,
+  findSubtitlePreviewAtTime,
+  type TimestampNavDeps
+} from "../ui/timestamp-nav.js";
+import { chatSessionState } from "./chat-state.js";
+
+export interface ReaderTimestampsOptions {
+  tooltipContainer?: HTMLElement | null;
+}
 
 export function readerTimestamps(
-  client: ReaderClient,
+  client: Pick<ReaderClient, "player">,
   clipKey: string,
   { clip }: ReaderSnapshot,
   session: DisposableContext,
-  notice: (message: string) => void
+  notice: (message: string) => void,
+  options: ReaderTimestampsOptions = {}
 ): TimestampNavDeps {
   return {
     contextUrl: clip.url || clipKey,
@@ -23,6 +34,22 @@ export function readerTimestamps(
         notice(`跳转失败，请重试。${readErrorMessage(error, "")}`);
       });
       return seconds;
-    }
+    },
+    getSubtitlePreview(seconds) {
+      const body =
+        chatSessionState.contextData?.subtitleBody ??
+        clip.subtitleBody ??
+        clipState.subtitleBody;
+      return findSubtitlePreviewAtTime(body, seconds);
+    },
+    getDanmakuPreview(seconds) {
+      const digest =
+        chatSessionState.currentConversationMeta?.danmakuDigest ??
+        chatSessionState.contextData?.danmakuDigest ??
+        clip.danmakuDigest ??
+        clipState.danmakuDigest;
+      return findDanmakuPreviewAtTime(digest, seconds);
+    },
+    ...(options.tooltipContainer !== undefined ? { tooltipContainer: options.tooltipContainer } : {})
   };
 }

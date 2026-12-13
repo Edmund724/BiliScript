@@ -457,7 +457,8 @@ function toPersistedOrdinaryConversation(
     contextRef: conv.contextRef,
     messages: [...messages],
     ...(conv.transcriptMode ? { transcriptMode: conv.transcriptMode } : {}),
-    ...(conv.summaryAnchor ? { summaryAnchor: conv.summaryAnchor } : {})
+    ...(conv.summaryAnchor ? { summaryAnchor: conv.summaryAnchor } : {}),
+    ...(conv.danmakuDigest ? { danmakuDigest: conv.danmakuDigest } : {})
   };
 }
 
