@@ -8,7 +8,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -16,7 +18,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class ReaderEvent(payload: JSONObject) {
+internal class ReaderEvent(payload: JSONObject, val offset: Long = 0) {
+    val requestId: String = payload.optString("requestId")
     val type: String = payload.getString("type")
     val clipKey: String = payload.getString("clipKey")
     val json: String = payload.toString()
@@ -43,13 +46,28 @@ internal class ReaderHost(
         context.applicationContext, http, runtimeAccess, current, ::evaluate, ::publish
     )
 
+    private val generations = ReaderGenerations(
+        context.applicationContext, storage, http, runtimeAccess, current, ::evaluate, ::publish
+    )
+
     val state = current.asStateFlow()
     val events = updates.asSharedFlow()
 
     init {
         registerMobileCommands(context.applicationContext, storage, ::evaluate)
-        register("startTask") { translations.start(it.getJSONObject(0)) }
-        register("cancelTask") { translations.cancel(it.getJSONObject(0)) }
+        registerHistoryCommands(runtimeAccess, current, ::evaluate)
+        register("startTask") { args ->
+            val task = args.getJSONObject(0)
+            when (task.getString("kind")) {
+                "translation" -> translations.start(task)
+                "overview", "chat" -> generations.start(task)
+                else -> error("当前版本不支持此任务，请检查可用功能。")
+            }
+        }
+        register("cancelTask") { args ->
+            val task = args.getJSONObject(0)
+            if (generations.cancel(task)) "null" else translations.cancel(task)
+        }
         register("loadSubtitles") { args ->
             val clipKey = args.opt(0)
             val trackId = args.opt(1)
@@ -69,9 +87,18 @@ internal class ReaderHost(
         return command(args)
     }
 
-    fun subscribe(clipKey: String) = events.onSubscription {
-        current.value?.let { emit(translations.replay(it)) }
-    }.filter { it.clipKey == clipKey }
+    fun subscribe(clipKey: String) = flow {
+        // 订阅建立后、快照取出前到达的增量已包含在快照中。
+        val offsets = mutableMapOf<String, Long>()
+        emitAll(events.onSubscription {
+            val snapshot = runtimeAccess.withLock {
+                current.value?.takeIf { it.clipKey == clipKey }?.let { generations.replay(translations.replay(it), offsets) }
+            }
+            if (snapshot != null) emit(snapshot)
+        }.filter {
+            it.clipKey == clipKey && (it.offset == 0L || it.offset > (offsets[it.requestId] ?: 0L))
+        })
+    }
 
     suspend fun publish(event: ReaderEvent) {
         require(event.type != "snapshot") { "只有打开视频时才能切换阅读器快照，请调用 open。" }
@@ -98,6 +125,7 @@ internal class ReaderHost(
             .put("clip", clip)
             .put("pages", result.optJSONArray("pages"))
             .put("secondary", result.optJSONObject("secondary"))
+            .put("conversationId", result.opt("conversationId"))
             .put("overview", result.get("overview"))
             .put("noteDraft", result.getString("noteDraft"))
             .put("highlights", JSONArray())
@@ -140,6 +168,7 @@ internal class ReaderHost(
     }
 
     suspend fun close() = withContext(NonCancellable) {
+        generations.close()
         translations.close()
         runtimeAccess.withLock {
             current.value = null

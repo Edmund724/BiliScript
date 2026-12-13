@@ -36,7 +36,7 @@ private const val VIDEO = "BV1mAam6tEL8"
 private const val SHORT_LINK = "https://b23.tv/$VIDEO"
 private const val PRIMARY_KEY = "bilibili|$VIDEO|101"
 
-private class PublicVideoServer {
+internal class PublicVideoServer {
     val chineseReads = AtomicInteger()
     val translationReads = AtomicInteger()
     val unexpectedReads = AtomicInteger()
