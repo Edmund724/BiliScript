@@ -838,7 +838,11 @@ export function createInterpretSessionController(
     if (isSessionStale(expectedGeneration) || stateVal !== "connected") {
       return;
     }
-    const primaryBody = getActivePrimaryItems();
+    const primaryBody = asrTranslationSkipped
+      ? getActivePrimaryItems()
+      : Array.isArray(state.clip.subtitleBody)
+        ? state.clip.subtitleBody
+        : [];
     const primaryIdx = findActiveSubtitleIndexInItems(primaryBody, currentTime);
     const activePrimary =
       primaryIdx >= 0 && primaryIdx < primaryBody.length ? primaryBody[primaryIdx] : null;
