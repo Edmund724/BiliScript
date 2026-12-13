@@ -1,31 +1,39 @@
 package com.biliscript.android
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -35,15 +43,26 @@ class BiliReaderPlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var application: ReaderApplication
     private val reader get() = application.reader
-    private var openedUrl = ""
+    private lateinit var notifications: ActivityResultLauncher<String>
+    private var requestedNotifications = false
+    private var pendingLaunch: JSObject? = JSObject()
+    private val reopening = AtomicReference<OpenedVideo?>()
+    @Volatile private var opened: OpenedVideo? = null
     private var clipKey = ""
     private val visible = MutableStateFlow(false)
+    private val observer = Any()
     private var subscription: Job? = null
     private val frames = ReaderFrames(main) { notifyListeners("readerEvent", it) }
 
     override fun load() {
         application = activity.application as ReaderApplication
-        if (activity !is ShareActivity) notifyListeners("launch", JSObject(), true)
+        if (activity !is ShareActivity) {
+            val source = activity.intent.identifier
+            activity.savedStateRegistry.registerSavedStateProvider(STATE) { saveReader(source) }
+        }
+        notifications = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) application.keepAlive.refreshNotifications()
+        }
         activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (hasListeners("back")) notifyListeners("back", JSObject()) else activity.finish()
@@ -51,12 +70,59 @@ class BiliReaderPlugin : Plugin() {
         })
     }
 
+    private fun saveReader(source: String?): Bundle {
+        val saved = Bundle()
+        saved.putString("source", source)
+        val video = opened?.takeIf { it.key == clipKey } ?: return saved
+        saved.putString("input", video.url)
+        saved.putString("clipKey", video.key)
+        reader.activeTask(video.key)?.let { (kind, conversationId) ->
+            saved.putString("kind", kind)
+            saved.putString("conversationId", conversationId)
+        }
+        return saved
+    }
+
     override fun handleOnNewIntent(intent: Intent) {
-        if (activity !is ShareActivity) return
-        activity.intent = intent
+        pendingLaunch = if (activity is ShareActivity) {
+            activity.intent = intent
+            JSObject().put("input", sharedVideo(intent).orEmpty())
+        } else {
+            // Capacitor 重建时先转发原始 Intent，随后才可能收到新通知。
+            val saved = activity.savedStateRegistry.consumeRestoredStateForKey(STATE)
+            val repeated = saved != null && saved.getString("source") == intent.identifier
+            val target = if (repeated) null else taskLaunch(intent)
+            target ?: saved?.takeIf { it.containsKey("clipKey") }?.let {
+                JSObject().put("input", it.getString("input")).put("clipKey", it.getString("clipKey"))
+                    .put("kind", it.getString("kind")).put("conversationId", it.getString("conversationId"))
+                    .put("restored", true)
+            } ?: return
+        }
+        opened = null
         clipKey = ""
         subscribe()
-        notifyListeners("launch", JSObject().put("input", sharedVideo(intent).orEmpty()), true)
+    }
+
+    private fun taskLaunch(intent: Intent): JSObject? {
+        if (intent.action != OPEN_READER_TASK || intent.component?.className != READER_TASK_ACTIVITY ||
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        val input = intent.getStringExtra("input") ?: return null
+        val key = intent.getStringExtra("clipKey") ?: return null
+        val kind = intent.getStringExtra("kind") ?: return null
+        if (input.isBlank() || key.isBlank() || kind !in longTasks) return null
+        activity.intent = Intent(activity, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
+        val launch = JSObject().put("input", input).put("clipKey", key).put("kind", kind)
+        if (kind == "chat") launch.put("conversationId", intent.getStringExtra("conversationId"))
+        return launch
+    }
+
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || !visible.value || requestedNotifications) return
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED ||
+            activity.shouldShowRequestPermissionRationale(permission)) return
+        requestedNotifications = true
+        notifications.launch(permission)
     }
 
     @PluginMethod
@@ -99,27 +165,36 @@ class BiliReaderPlugin : Plugin() {
         }
     }
 
+    private suspend fun open(args: JSONArray): JSONObject {
+        val target = reopening.getAndSet(null)?.takeIf { it.url == args.opt(0) }
+        visible.first { it }
+        return application.navigation.withLock {
+            withContext(NonCancellable + Dispatchers.Default) {
+                fun JSONObject.clipUrl() = getJSONObject("snapshot").getJSONObject("clip").getString("url")
+                val cached = reader.state.value?.takeIf { it.clipKey == target?.key }
+                    ?.let { JSONObject(it.json) }?.takeIf { it.clipUrl() == target?.url }
+                val event = cached ?: JSONObject(reader.dispatch("open", args))
+                opened = OpenedVideo(event.getString("clipKey"), event.clipUrl())
+                event
+            }
+        }
+    }
+
     @PluginMethod
     fun dispatch(call: PluginCall) {
         val method = call.getString("method") ?: return call.reject("阅读器缺少命令，请重试。")
         val args = call.getArray("args") ?: return call.reject("阅读器缺少参数，请重试。")
-        val start = if (method == "open") CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT
+        val longTask = method == "startTask" && args.optJSONObject(0)?.optString("kind") in longTasks
+        if (longTask && !visible.value) return call.reject("阅读器已切到后台，请回到视频页面后重新提交任务。")
+        val start = if (method == "open" || longTask) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT
         scope.launch(start = start) {
             try {
-                val value = if (method == "open") {
-                    visible.first { it }
-                    application.navigation.withLock {
-                        withContext(NonCancellable + Dispatchers.Default) {
-                            val event = JSONObject(reader.dispatch(method, args))
-                            openedUrl = event.getJSONObject("snapshot").getJSONObject("clip").getString("url")
-                            event
-                        }
-                    }
-                } else withContext(NonCancellable) {
+                val value = if (method == "open") open(args) else withContext(NonCancellable) {
                     JSONTokener(reader.dispatch(method, args)).nextValue()
                 }
                 ensureActive()
                 call.resolve(JSObject().put("value", value))
+                if (longTask) main.post { requestNotifications() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IllegalStateException) {
@@ -154,20 +229,24 @@ class BiliReaderPlugin : Plugin() {
         subscription?.cancel()
         subscription = null
         frames.clear()
-        if (!visible.value || clipKey.isEmpty()) return
-        val key = clipKey
+        val key = clipKey.takeIf { visible.value && it.isNotEmpty() }
+        application.keepAlive.watch(observer, key)
+        if (key == null) return
         subscription = scope.launch {
             fun deliver(data: JSObject) {
                 val owner = coroutineContext[Job]
                 main.post {
-                    if (visible.value && subscription == owner) frames.accept(data)
+                    if (!visible.value || subscription != owner) return@post
+                    if (data.optString("type") == "load-error") application.keepAlive.watch(observer, null)
+                    frames.accept(data)
                 }
             }
             try {
                 // 两个任务共享一个 QuickJS 当前视频，恢复前须等另一任务的打开请求完成。
                 application.navigation.withLock {
                     if (reader.state.value?.clipKey != key) {
-                        val restored = withContext(NonCancellable) { reader.open(openedUrl) }
+                        val video = checkNotNull(opened?.takeIf { it.key == key })
+                        val restored = withContext(NonCancellable) { reader.open(video.url) }
                         check(restored.clipKey == key)
                     }
                 }
@@ -183,6 +262,11 @@ class BiliReaderPlugin : Plugin() {
 
     override fun handleOnResume() {
         visible.value = true
+        pendingLaunch?.let { launch ->
+            pendingLaunch = null
+            reopening.set(launch.getString("clipKey")?.let { OpenedVideo(it, launch.optString("input")) })
+            notifyListeners("launch", launch, true)
+        }
         subscribe()
     }
 
@@ -193,8 +277,16 @@ class BiliReaderPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         visible.value = false
+        application.keepAlive.watch(observer, null)
         subscription = null
         scope.cancel()
         frames.clear()
+    }
+
+    private class OpenedVideo(val key: String, val url: String)
+
+    private companion object {
+        const val STATE = "BiliReader"
+        val longTasks = setOf("asr", "overview", "chat")
     }
 }

@@ -21,6 +21,7 @@ internal class ReaderGenerations(
     private val context: Context,
     private val storage: NativeStorage,
     private val http: NativeHttp,
+    private val keepAlive: KeepAlivePort?,
     private val runtimeAccess: Mutex,
     private val current: MutableStateFlow<ReaderEvent?>,
     private val evaluate: suspend (String, String) -> String,
@@ -30,15 +31,20 @@ internal class ReaderGenerations(
     private val scope = CoroutineScope(lifetime + Dispatchers.Default)
     private val active = ConcurrentHashMap<Pair<String, String>, Generation>()
 
-    suspend fun start(input: JSONObject): String = runtimeAccess.withLock {
+    fun activeTask(key: String): Pair<String, String?>? =
+        (active[key to "chat"] ?: active[key to "overview"])?.let { it.kind to it.conversationId }
+
+    suspend fun start(input: JSONObject): String {
         val key = input.getString("clipKey")
         val kind = input.getString("kind")
         val id = input.getString("requestId")
-        require(id.isNotBlank()) { "缺少任务编号，请重新生成。" }
-        val snapshot = current.value
-        require(snapshot != null && snapshot.clipKey == key) { "当前视频已切换，请重新打开视频。" }
-        check(lifetime.isActive && !active.containsKey(key to kind) &&
-            active.values.none { it.key == key && it.id == id }) { "当前任务仍在生成，请等待完成或先停止生成。" }
+        fun available(): ReaderEvent {
+            val snapshot = current.value
+            require(snapshot != null && snapshot.clipKey == key) { "当前视频已切换，请重新打开视频。" }
+            check(lifetime.isActive && !active.containsKey(key to kind) &&
+                active.values.none { it.key == key && it.id == id }) { "当前任务仍在生成，请等待完成或先停止生成。" }
+            return snapshot
+        }
         if (kind == "chat") {
             val messages = input.getJSONArray("messages")
             require(input.getString("conversationId").isNotBlank() &&
@@ -46,18 +52,24 @@ internal class ReaderGenerations(
                 "缺少对话或提问内容，请重新发送。"
             }
         }
-        val clip = JSONObject(snapshot.json).getJSONObject("snapshot").getJSONObject("clip")
-        val args = JSONArray().put(input).put(clip)
-        val mode = evaluate(
-            "biliscriptCore.reader.history.begin(...$args).then(mode => mode ?? '')",
-            "无法读取对话，请检查设备存储后重试。"
-        )
-        input.put("transcriptMode", mode.ifEmpty { null })
+        val clip = JSONObject(available().json).getJSONObject("snapshot").getJSONObject("clip")
         val task = Generation(input, http.fork())
-        task.job = scope.launch(start = CoroutineStart.LAZY) { run(task, clip) }
-        active[key to kind] = task
-        task.job.start()
-        "null"
+        return keepAlive.submit(input, clip, task::stop) { lease ->
+            runtimeAccess.withLock {
+                available()
+                val args = JSONArray().put(input).put(clip)
+                val mode = evaluate(
+                    "biliscriptCore.reader.history.begin(...$args).then(mode => mode ?? '')",
+                    "无法读取对话，请检查设备存储后重试。"
+                )
+                input.put("transcriptMode", mode.ifEmpty { null })
+                task.job = scope.launch(start = CoroutineStart.LAZY) {
+                    publish(lease.finish { run(task, clip, lease) })
+                }
+                active[key to kind] = task
+                task.job.start()
+            }
+        }
     }
 
     suspend fun cancel(input: JSONObject): Boolean {
@@ -82,9 +94,9 @@ internal class ReaderGenerations(
         return ReaderEvent(payload)
     }
 
-    private suspend fun run(task: Generation, clip: JSONObject) {
+    private suspend fun run(task: Generation, clip: JSONObject, lease: KeepAliveLease?): ReaderEvent {
         var terminal = try {
-            generate(task, clip)
+            if (task.finished.isCompleted) task.event("cancelled") else generate(task, clip, lease)
         } catch (_: Exception) {
             task.failed("生成失败，请检查 AI 平台、密钥和网络连接后重试。")
         } finally {
@@ -104,13 +116,13 @@ internal class ReaderGenerations(
             } catch (_: Exception) {
                 terminal = task.failed("无法保存生成结果，请检查设备存储空间后重试。")
             } finally {
-                active.remove(task.key to task.kind)
+                active.remove(task.key to task.kind, task)
             }
         }
-        publish(ReaderEvent(terminal))
+        return ReaderEvent(terminal)
     }
 
-    private suspend fun generate(task: Generation, clip: JSONObject): JSONObject = coroutineScope {
+    private suspend fun generate(task: Generation, clip: JSONObject, lease: KeepAliveLease?): JSONObject = coroutineScope {
         val events = Channel<String>(Channel.UNLIMITED)
         val runtime = CoreRuntime(context, storage) {
             task.network.bind(this)
@@ -129,8 +141,11 @@ internal class ReaderGenerations(
         val stream = launch {
             for (raw in events) {
                 val event = JSONObject(raw)
-                if (task.accept(event)) publish(ReaderEvent(event, task.offset))
-                else terminal = event
+                val previous = task.progress
+                if (task.accept(event)) {
+                    if (task.progress != previous) lease?.update(task.progress)
+                    publish(ReaderEvent(event, task.offset))
+                } else terminal = event
             }
         }
         val error = try {

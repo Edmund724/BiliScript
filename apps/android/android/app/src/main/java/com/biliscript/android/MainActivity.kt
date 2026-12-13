@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 
 class ReaderApplication : Application() {
     internal val keepAlive by lazy { AndroidKeepAlive(this) }
-    internal val reader by lazy { ReaderHost(this) }
+    internal val reader by lazy { ReaderHost(this, keepAlive = keepAlive) }
     internal val navigation = Mutex()
 }
 

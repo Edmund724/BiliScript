@@ -32,9 +32,10 @@ internal class AsrTask(
     private val phase = AtomicReference(Phase.RUNNING)
     private val previewKey = "asr-preview:$clipKey"
     private var failure = "语音转写失败，请检查平台配置、音轨和网络连接后重试。"
-    private val audio = NativeAudio(context.cacheDir, http)
+    private val audio by lazy { NativeAudio(context.cacheDir, http) }
     private val updates = Channel<JSONObject>(Channel.CONFLATED)
-    private val runtime = CoreRuntime(context, storage) {
+    private val runtime by lazy { createRuntime(context) }
+    private fun createRuntime(context: Context) = CoreRuntime(context, storage) {
         http.bind(this)
         audio.bind(this)
         function("__asrProgress") { args ->
@@ -82,11 +83,13 @@ internal class AsrTask(
         return event("asr-ready", JSONObject().put("subtitles", subtitles))
     }
 
-    suspend fun run(publish: suspend (ReaderEvent) -> Unit): JSONObject? = coroutineScope {
+    suspend fun run(lease: KeepAliveLease?, publish: suspend (ReaderEvent) -> Unit): JSONObject? = coroutineScope {
         launch {
             for (payload in updates) {
                 if (phase.get() == Phase.CANCELLED) break
-                message = payload.getString("message")
+                val status = payload.getString("message")
+                message = status
+                lease?.update(status)
                 persisted = payload.remove("persisted") == true
                 val progress = event("progress", payload)
                 if (payload.has("preview")) preview = if (persisted) null else progress

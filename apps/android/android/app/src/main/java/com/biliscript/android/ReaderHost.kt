@@ -33,6 +33,37 @@ internal class ReaderEvent(payload: JSONObject, val offset: Long = 0) {
 
 internal typealias ReaderCommand = suspend (JSONArray) -> String
 
+// Android 要求在提交任务的界面仍可见时申请保活，不能先等待共享 QuickJS 的锁。
+internal suspend fun KeepAlivePort?.submit(
+    input: JSONObject,
+    clip: JSONObject,
+    cancel: () -> Unit,
+    schedule: suspend (KeepAliveLease?) -> Unit
+): String {
+    var lease: KeepAliveLease? = null
+    try {
+        lease = this?.acquire(input, clip, cancel)
+        schedule(lease)
+        return "null"
+    } catch (error: Throwable) {
+        try {
+            cancel()
+        } finally {
+            lease?.release()
+        }
+        throw error
+    }
+}
+
+internal suspend fun KeepAliveLease?.finish(run: suspend () -> ReaderEvent): ReaderEvent {
+    var terminal: ReaderEvent? = null
+    try {
+        return run().also { terminal = it }
+    } finally {
+        this?.release(terminal)
+    }
+}
+
 private fun JSONArray.taskArgument(): JSONObject {
     val task = opt(0)
     require(length() == 1 && task is JSONObject &&
@@ -45,13 +76,13 @@ private fun JSONArray.taskArgument(): JSONObject {
 internal class ReaderHost(
     context: Context,
     private val storage: NativeStorage = NativeStorage(context),
-    private val http: NativeHttp = NativeHttp()
+    private val http: NativeHttp = NativeHttp(),
+    private val keepAlive: KeepAlivePort? = null
 ) {
     private val application = context.applicationContext
     private val jobs = SupervisorJob()
     private val scope = CoroutineScope(jobs + Dispatchers.Default)
     private val asrTasks = ConcurrentHashMap<String, AsrTask>()
-    private var asrEligible = false
     private var closed = false
     private val runtime = CoreRuntime(application, storage) {
         http.bind(this)
@@ -67,7 +98,7 @@ internal class ReaderHost(
     )
 
     private val generations = ReaderGenerations(
-        application, storage, http, runtimeAccess, current, ::evaluate, ::publish
+        application, storage, http, keepAlive, runtimeAccess, current, ::evaluate, ::publish
     )
 
     val state = current.asStateFlow()
@@ -114,6 +145,9 @@ internal class ReaderHost(
         return command(args)
     }
 
+    fun activeTask(clipKey: String): Pair<String, String?>? =
+        generations.activeTask(clipKey) ?: asrTasks[clipKey]?.let { "asr" to null }
+
     fun subscribe(clipKey: String) = flow {
         // 订阅建立后、快照取出前到达的增量已包含在快照中。
         val offsets = mutableMapOf<String, Long>()
@@ -148,10 +182,10 @@ internal class ReaderHost(
             "biliscriptCore.reader.open(${JSONObject.quote(input)}).then(JSON.stringify)",
             "无法读取 B 站视频信息，请检查视频链接、访问权限和网络连接。"
         ))
-        asrEligible = result.getBoolean("asrEligible")
         val clipKey = result.getString("clipKey")
         val snapshot = JSONObject()
             .put("clip", result.getJSONObject("clip"))
+            .put("asrEligible", result.getBoolean("asrEligible"))
             .put("pages", result.optJSONArray("pages"))
             .put("secondary", result.optJSONObject("secondary"))
             .put("conversationId", result.opt("conversationId"))
@@ -177,17 +211,21 @@ internal class ReaderHost(
         val clip = snapshot.getJSONObject("clip")
         if (fields != null && clip.getString("subtitleFetchState") != "ready") {
             fields.keys().forEach { clip.put(it, fields.get(it)) }
-            asrEligible = false
+            snapshot.put("asrEligible", false)
         }
         current.value = snapshotEvent(clipKey, snapshot)
     }
 
-    private suspend fun startAsr(task: JSONObject): String = runtimeAccess.withLock {
+    private suspend fun startAsr(task: JSONObject): String {
         val clipKey = task.getString("clipKey")
-        val currentVideo = current.value
-        require(currentVideo != null && currentVideo.clipKey == clipKey) { "当前视频已切换，请重新打开视频。" }
-        require(asrEligible) { "仅可转写已确认无字幕且可完整访问的视频，请检查字幕列表和访问权限。" }
-        require(!asrTasks.containsKey(clipKey)) { "该视频正在转写，请等待完成或取消后重试。" }
+        fun eligibleSnapshot(): JSONObject {
+            val currentVideo = current.value
+            require(currentVideo != null && currentVideo.clipKey == clipKey) { "当前视频已切换，请重新打开视频。" }
+            val snapshot = JSONObject(currentVideo.json).getJSONObject("snapshot")
+            require(snapshot.getBoolean("asrEligible")) { "仅可转写已确认无字幕且可完整访问的视频，请检查字幕列表和访问权限。" }
+            require(!asrTasks.containsKey(clipKey)) { "该视频正在转写，请等待完成或取消后重试。" }
+            return snapshot
+        }
         val request = JSONObject()
             .put("clipKey", clipKey)
             .put("requestId", task.getString("requestId"))
@@ -196,23 +234,36 @@ internal class ReaderHost(
             require(option is String) { "转写参数无效，请检查平台编号和语言。" }
             request.put(name, option)
         }
-        val snapshot = JSONObject(currentVideo.json).getJSONObject("snapshot")
-        val clip = snapshot.getJSONObject("clip")
+        val clip = eligibleSnapshot().getJSONObject("clip")
         val running = AsrTask(application, storage, http.fork(), scope, request, clip)
-        asrTasks[clipKey] = running
-        current.value = snapshotEvent(clipKey, snapshot)
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val fields = running.run { event ->
+        return keepAlive.submit(task, clip, running::cancel) { lease ->
+            runtimeAccess.withLock {
+                val snapshot = eligibleSnapshot()
+                asrTasks[clipKey] = running
+                current.value = snapshotEvent(clipKey, snapshot)
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    publish(lease.finish { runAsr(running, lease) })
+                }
+            }
+        }
+    }
+
+    private suspend fun runAsr(running: AsrTask, lease: KeepAliveLease?): ReaderEvent {
+        val clipKey = running.clipKey
+        var fields: JSONObject? = null
+        try {
+            fields = running.run(lease) { event ->
                 runtimeAccess.withLock { refresh(clipKey) }
                 publish(event)
             }
-            runtimeAccess.withLock {
-                asrTasks.remove(clipKey, running)
-                refresh(clipKey, fields)
+        } finally {
+            withContext(NonCancellable) {
+                runtimeAccess.withLock {
+                    if (asrTasks.remove(clipKey, running)) refresh(clipKey, fields)
+                }
             }
-            publish(running.terminal(fields))
         }
-        "null"
+        return running.terminal(fields)
     }
 
     suspend fun loadSubtitles(clipKey: String, trackId: String? = null): String = runtimeAccess.withLock {

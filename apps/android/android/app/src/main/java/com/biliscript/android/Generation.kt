@@ -15,7 +15,8 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
         private set
     private val text = StringBuilder()
     private val thinking = StringBuilder()
-    private var progress = ""
+    var progress = ""
+        private set
 
     fun stop() {
         if (finished.complete(true)) network.close()
@@ -42,8 +43,15 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
                 check(update.getString("conversationId") == conversationId)
                 val event = update.getJSONObject("event")
                 when (event.getString("type")) {
-                    "reasoning" -> thinking.append(event.getString("data"))
-                    "token" -> text.append(event.getString("data"))
+                    "reasoning" -> {
+                        progress = "正在思考"
+                        thinking.append(event.getString("data"))
+                    }
+                    "token" -> {
+                        progress = "正在生成内容"
+                        text.append(event.getString("data"))
+                    }
+                    "tool-call" -> progress = "正在查询资料"
                     "stream-reset" -> {
                         thinking.clear()
                         text.clear()
