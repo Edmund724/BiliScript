@@ -31,8 +31,25 @@ internal fun ReaderHost.registerMobileCommands(
         val key = JSONObject.quote(args.getString(0))
         evaluate("biliscriptCore.reader.history.remove($key).then(() => 'null')", "无法删除本地历史，请稍后重试。")
     }
-    register("getSettings") {
-        evaluate("biliscriptCore.reader.getSettings().then(JSON.stringify)", "无法读取阅读设置，请重试。")
+    val settingsCommands = mapOf(
+        "getSettings" to "无法读取阅读设置，请重试。",
+        "saveSettings" to "无法保存阅读设置，请检查设备存储空间。",
+        "listPresets" to "无法读取平台预设，请重新选择类型。",
+        "listProviders" to "无法读取平台配置，请检查系统密钥状态。",
+        "saveProviders" to "无法保存平台，请检查 HTTPS 地址、平台标识和系统密钥状态。",
+        "deleteProvider" to "无法删除平台，请检查设备存储空间。",
+        "testProvider" to "连接测试失败，请检查接口地址和密钥。",
+        "listModels" to "无法获取模型列表，请检查接口地址和密钥，或手动填写模型。",
+        "importSettings" to "导入失败，请使用不超过 1 MB 的 BiliScript 桌面版 JSON 配置备份。"
+    )
+    for ((method, message) in settingsCommands) {
+        register(method) { args ->
+            val input = JSONObject.quote(args.toString())
+            evaluate(
+                "biliscriptCore.settings.$method(...JSON.parse($input)).then(value => JSON.stringify(value ?? null))",
+                message
+            )
+        }
     }
     register("getPreferences") {
         evaluate(

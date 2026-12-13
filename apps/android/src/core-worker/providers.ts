@@ -1,0 +1,136 @@
+import {
+  INDEX_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_BASE_URL, SILICONFLOW_TRANSLATE_BUILTIN_PROVIDER,
+  SILICONFLOW_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_NAME, resolveSiliconFlowAsrApiKey
+} from "@biliscript/core/ai/subtitle-translate-config";
+import { normalizeAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
+import { decodeTencentCredentials, encodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
+import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
+import { isAiProtocol, type AiProtocol } from "@biliscript/core/settings/ai-protocol";
+import {
+  ASR_PROVIDER_PRESETS, DEEPSEEK_ASR_PRESET_ID, PRESETS, SEARCH_PROVIDER_PRESETS,
+  effectivePresetBaseUrl, normalizeBaseUrl, type AiProviderPreset
+} from "@biliscript/core/settings/presets";
+import { normalizeProviderModels } from "@biliscript/core/shared/selected-provider";
+import type { ReaderProvider, ReaderProviderInput, ReaderProviderKind } from "@biliscript/reader/host/contracts";
+
+export const families = ["ai", "asr", "search"] as const;
+export type Family = typeof families[number];
+export type Provider = ReaderProvider & { presetId: string; protocol?: AiProtocol; apiKey: string };
+export type Providers = Record<Family, Provider[]>;
+
+export const aiPresets: readonly AiProviderPreset[] = [
+  ...PRESETS.filter(item => item.id !== "custom" && item.id !== "ollama"),
+  { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", requiresKey: true },
+  { id: "anthropic", name: "Anthropic", baseUrl: "https://api.anthropic.com", protocol: "anthropic", requiresKey: true }
+];
+
+const custom = { id: "custom", name: "自定义", baseUrl: "", requiresKey: true };
+const siliconFlow = {
+  ...SILICONFLOW_TRANSLATE_BUILTIN_PROVIDER,
+  id: SILICONFLOW_TRANSLATE_PROVIDER_ID,
+  name: SILICONFLOW_TRANSLATE_PROVIDER_NAME,
+  baseUrl: SILICONFLOW_TRANSLATE_BASE_URL
+};
+
+const presets: Record<Family, ReaderProvider[]> = {
+  ai: [
+    ...aiPresets.map(item => ({
+      id: item.id, name: item.name, baseUrl: effectivePresetBaseUrl({}, item),
+      requiresKey: item.requiresKey, protocol: item.protocol ?? "openai"
+    })),
+    siliconFlow, { ...custom, protocol: "openai" }
+  ],
+  asr: ASR_PROVIDER_PRESETS.filter(item => item.baseUrl.startsWith("https:") || item.id === "custom")
+    .map(item => ({
+      id: item.id, name: item.name, baseUrl: item.baseUrl, type: item.type, model: item.model,
+      models: [...(item.modelOptions ?? [])], supportsTimestamps: item.supportsTimestamps,
+      requiresKey: item.requiresKey !== false
+    })),
+  search: [
+    ...SEARCH_PROVIDER_PRESETS.map(({ id, name, baseUrl, type, access }) =>
+      ({ id, name, baseUrl, type, requiresKey: access !== "keyless" })),
+    { ...custom, type: "tavily" }
+  ]
+};
+
+export function family(kind: ReaderProviderKind): Family {
+  if (kind === "ai" || kind === "asr" || kind === "search") return kind;
+  throw new Error("平台类型无效，请重新选择。");
+}
+
+export function listPresets(kind: ReaderProviderKind) {
+  return presets[family(kind)].map(item => ({ ...item, presetId: item.id, enabled: true }));
+}
+
+function clean(value: unknown) {
+  return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim() : "";
+}
+
+function credential(value: unknown, type?: string) {
+  const key = clean(value);
+  if (type !== "tencent-asr") return key;
+  const { secretId, secretKey, appId } = decodeTencentCredentials(key);
+  return encodeTencentCredentials({ secretId: clean(secretId), secretKey: clean(secretKey), appId: clean(appId) });
+}
+
+export function normalize(kind: Family, input: ReaderProviderInput, saved: Provider[]): Provider {
+  const id = clean(input.id);
+  const presetId = clean(input.presetId) || "custom";
+  const preset = presets[kind].find(item => item.id === presetId);
+  const baseUrl = normalizeBaseUrl(input.baseUrl || preset?.baseUrl);
+  const url = new URL(baseUrl);
+  if (!id || url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+    throw new Error("请设置平台标识和不带凭据或查询参数的 HTTPS 地址。");
+  }
+  if (id === INDEX_TRANSLATE_PROVIDER_ID ||
+      (id === SILICONFLOW_TRANSLATE_PROVIDER_ID && (kind !== "ai" || baseUrl !== SILICONFLOW_TRANSLATE_BASE_URL))) {
+    throw new Error("内置翻译平台仅支持官方接口，请使用自定义平台。");
+  }
+  const name = clean(input.name) || preset?.name || "自定义";
+  const common = { id, name, baseUrl, presetId, enabled: input.enabled !== false };
+  const previous = saved.find(item => item.id === id && item.baseUrl === baseUrl);
+  const type = kind === "asr" ? preset?.type ?? clean(input.type) : clean(input.type) || preset?.type;
+  const apiKey = input.apiKey === undefined ? previous?.apiKey ?? "" : credential(input.apiKey, type);
+  const requiresKey = preset?.requiresKey ?? input.requiresKey !== false;
+  if (kind === "ai") {
+    const protocol = input.protocol ?? preset?.protocol;
+    const models = normalizeProviderModels(input);
+    if (input.model && !models.includes(input.model)) models.unshift(clean(input.model));
+    return { ...common, models, protocol: isAiProtocol(protocol) ? protocol : "openai", requiresKey, apiKey };
+  }
+  if (kind === "search") {
+    const provider = normalizeSearchProvider({ ...common, type });
+    if (provider) return { ...provider, requiresKey, apiKey };
+  } else {
+    const provider = normalizeAsrProvider({
+      ...common, type, model: clean(input.model) || preset?.model,
+      supportsTimestamps: input.supportsTimestamps
+    });
+    if (provider && provider.type !== "builtin-offline") {
+      return { ...provider, requiresKey, apiKey: provider.type === DEEPSEEK_ASR_PRESET_ID ? "" : apiKey };
+    }
+  }
+  throw new Error("不支持此平台，请检查接口类型。");
+}
+
+export function keys(rows: Provider[]) {
+  return Object.fromEntries(rows.map(item => [item.id, item.apiKey]));
+}
+
+export function keyFor(provider: Provider, providers: Providers) {
+  if (provider.type === DEEPSEEK_ASR_PRESET_ID) {
+    return resolveAiCredentialKey("deepseek-asr", providers.ai, keys(providers.ai)).key;
+  }
+  if (provider.id === SILICONFLOW_TRANSLATE_PROVIDER_ID && !provider.apiKey) {
+    return resolveSiliconFlowAsrApiKey(providers.asr, keys(providers.asr));
+  }
+  return provider.apiKey;
+}
+
+export function publicRows(kind: Family, providers: Providers) {
+  return providers[kind].map(item => {
+    const { apiKey, ...row } = item;
+    return { ...row, hasSavedKey: Boolean(keyFor(item, providers)) };
+  });
+}
