@@ -19,19 +19,19 @@ Gradle 的 `preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单�
 
 ## 设备验证
 
-日常开发和完整功能验收以 Android 17（API 37）为主。用当前集成版本做回归，按系统版本补测以下场景。
+**Android 17（API 37）用于日常开发和完整验收。** 已合入的功能用当前集成版本统一回归，后续功能在同一环境验收。完整验收包括以下三部分。
 
-| 系统版本 | 验证范围 |
-| --- | --- |
-| Android 17（API 37） | 全套仪器测试、前台服务与通知专项、首次引导、字幕阅读、分享与划词返回、分 P 跳播、软键盘与草稿恢复 |
-| Android 16（API 36） | 兼容性回归，重点检查 WebView、分享返回和后台任务 |
-| Android 15（API 35） | 前台服务、通知和 `dataSync` 超时停服 |
-| Android 14（API 34） | 前台服务启动、通知授权与拒权、Activity 销毁后恢复 |
-| Android 10（API 29） | 最低支持版本的安装、启动、字幕阅读与本地存储 |
+- 运行全套仪器测试，覆盖原生运行时、存储、网络、音频解码、转写和流式对话。
+- 单独运行前台服务与通知专项，验证拒绝通知权限、Activity 销毁后保存、并发取消、通知回跳和 `dataSync` 超时停服。
+- 在设备上检查首次引导、字幕阅读、分享与划词返回、分 P 跳播、软键盘与草稿恢复。涉及 B 站客户端、登录态或系统分享目标的功能，使用具备对应条件的设备验收。
+
+**Android 16（API 36）仅做兼容性抽查。** 用同一 APK 检查启动、WebView 阅读、分享返回和后台任务。更早版本不纳入常规验收，遇到具体问题再评估。
+
+本机只按需保留 Android 17 和 16 的系统镜像和虚拟设备（AVD），每个版本最多一份镜像、一台 AVD。创建前用 `android emulator list` 和 `android sdk list` 核对已有资源。各任务和 worktree 复用同一套设备，串行运行设备测试。
 
 ### 仪器测试
 
-连接 Android 10（API 29）或更高版本的设备或模拟器，在 `apps/android/android` 下运行。默认使用固定 HTTP 响应，覆盖原生运行时、存储、重定向、公开字幕、章节和登录限制。
+仅连接本次验证的设备或模拟器，在 `apps/android/android` 下运行。默认使用固定 HTTP 响应。
 
 ```powershell
 .\gradlew.bat :app:connectedDebugAndroidTest
@@ -55,7 +55,7 @@ Gradle 的 `preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单�
 
 ### 前台服务与通知
 
-默认仪器测试未传入 `readerService`，会跳过以下三种场景。仅连接一台可丢弃的 Android 14 或更高版本模拟器，将 `adb` 加入 PATH。以下命令会更改调试应用的通知权限。
+默认仪器测试未传入 `readerService`，会跳过以下三种场景。仅连接用于测试的 Android 17 模拟器，将 `adb` 加入 PATH。以下命令会更改调试应用的通知权限，测试前记下原授权状态，全部完成后恢复。
 
 `ReaderTaskServiceTest` 让原生插件和 WebView 共用接入独立数据库、固定 HTTP 响应的 `ReaderHost`。未授权时验证 Activity 销毁后对话仍能保存。授权后并行执行两个视频的任务，通过通知的 `PendingIntent` 取消音轨下载，核对文件清理、对话续写和停服。打开完成通知后，测试读取 WebView 中的视频标题和当前对话页的完整回答。
 
@@ -74,7 +74,7 @@ adb shell pm grant $app android.permission.POST_NOTIFICATIONS
 adb shell am instrument -w -e class $test -e readerService granted $runner
 ```
 
-在 Android 15 及以上版本中，保持通知已授权，临时缩短系统的 `dataSync` 超时，验证 `Service.onTimeout()` 中断请求并停服。此设置对整台模拟器生效。
+保持通知已授权，临时缩短系统的 `dataSync` 超时，验证 `Service.onTimeout()` 中断请求并停服。此设置对整台模拟器生效。
 
 ```powershell
 $key = "data_sync_fgs_timeout_duration"
