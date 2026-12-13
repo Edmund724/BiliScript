@@ -17,7 +17,7 @@ export function settingsPage(
     <label>外观<select name="palette">
       <option value="flyme">Flyme</option><option value="editorial">Editorial</option>
     </select></label>
-    <button type="button" data-setup>AI 模型密钥指引</button>
+    <button type="button" data-setup>模型、密钥与配置导入</button>
     <div class="mobile-row"><output>正在读取缓存…</output><button type="button" data-clear>清空缓存</button></div>`;
   element.querySelector("button")!.onclick = back;
   element.querySelector<HTMLButtonElement>("[data-setup]")!.onclick = openAiSetup;
