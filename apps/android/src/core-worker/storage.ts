@@ -17,6 +17,12 @@ import {
   planCacheEviction,
   queryCacheEntriesReadOnly
 } from "@biliscript/core/settings/cache-lru";
+import { isBiliStorageId } from "@biliscript/core/shared/brand";
+import { fromLegacyVideoStoragePair, toLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
+import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
+import { parseSubtitleCacheKeyRef, SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
+
+const cacheFamilies = [...CACHE_FAMILIES].sort((a, b) => b.length - a.length);
 
 declare const __bsStorage: {
   read(scope: StorageScope, key: string): string | null;
@@ -47,6 +53,18 @@ function timestamp(nowMs?: number): number {
   return nowMs !== undefined && Number.isFinite(nowMs) ? Math.max(0, Math.floor(nowMs)) : Date.now();
 }
 
+function inferClipKey(key: string, family: string): string {
+  const fallback = parseBvidFromCacheKey(key, family).trim() || key;
+  if (!cacheFamilies.includes(family)) return fallback;
+  const [bvid, cid] = key.slice(family.length).split("_", 2);
+  const ref = family === SUBTITLE_CACHE_KEY_PREFIX
+    ? parseSubtitleCacheKeyRef(key)
+    : fromLegacyVideoStoragePair({ bvid, cid });
+  if (!ref) return fallback;
+  const pair = toLegacyVideoStoragePair(ref);
+  return buildBilingualVideoKey(ref.site, pair.bvid, pair.cid);
+}
+
 function cacheEntry(
   key: string,
   value: unknown,
@@ -54,10 +72,10 @@ function cacheEntry(
   options?: CacheWriteOptions
 ): CacheEntryMetadata {
   const family = options?.family.trim() ?? previous?.family ??
-    CACHE_FAMILIES.find((prefix) => key.startsWith(prefix)) ?? "default";
+    cacheFamilies.find((prefix) => key.startsWith(prefix)) ?? "default";
   const clipKey = options
     ? normalizeClipKey(options.clipKey)
-    : previous?.clipKey || parseBvidFromCacheKey(key, family).trim() || key;
+    : previous?.clipKey || inferClipKey(key, family);
   const now = timestamp(options?.nowMs);
   const bytes = options?.bytes !== undefined && Number.isFinite(options.bytes)
     ? normalizeCacheBudgetBytes(options.bytes)
@@ -74,10 +92,20 @@ export function createStoragePort(): StoragePort {
     for (const listener of [...listeners]) listener({ scope, changedKeys });
   }
 
-  function evict(maxBytes = DEFAULT_CACHE_LRU_MAX_BYTES): CacheEvictionReport {
-    const { evictedKeys, freedBytes, remainingBytes, protectedClipKeys } = planCacheEviction(
-      metadata(), { maxBytes, protectedClipKeys: locks.getActiveClipKeys() }
-    );
+  function plan(entries: CacheEntryMetadata[], maxBytes = DEFAULT_CACHE_LRU_MAX_BYTES) {
+    const protectedClipKeys = locks.getActiveClipKeys();
+    const active = [...protectedClipKeys];
+    const candidates = entries.map((entry) => {
+      if (!active.length || !isBiliStorageId(entry.clipKey)) return entry;
+      const prefix = buildBilingualVideoKey("bilibili", entry.clipKey, "");
+      const clipKey = active.find((key) => key.startsWith(prefix));
+      return clipKey ? { ...entry, clipKey } : entry;
+    });
+    return planCacheEviction(candidates, { maxBytes, protectedClipKeys });
+  }
+
+  function evict(maxBytes?: number): CacheEvictionReport {
+    const { evictedKeys, freedBytes, remainingBytes, protectedClipKeys } = plan(metadata(), maxBytes);
     if (evictedKeys.length) {
       __bsStorage.remove("cache", serialize(evictedKeys));
       notify("cache", evictedKeys);
@@ -102,9 +130,7 @@ export function createStoragePort(): StoragePort {
       index.set(key, entry);
       return { ...entry, json };
     });
-    const evicted = scope === "cache" ? planCacheEviction([...index.values()], {
-      protectedClipKeys: locks.getActiveClipKeys()
-    }).evictedKeys : [];
+    const evicted = scope === "cache" ? plan([...index.values()]).evictedKeys : [];
     const discarded = new Set(evicted);
     __bsStorage.write(scope, serialize(rows.filter(({ key }) => !discarded.has(key))), serialize(evicted));
     notify(scope, [...new Set([...keys, ...evicted])]);

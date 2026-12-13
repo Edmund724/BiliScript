@@ -138,6 +138,36 @@ class NativeStorageTest {
     }
 
     @Test
+    fun inferredCacheIdentityProtectsTheActivePartAndSharedArtifacts() {
+        val result = evaluate(
+            """
+            const clip = "bilibili|BV1test|123";
+            const lease = s.acquireActiveClipLock(clip);
+            const subtitle = "biliscript_subtitle_cache_BV1test_123_id_sub-1_translate-zh-CN";
+            const other = "biliscript_subtitle_cache_BV1test_456_id_sub-1";
+            const final = "biliscript_lvs_analysis_final_BV1test_123_id_sub-1_sigA";
+            const shared = "biliscript_lvs_summary_BV1test__id_sub-1_3";
+            await s.set("cache", subtitle, "s");
+            await s.setMany("cache", { [other]: "o", [final]: "f", [shared]: "v" });
+            const [analysis] = await s.listCacheEntries("biliscript_lvs_analysis_final_");
+            await s.writeCacheEntry("pressure", "p", {
+              family: "segment", clipKey: clip, bytes: 100 * 1024 * 1024 - 3
+            });
+            const automatic = await s.listKeys("cache");
+            const report = await s.evictCacheToBudget(0);
+            const kept = await s.getMany("cache", [subtitle, final, shared]);
+            lease.release();
+            const cleared = await s.evictCacheToBudget(0);
+            return JSON.stringify([
+              analysis?.clipKey === clip, automatic.length, automatic.includes(other),
+              kept[subtitle], kept[final], kept[shared], report.protectedClipKeys, cleared.remainingBytes
+            ]);
+            """
+        )
+        assertEquals("""[true,4,false,"s","f","v",["bilibili|BV1test|123"],0]""", result)
+    }
+
+    @Test
     fun restartReclaimsAbandonedLocksAndClearingCachePreservesLargeUserAssets() {
         evaluate(
             """
