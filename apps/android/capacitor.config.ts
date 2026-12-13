@@ -3,7 +3,7 @@ export default {
   appName: "BiliScript",
   loggingBehavior: "none",
   plugins: {
-    SystemBars: { insetsHandling: "disable" }
+    SystemBars: { insetsHandling: "disable", style: "DARK" }
   },
   webDir: "android/app/src/main/assets/public"
 };
