@@ -37,10 +37,17 @@ import type { OrdinaryConversation } from "./conversation-types.js";
 import { createConversationReplay } from "./replay.js";
 import { readerTimestamps } from "./timestamps.js";
 
+export interface ChatDraft {
+  snapshotId: ConversationId | "";
+  conversationId: ConversationId | "";
+  text: string;
+}
+
 export function mountChatPanel(
   root: HTMLElement,
   context: ReadingPanelContext,
-  appendNote: ((markdown: string) => Promise<{ ok: boolean; error?: string }>) | undefined
+  appendNote: ((markdown: string) => Promise<{ ok: boolean; error?: string }>) | undefined,
+  draft: ChatDraft | undefined
 ) {
   const { client, clipKey, snapshot, session } = context;
   const { signal } = session;
@@ -86,7 +93,7 @@ export function mountChatPanel(
   sendBtn.dataset.readerAction = "chat-send";
 
   let active: { requestId: string; conversationId: ConversationId; turn: ChatAssistantTurn } | undefined;
-  let loading = false;
+  let loading: "snapshot" | "history" | undefined;
   let saving = false;
   let updating = false;
   let confirming = false;
@@ -96,6 +103,13 @@ export function mountChatPanel(
     task.kind === "chat" && (!snapshot.conversationId || !task.conversationId || task.conversationId === snapshot.conversationId)
   );
   const queued: ReaderEvent[] = [];
+  let snapshotId: ConversationId | "" = snapshot.conversationId ?? resumed?.conversationId ?? "";
+  const keepLocalSelection = !resumed && draft?.text && draft.snapshotId === snapshotId;
+  const initialId = keepLocalSelection ? draft.conversationId : snapshotId;
+  function getDraft(): ChatDraft {
+    const conversationId = loading === "snapshot" ? initialId : chatSessionState.currentConversationId;
+    return { snapshotId, conversationId, text: input.value };
+  }
 
   function notice(message: string): void {
     if (!session.disposed) status.textContent = message;
@@ -166,8 +180,8 @@ export function mountChatPanel(
   });
 
   function sync(): void {
-    showHistory.disabled = startNew.disabled = Boolean(active) || loading || saving;
-    input.readOnly = loading;
+    showHistory.disabled = startNew.disabled = Boolean(active || loading || saving);
+    input.readOnly = Boolean(loading);
     composer.setStreamingUiState(Boolean(active));
     if (loading || saving || (updating && !active)) sendBtn.disabled = true;
   }
@@ -301,6 +315,7 @@ export function mountChatPanel(
       case "done": {
         active = undefined;
         notice("");
+        snapshotId = conversationId;
         const stopped = update.type !== "done";
         const historyIndex = chatSessionState.chatHistory.length;
         const content = turn.finish({ historyIndex, stopped });
@@ -324,11 +339,13 @@ export function mountChatPanel(
     showHistory.focus();
   }
 
-  async function load(id: ConversationId, resume = false): Promise<void> {
+  async function load(id: ConversationId, source: "snapshot" | "history"): Promise<void> {
     if (session.disposed || loading || saving || active) return;
-    loading = true;
+    loading = source;
+    const resume = source === "snapshot" && Boolean(resumed);
     hydratingRequest = resume ? resumed?.requestId : undefined;
     sync();
+    const switching = source === "history" && id !== chatSessionState.currentConversationId;
     if (!history.hidden) closeHistory();
     try {
       const conversation = await host.loadConversation(id);
@@ -339,6 +356,7 @@ export function mountChatPanel(
           hydratingRequest = undefined;
           queued.length = 0;
         }
+        if (switching) input.value = "";
         applyConversationIdentity({ id, meta: conversation, history: conversation.messages.slice() });
         replay.render();
         await replay.inFlight;
@@ -350,7 +368,7 @@ export function mountChatPanel(
       queued.length = 0;
       notice(`加载对话失败，请重试。${readErrorMessage(error, "")}`);
     } finally {
-      loading = false;
+      loading = undefined;
       if (!session.disposed) {
         if (hydratingRequest && resumed) {
           hydratingRequest = undefined;
@@ -395,7 +413,7 @@ export function mountChatPanel(
         open.className = "chat-history-open";
         open.textContent = `${item.title} · ${formatConversationTimestamp(item.updatedAt)}`;
         open.addEventListener("click", () => {
-          if (version === historyVersion) void load(item.id);
+          if (version === historyVersion) void load(item.id, "history");
         });
         const remove = root.ownerDocument.createElement("button");
         remove.type = "button";
@@ -438,7 +456,10 @@ export function mountChatPanel(
     clearSessionNoteRecords();
     resetChatSessionState();
   });
-  const id = snapshot.conversationId ?? resumed?.conversationId;
-  if (id) void load(id, Boolean(resumed));
-  return { handle, applySettings };
+  if (draft?.conversationId === initialId) {
+    input.value = draft.text;
+    composer.autosizeInput();
+  }
+  if (initialId) void load(initialId, "snapshot");
+  return { handle, applySettings, getDraft };
 }
