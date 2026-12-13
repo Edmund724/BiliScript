@@ -132,4 +132,34 @@ describe("player-next-video 页内自动切集（PlayerBridge 桌面实现）", 
       reason: "no-next-button"
     });
   });
+
+  it("优先选取全屏宿主或指定 preferredHost 内的下一集按钮并跳过扩展自有节点", () => {
+    document.body.innerHTML = `
+      <div class="bpx-player-container" id="outer-player">
+        <div data-biliscript-extension-node="1">
+          <button type="button" class="bpx-player-ctrl-next" id="ext-btn"></button>
+        </div>
+        <button type="button" class="bpx-player-ctrl-next" id="outer-btn"></button>
+      </div>
+      <div class="bpx-player-container" id="preferred-player">
+        <button type="button" class="bpx-player-ctrl-next" id="preferred-btn"></button>
+      </div>
+    `;
+    const preferredHost = document.getElementById("preferred-player") as HTMLElement;
+    const preferredBtn = document.getElementById("preferred-btn") as HTMLElement;
+    const outerBtn = document.getElementById("outer-btn") as HTMLElement;
+
+    expect(findNextVideoButton(document, "bilibili")).toBe(outerBtn);
+    expect(findNextVideoButton(document, "bilibili", { preferredHost })).toBe(preferredBtn);
+
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      value: preferredHost
+    });
+    expect(findNextVideoButton(document, "bilibili")).toBe(preferredBtn);
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      value: null
+    });
+  });
 });

@@ -89,6 +89,9 @@ function buildChatMoreSliderRowHtml(
 
 export function buildUiHtml(): string {
   const capabilities = getRuntimeCapabilities();
+  const activeSite =
+    state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
+  const siteCaps = getSiteCapabilities(activeSite);
   const themeView = themeButtonView(state.reader.readingTheme, state.reader.readingThemeMode);
   const detachHiddenAttr = state.settings?.showReaderDetachButton === false ? " hidden" : "";
   const themeHiddenAttr = state.settings?.showReaderThemeButton === false ? " hidden" : "";
@@ -137,7 +140,7 @@ export function buildUiHtml(): string {
               ${buildReaderTabsHtml()}
               <div class="biliscript-reading-tabs-tools">
                 ${buildOverviewExportButtonHtml()}
-                ${capabilities.supportsBatchSummary ? buildChatBatchTriggerHtml() : ""}
+                ${capabilities.supportsBatchSummary && siteCaps.supportsBatchSummary ? buildChatBatchTriggerHtml() : ""}
                 <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="${CHAT_MORE_LABEL_EMPTY_DRAFT}" aria-label="${CHAT_MORE_LABEL_EMPTY_DRAFT}" aria-haspopup="true" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
                   ${renderUiIcon("moreVertical")}
                 </button>

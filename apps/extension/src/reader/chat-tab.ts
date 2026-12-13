@@ -107,7 +107,12 @@ import { createScrollFollowController } from "./chat-scroll-follow.js";
 import { createImageSupportGate } from "../chat/image-support.js";
 import { createScreenshotCaptureSession } from "../screenshot/capture-session.js";
 
-import { requestSubtitleRefresh, subscribeReaderPresenter, setChatTabOutsideClickHandler } from "./reader-bus.js";
+import {
+  requestSubtitleRefresh,
+  setAutoAsrOnOpenSuppressed,
+  setChatTabOutsideClickHandler,
+  subscribeReaderPresenter
+} from "./reader-bus.js";
 import { activateScriptTab, consumeNoteDraftReturnTab } from "./script-tab-activation.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { logWarn } from "@biliscript/core/shared/logging";
@@ -754,17 +759,19 @@ const chatDomain = createChatTabDomain({
       }
     },
     resetScrollFollow: () => scrollFollow.reset(),
-    prepareForNewConversation: () => {
+    prepareForNewConversation: (opts) => {
       clearPendingQuickActionRetry();
       setupFlow.invalidate();
       surfaceStack.closeAll("new-chat");
-      slashSkillsUi.clearAttachedSkill();
-      atMentionsUi.clearAttachedMentions();
-      pendingQuote = null;
       lastObservedConversationId = "";
-      chatQuoteUi.hidePop({ immediate: true });
-      chatQuoteUi.clearQuote();
       chatDomain.cancelUserMessageEdit();
+      if (!opts?.preserveDraft) {
+        slashSkillsUi.clearAttachedSkill();
+        atMentionsUi.clearAttachedMentions();
+        pendingQuote = null;
+        chatQuoteUi.hidePop({ immediate: true });
+        chatQuoteUi.clearQuote();
+      }
     },
     seekReadingTarget: (seconds) => seekReadingTarget(seconds)
   },
@@ -1193,10 +1200,13 @@ const batchController = createBatchSummaryController({
     );
     return matched ? matched.id : null;
   },
-  ensureOnDemandAsr: ({ isStillActive }) =>
-    ensureOnDemandAsrSubtitle({ isStillActive: () => !sessionClosed && isStillActive() }),
+  ensureOnDemandAsr: ({ isStillActive, signal }) =>
+    ensureOnDemandAsrSubtitle({
+      isStillActive: () => !sessionClosed && isStillActive(),
+      ...(signal ? { signal } : {})
+    }),
   startFreshConversation: async () => {
-    await chatDomain.startNewConversation();
+    await chatDomain.startNewConversation({ silent: true, preserveDraft: true });
   },
   runSummaryTurn: async ({ prompt, expectedClipSignature, isCancelled }) => {
     if (isCancelled() || sessionClosed) {
@@ -1227,6 +1237,9 @@ const batchController = createBatchSummaryController({
   waitForVideoSwitch: waitForBatchVideoSwitch,
   onSnapshot: (next) => {
     batchUi.render(next);
+  },
+  onSuppressAutoAsrChange: (suppressed) => {
+    setAutoAsrOnOpenSuppressed(suppressed);
   }
 });
 
@@ -1842,6 +1855,7 @@ export function deactivateChatTabOverlays(): void {
 export function closeChatSession(): void {
   sessionGeneration += 1;
   sessionClosed = true;
+  setAutoAsrOnOpenSuppressed(false);
   void batchController.stop();
   liveCredentialReady = false;
   initInFlight = null;

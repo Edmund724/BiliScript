@@ -77,7 +77,11 @@ import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
 import { normalizeSubtitleUrlForCache } from "@biliscript/core/bilibili/native-payload";
 import { resolvePageContext } from "../reader/page-context.js";
-import { notifyReaderPresenter, subscribeSubtitleRefresh } from "../reader/reader-bus.js";
+import {
+  isAutoAsrOnOpenSuppressed,
+  notifyReaderPresenter,
+  subscribeSubtitleRefresh
+} from "../reader/reader-bus.js";
 import { acceptSubtitle, acceptSecondarySubtitle, commitNoSubtitle, configureCommitUi } from "./commit.js";
 import {
   fetchBiliTargetMeta as gatewayFetchBiliTargetMeta,
@@ -1001,6 +1005,12 @@ async function finishNoSubtitle(
     });
     return;
   }
+  if (!manualAsr && isAutoAsrOnOpenSuppressed()) {
+    clipState.setSubtitles([]);
+    clipState.setNoSubtitleDetail("");
+    await commitNoSubtitle({ runId });
+    return;
+  }
   const { loadActiveAsrFallback } = await import("../asr/active-fallback.js");
   const asrResult = await (await loadActiveAsrFallback()).maybeRunAsrFallback({
     runId,
@@ -1286,22 +1296,31 @@ export async function loadAsrSubtitle({
 }
 
 export async function runOnDemandAsr({
-  runId = state.clip.fetchRunId
+  runId = state.clip.fetchRunId,
+  signal
 }: {
   runId?: number;
+  signal?: AbortSignal;
 } = {}): Promise<AsrFallbackOutcome> {
   if (!getSiteCapabilities(state.clip.site).supportsAsr) {
+    return "skip";
+  }
+  if (signal?.aborted) {
     return "skip";
   }
   ensureRunActive(runId, state.clip.fetchRunId);
   const { loadActiveAsrFallback } = await import("../asr/active-fallback.js");
   const asrFallback = await loadActiveAsrFallback();
   ensureRunActive(runId, state.clip.fetchRunId);
+  if (signal?.aborted) {
+    return "skip";
+  }
   if (asrFallback.hasActiveAsrTranscribe({ bvid: state.clip.bvid, cid: state.clip.cid })) {
     await asrFallback.awaitActiveAsrTranscribe({
       runId,
       bvid: state.clip.bvid,
-      cid: state.clip.cid
+      cid: state.clip.cid,
+      ...(signal ? { signal } : {})
     });
     ensureRunActive(runId, state.clip.fetchRunId);
     return Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0
@@ -1311,7 +1330,8 @@ export async function runOnDemandAsr({
   const previousReason = state.clip.noSubtitleReason;
   const result = await asrFallback.maybeRunAsrFallback({
     runId,
-    trigger: "on-demand"
+    trigger: "on-demand",
+    ...(signal ? { signal } : {})
   });
   ensureRunActive(runId, state.clip.fetchRunId);
   if (result === "done") {

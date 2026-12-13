@@ -7,6 +7,7 @@ import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { state } from "@biliscript/reader/core/state";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { findNextVideoButton } from "../reader/player-next-video.js";
 import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
 import {
   findActivePlayerHost,
@@ -16,11 +17,17 @@ import {
 } from "../ui/player-host-probe.js";
 import { BILI_HOST_SELECTORS, isPlayerHostElement } from "./host-adapter.js";
 import { DEFAULT_PLAYER_CONTAINER_SELECTOR, observePlayerContainer } from "./player-control-mount.js";
-import { bvidToAid, extractAid, extractBvid, isWatchlaterPage } from "./video-id-shared.js";
+import {
+  WATCHLATER_REMOVE_SETTING_KEY,
+  bvidToAid,
+  extractAid,
+  extractBvid,
+  isWatchlaterPage
+} from "./video-id-shared.js";
 
 export const WATCHLATER_REMOVE_BUTTON_ID = "biliscript-watchlater-remove-btn" as const;
 export const WATCHLATER_REMOVE_WRAP_CLASS = "biliscript-watchlater-remove-wrap" as const;
-export const WATCHLATER_REMOVE_SETTING_KEY = "enableWatchLaterRemoveButton" as const;
+export { WATCHLATER_REMOVE_SETTING_KEY };
 
 const STYLE_OWNER = "watchlater-remove";
 const DEFAULT_BUTTON_LABEL = "从稍后再看移除当前视频";
@@ -192,21 +199,6 @@ function isControlDisabled(el: HTMLElement): boolean {
     el.classList.contains("disabled") ||
     el.classList.contains("is-disabled")
   );
-}
-
-function isNativeNextButtonEnabled(el: HTMLElement): boolean {
-  if (isControlDisabled(el)) {
-    return false;
-  }
-  if (el.style.display === "none") {
-    return false;
-  }
-  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
-    if (window.getComputedStyle(el).display === "none") {
-      return false;
-    }
-  }
-  return true;
 }
 
 function resolveHrefToBiliUrl(rawHref: string | null): string {
@@ -393,21 +385,7 @@ function resolveCurrentWatchLaterAid(): string {
 }
 
 function findNativeNextEpisodeButton(host: HTMLElement | null): HTMLElement | null {
-  const roots: ParentNode[] = host ? [host, document] : [document];
-  for (const root of roots) {
-    for (const selector of BILI_HOST_SELECTORS.playerNextButtons) {
-      const candidates = Array.from(root.querySelectorAll<HTMLElement>(selector));
-      for (const candidate of candidates) {
-        if (candidate.closest("[data-biliscript-extension-node]")) {
-          continue;
-        }
-        if (isNativeNextButtonEnabled(candidate)) {
-          return candidate;
-        }
-      }
-    }
-  }
-  return null;
+  return findNextVideoButton(document, "bilibili", { preferredHost: host });
 }
 
 function isDeleteControlNode(el: Element): boolean {

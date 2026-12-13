@@ -75,7 +75,8 @@ describe("站点归一化与能力表（SiteCapabilities）", () => {
       supportsHistoricalFrameCapture: true,
       supportsHotComments: true,
       supportsAgentBridge: true,
-      supportsMultiPage: true
+      supportsMultiPage: true,
+      supportsBatchSummary: true
     });
     expect(getSiteCapabilities("youtube")).toMatchObject({
       supportsAsr: true,
@@ -88,7 +89,8 @@ describe("站点归一化与能力表（SiteCapabilities）", () => {
       supportsHistoricalFrameCapture: true,
       supportsHotComments: true,
       supportsAgentBridge: true,
-      supportsMultiPage: false
+      supportsMultiPage: false,
+      supportsBatchSummary: false
     });
   });
 
