@@ -1,6 +1,8 @@
 package com.biliscript.android
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
+import android.util.Log
 import com.dokar.quickjs.binding.function
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
@@ -110,10 +112,18 @@ internal class AsrTask(
                     try {
                         runtime.close()
                     } finally {
-                        storage.removeCacheEntry(previewKey)
+                        discardPreview()
                     }
                 }
             }
+        }
+    }
+
+    private fun discardPreview() {
+        try {
+            storage.removeCacheEntry(previewKey)
+        } catch (_: SQLiteException) {
+            Log.w("BiliScript", "转写预览未能删除，已留在可淘汰缓存中。")
         }
     }
 

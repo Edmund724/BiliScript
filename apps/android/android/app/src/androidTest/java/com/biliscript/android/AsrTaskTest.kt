@@ -250,6 +250,28 @@ class AsrTaskTest {
     }
 
     @Test
+    fun reportsSavedSubtitlesWhenPreviewCleanupFails() = exercise {
+        context.openOrCreateDatabase(database, 0, null).use { db ->
+            db.execSQL("""
+                CREATE TRIGGER block_preview_delete BEFORE DELETE ON cache
+                WHEN OLD.family = 'asr-preview' BEGIN SELECT RAISE(ABORT, 'preview in use'); END
+            """)
+        }
+        open(VIDEO)
+        val terminal = withTimeout(15_000) {
+            val result = async(start = CoroutineStart.UNDISPATCHED) {
+                subscribe(CLIP).first { it.type == "asr-ready" || it.type == "failed" }
+            }
+            start("groq")
+            result.await()
+        }
+        assertEquals("asr-ready", terminal.type)
+        assertEquals(0, JSONObject(checkNotNull(state.value).json).getJSONObject("snapshot").getJSONArray("activeTasks").length())
+        assertTrue(JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length() > 0)
+        assertEquals("1", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-preview').then(r => String(r.length))"))
+    }
+
+    @Test
     fun groqReadsMultipartWhisperTimestamps() = exercise {
         server.seconds = 20
         transcribe("groq", 22.4, 0.25)
