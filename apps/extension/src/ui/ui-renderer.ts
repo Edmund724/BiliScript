@@ -53,6 +53,8 @@ import {
   runPanelOverlapTransition
 } from "@biliscript/reader/ui/panel-switch-motion";
 
+installDesktopReaderControls();
+
 export const DETACH_BTN_ID = ids.readingDetachBtn;
 export const DETACHED_NOTICE_ID = "biliscript-reading-detached-notice";
 
@@ -785,7 +787,6 @@ export function bindUiEvents(): void {
 }
 
 export function ensureUiReady({ forceRecreate = false }: { forceRecreate?: boolean } = {}): void {
-  installDesktopReaderControls();
   const openerDoc = getOpenerDocument();
   if (!forceRecreate && isReaderDetached() && activeById(ids.readingView)) {
     let root = openerDoc.getElementById(ids.root);

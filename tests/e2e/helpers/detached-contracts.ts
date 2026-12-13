@@ -111,7 +111,7 @@ function requireExport<T extends object>(mod: T, keys: Array<keyof T>, label: st
 }
 
 export async function loadActiveHostContract(): Promise<ActiveHostContract> {
-  const mod = await loadExtensionModule<ActiveHostContract>("shared/active-host");
+  const mod = await import("../../../packages/reader/src/shared/active-host.js");
   return requireExport(
     mod,
     [

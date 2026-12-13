@@ -541,6 +541,10 @@ const READER_SHELL_TRANSITIONS: Record<ReaderShellState, readonly ReaderShellSta
   exiting: ["closed", "open"]
 };
 
+export function isReaderViewOpen() {
+  return state.reader.readingViewOpen;
+}
+
 export function getReaderShellState(): ReaderShellState {
   return state.reader.readingShellState;
 }

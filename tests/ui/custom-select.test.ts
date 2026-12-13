@@ -738,11 +738,12 @@ describe("浮层槽位（setCustomSelectSlots，第四条外部入口）", () =>
 });
 
 describe("组件表随组件挂载（packages/reader/src/styles/custom-select.css）", () => {
-  it("导入组件模块即请求注入组件表，不依赖设置抽屉的装载时机且不挂 link", async () => {
+  it("桌面宿主初始化即请求注入组件表，不依赖设置抽屉的装载时机且不挂 link", async () => {
     resetModuleState();
     document.head.innerHTML = "";
 
-    await import("../../packages/reader/src/ui/custom-select.js");
+    const { installDesktopReaderControls } = await import("../../apps/extension/src/ui/desktop-controls.js");
+    installDesktopReaderControls();
 
     const insertedFiles = vi
       .mocked(chrome.runtime.sendMessage)

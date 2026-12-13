@@ -1,4 +1,4 @@
-import { state, uiState, clipState, getReaderShellState, triggerSubtitleSessionBoundary } from "@biliscript/reader/core/state";
+import { state, uiState, clipState, isReaderViewOpen, getReaderShellState, triggerSubtitleSessionBoundary } from "@biliscript/reader/core/state";
 
 import { startUrlWatcher } from "../core/url-watcher.js";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
@@ -17,7 +17,6 @@ import { ensureUiReady } from "../ui/lazy-ui.js";
 import { isPlayerAiLoaded } from "../ai/lazy-player-ai.js";
 
 import { ensureReaderShell } from "../reader/lazy-shell.js";
-import { isReaderViewOpen } from "@biliscript/reader/reader/state";
 import { enforceNormalPageStateIfNeeded } from "../reader/page-state.js";
 import {
   isAutoOpenSuppressedForUrl,

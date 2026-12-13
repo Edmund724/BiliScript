@@ -17,7 +17,8 @@ describe("content-style-handlers 安全白名单与发起方锁定", () => {
 
     expect([...ALLOWED_CONTENT_STYLE_PATHS].sort()).toEqual([...declared].sort());
     for (const rel of ALLOWED_CONTENT_STYLE_PATHS) {
-      expect(existsSync(join(process.cwd(), "apps", "extension", "src", rel)), `${rel} 缺失`).toBe(true);
+      const sources = [join("apps/extension/src", rel), join("packages/reader/src", rel.slice("entry/".length))];
+      expect(sources.filter((source) => existsSync(source)), rel).toHaveLength(1);
     }
     expect(ALLOWED_CONTENT_STYLE_PATHS).not.toContain("entry/styles/onboarding.css");
     expect(ALLOWED_CONTENT_STYLE_PATHS).not.toContain("entry/styles/permission-grant.css");

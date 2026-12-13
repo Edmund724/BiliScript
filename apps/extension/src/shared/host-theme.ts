@@ -1,3 +1,4 @@
+import { READING_VIEW_ID } from "@biliscript/reader/shared/reader-root";
 import type { Settings } from "@biliscript/core/settings/defaults";
 export {
   normalizeReaderPalette,
@@ -305,7 +306,7 @@ export function writeThemeSnapshot(snapshot: ThemeSnapshot): void {
 export function applyPrePaintReaderTheme(
   settings?: Partial<Settings> | null,
   doc: Document = document,
-  readingViewId = "biliscript-reading-view"
+  readingViewId = READING_VIEW_ID
 ): { mode: ReaderThemeMode; theme: ResolvedReaderTheme; palette: string } {
   const snapshot = readThemeSnapshot();
   const hasSettings = Boolean(

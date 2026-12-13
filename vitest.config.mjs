@@ -27,7 +27,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "html"],
-      include: ["apps/extension/src/**/*.js", "apps/extension/src/**/*.ts", "packages/core/src/**/*.ts"],
+      include: ["apps/extension/src/**/*.js", "apps/extension/src/**/*.ts", "packages/core/src/**/*.ts", "packages/reader/src/**/*.ts"],
       exclude: ["apps/extension/public/**"]
     },
     projects: [

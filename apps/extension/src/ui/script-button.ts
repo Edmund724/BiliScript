@@ -7,14 +7,13 @@ import {
 } from "../bilibili/video-id-shared.js";
 import { buildReaderModeUrl } from "../bilibili/reader-url.js";
 import { dispatchContentScriptMessage } from "../shared/messaging.js";
-import { state } from "@biliscript/reader/core/state";
+import { state, isReaderViewOpen } from "@biliscript/reader/core/state";
 import {
   getShortcutBinding,
   isEditableKeyboardTarget,
   isShortcutRecordingActive,
   matchShortcutEvent
 } from "../shared/shortcuts.js";
-import { isReaderViewOpen } from "@biliscript/reader/reader/state";
 import { isReaderShellIntact } from "../reader/shell-intact.js";
 import { bindPanelPreloadOnButton } from "./panel-preload.js";
 import { withReader } from "./reader-gate.js";

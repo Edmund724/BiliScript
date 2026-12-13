@@ -21,6 +21,8 @@ import {
 } from "@biliscript/reader/ui/trigger-motion";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 
+installDesktopReaderControls();
+
 export interface LiveRoomSettingsDeps {
   getState: () => LiveChatState;
   reconnect: () => Promise<boolean>;
@@ -71,7 +73,6 @@ function syncGeminiCredential(current: LiveRoomSettingsSession, status: AiCreden
 }
 
 function createDialog(getPlayerHost: () => HTMLElement | null): HTMLDialogElement {
-  installDesktopReaderControls();
   const dialog = document.createElement("dialog");
   const domIds = SETTINGS_PANEL_DOM_IDS;
   dialog.id = "biliscript-live-room-settings";

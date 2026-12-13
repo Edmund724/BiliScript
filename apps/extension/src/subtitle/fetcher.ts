@@ -2,6 +2,7 @@ export { resegmentCurrentSubtitles } from "./commit.js";
 import { setStatus } from "../core/ui-status.js";
 import {
   state,
+  isReaderViewOpen,
   clipState,
   triggerSubtitleSessionBoundary
 } from "@biliscript/reader/core/state";
@@ -51,7 +52,6 @@ import {
   retryAsync
 } from "@biliscript/core/shared/error-helpers";
 import { logInfo, logWarn, shouldDebugLog } from "@biliscript/core/shared/logging";
-import { isReaderViewOpen } from "@biliscript/reader/reader/state";
 import { isAutoOpenSuppressedForUrl } from "../reader/auto-open-suppression.js";
 import { readVideoTitle, readVideoAuthor, readUploadDate, readVideoDescription, invalidateDerived } from "./core.js";
 import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";

@@ -1,6 +1,8 @@
+import { READING_VIEW_ID } from "./reader-root.js";
+
 export const ids = {
   root: "biliscript-root",
-  readingView: "biliscript-reading-view",
+  readingView: READING_VIEW_ID,
   readingCloseBtn: "biliscript-reading-close-btn",
   readingDetachBtn: "biliscript-reading-detach-btn",
   readingThemeSelect: "biliscript-reading-theme-select",

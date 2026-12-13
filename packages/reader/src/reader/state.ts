@@ -1,13 +1,10 @@
-// BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { ids } from "../shared/dom-ids.js";
 
 export { ids };
 
 import { state } from "../core/state.js";
 
-export function isReaderViewOpen() {
-  return state.reader.readingViewOpen;
-}
+export { isReaderViewOpen } from "../core/state.js";
 
 export type ReaderScriptTab = "subtitle" | "overview" | "chat";
 
