@@ -31,6 +31,13 @@ export type BatchSummaryTurnResult =
   | { readonly ok: true; readonly stopped?: boolean; readonly conversationId?: string }
   | { readonly ok: false; readonly error: string };
 
+export interface BatchPreviousVideoIdentity {
+  readonly signature: string;
+  readonly bvid: string;
+  readonly cid: string;
+  readonly pageIndex: number;
+}
+
 export interface CreateBatchSummaryControllerDeps {
   player: Pick<PlayerBridge, "canAdvanceToNextVideo" | "advanceToNextVideo">;
   getCurrentVideo: () => BatchCurrentVideoState;
@@ -39,6 +46,7 @@ export interface CreateBatchSummaryControllerDeps {
     isCancelled: () => boolean;
     timeoutMs: number;
     signal?: AbortSignal;
+    previousVideo?: BatchPreviousVideoIdentity;
   }) => Promise<boolean>;
   reloadContext: () => Promise<boolean>;
   findExistingSummary: (video: BatchCurrentVideoState) => Promise<string | null>;
@@ -123,34 +131,35 @@ export function createBatchSummaryController(
   }
 
   async function runLoop(expectedRunId: number, config: BatchSummaryConfig): Promise<void> {
+    let previousProcessedVideo: BatchPreviousVideoIdentity | undefined;
+    const toPreviousIdentity = (video: BatchCurrentVideoState): BatchPreviousVideoIdentity => ({
+      signature: String(video.signature || ""),
+      bvid: String(video.bvid || ""),
+      cid: String(video.cid || ""),
+      pageIndex: video.pageIndex || 1
+    });
+
     while (await waitWhilePaused(expectedRunId)) {
       if (!machine || expectedRunId !== runId) return;
 
       const initialVideo = deps.getCurrentVideo();
-      const initialKey = buildBatchVideoKey(initialVideo);
-      if (machine.hasVisited(initialKey)) {
-        emit(machine.finish("loop-detected"));
-        return;
-      }
-
-      machine.beginVideo(initialVideo, "loading-context");
+      machine.previewLoadingVideo(initialVideo);
       emit(machine.getSnapshot());
 
       const contextReady = await deps.ensureContextReady({
         isCancelled: () => !isRunActive(expectedRunId),
         timeoutMs: contextReadyTimeoutMs,
-        ...(runAbortController ? { signal: runAbortController.signal } : {})
+        ...(runAbortController ? { signal: runAbortController.signal } : {}),
+        ...(previousProcessedVideo ? { previousVideo: previousProcessedVideo } : {})
       });
       if (!isRunActive(expectedRunId) || !machine) return;
 
       let current = deps.getCurrentVideo();
       const resolvedKey = buildBatchVideoKey(current);
-      if (resolvedKey !== initialKey && machine.hasVisited(resolvedKey)) {
+      if (machine.hasVisited(resolvedKey)) {
         emit(machine.finish("loop-detected"));
         return;
       }
-      machine.beginVideo(current, "loading-context");
-      emit(machine.getSnapshot());
 
       if (!contextReady) {
         machine.recordOutcome({
@@ -159,10 +168,14 @@ export function createBatchSummaryController(
           video: current
         });
         emit(machine.getSnapshot());
+        previousProcessedVideo = toPreviousIdentity(current);
         const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
         if (!shouldContinue) return;
         continue;
       }
+
+      machine.beginVideo(current, "loading-context");
+      emit(machine.getSnapshot());
 
       if (!config.overwriteExisting) {
         const existingId = await deps.findExistingSummary(current).catch(() => null);
@@ -175,6 +188,7 @@ export function createBatchSummaryController(
             video: current
           });
           emit(machine.getSnapshot());
+          previousProcessedVideo = toPreviousIdentity(current);
           const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
           if (!shouldContinue) return;
           continue;
@@ -189,6 +203,7 @@ export function createBatchSummaryController(
             video: current
           });
           emit(machine.getSnapshot());
+          previousProcessedVideo = toPreviousIdentity(current);
           const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
           if (!shouldContinue) return;
           continue;
@@ -200,6 +215,7 @@ export function createBatchSummaryController(
             video: current
           });
           emit(machine.getSnapshot());
+          previousProcessedVideo = toPreviousIdentity(current);
           const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
           if (!shouldContinue) return;
           continue;
@@ -220,6 +236,7 @@ export function createBatchSummaryController(
             video: current
           });
           emit(machine.getSnapshot());
+          previousProcessedVideo = toPreviousIdentity(current);
           const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
           if (!shouldContinue) return;
           continue;
@@ -246,6 +263,7 @@ export function createBatchSummaryController(
             });
           }
           emit(machine.getSnapshot());
+          previousProcessedVideo = toPreviousIdentity(current);
           const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
           if (!shouldContinue) return;
           continue;
@@ -264,6 +282,7 @@ export function createBatchSummaryController(
             video: current
           });
           emit(machine.getSnapshot());
+          previousProcessedVideo = toPreviousIdentity(current);
           const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
           if (!shouldContinue) return;
           continue;
@@ -309,6 +328,7 @@ export function createBatchSummaryController(
       }
       emit(machine.getSnapshot());
 
+      previousProcessedVideo = toPreviousIdentity(current);
       const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
       if (!shouldContinue) return;
     }

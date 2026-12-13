@@ -129,6 +129,60 @@ const BASE_CONFIG: BatchSummaryConfig = {
   skipNoSubtitle: false
 };
 
+function makePlaceholderPlaylistHarness(resolvedVideos: BatchCurrentVideoState[]) {
+  let cursor = 0;
+  let resolved = false;
+  const summarized: string[] = [];
+  const controller = createBatchSummaryController({
+    player: {
+      canAdvanceToNextVideo: async () => cursor + 1 < resolvedVideos.length,
+      advanceToNextVideo: async () => {
+        if (cursor + 1 >= resolvedVideos.length) {
+          return { triggered: false, reason: "no-next-button" };
+        }
+        cursor += 1;
+        resolved = false;
+        return { triggered: true };
+      }
+    },
+    getCurrentVideo: () =>
+      resolved
+        ? resolvedVideos[cursor]!
+        : {
+            site: "bilibili",
+            bvid: "",
+            aid: "",
+            cid: "",
+            pageIndex: 1,
+            title: "",
+            url: "https://www.bilibili.com/list/watchlater",
+            signature: "",
+            contextKey: "",
+            subtitleFetchState: "idle",
+            noSubtitleReason: null,
+            hasSubtitles: false
+          },
+    readSettings: async () => ({ asrAutoFallback: "on-demand" }),
+    ensureContextReady: async () => {
+      resolved = true;
+      return true;
+    },
+    reloadContext: async () => true,
+    findExistingSummary: async () => null,
+    ensureOnDemandAsr: async () => ({ ok: false, status: "error", reason: null }),
+    startFreshConversation: async () => {},
+    runSummaryTurn: async () => {
+      const current = resolvedVideos[cursor]!;
+      summarized.push(current.bvid ?? "");
+      return { ok: true, conversationId: `conv-${current.bvid}` };
+    },
+    stopActiveTurn: vi.fn(async () => {}),
+    waitForVideoSwitch: async () => true,
+    onSnapshot: () => {}
+  });
+  return { controller, summarized };
+}
+
 describe("batch-summary-controller 编排与全终止条件", () => {
   it("无上限连播片单：依次为各视频新建会话总结并切集，末尾无下一集正常结束", async () => {
     const playlist = [
@@ -359,5 +413,19 @@ describe("batch-summary-controller 编排与全终止条件", () => {
     await h.controller.stop();
     expect(capturedSignal?.aborted).toBe(true);
     expect(h.controller.getSnapshot()?.stopReason).toBe("user-stopped");
+  });
+
+  it("裸播单页加载前占位键不污染 visitedKeys，上下文就绪解析出真实 BV 后再判重与总结", async () => {
+    const h = makePlaceholderPlaylistHarness([
+      makeVideo(1, { bvid: "BV1wl0000001", url: "https://www.bilibili.com/list/watchlater" }),
+      makeVideo(2, { bvid: "BV1wl0000002", url: "https://www.bilibili.com/list/watchlater" })
+    ]);
+
+    h.controller.start(BASE_CONFIG);
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+
+    expect(h.controller.getSnapshot()?.stopReason).toBe("no-next-video");
+    expect(h.summarized).toEqual(["BV1wl0000001", "BV1wl0000002"]);
+    expect(h.controller.getSnapshot()?.successCount).toBe(2);
   });
 });

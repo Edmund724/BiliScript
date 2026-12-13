@@ -158,6 +158,12 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
       skipNoSubtitle: false
     });
 
+    const preview = machine.previewLoadingVideo({
+      url: "https://www.bilibili.com/list/watchlater",
+      title: "稍后再看"
+    });
+    expect(machine.hasVisited(preview.videoKey)).toBe(false);
+
     const first = machine.beginVideo({ bvid: "BV1first0001", pageIndex: 1, title: "第一集", url: "" });
     expect(machine.hasVisited(first.videoKey)).toBe(true);
     expect(machine.pause()).toBe(true);

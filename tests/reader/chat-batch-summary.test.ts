@@ -65,7 +65,69 @@ let conversationStorage: typeof import("../../apps/extension/src/chat/conversati
 let storeClient: typeof import("../../apps/extension/src/subtitle/store-client.js");
 let idbStore: SubtitleIdbStore;
 let storageLocal: ChromeHostStorageArea;
-let sentPrompts: string[] = [];
+let sentTurns: Array<{ prompt: string; bvid: string; cid: string; transcript: string }> = [];
+
+function createPlayerHostDom(): {
+  playerHost: HTMLDivElement;
+  videoEl: HTMLVideoElement;
+  nextBtn: HTMLButtonElement;
+} {
+  const playerHost = document.createElement("div");
+  playerHost.className = "bpx-player-container";
+  playerHost.innerHTML = `
+    <video></video>
+    <div class="bpx-player-control-wrap">
+      <button type="button" class="bpx-player-ctrl-next" aria-label="下一个"></button>
+    </div>
+  `;
+  document.body.appendChild(playerHost);
+  return {
+    playerHost,
+    videoEl: playerHost.querySelector("video") as HTMLVideoElement,
+    nextBtn: playerHost.querySelector<HTMLButtonElement>(".bpx-player-ctrl-next")!
+  };
+}
+
+function scheduleAsyncClipSwitch(opts: {
+  nextUrl: string;
+  nextSignature: string;
+  bvid: string;
+  cid: string;
+  pageIndex: number;
+  title: string;
+  subtitleContent: string;
+  afterLoad?: () => void;
+}): void {
+  setLocationUrl(opts.nextUrl);
+  state.clip.currentClipSignature = opts.nextSignature;
+  contentEventBus.emit("host:url-change", { url: opts.nextUrl });
+  contentEventBus.emit("clip:switch-start", {
+    url: opts.nextUrl,
+    signature: opts.nextSignature,
+    runId: 2
+  });
+  queueMicrotask(() => {
+    state.clip.bvid = "";
+    state.clip.cid = "";
+    state.clip.pageIndex = 1;
+    state.clip.title = "";
+    state.clip.subtitleFetchState = "idle";
+    state.clip.subtitleBody = [];
+    setTimeout(() => {
+      state.clip.bvid = opts.bvid;
+      state.clip.cid = opts.cid;
+      state.clip.pageIndex = opts.pageIndex;
+      state.clip.title = opts.title;
+      state.clip.subtitleFetchState = "ready";
+      state.clip.subtitleBody = [{ from: 0, to: 25, content: opts.subtitleContent }];
+      opts.afterLoad?.();
+      contentEventBus.emit("clip:switch-settled", {
+        url: opts.nextUrl,
+        signature: opts.nextSignature
+      });
+    }, 0);
+  });
+}
 
 function installFakeStreamingChromeHost(): void {
   const chromeStub = window.chrome as unknown as {
@@ -92,13 +154,23 @@ function installFakeStreamingChromeHost(): void {
     const listeners: Array<(msg: unknown) => void> = [];
     return {
       name: "offscreen-chat",
-      postMessage: vi.fn((payload: { prompt?: string }) => {
-        sentPrompts.push(String(payload.prompt || ""));
-        queueMicrotask(() => {
-          listeners.forEach((fn) => fn({ type: "token", data: `已完成总结：${state.clip.title}（00:12）` }));
-          listeners.forEach((fn) => fn({ type: "done" }));
-        });
-      }),
+      postMessage: vi.fn(
+        (payload: {
+          prompt?: string;
+          context?: { bvid?: string; cid?: string; subtitleBody?: Array<{ content?: string }> };
+        }) => {
+          sentTurns.push({
+            prompt: String(payload.prompt || ""),
+            bvid: String(payload.context?.bvid || ""),
+            cid: String(payload.context?.cid || ""),
+            transcript: (payload.context?.subtitleBody ?? []).map((item) => item.content || "").join(" ")
+          });
+          queueMicrotask(() => {
+            listeners.forEach((fn) => fn({ type: "token", data: `已完成总结：${state.clip.title}（00:12）` }));
+            listeners.forEach((fn) => fn({ type: "done" }));
+          });
+        }
+      ),
       disconnect: vi.fn(),
       onMessage: {
         addListener: (fn: (msg: unknown) => void) => listeners.push(fn)
@@ -116,7 +188,7 @@ beforeEach(async () => {
   resetModuleState();
   setLocationUrl(READER_MODE_URL);
   document.body.innerHTML = "";
-  sentPrompts = [];
+  sentTurns = [];
   const fakeIdb = createFakeIdbEnvironment();
   idbStore = createSubtitleIdbStore({ indexedDB: fakeIdb.factory });
 
@@ -142,19 +214,9 @@ afterEach(() => {
 });
 
 describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () => {
-  it("打开配置浮层改写当次提示词不污染全局设置，自动总结、持久化弹幕快照并点击播放器下一集连播至截止 BV", async () => {
-    const playerHost = document.createElement("div");
-    playerHost.className = "bpx-player-container";
-    playerHost.innerHTML = `
-      <video></video>
-      <div class="bpx-player-control-wrap">
-        <button type="button" class="bpx-player-ctrl-next" aria-label="下一个"></button>
-      </div>
-    `;
-    document.body.appendChild(playerHost);
-    const videoEl = playerHost.querySelector("video") as HTMLVideoElement;
+  it("打开配置浮层改写当次提示词不污染全局设置，真实异步跨 BV 切集不误判循环并持久化弹幕快照至截止 BV", async () => {
+    const { videoEl, nextBtn } = createPlayerHostDom();
     const pauseSpy = vi.spyOn(videoEl, "pause").mockImplementation(() => {});
-    const nextBtn = playerHost.querySelector<HTMLButtonElement>(".bpx-player-ctrl-next")!;
 
     setLocationUrl("https://www.bilibili.com/video/BV1batch00001/?biliscript_reader=1");
     state.clip.site = "bilibili";
@@ -169,18 +231,14 @@ describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () =>
     let nextClickCount = 0;
     nextBtn.addEventListener("click", () => {
       nextClickCount += 1;
-      setLocationUrl("https://www.bilibili.com/video/BV1batch00002/?biliscript_reader=1");
-      state.clip.bvid = "BV1batch00002";
-      state.clip.cid = "102";
-      state.clip.pageIndex = 1;
-      state.clip.title = "合集第二集";
-      state.clip.currentClipSignature = "BV1batch00002|1";
-      state.clip.subtitleFetchState = "ready";
-      state.clip.subtitleBody = [{ from: 0, to: 25, content: "第二集字幕内容" }];
-      contentEventBus.emit("host:url-change", { url: location.href });
-      contentEventBus.emit("clip:switch-settled", {
-        url: location.href,
-        signature: "BV1batch00002|1"
+      scheduleAsyncClipSwitch({
+        nextUrl: "https://www.bilibili.com/video/BV1batch00002/?biliscript_reader=1",
+        nextSignature: "BV1batch00002|1",
+        bvid: "BV1batch00002",
+        cid: "102",
+        pageIndex: 1,
+        title: "合集第二集",
+        subtitleContent: "第二集字幕内容"
       });
     });
 
@@ -213,7 +271,13 @@ describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () =>
 
     expect(nextClickCount).toBe(1);
     expect(pauseSpy).not.toHaveBeenCalled();
-    expect(sentPrompts).toEqual(["当次临时批量总结词", "当次临时批量总结词"]);
+    expect(sentTurns.map((turn) => turn.prompt)).toEqual(["当次临时批量总结词", "当次临时批量总结词"]);
+    expect(sentTurns.map((turn) => [turn.bvid, turn.cid])).toEqual([
+      ["BV1batch00001", "101"],
+      ["BV1batch00002", "102"]
+    ]);
+    expect(sentTurns[0]!.transcript).toContain("第一集字幕内容");
+    expect(sentTurns[1]!.transcript).toContain("第二集字幕内容");
     expect(bar.textContent).toContain("已完成至截止视频");
     expect(bar.textContent).toContain("成功 2 · 跳过 0 · 失败 0");
     expect(bar.querySelectorAll(".chat-batch-summary-item")).toHaveLength(2);
@@ -232,5 +296,66 @@ describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () =>
     expect(convByBvid.get("BV1batch00002")).toMatchObject({
       danmakuDigest: { featuredItems: [expect.objectContaining({ content: "第二集重点" })] }
     });
+  });
+
+  it("同 BV 分 P（P1→P2）真实异步切集不误判循环且不消费 P1 残留 ready 字幕，等待 P2 就绪后分别总结落盘", async () => {
+    const { nextBtn } = createPlayerHostDom();
+
+    setLocationUrl("https://www.bilibili.com/video/BV1multiP0001/?p=1&biliscript_reader=1");
+    state.clip.site = "bilibili";
+    state.clip.bvid = "BV1multiP0001";
+    state.clip.cid = "201";
+    state.clip.pageIndex = 1;
+    state.clip.title = "多 P 教程";
+    state.clip.currentClipSignature = "BV1multiP0001|1";
+    state.clip.subtitleFetchState = "ready";
+    state.clip.subtitleBody = [{ from: 0, to: 15, content: "第一分P专属字幕" }];
+
+    let nextClickCount = 0;
+    nextBtn.addEventListener("click", () => {
+      nextClickCount += 1;
+      scheduleAsyncClipSwitch({
+        nextUrl: "https://www.bilibili.com/video/BV1multiP0001/?p=2&biliscript_reader=1",
+        nextSignature: "BV1multiP0001|2",
+        bvid: "BV1multiP0001",
+        cid: "202",
+        pageIndex: 2,
+        title: "多 P 教程",
+        subtitleContent: "第二分P专属字幕",
+        afterLoad: () => {
+          nextBtn.classList.add("bpx-state-hide");
+        }
+      });
+    });
+
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+    const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+    const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+    batchBtn.click();
+    popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+      new Event("submit", { cancelable: true, bubbles: true })
+    );
+
+    await vi.waitFor(() => {
+      expect(bar.dataset.state).toBe("completed");
+    });
+
+    expect(nextClickCount).toBe(1);
+    expect(bar.textContent).toContain("已到列表末尾");
+    expect(bar.textContent).toContain("成功 2 · 跳过 0 · 失败 0");
+    expect(sentTurns.map((turn) => [turn.bvid, turn.cid])).toEqual([
+      ["BV1multiP0001", "201"],
+      ["BV1multiP0001", "202"]
+    ]);
+    expect(sentTurns[0]!.transcript).toContain("第一分P专属字幕");
+    expect(sentTurns[1]!.transcript).toContain("第二分P专属字幕");
+    expect(sentTurns[1]!.transcript).not.toContain("第一分P专属字幕");
+
+    const summaries = await conversationStorage.listConversationSummaries(storageLocal);
+    expect(summaries).toHaveLength(2);
   });
 });

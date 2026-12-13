@@ -215,6 +215,7 @@ export function shouldSkipNoSubtitleInBatch(opts: {
 export interface BatchSummaryStateMachine {
   getSnapshot(): BatchSummarySnapshot;
   hasVisited(videoKey: string): boolean;
+  previewLoadingVideo(video: BatchVideoDescriptor): BatchCurrentItem;
   beginVideo(video: BatchVideoDescriptor, stage?: BatchItemStage): BatchCurrentItem;
   setStage(stage: BatchItemStage): void;
   recordOutcome(input: {
@@ -269,6 +270,12 @@ export function createBatchSummaryStateMachine(
 
   function hasVisited(videoKey: string): boolean {
     return visitedKeys.has(videoKey);
+  }
+
+  function previewLoadingVideo(video: BatchVideoDescriptor): BatchCurrentItem {
+    const next = toCurrentItem(video, "loading-context");
+    currentItem = next;
+    return next;
   }
 
   function beginVideo(
@@ -354,6 +361,7 @@ export function createBatchSummaryStateMachine(
   return {
     getSnapshot,
     hasVisited,
+    previewLoadingVideo,
     beginVideo,
     setStage,
     recordOutcome,
