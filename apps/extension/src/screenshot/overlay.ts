@@ -312,7 +312,13 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
           exportCanvas.height / lockedSelection.height
         );
         const blob = await exportCanvasToPngBlob(exportCanvas);
-        finish({ kind: "confirm", blob, rect: lockedSelection });
+        finish({
+          kind: "confirm",
+          blob,
+          rect: lockedSelection,
+          width: exportCanvas.width,
+          height: exportCanvas.height
+        });
       } catch {
         finish({ kind: "cancel", reason: "error" });
       }

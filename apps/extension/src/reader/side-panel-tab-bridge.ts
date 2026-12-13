@@ -1,3 +1,5 @@
+import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
   normalizeHotCommentsStatus,
   type HotComment
@@ -8,6 +10,7 @@ import { clipState, state } from "@biliscript/reader/core/state";
 import {
   detectActiveSite,
   extractYoutubeVideoId,
+  getSiteCapabilities,
   type BiliContentKind,
   type SiteId
 } from "@biliscript/reader/shared/site";
@@ -24,18 +27,52 @@ import {
   extractBvid,
   extractPageIndex
 } from "../bilibili/video-id-shared.js";
+import {
+  captureHistoricalVideoFrame,
+  type HistoricalFrameRequestSpec,
+  type HistoricalVideoFrameInput,
+  type HistoricalVideoFrameOptions,
+  type HistoricalVideoFrameSnapshot
+} from "../chat/historical-video-frame.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
+import {
+  getLiveController,
+  getLiveOverlayBinding,
+  restoreLiveCompanionOverlay,
+  retryLiveCompanion,
+  startLiveCompanion,
+  subscribeLiveSessionStatus
+} from "../live/live-companion-session.js";
+import {
+  capturePageVideoFrame,
+  type PageVideoFrameSnapshot
+} from "../live/page-video-frame-capture.js";
+import { openScreenshotOverlay } from "../screenshot/overlay.js";
+import type {
+  ScreenshotOverlayHandle,
+  ScreenshotOverlayOptions,
+  ScreenshotOverlayResult
+} from "../screenshot/types.js";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
+import type { CaptureVisibleTabResponse } from "../shared/messaging-protocol.js";
 import { isSidePanelOpenForTab } from "../shared/side-panel-page-state.js";
 import type {
+  SidePanelBridgeCancelScreenshotResponse,
+  SidePanelBridgeCaptureScreenshotMessage,
+  SidePanelBridgeCaptureScreenshotResponse,
+  SidePanelBridgeCaptureVideoFramesMessage,
+  SidePanelBridgeCaptureVideoFramesResponse,
   SidePanelBridgeCommentsResult,
   SidePanelBridgeFetchCommentsMessage,
   SidePanelBridgeFetchSubtitlesMessage,
+  SidePanelBridgeLiveActionMessage,
+  SidePanelBridgeLiveActionResponse,
   SidePanelBridgePlayerCommandMessage,
   SidePanelBridgeResolveAudioSourceMessage,
   SidePanelBridgeSubtitlesResult,
   SidePanelBridgeSyncPlayerSubtitlesMessage,
+  SidePanelLiveStatusSnapshot,
   SidePanelLoopRange,
   SidePanelPlaybackState,
   SidePanelResolvedAudioSource,
@@ -43,6 +80,7 @@ import type {
   SidePanelTabVideoContext,
   SidePanelVideoPageItem
 } from "../shared/side-panel-protocol.js";
+import { ensureScreenshotOverlayStyles } from "../shared/style-injector.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { readSitePageMetadata } from "../subtitle/site-page-metadata.js";
 import { slot } from "../subtitle/slot.js";
@@ -59,6 +97,8 @@ let loopScope: DisposableContext | null = null;
 let bridgeOpenScope: DisposableContext | null = null;
 let observedVideo: HTMLVideoElement | null = null;
 let observedVideoScope: DisposableContext | null = null;
+let unsubscribeLiveStatus: (() => void) | null = null;
+let activeScreenshotCancel: (() => void) | null = null;
 let lastPlaybackPushAt = 0;
 let pendingPlaybackTimer = 0;
 let lastPushedClipIdentity = "";
@@ -452,6 +492,7 @@ function pushClipChangedIfNeeded(url: string, clipKey?: string): void {
     return;
   }
   lastPushedClipIdentity = identity;
+  cancelActiveSidePanelScreenshot();
   clearLoopRangeState();
   bindObservedVideo();
   sendTabEvent({
@@ -461,11 +502,48 @@ function pushClipChangedIfNeeded(url: string, clipKey?: string): void {
   });
 }
 
+export function readSidePanelLiveStatusSnapshot(): SidePanelLiveStatusSnapshot {
+  const controller = getLiveController();
+  if (!controller) {
+    return {
+      state: "idle",
+      reconnecting: false,
+      muted: false,
+      outputMuted: false,
+      textToolRecords: []
+    };
+  }
+  const error = controller.getLastError();
+  const failureKind = controller.getLastFailureKind();
+  return {
+    state: controller.getState(),
+    reconnecting: Boolean(controller.isReconnecting?.()),
+    muted: Boolean(controller.isMuted()),
+    outputMuted: Boolean(controller.isOutputMuted()),
+    ...(error !== undefined ? { error } : {}),
+    ...(failureKind !== undefined ? { failureKind } : {}),
+    textToolRecords: (controller.getTextToolRecords?.() ?? []).map((record) => ({ ...record }))
+  };
+}
+
+function pushLiveStatusUpdate(): void {
+  if (!bridgeOpenScope || bridgeOpenScope.isDisposed() || !isSidePanelOpenForTab()) {
+    return;
+  }
+  sendTabEvent({
+    kind: "live-status-changed",
+    status: readSidePanelLiveStatusSnapshot()
+  });
+}
+
 export function syncSidePanelTabBridgeOpenState(open: boolean): void {
   if (!open) {
+    cancelActiveSidePanelScreenshot();
     clearPendingPlaybackTimer();
     clearLoopRangeState();
     unbindObservedVideo();
+    unsubscribeLiveStatus?.();
+    unsubscribeLiveStatus = null;
     if (bridgeOpenScope) {
       bridgeOpenScope.dispose();
       bridgeOpenScope = null;
@@ -489,6 +567,7 @@ export function syncSidePanelTabBridgeOpenState(open: boolean): void {
   contentEventBus.on(
     "clip:switch-start",
     (event) => {
+      cancelActiveSidePanelScreenshot();
       pushClipChangedIfNeeded(event.url, event.signature);
     },
     { signal: scope.signal }
@@ -509,9 +588,17 @@ export function syncSidePanelTabBridgeOpenState(open: boolean): void {
     { signal: scope.signal }
   );
 
+  unsubscribeLiveStatus?.();
+  unsubscribeLiveStatus = subscribeLiveSessionStatus(() => {
+    pushLiveStatusUpdate();
+  });
+
   bindObservedVideo();
   if (observedVideo) {
     pushPlaybackUpdate(true);
+  }
+  if (getLiveController()) {
+    pushLiveStatusUpdate();
   }
 }
 
@@ -709,4 +796,307 @@ export async function handleSidePanelBridgeResolveAudioSource(
       audioUrls: [...decision.audioUrls]
     }
   };
+}
+
+export interface SidePanelBridgeScreenshotDeps {
+  doc?: Document;
+  win?: Window;
+  getVideo?: () => HTMLVideoElement | null;
+  ensureStyles?: () => Promise<void>;
+  captureVisibleTab?: (options: { activateTab: boolean }) => Promise<CaptureVisibleTabResponse>;
+  loadImage?: (dataUrl: string, doc: Document) => Promise<HTMLImageElement>;
+  openOverlay?: (options: ScreenshotOverlayOptions) => Promise<ScreenshotOverlayResult>;
+}
+
+function defaultLoadScreenshotImage(dataUrl: string, doc: Document): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = doc.createElement("img");
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("截图画面加载失败，请重试"));
+    img.src = dataUrl;
+  });
+}
+
+async function defaultCaptureVisibleTabForSidePanel(options: {
+  activateTab: boolean;
+}): Promise<CaptureVisibleTabResponse> {
+  const response = await sendRuntimeMessage({
+    type: "capture-visible-tab",
+    activateTab: options.activateTab
+  });
+  if (!response) {
+    return { ok: false, error: "截图请求未收到响应，请重试" };
+  }
+  return response;
+}
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const mime = String(blob.type || "image/png").trim() || "image/png";
+  return `data:${mime};base64,${bytesToBase64(bytes)}`;
+}
+
+export function cancelActiveSidePanelScreenshot(): boolean {
+  const cancel = activeScreenshotCancel;
+  if (!cancel) {
+    return false;
+  }
+  activeScreenshotCancel = null;
+  cancel();
+  return true;
+}
+
+export function handleSidePanelBridgeCancelScreenshot(): SidePanelBridgeCancelScreenshotResponse {
+  return { ok: true, cancelled: cancelActiveSidePanelScreenshot() };
+}
+
+export async function handleSidePanelBridgeCaptureScreenshot(
+  message: SidePanelBridgeCaptureScreenshotMessage,
+  deps: SidePanelBridgeScreenshotDeps = {}
+): Promise<SidePanelBridgeCaptureScreenshotResponse> {
+  cancelActiveSidePanelScreenshot();
+
+  const targetDoc = deps.doc ?? document;
+  const targetWin = deps.win ?? window;
+  const video = (deps.getVideo ?? getActiveVideoElement)();
+  const ensureStylesFn = deps.ensureStyles ?? ensureScreenshotOverlayStyles;
+  const captureVisibleTabFn = deps.captureVisibleTab ?? defaultCaptureVisibleTabForSidePanel;
+  const loadImageFn = deps.loadImage ?? defaultLoadScreenshotImage;
+  const openOverlayFn = deps.openOverlay ?? openScreenshotOverlay;
+  const wasPlaying = Boolean(video && !video.paused);
+
+  let cancelled = false;
+  let overlayHandle: ScreenshotOverlayHandle | null = null;
+  const cancelSession = () => {
+    if (cancelled) {
+      return;
+    }
+    cancelled = true;
+    overlayHandle?.cancel("user");
+  };
+
+  activeScreenshotCancel = cancelSession;
+  const guardScope = createDisposableContext();
+  contentEventBus.on("clip:switch-start", cancelSession, { signal: guardScope.signal });
+  contentEventBus.on(
+    "side-panel:state-changed",
+    (event) => {
+      if (!event.open) {
+        cancelSession();
+      }
+    },
+    { signal: guardScope.signal }
+  );
+
+  if (wasPlaying && video) {
+    try {
+      video.pause();
+    } catch {
+    }
+  }
+
+  try {
+    await ensureStylesFn();
+    if (cancelled) {
+      return { ok: true, result: { kind: "cancel", reason: "user" } };
+    }
+
+    const captureResp = await captureVisibleTabFn({ activateTab: false });
+    if (cancelled) {
+      return { ok: true, result: { kind: "cancel", reason: "user" } };
+    }
+    if (!captureResp.ok) {
+      return { ok: false, error: captureResp.error || "截图失败，请稍后重试" };
+    }
+
+    const image = await loadImageFn(captureResp.dataUrl, targetDoc);
+    if (cancelled) {
+      return { ok: true, result: { kind: "cancel", reason: "user" } };
+    }
+
+    const overlayResult = await openOverlayFn({
+      doc: targetDoc,
+      win: targetWin,
+      image,
+      theme: message.theme === "dark" ? "dark" : "light",
+      palette: message.palette === "editorial" ? "editorial" : "flyme",
+      onMount: (handle) => {
+        overlayHandle = handle;
+        if (cancelled) {
+          handle.cancel("user");
+        }
+      }
+    });
+    if (cancelled) {
+      return { ok: true, result: { kind: "cancel", reason: "user" } };
+    }
+
+    if (overlayResult.kind === "cancel") {
+      return { ok: true, result: overlayResult };
+    }
+
+    const mimeType = String(overlayResult.blob.type || "image/png").trim() || "image/png";
+    const dataUrl = await blobToDataUrl(overlayResult.blob);
+    const width = Math.max(1, Math.round(overlayResult.width ?? overlayResult.rect.width));
+    const height = Math.max(1, Math.round(overlayResult.height ?? overlayResult.rect.height));
+    return {
+      ok: true,
+      result: {
+        kind: "confirm",
+        dataUrl,
+        mimeType,
+        width,
+        height
+      }
+    };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error ?? "");
+    return { ok: false, error: detail.trim() || "截图失败，请稍后重试" };
+  } finally {
+    guardScope.dispose();
+    overlayHandle = null;
+    if (activeScreenshotCancel === cancelSession) {
+      activeScreenshotCancel = null;
+    }
+    if (wasPlaying && video) {
+      try {
+        await Promise.resolve(video.play?.()).catch(() => {});
+      } catch {
+      }
+    }
+  }
+}
+
+export interface SidePanelBridgeVideoFrameDeps {
+  captureCurrent?: typeof capturePageVideoFrame;
+  captureHistorical?: (
+    input: HistoricalVideoFrameInput,
+    options?: HistoricalVideoFrameOptions
+  ) => Promise<HistoricalVideoFrameSnapshot[]>;
+}
+
+function toCapturedVideoFrame(
+  frame: PageVideoFrameSnapshot | HistoricalVideoFrameSnapshot
+): CapturedVideoFrame {
+  return {
+    image: { mime: "image/jpeg", data: bytesToBase64(frame.jpegBytes) },
+    currentTime: frame.currentTime,
+    ...("targetTime" in frame && frame.targetTime !== undefined ? { targetTime: frame.targetTime } : {}),
+    ...("anchorTime" in frame && frame.anchorTime !== undefined ? { anchorTime: frame.anchorTime } : {}),
+    detail: frame.detail,
+    sourceResolution: frame.sourceResolution,
+    outputResolution: frame.outputResolution,
+    ...(frame.qualityWarning !== undefined ? { qualityWarning: frame.qualityWarning } : {})
+  };
+}
+
+export async function handleSidePanelBridgeCaptureVideoFrames(
+  message: SidePanelBridgeCaptureVideoFramesMessage,
+  deps: SidePanelBridgeVideoFrameDeps = {}
+): Promise<SidePanelBridgeCaptureVideoFramesResponse> {
+  const request = message.request;
+  if (request === undefined || (typeof request === "object" && !("times" in request))) {
+    const detail = typeof request === "object" ? request.detail : undefined;
+    const captureCurrentFn = deps.captureCurrent ?? capturePageVideoFrame;
+    const frame = await captureCurrentFn({
+      getVideo: getActiveVideoElement,
+      ...(detail !== undefined ? { detail } : {})
+    });
+    return {
+      ok: true,
+      frame: toCapturedVideoFrame(frame)
+    };
+  }
+
+  const site = message.site ?? resolveActiveSite();
+  if (!getSiteCapabilities(site).supportsHistoricalFrameCapture) {
+    return { ok: false, error: `当前站点不支持历史时间点截帧: ${site}` };
+  }
+
+  const url = typeof location !== "undefined" ? location.href : clipState.currentUrl;
+  const bvid =
+    String(message.bvid ?? "").trim() ||
+    clipState.bvid ||
+    (site === "youtube" ? extractYoutubeVideoId(url) : extractBvid(url)) ||
+    "";
+  const cid = String(message.cid ?? clipState.cid ?? "").trim();
+  const contentKind: BiliContentKind = message.contentKind ?? clipState.contentKind;
+  const aid = String(message.aid ?? clipState.aid ?? extractAid(url) ?? "").trim();
+  const epId = String(message.epId ?? clipState.epId ?? "").trim();
+  const spec: HistoricalFrameRequestSpec =
+    typeof request === "number" ? { times: [request], spanSeconds: 0 } : request;
+  const captureHistoricalFn = deps.captureHistorical ?? captureHistoricalVideoFrame;
+  const frames = await captureHistoricalFn(
+    {
+      site,
+      bvid,
+      cid,
+      ...(contentKind !== "ugc" ? { contentKind } : {}),
+      ...(aid ? { aid } : {}),
+      ...(epId ? { epId } : {}),
+      times: spec.times,
+      ...(spec.spanSeconds !== undefined ? { spanSeconds: spec.spanSeconds } : {}),
+      ...(spec.maxFrames !== undefined ? { maxFrames: spec.maxFrames } : {}),
+      ...(spec.detail !== undefined ? { detail: spec.detail } : {})
+    },
+    { signal: getCurrentClipScope().signal }
+  );
+  return {
+    ok: true,
+    frames: frames.map(toCapturedVideoFrame)
+  };
+}
+
+export async function handleSidePanelBridgeLiveAction(
+  message: SidePanelBridgeLiveActionMessage
+): Promise<SidePanelBridgeLiveActionResponse> {
+  const payload = message.payload;
+  switch (payload.action) {
+    case "get-status":
+      return { ok: true, status: readSidePanelLiveStatusSnapshot() };
+    case "start":
+      await startLiveCompanion();
+      break;
+    case "stop":
+      await getLiveOverlayBinding().stop();
+      break;
+    case "retry":
+      await retryLiveCompanion();
+      break;
+    case "restore-overlay":
+      restoreLiveCompanionOverlay();
+      break;
+    case "refresh-target":
+      await getLiveController()?.refreshTarget();
+      break;
+    case "toggle-mute":
+      getLiveController()?.toggleMute();
+      break;
+    case "set-muted":
+      getLiveController()?.setMuted(Boolean(payload.muted));
+      break;
+    case "toggle-output-mute":
+      getLiveController()?.toggleOutputMute();
+      break;
+    case "set-output-muted":
+      getLiveController()?.setOutputMuted(Boolean(payload.muted));
+      break;
+    case "interrupt":
+      getLiveController()?.interrupt();
+      break;
+    case "retry-text-tool-record":
+      getLiveController()?.retryTextToolRecord(payload.callId);
+      break;
+    case "dismiss-text-tool-record":
+      getLiveController()?.dismissTextToolRecord(payload.callId);
+      break;
+    default: {
+      const _exhaustive: never = payload;
+      return { ok: false, error: `不支持的伴看动作：${String(_exhaustive)}` };
+    }
+  }
+
+  const status = readSidePanelLiveStatusSnapshot();
+  pushLiveStatusUpdate();
+  return { ok: true, status };
 }

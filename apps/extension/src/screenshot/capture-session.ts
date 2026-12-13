@@ -1,3 +1,4 @@
+import type { ImagePart } from "@biliscript/core/ai/types";
 import { IMAGE_STREAMING_REJECT_MESSAGE } from "@biliscript/reader/chat/chat-input-images";
 import { IMAGE_MAX_COUNT } from "@biliscript/reader/chat/image-compress";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
@@ -6,6 +7,10 @@ import { getOpenerDocument, getOpenerWindow, isReaderDetached } from "@biliscrip
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { CaptureVisibleTabResponse } from "../shared/messaging-protocol.js";
+import {
+  getSidePanelBridgeRuntime,
+  type SidePanelBridgeRuntime
+} from "../shared/side-panel-runtime-hooks.js";
 import { ensureScreenshotOverlayStyles } from "../shared/style-injector.js";
 import { openScreenshotOverlay } from "./overlay.js";
 import type {
@@ -23,11 +28,13 @@ export interface ScreenshotCaptureSessionDeps {
   isStreaming: () => boolean;
   getImageCount: () => number;
   onCaptured: (file: File) => void;
+  onCapturedImagePart?: (part: ImagePart) => void;
   onNotice: (message: string, autoHideMs?: number) => void;
   focusInput: () => void;
   getTheme: () => ScreenshotTheme;
   getPalette: () => ScreenshotPalette;
   isDetached?: () => boolean;
+  getSidePanelBridge?: () => Pick<SidePanelBridgeRuntime, "captureScreenshot" | "cancelScreenshot"> | null;
   getOpenerDocument?: () => Document;
   getOpenerWindow?: () => Window;
   getVideo?: (doc: Document) => HTMLVideoElement | null;
@@ -85,10 +92,40 @@ function formatSessionError(error: unknown): string {
   return trimmed || "截图失败，请稍后重试";
 }
 
+export function screenshotPayloadToImagePart(payload: {
+  dataUrl: string;
+  mimeType?: string;
+}): ImagePart | null {
+  const rawUrl = String(payload.dataUrl || "").trim();
+  if (!rawUrl) {
+    return null;
+  }
+  const match = /^data:([^;,]+);base64,(.*)$/i.exec(rawUrl);
+  if (!match || !match[2]) {
+    return null;
+  }
+  const mime = String(payload.mimeType || match[1] || "image/png").trim() || "image/png";
+  return { mime, data: match[2] };
+}
+
+export function imagePartToScreenshotFile(part: ImagePart, filename: string): File | null {
+  try {
+    const binary = atob(part.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new File([bytes], filename, { type: part.mime || "image/png" });
+  } catch {
+    return null;
+  }
+}
+
 export function createScreenshotCaptureSession(
   deps: ScreenshotCaptureSessionDeps
 ): ScreenshotCaptureSession {
   const isDetachedFn = deps.isDetached ?? isReaderDetached;
+  const getSidePanelBridgeFn = deps.getSidePanelBridge ?? getSidePanelBridgeRuntime;
   const getOpenerDocFn = deps.getOpenerDocument ?? getOpenerDocument;
   const getOpenerWinFn = deps.getOpenerWindow ?? getOpenerWindow;
   const getVideoFn = deps.getVideo ?? getSiteRuntimeVideoElement;
@@ -103,10 +140,16 @@ export function createScreenshotCaptureSession(
   let active = false;
   let cancelled = false;
   let activeOverlayHandle: ScreenshotOverlayHandle | null = null;
+  let activeRemoteBridge: Pick<SidePanelBridgeRuntime, "captureScreenshot" | "cancelScreenshot"> | null = null;
 
   function cancel(): void {
     cancelled = true;
     activeOverlayHandle?.cancel("user");
+    if (activeRemoteBridge) {
+      const targetBridge = activeRemoteBridge;
+      activeRemoteBridge = null;
+      void targetBridge.cancelScreenshot().catch(() => {});
+    }
   }
 
   async function start(): Promise<void> {
@@ -119,6 +162,59 @@ export function createScreenshotCaptureSession(
     }
     if (deps.getImageCount() >= IMAGE_MAX_COUNT) {
       deps.onNotice(SCREENSHOT_MAX_IMAGES_REJECT_MESSAGE, 4000);
+      return;
+    }
+
+    const remoteBridge = getSidePanelBridgeFn();
+    if (remoteBridge) {
+      active = true;
+      cancelled = false;
+      activeRemoteBridge = remoteBridge;
+      try {
+        const response = await remoteBridge.captureScreenshot({
+          theme: deps.getTheme(),
+          palette: deps.getPalette()
+        });
+        if (cancelled) {
+          return;
+        }
+        if (!response.ok) {
+          deps.onNotice(response.error || "截图失败，请稍后重试", 4000);
+          return;
+        }
+        if (response.result.kind === "confirm") {
+          const part = screenshotPayloadToImagePart(response.result);
+          if (!part) {
+            deps.onNotice("截图导出失败，请重试", 4000);
+            return;
+          }
+          if (deps.onCapturedImagePart) {
+            deps.onCapturedImagePart(part);
+          } else {
+            const file = imagePartToScreenshotFile(part, `screenshot-${nowFn()}.png`);
+            if (!file) {
+              deps.onNotice("截图导出失败，请重试", 4000);
+              return;
+            }
+            deps.onCaptured(file);
+          }
+        } else if (response.result.reason === "error") {
+          deps.onNotice("截图导出失败，请重试", 4000);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          deps.onNotice(formatSessionError(error), 4000);
+        }
+      } finally {
+        activeRemoteBridge = null;
+        if (!cancelled) {
+          try {
+            deps.focusInput();
+          } catch {
+          }
+        }
+        active = false;
+      }
       return;
     }
 

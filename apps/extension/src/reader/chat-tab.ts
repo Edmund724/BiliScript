@@ -865,6 +865,21 @@ const chatDomain = createChatTabDomain({
       : undefined;
   },
   captureCurrentVideoFrame: async (request?: VideoFrameCaptureRequest, signal?: AbortSignal) => {
+    const bridge = getSidePanelBridgeRuntime();
+    if (bridge) {
+      return bridge.captureVideoFrames(
+        {
+          ...(request !== undefined ? { request } : {}),
+          site: state.clip.site,
+          bvid: state.clip.bvid,
+          cid: state.clip.cid,
+          ...(state.clip.contentKind !== "ugc" ? { contentKind: state.clip.contentKind } : {}),
+          ...(state.clip.aid ? { aid: state.clip.aid } : {}),
+          ...(state.clip.epId ? { epId: state.clip.epId } : {})
+        },
+        signal
+      );
+    }
     if (request === undefined || (typeof request === "object" && !("times" in request))) {
       const detail = typeof request === "object" ? request.detail : undefined;
       const frame = await capturePageVideoFrame({

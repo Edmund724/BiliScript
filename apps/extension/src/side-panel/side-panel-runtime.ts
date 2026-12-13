@@ -1,3 +1,4 @@
+import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
 import type { KnownSettings, Settings } from "@biliscript/core/settings/defaults";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
@@ -26,12 +27,17 @@ import { contentEventBus, resetClipScope } from "../shared/content-event-bus.js"
 import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type {
+  SidePanelBridgeCaptureScreenshotResponse,
+  SidePanelBridgeCaptureVideoFramesMessage,
+  SidePanelBridgeCaptureVideoFramesResponse,
   SidePanelBridgeCommentsResult,
   SidePanelBridgeContentMessage,
   SidePanelBridgeResolveAudioSourceMessage,
   SidePanelBridgeSubtitlesResult,
   SidePanelBridgeSyncPlayerSubtitlesMessage,
   SidePanelIntent,
+  SidePanelLiveAction,
+  SidePanelLiveStatusSnapshot,
   SidePanelMigrationSnapshot,
   SidePanelPlaybackState,
   SidePanelPlayerCommand,
@@ -63,7 +69,9 @@ export interface StartSidePanelRuntimeOptions {
   saveSettings?: (patch: Partial<KnownSettings>) => Promise<void>;
   retryDelaysMs?: readonly number[];
   enterReaderShell?: (options: EnterReaderShellOptions) => Promise<void>;
-  ensureReaderDomain?: () => Promise<Pick<ReaderDomain, "focusReadingView">>;
+  ensureReaderDomain?: () => Promise<
+    Pick<ReaderDomain, "focusReadingView"> & Partial<Pick<ReaderDomain, "toggleCurrentSubtitleLoop">>
+  >;
   bindSettingsWatcher?: () => void;
   applyPrePaintTheme?: (settings?: Partial<Settings> | null) => Promise<void>;
   applyMigrationSnapshot?: (snapshot: SidePanelMigrationSnapshot) => Promise<void>;
@@ -84,6 +92,30 @@ function defaultPlaybackState(): SidePanelPlaybackState {
     paused: true,
     playbackRate: 1,
     loopRange: null
+  };
+}
+
+function defaultLiveStatusSnapshot(): SidePanelLiveStatusSnapshot {
+  return {
+    state: "idle",
+    reconnecting: false,
+    muted: false,
+    outputMuted: false,
+    textToolRecords: []
+  };
+}
+
+function cloneLiveStatusSnapshot(status: SidePanelLiveStatusSnapshot): SidePanelLiveStatusSnapshot {
+  return {
+    state: status.state,
+    reconnecting: Boolean(status.reconnecting),
+    muted: Boolean(status.muted),
+    outputMuted: Boolean(status.outputMuted),
+    ...(status.error !== undefined ? { error: status.error } : {}),
+    ...(status.failureKind !== undefined ? { failureKind: status.failureKind } : {}),
+    textToolRecords: Array.isArray(status.textToolRecords)
+      ? status.textToolRecords.map((record) => ({ ...record }))
+      : []
   };
 }
 
@@ -119,6 +151,32 @@ function isOkAudioSourceResponse(
   value: unknown
 ): value is { ok: true; source: SidePanelResolvedAudioSource } {
   return isRecord(value) && value.ok === true && isRecord(value.source);
+}
+
+function isScreenshotResponse(value: unknown): value is SidePanelBridgeCaptureScreenshotResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.ok === true) {
+    return isRecord(value.result);
+  }
+  return value.ok === false;
+}
+
+function isVideoFramesResponse(value: unknown): value is SidePanelBridgeCaptureVideoFramesResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.ok === true) {
+    return isRecord(value.frame) || Array.isArray(value.frames);
+  }
+  return value.ok === false;
+}
+
+function isOkLiveStatusResponse(
+  value: unknown
+): value is { ok: true; status: SidePanelLiveStatusSnapshot } {
+  return isRecord(value) && value.ok === true && isRecord(value.status);
 }
 
 function defaultSendTabMessage(
@@ -328,7 +386,21 @@ export async function startSidePanelRuntime(
   let currentContext: SidePanelTabVideoContext | null = null;
   let currentClipIdentity = "";
   let playbackState: SidePanelPlaybackState = defaultPlaybackState();
+  let liveStatus: SidePanelLiveStatusSnapshot = defaultLiveStatusSnapshot();
+  const liveStatusListeners = new Set<(status: SidePanelLiveStatusSnapshot) => void>();
   let switchSeq = 0;
+
+  function applyLiveStatus(next: SidePanelLiveStatusSnapshot): SidePanelLiveStatusSnapshot {
+    liveStatus = cloneLiveStatusSnapshot(next);
+    const snapshot = cloneLiveStatusSnapshot(liveStatus);
+    for (const listener of [...liveStatusListeners]) {
+      try {
+        listener(snapshot);
+      } catch {
+      }
+    }
+    return snapshot;
+  }
   let applyingBridgeSnapshot = false;
   let lastSyncedSubtitlesSignature = "";
   let hadSyncedSecondaryTrack = false;
@@ -589,6 +661,118 @@ export async function startSidePanelRuntime(
         });
         return null;
       }
+    },
+    async captureScreenshot(opts: {
+      theme: "light" | "dark";
+      palette: "flyme" | "editorial";
+    }): Promise<SidePanelBridgeCaptureScreenshotResponse> {
+      if (disposed) {
+        return { ok: true, result: { kind: "cancel", reason: "user" } };
+      }
+      try {
+        const resp = await sendTabMessage(host.tabId, {
+          type: "side-panel-bridge-capture-screenshot",
+          theme: opts.theme,
+          palette: opts.palette
+        });
+        if (isScreenshotResponse(resp)) {
+          return resp;
+        }
+        return { ok: false, error: "截图请求未收到有效响应，请重试" };
+      } catch (error) {
+        logWarn("[BILISCRIPT] side-panel capture-screenshot failed", {
+          tabId: host.tabId,
+          error
+        });
+        return {
+          ok: false,
+          error: error instanceof Error && error.message ? error.message : "截图请求失败，请重试"
+        };
+      }
+    },
+    async cancelScreenshot(): Promise<void> {
+      if (disposed) {
+        return;
+      }
+      try {
+        await sendTabMessage(host.tabId, {
+          type: "side-panel-bridge-cancel-screenshot"
+        });
+      } catch {
+      }
+    },
+    async captureVideoFrames(
+      payload: Omit<SidePanelBridgeCaptureVideoFramesMessage, "type">,
+      signal?: AbortSignal
+    ): Promise<CapturedVideoFrame | CapturedVideoFrame[]> {
+      if (disposed || signal?.aborted) {
+        throw new DOMException("视频截帧已中止", "AbortError");
+      }
+      const rpcPromise = sendTabMessage(host.tabId, {
+        type: "side-panel-bridge-capture-video-frames",
+        ...payload
+      });
+      let resp: unknown;
+      if (signal) {
+        resp = await new Promise<unknown>((resolve, reject) => {
+          const onAbort = () => reject(new DOMException("视频截帧已中止", "AbortError"));
+          if (signal.aborted) {
+            onAbort();
+            return;
+          }
+          signal.addEventListener("abort", onAbort, { once: true });
+          rpcPromise.then(
+            (value) => {
+              signal.removeEventListener("abort", onAbort);
+              resolve(value);
+            },
+            (err) => {
+              signal.removeEventListener("abort", onAbort);
+              reject(err);
+            }
+          );
+        });
+      } else {
+        resp = await rpcPromise;
+      }
+      if (!isVideoFramesResponse(resp)) {
+        throw new Error("跨上下文视频截帧未返回有效响应");
+      }
+      if (!resp.ok) {
+        throw new Error(resp.error || "跨上下文视频截帧失败");
+      }
+      if ("frames" in resp) {
+        return resp.frames;
+      }
+      return resp.frame;
+    },
+    getLiveStatus: () => cloneLiveStatusSnapshot(liveStatus),
+    subscribeLiveStatus(listener) {
+      liveStatusListeners.add(listener);
+      return () => {
+        liveStatusListeners.delete(listener);
+      };
+    },
+    async sendLiveAction(payload: SidePanelLiveAction): Promise<SidePanelLiveStatusSnapshot | null> {
+      if (disposed) {
+        return null;
+      }
+      try {
+        const resp = await sendTabMessage(host.tabId, {
+          type: "side-panel-bridge-live-action",
+          payload
+        });
+        if (isOkLiveStatusResponse(resp)) {
+          return applyLiveStatus(resp.status);
+        }
+      } catch (error) {
+        logWarn("[BILISCRIPT] side-panel live-action failed", {
+          tabId: host.tabId,
+          action: payload.action,
+          error
+        });
+      }
+      return null;
     }
   };
 
@@ -790,6 +974,16 @@ export async function startSidePanelRuntime(
           url: event.url,
           ...(event.clipKey ? { clipKey: event.clipKey } : {})
         });
+        return;
+      }
+      if (event.kind === "live-status-changed") {
+        applyLiveStatus(event.status);
+        return;
+      }
+      if (event.kind === "shortcut-action" && event.action === "toggleSubtitleLoop") {
+        void loadReaderDomain()
+          .then((reader) => reader.toggleCurrentSubtitleLoop?.())
+          .catch(() => {});
       }
     })
   );
@@ -817,6 +1011,7 @@ export async function startSidePanelRuntime(
     }
     disposed = true;
     switchSeq += 1;
+    liveStatusListeners.clear();
     while (cleanups.length > 0) {
       const fn = cleanups.pop();
       try {

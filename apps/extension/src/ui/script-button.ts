@@ -814,6 +814,26 @@ function bindPageEntryShortcuts(): void {
       );
       return;
     }
+    if (isBrowserSidePanelModeEnabled() && isSidePanelOpenForTab()) {
+      const loopCombo = getShortcutBinding(state.settings, "toggleSubtitleLoop");
+      if (loopCombo && matchShortcutEvent(event, loopCombo)) {
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          chrome.runtime.sendMessage(
+            {
+              type: "side-panel-tab-event",
+              event: { kind: "shortcut-action", action: "toggleSubtitleLoop" }
+            },
+            () => {
+              consumeRuntimeLastError();
+            }
+          );
+        } catch {
+        }
+        return;
+      }
+    }
     if (isReaderViewOpen() && !state.reader.readingSettingsExpanded) {
       const loopCombo = getShortcutBinding(state.settings, "toggleSubtitleLoop");
       if (loopCombo && matchShortcutEvent(event, loopCombo)) {

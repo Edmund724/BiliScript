@@ -73,6 +73,7 @@ export interface LiveOverlayBinding {
   ensureOverlay(): FullscreenLiveOverlay;
   isActive(): boolean;
   setConsumerHooks(hooks: LiveOverlayConsumerHooks | null): void;
+  subscribeStatus(listener: () => void): () => void;
   start(): Promise<boolean>;
   stop(reason?: "takeover"): Promise<void>;
   toggle(): Promise<boolean>;
@@ -91,9 +92,20 @@ export function createLiveOverlayBinding(options: LiveOverlayBindingOptions = {}
   let consumerHooks: LiveOverlayConsumerHooks | null = options.consumerHooks ?? null;
   let unsubscribeStorageWatcher: (() => void) | null = null;
   let unsubscribeAudioSettingsWatcher: (() => void) | null = null;
+  let unsubscribeTextRecords: (() => void) | null = null;
   let initialRefreshPromise: Promise<void> | null = null;
   let lastLiveState: LiveChatState = "idle";
   let retryInProgress = false;
+  const statusListeners = new Set<() => void>();
+
+  function notifyStatusListeners(): void {
+    for (const listener of [...statusListeners]) {
+      try {
+        listener();
+      } catch {
+      }
+    }
+  }
 
   function isControllerLive(): boolean {
     const liveState = controller?.getState();
@@ -157,6 +169,7 @@ export function createLiveOverlayBinding(options: LiveOverlayBindingOptions = {}
       if (!retryInProgress) overlay?.hide();
     }
     lastLiveState = liveState;
+    notifyStatusListeners();
   }
 
   function bindControllerCallbacks(): BoundLiveControllerCallbacks {
@@ -174,6 +187,7 @@ export function createLiveOverlayBinding(options: LiveOverlayBindingOptions = {}
       onReconnecting: (info) => {
         consumerHooks?.onReconnecting?.(info);
         overlay?.syncState(controller?.getState(), true);
+        notifyStatusListeners();
       },
       onStateChange: handleStateChange,
       onServerOutputConfigured: (patch) => {
@@ -217,6 +231,10 @@ export function createLiveOverlayBinding(options: LiveOverlayBindingOptions = {}
         ...bindControllerCallbacks()
       });
       controller = created;
+      unsubscribeTextRecords?.();
+      unsubscribeTextRecords = created.subscribeTextToolRecords?.(() => {
+        notifyStatusListeners();
+      }) ?? null;
       bindWatchers();
       initialRefreshPromise = Promise.resolve(created.refreshTarget()).catch(() => {});
     }
@@ -311,6 +329,8 @@ export function createLiveOverlayBinding(options: LiveOverlayBindingOptions = {}
     unsubscribeStorageWatcher = null;
     unsubscribeAudioSettingsWatcher?.();
     unsubscribeAudioSettingsWatcher = null;
+    unsubscribeTextRecords?.();
+    unsubscribeTextRecords = null;
     const current = controller;
     controller = null;
     initialRefreshPromise = null;
@@ -327,6 +347,8 @@ export function createLiveOverlayBinding(options: LiveOverlayBindingOptions = {}
     lastLiveState = "idle";
     retryInProgress = false;
     consumerHooks = null;
+    notifyStatusListeners();
+    statusListeners.clear();
   }
 
   return {
@@ -338,6 +360,12 @@ export function createLiveOverlayBinding(options: LiveOverlayBindingOptions = {}
     isActive: isControllerLive,
     setConsumerHooks(hooks) {
       consumerHooks = hooks;
+    },
+    subscribeStatus(listener) {
+      statusListeners.add(listener);
+      return () => {
+        statusListeners.delete(listener);
+      };
     },
     start,
     stop,

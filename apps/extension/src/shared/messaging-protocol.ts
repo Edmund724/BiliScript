@@ -63,6 +63,12 @@ import {
   isValidSidePanelTabBridgeEvent,
   SIDE_PANEL_PAGE_PATH,
   SIDE_PANEL_PORT_NAME,
+  type SidePanelBridgeCancelScreenshotMessage,
+  type SidePanelBridgeCancelScreenshotResponse,
+  type SidePanelBridgeCaptureScreenshotMessage,
+  type SidePanelBridgeCaptureScreenshotResponse,
+  type SidePanelBridgeCaptureVideoFramesMessage,
+  type SidePanelBridgeCaptureVideoFramesResponse,
   type SidePanelBridgeCommentsResult,
   type SidePanelBridgeContentMessage,
   type SidePanelBridgeFetchCommentsMessage,
@@ -71,10 +77,13 @@ import {
   type SidePanelBridgeFetchSubtitlesResponse,
   type SidePanelBridgeGetContextMessage,
   type SidePanelBridgeGetContextResponse,
+  type SidePanelBridgeLiveActionMessage,
+  type SidePanelBridgeLiveActionResponse,
   type SidePanelBridgePlayerCommandMessage,
   type SidePanelBridgePlayerCommandResponse,
   type SidePanelBridgeResolveAudioSourceMessage,
   type SidePanelBridgeResolveAudioSourceResponse,
+  type SidePanelBridgeScreenshotResult,
   type SidePanelBridgeSecondarySubtitle,
   type SidePanelBridgeSubtitlesResult,
   type SidePanelBridgeSyncPlayerSubtitlesMessage,
@@ -85,6 +94,8 @@ import {
   type SidePanelHelloMessage,
   type SidePanelIntent,
   type SidePanelIntentCommand,
+  type SidePanelLiveAction,
+  type SidePanelLiveStatusSnapshot,
   type SidePanelLoopRange,
   type SidePanelMigrateToOverlayMessage,
   type SidePanelMigrateToOverlayResponse,
@@ -122,6 +133,12 @@ export {
   isValidSidePanelTabBridgeEvent,
   SIDE_PANEL_PAGE_PATH,
   SIDE_PANEL_PORT_NAME,
+  type SidePanelBridgeCancelScreenshotMessage,
+  type SidePanelBridgeCancelScreenshotResponse,
+  type SidePanelBridgeCaptureScreenshotMessage,
+  type SidePanelBridgeCaptureScreenshotResponse,
+  type SidePanelBridgeCaptureVideoFramesMessage,
+  type SidePanelBridgeCaptureVideoFramesResponse,
   type SidePanelBridgeCommentsResult,
   type SidePanelBridgeContentMessage,
   type SidePanelBridgeFetchCommentsMessage,
@@ -130,10 +147,13 @@ export {
   type SidePanelBridgeFetchSubtitlesResponse,
   type SidePanelBridgeGetContextMessage,
   type SidePanelBridgeGetContextResponse,
+  type SidePanelBridgeLiveActionMessage,
+  type SidePanelBridgeLiveActionResponse,
   type SidePanelBridgePlayerCommandMessage,
   type SidePanelBridgePlayerCommandResponse,
   type SidePanelBridgeResolveAudioSourceMessage,
   type SidePanelBridgeResolveAudioSourceResponse,
+  type SidePanelBridgeScreenshotResult,
   type SidePanelBridgeSecondarySubtitle,
   type SidePanelBridgeSubtitlesResult,
   type SidePanelBridgeSyncPlayerSubtitlesMessage,
@@ -144,6 +164,8 @@ export {
   type SidePanelHelloMessage,
   type SidePanelIntent,
   type SidePanelIntentCommand,
+  type SidePanelLiveAction,
+  type SidePanelLiveStatusSnapshot,
   type SidePanelLoopRange,
   type SidePanelMigrateToOverlayMessage,
   type SidePanelMigrateToOverlayResponse,
@@ -1877,6 +1899,10 @@ export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends SidePanelBridgePlayerCommandMessage ? SidePanelBridgePlayerCommandResponse
   : M extends SidePanelBridgeSyncPlayerSubtitlesMessage ? SidePanelBridgeSyncPlayerSubtitlesResponse
   : M extends SidePanelBridgeResolveAudioSourceMessage ? SidePanelBridgeResolveAudioSourceResponse
+  : M extends SidePanelBridgeCaptureScreenshotMessage ? SidePanelBridgeCaptureScreenshotResponse
+  : M extends SidePanelBridgeCancelScreenshotMessage ? SidePanelBridgeCancelScreenshotResponse
+  : M extends SidePanelBridgeCaptureVideoFramesMessage ? SidePanelBridgeCaptureVideoFramesResponse
+  : M extends SidePanelBridgeLiveActionMessage ? SidePanelBridgeLiveActionResponse
   : M extends LiveSessionTakeoverMessage ? LiveSessionTakeoverResponse
   : M extends AgentBridgeSnapshotMessage ? AgentBridgeSnapshotResponse
   : M extends AgentBridgeSubtitlesMessage ? AgentBridgeSubtitlesResponse

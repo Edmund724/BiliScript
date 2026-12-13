@@ -1,9 +1,14 @@
+import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
 import { state } from "@biliscript/reader/core/state";
 import type {
+  SidePanelBridgeCaptureScreenshotResponse,
+  SidePanelBridgeCaptureVideoFramesMessage,
   SidePanelBridgeCommentsResult,
   SidePanelBridgeResolveAudioSourceMessage,
   SidePanelBridgeSubtitlesResult,
   SidePanelBridgeSyncPlayerSubtitlesMessage,
+  SidePanelLiveAction,
+  SidePanelLiveStatusSnapshot,
   SidePanelPlaybackState,
   SidePanelPlayerCommand,
   SidePanelResolvedAudioSource
@@ -25,6 +30,18 @@ export interface SidePanelBridgeRuntime {
   resolveAudioSource(
     payload: Omit<SidePanelBridgeResolveAudioSourceMessage, "type">
   ): Promise<SidePanelResolvedAudioSource | null>;
+  captureScreenshot(options: {
+    theme: "light" | "dark";
+    palette: "flyme" | "editorial";
+  }): Promise<SidePanelBridgeCaptureScreenshotResponse>;
+  cancelScreenshot(): Promise<void>;
+  captureVideoFrames(
+    payload: Omit<SidePanelBridgeCaptureVideoFramesMessage, "type">,
+    signal?: AbortSignal
+  ): Promise<CapturedVideoFrame | CapturedVideoFrame[]>;
+  getLiveStatus(): SidePanelLiveStatusSnapshot;
+  subscribeLiveStatus(listener: (status: SidePanelLiveStatusSnapshot) => void): () => void;
+  sendLiveAction(payload: SidePanelLiveAction): Promise<SidePanelLiveStatusSnapshot | null>;
 }
 
 const SIDE_PANEL_BRIDGE_SLOT_KEY = "__BILISCRIPT_SIDE_PANEL_BRIDGE__";

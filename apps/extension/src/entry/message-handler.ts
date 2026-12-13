@@ -262,6 +262,22 @@ const contentMessageHandlerTable = {
     handleSidePanelBridgeMessage(sendResponse, (mod) =>
       mod.handleSidePanelBridgeResolveAudioSource(m)
     ),
+  "side-panel-bridge-capture-screenshot": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeCaptureScreenshot(m)
+    ),
+  "side-panel-bridge-cancel-screenshot": (_m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeCancelScreenshot()
+    ),
+  "side-panel-bridge-capture-video-frames": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeCaptureVideoFrames(m)
+    ),
+  "side-panel-bridge-live-action": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeLiveAction(m)
+    ),
   "agent-bridge-snapshot": (_m, sendResponse) =>
     handleAgentBridgeMessage(sendResponse, async (mod) => ({
       ok: true,

@@ -13,6 +13,7 @@ import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime
 import { detectActiveSite, getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
+  isDefaultChromeCommandCombo,
   isEditableKeyboardTarget,
   isShortcutRecordingActive,
   matchShortcutEvent,
@@ -608,18 +609,29 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       return;
     }
     if (shortcuts.toggleReader && matchShortcutEvent(event, shortcuts.toggleReader)) {
-      event.preventDefault();
-      event.stopPropagation();
       if (isNativeSidePanelHost()) {
+        if (isDefaultChromeCommandCombo("toggleReader", shortcuts.toggleReader)) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
         window.close();
         return;
       }
+      event.preventDefault();
+      event.stopPropagation();
       exitReaderShell({ reason: "manual" }).catch((error) =>
         logWarn("[BILISCRIPT] toggle reader shortcut failed", error)
       );
       return;
     }
     if (shortcuts.generateOverview && matchShortcutEvent(event, shortcuts.generateOverview)) {
+      if (
+        isNativeSidePanelHost() &&
+        isDefaultChromeCommandCombo("generateOverview", shortcuts.generateOverview)
+      ) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       void runGenerateOverviewShortcut();
@@ -650,7 +662,11 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       });
       return;
     }
-    if (shortcuts.toggleDetachedWindow && matchShortcutEvent(event, shortcuts.toggleDetachedWindow)) {
+    if (
+      getRuntimeCapabilities().supportsDetachedWindow &&
+      shortcuts.toggleDetachedWindow &&
+      matchShortcutEvent(event, shortcuts.toggleDetachedWindow)
+    ) {
       event.preventDefault();
       event.stopPropagation();
       const run = isReaderDetached() ? redockReaderShell() : detachReaderShell();

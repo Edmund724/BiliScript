@@ -6,6 +6,10 @@ export type LiveSessionConsumerHooks = LiveOverlayConsumerHooks;
 
 export function setLiveSessionHooks(_hooks: LiveSessionConsumerHooks | null): void {}
 
+export function subscribeLiveSessionStatus(_listener: () => void): () => void {
+  return () => {};
+}
+
 export async function openLiveCompanionSettings(_target: LiveSettingsTarget): Promise<void> {}
 
 export function ensureLiveController(): LiveChatController {

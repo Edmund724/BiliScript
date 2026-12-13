@@ -1,4 +1,6 @@
+import type { CapturedVideoFrame, VideoFrameCaptureRequest } from "@biliscript/core/ai/types";
 import type { PlayerAiActionMode } from "@biliscript/core/settings/defaults";
+import type { LiveTextToolRecord } from "@biliscript/core/settings/live-text-tool-history";
 import type {
   ChapterItem,
   HotComment,
@@ -9,6 +11,7 @@ import type {
   SubtitleOption
 } from "@biliscript/core/shared/video-dto";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
+import type { LiveFailureKind } from "../live/live-session-tracker.js";
 
 export const SIDE_PANEL_PORT_NAME = "biliscript-side-panel" as const;
 export const SIDE_PANEL_PAGE_PATH = "side-panel.html" as const;
@@ -213,6 +216,44 @@ export type SidePanelResolvedAudioSource =
       isAdPlaying: boolean;
     };
 
+export interface SidePanelLiveStatusSnapshot {
+  state: "idle" | "connecting" | "connected" | "failure";
+  reconnecting: boolean;
+  muted: boolean;
+  outputMuted: boolean;
+  error?: string;
+  failureKind?: LiveFailureKind;
+  textToolRecords: LiveTextToolRecord[];
+}
+
+export type SidePanelLiveAction =
+  | { action: "get-status" }
+  | { action: "start" }
+  | { action: "stop" }
+  | { action: "retry" }
+  | { action: "restore-overlay" }
+  | { action: "refresh-target" }
+  | { action: "toggle-mute" }
+  | { action: "set-muted"; muted: boolean }
+  | { action: "toggle-output-mute" }
+  | { action: "set-output-muted"; muted: boolean }
+  | { action: "interrupt" }
+  | { action: "retry-text-tool-record"; callId: string }
+  | { action: "dismiss-text-tool-record"; callId: string };
+
+export type SidePanelBridgeScreenshotResult =
+  | {
+      kind: "confirm";
+      dataUrl: string;
+      mimeType: string;
+      width: number;
+      height: number;
+    }
+  | {
+      kind: "cancel";
+      reason: "user" | "resize" | "error";
+    };
+
 export type SidePanelTabBridgeEvent =
   | {
       kind: "playback-update";
@@ -222,6 +263,14 @@ export type SidePanelTabBridgeEvent =
       kind: "clip-changed";
       url: string;
       clipKey?: string;
+    }
+  | {
+      kind: "live-status-changed";
+      status: SidePanelLiveStatusSnapshot;
+    }
+  | {
+      kind: "shortcut-action";
+      action: "toggleSubtitleLoop";
     };
 
 export type SidePanelHelloMessage = {
@@ -396,13 +445,60 @@ export type SidePanelBridgeResolveAudioSourceResponse =
   | { ok: true; source: SidePanelResolvedAudioSource }
   | { ok: false; error?: string };
 
+export type SidePanelBridgeCaptureScreenshotMessage = {
+  type: "side-panel-bridge-capture-screenshot";
+  theme?: "light" | "dark";
+  palette?: "flyme" | "editorial";
+};
+
+export type SidePanelBridgeCaptureScreenshotResponse =
+  | { ok: true; result: SidePanelBridgeScreenshotResult }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeCancelScreenshotMessage = {
+  type: "side-panel-bridge-cancel-screenshot";
+};
+
+export type SidePanelBridgeCancelScreenshotResponse =
+  | { ok: true; cancelled: boolean }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeCaptureVideoFramesMessage = {
+  type: "side-panel-bridge-capture-video-frames";
+  request?: VideoFrameCaptureRequest;
+  site?: SiteId;
+  bvid?: string;
+  cid?: string;
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
+};
+
+export type SidePanelBridgeCaptureVideoFramesResponse =
+  | { ok: true; frame: CapturedVideoFrame }
+  | { ok: true; frames: CapturedVideoFrame[] }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeLiveActionMessage = {
+  type: "side-panel-bridge-live-action";
+  payload: SidePanelLiveAction;
+};
+
+export type SidePanelBridgeLiveActionResponse =
+  | { ok: true; status: SidePanelLiveStatusSnapshot }
+  | { ok: false; error?: string };
+
 export type SidePanelBridgeContentMessage =
   | SidePanelBridgeGetContextMessage
   | SidePanelBridgeFetchSubtitlesMessage
   | SidePanelBridgeFetchCommentsMessage
   | SidePanelBridgePlayerCommandMessage
   | SidePanelBridgeSyncPlayerSubtitlesMessage
-  | SidePanelBridgeResolveAudioSourceMessage;
+  | SidePanelBridgeResolveAudioSourceMessage
+  | SidePanelBridgeCaptureScreenshotMessage
+  | SidePanelBridgeCancelScreenshotMessage
+  | SidePanelBridgeCaptureVideoFramesMessage
+  | SidePanelBridgeLiveActionMessage;
 
 const SIDE_PANEL_INTENT_ACTIONS: ReadonlySet<string> = new Set<SidePanelIntent["action"]>([
   "open",
@@ -452,5 +548,7 @@ export function isValidSidePanelIntent(value: unknown): value is SidePanelIntent
 export function isValidSidePanelTabBridgeEvent(value: unknown): value is SidePanelTabBridgeEvent {
   if (!isPlainObject(value)) return false;
   if (value.kind === "playback-update") return isPlainObject(value.playback);
+  if (value.kind === "live-status-changed") return isPlainObject(value.status);
+  if (value.kind === "shortcut-action") return value.action === "toggleSubtitleLoop";
   return value.kind === "clip-changed" && typeof value.url === "string" && value.url.length > 0;
 }
