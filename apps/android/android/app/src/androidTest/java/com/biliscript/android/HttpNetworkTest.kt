@@ -87,11 +87,12 @@ class HttpNetworkTest {
     }
 
     @Test
-    fun proxiedOfficialRequestRetries412OnceAndPreservesDirectOrExternalDenial() {
-        val proxied = ScriptedServer({ reply(412) }, { reply(200) }, { reply(412) }, proxy = proxy)
-        assertEquals(200, proxied.request("https://bili2233.cn/link").getInt("status"))
+    fun http412StopsProxiedAndDirectRequestsWithoutRetry() {
+        val proxied = ScriptedServer({ reply(412) }, { reply(412) }, proxy = proxy)
+        assertEquals(412, proxied.request("https://bili2233.cn/link").getInt("status"))
+        assertEquals(1, proxied.requests.size)
         assertEquals(412, proxied.request("https://api.bilibili.com.example.org/").getInt("status"))
-        assertEquals(3, proxied.requests.size)
+        assertEquals(2, proxied.requests.size)
         assertNull(proxied.requests.last().header("Cookie"))
         assertNull(proxied.requests.last().header("Referer"))
         val direct = ScriptedServer({ reply(412) })

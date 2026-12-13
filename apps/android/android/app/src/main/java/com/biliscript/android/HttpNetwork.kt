@@ -131,13 +131,11 @@ internal class HttpNetwork(base: OkHttpClient) {
         if (proxy == null || proxy.type() == Proxy.Type.DIRECT) return exchange.execute(direct, request)
 
         val proxied = client.newBuilder().proxy(proxy).build()
-        try {
-            val response = exchange.execute(proxied, request)
-            if (response.code != 412) return response
-            response.close()
+        return try {
+            exchange.execute(proxied, request)
         } catch (e: IOException) {
             if (e is SSLException || exchange.cancelled) throw e
+            exchange.execute(direct, request)
         }
-        return exchange.execute(direct, request)
     }
 }
