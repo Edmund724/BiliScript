@@ -6,7 +6,12 @@ import {
   supportsReaderModeUrlSync
 } from "../bilibili/video-id-shared.js";
 import { buildReaderModeUrl } from "../bilibili/reader-url.js";
-import { dispatchContentScriptMessage } from "../shared/messaging.js";
+import { consumeRuntimeLastError, dispatchContentScriptMessage } from "../shared/messaging.js";
+import {
+  initSidePanelPageState,
+  isBrowserSidePanelModeEnabled,
+  isSidePanelOpenForTab
+} from "../shared/side-panel-page-state.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeShowVideoPageReaderButton } from "@biliscript/core/settings/validators";
 import { state, isReaderViewOpen } from "@biliscript/reader/core/state";
@@ -194,6 +199,10 @@ contentEventBus.on("reader:closed", () => {
   setTickInterval(REINJECT_INTERVAL_MS);
   syncScriptButton();
 });
+contentEventBus.on("side-panel:state-changed", () => {
+  setTickInterval(REINJECT_INTERVAL_MS);
+  syncScriptButton();
+});
 contentEventBus.on("host:url-change", () => {
   setTickInterval(REINJECT_INTERVAL_MS);
   syncScriptButton();
@@ -240,8 +249,18 @@ function syncScriptButton(): void {
   if (!isYoutubeSiteActive()) {
     unwatchYoutubeTheme();
   }
+  if (isSidePanelOpenForTab()) {
+    brokenTicks = 0;
+    setTickInterval(PAUSED_INTERVAL_MS);
+    removeScriptButton();
+    return;
+  }
   const viewOpen = isReaderViewOpen();
-  const readerUrlMode = !isYoutubeSiteActive() && supportsReaderModeUrlSync() && isReaderMode();
+  const readerUrlMode =
+    !isBrowserSidePanelModeEnabled() &&
+    !isYoutubeSiteActive() &&
+    supportsReaderModeUrlSync() &&
+    isReaderMode();
   if (viewOpen && isReaderShellIntact()) {
     brokenTicks = 0;
     setTickInterval(PAUSED_INTERVAL_MS);
@@ -678,12 +697,6 @@ function styleScriptButton(
 function handleScriptButtonClick(event: MouseEvent): void {
   event.preventDefault();
   event.stopPropagation();
-  if (
-    !isReaderDetached() &&
-    (isReaderViewOpen() || (!isYoutubeSiteActive() && supportsReaderModeUrlSync() && isReaderMode()))
-  ) {
-    return;
-  }
   const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
   const showFailure = (error?: unknown) => {
     if (!button?.isConnected) return;
@@ -693,6 +706,37 @@ function handleScriptButtonClick(event: MouseEvent): void {
     button.title = message;
     button.setAttribute("aria-label", message);
   };
+  if (isBrowserSidePanelModeEnabled()) {
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: "side-panel-open-request",
+          intent: { action: "open", readerUrl: location.href }
+        },
+        (rawResponse: unknown) => {
+          const runtimeError = consumeRuntimeLastError();
+          let ok = false;
+          let respError: unknown;
+          if (rawResponse && typeof rawResponse === "object" && !Array.isArray(rawResponse)) {
+            ok = Reflect.get(rawResponse, "ok") === true;
+            respError = Reflect.get(rawResponse, "error");
+          }
+          if (runtimeError || !ok) {
+            showFailure(runtimeError || respError);
+          }
+        }
+      );
+    } catch (error) {
+      showFailure(error instanceof Error ? error.message : String(error));
+    }
+    return;
+  }
+  if (
+    !isReaderDetached() &&
+    (isReaderViewOpen() || (!isYoutubeSiteActive() && supportsReaderModeUrlSync() && isReaderMode()))
+  ) {
+    return;
+  }
   const dispatched = dispatchContentScriptMessage(
     { type: "reader-enter", readerUrl: resolveActionReaderUrl() },
     (response) => {
@@ -724,6 +768,21 @@ function bindPageEntryShortcuts(): void {
     if (toggleCombo && matchShortcutEvent(event, toggleCombo)) {
       event.preventDefault();
       event.stopPropagation();
+      if (isBrowserSidePanelModeEnabled()) {
+        try {
+          chrome.runtime.sendMessage(
+            {
+              type: "side-panel-toggle-request",
+              intent: { action: "open", readerUrl: location.href }
+            },
+            () => {
+              consumeRuntimeLastError();
+            }
+          );
+        } catch {
+        }
+        return;
+      }
       dispatchContentScriptMessage(
         { type: "reader-toggle", readerUrl: resolveActionReaderUrl() },
         () => {}
@@ -734,6 +793,21 @@ function bindPageEntryShortcuts(): void {
     if (overviewCombo && matchShortcutEvent(event, overviewCombo)) {
       event.preventDefault();
       event.stopPropagation();
+      if (isBrowserSidePanelModeEnabled()) {
+        try {
+          chrome.runtime.sendMessage(
+            {
+              type: "side-panel-open-request",
+              intent: { action: "overview", readerUrl: location.href, manual: true }
+            },
+            () => {
+              consumeRuntimeLastError();
+            }
+          );
+        } catch {
+        }
+        return;
+      }
       dispatchContentScriptMessage(
         { type: "reader-enter", readerUrl: resolveActionReaderUrl(), overview: { manual: true } },
         () => {}
@@ -751,6 +825,7 @@ function bindPageEntryShortcuts(): void {
   });
 }
 
+initSidePanelPageState();
 bindPageEntryShortcuts();
 watchVideoPageReaderButtonPreference();
 syncScriptButton();

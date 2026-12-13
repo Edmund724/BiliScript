@@ -1,6 +1,7 @@
 import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
 import { suppressUntil } from "../ai/player-ai-state.js";
 import { buildReaderModeUrl, replaceReaderModeUrl } from "../bilibili/reader-url.js";
+import { isBrowserSidePanelModeEnabled } from "../shared/side-panel-page-state.js";
 import {
   isReaderMode,
   stripReaderModeUrl,
@@ -142,7 +143,7 @@ export async function checkYoutubeBroadcastRestricted(): Promise<string | null> 
 }
 
 function shouldSyncReaderModeUrl(url: string = location.href): boolean {
-  return !isYoutubeSiteActive() && supportsReaderModeUrlSync(url);
+  return !isBrowserSidePanelModeEnabled() && !isYoutubeSiteActive() && supportsReaderModeUrlSync(url);
 }
 
 function resolveDetachedWindowTitle(): string {

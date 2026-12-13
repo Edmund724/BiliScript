@@ -46,9 +46,20 @@ import type {
   ContentScriptMessage,
   ContentScriptMessageType,
   ResponseOf,
-  SendResponse
+  SendResponse,
+  SidePanelBridgeContentMessage
 } from "../shared/messaging-protocol.js";
 import { registerContentScriptDispatcher } from "../shared/messaging.js";
+import {
+  isBrowserSidePanelModeEnabled,
+  setSidePanelOpenForTab
+} from "../shared/side-panel-page-state.js";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
+
+type SidePanelTabBridgeModule = typeof import("../reader/side-panel-tab-bridge.js");
+const sidePanelTabBridgeLoader = createLazyLoader<SidePanelTabBridgeModule>(
+  () => import("../reader/side-panel-tab-bridge.js")
+);
 
 export function bindRuntimeEvents() {
   if (state.ui.runtimeEventsBound) {
@@ -131,6 +142,18 @@ function handleAgentBridgeMessage<K extends ContentScriptMessageType>(
   return runAsyncMessage(sendResponse, async () => run(await import("../agent-bridge/content.js")));
 }
 
+function handleSidePanelBridgeMessage<K extends SidePanelBridgeContentMessage["type"]>(
+  sendResponse: ContentScriptReply<K>,
+  run: (mod: SidePanelTabBridgeModule) => Promise<ResponseOf<Msg<K>>> | ResponseOf<Msg<K>>
+): boolean {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return runAsyncMessage(sendResponse, () =>
+      Promise.reject(new Error("当前浏览器不支持原生侧边栏。"))
+    );
+  }
+  return runAsyncMessage(sendResponse, async () => run(await sidePanelTabBridgeLoader.load()));
+}
+
 const contentMessageHandlerTable = {
   "reader-enter": handleReaderShellEnter,
   "reader-restore": handleReaderShellEnter,
@@ -163,10 +186,50 @@ const contentMessageHandlerTable = {
     return false;
   },
   "side-panel-state-changed": (message, sendResponse) => {
-    contentEventBus.emit("side-panel:state-changed", { open: Boolean(message.open) });
+    const open = Boolean(message.open);
+    setSidePanelOpenForTab(open);
+    contentEventBus.emit("side-panel:state-changed", { open });
+    if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+      if (open) {
+        void sidePanelTabBridgeLoader
+          .load()
+          .then((mod) => mod.syncSidePanelTabBridgeOpenState(true))
+          .catch((error) => logWarn("[BILISCRIPT] side-panel tab bridge load failed", error));
+      } else if (sidePanelTabBridgeLoader.isLoaded()) {
+        void sidePanelTabBridgeLoader
+          .load()
+          .then((mod) => mod.syncSidePanelTabBridgeOpenState(false))
+          .catch(() => {});
+      }
+    }
     sendResponse({ ok: true });
     return false;
   },
+  "side-panel-bridge-get-context": (_m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) => ({
+      ok: true,
+      context: mod.collectSidePanelTabContext()
+    })),
+  "side-panel-bridge-fetch-subtitles": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeFetchSubtitles(m)
+    ),
+  "side-panel-bridge-fetch-comments": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeFetchComments(m)
+    ),
+  "side-panel-bridge-player-command": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgePlayerCommand(m)
+    ),
+  "side-panel-bridge-sync-player-subtitles": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeSyncPlayerSubtitles(m)
+    ),
+  "side-panel-bridge-resolve-audio-source": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeResolveAudioSource(m)
+    ),
   "agent-bridge-snapshot": (_m, sendResponse) =>
     handleAgentBridgeMessage(sendResponse, async (mod) => ({
       ok: true,
@@ -256,9 +319,11 @@ export function bindUrlChangeHandler() {
     },
     enforceNormalPageStateIfNeeded,
     isReaderViewOpen,
-    isReaderMode: (url: string) => supportsReaderModeUrlSync(url) && isReaderMode(url),
+    isReaderMode: (url: string) =>
+      !isBrowserSidePanelModeEnabled() && supportsReaderModeUrlSync(url) && isReaderMode(url),
     isSupportedVideoPage,
     shouldAutoOpen: (url: string) =>
+      !isBrowserSidePanelModeEnabled() &&
       Boolean(
         state.settings?.autoOpenReader &&
           isAutoOpenEligible(url) &&

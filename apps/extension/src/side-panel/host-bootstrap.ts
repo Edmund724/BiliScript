@@ -5,11 +5,13 @@ import {
   type SidePanelIntent,
   type SidePanelPortClientMessage,
   type SidePanelPortHostMessage,
+  type SidePanelTabBridgeEvent,
   type SidePanelTabUpdatedEvent
 } from "../shared/side-panel-protocol.js";
 
 export type SidePanelIntentListener = (intent: SidePanelIntent) => void;
 export type SidePanelTabUpdatedListener = (event: SidePanelTabUpdatedEvent) => void;
+export type SidePanelTabEventListener = (event: SidePanelTabBridgeEvent) => void;
 export type SidePanelCloseListener = (reason?: string) => void;
 
 export interface SidePanelHostHandle {
@@ -19,6 +21,7 @@ export interface SidePanelHostHandle {
   getCurrentUrl(): string;
   onIntent(listener: SidePanelIntentListener): () => void;
   onTabUpdated(listener: SidePanelTabUpdatedListener): () => void;
+  onTabEvent(listener: SidePanelTabEventListener): () => void;
   onClose(listener: SidePanelCloseListener): () => void;
   dispose(): void;
 }
@@ -45,7 +48,8 @@ function isHostMessage(value: unknown): value is SidePanelPortHostMessage {
   return (
     type === "side-panel-close" ||
     type === "side-panel-intent" ||
-    type === "side-panel-tab-updated"
+    type === "side-panel-tab-updated" ||
+    type === "side-panel-tab-event"
   );
 }
 
@@ -130,6 +134,7 @@ export async function mountSidePanelHost(
 
   const intentListeners = new Set<SidePanelIntentListener>();
   const tabUpdatedListeners = new Set<SidePanelTabUpdatedListener>();
+  const tabEventListeners = new Set<SidePanelTabEventListener>();
   const closeListeners = new Set<SidePanelCloseListener>();
   const bufferedIntents: SidePanelIntent[] = [];
 
@@ -190,6 +195,16 @@ export async function mountSidePanelHost(
         for (const listener of [...tabUpdatedListeners]) {
           listener(rawMessage);
         }
+        return;
+      }
+
+      if (rawMessage.type === "side-panel-tab-event") {
+        if (rawMessage.tabId !== tabId) {
+          return;
+        }
+        for (const listener of [...tabEventListeners]) {
+          listener(rawMessage.event);
+        }
       }
     };
 
@@ -225,6 +240,7 @@ export async function mountSidePanelHost(
     disposed = true;
     intentListeners.clear();
     tabUpdatedListeners.clear();
+    tabEventListeners.clear();
     closeListeners.clear();
     bufferedIntents.length = 0;
     try {
@@ -255,6 +271,12 @@ export async function mountSidePanelHost(
       tabUpdatedListeners.add(listener);
       return () => {
         tabUpdatedListeners.delete(listener);
+      };
+    },
+    onTabEvent(listener) {
+      tabEventListeners.add(listener);
+      return () => {
+        tabEventListeners.delete(listener);
       };
     },
     onClose(listener) {

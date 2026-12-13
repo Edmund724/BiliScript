@@ -123,6 +123,16 @@ const RESIDENT_RT_EXPORTS = [
     names: ["watchStorageKeys"],
   },
   {
+    id: "shared/side-panel-page-state.ts",
+    names: [
+      "isBrowserSidePanelModeEnabled",
+      "isSidePanelOpenForTab",
+      "syncSidePanelModePreference",
+      "setSidePanelOpenForTab",
+      "initSidePanelPageState",
+    ],
+  },
+  {
     id: "ai/lazy-player-ai.ts",
     names: ["loadPlayerAi", "isPlayerAiLoaded"],
   },
@@ -175,6 +185,7 @@ const ALL_GROUPS = {
     entries: [
       "ui/ui-renderer.ts",
       "reader/shell.ts",
+      "reader/side-panel-tab-bridge.ts",
       "reader/presentation.ts",
       "reader/index.ts",
       "reader/overview-coordinator.ts",
@@ -680,6 +691,7 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "shared/messaging.ts", mutable: true },
   { source: "shared/style-injector.ts", mutable: true },
   { source: "shared/watch-storage-keys.ts", mutable: true, chromiumOnly: true },
+  { source: "shared/runtime-capabilities.ts", mutable: false },
   { source: "bilibili/video-id-shared.ts", mutable: false },
   { source: "@biliscript/core/bilibili/video-id-shared.ts", mutable: false },
   { source: "@biliscript/core/settings/defaults.ts", mutable: false },

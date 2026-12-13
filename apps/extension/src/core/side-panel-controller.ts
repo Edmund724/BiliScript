@@ -49,8 +49,12 @@ export type SidePanelCommandResult = "handled" | "ignored" | "fallback";
 
 type OpenRequestMessage = Extract<BackgroundMessage, { type: "side-panel-open-request" }>;
 type OpenRequestReply = (response: BackgroundResponseOf<"side-panel-open-request">) => void;
+type ToggleRequestMessage = Extract<BackgroundMessage, { type: "side-panel-toggle-request" }>;
+type ToggleRequestReply = (response: BackgroundResponseOf<"side-panel-toggle-request">) => void;
 type QueryStateMessage = Extract<BackgroundMessage, { type: "side-panel-query-state" }>;
 type QueryStateReply = (response: BackgroundResponseOf<"side-panel-query-state">) => void;
+type TabEventMessage = Extract<BackgroundMessage, { type: "side-panel-tab-event" }>;
+type TabEventReply = (response: BackgroundResponseOf<"side-panel-tab-event">) => void;
 
 export interface SidePanelController {
   initialize(): Promise<void>;
@@ -74,11 +78,21 @@ export interface SidePanelController {
     sender: MessageSender,
     sendResponse: OpenRequestReply
   ): MessageReplyDecision;
+  handleToggleRequest(
+    message: ToggleRequestMessage,
+    sender: MessageSender,
+    sendResponse: ToggleRequestReply
+  ): MessageReplyDecision;
   handleQueryState(
     message: QueryStateMessage,
     sender: MessageSender,
     sendResponse: QueryStateReply
   ): MessageReplyDecision;
+  handleTabEvent(
+    message: TabEventMessage,
+    sender: MessageSender,
+    sendResponse: TabEventReply
+  ): void;
   attachPort(port: chrome.runtime.Port): boolean;
 }
 
@@ -121,9 +135,16 @@ export function createNoopSidePanelController(): SidePanelController {
       sendResponse({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
       return "answered";
     },
+    handleToggleRequest(_message, _sender, sendResponse) {
+      sendResponse({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
+      return "answered";
+    },
     handleQueryState(_message, _sender, sendResponse) {
       sendResponse({ ok: true, enabled: false, open: false });
       return "answered";
+    },
+    handleTabEvent(_message, _sender, sendResponse) {
+      sendResponse({ ok: true, delivered: false });
     },
     attachPort: () => false
   };
@@ -536,6 +557,49 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     return "hold";
   }
 
+  function handleToggleRequest(
+    message: ToggleRequestMessage,
+    sender: MessageSender,
+    sendResponse: ToggleRequestReply
+  ): MessageReplyDecision {
+    const tabId = sender.tab?.id;
+    if (!isPositiveTabId(tabId)) {
+      sendResponse({ ok: false, error: "找不到当前标签页。" });
+      return "answered";
+    }
+    const api = getApi();
+    if (!api) {
+      sendResponse({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
+      return "answered";
+    }
+    if (!sidePanelModeEnabled) {
+      sendResponse({ ok: false, error: "浏览器侧边栏模式未开启。" });
+      return "answered";
+    }
+    const tabUrl = sender.tab?.url;
+    if (tabUrl !== undefined && !isSupportedPage(tabUrl)) {
+      sendResponse({ ok: false, error: "当前网页不是受支持的视频页。" });
+      return "answered";
+    }
+
+    const openPort = openPanelPorts.get(tabId);
+    if (openPort) {
+      postHostMessage(openPort, { type: "side-panel-close", reason: "toggle" });
+      sendResponse({ ok: true, open: false });
+      return "answered";
+    }
+
+    const intent: SidePanelIntent = message.intent ?? {
+      action: "open",
+      ...(tabUrl ? { readerUrl: tabUrl } : {})
+    };
+    void openPanelSync(api, tabId, intent).then(
+      () => sendResponse({ ok: true, open: true }),
+      (error) => sendResponse({ ok: false, error: getErrorMessage(error) || "打开侧边栏失败。" })
+    );
+    return "hold";
+  }
+
   function handleQueryState(
     _message: QueryStateMessage,
     sender: MessageSender,
@@ -556,6 +620,29 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     }
     replyCurrent();
     return "answered";
+  }
+
+  function handleTabEvent(
+    message: TabEventMessage,
+    sender: MessageSender,
+    sendResponse: TabEventReply
+  ): void {
+    const tabId = sender.tab?.id;
+    if (!isPositiveTabId(tabId)) {
+      sendResponse({ ok: false, error: "找不到当前标签页。" });
+      return;
+    }
+    const port = openPanelPorts.get(tabId);
+    if (!port) {
+      sendResponse({ ok: true, delivered: false });
+      return;
+    }
+    postHostMessage(port, {
+      type: "side-panel-tab-event",
+      tabId,
+      event: message.event
+    });
+    sendResponse({ ok: true, delivered: true });
   }
 
   function attachPort(port: chrome.runtime.Port): boolean {
@@ -621,7 +708,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     handleActionClick,
     handleCommand,
     handleOpenRequest,
+    handleToggleRequest,
     handleQueryState,
+    handleTabEvent,
     attachPort
   };
 }

@@ -59,46 +59,104 @@ import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
 import {
   isValidSidePanelIntent,
+  isValidSidePanelTabBridgeEvent,
   SIDE_PANEL_PAGE_PATH,
   SIDE_PANEL_PORT_NAME,
+  type SidePanelBridgeCommentsResult,
+  type SidePanelBridgeContentMessage,
+  type SidePanelBridgeFetchCommentsMessage,
+  type SidePanelBridgeFetchCommentsResponse,
+  type SidePanelBridgeFetchSubtitlesMessage,
+  type SidePanelBridgeFetchSubtitlesResponse,
+  type SidePanelBridgeGetContextMessage,
+  type SidePanelBridgeGetContextResponse,
+  type SidePanelBridgePlayerCommandMessage,
+  type SidePanelBridgePlayerCommandResponse,
+  type SidePanelBridgeResolveAudioSourceMessage,
+  type SidePanelBridgeResolveAudioSourceResponse,
+  type SidePanelBridgeSecondarySubtitle,
+  type SidePanelBridgeSubtitlesResult,
+  type SidePanelBridgeSyncPlayerSubtitlesMessage,
+  type SidePanelBridgeSyncPlayerSubtitlesResponse,
   type SidePanelChatIntentPayload,
   type SidePanelCloseCommand,
   type SidePanelCloseReason,
   type SidePanelHelloMessage,
   type SidePanelIntent,
   type SidePanelIntentCommand,
+  type SidePanelLoopRange,
   type SidePanelOpenRequestMessage,
   type SidePanelOpenRequestResponse,
+  type SidePanelPlaybackState,
+  type SidePanelPlayerCommand,
   type SidePanelPortClientMessage,
   type SidePanelPortHostMessage,
   type SidePanelQueryStateMessage,
   type SidePanelQueryStateResponse,
   type SidePanelReadyMessage,
+  type SidePanelResolvedAudioSource,
   type SidePanelStateChangedMessage,
   type SidePanelStateChangedResponse,
-  type SidePanelTabUpdatedEvent
+  type SidePanelTabBridgeEvent,
+  type SidePanelTabEventMessage,
+  type SidePanelTabEventPortMessage,
+  type SidePanelTabEventResponse,
+  type SidePanelTabUpdatedEvent,
+  type SidePanelTabVideoContext,
+  type SidePanelToggleRequestMessage,
+  type SidePanelToggleRequestResponse,
+  type SidePanelVideoPageItem
 } from "./side-panel-protocol.js";
 
 export {
   isValidSidePanelIntent,
+  isValidSidePanelTabBridgeEvent,
   SIDE_PANEL_PAGE_PATH,
   SIDE_PANEL_PORT_NAME,
+  type SidePanelBridgeCommentsResult,
+  type SidePanelBridgeContentMessage,
+  type SidePanelBridgeFetchCommentsMessage,
+  type SidePanelBridgeFetchCommentsResponse,
+  type SidePanelBridgeFetchSubtitlesMessage,
+  type SidePanelBridgeFetchSubtitlesResponse,
+  type SidePanelBridgeGetContextMessage,
+  type SidePanelBridgeGetContextResponse,
+  type SidePanelBridgePlayerCommandMessage,
+  type SidePanelBridgePlayerCommandResponse,
+  type SidePanelBridgeResolveAudioSourceMessage,
+  type SidePanelBridgeResolveAudioSourceResponse,
+  type SidePanelBridgeSecondarySubtitle,
+  type SidePanelBridgeSubtitlesResult,
+  type SidePanelBridgeSyncPlayerSubtitlesMessage,
+  type SidePanelBridgeSyncPlayerSubtitlesResponse,
   type SidePanelChatIntentPayload,
   type SidePanelCloseCommand,
   type SidePanelCloseReason,
   type SidePanelHelloMessage,
   type SidePanelIntent,
   type SidePanelIntentCommand,
+  type SidePanelLoopRange,
   type SidePanelOpenRequestMessage,
   type SidePanelOpenRequestResponse,
+  type SidePanelPlaybackState,
+  type SidePanelPlayerCommand,
   type SidePanelPortClientMessage,
   type SidePanelPortHostMessage,
   type SidePanelQueryStateMessage,
   type SidePanelQueryStateResponse,
   type SidePanelReadyMessage,
+  type SidePanelResolvedAudioSource,
   type SidePanelStateChangedMessage,
   type SidePanelStateChangedResponse,
-  type SidePanelTabUpdatedEvent
+  type SidePanelTabBridgeEvent,
+  type SidePanelTabEventMessage,
+  type SidePanelTabEventPortMessage,
+  type SidePanelTabEventResponse,
+  type SidePanelTabUpdatedEvent,
+  type SidePanelTabVideoContext,
+  type SidePanelToggleRequestMessage,
+  type SidePanelToggleRequestResponse,
+  type SidePanelVideoPageItem
 };
 
 export type ReaderEnterChatPayload = {
@@ -190,6 +248,7 @@ export type ContentScriptMessage =
   | ReaderToggleMessage
   | ReaderRestoreMessage
   | SidePanelStateChangedMessage
+  | SidePanelBridgeContentMessage
   | LiveSessionTakeoverMessage
   | AgentBridgeSnapshotMessage
   | AgentBridgeSubtitlesMessage
@@ -1048,7 +1107,9 @@ export type BackgroundMessage =
   | CrossVideoTabMessage
   | CaptureVisibleTabMessage
   | SidePanelOpenRequestMessage
-  | SidePanelQueryStateMessage;
+  | SidePanelToggleRequestMessage
+  | SidePanelQueryStateMessage
+  | SidePanelTabEventMessage;
 
 export type BackgroundMessageType = BackgroundMessage["type"];
 
@@ -1737,11 +1798,25 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     reply: "branch",
     shape: (message) => message.intent === undefined || isValidSidePanelIntent(message.intent)
   }),
+  "side-panel-toggle-request": registerBackgroundMessage<
+    SidePanelToggleRequestMessage,
+    SidePanelToggleRequestResponse
+  >({
+    reply: "branch",
+    shape: (message) => message.intent === undefined || isValidSidePanelIntent(message.intent)
+  }),
   "side-panel-query-state": registerBackgroundMessage<
     SidePanelQueryStateMessage,
     SidePanelQueryStateResponse
   >({
     reply: "branch"
+  }),
+  "side-panel-tab-event": registerBackgroundMessage<
+    SidePanelTabEventMessage,
+    SidePanelTabEventResponse
+  >({
+    reply: "sync",
+    shape: (message) => isValidSidePanelTabBridgeEvent(message.event)
   })
 } satisfies {
   readonly [K in BackgroundMessageType]: BackgroundMessageRegistration<
@@ -1764,6 +1839,12 @@ export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends ReaderToggleMessage ? ReaderToggleResponse
   : M extends ReaderRestoreMessage ? ReaderRestoreResponse
   : M extends SidePanelStateChangedMessage ? SidePanelStateChangedResponse
+  : M extends SidePanelBridgeGetContextMessage ? SidePanelBridgeGetContextResponse
+  : M extends SidePanelBridgeFetchSubtitlesMessage ? SidePanelBridgeFetchSubtitlesResponse
+  : M extends SidePanelBridgeFetchCommentsMessage ? SidePanelBridgeFetchCommentsResponse
+  : M extends SidePanelBridgePlayerCommandMessage ? SidePanelBridgePlayerCommandResponse
+  : M extends SidePanelBridgeSyncPlayerSubtitlesMessage ? SidePanelBridgeSyncPlayerSubtitlesResponse
+  : M extends SidePanelBridgeResolveAudioSourceMessage ? SidePanelBridgeResolveAudioSourceResponse
   : M extends LiveSessionTakeoverMessage ? LiveSessionTakeoverResponse
   : M extends AgentBridgeSnapshotMessage ? AgentBridgeSnapshotResponse
   : M extends AgentBridgeSubtitlesMessage ? AgentBridgeSubtitlesResponse

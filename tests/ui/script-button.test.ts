@@ -927,3 +927,136 @@ describe("showVideoPageReaderButton 同步开关：首屏零闪现、全场景�
     expect(playerLiveBtn).not.toBeNull();
   });
 });
+
+describe("script-button 浏览器侧边栏模式联动（#220-B）", () => {
+  it("侧边栏模式下点击「文摘」按钮零异步同步发 side-panel-open-request，不触发页内 reader-enter", async () => {
+    const { syncSidePanelModePreference } = await import(
+      "../../apps/extension/src/shared/side-panel-page-state.js"
+    );
+    const { registerContentScriptDispatcher } = await import(
+      "../../apps/extension/src/shared/messaging.js"
+    );
+    const dispatcher = vi.fn(() => true);
+    registerContentScriptDispatcher(dispatcher);
+    syncSidePanelModePreference(true);
+
+    document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
+    await loadModule();
+    await vi.advanceTimersByTimeAsync(200);
+
+    const button = document.getElementById("biliscript-script-button") as HTMLButtonElement;
+    expect(button).not.toBeNull();
+
+    const sendSpy = vi.mocked(chrome.runtime.sendMessage);
+    sendSpy.mockClear();
+
+    button.click();
+
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(sendSpy).toHaveBeenCalledWith(
+      {
+        type: "side-panel-open-request",
+        intent: { action: "open", readerUrl: NORMAL_PAGE_URL }
+      },
+      expect.any(Function)
+    );
+    expect(dispatcher).not.toHaveBeenCalled();
+  });
+
+  it("侧边栏开启时隐藏「文摘」按钮，关闭后按 showVideoPageReaderButton 恢复，期间播放器快捷按钮常驻", async () => {
+    const { syncSidePanelModePreference, setSidePanelOpenForTab } = await import(
+      "../../apps/extension/src/shared/side-panel-page-state.js"
+    );
+    const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
+    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { startPlayerAiQuickAction, stopPlayerAiQuickAction } = await import(
+      "../../apps/extension/src/ai/player-ai.js"
+    );
+
+    syncSidePanelModePreference(true);
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      readerSplitLayout: true,
+      enablePlayerAiQuickAction: true,
+      showVideoPageReaderButton: true
+    });
+
+    document.body.innerHTML = `${makeToolbarHtml()}${makePlayerHtml()}<video src="blob:test"></video>`;
+    await loadModule();
+    startPlayerAiQuickAction();
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+    expect(document.getElementById("biliscript-player-ai-quick-action")).not.toBeNull();
+
+    setSidePanelOpenForTab(true);
+    contentEventBus.emit("side-panel:state-changed", { open: true });
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+    expect(document.getElementById("biliscript-player-ai-quick-action")).not.toBeNull();
+
+    setSidePanelOpenForTab(false);
+    contentEventBus.emit("side-panel:state-changed", { open: false });
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+
+    await chrome.storage.sync.set({ showVideoPageReaderButton: false });
+    const onChangedSpy = vi.mocked(chrome.storage.onChanged.addListener);
+    for (const [listener] of onChangedSpy.mock.calls) {
+      listener(
+        { showVideoPageReaderButton: { oldValue: true, newValue: false } },
+        "sync"
+      );
+    }
+    setSidePanelOpenForTab(true);
+    contentEventBus.emit("side-panel:state-changed", { open: true });
+    setSidePanelOpenForTab(false);
+    contentEventBus.emit("side-panel:state-changed", { open: false });
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+    stopPlayerAiQuickAction();
+  });
+
+  it("侧边栏模式下页内快捷键 toggleReader / generateOverview 同步发后台消息", async () => {
+    const { syncSidePanelModePreference } = await import(
+      "../../apps/extension/src/shared/side-panel-page-state.js"
+    );
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
+    const { state } = await import("../../packages/reader/src/core/state.js");
+
+    syncSidePanelModePreference(true);
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      readerSplitLayout: true
+    });
+
+    document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
+    await loadModule();
+
+    const sendSpy = vi.mocked(chrome.runtime.sendMessage);
+    sendSpy.mockClear();
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", code: "KeyB", altKey: true, bubbles: true }));
+    expect(sendSpy).toHaveBeenCalledWith(
+      {
+        type: "side-panel-toggle-request",
+        intent: { action: "open", readerUrl: NORMAL_PAGE_URL }
+      },
+      expect.any(Function)
+    );
+
+    sendSpy.mockClear();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "g", code: "KeyG", altKey: true, bubbles: true }));
+    expect(sendSpy).toHaveBeenCalledWith(
+      {
+        type: "side-panel-open-request",
+        intent: { action: "overview", readerUrl: NORMAL_PAGE_URL, manual: true }
+      },
+      expect.any(Function)
+    );
+  });
+});

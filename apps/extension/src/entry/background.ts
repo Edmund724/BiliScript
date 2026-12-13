@@ -796,7 +796,9 @@ const messageHandlerTable = {
   "cross-video-tab": handleCrossVideoTab,
   "capture-visible-tab": handleCaptureVisibleTab,
   "side-panel-open-request": sidePanelController.handleOpenRequest,
-  "side-panel-query-state": sidePanelController.handleQueryState
+  "side-panel-toggle-request": sidePanelController.handleToggleRequest,
+  "side-panel-query-state": sidePanelController.handleQueryState,
+  "side-panel-tab-event": sidePanelController.handleTabEvent
 } satisfies BackgroundMessageHandlers;
 
 chrome.runtime.onInstalled.addListener(async (details) => {

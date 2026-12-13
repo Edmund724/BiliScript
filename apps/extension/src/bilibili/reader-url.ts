@@ -1,5 +1,6 @@
 import { clipState } from "@biliscript/reader/core/state";
-import { computeCurrentClipSignature, type ClipSignatureEpisodeHint } from "./video-id-shared.js";
+import { computeCurrentClipSignature, isReaderMode, type ClipSignatureEpisodeHint } from "./video-id-shared.js";
+import { isBrowserSidePanelModeEnabled } from "../shared/side-panel-page-state.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 
 export { buildReaderModeUrl } from "./video-id-shared.js";
@@ -21,6 +22,9 @@ function currentEpisodeHint(): ClipSignatureEpisodeHint | undefined {
 export function replaceReaderModeUrl(nextUrl: unknown): void {
   const targetUrl = String(nextUrl || "").trim();
   if (!targetUrl || targetUrl === location.href) {
+    return;
+  }
+  if (isBrowserSidePanelModeEnabled() && isReaderMode(targetUrl)) {
     return;
   }
 

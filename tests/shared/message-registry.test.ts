@@ -70,7 +70,9 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "cross-video-tab": "async",
   "capture-visible-tab": "async",
   "side-panel-open-request": "branch",
-  "side-panel-query-state": "branch"
+  "side-panel-toggle-request": "branch",
+  "side-panel-query-state": "branch",
+  "side-panel-tab-event": "sync"
 };
 
 const SHAPE_REGISTERED_TYPES = [
@@ -114,6 +116,8 @@ const SHAPE_REGISTERED_TYPES = [
   "search-providers-save",
   "segment-cache",
   "side-panel-open-request",
+  "side-panel-tab-event",
+  "side-panel-toggle-request",
   "subtitle-cache",
   "subtitle-translate-siliconflow-key-save",
   "tencent-asr-flash-quota",
