@@ -1,9 +1,8 @@
-import { onActiveHostChange } from "../shared/active-host.js";
+import { onActiveHostChange, registerDetachedDocumentCleanup } from "../shared/active-host.js";
 import {
   resolveNodeWindow,
   safeRemoveListener
 } from "../shared/cross-doc.js";
-import { registerDetachedDocumentCleanup } from "../reader/detached-window.js";
 import {
   isPanelResizing,
   prefersReducedMotion

@@ -17,6 +17,7 @@ interface ActiveHostSlot {
   win: Window | null;
   seq: number;
   listeners: Set<ActiveHostListener>;
+  detachedDocCleanups?: Set<(targetDoc: Document) => void>;
   modeSwitchHandler: DetachedModeSwitchHandler | null;
 }
 
@@ -168,4 +169,25 @@ export function registerDetachedModeSwitchHandler(handler: DetachedModeSwitchHan
 export function requestDetachedModeSwitch(mode: DetachedWindowMode): unknown {
   const handler = readActiveHostSlot()?.modeSwitchHandler;
   return handler ? handler(mode) : undefined;
+}
+
+export function registerDetachedDocumentCleanup(
+  listener: (targetDoc: Document) => void
+): () => void {
+  const detachedDocCleanups = (ensureActiveHostSlot().detachedDocCleanups ??= new Set());
+  detachedDocCleanups.add(listener);
+  return () => {
+    detachedDocCleanups.delete(listener);
+  };
+}
+
+export function notifyDetachedDocumentCleanup(targetDoc: Document): void {
+  const cleanups = readActiveHostSlot()?.detachedDocCleanups;
+  if (!cleanups) return;
+  for (const cleanup of [...cleanups]) {
+    try {
+      cleanup(targetDoc);
+    } catch {
+    }
+  }
 }

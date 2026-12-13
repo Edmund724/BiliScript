@@ -8,15 +8,12 @@ import {
   safeRemoveListener,
 } from "../shared/cross-doc.js";
 import { trySetPointerCapture } from "../shared/dom-utils.js";
-import { ensureToggleSwitchStyles } from "../shared/style-injector.js";
 import {
   createSpringDriver,
   isPanelResizing,
   prefersReducedMotion,
   SPRING_PRESETS,
 } from "./spring-motion.js";
-
-ensureToggleSwitchStyles();
 
 const VELOCITY_PROJECTION_MS = 120;
 const DRAG_THRESHOLD_PX = 3;

@@ -1,15 +1,10 @@
-import { getFullscreenHost, isPlayerFullscreen } from "../bilibili/fullscreen.js";
+import { confirmDialogHost } from "./dialog-host.js";
 import { state as readerState } from "../core/state.js";
 import { activeById, getOpenerDocument } from "../shared/active-host.js";
-import { isElementNode, safeRemoveListener } from "../shared/cross-doc.js";
+import { isElementNode, isHtmlElement, safeRemoveListener } from "../shared/cross-doc.js";
 import { ids } from "../shared/dom-ids.js";
-import {
-  normalizeReaderPalette,
-  resolveEffectiveTheme,
-  resolveReaderThemeMode
-} from "../shared/host-theme.js";
+import { normalizeReaderPalette } from "@biliscript/core/shared/reader-theme";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { ensureReaderStyles } from "../shared/style-injector.js";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
 
 const HOST_CONFIRM_PORTAL_ID = "biliscript-host-confirm-portal";
@@ -45,19 +40,12 @@ let viewGeneration = 0;
 let resolvePending: (result: ConfirmDialogResult) => void = () => {};
 
 function isHostFullscreenActive(doc: Document): boolean {
-  if (isPlayerFullscreen()) {
-    return true;
-  }
-  try {
-    return Boolean(doc.querySelector("ytd-watch-flexy[fullscreen], #movie_player.ytp-fullscreen"));
-  } catch {
-    return false;
-  }
+  return confirmDialogHost?.isFullscreen(doc) ?? Boolean(doc.fullscreenElement);
 }
 
 function resolveHostPortalParent(doc: Document): HTMLElement | null {
-  const fullscreenHost = getFullscreenHost();
-  if (fullscreenHost && fullscreenHost.ownerDocument === doc) {
+  const fullscreenHost = confirmDialogHost?.getFullscreenHost() ?? doc.fullscreenElement;
+  if (isHtmlElement(fullscreenHost) && fullscreenHost.ownerDocument === doc) {
     return fullscreenHost;
   }
   return doc.body || doc.documentElement || null;
@@ -74,8 +62,9 @@ function mountHostConfirmPortal(): { portal: HTMLElement; cleanup: () => void } 
   portal.id = HOST_CONFIRM_PORTAL_ID;
   portal.className = "biliscript-host-confirm-portal";
   portal.setAttribute("data-biliscript-extension-node", "host-confirm-portal");
-  const mode = resolveReaderThemeMode(readerState.settings);
-  portal.dataset.theme = resolveEffectiveTheme(mode, doc);
+  const theme = readerState.settings.readerTheme;
+  portal.dataset.theme = confirmDialogHost?.resolveTheme(doc) ??
+    (theme === "dark" || theme === "light" ? theme : readerState.reader.readingTheme);
   portal.dataset.palette = normalizeReaderPalette(readerState.settings?.readerPalette);
   if (readerState.settings?.reduceTransparency === true) {
     portal.dataset.biliscriptReduceTransparency = "1";
@@ -234,7 +223,7 @@ export function confirmDialogWithResult(options: ConfirmDialogOptions): Promise<
 
   void (async () => {
     try {
-      await ensureReaderStyles();
+      await confirmDialogHost?.ensureReaderStyles();
     } catch {
     }
     if (generation !== state.generation || !state.open) {
