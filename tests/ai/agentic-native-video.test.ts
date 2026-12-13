@@ -9,7 +9,7 @@ import { drainGeminiSseStream, parseGeminiResponse } from "@biliscript/core/ai/a
 import { streamChat } from "../../apps/extension/src/ai/client.js";
 import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";
 import type { AiProvider, StreamChatEvent } from "@biliscript/core/ai/types";
-import type { ChatPortMessage } from "../../packages/reader/src/chat/protocol.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;

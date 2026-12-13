@@ -13,7 +13,7 @@ import type {
   VideoPlayerControlResult
 } from "@biliscript/core/shared/video-player-control";
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
-import type { ChatNoteToolRequestEvent } from "@biliscript/reader/chat/protocol";
+import type { ChatNoteToolRequestEvent } from "./protocol.js";
 import { createVideoNotesToolExecutor } from "../notes/video-notes-tool-executor.js";
 import { resolveEffectiveNoteDownloadSubdir } from "../notes/export-actions.js";
 import type { HostPermissionResult, ProviderOriginsProxyResult } from "../core/host-permissions.js";
@@ -64,7 +64,7 @@ export {
   detachConversationIdentity,
   rebuildCurrentContextKeyFromContext
 } from "@biliscript/reader/chat/chat-state";
-export { OFFSCREEN_CHAT_PORT_NAME } from "@biliscript/reader/chat/protocol";
+export { OFFSCREEN_CHAT_PORT_NAME } from "./protocol.js";
 export {
   CONVERSATIONS_STORAGE_KEY,
   CONVERSATIONS_SYNC_SIGNAL_KEY,

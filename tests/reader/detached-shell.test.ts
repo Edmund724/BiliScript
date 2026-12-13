@@ -9,7 +9,7 @@ import {
 } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { installConnectPortHost } from "../helpers/fake-chrome-port.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../packages/reader/src/chat/protocol.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 import {
   MERMAID_BLOCK_ATTR,
   MERMAID_SOURCE_CLASS

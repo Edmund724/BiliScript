@@ -4,7 +4,7 @@ import type { Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import type { ChatSessionState } from "../../packages/reader/src/chat/chat-state.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../packages/reader/src/chat/protocol.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 
 type MockedMethods<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K];

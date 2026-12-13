@@ -5,7 +5,7 @@ import {
   type ChatSpeechEvent,
   type ChatSpeechPortMessage,
   type ChatSpeechRequest
-} from "@biliscript/reader/chat/protocol";
+} from "./protocol.js";
 
 export { TTS_UNSUPPORTED_ERROR };
 

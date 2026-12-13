@@ -10,7 +10,7 @@ import {
   type ChatSpeechPortMessage,
   type ChatSpeechRequest,
   type ChatSpeechVoice
-} from "@biliscript/reader/chat/protocol";
+} from "./protocol.js";
 
 export type { ChatSpeechEvent, ChatSpeechVoice };
 

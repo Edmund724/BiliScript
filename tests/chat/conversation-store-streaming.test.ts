@@ -7,7 +7,7 @@ import type { OrdinaryConversation } from "../../packages/reader/src/chat/conver
 import type { CreateConversationStoreDeps } from "../../apps/extension/src/chat/conversation-store.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../packages/reader/src/chat/protocol.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 
 let createConversationStore: typeof import("../../apps/extension/src/chat/conversation-store.js").createConversationStore;
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;

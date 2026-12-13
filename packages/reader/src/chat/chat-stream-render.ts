@@ -6,7 +6,7 @@ import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachment
 import { createChatImageViewer } from "./chat-image-viewer.js";
 import { createChatTextViewer } from "./chat-text-viewer.js";
 import type { ChatMessageQuote, SlashSkillMeta } from "./conversation-types.js";
-import type { ChatToolStatusEvent } from "./protocol.js";
+import type { ChatToolStatusEvent } from "@biliscript/core/ai/chat-protocol";
 import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
 import { createMessageActionsController, type SaveNoteActionResult } from "./render/message-actions.js";

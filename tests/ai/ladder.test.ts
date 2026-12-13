@@ -11,7 +11,7 @@ import {
   type StreamChatFn,
   type WebSearchRuntime
 } from "../../apps/extension/src/ai/ladder.js";
-import type { ChatPortMessage } from "../../packages/reader/src/chat/protocol.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 import { makeOverflowError } from "@biliscript/core/ai/output-budget";
 import type { ChatMessage } from "@biliscript/core/ai/types";
 

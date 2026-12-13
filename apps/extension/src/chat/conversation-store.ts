@@ -65,7 +65,7 @@ import {
   type ConversationSummaryItem,
   type OrdinaryConversation
 } from "@biliscript/reader/chat/conversation-types";
-import type { ChatTranscriptMode } from "@biliscript/reader/chat/protocol";
+import type { ChatTranscriptMode } from "./protocol.js";
 
 export type Conversation = ChatSessionSavedConversation;
 

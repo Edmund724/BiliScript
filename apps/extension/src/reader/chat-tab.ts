@@ -21,7 +21,7 @@ import {
   captureLiveClipSignature,
   handleCommittedChatTurnForNotes
 } from "../notes/auto-export-controller.js";
-import { isVideoNoteTurn } from "@biliscript/reader/chat/protocol";
+import { isVideoNoteTurn } from "../chat/protocol.js";
 import { syncSaveNoteButtons } from "@biliscript/reader/chat/render/message-actions";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,

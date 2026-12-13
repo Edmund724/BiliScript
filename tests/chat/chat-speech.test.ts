@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { attachChatSpeechPort, TTS_UNSUPPORTED_ERROR } from "../../apps/extension/src/chat/chat-speech-bg.js";
-import { CHAT_SPEECH_PORT_NAME, type ChatSpeechPortMessage } from "../../packages/reader/src/chat/protocol.js";
+import { CHAT_SPEECH_PORT_NAME, type ChatSpeechPortMessage } from "../../apps/extension/src/chat/protocol.js";
 import {
   createChatSpeechController,
   createDefaultSpeechEngine,

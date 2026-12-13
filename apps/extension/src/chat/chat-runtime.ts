@@ -65,7 +65,7 @@ import {
   type ChatPortMessage,
   type ChatTranscriptMode,
   type ChatTurnKind
-} from "@biliscript/reader/chat/protocol";
+} from "./protocol.js";
 import type {
   VideoPlayerControlCommand,
   VideoPlayerControlResult

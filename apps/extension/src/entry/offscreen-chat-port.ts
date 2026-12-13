@@ -49,7 +49,7 @@ import {
   type ManageVideoNotesExecutionRequest,
   type ManageVideoNotesExecutionResult
 } from "../ai/manage-video-notes-tool.js";
-import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "@biliscript/reader/chat/protocol";
+import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
 import { isChatMcpSelectionPayload } from "../chat/mcp-prefs.js";
 import type {
   OffscreenChatMessage,

@@ -14,7 +14,7 @@ import type {
   ChatVideoFrameToolStatusEvent,
   ChatVideoNavigationPhase,
   ChatVideoNavigationToolStatusEvent
-} from "../protocol.js";
+} from "@biliscript/core/ai/chat-protocol";
 import type { ChatSearchSource, HistorySearchTurn, HistoryTimelineStep } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
 import { renderThinkingTextLines, type ThinkingBufferController } from "./thinking-buffer.js";

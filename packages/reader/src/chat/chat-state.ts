@@ -12,7 +12,7 @@ import {
   type ConversationSummaryInput,
   type ConversationSummaryItem
 } from "./conversation-types.js";
-import type { ChatTranscriptMode } from "./protocol.js";
+import type { ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 
 export type {
   ChatSessionMessage,

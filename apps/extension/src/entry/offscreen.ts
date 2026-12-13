@@ -6,7 +6,7 @@ import { ASR_DECODE_PORT_NAME, ASR_DECODE_ACTION, ASR_PROBE_ACTION, ASR_MSG_ERRO
 import { createSubtitleBodySlot } from "./offscreen-subtitle-slot.js";
 import { attachOffscreenChatPort } from "./offscreen-chat-port.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
-import { OFFSCREEN_CHAT_PORT_NAME } from "@biliscript/reader/chat/protocol";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../chat/protocol.js";
 import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
 import { attachMossLivePort } from "../live/offscreen-moss-port.js";
 import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../core/provider-http-offscreen.js";

@@ -5,7 +5,7 @@ import {
   type SlashSkillMeta,
   type SlashSkillSource
 } from "./conversation-types.js";
-import type { ChatTurnKind } from "./protocol.js";
+import type { ChatTurnKind } from "@biliscript/core/ai/chat-protocol";
 
 export { normalizeSlashSkillMeta, type SlashSkillMeta, type SlashSkillSource };
 

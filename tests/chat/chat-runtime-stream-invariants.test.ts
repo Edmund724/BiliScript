@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatRuntimePort, ChatPortMessage } from "../../apps/extension/src/chat/chat-runtime.js";
-import { isChatPortMessage } from "../../packages/reader/src/chat/protocol.js";
+import { isChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
 vi.mock("../../packages/reader/src/ui/lazy-mermaid.js", () => ({
   hydrateMermaid: vi.fn()

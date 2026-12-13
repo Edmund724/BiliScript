@@ -149,7 +149,7 @@ describe("TTS 后台防御判空与界面门控", () => {
     });
 
     const { attachChatSpeechPort, TTS_UNSUPPORTED_ERROR } = await import("../../apps/extension/src/chat/chat-speech-bg.js");
-    const { CHAT_SPEECH_PORT_NAME } = await import("../../packages/reader/src/chat/protocol.js");
+    const { CHAT_SPEECH_PORT_NAME } = await import("../../apps/extension/src/chat/protocol.js");
 
     const messageListeners: Array<(msg: unknown) => void> = [];
     const disconnectListeners: Array<() => void> = [];

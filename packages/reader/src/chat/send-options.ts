@@ -1,7 +1,7 @@
 import type { InteractionAnchorHint } from "@biliscript/core/ai/chat-hybrid-retrieval";
 import type { AiContext, ImagePart } from "@biliscript/core/ai/types";
 import type { ChatMessageQuote, SlashSkillMeta } from "./conversation-types.js";
-import type { ChatTranscriptMode, ChatTurnKind } from "./protocol.js";
+import type { ChatTranscriptMode, ChatTurnKind } from "@biliscript/core/ai/chat-protocol";
 
 export type SendVerdict = "accepted" | "blocked" | "ignored";
 

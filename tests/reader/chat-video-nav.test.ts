@@ -6,7 +6,7 @@ import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
 } from "../../packages/reader/src/chat/chat-state.js";
-import type { ChatPortMessage } from "../../packages/reader/src/chat/protocol.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
 function createRendererFixture() {
   document.body.innerHTML = `<div class="chat-messages"></div>`;
