@@ -177,37 +177,32 @@ function bindCursorSync(wrap: HTMLElement): void {
   cursorSync = sync;
 }
 
-function isActionableElement(el: HTMLElement): boolean {
+function isControlDisabled(el: HTMLElement): boolean {
   if (!el.isConnected || el.hidden) {
-    return false;
+    return true;
   }
   if (el instanceof HTMLButtonElement && el.disabled) {
-    return false;
+    return true;
   }
-  if (
+  return (
     el.getAttribute("aria-disabled") === "true" ||
     el.getAttribute("data-disabled") === "true" ||
     el.classList.contains("bpx-state-disabled") ||
+    el.classList.contains("bpx-state-hide") ||
     el.classList.contains("disabled") ||
     el.classList.contains("is-disabled")
-  ) {
+  );
+}
+
+function isNativeNextButtonEnabled(el: HTMLElement): boolean {
+  if (isControlDisabled(el)) {
     return false;
   }
-  if (
-    el.style.display === "none" ||
-    el.style.visibility === "hidden" ||
-    el.style.pointerEvents === "none"
-  ) {
+  if (el.style.display === "none") {
     return false;
   }
   if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
-    const computed = window.getComputedStyle(el);
-    if (
-      computed.display === "none" ||
-      computed.visibility === "hidden" ||
-      computed.opacity === "0" ||
-      computed.pointerEvents === "none"
-    ) {
+    if (window.getComputedStyle(el).display === "none") {
       return false;
     }
   }
@@ -226,34 +221,57 @@ function resolveHrefToBiliUrl(rawHref: string | null): string {
   }
 }
 
+function isBiliVideoHref(resolvedUrl: string): boolean {
+  if (!resolvedUrl) {
+    return false;
+  }
+  try {
+    const parsed = new URL(resolvedUrl);
+    if (parsed.hostname !== "www.bilibili.com") {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return isWatchlaterPage(resolvedUrl) || Boolean(extractBvid(resolvedUrl) || extractAid(resolvedUrl));
+}
+
+function extractAidFromUrlPreferBvid(url: string): string {
+  const bvid = extractBvid(url);
+  if (bvid) {
+    const fromBvid = bvidToAid(bvid);
+    if (fromBvid) {
+      return fromBvid;
+    }
+  }
+  return extractAid(url);
+}
+
 function extractAidFromPlaylistItem(item: HTMLElement): string {
-  const attrTargets = [item, ...Array.from(item.querySelectorAll<HTMLElement>("[data-aid], [data-oid], [data-bvid], [data-key]"))];
+  const attrTargets = [
+    item,
+    ...Array.from(item.querySelectorAll<HTMLElement>("[data-aid], [data-bvid], [data-key], [data-oid]"))
+  ];
   for (const el of attrTargets) {
-    const directAid = normalizeWatchLaterAid(el.getAttribute("data-aid") || el.getAttribute("data-oid"));
+    const directAid = normalizeWatchLaterAid(el.getAttribute("data-aid"));
     if (directAid) {
       return directAid;
     }
-    const rawKey = (el.getAttribute("data-bvid") || el.getAttribute("data-key") || "").trim();
-    if (rawKey) {
-      const fromBv = bvidToAid(rawKey);
+  }
+  for (const el of attrTargets) {
+    const rawBv = (el.getAttribute("data-bvid") || el.getAttribute("data-key") || "").trim();
+    if (rawBv) {
+      const fromBv = bvidToAid(rawBv);
       if (fromBv) {
         return fromBv;
-      }
-      const keyAid = normalizeWatchLaterAid(rawKey);
-      if (keyAid) {
-        return keyAid;
       }
     }
   }
   const links = Array.from(item.querySelectorAll<HTMLAnchorElement>("a[href]"));
   for (const link of links) {
     const resolved = resolveHrefToBiliUrl(link.getAttribute("href"));
-    if (!resolved) {
+    if (!isBiliVideoHref(resolved)) {
       continue;
-    }
-    const linkAid = extractAid(resolved);
-    if (linkAid) {
-      return linkAid;
     }
     const linkBvid = extractBvid(resolved);
     if (linkBvid) {
@@ -261,6 +279,24 @@ function extractAidFromPlaylistItem(item: HTMLElement): string {
       if (converted) {
         return converted;
       }
+    }
+  }
+  for (const link of links) {
+    const resolved = resolveHrefToBiliUrl(link.getAttribute("href"));
+    if (!isBiliVideoHref(resolved)) {
+      continue;
+    }
+    const linkAid = extractAid(resolved);
+    if (linkAid) {
+      return linkAid;
+    }
+  }
+  for (const el of attrTargets) {
+    const fallbackOid = normalizeWatchLaterAid(
+      el.getAttribute("data-oid") || el.getAttribute("data-key")
+    );
+    if (fallbackOid) {
+      return fallbackOid;
     }
   }
   return "";
@@ -306,7 +342,7 @@ function findWatchLaterPlaylistContext(currentAid: string): WatchLaterPlaylistCo
   let nextItem: HTMLElement | null = null;
   for (let i = activeIndex + 1; i < items.length; i += 1) {
     const candidate = items[i];
-    if (!candidate || !isActionableElement(candidate)) {
+    if (!candidate || isControlDisabled(candidate)) {
       continue;
     }
     const candidateAid = extractAidFromPlaylistItem(candidate);
@@ -321,16 +357,10 @@ function findWatchLaterPlaylistContext(currentAid: string): WatchLaterPlaylistCo
 
 function resolveCurrentWatchLaterAid(): string {
   const href = location.href;
-  const urlAid = extractAid(href);
+  const urlBvid = extractBvid(href);
+  const urlAid = extractAidFromUrlPreferBvid(href);
   if (urlAid) {
     return urlAid;
-  }
-  const urlBvid = extractBvid(href);
-  if (urlBvid) {
-    const converted = bvidToAid(urlBvid);
-    if (converted) {
-      return converted;
-    }
   }
   const items = collectWatchLaterPlaylistItems();
   const activeItem = items.find((item) => isPlaylistItemMarkedActive(item));
@@ -371,7 +401,7 @@ function findNativeNextEpisodeButton(host: HTMLElement | null): HTMLElement | nu
         if (candidate.closest("[data-biliscript-extension-node]")) {
           continue;
         }
-        if (isActionableElement(candidate)) {
+        if (isNativeNextButtonEnabled(candidate)) {
           return candidate;
         }
       }
@@ -391,13 +421,30 @@ function isDeleteControlNode(el: Element): boolean {
   return DELETE_ACTION_RE.test(descriptor);
 }
 
+function isWatchLaterVideoLink(anchor: HTMLAnchorElement): boolean {
+  if (isControlDisabled(anchor) || isDeleteControlNode(anchor)) {
+    return false;
+  }
+  if ((anchor.getAttribute("target") || "").trim().toLowerCase() === "_blank") {
+    return false;
+  }
+  const resolved = resolveHrefToBiliUrl(anchor.getAttribute("href"));
+  return isBiliVideoHref(resolved);
+}
+
 function findPlaylistItemClickTarget(item: HTMLElement): HTMLElement {
-  const candidates = Array.from(item.querySelectorAll<HTMLElement>("a[href], [role='button'], button"));
-  for (const candidate of candidates) {
-    if (!isActionableElement(candidate) || isDeleteControlNode(candidate)) {
+  const links = Array.from(item.querySelectorAll<HTMLAnchorElement>("a[href]"));
+  for (const link of links) {
+    if (isWatchLaterVideoLink(link)) {
+      return link;
+    }
+  }
+  const controls = Array.from(item.querySelectorAll<HTMLElement>("[role='button'], button"));
+  for (const control of controls) {
+    if (isControlDisabled(control) || isDeleteControlNode(control) || control.closest("a[href]")) {
       continue;
     }
-    return candidate;
+    return control;
   }
   return item;
 }

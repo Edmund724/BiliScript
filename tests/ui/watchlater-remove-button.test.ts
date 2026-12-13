@@ -396,4 +396,130 @@ describe("B 站稍后再看播放器右侧移除当前视频快捷按钮", () =>
     await vi.advanceTimersByTimeAsync(32);
     expect(document.getElementById(removeMod.WATCHLATER_REMOVE_BUTTON_ID)).toBeNull();
   });
+
+  it("多 P 稍后再看 URL 同时含 bvid 与分 P oid 时，优先从 bvid 换算 aid 而非误发 oid", async () => {
+    const fetchMock = vi.fn(async () => createFetchJsonResponse({ code: 0, message: "0", ttl: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+    setWatchLaterSetting(true);
+    setLocationUrl("https://www.bilibili.com/list/watchlater?bvid=BV1xx411c7mD&oid=103");
+    document.body.innerHTML = `
+      <div id="bilibili-player">
+        <div class="bpx-player-container">
+          <div class="bpx-player-video-area">
+            <video></video>
+            <div class="bpx-player-control-wrap">
+              <button type="button" class="bpx-player-ctrl-btn bpx-player-ctrl-next">下一集</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <aside class="playlist-container--right">
+        <div class="action-list-item-wrap action-list-item-active" data-oid="103" data-bvid="BV1xx411c7mD">
+          <a href="/list/watchlater?bvid=BV1xx411c7mD&oid=103">多 P 视频一</a>
+        </div>
+        <div class="action-list-item-wrap" data-oid="204" data-bvid="BV17x411w7KC">
+          <a href="/list/watchlater?bvid=BV17x411w7KC&oid=204">视频二</a>
+        </div>
+      </aside>
+    `;
+    const nextClickSpy = vi.fn();
+    document.querySelector(".bpx-player-ctrl-next")!.addEventListener("click", nextClickSpy);
+
+    removeMod.startWatchLaterRemoveButton();
+    await vi.advanceTimersByTimeAsync(32);
+
+    const btn = document.getElementById(removeMod.WATCHLATER_REMOVE_BUTTON_ID) as HTMLButtonElement;
+    btn.click();
+    await vi.waitFor(() => {
+      expect(nextClickSpy).toHaveBeenCalledTimes(1);
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      BILI_WATCHLATER_DELETE_API,
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        body: "aid=2&csrf=test_csrf_token"
+      })
+    );
+  });
+
+  it("控制栏自动隐藏且右侧播单收起隐藏时，仍识别非末集并触发原生下一集按钮", async () => {
+    const fetchMock = vi.fn(async () => createFetchJsonResponse({ code: 0, message: "0", ttl: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+    setWatchLaterSetting(true);
+    setLocationUrl(WATCHLATER_V1_URL);
+    const { nextBtn } = mountWatchLaterPlayerDom({ activeIndex: 0, includeNextBtn: true, includePlaylist: true });
+    const controlWrap = document.querySelector<HTMLElement>(".bpx-player-control-wrap")!;
+    controlWrap.style.visibility = "hidden";
+    controlWrap.style.opacity = "0";
+    controlWrap.style.pointerEvents = "none";
+    const sidebar = document.querySelector<HTMLElement>(".playlist-container--right")!;
+    sidebar.style.display = "none";
+    sidebar.style.visibility = "hidden";
+
+    const nextClickSpy = vi.fn(() => {
+      setLocationUrl(WATCHLATER_V2_URL);
+    });
+    nextBtn!.addEventListener("click", nextClickSpy);
+
+    removeMod.startWatchLaterRemoveButton();
+    await vi.advanceTimersByTimeAsync(32);
+
+    const btn = document.getElementById(removeMod.WATCHLATER_REMOVE_BUTTON_ID) as HTMLButtonElement;
+    btn.click();
+    await vi.waitFor(() => {
+      expect(nextClickSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("回落点击下一列表项时忽略 UP 主主页链接，优先点击卡片容器或视频链接", async () => {
+    const fetchMock = vi.fn(async () => createFetchJsonResponse({ code: 0, message: "0", ttl: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+    setWatchLaterSetting(true);
+    setLocationUrl(WATCHLATER_V1_URL);
+    document.body.innerHTML = `
+      <div id="bilibili-player">
+        <div class="bpx-player-container">
+          <div class="bpx-player-video-area">
+            <video></video>
+            <div class="bpx-player-control-wrap"></div>
+          </div>
+        </div>
+      </div>
+      <aside class="playlist-container--right">
+        <div class="action-list-item-wrap action-list-item-active" data-bvid="BV17x411w7KC">
+          <a class="up-link" href="https://space.bilibili.com/10001">UP一</a>
+          <div class="title">视频一</div>
+        </div>
+        <div class="action-list-item-wrap" data-bvid="BV1oi4y1x7j3">
+          <a class="up-link" href="https://space.bilibili.com/10002">UP二</a>
+          <div class="title">视频二</div>
+          <button type="button" class="delete-btn" aria-label="移除">删除</button>
+        </div>
+      </aside>
+    `;
+    const items = Array.from(document.querySelectorAll<HTMLElement>(".action-list-item-wrap"));
+    const secondItem = items[1]!;
+    const upLink = secondItem.querySelector<HTMLAnchorElement>(".up-link")!;
+    const deleteBtn = secondItem.querySelector<HTMLButtonElement>(".delete-btn")!;
+    const itemClickSpy = vi.fn();
+    const upLinkClickSpy = vi.fn((event: Event) => event.preventDefault());
+    const deleteClickSpy = vi.fn();
+    secondItem.addEventListener("click", itemClickSpy);
+    upLink.addEventListener("click", upLinkClickSpy);
+    deleteBtn.addEventListener("click", deleteClickSpy);
+
+    removeMod.startWatchLaterRemoveButton();
+    await vi.advanceTimersByTimeAsync(32);
+
+    const btn = document.getElementById(removeMod.WATCHLATER_REMOVE_BUTTON_ID) as HTMLButtonElement;
+    btn.click();
+    await vi.waitFor(() => {
+      expect(itemClickSpy).toHaveBeenCalledTimes(1);
+    });
+
+    expect(upLinkClickSpy).not.toHaveBeenCalled();
+    expect(deleteClickSpy).not.toHaveBeenCalled();
+  });
 });
