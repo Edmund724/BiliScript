@@ -1,0 +1,145 @@
+package com.biliscript.android
+
+import com.dokar.quickjs.QuickJs
+import com.dokar.quickjs.binding.asyncFunction
+import com.dokar.quickjs.binding.function
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import org.json.JSONObject
+import java.io.Closeable
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+internal class HttpFailure(message: String) : IOException(message)
+
+internal class HttpExchange : Closeable {
+    @Volatile var cancelled = false
+        private set
+    @Volatile private var call: Call? = null
+    private var response: Response? = null
+    private var deadline: Long? = null
+
+    fun open(network: HttpNetwork, options: JSONObject, body: ByteArray?): String {
+        val timeout = options.optLong("timeoutMs")
+        if (timeout > 0) deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout)
+        val result = network.open(this, options, body)
+        synchronized(this) {
+            if (cancelled) {
+                result.close()
+                throw IOException()
+            }
+            response = result
+        }
+        val headers = JSONObject()
+        for (name in result.headers.names()) {
+            val key = name.lowercase()
+            if (key != "set-cookie" && key != "set-cookie2") {
+                headers.put(key, result.headers(name).joinToString(", "))
+            }
+        }
+        return JSONObject()
+            .put("url", result.request.url.toString())
+            .put("status", result.code)
+            .put("headers", headers)
+            .toString()
+    }
+
+    fun execute(client: OkHttpClient, request: Request): Response {
+        val next = client.newCall(request)
+        call = next
+        if (cancelled) throw IOException()
+        deadline?.let {
+            if (it - System.nanoTime() <= 0L) throw InterruptedIOException()
+            next.timeout().deadlineNanoTime(it)
+        }
+        return next.execute()
+    }
+
+    @Synchronized
+    fun read(): ByteArray? {
+        val bytes = ByteArray(16 * 1024)
+        val n = checkNotNull(response).body!!.byteStream().read(bytes)
+        return when (n) {
+            -1 -> {
+                response?.close()
+                response = null
+                call = null
+                null
+            }
+            bytes.size -> bytes
+            else -> bytes.copyOf(n)
+        }
+    }
+
+    override fun close() {
+        cancelled = true
+        call?.cancel()
+        synchronized(this) {
+            response?.close()
+            response = null
+        }
+    }
+}
+
+@OptIn(ExperimentalUnsignedTypes::class)
+internal class NativeHttp(client: OkHttpClient = OkHttpClient()) : Closeable {
+    private val network = HttpNetwork(client)
+    private val active = ConcurrentHashMap<String, HttpExchange>()
+    private var nextId = 0L
+    private var closed = false
+
+    fun bind(js: QuickJs) {
+        js.function("__httpReserve") { reserve() }
+        js.asyncFunction("__httpOpen") { args ->
+            withExchange(args[0] as String) { exchange ->
+                val bytes = when (val body = args[2]) {
+                    null -> null
+                    is UByteArray -> body.asByteArray()
+                    is ByteArray -> body
+                    else -> throw IllegalArgumentException()
+                }
+                exchange.open(network, JSONObject(args[1] as String), bytes)
+            }
+        }
+        js.asyncFunction("__httpRead") { args ->
+            withExchange(args[0] as String) { it.read()?.asUByteArray() }
+        }
+        js.function("__httpCancel") { args ->
+            active.remove(args[0] as String)?.close()
+            Unit
+        }
+    }
+
+    @Synchronized
+    private fun reserve(): String {
+        check(!closed) { "HTTP 端口已关闭" }
+        val id = (++nextId).toString()
+        active[id] = HttpExchange()
+        return id
+    }
+
+    private suspend fun <T> withExchange(id: String, block: (HttpExchange) -> T): T =
+        withContext(Dispatchers.IO) {
+            try {
+                block(checkNotNull(active[id]))
+            } catch (e: HttpFailure) {
+                throw e
+            } catch (_: InterruptedIOException) {
+                throw HttpFailure("网络请求超时，请检查连接后重试")
+            } catch (_: Exception) {
+                throw HttpFailure("网络请求失败，请检查 HTTPS 地址与网络连接")
+            }
+        }
+
+    @Synchronized
+    override fun close() {
+        closed = true
+        active.keys.forEach { active.remove(it)?.close() }
+    }
+}
