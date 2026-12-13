@@ -4,10 +4,11 @@ import { normalizeSettingField } from "../core/settings-store.js";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
-import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
+import { computeCurrentClipSignature, extractPageIndex, extractVideoId } from "../bilibili/video-id-shared.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { readLiveCredentialReady, watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import {
+  detectSiteFromUrl,
   extractYoutubeVideoId,
   getSiteCapabilities
 } from "@biliscript/reader/shared/site";
@@ -52,6 +53,16 @@ import { isReaderTranscribing } from "./transcribe-banner.js";
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { requestReaderManualAsr } from "./manual-asr-trigger.js";
 import { ensureOnDemandAsrSubtitle } from "./on-demand-asr.js";
+import { createChatBatchUi } from "@biliscript/reader/reader/chat-batch-ui";
+import {
+  createBatchSummaryController,
+  type BatchPreviousVideoIdentity,
+  type BatchSummaryTurnResult
+} from "./batch-summary-controller.js";
+import { desktopPlayer } from "./sync.js";
+import { doesConversationMatchCurrentContext } from "@biliscript/core/ai/conversation";
+import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/current-default-prompts";
+import { getSettings } from "../core/runtime.js";
 import { createExplainIntentController } from "./explain-intent.js";
 import { createReaderChatLists } from "./chat-lists.js";
 import { createReaderChatFeedback } from "@biliscript/reader/reader/chat-notices";
@@ -181,6 +192,9 @@ function collectChatTabElements() {
     historyBtn: requireChatElement(ids.readingChatHistoryBtn, "button"),
     moreBtn: activeById(ids.readingChatMoreBtn, "button"),
     moreMenu: activeById(ids.readingChatMoreMenu),
+    batchBtn: activeById(ids.readingChatBatchBtn, "button"),
+    batchPopover: activeById(ids.readingChatBatchPopover),
+    batchBar: activeById(ids.readingChatBatchBar),
     moreNoteDraftBtn: activeById(ids.readingChatMoreNoteDraftBtn, "button"),
     displaySettingsBtn: activeById(ids.readingChatDisplaySettingsBtn, "button"),
     lineHeightSlider: activeById(ids.readingChatLineHeight, "input"),
@@ -916,10 +930,337 @@ const chatDomain = createChatTabDomain({
     if (committedShortsVideoId) {
       shortsSwipeCoordinator.clearDraft(committedShortsVideoId);
     }
+    resolvePendingBatchTurnFromCommit(info);
     void handleCommittedChatTurnForNotes(info, {
       isSessionClosed: () => sessionClosed,
       onNotice: (message, autoHideMs, options) => messagesNotice.show(message, autoHideMs, options)
     });
+  },
+  onTurnFailed: (info) => {
+    resolvePendingBatchTurnFromFailure(info.error);
+  }
+});
+
+let pendingBatchTurn: {
+  resolve: (result: BatchSummaryTurnResult) => void;
+} | null = null;
+let pendingClipSwitchSignature = "";
+
+function settlePendingBatchTurn(result: BatchSummaryTurnResult): void {
+  const waiter = pendingBatchTurn;
+  if (!waiter) return;
+  pendingBatchTurn = null;
+  waiter.resolve(result);
+}
+
+function resolvePendingBatchTurnFromCommit(info: {
+  stopped: boolean;
+  conversationId?: string;
+  persistPromise?: Promise<void>;
+}): void {
+  const waiter = pendingBatchTurn;
+  if (!waiter) return;
+  pendingBatchTurn = null;
+  const finish = () => {
+    waiter.resolve({
+      ok: true,
+      stopped: info.stopped,
+      ...(info.conversationId ? { conversationId: info.conversationId } : {})
+    });
+  };
+  if (info.persistPromise) {
+    void info.persistPromise.then(finish, finish);
+    return;
+  }
+  finish();
+}
+
+function resolvePendingBatchTurnFromFailure(error: string): void {
+  settlePendingBatchTurn({ ok: false, error: error || "总结生成失败" });
+}
+
+function readBatchHostUrl(): string {
+  const openerWin = getOpenerWindow();
+  return openerWin?.location?.href || location.href;
+}
+
+function waitForBatchContextReady(opts: {
+  isCancelled: () => boolean;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  previousVideo?: BatchPreviousVideoIdentity;
+}): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    if (opts.isCancelled() || opts.signal?.aborted || sessionClosed) {
+      resolve(false);
+      return;
+    }
+    let finished = false;
+    let loading = false;
+    let kickedFetch = false;
+    let timer = 0;
+    let poll = 0;
+    let unsubPresenter: (() => void) | null = null;
+    let unsubSettled: (() => void) | null = null;
+    const onAbort = () => finish(false);
+    const cleanup = () => {
+      if (timer) window.clearTimeout(timer);
+      if (poll) window.clearInterval(poll);
+      unsubPresenter?.();
+      unsubSettled?.();
+      opts.signal?.removeEventListener("abort", onAbort);
+    };
+    const finish = (ok: boolean) => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      resolve(ok);
+    };
+    const check = () => {
+      if (finished || loading) return;
+      if (opts.isCancelled() || opts.signal?.aborted || sessionClosed) {
+        finish(false);
+        return;
+      }
+      const hostUrl = readBatchHostUrl();
+      const site = detectSiteFromUrl(hostUrl);
+      const expectedSig = computeCurrentClipSignature(hostUrl);
+      if (pendingClipSwitchSignature && expectedSig && pendingClipSwitchSignature === expectedSig) {
+        return;
+      }
+      const clipSig = String(state.clip.currentClipSignature || "");
+      if (expectedSig && clipSig !== expectedSig) {
+        return;
+      }
+      const fetchState = state.clip.subtitleFetchState;
+      if (fetchState === "idle") {
+        if (!kickedFetch) {
+          kickedFetch = true;
+          void startSubtitleFetch();
+        }
+        return;
+      }
+      if (fetchState === "loading" || isReaderTranscribing()) {
+        return;
+      }
+      const urlBvid = extractVideoId(hostUrl);
+      const clipBvid = String(state.clip.bvid || "").trim();
+      if (urlBvid && clipBvid !== urlBvid) {
+        return;
+      }
+      const urlPageIndex = site === "bilibili" ? extractPageIndex(hostUrl) : 1;
+      if (site === "bilibili" && state.clip.pageIndex !== urlPageIndex) {
+        return;
+      }
+      if (
+        opts.previousVideo &&
+        opts.previousVideo.signature &&
+        expectedSig &&
+        opts.previousVideo.signature !== expectedSig
+      ) {
+        const clipCid = String(state.clip.cid || "").trim();
+        if (clipCid && opts.previousVideo.cid && clipCid === opts.previousVideo.cid) {
+          return;
+        }
+        if (
+          !urlBvid &&
+          clipBvid &&
+          opts.previousVideo.bvid &&
+          clipBvid === opts.previousVideo.bvid &&
+          (state.clip.pageIndex || 1) === opts.previousVideo.pageIndex
+        ) {
+          return;
+        }
+      }
+      loading = true;
+      void chatDomain
+        .loadContextState({ forceRefresh: false, silent: true, preserveInput: true })
+        .then((ok) => finish(ok && !opts.isCancelled() && !opts.signal?.aborted && !sessionClosed))
+        .catch(() => finish(false));
+    };
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    unsubPresenter = subscribeReaderPresenter((event) => {
+      if (event.kind === "subtitle-ready" || event.kind === "rerender") {
+        check();
+      }
+    });
+    unsubSettled = contentEventBus.on("clip:switch-settled", check);
+    poll = window.setInterval(check, 200);
+    timer = window.setTimeout(() => finish(false), opts.timeoutMs);
+    check();
+  });
+}
+
+function waitForBatchVideoSwitch(opts: {
+  previousSignature: string;
+  timeoutMs: number;
+  isCancelled: () => boolean;
+  signal?: AbortSignal;
+}): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    if (opts.isCancelled() || opts.signal?.aborted || sessionClosed) {
+      resolve(false);
+      return;
+    }
+    let finished = false;
+    let timer = 0;
+    let poll = 0;
+    let unsubUrl: (() => void) | null = null;
+    let unsubStart: (() => void) | null = null;
+    let unsubSettled: (() => void) | null = null;
+    const onAbort = () => finish(false);
+    const cleanup = () => {
+      if (timer) window.clearTimeout(timer);
+      if (poll) window.clearInterval(poll);
+      unsubUrl?.();
+      unsubStart?.();
+      unsubSettled?.();
+      opts.signal?.removeEventListener("abort", onAbort);
+    };
+    const finish = (switched: boolean) => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      resolve(switched);
+    };
+    const check = () => {
+      if (finished) return;
+      if (opts.isCancelled() || opts.signal?.aborted || sessionClosed) {
+        finish(false);
+        return;
+      }
+      const nextSig = computeCurrentClipSignature(readBatchHostUrl());
+      if (nextSig && nextSig !== opts.previousSignature) {
+        finish(true);
+      }
+    };
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    unsubUrl = contentEventBus.on("host:url-change", check);
+    unsubStart = contentEventBus.on("clip:switch-start", check);
+    unsubSettled = contentEventBus.on("clip:switch-settled", check);
+    poll = window.setInterval(check, 200);
+    timer = window.setTimeout(() => finish(false), opts.timeoutMs);
+    check();
+  });
+}
+
+const batchController = createBatchSummaryController({
+  player: desktopPlayer,
+  getCurrentVideo: () => {
+    const url = readBatchHostUrl();
+    const site = detectSiteFromUrl(url);
+    const signature = computeCurrentClipSignature(url);
+    const urlBvid = extractVideoId(url);
+    const urlPageIndex = site === "bilibili" ? extractPageIndex(url) : 1;
+    const clipBvid = String(state.clip.bvid || "").trim();
+    const clipSig = String(state.clip.currentClipSignature || "");
+    const clipMatchesUrl =
+      (!signature || clipSig === signature) &&
+      (!urlBvid || clipBvid === urlBvid) &&
+      (site !== "bilibili" || state.clip.pageIndex === urlPageIndex);
+    const bvid = urlBvid || (clipMatchesUrl ? clipBvid : "");
+    const pageIndex = site === "bilibili" ? urlPageIndex : 1;
+    return {
+      site,
+      bvid,
+      aid: clipMatchesUrl ? String(state.clip.aid || "") : "",
+      cid: clipMatchesUrl ? String(state.clip.cid || "") : "",
+      pageIndex,
+      title: clipMatchesUrl ? String(state.clip.title || "").trim() : "",
+      url,
+      signature,
+      contextKey: clipMatchesUrl
+        ? String(chatSessionState.liveContextKey || chatSessionState.currentContextKey || "").trim()
+        : "",
+      subtitleFetchState: clipMatchesUrl ? state.clip.subtitleFetchState : "idle",
+      noSubtitleReason: clipMatchesUrl ? state.clip.noSubtitleReason : null,
+      hasSubtitles:
+        clipMatchesUrl && Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0
+    };
+  },
+  readSettings: () => getSettings().catch(() => state.settings),
+  ensureContextReady: waitForBatchContextReady,
+  reloadContext: () => chatDomain.loadContextState({ forceRefresh: true, silent: true, preserveInput: true }),
+  findExistingSummary: async () => {
+    await chatDomain.loadConversations().catch(() => {});
+    const liveContext = chatSessionState.liveContextData || chatSessionState.contextData;
+    const liveKey = String(chatSessionState.liveContextKey || chatSessionState.currentContextKey || "").trim();
+    const matched = chatSessionState.savedConversations.find(
+      (item) =>
+        item.kind === "chat" &&
+        item.messageCount >= 2 &&
+        doesConversationMatchCurrentContext(item, liveContext, liveKey)
+    );
+    return matched ? matched.id : null;
+  },
+  ensureOnDemandAsr: ({ isStillActive }) =>
+    ensureOnDemandAsrSubtitle({ isStillActive: () => !sessionClosed && isStillActive() }),
+  startFreshConversation: async () => {
+    await chatDomain.startNewConversation();
+  },
+  runSummaryTurn: async ({ prompt, expectedClipSignature, isCancelled }) => {
+    if (isCancelled() || sessionClosed) {
+      return { ok: false, error: "已停止" };
+    }
+    const outcomePromise = new Promise<BatchSummaryTurnResult>((resolve) => {
+      pendingBatchTurn = { resolve };
+    });
+    const verdict = await chatDomain.sendTurn(prompt, {
+      turnKind: "player-ai",
+      expectedClipSignature,
+      preserveInputDraft: true
+    });
+    if (verdict !== "accepted") {
+      settlePendingBatchTurn({
+        ok: false,
+        error: verdict === "blocked" ? "当前视频无法发送总结请求" : "当前对话繁忙，已跳过"
+      });
+    }
+    return outcomePromise;
+  },
+  stopActiveTurn: async () => {
+    settlePendingBatchTurn({ ok: false, error: "已手动停止" });
+    if (chatDomain.isTurnActive()) {
+      await chatDomain.settleTurn();
+    }
+  },
+  waitForVideoSwitch: waitForBatchVideoSwitch,
+  onSnapshot: (next) => {
+    batchUi.render(next);
+  }
+});
+
+const batchUi = createChatBatchUi({
+  triggerBtn: els.batchBtn,
+  popoverEl: els.batchPopover,
+  barEl: els.batchBar,
+  surfaceStack,
+  getDefaultPrompt: () =>
+    String(state.settings?.playerAiQuickPrompt || "").trim() || DEFAULT_PLAYER_AI_QUICK_PROMPT,
+  isBusy: () => chatDomain.isTurnActive(),
+  onStart: (config) => {
+    batchController.start(config);
+  },
+  onPause: () => batchController.pause(),
+  onResume: () => batchController.resume(),
+  onStop: () => {
+    void batchController.stop();
+  },
+  onDismissSummary: () => batchController.dismiss(),
+  onSelectItem: (item) => {
+    const currentBvid = String(state.clip.bvid || "").trim();
+    const sameVideo = Boolean(currentBvid && item.bvid && currentBvid === item.bvid && (state.clip.pageIndex || 1) === item.pageIndex);
+    if (sameVideo && item.conversationId) {
+      void chatDomain.openConversation(item.conversationId);
+      return;
+    }
+    if (item.url && /^https?:\/\//i.test(item.url)) {
+      try {
+        getOpenerWindow().location.assign(item.url);
+      } catch {
+        location.assign(item.url);
+      }
+    }
   }
 });
 
@@ -1122,6 +1463,7 @@ function activateSessionTriggers(): void {
     activeShortsVideoId = nextShortsVideoId;
     quickActionGeneration += 1;
     clearPendingQuickActionRetry();
+    settlePendingBatchTurn({ ok: false, error: "视频已切换，总结中止" });
     playerController.handleVideoContextChanged(nextSignature);
     setupFlow.invalidate();
     deactivateChatTabOverlays();
@@ -1134,6 +1476,16 @@ function activateSessionTriggers(): void {
       composer.updateSendBtnState();
     }
     void noteDraftDrawer.handleVideoContextChanged();
+  }));
+
+  scope.track(contentEventBus.on("clip:switch-start", (event) => {
+    pendingClipSwitchSignature = String(event?.signature || computeCurrentClipSignature(readBatchHostUrl()) || "");
+  }));
+  scope.track(contentEventBus.on("clip:switch-settled", (event) => {
+    const settledSig = String(event?.signature || "");
+    if (!settledSig || !pendingClipSwitchSignature || settledSig === pendingClipSwitchSignature) {
+      pendingClipSwitchSignature = "";
+    }
   }));
 
   scope.track(subscribeReaderPresenter((event) => {
@@ -1309,6 +1661,7 @@ function activateSessionTriggers(): void {
 
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
+    void batchController.stop();
     clearPendingQuickActionRetry();
     chatDomain.cancelScrollFollow();
     scrollFollow.reset();
@@ -1351,6 +1704,7 @@ function activateSessionTriggers(): void {
 }
 
 function deactivateSessionTriggers(): void {
+  pendingClipSwitchSignature = "";
   const current = sessionTriggerScope;
   sessionTriggerScope = null;
   current?.dispose();
@@ -1488,6 +1842,7 @@ export function deactivateChatTabOverlays(): void {
 export function closeChatSession(): void {
   sessionGeneration += 1;
   sessionClosed = true;
+  void batchController.stop();
   liveCredentialReady = false;
   initInFlight = null;
   quickActionGeneration += 1;
@@ -1643,6 +1998,7 @@ function bindEvents(): void {
   }
   eventsBound = true;
   composer.bind();
+  batchUi.bind();
   slashSkillsUi.bind();
   atMentionsUi.bind();
   chatQuoteUi.bind();

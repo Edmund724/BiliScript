@@ -5,6 +5,7 @@ import {
   buildChatEditorHtml,
   buildChatSendHtml
 } from "@biliscript/reader/reader/chat-template";
+import { buildChatBatchBarHtml } from "@biliscript/reader/reader/chat-batch-ui";
 import { ids } from "@biliscript/reader/reader/state";
 import { state } from "@biliscript/reader/core/state";
 import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
@@ -51,6 +52,7 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
           </div>
           <div class="chat-live-tool-records" hidden></div>
         </section>
+        ${buildChatBatchBarHtml()}
         ${buildChatMessagesHtml()}
         <div id="${ids.readingChatSelectionPop}" class="chat-selection-quote-pop" role="toolbar" aria-label="引用追问" hidden>
           <button type="button" class="chat-selection-quote-btn" data-chat-quote-action="quote">

@@ -498,6 +498,201 @@
     pointer-events: none;
   }
 
+  .chat-batch-trigger {
+    position: relative;
+  }
+
+  .chat-batch-trigger.is-batch-active {
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-batch-trigger-dot {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--biliscript-radius-circle);
+    background: var(--biliscript-reader-accent);
+    display: none;
+    pointer-events: none;
+  }
+
+  .chat-batch-trigger.is-batch-active .chat-batch-trigger-dot {
+    display: block;
+  }
+
+  .biliscript-reading-chat-batch-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: min(312px, calc(100cqi - 24px));
+    box-sizing: border-box;
+    padding: var(--biliscript-space-md);
+    border-radius: var(--biliscript-radius-lg);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-card));
+    border: 1px solid var(--biliscript-reader-border);
+    box-shadow: var(--biliscript-reader-shadow);
+    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+    backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+    display: flex;
+    flex-direction: column;
+    gap: var(--biliscript-space-sm);
+    z-index: 32;
+    transform-origin: top right;
+  }
+
+  .biliscript-reading-chat-batch-popover[hidden]:not([data-biliscript-closing="1"]) {
+    display: none !important;
+  }
+
+  .biliscript-reading-chat-batch-popover[data-biliscript-closing="1"] {
+    display: flex;
+    pointer-events: none;
+  }
+
+  .chat-batch-popover-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--biliscript-space-sm);
+  }
+
+  .chat-batch-popover-title {
+    color: var(--biliscript-reader-text);
+    font-size: var(--biliscript-font-size-base);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .chat-batch-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--biliscript-space-sm);
+  }
+
+  .chat-batch-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--biliscript-space-xs);
+    min-width: 0;
+  }
+
+  .chat-batch-label {
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 500;
+  }
+
+  .chat-batch-textarea,
+  .chat-batch-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 10px;
+    border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    border: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-surface);
+    color: var(--biliscript-reader-text);
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.45;
+  }
+
+  .chat-batch-textarea {
+    resize: vertical;
+    min-height: 64px;
+    max-height: 150px;
+  }
+
+  .chat-batch-input-mono {
+    font-family: var(--biliscript-reader-font-mono);
+  }
+
+  .chat-batch-textarea:focus-visible,
+  .chat-batch-input:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 1px;
+  }
+
+  .chat-batch-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: var(--biliscript-space-sm);
+  }
+
+  .chat-batch-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 2px;
+  }
+
+  .chat-batch-check {
+    display: flex;
+    align-items: center;
+    gap: var(--biliscript-space-sm);
+    color: var(--biliscript-reader-text);
+    font-size: var(--biliscript-font-size-sm);
+    cursor: pointer;
+  }
+
+  .chat-batch-check input {
+    margin: 0;
+    accent-color: var(--biliscript-reader-accent);
+    cursor: pointer;
+  }
+
+  .chat-batch-error {
+    color: var(--biliscript-reader-danger);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.4;
+  }
+
+  .chat-batch-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--biliscript-space-sm);
+    padding-top: var(--biliscript-space-xs);
+  }
+
+  .chat-batch-btn-secondary,
+  .chat-batch-btn-primary {
+    min-height: 30px;
+    padding: 4px 12px;
+    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out;
+  }
+
+  .chat-batch-btn-secondary {
+    border: 0;
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+  }
+
+  .chat-batch-btn-secondary:hover:not(:disabled) {
+    background: var(--biliscript-reader-fill-hover);
+    color: var(--biliscript-reader-text);
+  }
+
+  .chat-batch-btn-primary {
+    border: 1px solid transparent;
+    background: var(--biliscript-reader-accent);
+    color: var(--biliscript-reader-accent-ink);
+  }
+
+  .chat-batch-btn-primary:disabled {
+    background: var(--biliscript-reader-disabled-bg);
+    color: var(--biliscript-reader-disabled-text);
+    cursor: not-allowed;
+  }
+
   .biliscript-reading-chat-more-actions {
     display: flex;
     flex-direction: column;
@@ -746,7 +941,8 @@
   }
 
   @media (forced-colors: active) {
-    :scope[id] .biliscript-reading-chat-more-menu {
+    :scope[id] .biliscript-reading-chat-more-menu,
+    :scope[id] .biliscript-reading-chat-batch-popover {
       --chat-more-item-radius: max(0px, calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm) - 1px));
       border: 1px solid CanvasText;
     }
@@ -770,7 +966,9 @@
 
   @media (prefers-reduced-motion: reduce) {
     .biliscript-reading-chat-more-menu,
-    .biliscript-reading-chat-more-menu[hidden] {
+    .biliscript-reading-chat-more-menu[hidden],
+    .biliscript-reading-chat-batch-popover,
+    .biliscript-reading-chat-batch-popover[hidden] {
       transition: none;
       transform: none;
     }
@@ -2633,6 +2831,183 @@
 
   .chat-live-tool-records[hidden] {
     display: none !important;
+  }
+
+  .chat-batch-bar {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--biliscript-space-sm);
+    margin: 0 0 var(--biliscript-space-sm);
+    padding: 8px 12px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface-2);
+  }
+
+  .chat-batch-bar[hidden] {
+    display: none !important;
+  }
+
+  .chat-batch-bar-row {
+    display: flex;
+    align-items: center;
+    gap: var(--biliscript-space-sm);
+    min-width: 0;
+  }
+
+  .chat-batch-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--biliscript-radius-circle);
+    background: var(--biliscript-reader-faint);
+  }
+
+  .chat-batch-dot.is-running {
+    background: var(--biliscript-reader-accent);
+  }
+
+  .chat-batch-dot.is-success {
+    background: var(--biliscript-reader-success);
+  }
+
+  .chat-batch-dot.is-failed {
+    background: var(--biliscript-reader-danger);
+  }
+
+  .chat-batch-bar-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .chat-batch-bar-count {
+    color: var(--biliscript-reader-text);
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chat-batch-bar-detail {
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chat-batch-bar-actions {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: var(--biliscript-space-xs);
+  }
+
+  .chat-batch-bar-btn {
+    min-height: 24px;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: var(--biliscript-font-size-sm);
+    cursor: pointer;
+    transition: background 0.15s ease-out, color 0.15s ease-out;
+  }
+
+  .chat-batch-bar-btn:hover:not(:disabled) {
+    background: var(--biliscript-reader-fill-hover);
+    color: var(--biliscript-reader-text);
+  }
+
+  .chat-batch-bar-btn.is-danger:hover:not(:disabled) {
+    background: var(--biliscript-reader-danger-soft);
+    color: var(--biliscript-reader-danger);
+  }
+
+  .chat-batch-summary-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 200px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-top: var(--biliscript-space-xs);
+    border-top: 1px solid var(--biliscript-reader-border);
+  }
+
+  .chat-batch-summary-item {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--biliscript-space-sm);
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: transparent;
+    color: var(--biliscript-reader-text);
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: var(--biliscript-font-size-sm);
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease-out;
+  }
+
+  .chat-batch-summary-item:hover {
+    background: var(--biliscript-reader-fill-hover);
+  }
+
+  .chat-batch-summary-item .chat-batch-dot {
+    margin-top: 6px;
+  }
+
+  .chat-batch-summary-badge {
+    flex: 0 0 auto;
+    color: var(--biliscript-reader-muted);
+    font-weight: 500;
+  }
+
+  .chat-batch-summary-badge.is-success {
+    color: var(--biliscript-reader-success);
+  }
+
+  .chat-batch-summary-badge.is-failed {
+    color: var(--biliscript-reader-danger);
+  }
+
+  .chat-batch-summary-item-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .chat-batch-summary-title {
+    color: var(--biliscript-reader-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chat-batch-summary-reason {
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    word-break: break-word;
+  }
+
+  .chat-batch-summary-empty {
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    padding: var(--biliscript-space-xs) 0;
   }
 
   .chat-live-tool-record {
@@ -5792,6 +6167,7 @@
     .chat-native-video-bar,
     .chat-asr-notice,
     .chat-live-status,
+    .chat-batch-bar,
     .biliscript-reading-chat-intent {
       box-sizing: border-box;
       width: 100%;
@@ -5802,6 +6178,7 @@
 
   @supports (-moz-appearance: none) {
     .chat-live-tool-records,
+    .chat-batch-summary-list,
     .chat-tool-approval-args,
     .chat-slash-menu {
       scrollbar-width: thin;
@@ -6028,6 +6405,10 @@
   }
 
   #biliscript-reading-view .biliscript-reading-chat :is(.chat-send-btn, .chat-msg-edit-submit-btn, .chat-tool-approval-btn-primary, .chat-note-draft-btn-primary):not(:disabled) {
+    border-color: ButtonText;
+  }
+
+  #biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-btn-primary:not(:disabled) {
     border-color: ButtonText;
   }
 }

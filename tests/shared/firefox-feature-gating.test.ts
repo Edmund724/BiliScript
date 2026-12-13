@@ -72,7 +72,8 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
       supportsAgentBridge: true,
       supportsMcp: true,
       supportsScreenshot: true,
-      supportsVideoFrames: true
+      supportsVideoFrames: true,
+      supportsBatchSummary: true
     };
     stubRuntimeScheme("chrome-extension");
     expect(caps.isFirefoxRuntime()).toBe(false);
