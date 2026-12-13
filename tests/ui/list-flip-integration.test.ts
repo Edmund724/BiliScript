@@ -9,15 +9,15 @@ import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
 } from "../../apps/extension/src/subtitle/store-client.js";
-import { clipState } from "../../apps/extension/src/core/state.js";
-import { getSpringLinearPreset } from "../../apps/extension/src/ui/spring-motion.js";
+import { clipState } from "../../packages/reader/src/core/state.js";
+import { getSpringLinearPreset } from "../../packages/reader/src/ui/spring-motion.js";
 import {
   animateFlipExit,
   cancelFlipExitGhosts,
   captureKeyedFlipSnapshot,
   hasActiveFlipAnimation
-} from "../../apps/extension/src/ui/flip-motion.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
+} from "../../packages/reader/src/ui/flip-motion.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
 import { wireProviderRowDrag } from "../../apps/extension/src/ui/provider-row-drag.js";
 import { createProviderRow } from "../../apps/extension/src/ui/provider-row.js";
 import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
@@ -33,7 +33,7 @@ import {
   resetSubtitleHighlightsUiForTests
 } from "../../apps/extension/src/reader/subtitle-highlights-ui.js";
 import { resetHighlightMemoryStoreForTests } from "../../apps/extension/src/notes/highlights-store.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
 import { saveVideoNoteDraft, type VideoNoteDraftTarget } from "../../apps/extension/src/notes/note-draft-store.js";
 

@@ -1,12 +1,12 @@
 import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
-import { onActiveHostChange } from "../../shared/active-host.js";
-import { isHtmlElement, resolveNodeDocument, resolveNodeWindow } from "../../shared/cross-doc.js";
-import { renderUiIcon } from "../../ui/icon-registry.js";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { isHtmlElement, resolveNodeDocument, resolveNodeWindow } from "@biliscript/reader/shared/cross-doc";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
   getSpringLinearPreset,
   isPanelResizing,
   prefersReducedMotion
-} from "../../ui/spring-motion.js";
+} from "@biliscript/reader/ui/spring-motion";
 
 export type ToolApprovalCardState = "pending" | "allowed" | "allowed-session" | "denied" | "cancelled";
 

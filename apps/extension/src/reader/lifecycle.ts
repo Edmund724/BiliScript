@@ -1,5 +1,6 @@
+import { installDesktopReaderWidgets } from "../ui/desktop-widgets.js";
 import type { KnownSettings, Settings } from "@biliscript/core/settings/defaults";
-import { getReaderShellState, state, transitionReaderShell } from "../core/state.js";
+import { getReaderShellState, state, transitionReaderShell } from "@biliscript/reader/core/state";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
@@ -7,7 +8,7 @@ import {
   activeById,
   getOpenerDocument,
   isReaderDetached
-} from "../shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 import {
   blurActiveFocusInside,
   formatDetachedWindowTitle,
@@ -36,9 +37,10 @@ import {
 } from "../shared/host-theme.js";
 import { READER_CLOSE_ATTRS, READER_READY_ATTR } from "./presentation-fields.js";
 import { clearSubtitleNotice, showSubtitleNotice } from "./subtitle-notice.js";
-import { cancelAllPanelOverlapTransitions } from "../ui/panel-switch-motion.js";
+import { cancelAllPanelOverlapTransitions } from "@biliscript/reader/ui/panel-switch-motion";
 
-import { getReaderActiveScriptTab, ids, persistReaderReloadRestoreState } from "./state.js";
+import { getReaderActiveScriptTab, ids } from "@biliscript/reader/reader/state";
+import { persistReaderReloadRestoreState } from "./page-state.js";
 import {
   beginClosingScriptHost,
   closeScriptHost,
@@ -106,7 +108,7 @@ import {
 import { nativeVideoState } from "./native-video-state.js";
 import { registerReaderOverviewSource } from "./live-overview-source.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
-import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
+import { confirmDialog, dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import {
   createViewRender,
   getRenderableSubtitleItems,
@@ -114,11 +116,12 @@ import {
 } from "./view-render.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
 import { warmUpInitialQuickPrompts } from "./quick-prompts.js";
-import { extractYoutubeVideoId } from "../shared/site.js";
+import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import { disposeAllWidgets, setWidgetSeekHandler } from "../ui/lazy-widget.js";
 
+installDesktopReaderWidgets();
 registerReaderPorts({
   syncReadingViewPlayback,
   noteManualReaderInteraction,

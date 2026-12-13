@@ -1,5 +1,5 @@
-import { state, clipState } from "../core/state.js";
-import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
+import { state, clipState } from "@biliscript/reader/core/state";
+import type { NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/core/state";
 import { STATUS_LINE_BASE, getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
 import {

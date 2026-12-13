@@ -4,28 +4,28 @@ import {
   formatConversationTimestamp,
   buildConversationTitleDisplay
 } from "@biliscript/core/ai/conversation";
-import { onActiveHostChange } from "../shared/active-host.js";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
-import { isElementNode, prefersActiveReducedMotion } from "../shared/cross-doc.js";
+import { isElementNode, prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
 import {
   animateFlipEnter,
   animateFlipExit,
   cancelFlipAnimations,
   cancelFlipExitGhosts,
   captureKeyedFlipSnapshot
-} from "../ui/flip-motion.js";
-import { animateNavFadeIn, NAV_ENTER_EASING, supportsWebAnimations } from "../ui/nav-motion.js";
-import { isPanelResizing } from "../ui/spring-motion.js";
+} from "@biliscript/reader/ui/flip-motion";
+import { animateNavFadeIn, NAV_ENTER_EASING, supportsWebAnimations } from "@biliscript/reader/ui/nav-motion";
+import { isPanelResizing } from "@biliscript/reader/ui/spring-motion";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { chatSessionState } from "../chat/chat-state.js";
 import { readConversationById } from "../chat/conversation-storage.js";
 import { isLiveTextToolSummary, type ConversationSummaryItem } from "../chat/conversation-types.js";
-import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import { isLiveTextToolHistoryEntry, type LiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { renderLiveTextToolRecordHtml } from "./chat-live-text-records.js";
-import { hydrateMarkdownContent } from "../ui/markdown.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+import { hydrateMarkdownContent } from "@biliscript/reader/ui/markdown";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import type { ConversationDeletion } from "../chat/conversation-store.js";
 import {
   invalidateReaderUndoAction,

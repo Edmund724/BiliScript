@@ -14,7 +14,8 @@ function mountView() {
 }
 
 async function loadDialog() {
-  return import("../../apps/extension/src/ui/confirm-dialog.js");
+  (await import("../../apps/extension/src/ui/desktop-controls.js")).installDesktopReaderControls();
+  return import("../../packages/reader/src/ui/confirm-dialog.js");
 }
 
 describe("confirm-dialog：面板内二次确认弹层", () => {
@@ -268,7 +269,7 @@ describe("confirm-dialog：面板内二次确认弹层", () => {
   });
 
   it("allowHostPortal：文摘面板未展开时挂载宿主页轻 DOM 弹层（无 Shadow DOM），支持四象限主题、焦点圈禁与 Escape 取消且不弹开面板", async () => {
-    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { state } = await import("../../packages/reader/src/core/state.js");
     state.setSettings({
       ...state.settings,
       readerTheme: "dark",

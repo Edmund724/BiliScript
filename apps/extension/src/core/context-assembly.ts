@@ -1,7 +1,7 @@
 import { buildAiContextRef } from "@biliscript/core/ai/conversation";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { extractVideoId } from "../bilibili/video-id-shared.js";
-import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
+import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "@biliscript/reader/shared/site";
 import {
   createYoutubeVideoRef,
   fromLegacyVideoStoragePair,
@@ -19,7 +19,7 @@ import {
   computeContextStateSignature
 } from "@biliscript/core/settings/context-payload";
 import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
-import type { ClipState, HotComment } from "./state.js";
+import type { ClipState, HotComment } from "@biliscript/reader/core/state";
 
 export type ContextFetchPayload = AiContext | { unchanged: true };
 

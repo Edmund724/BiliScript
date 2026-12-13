@@ -6,7 +6,7 @@ import {
   resetSubtitleStoreClientForTests
 } from "../../apps/extension/src/subtitle/store-client.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 import { copyCurrentVideoNote } from "../../apps/extension/src/notes/export-actions.js";
 import { registerReaderOverviewSource } from "../../apps/extension/src/reader/live-overview-source.js";
 import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";

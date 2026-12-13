@@ -7,14 +7,14 @@ import {
 } from "../bilibili/video-id-shared.js";
 import { buildReaderModeUrl } from "../bilibili/reader-url.js";
 import { dispatchContentScriptMessage } from "../shared/messaging.js";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import {
   getShortcutBinding,
   isEditableKeyboardTarget,
   isShortcutRecordingActive,
   matchShortcutEvent
 } from "../shared/shortcuts.js";
-import { isReaderViewOpen } from "../reader/state.js";
+import { isReaderViewOpen } from "@biliscript/reader/reader/state";
 import { isReaderShellIntact } from "../reader/shell-intact.js";
 import { bindPanelPreloadOnButton } from "./panel-preload.js";
 import { withReader } from "./reader-gate.js";
@@ -24,7 +24,7 @@ import {
   querySelectorFallback
 } from "../bilibili/host-selectors.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { isReaderDetached, onActiveHostChange } from "../shared/active-host.js";
+import { isReaderDetached, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { SELF_HEAL_INTERVAL_MS } from "@biliscript/core/shared/self-heal";
 import { logInfoAlways } from "@biliscript/core/shared/logging";
 import {
@@ -32,7 +32,7 @@ import {
   detectActiveSite,
   getSiteCapabilities,
   isYoutubeWatchPage
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import { isYoutubeBroadcastRestricted, isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import {
   disposeEnhancedSubtitleControl,

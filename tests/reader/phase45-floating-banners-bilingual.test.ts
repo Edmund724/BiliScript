@@ -123,7 +123,7 @@ describe("Phase 4.5 (#177): 悬浮回位按钮对称入退场与撤销胶囊同�
   afterEach(async () => {
     restoreAnimate?.();
     restoreAnimate = null;
-    const { resetActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
+    const { resetActiveReaderHost } = await import("../../packages/reader/src/shared/active-host.js");
     const { resetReaderUndoControllerForTests } = await import("../../apps/extension/src/reader/undo-controller.js");
     resetReaderUndoControllerForTests();
     resetActiveReaderHost();
@@ -136,7 +136,7 @@ describe("Phase 4.5 (#177): 悬浮回位按钮对称入退场与撤销胶囊同�
     const waapi = installMockWebAnimations();
     restoreAnimate = waapi.restore;
 
-    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { ids } = await import("../../packages/reader/src/reader/state.js");
     const { createScrollFollowController } = await import("../../apps/extension/src/reader/chat-scroll-follow.js");
     const { projectReaderFollowUi } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
     const {
@@ -144,7 +144,7 @@ describe("Phase 4.5 (#177): 悬浮回位按钮对称入退场与撤销胶囊同�
       ensureReaderUndoCapsule,
       pushReaderUndoAction
     } = await import("../../apps/extension/src/reader/undo-controller.js");
-    const { UNDO_CAPSULE_BOTTOM_OFFSET_VAR } = await import("../../apps/extension/src/ui/undo-capsule.js");
+    const { UNDO_CAPSULE_BOTTOM_OFFSET_VAR } = await import("../../packages/reader/src/ui/undo-capsule.js");
 
     const view = document.createElement("div");
     view.id = ids.readingView;
@@ -254,9 +254,9 @@ describe("Phase 4.5 (#177): 悬浮回位按钮对称入退场与撤销胶囊同�
     const waapi = installMockWebAnimations();
     restoreAnimate = waapi.restore;
 
-    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { ids } = await import("../../packages/reader/src/reader/state.js");
     const { projectReaderFollowUi } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
-    const { setActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
+    const { setActiveReaderHost } = await import("../../packages/reader/src/shared/active-host.js");
 
     const view = document.createElement("div");
     view.id = ids.readingView;
@@ -304,7 +304,7 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
   afterEach(async () => {
     restoreAnimate?.();
     restoreAnimate = null;
-    const { resetActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
+    const { resetActiveReaderHost } = await import("../../packages/reader/src/shared/active-host.js");
     resetActiveReaderHost();
     document.documentElement.removeAttribute("data-biliscript-panel-resizing");
     document.body.innerHTML = "";
@@ -360,7 +360,7 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
     restoreAnimate = waapi.restore;
     mockGridTransitionDuration("0.32s");
 
-    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { ids } = await import("../../packages/reader/src/reader/state.js");
     const { showSubtitleNotice, clearSubtitleNotice } = await import("../../apps/extension/src/reader/subtitle-notice.js");
     const { createPlayerLoopBar } = await import("../../apps/extension/src/reader/player-loop-bar.js");
     const { syncNativeVideoToggleBar } = await import("../../apps/extension/src/reader/native-video-state.js");
@@ -467,8 +467,8 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
     restoreAnimate = waapi.restore;
     mockGridTransitionDuration("0.32s");
 
-    const { expandBanner, collapseBanner } = await import("../../apps/extension/src/ui/banner-motion.js");
-    const { setActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
+    const { expandBanner, collapseBanner } = await import("../../packages/reader/src/ui/banner-motion.js");
+    const { setActiveReaderHost } = await import("../../packages/reader/src/shared/active-host.js");
 
     const banner = document.createElement("div");
     banner.hidden = true;
@@ -493,8 +493,8 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
     restoreAnimate = waapi.restore;
     mockGridTransitionDuration("0.32s");
 
-    const { ids } = await import("../../apps/extension/src/reader/state.js");
-    const { state } = await import("../../apps/extension/src/core/state.js");
+    const { ids } = await import("../../packages/reader/src/reader/state.js");
+    const { state } = await import("../../packages/reader/src/core/state.js");
     const { publishSubtitleStatusPhase } = await import("@biliscript/core/shared/subtitle-status-bus");
     const { syncTranscribeStatus } = await import("../../apps/extension/src/reader/transcribe-banner.js");
     const {
@@ -631,7 +631,7 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
 describe("Phase 4.5 (#177): 双语字幕下拉清理旧规则冲突与右缘锚定平滑单双栏扩缩", () => {
   let restoreAnimate: (() => void) | null = null;
   let state: TestState;
-  let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+  let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
   let shell: typeof import("../../apps/extension/src/reader/index.js");
 
   const SAMPLE_TRACKS: SubtitleTrack[] = [
@@ -643,8 +643,8 @@ describe("Phase 4.5 (#177): 双语字幕下拉清理旧规则冲突与右缘锚�
     resetModuleState();
     document.body.innerHTML = "";
     setLocationUrl(READER_MODE_URL);
-    state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
-    ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+    state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+    ids = (await import("../../packages/reader/src/reader/state.js")).ids;
     const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     shell = await import("../../apps/extension/src/reader/index.js");
     uiRenderer.ensureUiReady({ forceRecreate: true });
@@ -663,7 +663,7 @@ describe("Phase 4.5 (#177): 双语字幕下拉清理旧规则冲突与右缘锚�
   afterEach(async () => {
     restoreAnimate?.();
     restoreAnimate = null;
-    const { resetActiveReaderHost } = await import("../../apps/extension/src/shared/active-host.js");
+    const { resetActiveReaderHost } = await import("../../packages/reader/src/shared/active-host.js");
     resetActiveReaderHost();
     document.body.innerHTML = "";
     vi.restoreAllMocks();

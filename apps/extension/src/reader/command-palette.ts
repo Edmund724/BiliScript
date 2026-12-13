@@ -1,10 +1,10 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import {
   activeById,
   getActiveReaderDocument,
   onActiveHostChange,
-} from "../shared/active-host.js";
-import { isElementNode, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/active-host";
+import { isElementNode, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
@@ -25,16 +25,16 @@ import {
   normalizeThinkingLevel,
   type ThinkingLevelValue
 } from "@biliscript/core/ai/thinking-levels";
-import { ids, isReaderViewOpen } from "./state.js";
+import { ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
 import { activateScriptTab } from "./script-tab-activation.js";
 import { requestUiCommand } from "./reader-bus.js";
 import { jumpReadingTarget } from "./sync.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerExit
-} from "../ui/trigger-motion.js";
+} from "@biliscript/reader/ui/trigger-motion";
 import { ensureReaderShell } from "./lazy-shell.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";

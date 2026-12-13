@@ -1,8 +1,8 @@
 import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { resolveActiveProvider } from "../ai/active-provider.js";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { normalizeSiteId, type SiteId } from "../shared/site.js";
+import { normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import {
   fromLegacyVideoStoragePair,
   toLegacyVideoStoragePair,

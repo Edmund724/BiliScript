@@ -1,15 +1,15 @@
 import { resolveAsrPresetModelAnnotation } from "@biliscript/core/settings/presets";
-import { activeById } from "../shared/active-host.js";
-import { isElementNode } from "../shared/cross-doc.js";
+import { activeById } from "@biliscript/reader/shared/active-host";
+import { isElementNode } from "@biliscript/reader/shared/cross-doc";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 
-import { ids } from "../reader/state.js";
+import { ids } from "@biliscript/reader/reader/state";
 import { hasReaderSettingsDropdownOpen } from "../reader/settings-dropdown-open.js";
 
-import { isConfirmDialogOpen } from "./confirm-dialog.js";
-import { initCustomSelect } from "./custom-select.js";
-import { mountPanelModalShell } from "./focus-scope.js";
-import { shakeFormTarget } from "./form-error-feedback.js";
+import { isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
+import { initCustomSelect } from "@biliscript/reader/ui/custom-select";
+import { mountPanelModalShell } from "@biliscript/reader/ui/focus-scope";
+import { shakeFormTarget } from "@biliscript/reader/ui/form-error-feedback";
 import { wireModelPicker } from "./model-picker.js";
 import { FetchModelsController } from "./provider-editor-fetch-dialog.js";
 import { modelRowHtml } from "./provider-editor-model-rows.js";
@@ -38,8 +38,8 @@ import {
   normalizeTencentFreeEngine,
   resolveProviderPresetPolicy
 } from "./provider-preset-policy.js";
-import { initToggleSwitch } from "./toggle-switch.js";
-import { resolveTriggerElement } from "./trigger-motion.js";
+import { initToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
+import { resolveTriggerElement } from "@biliscript/reader/ui/trigger-motion";
 
 export type {
   EditorDraft,

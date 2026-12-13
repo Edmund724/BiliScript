@@ -5,15 +5,15 @@ import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
 let reader: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
-let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let readerState: typeof import("../../packages/reader/src/reader/state.js");
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
   reader = await import("../../apps/extension/src/reader/index.js");
-  readerState = await import("../../apps/extension/src/reader/state.js");
+  readerState = await import("../../packages/reader/src/reader/state.js");
   ids = readerState.ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }

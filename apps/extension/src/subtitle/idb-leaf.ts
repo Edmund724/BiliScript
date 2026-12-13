@@ -16,7 +16,7 @@ import {
   resolveVideoStorageKey,
   type SiteId,
   type VideoStorageKey
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import {
   fromLegacyVideoStoragePair,
   isVideoRef,

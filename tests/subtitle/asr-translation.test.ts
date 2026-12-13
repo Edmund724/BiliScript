@@ -88,8 +88,8 @@ const BODY = [
 type Module = typeof import("../../apps/extension/src/subtitle/asr-translation.js");
 
 let module: Module;
-let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
-let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
+let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
 let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
 
 function seedClip(body = BODY) {
@@ -119,7 +119,7 @@ beforeEach(async () => {
   translator.gate = null;
   module = await import("../../apps/extension/src/subtitle/asr-translation.js");
   cache = await import("../../apps/extension/src/subtitle/cache.js");
-  const stateModule = await import("../../apps/extension/src/core/state.js");
+  const stateModule = await import("../../packages/reader/src/core/state.js");
   state = stateModule.state;
   clipState = stateModule.clipState;
   state.setSettings({ ...DEFAULT_SETTINGS });

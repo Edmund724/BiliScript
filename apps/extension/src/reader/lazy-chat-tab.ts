@@ -1,4 +1,4 @@
-import { createLazyLoader } from "../shared/lazy-import.js";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import type { ChatTurnKind } from "../chat/chat-runtime.js";
 import type { LiveChatController } from "../live/live-chat-controller.js";
 import type { FullscreenLiveOverlay } from "../live/fullscreen-live-overlay.js";

@@ -14,7 +14,7 @@ import {
   clipState,
   transitionReaderShell,
   triggerSubtitleSessionBoundary
-} from "../../apps/extension/src/core/state.js";
+} from "../../packages/reader/src/core/state.js";
 import { PlayurlRestrictedError } from "../../apps/extension/src/asr/audio-source.js";
 import {
   getSubtitleCacheKey,

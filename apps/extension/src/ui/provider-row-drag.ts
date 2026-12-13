@@ -1,12 +1,12 @@
-import { onActiveHostChange } from "../shared/active-host.js";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,
   resolveCreationDocument,
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener,
-} from "../shared/cross-doc.js";
-import { animateFlip, captureFlipSnapshot } from "./flip-motion.js";
+} from "@biliscript/reader/shared/cross-doc";
+import { animateFlip, captureFlipSnapshot } from "@biliscript/reader/ui/flip-motion";
 
 const DRAG_HANDLE_SELECTOR = ".provider-row-drag-handle";
 const ROW_SELECTOR = ".search-provider-row";

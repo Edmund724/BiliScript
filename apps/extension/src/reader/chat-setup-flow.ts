@@ -4,7 +4,7 @@ import type { ChatSetupTarget } from "./chat-model-panel.js";
 import type { ChatNoticeSlot } from "./chat-notices.js";
 import { closeReaderSettingsMode } from "./settings-mode.js";
 import { beginReaderAiSetupFlow, invalidateReaderSetupFlows } from "./setup-resume.js";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 
 export const CHAT_SETUP_READY_NOTICE = "平台已就绪，请确认发送。";
 export const CHAT_SETUP_MISSING_KEY_NOTICE = "该平台 API Key 未配置，配置后请重新发送。";

@@ -1,5 +1,5 @@
 import { formatAttachmentByteSize, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
-import { renderUiIcon } from "../../ui/icon-registry.js";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import type { ChatTextViewer } from "../chat-text-viewer.js";
 
 const FILE_ICON = renderUiIcon("fileText", { size: 14 });

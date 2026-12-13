@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 import { resetModuleState } from "../setup.js";
-import { clipState, state } from "../../apps/extension/src/core/state.js";
+import { clipState, state } from "../../packages/reader/src/core/state.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
 import { buildSubtitleSignature, buildTranslationSignature, saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";

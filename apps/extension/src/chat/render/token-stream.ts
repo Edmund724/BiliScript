@@ -1,18 +1,18 @@
-import { getActiveReaderDocument } from "../../shared/active-host.js";
+import { getActiveReaderDocument } from "@biliscript/reader/shared/active-host";
 import { logError } from "@biliscript/core/shared/logging";
 import {
   resolveNodeDocument,
   scheduleMigratingFrame,
   yieldToActiveMainThread,
   type MigratingFrameHandle,
-} from "../../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import {
   createMarkdownStreamSession,
   renderMarkdownStripped,
   type MarkdownRenderOptions,
   type MarkdownStreamSession
-} from "../../ui/markdown.js";
-import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../../ui/timestamp-nav.js";
+} from "@biliscript/reader/ui/markdown";
+import { linkifyAssistantTimestamps, type TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import {
   applyStreamTailReveal,
   clearStreamTailReveal,

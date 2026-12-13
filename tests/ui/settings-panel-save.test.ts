@@ -9,7 +9,7 @@ vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 import { buildModelOptionValue } from "@biliscript/core/shared/selected-provider";
 import { applyChatDisplaySettings } from "../../apps/extension/src/reader/chat-display-settings.js";
 import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";

@@ -4,7 +4,7 @@ import {
   getCurrentClipScope,
   resetClipScope
 } from "../shared/content-event-bus.js";
-import type { BiliContentKind } from "../shared/site.js";
+import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import {
   createTypedEventBus,
   type EventSubscribeOptions

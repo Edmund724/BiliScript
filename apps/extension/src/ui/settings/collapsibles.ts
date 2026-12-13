@@ -1,12 +1,12 @@
 import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
 import { isDefaultNoteTemplate } from "@biliscript/core/notes/template-defaults";
 import { onReaderSettingsClosed } from "../../reader/settings-mode.js";
-import { safeRemoveListener } from "../../shared/cross-doc.js";
+import { safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 import { parseSubtitleGlossary } from "@biliscript/core/shared/subtitle-glossary";
 import {
   createCollapsibleController,
   type CollapsibleController
-} from "../collapsible-motion.js";
+} from "@biliscript/reader/ui/collapsible-motion";
 import type { SettingsElements } from "./elements.js";
 
 export type SettingsCollapsibleId =

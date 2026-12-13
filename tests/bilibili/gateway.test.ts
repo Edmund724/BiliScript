@@ -13,7 +13,7 @@ import {
 } from "../../apps/extension/src/bilibili/gateway.js";
 import { buildSubtitleInfoRequests } from "@biliscript/core/bilibili/bili-api-shared";
 import { resolveBiliSubtitleAccessBlocker } from "@biliscript/core/bilibili/video-api";
-import { clipState } from "../../apps/extension/src/core/state.js";
+import { clipState } from "../../packages/reader/src/core/state.js";
 import { formatLocalDate } from "@biliscript/core/shared/utils";
 
 function fakeTransport(routes: [match: string, handler: unknown][]) {

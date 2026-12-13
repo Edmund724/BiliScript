@@ -58,7 +58,7 @@ import {
   loadVideoHighlights,
   resetHighlightMemoryStoreForTests
 } from "../../apps/extension/src/notes/highlights-store.js";
-import { encodeVideoStorageBvid } from "../../apps/extension/src/shared/site.js";
+import { encodeVideoStorageBvid } from "../../packages/reader/src/shared/site.js";
 import type {
   SegmentCacheMessage,
   SegmentCacheResponse,

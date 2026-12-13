@@ -2,14 +2,14 @@ import { isPlayerFullscreen } from "../bilibili/fullscreen.js";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { isFestivalPage } from "../bilibili/video-id-shared.js";
 import { findReaderPlayerHost } from "../bilibili/video-probe.js";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import {
   CUSTOM_PANEL_WIDTH_MAX,
   CUSTOM_PANEL_WIDTH_MIN,
   CUSTOM_PANEL_WIDTH_STORAGE_MIN
 } from "@biliscript/core/settings/validators";
-import { activeById, getOpenerDocument, isReaderDetached } from "../shared/active-host.js";
-import { detectActiveSite, parseYoutubeRouteSurface } from "../shared/site.js";
+import { activeById, getOpenerDocument, isReaderDetached } from "@biliscript/reader/shared/active-host";
+import { detectActiveSite, parseYoutubeRouteSurface } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import {
@@ -29,7 +29,7 @@ import {
   isSyntheticSplitResize,
   type SplitLayoutEvaluationContext
 } from "./split-layout.js";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 
 const ANCHOR_SELECTORS = BILI_HOST_SELECTORS.rightColumnAnchors;
 const TOP_HEADER_SELECTORS = BILI_HOST_SELECTORS.topHeaderBars;

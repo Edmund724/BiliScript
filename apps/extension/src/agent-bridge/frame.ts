@@ -1,8 +1,8 @@
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
-import { detectActiveSite, type SiteId } from "../shared/site.js";
+import { detectActiveSite, type SiteId } from "@biliscript/reader/shared/site";
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
   computeBridgeFrameTimeoutMs,

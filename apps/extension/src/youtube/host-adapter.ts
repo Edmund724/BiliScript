@@ -1,7 +1,7 @@
 import {
   extractYoutubeVideoId,
   isYoutubeWatchPage
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import { isYoutubeLivePage, isYoutubeShortsPage } from "./broadcast-phase.js";
 import { formatLocalDate } from "@biliscript/core/shared/utils";
 import type { SitePageMetadata } from "@biliscript/core/shared/video-dto";

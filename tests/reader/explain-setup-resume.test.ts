@@ -32,7 +32,7 @@ vi.mock("../../apps/extension/src/ui/settings-panel.js", () => setupMock);
 
 let state: TestState;
 let reader: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let setupResume: typeof import("../../apps/extension/src/reader/setup-resume.js");
 
@@ -78,10 +78,10 @@ function flushAnimationFrames(maxRounds = 30) {
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
   setupResume = await import("../../apps/extension/src/reader/setup-resume.js");
-  const stateModule = await import("../../apps/extension/src/core/state.js");
+  const stateModule = await import("../../packages/reader/src/core/state.js");
   state = stateModule.state as TestState;
   reader = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 

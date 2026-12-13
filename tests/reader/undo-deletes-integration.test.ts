@@ -21,7 +21,7 @@ import {
   saveCustomSlashSkills,
   type CustomSlashSkill
 } from "../../apps/extension/src/chat/slash-skills.js";
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 import { loadVideoHighlights } from "../../apps/extension/src/notes/highlights-store.js";
 import {
   appendToVideoNoteDraft,
@@ -50,7 +50,7 @@ import {
   getReaderUndoCapsule,
   resetReaderUndoControllerForTests
 } from "../../apps/extension/src/reader/undo-controller.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
@@ -58,7 +58,7 @@ import {
   resetSubtitleStoreClientForTests
 } from "../../apps/extension/src/subtitle/store-client.js";
 import { bindSlashSkillsSettings } from "../../apps/extension/src/ui/settings/slash-skills-settings.js";
-import { UNDO_CAPSULE_BOTTOM_OFFSET_VAR } from "../../apps/extension/src/ui/undo-capsule.js";
+import { UNDO_CAPSULE_BOTTOM_OFFSET_VAR } from "../../packages/reader/src/ui/undo-capsule.js";
 
 function createMemoryStorage(): {
   area: StorageArea;

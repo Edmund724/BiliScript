@@ -1,16 +1,16 @@
-import { isElementNode, isHtmlElement } from "../shared/cross-doc.js";
+import { isElementNode, isHtmlElement } from "@biliscript/reader/shared/cross-doc";
 import {
   cancelNavTransition,
   runHorizontalLayerTransition,
   supportsWebAnimations
-} from "../ui/nav-motion.js";
+} from "@biliscript/reader/ui/nav-motion";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerAnimations,
   cancelTriggerExit,
   TRIGGER_EXIT_DURATION_MS
-} from "../ui/trigger-motion.js";
+} from "@biliscript/reader/ui/trigger-motion";
 
 export type ChatSurfaceKind = "sheet" | "popover" | "inline-menu";
 export type ChatSurfaceCloseScope = "all" | "host-change" | "new-chat";

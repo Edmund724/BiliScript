@@ -12,7 +12,7 @@ import {
   normalizeReaderTheme,
   normalizeVideoCacheMaxMb
 } from "@biliscript/core/settings/validators";
-import { isTagElement } from "../../shared/cross-doc.js";
+import { isTagElement } from "@biliscript/reader/shared/cross-doc";
 import { formatCacheLimitMb } from "./data-retention-settings.js";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,

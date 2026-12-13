@@ -9,7 +9,7 @@ import {
   normalizeSiteId,
   YOUTUBE_UNIT_CID,
   type SiteId
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import type {
   ConversationMetaRecord,
   NoteHighlightBucketRecord,

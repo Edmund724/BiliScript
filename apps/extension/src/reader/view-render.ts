@@ -1,11 +1,11 @@
-import { state } from "../core/state.js";
-import { requireActiveById } from "../shared/cross-doc.js";
+import { state } from "@biliscript/reader/core/state";
+import { requireActiveById } from "@biliscript/reader/shared/cross-doc";
 import {
   getActiveAsrPreviewSession,
   getRenderableSubtitleItems
 } from "../core/reader-transcribing.js";
 import { applyReadingViewPresentation } from "./presentation.js";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 import { projectReaderSettingsMode } from "./settings-mode.js";
 import { projectSubtitleList } from "./transcribe-banner.js";
 import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";

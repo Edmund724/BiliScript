@@ -1,18 +1,18 @@
-import { isElementNode, isTagElement, resolveNodeDocument } from "../shared/cross-doc.js";
+import { isElementNode, isTagElement, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
-import { isConfirmDialogOpen } from "./confirm-dialog.js";
-import { createFocusScope, type FocusScope } from "./focus-scope.js";
+import { isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
+import { createFocusScope, type FocusScope } from "@biliscript/reader/ui/focus-scope";
 import {
   cancelFormShake,
   shakeFormTarget,
   upgradeFormErrorSlot,
   type FormErrorSlotController
-} from "./form-error-feedback.js";
+} from "@biliscript/reader/ui/form-error-feedback";
 import { normalizeDraftModels, type ProviderEditorSession } from "./provider-editor-session.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
-import { animateTriggerEnter, animateTriggerExit, cancelTriggerExit } from "./trigger-motion.js";
+import { animateTriggerEnter, animateTriggerExit, cancelTriggerExit } from "@biliscript/reader/ui/trigger-motion";
 
 type FetchDialogState = "loading" | "ready" | "empty-server" | "error";
 

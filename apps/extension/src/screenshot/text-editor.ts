@@ -1,4 +1,4 @@
-import { isElementNode } from "../shared/cross-doc.js";
+import { isElementNode } from "@biliscript/reader/shared/cross-doc";
 import { BILISCRIPT_FONT_SANS } from "@biliscript/core/shared/font-tokens";
 import {
   TEXT_FONT_SIZE,

@@ -19,7 +19,7 @@ import {
 } from "../../apps/extension/src/chat/chat-state.js";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { formatCacheBytes } from "../../apps/extension/src/ui/settings/data-retention-settings.js";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";

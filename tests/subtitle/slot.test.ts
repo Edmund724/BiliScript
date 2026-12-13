@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { clipState, emptySecondarySubtitle } from "../../apps/extension/src/core/state.js";
-import type { SubtitleBodyItem, NoSubtitleReason } from "../../apps/extension/src/core/state.js";
+import { clipState, emptySecondarySubtitle } from "../../packages/reader/src/core/state.js";
+import type { SubtitleBodyItem, NoSubtitleReason } from "../../packages/reader/src/core/state.js";
 import { install,
   clearToEmpty,
   installSecondary,

@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installSettingsPanelBus, type BusMessage, type BusResponder } from "../helpers/settings-panel-bus.js";
-import * as customSelectMod from "../../apps/extension/src/ui/custom-select.js";
+import * as customSelectMod from "../../packages/reader/src/ui/custom-select.js";
 import {
   initCustomSelect,
   rebuildCustomSelectOptions,
   setCustomSelectSlots,
   setCustomSelectState,
   setCustomSelectValue
-} from "../../apps/extension/src/ui/custom-select.js";
+} from "../../packages/reader/src/ui/custom-select.js";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
@@ -742,7 +742,7 @@ describe("组件表随组件挂载（packages/reader/src/styles/custom-select.cs
     resetModuleState();
     document.head.innerHTML = "";
 
-    await import("../../apps/extension/src/ui/custom-select.js");
+    await import("../../packages/reader/src/ui/custom-select.js");
 
     const insertedFiles = vi
       .mocked(chrome.runtime.sendMessage)

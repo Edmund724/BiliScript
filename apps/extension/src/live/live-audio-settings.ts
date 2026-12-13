@@ -1,4 +1,4 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import {
   normalizeLiveVoicePriority,
   normalizeLiveVoiceSpeed,

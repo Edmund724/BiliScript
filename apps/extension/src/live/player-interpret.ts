@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { getSettings } from "../core/runtime.js";
 import { getFullscreenHost } from "../bilibili/fullscreen.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
@@ -13,7 +13,7 @@ import {
 } from "../bilibili/host-adapter.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { detectActiveSite, getSiteCapabilities } from "../shared/site.js";
+import { detectActiveSite, getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { findYoutubePlayerHost, getYoutubeVideoElement } from "../youtube/host-adapter.js";
@@ -82,14 +82,14 @@ import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerExit
-} from "../ui/trigger-motion.js";
+} from "@biliscript/reader/ui/trigger-motion";
 import {
   CHROME_TRANSLATOR_PROVIDER_ID,
   INDEX_TRANSLATE_PROVIDER_ID,
   SILICONFLOW_TRANSLATE_KEY_STORAGE,
   SILICONFLOW_TRANSLATE_PROVIDER_ID
 } from "../ai/subtitle-translate-config.js";
-import { isConfirmDialogOpen } from "../ui/confirm-dialog.js";
+import { isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
 
 ensureInterpretSubtitleStyles();
 

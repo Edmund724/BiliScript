@@ -26,10 +26,10 @@ type Modules = {
   activateScriptTab: typeof import("../../apps/extension/src/reader/script-tab-activation.js").activateScriptTab;
   ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
   ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
-  isReadingSubtitleBodyVisible: typeof import("../../apps/extension/src/reader/state.js").isReadingSubtitleBodyVisible;
-  state: typeof import("../../apps/extension/src/core/state.js").state;
-  transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
-  ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+  isReadingSubtitleBodyVisible: typeof import("../../packages/reader/src/reader/state.js").isReadingSubtitleBodyVisible;
+  state: typeof import("../../packages/reader/src/core/state.js").state;
+  transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+  ids: typeof import("../../packages/reader/src/reader/state.js").ids;
   uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 };
 
@@ -61,8 +61,8 @@ beforeEach(async () => {
   const activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
   const lazyChatTab = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
-  const readerState = await import("../../apps/extension/src/reader/state.js");
-  const coreState = await import("../../apps/extension/src/core/state.js");
+  const readerState = await import("../../packages/reader/src/reader/state.js");
+  const coreState = await import("../../packages/reader/src/core/state.js");
   const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 
   m = {

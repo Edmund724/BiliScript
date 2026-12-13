@@ -7,8 +7,8 @@ import {
   type SubtitleSlotStateAdapter,
   type SubtitleTrackIdentity
 } from "@biliscript/core/subtitle/slot";
-import { clipState } from "../core/state.js";
-import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
+import { clipState } from "@biliscript/reader/core/state";
+import type { NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/core/state";
 
 export {
   createSubtitleSlotController,

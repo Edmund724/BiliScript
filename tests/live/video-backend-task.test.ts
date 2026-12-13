@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
-import type { ClipState } from "../../apps/extension/src/core/state.js";
+import type { ClipState } from "../../packages/reader/src/core/state.js";
 import {
   VideoBackendTaskManager,
   buildSpokenBriefing,

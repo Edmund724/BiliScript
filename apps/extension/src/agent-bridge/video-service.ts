@@ -32,7 +32,7 @@ import {
   resolveEvidenceSubtitleSource,
   type EvidenceSubtitleSource
 } from "@biliscript/core/shared/provenance";
-import type { BiliContentKind } from "../shared/site.js";
+import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import {
   normalizeVideoTags,
   normalizeVideoTagsStatus,

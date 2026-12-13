@@ -1,10 +1,10 @@
 import { buildPlayurlUrlForTarget } from "../asr/audio-source.js";
 import { contentFetchJson, type JsonTransport } from "../bilibili/gateway.js";
 import { prioritizeBiliMediaUrls } from "@biliscript/core/bilibili/media-cdn";
-import { getOpenerDocument } from "../shared/active-host.js";
+import { getOpenerDocument } from "@biliscript/reader/shared/active-host";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import type { YoutubeVideoId } from "@biliscript/core/shared/brand";
-import { normalizeSiteId, type BiliContentKind, type SiteId } from "../shared/site.js";
+import { normalizeSiteId, type BiliContentKind, type SiteId } from "@biliscript/reader/shared/site";
 import { fromLegacyVideoStoragePair, type VideoRef } from "@biliscript/core/shared/video-ref";
 import {
   dedupeFrameTargets,

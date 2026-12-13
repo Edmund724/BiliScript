@@ -1,5 +1,5 @@
-import { isElementNode } from "../shared/cross-doc.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+import { isElementNode } from "@biliscript/reader/shared/cross-doc";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { createAnnotationLayer } from "./annotation-layer.js";
 import {
   MIN_SELECTION_SIZE,

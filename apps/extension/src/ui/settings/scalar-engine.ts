@@ -10,7 +10,7 @@ import {
 import { resetDetachedWindowBounds } from "../../core/detached-bounds-store.js";
 import { requestProviderOriginsViaBackground } from "../../core/host-permissions.js";
 import { buildDefaultPreferencePatch, normalizeSettingField } from "../../core/settings-store.js";
-import { state } from "../../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { normalizeReaderTheme } from "@biliscript/core/settings/validators";
 import {
   applyLiveAudioSettings,
@@ -40,11 +40,11 @@ import {
 } from "../../shared/host-theme.js";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import type { SaveSettingsResponse } from "../../shared/messaging-protocol.js";
-import { confirmDialog } from "../confirm-dialog.js";
-import { initCustomSelect, setCustomSelectValue } from "../custom-select.js";
-import { bindResettableRangeSlider, setResettableRangeValue } from "../range-slider.js";
+import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
+import { initCustomSelect, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
+import { bindResettableRangeSlider, setResettableRangeValue } from "@biliscript/reader/ui/range-slider";
 import { withReader } from "../reader-gate.js";
-import { initToggleSwitch, syncToggleSwitch } from "../toggle-switch.js";
+import { initToggleSwitch, syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
 import {
   clearStatusClearTimer,
   debounce,

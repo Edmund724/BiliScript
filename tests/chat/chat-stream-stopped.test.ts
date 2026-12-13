@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { renderMarkdown } from "../../apps/extension/src/ui/markdown.js";
+import { renderMarkdown } from "../../packages/reader/src/ui/markdown.js";
 import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 
 type ChatRuntime = ReturnType<typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime>;

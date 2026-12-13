@@ -6,7 +6,7 @@ import type {
 } from "@biliscript/core/bilibili/collections-api";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { EvidenceProvenance, EvidenceSubtitleSource } from "@biliscript/core/shared/provenance";
-import type { BiliContentKind, SiteId } from "../shared/site.js";
+import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import type { HotCommentsStatus, VideoTagsStatus } from "@biliscript/core/shared/video-dto";
 import type {
   VideoFrameDetail,

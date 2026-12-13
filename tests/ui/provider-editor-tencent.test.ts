@@ -27,7 +27,7 @@ vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: true, models: [] }))
 }));
 
-import { closeConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { closeConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
 import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { asrProviderStore } from "../../apps/extension/src/asr/asr-provider-store.js";
 import { flushMicrotasks, resetProviderEditorState } from "../helpers/reset-provider-editor-state.js";

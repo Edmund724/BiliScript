@@ -1,11 +1,11 @@
-import { getActiveReaderDocument } from "../shared/active-host.js";
+import { getActiveReaderDocument } from "@biliscript/reader/shared/active-host";
 import {
   dispatchCrossDocEvent,
   isElementNode,
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener,
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
@@ -16,15 +16,15 @@ import {
   CUSTOM_SELECT_SEARCH_THRESHOLD,
   resetFloatingDropdownElement,
   type OutsideClickDismissalController
-} from "./custom-select.js";
-import { READING_CHEVRON_DOWN_ICON } from "./reading-icons.js";
+} from "@biliscript/reader/ui/custom-select";
+import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerAnimations,
   cancelTriggerExit,
   TRIGGER_EXIT_DURATION_MS
-} from "./trigger-motion.js";
+} from "@biliscript/reader/ui/trigger-motion";
 import type { ProviderRowElement, ProviderRowShowStatus } from "./provider-row.js";
 
 const modelDropdownClosers = new WeakMap<

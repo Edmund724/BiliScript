@@ -4,9 +4,9 @@ import type {
 } from "../ai/manage-video-notes-tool.js";
 import { chatSessionState } from "../chat/chat-state.js";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { formatClock } from "@biliscript/core/shared/clock-text";
-import type { SiteId } from "../shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 import {
   dispatchNoteExport,
   type DispatchNoteExportOptions,

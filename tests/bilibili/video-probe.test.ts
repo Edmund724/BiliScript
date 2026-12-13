@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { getRuntimeVideoElement } from "../../apps/extension/src/bilibili/video-probe.js";
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 
 function appendVideo(rect: { width: number; height: number }) {
   const video = document.createElement("video");

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock, MockInstance } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { renderMarkdown } from "../../apps/extension/src/ui/markdown.js";
+import { renderMarkdown } from "../../packages/reader/src/ui/markdown.js";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import type { GateOutcome } from "../../apps/extension/src/chat/send-gate.js";
 import type { ChatSessionState } from "../../apps/extension/src/chat/chat-state.js";

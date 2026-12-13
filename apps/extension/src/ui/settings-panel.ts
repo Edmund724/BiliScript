@@ -5,7 +5,7 @@ import { LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
 import { SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { getSettings } from "../core/runtime.js";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import {
   LIVE_VOICE_FALLBACK_NOTICE_TEXT,
@@ -21,15 +21,15 @@ import {
 } from "../reader/presentation.js";
 import { hasReaderSettingsOverlayOpen, stepBackReaderSettings } from "../reader/settings-mode.js";
 import { peekAsrSetupResumeToken } from "../reader/setup-resume.js";
-import { ids, isReaderViewOpen } from "../reader/state.js";
+import { ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
 import {
   activeById,
   getActiveReaderDocument,
   isReaderDetached,
   requestDetachedModeSwitch,
-} from "../shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 import { pinOpenerRealmWrappers } from "../reader/detached-window.js";
-import { setInnerHtmlPreservingOpenerRealm } from "../shared/cross-doc.js";
+import { setInnerHtmlPreservingOpenerRealm } from "@biliscript/reader/shared/cross-doc";
 import { ensureReaderSettingsStyles, whenReaderSettingsStylesReady } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { readLiveCredentialReady, watchLiveCredentialReady } from "../shared/live-credential-ready.js";
@@ -59,7 +59,7 @@ import {
   type ProviderSummarySnapshot
 } from "./provider-settings-host.js";
 import { buildSettingsHtml } from "./settings-panel-html.js";
-import { animateNavFadeIn } from "./nav-motion.js";
+import { animateNavFadeIn } from "@biliscript/reader/ui/nav-motion";
 import {
   applySectionContainment,
   collectElements,

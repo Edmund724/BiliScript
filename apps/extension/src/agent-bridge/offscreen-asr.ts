@@ -1,4 +1,4 @@
-import type { BiliContentKind } from "../shared/site.js";
+import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import { runAsrPipeline } from "../asr/pipeline.js";
 import { runAsrPortSession } from "../asr/port-session.js";
 import type { OffscreenChunkHost, OffscreenChunkHostResult } from "../asr/offscreen-bridge.page.js";

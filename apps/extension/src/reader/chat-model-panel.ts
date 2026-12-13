@@ -9,7 +9,7 @@ import {
   getActiveReaderWindow,
   getOpenerDocument,
   onActiveHostChange,
-} from "../shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 import { pinOpenerRealmWrappers, registerDetachedDocumentCleanup } from "./detached-window.js";
 import {
   isHtmlElement,
@@ -20,11 +20,11 @@ import {
   scheduleMigratingFrame,
   setInnerHtmlPreservingOpenerRealm,
   type MigratingFrameHandle,
-} from "../shared/cross-doc.js";
-import { trySetPointerCapture } from "../shared/dom-utils.js";
+} from "@biliscript/reader/shared/cross-doc";
+import { trySetPointerCapture } from "@biliscript/reader/shared/dom-utils";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
-import { renderUiIcon } from "../ui/icon-registry.js";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
   SELECTED_PROVIDER_KEY,
   MODEL_OPTION_SEPARATOR,

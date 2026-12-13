@@ -5,7 +5,7 @@ import {
   type ChatMessageQuote,
   type ChatMessageQuoteSourceRole
 } from "../chat/message-quote.js";
-import { onActiveHostChange } from "../shared/active-host.js";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,
   isNode,
@@ -15,18 +15,18 @@ import {
   safeRemoveListener,
   scheduleActiveAnimationFrame,
   type ActiveAnimationFrameHandle
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import {
   createComposerStripMotion,
   type ComposerStripMotion
-} from "../ui/composer-strip-motion.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+} from "@biliscript/reader/ui/composer-strip-motion";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerAnimations,
   cancelTriggerExit
-} from "../ui/trigger-motion.js";
+} from "@biliscript/reader/ui/trigger-motion";
 import { computeSelectionPopPosition } from "./explain-pop-ui.js";
 
 const DISALLOWED_SELECTION_SELECTOR = [

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createNumberFlow } from "../../apps/extension/src/ui/number-flow.js";
-import { getSpringLinearPreset } from "../../apps/extension/src/ui/spring-motion.js";
-import { state } from "../../apps/extension/src/core/state.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { createNumberFlow } from "../../packages/reader/src/ui/number-flow.js";
+import { getSpringLinearPreset } from "../../packages/reader/src/ui/spring-motion.js";
+import { state } from "../../packages/reader/src/core/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import { createSubtitleSearch } from "../../apps/extension/src/reader/subtitle-search.js";
 import {
   startPlaybackRateButtons,

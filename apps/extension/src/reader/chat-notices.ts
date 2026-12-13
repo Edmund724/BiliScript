@@ -1,4 +1,4 @@
-import { resolveCreationDocument } from "../shared/cross-doc.js";
+import { resolveCreationDocument } from "@biliscript/reader/shared/cross-doc";
 import {
   animateBannerTextCrossFade,
   cancelBannerCrossFade,
@@ -6,7 +6,7 @@ import {
   collapseBanner,
   expandBanner,
   isBannerVisuallyOpen
-} from "../ui/banner-motion.js";
+} from "@biliscript/reader/ui/banner-motion";
 
 export interface ChatNoticeAction {
   label: string;

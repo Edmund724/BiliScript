@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { state, clipState, transitionReaderShell } from "../../apps/extension/src/core/state.js";
-import type { NoSubtitleReason, SubtitleBodyItem } from "../../apps/extension/src/core/state.js";
+import { state, clipState, transitionReaderShell } from "../../packages/reader/src/core/state.js";
+import type { NoSubtitleReason, SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
 import {
   acceptSubtitle,
   commitNoSubtitle,
@@ -460,7 +460,7 @@ describe("未接线防护", () => {
   it("configureCommitUi 未注入时 commitNoSubtitle 拒绝执行（防静默丢渲染）", async () => {
     vi.resetModules();
     const freshCommit = await import("../../apps/extension/src/subtitle/commit.js");
-    const freshState = await import("../../apps/extension/src/core/state.js");
+    const freshState = await import("../../packages/reader/src/core/state.js");
 
     await expect(freshCommit.commitNoSubtitle({})).rejects.toThrow("configureCommitUi");
     expect(freshState.clipState.subtitleFetchState).toBe("idle");

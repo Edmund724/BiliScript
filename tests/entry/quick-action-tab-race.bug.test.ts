@@ -102,10 +102,10 @@ type Modules = {
   ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
   ensureUiReady: typeof import("../../apps/extension/src/ui/lazy-ui.js").ensureUiReady;
   activateScriptTab: typeof import("../../apps/extension/src/reader/script-tab-activation.js").activateScriptTab;
-  isReadingSubtitleBodyVisible: typeof import("../../apps/extension/src/reader/state.js").isReadingSubtitleBodyVisible;
-  state: typeof import("../../apps/extension/src/core/state.js").state;
-  transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
-  ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+  isReadingSubtitleBodyVisible: typeof import("../../packages/reader/src/reader/state.js").isReadingSubtitleBodyVisible;
+  state: typeof import("../../packages/reader/src/core/state.js").state;
+  transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+  ids: typeof import("../../packages/reader/src/reader/state.js").ids;
   uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 };
 
@@ -140,8 +140,8 @@ describe("单命令 reader-enter（带 chat 负载）的进入事务序", () => 
     const lazyChatTab = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
     const lazyUi = await import("../../apps/extension/src/ui/lazy-ui.js");
     const activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
-    const coreState = await import("../../apps/extension/src/core/state.js");
-    const readerState = await import("../../apps/extension/src/reader/state.js");
+    const coreState = await import("../../packages/reader/src/core/state.js");
+    const readerState = await import("../../packages/reader/src/reader/state.js");
     const uiRenderer = (await import("../../apps/extension/src/ui/ui-renderer.js")) as Modules["uiRenderer"];
 
     m = {

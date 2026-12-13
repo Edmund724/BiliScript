@@ -1,5 +1,5 @@
 import { readBiliPageMetadata } from "../bilibili/host-adapter.js";
-import type { SiteId } from "../shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 import type { SitePageMetadata } from "@biliscript/core/shared/video-dto";
 import { readYoutubePageMetadata } from "../youtube/host-adapter.js";
 

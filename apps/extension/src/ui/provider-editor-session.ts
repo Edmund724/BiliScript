@@ -11,20 +11,20 @@ import { listLiveModels, listLiveVoices, testLiveConnection } from "../live/live
 import type { LiveVoice } from "../live/live-provider-store.js";
 import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { isHtmlElement } from "../shared/cross-doc.js";
+import { isHtmlElement } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
-import type { PanelModalShell } from "./focus-scope.js";
+import { confirmDialog, isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
+import type { PanelModalShell } from "@biliscript/reader/ui/focus-scope";
 import {
   cancelFormShake,
   shakeFormTarget,
   shakeFormTargets,
   upgradeFormErrorSlot,
   type FormErrorSlotController
-} from "./form-error-feedback.js";
-import { loadModelCatalog, loadedModelCatalog } from "./lazy-model-catalog.js";
+} from "@biliscript/reader/ui/form-error-feedback";
+import { loadModelCatalog, loadedModelCatalog } from "@biliscript/reader/ui/lazy-model-catalog";
 import type { ModelPickerFetchResult } from "./model-picker.js";
 import {
   applyModelRowTestErrorDom,

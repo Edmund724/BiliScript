@@ -1,6 +1,6 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
 import type { CatalogModelMeta } from "@biliscript/core/ai/model-catalog";
-import { loadModelCatalog } from "../ui/lazy-model-catalog.js";
+import { loadModelCatalog } from "@biliscript/reader/ui/lazy-model-catalog";
 import { chatSessionState } from "./chat-state.js";
 import { parseModelOptionValue } from "@biliscript/core/shared/selected-provider";
 

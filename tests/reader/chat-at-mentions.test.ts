@@ -9,7 +9,7 @@ import {
 import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat-at-mentions-ui.js";
 import { createChatSlashSkillsUi } from "../../apps/extension/src/reader/chat-slash-skills-ui.js";
 import { buildMessages } from "@biliscript/core/ai/context";
-import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
+import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../packages/reader/src/shared/site.js";
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 
 function dispatchKey(el: HTMLElement, key: string): KeyboardEvent {

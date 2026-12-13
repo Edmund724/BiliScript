@@ -1,13 +1,13 @@
 import { formatAttachmentByteSize, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
-import { onActiveHostChange } from "../shared/active-host.js";
-import { resolveNodeDocument, resolveNodeWindow, safeRemoveListener, writeActiveClipboardText } from "../shared/cross-doc.js";
-import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { resolveNodeDocument, resolveNodeWindow, safeRemoveListener, writeActiveClipboardText } from "@biliscript/reader/shared/cross-doc";
+import { flashCopyFailure, flashCopySuccess } from "@biliscript/reader/ui/copy-feedback";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerExit
-} from "../ui/trigger-motion.js";
+} from "@biliscript/reader/ui/trigger-motion";
 
 const CLOSE_ICON = renderUiIcon("close", { size: 16 });
 const COPY_ICON = renderUiIcon("copy", { size: 14 });

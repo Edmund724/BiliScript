@@ -1,8 +1,8 @@
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { findPlayerHostFromVideo, findPlayerHostWithVideoArea } from "../bilibili/host-adapter.js";
-import { state } from "../core/state.js";
-import { isVisibleReaderControl } from "../shared/dom-utils.js";
-import { detectActiveSite, getSiteCapabilities, type SiteCapabilities } from "../shared/site.js";
+import { state } from "@biliscript/reader/core/state";
+import { isVisibleReaderControl } from "@biliscript/reader/shared/dom-utils";
+import { detectActiveSite, getSiteCapabilities, type SiteCapabilities } from "@biliscript/reader/shared/site";
 import { ensurePlayerAiStyles, removePlayerAiStyles } from "../shared/style-injector.js";
 import { findYoutubePlayerHost, getYoutubeVideoElement } from "../youtube/host-adapter.js";
 

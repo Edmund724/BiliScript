@@ -14,8 +14,8 @@ import { createThoughtChainController } from "../../apps/extension/src/chat/rend
 import { createTokenStreamController } from "../../apps/extension/src/chat/render/token-stream.js";
 import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
 import { saveVideoNoteDraft, type VideoNoteDraftTarget } from "../../apps/extension/src/notes/note-draft-store.js";
-import { createMarkdownStreamSession, renderMarkdownStripped } from "../../apps/extension/src/ui/markdown.js";
-import { linkifyAssistantTimestamps } from "../../apps/extension/src/ui/timestamp-nav.js";
+import { createMarkdownStreamSession, renderMarkdownStripped } from "../../packages/reader/src/ui/markdown.js";
+import { linkifyAssistantTimestamps } from "../../packages/reader/src/ui/timestamp-nav.js";
 import { resetReaderUndoControllerForTests } from "../../apps/extension/src/reader/undo-controller.js";
 
 describe("关键帧占位符多出口无图转写（对话流实时/完成态与笔记草稿抽屉预览）", () => {

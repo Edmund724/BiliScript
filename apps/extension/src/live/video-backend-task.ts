@@ -5,7 +5,7 @@ import { buildSubtitlePrompt } from "@biliscript/core/ai/subtitle-prompt";
 import type { AiProvider, ChatMessage } from "@biliscript/core/ai/types";
 import type { OverviewAnalysis } from "../ai/analysis.js";
 import { estimateTokensFromChars } from "@biliscript/core/ai/usage-stats";
-import { state, type ClipState } from "../core/state.js";
+import { state, type ClipState } from "@biliscript/reader/core/state";
 import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
 import {
   getErrorMessage,
@@ -181,7 +181,7 @@ async function defaultAskCostGuard(message: string, title: string): Promise<bool
   if (state.settings?.enableCostGuard !== true) {
     return true;
   }
-  const { confirmDialog } = await import("../ui/confirm-dialog.js");
+  const { confirmDialog } = await import("@biliscript/reader/ui/confirm-dialog");
   return confirmDialog({
     title,
     message,

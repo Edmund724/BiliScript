@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
@@ -22,11 +22,11 @@ import {
   onReadingOverviewClick,
   renderReadingOverview
 } from "../../apps/extension/src/reader/overview-ui.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../apps/extension/src/shared/active-host.js";
+} from "../../packages/reader/src/shared/active-host.js";
 
 const READY_SNAPSHOT = {
   phase: "ready" as const,

@@ -55,7 +55,7 @@ import type {
   VideoFrameQualityWarning,
   VideoFrameResolution
 } from "@biliscript/core/shared/video-frame-detail";
-import type { BiliContentKind } from "./site.js";
+import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
 
 export type ReaderEnterChatPayload = {

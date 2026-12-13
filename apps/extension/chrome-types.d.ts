@@ -452,4 +452,3 @@ interface Window {
 }
 
 var __BILISCRIPT_CONTENT_SCRIPT_LOADED__: string | undefined;
-declare const __BILISCRIPT_TARGET__: "chromium" | "firefox" | undefined;

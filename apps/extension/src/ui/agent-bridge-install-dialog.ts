@@ -1,11 +1,11 @@
-import { activeById } from "../shared/active-host.js";
-import { isElementNode, isHtmlButton, resolveNodeWindow, writeActiveClipboardText } from "../shared/cross-doc.js";
-import { ids } from "../shared/dom-ids.js";
+import { activeById } from "@biliscript/reader/shared/active-host";
+import { isElementNode, isHtmlButton, resolveNodeWindow, writeActiveClipboardText } from "@biliscript/reader/shared/cross-doc";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { DEFAULT_COPY_FEEDBACK_MS } from "./copy-feedback.js";
-import { READING_HEADER_ICONS } from "./reading-header-icons.js";
-import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
-import { attachSegmentedControl, type SegmentedControlHandle } from "./segmented-control.js";
+import { DEFAULT_COPY_FEEDBACK_MS } from "@biliscript/reader/ui/copy-feedback";
+import { READING_HEADER_ICONS } from "@biliscript/reader/ui/reading-header-icons";
+import { mountPanelModalShell, type PanelModalShell } from "@biliscript/reader/ui/focus-scope";
+import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
 
 export type HostPlatform = "windows" | "macos" | "linux";
 export type AgentBridgeInstallTab = "skill" | "mcp" | "dsh";

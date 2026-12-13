@@ -1,18 +1,18 @@
 import { normalizeAgentBridgePairingCode } from "../agent-bridge/auth.js";
-import { activeById } from "../shared/active-host.js";
-import { isElementNode } from "../shared/cross-doc.js";
-import { ids } from "../shared/dom-ids.js";
+import { activeById } from "@biliscript/reader/shared/active-host";
+import { isElementNode } from "@biliscript/reader/shared/cross-doc";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
+import { mountPanelModalShell, type PanelModalShell } from "@biliscript/reader/ui/focus-scope";
 import {
   cancelFormShake,
   setControlInvalidState,
   shakeFormTarget,
   upgradeFormErrorSlot,
   type FormErrorSlotController
-} from "./form-error-feedback.js";
-import { READING_HEADER_ICONS } from "./reading-header-icons.js";
+} from "@biliscript/reader/ui/form-error-feedback";
+import { READING_HEADER_ICONS } from "@biliscript/reader/ui/reading-header-icons";
 
 export type AgentBridgePairDialogSubmitResult =
   | { ok: true }

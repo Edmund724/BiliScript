@@ -4,10 +4,10 @@ import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleto
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
-let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
+let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 let previewSessionMod: typeof import("../../apps/extension/src/asr/preview-session.js");
 let readerBusMod: typeof import("../../apps/extension/src/reader/reader-bus.js");
@@ -148,12 +148,12 @@ beforeEach(async () => {
   setLocationUrl(READER_MODE_URL);
 
   statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
-  const stateMod = await import("../../apps/extension/src/core/state.js");
+  const stateMod = await import("../../packages/reader/src/core/state.js");
   state = stateMod.state as TestState;
   clipState = stateMod.clipState;
   transitionReaderShell = stateMod.transitionReaderShell;
   shell = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   previewSessionMod = await import("../../apps/extension/src/asr/preview-session.js");
   readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");
   scrollFollowMod = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");

@@ -3,7 +3,7 @@ import { resetModuleState } from "../setup.js";
 import { DEFAULT_INITIAL_QUICK_PROMPTS } from "@biliscript/core/settings/default-prompts";
 
 let createChatSuggestionsSlot: typeof import("../../apps/extension/src/reader/chat-suggestions-slot.js").createChatSuggestionsSlot;
-let state: typeof import("../../apps/extension/src/core/state.js").state;
+let state: typeof import("../../packages/reader/src/core/state.js").state;
 let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
 let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
 let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
@@ -34,7 +34,7 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   createChatSuggestionsSlot = (await import("../../apps/extension/src/reader/chat-suggestions-slot.js")).createChatSuggestionsSlot;
-  state = (await import("../../apps/extension/src/core/state.js")).state;
+  state = (await import("../../packages/reader/src/core/state.js")).state;
   const chatState = await import("../../apps/extension/src/chat/chat-state.js");
   chatSessionStateForTests = chatState.chatSessionStateForTests;
   applyConversationIdentity = chatState.applyConversationIdentity;

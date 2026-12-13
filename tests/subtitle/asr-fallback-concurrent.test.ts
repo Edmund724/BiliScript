@@ -4,7 +4,7 @@ import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 import { createAsrFallback } from "../../apps/extension/src/asr/fallback.js";
 import type { AsrFallback, CreateAsrFallbackDeps, SubtitleItem } from "../../apps/extension/src/asr/fallback.js";
-import { state, clipState } from "../../apps/extension/src/core/state.js";
+import { state, clipState } from "../../packages/reader/src/core/state.js";
 import "../../apps/extension/src/subtitle/idb-store.js";
 import {
   getSubtitleCacheKey,

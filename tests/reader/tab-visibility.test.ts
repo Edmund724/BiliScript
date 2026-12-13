@@ -4,20 +4,20 @@ import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
 let reader: typeof import("../../apps/extension/src/reader/index.js");
-let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let readerState: typeof import("../../packages/reader/src/reader/state.js");
 let activation: typeof import("../../apps/extension/src/reader/script-tab-activation.js");
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateMod = await import("../../apps/extension/src/core/state.js");
+  const stateMod = await import("../../packages/reader/src/core/state.js");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
   reader = await import("../../apps/extension/src/reader/index.js");
-  readerState = await import("../../apps/extension/src/reader/state.js");
+  readerState = await import("../../packages/reader/src/reader/state.js");
   activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
   ids = readerState.ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");

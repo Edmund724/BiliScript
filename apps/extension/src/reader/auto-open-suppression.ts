@@ -1,6 +1,6 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { avToBvid, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
-import { detectSiteFromUrl } from "../shared/site.js";
+import { detectSiteFromUrl } from "@biliscript/reader/shared/site";
 
 const AUTO_OPEN_SUPPRESSION_SLOT_KEY = "__BILISCRIPT_AUTO_OPEN_SUPPRESSION__";
 const BILI_COLLECTION_PARAM_KEYS = ["season_id", "sid", "list_id", "collection_id", "business_id"] as const;

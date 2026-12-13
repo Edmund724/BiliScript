@@ -3,7 +3,7 @@ import { fetchHotCommentsResultJson } from "@biliscript/core/bilibili/hot-commen
 import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, shouldDebugLog } from "@biliscript/core/shared/logging";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
-import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
+import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "@biliscript/reader/shared/site";
 import { normalizeHotCommentsStatus, type DanmakuDigest, type DanmakuResult, type HotComment } from "@biliscript/core/shared/video-dto";
 import { isTextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import {

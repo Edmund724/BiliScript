@@ -6,7 +6,7 @@ import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { openAgentBridgeInstallDialog } from "./agent-bridge-install-dialog.js";
 import { closeAgentBridgePairDialog, openAgentBridgePairDialog } from "./agent-bridge-pair-dialog.js";
-import { syncToggleSwitch } from "./toggle-switch.js";
+import { syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
 
 export interface AgentBridgeSettingsElements {
   enableAgentBridge: HTMLInputElement;

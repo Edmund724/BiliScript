@@ -1,14 +1,14 @@
 import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import { chatSessionState } from "../chat/chat-state.js";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import {
   isContextKey,
   parseContextKey,
   type Brand,
   type ContextKey
 } from "@biliscript/core/shared/brand";
-import { stripThinkBlocks } from "../ui/markdown.js";
+import { stripThinkBlocks } from "@biliscript/reader/ui/markdown";
 import {
   getCapturedFramesForMessage,
   type NoteKeyframeCandidate

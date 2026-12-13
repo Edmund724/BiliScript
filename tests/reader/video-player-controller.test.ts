@@ -24,7 +24,7 @@ import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscree
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";
 import { CONTROL_VIDEO_PLAYER_TOOL_NAME } from "@biliscript/core/shared/video-player-control";
-import type { SiteId } from "../../apps/extension/src/shared/site.js";
+import type { SiteId } from "../../packages/reader/src/shared/site.js";
 
 function createControllableVideo(options: {
   duration?: number;

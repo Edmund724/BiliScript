@@ -29,8 +29,8 @@ vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
 }));
 
 type ScriptHost = typeof import("../../apps/extension/src/reader/script-host.js");
-type CoreState = typeof import("../../apps/extension/src/core/state.js");
-type ActiveHost = typeof import("../../apps/extension/src/shared/active-host.js");
+type CoreState = typeof import("../../packages/reader/src/core/state.js");
+type ActiveHost = typeof import("../../packages/reader/src/shared/active-host.js");
 
 let scriptHost: ScriptHost;
 let coreState: CoreState;
@@ -108,8 +108,8 @@ function runRafSynchronously(): void {
 
 async function loadModules(url = READER_MODE_URL): Promise<void> {
   setLocationUrl(url);
-  coreState = await import("../../apps/extension/src/core/state.js");
-  activeHost = await import("../../apps/extension/src/shared/active-host.js");
+  coreState = await import("../../packages/reader/src/core/state.js");
+  activeHost = await import("../../packages/reader/src/shared/active-host.js");
   scriptHost = await import("../../apps/extension/src/reader/script-host.js");
 }
 

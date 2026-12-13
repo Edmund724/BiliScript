@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
 import type { AiProvider, ImagePart } from "@biliscript/core/ai/types";
 import { MISSING_PROVIDER_KEY_MESSAGE } from "@biliscript/core/settings/overview-setup-error";
-import type { ClipState, NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../../apps/extension/src/core/state.js";
+import type { ClipState, NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../../packages/reader/src/core/state.js";
 import { createChatRuntime, type ChatRuntimePort, type CommittedChatTurnInfo } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   chatSessionStateForTests,
@@ -23,7 +23,7 @@ import {
   syncOverviewNativeVideoBar,
   type OverviewUiActions
 } from "../../apps/extension/src/reader/overview-ui.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;

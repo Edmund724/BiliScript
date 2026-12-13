@@ -1,11 +1,11 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { type Settings } from "@biliscript/core/settings/defaults";
 import {
   activeById,
   getActiveReaderDocument,
   getOpenerDocument,
   isReaderDetached
-} from "../shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 import {
   normalizeReaderPalette,
   normalizeReaderFontSizeScale,
@@ -21,15 +21,15 @@ import {
   writeThemeSnapshot
 } from "../shared/host-theme.js";
 export { applyPrePaintReaderTheme };
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 import { applyDetachedHostDocumentAttrs } from "./detached-window.js";
 import {
   refreshThemeButton,
   syncReaderHeaderActionButtons,
   themeButtonView
-} from "../ui/theme-button.js";
-import { syncNoteExportIconButton } from "../ui/note-export-visual.js";
-import { hydrateMermaid } from "../ui/lazy-mermaid.js";
+} from "@biliscript/reader/ui/theme-button";
+import { syncNoteExportIconButton } from "@biliscript/reader/ui/note-export-visual";
+import { hydrateMermaid } from "@biliscript/reader/ui/lazy-mermaid";
 import { syncMountedWidgetThemes } from "../ui/lazy-widget.js";
 import { READER_APPLY_FIELDS } from "./presentation-fields.js";
 

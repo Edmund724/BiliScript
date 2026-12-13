@@ -1,12 +1,12 @@
-import { clipState, state } from "../core/state.js";
+import { clipState, state } from "@biliscript/reader/core/state";
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
-import { activeById } from "../shared/active-host.js";
-import { resolveNodeDocument } from "../shared/cross-doc.js";
+import { activeById } from "@biliscript/reader/shared/active-host";
+import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { getRenderableReadingSubtitleItems } from "../subtitle/core.js";
 import { secondaryAlignmentFor } from "../subtitle/alignment.js";
 import type { SecondaryAlignment } from "../subtitle/alignment.js";
-import { ids } from "./state.js";
-import { createNumberFlow, type NumberFlowController } from "../ui/number-flow.js";
+import { ids } from "@biliscript/reader/reader/state";
+import { createNumberFlow, type NumberFlowController } from "@biliscript/reader/ui/number-flow";
 import { subtitleScrollFollow } from "./subtitle-scroll-follow.js";
 import {
   findSubtitleItem,

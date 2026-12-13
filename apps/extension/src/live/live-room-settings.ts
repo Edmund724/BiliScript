@@ -1,4 +1,5 @@
-import { ids } from "../shared/dom-ids.js";
+import { installDesktopReaderControls } from "../ui/desktop-controls.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { ensureLiveRoomSettingsStyles } from "../shared/style-injector.js";
 import type { LiveSettingsTarget } from "./fullscreen-live-overlay.js";
@@ -17,8 +18,8 @@ import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerExit
-} from "../ui/trigger-motion.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+} from "@biliscript/reader/ui/trigger-motion";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 
 export interface LiveRoomSettingsDeps {
   getState: () => LiveChatState;
@@ -70,6 +71,7 @@ function syncGeminiCredential(current: LiveRoomSettingsSession, status: AiCreden
 }
 
 function createDialog(getPlayerHost: () => HTMLElement | null): HTMLDialogElement {
+  installDesktopReaderControls();
   const dialog = document.createElement("dialog");
   const domIds = SETTINGS_PANEL_DOM_IDS;
   dialog.id = "biliscript-live-room-settings";

@@ -12,12 +12,12 @@ import { isAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-n
 import type { Settings } from "@biliscript/core/settings/defaults";
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import { getSettings } from "../core/runtime.js";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { getErrorMessage, isStaleRunError } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
-import { confirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
+import { confirmDialog, type ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog";
 import { beginReaderAsrSetupFlow } from "./setup-resume.js";
 
 export type RequestReaderManualAsrOutcome =

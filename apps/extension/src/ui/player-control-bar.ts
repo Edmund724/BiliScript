@@ -1,4 +1,4 @@
-import { buildPlayerLiveQuickActionIconSvg } from "./icons.js";
+import { buildPlayerLiveQuickActionIconSvg } from "@biliscript/reader/ui/icons";
 import {
   findActivePlayerHost,
   getActivePlayerSiteCapabilities,
@@ -12,8 +12,8 @@ import {
   syncPlayerLiveToggleButton
 } from "../live/player-live-toggle.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state } from "../core/state.js";
-import { createLazyLoader } from "../shared/lazy-import.js";
+import { state } from "@biliscript/reader/core/state";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";

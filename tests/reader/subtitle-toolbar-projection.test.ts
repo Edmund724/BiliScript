@@ -18,7 +18,7 @@ const SAMPLE_TRACKS: SubtitleTrack[] = [
 
 let tabUi: typeof import("../../apps/extension/src/reader/subtitle-tab-ui.js");
 let toolbar: import("../../apps/extension/src/reader/subtitle-tab-ui.js").SubtitleToolbar;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let secondarySubtitle: typeof import("../../apps/extension/src/reader/secondary-subtitle.js");
 
 function nativePicker(overrides: Partial<BilingualPickerView> = {}): BilingualPickerView {
@@ -174,7 +174,7 @@ beforeEach(async () => {
   setLocationUrl(READER_MODE_URL);
   tabUi = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
   toolbar = tabUi.createSubtitleToolbar();
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   secondarySubtitle = await import("../../apps/extension/src/reader/secondary-subtitle.js");
 });
 
@@ -437,7 +437,7 @@ describe("副列：六态模型的事实投影", () => {
 
   it("三套空态：直接投影 resolveBilingualPickerView 给出的 note / footerNote 字段，本文件不重算", async () => {
     mountAnchor();
-    const { state, clipState } = await import("../../apps/extension/src/core/state.js");
+    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     clipState.setSubtitles(SAMPLE_TRACKS as never);
     clipState.setSelectedSubtitleId(SAMPLE_TRACKS[0].id);
 

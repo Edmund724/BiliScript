@@ -7,7 +7,7 @@ import { bgFetchJson } from "../bilibili/bg-transport.js";
 import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "@biliscript/core/shared/content-error-sentinels";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type { OffscreenChatMessage } from "../shared/messaging-protocol.js";
-import { detectSiteFromUrl, normalizeSiteId } from "../shared/site.js";
+import { detectSiteFromUrl, normalizeSiteId } from "@biliscript/reader/shared/site";
 import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
 
 let tempTabReqSeq = 0;

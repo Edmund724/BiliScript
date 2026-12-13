@@ -19,7 +19,7 @@ import {
 } from "@biliscript/core/settings/presets";
 import { getSettings } from "../core/runtime.js";
 import { isSmartSearchActive } from "@biliscript/core/settings/search-mode";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import {
@@ -49,12 +49,12 @@ import {
   resolveAiCredentialPlan,
   type AiCredentialLinkTarget
 } from "./ai-credential-link.js";
-import { closeConfirmDialog } from "./confirm-dialog.js";
+import { closeConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import {
   animateFlip,
   cancelFlipAnimations,
   cancelFlipExitGhosts
-} from "./flip-motion.js";
+} from "@biliscript/reader/ui/flip-motion";
 import type {
   EditorDraft,
   EditorDraftView,

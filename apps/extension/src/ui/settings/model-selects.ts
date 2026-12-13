@@ -17,7 +17,7 @@ import {
   hasHostPermissionViaBackground,
   requestProviderOriginsViaBackground
 } from "../../core/host-permissions.js";
-import { state } from "../../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import {
   buildModelOptionValue,
@@ -32,7 +32,7 @@ import {
   rebuildCustomSelectOptions,
   setCustomSelectState,
   setCustomSelectValue
-} from "../custom-select.js";
+} from "@biliscript/reader/ui/custom-select";
 import type { ProviderRowItem } from "../provider-row.js";
 import type { SettingsElements } from "./elements.js";
 import {

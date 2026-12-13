@@ -10,11 +10,6 @@ const workspaceSourceRoots = [CORE_PACKAGE_PREFIX, READER_PACKAGE_PREFIX].map((p
   return { prefix, metaPrefix, root: path.join(__dirname, "..", metaPrefix) };
 });
 
-function viewModuleId(rel) {
-  const id = READER_PACKAGE_PREFIX + rel;
-  return fs.existsSync(moduleIdToAbsPath(id)) ? id : rel;
-}
-
 function workspaceOwner(id) {
   return workspaceSourceRoots.find(({ prefix }) => id.startsWith(prefix) || id === prefix.slice(0, -1));
 }
@@ -475,7 +470,6 @@ module.exports = {
   READER_PACKAGE_PREFIX,
   workspaceSourceRoots,
   workspaceOwner,
-  viewModuleId,
   CORE_SRC_META_PREFIX: workspaceSourceRoots[0].metaPrefix,
   EXTENSION_SRC_META_PREFIX,
   metaInputToModuleId,

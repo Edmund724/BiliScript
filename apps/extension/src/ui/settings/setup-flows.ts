@@ -3,7 +3,7 @@ import { isSiliconFlowXingChenBillingTarget } from "@biliscript/core/asr/silicon
 import { requestOptionalPermissionViaBackground } from "../../core/host-permissions.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { getSettings } from "../../core/runtime.js";
-import { state } from "../../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { requestSubtitleRefresh } from "../../reader/reader-bus.js";
 import { closeReaderSettingsMode, openReaderSettingsMode } from "../../reader/settings-mode.js";
 import {
@@ -13,8 +13,8 @@ import {
   peekAsrSetupResumeToken,
   setAsrSetupResumeToken
 } from "../../reader/setup-resume.js";
-import { ids } from "../../reader/state.js";
-import { activeById } from "../../shared/active-host.js";
+import { ids } from "@biliscript/reader/reader/state";
+import { activeById } from "@biliscript/reader/shared/active-host";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import { whenReaderSettingsStylesReady } from "../../shared/style-injector.js";

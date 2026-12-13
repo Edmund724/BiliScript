@@ -1,3 +1,4 @@
+import { installDesktopReaderControls } from "../ui/desktop-controls.js";
 import {
   getAiCredentialStatusText,
   resolveAiCredentialReference
@@ -21,7 +22,7 @@ import {
   type AiProviderPreset,
   type AsrProviderPreset
 } from "@biliscript/core/settings/presets";
-import { resolvePresetCredentialMeta } from "../ui/preset-credentials.js";
+import { resolvePresetCredentialMeta } from "@biliscript/reader/ui/preset-credentials";
 import {
   normalizeReaderPalette,
   validateAiProviders
@@ -51,7 +52,7 @@ import {
   closeAllCustomSelects,
   initCustomSelect,
   setCustomSelectValue
-} from "../ui/custom-select.js";
+} from "@biliscript/reader/ui/custom-select";
 import { createModelCombobox, type ModelComboboxClasses } from "../ui/model-picker.js";
 import {
   cancelFormShake,
@@ -59,7 +60,7 @@ import {
   shakeFormTargets,
   upgradeFormErrorSlot,
   type FormErrorSlotController
-} from "../ui/form-error-feedback.js";
+} from "@biliscript/reader/ui/form-error-feedback";
 import { createKeyGuideController, resolveKeyGuideId } from "../ui/onboarding-key-guide.js";
 import {
   DEEPSEEK_ASR_ACTIVE_TEXT,
@@ -76,7 +77,7 @@ import {
 } from "../ui/provider-preset-policy.js";
 import { createProviderTransactions } from "../ui/provider-transaction.js";
 import type { ProviderRowItem } from "../ui/provider-row.js";
-import { initToggleSwitch, syncToggleSwitch } from "../ui/toggle-switch.js";
+import { initToggleSwitch, syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
 
 const ONBOARDING_MODEL_COMBOBOX_CLASSES: ModelComboboxClasses = {
   wrapperSelector: ".model-picker-wrapper",
@@ -443,6 +444,7 @@ export interface OnboardingController {
 }
 
 export async function mountOnboardingPage(doc: Document = document): Promise<OnboardingController> {
+  installDesktopReaderControls();
   const mountAbort = new AbortController();
   const { signal } = mountAbort;
   const win = doc.defaultView ?? window;

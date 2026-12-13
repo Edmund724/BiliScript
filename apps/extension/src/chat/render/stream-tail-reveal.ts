@@ -1,5 +1,5 @@
-import { isElementNode, isTextNode, resolveNodeDocument, resolveNodeWindow } from "../../shared/cross-doc.js";
-import { canUseTransientBlur, isPanelResizing, prefersReducedMotion } from "../../ui/spring-motion.js";
+import { isElementNode, isTextNode, resolveNodeDocument, resolveNodeWindow } from "@biliscript/reader/shared/cross-doc";
+import { canUseTransientBlur, isPanelResizing, prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
 
 export const STREAM_REVEAL_DURATION_MS = 140;
 export const STREAM_REVEAL_CLASS = "chat-stream-reveal";

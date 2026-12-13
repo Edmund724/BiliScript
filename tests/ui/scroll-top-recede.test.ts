@@ -13,7 +13,7 @@ import {
   SCROLL_TOP_ACTIVE_ATTR,
   bindScrollTopRecede,
   syncScrollTopRecedeState
-} from "../../apps/extension/src/ui/spring-motion.js";
+} from "../../packages/reader/src/ui/spring-motion.js";
 
 describe("scroll-top-recede：顶边 36px 缩窄退隐门控、思考流行块拆分与全仓样式契约", () => {
   beforeEach(() => {

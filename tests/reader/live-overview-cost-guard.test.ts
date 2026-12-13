@@ -52,7 +52,7 @@ describe("未展开文摘面板时伴看全片概览的轻 DOM 成本护栏闭�
   });
 
   it("enableCostGuard=true 且面板关闭时：伴看触发超长全片概览弹出宿主轻 DOM 确认框；取消中止不扣费，确认放行且全程不弹开面板", async () => {
-    const { clipState, state, transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
+    const { clipState, state, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
     const { ensureReaderOverviewSource } = await import("../../apps/extension/src/reader/live-overview-source.js");
 
     state.setSettings({
@@ -110,7 +110,7 @@ describe("未展开文摘面板时伴看全片概览的轻 DOM 成本护栏闭�
   });
 
   it("runVideoBackendTask 全片概览在面板关闭且超限时走宿主轻 DOM 成本护栏：取消不扣费，确认放行", async () => {
-    const { clipState, state, transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
+    const { clipState, state, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
     const { runVideoBackendTask } = await import("../../apps/extension/src/live/video-backend-task.js");
 
     state.setSettings({
@@ -182,7 +182,7 @@ describe("未展开文摘面板时伴看全片概览的轻 DOM 成本护栏闭�
   });
 
   it("runVideoBackendTask 文本模型任务输入达到 200k token 阈值时触发成本护栏，取消后不调用 chatCompletion", async () => {
-    const { clipState, state, transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
+    const { clipState, state, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
     const { runVideoBackendTask } = await import("../../apps/extension/src/live/video-backend-task.js");
 
     state.setSettings({

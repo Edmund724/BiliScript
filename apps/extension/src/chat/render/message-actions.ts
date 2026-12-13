@@ -1,38 +1,38 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
-import { state } from "../../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
-import { getActiveReaderDocument, onActiveHostChange } from "../../shared/active-host.js";
+import { getActiveReaderDocument, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener,
   writeActiveClipboardText,
-} from "../../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { supportsTtsSpeech } from "../../shared/runtime-capabilities.js";
 import {
   canUseTransientBlur,
   isPanelResizing,
   prefersReducedMotion
-} from "../../ui/spring-motion.js";
-import { flashCopyFailure, flashCopySuccess } from "../../ui/copy-feedback.js";
-import { hydrateMarkdownContent, renderMarkdownStripped, stripThinkBlocks } from "../../ui/markdown.js";
+} from "@biliscript/reader/ui/spring-motion";
+import { flashCopyFailure, flashCopySuccess } from "@biliscript/reader/ui/copy-feedback";
+import { hydrateMarkdownContent, renderMarkdownStripped, stripThinkBlocks } from "@biliscript/reader/ui/markdown";
 import {
   getNoteExportActionVisual,
   syncNoteExportIconButton,
   type NoteExportActionVisual
-} from "../../ui/note-export-visual.js";
-import { renderUiIcon } from "../../ui/icon-registry.js";
+} from "@biliscript/reader/ui/note-export-visual";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
   READING_COPY_ICON,
   READING_EDIT_ICON,
   READING_PLAY_ICON,
   READING_RESET_ICON,
   READING_SPEAKER_ICON
-} from "../../ui/reading-icons.js";
-import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../../ui/timestamp-nav.js";
+} from "@biliscript/reader/ui/reading-icons";
+import { linkifyAssistantTimestamps, type TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
 import type { ChatMessageQuote, SlashSkillMeta } from "../conversation-types.js";
 import { formatChatQuoteSingleLine } from "../message-quote.js";

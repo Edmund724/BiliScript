@@ -1,5 +1,5 @@
-import { READING_RESET_ICON } from "../../reading-icons.js";
-import { renderUiIcon } from "../../icon-registry.js";
+import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 import { buildShortcutsSubpageHtml } from "../shortcuts-settings.js";
 import { buildSettingsChatDisplayRowHtml, CHEVRON_RIGHT_SVG } from "./shell-and-root.js";

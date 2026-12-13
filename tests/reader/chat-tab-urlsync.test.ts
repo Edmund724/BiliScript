@@ -100,7 +100,7 @@ beforeEach(async () => {
   document.documentElement.removeAttribute("data-biliscript-reader-mode");
   document.body.removeAttribute("data-biliscript-reader-mode");
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
   chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   (await import("../../apps/extension/src/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
@@ -197,7 +197,7 @@ describe("URL 变化强刷调度（并回组合根后的 120ms 防抖）", () =>
     state.clip.subtitleBody = [];
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
-    const { ids } = await import("../../apps/extension/src/reader/state.js");
+    const { ids } = await import("../../packages/reader/src/reader/state.js");
     const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     const chromeStub = window.chrome as unknown as { runtime: { connect: Sendstub } };

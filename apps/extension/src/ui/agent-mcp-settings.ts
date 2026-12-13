@@ -11,10 +11,10 @@ import type {
   RedactedMcpServerConfig
 } from "../agent-bridge/host-protocol.js";
 import { bumpChatMcpConfigRevision } from "../chat/mcp-prefs.js";
-import { resolveNodeDocument } from "../shared/cross-doc.js";
+import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
-import { renderUiIcon } from "./icon-registry.js";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
   cancelFormShake,
   createFormErrorSlot,
@@ -22,8 +22,8 @@ import {
   shakeFormTarget,
   shakeFormTargets,
   type FormErrorSlotController
-} from "./form-error-feedback.js";
-import { syncToggleSwitch } from "./toggle-switch.js";
+} from "@biliscript/reader/ui/form-error-feedback";
+import { syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
 
 export interface AgentMcpSettingsElements {
   agentMcpSection: HTMLElement;

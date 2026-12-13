@@ -1,7 +1,7 @@
 import {
   resolveNodeDocument,
   setInnerHtmlPreservingOpenerRealm
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import {
   animateBannerTextCrossFade,
   cancelBannerCrossFade,
@@ -9,8 +9,8 @@ import {
   collapseBanner,
   expandBanner,
   isBannerVisuallyOpen
-} from "../ui/banner-motion.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+} from "@biliscript/reader/ui/banner-motion";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import type { VideoPlayerRangeSessionState } from "./video-player-controller.js";
 
 const LOOP_ICON_SVG = renderUiIcon("reset", { size: 14 });

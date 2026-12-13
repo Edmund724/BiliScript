@@ -9,13 +9,13 @@ import {
 import { saveVideoNoteDraft, type VideoNoteDraftTarget } from "../../apps/extension/src/notes/note-draft-store.js";
 import { resetReaderUndoControllerForTests } from "../../apps/extension/src/reader/undo-controller.js";
 import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
-import { SPRING_LINEAR_PRESETS } from "../../apps/extension/src/ui/spring-motion.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
+import { SPRING_LINEAR_PRESETS } from "../../packages/reader/src/ui/spring-motion.js";
 import {
   cancelAllPanelOverlapTransitions,
   PANEL_SWITCH_EXIT_DURATION_MS
-} from "../../apps/extension/src/ui/panel-switch-motion.js";
+} from "../../packages/reader/src/ui/panel-switch-motion.js";
 import * as uiRenderer from "../../apps/extension/src/ui/ui-renderer.js";
 
 interface FakeAnimationRecord {

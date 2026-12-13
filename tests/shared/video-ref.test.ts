@@ -21,7 +21,7 @@ import {
   YOUTUBE_UNIT_CID,
   encodeVideoStorageBvid,
   resolveVideoStorageKey
-} from "../../apps/extension/src/shared/site.js";
+} from "../../packages/reader/src/shared/site.js";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef,

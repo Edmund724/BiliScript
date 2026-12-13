@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../../apps/extension/src/chat/slash-skills.js";
-import { state } from "../../apps/extension/src/core/state.js";
-import * as siteModule from "../../apps/extension/src/shared/site.js";
+import { state } from "../../packages/reader/src/core/state.js";
+import * as siteModule from "../../packages/reader/src/shared/site.js";
 import { installSettingsPanelBus, type BusResponder } from "../helpers/settings-panel-bus.js";
 import {
   openAgentAddressSettings,

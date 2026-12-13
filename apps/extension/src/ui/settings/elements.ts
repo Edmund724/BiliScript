@@ -1,6 +1,6 @@
-import { state } from "../../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { supportsLiveCompanion } from "../../shared/runtime-capabilities.js";
-import { detectActiveSite, getSiteCapabilities, type SiteCapabilities } from "../../shared/site.js";
+import { detectActiveSite, getSiteCapabilities, type SiteCapabilities } from "@biliscript/reader/shared/site";
 import { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId } from "./dom-ids.js";
 
 export interface SettingsCapabilities {

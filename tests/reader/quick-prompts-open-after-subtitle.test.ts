@@ -65,9 +65,9 @@ describe("字幕已落定后打开面板：建议区的预热触发", () => {
     stubStreamingAnswer();
     mocks.providerFetchViaOffscreen.mockResolvedValue({ ok: true });
 
-    state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+    state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
     shell = await import("../../apps/extension/src/reader/index.js");
-    const ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+    const ids = (await import("../../packages/reader/src/reader/state.js")).ids;
     mountReaderSkeleton(ids);
     mountPlayerChain();
     mockPlayerRects();

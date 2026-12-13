@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { YOUTUBE_UNIT_CID } from "../../apps/extension/src/shared/site.js";
+import { YOUTUBE_UNIT_CID } from "../../packages/reader/src/shared/site.js";
 import type {
   YoutubePageSnapshot,
   YoutubeSameOriginFetch
@@ -28,9 +28,9 @@ import {
 import { shouldSegmentTrack } from "@biliscript/core/subtitle/segmentation";
 import { trackIdentity } from "@biliscript/core/subtitle/source-key";
 
-let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
-let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
-let transitionReaderShell: (typeof import("../../apps/extension/src/core/state.js"))["transitionReaderShell"];
+let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
+let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
+let transitionReaderShell: (typeof import("../../packages/reader/src/core/state.js"))["transitionReaderShell"];
 let clearYoutubeGatewayCacheForTests: (typeof import("../../apps/extension/src/youtube/gateway.js"))["clearYoutubeGatewayCacheForTests"];
 let fetchYoutubeSubtitleBody: (typeof import("../../apps/extension/src/youtube/gateway.js"))["fetchYoutubeSubtitleBody"];
 let fetchYoutubeVideoBundle: (typeof import("../../apps/extension/src/youtube/gateway.js"))["fetchYoutubeVideoBundle"];
@@ -64,7 +64,7 @@ let YOUTUBE_CAPTIONS_UNAVAILABLE_NOTICE: (typeof import("../../apps/extension/sr
 let resolveNoSubtitleNoticeText: (typeof import("../../apps/extension/src/reader/subtitle-notice.js"))["resolveNoSubtitleNoticeText"];
 let showNoSubtitleNotice: (typeof import("../../apps/extension/src/reader/subtitle-notice.js"))["showNoSubtitleNotice"];
 let resolveBilingualPickerView: (typeof import("../../apps/extension/src/reader/secondary-subtitle.js"))["resolveBilingualPickerView"];
-let ids: (typeof import("../../apps/extension/src/reader/state.js"))["ids"];
+let ids: (typeof import("../../packages/reader/src/reader/state.js"))["ids"];
 let createViewRender: (typeof import("../../apps/extension/src/reader/view-render.js"))["createViewRender"];
 let getReadingSubtitlePlaceholderText: (typeof import("../../apps/extension/src/subtitle/core.js"))["getReadingSubtitlePlaceholderText"];
 let refreshHotComments: (typeof import("../../apps/extension/src/subtitle/core.js"))["refreshHotComments"];
@@ -250,7 +250,7 @@ beforeEach(async () => {
     subtitleContextMod,
     biliGatewayMod
   ] = await Promise.all([
-    import("../../apps/extension/src/core/state.js"),
+    import("../../packages/reader/src/core/state.js"),
     import("../../apps/extension/src/youtube/gateway.js"),
     import("../../apps/extension/src/youtube/main-world-bridge.js"),
     import("../../apps/extension/src/youtube/subtitle-fetcher.js"),
@@ -263,7 +263,7 @@ beforeEach(async () => {
     import("../../apps/extension/src/subtitle/asr-translation.js"),
     import("../../apps/extension/src/reader/subtitle-notice.js"),
     import("../../apps/extension/src/reader/secondary-subtitle.js"),
-    import("../../apps/extension/src/reader/state.js"),
+    import("../../packages/reader/src/reader/state.js"),
     import("../../apps/extension/src/reader/view-render.js"),
     import("../../apps/extension/src/subtitle/core.js"),
     import("../../apps/extension/src/subtitle/ui.js"),

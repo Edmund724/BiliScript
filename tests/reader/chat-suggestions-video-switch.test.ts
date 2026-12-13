@@ -107,11 +107,11 @@ beforeEach(async () => {
   document.documentElement.removeAttribute("data-biliscript-reader-mode");
   document.body.removeAttribute("data-biliscript-reader-mode");
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
+  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
   writeCachedQuickPrompts = (await import("../../apps/extension/src/chat/quick-prompt-cache.js")).writeCachedQuickPrompts;
   notifyReaderPresenter = (await import("../../apps/extension/src/reader/reader-bus.js")).notifyReaderPresenter;
   chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
-  const ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  const ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   suggestionsId = ids.readingChatSuggestions;
   inputId = ids.readingChatInput;
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");

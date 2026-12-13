@@ -25,7 +25,7 @@ import {
   QUOTE_TEXT_REQUIRED_NOTICE
 } from "../../apps/extension/src/reader/chat-tab-composer.js";
 import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
-import { ids } from "../../apps/extension/src/shared/dom-ids.js";
+import { ids } from "../../packages/reader/src/shared/dom-ids.js";
 import { resetModuleState } from "../setup.js";
 
 function selectNodeRange(startNode: Node, startOffset: number, endNode: Node, endOffset: number): Selection {

@@ -1,4 +1,4 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import {
   buildCanonicalVideoUrl,
@@ -12,7 +12,7 @@ import {
   encodeBiliEpisodeStorageKey,
   extractYoutubeVideoId,
   type SiteId
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import {
   YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
   isYoutubeBroadcastRestricted

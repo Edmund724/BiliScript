@@ -14,8 +14,8 @@ import {
   TRIGGER_EXIT_DURATION_MS,
   TRIGGER_FROM_SCALE,
   TRIGGER_MICRO_OFFSET_PX
-} from "../../apps/extension/src/ui/trigger-motion.js";
-import { closeConfirmDialog, confirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+} from "../../packages/reader/src/ui/trigger-motion.js";
+import { closeConfirmDialog, confirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
 import { closeQuoteShareModal, openQuoteShareModal } from "../../apps/extension/src/reader/quote-share-modal.js";
 import { registerDebugGate } from "@biliscript/core/shared/logging";
 

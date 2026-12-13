@@ -1,5 +1,5 @@
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import {
   copyNoteDraftMarkdown,
@@ -26,13 +26,13 @@ import {
 import { chatSessionState } from "../chat/chat-state.js";
 import type { SaveNoteActionResult } from "../chat/render/message-actions.js";
 import { CHAT_MARKDOWN_OPTIONS } from "../chat/render/token-stream.js";
-import { onActiveHostChange } from "../shared/active-host.js";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isHtmlElement,
   resolveNodeDocument,
   resolveNodeWindow,
   setInnerHtmlPreservingOpenerRealm
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   animateFlipEnter,
@@ -40,17 +40,17 @@ import {
   cancelFlipAnimations,
   cancelFlipExitGhosts,
   captureKeyedFlipSnapshot
-} from "../ui/flip-motion.js";
-import { hydrateMarkdownContent, renderMarkdownStripped } from "../ui/markdown.js";
+} from "@biliscript/reader/ui/flip-motion";
+import { hydrateMarkdownContent, renderMarkdownStripped } from "@biliscript/reader/ui/markdown";
 import {
   cancelPanelOverlapTransition,
   cleanupClosingPanel,
   runPanelOverlapTransition
-} from "../ui/panel-switch-motion.js";
-import { attachSegmentedControl, type SegmentedControlHandle } from "../ui/segmented-control.js";
-import { createNumberFlow, type NumberFlowController } from "../ui/number-flow.js";
-import { getNoteExportActionVisual } from "../ui/note-export-visual.js";
-import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../ui/timestamp-nav.js";
+} from "@biliscript/reader/ui/panel-switch-motion";
+import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
+import { createNumberFlow, type NumberFlowController } from "@biliscript/reader/ui/number-flow";
+import { getNoteExportActionVisual } from "@biliscript/reader/ui/note-export-visual";
+import { linkifyAssistantTimestamps, type TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
 import { formatNoteDraftCharCountText, syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";

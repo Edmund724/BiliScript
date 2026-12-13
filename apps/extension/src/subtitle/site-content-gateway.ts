@@ -13,7 +13,7 @@ import {
   type HotCommentsResult,
   type HotCommentsStatus
 } from "../bilibili/gateway.js";
-import { state, clipState } from "../core/state.js";
+import { state, clipState } from "@biliscript/reader/core/state";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
 import {
   formatDanmakuIssueNotice,
@@ -21,7 +21,7 @@ import {
 } from "@biliscript/core/shared/community-notice";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { getSiteCapabilities, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import {
   normalizeHotCommentsStatus,
   type DanmakuDigest,

@@ -5,8 +5,8 @@ import { createDetachedRealm } from "../helpers/detached-realm.js";
 
 let createChatNoteBar: typeof import("../../apps/extension/src/reader/chat-note-bar.js").createChatNoteBar;
 let buildChatTabBodyHtml: typeof import("../../apps/extension/src/reader/chat-template.js").buildChatTabBodyHtml;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
-let state: typeof import("../../apps/extension/src/core/state.js").state;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let state: typeof import("../../packages/reader/src/core/state.js").state;
 let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
 let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
 let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
@@ -22,8 +22,8 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   createChatNoteBar = (await import("../../apps/extension/src/reader/chat-note-bar.js")).createChatNoteBar;
   buildChatTabBodyHtml = (await import("../../apps/extension/src/reader/chat-template.js")).buildChatTabBodyHtml;
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
-  state = (await import("../../apps/extension/src/core/state.js")).state;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("../../packages/reader/src/core/state.js")).state;
   const chatState = await import("../../apps/extension/src/chat/chat-state.js");
   chatSessionStateForTests = chatState.chatSessionStateForTests;
   applyConversationIdentity = chatState.applyConversationIdentity;

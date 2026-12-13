@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { UI_ICON_PATHS } from "../../apps/extension/src/ui/icon-registry.js";
+import { UI_ICON_PATHS } from "../../packages/reader/src/ui/icon-registry.js";
 
 const { sendRuntimeMessageMock } = vi.hoisted(() => ({
   sendRuntimeMessageMock: vi.fn()

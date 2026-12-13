@@ -17,17 +17,17 @@ import {
   buildExplainPopHtml,
   unbindReadingExplainEvents
 } from "../../apps/extension/src/reader/explain-pop-ui.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../apps/extension/src/shared/active-host.js";
+} from "../../packages/reader/src/shared/active-host.js";
 import {
   SUGGESTION_GLIDE_INDICATOR_CLASS,
   SUGGESTION_HEIGHT_DURATION_MS,
   SUGGESTION_HEIGHT_EASING
-} from "../../apps/extension/src/ui/suggestion-menu-motion.js";
-import { TRIGGER_ENTER_EASING } from "../../apps/extension/src/ui/trigger-motion.js";
+} from "../../packages/reader/src/ui/suggestion-menu-motion.js";
+import { TRIGGER_ENTER_EASING } from "../../packages/reader/src/ui/trigger-motion.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 import { resetModuleState } from "../setup.js";
 import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";

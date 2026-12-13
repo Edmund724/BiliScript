@@ -67,8 +67,8 @@ async function ensureDefaultOverviewSource(): Promise<ReaderOverviewSource> {
     ] = await Promise.all([
       import("./overview-coordinator.js"),
       import("../ai/active-provider.js"),
-      import("../ui/confirm-dialog.js"),
-      import("../core/state.js")
+      import("@biliscript/reader/ui/confirm-dialog"),
+      import("@biliscript/reader/core/state")
     ]);
     if (slots.currentSource) return slots.currentSource;
 

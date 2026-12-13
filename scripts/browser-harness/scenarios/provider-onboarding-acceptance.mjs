@@ -408,7 +408,7 @@ async function evaluateInContentScript(page, expression) {
 
 async function readM1ClipSnapshot(page) {
   return evaluateInContentScript(page, `(() => {
-    const stateObj = globalThis.__BILISCRIPT_STATE__ || globalThis.__BILISCRIPT_RT__?.["core/state.ts"]?.state;
+    const stateObj = globalThis.__BILISCRIPT_STATE__ || globalThis.__BILISCRIPT_RT__?.["@biliscript/reader/core/state.ts"]?.state;
     if (!stateObj?.clip) return null;
     const subtitles = stateObj.clip.subtitleBody;
     const previous = subtitles.length > 0 ? globalThis.__m1SubtitleRef || null : null;

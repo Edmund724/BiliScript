@@ -1,5 +1,5 @@
 import { logError } from "@biliscript/core/shared/logging";
-import { normalizeSiteId, type SiteId } from "../shared/site.js";
+import { normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "@biliscript/core/shared/video-ref";
 import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import {

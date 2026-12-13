@@ -31,9 +31,9 @@ vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn()
 }));
 
-let state: typeof import("../../apps/extension/src/core/state.js").state;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
-let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let state: typeof import("../../packages/reader/src/core/state.js").state;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let readerState: typeof import("../../packages/reader/src/reader/state.js");
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let activation: typeof import("../../apps/extension/src/reader/script-tab-activation.js");
 let ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
@@ -60,8 +60,8 @@ beforeEach(async () => {
   mocks.redockReaderShell.mockResolvedValue(true);
   mocks.ensureChatTabActivated.mockResolvedValue(undefined);
 
-  const coreState = await import("../../apps/extension/src/core/state.js");
-  readerState = await import("../../apps/extension/src/reader/state.js");
+  const coreState = await import("../../packages/reader/src/core/state.js");
+  readerState = await import("../../packages/reader/src/reader/state.js");
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
   const viewRender = await import("../../apps/extension/src/reader/view-render.js");
@@ -235,8 +235,8 @@ describe("设置与弹层逐层退出", () => {
 
   afterEach(async () => {
     const { closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
-    const { closeConfirmDialog } = await import("../../apps/extension/src/ui/confirm-dialog.js");
-    const { closeAllCustomSelects } = await import("../../apps/extension/src/ui/custom-select.js");
+    const { closeConfirmDialog } = await import("../../packages/reader/src/ui/confirm-dialog.js");
+    const { closeAllCustomSelects } = await import("../../packages/reader/src/ui/custom-select.js");
     closeProviderEditor(true);
     closeConfirmDialog();
     closeAllCustomSelects();
@@ -258,7 +258,7 @@ describe("设置与弹层逐层退出", () => {
     const select = document.createElement("select");
     select.innerHTML = '<option value="srt">SRT</option><option value="txt">TXT</option>';
     element(ids.readingSettingsHost).appendChild(select);
-    const { initCustomSelect } = await import("../../apps/extension/src/ui/custom-select.js");
+    const { initCustomSelect } = await import("../../packages/reader/src/ui/custom-select.js");
     initCustomSelect(select);
     const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;
     const trigger = wrapper.querySelector<HTMLButtonElement>(".custom-select-trigger")!;

@@ -1,4 +1,4 @@
-import { isYoutubeWatchPage } from "../shared/site.js";
+import { isYoutubeWatchPage } from "@biliscript/reader/shared/site";
 import { withOkResponse } from "./provider-handlers.js";
 import type {
   BackgroundMessage,

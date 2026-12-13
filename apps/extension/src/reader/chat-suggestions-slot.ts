@@ -3,17 +3,17 @@ import { extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.
 import { chatSessionState } from "../chat/chat-state.js";
 import { readCachedQuickPrompts } from "../chat/quick-prompt-cache.js";
 import { resolveInitialQuickPrompts } from "../chat/quick-prompts.js";
-import { state } from "../core/state.js";
-import { onActiveHostChange } from "../shared/active-host.js";
+import { state } from "@biliscript/reader/core/state";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isHtmlElement,
   resolveCreationDocument,
   resolveNodeDocument,
   resolveNodeWindow,
   setInnerHtmlPreservingOpenerRealm
-} from "../shared/cross-doc.js";
-import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
-import { isPanelResizing, prefersReducedMotion } from "../ui/spring-motion.js";
+} from "@biliscript/reader/shared/cross-doc";
+import { decodeBiliEpisodeStorageKey } from "@biliscript/reader/shared/site";
+import { isPanelResizing, prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 

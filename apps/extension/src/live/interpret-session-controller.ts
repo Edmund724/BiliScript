@@ -4,14 +4,14 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { getSiteCapabilities, type SiteId } from "../shared/site.js";
+import { getSiteCapabilities, type SiteId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { createDisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { getYoutubeTranslationLanguages } from "@biliscript/core/subtitle/youtube-tlang";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
-import { state, clipState, registerSubtitleSessionBoundaryHooks } from "../core/state.js";
-import type { SubtitleBodyItem } from "../core/state.js";
+import { state, clipState, registerSubtitleSessionBoundaryHooks } from "@biliscript/reader/core/state";
+import type { SubtitleBodyItem } from "@biliscript/reader/core/state";
 import { findActiveSubtitleIndex, findActiveSubtitleIndexInItems } from "../subtitle/core.js";
 import { acceptSubtitle } from "../subtitle/commit.js";
 import {
@@ -80,14 +80,14 @@ import {
   type SubtitleTranslateProviderResolution
 } from "../ai/subtitle-translate-config.js";
 import type { RuntimeSubtitleFallbackController } from "../ai/subtitle-translate-fallback.js";
-import { createLazyLoader } from "../shared/lazy-import.js";
+import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import {
   createSubtitleChunkScheduler,
   PAUSE_TIMEOUT_MS,
   type SubtitleChunkRunMeta,
   type SubtitleChunkScheduler
 } from "../subtitle/chunk-scheduler.js";
-import { confirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
+import { confirmDialog, type ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog";
 
 const asrPipelineLoader = createLazyLoader(() => import("../asr/pipeline.js"));
 const subtitleTranslateLoader = createLazyLoader(() => import("../ai/subtitle-translate.js"));

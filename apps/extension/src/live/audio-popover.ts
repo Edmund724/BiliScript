@@ -4,7 +4,7 @@ import {
   animateTriggerExit,
   applyElementTriggerOrigin,
   cancelTriggerExit
-} from "../ui/trigger-motion.js";
+} from "@biliscript/reader/ui/trigger-motion";
 
 export interface AudioPopoverHandle {
   syncHost(): void;

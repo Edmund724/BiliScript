@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderMarkdown, splitMarkdownTail } from "../../apps/extension/src/ui/markdown.js";
+import { renderMarkdown, splitMarkdownTail } from "../../packages/reader/src/ui/markdown.js";
 
 describe("renderMarkdown 引用块", () => {
   it("连续 > 行收集成一块，行内格式正常解析", () => {

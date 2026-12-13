@@ -15,17 +15,17 @@ import type {
   OfflineModelStatusSnapshot
 } from "../../apps/extension/src/asr/offline-model-protocol.js";
 import { createAsrFallback } from "../../apps/extension/src/asr/fallback.js";
-import { clipState, state } from "../../apps/extension/src/core/state.js";
+import { clipState, state } from "../../packages/reader/src/core/state.js";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 import { projectSubtitleList } from "../../apps/extension/src/reader/transcribe-banner.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 import {
   READING_OFFLINE_ASR_BANNER_ID,
   resetOfflineAsrBannerState,
   syncOfflineAsrBanner,
   type SyncOfflineAsrBannerDeps
 } from "../../apps/extension/src/reader/offline-asr-banner.js";
-import { closeConfirmDialog } from "../../apps/extension/src/ui/confirm-dialog.js";
+import { closeConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
 import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { createProviderSettingsHost } from "../../apps/extension/src/ui/provider-settings-host.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../../apps/extension/src/ui/settings-panel-html.js";

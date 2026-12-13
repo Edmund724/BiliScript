@@ -1,4 +1,4 @@
-import { READING_RESET_ICON } from "../../reading-icons.js";
+import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 
 export function buildProvidersPagesHtml(): string {

@@ -1,11 +1,11 @@
-import { resolveNodeDocument } from "../shared/cross-doc.js";
-import { syncScrollTopRecedeState } from "../ui/spring-motion.js";
-import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestamp-nav.js";
-import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
+import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
+import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
+import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog";
 import type { CaptureCurrentVideoFrame, ImagePart } from "@biliscript/core/ai/types";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { ChatMessageQuote } from "./message-quote.js";
-import type { SiteId } from "../shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 import type { DanmakuResult, HotCommentsResult } from "@biliscript/core/shared/video-dto";
 import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import type {
@@ -17,7 +17,7 @@ import type { ChatNoteToolRequestEvent } from "./protocol.js";
 import { createVideoNotesToolExecutor } from "../notes/video-notes-tool-executor.js";
 import { resolveEffectiveNoteDownloadSubdir } from "../notes/export-actions.js";
 import type { HostPermissionResult, ProviderOriginsProxyResult } from "../core/host-permissions.js";
-import type { ClipState } from "../core/state.js";
+import type { ClipState } from "@biliscript/reader/core/state";
 import type { NoteExportTarget, Settings } from "@biliscript/core/settings/defaults";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import {

@@ -9,10 +9,10 @@ import {
   resolveAsrPresetModelAnnotation,
   type TencentAsrEngineSetting
 } from "@biliscript/core/settings/presets";
-import { resolvePresetCredentialMeta } from "./preset-credentials.js";
+import { resolvePresetCredentialMeta } from "@biliscript/reader/ui/preset-credentials";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "@biliscript/core/ai/protocol-adapter";
 import { buildModelPickerField } from "./model-picker.js";
-import { rebuildCustomSelectOptions, setCustomSelectValue } from "./custom-select.js";
+import { rebuildCustomSelectOptions, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
 import {
   PROVIDER_FAMILY_ROWS,
   type FamilyEditorDeclaration,

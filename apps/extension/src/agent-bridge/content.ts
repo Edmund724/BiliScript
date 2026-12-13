@@ -1,13 +1,13 @@
 import { extractAid, extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
-import { clipState, state } from "../core/state.js";
+import { clipState, state } from "@biliscript/reader/core/state";
 import {
   detectActiveSite,
   extractYoutubeVideoId,
   resolveVideoStorageKey,
   type SiteId
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 import {
   createYoutubeVideoRef,
   fromLegacyVideoStoragePair,

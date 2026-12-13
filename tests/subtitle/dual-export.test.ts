@@ -13,8 +13,8 @@ const SECONDARY_MERGED = [{ from: 0, to: 30, content: "English merged" }];
 const OFF_TXT = "0:00 第一句话\n0:10 第二句话";
 const OFF_SRT = "1\n00:00:00,000 --> 00:00:10,000\n第一句话\n\n2\n00:00:10,000 --> 00:00:30,000\n第二句话";
 
-let state: (typeof import("../../apps/extension/src/core/state.js"))["state"];
-let clipState: (typeof import("../../apps/extension/src/core/state.js"))["clipState"];
+let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
+let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
 let core: typeof import("../../apps/extension/src/subtitle/core.js");
 
 function seed(main: typeof MAIN, secondary: typeof SECONDARY_MERGED | null, bilingual: boolean) {
@@ -31,7 +31,7 @@ function seed(main: typeof MAIN, secondary: typeof SECONDARY_MERGED | null, bili
 }
 
 async function bootstrap() {
-  const stateModule = await import("../../apps/extension/src/core/state.js");
+  const stateModule = await import("../../packages/reader/src/core/state.js");
   state = stateModule.state;
   clipState = stateModule.clipState;
   core = await import("../../apps/extension/src/subtitle/core.js");

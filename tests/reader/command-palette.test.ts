@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state, clipState, transitionReaderShell } from "../../apps/extension/src/core/state.js";
+import { state, clipState, transitionReaderShell } from "../../packages/reader/src/core/state.js";
 import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
 import {
   chatSessionStateForTests,
@@ -21,7 +21,7 @@ import {
   resolveCommandPaletteItems,
   scoreFuzzyMatch
 } from "../../apps/extension/src/reader/command-palette.js";
-import { ids } from "../../apps/extension/src/reader/state.js";
+import { ids } from "../../packages/reader/src/reader/state.js";
 
 const mockJump = vi.fn((..._args: unknown[]) => {});
 const mockActivateTab = vi.fn(async (..._args: unknown[]) => {});

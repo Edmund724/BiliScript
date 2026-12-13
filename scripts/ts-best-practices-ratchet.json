@@ -96,7 +96,7 @@
   "apps/extension/src/core/settings-store.ts": {
     "otherAs": 11
   },
-  "apps/extension/src/core/state.ts": {
+  "packages/reader/src/core/state.ts": {
     "literalAs": 5,
     "otherAs": 8
   },
@@ -184,7 +184,7 @@
   "apps/extension/src/reader/quote-share-modal.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/reader/state.ts": {
+  "apps/extension/src/reader/page-state.ts": {
     "otherAs": 1
   },
   "apps/extension/src/reader/subtitle-item-dom.ts": {
@@ -196,10 +196,10 @@
   "apps/extension/src/search/search-chain.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/shared/cross-doc.ts": {
+  "packages/reader/src/shared/cross-doc.ts": {
     "otherAs": 6
   },
-  "apps/extension/src/shared/dom-utils.ts": {
+  "packages/reader/src/shared/dom-utils.ts": {
     "otherAs": 3
   },
   "apps/extension/src/shared/messaging-protocol.ts": {
@@ -249,27 +249,27 @@
     "otherAs": 1,
     "nonNull": 1
   },
-  "apps/extension/src/ui/custom-select.ts": {
+  "packages/reader/src/ui/custom-select.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/ui/focus-scope.ts": {
+  "packages/reader/src/ui/focus-scope.ts": {
     "otherAs": 2
   },
-  "apps/extension/src/ui/markdown-table.ts": {
+  "packages/reader/src/ui/markdown-table.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/ui/markdown.ts": {
+  "packages/reader/src/ui/markdown.ts": {
     "otherAs": 1,
     "nonNull": 1
   },
   "apps/extension/src/ui/model-picker.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/ui/native-widget-render.ts": {
+  "packages/reader/src/ui/native-widget-render.ts": {
     "otherAs": 1,
     "nonNull": 2
   },
-  "apps/extension/src/ui/native-widget-schema.ts": {
+  "packages/reader/src/ui/native-widget-schema.ts": {
     "nonNull": 1
   },
   "apps/extension/src/ui/panel-preload.ts": {
@@ -290,16 +290,16 @@
   "apps/extension/src/ui/settings/elements.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/ui/svg-render.ts": {
+  "packages/reader/src/ui/svg-render.ts": {
     "otherAs": 6
   },
-  "apps/extension/src/ui/toggle-switch.ts": {
+  "packages/reader/src/ui/toggle-switch.ts": {
     "otherAs": 1
   },
   "apps/extension/src/ui/ui-renderer.ts": {
     "otherAs": 2
   },
-  "apps/extension/src/ui/viewport-hydrate.ts": {
+  "packages/reader/src/ui/viewport-hydrate.ts": {
     "otherAs": 1
   },
   "apps/extension/src/ui/widget-protocol.ts": {

@@ -1,8 +1,8 @@
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
-import { isElementNode } from "../shared/cross-doc.js";
+import { isElementNode } from "@biliscript/reader/shared/cross-doc";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { hydrateMarkdownContent, renderMarkdown } from "../ui/markdown.js";
-import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../ui/timestamp-nav.js";
+import { hydrateMarkdownContent, renderMarkdown } from "@biliscript/reader/ui/markdown";
+import { linkifyAssistantTimestamps, type TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 
 export interface ChatLiveTextRecordsDeps {
   root: HTMLElement | null;

@@ -1,3 +1,4 @@
+import { installDesktopReaderWidgets } from "../../apps/extension/src/ui/desktop-widgets.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,7 @@ import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-str
 import { appendChatHistory, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
 import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
 import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 import {
   mountViewInDetachedHost,
   teardownDetachedViewHost
@@ -18,7 +19,7 @@ import {
 } from "../../apps/extension/src/reader/lifecycle.js";
 import { applyReadingViewPresentation } from "../../apps/extension/src/reader/presentation.js";
 import { jumpReadingTarget } from "../../apps/extension/src/reader/sync.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../apps/extension/src/shared/active-host.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
 import {
   createMarkdownStreamSession,
   hydrateMarkdownContent,
@@ -26,7 +27,7 @@ import {
   SVG_BLOCK_ATTR,
   WIDGET_BLOCK_ATTR,
   WIDGET_SOURCE_SELECTOR
-} from "../../apps/extension/src/ui/markdown.js";
+} from "../../packages/reader/src/ui/markdown.js";
 import {
   parseWidgetSeekSeconds,
   WIDGET_HANDSHAKE_TIMEOUT_MS,
@@ -315,6 +316,7 @@ function createMockDetachedHost(): {
 }
 
 beforeEach(() => {
+  installDesktopReaderWidgets();
   resetModuleState();
   resetChatSessionStateForTests();
   resetWidgetHydratorForTests();

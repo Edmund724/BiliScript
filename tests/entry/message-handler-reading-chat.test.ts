@@ -31,8 +31,8 @@ function readChatPortPayload(value: unknown): ChatPortPayload {
 }
 
 let messageHandler: typeof import("../../apps/extension/src/entry/message-handler.js");
-let coreState: typeof import("../../apps/extension/src/core/state.js");
-let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let coreState: typeof import("../../packages/reader/src/core/state.js");
+let readerState: typeof import("../../packages/reader/src/reader/state.js");
 let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
 let readerShell: typeof import("../../apps/extension/src/reader/shell.js");
 let lazyChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
@@ -203,8 +203,8 @@ beforeEach(async () => {
     explainIntent,
     messageHandler
   ] = await Promise.all([
-    import("../../apps/extension/src/core/state.js"),
-    import("../../apps/extension/src/reader/state.js"),
+    import("../../packages/reader/src/core/state.js"),
+    import("../../packages/reader/src/reader/state.js"),
     import("../../apps/extension/src/reader/reader-bus.js"),
     import("../../apps/extension/src/reader/shell.js"),
     import("../../apps/extension/src/reader/lazy-chat-tab.js"),

@@ -1,5 +1,5 @@
-import { ids } from "../shared/dom-ids.js";
-import { getActiveReaderDocument } from "../shared/active-host.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { getActiveReaderDocument } from "@biliscript/reader/shared/active-host";
 import { READER_READY_ATTR } from "./presentation-fields.js";
 
 export function isReaderShellIntact(): boolean {

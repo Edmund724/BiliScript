@@ -27,7 +27,7 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 }));
 
 let state: TestState;
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
 
@@ -93,8 +93,8 @@ function seedReadyContext(): void {
 
 async function loadShell(): Promise<void> {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../apps/extension/src/core/state.js")).state as TestState;
-  ids = (await import("../../apps/extension/src/reader/state.js")).ids;
+  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });

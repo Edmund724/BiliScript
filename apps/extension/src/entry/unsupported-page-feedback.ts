@@ -4,7 +4,7 @@ import {
   UNSUPPORTED_PAGE_TOAST_DURATION_MS,
   UNSUPPORTED_PAGE_TOAST_EXIT_MS
 } from "../shared/page-toast.js";
-import { isToastEligibleHostPage } from "../shared/site.js";
+import { isToastEligibleHostPage } from "@biliscript/reader/shared/site";
 
 export {
   isToastEligibleHostPage,

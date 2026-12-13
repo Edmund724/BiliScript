@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { clipState, state } from "../../apps/extension/src/core/state.js";
-import { YOUTUBE_UNIT_CID, encodeVideoStorageBvid } from "../../apps/extension/src/shared/site.js";
+import { clipState, state } from "../../packages/reader/src/core/state.js";
+import { YOUTUBE_UNIT_CID, encodeVideoStorageBvid } from "../../packages/reader/src/shared/site.js";
 import {
   NOTE_HIGHLIGHTS_STORAGE_KEY,
   addVideoHighlight,

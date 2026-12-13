@@ -14,12 +14,12 @@ type Modules = {
   subscribeTabIntent: typeof import("../../apps/extension/src/reader/reader-bus.js").subscribeTabIntent;
   reportTabIntent: typeof import("../../apps/extension/src/reader/reader-bus.js").reportTabIntent;
   subscribeUiCommand: typeof import("../../apps/extension/src/reader/reader-bus.js").subscribeUiCommand;
-  isReadingSubtitleBodyVisible: typeof import("../../apps/extension/src/reader/state.js").isReadingSubtitleBodyVisible;
+  isReadingSubtitleBodyVisible: typeof import("../../packages/reader/src/reader/state.js").isReadingSubtitleBodyVisible;
   ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
   ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
   registerDebugGate: typeof import("@biliscript/core/shared/logging").registerDebugGate;
-  state: typeof import("../../apps/extension/src/core/state.js").state;
-  transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+  state: typeof import("../../packages/reader/src/core/state.js").state;
+  transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
 };
 
 let m: Modules;
@@ -39,8 +39,8 @@ beforeEach(async () => {
   const lazyChatTab = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   vi.mocked(lazyChatTab.isReaderChatTabLoaded).mockReturnValue(false);
   const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
-  const readerState = await import("../../apps/extension/src/reader/state.js");
-  const coreState = await import("../../apps/extension/src/core/state.js");
+  const readerState = await import("../../packages/reader/src/reader/state.js");
+  const coreState = await import("../../packages/reader/src/core/state.js");
   const logging = await import("@biliscript/core/shared/logging");
 
   m = {

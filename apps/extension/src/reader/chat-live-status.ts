@@ -5,7 +5,7 @@ import {
   type LiveSettingsTarget
 } from "../live/live-failure-actions.js";
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
-import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
+import type { TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import { createChatLiveTextRecords } from "./chat-live-text-records.js";
 
 export interface ChatLiveStatusDeps {

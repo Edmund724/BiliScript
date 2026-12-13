@@ -3,7 +3,7 @@ import {
   pruneConversationHistoryToLimit
 } from "../../chat/conversation-storage.js";
 import type { ChatHistoryMaxCount, VideoCacheMaxMb } from "@biliscript/core/settings/defaults";
-import { state } from "../../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import {
   normalizeChatHistoryMaxCount,
   normalizeVideoCacheMaxMb,
@@ -11,8 +11,8 @@ import {
 } from "@biliscript/core/settings/validators";
 import type { VideoCacheUsage } from "../../subtitle/idb-store.js";
 import { resolveActiveSubtitleStore } from "../../subtitle/store-client.js";
-import { confirmDialog } from "../confirm-dialog.js";
-import { initCustomSelect, setCustomSelectValue } from "../custom-select.js";
+import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
+import { initCustomSelect, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
 import { setStatus, type SettingsElements } from "./elements.js";
 import {
   createOptimisticSettingChannel,

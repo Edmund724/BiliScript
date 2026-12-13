@@ -1,4 +1,4 @@
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 
 export async function persistSiliconFlowPreBillingDismissed(): Promise<void> {

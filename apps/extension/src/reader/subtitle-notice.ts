@@ -1,18 +1,18 @@
-import { activeById, onActiveHostChange } from "../shared/active-host.js";
-import { resolveCreationDocument, resolveNodeWindow } from "../shared/cross-doc.js";
+import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { resolveCreationDocument, resolveNodeWindow } from "@biliscript/reader/shared/cross-doc";
 import {
   getAsrFailureNotice,
   type AsrFailureDetailInput
 } from "@biliscript/core/settings/asr-failure-notice";
-import type { NoSubtitleReason } from "../core/state.js";
+import type { NoSubtitleReason } from "@biliscript/reader/core/state";
 import {
   animateBannerTextCrossFade,
   collapseBanner,
   expandBanner,
   isBannerVisuallyOpen
-} from "../ui/banner-motion.js";
+} from "@biliscript/reader/ui/banner-motion";
 import { registerDetachedDocumentCleanup } from "./detached-window.js";
-import { ids } from "./state.js";
+import { ids } from "@biliscript/reader/reader/state";
 
 export const SUBTITLE_NOTICE_AUTO_HIDE_MS = 6000;
 export const YOUTUBE_CAPTIONS_UNAVAILABLE_NOTICE =

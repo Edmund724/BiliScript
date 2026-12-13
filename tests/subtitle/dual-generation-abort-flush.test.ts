@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
-import { state, clipState, triggerSubtitleSessionBoundary } from "../../apps/extension/src/core/state.js";
+import { state, clipState, triggerSubtitleSessionBoundary } from "../../packages/reader/src/core/state.js";
 import {
   buildTranslationSignature,
   configureSubtitleCacheStoreForTests,

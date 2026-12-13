@@ -7,7 +7,7 @@ import {
 } from "../core/cache-lru.js";
 import { formatAiArtifactCacheKey } from "@biliscript/core/ai/segment-cache-key-fields";
 import type { SourceKey } from "@biliscript/core/shared/brand";
-import type { SiteId } from "../shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 import {
   fromLegacyVideoStoragePair,
   toVideoStorageIdentity,

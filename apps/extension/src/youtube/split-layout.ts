@@ -1,4 +1,4 @@
-import { parseYoutubeRouteSurface } from "../shared/site.js";
+import { parseYoutubeRouteSurface } from "@biliscript/reader/shared/site";
 import { findYoutubePlayerHost, getYoutubeWatchFlexy } from "./host-adapter.js";
 
 const YOUTUBE_FULLSCREEN_PLAYER_SELECTOR =

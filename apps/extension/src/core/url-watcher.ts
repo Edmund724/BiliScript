@@ -1,4 +1,4 @@
-import { state, uiState } from "./state.js";
+import { state, uiState } from "@biliscript/reader/core/state";
 import { contentEventBus } from "../shared/content-event-bus.js";
 
 let urlWatcherHistoryPatched = false;

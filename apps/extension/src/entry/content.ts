@@ -1,10 +1,10 @@
-import { state, clipState, getReaderShellState, transitionReaderShell } from "../core/state.js";
+import { state, clipState, getReaderShellState, transitionReaderShell } from "@biliscript/reader/core/state";
 import { BILISCRIPT_VERSION, DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import {
   detectActiveSite,
   getSiteCapabilities,
   parseYoutubeRouteSurface
-} from "../shared/site.js";
+} from "@biliscript/reader/shared/site";
 
 import {
   isReaderMode,
@@ -33,7 +33,7 @@ import {
   clearReaderModePageState,
   bindNormalPageStateGuard,
   consumeReaderReloadRestoreState
-} from "../reader/state.js";
+} from "../reader/page-state.js";
 import { isAutoOpenSuppressedForUrl } from "../reader/auto-open-suppression.js";
 import {
   hydrateReaderStateFromSettings,

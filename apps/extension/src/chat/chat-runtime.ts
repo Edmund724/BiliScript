@@ -1,11 +1,11 @@
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
-import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
-import { isTagElement } from "../shared/cross-doc.js";
+import type { TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
+import { isTagElement } from "@biliscript/reader/shared/cross-doc";
 import {
   formatDanmakuIssueNotice,
   formatHotCommentsIssueNotice
 } from "@biliscript/core/shared/community-prompt";
-import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import type { DanmakuResult, HotCommentsResult } from "@biliscript/core/shared/video-dto";
 import {
   getHostPermissionGateStatus,
@@ -28,7 +28,7 @@ import {
   type SummaryAnchorLike
 } from "@biliscript/core/ai/compaction";
 import { buildContextKey, generateConversationId } from "@biliscript/core/ai/conversation";
-import { confirmDialog } from "../ui/confirm-dialog.js";
+import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import {
   appendChatHistory,
   applyConversationIdentity,

@@ -4,7 +4,7 @@ import { resetModuleState } from "../setup.js";
 import type { ChatRuntimePort, CommittedChatTurnInfo } from "../../apps/extension/src/chat/chat-runtime.js";
 import { createChatRuntime } from "../../apps/extension/src/chat/chat-runtime.js";
 import { resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
-import { state } from "../../apps/extension/src/core/state.js";
+import { state } from "../../packages/reader/src/core/state.js";
 import {
   captureLiveClipSignature,
   handleCommittedChatTurnForNotes

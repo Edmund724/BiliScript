@@ -1,4 +1,4 @@
-import { prefersActiveReducedMotion } from "../shared/cross-doc.js";
+import { prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
 
 export const VIEWPORT_DRAG_SAFE_GAP_PX = 16;
 

@@ -9,7 +9,7 @@ import { ensureReaderChatTab } from "./lazy-chat-tab.js";
 import { activateScriptTab } from "./script-tab-activation.js";
 import { createSerialQueue } from "./serial-queue.js";
 import { ensureUiReady } from "../ui/lazy-ui.js";
-import { SCROLL_TOP_ACTIVE_ATTR, syncScrollTopRecedeState } from "../ui/spring-motion.js";
+import { SCROLL_TOP_ACTIVE_ATTR, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { loadPlayerAi, isPlayerAiLoaded } from "../ai/lazy-player-ai.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
 import {
@@ -28,7 +28,7 @@ import {
   getOpenerWindow,
   isReaderDetached,
   registerDetachedModeSwitchHandler
-} from "../shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 import {
   clampDetachedWindowBounds,
   loadDetachedWindowBounds,
@@ -37,8 +37,8 @@ import {
   type DetachedWindowBounds
 } from "../core/detached-bounds-store.js";
 import { normalizeDetachedWindowMode } from "@biliscript/core/settings/validators";
-import { state, getReaderShellState, transitionReaderShell } from "../core/state.js";
-import { ids, isReaderViewOpen } from "./state.js";
+import { state, getReaderShellState, transitionReaderShell } from "@biliscript/reader/core/state";
+import { ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
 import {
   clearAutoOpenSuppression,
   rememberAutoOpenSuppression
@@ -62,19 +62,19 @@ import {
 } from "./detached-window.js";
 import { closeScriptHost, openScriptHost } from "./script-host.js";
 import type { PlayerAiActionMode } from "@biliscript/core/settings/defaults";
-import { detectActiveSite, extractYoutubeVideoId } from "../shared/site.js";
+import { detectActiveSite, extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import {
   YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
   isYoutubeBroadcastRestricted,
   resolveYoutubeBroadcastPhase
 } from "../youtube/broadcast-phase.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { clipState } from "../core/state.js";
+import { clipState } from "@biliscript/reader/core/state";
 import {
   UNSUPPORTED_PAGE_TOAST_DURATION_MS,
   renderUnsupportedPageToast
 } from "../shared/page-toast.js";
-import { prefersActiveReducedMotion } from "../shared/cross-doc.js";
+import { prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
 import {
   clearReaderUndoCapsule,
   ensureReaderUndoCapsule,

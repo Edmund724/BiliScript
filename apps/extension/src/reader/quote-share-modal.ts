@@ -3,7 +3,7 @@ import {
   getActiveReaderDocument,
   getActiveReaderWindow,
   getOpenerDocument,
-} from "../shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 import { registerDetachedDocumentCleanup } from "./detached-window.js";
 import {
   isElementNode,
@@ -14,14 +14,14 @@ import {
   resolveNodeWindow,
   scheduleActiveAnimationFrame,
   type ActiveAnimationFrameHandle,
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   READING_CLOSE_ICON,
   READING_COPY_ICON,
   READING_CHECK_ICON,
   READING_DOWNLOAD_ICON
-} from "../ui/reading-icons.js";
+} from "@biliscript/reader/ui/reading-icons";
 import {
   QUOTE_CARD_CANONICAL_HEIGHT,
   QUOTE_CARD_CANONICAL_RADIUS,
@@ -40,8 +40,8 @@ import {
   copyQuoteCardBlobToClipboard,
   downloadQuoteCardBlob
 } from "./quote-share-export.js";
-import { ids } from "./state.js";
-import { mountPanelModalShell, type PanelModalShell } from "../ui/focus-scope.js";
+import { ids } from "@biliscript/reader/reader/state";
+import { mountPanelModalShell, type PanelModalShell } from "@biliscript/reader/ui/focus-scope";
 
 export interface OpenQuoteShareModalOptions {
   content: string;

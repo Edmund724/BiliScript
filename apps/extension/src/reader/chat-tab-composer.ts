@@ -1,20 +1,20 @@
 import type { SendTurnOptions, SendVerdict } from "../chat/chat-runtime.js";
 import type { InteractionAnchorHint } from "@biliscript/core/ai/chat-hybrid-retrieval";
-import { onActiveHostChange } from "../shared/active-host.js";
+import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   dispatchCrossDocEvent,
   resolveNodeDocument,
   resolveNodeWindow
-} from "../shared/cross-doc.js";
+} from "@biliscript/reader/shared/cross-doc";
 import {
   createComposerStripMotion,
   type ComposerStripMotion
-} from "../ui/composer-strip-motion.js";
+} from "@biliscript/reader/ui/composer-strip-motion";
 import {
   getSpringLinearPreset,
   isPanelResizing,
   prefersReducedMotion
-} from "../ui/spring-motion.js";
+} from "@biliscript/reader/ui/spring-motion";
 
 export const INPUT_MAX_HEIGHT = 320;
 export const EDITOR_SHRINK_DURATION_MS = 180;

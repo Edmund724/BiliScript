@@ -36,7 +36,7 @@ import { logError } from "@biliscript/core/shared/logging";
 import { resolvePureVideoStorageIdentity } from "@biliscript/core/shared/overview-sections";
 import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import type { CacheSaveResult } from "../core/cache-lru.js";
-import type { SiteId } from "../shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 import {
   createAiArtifactFamily,
   loadAiArtifactsBatch,

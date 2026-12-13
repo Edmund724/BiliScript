@@ -1,18 +1,18 @@
 import { chatSessionState } from "../chat/chat-state.js";
 import type { NotePromptPreset } from "@biliscript/core/settings/defaults";
-import { state } from "../core/state.js";
+import { state } from "@biliscript/reader/core/state";
 import { normalizeNotePromptPreset } from "@biliscript/core/settings/validators";
 import { getNotePromptPresetLabel, NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts";
-import { isElementNode, resolveNodeDocument, setInnerHtmlPreservingOpenerRealm } from "../shared/cross-doc.js";
+import { isElementNode, resolveNodeDocument, setInnerHtmlPreservingOpenerRealm } from "@biliscript/reader/shared/cross-doc";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   createCollapsibleController,
   type CollapsibleController
-} from "../ui/collapsible-motion.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
-import { READING_CHEVRON_DOWN_ICON } from "../ui/reading-icons.js";
+} from "@biliscript/reader/ui/collapsible-motion";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 
 export interface CreateChatNoteBarDeps {

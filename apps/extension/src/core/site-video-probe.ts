@@ -1,4 +1,4 @@
-import { state } from "./state.js";
+import { state } from "@biliscript/reader/core/state";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { getYoutubeVideoElement } from "../youtube/host-adapter.js";
 

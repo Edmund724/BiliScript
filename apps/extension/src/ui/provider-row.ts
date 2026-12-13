@@ -1,15 +1,15 @@
-import { isHtmlElement, resolveCreationDocument } from "../shared/cross-doc.js";
+import { isHtmlElement, resolveCreationDocument } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { confirmDialog } from "./confirm-dialog.js";
+import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import {
   animateFlipEnter,
   animateFlipExit,
   captureFlipSnapshot,
   captureKeyedFlipSnapshot
-} from "./flip-motion.js";
-import { renderUiIcon } from "./icon-registry.js";
+} from "@biliscript/reader/ui/flip-motion";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import type { AsrPresetModelAnnotation, SearchProviderAccess } from "@biliscript/core/settings/presets";
 import type { AiCredentialStatus } from "@biliscript/core/settings/ai-credential-reference";
 

@@ -36,8 +36,8 @@ const YT_LIVE_URL = "https://www.youtube.com/live/dQw4w9WgXcQ";
 const YT_SHORTS_URL = "https://www.youtube.com/shorts/dQw4w9WgXcQ";
 
 type ScriptHost = typeof import("../../apps/extension/src/reader/script-host.js");
-type CoreState = typeof import("../../apps/extension/src/core/state.js");
-type ActiveHost = typeof import("../../apps/extension/src/shared/active-host.js");
+type CoreState = typeof import("../../packages/reader/src/core/state.js");
+type ActiveHost = typeof import("../../packages/reader/src/shared/active-host.js");
 
 let scriptHost: ScriptHost;
 let coreState: CoreState;
@@ -163,8 +163,8 @@ function mountYoutubeShortsDom(): {
 
 async function loadModules(url: string): Promise<void> {
   setTestUrl(url);
-  coreState = await import("../../apps/extension/src/core/state.js");
-  activeHost = await import("../../apps/extension/src/shared/active-host.js");
+  coreState = await import("../../packages/reader/src/core/state.js");
+  activeHost = await import("../../packages/reader/src/shared/active-host.js");
   scriptHost = await import("../../apps/extension/src/reader/script-host.js");
   coreState.state.clip.setSite("youtube");
 }

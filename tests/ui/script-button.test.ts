@@ -562,9 +562,9 @@ describe("script-button 失锚期事件化（02）", () => {
 describe("script-button 独立窗口态挂载与聚焦路由", () => {
   it("独立窗口打开时保留文摘按钮、不触发误恢复，点击聚焦独立窗口，归位后摘除", async () => {
     document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
-    const { transitionReaderShell } = await import("../../apps/extension/src/core/state.js");
+    const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
     const { setActiveReaderHost, resetActiveReaderHost } = await import(
-      "../../apps/extension/src/shared/active-host.js"
+      "../../packages/reader/src/shared/active-host.js"
     );
     const { registerContentScriptDispatcher } = await import("../../apps/extension/src/shared/messaging.js");
     const { READER_READY_ATTR } = await import("../../apps/extension/src/reader/presentation-fields.js");

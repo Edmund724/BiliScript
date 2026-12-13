@@ -125,7 +125,7 @@ export async function loadActiveHostContract(): Promise<ActiveHostContract> {
       "onActiveHostChange",
       "activeById"
     ],
-    "apps/extension/src/shared/active-host.ts"
+    "packages/reader/src/shared/active-host.ts"
   );
 }
 

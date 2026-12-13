@@ -5,10 +5,10 @@ import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let clipState: typeof import("../../apps/extension/src/core/state.js").clipState;
+let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../apps/extension/src/reader/state.js").ids;
-let readerState: typeof import("../../apps/extension/src/reader/state.js");
+let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let readerState: typeof import("../../packages/reader/src/reader/state.js");
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let video: HTMLVideoElement;
 
@@ -49,11 +49,11 @@ function flushAnimationFrames(maxRounds = 30) {
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const coreState = await import("../../apps/extension/src/core/state.js");
+  const coreState = await import("../../packages/reader/src/core/state.js");
   state = coreState.state as TestState;
   clipState = coreState.clipState;
   shell = await import("../../apps/extension/src/reader/index.js");
-  readerState = await import("../../apps/extension/src/reader/state.js");
+  readerState = await import("../../packages/reader/src/reader/state.js");
   ids = readerState.ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
@@ -587,7 +587,7 @@ describe("转写预览期感知骨架的面板关键词搜索 (#116)", () => {
   let pipelineMod: typeof import("../../apps/extension/src/asr/pipeline.js");
   let readerBusMod: typeof import("../../apps/extension/src/reader/reader-bus.js");
   let commitMod: typeof import("../../apps/extension/src/subtitle/commit.js");
-  let transitionReaderShell: typeof import("../../apps/extension/src/core/state.js").transitionReaderShell;
+  let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
 
   beforeEach(async () => {
     statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
@@ -595,7 +595,7 @@ describe("转写预览期感知骨架的面板关键词搜索 (#116)", () => {
     pipelineMod = await import("../../apps/extension/src/asr/pipeline.js");
     readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");
     commitMod = await import("../../apps/extension/src/subtitle/commit.js");
-    transitionReaderShell = (await import("../../apps/extension/src/core/state.js")).transitionReaderShell;
+    transitionReaderShell = (await import("../../packages/reader/src/core/state.js")).transitionReaderShell;
 
     commitMod.configureCommitUi({ setStatus: (msg) => state.ui.setStatusText(msg) });
     clipState.setSite("bilibili");

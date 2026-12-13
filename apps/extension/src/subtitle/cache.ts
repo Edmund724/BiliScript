@@ -3,7 +3,7 @@ import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
 import {
   registerSubtitleSessionBoundaryHooks,
   type SubtitleSessionBoundaryHook
-} from "../core/state.js";
+} from "@biliscript/reader/core/state";
 import {
   CACHE_FAMILIES,
   CacheWriteError,
@@ -67,7 +67,7 @@ import {
   shouldRouteViaBackground
 } from "./store-client.js";
 import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "@biliscript/core/subtitle/legacy-key";
-import type { SiteId } from "../shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 
 export {
