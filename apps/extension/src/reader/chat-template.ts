@@ -1,3 +1,10 @@
+import {
+  buildChatHistoryHtml,
+  buildNoteDrawerHtml,
+  buildChatMessagesHtml,
+  buildChatEditorHtml,
+  buildChatSendHtml
+} from "@biliscript/reader/reader/chat-template";
 import { ids } from "@biliscript/reader/reader/state";
 import { state } from "@biliscript/reader/core/state";
 import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
@@ -9,42 +16,8 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
   const liveEnabled = supportsLiveCompanion() && getSiteCapabilities(site).supportsLiveCompanion;
   return `
       <div id="${ids.readingChatRoot}" class="biliscript-reading-chat">
-        <section id="${ids.readingChatHistoryPopover}" class="chat-history-popover" hidden>
-          <div class="chat-history-popover-head">
-            <button id="${ids.readingChatHistoryBackBtn}" type="button" class="chat-icon-btn" title="返回对话" aria-label="返回对话">
-              ${renderUiIcon("chevronLeft")}
-            </button>
-            <span class="chat-history-popover-title">历史记录</span>
-            <button id="${ids.readingChatHistoryClearBtn}" type="button" class="chat-history-clear-btn">清空全部</button>
-          </div>
-          <div id="${ids.readingChatHistoryList}" class="chat-history-list"></div>
-        </section>
-
-        <section id="${ids.readingChatNoteDraftDrawer}" class="chat-note-draft-drawer" role="region" aria-label="笔记草稿" hidden>
-          <div class="chat-note-draft-head">
-            <button id="${ids.readingChatNoteDraftBackBtn}" type="button" class="chat-icon-btn" title="返回对话" aria-label="返回对话">
-              ${renderUiIcon("chevronLeft")}
-            </button>
-            <span class="chat-note-draft-title">笔记草稿</span>
-            <span id="${ids.readingChatNoteDraftCount}" class="chat-note-draft-count"></span>
-            <div class="chat-note-draft-mode-group" role="tablist" aria-label="草稿视图" data-mode="preview" data-segment-count="2" data-active-index="0">
-              <button id="${ids.readingChatNoteDraftModePreviewBtn}" type="button" class="chat-note-draft-mode-btn is-active" role="tab" aria-selected="true" tabindex="0">预览</button>
-              <button id="${ids.readingChatNoteDraftModeEditBtn}" type="button" class="chat-note-draft-mode-btn" role="tab" aria-selected="false" tabindex="-1">编辑</button>
-            </div>
-          </div>
-          <div class="chat-note-draft-body">
-            <div id="${ids.readingChatNoteDraftPreview}" class="chat-note-draft-preview markdown-body"></div>
-            <textarea id="${ids.readingChatNoteDraftEditor}" class="chat-note-draft-editor" placeholder="输入或微调当前视频笔记草稿…" autocomplete="off" hidden></textarea>
-          </div>
-          <div class="chat-note-draft-footer">
-            <button id="${ids.readingChatNoteDraftClearBtn}" type="button" class="chat-note-draft-btn chat-note-draft-btn-danger" disabled>清空</button>
-            <div class="chat-note-draft-footer-right">
-              <button id="${ids.readingChatNoteDraftCopyBtn}" type="button" class="chat-note-draft-btn" disabled>复制</button>
-              <button id="${ids.readingChatNoteDraftExportBtn}" type="button" class="chat-note-draft-btn chat-note-draft-btn-primary" disabled>导出 .md</button>
-            </div>
-          </div>
-        </section>
-
+        ${buildChatHistoryHtml(true)}
+        ${buildNoteDrawerHtml("clear")}
         <div id="${ids.readingChatIntent}" class="biliscript-reading-chat-intent" hidden>
           <div class="biliscript-reading-chat-intent-head">
             <span class="biliscript-reading-chat-intent-title">待解释的字幕句</span>
@@ -78,9 +51,7 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
           </div>
           <div class="chat-live-tool-records" hidden></div>
         </section>
-        <main class="chat-messages" id="${ids.readingChatMessages}">
-          <div class="chat-suggestions" id="${ids.readingChatSuggestions}"></div>
-        </main>
+        ${buildChatMessagesHtml()}
         <div id="${ids.readingChatSelectionPop}" class="chat-selection-quote-pop" role="toolbar" aria-label="引用追问" hidden>
           <button type="button" class="chat-selection-quote-btn" data-chat-quote-action="quote">
             ${renderUiIcon("cornerDownRight", { className: "chat-selection-quote-icon", size: 14 })}
@@ -123,15 +94,7 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                 <div id="${ids.readingChatFileStrip}" class="chat-file-strip" hidden></div>
               </div>
             </div>
-            <div class="chat-input-editor">
-              <div class="chat-input-backdrop" aria-hidden="true"></div>
-              <textarea
-                id="${ids.readingChatInput}"
-                rows="1"
-                placeholder="聊聊这个视频，@ 引用，/ 调用技能"
-                autocomplete="off"
-              ></textarea>
-            </div>
+            ${buildChatEditorHtml("聊聊这个视频，@ 引用，/ 调用技能")}
             <div id="${ids.readingChatInputBar}" class="chat-input-bar">
               <div class="chat-tools-anchor">
                 <button id="${ids.readingChatToolsBtn}" type="button" class="chat-tools-btn" title="添加文件、技能、笔记与联网" aria-label="添加文件、技能、笔记与联网" aria-haspopup="true" aria-controls="${ids.readingChatToolsMenu}" aria-expanded="false">
@@ -186,14 +149,7 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                   </div>
                 </div>
               </div>
-              <button id="${ids.readingChatSendBtn}" type="button" class="${liveEnabled ? "chat-send-btn is-live" : "chat-send-btn"}" aria-label="${liveEnabled ? "开启实时伴看" : "发送"}"${liveEnabled ? ' title="开启实时伴看"' : " disabled"}>
-                ${renderUiIcon("arrowUp", { className: "chat-send-icon" })}
-                ${renderUiIcon("stop", { className: "chat-stop-icon", fill: "currentColor" })}
-                ${renderUiIcon("mic", { className: "chat-live-icon" })}
-                <svg class="chat-spinner-icon" viewBox="0 0 24 24" focusable="false" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="40 16" stroke-linecap="round"></circle>
-                </svg>
-              </button>
+              ${buildChatSendHtml(liveEnabled, true)}
             </div>
           </div>
         </footer>

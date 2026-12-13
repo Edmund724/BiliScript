@@ -22,10 +22,10 @@ import {
   getCapturedFramesForMessage,
   getLatestCapturedFrames,
   type NoteKeyframeCandidate
-} from "../notes/turn-frame-cache.js";
-import { chatSessionState } from "../chat/chat-state.js";
-import type { SaveNoteActionResult } from "../chat/render/message-actions.js";
-import { CHAT_MARKDOWN_OPTIONS } from "../chat/render/token-stream.js";
+} from "@biliscript/reader/notes/turn-frame-cache";
+import { chatSessionState } from "@biliscript/reader/chat/chat-state";
+import type { SaveNoteActionResult } from "@biliscript/reader/chat/render/message-actions";
+import { CHAT_MARKDOWN_OPTIONS } from "@biliscript/reader/chat/render/token-stream";
 import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isHtmlElement,
@@ -51,7 +51,7 @@ import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript
 import { createNumberFlow, type NumberFlowController } from "@biliscript/reader/ui/number-flow";
 import { getNoteExportActionVisual } from "@biliscript/reader/ui/note-export-visual";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
-import type { ChatSurfaceStack } from "./chat-popovers.js";
+import type { ChatSurfaceStack } from "@biliscript/reader/reader/chat-popovers";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
 import { formatNoteDraftCharCountText, syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";
 import {

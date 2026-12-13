@@ -1,5 +1,5 @@
-import { isHtmlElement } from "@biliscript/reader/shared/cross-doc";
-import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
+import { isHtmlElement } from "../../shared/cross-doc.js";
+import { syncScrollTopRecedeState } from "../../ui/spring-motion.js";
 import type {
   BeginInPlaceTurnOptions,
   ChatAssistantTurn,

@@ -1,11 +1,11 @@
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { formatClock } from "@biliscript/core/shared/clock-text";
-import { clipState, state } from "@biliscript/reader/core/state";
+import { clipState, state } from "../core/state.js";
 import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import {
   scheduleMigratingFrame,
   type MigratingFrameHandle,
-} from "@biliscript/reader/shared/cross-doc";
+} from "../shared/cross-doc.js";
 import { secondaryAlignmentFor } from "../subtitle/alignment.js";
 import type { ReadingSubtitleItem } from "../subtitle/items.js";
 import {

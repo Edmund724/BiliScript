@@ -25,7 +25,7 @@ import {
   chatSessionState,
   resetChatSessionStateForTests,
   setSavedConversations
-} from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
 import {
   addSubtitleItemHighlight,
   refreshSubtitleHighlightsFromStore,

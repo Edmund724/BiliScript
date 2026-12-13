@@ -1,9 +1,9 @@
-import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { resolveNodeDocument } from "../shared/cross-doc.js";
 import { TEXT_ATTACHMENT_MAX_COUNT, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import {
   createComposerStripMotion,
   type ComposerStripMotion
-} from "@biliscript/reader/ui/composer-strip-motion";
+} from "../ui/composer-strip-motion.js";
 import {
   TextAttachmentRejectError,
   formatTextAttachmentRejectMessage,

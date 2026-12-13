@@ -1,12 +1,12 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
-import { getActiveReaderDocument, onActiveHostChange } from "@biliscript/reader/shared/active-host";
-import { resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
+import { getActiveReaderDocument, onActiveHostChange } from "../shared/active-host.js";
+import { resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerExit
-} from "@biliscript/reader/ui/trigger-motion";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+} from "../ui/trigger-motion.js";
+import { renderUiIcon } from "../ui/icon-registry.js";
 
 const CLOSE_ICON = renderUiIcon("close", { size: 16 });
 

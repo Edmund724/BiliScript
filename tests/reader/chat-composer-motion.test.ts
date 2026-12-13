@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatInputTextAttachments } from "../../apps/extension/src/chat/chat-input-attachments.js";
-import { createChatInputImages } from "../../apps/extension/src/chat/chat-input-images.js";
-import type { CompressedImage } from "../../apps/extension/src/chat/image-compress.js";
+import { createChatInputTextAttachments } from "../../packages/reader/src/chat/chat-input-attachments.js";
+import { createChatInputImages } from "../../packages/reader/src/chat/chat-input-images.js";
+import type { CompressedImage } from "../../packages/reader/src/chat/image-compress.js";
 import type { AtMentionItem } from "../../apps/extension/src/chat/at-mentions.js";
 import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat-at-mentions-ui.js";
 import {
   EDITOR_SHRINK_DURATION_MS,
   createReaderChatComposer
-} from "../../apps/extension/src/reader/chat-tab-composer.js";
+} from "../../packages/reader/src/reader/chat-tab-composer.js";
 import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
 import { ids } from "../../packages/reader/src/reader/state.js";
 import {

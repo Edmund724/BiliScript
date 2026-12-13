@@ -13,8 +13,8 @@ import {
   buildQuickPromptExcerpt,
   buildQuickPromptMessages,
   parseQuickPrompts
-} from "../chat/quick-prompts.js";
-import { readCachedQuickPrompts, writeCachedQuickPrompts } from "../chat/quick-prompt-cache.js";
+} from "@biliscript/reader/chat/quick-prompts";
+import { readCachedQuickPrompts, writeCachedQuickPrompts } from "@biliscript/reader/chat/quick-prompt-cache";
 
 export interface QuickPromptSource {
   site?: SiteId;

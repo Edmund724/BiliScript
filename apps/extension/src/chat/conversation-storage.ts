@@ -45,14 +45,14 @@ import {
   chatSessionState,
   detachConversationIdentity,
   setSavedConversations
-} from "./chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   toConversationSummaryItem,
   type ChatSessionMessage,
   type ChatSessionUserMessage,
   type ConversationSummaryItem,
   type OrdinaryConversation
-} from "./conversation-types.js";
+} from "@biliscript/reader/chat/conversation-types";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 
 export type StoredConversation = ReturnType<typeof normalizeConversations>[number];

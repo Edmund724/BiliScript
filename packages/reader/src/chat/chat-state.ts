@@ -254,8 +254,10 @@ export function resetLiveContext(): void {
   chatSessionStateMutable.liveTabUrl = "";
 }
 
-export function resetChatSessionStateForTests(): void {
+export function resetChatSessionState(): void {
   clearTurnCapturedFrameCache();
   clearSessionToolApprovals();
   Object.assign(chatSessionStateMutable, createInitialChatSessionState());
 }
+
+export { resetChatSessionState as resetChatSessionStateForTests };

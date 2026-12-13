@@ -3,9 +3,9 @@ import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
-import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
-import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
-import { applyConversationIdentity, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
+import { createConversationReplay } from "../../packages/reader/src/chat/replay.js";
+import { applyConversationIdentity, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
 import type { ConversationId } from "@biliscript/core/shared/brand";
 import type { TestState } from "./reader-test-env.js";
 

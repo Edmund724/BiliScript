@@ -332,7 +332,7 @@ describe("ui 核心浮层、弹窗、主题与设置面板的独立宿主迁移"
     document.body.appendChild(readingView);
 
     const { hasReaderSettingsOverlayOpen } = await import("../../apps/extension/src/reader/settings-mode.js");
-    const { openQuoteShareModal, closeQuoteShareModal } = await import("../../apps/extension/src/reader/quote-share-modal.js");
+    const { openQuoteShareModal, closeQuoteShareModal } = await import("../../packages/reader/src/reader/quote-share-modal.js");
 
     providerEditorMod.openProviderEditor({
       kind: "asr",

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../packages/reader/src/chat/protocol.js";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import { linkifyNoteTimestamps } from "@biliscript/core/notes/template";
 import {
@@ -15,7 +15,7 @@ import {
   sanitizeKeyframeAlt,
   type NoteKeyframeHistoricalSession
 } from "../../apps/extension/src/notes/keyframes.js";
-import { clearTurnCapturedFrameCache } from "../../apps/extension/src/notes/turn-frame-cache.js";
+import { clearTurnCapturedFrameCache } from "../../packages/reader/src/notes/turn-frame-cache.js";
 
 beforeEach(() => {
   resetModuleState();
@@ -426,12 +426,12 @@ describe("chat-runtime 对话轮内存帧索引与生命周期隔离", () => {
       chatSessionState,
       detachConversationIdentity,
       resetChatSessionStateForTests
-    } = await import("../../apps/extension/src/chat/chat-state.js");
+    } = await import("../../packages/reader/src/chat/chat-state.js");
     const {
       getCapturedFramesForHistoryIndex: getIndexFrames,
       getCapturedFramesForMessage: getMessageFrames,
       getLatestCapturedFrames: getLatestFrames
-    } = await import("../../apps/extension/src/notes/turn-frame-cache.js");
+    } = await import("../../packages/reader/src/notes/turn-frame-cache.js");
     resetChatSessionStateForTests();
 
     const syncSet = vi.fn();
@@ -579,7 +579,7 @@ describe("chat-runtime 对话轮内存帧索引与生命周期隔离", () => {
       bindCapturedFramesToMessage,
       getCapturedFramesForHistoryIndex,
       clearTurnCapturedFrameCache: clearCache
-    } = await import("../../apps/extension/src/notes/turn-frame-cache.js");
+    } = await import("../../packages/reader/src/notes/turn-frame-cache.js");
     clearCache();
 
     expect(MAX_HISTORY_INDEX_FRAME_TURNS).toBe(12);

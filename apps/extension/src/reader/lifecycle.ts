@@ -89,7 +89,7 @@ import {
 } from "./setup-resume.js";
 import { closeReaderExplainCard } from "./explain-card.js";
 import { unbindReadingExplainEvents } from "./explain-pop-ui.js";
-import { closeQuoteShareModal } from "./quote-share-modal.js";
+import { closeQuoteShareModal } from "@biliscript/reader/reader/quote-share-modal";
 import { closeCommandPalette } from "./command-palette.js";
 import {
   disposeReaderPlayerSession,
@@ -114,7 +114,7 @@ import {
   getRenderableSubtitleItems,
   renderReaderPanels
 } from "./view-render.js";
-import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
+import { clearTurnCapturedFrameCache } from "@biliscript/reader/notes/turn-frame-cache";
 import { warmUpInitialQuickPrompts } from "./quick-prompts.js";
 import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";

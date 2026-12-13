@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ThinkingView } from "../../apps/extension/src/chat/thinking-picker.js";
+import type { ThinkingView } from "../../packages/reader/src/chat/thinking-picker.js";
 
 const { sendRuntimeMessageMock } = vi.hoisted(() => ({
   sendRuntimeMessageMock: vi.fn()
@@ -15,9 +15,9 @@ let buildModelOptionValue: typeof import("../../apps/extension/src/reader/chat-m
 let parseModelOptionValue: typeof import("../../apps/extension/src/reader/chat-model-panel.js").parseModelOptionValue;
 let SELECTED_PROVIDER_KEY: typeof import("../../apps/extension/src/reader/chat-model-panel.js").SELECTED_PROVIDER_KEY;
 let THINKING_LEVEL_KEY: typeof import("../../apps/extension/src/reader/chat-model-panel.js").THINKING_LEVEL_KEY;
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
-let thinkingPickerEntries: typeof import("../../apps/extension/src/chat/thinking-picker.js").thinkingPickerEntries;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
+let thinkingPickerEntries: typeof import("../../packages/reader/src/chat/thinking-picker.js").thinkingPickerEntries;
 
 beforeEach(async () => {
   resetModuleState();
@@ -29,10 +29,10 @@ beforeEach(async () => {
   parseModelOptionValue = panelMod.parseModelOptionValue;
   SELECTED_PROVIDER_KEY = panelMod.SELECTED_PROVIDER_KEY;
   THINKING_LEVEL_KEY = panelMod.THINKING_LEVEL_KEY;
-  const stateMod = await import("../../apps/extension/src/chat/chat-state.js");
+  const stateMod = await import("../../packages/reader/src/chat/chat-state.js");
   chatSessionState = stateMod.chatSessionState;
   chatSessionStateForTests = stateMod.chatSessionStateForTests;
-  thinkingPickerEntries = (await import("../../apps/extension/src/chat/thinking-picker.js")).thinkingPickerEntries;
+  thinkingPickerEntries = (await import("../../packages/reader/src/chat/thinking-picker.js")).thinkingPickerEntries;
   document.body.innerHTML = "";
 });
 

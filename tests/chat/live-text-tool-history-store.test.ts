@@ -5,13 +5,13 @@ import {
   chatSessionState,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
 import {
   createConversationStore,
   type CreateConversationStoreDeps
 } from "../../apps/extension/src/chat/conversation-store.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
-import { isLiveTextToolSummary, toConversationSummaryItem } from "../../apps/extension/src/chat/conversation-types.js";
+import { isLiveTextToolSummary, toConversationSummaryItem } from "../../packages/reader/src/chat/conversation-types.js";
 import {
   persistLiveTextToolRecord,
   type CompletedLiveTextToolRecord

@@ -6,7 +6,7 @@ import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
 import {
   captureLiveClipSignature,
   clearSessionNoteRecords,

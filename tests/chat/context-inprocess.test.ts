@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../packages/reader/src/chat/protocol.js";
 import type { AiContext, HotComment } from "@biliscript/core/ai/types";
 import type { ClipState } from "../../packages/reader/src/core/state.js";
 
@@ -23,10 +23,10 @@ let createContextLoad: typeof import("../../apps/extension/src/chat/context-load
 let createConversationStore: typeof import("../../apps/extension/src/chat/conversation-store.js").createConversationStore;
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
 let createSendGate: typeof import("../../apps/extension/src/chat/send-gate.js").createSendGate;
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
-let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("../../packages/reader/src/chat/chat-state.js").applyConversationIdentity;
+let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
 
 const VIDEO_URL = "https://www.bilibili.com/video/BV1test000000/";
 const CONTEXT_KEY = "video:BV1test000000|101";
@@ -46,7 +46,7 @@ async function importModules() {
   createChatRuntime = runtimeModule.createChatRuntime;
   const sendGateModule = await import("../../apps/extension/src/chat/send-gate.js");
   createSendGate = sendGateModule.createSendGate;
-  const stateModule = await import("../../apps/extension/src/chat/chat-state.js");
+  const stateModule = await import("../../packages/reader/src/chat/chat-state.js");
   chatSessionState = stateModule.chatSessionState;
   chatSessionStateForTests = stateModule.chatSessionStateForTests;
   applyConversationIdentity = stateModule.applyConversationIdentity;

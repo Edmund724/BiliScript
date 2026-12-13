@@ -8,14 +8,14 @@ import {
   chatSessionState,
   noteLiveTabUrl,
   resetChatSessionStateForTests
-} from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
 import {
   listConversationSummaries,
   readConversationById,
   saveConversationEntry
 } from "../../apps/extension/src/chat/conversation-storage.js";
 import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
-import type { OrdinaryConversation } from "../../apps/extension/src/chat/conversation-types.js";
+import type { OrdinaryConversation } from "../../packages/reader/src/chat/conversation-types.js";
 import {
   CUSTOM_SLASH_SKILLS_STORAGE_KEY,
   saveCustomSlashSkills,
@@ -32,7 +32,7 @@ import {
 import {
   bindCapturedFramesToMessage,
   clearTurnCapturedFrameCache
-} from "../../apps/extension/src/notes/turn-frame-cache.js";
+} from "../../packages/reader/src/notes/turn-frame-cache.js";
 import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
 import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
 import {

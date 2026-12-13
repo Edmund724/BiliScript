@@ -51,7 +51,7 @@ export {
   openQuoteShareModal,
   closeQuoteShareModal,
   isQuoteShareModalOpen
-} from "./quote-share-modal.js";
+} from "@biliscript/reader/reader/quote-share-modal";
 
 export {
   openCommandPalette,

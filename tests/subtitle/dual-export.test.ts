@@ -214,7 +214,7 @@ describe("显式单/双语字幕下载格式与复制字幕行为", () => {
     expect(await runDownload("txt")).toBe(true);
     await vi.waitFor(() => expect(blobTexts).toHaveLength(3));
 
-    const { buildSrt, buildVtt, buildTxt } = await import("../../apps/extension/src/notes/render.js");
+    const { buildSrt, buildVtt, buildTxt } = await import("../../packages/reader/src/notes/render.js");
     expect(state.clip.subtitleBody.length).toBeLessThan(RAW_MANUAL.length);
     expect(blobTexts[0]).toBe(buildSrt(RAW_MANUAL, undefined, activeSettings));
     expect(blobTexts[0]).not.toContain("English merged");

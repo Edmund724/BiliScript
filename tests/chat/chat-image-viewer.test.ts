@@ -21,7 +21,7 @@ describe("chat-image-viewer、chat-speech 与 chat/render 独立宿主与跨 Rea
   it("chatImageViewer 在 detached 宿主挂载 dialog、支持 Escape/Tab，并在宿主切换时自动关闭", async () => {
     realm = createDetachedRealm();
     const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const viewerMod = await import("../../apps/extension/src/chat/chat-image-viewer.js");
+    const viewerMod = await import("../../packages/reader/src/chat/chat-image-viewer.js");
 
     const readingView = realm.doc.createElement("div");
     readingView.id = "biliscript-reading-view";
@@ -67,7 +67,7 @@ describe("chat-image-viewer、chat-speech 与 chat/render 独立宿主与跨 Rea
     realm = createDetachedRealm();
     const activeHost = await import("../../packages/reader/src/shared/active-host.js");
     const chatSpeech = await import("../../apps/extension/src/chat/chat-speech.js");
-    const { createChatStreamRenderer } = await import("../../apps/extension/src/chat/chat-stream-render.js");
+    const { createChatStreamRenderer } = await import("../../packages/reader/src/chat/chat-stream-render.js");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
 

@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { AiContext, ImagePart } from "@biliscript/core/ai/types";
 import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
-import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import type { ChatPortMessage } from "../../packages/reader/src/chat/protocol.js";
 
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
-let state: typeof import("../../apps/extension/src/chat/chat-state.js");
+let state: typeof import("../../packages/reader/src/chat/chat-state.js");
 
 type ChatRuntime = ReturnType<typeof createChatRuntime>;
 type TestDeps = ReturnType<typeof makeDeps>;
@@ -221,7 +221,7 @@ beforeEach(async () => {
     }
     return runtime;
   }) as typeof rawCreateChatRuntime;
-  state = await import("../../apps/extension/src/chat/chat-state.js");
+  state = await import("../../packages/reader/src/chat/chat-state.js");
   state.resetChatSessionStateForTests();
 });
 

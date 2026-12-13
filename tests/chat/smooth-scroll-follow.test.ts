@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
-import { createSmoothScrollFollower } from "../../apps/extension/src/chat/render/smooth-scroll-follow.js";
+import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
+import { createSmoothScrollFollower } from "../../packages/reader/src/chat/render/smooth-scroll-follow.js";
 import { createScrollFollowController } from "../../apps/extension/src/reader/chat-scroll-follow.js";
 import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
 

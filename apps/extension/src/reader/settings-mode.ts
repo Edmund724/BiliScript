@@ -6,7 +6,7 @@ import { hasReaderSettingsDropdownOpen } from "./settings-dropdown-open.js";
 import { invalidateReaderSetupFlows } from "./setup-resume.js";
 
 export { hasReaderSettingsDropdownOpen };
-import { closeQuoteShareModal, isQuoteShareModalOpen } from "./quote-share-modal.js";
+import { closeQuoteShareModal, isQuoteShareModalOpen } from "@biliscript/reader/reader/quote-share-modal";
 import {
   cancelNavTransition,
   runHorizontalLayerTransition,

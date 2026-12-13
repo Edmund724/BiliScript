@@ -2,9 +2,9 @@ import { installDesktopReaderWidgets } from "../../apps/extension/src/ui/desktop
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMessages, NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT } from "@biliscript/core/ai/context";
 import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech.js";
-import { appendChatHistory, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
-import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
-import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
+import { appendChatHistory, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
+import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
+import { createConversationReplay } from "../../packages/reader/src/chat/replay.js";
 import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../apps/extension/src/chat/slash-skills.js";
 import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
 import { state } from "../../packages/reader/src/core/state.js";

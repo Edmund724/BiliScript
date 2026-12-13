@@ -4,7 +4,7 @@ import {
   quotesEqual,
   type ChatMessageQuote,
   type ChatMessageQuoteSourceRole
-} from "../chat/message-quote.js";
+} from "@biliscript/reader/chat/message-quote";
 import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,

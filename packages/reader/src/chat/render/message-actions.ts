@@ -1,38 +1,37 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "../../core/state.js";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
-import { getActiveReaderDocument, onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { getActiveReaderDocument, onActiveHostChange } from "../../shared/active-host.js";
 import {
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener,
   writeActiveClipboardText,
-} from "@biliscript/reader/shared/cross-doc";
+} from "../../shared/cross-doc.js";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { supportsTtsSpeech } from "../../shared/runtime-capabilities.js";
 import {
   canUseTransientBlur,
   isPanelResizing,
   prefersReducedMotion
-} from "@biliscript/reader/ui/spring-motion";
-import { flashCopyFailure, flashCopySuccess } from "@biliscript/reader/ui/copy-feedback";
-import { hydrateMarkdownContent, renderMarkdownStripped, stripThinkBlocks } from "@biliscript/reader/ui/markdown";
+} from "../../ui/spring-motion.js";
+import { flashCopyFailure, flashCopySuccess } from "../../ui/copy-feedback.js";
+import { hydrateMarkdownContent, renderMarkdownStripped, stripThinkBlocks } from "../../ui/markdown.js";
 import {
   getNoteExportActionVisual,
   syncNoteExportIconButton,
   type NoteExportActionVisual
-} from "@biliscript/reader/ui/note-export-visual";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+} from "../../ui/note-export-visual.js";
+import { renderUiIcon } from "../../ui/icon-registry.js";
 import {
   READING_COPY_ICON,
   READING_EDIT_ICON,
   READING_PLAY_ICON,
   READING_RESET_ICON,
   READING_SPEAKER_ICON
-} from "@biliscript/reader/ui/reading-icons";
-import { linkifyAssistantTimestamps, type TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
+} from "../../ui/reading-icons.js";
+import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../../ui/timestamp-nav.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
 import type { ChatMessageQuote, SlashSkillMeta } from "../conversation-types.js";
 import { formatChatQuoteSingleLine } from "../message-quote.js";
@@ -338,7 +337,8 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     });
 
     if (stopped && !content) {
-      actions.append(regenerateBtn, createContinueButton(node, historyIndex));
+      if (deps.onRegenerate) actions.appendChild(regenerateBtn);
+      if (deps.onContinue) actions.appendChild(createContinueButton(node, historyIndex));
       return actions;
     }
 
@@ -348,7 +348,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     }
     actions.appendChild(createSaveNoteButton(historyIndex, () => cleanedRaw, doc));
 
-    if (supportsTtsSpeech()) {
+    if (deps.onSpeak) {
       const speakBtn = createActionButton("chat-msg-speak-btn", "朗读回答", READING_SPEAKER_ICON, doc);
       speakBtn.disabled = !hasSpeakableContent || !deps.onSpeak;
       speakBtn.setAttribute("aria-pressed", "false");
@@ -359,9 +359,9 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
       });
       actions.appendChild(speakBtn);
     }
-    actions.appendChild(regenerateBtn);
+    if (deps.onRegenerate) actions.appendChild(regenerateBtn);
 
-    if (stopped) {
+    if (stopped && deps.onContinue) {
       actions.appendChild(createContinueButton(node, historyIndex));
     }
 
@@ -725,7 +725,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
 
   function markTruncated(node: HTMLDivElement, text: string, historyIndex?: number): void {
     const actions = node.querySelector(".chat-msg-actions");
-    if (actions && !actions.querySelector(".chat-msg-continue-btn")) {
+    if (actions && deps.onContinue && !actions.querySelector(".chat-msg-continue-btn")) {
       actions.appendChild(createContinueButton(node, historyIndex));
     }
     appendBadge(node, "chat-msg-truncated", text);

@@ -316,7 +316,7 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
     restoreAnimate = waapi.restore;
     mockGridTransitionDuration("0.32s");
 
-    const { createReaderChatFeedback } = await import("../../apps/extension/src/reader/chat-notices.js");
+    const { createReaderChatFeedback } = await import("../../packages/reader/src/reader/chat-notices.js");
     const messages = document.createElement("div");
     const inputCard = document.createElement("div");
     document.body.append(messages, inputCard);

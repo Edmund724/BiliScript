@@ -8,7 +8,7 @@ import type { AiProvider, CapturedVideoFrame, ImagePart, ProviderListEntry, Subt
 import type { ToolApprovalDecision } from "@biliscript/core/ai/tool-registry";
 import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import type { ChatMsg } from "../ai/ladder.js";
-import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
+import type { ChatTranscriptMode, ChatTurnKind } from "@biliscript/reader/chat/protocol";
 import type { ChatMcpSelection } from "../chat/mcp-prefs.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
 import type {

@@ -1,10 +1,10 @@
-import { getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
-import { isTextNode, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { getActiveReaderWindow } from "../../shared/active-host.js";
+import { isTextNode, resolveNodeDocument } from "../../shared/cross-doc.js";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerExit
-} from "@biliscript/reader/ui/trigger-motion";
+} from "../../ui/trigger-motion.js";
 import { SEARCH_PREVIEW_MAX_CHARS, type ChatSearchSource } from "../search-sources.js";
 
 export interface SourcePreviewDeps {

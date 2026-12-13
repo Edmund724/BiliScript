@@ -1,7 +1,7 @@
-import { chatSessionState } from "../chat/chat-state.js";
+import { chatSessionState } from "@biliscript/reader/chat/chat-state";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import type { ChatSetupTarget } from "./chat-model-panel.js";
-import type { ChatNoticeSlot } from "./chat-notices.js";
+import type { ChatNoticeSlot } from "@biliscript/reader/reader/chat-notices";
 import { closeReaderSettingsMode } from "./settings-mode.js";
 import { beginReaderAiSetupFlow, invalidateReaderSetupFlows } from "./setup-resume.js";
 import { ids } from "@biliscript/reader/reader/state";

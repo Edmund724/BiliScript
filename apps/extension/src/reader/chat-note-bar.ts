@@ -1,4 +1,4 @@
-import { chatSessionState } from "../chat/chat-state.js";
+import { chatSessionState } from "@biliscript/reader/chat/chat-state";
 import type { NotePromptPreset } from "@biliscript/core/settings/defaults";
 import { state } from "@biliscript/reader/core/state";
 import { normalizeNotePromptPreset } from "@biliscript/core/settings/validators";
@@ -13,7 +13,7 @@ import {
 } from "@biliscript/reader/ui/collapsible-motion";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
-import type { ChatSurfaceStack } from "./chat-popovers.js";
+import type { ChatSurfaceStack } from "@biliscript/reader/reader/chat-popovers";
 
 export interface CreateChatNoteBarDeps {
   host: HTMLElement | null;

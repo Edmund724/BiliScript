@@ -74,7 +74,7 @@ let state: TestState;
 let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
-let chatState: typeof import("../../apps/extension/src/chat/chat-state.js");
+let chatState: typeof import("../../packages/reader/src/chat/chat-state.js");
 let settingsMode: typeof import("../../apps/extension/src/reader/settings-mode.js");
 
 const ports: FakePort[] = [];
@@ -218,7 +218,7 @@ async function loadAndActivateChat(): Promise<void> {
   ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
-  chatState = await import("../../apps/extension/src/chat/chat-state.js");
+  chatState = await import("../../packages/reader/src/chat/chat-state.js");
   settingsMode = await import("../../apps/extension/src/reader/settings-mode.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
@@ -645,7 +645,7 @@ describe("AI 对话尾轮未授权就地授权与重试闭环 (#92)", () => {
 describe("独立窗口监听迁移、按需卸载、跳过并发与边界分支", () => {
   async function createRuntimeHarness() {
     const [chatStateMod, chatRuntimeMod] = await Promise.all([
-      import("../../apps/extension/src/chat/chat-state.js"),
+      import("../../packages/reader/src/chat/chat-state.js"),
       import("../../apps/extension/src/chat/chat-runtime.js")
     ]);
     const openerDoc = document;
@@ -834,7 +834,7 @@ describe("静态手势同步链守卫（按钮点击到权限申请零先行 awa
   }
 
   it("message-actions.ts 按钮 click → onGrantPermission 与 chat-runtime.ts grantTailPermission → permissionRecovery.grant() 之间零先行 await", () => {
-    const actionsSource = readSource("../../apps/extension/src/chat/render/message-actions.ts");
+    const actionsSource = readSource("../../packages/reader/src/chat/render/message-actions.ts");
     const grantBlockStart = actionsSource.indexOf("if (resolved.onGrantPermission)");
     const clickListenerStart = actionsSource.indexOf('grantBtn.addEventListener("click"', grantBlockStart);
     const grantCallbackCall = actionsSource.indexOf("resolved.onGrantPermission?.()", clickListenerStart);

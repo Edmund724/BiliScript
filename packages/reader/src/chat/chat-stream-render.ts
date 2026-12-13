@@ -1,5 +1,5 @@
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
-import type { TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
+import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import type { ImagePart } from "@biliscript/core/ai/types";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
@@ -11,7 +11,7 @@ import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
 import { createMessageActionsController, type SaveNoteActionResult } from "./render/message-actions.js";
 import { createSmoothScrollFollower } from "./render/smooth-scroll-follow.js";
-import { bindScrollTopRecede, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
+import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { createSourcePreviewController } from "./render/source-preview.js";
 import { createThinkingBufferController } from "./render/thinking-buffer.js";
 import { createThoughtChainController } from "./render/thought-chain.js";

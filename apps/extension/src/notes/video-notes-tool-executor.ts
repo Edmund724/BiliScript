@@ -2,7 +2,7 @@ import type {
   ManageVideoNotesExecutionRequest,
   ManageVideoNotesExecutionResult
 } from "../ai/manage-video-notes-tool.js";
-import { chatSessionState } from "../chat/chat-state.js";
+import { chatSessionState } from "@biliscript/reader/chat/chat-state";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { state } from "@biliscript/reader/core/state";
 import { formatClock } from "@biliscript/core/shared/clock-text";
@@ -25,7 +25,7 @@ import {
   replaceVideoNoteDraftSection,
   saveVideoNoteDraft
 } from "./note-draft-store.js";
-import { getLatestCapturedFrames, type NoteKeyframeCandidate } from "./turn-frame-cache.js";
+import { getLatestCapturedFrames, type NoteKeyframeCandidate } from "@biliscript/reader/notes/turn-frame-cache";
 
 const READ_MAX = 12_000;
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
+import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
 
 function makeDeps(smoothStream = true) {
   const messages = document.createElement("div");

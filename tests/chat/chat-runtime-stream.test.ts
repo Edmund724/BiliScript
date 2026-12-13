@@ -5,8 +5,8 @@ import { resetModuleState } from "../setup.js";
 import { renderMarkdown } from "../../packages/reader/src/ui/markdown.js";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import type { GateOutcome } from "../../apps/extension/src/chat/send-gate.js";
-import type { ChatSessionState } from "../../apps/extension/src/chat/chat-state.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+import type { ChatSessionState } from "../../packages/reader/src/chat/chat-state.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../packages/reader/src/chat/protocol.js";
 
 type MockedMethods<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K];
@@ -29,8 +29,8 @@ interface TestDeps extends CreateChatRuntimeDeps {
 
 let createChatRuntime: (deps: CreateChatRuntimeDeps & { ports?: TestPort[] }) => ChatRuntime;
 let chatSessionState: ChatSessionState;
-let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
-let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
+let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
 const runtimePorts = new WeakMap<ChatRuntime, TestPort[]>();
 
 const SLOW_NOTICE_TEXT = "模型响应较慢，可能正在思考，请稍候…";
@@ -127,7 +127,7 @@ beforeEach(async () => {
     }
     return runtime;
   };
-  ({ chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js"));
+  ({ chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } = await import("../../packages/reader/src/chat/chat-state.js"));
   resetChatSessionStateForTests();
 });
 

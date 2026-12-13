@@ -74,6 +74,9 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
       "apps/extension/src/ui",
       "apps/extension/src/reader",
       "apps/extension/src/chat",
+      "packages/reader/src/ui",
+      "packages/reader/src/reader",
+      "packages/reader/src/chat",
       "apps/extension/src/live"
     ];
     const exemptMaxCounts = new Map<string, number>([
@@ -81,8 +84,9 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
       ["packages/reader/src/ui/source-site-icons.ts", 1],
       ["packages/reader/src/ui/icons.ts", 6],
       ["apps/extension/src/reader/chat-suggestions-slot.ts", 1],
-      ["apps/extension/src/reader/chat-template.ts", 2],
-      ["apps/extension/src/reader/quote-share-export.ts", 6],
+      ["apps/extension/src/reader/chat-template.ts", 1],
+      ["packages/reader/src/reader/chat-template.ts", 1],
+      ["packages/reader/src/reader/quote-share-export.ts", 6],
       ["packages/reader/src/ui/svg-render.ts", 2]
     ]);
 

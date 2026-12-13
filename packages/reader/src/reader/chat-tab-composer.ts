@@ -1,20 +1,20 @@
-import type { SendTurnOptions, SendVerdict } from "../chat/chat-runtime.js";
+import type { SendTurnOptions, SendVerdict } from "../chat/send-options.js";
 import type { InteractionAnchorHint } from "@biliscript/core/ai/chat-hybrid-retrieval";
-import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { onActiveHostChange } from "../shared/active-host.js";
 import {
   dispatchCrossDocEvent,
   resolveNodeDocument,
   resolveNodeWindow
-} from "@biliscript/reader/shared/cross-doc";
+} from "../shared/cross-doc.js";
 import {
   createComposerStripMotion,
   type ComposerStripMotion
-} from "@biliscript/reader/ui/composer-strip-motion";
+} from "../ui/composer-strip-motion.js";
 import {
   getSpringLinearPreset,
   isPanelResizing,
   prefersReducedMotion
-} from "@biliscript/reader/ui/spring-motion";
+} from "../ui/spring-motion.js";
 
 export const INPUT_MAX_HEIGHT = 320;
 export const EDITOR_SHRINK_DURATION_MS = 180;
@@ -63,6 +63,8 @@ export type ReaderChatComposerLiveProps =
 
 export interface ReaderChatComposerBaseDeps {
   chatRuntime: ReaderChatComposerRuntime;
+  signal?: AbortSignal;
+  supportsShortcuts?: boolean;
   onPasteImage?: (event: ClipboardEvent) => void;
   onCancelSubtitleWait?: () => void;
   onNotice?: (message: string, autoHideMs?: number) => void;
@@ -542,35 +544,38 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
   }
 
   function bind(): void {
+    const options = deps.signal ? { signal: deps.signal } : undefined;
     waitCancel?.addEventListener("click", () => {
       if (!subtitleWaitActive) {
         return;
       }
       cancelRequested = true;
       deps.onCancelSubtitleWait?.();
-    });
-    input.addEventListener("keydown", (e) => {
-      if (deps.onInputKeyDown?.(e)) {
-        return;
-      }
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        void sendFromUi();
-      }
-    });
+    }, options);
+    if (deps.supportsShortcuts !== false) {
+      input.addEventListener("keydown", (e) => {
+        if (deps.onInputKeyDown?.(e)) {
+          return;
+        }
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          void sendFromUi();
+        }
+      }, options);
+    }
     input.addEventListener("paste", (e) => {
       onPasteImage?.(e);
-    });
+    }, options);
     input.addEventListener("input", () => {
       autosizeInputInternal("user");
       updateSendBtnState();
-    });
+    }, options);
     input.addEventListener("focus", () => {
       autosizeInputInternal("sync");
-    });
+    }, options);
     input.addEventListener("blur", () => {
       autosizeInputInternal("sync");
-    });
+    }, options);
 
     sendBtn.addEventListener("click", () => {
       if (sendBtn.classList.contains("is-stop")) {
@@ -582,7 +587,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
         return;
       }
       void sendFromUi();
-    });
+    }, options);
   }
 
   return {

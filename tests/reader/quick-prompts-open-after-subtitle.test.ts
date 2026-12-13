@@ -79,12 +79,12 @@ describe("字幕已落定后打开面板：建议区的预热触发", () => {
       id: "test-chat-suggestions",
       onPick: () => {}
     });
-    const { subscribeQuickPromptsChange } = await import("../../apps/extension/src/chat/quick-prompt-cache.js");
+    const { subscribeQuickPromptsChange } = await import("../../packages/reader/src/chat/quick-prompt-cache.js");
     subscribeQuickPromptsChange(() => {
       suggestions.refresh();
     });
 
-    const chatState = await import("../../apps/extension/src/chat/chat-state.js");
+    const chatState = await import("../../packages/reader/src/chat/chat-state.js");
     chatState.resetChatSessionStateForTests();
     chatState.chatSessionStateForTests.providers = [{ id: "p1", name: "平台一", enabled: true }];
     chatState.chatSessionStateForTests.contextData = {

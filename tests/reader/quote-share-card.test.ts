@@ -7,11 +7,11 @@ import {
   closeQuoteShareModal,
   isQuoteShareModalOpen,
   supportsCssCornerShape
-} from "../../apps/extension/src/reader/quote-share-modal.js";
+} from "../../packages/reader/src/reader/quote-share-modal.js";
 import {
   buildContinuousCornerSvgPath,
   layoutQuoteCardText
-} from "../../apps/extension/src/reader/quote-share-export.js";
+} from "../../packages/reader/src/reader/quote-share-export.js";
 import { renderReadingOverview, onReadingOverviewClick } from "../../apps/extension/src/reader/overview-ui.js";
 import { closeReadingView, handleReaderPresenterNotification } from "../../apps/extension/src/reader/lifecycle.js";
 import { openReaderSettingsMode, closeReaderSettingsMode } from "../../apps/extension/src/reader/settings-mode.js";

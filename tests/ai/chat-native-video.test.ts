@@ -9,7 +9,7 @@ import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
 import type { AiProvider, ChatMessage, ImagePart } from "@biliscript/core/ai/types";
-import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import type { ChatPortMessage } from "../../packages/reader/src/chat/protocol.js";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;

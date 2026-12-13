@@ -1,153 +1,29 @@
 import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
-import { chatSessionState } from "../chat/chat-state.js";
 import { state } from "@biliscript/reader/core/state";
 import {
-  isContextKey,
+  parseClipSignature,
   parseContextKey,
-  type Brand,
-  type ContextKey
-} from "@biliscript/core/shared/brand";
-import { stripThinkBlocks } from "@biliscript/reader/ui/markdown";
-import {
-  getCapturedFramesForMessage,
-  type NoteKeyframeCandidate
-} from "./turn-frame-cache.js";
+  resolveClipNoteCandidate,
+  type ClipSignature,
+  type ContextKey,
+  type SessionNoteCandidate
+} from "@biliscript/reader/notes/session-note-state";
 
-export type { ContextKey };
-export { isContextKey, parseContextKey };
-
-export type ClipSignature = Brand<string, "ClipSignature">;
-
-export function isClipSignature(value: unknown): value is ClipSignature {
-  return typeof value === "string" && value.length > 0 && value.trim() === value;
-}
-
-export function parseClipSignature(value: string | null | undefined): ClipSignature | null {
-  const trimmed = String(value || "").trim();
-  return isClipSignature(trimmed) ? trimmed : null;
-}
-
-export interface SessionVideoNoteRecord {
-  clipSignature: ClipSignature | "";
-  contextKey: ContextKey | "";
-  markdown: string;
-  capturedFrames: NoteKeyframeCandidate[];
-  isVideoNote: boolean;
-}
-
-export interface SessionVideoNoteInput {
-  clipSignature?: string;
-  contextKey?: string;
-  markdown: string;
-  capturedFrames: NoteKeyframeCandidate[];
-  isVideoNote: boolean;
-}
-
-export interface SessionNoteCandidate {
-  markdown: string;
-  capturedFrames: NoteKeyframeCandidate[];
-}
-
-interface SessionNoteBucket {
-  bySignature: Map<ClipSignature, SessionVideoNoteRecord>;
-  byContextKey: Map<ContextKey, SessionVideoNoteRecord>;
-}
-
-function createBucket(): SessionNoteBucket {
-  return {
-    bySignature: new Map<ClipSignature, SessionVideoNoteRecord>(),
-    byContextKey: new Map<ContextKey, SessionVideoNoteRecord>()
-  };
-}
-
-const latestVideoNotes = createBucket();
-const latestReplies = createBucket();
-
-function cloneRecord(record: SessionVideoNoteRecord): SessionVideoNoteRecord {
-  return {
-    clipSignature: record.clipSignature,
-    contextKey: record.contextKey,
-    markdown: record.markdown,
-    capturedFrames: record.capturedFrames.map((frame) => ({ ...frame })),
-    isVideoNote: record.isVideoNote
-  };
-}
-
-function storeInBucket(
-  bucket: SessionNoteBucket,
-  clipSignature: ClipSignature | null,
-  contextKey: ContextKey | null,
-  record: SessionVideoNoteRecord
-): void {
-  if (clipSignature) {
-    const previous = bucket.bySignature.get(clipSignature);
-    if (previous && previous.contextKey && previous.contextKey !== record.contextKey) {
-      if (bucket.byContextKey.get(previous.contextKey) === previous) {
-        bucket.byContextKey.delete(previous.contextKey);
-      }
-    }
-    bucket.bySignature.set(clipSignature, record);
-  }
-  if (contextKey) {
-    bucket.byContextKey.set(contextKey, record);
-  }
-}
-
-function lookupInBucket(
-  bucket: SessionNoteBucket,
-  clipSignature: ClipSignature | null,
-  contextKey: ContextKey | null
-): SessionVideoNoteRecord | null {
-  if (clipSignature) {
-    const bySig = bucket.bySignature.get(clipSignature);
-    if (bySig) {
-      return cloneRecord(bySig);
-    }
-  }
-  if (contextKey) {
-    const byCtx = bucket.byContextKey.get(contextKey);
-    if (byCtx) {
-      return cloneRecord(byCtx);
-    }
-  }
-  return null;
-}
-
-export function recordSessionNoteReply(record: SessionVideoNoteInput): void {
-  const clipSignature = parseClipSignature(record.clipSignature);
-  const contextKey = parseContextKey(record.contextKey);
-  const markdown = String(record.markdown || "").trim();
-  if (!markdown || (!clipSignature && !contextKey)) {
-    return;
-  }
-  const normalized = cloneRecord({
-    clipSignature: clipSignature ?? "",
-    contextKey: contextKey ?? "",
-    markdown,
-    capturedFrames: Array.isArray(record.capturedFrames) ? record.capturedFrames : [],
-    isVideoNote: Boolean(record.isVideoNote)
-  });
-  storeInBucket(latestReplies, clipSignature, contextKey, normalized);
-  if (normalized.isVideoNote) {
-    storeInBucket(latestVideoNotes, clipSignature, contextKey, normalized);
-  }
-}
-
-export function findLatestSessionNoteForClip(match: {
-  clipSignature?: string;
-  contextKey?: string;
-}): SessionVideoNoteRecord | null {
-  const clipSignature = parseClipSignature(match.clipSignature);
-  const contextKey = parseContextKey(match.contextKey);
-  if (!clipSignature && !contextKey) {
-    return null;
-  }
-  return (
-    lookupInBucket(latestVideoNotes, clipSignature, contextKey) ??
-    lookupInBucket(latestReplies, clipSignature, contextKey)
-  );
-}
+export {
+  clearSessionNoteRecords,
+  findLatestSessionNoteForClip,
+  isClipSignature,
+  isContextKey,
+  parseClipSignature,
+  parseContextKey,
+  recordSessionNoteReply,
+  type ClipSignature,
+  type ContextKey,
+  type SessionNoteCandidate,
+  type SessionVideoNoteInput,
+  type SessionVideoNoteRecord
+} from "@biliscript/reader/notes/session-note-state";
 
 export function captureLiveClipSignature(): ClipSignature | "" {
   const stateSig = String(state.clip.currentClipSignature || "").trim();
@@ -178,44 +54,5 @@ export function resolveCurrentClipContextKey(): ContextKey | "" {
 }
 
 export function resolveActiveClipNoteCandidate(): SessionNoteCandidate | null {
-  const clipSignature = captureLiveClipSignature();
-  const contextKey = resolveCurrentClipContextKey();
-  const recorded = findLatestSessionNoteForClip({ clipSignature, contextKey });
-  if (recorded) {
-    return {
-      markdown: recorded.markdown,
-      capturedFrames: recorded.capturedFrames
-    };
-  }
-
-  const sessionKey = parseContextKey(
-    chatSessionState.currentConversationMeta?.contextKey || chatSessionState.currentContextKey || ""
-  );
-  if (contextKey && sessionKey && sessionKey !== contextKey) {
-    return null;
-  }
-
-  const history = Array.isArray(chatSessionState.chatHistory) ? chatSessionState.chatHistory : [];
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const message = history[i];
-    if (!message || message.role !== "assistant" || message.stopped) {
-      continue;
-    }
-    const content = typeof message.content === "string" ? message.content : "";
-    if (!stripThinkBlocks(content).trim()) {
-      continue;
-    }
-    return {
-      markdown: content,
-      capturedFrames: getCapturedFramesForMessage(message)
-    };
-  }
-  return null;
-}
-
-export function clearSessionNoteRecords(): void {
-  latestVideoNotes.bySignature.clear();
-  latestVideoNotes.byContextKey.clear();
-  latestReplies.bySignature.clear();
-  latestReplies.byContextKey.clear();
+  return resolveClipNoteCandidate(captureLiveClipSignature(), resolveCurrentClipContextKey());
 }

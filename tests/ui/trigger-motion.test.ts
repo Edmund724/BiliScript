@@ -16,7 +16,7 @@ import {
   TRIGGER_MICRO_OFFSET_PX
 } from "../../packages/reader/src/ui/trigger-motion.js";
 import { closeConfirmDialog, confirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
-import { closeQuoteShareModal, openQuoteShareModal } from "../../apps/extension/src/reader/quote-share-modal.js";
+import { closeQuoteShareModal, openQuoteShareModal } from "../../packages/reader/src/reader/quote-share-modal.js";
 import { registerDebugGate } from "@biliscript/core/shared/logging";
 
 function createFakeAnimation(progress?: number) {

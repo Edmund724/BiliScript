@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatRuntimePort, ChatPortMessage } from "../../apps/extension/src/chat/chat-runtime.js";
-import { isChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import { isChatPortMessage } from "../../packages/reader/src/chat/protocol.js";
 
 vi.mock("../../packages/reader/src/ui/lazy-mermaid.js", () => ({
   hydrateMermaid: vi.fn()
 }));
 
 import { createChatRuntime as rawCreateChatRuntime } from "../../apps/extension/src/chat/chat-runtime.js";
-import { chatSessionState, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import { chatSessionState, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
 import * as md from "../../packages/reader/src/ui/markdown.js";
 
 const createChatRuntime: typeof rawCreateChatRuntime = ((deps) => {

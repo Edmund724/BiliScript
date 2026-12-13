@@ -3,8 +3,8 @@ import {
   getActiveReaderWindow,
   getOpenerDocument,
   getOpenerWindow,
-} from "@biliscript/reader/shared/active-host";
-import { isBlobLike } from "@biliscript/reader/shared/cross-doc";
+} from "../shared/active-host.js";
+import { isBlobLike } from "../shared/cross-doc.js";
 import { BILISCRIPT_FONT_SANS, BILISCRIPT_FONT_SERIF } from "@biliscript/core/shared/font-tokens";
 import { logWarn } from "@biliscript/core/shared/logging";
 
@@ -947,6 +947,14 @@ async function canvasToBlob(
 
   const dataUrl = canvas.toDataURL(mimeType);
   return dataUrlToBlob(dataUrl);
+}
+
+export async function renderQuoteCardBase64(options: QuoteCardExportOptions): Promise<string> {
+  const canvas = await renderQuoteCardToCanvas(options);
+  const data = canvas.toDataURL("image/png");
+  const prefix = "data:image/png;base64,";
+  if (!data.startsWith(prefix) || data.length === prefix.length) throw new Error("无法导出金句图片");
+  return data.slice(prefix.length);
 }
 
 export async function renderQuoteCardBlob(

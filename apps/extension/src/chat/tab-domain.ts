@@ -4,7 +4,7 @@ import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "@biliscript/re
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog";
 import type { CaptureCurrentVideoFrame, ImagePart } from "@biliscript/core/ai/types";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
-import type { ChatMessageQuote } from "./message-quote.js";
+import type { ChatMessageQuote } from "@biliscript/reader/chat/message-quote";
 import type { SiteId } from "@biliscript/reader/shared/site";
 import type { DanmakuResult, HotCommentsResult } from "@biliscript/core/shared/video-dto";
 import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
@@ -13,7 +13,7 @@ import type {
   VideoPlayerControlResult
 } from "@biliscript/core/shared/video-player-control";
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
-import type { ChatNoteToolRequestEvent } from "./protocol.js";
+import type { ChatNoteToolRequestEvent } from "@biliscript/reader/chat/protocol";
 import { createVideoNotesToolExecutor } from "../notes/video-notes-tool-executor.js";
 import { resolveEffectiveNoteDownloadSubdir } from "../notes/export-actions.js";
 import type { HostPermissionResult, ProviderOriginsProxyResult } from "../core/host-permissions.js";
@@ -31,7 +31,7 @@ import {
   applyLiveContextToMain,
   chatSessionState,
   detachConversationIdentity
-} from "./chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   createChatRuntime,
   type ChatRuntimePort,
@@ -41,8 +41,8 @@ import {
   type SendTurnOptions,
   type SendVerdict
 } from "./chat-runtime.js";
-import type { SaveNoteActionResult } from "./render/message-actions.js";
-import type { SlashSkillMeta } from "./conversation-types.js";
+import type { SaveNoteActionResult } from "@biliscript/reader/chat/render/message-actions";
+import type { SlashSkillMeta } from "@biliscript/reader/chat/conversation-types";
 import type { ChatMcpSelection } from "./mcp-prefs.js";
 import type { ExpandedSlashSkillTurn, SlashSkillDefinition } from "./slash-skills.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
@@ -56,15 +56,15 @@ import {
 } from "./conversation-store.js";
 import { createContextLoad, isPinnedContextStrict } from "./context-load.js";
 import { createSendGate, type StartSubtitleFetchOptions } from "./send-gate.js";
-import { createConversationReplay } from "./replay.js";
+import { createConversationReplay } from "@biliscript/reader/chat/replay";
 
 export {
   chatSessionState,
   applyLiveContextToMain,
   detachConversationIdentity,
   rebuildCurrentContextKeyFromContext
-} from "./chat-state.js";
-export { OFFSCREEN_CHAT_PORT_NAME } from "./protocol.js";
+} from "@biliscript/reader/chat/chat-state";
+export { OFFSCREEN_CHAT_PORT_NAME } from "@biliscript/reader/chat/protocol";
 export {
   CONVERSATIONS_STORAGE_KEY,
   CONVERSATIONS_SYNC_SIGNAL_KEY,

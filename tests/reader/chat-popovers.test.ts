@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-let createChatSurfaceStack: typeof import("../../apps/extension/src/reader/chat-popovers.js").createChatSurfaceStack;
+let createChatSurfaceStack: typeof import("../../packages/reader/src/reader/chat-popovers.js").createChatSurfaceStack;
 let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  const module = await import("../../apps/extension/src/reader/chat-popovers.js");
+  const module = await import("../../packages/reader/src/reader/chat-popovers.js");
   createChatSurfaceStack = module.createChatSurfaceStack;
   ids = (await import("../../packages/reader/src/reader/state.js")).ids;
 });

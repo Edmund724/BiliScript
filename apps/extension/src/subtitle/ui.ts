@@ -1,4 +1,4 @@
-import { buildSrt, buildTxt, buildVtt } from "../notes/render.js";
+import { buildSrt, buildTxt, buildVtt } from "@biliscript/reader/notes/render";
 import { getActiveReaderDocument, getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
 import { writeActiveClipboardText } from "@biliscript/reader/shared/cross-doc";
 import { sanitizeFileName } from "@biliscript/core/shared/string-utils";

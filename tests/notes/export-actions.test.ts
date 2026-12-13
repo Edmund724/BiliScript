@@ -474,7 +474,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     const {
       clearTurnCapturedFrameCache,
       setLatestCapturedFrames
-    } = await import("../../apps/extension/src/notes/turn-frame-cache.js");
+    } = await import("../../packages/reader/src/notes/turn-frame-cache.js");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
     clearTurnCapturedFrameCache();
 
@@ -737,7 +737,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     const {
       chatSessionStateForTests,
       resetChatSessionStateForTests
-    } = await import("../../apps/extension/src/chat/chat-state.js");
+    } = await import("../../packages/reader/src/chat/chat-state.js");
     const {
       captureLiveClipSignature,
       clearSessionNoteRecords,
@@ -747,7 +747,7 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
     const {
       bindCapturedFramesToMessage,
       clearTurnCapturedFrameCache
-    } = await import("../../apps/extension/src/notes/turn-frame-cache.js");
+    } = await import("../../packages/reader/src/notes/turn-frame-cache.js");
     const exportActions = await import("../../apps/extension/src/notes/export-actions.js");
     resetChatSessionStateForTests();
     clearSessionNoteRecords();

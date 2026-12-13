@@ -2,8 +2,8 @@ import {
   resolveNodeDocument,
   scheduleMigratingFrame,
   type MigratingFrameHandle,
-} from "@biliscript/reader/shared/cross-doc";
-import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
+} from "../../shared/cross-doc.js";
+import { syncScrollTopRecedeState } from "../../ui/spring-motion.js";
 
 const THINKING_NEAR_BOTTOM_PX = 24;
 export const THINKING_LINE_CLASS = "chat-thinking-line";

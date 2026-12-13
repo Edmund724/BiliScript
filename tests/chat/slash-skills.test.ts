@@ -12,8 +12,8 @@ import {
   stripLeadingSlashToken,
   upsertCustomSlashSkill
 } from "../../apps/extension/src/chat/slash-skills.js";
-import { planUserMessageTruncate } from "../../apps/extension/src/chat/user-message-edit.js";
-import type { ChatSessionMessage } from "../../apps/extension/src/chat/conversation-types.js";
+import { planUserMessageTruncate } from "../../packages/reader/src/chat/user-message-edit.js";
+import type { ChatSessionMessage } from "../../packages/reader/src/chat/conversation-types.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 
 function createMemoryStorage(): {

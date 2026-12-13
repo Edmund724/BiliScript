@@ -7,15 +7,15 @@ import {
   formatChatQuoteSingleLine,
   normalizeChatMessageQuote,
   type ChatMessageQuote
-} from "../../apps/extension/src/chat/message-quote.js";
-import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
-import { createUserMessageEditController } from "../../apps/extension/src/chat/user-message-edit.js";
+} from "../../packages/reader/src/chat/message-quote.js";
+import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
+import { createUserMessageEditController } from "../../packages/reader/src/chat/user-message-edit.js";
 import { createChatRuntime, type CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   applyContextToMain,
   applyLiveContextSnapshot,
   chatSessionState
-} from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
 import {
   createChatQuoteUi,
   resolveChatSelectionTarget
@@ -23,7 +23,7 @@ import {
 import {
   createReaderChatComposer,
   QUOTE_TEXT_REQUIRED_NOTICE
-} from "../../apps/extension/src/reader/chat-tab-composer.js";
+} from "../../packages/reader/src/reader/chat-tab-composer.js";
 import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
 import { ids } from "../../packages/reader/src/shared/dom-ids.js";
 import { resetModuleState } from "../setup.js";

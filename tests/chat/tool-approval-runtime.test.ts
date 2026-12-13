@@ -5,9 +5,9 @@ import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import {
   createPendingApprovalManager,
   createSessionToolApprovalStore
-} from "../../apps/extension/src/chat/tool-approval-state.js";
-import { createToolApprovalCard } from "../../apps/extension/src/chat/render/tool-approval-card.js";
-import { collectHistorySearchTurns } from "../../apps/extension/src/chat/search-sources.js";
+} from "../../packages/reader/src/chat/tool-approval-state.js";
+import { createToolApprovalCard } from "../../packages/reader/src/chat/render/tool-approval-card.js";
+import { collectHistorySearchTurns } from "../../packages/reader/src/chat/search-sources.js";
 import {
   createChatRuntime,
   type ChatPortMessage,
@@ -18,8 +18,8 @@ import {
   chatSessionState,
   detachConversationIdentity,
   resetChatSessionStateForTests
-} from "../../apps/extension/src/chat/chat-state.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+} from "../../packages/reader/src/chat/chat-state.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../packages/reader/src/chat/protocol.js";
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";

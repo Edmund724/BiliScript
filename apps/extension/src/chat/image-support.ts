@@ -1,7 +1,7 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
 import type { CatalogModelMeta } from "@biliscript/core/ai/model-catalog";
 import { loadModelCatalog } from "@biliscript/reader/ui/lazy-model-catalog";
-import { chatSessionState } from "./chat-state.js";
+import { chatSessionState } from "@biliscript/reader/chat/chat-state";
 import { parseModelOptionValue } from "@biliscript/core/shared/selected-provider";
 
 export type ImageSupportMeta = Pick<CatalogModelMeta, "input">;

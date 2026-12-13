@@ -7,8 +7,8 @@ import {
   clearMainContext,
   noteLiveTabUrl,
   resetLiveContext
-} from "./chat-state.js";
-import type { ChatSessionContextSnapshot } from "./chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
+import type { ChatSessionContextSnapshot } from "@biliscript/reader/chat/chat-state";
 import type { ContextFetch, ContextFetchOutcome } from "../core/context-assembly.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { LoadContextStateOptions, StreamInterruptOptions } from "./conversation-store.js";

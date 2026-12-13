@@ -6,8 +6,8 @@ import {
   THINKING_LINE_CLASS,
   createThinkingBufferController,
   renderThinkingTextLines
-} from "../../apps/extension/src/chat/render/thinking-buffer.js";
-import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
+} from "../../packages/reader/src/chat/render/thinking-buffer.js";
+import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
 import { clearSubtitleListSurface } from "../../apps/extension/src/reader/transcribe-banner.js";
 import {
   SCROLL_TOP_ACTIVE_ATTR,

@@ -12,7 +12,7 @@ import {
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import type { TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import { createChatLiveStatus } from "./chat-live-status.js";
-import type { ReaderChatComposerLiveProps } from "./chat-tab-composer.js";
+import type { ReaderChatComposerLiveProps } from "@biliscript/reader/reader/chat-tab-composer";
 import { requestUiCommand } from "./reader-bus.js";
 
 export interface CreateChatLiveBridgeDeps {

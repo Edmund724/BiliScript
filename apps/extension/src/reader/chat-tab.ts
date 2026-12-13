@@ -21,8 +21,8 @@ import {
   captureLiveClipSignature,
   handleCommittedChatTurnForNotes
 } from "../notes/auto-export-controller.js";
-import { isVideoNoteTurn } from "../chat/protocol.js";
-import { syncSaveNoteButtons } from "../chat/render/message-actions.js";
+import { isVideoNoteTurn } from "@biliscript/reader/chat/protocol";
+import { syncSaveNoteButtons } from "@biliscript/reader/chat/render/message-actions";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,
   bindChatDisplaySliders,
@@ -45,7 +45,7 @@ import {
   syncSavedConversationsFromStorage,
   type ChatTurnKind
 } from "../chat/tab-domain.js";
-import { subscribeQuickPromptsChange } from "../chat/quick-prompt-cache.js";
+import { subscribeQuickPromptsChange } from "@biliscript/reader/chat/quick-prompt-cache";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { isReaderTranscribing } from "./transcribe-banner.js";
@@ -53,17 +53,17 @@ import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { requestReaderManualAsr } from "./manual-asr-trigger.js";
 import { createExplainIntentController } from "./explain-intent.js";
 import { createReaderChatLists } from "./chat-lists.js";
-import { createReaderChatFeedback } from "./chat-notices.js";
+import { createReaderChatFeedback } from "@biliscript/reader/reader/chat-notices";
 import { createChatNoteBar } from "./chat-note-bar.js";
 import { createChatNoteDraftDrawer } from "./chat-note-draft-drawer.js";
 import { resolveCurrentVideoNoteContext } from "../notes/video-notes-tool-executor.js";
 import { createChatSuggestionsSlot } from "./chat-suggestions-slot.js";
 import { createReaderChatModelPanel } from "./chat-model-panel.js";
-import { createChatSurfaceStack } from "./chat-popovers.js";
+import { createChatSurfaceStack } from "@biliscript/reader/reader/chat-popovers";
 import { createChatSetupFlow } from "./chat-setup-flow.js";
 import { onReaderSettingsClosed } from "./settings-mode.js";
 import { createChatLiveBridge } from "./chat-live-bridge.js";
-import { createChatInputImages } from "../chat/chat-input-images.js";
+import { createChatInputImages } from "@biliscript/reader/chat/chat-input-images";
 import {
   CUSTOM_SLASH_SKILLS_STORAGE_KEY,
   expandSlashSkillTurn,
@@ -78,19 +78,19 @@ import {
 import {
   buildQuoteInjectedOutgoingPrompt,
   type ChatMessageQuote
-} from "../chat/message-quote.js";
+} from "@biliscript/reader/chat/message-quote";
 import { createChatSlashSkillsUi } from "./chat-slash-skills-ui.js";
 import { createChatQuoteUi } from "./chat-quote-ui.js";
 import {
   createChatInputFileIntake,
   createChatInputTextAttachments
-} from "../chat/chat-input-attachments.js";
+} from "@biliscript/reader/chat/chat-input-attachments";
 import { createChatAtMentionsUi } from "./chat-at-mentions-ui.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../agent-bridge/auth.js";
 import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "./chat-mcp-menu.js";
 import { CHAT_MCP_PREFS_STORAGE_KEY } from "../chat/mcp-prefs.js";
-import { createReaderChatComposer } from "./chat-tab-composer.js";
+import { createReaderChatComposer } from "@biliscript/reader/reader/chat-tab-composer";
 import { createScrollFollowController } from "./chat-scroll-follow.js";
 import { createImageSupportGate } from "../chat/image-support.js";
 import { createScreenshotCaptureSession } from "../screenshot/capture-session.js";

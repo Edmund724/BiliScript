@@ -320,7 +320,7 @@ describe("AI 对话实时伴看状态区", () => {
   it("回放、空态清场和新会话上下文重建都保留同一个状态区节点", async () => {
     const status = statusElement();
     const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
-    const chatState = await import("../../apps/extension/src/chat/chat-state.js");
+    const chatState = await import("../../packages/reader/src/chat/chat-state.js");
     await window.chrome.storage.local.set({
       biliscript_ai_conversations_v1: [
         {
@@ -427,7 +427,7 @@ describe("AI 对话实时伴看状态区", () => {
     const chat = await activateChat();
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
-    const chatState = await import("../../apps/extension/src/chat/chat-state.js");
+    const chatState = await import("../../packages/reader/src/chat/chat-state.js");
     input.value = "保留这轮文本对话";
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(ports).toHaveLength(1));
@@ -477,7 +477,7 @@ describe("AI 对话实时伴看状态区", () => {
     await activateChat();
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
-    const chatState = await import("../../apps/extension/src/chat/chat-state.js");
+    const chatState = await import("../../packages/reader/src/chat/chat-state.js");
     input.value = "普通问题";
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(ports).toHaveLength(1));

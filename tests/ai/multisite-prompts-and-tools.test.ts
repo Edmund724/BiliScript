@@ -36,8 +36,8 @@ import {
 import { runToolLoop } from "../../apps/extension/src/ai/tool-loop.js";
 import { streamChat } from "../../apps/extension/src/ai/client.js";
 import { runLadderChat, type ChatEventSink, type StreamChatArgs } from "../../apps/extension/src/ai/ladder.js";
-import { buildQuickPromptMessages } from "../../apps/extension/src/chat/quick-prompts.js";
-import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import { buildQuickPromptMessages } from "../../packages/reader/src/chat/quick-prompts.js";
+import type { ChatPortMessage } from "../../packages/reader/src/chat/protocol.js";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
 import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import type { ChapterItem } from "@biliscript/core/ai/types";

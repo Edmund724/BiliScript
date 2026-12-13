@@ -11,7 +11,7 @@ import {
 import {
   decodeUtf8TextAttachment,
   readTextAttachmentFile
-} from "../../apps/extension/src/chat/text-attachment-reader.js";
+} from "../../packages/reader/src/chat/text-attachment-reader.js";
 import {
   CHAT_IMAGES_IDB_STORE,
   SUBTITLE_IDB_VERSION,
@@ -28,7 +28,7 @@ import {
   type StoredConversation
 } from "../../apps/extension/src/chat/conversation-storage.js";
 import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
-import { resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
+import { resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";

@@ -200,7 +200,7 @@ async function applyThinkingLevel(level: ThinkingLevelValue): Promise<string> {
     await chrome.storage.local.set({ [THINKING_LEVEL_LOCAL_KEY]: normalized }).catch(() => {});
   }
   if (isReaderChatTabLoaded()) {
-    const chatStateMod = await import("../chat/chat-state.js").catch(() => null);
+    const chatStateMod = await import("@biliscript/reader/chat/chat-state").catch(() => null);
     chatStateMod?.setAiThinkingLevel(normalized);
   }
   const choice = THINKING_CHOICES.find((c) => c.level === normalized);

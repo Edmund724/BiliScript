@@ -47,7 +47,7 @@ import { ids } from "@biliscript/reader/reader/state";
 import { isReaderTranscribing } from "./transcribe-banner.js";
 import { jumpReadingTarget, syncReadingOverviewActiveChapter } from "./sync.js";
 import { withReader } from "../ui/reader-gate.js";
-import { openQuoteShareModal } from "./quote-share-modal.js";
+import { openQuoteShareModal } from "@biliscript/reader/reader/quote-share-modal";
 import { requestReaderManualAsr } from "./manual-asr-trigger.js";
 import {
   NATIVE_VIDEO_ACTIVE_NOTICE,

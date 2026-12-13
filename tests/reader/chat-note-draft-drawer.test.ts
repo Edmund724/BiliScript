@@ -10,18 +10,18 @@ import { state } from "../../packages/reader/src/core/state.js";
 import { copyCurrentVideoNote } from "../../apps/extension/src/notes/export-actions.js";
 import { registerReaderOverviewSource } from "../../apps/extension/src/reader/live-overview-source.js";
 import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
-import { createMessageActionsController } from "../../apps/extension/src/chat/render/message-actions.js";
-import { createChatImageViewer } from "../../apps/extension/src/chat/chat-image-viewer.js";
-import { createSourcePreviewController } from "../../apps/extension/src/chat/render/source-preview.js";
-import { createThinkingBufferController } from "../../apps/extension/src/chat/render/thinking-buffer.js";
-import { createThoughtChainController } from "../../apps/extension/src/chat/render/thought-chain.js";
-import { createTokenStreamController } from "../../apps/extension/src/chat/render/token-stream.js";
+import { createMessageActionsController } from "../../packages/reader/src/chat/render/message-actions.js";
+import { createChatImageViewer } from "../../packages/reader/src/chat/chat-image-viewer.js";
+import { createSourcePreviewController } from "../../packages/reader/src/chat/render/source-preview.js";
+import { createThinkingBufferController } from "../../packages/reader/src/chat/render/thinking-buffer.js";
+import { createThoughtChainController } from "../../packages/reader/src/chat/render/thought-chain.js";
+import { createTokenStreamController } from "../../packages/reader/src/chat/render/token-stream.js";
 import {
   loadVideoNoteDraft,
   saveVideoNoteDraft,
   type VideoNoteDraftTarget
 } from "../../apps/extension/src/notes/note-draft-store.js";
-import { clearTurnCapturedFrameCache } from "../../apps/extension/src/notes/turn-frame-cache.js";
+import { clearTurnCapturedFrameCache } from "../../packages/reader/src/notes/turn-frame-cache.js";
 import { resetReaderUndoControllerForTests } from "../../apps/extension/src/reader/undo-controller.js";
 
 function createDrawerDom(doc: Document = document) {

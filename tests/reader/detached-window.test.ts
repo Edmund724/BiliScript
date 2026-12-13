@@ -756,9 +756,9 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
     const { createModelCombobox } = await import("../../apps/extension/src/ui/model-picker.js");
     const { createReaderChatModelPanel } = await import("../../apps/extension/src/reader/chat-model-panel.js");
     const { openQuoteShareModal, isQuoteShareModalOpen, closeQuoteShareModal } = await import(
-      "../../apps/extension/src/reader/quote-share-modal.js"
+      "../../packages/reader/src/reader/quote-share-modal.js"
     );
-    const { chatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js");
+    const { chatSessionStateForTests } = await import("../../packages/reader/src/chat/chat-state.js");
 
     setActiveReaderHost(childDoc, childWin as unknown as Window);
     try {
@@ -888,8 +888,8 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
 
     const { setActiveReaderHost, resetActiveReaderHost } = await import("../../packages/reader/src/shared/active-host.js");
     const { createReaderChatModelPanel } = await import("../../apps/extension/src/reader/chat-model-panel.js");
-    const { openQuoteShareModal, closeQuoteShareModal } = await import("../../apps/extension/src/reader/quote-share-modal.js");
-    const { chatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js");
+    const { openQuoteShareModal, closeQuoteShareModal } = await import("../../packages/reader/src/reader/quote-share-modal.js");
+    const { chatSessionStateForTests } = await import("../../packages/reader/src/chat/chat-state.js");
 
     setActiveReaderHost(childDoc, childWin as unknown as Window);
     try {

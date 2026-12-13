@@ -72,7 +72,7 @@ import {
   type ReaderContextPayload
 } from "@biliscript/core/settings/context-payload";
 import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
-import type { ChatSessionContextSnapshot } from "../../apps/extension/src/chat/chat-state.js";
+import type { ChatSessionContextSnapshot } from "../../packages/reader/src/chat/chat-state.js";
 import type { ClipState } from "../../packages/reader/src/core/state.js";
 
 const TRACK_OPTIONS = VIDEO_FACTS.tracks;

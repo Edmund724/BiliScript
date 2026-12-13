@@ -98,8 +98,8 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     realm = createDetachedRealm({ devicePixelRatio: 2 });
     const activeHost = await import("../../packages/reader/src/shared/active-host.js");
     const { ids } = await import("../../packages/reader/src/reader/state.js");
-    const quoteModal = await import("../../apps/extension/src/reader/quote-share-modal.js");
-    const quoteExport = await import("../../apps/extension/src/reader/quote-share-export.js");
+    const quoteModal = await import("../../packages/reader/src/reader/quote-share-modal.js");
+    const quoteExport = await import("../../packages/reader/src/reader/quote-share-export.js");
 
     const readingView = realm.doc.createElement("div");
     readingView.id = ids.readingView;
@@ -183,7 +183,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     expect(chatTab.ensureChatTabActivated).toBeTypeOf("function");
     expect(chatTab.deactivateChatTabOverlays).toBeTypeOf("function");
 
-    const { createChatSurfaceStack } = await import("../../apps/extension/src/reader/chat-popovers.js");
+    const { createChatSurfaceStack } = await import("../../packages/reader/src/reader/chat-popovers.js");
     const historyPopover = realm.doc.createElement("div");
     historyPopover.id = ids.readingChatHistoryPopover;
     historyPopover.hidden = false;
@@ -270,7 +270,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     try {
       realm = createDetachedRealm();
       const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-      const quoteExport = await import("../../apps/extension/src/reader/quote-share-export.js");
+      const quoteExport = await import("../../packages/reader/src/reader/quote-share-export.js");
 
       activeHost.setActiveReaderHost(realm.doc, realm.win);
       const revokeSpy = vi.fn(() => {
@@ -299,7 +299,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     const activeHost = await import("../../packages/reader/src/shared/active-host.js");
     const coreState = await import("../../packages/reader/src/core/state.js");
     const { ids } = await import("../../packages/reader/src/reader/state.js");
-    const quoteModal = await import("../../apps/extension/src/reader/quote-share-modal.js");
+    const quoteModal = await import("../../packages/reader/src/reader/quote-share-modal.js");
     const palette = await import("../../apps/extension/src/reader/command-palette.js");
 
     const readingView = realm.doc.createElement("div");
@@ -333,7 +333,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
 
   it("chat-tab-composer 在跨 Realm 拒绝恢复草稿时安全派发 input 事件", async () => {
     realm = createDetachedRealm();
-    const { createReaderChatComposer } = await import("../../apps/extension/src/reader/chat-tab-composer.js");
+    const { createReaderChatComposer } = await import("../../packages/reader/src/reader/chat-tab-composer.js");
 
     const input = realm.doc.createElement("textarea");
     input.value = "保留草稿";
@@ -362,7 +362,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
   it("chat-model-panel 在 opener 测宽 rAF 挂起期间切换宿主时取消旧帧并在 detached 窗口完成宽度更新", async () => {
     const activeHost = await import("../../packages/reader/src/shared/active-host.js");
     const { createReaderChatModelPanel } = await import("../../apps/extension/src/reader/chat-model-panel.js");
-    const { chatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js");
+    const { chatSessionStateForTests } = await import("../../packages/reader/src/chat/chat-state.js");
 
     const openerRafQueue = new Map<number, FrameRequestCallback>();
     let nextOpenerId = 1;
@@ -427,7 +427,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     const activeHost = await import("../../packages/reader/src/shared/active-host.js");
     const coreState = await import("../../packages/reader/src/core/state.js");
     const { ids } = await import("../../packages/reader/src/reader/state.js");
-    const quoteModal = await import("../../apps/extension/src/reader/quote-share-modal.js");
+    const quoteModal = await import("../../packages/reader/src/reader/quote-share-modal.js");
 
     const readingView = realm.doc.createElement("div");
     readingView.id = ids.readingView;

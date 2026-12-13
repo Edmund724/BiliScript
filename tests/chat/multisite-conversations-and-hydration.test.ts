@@ -114,8 +114,8 @@ import {
   chatSessionState,
   resetChatSessionStateForTests,
   setSavedConversations
-} from "../../apps/extension/src/chat/chat-state.js";
-import type { OrdinaryConversation } from "../../apps/extension/src/chat/conversation-types.js";
+} from "../../packages/reader/src/chat/chat-state.js";
+import type { OrdinaryConversation } from "../../packages/reader/src/chat/conversation-types.js";
 import type { CreateChatTabDomainDeps } from "../../apps/extension/src/chat/tab-domain.js";
 import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
 import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";

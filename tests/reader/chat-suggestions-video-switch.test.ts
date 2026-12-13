@@ -39,9 +39,9 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 
 let state: TestState;
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
-let writeCachedQuickPrompts: typeof import("../../apps/extension/src/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
+let writeCachedQuickPrompts: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
 let notifyReaderPresenter: typeof import("../../apps/extension/src/reader/reader-bus.js").notifyReaderPresenter;
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
 let suggestionsId: string;
 let inputId: string;
 
@@ -108,9 +108,9 @@ beforeEach(async () => {
   document.body.removeAttribute("data-biliscript-reader-mode");
   setLocationUrl(READER_MODE_URL);
   state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  writeCachedQuickPrompts = (await import("../../apps/extension/src/chat/quick-prompt-cache.js")).writeCachedQuickPrompts;
+  writeCachedQuickPrompts = (await import("../../packages/reader/src/chat/quick-prompt-cache.js")).writeCachedQuickPrompts;
   notifyReaderPresenter = (await import("../../apps/extension/src/reader/reader-bus.js")).notifyReaderPresenter;
-  chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
+  chatSessionState = (await import("../../packages/reader/src/chat/chat-state.js")).chatSessionState;
   const ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   suggestionsId = ids.readingChatSuggestions;
   inputId = ids.readingChatInput;

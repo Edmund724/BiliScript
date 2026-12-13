@@ -149,7 +149,7 @@ describe("TTS 后台防御判空与界面门控", () => {
     });
 
     const { attachChatSpeechPort, TTS_UNSUPPORTED_ERROR } = await import("../../apps/extension/src/chat/chat-speech-bg.js");
-    const { CHAT_SPEECH_PORT_NAME } = await import("../../apps/extension/src/chat/protocol.js");
+    const { CHAT_SPEECH_PORT_NAME } = await import("../../packages/reader/src/chat/protocol.js");
 
     const messageListeners: Array<(msg: unknown) => void> = [];
     const disconnectListeners: Array<() => void> = [];
@@ -174,7 +174,7 @@ describe("TTS 后台防御判空与界面门控", () => {
   });
 
   it("Firefox 缺少 speechSynthesis 时不挂载朗读按钮，具备 speechSynthesis 时与 Chromium 一样正常挂载", async () => {
-    const { createChatStreamRenderer } = await import("../../apps/extension/src/chat/chat-stream-render.js");
+    const { createChatStreamRenderer } = await import("../../packages/reader/src/chat/chat-stream-render.js");
     const createRenderer = (scheme: "moz-extension" | "chrome-extension", withWebSpeech = false) => {
       vi.unstubAllGlobals();
       setupEnvironment();
@@ -453,8 +453,8 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
 
   it("Firefox 下清空历史确认弹窗仅在存在伴看记录时提及伴看，Chromium 保持完整文案", async () => {
     const { createConversationStore } = await import("../../apps/extension/src/chat/conversation-store.js");
-    const { setSavedConversations } = await import("../../apps/extension/src/chat/chat-state.js");
-    type ConversationSummaryInput = import("../../apps/extension/src/chat/conversation-types.js").ConversationSummaryInput;
+    const { setSavedConversations } = await import("../../packages/reader/src/chat/chat-state.js");
+    type ConversationSummaryInput = import("../../packages/reader/src/chat/conversation-types.js").ConversationSummaryInput;
     const runClearAllPrompt = async (
       scheme: "moz-extension" | "chrome-extension",
       history: readonly ConversationSummaryInput[]

@@ -12,8 +12,8 @@ import {
   resetLiveContext,
   setAiThinkingLevel,
   setWebSearchEnabled
-} from "../../apps/extension/src/chat/chat-state.js";
-import type { ChatSessionContextSnapshot } from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
+import type { ChatSessionContextSnapshot } from "../../packages/reader/src/chat/chat-state.js";
 
 const ROOT = process.cwd();
 
@@ -134,7 +134,7 @@ describe("可写把手不外流（源码守卫）", () => {
     const offenders: string[] = [];
     walk(join(ROOT, "apps", "extension", "src"), (file) => {
       const rel = file.slice(ROOT.length + 1).replace(/\\/g, "/");
-      if (rel === "apps/extension/src/chat/chat-state.ts") return;
+      if (rel === "packages/reader/src/chat/chat-state.ts") return;
       if (!/\.(ts|js)$/.test(rel)) return;
       if (readFileSync(file, "utf8").includes("chatSessionStateForTests")) {
         offenders.push(rel);

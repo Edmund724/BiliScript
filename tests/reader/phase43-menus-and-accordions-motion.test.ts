@@ -2,11 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_SLASH_SKILLS } from "../../apps/extension/src/chat/slash-skills.js";
 import type { AtMentionItem } from "../../apps/extension/src/chat/at-mentions.js";
-import { createUserMessageEditController } from "../../apps/extension/src/chat/user-message-edit.js";
+import { createUserMessageEditController } from "../../packages/reader/src/chat/user-message-edit.js";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
 import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat-at-mentions-ui.js";
 import { createChatMcpMenu } from "../../apps/extension/src/reader/chat-mcp-menu.js";
 import { createChatNoteBar } from "../../apps/extension/src/reader/chat-note-bar.js";

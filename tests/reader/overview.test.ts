@@ -776,7 +776,7 @@ describe("概览点击 seek（章节/金句跳播）与金句复制", () => {
 
 describe("概览划词防误跳与金句键盘可达性", () => {
   afterEach(async () => {
-    const quoteShareModal = await import("../../apps/extension/src/reader/quote-share-modal.js");
+    const quoteShareModal = await import("../../packages/reader/src/reader/quote-share-modal.js");
     quoteShareModal.closeQuoteShareModal({ restoreFocus: false });
   });
 
@@ -820,7 +820,7 @@ describe("概览划词防误跳与金句键盘可达性", () => {
     await reader.triggerReaderOverviewGeneration();
 
     const overviewUi = await import("../../apps/extension/src/reader/overview-ui.js");
-    const quoteShareModal = await import("../../apps/extension/src/reader/quote-share-modal.js");
+    const quoteShareModal = await import("../../packages/reader/src/reader/quote-share-modal.js");
     overviewUi.bindReadingOverviewEvents();
 
     const video = document.querySelector("video") as HTMLVideoElement;

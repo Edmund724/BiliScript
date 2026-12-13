@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMessages, STATIC_SVG_GUIDANCE_PROMPT } from "@biliscript/core/ai/context";
 import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech.js";
-import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
-import { appendChatHistory, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
-import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
+import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
+import { appendChatHistory, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
+import { createConversationReplay } from "../../packages/reader/src/chat/replay.js";
 import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
 import {
   createMarkdownStreamSession,

@@ -5,19 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { setActiveReaderHost, resetActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
 import { createChatSuggestionsSlot } from "../../apps/extension/src/reader/chat-suggestions-slot.js";
-import { createChatStreamRenderer } from "../../apps/extension/src/chat/chat-stream-render.js";
-import { createConversationReplay } from "../../apps/extension/src/chat/replay.js";
-import { createToolApprovalCard } from "../../apps/extension/src/chat/render/tool-approval-card.js";
-import { createUserMessageEditController } from "../../apps/extension/src/chat/user-message-edit.js";
+import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
+import { createConversationReplay } from "../../packages/reader/src/chat/replay.js";
+import { createToolApprovalCard } from "../../packages/reader/src/chat/render/tool-approval-card.js";
+import { createUserMessageEditController } from "../../packages/reader/src/chat/user-message-edit.js";
 import {
   appendChatHistory,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
 import {
   resetQuickPromptCacheForTests,
   writeCachedQuickPrompts
-} from "../../apps/extension/src/chat/quick-prompt-cache.js";
+} from "../../packages/reader/src/chat/quick-prompt-cache.js";
 import { state } from "../../packages/reader/src/core/state.js";
 
 interface MockAnimCall {

@@ -49,7 +49,7 @@ import {
   pinCurrentContextKey,
   setSavedConversations,
   type CurrentConversationMeta
-} from "./chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   isLiveTextToolSummary,
   normalizeChatMessageQuote,
@@ -64,8 +64,8 @@ import {
   type ConversationSummaryAnchor,
   type ConversationSummaryItem,
   type OrdinaryConversation
-} from "./conversation-types.js";
-import type { ChatTranscriptMode } from "./protocol.js";
+} from "@biliscript/reader/chat/conversation-types";
+import type { ChatTranscriptMode } from "@biliscript/reader/chat/protocol";
 
 export type Conversation = ChatSessionSavedConversation;
 

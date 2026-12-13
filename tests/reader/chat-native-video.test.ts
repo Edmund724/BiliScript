@@ -17,7 +17,7 @@ import {
   chatSessionState,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
 import { ids } from "../../packages/reader/src/reader/state.js";
 import type { ClipState } from "../../packages/reader/src/core/state.js";
 

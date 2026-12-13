@@ -2,13 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/chat-runtime.js";
-import { collectHistorySearchTurns } from "../../apps/extension/src/chat/search-sources.js";
+import { collectHistorySearchTurns } from "../../packages/reader/src/chat/search-sources.js";
 import { wrapUntrustedExternalContent } from "@biliscript/core/shared/external-content";
 
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
-let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
-let createChatStreamRenderer: typeof import("../../apps/extension/src/chat/chat-stream-render.js").createChatStreamRenderer;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
+let createChatStreamRenderer: typeof import("../../packages/reader/src/chat/chat-stream-render.js").createChatStreamRenderer;
 
 interface FakePortSession {
   emitMessage: (msg: ChatPortMessage) => void;
@@ -64,8 +64,8 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
-  ({ chatSessionState, resetChatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js"));
-  ({ createChatStreamRenderer } = await import("../../apps/extension/src/chat/chat-stream-render.js"));
+  ({ chatSessionState, resetChatSessionStateForTests } = await import("../../packages/reader/src/chat/chat-state.js"));
+  ({ createChatStreamRenderer } = await import("../../packages/reader/src/chat/chat-stream-render.js"));
   resetChatSessionStateForTests();
 });
 

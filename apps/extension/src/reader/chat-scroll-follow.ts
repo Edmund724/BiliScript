@@ -1,6 +1,6 @@
 import { getActiveReaderWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { isEditableTarget, isHtmlElement, isNode, scheduleMigratingFrame } from "@biliscript/reader/shared/cross-doc";
-import { isScrollbarPointerEvent } from "../chat/render/smooth-scroll-follow.js";
+import { isScrollbarPointerEvent } from "@biliscript/reader/chat/render/smooth-scroll-follow";
 import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import {
   animateTriggerEnter,

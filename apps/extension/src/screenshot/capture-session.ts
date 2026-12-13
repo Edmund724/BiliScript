@@ -1,5 +1,5 @@
-import { IMAGE_STREAMING_REJECT_MESSAGE } from "../chat/chat-input-images.js";
-import { IMAGE_MAX_COUNT } from "../chat/image-compress.js";
+import { IMAGE_STREAMING_REJECT_MESSAGE } from "@biliscript/reader/chat/chat-input-images";
+import { IMAGE_MAX_COUNT } from "@biliscript/reader/chat/image-compress";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { focusDetachedWindowHost } from "../reader/detached-window.js";
 import { getOpenerDocument, getOpenerWindow, isReaderDetached } from "@biliscript/reader/shared/active-host";

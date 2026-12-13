@@ -7,13 +7,13 @@ import { renderMarkdown } from "../../packages/reader/src/ui/markdown.js";
 import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
-let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
-let applyContextToMain: typeof import("../../apps/extension/src/chat/chat-state.js").applyContextToMain;
-let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
-let appendChatHistory: typeof import("../../apps/extension/src/chat/chat-state.js").appendChatHistory;
-let createConversationReplay: typeof import("../../apps/extension/src/chat/replay.js").createConversationReplay;
-let createChatStreamRenderer: typeof import("../../apps/extension/src/chat/chat-stream-render.js").createChatStreamRenderer;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
+let applyContextToMain: typeof import("../../packages/reader/src/chat/chat-state.js").applyContextToMain;
+let applyConversationIdentity: typeof import("../../packages/reader/src/chat/chat-state.js").applyConversationIdentity;
+let appendChatHistory: typeof import("../../packages/reader/src/chat/chat-state.js").appendChatHistory;
+let createConversationReplay: typeof import("../../packages/reader/src/chat/replay.js").createConversationReplay;
+let createChatStreamRenderer: typeof import("../../packages/reader/src/chat/chat-stream-render.js").createChatStreamRenderer;
 
 function makeRuntimeDeps(): CreateChatRuntimeDeps & {
   messages: HTMLElement;
@@ -75,9 +75,9 @@ async function flushTurn(): Promise<void> {
 beforeEach(async () => {
   resetModuleState();
   ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
-  ({ chatSessionState, resetChatSessionStateForTests, appendChatHistory, applyContextToMain, applyConversationIdentity } = await import("../../apps/extension/src/chat/chat-state.js"));
-  ({ createConversationReplay } = await import("../../apps/extension/src/chat/replay.js"));
-  ({ createChatStreamRenderer } = await import("../../apps/extension/src/chat/chat-stream-render.js"));
+  ({ chatSessionState, resetChatSessionStateForTests, appendChatHistory, applyContextToMain, applyConversationIdentity } = await import("../../packages/reader/src/chat/chat-state.js"));
+  ({ createConversationReplay } = await import("../../packages/reader/src/chat/replay.js"));
+  ({ createChatStreamRenderer } = await import("../../packages/reader/src/chat/chat-stream-render.js"));
   resetChatSessionStateForTests();
 });
 

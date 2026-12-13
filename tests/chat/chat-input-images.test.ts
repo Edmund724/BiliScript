@@ -6,8 +6,8 @@ import {
   createChatInputImages,
   type PasteClipboardItem,
   type PasteEventLike
-} from "../../apps/extension/src/chat/chat-input-images.js";
-import { ImageRejectError, type CompressedImage } from "../../apps/extension/src/chat/image-compress.js";
+} from "../../packages/reader/src/chat/chat-input-images.js";
+import { ImageRejectError, type CompressedImage } from "../../packages/reader/src/chat/image-compress.js";
 
 const MB = 1024 * 1024;
 

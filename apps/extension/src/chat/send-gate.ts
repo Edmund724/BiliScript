@@ -3,7 +3,7 @@ import {
   setAsrTranscribingActive,
   type ChatSessionContextSnapshot,
   type CurrentConversationMeta
-} from "./chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   buildAsrNoSubtitleMessage,
   canOfferManualAsrReason,
@@ -16,7 +16,7 @@ import { parseVideoRef } from "@biliscript/core/shared/video-ref";
 import { isPinnedContextStrict } from "./context-load.js";
 import { isPinnedYoutubeCacheEvicted } from "./conversation-store.js";
 import type { ClipState, NoSubtitleReason, SubtitleFetchState } from "@biliscript/reader/core/state";
-import type { ChatNoticeSlot } from "../reader/chat-notices.js";
+import type { ChatNoticeSlot } from "@biliscript/reader/reader/chat-notices";
 
 interface SubtitleReadiness {
   hasBody: boolean;

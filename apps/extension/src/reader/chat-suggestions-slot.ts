@@ -1,8 +1,8 @@
 import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
-import { chatSessionState } from "../chat/chat-state.js";
-import { readCachedQuickPrompts } from "../chat/quick-prompt-cache.js";
-import { resolveInitialQuickPrompts } from "../chat/quick-prompts.js";
+import { chatSessionState } from "@biliscript/reader/chat/chat-state";
+import { readCachedQuickPrompts } from "@biliscript/reader/chat/quick-prompt-cache";
+import { resolveInitialQuickPrompts } from "@biliscript/reader/chat/quick-prompts";
 import { state } from "@biliscript/reader/core/state";
 import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {

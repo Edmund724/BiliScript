@@ -94,7 +94,7 @@ import {
 } from "@biliscript/core/bilibili/video-api";
 import { loadTrackBody } from "./body.js";
 import { slot } from "./slot.js";
-import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
+import { clearTurnCapturedFrameCache } from "@biliscript/reader/notes/turn-frame-cache";
 
 export function initSummarizeChain(): void {
   subscribeSubtitleRefresh(refreshClip);

@@ -3,8 +3,8 @@ import {
   safeRemoveListener,
   scheduleMigratingFrame,
   type MigratingFrameHandle
-} from "@biliscript/reader/shared/cross-doc";
-import { isPanelResizing, prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
+} from "../../shared/cross-doc.js";
+import { isPanelResizing, prefersReducedMotion } from "../../ui/spring-motion.js";
 
 export const SMOOTH_FOLLOW_TAU_MS = 60;
 export const SMOOTH_FOLLOW_SNAP_EPSILON_PX = 0.75;

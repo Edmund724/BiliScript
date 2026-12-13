@@ -17,9 +17,9 @@ import {
 import { animateNavFadeIn, NAV_ENTER_EASING, supportsWebAnimations } from "@biliscript/reader/ui/nav-motion";
 import { isPanelResizing } from "@biliscript/reader/ui/spring-motion";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { chatSessionState } from "../chat/chat-state.js";
+import { chatSessionState } from "@biliscript/reader/chat/chat-state";
 import { readConversationById } from "../chat/conversation-storage.js";
-import { isLiveTextToolSummary, type ConversationSummaryItem } from "../chat/conversation-types.js";
+import { isLiveTextToolSummary, type ConversationSummaryItem } from "@biliscript/reader/chat/conversation-types";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import { isLiveTextToolHistoryEntry, type LiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";

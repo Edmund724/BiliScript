@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { NORMAL_PAGE_URL, READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { installConnectPortHost, type FakeChromePort } from "../helpers/fake-chrome-port.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../packages/reader/src/chat/protocol.js";
 
 type OnMessageListener = (
   message: unknown,

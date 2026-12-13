@@ -9,10 +9,10 @@ import {
 } from "../../packages/reader/src/ui/reading-icons.js";
 
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
-let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
 let state: typeof import("../../packages/reader/src/core/state.js").state;
-let syncSaveNoteButtons: typeof import("../../apps/extension/src/chat/render/message-actions.js").syncSaveNoteButtons;
+let syncSaveNoteButtons: typeof import("../../packages/reader/src/chat/render/message-actions.js").syncSaveNoteButtons;
 
 interface FakePort {
   name: string;
@@ -85,9 +85,9 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
-  ({ chatSessionState, resetChatSessionStateForTests } = await import("../../apps/extension/src/chat/chat-state.js"));
+  ({ chatSessionState, resetChatSessionStateForTests } = await import("../../packages/reader/src/chat/chat-state.js"));
   ({ state } = await import("../../packages/reader/src/core/state.js"));
-  ({ syncSaveNoteButtons } = await import("../../apps/extension/src/chat/render/message-actions.js"));
+  ({ syncSaveNoteButtons } = await import("../../packages/reader/src/chat/render/message-actions.js"));
   resetChatSessionStateForTests();
 });
 

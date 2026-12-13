@@ -2,7 +2,7 @@ import {
   scheduleMigratingFrame,
   yieldToActiveMainThread,
   type MigratingFrameHandle,
-} from "@biliscript/reader/shared/cross-doc";
+} from "../shared/cross-doc.js";
 import { chatSessionState } from "./chat-state.js";
 import { collectHistorySearchTurns, type HistorySearchTurn } from "./search-sources.js";
 import type { ChatMessageArea } from "./chat-stream-render.js";

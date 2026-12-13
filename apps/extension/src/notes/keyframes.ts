@@ -24,9 +24,9 @@ import {
 } from "@biliscript/core/notes/keyframe-marker";
 import { scanMarkdownBodyLines } from "@biliscript/core/notes/markdown-scan";
 import { buildNoteTimestampDeepLink } from "@biliscript/core/notes/template";
-import type { NoteKeyframeCandidate } from "./turn-frame-cache.js";
+import type { NoteKeyframeCandidate } from "@biliscript/reader/notes/turn-frame-cache";
 
-export type { NoteKeyframeCandidate } from "./turn-frame-cache.js";
+export type { NoteKeyframeCandidate } from "@biliscript/reader/notes/turn-frame-cache";
 export { DEFAULT_NOTE_KEYFRAME_CAPTION, parseNoteKeyframeMarkerLine };
 
 export const MAX_NOTE_KEYFRAMES = 6;

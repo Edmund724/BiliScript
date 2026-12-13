@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ChatSessionContextSnapshot } from "../../apps/extension/src/chat/chat-state.js";
+import type { ChatSessionContextSnapshot } from "../../packages/reader/src/chat/chat-state.js";
 import type { ContextFetchOutcome } from "../../apps/extension/src/core/context-assembly.js";
 
 let createContextLoad: typeof import("../../apps/extension/src/chat/context-load.js").createContextLoad;
 let isPinnedContextStrict: typeof import("../../apps/extension/src/chat/context-load.js").isPinnedContextStrict;
 let CONTEXT_READ_FAILED_MESSAGE: string;
 let NO_TAB_MESSAGE: string;
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
-let resetChatSessionStateForTests: typeof import("../../apps/extension/src/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("../../packages/reader/src/chat/chat-state.js").applyConversationIdentity;
+let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
 
 async function importModule() {
   const module = await import("../../apps/extension/src/chat/context-load.js");
-  const state = await import("../../apps/extension/src/chat/chat-state.js");
+  const state = await import("../../packages/reader/src/chat/chat-state.js");
   createContextLoad = module.createContextLoad;
   isPinnedContextStrict = module.isPinnedContextStrict;
   CONTEXT_READ_FAILED_MESSAGE = module.CONTEXT_READ_FAILED_MESSAGE;

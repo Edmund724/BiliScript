@@ -38,7 +38,7 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 
 let state: TestState;
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
 
 type Sendstub = ReturnType<typeof vi.fn>;
 function stubChromeByType(): void {
@@ -101,7 +101,7 @@ beforeEach(async () => {
   document.body.removeAttribute("data-biliscript-reader-mode");
   setLocationUrl(READER_MODE_URL);
   state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
+  chatSessionState = (await import("../../packages/reader/src/chat/chat-state.js")).chatSessionState;
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   (await import("../../apps/extension/src/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
   mountPlayerChain();

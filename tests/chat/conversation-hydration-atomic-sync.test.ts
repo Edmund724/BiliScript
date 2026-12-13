@@ -33,9 +33,9 @@ import {
   chatSessionStateForTests,
   detachConversationIdentity,
   resetChatSessionStateForTests
-} from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
 import { createChatRuntime } from "../../apps/extension/src/chat/chat-runtime.js";
-import { OFFSCREEN_CHAT_PORT_NAME, type ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import { OFFSCREEN_CHAT_PORT_NAME, type ChatPortMessage } from "../../packages/reader/src/chat/protocol.js";
 import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
 import { persistLiveTextToolRecord, type CompletedLiveTextToolRecord } from "../../apps/extension/src/live/live-text-tool-records.js";
 import { MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO, isLiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";

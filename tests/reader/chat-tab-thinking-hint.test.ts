@@ -84,7 +84,7 @@ let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 let modelOptionValue: typeof import("../../apps/extension/src/reader/chat-model-panel.js").buildModelOptionValue;
 let THINKING_LEVEL_KEY: typeof import("../../apps/extension/src/reader/chat-model-panel.js").THINKING_LEVEL_KEY;
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
 
 async function loadShell() {
   setLocationUrl(READER_MODE_URL);
@@ -94,7 +94,7 @@ async function loadShell() {
   const modelPanelMod = await import("../../apps/extension/src/reader/chat-model-panel.js");
   modelOptionValue = modelPanelMod.buildModelOptionValue;
   THINKING_LEVEL_KEY = modelPanelMod.THINKING_LEVEL_KEY;
-  chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
+  chatSessionState = (await import("../../packages/reader/src/chat/chat-state.js")).chatSessionState;
   const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });

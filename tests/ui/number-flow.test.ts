@@ -10,17 +10,17 @@ import {
   stopPlaybackRateButtons
 } from "../../apps/extension/src/bilibili/playback-rate.js";
 import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
-import { createChatImageViewer } from "../../apps/extension/src/chat/chat-image-viewer.js";
-import { createSourcePreviewController } from "../../apps/extension/src/chat/render/source-preview.js";
-import { createThinkingBufferController } from "../../apps/extension/src/chat/render/thinking-buffer.js";
-import { createThoughtChainController } from "../../apps/extension/src/chat/render/thought-chain.js";
+import { createChatImageViewer } from "../../packages/reader/src/chat/chat-image-viewer.js";
+import { createSourcePreviewController } from "../../packages/reader/src/chat/render/source-preview.js";
+import { createThinkingBufferController } from "../../packages/reader/src/chat/render/thinking-buffer.js";
+import { createThoughtChainController } from "../../packages/reader/src/chat/render/thought-chain.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
 } from "../../apps/extension/src/subtitle/store-client.js";
-import { clearTurnCapturedFrameCache } from "../../apps/extension/src/notes/turn-frame-cache.js";
+import { clearTurnCapturedFrameCache } from "../../packages/reader/src/notes/turn-frame-cache.js";
 import type { VideoNoteDraftTarget } from "../../apps/extension/src/notes/note-draft-store.js";
 
 interface RecordedAnimation {

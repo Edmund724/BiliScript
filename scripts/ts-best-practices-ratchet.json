@@ -47,10 +47,10 @@
   "apps/extension/src/chat/chat-speech.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/chat/chat-state.ts": {
+  "packages/reader/src/chat/chat-state.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/chat/chat-text-viewer.ts": {
+  "packages/reader/src/chat/chat-text-viewer.ts": {
     "nonNull": 5
   },
   "apps/extension/src/chat/conversation-storage.ts": {
@@ -62,10 +62,10 @@
   "apps/extension/src/chat/historical-video-frame.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/chat/render/tool-approval-card.ts": {
+  "packages/reader/src/chat/render/tool-approval-card.ts": {
     "otherAs": 2
   },
-  "apps/extension/src/chat/render/user-attachments.ts": {
+  "packages/reader/src/chat/render/user-attachments.ts": {
     "otherAs": 1,
     "nonNull": 2
   },
@@ -75,7 +75,7 @@
   "apps/extension/src/chat/tab-domain.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/chat/text-attachment-reader.ts": {
+  "packages/reader/src/chat/text-attachment-reader.ts": {
     "nonNull": 1
   },
   "apps/extension/src/core/ai-provider-store.ts": {
@@ -178,10 +178,10 @@
   "apps/extension/src/reader/presentation.ts": {
     "nonNull": 2
   },
-  "apps/extension/src/reader/quote-share-export.ts": {
+  "packages/reader/src/reader/quote-share-export.ts": {
     "otherAs": 5
   },
-  "apps/extension/src/reader/quote-share-modal.ts": {
+  "packages/reader/src/reader/quote-share-modal.ts": {
     "otherAs": 1
   },
   "apps/extension/src/reader/page-state.ts": {

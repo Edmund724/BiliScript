@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import type { ChatPortMessage } from "../../packages/reader/src/chat/protocol.js";
 
 describe("chat 出向协议联合（编译期守卫）", () => {
   it("事件名 typo 编译被拒", () => {

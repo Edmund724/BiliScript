@@ -18,8 +18,8 @@ import {
   applyContextToMain,
   applyLiveContextSnapshot,
   resetChatSessionStateForTests
-} from "../../apps/extension/src/chat/chat-state.js";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+} from "../../packages/reader/src/chat/chat-state.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../packages/reader/src/chat/protocol.js";
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";

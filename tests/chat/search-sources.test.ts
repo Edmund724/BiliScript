@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseToolSourceArray,
   collectHistorySearchTurns
-} from "../../apps/extension/src/chat/search-sources.js";
+} from "../../packages/reader/src/chat/search-sources.js";
 
 describe("parseToolSourceArray", () => {
   it("完整 JSON 数组：逐条归一为 { title, url, snippet }", () => {

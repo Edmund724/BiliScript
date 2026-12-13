@@ -190,7 +190,7 @@ const ALL_GROUPS = {
       "ai/completion.ts",
       "ai/active-provider.ts",
       "chat/conversation-storage.ts",
-      "chat/chat-state.ts",
+      "@biliscript/reader/chat/chat-state.ts",
       "core/provider-http-offscreen.ts",
       "live/live-companion-session.ts",
       "live/player-interpret.ts",

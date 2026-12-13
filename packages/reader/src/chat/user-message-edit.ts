@@ -3,23 +3,23 @@ import {
   type SummaryAnchorLike
 } from "@biliscript/core/ai/compaction";
 import type { ImagePart } from "@biliscript/core/ai/types";
-import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
-import { isElementNode, isHtmlElement, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { onActiveHostChange } from "../shared/active-host.js";
+import { isElementNode, isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
 import {
   captureFlipSnapshot,
   FLIP_MIN_DELTA_PX,
   type FlipRect
-} from "@biliscript/reader/ui/flip-motion";
+} from "../ui/flip-motion.js";
 import {
   getSpringLinearPreset,
   isPanelResizing,
   prefersReducedMotion
-} from "@biliscript/reader/ui/spring-motion";
+} from "../ui/spring-motion.js";
 import {
   createSuggestionMenuMotion,
   type SuggestionNavSource
-} from "@biliscript/reader/ui/suggestion-menu-motion";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+} from "../ui/suggestion-menu-motion.js";
+import { renderUiIcon } from "../ui/icon-registry.js";
 import type {
   ChatMessageQuote,
   ChatSessionMessage,

@@ -15,7 +15,7 @@ import {
   createSuggestionMenuMotion,
   type SuggestionNavSource
 } from "@biliscript/reader/ui/suggestion-menu-motion";
-import type { ChatSurfaceStack } from "./chat-popovers.js";
+import type { ChatSurfaceStack } from "@biliscript/reader/reader/chat-popovers";
 
 const CANDIDATES_TTL_MS = 5000;
 

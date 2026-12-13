@@ -18,7 +18,7 @@ import {
   createSuggestionMenuMotion,
   type SuggestionNavSource
 } from "@biliscript/reader/ui/suggestion-menu-motion";
-import type { ChatSurfaceStack } from "./chat-popovers.js";
+import type { ChatSurfaceStack } from "@biliscript/reader/reader/chat-popovers";
 
 export interface CreateChatSlashSkillsUiDeps {
   input: HTMLTextAreaElement;

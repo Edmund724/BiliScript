@@ -17,7 +17,7 @@ import {
   buildMarkdown,
   buildSrt,
   buildTxt
-} from "../notes/render.js";
+} from "@biliscript/reader/notes/render";
 
 interface ChapterItemLike {
   from?: unknown;

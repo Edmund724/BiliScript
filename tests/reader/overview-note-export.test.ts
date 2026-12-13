@@ -6,7 +6,7 @@ import { state } from "../../packages/reader/src/core/state.js";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../apps/extension/src/chat/chat-state.js";
+} from "../../packages/reader/src/chat/chat-state.js";
 import {
   captureLiveClipSignature,
   clearSessionNoteRecords,
@@ -16,7 +16,7 @@ import {
 import {
   bindCapturedFramesToMessage,
   clearTurnCapturedFrameCache
-} from "../../apps/extension/src/notes/turn-frame-cache.js";
+} from "../../packages/reader/src/notes/turn-frame-cache.js";
 import {
   buildOverviewExportButtonHtml,
   onReadingOverviewClick,

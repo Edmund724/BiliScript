@@ -9,8 +9,8 @@ import {
   SUBTITLE_RETRY_READY_NOTICE,
   ASR_TRANSCRIBING_NOTICE
 } from "../../apps/extension/src/chat/send-gate.js";
-import { chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } from "../../apps/extension/src/chat/chat-state.js";
-import type { ChatSessionContextSnapshot } from "../../apps/extension/src/chat/chat-state.js";
+import { chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
+import type { ChatSessionContextSnapshot } from "../../packages/reader/src/chat/chat-state.js";
 import { createReaderContextPayload } from "@biliscript/core/settings/context-payload";
 import { buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
 import type { ClipState } from "../../packages/reader/src/core/state.js";

@@ -41,13 +41,13 @@ import {
   setSelectedModelValue,
   setWebSearchEnabled as setWebSearchEnabledState,
   type ChatSessionProvider
-} from "../chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   thinkingLevelValueLabel,
   thinkingViewOf,
   type ThinkingPickerEntry,
   type ThinkingView
-} from "../chat/thinking-picker.js";
+} from "@biliscript/reader/chat/thinking-picker";
 
 export const THINKING_LEVEL_KEY = "biliscript_ai_thinking_level";
 export { SELECTED_PROVIDER_KEY, MODEL_OPTION_SEPARATOR, buildModelOptionValue, parseModelOptionValue };

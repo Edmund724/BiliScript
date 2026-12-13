@@ -1,9 +1,9 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
-import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { resolveNodeDocument } from "../shared/cross-doc.js";
 import {
   createComposerStripMotion,
   type ComposerStripMotion
-} from "@biliscript/reader/ui/composer-strip-motion";
+} from "../ui/composer-strip-motion.js";
 import { createChatImageViewer, createChatImageViewButton } from "./chat-image-viewer.js";
 import {
   IMAGE_MAX_BYTES,

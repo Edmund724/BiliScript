@@ -4,7 +4,7 @@ import {
   getRenderableSubtitleItems as getRenderableSubtitleItemsCore,
   isReaderTranscribing as isReaderTranscribingCore
 } from "@biliscript/core/settings/reader-transcribing";
-import { state, type ReaderAsrPreviewSession, type State, type SubtitleBodyItem } from "@biliscript/reader/core/state";
+import { state, type ReaderAsrPreviewSession, type State, type SubtitleBodyItem } from "./state.js";
 
 export { buildAsrPreviewClipKey };
 

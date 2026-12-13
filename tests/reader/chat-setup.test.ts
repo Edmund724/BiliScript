@@ -39,7 +39,7 @@ let state: TestState;
 let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
 let setupResume: typeof import("../../apps/extension/src/reader/setup-resume.js");
 
 const ports: FakePort[] = [];
@@ -114,7 +114,7 @@ async function loadShell(): Promise<void> {
   ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
-  chatSessionState = (await import("../../apps/extension/src/chat/chat-state.js")).chatSessionState;
+  chatSessionState = (await import("../../packages/reader/src/chat/chat-state.js")).chatSessionState;
   setupResume = await import("../../apps/extension/src/reader/setup-resume.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
@@ -466,7 +466,7 @@ describe("取消 / 换视频 / 关会话：返回意图作废", () => {
     await vi.waitFor(() => expect(setupMock.openReaderAiSetup).toHaveBeenCalledTimes(1));
     const [, session] = capturedSetupSession();
 
-    const { applyConversationIdentity } = await import("../../apps/extension/src/chat/chat-state.js");
+    const { applyConversationIdentity } = await import("../../packages/reader/src/chat/chat-state.js");
     applyConversationIdentity({ id: mustConversationId("conv-other") });
     session.onAfterSave();
     await Promise.resolve();

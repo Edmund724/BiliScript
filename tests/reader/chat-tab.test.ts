@@ -43,8 +43,8 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
-vi.mock("../../apps/extension/src/chat/image-compress.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/chat/image-compress.js")>();
+vi.mock("../../packages/reader/src/chat/image-compress.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../packages/reader/src/chat/image-compress.js")>();
   return {
     ...actual,
     createImageCompressor: () => ({
@@ -58,10 +58,10 @@ let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
 let explainIntent: typeof import("../../apps/extension/src/reader/explain-intent.js");
-let chatSessionState: typeof import("../../apps/extension/src/chat/chat-state.js").chatSessionState;
-let chatState: typeof import("../../apps/extension/src/chat/chat-state.js");
-let applyConversationIdentity: typeof import("../../apps/extension/src/chat/chat-state.js").applyConversationIdentity;
-let setSavedConversations: typeof import("../../apps/extension/src/chat/chat-state.js").setSavedConversations;
+let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let chatState: typeof import("../../packages/reader/src/chat/chat-state.js");
+let applyConversationIdentity: typeof import("../../packages/reader/src/chat/chat-state.js").applyConversationIdentity;
+let setSavedConversations: typeof import("../../packages/reader/src/chat/chat-state.js").setSavedConversations;
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 
 interface FakePort {
@@ -136,7 +136,7 @@ async function loadShell() {
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
   explainIntent = await import("../../apps/extension/src/reader/explain-intent.js");
-  chatState = await import("../../apps/extension/src/chat/chat-state.js");
+  chatState = await import("../../packages/reader/src/chat/chat-state.js");
   chatSessionState = chatState.chatSessionState;
   applyConversationIdentity = chatState.applyConversationIdentity;
   setSavedConversations = chatState.setSavedConversations;
