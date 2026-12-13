@@ -7,7 +7,7 @@ import {
   type MigratingFrameHandle,
 } from "../shared/cross-doc.js";
 import { secondaryAlignmentFor } from "../subtitle/alignment.js";
-import type { ReadingSubtitleItem } from "../subtitle/core.js";
+import type { ReadingSubtitleItem } from "../subtitle/items.js";
 import {
   SUBTITLE_ITEM_CLASS,
   SUBTITLE_SUBTEXT_CLASS,

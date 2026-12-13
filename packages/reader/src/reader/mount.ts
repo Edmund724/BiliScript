@@ -1,0 +1,242 @@
+import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { mountChatPanel } from "../chat/panel.js";
+import { clipState, state, transitionReaderShell } from "../core/state.js";
+import type { ReaderEvent, ReaderSnapshot } from "../host/contracts.js";
+import { bindReaderSession, type ReaderClient } from "../host/session.js";
+import { mountNoteDrawer } from "../notes/drawer.js";
+import { attachSegmentedControl } from "../ui/segmented-control.js";
+import { mountSettingsPanel } from "../ui/settings-panel.js";
+import { setWidgetHost } from "../ui/widget-player.js";
+import { mountOverview } from "./overview-panel.js";
+import { ids, setReaderActiveScriptTab } from "./state.js";
+import { mountSubtitlePanel } from "./subtitle-panel.js";
+import { buildReaderTabsHtml, requirePanelElement } from "./tabs.js";
+
+export interface ReadingPanelContext {
+  client: ReaderClient;
+  session: DisposableContext;
+  clipKey: string;
+  snapshot: ReaderSnapshot;
+  seek(seconds: number): Promise<boolean>;
+  report(error: unknown): void;
+  jumpLabel: string;
+}
+
+function applyClip(clip: ReaderSnapshot["clip"]): void {
+  clipState.setSite(clip.site ?? "bilibili");
+  clipState.setBvid(clip.bvid ?? "");
+  clipState.setCid(clip.cid ?? "");
+  clipState.setCurrentUrl(clip.url ?? "");
+  clipState.setTitle(clip.title ?? "");
+  clipState.setAuthor(clip.author ?? "");
+  clipState.setPageIndex(clip.pageIndex ?? 1);
+  clipState.setPageTitle(clip.pageTitle ?? "");
+  clipState.setVideoDuration(clip.videoDuration ?? 0);
+  clipState.setChapters(clip.chapters ?? []);
+  clipState.setSubtitles(clip.subtitleOptions ?? []);
+  clipState.setSelectedSubtitleId(clip.selectedSubtitleId ?? "");
+  clipState.setSelectedSubtitleLang(clip.selectedSubtitleLang ?? clip.subtitleLang ?? "");
+  clipState.setSubtitleBody(clip.subtitleBody ?? []);
+  clipState.clearSecondarySubtitle();
+  state.reader.setActiveSubtitleIndex(-1);
+  state.reader.setActiveChapterIndex(-1);
+  state.reader.setSettingsExpanded(false);
+}
+
+function mountSnapshot(
+  root: HTMLElement,
+  client: ReaderClient,
+  clipKey: string,
+  snapshot: ReaderSnapshot,
+  session: DisposableContext
+): (event: ReaderEvent) => void {
+  const { clip } = snapshot;
+  const { signal } = session;
+  const view = root.ownerDocument.createElement("section");
+  view.id = ids.readingView;
+  view.className = "open biliscript-reader-panel";
+  view.innerHTML = `
+    <section id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" aria-label="文摘面板">
+      <header class="biliscript-reader-header">
+        <h1 id="${ids.readingMeta}"></h1>
+        <button type="button" data-reader-action="notes">笔记</button>
+        <button type="button" data-reader-action="settings" aria-expanded="false" aria-controls="${ids.readingSettingsPanel}">设置</button>
+      </header>
+      <p role="alert" hidden></p>
+      ${buildReaderTabsHtml()}
+      <section id="${ids.readingTabBodySubtitle}" class="biliscript-reading-tab-body" role="tabpanel" aria-label="字幕"></section>
+      <section id="${ids.readingTabBodyOverview}" class="biliscript-reading-tab-body" role="tabpanel" aria-label="概览"></section>
+      <section id="${ids.readingTabBodyChat}" class="biliscript-reading-tab-body" role="tabpanel" aria-label="AI 对话"></section>
+      <section id="${ids.readingSettingsPanel}" hidden></section>
+      <section data-reader-notes hidden></section>
+    </section>`;
+  root.replaceChildren(view);
+  applyClip(clip);
+  transitionReaderShell("open");
+  session.track(() => {
+    view.remove();
+    setWidgetHost(undefined);
+    setReaderActiveScriptTab("subtitle");
+    applyClip({});
+    state.setSettings({ ...DEFAULT_SETTINGS });
+    transitionReaderShell("closed");
+  });
+
+  const element = (selector: string) => requirePanelElement(view, selector);
+  element(`#${ids.readingMeta}`).textContent = clip.title || clip.pageTitle || clipKey;
+  const alert = element('[role="alert"]');
+  function report(error: unknown): void {
+    if (session.disposed) return;
+    alert.hidden = false;
+    alert.textContent = getErrorMessage(error, "操作失败，请重试。");
+  }
+  async function seek(seconds: number): Promise<boolean> {
+    if (session.disposed) return false;
+    try {
+      await client.player.seek({ clipKey, seconds, ...(clip.pageIndex !== undefined ? { pageIndex: clip.pageIndex } : {}) });
+      return true;
+    } catch (error) {
+      report(error);
+      return false;
+    }
+  }
+  setWidgetHost({ seek });
+  const jumpLabel = client.capabilities.hasEmbeddedPlayer
+    ? "跳播此处"
+    : clip.site === "youtube" ? "在 YouTube 跳播此处" : "在 B 站跳播此处";
+  const context = { session, client, snapshot, clipKey, report, seek, jumpLabel };
+  const names = ["subtitle", "overview", "chat"] as const;
+  const panels = [
+    element(`#${ids.readingTabBodySubtitle}`),
+    element(`#${ids.readingTabBodyOverview}`),
+    element(`#${ids.readingTabBodyChat}`)
+  ] as const;
+  const tablist = element('[role="tablist"]');
+  const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const settingsRoot = element(`#${ids.readingSettingsPanel}`);
+  const settingsButton = element('[data-reader-action="settings"]');
+  let activeIndex = 1;
+  const segments = attachSegmentedControl({
+    tablist,
+    getTabs: () => tabs,
+    getActiveIndex: () => activeIndex,
+    onSelect: activateTab,
+    enableKeyboard: client.capabilities.supportsShortcuts
+  });
+  session.track(() => segments.destroy());
+
+  function activateTab(index: number, options?: { moveFocus: boolean }): void {
+    const name = names[index];
+    if (!name) return;
+    activeIndex = index;
+    setReaderActiveScriptTab(name);
+    tablist.dataset.activeTab = name;
+    tablist.dataset.activeIndex = String(index);
+    tabs.forEach((tab, i) => {
+      const active = index === i;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      tab.classList.toggle("is-active", active);
+      const panel = panels[i];
+      if (!panel) return;
+      panel.hidden = !active || !settingsRoot.hidden;
+      panel.classList.toggle("is-active", active);
+    });
+    if (options?.moveFocus) tabs[index]?.focus();
+    segments.sync();
+  }
+  tabs.forEach((tab, i) => tab.addEventListener("click", () => activateTab(i), { signal }));
+  activateTab(activeIndex);
+
+  const overview = mountOverview(panels[1], context);
+  const subtitle = mountSubtitlePanel(panels[0], context);
+  const chat = mountChatPanel(panels[2], client, clipKey, snapshot, session);
+  const notes = mountNoteDrawer(element("[data-reader-notes]"), client, clipKey, snapshot, session);
+  element('[data-reader-action="notes"]').addEventListener("click", () => notes.open(), { signal });
+  let settingsMounted = false;
+  settingsButton.addEventListener("click", () => {
+    const expanded = Boolean(settingsRoot.hidden);
+    settingsRoot.hidden = !expanded;
+    state.reader.setSettingsExpanded(expanded);
+    settingsButton.setAttribute("aria-expanded", String(expanded));
+    settingsButton.textContent = expanded ? "返回" : "设置";
+    tablist.hidden = expanded;
+    activateTab(activeIndex);
+    if (!settingsMounted) {
+      mountSettingsPanel(settingsRoot, client, session);
+      settingsMounted = true;
+    }
+  }, { signal });
+
+  const systemDark = view.ownerDocument.defaultView?.matchMedia?.("(prefers-color-scheme: dark)");
+  function updateTheme(): void {
+    const { readerTheme, readerPalette } = state.settings;
+    view.dataset.theme = readerTheme === "dark" || (readerTheme !== "light" && systemDark?.matches) ? "dark" : "light";
+    view.dataset.palette = readerPalette;
+  }
+  systemDark?.addEventListener?.("change", updateTheme, { signal });
+  updateTheme();
+  let changes: Partial<KnownSettings> = {};
+  void client.host.getSettings().then((settings) => {
+    if (session.disposed) return;
+    applySettings({ ...settings, ...changes }, true);
+  }).catch(report);
+  function applySettings(settings: Partial<KnownSettings>, initial: boolean): void {
+    if (initial && subtitle.hasChosenBilingual()) delete settings.bilingualSubtitles;
+    state.patchSettings(settings);
+    updateTheme();
+    overview.applySettings();
+    subtitle.applySettings(settings);
+  }
+  return (event) => {
+    if (event.type === "settings") {
+      changes = { ...changes, ...event.changes };
+      applySettings(event.changes, false);
+    }
+    overview.handle(event);
+    subtitle.handle(event);
+    chat.handle(event);
+  };
+}
+
+export function mountReader(root: HTMLElement, client: ReaderClient, clipKey: string): { dispose(): void } {
+  const loading = root.ownerDocument.createElement("p");
+  loading.setAttribute("role", "status");
+  loading.textContent = "正在加载文摘…";
+  root.replaceChildren(loading);
+  let current: DisposableContext | undefined;
+  let handle: ((event: ReaderEvent) => void) | undefined;
+  function showError(error: unknown): void {
+    current?.dispose();
+    handle = undefined;
+    loading.setAttribute("role", "alert");
+    loading.textContent = getErrorMessage(error, "文摘加载失败，请重试。");
+    root.replaceChildren(loading);
+  }
+  try {
+    const session = bindReaderSession(client, clipKey, (event, parent) => {
+      if (event.type === "load-error") {
+        showError(event.error);
+        return;
+      }
+      if (event.type !== "snapshot") {
+        handle?.(event);
+        return;
+      }
+      current?.dispose();
+      current = parent.createChild();
+      try {
+        handle = mountSnapshot(root, client, clipKey, event.snapshot, current);
+      } catch (error) {
+        showError(error);
+      }
+    });
+    session.track(() => loading.remove());
+    return { dispose: session.dispose };
+  } catch (error) {
+    showError(error);
+    return { dispose: () => loading.remove() };
+  }
+}

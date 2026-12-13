@@ -1,0 +1,284 @@
+import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
+import type { KnownSettings } from "@biliscript/core/settings/defaults";
+import { resolveTargetLang } from "@biliscript/core/subtitle/selection";
+import { clipState, state } from "../core/state.js";
+import type { ReaderEvent, ReaderSubtitles } from "../host/contracts.js";
+import { isElementNode } from "../shared/cross-doc.js";
+import { requirePanelElement } from "./tabs.js";
+import { buildSrt } from "../notes/render.js";
+import { createSecondaryLineResolver } from "../subtitle/alignment.js";
+import { getReadingSubtitleItems } from "../subtitle/items.js";
+import {
+  buildReadingSubtitleItemHtml,
+  cancelReadingSubtitleAppend,
+  ensureReadingSubtitleRenderedUpTo,
+  setReadingSubtitleBatchHook,
+  startReadingSubtitleAppendTask,
+  SUBTITLE_FIRST_BATCH
+} from "./batched-render.js";
+import type { ReadingPanelContext } from "./mount.js";
+import { openReaderQuote } from "./quote-share-modal.js";
+import { ids } from "./state.js";
+import { clearSubtitleItemIndex, findSubtitleItem, indexSubtitleItems } from "./subtitle-item-dom.js";
+import { createSubtitleSearch } from "./subtitle-search.js";
+import { buildSubtitleSearchHtml } from "./subtitle-tab-ui.js";
+
+export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelContext) {
+  const { client, snapshot, session, clipKey, report } = context;
+  const { signal } = session;
+  root.innerHTML = `
+    ${buildSubtitleSearchHtml(client.capabilities.supportsShortcuts)}
+    <div class="biliscript-reader-actions">
+      <select aria-label="字幕轨" hidden></select>
+      <button type="button" data-reader-action="translation">双语字幕</button>
+      <button type="button" data-reader-action="asr">语音转写</button>
+      <button type="button" data-reader-action="export-subtitles">导出字幕</button>
+    </div>
+    <div role="status" aria-live="polite"></div>
+    <div id="${ids.readingSubtitleList}" class="biliscript-reading-subtitle"></div>
+    <div class="biliscript-reader-actions" data-reader-selection hidden>
+      <button type="button" data-reader-action="seek">${context.jumpLabel}</button>
+      <button type="button" data-reader-action="highlight">高亮</button>
+      <button type="button" data-reader-action="quote">分享金句</button>
+    </div>`;
+  const list = requirePanelElement(root, `#${ids.readingSubtitleList}`);
+  const input = requirePanelElement<HTMLInputElement>(root, "input");
+  const status = requirePanelElement(root, '[role="status"]');
+  const actions = requirePanelElement(root, "[data-reader-selection]");
+  const selector = requirePanelElement<HTMLSelectElement>(root, "select");
+  const control = (action: string) => requirePanelElement<HTMLButtonElement>(root, `[data-reader-action="${action}"]`);
+  const search = createSubtitleSearch({
+    getSubtitleList: () => list,
+    getSearchInput: () => input,
+    noteManualReaderInteraction() {},
+    flushReadingSubtitleToIndex: ensureReadingSubtitleRenderedUpTo
+  });
+  session.track(search);
+  input.addEventListener("input", () => search.refresh(), { signal });
+  root.querySelector(`#${ids.readingSearchClearBtn}`)?.addEventListener("click", search.clear, { signal });
+  root.querySelector(`#${ids.readingSearchPrevBtn}`)?.addEventListener("click", () => search.move(-1), { signal });
+  root.querySelector(`#${ids.readingSearchNextBtn}`)?.addEventListener("click", () => search.move(1), { signal });
+
+  let selected = -1;
+  let highlights = snapshot.highlights;
+  let secondary = snapshot.secondary;
+  let hasChosenBilingual = false;
+  function applySecondary(track: ReaderSubtitles): void {
+    secondary = track;
+    clipState.applySecondarySubtitle({ id: track.trackId ?? "", url: "", body: track.body });
+    state.patchSettings({ bilingualSubtitles: true });
+  }
+  if (secondary) applySecondary(secondary);
+
+  function syncHighlights(): void {
+    for (const mark of highlights) {
+      if (mark.source === "subtitle" && mark.subtitleIndex !== undefined) {
+        findSubtitleItem(list, mark.subtitleIndex)?.classList.add("is-note-highlighted");
+      }
+    }
+    control("highlight").setAttribute("aria-pressed", String(isHighlighted()));
+  }
+  function isHighlighted(): boolean {
+    return highlights.some(mark => mark.source === "subtitle" && mark.subtitleIndex === selected);
+  }
+  setReadingSubtitleBatchHook((from, to) => {
+    search.handleRangeAppended(from, to);
+    syncHighlights();
+  });
+  session.track(() => {
+    cancelReadingSubtitleAppend();
+    setReadingSubtitleBatchHook(null);
+    clearSubtitleItemIndex(list);
+  });
+  const tasks = new Map(snapshot.activeTasks
+    .filter(task => task.kind === "asr" || task.kind === "translation")
+    .map(task => [task.kind, task.requestId]));
+  status.textContent = snapshot.activeTasks.find(task => tasks.has(task.kind))?.progress ?? "";
+
+  function syncToolbar(): void {
+    const empty = clipState.subtitleBody.length === 0;
+    control("translation").setAttribute("aria-pressed", String(Boolean(secondary && state.settings.bilingualSubtitles)));
+    control("translation").disabled = empty || tasks.has("asr") || selector.disabled;
+    control("asr").disabled = tasks.has("translation") || selector.disabled;
+    control("translation").textContent = tasks.has("translation") ? "停止翻译" : "双语字幕";
+    control("asr").textContent = tasks.has("asr") ? "停止转写" : "语音转写";
+    control("export-subtitles").disabled = empty;
+  }
+
+  function render(): void {
+    cancelReadingSubtitleAppend();
+    clearSubtitleItemIndex(list);
+    const items = getReadingSubtitleItems();
+    const withHours = shouldShowHoursInNote(clipState, clipState.subtitleBody);
+    list.innerHTML = items.slice(0, SUBTITLE_FIRST_BATCH).map(item => buildReadingSubtitleItemHtml(item, withHours)).join("");
+    if (!items.length) list.textContent = "当前视频无字幕。";
+    indexSubtitleItems(list);
+    if (items.length > SUBTITLE_FIRST_BATCH) {
+      startReadingSubtitleAppendTask({ listEl: list, cursor: SUBTITLE_FIRST_BATCH, items, withHours });
+    }
+    findSubtitleItem(list, selected)?.classList.add("is-active");
+    search.refresh({ preserveIndex: true, scroll: false });
+    syncHighlights();
+    syncToolbar();
+  }
+  render();
+  function replaceTrack(track: ReaderSubtitles): void {
+    selected = -1;
+    actions.hidden = true;
+    secondary = undefined;
+    clipState.clearSecondarySubtitle();
+    clipState.setSubtitleBody(track.body);
+    clipState.setSelectedSubtitleId(track.trackId ?? "");
+    clipState.setSelectedSubtitleLang(track.language ?? "");
+    render();
+  }
+  for (const track of clipState.subtitles) {
+    const option = root.ownerDocument.createElement("option");
+    option.value = track.id;
+    option.textContent = track.lanDoc || track.lan;
+    option.selected = track.id === clipState.selectedSubtitleId;
+    selector.append(option);
+  }
+  selector.hidden = selector.options.length < 2;
+  selector.addEventListener("change", async () => {
+    if (tasks.size) {
+      selector.value = clipState.selectedSubtitleId;
+      status.textContent = "请先停止转写或翻译再切换字幕轨。";
+      return;
+    }
+    selector.disabled = true;
+    syncToolbar();
+    try {
+      const track = await client.host.loadSubtitles(clipKey, selector.value);
+      if (!session.disposed) replaceTrack({ ...track, trackId: selector.value });
+    } catch (error) {
+      selector.value = clipState.selectedSubtitleId;
+      report(error);
+    } finally {
+      if (!session.disposed) {
+        selector.disabled = false;
+        syncToolbar();
+      }
+    }
+  }, { signal });
+
+  async function toggleHighlight(): Promise<void> {
+    const item = clipState.subtitleBody[selected];
+    if (!item) return;
+    const index = selected;
+    const next = isHighlighted()
+      ? highlights.filter(mark => mark.source !== "subtitle" || mark.subtitleIndex !== index)
+      : [...highlights, {
+          source: "subtitle" as const,
+          id: crypto.randomUUID(),
+          subtitleIndex: index,
+          from: item.from,
+          text: item.content,
+          createdAt: Date.now()
+        }];
+    const button = control("highlight");
+    button.disabled = true;
+    try {
+      await client.host.saveHighlights(clipKey, next);
+      if (session.disposed) return;
+      highlights = next;
+      findSubtitleItem(list, index)?.classList.remove("is-note-highlighted");
+      syncHighlights();
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function exportSubtitles(): Promise<void> {
+    const secondaryFor = createSecondaryLineResolver();
+    const result = await client.host.exportArtifact({
+      clipKey,
+      kind: "subtitles",
+      mode: "share",
+      fileName: `${clipState.title || clipKey}.srt`,
+      format: secondaryFor ? "srt-bilingual" : "srt",
+      text: buildSrt(clipState.subtitleBody, secondaryFor, state.settings)
+    });
+    if (!result.ok && !result.cancelled) report(result.error);
+  }
+
+  async function toggleTask(kind: "asr" | "translation"): Promise<void> {
+    const active = tasks.get(kind);
+    if (active) {
+      await client.host.cancelTask({ clipKey, requestId: active });
+      return;
+    }
+    if (kind === "translation") {
+      hasChosenBilingual = true;
+      if (secondary) {
+        state.patchSettings({ bilingualSubtitles: !state.settings.bilingualSubtitles });
+        render();
+        return;
+      }
+    }
+    const requestId = crypto.randomUUID();
+    tasks.set(kind, requestId);
+    status.textContent = kind === "asr" ? "正在转写…" : "正在翻译…";
+    syncToolbar();
+    const targetLanguage = resolveTargetLang(clipState.selectedSubtitleLang, state.settings.readerBilingualTargetLang);
+    try {
+      await client.host.startTask(kind === "asr"
+        ? { kind, clipKey, requestId }
+        : { kind, clipKey, requestId, targetLanguage, trackId: clipState.selectedSubtitleId });
+    } catch (error) {
+      if (session.disposed || tasks.get(kind) !== requestId) return;
+      tasks.delete(kind);
+      status.textContent = "";
+      syncToolbar();
+      report(error);
+    }
+  }
+
+  root.addEventListener("click", (event) => {
+    if (!isElementNode(event.target)) return;
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.dataset.index !== undefined) {
+      selected = Number(button.dataset.index);
+      list.querySelector(".is-active")?.classList.remove("is-active");
+      button.classList.add("is-active");
+      actions.hidden = false;
+      syncHighlights();
+      return;
+    }
+    const item = clipState.subtitleBody[selected];
+    const kind = button.dataset.readerAction;
+    if (kind === "seek" && item) void context.seek(item.from);
+    if (kind === "quote" && item) openReaderQuote(item.content, client, clipKey, button);
+    if (kind === "highlight") void toggleHighlight().catch(report);
+    if (kind === "export-subtitles") void exportSubtitles().catch(report);
+    if (kind === "asr" || kind === "translation") void toggleTask(kind).catch(report);
+  }, { signal });
+  return {
+    hasChosenBilingual: () => hasChosenBilingual || tasks.has("translation"),
+    applySettings(settings: Partial<KnownSettings>) {
+      if (settings.bilingualDisplayOrder || settings.bilingualSubtitles !== undefined) render();
+    },
+    handle(event: ReaderEvent) {
+      if (!("requestId" in event)) return;
+      const kind = tasks.get("translation") === event.requestId ? "translation" : "asr";
+      if (tasks.get(kind) !== event.requestId) return;
+      if (event.type === "progress") {
+        status.textContent = event.message;
+        return;
+      }
+      if (event.type === "translation-delta") {
+        const body = secondary?.body.slice() ?? [];
+        event.items.forEach((item, i) => { body[event.startIndex + i] = item; });
+        applySecondary({ body });
+      } else {
+        tasks.delete(kind);
+        status.textContent = "";
+        if (event.type === "translation-ready") applySecondary(event.subtitles);
+        if (event.type === "asr-ready") replaceTrack(event.subtitles);
+        if (event.type === "failed") report(event.error);
+      }
+      render();
+    }
+  };
+}
