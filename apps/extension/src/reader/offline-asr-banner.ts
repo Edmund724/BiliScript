@@ -24,7 +24,7 @@ import {
 } from "../asr/offline-model-registry.js";
 import type { Settings } from "@biliscript/core/settings/defaults";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
-import { isReaderTranscribing } from "../core/reader-transcribing.js";
+import { isReaderTranscribing } from "@biliscript/reader/core/reader-transcribing";
 import { getSettings } from "../core/runtime.js";
 import { clipState, state, type NoSubtitleReason, type SubtitleFetchState } from "@biliscript/reader/core/state";
 import { activeById } from "@biliscript/reader/shared/active-host";

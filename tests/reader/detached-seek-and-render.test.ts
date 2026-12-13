@@ -84,7 +84,7 @@ describe("reader 独立宿主：时间戳跳转无抢焦、rAF 批渲染迁移�
   it("batched-render 在 detached 窗口调度 rAF 并在宿主切换时迁移未完成帧", async () => {
     realm = createDetachedRealm();
     const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const batched = await import("../../apps/extension/src/reader/batched-render.js");
+    const batched = await import("../../packages/reader/src/reader/batched-render.js");
 
     const list = realm.doc.createElement("div");
     realm.doc.body.appendChild(list);

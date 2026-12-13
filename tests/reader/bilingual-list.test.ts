@@ -7,8 +7,8 @@ import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
 import type { ReadingSubtitleItem } from "../../apps/extension/src/subtitle/core.js";
 import type { TestState } from "./reader-test-env.js";
 
-vi.mock("../../apps/extension/src/subtitle/alignment.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/subtitle/alignment.js")>();
+vi.mock("../../packages/reader/src/subtitle/alignment.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../packages/reader/src/subtitle/alignment.js")>();
   return { ...actual, secondaryAlignmentFor: vi.fn(actual.secondaryAlignmentFor) };
 });
 
@@ -36,8 +36,8 @@ let state: TestState;
 let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
 let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
 let core: typeof import("../../apps/extension/src/subtitle/core.js");
-let alignment: typeof import("../../apps/extension/src/subtitle/alignment.js");
-let render: typeof import("../../apps/extension/src/reader/batched-render.js");
+let alignment: typeof import("../../packages/reader/src/subtitle/alignment.js");
+let render: typeof import("../../packages/reader/src/reader/batched-render.js");
 let search: ReturnType<
   typeof import("../../apps/extension/src/reader/subtitle-search.js").createSubtitleSearch
 >;
@@ -158,9 +158,9 @@ beforeEach(async () => {
   clipState = coreState.clipState;
   ids = (await import("../../packages/reader/src/reader/state.js")).ids;
   core = await import("../../apps/extension/src/subtitle/core.js");
-  alignment = await import("../../apps/extension/src/subtitle/alignment.js");
+  alignment = await import("../../packages/reader/src/subtitle/alignment.js");
   vi.mocked(alignment.secondaryAlignmentFor).mockClear();
-  render = await import("../../apps/extension/src/reader/batched-render.js");
+  render = await import("../../packages/reader/src/reader/batched-render.js");
   const searchMod = await import("../../apps/extension/src/reader/subtitle-search.js");
   mountSearchShell();
   search = searchMod.createSubtitleSearch({

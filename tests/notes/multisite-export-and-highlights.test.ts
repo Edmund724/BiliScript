@@ -32,7 +32,7 @@ import {
 } from "@biliscript/core/notes/template";
 import { renderCurrentVideoNote } from "../../apps/extension/src/notes/export-actions.js";
 import { buildMarkdown, buildSrt, buildTxt } from "../../apps/extension/src/notes/render.js";
-import { createSecondaryLineResolver } from "../../apps/extension/src/subtitle/alignment.js";
+import { createSecondaryLineResolver } from "../../packages/reader/src/subtitle/alignment.js";
 
 const YT_ID_A = "_a_b-C12_34";
 const YT_ID_B = "-_987654321";

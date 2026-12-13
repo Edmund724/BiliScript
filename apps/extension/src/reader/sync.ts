@@ -22,7 +22,7 @@ import { showSubtitleNotice } from "./subtitle-notice.js";
 import { readerPorts } from "./reader-bus.js";
 import { syncTranscribeStatus } from "./transcribe-banner.js";
 import { isReaderExplainCardOpen } from "./explain-card.js";
-import { closestSubtitleItem, findSubtitleItem, SUBTITLE_ITEM_CLASS } from "./subtitle-item-dom.js";
+import { closestSubtitleItem, findSubtitleItem, SUBTITLE_ITEM_CLASS } from "@biliscript/reader/reader/subtitle-item-dom";
 import { isSubtitleClickOutsideAbLoop } from "./subtitle-loop.js";
 import { getActiveVideoPlayerController } from "./video-player-controller.js";
 import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";

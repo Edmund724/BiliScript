@@ -5,7 +5,7 @@ import { getReaderOverviewSource } from "../reader/live-overview-source.js";
 import { getActiveReaderDocument, getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
 import { writeActiveClipboardText } from "@biliscript/reader/shared/cross-doc";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { createSecondaryLineResolver } from "../subtitle/alignment.js";
+import { createSecondaryLineResolver } from "@biliscript/reader/subtitle/alignment";
 import { sanitizeFileName } from "@biliscript/core/shared/string-utils";
 import { cleanYoutubeWatchUrl, detectSiteFromUrl, type SiteId } from "@biliscript/reader/shared/site";
 import { formatLocalDate } from "@biliscript/core/shared/utils";

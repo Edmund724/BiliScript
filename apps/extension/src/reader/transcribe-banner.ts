@@ -17,7 +17,7 @@ import {
   getActiveAsrPreviewSession,
   getRenderableSubtitleItems,
   isReaderTranscribing
-} from "../core/reader-transcribing.js";
+} from "@biliscript/reader/core/reader-transcribing";
 import {
   state,
   type NoSubtitleReason,
@@ -58,7 +58,7 @@ import {
   cancelReadingSubtitleAppend,
   findFirstVisibleChildIndex,
   startReadingSubtitleAppendTask
-} from "./batched-render.js";
+} from "@biliscript/reader/reader/batched-render";
 import { beginReaderAsrSetupFlow } from "./setup-resume.js";
 import { bindOfflineAsrBannerBus, syncOfflineAsrBanner } from "./offline-asr-banner.js";
 import { persistSiliconFlowPreBillingDismissed } from "./siliconflow-billing-ui.js";
@@ -72,7 +72,7 @@ import {
   clearSubtitleItemIndex,
   findSubtitleItem,
   indexSubtitleItems
-} from "./subtitle-item-dom.js";
+} from "@biliscript/reader/reader/subtitle-item-dom";
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { subtitleScrollFollow } from "./subtitle-scroll-follow.js";
 import {

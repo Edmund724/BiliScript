@@ -2,7 +2,7 @@ import { ensureRunActive, isStaleRunError, getErrorMessage, makeStaleRunError } 
 import { logInfo, logWarn } from "@biliscript/core/shared/logging";
 import { state, clipState, registerSubtitleSessionBoundaryHooks } from "@biliscript/reader/core/state";
 import type { NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/core/state";
-import { buildAsrPreviewClipKey } from "../core/reader-transcribing.js";
+import { buildAsrPreviewClipKey } from "@biliscript/reader/core/reader-transcribing";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { isPlayurlRestrictedError } from "./audio-source.js";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";

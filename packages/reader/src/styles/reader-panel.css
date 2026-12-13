@@ -1,0 +1,101 @@
+#biliscript-reading-view.biliscript-reader-panel.open {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  height: 100%;
+  padding: 0;
+  translate: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+#biliscript-reading-view.biliscript-reader-panel > .biliscript-reading-script-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 8px 12px;
+  gap: 8px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.biliscript-reader-panel :is(.biliscript-reader-header, .biliscript-reader-actions) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.biliscript-reader-panel .biliscript-reader-header h1 {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--biliscript-font-size-md);
+  letter-spacing: -0.015em;
+}
+
+.biliscript-reader-panel .biliscript-reader-actions {
+  flex-wrap: wrap;
+}
+
+.biliscript-reader-panel :is(.biliscript-reader-header, .biliscript-reader-actions) button,
+.biliscript-reader-panel [data-overview-action="generate"] {
+  background: transparent;
+  border: none;
+  font-size: var(--biliscript-font-size-base);
+  color: var(--biliscript-reader-accent);
+  cursor: pointer;
+}
+
+.biliscript-reader-panel .biliscript-reader-actions button:disabled {
+  color: var(--biliscript-reader-muted);
+  cursor: not-allowed;
+}
+
+.biliscript-reader-panel .biliscript-reader-actions button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--biliscript-reader-accent) 12%, transparent);
+  border-radius: var(--biliscript-radius-pill);
+}
+
+.biliscript-reader-panel :is(.biliscript-reading-tabs, .biliscript-reader-actions, .biliscript-reading-search-clear)[hidden] {
+  display: none;
+}
+
+.biliscript-reader-panel .biliscript-reading-tab-body {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+}
+
+.biliscript-reader-panel #biliscript-reading-settings-panel {
+  min-height: 0;
+  overflow: auto;
+}
+
+.biliscript-reader-panel :is(button, select, input[type="text"], [data-overview-action]) {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.biliscript-reader-panel .biliscript-reading-search {
+  flex: none;
+  min-width: 0;
+}
+
+.biliscript-reader-panel .biliscript-reader-jump {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--biliscript-reader-accent);
+  font-size: var(--biliscript-font-size-base);
+}
+
+.biliscript-reader-panel .biliscript-reading-ov-quote-actions {
+  opacity: 1;
+  pointer-events: auto;
+}

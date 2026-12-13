@@ -60,63 +60,14 @@ import {
   type OverviewUiActions
 } from "./overview-ui.js";
 
-export type ReaderOverviewPhase =
-  | "idle"
-  | "generating"
-  | "ready"
-  | "partial"
-  | "error"
-  | "empty"
-  | "cancelled";
+import {
+  overviewResultPhase,
+  type ReaderOverviewPhase,
+  type ReaderOverviewSnapshot as OverviewSnapshot
+} from "@biliscript/reader/reader/overview-coordinator";
 
-interface ReaderOverviewSnapshotBase {
-  readonly aiChapters: boolean;
-  readonly generatedFor: string;
-  readonly autoGenerate?: boolean;
-  readonly sections?: OverviewAiSections;
-  readonly nativeVideo?: NativeVideoStateSnapshot;
-  readonly nativeVideoFailed?: boolean;
-}
-
-export type ReaderOverviewSnapshot =
-  | (ReaderOverviewSnapshotBase & {
-      readonly phase: "idle";
-      readonly analysis: null;
-    })
-  | (ReaderOverviewSnapshotBase & {
-      readonly phase: "empty";
-      readonly analysis: null;
-      readonly switchedFromNativeVideo?: boolean;
-      readonly subtitleFetchState?: SubtitleFetchState;
-      readonly noSubtitleReason?: NoSubtitleReason;
-    })
-  | (ReaderOverviewSnapshotBase & {
-      readonly phase: "generating";
-      readonly analysis: OverviewAnalysis | null;
-      readonly progressText: string;
-      readonly stripText: string;
-    })
-  | (ReaderOverviewSnapshotBase & {
-      readonly phase: "ready";
-      readonly analysis: OverviewAnalysis;
-    })
-  | (ReaderOverviewSnapshotBase & {
-      readonly phase: "partial";
-      readonly analysis: OverviewAnalysis;
-    })
-  | (ReaderOverviewSnapshotBase & {
-      readonly phase: "error";
-      readonly analysis: OverviewAnalysis | null;
-      readonly errorText: string;
-      readonly nativeVideoFailed?: boolean;
-      readonly permissionOrigin?: string;
-      readonly grantingPermission?: boolean;
-    })
-  | (ReaderOverviewSnapshotBase & {
-      readonly phase: "cancelled";
-      readonly analysis: OverviewAnalysis | null;
-      readonly errorText: string;
-    });
+export type { ReaderOverviewPhase };
+export type ReaderOverviewSnapshot = OverviewSnapshot<NativeVideoStateSnapshot>;
 
 export interface ReaderOverviewCoordinator {
   trigger(options?: { forceRefresh?: boolean; manual?: boolean }): Promise<void>;
@@ -702,10 +653,7 @@ export function createOverviewCoordinator(
       if (!cached || currentOverviewKey() !== clipKey || overview.phase === "generating") {
         return false;
       }
-      const phase =
-        (Array.isArray(cached.failedRanges) && cached.failedRanges.length > 0) || cached.summaryFailed
-          ? "partial"
-          : "ready";
+      const phase = overviewResultPhase(cached);
       overview = {
         phase,
         analysis: cached,
@@ -969,10 +917,7 @@ export function createOverviewCoordinator(
       }
       stopWaitTicker();
       permissionRecovery.invalidate();
-      const phase =
-        (Array.isArray(analysis.failedRanges) && analysis.failedRanges.length > 0) || analysis.summaryFailed
-          ? "partial"
-          : "ready";
+      const phase = overviewResultPhase(analysis);
       overview = {
         phase,
         analysis,

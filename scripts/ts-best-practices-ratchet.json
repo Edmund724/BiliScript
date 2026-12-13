@@ -147,7 +147,7 @@
   "apps/extension/src/notes/video-notes-tool-executor.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/reader/batched-render.ts": {
+  "packages/reader/src/reader/batched-render.ts": {
     "otherAs": 2
   },
   "apps/extension/src/reader/chat-model-panel.ts": {
@@ -187,7 +187,7 @@
   "apps/extension/src/reader/page-state.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/reader/subtitle-item-dom.ts": {
+  "packages/reader/src/reader/subtitle-item-dom.ts": {
     "otherAs": 2
   },
   "apps/extension/src/reader/video-player-controller.ts": {

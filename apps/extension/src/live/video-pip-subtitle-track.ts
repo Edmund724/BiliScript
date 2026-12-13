@@ -5,7 +5,7 @@ import {
 } from "@biliscript/reader/core/state";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { buildSecondaryAlignment } from "../subtitle/alignment.js";
+import { buildSecondaryAlignment } from "@biliscript/reader/subtitle/alignment";
 import {
   normalizeInterpretDisplayMode,
   normalizeLiveInterpretTargetLang,

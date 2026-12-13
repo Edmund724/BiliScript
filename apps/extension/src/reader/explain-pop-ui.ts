@@ -1,5 +1,5 @@
 import { state } from "@biliscript/reader/core/state";
-import { getRenderableSubtitleItems } from "../core/reader-transcribing.js";
+import { getRenderableSubtitleItems } from "@biliscript/reader/core/reader-transcribing";
 import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
@@ -31,7 +31,7 @@ import {
   getMainLineText,
   getSubtextNode,
   SUBTITLE_SUBTEXT_CLASS
-} from "./subtitle-item-dom.js";
+} from "@biliscript/reader/reader/subtitle-item-dom";
 import { addSubtitleItemHighlight } from "./subtitle-highlights-ui.js";
 
 export type SelectionToolbarAction =

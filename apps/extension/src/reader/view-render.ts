@@ -3,7 +3,7 @@ import { requireActiveById } from "@biliscript/reader/shared/cross-doc";
 import {
   getActiveAsrPreviewSession,
   getRenderableSubtitleItems
-} from "../core/reader-transcribing.js";
+} from "@biliscript/reader/core/reader-transcribing";
 import { applyReadingViewPresentation } from "./presentation.js";
 import { ids } from "@biliscript/reader/reader/state";
 import { projectReaderSettingsMode } from "./settings-mode.js";

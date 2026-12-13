@@ -263,7 +263,7 @@ describe("4. 矩阵场景 3（场景 A）：同时有人工 en-US + 人工 zh-CN
   it("开启双语默认零 LLM 请求直接配对原生双轨，面板与播放器统一通过时间交集对齐错位句", async () => {
     const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     const { acceptSubtitle, acceptSecondarySubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
-    const { secondaryContentFor } = await import("../../apps/extension/src/subtitle/alignment.js");
+    const { secondaryContentFor } = await import("../../packages/reader/src/subtitle/alignment.js");
     const { createInterpretSessionController } = await import(
       "../../apps/extension/src/live/interpret-session-controller.js"
     );
@@ -420,9 +420,9 @@ describe("6. 双层互斥接管与 bilingualDisplayOrder 三端语序统一", ()
   it("开启叠层挂接管属性、关闭立即恢复；original-first 与 translation-first 同步控制浮层、面板与导出", async () => {
     const { state, clipState } = await import("../../packages/reader/src/core/state.js");
     const core = await import("../../apps/extension/src/subtitle/core.js");
-    const { buildReadingSubtitleItemHtml } = await import("../../apps/extension/src/reader/batched-render.js");
+    const { buildReadingSubtitleItemHtml } = await import("../../packages/reader/src/reader/batched-render.js");
     const { getMainLineText, replaceMainLineContent } = await import(
-      "../../apps/extension/src/reader/subtitle-item-dom.js"
+      "../../packages/reader/src/reader/subtitle-item-dom.js"
     );
     const {
       createInterpretSubtitleOverlay,

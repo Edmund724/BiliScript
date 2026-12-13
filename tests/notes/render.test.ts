@@ -253,7 +253,7 @@ describe("shouldShowHoursInNote：三输入 max 口径", () => {
 describe("buildVtt：单语与异构双语 WebVTT 导出", () => {
   it("原生异构中英双轨导出：通过 buildSecondaryAlignment 交集聚合对齐并遵循 bilingualDisplayOrder", async () => {
     const { buildVtt } = await import("../../apps/extension/src/notes/render.js");
-    const { buildSecondaryAlignment } = await import("../../apps/extension/src/subtitle/alignment.js");
+    const { buildSecondaryAlignment } = await import("../../packages/reader/src/subtitle/alignment.js");
 
     const mainZh = [
       { from: 0, to: 5, content: "第一句中文" },

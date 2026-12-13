@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { clipState, state } from "../../packages/reader/src/core/state.js";
-import { buildSecondaryAlignment, secondaryContentFor } from "../../apps/extension/src/subtitle/alignment.js";
+import { buildSecondaryAlignment, secondaryContentFor } from "../../packages/reader/src/subtitle/alignment.js";
 import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
 
 function seg(from: number, to: number, content: string): SubtitleBodyItem {

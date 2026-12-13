@@ -10,7 +10,7 @@ import {
 } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { isAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
 import type { Settings } from "@biliscript/core/settings/defaults";
-import { isReaderTranscribing } from "../core/reader-transcribing.js";
+import { isReaderTranscribing } from "@biliscript/reader/core/reader-transcribing";
 import { getSettings } from "../core/runtime.js";
 import { state } from "@biliscript/reader/core/state";
 import { getErrorMessage, isStaleRunError } from "@biliscript/core/shared/error-helpers";

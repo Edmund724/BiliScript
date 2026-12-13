@@ -3,10 +3,8 @@ import {
   clipState,
   registerSubtitleSessionBoundaryHooks,
   state,
-  triggerSubtitleSessionBoundary,
-  type SecondarySubtitleState
+  triggerSubtitleSessionBoundary
 } from "@biliscript/reader/core/state";
-import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import {
   normalizeBilingualDisplayOrder,
   normalizeReaderBilingualTargetLang
@@ -30,7 +28,6 @@ import {
   type NativeSecondaryPartnerMissReason,
   type NativeSecondaryPartnerResolution
 } from "@biliscript/core/subtitle/bilingual-policy";
-import { resolveSubtitleLangLabel } from "@biliscript/core/subtitle/labels";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import {
   findManualForeignTrackForAiRefine,
@@ -55,29 +52,8 @@ import { notifyReaderPresenter, persistReaderSettingsThroughSeam } from "./reade
 
 export type { BilingualAiRefineAction, BilingualTranslationOption };
 
-export type BilingualSecondaryMode = "native" | "translation";
-
-export interface BilingualSecondaryAction {
-  kind: "retry" | "start" | "fill";
-  label: string;
-  disabled: boolean;
-}
-
-export interface BilingualPickerView {
-  mode: BilingualSecondaryMode;
-  bilingual: boolean;
-  switchDisabled: boolean;
-  heading: string;
-  note: string;
-  footerNote: string;
-  selectedValue: string;
-  selectDisabled: boolean;
-  busy: boolean;
-  canRegenerate?: boolean;
-  action: BilingualSecondaryAction | null;
-  aiRefineAction: BilingualAiRefineAction | null;
-  translationOptions: ReadonlyArray<BilingualTranslationOption>;
-}
+import { projectBilingualPicker, type BilingualPickerView } from "@biliscript/reader/reader/secondary-subtitle";
+export type { BilingualPickerView, BilingualSecondaryMode, BilingualSecondaryAction } from "@biliscript/reader/reader/secondary-subtitle";
 
 export type SecondaryTarget = SubtitleTrackTarget;
 
@@ -113,14 +89,6 @@ export interface BilingualStorageSyncResult {
   changed: boolean;
   loadOutcome: SecondaryEnsureOutcome;
 }
-
-const SUB_HEAD_TEXT_TRACK = "副字幕";
-const SUB_HEAD_TEXT_TRANSLATION = "译文";
-const SECONDARY_EMPTY_PICK_TEXT = "选择副字幕语言";
-const SECONDARY_COLLISION_TEXT = "主副字幕相同";
-const SECONDARY_MISSING_PREFIX = "本视频没有";
-const SECONDARY_MISSING_SUFFIX = "轨";
-const SECONDARY_RETRY_TEXT = "加载失败 · 重试";
 
 type TranslationEnsureMode = "cache-only" | "translate";
 
@@ -653,111 +621,12 @@ async function activateAiTranslationRefineInternal(options?: {
 
 export function resolveBilingualPickerView(): BilingualPickerView {
   syncTranslationContext();
-  const plan = resolveCurrentBilingualPlan();
-  const bilingual = state.settings.bilingualSubtitles === true;
-  const switchDisabled = !plan.hasLoadableTracks || isReaderTranscribing();
-  const aiRefineAction = plan.aiRefineAction;
-  const slotState: SecondarySubtitleState = state.clip.secondarySubtitle.state;
-
-  if (plan.kind === "youtube-official") {
-    const busy = isSecondarySubtitleLoadInFlight() || slotState === "loading";
-    const action: BilingualSecondaryAction | null =
-      !busy && slotState === "error"
-        ? { kind: "retry", label: SECONDARY_RETRY_TEXT, disabled: false }
-        : null;
-    return {
-      mode: "translation",
-      bilingual,
-      switchDisabled,
-      heading: plan.official.kind === "native" ? SUB_HEAD_TEXT_TRACK : SUB_HEAD_TEXT_TRANSLATION,
-      note: "",
-      footerNote: "",
-      selectedValue: plan.targetLang,
-      selectDisabled: busy,
-      busy,
-      canRegenerate: false,
-      action,
-      aiRefineAction,
-      translationOptions: plan.availableTargetLangOptions
-    };
-  }
-
-  if (plan.kind === "ai-translation") {
-    const inFlight = activeAbort !== null;
-    const hasBody = (state.clip.subtitleBody || []).length > 0;
-    let note = "";
-    let action: BilingualSecondaryAction | null = null;
-
-    if (inFlight) {
-      note = progress.total > 0 ? `正在生成译文 ${progress.done}/${progress.total} 片` : "";
-    } else if (slotState === "error") {
-      action = { kind: "retry", label: "重试", disabled: false };
-    } else if (slotState === "ready") {
-      if (progress.failed > 0) {
-        note = "译文已生成，部分分片失败";
-        action = { kind: "fill", label: `补齐失败的 ${progress.failed} 片`, disabled: false };
-      }
-    } else if (hasBody) {
-      action = { kind: "start", label: "开始生成译文", disabled: false };
-    }
-
-    return {
-      mode: "translation",
-      bilingual,
-      switchDisabled,
-      heading: SUB_HEAD_TEXT_TRANSLATION,
-      note,
-      footerNote: "",
-      selectedValue: plan.targetLang,
-      selectDisabled: false,
-      busy: inFlight,
-      canRegenerate: bilingual && !switchDisabled && (hasBody || inFlight),
-      action,
-      aiRefineAction,
-      translationOptions: plan.availableTargetLangOptions
-    };
-  }
-
-  const resolution = plan.partner;
-  const busy = isSecondarySubtitleLoadInFlight() || slotState === "loading";
-  let note = "";
-  let footerNote = "";
-  let selectedValue = "";
-  let action: BilingualSecondaryAction | null = null;
-
-  if (resolution.kind === "none") {
-    if (resolution.reason === "no-preference") {
-      note = SECONDARY_EMPTY_PICK_TEXT;
-    } else if (resolution.reason === "no-track") {
-      const pick = String(state.settings.secondarySubtitleLang || "").trim();
-      const label = resolveSubtitleLangLabel(pick);
-      const name = label === pick ? ` ${label} ` : label;
-      note = `${SECONDARY_MISSING_PREFIX}${name}${SECONDARY_MISSING_SUFFIX}`;
-    } else {
-      footerNote = SECONDARY_COLLISION_TEXT;
-    }
-  } else {
-    selectedValue = resolution.target.url;
-    if (slotState === "error") {
-      action = { kind: "retry", label: SECONDARY_RETRY_TEXT, disabled: false };
-    }
-  }
-
-  return {
-    mode: "native",
-    bilingual,
-    switchDisabled,
-    heading: SUB_HEAD_TEXT_TRACK,
-    note,
-    footerNote,
-    selectedValue,
-    selectDisabled: busy,
-    busy,
-    canRegenerate: false,
-    action,
-    aiRefineAction,
-    translationOptions: []
-  };
+  return projectBilingualPicker(
+    resolveCurrentBilingualPlan(),
+    isSecondarySubtitleLoadInFlight(),
+    activeAbort !== null,
+    progress
+  );
 }
 
 export function ensureSecondarySubtitleForCurrentClip(): SecondaryEnsureOutcome {

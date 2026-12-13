@@ -1,5 +1,5 @@
 import { state } from "@biliscript/reader/core/state";
-import { getRenderableSubtitleItems } from "../core/reader-transcribing.js";
+import { getRenderableSubtitleItems } from "@biliscript/reader/core/reader-transcribing";
 import { activeById } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,
@@ -32,7 +32,7 @@ import {
   hasReaderSettingsOverlayOpen,
   onReaderSettingsClosed
 } from "./settings-mode.js";
-import { findSubtitleItem } from "./subtitle-item-dom.js";
+import { findSubtitleItem } from "@biliscript/reader/reader/subtitle-item-dom";
 import { activateScriptTab } from "./script-tab-activation.js";
 import {
   animateTriggerEnter,

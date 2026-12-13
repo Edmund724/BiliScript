@@ -19,7 +19,7 @@ import {
   type AddNoteHighlightInput,
   type NoteHighlightItem
 } from "../notes/highlights-store.js";
-import { findSubtitleItem, SUBTITLE_ITEM_CLASS } from "./subtitle-item-dom.js";
+import { findSubtitleItem, SUBTITLE_ITEM_CLASS } from "@biliscript/reader/reader/subtitle-item-dom";
 import { showSubtitleNotice } from "./subtitle-notice.js";
 import { ids } from "@biliscript/reader/reader/state";
 import {

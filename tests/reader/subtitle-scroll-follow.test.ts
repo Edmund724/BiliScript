@@ -667,7 +667,7 @@ let transitionReaderShell: typeof import("../../packages/reader/src/core/state.j
   });
 
   it("估算行高校准改变高度时：同步补偿 scrollTop 防漂移，且不误锁为 manual", async () => {
-    const { calibrateReadingSubtitleItemEstimate } = await import("../../apps/extension/src/reader/batched-render.js");
+    const { calibrateReadingSubtitleItemEstimate } = await import("../../packages/reader/src/reader/batched-render.js");
     const { subtitleScrollFollow } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
     const subtitleList = document.getElementById(ids.readingSubtitleList) as HTMLElement;
     const readingView = document.getElementById(ids.readingView) as HTMLElement;

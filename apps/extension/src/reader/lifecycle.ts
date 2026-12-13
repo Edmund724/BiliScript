@@ -67,7 +67,7 @@ import {
   cancelReadingSubtitleAppend,
   ensureReadingSubtitleRenderedUpTo,
   setReadingSubtitleBatchHook
-} from "./batched-render.js";
+} from "@biliscript/reader/reader/batched-render";
 import { createSubtitleSearch } from "./subtitle-search.js";
 import {
   bindTranscribeStatusBus,

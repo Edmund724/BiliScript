@@ -14,7 +14,7 @@ import {
   createReadySecondaryLineResolver,
   createSecondaryLineResolver,
   getReadySecondarySubtitle
-} from "./alignment.js";
+} from "@biliscript/reader/subtitle/alignment";
 import { findTrackByRef } from "@biliscript/core/subtitle/selection";
 import { extractYoutubeTlangFromUrl } from "@biliscript/core/subtitle/youtube-tlang";
 

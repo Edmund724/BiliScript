@@ -53,7 +53,7 @@ import {
 } from "../../apps/extension/src/reader/presentation-fields.js";
 import { subscribeReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
 import { refreshSecondaryForSegmentationChange } from "../../apps/extension/src/reader/secondary-subtitle.js";
-import { secondaryContentFor } from "../../apps/extension/src/subtitle/alignment.js";
+import { secondaryContentFor } from "../../packages/reader/src/subtitle/alignment.js";
 import {
   buildSegmentationSignature,
   buildTranslationSignature

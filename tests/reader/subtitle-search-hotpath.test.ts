@@ -4,7 +4,7 @@ import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
 import { state } from "../../packages/reader/src/core/state.js";
 import { ids } from "../../packages/reader/src/reader/state.js";
 import { createSubtitleSearch } from "../../apps/extension/src/reader/subtitle-search.js";
-import { indexSubtitleItems } from "../../apps/extension/src/reader/subtitle-item-dom.js";
+import { indexSubtitleItems } from "../../packages/reader/src/reader/subtitle-item-dom.js";
 
 const TOTAL_ITEMS = 100;
 const KEYWORD = "目标词";
