@@ -1,27 +1,6 @@
-import { READING_HEADER_ICONS } from "@biliscript/reader/ui/reading-header-icons";
-import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
-import {
-  CHAT_DISPLAY_SLIDER_SPECS,
-  type ChatDisplaySettingKey
-} from "../../../reader/chat-display-settings.js";
+import { READING_HEADER_ICONS } from "../../reading-header-icons.js";
+import { renderUiIcon } from "../../icon-registry.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
-
-export function buildSettingsChatDisplayRowHtml(
-  key: ChatDisplaySettingKey,
-  dom: { inputId: string; valueId: string; resetBtnId: string }
-): string {
-  const spec = CHAT_DISPLAY_SLIDER_SPECS[key];
-  return `
-          <div class="biliscript-set-row biliscript-slider-row">
-            <label class="biliscript-set-label" for="${dom.inputId}">${spec.label}</label>
-            <div class="biliscript-slider-control">
-              <input id="${dom.inputId}" type="range" class="biliscript-range-input" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${spec.defaultValue}" style="--range-progress: ${spec.defaultProgressPct}%;" />
-              <span id="${dom.valueId}" class="biliscript-slider-badge">${spec.format(spec.defaultValue)}</span>
-              <button id="${dom.resetBtnId}" type="button" class="biliscript-slider-reset-btn" title="${spec.resetTitle}" aria-label="${spec.resetAriaLabel}">${READING_RESET_ICON}</button>
-            </div>
-          </div>`;
-}
 
 export const CHEVRON_RIGHT_SVG = renderUiIcon("chevronRight", { className: "biliscript-entry-chevron", size: 16 });
 export const CHEVRON_DOWN_SVG = renderUiIcon("chevronDown", { className: "biliscript-collapsible-chevron", size: 16 });

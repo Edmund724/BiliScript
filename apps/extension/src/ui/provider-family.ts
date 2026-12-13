@@ -3,6 +3,6 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 
 export * from "@biliscript/reader/ui/provider-family";
 
-export function createProviderFamilyRows(deps: Omit<CreateFamilyRowsDeps, "saveSettings">) {
-  return createRows({ ...deps, saveSettings: settings => sendRuntimeMessage({ type: "save-settings", settings }) });
+export function createProviderFamilyRows(deps: Omit<CreateFamilyRowsDeps, "saveSettings" | "canReorder">) {
+  return createRows({ ...deps, canReorder: true, saveSettings: settings => sendRuntimeMessage({ type: "save-settings", settings }) });
 }

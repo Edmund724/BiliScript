@@ -1,10 +1,12 @@
-import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { READING_RESET_ICON } from "../../reading-icons.js";
+import { renderUiIcon } from "../../icon-registry.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
-import { buildShortcutsSubpageHtml } from "../shortcuts-settings.js";
-import { buildSettingsChatDisplayRowHtml, CHEVRON_RIGHT_SVG } from "./shell-and-root.js";
+import { CHEVRON_RIGHT_SVG } from "./shell-and-root.js";
 
-export function buildSystemPagesHtml(): string {
+export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplayRowHtml: (
+  key: "chatLineHeight" | "chatParagraphSpacing" | "speechVoiceVolume",
+  dom: { inputId: string; valueId: string; resetBtnId: string }
+) => string): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
   return `    <div id="${ids.subpageAppearance}" class="biliscript-settings-view" hidden>
       <section class="biliscript-set-group" data-settings-section="appearance">
@@ -187,7 +189,7 @@ export function buildSystemPagesHtml(): string {
       </section>
     </div>
 
-${buildShortcutsSubpageHtml()}
+${shortcuts}
 
     <div id="${ids.subpageAgent}" class="biliscript-settings-view" hidden>
       <section class="biliscript-set-group" data-settings-section="agent">

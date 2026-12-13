@@ -4,35 +4,7 @@ import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 export function buildProvidersPagesHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
   return `    <div id="${ids.subpageAiProviders}" class="biliscript-settings-view" hidden>
-      <section class="biliscript-set-group" data-settings-section="llm">
-        <div class="biliscript-set-header-row">
-          <div class="biliscript-set-h">已配置平台</div>
-          <button id="${ids.addAiProviderBtn}" class="add-property-btn" type="button">+ 添加平台</button>
-        </div>
-        <div class="biliscript-set-card biliscript-provider-group">
-          <div id="${ids.aiProvidersList}" class="ai-providers-list"></div>
-          <p id="${ids.aiProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>
-        </div>
-      </section>
-
-      <section class="biliscript-set-group" data-settings-section="llm-preferences">
-        <div class="biliscript-set-h">默认模型与用量</div>
-        <div class="biliscript-set-card">
-          <div class="biliscript-set-row">
-            <label class="biliscript-set-label" for="${ids.aiDefaultModel}">概览与解释模型</label>
-            <select id="${ids.aiDefaultModel}" class="biliscript-set-select">
-              <option value="">暂无可用模型</option>
-            </select>
-          </div>
-          <div class="biliscript-set-check biliscript-toggle-row" title="生成全片概览或 AI 对话分析超长视频预计消耗较多 Token 时弹窗确认">
-            <span class="biliscript-toggle-text">长视频高 Token 消耗前确认</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.enableCostGuard}" type="checkbox" class="biliscript-toggle-input" aria-label="长视频高 Token 消耗前确认" aria-description="生成全片概览或 AI 对话分析超长视频预计消耗较多 Token 时弹窗确认" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-        </div>
-      </section>
+      ${buildAiPreferencesHtml()}
     </div>
 
     <div id="${ids.subpageVoiceSearchLive}" class="biliscript-settings-view" hidden>
@@ -86,29 +58,7 @@ export function buildProvidersPagesHtml(): string {
           <button id="${ids.asrBillingWarningDismissBtn}" type="button" class="biliscript-asr-billing-warning-close" aria-label="关闭提醒" title="12/14 前不再提示">×</button>
         </aside>
 
-        <section class="biliscript-set-group" data-settings-section="asr">
-          <div class="biliscript-set-header-row">
-            <div class="biliscript-set-h">语音转写平台</div>
-            <button id="${ids.addAsrProviderBtn}" class="add-property-btn" type="button">+ 添加平台</button>
-          </div>
-          <div class="biliscript-set-card biliscript-provider-group">
-            <div id="${ids.asrProvidersList}" class="ai-providers-list"></div>
-            <p id="${ids.asrProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>
-          </div>
-        </section>
-
-        <section class="biliscript-set-group" data-settings-section="asr-preferences">
-          <div class="biliscript-set-h">转写策略</div>
-          <div class="biliscript-set-card">
-            <div class="biliscript-set-check biliscript-toggle-row asr-fallback-checkbox">
-              <span class="biliscript-toggle-text">无字幕时自动生成字幕</span>
-              <label class="biliscript-toggle-switch">
-                <input id="${ids.asrAutoFallback}" type="checkbox" class="biliscript-toggle-input" aria-label="无字幕时自动生成字幕" />
-                <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-              </label>
-            </div>
-          </div>
-        </section>
+        ${buildAsrPreferencesHtml()}
       </div>
 
       <div
@@ -119,52 +69,7 @@ export function buildProvidersPagesHtml(): string {
         data-service-panel="search"
         hidden
       >
-        <section class="biliscript-set-group" data-settings-section="search">
-          <div class="biliscript-set-header-row">
-            <div class="biliscript-set-h">搜索平台</div>
-            <button id="${ids.addSearchProviderBtn}" class="add-property-btn" type="button">+ 添加平台</button>
-          </div>
-          <div class="biliscript-set-card biliscript-provider-group">
-            <p class="biliscript-set-hint search-chain-mode-note" hidden>已单选平台：只使用选中的平台搜索，失败不会切换到其他平台。</p>
-            <p id="${ids.searchProvidersDanglingHint}" class="biliscript-set-hint" hidden>原选用的平台已不可用，当前按默认顺序搜索</p>
-            <div id="${ids.searchProvidersList}" class="ai-providers-list"></div>
-            <p id="${ids.searchProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>
-            <div class="search-chain-footer-bar">
-              <button id="${ids.resetSearchProviderOrderBtn}" class="add-property-btn" type="button">恢复默认顺序</button>
-            </div>
-          </div>
-        </section>
-
-        <section class="biliscript-set-group" data-settings-section="search-preferences">
-          <div class="biliscript-set-h">搜索策略</div>
-          <div class="biliscript-set-card">
-            <div class="biliscript-set-check biliscript-toggle-row">
-              <span class="biliscript-toggle-text">允许智能搜索使用付费平台</span>
-              <label class="biliscript-toggle-switch">
-                <input id="${ids.allowPaidSearchProviders}" type="checkbox" class="biliscript-toggle-input" aria-label="允许智能搜索使用付费平台" />
-                <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-              </label>
-            </div>
-
-            <div id="${ids.webSearchMaxToolCallsContainer}" class="biliscript-set-row biliscript-slider-row">
-              <label class="biliscript-set-label" for="${ids.webSearchMaxToolCalls}">单轮搜索次数上限</label>
-              <div class="biliscript-slider-control">
-                <input
-                  id="${ids.webSearchMaxToolCalls}"
-                  type="range"
-                  class="biliscript-range-input"
-                  min="1"
-                  max="20"
-                  step="1"
-                  value="5"
-                  style="--range-progress: 21.05%;"
-                />
-                <span id="${ids.webSearchMaxToolCallsValue}" class="biliscript-slider-badge">5</span>
-                <button id="${ids.webSearchMaxToolCallsResetBtn}" type="button" class="biliscript-slider-reset-btn" title="恢复默认搜索次数 (5)" aria-label="恢复默认搜索次数">${READING_RESET_ICON}</button>
-              </div>
-            </div>
-          </div>
-        </section>
+        ${buildSearchPreferencesHtml(true)}
       </div>
 
       <div
@@ -242,4 +147,114 @@ export function buildProvidersPagesHtml(): string {
         </section>
       </div>
     </div>`;
+}
+
+export function buildAiPreferencesHtml(): string {
+  const ids = SETTINGS_PANEL_DOM_IDS;
+  return `<section class="biliscript-set-group" data-settings-section="llm">
+        <div class="biliscript-set-header-row">
+          <div class="biliscript-set-h">已配置平台</div>
+          <button id="${ids.addAiProviderBtn}" class="add-property-btn" type="button">+ 添加平台</button>
+        </div>
+        <div class="biliscript-set-card biliscript-provider-group">
+          <div id="${ids.aiProvidersList}" class="ai-providers-list"></div>
+          <p id="${ids.aiProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>
+        </div>
+      </section>
+
+      <section class="biliscript-set-group" data-settings-section="llm-preferences">
+        <div class="biliscript-set-h">默认模型与用量</div>
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-row">
+            <label class="biliscript-set-label" for="${ids.aiDefaultModel}">概览与解释模型</label>
+            <select id="${ids.aiDefaultModel}" class="biliscript-set-select">
+              <option value="">暂无可用模型</option>
+            </select>
+          </div>
+          <div class="biliscript-set-check biliscript-toggle-row" title="生成全片概览或 AI 对话分析超长视频预计消耗较多 Token 时弹窗确认">
+            <span class="biliscript-toggle-text">长视频高 Token 消耗前确认</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.enableCostGuard}" type="checkbox" class="biliscript-toggle-input" aria-label="长视频高 Token 消耗前确认" aria-description="生成全片概览或 AI 对话分析超长视频预计消耗较多 Token 时弹窗确认" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+        </div>
+      </section>`;
+}
+
+export function buildAsrPreferencesHtml(): string {
+  const ids = SETTINGS_PANEL_DOM_IDS;
+  return `<section class="biliscript-set-group" data-settings-section="asr">
+          <div class="biliscript-set-header-row">
+            <div class="biliscript-set-h">语音转写平台</div>
+            <button id="${ids.addAsrProviderBtn}" class="add-property-btn" type="button">+ 添加平台</button>
+          </div>
+          <div class="biliscript-set-card biliscript-provider-group">
+            <div id="${ids.asrProvidersList}" class="ai-providers-list"></div>
+            <p id="${ids.asrProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>
+          </div>
+        </section>
+
+        <section class="biliscript-set-group" data-settings-section="asr-preferences">
+          <div class="biliscript-set-h">转写策略</div>
+          <div class="biliscript-set-card">
+            <div class="biliscript-set-check biliscript-toggle-row asr-fallback-checkbox">
+              <span class="biliscript-toggle-text">无字幕时自动生成字幕</span>
+              <label class="biliscript-toggle-switch">
+                <input id="${ids.asrAutoFallback}" type="checkbox" class="biliscript-toggle-input" aria-label="无字幕时自动生成字幕" />
+                <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+        </section>`;
+}
+
+export function buildSearchPreferencesHtml(reorder: boolean): string {
+  const ids = SETTINGS_PANEL_DOM_IDS;
+  return `<section class="biliscript-set-group" data-settings-section="search">
+          <div class="biliscript-set-header-row">
+            <div class="biliscript-set-h">搜索平台</div>
+            <button id="${ids.addSearchProviderBtn}" class="add-property-btn" type="button">+ 添加平台</button>
+          </div>
+          <div class="biliscript-set-card biliscript-provider-group">
+            <p class="biliscript-set-hint search-chain-mode-note" hidden>已单选平台：只使用选中的平台搜索，失败不会切换到其他平台。</p>
+            <p id="${ids.searchProvidersDanglingHint}" class="biliscript-set-hint" hidden>原选用的平台已不可用，当前按默认顺序搜索</p>
+            <div id="${ids.searchProvidersList}" class="ai-providers-list"></div>
+            <p id="${ids.searchProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>
+            ${reorder ? `<div class="search-chain-footer-bar">
+              <button id="${ids.resetSearchProviderOrderBtn}" class="add-property-btn" type="button">恢复默认顺序</button>
+            </div>` : ""}
+          </div>
+        </section>
+
+        <section class="biliscript-set-group" data-settings-section="search-preferences">
+          <div class="biliscript-set-h">搜索策略</div>
+          <div class="biliscript-set-card">
+            <div class="biliscript-set-check biliscript-toggle-row">
+              <span class="biliscript-toggle-text">允许智能搜索使用付费平台</span>
+              <label class="biliscript-toggle-switch">
+                <input id="${ids.allowPaidSearchProviders}" type="checkbox" class="biliscript-toggle-input" aria-label="允许智能搜索使用付费平台" />
+                <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+              </label>
+            </div>
+
+            <div id="${ids.webSearchMaxToolCallsContainer}" class="biliscript-set-row biliscript-slider-row">
+              <label class="biliscript-set-label" for="${ids.webSearchMaxToolCalls}">单轮搜索次数上限</label>
+              <div class="biliscript-slider-control">
+                <input
+                  id="${ids.webSearchMaxToolCalls}"
+                  type="range"
+                  class="biliscript-range-input"
+                  min="1"
+                  max="20"
+                  step="1"
+                  value="5"
+                  style="--range-progress: 21.05%;"
+                />
+                <span id="${ids.webSearchMaxToolCallsValue}" class="biliscript-slider-badge">5</span>
+                <button id="${ids.webSearchMaxToolCallsResetBtn}" type="button" class="biliscript-slider-reset-btn" title="恢复默认搜索次数 (5)" aria-label="恢复默认搜索次数">${READING_RESET_ICON}</button>
+              </div>
+            </div>
+          </div>
+        </section>`;
 }

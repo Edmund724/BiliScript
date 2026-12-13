@@ -134,7 +134,6 @@ export interface KeyReconfirmState {
 type BusyActionKind = "save" | "delete" | "test";
 
 export interface PlatformProbeIo {
-  readonly preflightOrigin: boolean;
   readonly fetchModels?: (params: {
     baseUrl: string;
     apiKey?: string;
@@ -162,8 +161,10 @@ interface EditorRequest {
 
 export interface ProviderEditorServices {
   probes: Partial<Record<ProviderEditorKind, PlatformProbeIo>>;
-  requestOrigins: (urls: string[]) => Promise<{ ok: boolean; error?: string }>;
-  resolveOrigins: (kind: ProviderEditorKind, target: ProviderPermissionOriginTarget) => string[];
+  permissions?: {
+    request: (urls: string[]) => Promise<{ ok: boolean; error?: string }>;
+    resolve: (kind: ProviderEditorKind, target: ProviderPermissionOriginTarget) => string[];
+  };
   invalidOrigin: (url: string) => string | null;
   testAiProviderConnection: (params: EditorRequest & { protocol: string; model: string; presetId: string }) => Promise<{ ok: boolean; error?: string }>;
   fetchProviderModels: (params: EditorRequest & { protocol: string }) => Promise<ModelPickerFetchResult>;
@@ -458,13 +459,13 @@ export class ProviderEditorSession {
       workAlive?: () => boolean;
     }
   ): Promise<void> {
-    const permissionPromise = this.options.services.requestOrigins([...urls]);
+    const permissionPromise = this.options.services.permissions?.request([...urls]);
     const isAlive = (): boolean => !this.closed && (branches.alive ? branches.alive() : true);
     const isWorkAlive = (): boolean => isAlive() && (branches.workAlive ? branches.workAlive() : true);
     return (async () => {
       let permission: { ok: boolean; error?: string };
       try {
-        permission = await permissionPromise;
+        permission = permissionPromise ? await permissionPromise : { ok: true };
       } catch (error) {
         if (!isWorkAlive()) return;
         if (branches.fail) {
@@ -940,9 +941,9 @@ export class ProviderEditorSession {
       "正在测试...",
       () => probeIo.probePlatform(probeParams),
       {
-        ...(probeIo.preflightOrigin
+        ...(this.options.services.permissions
           ? {
-              preflightOrigins: this.options.services.resolveOrigins(this.kind, {
+              preflightOrigins: this.options.services.permissions.resolve(this.kind, {
                 baseUrl,
                 model,
                 ...(this.draftState.presetId ? { presetId: this.draftState.presetId } : {}),

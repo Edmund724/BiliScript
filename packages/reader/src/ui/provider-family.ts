@@ -323,6 +323,7 @@ export interface FamilyRowsBinding {
 }
 
 export interface CreateFamilyRowsDeps {
+  canReorder: boolean;
   saveSettings: Parameters<typeof buildActiveRadioTail>[1];
   onRowEdit: (kind: ProviderEditorKind, providerId: string) => void;
   onRowDelete: (
@@ -348,7 +349,7 @@ export function createProviderFamilyRows(deps: CreateFamilyRowsDeps): ProviderFa
         displayName: decl.displayName,
         displayModel: decl.displayModel,
         resolveBadge: decl.editor.accessBadge,
-        ...(decl.dragHandleClass !== undefined ? { dragHandleClass: decl.dragHandleClass } : {}),
+        ...(deps.canReorder && decl.dragHandleClass !== undefined ? { dragHandleClass: decl.dragHandleClass } : {}),
         ...(decl.virtualRow !== undefined ? { virtualRow: decl.virtualRow } : {}),
         ...(buildTailFields !== undefined ? { buildTailFields } : {}),
         ...(activeRadio?.wireTailExtras !== undefined ? { wireTailExtras: activeRadio.wireTailExtras } : {}),

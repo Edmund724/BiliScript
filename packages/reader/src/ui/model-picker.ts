@@ -451,7 +451,7 @@ export type ModelPickerFetchResult =
   | { ok: false; error?: string };
 
 export interface WireModelPickerOptions {
-  requestOrigins: (urls: string[]) => Promise<{ ok: boolean; error?: string }>;
+  requestOrigins: ((urls: string[]) => Promise<{ ok: boolean; error?: string }>) | undefined;
   inputClass: string;
   baseUrlClass: string;
   apiKeyClass: string;
@@ -555,9 +555,9 @@ export function wireModelPicker(
     };
 
     try {
-      const permission = await requestOrigins([baseUrl]);
+      const permission = await requestOrigins?.([baseUrl]);
       if (isStale()) return;
-      if (!permission.ok) {
+      if (permission && !permission.ok) {
         combobox.renderMessage(permission.error || "未取得该平台域名权限，无法拉取模型列表", "error");
         return;
       }

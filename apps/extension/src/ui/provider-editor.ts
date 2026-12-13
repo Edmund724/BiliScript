@@ -20,7 +20,6 @@ export type ProviderEditorOpenOptions = Omit<Options, "services">;
 
 const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = {
   asr: {
-    preflightOrigin: true,
     fetchModels: listAsrModels,
     probePlatform: ({ id, presetId, name, type, baseUrl, model, apiKey }) =>
       testAsrConnection({
@@ -35,7 +34,6 @@ const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = 
     formatFailure: (error) => `失败：${formatAsrProbeFailureMessage(error)}`
   },
   live: {
-    preflightOrigin: true,
     fetchModels: listLiveModels,
     probePlatform: ({ id, presetId, name, type, baseUrl, model, apiKey }) =>
       testLiveConnection({
@@ -50,7 +48,6 @@ const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = 
     formatFailure: (error) => `失败：${error || "未知错误"}`
   },
   search: {
-    preflightOrigin: true,
     probePlatform: ({ id, presetId, type, baseUrl, apiKey, requiresKey }) => {
       const parsedType = parseSearchProviderType(type);
       return testSearchConnection({
@@ -71,8 +68,10 @@ export function openProviderEditor(options: ProviderEditorOpenOptions): void {
     ...options,
     services: {
       probes: PLATFORM_PROBE_IO,
-      requestOrigins: requestProviderOriginsViaBackground,
-      resolveOrigins: resolveProviderPermissionOrigins,
+      permissions: {
+        request: requestProviderOriginsViaBackground,
+        resolve: resolveProviderPermissionOrigins
+      },
       invalidOrigin: url => toPermissionMatchPattern(url) ? null : HOST_INVALID_ORIGIN_HINT,
       testAiProviderConnection,
       fetchProviderModels,

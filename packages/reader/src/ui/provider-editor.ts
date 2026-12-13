@@ -361,7 +361,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
   if (family.editor.modelSource === "input" && session.hasInputModelFetcher()) {
     wireModelPicker(dialog, {
       inputClass: "provider-editor-model",
-      requestOrigins: session.options.services.requestOrigins,
+      requestOrigins: session.options.services.permissions?.request,
       baseUrlClass: "provider-editor-baseurl",
       apiKeyClass: "provider-editor-apikey",
       statusClass: "provider-editor-status",

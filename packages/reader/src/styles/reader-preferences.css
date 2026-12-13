@@ -1,0 +1,48 @@
+#biliscript-reading-view .biliscript-reader-preferences {
+  color: var(--biliscript-reader-text);
+
+  & .biliscript-reading-settings-host {
+    gap: var(--biliscript-space-sm);
+  }
+
+  & summary {
+    font-weight: 600;
+    cursor: pointer;
+    line-height: 44px;
+  }
+
+  & details {
+    border-bottom: 1px solid var(--biliscript-reader-border);
+    padding-bottom: var(--biliscript-space-sm);
+  }
+
+  & .biliscript-set-group + .biliscript-set-group {
+    margin-top: var(--biliscript-space-lg);
+  }
+
+  & :is(button, select, .biliscript-set-row, .biliscript-toggle-row, .provider-row-line) {
+    min-height: 44px;
+  }
+
+  & :is(.provider-row-remove, .provider-row-edit, .biliscript-slider-reset-btn) {
+    min-width: 44px;
+  }
+
+  & .provider-editor-host {
+    position: fixed;
+    padding: var(--biliscript-space-md);
+  }
+
+  & .provider-row-line {
+    flex-wrap: wrap;
+  }
+
+  & .provider-row-name {
+    overflow-wrap: anywhere;
+  }
+
+  & [role="status"]:not([hidden]) {
+    color: var(--biliscript-reader-text);
+    overflow-wrap: anywhere;
+  }
+}
