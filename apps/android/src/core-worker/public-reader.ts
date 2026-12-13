@@ -76,15 +76,6 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
   const translations = createTranslationStore(storage);
   const history = createHistory(storage);
 
-  async function getSettings() {
-    const value = await storage.get("sync", "androidPreferences") as { mode?: string; palette?: string } | undefined;
-    return {
-      ...DEFAULT_SETTINGS,
-      readerTheme: value?.mode ?? "system",
-      readerPalette: value?.palette ?? DEFAULT_SETTINGS.readerPalette
-    };
-  }
-
   async function readTrack({ clipKey, unit, tracks, transport }: ActiveClip, trackId?: string) {
     if (!tracks) throw new Error("未能获取字幕列表，请重新打开视频。");
     const candidates = trackId === undefined ? tracks : tracks.filter(track => track.id === trackId);
@@ -189,5 +180,5 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
     return translations.prepare(clipKey, selected, body, language, targetLanguage);
   }
 
-  return { history, open, getSettings, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
+  return { history, open, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
 }
