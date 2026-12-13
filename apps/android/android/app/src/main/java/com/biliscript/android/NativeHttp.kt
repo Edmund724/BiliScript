@@ -118,6 +118,7 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
 
     fun bind(js: QuickJs) {
         js.function("__httpTakeLocalFailure") { localConnectionFailed.getAndSet(false) }
+        js.function("__httpLocalNotice") { args -> localNetworkNotice(args.single() as String) }
         js.function("__httpReserve") { reserve() }
         js.asyncFunction("__httpOpen") { args ->
             withExchange(args[0] as String) { exchange ->
@@ -129,8 +130,11 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
                 }
                 try {
                     exchange.open(network, JSONObject(args[1] as String), bytes)
+                } catch (error: IOException) {
+                    if (!exchange.localConnectionFailed) throw error
+                    null
                 } finally {
-                    localConnectionFailed.set(exchange.localConnectionFailed)
+                    if (!exchange.cancelled) localConnectionFailed.set(exchange.localConnectionFailed)
                 }
             }
         }

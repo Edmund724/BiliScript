@@ -74,7 +74,7 @@ internal class AsrTask(
     fun terminal(fields: JSONObject?): ReaderEvent {
         if (phase.get() == Phase.CANCELLED) return event("cancelled")
         if (fields == null) {
-            return event("failed", JSONObject().put("error", http.failureMessage("语音转写服务", failure)))
+            return event("failed", JSONObject().put("error", failure))
         }
         val subtitles = JSONObject()
             .put("body", fields.getJSONArray("subtitleBody"))

@@ -4,6 +4,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import org.json.JSONObject
 
+internal class LocalNetworkFailure(service: String) : IllegalStateException(localNetworkNotice(service))
+
 internal fun ReaderHost.registerMobileCommands(
     context: Context,
     storage: NativeStorage,
@@ -62,7 +64,7 @@ internal fun ReaderHost.registerMobileCommands(
                 check(probe.has("value")) { message }
                 return@register probe.get("value").toString()
             }
-            check(method != "listModels") { localNetworkNotice("模型列表服务") }
+            if (method == "listModels") throw LocalNetworkFailure("模型列表服务")
             val service = when (args.optString(0)) {
                 "asr" -> "语音转写服务"
                 "search" -> "搜索服务"

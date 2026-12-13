@@ -15,13 +15,17 @@ notice.hidden = true;
 const message = document.createElement("span");
 const dismiss = document.createElement("button");
 dismiss.textContent = "关闭";
-dismiss.onclick = () => { notice.hidden = true; };
 notice.append(message, dismiss);
 app.append(notice);
 
 function report(error: unknown) {
   message.textContent = error instanceof Error ? error.message : "操作失败，请重试。";
   notice.hidden = false;
+  const hide = () => {
+    if (dismiss.onclick === hide) notice.hidden = true;
+  };
+  dismiss.onclick = hide;
+  return hide;
 }
 
 async function start() {

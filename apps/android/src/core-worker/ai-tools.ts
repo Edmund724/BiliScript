@@ -9,6 +9,7 @@ import { executeWebSearch } from "@biliscript/core/search/search-executor";
 import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
+import { LocalNetworkFailure } from "./http";
 
 export type SearchConfig = SearchProvider & { apiKey?: string };
 
@@ -51,7 +52,8 @@ export function webSearch(
   signal: AbortSignal,
   settings: KnownSettings,
   provider: ResolvedAiProvider,
-  providers: SearchConfig[]
+  providers: SearchConfig[],
+  onLocalFailure: (message: string) => void
 ): WebSearchRuntime | undefined {
   if (!settings.webSearchEnabled) return;
   const activeId = settings.activeSearchProviderId;
@@ -69,14 +71,17 @@ export function webSearch(
     maxToolCalls: settings.webSearchMaxToolCalls,
     nativeOnly: !chain.length,
     async executeSearch(query) {
+      let local: LocalNetworkFailure | undefined;
       for (const candidate of chain) {
         signal.throwIfAborted();
         try {
           return await executeWebSearch({ ...candidate.provider, apiKey: candidate.apiKey }, query, { http: transport }, signal);
-        } catch {
+        } catch (error) {
           signal.throwIfAborted();
+          if (error instanceof LocalNetworkFailure) local = error;
         }
       }
+      if (local) onLocalFailure(local.notice("搜索服务"));
       throw new Error("搜索平台不可用，请检查搜索设置和平台额度。");
     }
   };

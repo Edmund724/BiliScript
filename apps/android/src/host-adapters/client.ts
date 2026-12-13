@@ -1,7 +1,7 @@
 import type { ReaderClient, ReaderEvent, ReaderHost } from "@biliscript/reader";
 import { dispatch, native, type Preferences } from "../plugins/reader.js";
 
-const host: ReaderHost = {
+const commands: Omit<ReaderHost, "startTask"> = {
   getSettings: () => dispatch("getSettings"),
   saveSettings: changes => dispatch("saveSettings", changes),
   listProviders: kind => dispatch("listProviders", kind),
@@ -12,7 +12,6 @@ const host: ReaderHost = {
   loadSubtitles: (...args) => dispatch("loadSubtitles", ...args),
   loadCommunity: clipKey => dispatch("loadCommunity", clipKey),
   loadOverview: clipKey => dispatch("loadOverview", clipKey),
-  startTask: task => dispatch("startTask", task),
   cancelTask: task => dispatch("cancelTask", task),
   listConversations: () => dispatch("listConversations"),
   loadConversation: id => dispatch("loadConversation", id),
@@ -29,8 +28,13 @@ const host: ReaderHost = {
   }
 };
 
-export async function createReaderClient(preferences: Preferences, report: (error: unknown) => void) {
+export async function createReaderClient(preferences: Preferences, report: (error: unknown) => () => void) {
   let active: { clipKey: string; listener(event: ReaderEvent): void } | undefined;
+  let searchNotice: { requestId: string; hide(): void } | undefined;
+  function clearSearchNotice() {
+    searchNotice?.hide();
+    searchNotice = undefined;
+  }
   function updateTheme() {
     active?.listener({
       type: "settings", clipKey: active.clipKey,
@@ -38,12 +42,27 @@ export async function createReaderClient(preferences: Preferences, report: (erro
     });
   }
   await native.addListener("readerEvent", event => {
-    active?.listener(event);
-    if (event.type === "snapshot" && event.clipKey === active?.clipKey) updateTheme();
+    if (!active || event.clipKey !== active.clipKey) return;
+    if (event.type === "chat" && event.event.type === "notice" &&
+        "code" in event.event && event.event.code === "LOCAL_NETWORK") {
+      searchNotice = { requestId: event.requestId, hide: report(new Error(event.event.data)) };
+      return;
+    }
+    if ((event.type === "cancelled" || event.type === "failed") && event.requestId === searchNotice?.requestId) {
+      clearSearchNotice();
+    }
+    active.listener(event);
+    if (event.type === "snapshot") updateTheme();
   });
 
   const client: ReaderClient = {
-    host,
+    host: {
+      ...commands,
+      startTask(task) {
+        if (task.kind === "chat") clearSearchNotice();
+        return dispatch("startTask", task);
+      }
+    },
     player: {
       seek: target => native.play(target)
     },
@@ -72,6 +91,7 @@ export async function createReaderClient(preferences: Preferences, report: (erro
       });
       return () => {
         if (active?.listener !== listener) return;
+        clearSearchNotice();
         active = undefined;
         void native.bind({ clipKey: "" }).catch(report);
       };
