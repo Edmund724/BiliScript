@@ -23,6 +23,7 @@ export interface ReadingPanelContext {
   seek(seconds: number): Promise<boolean>;
   report(error: unknown): void;
   jumpLabel: string;
+  settingsReady: Promise<void>;
 }
 
 function applyClip(clip: ReaderSnapshot["clip"]): void {
@@ -30,7 +31,8 @@ function applyClip(clip: ReaderSnapshot["clip"]): void {
   clipState.setBvid(clip.bvid ?? "");
   clipState.setCid(clip.cid ?? "");
   clipState.setCurrentUrl(clip.url ?? "");
-  clipState.setTitle(clip.title ?? "");
+  clipState.setTitle(clip.title || clip.pageTitle || "");
+  clipState.setUploadDate(clip.uploadDate ?? "");
   clipState.setAuthor(clip.author ?? "");
   clipState.setPageIndex(clip.pageIndex ?? 1);
   clipState.setPageTitle(clip.pageTitle ?? "");
@@ -50,9 +52,10 @@ function mountSnapshot(
   root: HTMLElement,
   client: ReaderClient,
   clipKey: string,
-  snapshot: ReaderSnapshot,
+  initial: ReaderSnapshot,
   session: DisposableContext
 ): (event: ReaderEvent) => void {
+  const snapshot = { ...initial, clip: { ...initial.clip } };
   const { clip } = snapshot;
   const { signal } = session;
   const view = root.ownerDocument.createElement("section");
@@ -86,7 +89,7 @@ function mountSnapshot(
   });
 
   const element = (selector: string) => requirePanelElement(view, selector);
-  element(`#${ids.readingMeta}`).textContent = clip.title || clip.pageTitle || clipKey;
+  element(`#${ids.readingMeta}`).textContent = clipState.title || "未命名视频";
   const alert = element('[role="alert"]');
   function report(error: unknown): void {
     if (session.disposed) return;
@@ -107,7 +110,11 @@ function mountSnapshot(
   const jumpLabel = client.capabilities.hasEmbeddedPlayer
     ? "跳播此处"
     : clip.site === "youtube" ? "在 YouTube 跳播此处" : "在 B 站跳播此处";
-  const context = { session, client, snapshot, clipKey, report, seek, jumpLabel };
+  let changes: Partial<KnownSettings> = {};
+  const settingsReady = client.host.getSettings().then(settings => {
+    if (!session.disposed) applySettings({ ...settings, ...changes }, true);
+  }).catch(report);
+  const context = { session, client, snapshot, clipKey, report, seek, jumpLabel, settingsReady };
   const names = ["subtitle", "overview", "chat"] as const;
   const panels = [
     element(`#${ids.readingTabBodySubtitle}`),
@@ -166,7 +173,7 @@ function mountSnapshot(
     tablist.hidden = expanded;
     activateTab(activeIndex);
     if (!settingsMounted) {
-      mountSettingsPanel(settingsRoot, client, session);
+      mountSettingsPanel(settingsRoot, client, session, settingsChanged);
       settingsMounted = true;
     }
   }, { signal });
@@ -180,11 +187,10 @@ function mountSnapshot(
   }
   systemDark?.addEventListener?.("change", updateTheme, { signal });
   updateTheme();
-  let changes: Partial<KnownSettings> = {};
-  void client.host.getSettings().then((settings) => {
-    if (session.disposed) return;
-    applySettings({ ...settings, ...changes }, true);
-  }).catch(report);
+  function settingsChanged(patch: Partial<KnownSettings>): void {
+    changes = { ...changes, ...patch };
+    applySettings(patch, false);
+  }
   function applySettings(settings: Partial<KnownSettings>, initial: boolean): void {
     if (initial && subtitle.hasChosenBilingual()) delete settings.bilingualSubtitles;
     state.patchSettings(settings);
@@ -193,10 +199,7 @@ function mountSnapshot(
     subtitle.applySettings(settings);
   }
   return (event) => {
-    if (event.type === "settings") {
-      changes = { ...changes, ...event.changes };
-      applySettings(event.changes, false);
-    }
+    if (event.type === "settings") settingsChanged(event.changes);
     overview.handle(event);
     subtitle.handle(event);
     chat.handle(event);

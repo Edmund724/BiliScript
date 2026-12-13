@@ -13,12 +13,12 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
   let requestId = active?.requestId;
   let progress = active?.progress ?? "";
   let text = active?.partialText ?? "";
-  let analysis = snapshot.overview;
   const body = root.ownerDocument.createElement("div");
   body.className = "biliscript-reading-overview";
   root.append(body);
 
   function render(): void {
+    const analysis = snapshot.overview;
     const skeleton = resolveZeroTokenChapterSkeleton();
     const { sections } = resolveOverviewConfigFromSettings(state.settings);
     const strip = requestId ? buildGeneratingStrip({ stripText: progress }) : "";
@@ -86,7 +86,7 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
       if (event.type === "progress") progress = event.message;
       else if (event.type === "overview-delta") text += event.text;
       else {
-        if (event.type === "overview-ready") analysis = event.analysis;
+        if (event.type === "overview-ready") snapshot.overview = event.analysis;
         if (event.type === "failed") report(event.error);
         requestId = undefined;
       }

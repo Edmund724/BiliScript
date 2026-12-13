@@ -126,6 +126,111 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     expect(document.body.textContent).not.toContain("过期增量");
   });
 
+  it("字幕下载按指定轨道、语言和日期导出，即使面板隐藏双语", async () => {
+    const host = memoryClient();
+    const video = host.videos.A!;
+    video.clip.selectedSubtitleLang = "zh";
+    video.clip.uploadDate = "2026-12-13";
+    video.secondary = { language: "en", body: [{ from: 8, to: 13, content: "English" }] };
+    host.settings.downloadFormat = "vtt-secondary";
+    reader.mountReader(document.body, host.client, "A");
+    action("export-subtitles").click();
+    await vi.waitFor(() => expect(host.exports).toHaveLength(1));
+    expect(host.exports[0]).toMatchObject({
+      format: "vtt-secondary", fileName: "2026-12-13-视频 A.en.vtt",
+      text: "WEBVTT\n\n00:00:08.000 --> 00:00:13.000\nEnglish"
+    });
+    host.emit({ type: "settings", clipKey: "A", changes: {
+      downloadFormat: "txt-bilingual", includeDateInFilename: false, includeTimestampInBody: false
+    } });
+    action("export-subtitles").click();
+    await vi.waitFor(() => expect(host.exports).toHaveLength(2));
+    expect(host.exports[1]).toMatchObject({
+      format: "txt-bilingual", fileName: "视频 A.zh+en.txt", text: "A 的字幕\n  English"
+    });
+    host.emit({ type: "settings", clipKey: "A", changes: { downloadFormat: "srt", bilingualSubtitles: true } });
+    action("export-subtitles").click();
+    await vi.waitFor(() => expect(host.exports).toHaveLength(3));
+    expect(host.exports[2]).toMatchObject({ format: "srt", text: expect.not.stringContaining("English") });
+  });
+
+  it("缺少视频标题时不向界面和字幕文件名暴露内部键", async () => {
+    const host = memoryClient();
+    const key = "youtube:escaped_key";
+    host.videos[key] = snapshot("示例");
+    delete host.videos[key]!.clip.title;
+    reader.mountReader(document.body, host.client, key);
+    action("export-subtitles").click();
+    await vi.waitFor(() => expect(host.exports).toHaveLength(1));
+    expect(document.body.textContent).not.toContain(key);
+    expect(host.exports[0]!.fileName).not.toContain("escaped_key");
+  });
+
+  it("笔记模板读取当前高亮、转写字幕和重新生成的概览", async () => {
+    const host = memoryClient();
+    host.settings.noteExportTemplate = "{{notes}}\n{{subtitles}}\n{{summary}}";
+    reader.mountReader(document.body, host.client, "A");
+    node(".biliscript-reading-item").click();
+    action("highlight").click();
+    await vi.waitFor(() => expect(action("highlight").getAttribute("aria-pressed")).toBe("true"));
+    action("asr").click();
+    host.emit({ type: "asr-ready", requestId: host.tasks[0]!.requestId, clipKey: "A",
+      subtitles: { body: [{ from: 4, to: 7, content: "最新转写" }] } });
+    node('[data-overview-action="refresh"]').click();
+    host.emit({ type: "overview-ready", requestId: host.tasks[1]!.requestId, clipKey: "A",
+      analysis: { ...host.videos.A!.overview!, summary: "最新摘要" } });
+    action("notes").click();
+    action("note-export").click();
+    await vi.waitFor(() => expect(host.exports).toHaveLength(1));
+    expect(host.exports[0]).toMatchObject({ markdown: expect.stringMatching(/A 的字幕[\s\S]*最新转写[\s\S]*最新摘要/) });
+  });
+
+  it.each([{ type: "failed", error: "翻译失败" }, { type: "cancelled" }] as const)(
+    "翻译 $type 后清除残缺副轨，允许重新请求",
+    terminal => {
+      const host = memoryClient();
+      reader.mountReader(document.body, host.client, "A");
+      action("translation").click();
+      const id = { clipKey: "A", requestId: host.tasks[0]!.requestId };
+      host.emit({ ...id, type: "translation-delta", startIndex: 0, items: [{ from: 8, to: 12, content: "未完成" }] });
+      host.emit({ ...id, ...terminal });
+      expect(document.querySelector(".biliscript-reading-subtext")).toBeNull();
+      action("translation").click();
+      expect(host.tasks[1]?.kind).toBe("translation");
+      expect(host.tasks[1]?.requestId).not.toBe(id.requestId);
+    }
+  );
+
+  it("宿主不回推设置时，后续概览使用已保存的栏目", async () => {
+    const host = memoryClient();
+    reader.mountReader(document.body, host.client, "A");
+    action("settings").click();
+    const quotes = await vi.waitFor(() => node<HTMLInputElement>("#overviewAiQuotes"));
+    quotes.click();
+    await vi.waitFor(() => expect(quotes.disabled).toBe(false));
+    action("settings").click();
+    node('[data-overview-action="refresh"]').click();
+    expect(host.tasks[0]).toMatchObject({ kind: "overview", sections: { quotes: false } });
+  });
+
+  it("切片后旧设置保存成功不覆盖新视频的偏好", async () => {
+    const host = memoryClient();
+    const next = memoryClient();
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    host.client.host.saveSettings = () => pending;
+    reader.mountReader(document.body, host.client, "A");
+    action("settings").click();
+    const quotes = await vi.waitFor(() => node<HTMLInputElement>("#overviewAiQuotes"));
+    quotes.click();
+    expect(quotes.disabled).toBe(true);
+    reader.mountReader(document.body, next.client, "B");
+    release();
+    await vi.waitFor(() => expect(quotes.disabled).toBe(false));
+    node('[data-overview-action="refresh"]').click();
+    expect(next.tasks[0]).toMatchObject({ kind: "overview", sections: { quotes: true } });
+  });
+
   it("迟到的设置和切轨回包不能覆盖新视频的状态", async () => {
     const host = memoryClient();
     const next = memoryClient();
