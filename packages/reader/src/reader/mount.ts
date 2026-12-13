@@ -11,7 +11,7 @@ import { attachSegmentedControl } from "../ui/segmented-control.js";
 import type { mountSettingsPanel } from "../ui/settings-panel.js";
 import { setWidgetHost } from "../ui/widget-player.js";
 import { mountOverview } from "./overview-panel.js";
-import { ids, setReaderActiveScriptTab } from "./state.js";
+import { ids, setReaderActiveScriptTab, type ReaderScriptTab } from "./state.js";
 import { mountSubtitlePanel } from "./subtitle-panel.js";
 import { buildReaderTabsHtml } from "./tabs.js";
 
@@ -20,6 +20,8 @@ export type ReaderOptions = (
   | { mountSettings: typeof mountSettingsPanel; openSettings?: never }
 ) & {
   openAiSetup?(): void;
+  initialTab?: ReaderScriptTab;
+  initialConversationId?: ReaderSnapshot["conversationId"];
   supportsNotes?: boolean;
   supportsHighlights?: boolean;
   supportsExport?: boolean;
@@ -68,6 +70,8 @@ interface ReaderResume {
   draft?: ChatDraft;
 }
 
+const tabNames = ["subtitle", "overview", "chat"] as const;
+
 function mountSnapshot(
   root: HTMLElement,
   client: ReaderClient,
@@ -78,6 +82,8 @@ function mountSnapshot(
   options: ReaderOptions
 ): (event: ReaderEvent) => void {
   const snapshot = { ...initial, clip: { ...initial.clip } };
+  const target = options.initialConversationId;
+  if (target && (!resume.draft || resume.draft.conversationId === target)) snapshot.conversationId = target;
   const { clip } = snapshot;
   const { signal } = session;
   const view = root.ownerDocument.createElement("section");
@@ -142,7 +148,6 @@ function mountSnapshot(
     if (!session.disposed) applySettings({ ...settings, ...changes }, true);
   }).catch(report);
   const context = { options, session, client, snapshot, clipKey, report, seek, reveal, jumpLabel, settingsReady };
-  const names = ["subtitle", "overview", "chat"] as const;
   const panels = [
     element(`#${ids.readingTabBodySubtitle}`),
     element(`#${ids.readingTabBodyOverview}`),
@@ -162,7 +167,7 @@ function mountSnapshot(
   session.track(() => segments.destroy());
 
   function activateTab(index: number, options?: { moveFocus: boolean }): void {
-    const name = names[index];
+    const name = tabNames[index];
     if (!name) return;
     resume.tab = index;
     setReaderActiveScriptTab(name);
@@ -191,11 +196,12 @@ function mountSnapshot(
     mountNoteDrawer(element("[data-reader-notes]"), client, clipKey, snapshot, session, options.supportsExport !== false);
   if (notes) notesButton.addEventListener("click", notes.open, { signal });
   else notesButton.remove();
-  const chat = options.openAiSetup ? undefined : mountChatPanel(panels[2], context, notes?.append, resume.draft);
+  const setup = target ? undefined : options.openAiSetup;
+  const chat = setup ? undefined : mountChatPanel(panels[2], context, notes?.append, resume.draft);
   if (chat) session.track(() => { resume.draft = chat.getDraft(); });
-  if (options.openAiSetup) {
+  if (setup) {
     panels[2].innerHTML = '<p>请先配置 AI 平台和默认模型。</p><button type="button">配置 AI 平台</button>';
-    panels[2].querySelector("button")?.addEventListener("click", options.openAiSetup, { signal });
+    panels[2].querySelector("button")?.addEventListener("click", setup, { signal });
   }
   if (options.openSettings) {
     settingsButton.removeAttribute("aria-expanded");
@@ -251,7 +257,8 @@ export function mountReader(root: HTMLElement, client: ReaderClient, clipKey: st
   loading.setAttribute("role", "status");
   loading.textContent = "正在加载文摘…";
   root.replaceChildren(loading);
-  const resume: ReaderResume = { tab: options.openAiSetup ? 0 : 1 };
+  const initialTab = options.initialTab ?? (options.openAiSetup ? "subtitle" : "overview");
+  const resume: ReaderResume = { tab: tabNames.indexOf(initialTab) };
   let current: DisposableContext | undefined;
   let handle: ((event: ReaderEvent) => void) | undefined;
   function showError(error: unknown): void {
