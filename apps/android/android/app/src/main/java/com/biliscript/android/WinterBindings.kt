@@ -8,7 +8,7 @@ import android.util.Base64
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
 import java.nio.ByteBuffer
-import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -20,17 +20,35 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Android ICU can consume an incomplete sequence before returning UNDERFLOW.
+private fun ByteArray.utf8Tail(): Int {
+    var start = lastIndex
+    while (start >= 0 && size - start <= 4 && (this[start].toInt() and 0xc0) == 0x80) start--
+    if (start < 0) return 0
+    val width = when (this[start].toInt() and 0xff) {
+        in 0xc2..0xdf -> 2
+        in 0xe0..0xef -> 3
+        in 0xf0..0xf4 -> 4
+        else -> return 0
+    }
+    return if (size - start < width) size - start else 0
+}
+
 internal fun QuickJs.installWinterBindings() {
     val random = SecureRandom()
     function("__winterNow") { SystemClock.elapsedRealtimeNanos() / 1e6 }
     function("__winterEncode") { (it[0] as String).toByteArray().asUByteArray() }
     function("__winterDecode") { args ->
-        val input = ByteBuffer.wrap((args[0] as UByteArray).asByteArray())
-        val output = CharBuffer.allocate(input.remaining())
+        val bytes = (args[0] as UByteArray).asByteArray()
+        val pending = if (args[2] as Boolean) bytes.utf8Tail() else 0
+        val input = ByteBuffer.wrap(bytes, 0, bytes.size - pending)
         val action = if (args[1] as Boolean) CodingErrorAction.REPORT else CodingErrorAction.REPLACE
         val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(action).onUnmappableCharacter(action)
-        val result = decoder.decode(input, output, !(args[2] as Boolean))
-        if (result.isError) null else JSONArray().put(output.flip().toString()).put(input.remaining()).toString()
+        try {
+            JSONArray().put(decoder.decode(input).toString()).put(pending).toString()
+        } catch (_: CharacterCodingException) {
+            null
+        }
     }
     function("__winterBase64") { args ->
         Base64.encodeToString((args[0] as UByteArray).asByteArray(), Base64.NO_WRAP)

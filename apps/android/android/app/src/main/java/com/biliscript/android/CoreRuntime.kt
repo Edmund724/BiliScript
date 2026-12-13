@@ -30,6 +30,7 @@ internal class CoreRuntime(
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
     private val mutex = Mutex()
     private var engine: QuickJs? = null
+    private var result: String? = null
     private var closed = false
     private var wake: Job? = null
     private var generation = 0
@@ -39,12 +40,16 @@ internal class CoreRuntime(
         withContext(dispatcher) {
             val js = engine ?: start().also { engine = it }
             try {
-                js.evaluate<String>("__winterEvaluate(() => (\n$script\n))")
+                // quickjs-kt drains jobs but converts the Promise itself to a diagnostic string.
+                js.evaluate<Any?>("void __winterEvaluate(() => (\n$script\n)).then(__winterResolve)")
+                checkNotNull(result) { "QuickJS 表达式未返回字符串" }
             } catch (error: CancellationException) {
                 wake?.cancel()
                 js.close()
                 engine = null
                 throw error
+            } finally {
+                result = null
             }
         }
     }
@@ -52,6 +57,7 @@ internal class CoreRuntime(
     private suspend fun start(): QuickJs {
         val js = QuickJs.create(dispatcher)
         try {
+            js.function("__winterResolve") { args -> result = args.single() as? String }
             js.installWinterBindings()
             js.installTimers()
             js.bind()
