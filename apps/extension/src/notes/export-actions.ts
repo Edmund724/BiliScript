@@ -6,9 +6,9 @@ import { getActiveReaderDocument, getActiveReaderWindow } from "../shared/active
 import { writeActiveClipboardText } from "../shared/cross-doc.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { createSecondaryLineResolver } from "../subtitle/alignment.js";
-import { sanitizeFileName } from "@biliscript/core/shared/string-utils";
-import { cleanYoutubeWatchUrl, detectSiteFromUrl, type SiteId } from "../shared/site.js";
-import { formatLocalDate } from "@biliscript/core/shared/utils";
+import { cleanVideoPageUrl, noteFileName, resolveEffectiveNoteDownloadSubdir } from "@biliscript/reader/notes/export-actions";
+export { resolveEffectiveNoteDownloadSubdir } from "@biliscript/reader/notes/export-actions";
+import { detectSiteFromUrl, type SiteId } from "../shared/site.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { stripThinkBlocks } from "../ui/markdown.js";
@@ -54,19 +54,6 @@ export interface RenderedCurrentNote {
   pageUrl: string;
   vault: string;
   folder: string;
-}
-
-function cleanVideoPageUrl(rawUrl: string): string {
-  if (detectSiteFromUrl(rawUrl) === "youtube") {
-    return cleanYoutubeWatchUrl(rawUrl);
-  }
-  try {
-    const parsed = new URL(rawUrl);
-    parsed.searchParams.delete("biliscript_reader");
-    return parsed.toString();
-  } catch {
-    return rawUrl;
-  }
 }
 
 function resolveEffectiveNoteInput(
@@ -171,11 +158,7 @@ async function renderCurrentVideoNoteWithSettings(
     });
   }
 
-  const safeTitle = sanitizeFileName(variables.title || variables.videoId || variables.bvid || "video-note");
-  const includeNoteDate = settings.noteIncludeDateInFilename ?? settings.includeDateInFilename;
-  const dateRaw = includeNoteDate ? clip.uploadDate || formatLocalDate() : "";
-  const datePrefix = dateRaw ? `${sanitizeFileName(dateRaw)}-` : "";
-  const fileName = `${datePrefix}${safeTitle}.md`;
+  const fileName = noteFileName(settings, variables, clip.uploadDate);
 
   return {
     markdown,
@@ -196,14 +179,6 @@ export async function renderCurrentVideoNote(
   const settings = await getSettings();
   state.setSettings(settings);
   return renderCurrentVideoNoteWithSettings(settings, options);
-}
-
-export function resolveEffectiveNoteDownloadSubdir(
-  settings: Pick<Partial<KnownSettings>, "noteExportTarget" | "noteDownloadSubdir"> | null | undefined
-): string {
-  return settings && settings.noteExportTarget !== "obsidian"
-    ? String(settings.noteDownloadSubdir || "").trim()
-    : "";
 }
 
 export interface CopyNoteDraftMarkdownOptions {

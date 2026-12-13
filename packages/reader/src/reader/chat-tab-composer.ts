@@ -552,15 +552,17 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       cancelRequested = true;
       deps.onCancelSubtitleWait?.();
     }, options);
-    if (deps.supportsShortcuts !== false) input.addEventListener("keydown", (e) => {
-      if (deps.onInputKeyDown?.(e)) {
-        return;
-      }
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        void sendFromUi();
-      }
-    }, options);
+    if (deps.supportsShortcuts !== false) {
+      input.addEventListener("keydown", (e) => {
+        if (deps.onInputKeyDown?.(e)) {
+          return;
+        }
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          void sendFromUi();
+        }
+      }, options);
+    }
     input.addEventListener("paste", (e) => {
       onPasteImage?.(e);
     }, options);

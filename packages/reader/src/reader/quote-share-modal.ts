@@ -857,6 +857,7 @@ async function handleDownloadImageAction(
       const blob = await renderQuoteCardBlob(buildExportOptions());
       const filename = `biliscript-quote-${Date.now()}.png`;
       downloadQuoteCardBlob(blob, filename);
+      return true;
     },
     successText: "已保存 ✓",
     failureText: "导出失败，请重试",
