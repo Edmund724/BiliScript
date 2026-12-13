@@ -77,10 +77,10 @@ private class AsrServer : EventListener() {
             "/x/player/playurl" -> {
                 playRequests.incrementAndGet()
                 json("""
-                {"code":0,"data":{"dash":{"audio":[
-                  {"id":30280,"bandwidth":192000,"baseUrl":"https://upos-a.bilivideo.com/high"},
-                  {"id":30216,"bandwidth":64000,"baseUrl":"https://peer.mcdn.bilivideo.cn/peer",
-                   "backupUrl":["https://upos-a.bilivideo.com/denied","https://upos-b.bilivideo.com/low.m4s"]}]}}}
+                  {"code":0,"data":{"dash":{"audio":[
+                    {"id":30280,"bandwidth":192000,"baseUrl":"https://upos-a.bilivideo.com/high"},
+                    {"id":30216,"bandwidth":64000,"baseUrl":"https://peer.mcdn.bilivideo.cn/peer",
+                     "backupUrl":["https://upos-a.bilivideo.com/denied","https://upos-b.bilivideo.com/low.m4s"]}]}}}
                 """)
             }
             else -> reply(404)
@@ -97,10 +97,9 @@ private class AsrServer : EventListener() {
     }
 
     private fun Request.transcribe(): Response {
-        if (denyUpload) return reply(401)
         val body = Buffer().also { checkNotNull(this.body).writeTo(it) }
-        val limit = if (url.host == "asr.cloud.tencent.com") 5 else 25
-        if (body.size > limit * 1024 * 1024) return reply(413)
+        if (url.host == "asr.cloud.tencent.com" && body.size > 5 * 1024 * 1024) return reply(413)
+        if (url.host == "api.groq.com" && body.size > 25 * 1024 * 1024) return reply(413)
         val wav = when (url.host) {
             "openrouter.ai" -> {
                 val input = JSONObject(body.readUtf8()).getJSONObject("input_audio")
@@ -115,10 +114,12 @@ private class AsrServer : EventListener() {
         if (String(header, 0, 4) != "RIFF" || String(header, 8, 8) != "WAVEfmt " ||
             data.getShort(20).toInt() != 1 || data.getShort(22).toInt() != 1 ||
             data.getInt(24) != 16_000 || data.getShort(34).toInt() != 16 ||
-            size <= 0 || size > wav.size || data.getInt(4) != size + 36
+            String(header, 36, 4) != "data" || size <= 0 || size % 2 != 0 ||
+            size > wav.size || data.getInt(4) != size + 36
         ) return reply(415)
         val duration = size / 32_000.0
         uploads += duration
+        if (denyUpload) return reply(401)
         val text = "语音片段" + sequence.incrementAndGet()
         return when (url.host) {
             "asr.cloud.tencent.com" -> json("""
@@ -188,7 +189,11 @@ class AsrTaskTest {
             subscribe(CLIP).first { event ->
                 val payload = JSONObject(event.json)
                 if (event.type != "snapshot") assertEquals(REQUEST, payload.getString("requestId"))
-                payload.optJSONObject("preview")?.let(previews::add)
+                payload.optJSONObject("preview")?.let {
+                    assertEquals("progress", event.type)
+                    assertTrue(payload.getDouble("fraction") in 0.0..1.0)
+                    previews += it
+                }
                 event.type in setOf("asr-ready", "cancelled", "failed")
             }
         }
@@ -210,12 +215,18 @@ class AsrTaskTest {
         assertTrue(previews.size >= 2)
         val island = previews.first().getJSONArray("islands").getJSONObject(0)
         assertTrue(island.getJSONArray("items").length() > 0)
-        assertEquals(server.uploads.size, previews.last().getJSONArray("completedChunkIndices").length())
+        val counts = previews.map { it.getJSONArray("completedChunkIndices").length() }
+        assertTrue(counts.first() < counts.last())
+        assertEquals(server.uploads.size, counts.last())
         val subtitles = JSONObject(result.json).getJSONObject("subtitles")
         val items = subtitles.getJSONArray("body")
         assertEquals("asr", subtitles.getString("trackId"))
+        val timeline = List(items.length()) { items.getJSONObject(it) }
+        assertTrue(timeline.zipWithNext().all { (a, b) -> a.getDouble("to") - b.getDouble("from") < 1.0 / 16_000 })
         assertEquals(firstStart, items.getJSONObject(0).getDouble("from"), 0.05)
-        assertEquals(expectedSeconds, items.getJSONObject(items.length() - 1).getDouble("to"), 0.8)
+        // VAD 会裁掉夹具末尾的 0.7 秒静音。
+        val tolerance = if (provider == "router") 0.8 else 0.002
+        assertEquals(expectedSeconds, items.getJSONObject(items.length() - 1).getDouble("to"), tolerance)
         assertEquals(items.toString(), JSONObject(loadSubtitles(CLIP)).getJSONArray("body").toString())
         val reopened = JSONObject(open(VIDEO).json).getJSONObject("snapshot")
         assertEquals(items.toString(), reopened.getJSONObject("clip").getJSONArray("subtitleBody").toString())
@@ -264,7 +275,7 @@ class AsrTaskTest {
             assertTrue(call.isCanceled())
         }
         assertEquals("cancelled", result.type)
-        assertTrue(runCatching { loadSubtitles(CLIP) }.isFailure)
+        assertEquals(0, JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length())
         val bytes = observer.evaluate("biliscriptCore.storage.evictCacheToBudget(0).then(r => String(r.remainingBytes))")
         assertEquals("0", bytes)
     }
@@ -285,8 +296,9 @@ class AsrTaskTest {
         server.denyUpload = true
         val (result, _) = runTask("groq")
         assertEquals("failed", result.type)
+        assertTrue(server.uploads.isNotEmpty())
         assertEquals(0L, storage.getCacheTotalBytes())
-        assertTrue(runCatching { loadSubtitles(CLIP) }.isFailure)
+        assertEquals(0, JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length())
     }
 
     private suspend fun ReaderHost.checkBlocked(data: String) {
