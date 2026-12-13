@@ -1,5 +1,6 @@
 import type { DownloadFormat, KnownSettings } from "@biliscript/core/settings/defaults";
 import { normalizeDownloadFormat } from "@biliscript/core/settings/validators";
+import { decodeVideoStorageBvid } from "@biliscript/core/shared/site";
 import { sanitizeFileName } from "@biliscript/core/shared/string-utils";
 import { formatLocalDate } from "@biliscript/core/shared/utils";
 import { findTrackByRef } from "@biliscript/core/subtitle/selection";
@@ -56,7 +57,7 @@ export function buildSubtitleDownload(
   }
   if (!text) return {};
   const fallbackName = clip.site === "youtube" ? "youtube-subtitle" : "bilibili-subtitle";
-  const safeTitle = sanitizeFileName(clip.title || clip.bvid || fallbackName);
+  const safeTitle = sanitizeFileName(clip.title || decodeVideoStorageBvid(clip.bvid) || fallbackName);
   const dateRaw = settings.includeDateInFilename ? clip.uploadDate || formatLocalDate() : "";
   const datePrefix = dateRaw ? `${sanitizeFileName(dateRaw)}-` : "";
   const fileName = `${datePrefix}${safeTitle}.${sanitizeFileName(lang) || "subtitle"}.${extension}`;

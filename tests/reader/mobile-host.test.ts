@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { encodeVideoStorageBvid } from "@biliscript/core/shared/site";
 import { memoryClient, roundTrip, snapshot } from "../helpers/mobile-reader-client.js";
 
 function node<T extends HTMLElement = HTMLElement>(selector: string): T {
@@ -164,6 +165,18 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     await vi.waitFor(() => expect(host.exports).toHaveLength(1));
     expect(document.body.textContent).not.toContain(key);
     expect(host.exports[0]!.fileName).not.toContain("escaped_key");
+  });
+
+  it("无标题的 YouTube 字幕文件名使用原始视频 ID", async () => {
+    const host = memoryClient();
+    const clip = host.videos.A!.clip;
+    delete clip.title;
+    clip.site = "youtube";
+    clip.bvid = encodeVideoStorageBvid("youtube", "abc_def-123");
+    reader.mountReader(document.body, host.client, "A");
+    action("export-subtitles").click();
+    await vi.waitFor(() => expect(host.exports).toHaveLength(1));
+    expect(host.exports[0]!.fileName).toContain("abc_def-123.");
   });
 
   it("笔记模板读取当前高亮、转写字幕和重新生成的概览", async () => {
