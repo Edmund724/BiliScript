@@ -262,7 +262,7 @@
     "otherAs": 1,
     "nonNull": 1
   },
-  "apps/extension/src/ui/model-picker.ts": {
+  "packages/reader/src/ui/model-picker.ts": {
     "otherAs": 1
   },
   "packages/reader/src/ui/native-widget-render.ts": {
@@ -275,13 +275,13 @@
   "apps/extension/src/ui/panel-preload.ts": {
     "doubleAs": 1
   },
-  "apps/extension/src/ui/provider-editor-projection.ts": {
+  "packages/reader/src/ui/provider-editor-projection.ts": {
     "otherAs": 6
   },
-  "apps/extension/src/ui/provider-family.ts": {
+  "packages/reader/src/ui/provider-family.ts": {
     "otherAs": 2
   },
-  "apps/extension/src/ui/provider-row.ts": {
+  "packages/reader/src/ui/provider-row.ts": {
     "otherAs": 1
   },
   "apps/extension/src/ui/provider-settings-host.ts": {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASR_PROVIDER_PRESETS, PRESETS, SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
-import type { ProviderRowElement, ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
+import type { ProviderRowElement, ProviderRowItem } from "../../packages/reader/src/ui/provider-row.js";
 import type { ProviderEditorSave } from "../../apps/extension/src/ui/provider-editor.js";
 
 const mocks = vi.hoisted(() => ({

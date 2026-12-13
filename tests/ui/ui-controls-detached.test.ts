@@ -120,7 +120,7 @@ describe("ui 控件、拖拽、时间戳、切换开关与触发动效的跨 Rea
   it("providerRowDrag 在跨 Realm 下支持键盘排序并在宿主切换时取消拖拽", async () => {
     realm = createDetachedRealm();
     const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const dragMod = await import("../../apps/extension/src/ui/provider-row-drag.js");
+    const dragMod = await import("../../packages/reader/src/ui/provider-row-drag.js");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
     const list = realm.doc.createElement("div");

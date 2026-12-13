@@ -21,7 +21,7 @@ import {
 import { formatProviderModelLabel, parseModelOptionValue } from "@biliscript/core/shared/selected-provider";
 import { countCustomizedShortcuts, normalizeShortcuts, type ShortcutBindings } from "../../shared/shortcuts.js";
 import type { AgentBridgeSettingsState } from "../agent-bridge-settings.js";
-import type { ProviderRowItem } from "../provider-row.js";
+import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 import type { ProviderSummarySnapshot } from "../provider-settings-host.js";
 import { resolveSettingsCapabilities, type SettingsCapabilities, type SettingsElements } from "./elements.js";
 

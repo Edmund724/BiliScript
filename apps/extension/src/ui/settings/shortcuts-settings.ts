@@ -18,7 +18,7 @@ import { isElementNode, isNode } from "@biliscript/reader/shared/cross-doc";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
-import { SETTINGS_PANEL_DOM_IDS } from "./dom-ids.js";
+import { SETTINGS_PANEL_DOM_IDS } from "@biliscript/reader/ui/settings/dom-ids";
 import { setStatus, type SettingsElements } from "./elements.js";
 import type { KnownSettingsPatch } from "./scalar-engine.js";
 

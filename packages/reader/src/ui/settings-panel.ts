@@ -4,6 +4,7 @@ import { normalizeDownloadFormat, normalizeSubtitleSegmentationStrategy } from "
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import type { ReaderClient } from "../host/session.js";
+import { requirePanelElement } from "../shared/panel-element.js";
 import { bindProviderSettings } from "./provider-settings-host.js";
 import { bindResettableRangeSlider } from "./range-slider.js";
 import { SETTINGS_PANEL_DOM_IDS as ids } from "./settings/dom-ids.js";
@@ -77,7 +78,7 @@ export function mountSettingsPanel(root: HTMLElement, client: ReaderClient, sess
 
     bindProviderSettings(root, client, session, settings, save, report);
 
-    const input = (id: string): HTMLInputElement => root.querySelector<HTMLInputElement>("#" + id)!;
+    const input = (id: string): HTMLInputElement => requirePanelElement<HTMLInputElement>(root, "#" + id);
     const overview = {
       autoGenerateOverview: input(ids.autoGenerateOverview),
       overviewAiSummary: input(ids.overviewAiSummary),
@@ -118,7 +119,7 @@ export function mountSettingsPanel(root: HTMLElement, client: ReaderClient, sess
     function bindSelect<K extends "downloadFormat" | "subtitleSegmentationStrategy">(
       key: K, normalize: (raw: unknown) => KnownSettings[K]
     ): void {
-      const control = root.querySelector<HTMLSelectElement>("#" + ids[key])!;
+      const control = requirePanelElement<HTMLSelectElement>(root, "#" + ids[key]);
       control.value = settings[key];
       control.addEventListener("change", () => {
         void commit(control, buildSingleSettingPatch(key, normalize(control.value)), () => {

@@ -2,7 +2,7 @@ import { state } from "@biliscript/reader/core/state";
 import { activeById, getActiveReaderDocument } from "@biliscript/reader/shared/active-host";
 import { isHtmlElement } from "@biliscript/reader/shared/cross-doc";
 import { getReaderActiveScriptTab, ids } from "@biliscript/reader/reader/state";
-import { hasReaderSettingsDropdownOpen } from "./settings-dropdown-open.js";
+import { hasReaderSettingsDropdownOpen } from "@biliscript/reader/reader/settings-dropdown-open";
 import { invalidateReaderSetupFlows } from "./setup-resume.js";
 
 export { hasReaderSettingsDropdownOpen };

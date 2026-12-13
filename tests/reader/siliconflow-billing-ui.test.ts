@@ -26,7 +26,7 @@ import {
 import { dismissConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
 import { createProviderSettingsHost } from "../../apps/extension/src/ui/provider-settings-host.js";
 import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
-import { SETTINGS_PANEL_DOM_IDS } from "../../apps/extension/src/ui/settings/dom-ids.js";
+import { SETTINGS_PANEL_DOM_IDS } from "../../packages/reader/src/ui/settings/dom-ids.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";

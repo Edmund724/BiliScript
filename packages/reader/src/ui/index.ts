@@ -12,3 +12,5 @@ export { hydrateMath } from "./lazy-math.js";
 export { hydrateMermaid } from "./lazy-mermaid.js";
 export { hydrateSvg } from "./lazy-svg.js";
 export { hydrateNativeWidgets } from "./lazy-native-widget.js";
+export { openProviderEditor, closeProviderEditor, type ProviderEditorOpenOptions } from "./provider-editor.js";
+export type { ProviderEditorServices } from "./provider-editor-session.js";

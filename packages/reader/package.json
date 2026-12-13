@@ -17,6 +17,7 @@
     "./core/*": "./src/core/*.ts",
     "./shared/*": "./src/shared/*.ts",
     "./host/*": "./src/host/*.ts",
+    "./styles/index.css": "./src/standalone.css",
     "./styles/*": "./src/styles/*"
   },
   "dependencies": {

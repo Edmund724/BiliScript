@@ -19,7 +19,7 @@ import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import { whenReaderSettingsStylesReady } from "../../shared/style-injector.js";
 import { kickSubtitleFetch } from "../../subtitle/kick-subtitle-fetch.js";
-import type { ProviderRowItem } from "../provider-row.js";
+import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 import type { ProviderSettingsHost } from "../provider-settings-host.js";
 import { collectElements, setStatus, type SettingsElements } from "./elements.js";
 import type { SettingsSubpageId, VoiceSearchLiveSegment } from "./navigation.js";

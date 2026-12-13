@@ -5,6 +5,7 @@ import { mountChatPanel } from "../chat/panel.js";
 import { clipState, state, transitionReaderShell } from "../core/state.js";
 import type { ReaderEvent, ReaderSnapshot } from "../host/contracts.js";
 import { bindReaderSession, type ReaderClient } from "../host/session.js";
+import { requirePanelElement } from "../shared/panel-element.js";
 import { mountNoteDrawer } from "../notes/drawer.js";
 import { attachSegmentedControl } from "../ui/segmented-control.js";
 import { mountSettingsPanel } from "../ui/settings-panel.js";
@@ -12,7 +13,7 @@ import { setWidgetHost } from "../ui/widget-player.js";
 import { mountOverview } from "./overview-panel.js";
 import { ids, setReaderActiveScriptTab } from "./state.js";
 import { mountSubtitlePanel } from "./subtitle-panel.js";
-import { buildReaderTabsHtml, requirePanelElement } from "./tabs.js";
+import { buildReaderTabsHtml } from "./tabs.js";
 
 export interface ReadingPanelContext {
   client: ReaderClient;

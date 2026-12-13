@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { wireModelPicker, buildModelPickerField, createModelCombobox, type ModelComboboxClasses } from "../../apps/extension/src/ui/model-picker.js";
-import type { ProviderRowElement } from "../../apps/extension/src/ui/provider-row.js";
+import type { ProviderRowElement } from "../../packages/reader/src/ui/provider-row.js";
 
 vi.mock("../../apps/extension/src/core/host-permissions.js", () => ({
   requestProviderOriginsViaBackground: vi.fn().mockResolvedValue({ ok: true })

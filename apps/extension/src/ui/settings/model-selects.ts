@@ -31,7 +31,7 @@ import {
   setCustomSelectState,
   setCustomSelectValue
 } from "@biliscript/reader/ui/custom-select";
-import type { ProviderRowItem } from "../provider-row.js";
+import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 import type { SettingsElements } from "./elements.js";
 import {
   buildSingleSettingPatch,

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildContentPagesHtml } from "../../apps/extension/src/ui/settings/templates/content-pages.js";
+import { buildContentPagesHtml } from "../../packages/reader/src/ui/settings/templates/content-pages.js";
 import {
   computeContextStateSignature,
   createReaderContextPayload

@@ -59,7 +59,7 @@ import {
 } from "./settings-mode.js";
 import { renderUnsupportedPageToast } from "../shared/page-toast.js";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
-import { SETTINGS_PANEL_DOM_IDS } from "../ui/settings/dom-ids.js";
+import { SETTINGS_PANEL_DOM_IDS } from "@biliscript/reader/ui/settings/dom-ids";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
 import { countVideoNoteDraftChars, loadVideoNoteDraft } from "../notes/note-draft-store.js";
 import { syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";

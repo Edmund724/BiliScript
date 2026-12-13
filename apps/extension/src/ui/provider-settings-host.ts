@@ -65,8 +65,8 @@ import type {
   ProviderEditorSave
 } from "./provider-editor.js";
 import { createProviderFamilyRows } from "./provider-family.js";
-import type { ProviderRowItem, ProviderRowPreset } from "./provider-row.js";
-import { wireProviderRowDrag } from "./provider-row-drag.js";
+import type { ProviderRowItem, ProviderRowPreset } from "@biliscript/reader/ui/provider-row";
+import { wireProviderRowDrag } from "@biliscript/reader/ui/provider-row-drag";
 import {
   createProviderTransactions,
   type DeleteProviderResult,

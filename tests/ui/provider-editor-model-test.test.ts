@@ -620,7 +620,7 @@ describe("静态零先行 await 手势守卫（单模型行测试）", () => {
       "click 监听到 runModelTest 调用之间不得存在 async/await"
     ).toEqual([]);
 
-    const sessionSrc = readSource("../../apps/extension/src/ui/provider-editor-session.ts");
+    const sessionSrc = readSource("../../packages/reader/src/ui/provider-editor-session.ts");
     const fnStart = sessionSrc.indexOf("runModelTest(row: HTMLElement | null): Promise<void>");
     const preflightCall = sessionSrc.indexOf("this.runWithOriginPreflight(", fnStart);
     expect(fnStart, "runModelTest 应为同步方法（非 async）").toBeGreaterThan(-1);

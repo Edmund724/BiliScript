@@ -12,7 +12,7 @@ import {
   decodeTencentCredentials,
   encodeTencentCredentials
 } from "@biliscript/core/asr/tencent-credentials";
-import type { ProviderRowItem } from "../../apps/extension/src/ui/provider-row.js";
+import type { ProviderRowItem } from "../../packages/reader/src/ui/provider-row.js";
 import type { ProviderEditorSave } from "../../apps/extension/src/ui/provider-editor.js";
 
 const mocks = vi.hoisted(() => ({

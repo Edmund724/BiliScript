@@ -307,12 +307,12 @@ describe("宿主主题 <html dark> 与主题文案通用化", () => {
 
   it("将主题展示文案统一为「跟随当前站点」且保留 bilibili 枚举键", async () => {
     const { themeButtonView } = await import("../../packages/reader/src/ui/theme-button.js");
-    const { buildSystemPagesHtml } = await import("../../apps/extension/src/ui/settings/templates/system-pages.js");
+    const { buildSettingsHtml } = await import("../../apps/extension/src/ui/settings-panel-html.js");
     const { deriveSettingsSummaries } = await import("../../apps/extension/src/ui/settings/summaries.js");
 
     expect(themeButtonView("dark", "bilibili").title).toBe("跟随当前站点（深色）");
     expect(themeButtonView("light", "bilibili").title).toBe("跟随当前站点（浅色）");
-    expect(buildSystemPagesHtml()).toContain('<option value="bilibili">跟随当前站点</option>');
+    expect(buildSettingsHtml()).toContain('<option value="bilibili">跟随当前站点</option>');
 
     const summaries = deriveSettingsSummaries({
       form: {

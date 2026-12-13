@@ -18,8 +18,8 @@ import {
   hasActiveFlipAnimation
 } from "../../packages/reader/src/ui/flip-motion.js";
 import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
-import { wireProviderRowDrag } from "../../apps/extension/src/ui/provider-row-drag.js";
-import { createProviderRow } from "../../apps/extension/src/ui/provider-row.js";
+import { wireProviderRowDrag } from "../../packages/reader/src/ui/provider-row-drag.js";
+import { createProviderRow } from "../../packages/reader/src/ui/provider-row.js";
 import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
 import {
   chatSessionState,

@@ -6,7 +6,8 @@
 
 - **`apps/extension`（`@biliscript/extension`）**：桌面浏览器扩展宿主（Chromium / Firefox）。内部按职责拆分 `public/`（清单、HTML 壳页、图标、本地化消息、引导图与主题防闪烁脚本）、`src/`（TS 与 CSS 源码）及 `chrome-types.d.ts`（扩展全局类型声明）。构建产物仍统一输出至根 `dist/` 与 `dist-firefox/`，运行时相对路径保持不变。
 - **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、设置合并、LRU 缓存算法与显式宿主端口契约。
-- **预留跨端目录**：后续按同一拓扑扩展 `packages/reader`（`@biliscript/reader`，跨 WebView 与桌面扩展复用的阅读器 DOM 视图层）与 `apps/android`（移动端原生宿主壳）。
+- **`packages/reader`（`@biliscript/reader`）**：桌面扩展和 WebView 共用的 DOM 视图、`/ui` 控件与 `/styles/*` 样式。独立页面导入 `@biliscript/reader/styles/index.css`，用 `mountReader` 绑定宿主与当前视频。切换视频只释放前台订阅，宿主按 `clipKey` 保存后台进度与结果。
+- **预留宿主目录**：`apps/android`（移动端原生宿主壳）。
 - **独立边界保留**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 维持原目录与独立分发契约不变。`pnpm-workspace.yaml` 显式声明 `["apps/*", "packages/*", "!packages/dsh-plugin"]`，将 DSH 插件排除出 workspace，确保 AMO 源码归档剔除 DSH 插件后仍与 `pnpm-lock.yaml` 的 importers 严格一致。
 
 ## 三环 TypeScript 编译隔离边界
@@ -21,7 +22,7 @@
 
 - **子路径导出禁大桶**：`@biliscript/core` 声明 `"sideEffects": false`，仅在 `package.json` 的 `exports` 中暴露细粒度子路径（如 `./ports`、`./ports/*` 及后续分域子路径），严禁开设顶层 `"."` barrel 入口，确保静态依赖图可精确裁剪。
 - **SW 360 KB 与静态禁区延续**：`scripts/build.js` 的 Service Worker 360 KB 预算、零动态 `import()` 守卫与 `BACKGROUND_FORBIDDEN_STATIC_SOURCES` 禁区校验通过 `sourcesFromMap` 同时识别 `apps/extension/src/*` 与 `@biliscript/core/*` 规范化模块 ID，核心模块迁入 `@biliscript/core` 后仍受同一静态禁区保护。
-- **B2 跨包共享闭包与双实例纪律**：`scripts/build-guards.js`、`scripts/b2-shared-closure.js` 与 `scripts/build-content.js` 共同维护跨包规范化模块 ID（扩展源码维持相对路径，核心包统一冠以 `@biliscript/core/` 前缀）。跨包导入必须走包名子路径（相对路径仍禁越出所属源码根）；`g-core` / `g-shared` / `g-subtitle` 共享闭包去重、`CORE_FORBIDDEN_PATTERNS` 禁区、跨分组重复字节上限与双实例纪律白名单对跨包模块同样生效。
+- **B2 跨包共享闭包与双实例纪律**：`scripts/build-guards.js`、`scripts/b2-shared-closure.js` 与 `scripts/build-content.js` 共同维护跨包规范化模块 ID（扩展源码维持相对路径，共享包分别使用 `@biliscript/core/` 与 `@biliscript/reader/` 前缀）。跨包导入必须走包名子路径（相对路径仍禁越出所属源码根）；`g-core` / `g-shared` / `g-subtitle` 共享闭包去重、`CORE_FORBIDDEN_PATTERNS` 禁区、跨分组重复字节上限与双实例纪律白名单对跨包模块同样生效。
 
 ## 与《状态管理与分层存储》的连续性
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderRowPreset } from "../../apps/extension/src/ui/provider-row.js";
+import type { ProviderRowPreset } from "../../packages/reader/src/ui/provider-row.js";
 
 vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))

@@ -4,7 +4,7 @@ import { resolveTargetLang } from "@biliscript/core/subtitle/selection";
 import { clipState, state } from "../core/state.js";
 import type { ReaderEvent, ReaderSubtitles } from "../host/contracts.js";
 import { isElementNode } from "../shared/cross-doc.js";
-import { requirePanelElement } from "./tabs.js";
+import { requirePanelElement } from "../shared/panel-element.js";
 import { buildSrt } from "../notes/render.js";
 import { createSecondaryLineResolver } from "../subtitle/alignment.js";
 import { getReadingSubtitleItems } from "../subtitle/items.js";

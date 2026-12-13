@@ -1,0 +1,15 @@
+@import "./styles/tokens-primitive.css";
+@import "./styles/reader.css";
+@import "./styles/reader-gate.css";
+@import "./styles/custom-select.css";
+@import "./styles/toggle-switch.css";
+@import "./styles/bilingual-subtitles.css";
+@import "./styles/github-markdown.css";
+@import "./styles/github-markdown-theme.css";
+@import "./styles/reader-chat.css";
+@import "./styles/reader-settings-shell.css";
+@import "./styles/reader-settings-rows.css";
+@import "./styles/reader-settings-providers.css";
+@import "./styles/reader-panel.css";
+@import "./styles/reader-conversation.css";
+@import "./styles/reader-preferences.css";

@@ -76,7 +76,7 @@ import {
   resolveProviderPresetPolicy
 } from "../ui/provider-preset-policy.js";
 import { createProviderTransactions } from "../ui/provider-transaction.js";
-import type { ProviderRowItem } from "../ui/provider-row.js";
+import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 import { initToggleSwitch, syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
 
 const ONBOARDING_MODEL_COMBOBOX_CLASSES: ModelComboboxClasses = {

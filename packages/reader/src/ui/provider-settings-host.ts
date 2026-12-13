@@ -7,6 +7,7 @@ import { parseModelOptionValue } from "@biliscript/core/shared/selected-provider
 import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import type { ReaderHost, ReaderProvider, ReaderProviderInput } from "../host/contracts.js";
 import type { ReaderClient } from "../host/session.js";
+import { requirePanelElement } from "../shared/panel-element.js";
 import { linkedCredentialTargetForDraft, resolveAiCredentialPlan } from "./ai-credential-link.js";
 import { dismissConfirmDialog } from "./confirm-dialog.js";
 import { closeAllCustomSelects } from "./custom-select.js";
@@ -74,7 +75,7 @@ export function bindProviderSettings(
   };
   const records: Record<Kind, ReaderProvider[]> = { ai: [], asr: [], search: [] };
   const families: ProviderFamilyTable = {};
-  const model = root.querySelector<HTMLSelectElement>("#" + ids.aiDefaultModel)!;
+  const model = requirePanelElement<HTMLSelectElement>(root, "#" + ids.aiDefaultModel);
   model.disabled = true;
   model.addEventListener("change", async () => {
     const selection = parseModelOptionValue(model.value);
@@ -113,8 +114,8 @@ export function bindProviderSettings(
     const activeId = kind === "asr" ? resolveActiveAsrProviderId(visible, settings.activeAsrProviderId)
       : kind === "search" ? settings.activeSearchProviderId || SMART_SEARCH_ACTIVE_ID : "";
     rows[kind].render(
-      root.querySelector<HTMLElement>("#" + group.list)!,
-      root.querySelector<HTMLElement>("#" + group.empty)!,
+      requirePanelElement<HTMLElement>(root, "#" + group.list),
+      requirePanelElement<HTMLElement>(root, "#" + group.empty),
       visible,
       { presets: group.presets, activeId }
     );
@@ -139,7 +140,7 @@ export function bindProviderSettings(
   }
 
   for (const kind of ["ai", "asr", "search"] as const) {
-    const button = root.querySelector<HTMLButtonElement>("#" + groups[kind].add)!;
+    const button = requirePanelElement<HTMLButtonElement>(root, "#" + groups[kind].add);
     const { controller } = rows[kind];
     controller.setErrorHandler(report);
     families[kind] = {
