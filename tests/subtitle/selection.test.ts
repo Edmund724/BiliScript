@@ -6,6 +6,7 @@ import {
   findSecondaryTrackByPreferredLang,
   findTrackByPreferredLang,
   findTrackByRef,
+  getLangFamily,
   inferSubtitleLangFromItems,
   inferSubtitleLangFromText,
   isMainSubtitleTrack,
@@ -334,5 +335,36 @@ describe("inferSubtitleLangFromText / resolveAsrTrackLan（自动语音转写实
         items: [{ content: "大家好，欢迎收看本期视频。" }]
       })
     ).toBe("asr-en");
+    expect(
+      resolveAsrTrackLan({
+        configuredLanguage: "语音转写",
+        items: [{ content: "Hello everyone, welcome back to the show." }]
+      })
+    ).toBe("asr-en");
+  });
+
+  it("getLangFamily 严格校验合法 BCP-47 子标签，拒绝展示文本、保留词与 :track~ 污染键", () => {
+    expect(
+      ["zh-CN", "asr-zh", "ai-en", "asr_ja", "kr", "asr-kr", "zh_Hant_TW", "en-x-custom"].map(
+        getLangFamily
+      )
+    ).toEqual(["zh", "zh", "en", "ja", "ko", "ko", "zh", "en"]);
+
+    expect(
+      [
+        "语音转写",
+        "英语（自动）",
+        "English",
+        ":track~en",
+        "zh-CN:track~1",
+        "en:track~1",
+        "asr-auto",
+        "ai-auto",
+        "asr",
+        "ai",
+        "und",
+        "asr-und"
+      ].map(getLangFamily)
+    ).toEqual(["", "", "", "", "", "", "", "", "", "", "", ""]);
   });
 });

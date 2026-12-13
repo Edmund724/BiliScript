@@ -849,7 +849,7 @@ export function createVideoPipSubtitleCoordinator(
     const secondaryItems = awaitingSourceTrackReady
       ? []
       : controllerActive
-        ? sessionKind === "native-single"
+        ? sessionKind === "native-single" || snapshot?.translationSkipped === true
           ? []
           : (activeTrackItems?.secondaryItems ?? [])
         : sessionKind === "native-single" || externalBilingualOff
@@ -896,7 +896,9 @@ export function createVideoPipSubtitleCoordinator(
       snapshot?.displayMode ?? settings?.liveInterpretDisplayMode
     );
     const targetLang = normalizeLiveInterpretTargetLang(
-      snapshot?.targetLang ?? settings?.liveInterpretTargetLang
+      snapshot?.translationSkipped === true
+        ? settings?.liveInterpretTargetLang
+        : (snapshot?.targetLang ?? settings?.liveInterpretTargetLang)
     );
     return displayMode === "translation"
       ? { kind: "translation", targetLang }
