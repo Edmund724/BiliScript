@@ -49,7 +49,6 @@ export async function createReaderClient(preferences: Preferences, report: (erro
     },
     capabilities: {
       persistsChatTurns: true,
-      overviewDeltaFormat: "json",
       isFirefox: false,
       hasEmbeddedPlayer: false,
       supportsTts: false,

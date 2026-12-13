@@ -1,3 +1,4 @@
+import type { ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { buildAiContextRef } from "@biliscript/core/ai/conversation";
@@ -80,9 +81,15 @@ export function createHistory(storage: StoragePort) {
       };
     }
     pending.set(key, { lease: storage.acquireActiveClipLock(clipKey), conversation });
+    return conversation?.transcriptMode;
   }
 
-  async function finish(clipKey: string, kind: "overview" | "chat", result: OverviewAnalysis | ChatSessionMessage | null) {
+  async function finish(
+    clipKey: string,
+    kind: "overview" | "chat",
+    result: OverviewAnalysis | ChatSessionMessage | null,
+    transcriptMode?: ChatTranscriptMode
+  ) {
     const key = kind === "chat" ? clipKey : overviewFamily + clipKey;
     const job = pending.get(key);
     if (!job) throw new Error("生成任务已失效，请重试。");
@@ -92,7 +99,10 @@ export function createHistory(storage: StoragePort) {
       if (job.conversation && "role" in result) {
         const conversation = job.conversation;
         await saveConversation(clipKey, {
-          ...conversation, messages: [...conversation.messages, result], updatedAt: Date.now()
+          ...conversation,
+          ...(transcriptMode ? { transcriptMode } : {}),
+          messages: [...conversation.messages, result],
+          updatedAt: Date.now()
         });
       } else if (kind === "overview") {
         await storage.writeCacheEntry(key, result, { family: overviewFamily, clipKey });

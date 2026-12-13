@@ -245,6 +245,7 @@ export interface RunOverviewAnalysisDeps {
   chatCompletion?: ChatCompletionFn;
   askCostGuard?: (message: string) => Promise<unknown>;
   onProgress?: (notice: string) => void;
+  onSummaryDelta?: (text: string) => void;
   fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   cache?: OverviewArtifactCachePort;
@@ -260,6 +261,26 @@ function makeEmptyAnalysisError(): Error {
   return new Error("模型没有产出有效的简介、章节或金句，请重试。");
 }
 
+function buildSummaryReporter(onDelta: (text: string) => void) {
+  let preview = "";
+  let complete = false;
+  return (text: string) => {
+    if (complete || !text.includes('"summary"')) return;
+    let parsed: unknown;
+    try {
+      parsed = parseLooseJson(text);
+    } catch {
+      return;
+    }
+    if (!isPlainObject(parsed) || typeof parsed.summary !== "string") return;
+    complete = Object.keys(parsed).at(-1) !== "summary";
+    const summary = parsed.summary;
+    if (summary.length <= preview.length || !summary.startsWith(preview)) return;
+    onDelta(summary.slice(preview.length));
+    preview = summary;
+  };
+}
+
 async function requestStreamedAnalysisText({
   provider,
   systemPrompt,
@@ -273,6 +294,7 @@ async function requestStreamedAnalysisText({
   fetchImpl,
   http,
   onTokenProgress,
+  onSummaryDelta,
   onNotice
 }: {
   provider: ProviderRequest;
@@ -287,6 +309,7 @@ async function requestStreamedAnalysisText({
   fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   onTokenProgress?: (state: TokenProgressState) => void;
+  onSummaryDelta?: (text: string) => void;
   onNotice?: (notice: string) => void;
 }): Promise<string> {
   if (signal?.aborted) {
@@ -303,10 +326,12 @@ async function requestStreamedAnalysisText({
   const baseMaxTokens = estimateOutputTokens(built.transcriptChars, { ratio: 0.5, floor: 2048 });
   let text = "";
   let reasoningChars = 0;
+  const reportSummary = onSummaryDelta && buildSummaryReporter(onSummaryDelta);
 
   const onEvent = (event: StreamChatEvent): void => {
     if (event.type === "token") {
       text += event.data;
+      reportSummary?.(text);
     } else if (event.type === "reasoning") {
       reasoningChars += event.data.length;
     } else {
@@ -718,7 +743,8 @@ export function runOverviewAnalysis(
     ...(deps.http !== undefined ? { http: deps.http } : {}),
     cache,
     ...(deps.askCostGuard !== undefined ? { askCostGuard: deps.askCostGuard } : {}),
-    ...(deps.onProgress !== undefined ? { onProgress: deps.onProgress } : {})
+    ...(deps.onProgress !== undefined ? { onProgress: deps.onProgress } : {}),
+    ...(sections.summary && deps.onSummaryDelta ? { onSummaryDelta: deps.onSummaryDelta } : {})
   });
   if (!forceRefresh) {
     inflightOverviews.set(effectiveFinalKey, promise);
@@ -749,6 +775,7 @@ interface ExecuteOverviewRunArgs {
   cache: OverviewArtifactCachePort;
   askCostGuard?: (message: string) => Promise<unknown>;
   onProgress?: (notice: string) => void;
+  onSummaryDelta?: (text: string) => void;
 }
 
 async function executeOverviewRun({
@@ -767,7 +794,8 @@ async function executeOverviewRun({
   http,
   cache,
   askCostGuard,
-  onProgress
+  onProgress,
+  onSummaryDelta
 }: ExecuteOverviewRunArgs): Promise<OverviewAnalysis> {
   const { body, chapterSource, signature } = identity;
   const guardOverviewCost = async (estimatedCalls: number, estimatedTokens: number): Promise<void> => {
@@ -881,6 +909,7 @@ async function executeOverviewRun({
       ...(fetchImpl !== undefined ? { fetchImpl } : {}),
       ...(http !== undefined ? { http } : {}),
       ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {}),
+      ...(onSummaryDelta ? { onSummaryDelta } : {}),
       ...(onProgress !== undefined ? { onNotice: onProgress } : {})
     });
     const maxSeconds =
@@ -980,6 +1009,7 @@ async function executeOverviewRun({
       ...(fetchImpl !== undefined ? { fetchImpl } : {}),
       ...(http !== undefined ? { http } : {}),
       ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {}),
+      ...(onSummaryDelta ? { onSummaryDelta } : {}),
       ...(onProgress !== undefined ? { onNotice: onProgress } : {})
     });
     const part = validateAnalysis(
@@ -1165,6 +1195,7 @@ async function executeOverviewRun({
         provider,
         systemPrompt: getStateRelayFinalSummarySystemPrompt(site, hasCommentsContext, hasDanmakuContext),
         built: summaryBuilt,
+        ...(onSummaryDelta ? { onSummaryDelta } : {}),
         ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
         ...(signal !== undefined ? { signal } : {}),
         retries: 2,

@@ -162,11 +162,10 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     expect(document.body.textContent).not.toContain("过期增量");
   });
 
-  it("概览只展示结构化摘要，费用确认仅重试一次生成", async () => {
+  it("概览增量展示摘要，费用确认仅重试一次生成", async () => {
     const host = memoryClient();
-    const client = { ...host.client, capabilities: { ...host.client.capabilities, overviewDeltaFormat: "json" as const } };
     host.videos.A!.overview = null;
-    reader.mountReader(document.body, client, "A");
+    reader.mountReader(document.body, host.client, "A");
     node('[data-overview-action="generate"]').click();
     const requestId = host.tasks[0]!.requestId;
     host.emit({ type: "failed", requestId, clipKey: "A", error: "费用确认：字幕较长" });
@@ -174,10 +173,10 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     await vi.waitFor(() => expect(host.tasks[1]).toMatchObject({ kind: "overview", costConfirmed: true }));
     const retry = { clipKey: "A", requestId: host.tasks[1]!.requestId };
     expect(retry.requestId).not.toBe(requestId);
-    host.emit({ ...retry, type: "overview-delta", text: '{"summary":"新摘' });
-    host.emit({ ...retry, type: "overview-delta", text: '要","chapters":[' });
+    host.emit({ ...retry, type: "overview-delta", text: "新摘" });
+    expect(node('[aria-label="概览"]').textContent).toContain("新摘");
+    host.emit({ ...retry, type: "overview-delta", text: "要" });
     expect(node('[aria-label="概览"]').textContent).toContain("新摘要");
-    expect(document.body.textContent).not.toMatch(/summary|chapters/);
     host.emit({ ...retry, type: "cancelled" });
     node('[data-overview-action="generate"]').click();
     expect(host.tasks[2]).toMatchObject({ costConfirmed: false });

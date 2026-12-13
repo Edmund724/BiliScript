@@ -1,4 +1,3 @@
-import { parseLooseJson } from "@biliscript/core/ai/json-repair";
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
 import { isElementNode } from "../shared/cross-doc.js";
@@ -26,19 +25,8 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
 
   const preview = body.ownerDocument.createElement("p");
   function updatePreview() {
-    if (!requestId || !text) return;
-    let summary = text;
-    if (client.capabilities.overviewDeltaFormat === "json") {
-      try {
-        const value = parseLooseJson(text);
-        if (!value || typeof value !== "object" || !("summary" in value) || typeof value.summary !== "string") return;
-        summary = value.summary;
-      } catch {
-        return;
-      }
-    }
-    if (!summary || summary === preview.textContent) return;
-    preview.textContent = summary;
+    if (!requestId || !text || text === preview.textContent) return;
+    preview.textContent = text;
     if (!preview.parentNode) body.append(preview);
   }
 

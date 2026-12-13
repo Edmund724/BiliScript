@@ -1,6 +1,5 @@
 import { runOverviewAnalysis } from "@biliscript/core/ai/analysis-orchestrate";
-import type { ChatPortMessage } from "@biliscript/core/ai/chat-protocol";
-import { chatCompletion } from "@biliscript/core/ai/completion";
+import type { ChatPortMessage, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import { buildClipOverviewIdentity } from "@biliscript/core/ai/l1-chapter-index";
 import { runLadderChat } from "@biliscript/core/ai/ladder";
 import type { AiContext, ResolvedAiProvider, StreamChatEvent } from "@biliscript/core/ai/types";
@@ -14,7 +13,7 @@ import { communityTools, webSearch, type SearchConfig } from "./ai-tools";
 
 declare function __aiEvent(json: string): void;
 
-type GenerationTask = Extract<ReaderTask, { kind: "overview" | "chat" }> & { costConfirmed?: boolean };
+type GenerationTask = Extract<ReaderTask, { kind: "overview" | "chat" }> & { transcriptMode?: ChatTranscriptMode };
 
 export interface GenerationConfig {
   settings: Partial<KnownSettings>;
@@ -56,7 +55,8 @@ export async function generate(
   this: { http: HttpStreamPort; storage: StoragePort },
   task: GenerationTask,
   clip: AiContext,
-  config: GenerationConfig
+  config: GenerationConfig,
+  onTranscriptMode?: (mode: ChatTranscriptMode) => void
 ) {
   if (active) throw new Error("当前生成任务尚未结束，请等待或停止后重试。");
   const { clipKey, requestId } = task;
@@ -108,13 +108,7 @@ export async function generate(
         cache,
         askCostGuard: confirmCost,
         onProgress: message => emit({ clipKey, requestId, type: "progress", message: redact(message) }),
-        chatCompletion: request => chatCompletion({
-          ...request,
-          onEvent(event) {
-            request.onEvent?.(event);
-            if (event.type === "token") emit({ clipKey, requestId, type: "overview-delta", text: event.data });
-          }
-        })
+        onSummaryDelta: text => emit({ clipKey, requestId, type: "overview-delta", text })
       });
       emit({ clipKey, requestId, type: "overview-ready", analysis });
       return;
@@ -130,6 +124,7 @@ export async function generate(
         prompt: user.content,
         attachments: user.attachments,
         history: messages.slice(0, -1),
+        ...(task.transcriptMode ? { transcriptMode: task.transcriptMode } : {}),
         thinkingLevel: settings.aiThinkingLevel
       },
       provider,
@@ -147,6 +142,7 @@ export async function generate(
     }, {
       http: this.http,
       askCostGuard: (_, message) => confirmCost(message),
+      ...(onTranscriptMode ? { onTranscriptMode } : {}),
       loadL1Index: context => cache.loadL1(buildClipOverviewIdentity(context).l1Key)
     });
     signal.throwIfAborted();
