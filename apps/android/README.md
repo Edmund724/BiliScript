@@ -1,15 +1,17 @@
 # Android 阅读器
 
-需要 Node.js 22.18 或更高版本、PATH 上的 pnpm 12、JDK 17、Android SDK Platform 36。配置 `JAVA_HOME` 和 `ANDROID_HOME`。在仓库根目录运行以下 PowerShell 命令。
+需要 Node.js 24 或更高版本、PATH 上的 pnpm 12、JDK 21、Android SDK Platform 37 和 Build Tools 36.0.0。配置 `JAVA_HOME` 和 `ANDROID_HOME`。在仓库根目录运行以下 PowerShell 命令。
 
 ```powershell
 pnpm install --frozen-lockfile
 pnpm --dir apps/android build
 Set-Location apps/android/android
-.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
-Gradle 的 `preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单独的 pnpm 构建步骤。调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`，包含 `arm64-v8a` 和 `x86_64`。
+Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器。Java 和 Kotlin 均以 JVM 21 为目标。Gradle 直接从工作区加载 Capacitor Android 9.2.0，无需生成原生工程或同步插件。
+
+`preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单独的 pnpm 构建步骤。调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`，包含 `arm64-v8a` 和 `x86_64`。仪器包位于 `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`。
 
 - QuickJS 使用 `tsconfig.json`，输出 `app/src/main/assets/biliscript-core.js`。
 - Capacitor 使用 `tsconfig.webview.json`，从 `src/main.ts` 启动，页面和分块脚本写入 `app/src/main/assets/public/`。原生插件在 Activity 中注册，打包脚本直接生成 Capacitor 配置和空插件清单。

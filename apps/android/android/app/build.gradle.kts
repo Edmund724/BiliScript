@@ -2,7 +2,6 @@ import groovy.json.JsonSlurper
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android") version "2.3.20"
 }
 
 val workspace = rootDir.resolve("../../..")
@@ -12,6 +11,7 @@ val (major, minor, patch) = appVersion.split('.').map(String::toInt)
 android {
     namespace = "com.biliscript.android"
     compileSdk = rootProject.extra["compileSdkVersion"] as Int
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.biliscript.android"
@@ -26,18 +26,12 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
-}
-
-val bundleAndroidAssets by tasks.registering(Exec::class) {
+val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
     workingDir(rootDir.parentFile)
     if (System.getProperty("os.name").startsWith("Windows")) {
         commandLine("cmd", "/d", "/c", "pnpm", "build")
@@ -67,6 +61,6 @@ dependencies {
     implementation("io.github.dokar3:quickjs-kt:1.0.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
