@@ -19,6 +19,7 @@ const LANG_FAMILY_ALIASES: Record<string, string> = {
   jp: "ja",
   jpn: "ja",
   ko: "ko",
+  kr: "ko",
   kor: "ko",
   de: "de",
   deu: "de",
@@ -58,7 +59,10 @@ const MIN_JA_KANA_RATIO = 0.12;
 
 const URL_TOKEN_RE = /https?:\/\/\S+/gi;
 const NON_SPEECH_TAG_RE = /\[[^\]\r\n]{1,40}\]|（[^）\r\n]{1,40}）|[♪♫♩♬]/gu;
-const NON_SPEECH_ONLY_RE = /^(?:>>\s*)?(?:(?:(?:\[[^\]\r\n]+\]|（[^）\r\n]+）)|[♪♫♩♬](?:[^\r\n]*[♪♫♩♬])?)\s*)+$/u;
+const NON_SPEECH_BRACKET_RE = /^(?:>>\s*)?(?:(?:\[[^\]\r\n]+\]|（[^）\r\n]+）)\s*)+$/u;
+const NON_SPEECH_MUSIC_NOTE_RE = /^(?:>>\s*)?[♪♫♩♬](?:[^\r\n]*[♪♫♩♬])?$/u;
+const BCP47_LANG_TAG_RE = /^([a-z]{2,3})(?:-[a-z0-9]{1,8})*$/;
+const RESERVED_NON_LANG_SUBTAGS = new Set(["auto", "unknown", "und", "asr", "ai"]);
 const HAN_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 const KANA_CHAR_RE = /[\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff]/;
 const HANGUL_CHAR_RE = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/;
@@ -325,6 +329,27 @@ function inferLatinLang(rawText: string, tokens: readonly string[]): string {
   return "en";
 }
 
+export function isNonSpeechSegment(text: string): boolean {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed) {
+    return false;
+  }
+  if (NON_SPEECH_BRACKET_RE.test(trimmed) || NON_SPEECH_MUSIC_NOTE_RE.test(trimmed)) {
+    return true;
+  }
+  if (trimmed.includes("\n")) {
+    const lines = trimmed
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    return (
+      lines.length > 0 &&
+      lines.every((line) => NON_SPEECH_BRACKET_RE.test(line) || NON_SPEECH_MUSIC_NOTE_RE.test(line))
+    );
+  }
+  return false;
+}
+
 export function inferSubtitleLangFromText(text: unknown): string {
   const raw = String(text ?? "");
   if (!raw.trim()) {
@@ -333,7 +358,7 @@ export function inferSubtitleLangFromText(text: unknown): string {
   const lines = raw
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !NON_SPEECH_ONLY_RE.test(line));
+    .filter((line) => line.length > 0 && !isNonSpeechSegment(line));
   if (lines.length === 0) {
     return "";
   }
@@ -427,7 +452,7 @@ export function inferSubtitleLangFromItems(
       break;
     }
     const line = String(item?.content ?? "").trim();
-    if (!line || NON_SPEECH_ONLY_RE.test(line)) {
+    if (!line || isNonSpeechSegment(line)) {
       continue;
     }
     chunks.push(line);
@@ -468,12 +493,17 @@ export function getLangFamily(lan: unknown): string {
   const cleaned = String(lan || "")
     .trim()
     .toLowerCase()
-    .replace(/^(ai|asr)[-_]/, "");
-  if (!cleaned || cleaned === "auto" || cleaned === "unknown") {
+    .replace(/_/g, "-")
+    .replace(/^(?:ai|asr)-/, "");
+  if (!cleaned || RESERVED_NON_LANG_SUBTAGS.has(cleaned)) {
     return "";
   }
-  const primary = cleaned.split(/[-_]/)[0] || "";
-  if (!primary) {
+  const match = BCP47_LANG_TAG_RE.exec(cleaned);
+  if (!match) {
+    return "";
+  }
+  const primary = match[1] || "";
+  if (!primary || RESERVED_NON_LANG_SUBTAGS.has(primary)) {
     return "";
   }
   return Object.prototype.hasOwnProperty.call(LANG_FAMILY_ALIASES, primary)
