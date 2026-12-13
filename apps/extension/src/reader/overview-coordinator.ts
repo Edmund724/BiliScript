@@ -633,9 +633,19 @@ export function createOverviewCoordinator(
   }
 
   function cancelReaderOverview(): void {
+    const hadPendingOnDemand = pendingManualOverview || Boolean(onDemandAsrInFlight);
     pendingManualOverview = false;
     clearPendingShortsDwell();
+    if (onDemandAsrInFlight) {
+      taskEpoch += 1;
+      onDemandAsrInFlight = null;
+      onDemandAsrAttemptedKey = "";
+    }
     if (overview.phase !== "generating") {
+      if (hadPendingOnDemand) {
+        renderIfOpen();
+        notifyOverviewChanged();
+      }
       return;
     }
     cancelRequested = true;
@@ -812,7 +822,12 @@ export function createOverviewCoordinator(
           run = (async () => {
             try {
               const result = await ensureOnDemandAsr();
-              if (disposed || taskEpoch !== startEpoch || currentClipIdentityKey() !== startClipKey) {
+              if (
+                disposed ||
+                taskEpoch !== startEpoch ||
+                currentClipIdentityKey() !== startClipKey ||
+                !pendingManualOverview
+              ) {
                 return;
               }
               if (result.ok && getClipBody().length > 0) {

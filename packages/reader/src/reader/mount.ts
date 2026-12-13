@@ -53,6 +53,7 @@ export interface ReadingPanelContext {
   settingsReady: Promise<void>;
   ensureSubtitlesForAiAction(options?: {
     onProgress?: (message: string) => void;
+    isCancelled?: () => boolean;
   }): Promise<ReaderOnDemandAsrResult>;
   cancelActiveAsr(): Promise<void>;
 }
@@ -182,7 +183,11 @@ function mountSnapshot(
   }).catch(report);
   async function ensureSubtitlesForAiAction(opts?: {
     onProgress?: (message: string) => void;
+    isCancelled?: () => boolean;
   }): Promise<ReaderOnDemandAsrResult> {
+    if (opts?.isCancelled?.()) {
+      return { ok: false, cancelled: true };
+    }
     if (clipState.subtitleBody.length > 0) {
       return { ok: true };
     }
@@ -190,7 +195,7 @@ function mountSnapshot(
       return { ok: true };
     }
     await settingsReady;
-    if (session.disposed) {
+    if (session.disposed || opts?.isCancelled?.()) {
       return { ok: false, cancelled: true };
     }
     if (clipState.subtitleBody.length > 0) {

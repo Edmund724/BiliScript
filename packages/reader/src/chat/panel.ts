@@ -212,7 +212,8 @@ export function mountChatPanel(
           if (!session.disposed && seq === prepareSeq) {
             notice(message || "正在进行语音转写，完成后自动发送…");
           }
-        }
+        },
+        isCancelled: () => seq !== prepareSeq
       });
       if (session.disposed || seq !== prepareSeq) return "ignored";
       preparingAsr = false;

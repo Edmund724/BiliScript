@@ -102,7 +102,8 @@ export function mountOverview(root: HTMLElement, context: ReadingPanelContext) {
         if (session.disposed || seq !== prepareSeq) return;
         progress = message;
         render();
-      }
+      },
+      isCancelled: () => seq !== prepareSeq
     }).then(result => {
       if (session.disposed || seq !== prepareSeq) return;
       preparingAsr = false;

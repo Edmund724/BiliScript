@@ -183,6 +183,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
   let waitToken = 0;
   let activeWaitFinish: ((ok: boolean) => void) | null = null;
   let kickCurrentWait: (() => void) | null = null;
+  let cancelOnDemandAsrWait: (() => void) | null = null;
 
   async function pollContext(): Promise<{ ok: boolean; pending: boolean }> {
     if (deps.isSessionClosed()) {
@@ -719,13 +720,35 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
       canTriggerOnDemandAsrReason(chatSessionState.contextData.noSubtitleReason ?? null)
     ) {
       onDemandAsrPending = true;
+      let cancelledByGate = false;
+      let myCancel!: () => void;
+      const cancelGate = new Promise<void>((resolve) => {
+        myCancel = () => {
+          cancelledByGate = true;
+          resolve();
+        };
+        cancelOnDemandAsrWait = myCancel;
+      });
       try {
-        await deps.ensureOnDemandAsr();
+        await Promise.race([
+          Promise.resolve(deps.ensureOnDemandAsr()).then(
+            () => undefined,
+            () => undefined
+          ),
+          cancelGate
+        ]);
       } finally {
-        onDemandAsrPending = false;
-        clearWaitNotice();
+        if (cancelOnDemandAsrWait === myCancel) {
+          onDemandAsrPending = false;
+          cancelOnDemandAsrWait = null;
+          clearWaitNotice();
+        }
       }
-      if (deps.isSessionClosed() || cancelledWaitGeneration === currentWaitGeneration) {
+      if (
+        cancelledByGate ||
+        deps.isSessionClosed() ||
+        cancelledWaitGeneration === currentWaitGeneration
+      ) {
         return { pass: false, kind: "cancelled" };
       }
       await deps.loadContextState({ forceRefresh: false, silent: true, preserveInput: true }).catch(() => null);
@@ -769,7 +792,13 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
       }
       cancelledWaitGeneration = waitGeneration;
       onDemandAsrPending = false;
+      const cancelOnDemand = cancelOnDemandAsrWait;
+      cancelOnDemandAsrWait = null;
+      cancelOnDemand?.();
       cancelSubtitleWait();
+      if (waitingUiActive || asrWaitingActive) {
+        clearWaitNotice();
+      }
     },
     bindStatusBus,
     unbindStatusBus,

@@ -623,4 +623,47 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     expect(manualHost.tasks).toMatchObject([{ kind: "asr", clipKey: "A" }]);
     manualMount.dispose();
   });
+
+  it("跨端阅读器在 settingsReady 尚未兑现前取消概览或对话准备态，后续设置返回后不再补起多余转写", async () => {
+    const ovHost = memoryClient();
+    ovHost.videos.A!.clip.subtitleBody = [];
+    ovHost.videos.A!.overview = null;
+    ovHost.videos.A!.asrEligible = true;
+    let releaseOvSettings!: () => void;
+    ovHost.client.host.getSettings = () =>
+      new Promise((resolve) => {
+        releaseOvSettings = () => resolve(roundTrip({ ...DEFAULT_SETTINGS, asrAutoFallback: "on-demand" }));
+      });
+    const ovMount = reader.mountReader(document.body, ovHost.client, "A");
+    node('[data-overview-action="generate"]').click();
+    node('[data-overview-action="cancel"]').click();
+    releaseOvSettings();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ovHost.tasks).toHaveLength(0);
+    ovMount.dispose();
+
+    const chatHost = memoryClient();
+    chatHost.videos.A!.clip.subtitleBody = [];
+    chatHost.videos.A!.overview = null;
+    chatHost.videos.A!.asrEligible = true;
+    let releaseChatSettings!: () => void;
+    chatHost.client.host.getSettings = () =>
+      new Promise((resolve) => {
+        releaseChatSettings = () => resolve(roundTrip({ ...DEFAULT_SETTINGS, asrAutoFallback: "on-demand" }));
+      });
+    const chatMount = reader.mountReader(document.body, chatHost.client, "A");
+    node("#biliscript-reading-tab-chat").click();
+    typeText('[data-reader-action="chat-input"]', "取消前的草稿");
+    action("chat-send").click();
+    action("chat-send").click();
+    releaseChatSettings();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(chatHost.tasks).toHaveLength(0);
+    expect(node<HTMLTextAreaElement>('[data-reader-action="chat-input"]').value).toBe("取消前的草稿");
+    chatMount.dispose();
+  });
 });

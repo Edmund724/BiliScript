@@ -1129,4 +1129,52 @@ describe("自动生成开关与本地缓存复用", () => {
     expect(runOverviewAnalysis).toHaveBeenCalledTimes(2);
     expect(coordinator.getPhase()).toBe("empty");
   });
+
+  it("按需转写进行中调用 cancel() 后，即使转写后续完成也不自动拉起已取消的概览生成", async () => {
+    const clip = {
+      ...seedClip(),
+      subtitleBody: [] as SubtitleBodyItem[],
+      subtitleFetchState: "empty" as "empty" | "ready",
+      noSubtitleReason: "asr-disabled" as "asr-disabled" | null
+    };
+    const asrDeferred = deferred<{ ok: true; status: "transcribed" }>();
+    const runOverviewAnalysis = vi.fn(async (_args: RunArgs) => SAMPLE_ANALYSIS);
+    const ensureOnDemandAsr = vi.fn<NonNullable<CreateOverviewCoordinatorDeps["ensureOnDemandAsr"]>>(
+      () => asrDeferred.promise
+    );
+    const coordinator = createOverviewCoordinator({
+      getClip: () => clip,
+      ensureOnDemandAsr,
+      isReadingViewOpen: () => true,
+      resolveProvider: async () => PROVIDER,
+      loadAnalysis: async () =>
+        ({
+          runOverviewAnalysis,
+          loadCachedOverviewAnalysis: async () => null
+        }) as unknown as typeof import("../../apps/extension/src/ai/analysis.js"),
+      confirm: async () => true,
+      registerUiActions: () => {},
+      now: () => 0,
+      setInterval: (() => 1) as unknown as typeof setInterval,
+      clearInterval: (() => {}) as unknown as typeof clearInterval
+    });
+
+    const pending = coordinator.trigger({ manual: true });
+    await vi.waitFor(() => expect(ensureOnDemandAsr).toHaveBeenCalledTimes(1));
+    expect(coordinator.getSnapshot()).toMatchObject({ phase: "empty", pendingManualOverview: true });
+
+    coordinator.cancel();
+    const cancelledSnapshot = coordinator.getSnapshot();
+    expect(cancelledSnapshot.phase).toBe("empty");
+    expect("pendingManualOverview" in cancelledSnapshot ? cancelledSnapshot.pendingManualOverview : undefined).toBeUndefined();
+
+    clip.subtitleBody = [...BODY];
+    clip.subtitleFetchState = "ready";
+    clip.noSubtitleReason = null;
+    asrDeferred.resolve({ ok: true, status: "transcribed" });
+    await pending;
+
+    expect(runOverviewAnalysis).not.toHaveBeenCalled();
+    expect(coordinator.getPhase()).toBe("idle");
+  });
 });
