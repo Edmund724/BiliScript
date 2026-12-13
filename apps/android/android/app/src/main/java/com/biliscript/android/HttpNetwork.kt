@@ -34,7 +34,8 @@ internal fun HttpUrl.belongsTo(domain: String) =
 private fun HttpUrl.isBiliSite() = belongsTo("bilibili.com") || belongsTo("hdslb.com")
 
 private fun HttpUrl.isMediaCdn() =
-    belongsTo("bilivideo.com") || belongsTo("bilivideo.cn") || belongsTo("akamaized.net")
+    belongsTo("bilivideo.com") || belongsTo("akamaized.net") ||
+        (belongsTo("bilivideo.cn") && !belongsTo("mcdn.bilivideo.cn"))
 
 private fun HttpUrl.isShortLink() = isHttps && port == 443 && host in shortLinks
 

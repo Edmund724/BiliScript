@@ -112,6 +112,7 @@ class NativeAudioTest {
         when (url.encodedPath) {
             "/denied" -> reply(403)
             "/short" -> reply(200, byteArrayOf(1, 2), "Content-Length", "65536")
+            "/edge" -> reply(302, headers = arrayOf("Location", "https://a.mcdn.bilivideo.cn/peer"))
             "/redirect" -> reply(302, headers = arrayOf("Location", "https://b.akamaized.net/audio.m4s"))
             else -> reply(200, aacFixture())
         }
@@ -119,10 +120,11 @@ class NativeAudioTest {
         val result = runtime.decode(
             "https://upos-a.bilivideo.com/denied",
             "https://upos-b.bilivideo.cn/short",
-            "https://upos-c.bilivideo.com/redirect"
+            "https://upos-c.bilivideo.com/edge",
+            "https://upos-d.bilivideo.com/redirect"
         )
         assertEquals("done", result)
-        assertEquals(listOf("/denied", "/short", "/redirect", "/audio.m4s"),
+        assertEquals(listOf("/denied", "/short", "/edge", "/redirect", "/audio.m4s"),
             capture.requests.map { it.url.encodedPath })
         assertTrue(capture.requests.all { it.header("Referer") == "https://www.bilibili.com/" })
         assertTrue(capture.requests.all { it.header("Cookie") == null })
