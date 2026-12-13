@@ -1,0 +1,133 @@
+package com.biliscript.android
+
+import okhttp3.CookieJar
+import okhttp3.Dns
+import okhttp3.Headers
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONObject
+import java.io.IOException
+import java.net.Inet4Address
+import java.net.Proxy
+import javax.net.ssl.SSLException
+
+internal class Ipv4FirstDns(private val delegate: Dns) : Dns {
+    override fun lookup(hostname: String) =
+        delegate.lookup(hostname).sortedBy { it !is Inet4Address }
+}
+
+private val strippedHeaders = setOf(
+    "cookie", "cookie2", "referer", "host", "proxy-authorization", "content-length", "transfer-encoding"
+)
+private val redirects = setOf(301, 302, 303, 307, 308)
+private val publicReads = setOf("GET", "HEAD")
+private val shortLinks = setOf("b23.tv", "bili2233.cn")
+
+internal fun HttpUrl.belongsTo(domain: String) =
+    isHttps && port == 443 && (host == domain || host.endsWith(".$domain"))
+
+private fun HttpUrl.isBiliSite() = belongsTo("bilibili.com") || belongsTo("hdslb.com")
+
+private fun HttpUrl.isBiliRoute() = isBiliSite() || (isHttps && port == 443 && host in shortLinks)
+
+private fun HttpUrl.requireHttps(): HttpUrl {
+    require(isHttps && username.isEmpty() && password.isEmpty())
+    return this
+}
+
+private fun initialRequest(options: JSONObject, bytes: ByteArray?): Request {
+    val method = options.optString("method", "GET")
+    val body = bytes ?: when (method) {
+        "POST", "PUT", "PATCH" -> ByteArray(0)
+        else -> null
+    }
+    val request = Request.Builder()
+        .url(options.getString("url").toHttpUrl().requireHttps())
+        .method(method, body?.toRequestBody())
+    options.optJSONObject("headers")?.let { headers ->
+        for (name in headers.keys()) {
+            if (name.lowercase() !in strippedHeaders) request.header(name, headers.getString(name))
+        }
+    }
+    return request.build()
+}
+
+private fun Request.redirect(status: Int, location: String): Request {
+    val next = requireNotNull(url.resolve(location)).requireHttps()
+    val crossOrigin = url.host != next.host || url.port != next.port
+    val toGet = (status == 303 && method != "HEAD") || (status in 301..302 && method == "POST")
+    require(!crossOrigin || method in publicReads || toGet)
+    val builder = newBuilder().url(next)
+    if (crossOrigin) builder.headers(Headers.Builder().build())
+    if (toGet) builder.method("GET", null).removeHeader("Content-Type").removeHeader("Content-Encoding")
+    return builder.build()
+}
+
+private fun safeReferrer(value: String): String {
+    val source = value.toHttpUrlOrNull()?.takeIf {
+        it.belongsTo("bilibili.com") && it.username.isEmpty() && it.password.isEmpty()
+    } ?: return "https://www.bilibili.com/"
+    return source.newBuilder().query(null).fragment(null).build().toString()
+}
+
+internal class HttpNetwork(base: OkHttpClient) {
+    private val client = base.newBuilder()
+        .dns(Ipv4FirstDns(base.dns))
+        .cookieJar(CookieJar.NO_COOKIES)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+    private val direct = client.newBuilder().proxy(Proxy.NO_PROXY).build()
+    private val cookies = AnonymousCookies()
+
+    fun open(exchange: HttpExchange, options: JSONObject, body: ByteArray?): Response {
+        var request = initialRequest(options, body)
+        val referrer = safeReferrer(options.optString("referrer"))
+        var include = options.optString("credentials") == "include" && request.url.isBiliRoute()
+        var hops = 0
+        while (true) {
+            val url = request.url
+            if (include && url.belongsTo("bilibili.com")) {
+                cookies.initialize { send(exchange, it) }
+            }
+            val outgoing = request.newBuilder().apply {
+                if (url.isBiliSite()) {
+                    header("Referer", referrer)
+                    if (include) cookies.header(url)?.let { header("Cookie", it) }
+                }
+            }.build()
+            val response = send(exchange, outgoing)
+            if (include && url.isBiliSite()) cookies.accept(url, response.headers)
+            val location = response.header("Location")
+            if (location == null || response.code !in redirects) return response
+
+            response.close()
+            require(++hops <= 10)
+            request = request.redirect(response.code, location)
+            include = include && request.url.isBiliRoute()
+        }
+    }
+
+    private fun send(exchange: HttpExchange, request: Request): Response {
+        val eligible = request.url.isBiliRoute() && request.method in publicReads &&
+            request.header("Authorization") == null
+        if (!eligible) return exchange.execute(client, request)
+        val proxy = client.proxy ?: client.proxySelector.select(request.url.toUri()).firstOrNull()
+        if (proxy == null || proxy.type() == Proxy.Type.DIRECT) return exchange.execute(direct, request)
+
+        val proxied = client.newBuilder().proxy(proxy).build()
+        try {
+            val response = exchange.execute(proxied, request)
+            if (response.code != 412) return response
+            response.close()
+        } catch (e: IOException) {
+            if (e is SSLException || exchange.cancelled) throw e
+        }
+        return exchange.execute(direct, request)
+    }
+}
