@@ -246,6 +246,62 @@ describe("移动端阅读面板的 JSON 宿主", () => {
     expect(host.cancelled).toEqual([{ clipKey: "A", requestId: host.tasks[0]!.requestId }]);
   });
 
+  it("回到前台保留未发送问题，发送后再次回放快照不恢复旧问题", () => {
+    const host = memoryClient();
+    reader.mountReader(document.body, host.client, "A");
+    node("#biliscript-reading-tab-chat").click();
+    const input = '[data-reader-action="chat-input"]';
+    const event = { type: "snapshot", clipKey: "A", snapshot: host.videos.A! } as const;
+    typeText(input, "第一段\n请解释第二段");
+    host.emit(event);
+    expect(node<HTMLTextAreaElement>(input).value).toBe("第一段\n请解释第二段");
+    expect(host.tasks).toHaveLength(0);
+    action("chat-send").click();
+    expect(host.tasks[0]).toMatchObject({ messages: [{ role: "user", content: "第一段\n请解释第二段" }] });
+    host.emit(event);
+    expect(node<HTMLTextAreaElement>(input).value).toBe("");
+  });
+
+  it("同一对话重订阅保留追问，切换对话或视频不带入草稿", async () => {
+    const host = memoryClient();
+    const video = host.videos.A!;
+    video.conversationId = generateConversationId();
+    host.client.host.loadConversation = async id => ({
+      id, kind: "chat", contextKey: "A", contextTitle: "视频 A", contextUrl: "", contextRef: video.clip,
+      isVideoContext: true, createdAt: 1, updatedAt: 2, title: "第一问", messages: [user, assistant]
+    });
+    reader.mountReader(document.body, host.client, "A");
+    node("#biliscript-reading-tab-chat").click();
+    const input = '[data-reader-action="chat-input"]';
+    await vi.waitFor(() => expect(node<HTMLTextAreaElement>(input).readOnly).toBe(false));
+    typeText(input, "继续追问");
+    host.emit({ type: "snapshot", clipKey: "A", snapshot: video });
+    await vi.waitFor(() => expect(node<HTMLTextAreaElement>(input).readOnly).toBe(false));
+    expect(node<HTMLTextAreaElement>(input).value).toBe("继续追问");
+    video.conversationId = generateConversationId();
+    host.emit({ type: "snapshot", clipKey: "A", snapshot: video });
+    await vi.waitFor(() => expect(node<HTMLTextAreaElement>(input).readOnly).toBe(false));
+    expect(node<HTMLTextAreaElement>(input).value).toBe("");
+    action("chat-new").click();
+    typeText(input, "新对话草稿");
+    host.emit({ type: "snapshot", clipKey: "A", snapshot: video });
+    expect(node<HTMLTextAreaElement>(input).value).toBe("新对话草稿");
+    expect(document.querySelector(".chat-msg-assistant")).toBeNull();
+    const previous = video.conversationId;
+    host.client.host.listConversations = async () => [{
+      id: previous, kind: "chat", contextKey: "A", contextTitle: "视频 A", contextUrl: "", contextRef: video.clip,
+      isVideoContext: true, createdAt: 1, updatedAt: 2, title: "第一问", messageCount: 2, hasImages: false
+    }];
+    action("chat-history").click();
+    const open = await vi.waitFor(() => node(".chat-history-open"));
+    open.click();
+    host.emit({ type: "snapshot", clipKey: "A", snapshot: video });
+    expect(node<HTMLTextAreaElement>(input).value).toBe("新对话草稿");
+    expect(document.querySelector(".chat-msg-assistant")).toBeNull();
+    reader.mountReader(document.body, host.client, "B");
+    expect(node<HTMLTextAreaElement>(input).value).toBe("");
+  });
+
   it("字幕下载按指定轨道、语言和日期导出，即使面板隐藏双语", async () => {
     const host = memoryClient();
     const video = host.videos.A!;

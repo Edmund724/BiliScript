@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
-import { mountChatPanel } from "../chat/panel.js";
+import { mountChatPanel, type ChatDraft } from "../chat/panel.js";
 import { clipState, state, transitionReaderShell } from "../core/state.js";
 import type { ReaderEvent, ReaderSnapshot } from "../host/contracts.js";
 import { bindReaderSession, type ReaderClient } from "../host/session.js";
@@ -63,12 +63,17 @@ function applyClip(clip: ReaderSnapshot["clip"]): void {
   state.reader.setSettingsExpanded(false);
 }
 
+interface ReaderResume {
+  tab: number;
+  draft?: ChatDraft;
+}
+
 function mountSnapshot(
   root: HTMLElement,
   client: ReaderClient,
   clipKey: string,
   initial: ReaderSnapshot,
-  previousTab: number | undefined,
+  resume: ReaderResume,
   session: DisposableContext,
   options: ReaderOptions
 ): (event: ReaderEvent) => void {
@@ -147,11 +152,10 @@ function mountSnapshot(
   const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   const settingsRoot = element(`#${ids.readingSettingsPanel}`);
   const settingsButton = element('[data-reader-action="settings"]');
-  let activeIndex = previousTab ?? (options.openAiSetup ? 0 : 1);
   const segments = attachSegmentedControl({
     tablist,
     getTabs: () => tabs,
-    getActiveIndex: () => activeIndex,
+    getActiveIndex: () => resume.tab,
     onSelect: activateTab,
     enableKeyboard: client.capabilities.supportsShortcuts
   });
@@ -160,7 +164,7 @@ function mountSnapshot(
   function activateTab(index: number, options?: { moveFocus: boolean }): void {
     const name = names[index];
     if (!name) return;
-    activeIndex = index;
+    resume.tab = index;
     setReaderActiveScriptTab(name);
     tablist.dataset.activeTab = name;
     tablist.dataset.activeIndex = String(index);
@@ -178,7 +182,7 @@ function mountSnapshot(
     segments.sync();
   }
   tabs.forEach((tab, i) => tab.addEventListener("click", () => activateTab(i), { signal }));
-  activateTab(activeIndex);
+  activateTab(resume.tab);
 
   const overview = mountOverview(panels[1], context);
   const subtitle = mountSubtitlePanel(panels[0], context);
@@ -187,7 +191,8 @@ function mountSnapshot(
     mountNoteDrawer(element("[data-reader-notes]"), client, clipKey, snapshot, session, options.supportsExport !== false);
   if (notes) notesButton.addEventListener("click", notes.open, { signal });
   else notesButton.remove();
-  const chat = options.openAiSetup ? undefined : mountChatPanel(panels[2], context, notes?.append);
+  const chat = options.openAiSetup ? undefined : mountChatPanel(panels[2], context, notes?.append, resume.draft);
+  if (chat) session.track(() => { resume.draft = chat.getDraft(); });
   if (options.openAiSetup) {
     panels[2].innerHTML = '<p>请先配置 AI 平台和默认模型。</p><button type="button">配置 AI 平台</button>';
     panels[2].querySelector("button")?.addEventListener("click", options.openAiSetup, { signal });
@@ -205,7 +210,7 @@ function mountSnapshot(
     settingsButton.setAttribute("aria-expanded", String(expanded));
     settingsButton.textContent = expanded ? "返回" : "设置";
     tablist.hidden = expanded;
-    activateTab(activeIndex);
+    activateTab(resume.tab);
     if (!settingsMounted) {
       options.mountSettings(settingsRoot, client, session, settingsChanged);
       settingsMounted = true;
@@ -246,6 +251,7 @@ export function mountReader(root: HTMLElement, client: ReaderClient, clipKey: st
   loading.setAttribute("role", "status");
   loading.textContent = "正在加载文摘…";
   root.replaceChildren(loading);
+  const resume: ReaderResume = { tab: options.openAiSetup ? 0 : 1 };
   let current: DisposableContext | undefined;
   let handle: ((event: ReaderEvent) => void) | undefined;
   function showError(error: unknown): void {
@@ -265,13 +271,12 @@ export function mountReader(root: HTMLElement, client: ReaderClient, clipKey: st
         handle?.(event);
         return;
       }
-      const tab = root.querySelector<HTMLElement>('[role="tablist"]')?.dataset.activeIndex;
       handle = undefined;
       current?.dispose();
       const child = parent.createChild();
       current = child;
       try {
-        const dispatch = mountSnapshot(root, client, clipKey, event.snapshot, tab === undefined ? undefined : Number(tab), child, options);
+        const dispatch = mountSnapshot(root, client, clipKey, event.snapshot, resume, child, options);
         if (!child.disposed) handle = dispatch;
       } catch (error) {
         if (!child.disposed) showError(error);
