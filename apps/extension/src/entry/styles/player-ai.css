@@ -304,7 +304,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .biliscript-watchlater-remove-wrap {
+  .biliscript-watchlater-remove-wrap,
+  .biliscript-watchlater-remove-wrap.is-active,
+  .biliscript-watchlater-remove-wrap:hover,
+  .biliscript-watchlater-remove-wrap:focus-within {
+    transform: none;
     transition: opacity 0.15s ease-out;
   }
 

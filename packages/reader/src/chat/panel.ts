@@ -154,7 +154,10 @@ export function mountChatPanel(
   const renderer = createChatStreamRenderer({
     messages,
     getTimestampNavDeps: () =>
-      readerTimestamps(client, clipKey, snapshot, session, notice, { tooltipContainer: messages }),
+      readerTimestamps(client, clipKey, snapshot, session, notice, {
+        tooltipContainer: messages,
+        requireChatDanmakuEnabled: true
+      }),
     onNotice: notice,
     ...(appendNote ? { onAppendToNote: (_: number, raw: string) => appendNote(raw) } : {}),
     ...(context.options.supportsExport === false ? {} : {
@@ -277,8 +280,13 @@ export function mountChatPanel(
 
   async function persist(id: ConversationId): Promise<void> {
     const meta = chatSessionState.currentConversationMeta;
+    const includeVideoDanmaku =
+      (chatSessionState.contextData?.summaryIncludeDanmaku ?? state.settings?.summaryIncludeDanmaku) === true;
     const danmakuDigest = compactDanmakuDigest(
-      meta?.danmakuDigest ?? chatSessionState.contextData?.danmakuDigest ?? clip.danmakuDigest
+      meta?.danmakuDigest ??
+        (includeVideoDanmaku
+          ? (chatSessionState.contextData?.danmakuDigest ?? clip.danmakuDigest)
+          : null)
     );
     const now = Date.now();
     const conversation: OrdinaryConversation = {

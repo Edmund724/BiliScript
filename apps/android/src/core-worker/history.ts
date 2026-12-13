@@ -12,7 +12,6 @@ import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import type { ReaderTask } from "@biliscript/reader/host/contracts";
 import type { ActiveClipEvictionLease, StoragePort } from "@biliscript/core/ports/storage";
 import { decodeBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
-import { clearTurnDanmakuDigest, consumeTurnDanmakuDigest } from "./ai";
 
 const historyFamily = "androidHistory:";
 export const overviewFamily = "androidOverview:";
@@ -77,7 +76,6 @@ export function createHistory(storage: StoragePort) {
     if (pending.has(key)) throw new Error("当前任务正在生成，请先停止。");
     let conversation: OrdinaryConversation | undefined;
     if (task.kind === "chat") {
-      await clearTurnDanmakuDigest(storage, clipKey).catch(() => {});
       const { conversationId: id, messages } = task;
       const previous = await loadConversation(clipKey, id);
       const now = Date.now();
@@ -98,7 +96,8 @@ export function createHistory(storage: StoragePort) {
     clipKey: string,
     kind: "overview" | "chat",
     result: OverviewAnalysis | ChatSessionMessage | null,
-    transcriptMode?: ChatTranscriptMode
+    transcriptMode?: ChatTranscriptMode,
+    danmakuDigest?: unknown
   ) {
     const key = kind === "chat" ? clipKey : overviewFamily + clipKey;
     const job = pending.get(key);
@@ -108,7 +107,7 @@ export function createHistory(storage: StoragePort) {
       if (!result) return;
       if (job.conversation && "role" in result) {
         const conversation = job.conversation;
-        const turnDanmaku = await consumeTurnDanmakuDigest(storage, clipKey).catch(() => null);
+        const turnDanmaku = compactDanmakuDigest(danmakuDigest);
         const nextDanmaku = turnDanmaku ?? compactDanmakuDigest(conversation.danmakuDigest);
         await saveConversation(clipKey, {
           ...conversation,
@@ -121,9 +120,6 @@ export function createHistory(storage: StoragePort) {
         await storage.writeCacheEntry(key, result, { family: overviewFamily, clipKey });
       }
     } finally {
-      if (kind === "chat") {
-        await clearTurnDanmakuDigest(storage, clipKey).catch(() => {});
-      }
       job.lease.release();
     }
   }

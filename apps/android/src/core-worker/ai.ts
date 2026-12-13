@@ -26,34 +26,6 @@ export interface GenerationConfig {
 }
 
 let active: AbortController | undefined;
-const pendingChatDanmakuKey = (clipKey: string) => `androidPendingChatDanmaku:${clipKey}`;
-
-export async function clearTurnDanmakuDigest(storage: StoragePort, clipKey: string): Promise<void> {
-  if (!clipKey) return;
-  await storage.remove("local", pendingChatDanmakuKey(clipKey));
-}
-
-export async function saveTurnDanmakuDigest(
-  storage: StoragePort,
-  clipKey: string,
-  digest: DanmakuDigest
-): Promise<void> {
-  if (!clipKey) return;
-  const compact = compactDanmakuDigest(digest);
-  if (!compact) return;
-  await storage.set("local", pendingChatDanmakuKey(clipKey), compact);
-}
-
-export async function consumeTurnDanmakuDigest(
-  storage: StoragePort,
-  clipKey: string
-): Promise<DanmakuDigest | null> {
-  if (!clipKey) return null;
-  const key = pendingChatDanmakuKey(clipKey);
-  const raw = await storage.get("local", key);
-  await storage.remove("local", key);
-  return compactDanmakuDigest(raw);
-}
 
 export function abortGeneration() {
   active?.abort();
@@ -88,7 +60,8 @@ export async function generate(
   task: GenerationTask,
   clip: AiContext,
   config: GenerationConfig,
-  onTranscriptMode?: (mode: ChatTranscriptMode) => void
+  onTranscriptMode?: (mode: ChatTranscriptMode) => void,
+  onDanmakuDigest?: (digestJson: string) => void
 ) {
   if (active) throw new Error("当前生成任务尚未结束，请等待或停止后重试。");
   const { clipKey, requestId } = task;
@@ -167,6 +140,12 @@ export async function generate(
     const { conversationId, messages } = task;
     const user = messages.at(-1);
     if (user?.role !== "user" || !user.content.trim()) throw new Error("请输入提问内容后重试。");
+    const reportTurnDanmakuDigest = (digest: DanmakuDigest | null | undefined): void => {
+      const compact = compactDanmakuDigest(digest);
+      if (compact && onDanmakuDigest) {
+        onDanmakuDigest(JSON.stringify(compact));
+      }
+    };
     let chatDanmakuDigest: DanmakuDigest | null = null;
     if (settings.summaryIncludeDanmaku) {
       const existing = compactDanmakuDigest(clip.danmakuDigest);
@@ -176,9 +155,7 @@ export async function generate(
         const fetched = await loadOrFetchDanmaku(false).catch(() => null);
         chatDanmakuDigest = fetched?.status === "present" ? compactDanmakuDigest(fetched.digest) : null;
       }
-      if (chatDanmakuDigest) {
-        await saveTurnDanmakuDigest(this.storage, clipKey, chatDanmakuDigest).catch(() => {});
-      }
+      reportTurnDanmakuDigest(chatDanmakuDigest);
     }
     let searchNotice: string | undefined;
     const search = webSearch(this.http, signal, settings, provider, searchProviders, data => { searchNotice = data; });
@@ -203,9 +180,7 @@ export async function generate(
       fetchDanmakuSummary: async () => {
         const result = await loadOrFetchDanmaku(false);
         const compact = result.status === "present" ? compactDanmakuDigest(result.digest) : null;
-        if (compact) {
-          await saveTurnDanmakuDigest(this.storage, clipKey, compact).catch(() => {});
-        }
+        reportTurnDanmakuDigest(compact);
         return result;
       },
       ...(search ? { webSearch: search } : {}),
