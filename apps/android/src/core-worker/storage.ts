@@ -38,7 +38,6 @@ declare const __bsStorage: {
   totalBytes(): number;
 };
 
-// QuickJS 实例各有专用线程，淘汰计划与提交之间不能插入其他实例的写入或加锁。
 function withCacheLock<T>(commit: () => T): T {
   __bsStorage.lockCache();
   try {
