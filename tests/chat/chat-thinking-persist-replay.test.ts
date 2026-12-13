@@ -200,6 +200,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       const renderer = createChatStreamRenderer({
         messages,
         getTimestampNavDeps: () => ({}),
+        onSpeak: vi.fn(),
         onContinue,
         onRegenerate
       });

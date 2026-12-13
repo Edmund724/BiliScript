@@ -1,4 +1,3 @@
-import { supportsTtsSpeech } from "../shared/runtime-capabilities.js";
 import type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 export type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
@@ -596,10 +595,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     onSaveNote: saveNoteAssistant,
     ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     onNotice: (message) => deps.ui.messagesNotice.show(message, 4000),
-    ...(supportsTtsSpeech() ? {
-      onSpeak: (messageId: string, button: HTMLButtonElement, text: HTMLElement) =>
-        speech.toggle(button, text, { messageId })
-    } : {}),
+    ...speech.actions,
     onClear: () => {
       invalidatePermissionRecovery();
       speech.stop();

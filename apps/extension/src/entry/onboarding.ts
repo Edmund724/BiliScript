@@ -53,7 +53,7 @@ import {
   initCustomSelect,
   setCustomSelectValue
 } from "@biliscript/reader/ui/custom-select";
-import { createModelCombobox, type ModelComboboxClasses } from "../ui/model-picker.js";
+import { createModelCombobox, type ModelComboboxClasses } from "@biliscript/reader/ui/model-picker";
 import {
   cancelFormShake,
   shakeFormTarget,
@@ -69,7 +69,7 @@ import {
   findDeepSeekAsrProvider,
   isDeepSeekAsrActive,
   isOfficialDeepSeekAiDraft
-} from "../ui/ai-credential-link.js";
+} from "@biliscript/reader/ui/ai-credential-link";
 import {
   packProviderCredentialDraft,
   resolveProviderPermissionOrigins,

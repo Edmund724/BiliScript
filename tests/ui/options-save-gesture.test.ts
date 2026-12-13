@@ -53,9 +53,11 @@ describe("host 权限代申请：单一实现", () => {
 
 describe("调用方手势同步链（调用前零先行 await）", () => {
   it("model-picker 下拉箭头 click：函数体开头到权限申请调用之间没有先行 await", () => {
-    const source = readSource("../../apps/extension/src/ui/model-picker.js");
+    const adapter = readSource("../../apps/extension/src/ui/model-picker.js");
+    expect(adapter).toContain("requestOrigins: requestProviderOriginsViaBackground");
+    const source = readSource("../../packages/reader/src/ui/model-picker.js");
     const start = source.indexOf('.addEventListener("click", async');
-    const request = source.indexOf("requestProviderOriginsViaBackground(", start);
+    const request = source.indexOf("requestOrigins?.(", start);
     expect(start).toBeGreaterThan(-1);
     expect(request).toBeGreaterThan(start);
 

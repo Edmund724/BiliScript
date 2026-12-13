@@ -608,7 +608,9 @@ describe("AI 平台编辑器单模型行测试：编辑失效联动复位", () =
 
 describe("静态零先行 await 手势守卫（单模型行测试）", () => {
   it("点击行「测试」→ runModelTest → runWithOriginPreflight → requestProviderOriginsViaBackground 之间零先行 await", () => {
-    const editorSrc = readSource("../../apps/extension/src/ui/provider-editor.ts");
+    const adapter = readSource("../../apps/extension/src/ui/provider-editor.ts");
+    expect(adapter).toContain("request: requestProviderOriginsViaBackground");
+    const editorSrc = readSource("../../packages/reader/src/ui/provider-editor.ts");
     const clickStart = editorSrc.indexOf('session.host.addEventListener("click"');
     const actionBranch = editorSrc.indexOf('action === "test-model"', clickStart);
     const runCall = editorSrc.indexOf("runModelTest(", actionBranch);
@@ -635,7 +637,7 @@ describe("静态零先行 await 手势守卫（单模型行测试）", () => {
     ).toEqual([]);
 
     const preflightStart = sessionSrc.indexOf("runWithOriginPreflight<T>(");
-    const reqCall = sessionSrc.indexOf("requestProviderOriginsViaBackground(", preflightStart);
+    const reqCall = sessionSrc.indexOf("this.options.services.permissions?.request(", preflightStart);
     expect(preflightStart).toBeGreaterThan(-1);
     expect(reqCall).toBeGreaterThan(preflightStart);
     expect(

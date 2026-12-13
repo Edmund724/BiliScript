@@ -175,6 +175,7 @@ describe("TTS 后台防御判空与界面门控", () => {
 
   it("Firefox 缺少 speechSynthesis 时不挂载朗读按钮，具备 speechSynthesis 时与 Chromium 一样正常挂载", async () => {
     const { createChatStreamRenderer } = await import("../../packages/reader/src/chat/chat-stream-render.js");
+    const { createChatSpeechController } = await import("../../apps/extension/src/chat/chat-speech.js");
     const createRenderer = (scheme: "moz-extension" | "chrome-extension", withWebSpeech = false) => {
       vi.unstubAllGlobals();
       setupEnvironment();
@@ -187,7 +188,7 @@ describe("TTS 后台防御判空与界面门控", () => {
       const renderer = createChatStreamRenderer({
         messages,
         getTimestampNavDeps: () => ({}),
-        onSpeak: vi.fn(),
+        ...createChatSpeechController().actions,
         onRegenerate: vi.fn(),
         onNotice: vi.fn()
       });

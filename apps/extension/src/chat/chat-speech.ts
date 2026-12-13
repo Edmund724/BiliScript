@@ -1,4 +1,6 @@
 import { isHtmlElement, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import type { ChatStreamRendererDeps } from "@biliscript/reader/chat/chat-stream-render";
+import { supportsTtsSpeech } from "../shared/runtime-capabilities.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
 import { READING_SPEAKER_ICON, READING_STOP_ICON } from "@biliscript/reader/ui/reading-icons";
 import {
@@ -41,6 +43,7 @@ export interface CreateChatSpeechControllerDeps {
 }
 
 export interface ChatSpeechController {
+  actions: Pick<ChatStreamRendererDeps, "onSpeak">;
   toggle(button: HTMLButtonElement, source: HTMLElement | string, options?: { messageId?: string; maxChunkChars?: number; volume?: number }): Promise<void>;
   stop(): void;
 }
@@ -835,5 +838,8 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
     }
   }
 
-  return { toggle, stop };
+  const actions: ChatSpeechController["actions"] = supportsTtsSpeech()
+    ? { onSpeak: (messageId, button, text) => toggle(button, text, { messageId }) }
+    : {};
+  return { toggle, stop, actions };
 }
