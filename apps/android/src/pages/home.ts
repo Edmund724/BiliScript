@@ -1,4 +1,4 @@
-import { dispatch } from "../plugins/reader.js";
+import { dispatch, native, type LibraryPage } from "../plugins/reader.js";
 import { historySection } from "./home-history.js";
 import "./home.css";
 
@@ -22,7 +22,15 @@ export function homePage(open: (input: string) => void, openSettings: () => void
         <button class="primary" type="submit">打开伴读</button>
       </div>
       <output role="alert" hidden></output>
-    </form>`;
+    </form>
+    <section class="home-library">
+      <h2>B 站官方片单</h2>
+      <div class="home-actions">
+        <button type="button" data-later>稍后再看</button>
+        <button type="button" data-space>收藏与订阅</button>
+      </div>
+      <p>登录仅在官方网页内生效。点选视频后，伴读只能读取公开字幕。</p>
+    </section>`;
   element.querySelector("button")!.onclick = openSettings;
   const input = element.querySelector("input")!;
   const form = element.querySelector("form")!;
@@ -54,6 +62,24 @@ export function homePage(open: (input: string) => void, openSettings: () => void
       paste.ariaBusy = "false";
     }
   };
+
+  const later = element.querySelector<HTMLButtonElement>("[data-later]")!;
+  const space = element.querySelector<HTMLButtonElement>("[data-space]")!;
+  async function pick(page: LibraryPage) {
+    later.disabled = space.disabled = true;
+    alert.hidden = true;
+    try {
+      const { video } = await native.pickVideo({ page });
+      if (video && !element.hidden && element.isConnected) open(video);
+    } catch (error) {
+      alert.textContent = error instanceof Error ? error.message : "无法打开官方片单，请重试。";
+      alert.hidden = false;
+    } finally {
+      later.disabled = space.disabled = false;
+    }
+  }
+  later.onclick = () => void pick("watchlater");
+  space.onclick = () => void pick("space");
 
   const history = historySection(open);
   element.append(history.element);

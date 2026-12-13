@@ -13,6 +13,12 @@
         android:label="BiliScript"
         android:theme="@style/AppTheme.NoActionBar">
         <activity
+            android:name=".BiliLibraryActivity"
+            android:exported="false"
+            android:process=":bili_auth"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden|keyboard|density"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden|keyboard|density"
             android:exported="true"
