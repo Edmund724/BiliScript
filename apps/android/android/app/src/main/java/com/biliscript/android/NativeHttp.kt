@@ -15,8 +15,12 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class HttpFailure(message: String) : IOException(message)
+
+internal fun localNetworkNotice(service: String) =
+    "${service}连接失败。Android 17 及以上系统可能限制了局域网访问，请在平台设置中改用可信的公网 HTTPS 地址。"
 
 internal class HttpExchange : Closeable {
     @Volatile var cancelled = false
@@ -24,6 +28,8 @@ internal class HttpExchange : Closeable {
     @Volatile private var call: Call? = null
     private var response: Response? = null
     private var deadline: Long? = null
+    var localConnectionFailed = false
+        private set
 
     fun open(network: HttpNetwork, options: JSONObject, body: ByteArray?): String {
         val timeout = options.optLong("timeoutMs")
@@ -51,14 +57,20 @@ internal class HttpExchange : Closeable {
     }
 
     fun execute(client: OkHttpClient, request: Request): Response {
-        val next = client.newCall(request)
+        val connection = LocalConnection()
+        val next = client.newCall(request.newBuilder().tag(LocalConnection::class.java, connection).build())
         call = next
         if (cancelled) throw IOException()
         deadline?.let {
             if (it - System.nanoTime() <= 0L) throw InterruptedIOException()
             next.timeout().deadlineNanoTime(it)
         }
-        return next.execute()
+        return try {
+            next.execute()
+        } catch (e: IOException) {
+            localConnectionFailed = !cancelled && connection.restricted(request, e)
+            throw e
+        }
     }
 
     @Synchronized
@@ -94,13 +106,18 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
     private val active = ConcurrentHashMap<String, HttpExchange>()
     private var nextId = 0L
     private var closed = false
+    private val localConnectionFailed = AtomicBoolean()
 
     fun fork() = NativeHttp(network)
+
+    fun failureMessage(service: String, fallback: String) =
+        if (localConnectionFailed.get()) localNetworkNotice(service) else fallback
 
     fun openAudio(exchange: HttpExchange, url: String): Response =
         network.open(exchange, JSONObject().put("url", url), null, audio = true)
 
     fun bind(js: QuickJs) {
+        js.function("__httpTakeLocalFailure") { localConnectionFailed.getAndSet(false) }
         js.function("__httpReserve") { reserve() }
         js.asyncFunction("__httpOpen") { args ->
             withExchange(args[0] as String) { exchange ->
@@ -110,7 +127,11 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
                     is ByteArray -> body
                     else -> throw IllegalArgumentException()
                 }
-                exchange.open(network, JSONObject(args[1] as String), bytes)
+                try {
+                    exchange.open(network, JSONObject(args[1] as String), bytes)
+                } finally {
+                    localConnectionFailed.set(exchange.localConnectionFailed)
+                }
             }
         }
         js.asyncFunction("__httpRead") { args ->

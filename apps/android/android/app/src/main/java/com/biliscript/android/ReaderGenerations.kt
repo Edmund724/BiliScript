@@ -98,7 +98,7 @@ internal class ReaderGenerations(
         var terminal = try {
             if (task.finished.isCompleted) task.event("cancelled") else generate(task, clip, lease)
         } catch (_: Exception) {
-            task.failed("生成失败，请检查 AI 平台、密钥和网络连接后重试。")
+            task.failed(task.network.failureMessage("AI 或搜索服务", "生成失败，请检查 AI 平台、密钥和网络连接后重试。"))
         } finally {
             task.network.close()
         }

@@ -1,24 +1,59 @@
 package com.biliscript.android
 
+import android.os.Build
+import okhttp3.Call
 import okhttp3.CookieJar
 import okhttp3.Dns
+import okhttp3.EventListener
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
 import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
 internal class Ipv4FirstDns(private val delegate: Dns) : Dns {
     override fun lookup(hostname: String) =
         delegate.lookup(hostname).sortedBy { it !is Inet4Address }
+}
+
+// Android 17 的局域网限制通常表现为 TCP 建连超时。只看实际直连地址，排除代理和读超时。
+internal class LocalConnection : EventListener() {
+    private var timeout: IOException? = null
+    private var connecting = false
+
+    override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+        connecting = true
+    }
+
+    override fun secureConnectStart(call: Call) {
+        connecting = false
+    }
+
+    override fun connectFailed(
+        call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?, ioe: IOException
+    ) {
+        val address = inetSocketAddress.address ?: return
+        if (!connecting || proxy.type() != Proxy.Type.DIRECT || ioe !is SocketTimeoutException) return
+        val uniqueLocal = address is Inet6Address && (address.address[0].toInt() and 0xfe) == 0xfc
+        if (address.isSiteLocalAddress || address.isLinkLocalAddress || uniqueLocal) timeout = ioe
+    }
+
+    fun restricted(request: Request, error: IOException): Boolean =
+        Build.VERSION.SDK_INT >= 37 && (error === timeout ||
+            error is UnknownHostException && request.url.host.trimEnd('.').endsWith(".local"))
 }
 
 private val strippedHeaders = setOf(
@@ -83,6 +118,10 @@ private fun safeReferrer(value: String): String {
 
 internal class HttpNetwork(base: OkHttpClient) {
     private val client = base.newBuilder()
+        .eventListenerFactory { call ->
+            base.eventListenerFactory.create(call).takeUnless { it === EventListener.NONE }
+                ?: call.request().tag(LocalConnection::class.java) ?: EventListener.NONE
+        }
         .dns(Ipv4FirstDns(base.dns))
         .cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false)
