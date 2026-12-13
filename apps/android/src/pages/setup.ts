@@ -14,7 +14,8 @@ function modelGuide() {
 
 function shareGuide() {
   return `<h1>打开视频</h1>
-    <p>在哔哩哔哩视频页点「分享 → 复制链接」，回到 BiliScript 粘贴链接即可伴读。</p>`;
+    <p>在哔哩哔哩视频页点「分享」，选择 BiliScript。</p>
+    <p>也可以在其他应用中选中视频链接或编号，点「BiliScript 伴读」。</p>`;
 }
 
 export function setupPage(back: () => void) {

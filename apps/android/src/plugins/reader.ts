@@ -12,7 +12,7 @@ type OpenResult = (Snapshot & {
   snapshot: { pages?: { title: string; input: string }[] };
 }) | Extract<ReaderEvent, { type: "load-error" }>;
 
-interface Commands extends Omit<ReaderHost, "requestHostPermission"> {
+export interface Commands extends Omit<ReaderHost, "requestHostPermission"> {
   open(input: string): Promise<OpenResult>;
   getPreferences(): Promise<Preferences>;
   savePreferences(preferences: Preferences): Promise<void>;
@@ -25,6 +25,8 @@ interface ReaderPlugin {
   bind(options: { clipKey: string }): Promise<void>;
   addListener(event: "readerEvent", listener: (value: ReaderEvent) => void): Promise<PluginListenerHandle>;
   addListener(event: "back", listener: () => void): Promise<PluginListenerHandle>;
+  addListener(event: "launch", listener: (value: { input?: string }) => void): Promise<PluginListenerHandle>;
+  play(options: { clipKey: string; seconds?: number }): Promise<void>;
   finish(): Promise<void>;
 }
 

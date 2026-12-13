@@ -6,12 +6,16 @@ import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.getcapacitor.BridgeActivity
+import kotlinx.coroutines.sync.Mutex
 
 class ReaderApplication : Application() {
     internal val reader by lazy { ReaderHost(this) }
+    internal val navigation = Mutex()
 }
 
-class MainActivity : BridgeActivity() {
+class ShareActivity : MainActivity()
+
+open class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(BiliReaderPlugin::class.java)
         super.onCreate(savedInstanceState)
