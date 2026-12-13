@@ -1,0 +1,125 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { generateConversationId } from "@biliscript/core/ai/conversation";
+import { abortGeneration, generate, type GenerationConfig } from "../../apps/android/src/core-worker/ai";
+import { createHttpPort } from "../../apps/android/src/core-worker/http";
+import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const clip = {
+  bvid: "BV1xx411c7mD", cid: "12", aid: "45", videoDuration: 20,
+  subtitleBody: [{ from: 1, to: 20, content: "字幕内容" }]
+};
+const config: GenerationConfig = {
+  provider: { baseUrl: "https://service.test/v1", model: "some-model", apiKey: "fixture", protocol: "openai" },
+  settings: {},
+  searchProviders: [{
+    id: "one", name: "Tavily", enabled: true, presetId: "tavily", baseUrl: "https://api.tavily.com", type: "tavily"
+  }]
+};
+const task = { requestId: "r", clipKey: "c" };
+
+function chat() {
+  return {
+    ...task, kind: "chat" as const, conversationId: generateConversationId(),
+    messages: [
+      { role: "user" as const, content: "历史问题" },
+      { role: "assistant" as const, content: "历史回答" },
+      { role: "user" as const, content: "新问题" }
+    ]
+  };
+}
+
+function nativeBindings(...replies: string[]) {
+  const rows = new Map<string, string>();
+  const events: unknown[] = [];
+  const requests: string[] = [];
+  const calls = new Map<string, Uint8Array[]>();
+  vi.stubGlobal("__bsStorage", {
+    totalBytes: () => 0,
+    read: (_scope: string, key: string) => rows.get(key),
+    metadata: () => "[]",
+    touch: () => {},
+    write(_scope: string, json: string) {
+      const values: { key: string; json: string }[] = JSON.parse(json);
+      values.forEach(row => rows.set(row.key, row.json));
+    }
+  });
+  vi.stubGlobal("__aiEvent", (event: string) => events.push(JSON.parse(event)));
+  vi.stubGlobal("__httpReserve", () => String(requests.length));
+  vi.stubGlobal("__httpOpen", async (id: string, input: string, body: Uint8Array) => {
+    requests.push(new TextDecoder().decode(body));
+    const url = JSON.parse(input).url;
+    const data = new TextEncoder().encode(replies[Number(id)]);
+    calls.set(id, [data.slice(0, 5), data.slice(5)]);
+    return JSON.stringify({ status: 200, url, headers: {} });
+  });
+  vi.stubGlobal("__httpRead", async (id: string) => calls.get(id)?.shift() ?? null);
+  vi.stubGlobal("__httpCancel", (id: string) => calls.delete(id));
+  const worker = { http: createHttpPort(), storage: createStoragePort(), generate };
+  return { worker, requests, events, calls };
+}
+
+function chunk(delta: unknown, reason: string | null) {
+  return "data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: reason }] }) + "\n\n";
+}
+
+function answer(content: string) {
+  return chunk({ reasoning_content: "思考" }, null) + chunk({ content }, "stop") + "data: [DONE]\n\n";
+}
+
+it("安卓对话保留历史和搜索证据，流式传递思考与正文，禁用画面工具", async () => {
+  const tool = { name: "web_search", arguments: JSON.stringify({ query: "关键词" }) };
+  const { worker, requests, events, calls } = nativeBindings(
+    chunk({ tool_calls: [{ index: 0, id: "one", type: "function", function: tool }] }, "tool_calls") + "data: [DONE]\n\n",
+    JSON.stringify({ results: [{ url: "https://example.test/ref", title: "来源", content: "搜索结果" }] }),
+    answer("回答 00:10")
+  );
+  await worker.generate(chat(), clip, config);
+  expect(requests).toHaveLength(3);
+  expect(requests[0]).toContain("历史回答");
+  expect(JSON.parse(requests[0]).tools).not.toContainEqual(expect.objectContaining({
+    function: expect.objectContaining({ name: expect.stringMatching(/^capture_/) })
+  }));
+  expect(JSON.parse(requests[1]).query).toBe("关键词");
+  expect(requests[2]).toContain("搜索结果");
+  expect(events.slice(-3)).toMatchObject([
+    { type: "chat", event: { type: "reasoning", data: "思考" } },
+    { type: "chat", event: { type: "token", data: "回答 00:10" } },
+    { type: "chat", event: { type: "done" } }
+  ]);
+  expect(calls.size).toBe(0);
+});
+
+it("概览缓存保留章节和金句时间，重复请求不再提交模型", async () => {
+  const content = JSON.stringify({
+    summary: "摘要", chapters: [{ timestampSeconds: 1, title: "章节", summary: "内容" }],
+    keyQuotes: [{ timestampSeconds: 10, quote: "金句" }]
+  });
+  const { worker, requests, events } = nativeBindings(answer(content));
+  await worker.generate({ ...task, kind: "overview" }, clip, config);
+  await worker.generate({ ...task, kind: "overview" }, clip, config);
+  expect(requests).toHaveLength(1);
+  expect(events).toContainEqual({ ...task, type: "overview-delta", text: content });
+  expect(events.at(-1)).toMatchObject({
+    type: "overview-ready",
+    analysis: { summary: "摘要", chapters: [{ from: 1 }], quotes: [{ from: 10, content: "金句" }] }
+  });
+});
+
+it("阻塞读取时停止生成立即取消原生请求并停止派发事件", async () => {
+  const { worker, events } = nativeBindings();
+  let release: () => void;
+  const reading = new Promise<void>(resolve => { release = resolve; });
+  let finish: (value: null) => void;
+  const pending = new Promise<null>(resolve => { finish = resolve; });
+  vi.stubGlobal("__httpRead", () => { release(); return pending; });
+  const cancel = vi.fn(() => finish(null));
+  vi.stubGlobal("__httpCancel", cancel);
+  const job = worker.generate(chat(), clip, config);
+  await reading;
+  abortGeneration();
+  expect(cancel).toHaveBeenCalledWith("0");
+  await expect(job).rejects.toMatchObject({ name: "AbortError" });
+  expect(events).toEqual([]);
+});

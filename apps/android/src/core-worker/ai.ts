@@ -1,0 +1,160 @@
+import { runOverviewAnalysis } from "@biliscript/core/ai/analysis-orchestrate";
+import type { ChatPortMessage } from "@biliscript/core/ai/chat-protocol";
+import { chatCompletion } from "@biliscript/core/ai/completion";
+import { buildClipOverviewIdentity } from "@biliscript/core/ai/l1-chapter-index";
+import { runLadderChat } from "@biliscript/core/ai/ladder";
+import type { AiContext, ResolvedAiProvider, StreamChatEvent } from "@biliscript/core/ai/types";
+import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
+import type { StoragePort } from "@biliscript/core/ports/storage";
+import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
+import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
+import type { ReaderTask, ReaderTaskEvent } from "@biliscript/reader/host/contracts";
+import { createAiCache } from "./ai-cache";
+import { communityTools, webSearch, type SearchConfig } from "./ai-tools";
+
+declare function __aiEvent(json: string): void;
+
+type GenerationTask = Extract<ReaderTask, { kind: "overview" | "chat" }> & { costConfirmed?: boolean };
+
+export interface GenerationConfig {
+  settings: Partial<KnownSettings>;
+  provider: ResolvedAiProvider;
+  searchProviders: SearchConfig[];
+}
+
+let active: AbortController | undefined;
+
+export function abortGeneration() {
+  active?.abort();
+}
+
+function chatEvent(message: ChatPortMessage): StreamChatEvent | undefined {
+  switch (message.type) {
+    case "token-batch":
+      return { type: "token", data: message.data.join("") };
+    case "token":
+    case "reasoning":
+    case "notice":
+    case "stream-reset":
+    case "done":
+      return message;
+    case "tool-status":
+      if (message.status === "searching") {
+        return { type: "tool-call", name: message.tool ?? "web_search", args: { query: message.query } };
+      }
+      return;
+    case "stopped":
+      throw new Error(message.reason);
+    case "error":
+      throw new Error(message.error);
+    default:
+      return;
+  }
+}
+
+export async function generate(
+  this: { http: HttpStreamPort; storage: StoragePort },
+  task: GenerationTask,
+  clip: AiContext,
+  config: GenerationConfig
+) {
+  if (active) throw new Error("当前生成任务尚未结束，请等待或停止后重试。");
+  const { clipKey, requestId } = task;
+  const { provider, searchProviders } = config;
+  const settings = { ...DEFAULT_SETTINGS, ...config.settings };
+  const overview = resolveOverviewConfigFromSettings(settings);
+  const cache = createAiCache(this.storage, clipKey, overview);
+  const lease = this.storage.acquireActiveClipLock(clipKey);
+  active = new AbortController();
+  const { signal } = active;
+  const tools = communityTools(this.http, clip, signal);
+  const secrets = [provider.apiKey, ...searchProviders.map(item => item.apiKey)];
+  function redact(text: string) {
+    for (const key of secrets) {
+      if (key) text = text.replaceAll(key, "••••");
+    }
+    return text;
+  }
+  function emit(event: ReaderTaskEvent) {
+    signal.throwIfAborted();
+    __aiEvent(JSON.stringify(event));
+  }
+  async function confirmCost(message: string) {
+    if (settings.enableCostGuard && task.costConfirmed !== true) {
+      throw new Error(`费用确认：${message}。请确认本次生成费用，或缩小字幕范围后重试。`);
+    }
+    return true;
+  }
+  try {
+    if (task.kind === "overview") {
+      const [comments, danmaku] = await Promise.all([
+        overview.includeComments ? tools.fetchHotComments() : undefined,
+        overview.includeDanmaku ? tools.fetchDanmakuSummary() : undefined
+      ]);
+      signal.throwIfAborted();
+      const analysis = await runOverviewAnalysis({
+        context: {
+          ...clip,
+          hotComments: comments?.comments ?? [],
+          danmakuDigest: danmaku?.digest ?? null
+        },
+        provider,
+        signal,
+        sections: task.sections ?? overview.sections,
+        forceRefresh: task.forceRefresh === true,
+        thinkingLevel: settings.aiThinkingLevel
+      }, {
+        http: this.http,
+        cache,
+        askCostGuard: confirmCost,
+        onProgress: message => emit({ clipKey, requestId, type: "progress", message: redact(message) }),
+        chatCompletion: request => chatCompletion({
+          ...request,
+          onEvent(event) {
+            request.onEvent?.(event);
+            if (event.type === "token") emit({ clipKey, requestId, type: "overview-delta", text: event.data });
+          }
+        })
+      });
+      emit({ clipKey, requestId, type: "overview-ready", analysis });
+      return;
+    }
+
+    const { conversationId, messages } = task;
+    const user = messages.at(-1);
+    if (user?.role !== "user" || !user.content.trim()) throw new Error("请输入提问内容后重试。");
+    const search = webSearch(this.http, signal, settings, provider, searchProviders);
+    await runLadderChat({
+      msg: {
+        context: { ...clip, aiSystemPrompt: settings.aiSystemPrompt },
+        prompt: user.content,
+        attachments: user.attachments,
+        history: messages.slice(0, -1),
+        thinkingLevel: settings.aiThinkingLevel
+      },
+      provider,
+      signal,
+      ...tools,
+      ...(search ? { webSearch: search } : {}),
+      port: {
+        postMessage(message) {
+          const event = chatEvent(message);
+          if (!event) return;
+          if (event.type === "notice") event.data = redact(event.data);
+          emit({ clipKey, requestId, type: "chat", conversationId, event });
+        }
+      }
+    }, {
+      http: this.http,
+      askCostGuard: (_, message) => confirmCost(message),
+      loadL1Index: context => cache.loadL1(buildClipOverviewIdentity(context).l1Key)
+    });
+    signal.throwIfAborted();
+  } catch (error) {
+    signal.throwIfAborted();
+    throw new Error(redact(error instanceof Error ? error.message : String(error)));
+  } finally {
+    active = undefined;
+    lease.release();
+  }
+}
