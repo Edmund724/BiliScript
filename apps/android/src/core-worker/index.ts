@@ -1,4 +1,5 @@
 import "./wintercg";
+import { translate } from "./translation";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { createHttpPort } from "./http";
 import { createPublicReader } from "./public-reader";
@@ -10,6 +11,7 @@ let reader: ReturnType<typeof createPublicReader> | undefined;
 
 const biliscriptCore = {
   parseBiliTargetInput,
+  translate,
   get http() {
     return http ??= createHttpPort();
   },

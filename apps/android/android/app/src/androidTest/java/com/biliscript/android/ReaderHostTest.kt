@@ -1,6 +1,9 @@
 package com.biliscript.android
 
+import android.os.Handler
+import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.getcapacitor.JSObject
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.net.Proxy
@@ -35,6 +38,7 @@ private const val PRIMARY_KEY = "bilibili|$VIDEO|101"
 
 private class PublicVideoServer {
     val chineseReads = AtomicInteger()
+    val translationReads = AtomicInteger()
     val unexpectedReads = AtomicInteger()
     val referrers = ConcurrentHashMap<String, String>()
     val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor {
@@ -62,6 +66,15 @@ private class PublicVideoServer {
             else -> reply(404)
         }
         "api.bilibili.com" -> api()
+        "index-translate.bilibili.com" -> {
+            translationReads.incrementAndGet()
+            check(method == "POST" && url.encodedPath == "/v1/chat/completions")
+            check(header("User-Agent") == "Index-Translate-Client/1.0")
+            check(header("Origin") == "https://index-translate.bilibili.com")
+            check(header("Cookie") == null && header("Authorization").isNullOrBlank())
+            val data = """data: {"choices":[{"delta":{"content":"[{\"id\":\"0\",\"translation\":\"Public captions\"}]"}}]}"""
+            reply(200, "$data\n\ndata: [DONE]\n\n".toByteArray(), "Content-Type", "text/event-stream")
+        }
         else -> {
             unexpectedReads.incrementAndGet()
             reply(412)
@@ -158,6 +171,75 @@ class ReaderHostTest {
             reader.close()
             context.deleteDatabase(database)
         }
+    }
+
+    @Test
+    fun reopeningRestoresPreferencesAndTranslationsUntilCacheIsCleared() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = "reader-${UUID.randomUUID()}.db"
+        fun create() = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
+        try {
+            val first = create()
+            try {
+                val preferences = JSONObject("""{"mode":"dark","palette":"editorial","onboarded":true}""")
+                first.dispatch("savePreferences", JSONArray().put(preferences))
+                val opened = JSONObject(first.dispatch("open", JSONArray().put(VIDEO)))
+                val snapshot = opened.getJSONObject("snapshot")
+                assertEquals("zh-CN", snapshot.getJSONObject("clip").getString("selectedSubtitleLang"))
+                assertEquals("第二段", snapshot.getJSONArray("pages").getJSONObject(1).getString("title"))
+                val task = JSONObject().put("kind", "translation").put("targetLanguage", "en")
+                    .put("clipKey", PRIMARY_KEY).put("trackId", "11").put("requestId", "read-1")
+                val events = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(10_000) { first.events.take(2).toList() }
+                }
+                first.dispatch("startTask", JSONArray().put(task))
+                val (delta, ready) = events.await()
+                assertEquals("translation-delta", delta.type)
+                assertEquals("translation-ready", ready.type)
+                assertEquals("Public captions", JSONObject(delta.json).getJSONArray("items").getJSONObject(0).getString("content"))
+                assertTrue(first.dispatch("cacheBytes", JSONArray()).toLong() > 0)
+            } finally {
+                first.close()
+            }
+            val next = create()
+            try {
+                val restored = next.open(VIDEO).snapshot().getJSONObject("secondary")
+                assertEquals("Public captions", restored.getJSONArray("body").getJSONObject(0).getString("content"))
+                assertEquals(1, server.chineseReads.get())
+                assertEquals(1, server.translationReads.get())
+                next.dispatch("clearCache", JSONArray())
+                assertEquals("0", next.dispatch("cacheBytes", JSONArray()))
+                val settings = JSONObject(next.dispatch("getSettings", JSONArray()))
+                assertEquals("dark", settings.getString("readerTheme"))
+                assertEquals("editorial", settings.getString("readerPalette"))
+                assertTrue(JSONObject(next.dispatch("getPreferences", JSONArray())).getBoolean("onboarded"))
+                assertFalse(next.open(VIDEO).snapshot().has("secondary"))
+                assertEquals(2, server.chineseReads.get())
+            } finally {
+                next.close()
+            }
+        } finally {
+            context.deleteDatabase(database)
+        }
+    }
+
+    @Test
+    fun framesCombineContiguousCuesBeforeCompletionAndDropDetachedWork() {
+        val sent = mutableListOf<JSObject>()
+        fun delta(index: Int) = JSObject().put("type", "translation-delta").put("clipKey", PRIMARY_KEY)
+            .put("requestId", "translation").put("startIndex", index).put("items", JSONArray().put(index))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val frames = ReaderFrames(Handler(Looper.getMainLooper())) { sent.add(it) }
+            frames.accept(delta(2))
+            frames.clear()
+            frames.accept(delta(0))
+            frames.accept(delta(1))
+            assertTrue(sent.isEmpty())
+            frames.accept(JSObject().put("type", "translation-ready"))
+        }
+        assertEquals(2, sent.size)
+        assertEquals("[0,1]", sent[0].getJSONArray("items").toString())
+        assertEquals("translation-ready", sent[1].getString("type"))
     }
 
     @Test
