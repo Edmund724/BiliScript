@@ -1,0 +1,365 @@
+import { extractBvid } from "../bilibili/video-id-shared.js";
+import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "../settings/current-default-prompts.js";
+import { shouldAutoTranscribeOnDemand } from "../settings/validators.js";
+import type { SiteId } from "../shared/site.js";
+
+export type BatchSummaryStatus = "idle" | "running" | "paused" | "completed" | "stopped";
+
+export type BatchItemStage = "loading-context" | "transcribing" | "summarizing" | "advancing";
+
+export type BatchItemOutcome = "success" | "skipped" | "failed";
+
+export type BatchSkipReason = "existing-summary" | "no-subtitle-skipped" | "asr-manual-only";
+
+export type BatchStopReason =
+  | "max-count"
+  | "stop-bvid"
+  | "no-next-video"
+  | "advance-timeout"
+  | "loop-detected"
+  | "user-stopped";
+
+export interface BatchSummaryConfig {
+  readonly prompt: string;
+  readonly maxCount: number | null;
+  readonly stopBvid: string | null;
+  readonly overwriteExisting: boolean;
+  readonly skipNoSubtitle: boolean;
+}
+
+export interface BatchSummaryConfigInput {
+  prompt?: unknown;
+  maxCount?: unknown;
+  stopBvid?: unknown;
+  overwriteExisting?: unknown;
+  skipNoSubtitle?: unknown;
+}
+
+export interface BatchVideoDescriptor {
+  readonly site?: SiteId;
+  readonly bvid?: string;
+  readonly aid?: string;
+  readonly cid?: string;
+  readonly pageIndex?: number;
+  readonly signature?: string;
+  readonly title?: string;
+  readonly url?: string;
+}
+
+export interface BatchCurrentItem {
+  readonly videoKey: string;
+  readonly bvid: string;
+  readonly pageIndex: number;
+  readonly title: string;
+  readonly url: string;
+  readonly stage: BatchItemStage;
+}
+
+export interface BatchSummaryItem {
+  readonly videoKey: string;
+  readonly bvid: string;
+  readonly pageIndex: number;
+  readonly title: string;
+  readonly url: string;
+  readonly outcome: BatchItemOutcome;
+  readonly reason?: string;
+  readonly conversationId?: string;
+}
+
+export interface BatchSummarySnapshot {
+  readonly status: BatchSummaryStatus;
+  readonly config: BatchSummaryConfig;
+  readonly currentItem: BatchCurrentItem | null;
+  readonly items: readonly BatchSummaryItem[];
+  readonly processedCount: number;
+  readonly successCount: number;
+  readonly skippedCount: number;
+  readonly failedCount: number;
+  readonly stopReason: BatchStopReason | null;
+}
+
+export const BATCH_STOP_REASON_LABELS: Readonly<Record<BatchStopReason, string>> = Object.freeze({
+  "max-count": "已达到次数上限",
+  "stop-bvid": "已完成至截止视频",
+  "no-next-video": "已到列表末尾（无下一集）",
+  "advance-timeout": "切集超时未跳转",
+  "loop-detected": "检测到列表循环，已自动停止",
+  "user-stopped": "已手动停止"
+});
+
+export const BATCH_STAGE_LABELS: Readonly<Record<BatchItemStage, string>> = Object.freeze({
+  "loading-context": "准备字幕",
+  transcribing: "语音转写中",
+  summarizing: "总结中",
+  advancing: "切换下一集"
+});
+
+const RAW_BVID_RE = /^bv([0-9A-Za-z]{6,})$/i;
+const INLINE_BVID_RE = /(?:^|[^0-9A-Za-z])(bv[0-9A-Za-z]{6,})(?:$|[^0-9A-Za-z])/i;
+const MAX_BATCH_COUNT = 9999;
+
+export function parseBatchStopBvid(
+  raw: unknown
+): { ok: true; bvid: string | null } | { ok: false; error: string } {
+  const text = String(raw ?? "").trim();
+  if (!text) {
+    return { ok: true, bvid: null };
+  }
+  const direct = text.match(RAW_BVID_RE);
+  if (direct?.[1]) {
+    return { ok: true, bvid: `BV${direct[1]}` };
+  }
+  const fromUrl = extractBvid(text);
+  if (fromUrl) {
+    return { ok: true, bvid: fromUrl };
+  }
+  const inline = text.match(INLINE_BVID_RE);
+  if (inline?.[1]) {
+    return { ok: true, bvid: `BV${inline[1].slice(2)}` };
+  }
+  return { ok: false, error: "截止 BV 号格式无效，请输入如 BV1xx411c7mD 或完整视频链接" };
+}
+
+export function parseBatchMaxCount(
+  raw: unknown
+): { ok: true; maxCount: number | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined) {
+    return { ok: true, maxCount: null };
+  }
+  if (typeof raw === "string" && raw.trim() === "") {
+    return { ok: true, maxCount: null };
+  }
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 1 || num > MAX_BATCH_COUNT) {
+    return { ok: false, error: `次数上限需为 1–${MAX_BATCH_COUNT} 的整数` };
+  }
+  return { ok: true, maxCount: num };
+}
+
+export function validateBatchSummaryConfig(
+  input: BatchSummaryConfigInput,
+  fallbackPrompt: string = DEFAULT_PLAYER_AI_QUICK_PROMPT
+): { ok: true; config: BatchSummaryConfig } | { ok: false; error: string } {
+  const maxCountResult = parseBatchMaxCount(input.maxCount);
+  if (!maxCountResult.ok) {
+    return maxCountResult;
+  }
+  const stopBvidResult = parseBatchStopBvid(input.stopBvid);
+  if (!stopBvidResult.ok) {
+    return stopBvidResult;
+  }
+  const fallback = String(fallbackPrompt || "").trim() || DEFAULT_PLAYER_AI_QUICK_PROMPT;
+  const prompt = String(input.prompt ?? "").trim() || fallback;
+  return {
+    ok: true,
+    config: {
+      prompt,
+      maxCount: maxCountResult.maxCount,
+      stopBvid: stopBvidResult.bvid,
+      overwriteExisting: Boolean(input.overwriteExisting),
+      skipNoSubtitle: Boolean(input.skipNoSubtitle)
+    }
+  };
+}
+
+export function buildBatchVideoKey(video: BatchVideoDescriptor): string {
+  const site: SiteId = video.site === "youtube" ? "youtube" : "bilibili";
+  const bvid = String(video.bvid || "").trim() || extractBvid(String(video.url || ""));
+  const pageIndex =
+    typeof video.pageIndex === "number" && Number.isInteger(video.pageIndex) && video.pageIndex >= 1
+      ? video.pageIndex
+      : 1;
+  if (bvid) {
+    return site === "youtube" ? `youtube:${bvid}` : `bilibili:${bvid}:p${pageIndex}`;
+  }
+  const cid = String(video.cid || "").trim();
+  const aid = String(video.aid || "").trim();
+  if (aid && cid) {
+    return `${site}:av${aid}:c${cid}`;
+  }
+  const signature = String(video.signature || "").trim();
+  if (signature) {
+    return `${site}:sig:${signature}`;
+  }
+  const url = String(video.url || "").trim();
+  return url ? `${site}:url:${url}` : `${site}:unknown`;
+}
+
+export function doesVideoMatchStopBvid(
+  stopBvid: string | null,
+  video: { bvid?: string; url?: string }
+): boolean {
+  if (!stopBvid) {
+    return false;
+  }
+  const currentBvid = String(video.bvid || "").trim() || extractBvid(String(video.url || ""));
+  if (!currentBvid) {
+    return false;
+  }
+  return currentBvid === stopBvid;
+}
+
+export function shouldSkipNoSubtitleInBatch(opts: {
+  skipNoSubtitle: boolean;
+  asrAutoFallback: unknown;
+}): { skip: true; reason: BatchSkipReason } | { skip: false } {
+  if (opts.skipNoSubtitle) {
+    return { skip: true, reason: "no-subtitle-skipped" };
+  }
+  if (!shouldAutoTranscribeOnDemand(opts.asrAutoFallback)) {
+    return { skip: true, reason: "asr-manual-only" };
+  }
+  return { skip: false };
+}
+
+export interface BatchSummaryStateMachine {
+  getSnapshot(): BatchSummarySnapshot;
+  hasVisited(videoKey: string): boolean;
+  beginVideo(video: BatchVideoDescriptor, stage?: BatchItemStage): BatchCurrentItem;
+  setStage(stage: BatchItemStage): void;
+  recordOutcome(input: {
+    outcome: BatchItemOutcome;
+    reason?: string;
+    conversationId?: string;
+    video?: BatchVideoDescriptor;
+  }): BatchSummaryItem;
+  shouldStopAfterLastItem(): BatchStopReason | null;
+  pause(): boolean;
+  resume(): boolean;
+  finish(reason: BatchStopReason): BatchSummarySnapshot;
+}
+
+export function createBatchSummaryStateMachine(
+  config: BatchSummaryConfig
+): BatchSummaryStateMachine {
+  let status: BatchSummaryStatus = "running";
+  let currentItem: BatchCurrentItem | null = null;
+  let stopReason: BatchStopReason | null = null;
+  const items: BatchSummaryItem[] = [];
+  const visitedKeys = new Set<string>();
+  let successCount = 0;
+  let skippedCount = 0;
+  let failedCount = 0;
+
+  function toCurrentItem(video: BatchVideoDescriptor, stage: BatchItemStage): BatchCurrentItem {
+    const videoKey = buildBatchVideoKey(video);
+    const bvid = String(video.bvid || "").trim() || extractBvid(String(video.url || ""));
+    const pageIndex =
+      typeof video.pageIndex === "number" && Number.isInteger(video.pageIndex) && video.pageIndex >= 1
+        ? video.pageIndex
+        : 1;
+    const title = String(video.title || "").trim() || bvid || videoKey;
+    const url = String(video.url || "").trim();
+    return { videoKey, bvid, pageIndex, title, url, stage };
+  }
+
+  function getSnapshot(): BatchSummarySnapshot {
+    return {
+      status,
+      config,
+      currentItem,
+      items: items.slice(),
+      processedCount: items.length,
+      successCount,
+      skippedCount,
+      failedCount,
+      stopReason
+    };
+  }
+
+  function hasVisited(videoKey: string): boolean {
+    return visitedKeys.has(videoKey);
+  }
+
+  function beginVideo(
+    video: BatchVideoDescriptor,
+    stage: BatchItemStage = "loading-context"
+  ): BatchCurrentItem {
+    const next = toCurrentItem(video, stage);
+    visitedKeys.add(next.videoKey);
+    currentItem = next;
+    return next;
+  }
+
+  function setStage(stage: BatchItemStage): void {
+    if (!currentItem) {
+      return;
+    }
+    currentItem = { ...currentItem, stage };
+  }
+
+  function recordOutcome(input: {
+    outcome: BatchItemOutcome;
+    reason?: string;
+    conversationId?: string;
+    video?: BatchVideoDescriptor;
+  }): BatchSummaryItem {
+    const base = input.video ? toCurrentItem(input.video, "summarizing") : currentItem;
+    const item: BatchSummaryItem = {
+      videoKey: base?.videoKey ?? "unknown",
+      bvid: base?.bvid ?? "",
+      pageIndex: base?.pageIndex ?? 1,
+      title: base?.title ?? "未命名视频",
+      url: base?.url ?? "",
+      outcome: input.outcome,
+      ...(input.reason ? { reason: input.reason } : {}),
+      ...(input.conversationId ? { conversationId: input.conversationId } : {})
+    };
+    visitedKeys.add(item.videoKey);
+    items.push(item);
+    if (input.outcome === "success") {
+      successCount += 1;
+    } else if (input.outcome === "skipped") {
+      skippedCount += 1;
+    } else {
+      failedCount += 1;
+    }
+    return item;
+  }
+
+  function shouldStopAfterLastItem(): BatchStopReason | null {
+    const last = items.at(-1);
+    if (last && doesVideoMatchStopBvid(config.stopBvid, last)) {
+      return "stop-bvid";
+    }
+    if (config.maxCount !== null && successCount >= config.maxCount) {
+      return "max-count";
+    }
+    return null;
+  }
+
+  function pause(): boolean {
+    if (status !== "running") {
+      return false;
+    }
+    status = "paused";
+    return true;
+  }
+
+  function resume(): boolean {
+    if (status !== "paused") {
+      return false;
+    }
+    status = "running";
+    return true;
+  }
+
+  function finish(reason: BatchStopReason): BatchSummarySnapshot {
+    stopReason = reason;
+    status = reason === "user-stopped" ? "stopped" : "completed";
+    currentItem = null;
+    return getSnapshot();
+  }
+
+  return {
+    getSnapshot,
+    hasVisited,
+    beginVideo,
+    setStage,
+    recordOutcome,
+    shouldStopAfterLastItem,
+    pause,
+    resume,
+    finish
+  };
+}

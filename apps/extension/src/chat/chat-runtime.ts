@@ -150,6 +150,14 @@ export interface CommittedChatTurnInfo {
   transcriptMode?: ChatTranscriptMode;
   wasNativeVideoTurn?: boolean;
   expectedClipSignature: string;
+  conversationId?: string;
+  persistPromise?: Promise<void>;
+}
+
+export interface FailedChatTurnInfo {
+  error: string;
+  expectedClipSignature: string;
+  turnKind: ChatTurnKind;
 }
 
 export interface CreateChatRuntimeDeps {
@@ -213,6 +221,7 @@ export interface CreateChatRuntimeDeps {
     includeDanmaku: boolean;
   }) => Promise<{ hotComments?: HotCommentsResult; danmaku?: DanmakuResult }>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
+  onTurnFailed?: (info: FailedChatTurnInfo) => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
@@ -263,6 +272,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let activeTurnWasNativeVideo = false;
   let lastResolvedTranscriptMode: { conversationId: string; mode: ChatTranscriptMode } | null = null;
   let activeExpectedClipSignature = "";
+  let activeTurnStarted = false;
+  let activeTurnNotified = false;
   let activeUserImages: ImagePart[] = [];
   let activeUserAttachments: TextAttachmentPart[] = [];
   let activeUserContextKey = "";
@@ -1635,6 +1646,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       activeExpectedClipSignature = branch
         ? ""
         : String(sendOptions?.expectedClipSignature || retryDraft?.expectedClipSignature || "");
+      activeTurnStarted = true;
+      activeTurnNotified = false;
       pendingToolMessages = [];
       turnTruncatedNotice = "";
       if (!chatSessionState.currentConversationId) {
@@ -1909,12 +1922,18 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   function endStream(streamTurn: ChatAssistantTurn, renderStep: ((turn: ChatAssistantTurn) => void) | undefined): void {
+    const endedTurnStarted = activeTurnStarted;
+    const endedTurnKind = activeTurnKind;
+    const endedExpectedClipSignature = activeExpectedClipSignature;
     abortAllVideoFrames();
     abortAllNoteTools();
     clearStreamRuntimeState();
     if (renderStep) {
       renderStep(streamTurn);
     }
+    const emitUnsettledFailure = endedTurnStarted && !activeTurnNotified;
+    activeTurnStarted = false;
+    activeTurnNotified = false;
     pendingToolMessages = [];
     activeTurnCapturedFrames = [];
     activeBranch = null;
@@ -1949,6 +1968,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       deps.input.focus({ preventScroll: true });
     }
     scrollToBottom();
+    if (emitUnsettledFailure) {
+      deps.onTurnFailed?.({
+        error: "对话已中止",
+        turnKind: endedTurnKind,
+        expectedClipSignature: endedExpectedClipSignature
+      });
+    }
     resolveTurnSettles();
   }
 
@@ -2103,7 +2129,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             ...(existingAnchor !== undefined ? { summaryAnchor: existingAnchor } : {})
           }
         : null;
-      void Promise.resolve(
+      const persistPromise = Promise.resolve(
         deps.store.persistCurrent(Object.keys(persistOpts).length > 0 ? persistOpts : undefined)
       )
         .then(() => {
@@ -2114,6 +2140,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         .catch(() => {});
       pendingToolMessages = [];
       activeTurnCapturedFrames = [];
+      activeTurnNotified = true;
       deps.onTurnCommitted?.({
         raw: assistantMsg.content,
         historyIndex: committedIndex,
@@ -2123,7 +2150,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         turnKind: activeTurnKind,
         ...(activeTurnTranscriptMode ? { transcriptMode: activeTurnTranscriptMode } : {}),
         ...(activeTurnWasNativeVideo ? { wasNativeVideoTurn: true } : {}),
-        expectedClipSignature: activeExpectedClipSignature
+        expectedClipSignature: activeExpectedClipSignature,
+        ...(activeConversationId ? { conversationId: activeConversationId } : {}),
+        persistPromise
       });
       return true;
     };
@@ -2219,6 +2248,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (!streamTurn) {
       return;
     }
+    activeTurnNotified = true;
     const isNewTurn =
       !activeBranch &&
       (Boolean(activeUserPrompt) || activeUserImages.length > 0 || activeUserAttachments.length > 0);
@@ -2323,6 +2353,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     } else {
       invalidatePermissionRecovery();
     }
+    deps.onTurnFailed?.({
+      error: errorText,
+      expectedClipSignature: failedExpectedClipSignature,
+      turnKind: failedTurnKind
+    });
   }
 
   function handleAssistantStopped(streamTurn: ChatAssistantTurn | null, reason: string): void {
@@ -2421,6 +2456,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   function resetStreamState(): void {
+    const emitUnsettledFailure = activeTurnStarted && !activeTurnNotified;
+    const endedTurnKind = activeTurnKind;
+    const endedExpectedClipSignature = activeExpectedClipSignature;
+    activeTurnStarted = false;
+    activeTurnNotified = false;
     acceptanceEpoch += 1;
     cancelScrollFollow();
     invalidatePermissionRecovery();
@@ -2465,6 +2505,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     pendingApprovalIds.clear();
     activeToolGeneration = 0;
     sendInFlight = false;
+    if (emitUnsettledFailure) {
+      deps.onTurnFailed?.({
+        error: "对话已中止",
+        turnKind: endedTurnKind,
+        expectedClipSignature: endedExpectedClipSignature
+      });
+    }
     resolveTurnSettles();
   }
 

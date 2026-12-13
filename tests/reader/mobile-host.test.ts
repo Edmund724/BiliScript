@@ -26,6 +26,7 @@ function expectNoDesktopControls(): void {
     "#biliscript-reading-explain-pop", "#biliscript-reading-chat-screenshot-btn",
     "#biliscript-reading-chat-mcp-section", "#biliscript-reading-chat-live-status",
     "#biliscript-watchlater-remove-btn", "#enableWatchLaterRemoveButton",
+    "#biliscript-reading-chat-batch-btn", "#biliscript-reading-chat-batch-popover",
     "[data-shortcut]", "[aria-keyshortcuts]", "kbd", "[title*='Enter']",
     "[id*='offline-asr']", "[id*='command-palette']", "[id*='host-permission']",
     "[id*='agent-bridge']", "[id*='split-layout']", "[id*='video-frame']"

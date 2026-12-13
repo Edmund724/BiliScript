@@ -42,6 +42,7 @@ import {
   type ChatRuntimeUi,
   type ChatTurnKind,
   type CommittedChatTurnInfo,
+  type FailedChatTurnInfo,
   type SendTurnOptions,
   type SendVerdict
 } from "./chat-runtime.js";
@@ -186,6 +187,7 @@ export interface CreateChatTabDomainDeps {
     includeDanmaku: boolean;
   }) => Promise<{ hotComments?: HotCommentsResult; danmaku?: DanmakuResult }>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
+  onTurnFailed?: (info: FailedChatTurnInfo) => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
@@ -580,6 +582,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     executeNoteTool: deps.executeNoteTool ?? defaultExecuteNoteTool,
     ensureCommunitySignals: deps.ensureCommunitySignals ?? defaultEnsureCommunitySignals,
     ...(deps.onTurnCommitted !== undefined ? { onTurnCommitted: deps.onTurnCommitted } : {}),
+    ...(deps.onTurnFailed !== undefined ? { onTurnFailed: deps.onTurnFailed } : {}),
     ...(deps.expandSlashSkill !== undefined ? { expandSlashSkill: deps.expandSlashSkill } : {}),
     ...(deps.getAvailableSlashSkills !== undefined ? { getAvailableSlashSkills: deps.getAvailableSlashSkills } : {}),
     ...(deps.consumeAttachedSlashSkill !== undefined
