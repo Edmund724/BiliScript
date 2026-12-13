@@ -17,7 +17,19 @@ Gradle 的 `preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单�
 
 凭据由本机 Android Keystore 密钥加密。SQLite 数据库不参与系统云备份或设备间迁移，同库的笔记和会话历史也仅保留在本机。
 
-## 仪器测试
+## 设备验证
+
+日常开发和完整功能验收以 Android 17（API 37）为主。用当前集成版本做回归，按系统版本补测以下场景。
+
+| 系统版本 | 验证范围 |
+| --- | --- |
+| Android 17（API 37） | 全套仪器测试、前台服务与通知专项、首次引导、字幕阅读、分享与划词返回、分 P 跳播、软键盘与草稿恢复 |
+| Android 16（API 36） | 兼容性回归，重点检查 WebView、分享返回和后台任务 |
+| Android 15（API 35） | 前台服务、通知和 `dataSync` 超时停服 |
+| Android 14（API 34） | 前台服务启动、通知授权与拒权、Activity 销毁后恢复 |
+| Android 10（API 29） | 最低支持版本的安装、启动、字幕阅读与本地存储 |
+
+### 仪器测试
 
 连接 Android 10（API 29）或更高版本的设备或模拟器，在 `apps/android/android` 下运行。默认使用固定 HTTP 响应，覆盖原生运行时、存储、重定向、公开字幕、章节和登录限制。
 
@@ -43,7 +55,9 @@ Gradle 的 `preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单�
 
 ### 前台服务与通知
 
-仅连接一台可丢弃的 Android 14 或 15 模拟器，将 `adb` 加入 PATH。以下命令会更改调试应用的通知权限。`ReaderTaskServiceTest` 让原生插件和 WebView 共用接入独立数据库、固定 HTTP 响应的 `ReaderHost`。未授权时验证 Activity 销毁后对话仍能保存。授权后并行执行两个视频的任务，通过通知的 `PendingIntent` 取消音轨下载，核对文件清理、对话续写和停服。打开完成通知后，测试读取 WebView 中的视频标题和当前对话页的完整回答。
+默认仪器测试未传入 `readerService`，会跳过以下三种场景。仅连接一台可丢弃的 Android 14 或更高版本模拟器，将 `adb` 加入 PATH。以下命令会更改调试应用的通知权限。
+
+`ReaderTaskServiceTest` 让原生插件和 WebView 共用接入独立数据库、固定 HTTP 响应的 `ReaderHost`。未授权时验证 Activity 销毁后对话仍能保存。授权后并行执行两个视频的任务，通过通知的 `PendingIntent` 取消音轨下载，核对文件清理、对话续写和停服。打开完成通知后，测试读取 WebView 中的视频标题和当前对话页的完整回答。
 
 默认由测试结束 Activity。要验证系统自动销毁，在开发者选项中打开“不保留活动”，确认 `adb shell dumpsys activity processes | Select-String mAlwaysFinishActivities` 显示 `true`。此时测试将应用移至后台，等系统销毁 Activity 后再发送后续回答。仅用 `adb shell settings put global always_finish_activities 1` 写入设置时，需重启模拟器并确认开关生效。验证后恢复原设置。
 
@@ -60,7 +74,7 @@ adb shell pm grant $app android.permission.POST_NOTIFICATIONS
 adb shell am instrument -w -e class $test -e readerService granted $runner
 ```
 
-Android 15 可继续临时缩短系统的 `dataSync` 超时，验证 `Service.onTimeout()` 中断请求并停服。此设置对整台模拟器生效。
+在 Android 15 及以上版本中，保持通知已授权，临时缩短系统的 `dataSync` 超时，验证 `Service.onTimeout()` 中断请求并停服。此设置对整台模拟器生效。
 
 ```powershell
 $key = "data_sync_fgs_timeout_duration"
