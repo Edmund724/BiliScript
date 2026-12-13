@@ -6,11 +6,15 @@ import {
   findSecondaryTrackByPreferredLang,
   findTrackByPreferredLang,
   findTrackByRef,
+  inferSubtitleLangFromItems,
+  inferSubtitleLangFromText,
   isMainSubtitleTrack,
   normalizeSubtitleTracks,
   pickPreferredSubtitle,
+  resolveAsrTrackLan,
   resolveTrackTarget,
-  sortSubtitleBodyByFrom
+  sortSubtitleBodyByFrom,
+  toAsrTrackLan
 } from "@biliscript/core/subtitle/selection";
 
 beforeEach(() => {
@@ -269,5 +273,66 @@ describe("resolveTrackTarget / findTrackByRef（规范轨道目标投影）", ()
       lang: "ai-ja",
       origin: "bilibili"
     });
+  });
+});
+
+describe("inferSubtitleLangFromText / resolveAsrTrackLan（自动语音转写实际语种推断）", () => {
+  it("按主导脚本与语言特征准确识别中/繁/英/日/韩/俄/希及常见拉丁语种，并兼容中英混排技术口播", () => {
+    expect(inferSubtitleLangFromText("大家好，欢迎回到今天的视频。")).toBe("zh");
+    expect(inferSubtitleLangFromText("今天我們來聊聊這個框架的設計思路。")).toBe("zh");
+    expect(
+      inferSubtitleLangFromText("今天我们来聊聊 TypeScript 5.8、React 19 的 Server Components 以及 Index-Translate 模型。")
+    ).toBe("zh");
+    expect(inferSubtitleLangFromText("这个 PR 修了 React Hook 的 bug")).toBe("zh");
+
+    expect(inferSubtitleLangFromText("Welcome back to the channel, today we build a parser.")).toBe("en");
+    expect(
+      inferSubtitleLangFromText("Today I visited 北京大学 in Beijing and really enjoyed the campus tour.")
+    ).toBe("en");
+
+    expect(inferSubtitleLangFromText("こんにちは、今日はテストです。")).toBe("ja");
+    expect(inferSubtitleLangFromText("本日の動画では最新技術について解説します。")).toBe("ja");
+    expect(inferSubtitleLangFromText("这个视频很有意思の")).toBe("zh");
+
+    expect(inferSubtitleLangFromText("안녕하세요 오늘 영상에서는 타입스크립트를 알아보겠습니다.")).toBe("ko");
+    expect(inferSubtitleLangFromText("Привет всем, добро пожаловать на наш канал.")).toBe("ru");
+    expect(inferSubtitleLangFromText("Γεια σας, καλώς ήρθατε στο κανάλι μας.")).toBe("el");
+
+    expect(inferSubtitleLangFromText("Bonjour tout le monde, c'est une vidéo pour vous aujourd'hui.")).toBe("fr");
+    expect(inferSubtitleLangFromText("Hallo zusammen, wir sprechen heute über diese Technik und das ist gut.")).toBe("de");
+    expect(inferSubtitleLangFromText("Hola a todos, hoy vamos a ver cómo funciona esto con más detalle.")).toBe("es");
+    expect(inferSubtitleLangFromText("Olá pessoal, hoje vamos falar sobre isso e não se esqueça de curtir.")).toBe("pt");
+    expect(inferSubtitleLangFromText("Merhaba arkadaşlar, bugün bu konuyu çok güzel anlatacağız.")).toBe("tr");
+  });
+
+  it("忽略非语音标记与过短噪音片段，并按配置档位与正文收敛伪轨 lan 元数据", () => {
+    expect(inferSubtitleLangFromText("[音乐] ♪")).toBe("");
+    expect(inferSubtitleLangFromText("OK")).toBe("");
+    expect(inferSubtitleLangFromText("P0")).toBe("");
+    expect(inferSubtitleLangFromText("你")).toBe("");
+    expect(inferSubtitleLangFromItems([{ content: "[音乐]" }, { content: "今天讲一下架构。" }])).toBe("zh");
+
+    expect(toAsrTrackLan("auto")).toBe("asr-auto");
+    expect(toAsrTrackLan("zh-CN")).toBe("asr-zh");
+    expect(toAsrTrackLan("asr-ja")).toBe("asr-ja");
+
+    expect(
+      resolveAsrTrackLan({
+        configuredLanguage: "auto",
+        items: [{ content: "大家好，欢迎收看本期视频。" }]
+      })
+    ).toBe("asr-zh");
+    expect(
+      resolveAsrTrackLan({
+        configuredLanguage: "auto",
+        items: [{ content: "[音乐]" }]
+      })
+    ).toBe("asr-auto");
+    expect(
+      resolveAsrTrackLan({
+        configuredLanguage: "en",
+        items: [{ content: "大家好，欢迎收看本期视频。" }]
+      })
+    ).toBe("asr-en");
   });
 });

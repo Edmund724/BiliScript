@@ -77,6 +77,7 @@ export interface VideoPipSubtitleCoordinator {
 interface VideoPipSubtitleCueSource {
   overlayActive: boolean;
   sessionKind: InterpretSessionKind;
+  translationSkipped?: boolean;
   primaryItems: readonly SubtitleBodyItem[];
   secondaryItems: readonly SubtitleBodyItem[];
   targetLang: LiveInterpretTargetLang;
@@ -158,13 +159,14 @@ function formatVideoPipCueText(params: {
   original: string;
   translation: string;
   sessionKind: InterpretSessionKind;
+  translationSkipped?: boolean;
   targetLang: LiveInterpretTargetLang;
   displayMode: InterpretSubtitleDisplayMode;
   displayOrder: BilingualDisplayOrder;
 }): string {
   const original = params.original.trim();
   const translation = params.translation.trim();
-  if (params.sessionKind === "native-single") {
+  if (params.sessionKind === "native-single" || params.translationSkipped === true) {
     return original;
   }
   const lines = resolveInterpretSubtitleLines(original, params.targetLang, params.displayMode);
@@ -515,6 +517,9 @@ function createVideoPipSubtitleTrackController(
           original: item.original,
           translation,
           sessionKind: source.sessionKind,
+          ...(source.translationSkipped !== undefined
+            ? { translationSkipped: source.translationSkipped }
+            : {}),
           targetLang: source.targetLang,
           displayMode: source.displayMode,
           displayOrder: source.displayOrder
@@ -553,6 +558,9 @@ function createVideoPipSubtitleTrackController(
         original: item.original,
         translation,
         sessionKind: source.sessionKind,
+        ...(source.translationSkipped !== undefined
+          ? { translationSkipped: source.translationSkipped }
+          : {}),
         targetLang: source.targetLang,
         displayMode: source.displayMode,
         displayOrder: source.displayOrder
@@ -860,6 +868,7 @@ export function createVideoPipSubtitleCoordinator(
     return {
       overlayActive,
       sessionKind,
+      translationSkipped: controllerActive && snapshot?.translationSkipped === true,
       primaryItems,
       secondaryItems,
       targetLang: resolvedTargetLang,

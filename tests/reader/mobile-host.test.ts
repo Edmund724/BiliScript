@@ -552,4 +552,80 @@ describe("移动端阅读面板的 JSON 宿主", () => {
       handle.dispose();
     }
   });
+
+  it("自动语种无字幕转写完成或命中缓存后，双语目标语言下拉自动过滤同族语言并默认对齐异族目标", async () => {
+    const host = memoryClient();
+    host.settings.readerBilingualTargetLang = "zh";
+    host.videos.A!.clip.subtitleBody = [];
+    host.videos.A!.clip.subtitleOptions = [];
+    host.videos.A!.clip.selectedSubtitleId = "";
+    host.videos.A!.clip.selectedSubtitleLang = "";
+    host.videos.A!.asrEligible = true;
+
+    const handle = reader.mountReader(document.body, host.client, "A");
+    try {
+      node("#biliscript-reading-tab-subtitle").click();
+      const targetSelect = node<HTMLSelectElement>('[aria-label="双语目标语言"]');
+      expect(targetSelect.hidden).toBe(true);
+
+      action("asr").click();
+      const asrReq = host.tasks.find((task) => task.kind === "asr")!;
+      host.emit({
+        type: "asr-ready",
+        clipKey: "A",
+        requestId: asrReq.requestId,
+        subtitles: {
+          trackId: "asr",
+          language: "auto",
+          body: [{ from: 0, to: 5, content: "大家好，欢迎来到今天的中文技术分享。" }]
+        }
+      });
+
+      expect(targetSelect.hidden).toBe(false);
+      const zhOptionValues = Array.from(targetSelect.options).map((o) => o.value);
+      expect(zhOptionValues).not.toContain("zh");
+      expect(zhOptionValues).toContain("en");
+      expect(targetSelect.value).toBe("en");
+
+      action("translation").click();
+      const trReq = host.tasks.find((task) => task.kind === "translation")!;
+      expect(trReq).toMatchObject({ kind: "translation", targetLanguage: "en", trackId: "asr" });
+      host.emit({
+        type: "translation-ready",
+        clipKey: "A",
+        requestId: trReq.requestId,
+        subtitles: { language: "en", body: [{ from: 0, to: 5, content: "Hello everyone." }] }
+      });
+
+      targetSelect.value = "ja";
+      targetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(host.settings.readerBilingualTargetLang).toBe("ja"));
+      await vi.waitFor(() =>
+        expect(host.tasks.filter((task) => task.kind === "translation")).toHaveLength(2)
+      );
+      expect(host.tasks.at(-1)).toMatchObject({ kind: "translation", targetLanguage: "ja" });
+    } finally {
+      handle.dispose();
+    }
+
+    const hostEn = memoryClient();
+    hostEn.settings.readerBilingualTargetLang = "en";
+    hostEn.videos.A!.clip.selectedSubtitleId = "asr";
+    hostEn.videos.A!.clip.selectedSubtitleLang = "auto";
+    hostEn.videos.A!.clip.subtitleOptions = [
+      { id: "asr", lan: "asr-auto", lanDoc: "语音转写", subtitleUrl: "", source: "asr", origin: "asr" }
+    ];
+    hostEn.videos.A!.clip.subtitleBody = [
+      { from: 0, to: 4, content: "Welcome back to the channel, today we build an engine." }
+    ];
+    const handleEn = reader.mountReader(document.body, hostEn.client, "A");
+    try {
+      node("#biliscript-reading-tab-subtitle").click();
+      const targetSelect = node<HTMLSelectElement>('[aria-label="双语目标语言"]');
+      await vi.waitFor(() => expect(targetSelect.value).toBe("zh"));
+      expect(Array.from(targetSelect.options).map((o) => o.value)).not.toContain("en");
+    } finally {
+      handleEn.dispose();
+    }
+  });
 });

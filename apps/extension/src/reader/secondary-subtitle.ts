@@ -111,7 +111,9 @@ function resolveCurrentMainTrackLan(
     tracks,
     selectedSubtitleId: state.clip.selectedSubtitleId,
     selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
-    asrLanguage: state.settings?.asrLanguage
+    asrLanguage: state.settings?.asrLanguage,
+    detectedAsrTrackLan: state.clip.asrPreviewSession?.detectedTrackLan,
+    subtitleBody: state.clip.subtitleBody
   });
 }
 
@@ -140,6 +142,8 @@ function resolveCurrentBilingualPlan(options?: {
     selectedSubtitleId: state.clip.selectedSubtitleId,
     selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
     asrLanguage: state.settings?.asrLanguage,
+    detectedAsrTrackLan: state.clip.asrPreviewSession?.detectedTrackLan,
+    subtitleBody: state.clip.subtitleBody,
     configuredTargetLang: state.settings.readerBilingualTargetLang,
     ...(options?.targetLangOverride !== undefined
       ? { targetLangOverride: options.targetLangOverride }

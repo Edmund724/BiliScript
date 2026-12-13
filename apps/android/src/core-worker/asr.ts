@@ -17,7 +17,11 @@ import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { formatAsrFailureNoticeMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
-import { ASR_SUBTITLE_TRACK_ID } from "@biliscript/core/subtitle/selection";
+import {
+  ASR_SUBTITLE_TRACK_ID,
+  getLangFamily,
+  resolveAsrTrackLan
+} from "@biliscript/core/subtitle/selection";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { getAudioUrls } from "./asr-audio-source";
 import { androidAudioDecode } from "./audio-decode";
@@ -63,6 +67,7 @@ function createPreview(
     runId: 1,
     clipKey: task.clipKey,
     sourceLabel: language,
+    configuredLanguage: language,
     signal,
     getSegmentationStrategy: () => strategy,
     isGuardPassing: () => !signal.aborted,
@@ -151,7 +156,9 @@ export async function runAndroidAsr(
     });
     signal.throwIfAborted();
     if (!body.length) throw new AsrNotice(formatAsrFailureNoticeMessage("asr-empty"));
-    return { body, trackId: ASR_SUBTITLE_TRACK_ID, language, sourceKey };
+    const resolvedTrackLan = resolveAsrTrackLan({ configuredLanguage: language, items: body });
+    const resolvedLanguage = getLangFamily(resolvedTrackLan) || language;
+    return { body, trackId: ASR_SUBTITLE_TRACK_ID, language: resolvedLanguage, sourceKey };
   } catch (error) {
     signal.throwIfAborted();
     throw error;

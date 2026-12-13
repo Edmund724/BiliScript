@@ -63,6 +63,7 @@ import {
   isLoadableNativeTrack,
   normalizeSubtitleTracks,
   pickPreferredSubtitle,
+  resolveAsrTrackLan,
   resolveTrackTarget,
   sortSubtitleBodyByFrom
 } from "@biliscript/core/subtitle/selection";
@@ -329,9 +330,14 @@ async function resolveRetainedAsrTrack({
     return null;
   }
   if (sameClip && prevAsrTrack) {
+    const prevLan = resolveAsrTrackLan({
+      configuredLanguage: state.settings?.asrLanguage,
+      trackLan: prevAsrTrack.lan,
+      items: state.clip.subtitleBody
+    });
     return createAsrPseudoTrack(
       String(prevAsrTrack.lanDoc || prevAsrTrack.lan || buildAsrSubtitleLabel(state.settings?.asrLanguage)),
-      String(prevAsrTrack.lan || "asr-zh")
+      prevLan
     );
   }
   const cachedAsr = await findCachedAsrSubtitleTrack({
@@ -352,7 +358,14 @@ async function resolveRetainedAsrTrack({
     ensureRunActive(runId, state.clip.fetchRunId);
     return null;
   }
-  return createAsrPseudoTrack(buildAsrSubtitleLabel(cachedAsr.lang || state.settings?.asrLanguage));
+  const cachedLan = resolveAsrTrackLan({
+    configuredLanguage: cachedAsr.lang || state.settings?.asrLanguage,
+    items: cachedAsr.body
+  });
+  return createAsrPseudoTrack(
+    buildAsrSubtitleLabel(cachedAsr.lang || state.settings?.asrLanguage),
+    cachedLan
+  );
 }
 
 async function loadNativeCandidatesWithRetry({

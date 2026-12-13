@@ -1,6 +1,16 @@
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
-import { resolveTargetLang } from "@biliscript/core/subtitle/selection";
+import {
+  ASR_SUBTITLE_TRACK_ID,
+  createAsrPseudoTrack,
+  findTrackByRef,
+  getAvailableTargetLangOptions,
+  getLangFamily,
+  isAsrSubtitleTrack,
+  resolveAsrTrackLan,
+  resolveTargetLang,
+  upsertAsrPseudoTrack
+} from "@biliscript/core/subtitle/selection";
 import { clipState, state } from "../core/state.js";
 import type { ReaderEvent, ReaderSubtitles } from "../host/contracts.js";
 import { isElementNode } from "../shared/cross-doc.js";
@@ -31,6 +41,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     <div class="biliscript-reader-actions">
       <select aria-label="字幕轨" hidden></select>
       <button type="button" data-reader-action="translation">双语字幕</button>
+      <select aria-label="双语目标语言" data-reader-action="translation-target" hidden></select>
       <button type="button" data-reader-action="asr">语音转写</button>
       <button type="button" data-reader-action="export-subtitles">导出字幕</button>
     </div>
@@ -46,7 +57,8 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   const input = requirePanelElement<HTMLInputElement>(root, "input");
   const status = requirePanelElement(root, '[role="status"]');
   const actions = requirePanelElement(root, "[data-reader-selection]");
-  const selector = requirePanelElement<HTMLSelectElement>(root, "select");
+  const selector = requirePanelElement<HTMLSelectElement>(root, 'select[aria-label="字幕轨"]');
+  const targetSelector = requirePanelElement<HTMLSelectElement>(root, 'select[aria-label="双语目标语言"]');
   const control = (action: string) => requirePanelElement<HTMLButtonElement>(root, `[data-reader-action="${action}"]`);
   const { supportsAsr, supportsExport, supportsSeek, supportsNotes } = context.options;
   control("export-subtitles").hidden = control("quote").hidden = supportsExport === false;
@@ -68,8 +80,50 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   let selected = -1;
   let secondary = snapshot.secondary;
   let hasChosenBilingual = false;
+  let previewDetectedLan = "";
   let appliedSegmentationStrategy: KnownSettings["subtitleSegmentationStrategy"] | undefined;
   let resegmentRequestSeq = 0;
+
+  function resolveSourceLan(): string {
+    const matchedTrack = findTrackByRef(clipState.subtitles, { id: clipState.selectedSubtitleId });
+    const isAsr =
+      isAsrSubtitleTrack(matchedTrack) ||
+      isAsrSubtitleTrack({ id: clipState.selectedSubtitleId, lan: clipState.selectedSubtitleLang });
+    if (isAsr || (!matchedTrack && !getLangFamily(clipState.selectedSubtitleLang))) {
+      const resolvedTrackLan = resolveAsrTrackLan({
+        configuredLanguage: clipState.selectedSubtitleLang,
+        trackLan: matchedTrack?.lan || previewDetectedLan,
+        items: clipState.subtitleBody
+      });
+      return getLangFamily(resolvedTrackLan) ? resolvedTrackLan : "";
+    }
+    return String(matchedTrack?.lan || clipState.selectedSubtitleLang || "");
+  }
+
+  function syncTargetLangSelector(): void {
+    const sourceLan = resolveSourceLan();
+    const options = getAvailableTargetLangOptions(sourceLan);
+    const effectiveTarget = resolveTargetLang(sourceLan, state.settings.readerBilingualTargetLang);
+    const unchanged =
+      targetSelector.options.length === options.length &&
+      options.every((opt, index) => {
+        const existing = targetSelector.options[index];
+        return existing !== undefined && existing.value === opt.value && existing.textContent === opt.label;
+      });
+    if (!unchanged) {
+      targetSelector.replaceChildren(
+        ...options.map((opt) => {
+          const option = root.ownerDocument.createElement("option");
+          option.value = opt.value;
+          option.textContent = opt.label;
+          return option;
+        })
+      );
+    }
+    targetSelector.value = effectiveTarget;
+    targetSelector.hidden = clipState.subtitleBody.length === 0;
+    targetSelector.disabled = tasks.has("asr") || tasks.has("translation") || selector.disabled;
+  }
   function applySecondary(track: ReaderSubtitles): void {
     secondary = track;
     clipState.applySecondarySubtitle({ id: track.trackId ?? "", url: "", body: track.body });
@@ -128,6 +182,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     control("translation").textContent = tasks.has("translation") ? "停止翻译" : "双语字幕";
     control("asr").textContent = tasks.has("asr") ? "停止转写" : "语音转写";
     control("export-subtitles").disabled = empty;
+    syncTargetLangSelector();
   }
 
   function emptySubtitleMessage(): string {
@@ -161,13 +216,31 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
   }
   function replaceTrack(track: ReaderSubtitles): void {
     resegmentRequestSeq += 1;
+    previewDetectedLan = "";
     selected = pendingIndex = -1;
     actions.hidden = true;
     clearSecondary();
+    const nextTrackId = track.trackId ?? "";
+    const rawLang = track.language ?? "";
+    const isAsr = isAsrSubtitleTrack({ id: nextTrackId, lan: rawLang });
+    const resolvedTrackLan = isAsr
+      ? resolveAsrTrackLan({ configuredLanguage: rawLang, items: track.body })
+      : rawLang;
+    const nextLang = isAsr ? (getLangFamily(resolvedTrackLan) || rawLang) : rawLang;
     snapshot.clip.subtitleBody = track.body;
+    snapshot.clip.selectedSubtitleId = nextTrackId;
+    snapshot.clip.selectedSubtitleLang = nextLang;
     clipState.setSubtitleBody(track.body);
-    clipState.setSelectedSubtitleId(track.trackId ?? "");
-    clipState.setSelectedSubtitleLang(track.language ?? "");
+    clipState.setSelectedSubtitleId(nextTrackId);
+    clipState.setSelectedSubtitleLang(nextLang);
+    if (isAsr) {
+      const updatedTracks = upsertAsrPseudoTrack(
+        clipState.subtitles,
+        createAsrPseudoTrack("语音转写", resolvedTrackLan)
+      );
+      snapshot.clip.subtitleOptions = updatedTracks;
+      clipState.setSubtitles(updatedTracks);
+    }
   }
 
   async function reloadCurrentTrackForSegmentation(): Promise<void> {
@@ -224,6 +297,25 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
         syncToolbar();
       }
     }
+  }, { signal });
+  targetSelector.addEventListener("change", () => {
+    if (tasks.size) {
+      syncTargetLangSelector();
+      return;
+    }
+    const nextTarget = resolveTargetLang(resolveSourceLan(), targetSelector.value);
+    state.patchSettings({ readerBilingualTargetLang: nextTarget });
+    void client.host.saveSettings({ readerBilingualTargetLang: nextTarget }).catch(report);
+    if (secondary && secondary.language !== nextTarget) {
+      const wasShowing = state.settings.bilingualSubtitles;
+      clearSecondary();
+      render();
+      if (wasShowing) {
+        void toggleTask("translation").catch(report);
+      }
+      return;
+    }
+    syncToolbar();
   }, { signal });
 
   async function toggleHighlight(): Promise<void> {
@@ -286,7 +378,7 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     tasks.set(kind, requestId);
     status.textContent = kind === "asr" ? "正在转写…" : "正在翻译…";
     syncToolbar();
-    const targetLanguage = resolveTargetLang(clipState.selectedSubtitleLang, state.settings.readerBilingualTargetLang);
+    const targetLanguage = resolveTargetLang(resolveSourceLan(), state.settings.readerBilingualTargetLang);
     try {
       await client.host.startTask(kind === "asr"
         ? { kind, clipKey, requestId }
@@ -332,7 +424,11 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
     },
     hasChosenBilingual: () => hasChosenBilingual || Boolean(secondary) || tasks.has("translation"),
     applySettings(settings: Partial<KnownSettings>, initial = false) {
-      let needsRender = Boolean(settings.bilingualDisplayOrder || settings.bilingualSubtitles !== undefined);
+      let needsRender = Boolean(
+        settings.bilingualDisplayOrder ||
+        settings.bilingualSubtitles !== undefined ||
+        settings.readerBilingualTargetLang !== undefined
+      );
       if (settings.subtitleSegmentationStrategy !== undefined) {
         const nextStrategy = settings.subtitleSegmentationStrategy;
         if (initial) {
@@ -352,6 +448,17 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
       if (tasks.get(kind) !== event.requestId) return;
       if (event.type === "progress") {
         status.textContent = event.message;
+        if (kind === "asr" && event.preview?.islands?.length) {
+          const previewItems = event.preview.islands.flatMap((island) => island.items);
+          const inferredLan = resolveAsrTrackLan({
+            trackLan: previewDetectedLan,
+            items: previewItems
+          });
+          if (getLangFamily(inferredLan) && inferredLan !== previewDetectedLan) {
+            previewDetectedLan = inferredLan;
+            syncToolbar();
+          }
+        }
         return;
       }
       if (event.type === "translation-delta") {
@@ -363,7 +470,12 @@ export function mountSubtitlePanel(root: HTMLElement, context: ReadingPanelConte
         status.textContent = "";
         if (event.type === "translation-ready") applySecondary(event.subtitles);
         else if (kind === "translation") clearSecondary();
-        if (event.type === "asr-ready") replaceTrack(event.subtitles);
+        if (event.type === "asr-ready") {
+          replaceTrack({
+            ...event.subtitles,
+            trackId: event.subtitles.trackId ?? ASR_SUBTITLE_TRACK_ID
+          });
+        }
         if (event.type === "failed") report(event.error);
       }
       render();
