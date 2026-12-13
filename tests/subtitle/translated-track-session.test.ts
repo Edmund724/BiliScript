@@ -1150,4 +1150,23 @@ describe("TranslatedTrackSession deepened interface", () => {
     expect(hydrated.status).toBe("pending");
     expect(hydrated.secondaryItems).toEqual([]);
   });
+
+  it("冷启动首片仅含非语音标记时不提前锁定协议，待首个含完整标点的语音分片到达后校准为 cc-json", async () => {
+    const session = createTranslatedTrackSession({
+      bvid: "BV1music01",
+      cid: "601",
+      protocolProbeItems: [{ from: 0, to: 1, content: "probe" }],
+      source: resolveTranslatedTrackSource({ isAsrSource: true, trackLan: "asr-en" }, "zh")
+    });
+
+    expect(session.protocolMode).toBe("boundary-v3");
+    session.setPrimaryChunk(0, [{ from: 0, to: 3, content: "[Music]" }]);
+    expect(session.protocolMode).toBe("boundary-v3");
+
+    session.setPrimaryChunk(1, [
+      { from: 60, to: 64, content: "Welcome back to the channel." },
+      { from: 64.5, to: 68.2, content: "Let us dive into the architecture!" }
+    ]);
+    expect(session.protocolMode).toBe("cc-json");
+  });
 });

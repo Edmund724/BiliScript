@@ -615,4 +615,30 @@ describe("抗干扰内容签名与双阈值 LRU 淘汰", () => {
     }
     expect(sendMessage).toHaveBeenCalled();
   });
+
+  it("显式 translationSig 查询未命中时严禁回退读取无签名 legacy 译文行", async () => {
+    const fakeIdbStore = createSubtitleIdbStore({ indexedDB: createFakeIdbFactory() });
+    const enKey = subtitleSourceKey(trackIdentity("track-en-legacy", "https://sub.test/en.json", "en-US"));
+    await fakeIdbStore.upsertTranslatedTrack({
+      bvid: BVID,
+      cid: CID,
+      sourceTrackKey: enKey,
+      targetLang: "zh-CN",
+      translationSig: "legacy",
+      mode: "boundary-v3",
+      items: [{ from: 0, to: 18, content: "早期无签名超长合并译文" }]
+    });
+
+    const trV2Sig = buildTranslationSignature({
+      model: "Index-Translate-35B-A3B",
+      protocolVersion: "boundary-v3",
+      targetLang: "zh-CN"
+    });
+    await expect(
+      fakeIdbStore.getTranslatedTrack(BVID, CID, enKey, "zh-CN", trV2Sig)
+    ).resolves.toBeNull();
+    await expect(
+      fakeIdbStore.getTranslatedTrack(BVID, CID, enKey, "zh-CN")
+    ).resolves.toEqual([{ from: 0, to: 18, content: "早期无签名超长合并译文" }]);
+  });
 });

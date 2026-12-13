@@ -126,10 +126,31 @@ beforeEach(async () => {
   seedClip();
 });
 
+function seedTranslatedCache(
+  lang: string,
+  items: ReadonlyArray<{ from: number; to: number; content: string }>
+) {
+  return cache.saveTranslatedSubtitleTrack({
+    bvid: "BV1test000000",
+    cid: "100",
+    sourceTrackKey: "asr",
+    targetLang: lang,
+    translationSig: cache.buildTranslationSignature({
+      model: DEFAULT_SETTINGS.subtitleTranslateModel,
+      protocolVersion: "boundary-v3",
+      targetLang: lang,
+      segmentationStrategy: DEFAULT_SETTINGS.subtitleSegmentationStrategy,
+      sourceText: BODY.map((item) => item.content).join("\n")
+    }),
+    mode: "boundary-v3",
+    items
+  });
+}
+
 describe("分片与覆盖", () => {
   it("缓存全命中：零请求，直接把缓存写进副轨槽", async () => {
     const cached = BODY.map((item) => ({ ...item, content: `[en] ${item.content}` }));
-    await cache.saveSubtitleToCache(cacheKeyFor("en"), cached);
+    await seedTranslatedCache("en", cached);
 
     const result = await module.ensureAsrSecondarySubtitle({ mode: "translate", targetLang: "en" });
 
@@ -149,7 +170,7 @@ describe("分片与覆盖", () => {
   });
 
   it("只补缓存没覆盖的分片（按 60 秒窗口，两片各翻一次）", async () => {
-    await cache.saveSubtitleToCache(cacheKeyFor("en"), BODY.slice(0, 2).map((item) => ({ ...item })));
+    await seedTranslatedCache("en", BODY.slice(0, 2).map((item) => ({ ...item })));
 
     const result = await module.ensureAsrSecondarySubtitle({ mode: "translate", targetLang: "en" });
 

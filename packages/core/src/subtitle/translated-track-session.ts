@@ -606,7 +606,8 @@ export function createTranslatedTrackSessionCore<
   let persistenceLockedForMixedFallback = false;
   let persistQueue: Promise<void> = Promise.resolve();
   let needsColdStartProtocolCalibration =
-    !Array.isArray(options.primaryItems) || options.primaryItems.length === 0;
+    !Array.isArray(options.primaryItems) ||
+    getTranslatableSpeechItems(options.primaryItems).length === 0;
 
   function invalidateSecondaryCache(): void {
     cachedDisplaySecondary = null;
@@ -691,7 +692,7 @@ export function createTranslatedTrackSessionCore<
       return;
     }
     const realItems = probeItems && probeItems.length > 0 ? probeItems : getPrimaryItems();
-    if (realItems.length === 0) {
+    if (getTranslatableSpeechItems(realItems).length === 0) {
       return;
     }
     const nextProtocol = resolveProtocol(realItems);
@@ -827,10 +828,11 @@ export function createTranslatedTrackSessionCore<
     }
     explicitProtocolMode = next.protocolMode;
     const currentPrimary = getPrimaryItems();
+    const hasSpeechPrimary = getTranslatableSpeechItems(currentPrimary).length > 0;
     protocolMode =
       next.protocolMode ??
-      resolveProtocol(currentPrimary.length > 0 ? currentPrimary : next.protocolItems);
-    if (currentPrimary.length > 0 || next.protocolMode !== undefined) {
+      resolveProtocol(hasSpeechPrimary ? currentPrimary : next.protocolItems);
+    if (hasSpeechPrimary || next.protocolMode !== undefined) {
       needsColdStartProtocolCalibration = false;
     }
     const nextSig = computeSignature(protocolMode);
@@ -1137,7 +1139,7 @@ export function createTranslatedTrackSessionCore<
         explicitProtocolMode === undefined
       ) {
         const currentPrimary = getPrimaryItems();
-        if (currentPrimary.length > 0) {
+        if (getTranslatableSpeechItems(currentPrimary).length > 0) {
           protocolMode = resolveProtocol(currentPrimary);
           translationSig = computeSignature(protocolMode);
           needsColdStartProtocolCalibration = false;
