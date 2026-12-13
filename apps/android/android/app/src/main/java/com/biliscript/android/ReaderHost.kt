@@ -39,10 +39,17 @@ internal class ReaderHost(
     private val current = MutableStateFlow<ReaderEvent?>(null)
     private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
 
+    private val translations = ReaderTranslations(
+        context.applicationContext, http, runtimeAccess, current, ::evaluate, ::publish
+    )
+
     val state = current.asStateFlow()
     val events = updates.asSharedFlow()
 
     init {
+        registerMobileCommands(storage, ::evaluate)
+        register("startTask") { translations.start(it.getJSONObject(0)) }
+        register("cancelTask") { translations.cancel(it.getJSONObject(0)) }
         register("loadSubtitles") { args ->
             val clipKey = args.opt(0)
             val trackId = args.opt(1)
@@ -63,7 +70,7 @@ internal class ReaderHost(
     }
 
     fun subscribe(clipKey: String) = events.onSubscription {
-        current.value?.let { emit(it) }
+        current.value?.let { emit(translations.replay(it)) }
     }.filter { it.clipKey == clipKey }
 
     suspend fun publish(event: ReaderEvent) {
@@ -89,6 +96,8 @@ internal class ReaderHost(
         val clip = result.getJSONObject("clip")
         val snapshot = JSONObject()
             .put("clip", clip)
+            .put("pages", result.optJSONArray("pages"))
+            .put("secondary", result.optJSONObject("secondary"))
             .put("overview", JSONObject.NULL)
             .put("noteDraft", "")
             .put("highlights", JSONArray())
@@ -106,7 +115,19 @@ internal class ReaderHost(
         evaluate(
             "biliscriptCore.reader.loadSubtitles(...$args).then(JSON.stringify)",
             "无法读取指定字幕，请检查轨道和网络连接后重试。"
-        )
+        ).also { json ->
+            val track = JSONObject(json)
+            val event = JSONObject(checkNotNull(current.value).json)
+            val snapshot = event.getJSONObject("snapshot")
+            val clip = snapshot.getJSONObject("clip")
+            if (clip.optString("selectedSubtitleId") != track.optString("trackId")) {
+                snapshot.remove("secondary")
+                clip.put("selectedSubtitleId", track.opt("trackId"))
+                    .put("selectedSubtitleLang", track.opt("language"))
+                    .put("subtitleBody", track.getJSONArray("body"))
+                current.value = ReaderEvent(event)
+            }
+        }
     }
 
     private suspend fun evaluate(expression: String, message: String): String = try {
@@ -119,6 +140,7 @@ internal class ReaderHost(
     }
 
     suspend fun close() = withContext(NonCancellable) {
+        translations.close()
         runtimeAccess.withLock {
             current.value = null
             try {

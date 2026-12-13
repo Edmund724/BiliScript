@@ -1,3 +1,6 @@
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { resolveTargetLang } from "@biliscript/core/subtitle/selection";
+import { createTranslationStore } from "./translation";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
@@ -69,6 +72,16 @@ function videoTransport(http: AndroidHttpPort, referrer: string): JsonTransport 
 
 export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) {
   let active: ActiveClip | undefined;
+  const translations = createTranslationStore(storage);
+
+  async function getSettings() {
+    const value = await storage.get("sync", "androidPreferences") as { mode?: string; palette?: string } | undefined;
+    return {
+      ...DEFAULT_SETTINGS,
+      readerTheme: value?.mode ?? "system",
+      readerPalette: value?.palette ?? DEFAULT_SETTINGS.readerPalette
+    };
+  }
 
   async function readTrack({ clipKey, unit, tracks, transport }: ActiveClip, trackId?: string) {
     if (!tracks) throw new Error("未能获取字幕列表，请重新打开视频。");
@@ -146,10 +159,20 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
       if (loaded) {
         clip.subtitleBody = loaded.body;
         clip.selectedSubtitleId = loaded.track.id;
-        clip.selectedSubtitleLang = loaded.track.lanDoc || loaded.track.lan;
+        clip.selectedSubtitleLang = loaded.track.lan;
       }
     }
-    return { clipKey, clip };
+    const pages = meta.pages.map(({ page, part, epId }) => ({
+      title: part || `第${page}集`,
+      input: unit.contentKind === "ugc"
+        ? buildCanonicalVideoUrl(storageBvid, page, "bilibili")
+        : `${unit.contentKind}:ep${epId}`
+    }));
+    const secondary = clip.selectedSubtitleId && clip.subtitleBody?.length
+      ? await translations.restore(clipKey, clip.selectedSubtitleId, clip.subtitleBody,
+          resolveTargetLang(clip.selectedSubtitleLang, DEFAULT_SETTINGS.readerBilingualTargetLang))
+      : undefined;
+    return { clipKey, clip, pages, secondary };
   }
 
   async function loadSubtitles(clipKey: string, trackId?: string) {
@@ -158,5 +181,11 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
     return loaded ? { body: loaded.body, trackId: loaded.track.id, language: loaded.track.lan } : { body: [] };
   }
 
-  return { open, loadSubtitles };
+  async function prepareTranslation(clipKey: string, trackId: string | null, targetLanguage: string) {
+    const { body, trackId: selected, language } = await loadSubtitles(clipKey, trackId ?? undefined);
+    if (!body.length || !selected) throw new Error("没有可翻译的字幕，请选择其他字幕轨。");
+    return translations.prepare(clipKey, selected, body, language, targetLanguage);
+  }
+
+  return { open, getSettings, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
 }

@@ -88,11 +88,13 @@ internal class HttpExchange : Closeable {
 }
 
 @OptIn(ExperimentalUnsignedTypes::class)
-internal class NativeHttp(client: OkHttpClient = OkHttpClient()) : Closeable {
+internal class NativeHttp(private val client: OkHttpClient = OkHttpClient()) : Closeable {
     private val network = HttpNetwork(client)
     private val active = ConcurrentHashMap<String, HttpExchange>()
     private var nextId = 0L
     private var closed = false
+
+    fun fork() = NativeHttp(client)
 
     fun bind(js: QuickJs) {
         js.function("__httpReserve") { reserve() }
