@@ -5,9 +5,23 @@ import {
   createVideoPlayerController,
   getActiveVideoPlayerController,
   registerActiveVideoPlayerController,
+  type DesktopVideoPlayerController,
   type VideoPlayerRangeSessionState,
   type VideoRangeStopReason
 } from "../../apps/extension/src/reader/video-player-controller.js";
+import {
+  disposeReaderPlayerSession,
+  toggleCurrentSubtitleLoop
+} from "../../apps/extension/src/reader/player-session.js";
+import {
+  registerSidePanelBridgeRuntime,
+  type SidePanelBridgeRuntime
+} from "../../apps/extension/src/shared/side-panel-runtime-hooks.js";
+import type {
+  SidePanelPlaybackState,
+  SidePanelPlayerCommand
+} from "../../apps/extension/src/shared/side-panel-protocol.js";
+import { clipState } from "../../packages/reader/src/core/state.js";
 import { createPlayerLoopBar } from "../../apps/extension/src/reader/player-loop-bar.js";
 import {
   createChatRuntime,
@@ -165,46 +179,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("受控播放器动作执行与双站边界", () => {
-  it("在 B 站与 YouTube 站点准确执行跳播、播放/暂停、倍速与音量控制，并拦截越界参数", async () => {
-    const { video, playSpy, pauseSpy } = createControllableVideo({ duration: 240, paused: true });
-    let site: SiteId = "bilibili";
-    const onAfterSeek = vi.fn();
-
+describe("本地 DOM 播放器音量控制与自动播放拦截", () => {
+  it("准确调节音量、0% 自动静音，且在浏览器拒绝自动播放时返回可读错误", async () => {
+    const { video } = createControllableVideo({ duration: 240, paused: true, playReject: true });
     const controller = createVideoPlayerController({
       getVideo: () => video,
-      getSite: () => site,
-      getVideoKey: () => "BV1xx:100",
-      onAfterSeek
+      getSite: () => "bilibili",
+      getVideoKey: () => "BV1xx:100"
     });
-
-    const seekRes = await controller.executeCommand({ action: "seek", time: 95 });
-    expect(seekRes.ok).toBe(true);
-    expect(video.currentTime).toBe(95);
-    expect(onAfterSeek).toHaveBeenCalledWith(95);
-
-    const playRes = await controller.executeCommand({ action: "play" });
-    expect(playRes.ok).toBe(true);
-    expect(playSpy).toHaveBeenCalledTimes(1);
-    expect(video.paused).toBe(false);
-
-    const pauseRes = await controller.executeCommand({ action: "pause" });
-    expect(pauseRes.ok).toBe(true);
-    expect(pauseSpy).toHaveBeenCalledTimes(1);
-    expect(video.paused).toBe(true);
-
-    const biliRateRes = await controller.executeCommand({ action: "rate", rate: 3 });
-    expect(biliRateRes.ok).toBe(true);
-    expect(video.playbackRate).toBe(3);
-
-    site = "youtube";
-    const ytValidRateRes = await controller.executeCommand({ action: "rate", rate: 1.5 });
-    expect(ytValidRateRes.ok).toBe(true);
-    expect(video.playbackRate).toBe(1.5);
-
-    const ytBlockedRateRes = await controller.executeCommand({ action: "rate", rate: 2.5 });
-    expect(ytBlockedRateRes.ok).toBe(false);
-    expect(video.playbackRate).toBe(1.5);
 
     const volRes = await controller.executeCommand({ action: "volume", volume: 40 });
     expect(volRes.ok).toBe(true);
@@ -216,22 +198,14 @@ describe("受控播放器动作执行与双站边界", () => {
     expect(video.volume).toBe(0);
     expect(video.muted).toBe(true);
 
-    controller.dispose();
-  });
-
-  it("播放器未就绪时返回可读失败结果而不抛出异常", async () => {
-    const { video } = createControllableVideo({ readyState: 0 });
-    const controller = createVideoPlayerController({
-      getVideo: () => video,
-      getSite: () => "bilibili"
-    });
-
-    const res = await controller.executeCommand({ action: "play" });
-    expect(res).toEqual({
+    const blockedPlay = await controller.executeCommand({ action: "play" });
+    expect(blockedPlay).toEqual({
       ok: false,
       action: "play",
-      error: "当前视频播放器尚未就绪，请等待视频加载完成后再试。"
+      error: "浏览器阻止了自动播放，请先手动点击播放。"
     });
+
+    controller.dispose();
   });
 });
 
@@ -342,66 +316,6 @@ describe("区间 AB 循环复读状态机与自动清理", () => {
     setTime(41);
     video.dispatchEvent(new Event("timeupdate"));
     expect(video.currentTime).toBe(41);
-  });
-});
-
-describe("可复用看点连播顺序播放接口（供 #64 复用）", () => {
-  it("支持非连续区间按序自动衔接、手动切段及末段结束自动暂停，并支持全局单例注册", async () => {
-    const { video, setTime } = createControllableVideo({ duration: 300, paused: true });
-    const segmentChanges: number[] = [];
-    const onComplete = vi.fn();
-
-    const controller = createVideoPlayerController({
-      getVideo: () => video,
-      getSite: () => "youtube",
-      getVideoKey: () => "yt:abc"
-    });
-    const unregister = registerActiveVideoPlayerController(controller);
-    expect(getActiveVideoPlayerController()).toBe(controller);
-
-    const startRes = await controller.startRangeSequence(
-      [
-        { from: 10, to: 20, label: "要点一" },
-        { from: 50, to: 65, label: "要点二" }
-      ],
-      {
-        onSegmentChange: (index) => segmentChanges.push(index),
-        onComplete
-      }
-    );
-
-    expect(startRes.ok).toBe(true);
-    expect(video.currentTime).toBe(10);
-    expect(video.paused).toBe(false);
-    expect(controller.getRangeState()).toMatchObject({
-      mode: "sequence",
-      activeIndex: 0,
-      rangeLabel: "00:10 - 00:20"
-    });
-
-    setTime(20.05);
-    video.dispatchEvent(new Event("timeupdate"));
-    expect(video.currentTime).toBe(50);
-    expect(controller.getRangeState()).toMatchObject({
-      mode: "sequence",
-      activeIndex: 1,
-      rangeLabel: "00:50 - 01:05"
-    });
-    expect(segmentChanges).toEqual([0, 1]);
-
-    const jumpRes = await controller.jumpToSequenceIndex(0);
-    expect(jumpRes.ok).toBe(true);
-    expect(video.currentTime).toBe(10);
-
-    await controller.jumpToSequenceIndex(1);
-    setTime(65.05);
-    video.dispatchEvent(new Event("timeupdate"));
-    expect(video.paused).toBe(true);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-    expect(controller.getRangeState()).toEqual({ mode: "idle" });
-
-    unregister();
-    expect(getActiveVideoPlayerController()).toBeNull();
   });
 });
 
@@ -716,5 +630,640 @@ describe("Offscreen 端口与 ChatRuntime 跨窗口播放器控制全链路", ()
       expect.objectContaining({ type: "player-control-cancel" })
     );
     runtime.resetStreamState();
+  });
+});
+
+interface FakeSidePanelBridgeHarness {
+  readonly bridge: SidePanelBridgeRuntime;
+  readonly commands: SidePanelPlayerCommand[];
+  readonly getPlayback: () => SidePanelPlaybackState;
+  readonly setPlayback: (patch: Partial<SidePanelPlaybackState>) => void;
+  readonly emitPlayback: (patch?: Partial<SidePanelPlaybackState>) => void;
+  readonly setNextCommandFailure: (shouldFail: boolean) => void;
+  readonly getSubscriberCount: () => number;
+}
+
+function createFakeSidePanelBridge(initial: Partial<SidePanelPlaybackState> = {}): FakeSidePanelBridgeHarness {
+  let playback: SidePanelPlaybackState = {
+    currentTime: initial.currentTime ?? 0,
+    duration: initial.duration ?? 240,
+    paused: initial.paused ?? true,
+    playbackRate: initial.playbackRate ?? 1,
+    loopRange: initial.loopRange ?? null
+  };
+  let failNextCommand = false;
+  const commands: SidePanelPlayerCommand[] = [];
+  const listeners = new Set<(next: SidePanelPlaybackState) => void>();
+
+  const clonePlayback = (): SidePanelPlaybackState => ({
+    ...playback,
+    loopRange: playback.loopRange ? { ...playback.loopRange } : null
+  });
+
+  const bridge: SidePanelBridgeRuntime = {
+    tabId: 42,
+    getVideoUrl: () => "https://www.bilibili.com/video/BV1sidepanel1/",
+    getPlaybackState: clonePlayback,
+    subscribePlayback(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    async sendPlayerCommand(payload) {
+      commands.push(payload);
+      if (failNextCommand) {
+        return null;
+      }
+      if (payload.command === "seek") {
+        playback = {
+          ...playback,
+          currentTime: payload.time,
+          ...(payload.autoPlay === true ? { paused: false } : {})
+        };
+      } else if (payload.command === "play") {
+        playback = { ...playback, paused: false };
+      } else if (payload.command === "pause") {
+        playback = { ...playback, paused: true };
+      } else if (payload.command === "togglePlay") {
+        playback = { ...playback, paused: !playback.paused };
+      } else if (payload.command === "setPlaybackRate") {
+        playback = { ...playback, playbackRate: payload.rate };
+      } else if (payload.command === "setLoopRange") {
+        playback = {
+          ...playback,
+          loopRange: payload.range ? { ...payload.range } : null
+        };
+      }
+      return clonePlayback();
+    },
+    canAdvanceToNextVideo: async () => false,
+    advanceToNextVideo: async () => ({ triggered: false, reason: "no-next-button" }),
+    navigateVideoTab: async () => true,
+    setAutoAsrSuppressed: async () => {},
+    fetchSubtitles: async () => null,
+    fetchComments: async () => null,
+    syncPlayerSubtitles: async () => {},
+    resolveAudioSource: async () => null,
+    captureScreenshot: async () => ({ ok: false, error: "unused" }),
+    cancelScreenshot: async () => {},
+    captureVideoFrames: async () => [],
+    getLiveStatus: () => ({
+      state: "idle",
+      reconnecting: false,
+      muted: false,
+      outputMuted: false,
+      textToolRecords: []
+    }),
+    subscribeLiveStatus: () => () => {},
+    sendLiveAction: async () => null
+  };
+
+  return {
+    bridge,
+    commands,
+    getPlayback: clonePlayback,
+    setPlayback(patch) {
+      playback = { ...playback, ...patch };
+    },
+    emitPlayback(patch = {}) {
+      playback = { ...playback, ...patch };
+      const next = clonePlayback();
+      for (const listener of [...listeners]) {
+        listener(next);
+      }
+    },
+    setNextCommandFailure(shouldFail) {
+      failNextCommand = shouldFail;
+    },
+    getSubscriberCount: () => listeners.size
+  };
+}
+
+interface DualAdapterHarness {
+  readonly controller: DesktopVideoPlayerController;
+  readonly onAfterSeek: ReturnType<typeof vi.fn>;
+  readonly setSite: (next: SiteId) => void;
+  readonly setVideoKey: (next: string) => void;
+  readonly advancePlaybackTo: (seconds: number, paused?: boolean) => void;
+  readonly readCurrentTime: () => number;
+  readonly readPaused: () => boolean;
+  readonly readPlaybackRate: () => number;
+}
+
+function createDualAdapterHarness(
+  adapterKind: "dom" | "side-panel",
+  options: { duration?: number; currentTime?: number; paused?: boolean; ready?: boolean } = {}
+): DualAdapterHarness {
+  let site: SiteId = "bilibili";
+  let videoKey = "BV1dual:p1";
+  const onAfterSeek = vi.fn();
+  const isReady = options.ready !== false;
+
+  if (adapterKind === "dom") {
+    const controllable = createControllableVideo({
+      duration: options.duration ?? 240,
+      currentTime: options.currentTime ?? 0,
+      paused: options.paused ?? true,
+      readyState: isReady ? 4 : 0
+    });
+    const controller = createVideoPlayerController({
+      getVideo: () => controllable.video,
+      getSite: () => site,
+      getVideoKey: () => videoKey,
+      onAfterSeek
+    });
+    return {
+      controller,
+      onAfterSeek,
+      setSite: (next) => {
+        site = next;
+      },
+      setVideoKey: (next) => {
+        videoKey = next;
+      },
+      advancePlaybackTo: (seconds, paused = false) => {
+        controllable.setTime(seconds);
+        if (paused !== controllable.video.paused) {
+          if (paused) {
+            controllable.pauseSpy();
+          } else {
+            void controllable.playSpy();
+          }
+        }
+        controllable.video.dispatchEvent(new Event("timeupdate"));
+      },
+      readCurrentTime: () => controllable.video.currentTime,
+      readPaused: () => controllable.video.paused,
+      readPlaybackRate: () => controllable.video.playbackRate
+    };
+  }
+
+  const remote = createFakeSidePanelBridge({
+    duration: options.duration ?? 240,
+    currentTime: options.currentTime ?? 0,
+    paused: options.paused ?? true
+  });
+  const controller = createVideoPlayerController({
+    getBridge: () => (isReady ? remote.bridge : null),
+    getSite: () => site,
+    getDurationFallback: () => options.duration ?? 240,
+    getVideoKey: () => videoKey,
+    onAfterSeek
+  });
+  return {
+    controller,
+    onAfterSeek,
+    setSite: (next) => {
+      site = next;
+    },
+    setVideoKey: (next) => {
+      videoKey = next;
+    },
+    advancePlaybackTo: (seconds, paused = false) => {
+      remote.emitPlayback({ currentTime: seconds, paused });
+    },
+    readCurrentTime: () => remote.getPlayback().currentTime,
+    readPaused: () => remote.getPlayback().paused,
+    readPlaybackRate: () => remote.getPlayback().playbackRate
+  };
+}
+
+describe.each(["dom", "side-panel"] as const)("双 adapter 共享 VideoPlayerController 契约（%s）", (adapterKind) => {
+  it("统一执行跳播、播放/暂停、双站倍速限制与回读快照，并在区间外跳播时自动退出 AB 复读", async () => {
+    const harness = createDualAdapterHarness(adapterKind, { duration: 240, paused: true });
+
+    expect(harness.controller.getPlaybackSnapshot()).toMatchObject({
+      currentTime: 0,
+      duration: 240,
+      paused: true,
+      playbackRate: 1,
+      abLoop: null
+    });
+
+    const seekRes = await harness.controller.executeCommand({ action: "seek", time: 72 });
+    expect(seekRes.ok).toBe(true);
+    expect(harness.readCurrentTime()).toBe(72);
+    expect(harness.onAfterSeek).toHaveBeenCalledWith(72);
+
+    const playRes = await harness.controller.executeCommand({ action: "play" });
+    expect(playRes.ok).toBe(true);
+    expect(harness.readPaused()).toBe(false);
+
+    const pauseRes = await harness.controller.executeCommand({ action: "pause" });
+    expect(pauseRes.ok).toBe(true);
+    expect(harness.readPaused()).toBe(true);
+
+    const biliRate = await harness.controller.executeCommand({ action: "rate", rate: 3 });
+    expect(biliRate.ok).toBe(true);
+    expect(harness.readPlaybackRate()).toBe(3);
+
+    harness.setSite("youtube");
+    const ytAllowed = await harness.controller.executeCommand({ action: "rate", rate: 1.5 });
+    expect(ytAllowed.ok).toBe(true);
+    expect(harness.readPlaybackRate()).toBe(1.5);
+
+    const ytBlocked = await harness.controller.executeCommand({ action: "rate", rate: 2.5 });
+    expect(ytBlocked.ok).toBe(false);
+    expect(harness.readPlaybackRate()).toBe(1.5);
+
+    const loopRes = await harness.controller.executeCommand({
+      action: "ab_loop",
+      from: 40,
+      to: 60,
+      label: "重点句"
+    });
+    expect(loopRes.ok).toBe(true);
+    expect(harness.controller.getRangeState()).toMatchObject({
+      mode: "ab-loop",
+      from: 40,
+      to: 60,
+      label: "重点句",
+      rangeLabel: "00:40 - 01:00"
+    });
+    expect(harness.controller.getPlaybackSnapshot()?.abLoop).toEqual({
+      from: 40,
+      to: 60,
+      label: "重点句"
+    });
+
+    const seekOutside = await harness.controller.executeCommand({ action: "seek", time: 120 });
+    expect(seekOutside.ok).toBe(true);
+    expect(harness.controller.getRangeState()).toEqual({ mode: "idle" });
+
+    harness.controller.dispose();
+  });
+
+  it("播放器未就绪时返回可读失败结果与空快照而不抛出异常", async () => {
+    const harness = createDualAdapterHarness(adapterKind, { ready: false });
+    expect(harness.controller.getPlaybackSnapshot()).toBeNull();
+    const res = await harness.controller.executeCommand({ action: "play" });
+    expect(res).toEqual({
+      ok: false,
+      action: "play",
+      error: "当前视频播放器尚未就绪，请等待视频加载完成后再试。"
+    });
+  });
+
+  it("统一执行看点连播顺序推进、手动跳段、切视频自动清理、末段暂停完成与全局单例注册", async () => {
+    const harness = createDualAdapterHarness(adapterKind, { duration: 240, paused: true });
+    const segmentChanges: number[] = [];
+    const onComplete = vi.fn();
+    const onStop = vi.fn();
+
+    const unregister = registerActiveVideoPlayerController(harness.controller);
+    expect(getActiveVideoPlayerController()).toBe(harness.controller);
+
+    const startRes = await harness.controller.startRangeSequence(
+      [
+        { from: 10, to: 20, label: "第一段" },
+        { from: 50, to: 65, label: "第二段" }
+      ],
+      {
+        onSegmentChange: (index) => segmentChanges.push(index),
+        onComplete,
+        onStop
+      }
+    );
+    expect(startRes.ok).toBe(true);
+    expect(harness.readCurrentTime()).toBe(10);
+    expect(harness.controller.getRangeState()).toMatchObject({
+      mode: "sequence",
+      activeIndex: 0,
+      rangeLabel: "00:10 - 00:20"
+    });
+
+    harness.advancePlaybackTo(20, false);
+    await Promise.resolve();
+    expect(harness.readCurrentTime()).toBe(50);
+    expect(harness.controller.getRangeState()).toMatchObject({
+      mode: "sequence",
+      activeIndex: 1,
+      rangeLabel: "00:50 - 01:05"
+    });
+    expect(segmentChanges).toEqual([0, 1]);
+
+    const jumpRes = await harness.controller.jumpToSequenceIndex(0);
+    expect(jumpRes.ok).toBe(true);
+    expect(harness.readCurrentTime()).toBe(10);
+
+    await harness.controller.jumpToSequenceIndex(1);
+    harness.advancePlaybackTo(65, false);
+    await Promise.resolve();
+    expect(harness.readPaused()).toBe(true);
+    expect(onStop).toHaveBeenCalledWith("completed");
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(harness.controller.getRangeState()).toEqual({ mode: "idle" });
+
+    await harness.controller.startRangeSequence([{ from: 10, to: 20 }]);
+    harness.setVideoKey("BV1dual:p2");
+    harness.controller.handleVideoContextChanged("BV1dual:p2");
+    expect(harness.controller.getRangeState()).toEqual({ mode: "idle" });
+
+    unregister();
+    expect(getActiveVideoPlayerController()).toBeNull();
+  });
+});
+
+describe("侧边栏远程 adapter 特有契约与 player-session 统一入口", () => {
+  it("侧边栏下同步远端 setLoopRange、过滤逆序连播旧播放进度、拦截音量调节并在桥接不可用时返回可读错误", async () => {
+    const remote = createFakeSidePanelBridge({ duration: 0, currentTime: 5, paused: false });
+    let bridgeAvailable = true;
+    const onAfterSeek = vi.fn();
+
+    const controller = createVideoPlayerController({
+      getBridge: () => (bridgeAvailable ? remote.bridge : null),
+      getSite: () => "bilibili",
+      getDurationFallback: () => 200,
+      getVideoKey: () => "bilibili:BV1side:p1",
+      onAfterSeek
+    });
+
+    expect(controller.getPlaybackSnapshot()).toMatchObject({
+      currentTime: 5,
+      duration: 200,
+      paused: false
+    });
+
+    const volRes = await controller.executeCommand({ action: "volume", volume: 50 });
+    expect(volRes).toEqual({
+      ok: false,
+      action: "volume",
+      error: "侧边栏暂不支持直接调整视频音量。"
+    });
+
+    const loopRes = await controller.startAbLoop({ from: 20, to: 35 });
+    expect(loopRes.ok).toBe(true);
+    expect(remote.commands).toContainEqual({
+      command: "setLoopRange",
+      range: { start: 20, end: 35 }
+    });
+    expect(remote.commands).toContainEqual({
+      command: "seek",
+      time: 20,
+      autoPlay: true
+    });
+
+    const clearRes = await controller.executeCommand({ action: "clear_ab_loop" });
+    expect(clearRes.ok).toBe(true);
+    expect(remote.commands[remote.commands.length - 1]).toEqual({
+      command: "setLoopRange",
+      range: null
+    });
+
+    remote.setNextCommandFailure(true);
+    const failedLoop = await controller.startAbLoop({ from: 20, to: 35 });
+    expect(failedLoop).toEqual({
+      ok: false,
+      action: "ab_loop",
+      error: "当前视频播放器尚未就绪，请等待视频加载完成后再试。"
+    });
+    expect(controller.getRangeState()).toEqual({ mode: "idle" });
+    remote.setNextCommandFailure(false);
+
+    const onSegmentChange = vi.fn();
+    await controller.startRangeSequence(
+      [
+        { from: 80, to: 90, label: "后段" },
+        { from: 10, to: 20, label: "前段" }
+      ],
+      { onSegmentChange }
+    );
+    expect(remote.getSubscriberCount()).toBe(1);
+
+    remote.emitPlayback({ currentTime: 90, paused: false });
+    remote.emitPlayback({ currentTime: 90, paused: false });
+    await Promise.resolve();
+    expect(onSegmentChange).toHaveBeenCalledTimes(2);
+    expect(controller.getRangeState()).toMatchObject({
+      mode: "sequence",
+      activeIndex: 1,
+      from: 10,
+      to: 20
+    });
+
+    controller.dispose("panel-close");
+    expect(remote.getSubscriberCount()).toBe(0);
+
+    bridgeAvailable = false;
+    expect(controller.getPlaybackSnapshot()).toBeNull();
+    const unavailablePlay = await controller.executeCommand({ action: "play" });
+    expect(unavailablePlay).toEqual({
+      ok: false,
+      action: "play",
+      error: "当前视频播放器尚未就绪，请等待视频加载完成后再试。"
+    });
+  });
+
+  it("player-session 的 toggleCurrentSubtitleLoop 在侧边栏桥接模式下通过统一控制器快照开启与退出单句复读", async () => {
+    const remote = createFakeSidePanelBridge({ duration: 120, currentTime: 15, paused: false });
+    const unregisterBridge = registerSidePanelBridgeRuntime(remote.bridge);
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1session1");
+    clipState.setCurrentClipSignature("BV1session1|1");
+    clipState.setVideoDuration(120);
+    clipState.setSubtitleBody([
+      { from: 10, to: 14, content: "First line" },
+      { from: 14.5, to: 18, content: "Second line" },
+      { from: 25, to: 30, content: "Third line" }
+    ]);
+
+    try {
+      const started = await toggleCurrentSubtitleLoop();
+      expect(started.status).toBe("started");
+      expect(getActiveVideoPlayerController()?.getRangeState()).toMatchObject({
+        mode: "ab-loop",
+        from: 14.5,
+        to: 18.2
+      });
+      expect(remote.commands).toContainEqual({
+        command: "setLoopRange",
+        range: { start: 14.5, end: 18.2 }
+      });
+
+      const stopped = await toggleCurrentSubtitleLoop();
+      expect(stopped).toEqual({ status: "stopped", message: "已退出复读" });
+      expect(getActiveVideoPlayerController()?.getRangeState()).toEqual({ mode: "idle" });
+      expect(remote.commands[remote.commands.length - 1]).toEqual({
+        command: "setLoopRange",
+        range: null
+      });
+    } finally {
+      disposeReaderPlayerSession("panel-close");
+      unregisterBridge();
+    }
+  });
+
+  it("videoKey 变更后 DOM seeking/seeked 与侧边栏暂停快照均以 video-change 清理会话", async () => {
+    const { video, setTime } = createControllableVideo({ duration: 300, paused: false });
+    let nowMs = 1000;
+    let domKey = "BV1seekKey:p1";
+    const domReasons: Array<VideoRangeStopReason | undefined> = [];
+    const domController = createVideoPlayerController({
+      getVideo: () => video,
+      getSite: () => "bilibili",
+      getVideoKey: () => domKey,
+      now: () => nowMs
+    });
+    domController.subscribeRangeState((_state, reason) => domReasons.push(reason));
+
+    await domController.startAbLoop({ from: 20, to: 40 });
+    nowMs += 2000;
+    domKey = "BV1seekKey:p2";
+    setTime(140);
+    video.dispatchEvent(new Event("seeked"));
+    expect(domController.getRangeState()).toEqual({ mode: "idle" });
+    expect(domReasons[domReasons.length - 1]).toBe("video-change");
+
+    await domController.startAbLoop({ from: 20, to: 40 });
+    nowMs += 2000;
+    domKey = "BV1seekKey:p3";
+    setTime(30);
+    video.dispatchEvent(new Event("seeking"));
+    expect(domController.getRangeState()).toEqual({ mode: "idle" });
+    expect(domReasons[domReasons.length - 1]).toBe("video-change");
+
+    const remote = createFakeSidePanelBridge({ duration: 240, currentTime: 10, paused: false });
+    let remoteKey = "BV1spKey:p1";
+    const remoteReasons: Array<VideoRangeStopReason | undefined> = [];
+    const remoteController = createVideoPlayerController({
+      getBridge: () => remote.bridge,
+      getSite: () => "bilibili",
+      getDurationFallback: () => 240,
+      getVideoKey: () => remoteKey
+    });
+    remoteController.subscribeRangeState((_state, reason) => remoteReasons.push(reason));
+
+    await remoteController.startRangeSequence([
+      { from: 10, to: 20 },
+      { from: 30, to: 40 }
+    ]);
+    remote.emitPlayback({ currentTime: 12, paused: true });
+    expect(remoteController.getRangeState().mode).toBe("sequence");
+
+    remoteKey = "BV1spKey:p2";
+    remote.emitPlayback({ currentTime: 12, paused: true });
+    expect(remoteController.getRangeState()).toEqual({ mode: "idle" });
+    expect(remoteReasons[remoteReasons.length - 1]).toBe("video-change");
+  });
+
+  it("连播回调同步重入停止或替换会话后不再对旧会话发起 seek 且返回失败结果", async () => {
+    const remote = createFakeSidePanelBridge({ duration: 240, currentTime: 0, paused: true });
+    const controller = createVideoPlayerController({
+      getBridge: () => remote.bridge,
+      getSite: () => "bilibili",
+      getDurationFallback: () => 240,
+      getVideoKey: () => "BV1reenter:p1"
+    });
+
+    const startStopped = await controller.startRangeSequence(
+      [{ from: 10, to: 20 }],
+      {
+        onSegmentChange: () => {
+          controller.stopRangeSession("user-exit");
+        }
+      }
+    );
+    expect(startStopped).toEqual({
+      ok: false,
+      action: "seek",
+      error: "启动连播期间视频已切换或会话已关闭。"
+    });
+    expect(remote.commands).toEqual([]);
+
+    const onBoundaryStop = vi
+      .fn()
+      .mockImplementationOnce(() => {})
+      .mockImplementationOnce(() => {
+        controller.stopRangeSession("user-exit");
+      });
+    await controller.startRangeSequence(
+      [
+        { from: 10, to: 20 },
+        { from: 50, to: 60 }
+      ],
+      { onSegmentChange: onBoundaryStop }
+    );
+    const commandsBeforeAdvance = remote.commands.length;
+    remote.emitPlayback({ currentTime: 20, paused: false });
+    await Promise.resolve();
+    expect(controller.getRangeState()).toEqual({ mode: "idle" });
+    expect(remote.commands.length).toBe(commandsBeforeAdvance);
+
+    const onJumpStop = vi
+      .fn()
+      .mockImplementationOnce(() => {})
+      .mockImplementationOnce(() => {
+        controller.stopRangeSession("user-exit");
+      });
+    await controller.startRangeSequence(
+      [
+        { from: 10, to: 20 },
+        { from: 50, to: 60 }
+      ],
+      { onSegmentChange: onJumpStop }
+    );
+    const commandsBeforeJump = remote.commands.length;
+    const jumpStopped = await controller.jumpToSequenceIndex(1);
+    expect(jumpStopped).toEqual({
+      ok: false,
+      action: "seek",
+      error: "切换连播片段期间视频已切换或会话已关闭。"
+    });
+    expect(remote.commands.length).toBe(commandsBeforeJump);
+  });
+
+  it("双源控制器在 DOM 与侧边栏宿主间切换时自动清理旧会话并保持状态快照一致", async () => {
+    const { video } = createControllableVideo({ duration: 300, currentTime: 12, paused: true });
+    const remote = createFakeSidePanelBridge({ duration: 180, currentTime: 44, paused: true });
+    let activeBridge: SidePanelBridgeRuntime | null = null;
+    const reasons: Array<VideoRangeStopReason | undefined> = [];
+
+    const controller = createVideoPlayerController({
+      getVideo: () => video,
+      getBridge: () => activeBridge,
+      getDurationFallback: () => 180,
+      getSite: () => "bilibili",
+      getVideoKey: () => "BV1hybrid:p1"
+    });
+    controller.subscribeRangeState((_state, reason) => reasons.push(reason));
+
+    await controller.startAbLoop({ from: 20, to: 40 });
+    expect(controller.getPlaybackSnapshot()?.abLoop).toEqual({ from: 20, to: 40 });
+
+    activeBridge = remote.bridge;
+    expect(controller.getRangeState()).toEqual({ mode: "idle" });
+    expect(reasons[reasons.length - 1]).toBe("video-change");
+    expect(controller.getPlaybackSnapshot()).toMatchObject({
+      currentTime: 44,
+      duration: 180,
+      abLoop: null
+    });
+
+    const playRes = await controller.executeCommand({ action: "play" });
+    expect(playRes.ok).toBe(true);
+    expect(playRes.ok && playRes.state.abLoop).toBeNull();
+
+    activeBridge = null;
+    await controller.startAbLoop({ from: 20, to: 40 });
+    activeBridge = remote.bridge;
+    const clearRes = await controller.executeCommand({ action: "clear_ab_loop" });
+    expect(clearRes.ok).toBe(true);
+    expect(clearRes.ok && clearRes.state.abLoop).toBeNull();
+    expect(remote.commands[remote.commands.length - 1]).toEqual({
+      command: "setLoopRange",
+      range: null
+    });
+
+    await controller.startAbLoop({ from: 50, to: 70 });
+    activeBridge = null;
+    expect(controller.getRangeState()).toEqual({ mode: "idle" });
+    expect(reasons[reasons.length - 1]).toBe("video-change");
+    expect(controller.getPlaybackSnapshot()).toMatchObject({
+      duration: 300,
+      abLoop: null
+    });
+
+    controller.dispose();
   });
 });

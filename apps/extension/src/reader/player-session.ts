@@ -5,7 +5,6 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { getSidePanelBridgeRuntime, resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
-import { createSidePanelVideoPlayerController } from "./side-panel-player-controller.js";
 import { showSubtitleNotice } from "./subtitle-notice.js";
 import { createPlayerLoopBar, type PlayerLoopBarHandle } from "./player-loop-bar.js";
 import { ids } from "@biliscript/reader/reader/state";
@@ -18,7 +17,7 @@ import { syncReadingViewPlayback } from "./sync.js";
 import {
   createVideoPlayerController,
   registerActiveVideoPlayerController,
-  type VideoPlayerController,
+  type DesktopVideoPlayerController,
   type VideoRangeStopReason
 } from "./video-player-controller.js";
 import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
@@ -37,38 +36,23 @@ function resolveCurrentClipKey(): string {
   return computeCurrentClipSignature();
 }
 
-let sharedController: VideoPlayerController | null = null;
-let sharedControllerRemote = false;
+let sharedController: DesktopVideoPlayerController | null = null;
 let sharedLoopBar: PlayerLoopBarHandle | null = null;
 let sharedLoopBarHost: HTMLElement | null = null;
 let sessionScope: DisposableContext | null = null;
 
-function getOrCreateController(): VideoPlayerController {
-  const isRemote = getSidePanelBridgeRuntime() !== null;
-  if (sharedController && sharedControllerRemote !== isRemote) {
-    sharedController.dispose("video-change");
-    sharedController = null;
-  }
+function getOrCreateController(): DesktopVideoPlayerController {
   if (!sharedController) {
-    sharedControllerRemote = isRemote;
-    sharedController = isRemote
-      ? createSidePanelVideoPlayerController({
-          getBridge: getSidePanelBridgeRuntime,
-          getSite: () => state.clip.site,
-          getDurationFallback: () => state.clip.videoDuration,
-          getVideoKey: resolveCurrentClipKey,
-          onAfterSeek: (seconds) => {
-            syncReadingViewPlayback(true, seconds);
-          }
-        })
-      : createVideoPlayerController({
-          getVideo: resolvePlayerVideo,
-          getSite: () => state.clip.site,
-          getVideoKey: resolveCurrentClipKey,
-          onAfterSeek: (seconds) => {
-            syncReadingViewPlayback(true, seconds);
-          }
-        });
+    sharedController = createVideoPlayerController({
+      getVideo: resolvePlayerVideo,
+      getBridge: getSidePanelBridgeRuntime,
+      getDurationFallback: () => state.clip.videoDuration,
+      getSite: () => state.clip.site,
+      getVideoKey: resolveCurrentClipKey,
+      onAfterSeek: (seconds: number) => {
+        syncReadingViewPlayback(true, seconds);
+      }
+    });
   }
   return sharedController;
 }
@@ -90,7 +74,7 @@ function syncSharedLoopBar(): void {
       host: scriptPanel,
       before: tabBodySubtitle,
       onExit: () => {
-        controller.stopRangeSession("user-exit");
+        getOrCreateController().stopRangeSession("user-exit");
       }
     });
   }
@@ -98,7 +82,7 @@ function syncSharedLoopBar(): void {
 }
 
 export function ensureReaderPlayerSession(): {
-  controller: VideoPlayerController;
+  controller: DesktopVideoPlayerController;
   syncLoopBar: () => void;
 } {
   const controller = getOrCreateController();
@@ -147,16 +131,7 @@ export async function startSubtitleRangeLoop(
   endIndex: number
 ): Promise<VideoPlayerControlResult | null> {
   const body = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
-  const bridge = getSidePanelBridgeRuntime();
-  let duration: number | undefined;
-  if (bridge) {
-    const remoteDuration = Number(bridge.getPlaybackState().duration || state.clip.videoDuration);
-    duration = Number.isFinite(remoteDuration) && remoteDuration > 0 ? remoteDuration : undefined;
-  } else {
-    const video = resolvePlayerVideo();
-    duration =
-      video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined;
-  }
+  const duration = getOrCreateController().getPlaybackSnapshot()?.duration;
   const computed = computeSubtitleLoopRange(body, startIndex, endIndex, duration);
   if (!computed) {
     showSubtitleNotice("未能解析所选字幕的时间区间。");
@@ -196,21 +171,14 @@ export async function toggleCurrentSubtitleLoop(): Promise<ToggleSubtitleLoopRes
     return { status: "no-subtitle", message };
   }
 
-  const bridge = getSidePanelBridgeRuntime();
-  let currentTime = 0;
-  if (bridge) {
-    const remoteTime = Number(bridge.getPlaybackState().currentTime);
-    currentTime = Number.isFinite(remoteTime) && remoteTime >= 0 ? remoteTime : 0;
-  } else {
-    const video = resolvePlayerVideo();
-    if (!video || !video.isConnected || video.readyState < 1) {
-      const message = "当前视频播放器尚未就绪，请等待视频加载完成后再试。";
-      showSubtitleNotice(message);
-      return { status: "no-video", message };
-    }
-    currentTime = Number.isFinite(video.currentTime) && video.currentTime >= 0 ? video.currentTime : 0;
+  const playback = controller.getPlaybackSnapshot();
+  if (!playback) {
+    const message = "当前视频播放器尚未就绪，请等待视频加载完成后再试。";
+    showSubtitleNotice(message);
+    return { status: "no-video", message };
   }
-  const index = resolveSubtitleIndexForTime(body, currentTime);
+
+  const index = resolveSubtitleIndexForTime(body, playback.currentTime);
   if (index < 0) {
     const message = "当前播放位置暂无可复读的字幕句。";
     showSubtitleNotice(message);

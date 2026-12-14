@@ -673,8 +673,8 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     const { startSidePanelRuntime } = await import(
       "../../apps/extension/src/side-panel/side-panel-runtime.js"
     );
-    const { createSidePanelVideoPlayerController } = await import(
-      "../../apps/extension/src/reader/side-panel-player-controller.js"
+    const { createVideoPlayerController } = await import(
+      "../../apps/extension/src/reader/video-player-controller.js"
     );
 
     const runtime = await startSidePanelRuntime({
@@ -691,7 +691,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       ensureReaderDomain: async () => ({ focusReadingView: vi.fn() })
     });
 
-    const controller = createSidePanelVideoPlayerController({
+    const controller = createVideoPlayerController({
       getBridge: () => runtime.bridge,
       getSite: () => "bilibili",
       getDurationFallback: () => 180,
