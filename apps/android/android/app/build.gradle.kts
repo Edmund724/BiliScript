@@ -47,14 +47,46 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
     inputs.files(fileTree(rootDir.parentFile) {
         include(
             "src/core-worker/**",
+            "src/rich-media/**",
             "src/settings-contract.ts",
             "scripts/build-core-worker.mjs",
+            "scripts/build-rich-media.mjs",
+            "scripts/check-rich-media.mjs",
             "tsconfig.json",
+            "tsconfig.rich-media.json",
             "package.json"
         )
     })
     inputs.files(fileTree(workspace.resolve("packages/core")) {
         include("src/**", "env/**", "tsconfig.json", "package.json")
+    })
+    inputs.files(fileTree(workspace.resolve("packages/reader")) {
+        include(
+            "src/ui/math-render.ts",
+            "src/ui/mermaid-render.ts",
+            "src/ui/svg-render.ts",
+            "src/ui/markdown-block-constants.ts",
+            "src/ui/graphic-card-shell.ts",
+            "src/ui/icon-registry.ts",
+            "src/ui/ui-icons.generated.ts",
+            "src/ui/copy-feedback.ts",
+            "src/ui/reading-icons.ts",
+            "src/ui/trigger-motion.ts",
+            "src/ui/spring-motion.ts",
+            "src/shared/active-host.ts",
+            "src/shared/cross-doc.ts",
+            "tsconfig.json",
+            "package.json"
+        )
+    })
+    inputs.files(fileTree(workspace.resolve("scripts")) {
+        include(
+            "vendor-mermaid-slim.mjs",
+            "vendor-d3-slim.mjs",
+            "vendor-marked-stub.mjs",
+            "vendor-iconify-stub.mjs",
+            "vendor-lodash-root-stub.mjs"
+        )
     })
     inputs.files(
         workspace.resolve("pnpm-lock.yaml"),
@@ -81,6 +113,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("androidx.navigation:navigation-compose:2.9.0")
     implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.webkit:webkit:1.18.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("io.github.dokar3:quickjs-kt:1.0.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")

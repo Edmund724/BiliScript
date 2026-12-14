@@ -1,0 +1,10 @@
+{
+  "extends": "../../packages/reader/tsconfig.json",
+  "include": [
+    "../../packages/core/src/shared/build-target.d.ts",
+    "src/rich-media/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

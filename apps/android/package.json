@@ -7,8 +7,11 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "pnpm typecheck && node scripts/build-core-worker.mjs",
-    "typecheck": "tsc --noEmit"
+    "build": "pnpm typecheck && pnpm typecheck:rich-media && node scripts/build-core-worker.mjs && pnpm build:rich-media",
+    "build:rich-media": "node scripts/build-rich-media.mjs",
+    "check:rich-media": "node scripts/check-rich-media.mjs",
+    "typecheck": "tsc --noEmit",
+    "typecheck:rich-media": "tsc -p tsconfig.rich-media.json --noEmit"
   },
   "dependencies": {
     "@biliscript/core": "workspace:*",
