@@ -59,8 +59,8 @@ let playerAiQuickActionMountedHost: HTMLElement | null = null;
 let playerAiSubtitleControlCalibrated = false;
 
 const PLAYER_AI_HIT_SIZE_PX = 36;
-const PLAYER_AI_ICON_SIZE_PX = 26;
-const PLAYER_AI_BASE_COLOR = "#f6f7f8";
+const PLAYER_AI_ICON_SIZE_PX = 24;
+const PLAYER_AI_BASE_COLOR = "rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.92)";
 const SIDE_PANEL_CLICK_DEBOUNCE_MS = 300;
 
 let cachedPlayerAiActionMode: PlayerAiActionMode = DEFAULT_SETTINGS.playerAiActionMode;

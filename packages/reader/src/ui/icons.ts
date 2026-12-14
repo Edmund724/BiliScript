@@ -17,9 +17,15 @@ export function buildPlayerAiQuickActionIconSvg(variant: PlayerAiQuickActionIcon
             <stop offset="100%" stop-color="#fdd663"></stop>
           </linearGradient>
         </defs>
-        <ellipse cx="12" cy="12" rx="11.1" ry="6" transform="rotate(-45 12 12)" stroke="url(#biliscript-player-ai-orbit-a)" stroke-width="2.5" fill="none"></ellipse>
-        <ellipse cx="12" cy="12" rx="11.1" ry="6" transform="rotate(45 12 12)" stroke="url(#biliscript-player-ai-orbit-b)" stroke-width="2.5" fill="none" opacity="0.92"></ellipse>
-        <circle cx="12" cy="12" r="2.7" fill="#ffffff" stroke="none"></circle>
+        <g data-orbit-layer="mono">
+          <ellipse cx="12" cy="12" rx="10.8" ry="6" transform="rotate(-45 12 12)" stroke="currentColor" stroke-width="2" fill="none"></ellipse>
+          <ellipse cx="12" cy="12" rx="10.8" ry="6" transform="rotate(45 12 12)" stroke="currentColor" stroke-width="2" fill="none" opacity="0.92"></ellipse>
+        </g>
+        <g data-orbit-layer="color" opacity="0">
+          <ellipse cx="12" cy="12" rx="10.8" ry="6" transform="rotate(-45 12 12)" stroke="url(#biliscript-player-ai-orbit-a)" stroke-width="2" fill="none"></ellipse>
+          <ellipse cx="12" cy="12" rx="10.8" ry="6" transform="rotate(45 12 12)" stroke="url(#biliscript-player-ai-orbit-b)" stroke-width="2" fill="none" opacity="0.92"></ellipse>
+        </g>
+        <circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"></circle>
       </svg>
     `,
     badge: `

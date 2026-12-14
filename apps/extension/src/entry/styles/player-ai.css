@@ -39,7 +39,10 @@
   border: none;
   border-radius: var(--biliscript-radius-pill, 999px);
   box-sizing: border-box;
-  color: var(--biliscript-player-ai-action-color, currentColor);
+  color: var(
+    --biliscript-player-ai-action-color,
+    rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.92)
+  );
   display: inline-flex;
   flex: 0 0 auto;
   justify-content: center;
@@ -56,22 +59,54 @@
   top: 0;
   vertical-align: top;
   transition:
+    background-color 0.15s ease-out,
     transform 0.15s ease-out,
     color 0.15s ease-out,
     opacity 0.15s ease-out;
 }
 
 #biliscript-player-ai-quick-action svg {
-  width: var(--biliscript-player-ai-action-icon-size, 26px);
-  height: var(--biliscript-player-ai-action-icon-size, 26px);
+  width: var(--biliscript-player-ai-action-icon-size, 24px);
+  height: var(--biliscript-player-ai-action-icon-size, 24px);
   display: block;
   flex: 0 0 auto;
   overflow: visible;
-  filter: drop-shadow(0 1px 2px rgba(var(--biliscript-primitive-color-slate-900-rgb, 15, 23, 42), 0.35));
+  filter: drop-shadow(0 1px 2px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.48))
+    drop-shadow(0 0 6px rgba(var(--biliscript-primitive-color-slate-900-rgb, 15, 23, 42), 0.32));
   stroke: currentColor;
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+#biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] g[data-orbit-layer] {
+  transition: opacity 0.15s ease-out;
+}
+
+#biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] g[data-orbit-layer="mono"] {
+  opacity: 1;
+}
+
+#biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] g[data-orbit-layer="color"] {
+  opacity: 0;
+}
+
+#biliscript-player-ai-quick-action:is(:hover, :focus-visible):not(:disabled):not(.is-error)
+  svg[data-ai-icon="orbit"]
+  g[data-orbit-layer="mono"] {
+  opacity: 0;
+}
+
+#biliscript-player-ai-quick-action:is(:hover, :focus-visible):not(:disabled):not(.is-error)
+  svg[data-ai-icon="orbit"]
+  g[data-orbit-layer="color"] {
+  opacity: 1;
+}
+
+#biliscript-player-ai-quick-action:is(:hover, :focus-visible):not(:disabled):not(.is-error)
+  svg[data-ai-icon="orbit"]
+  circle {
+  fill: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
 }
 
 #biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] ellipse {
@@ -86,11 +121,11 @@
   animation: biliscript-player-ai-think-dot-off 0.45s cubic-bezier(0.42, 0, 0.58, 1);
 }
 
-#biliscript-player-ai-quick-action:hover svg[data-ai-icon="orbit"] ellipse {
+#biliscript-player-ai-quick-action:is(:hover, :focus-visible):not(:disabled) svg[data-ai-icon="orbit"] ellipse {
   animation-name: biliscript-player-ai-think-ring-on;
 }
 
-#biliscript-player-ai-quick-action:hover svg[data-ai-icon="orbit"] circle {
+#biliscript-player-ai-quick-action:is(:hover, :focus-visible):not(:disabled) svg[data-ai-icon="orbit"] circle {
   animation-name: biliscript-player-ai-think-dot-on;
 }
 
@@ -122,31 +157,33 @@
 
 @keyframes biliscript-player-ai-think-dot-on {
   0% {
-    r: 2.7px;
+    r: 2.4px;
   }
   46%,
   54% {
-    r: 1.35px;
+    r: 1.2px;
   }
   100% {
-    r: 2.7px;
+    r: 2.4px;
   }
 }
 
 @keyframes biliscript-player-ai-think-dot-off {
   0% {
-    r: 2.7px;
+    r: 2.4px;
   }
   46%,
   54% {
-    r: 1.35px;
+    r: 1.2px;
   }
   100% {
-    r: 2.7px;
+    r: 2.4px;
   }
 }
 
-#biliscript-player-ai-quick-action:hover:not(:disabled) {
+#biliscript-player-ai-quick-action:hover:not(:disabled),
+#biliscript-player-ai-quick-action:focus-visible:not(:disabled) {
+  background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 21, 21, 21), 0.52);
   color: var(--biliscript-player-ai-action-hover-color, var(--biliscript-player-ai-action-color, currentColor));
 }
 
@@ -183,7 +220,7 @@
   }
 
   #biliscript-player-ai-quick-action {
-    transition: color 0.15s ease-out, opacity 0.15s ease-out;
+    transition: background-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out;
   }
 
   #biliscript-player-ai-quick-action:active {
@@ -192,8 +229,8 @@
 
   #biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] ellipse,
   #biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] circle,
-  #biliscript-player-ai-quick-action:hover svg[data-ai-icon="orbit"] ellipse,
-  #biliscript-player-ai-quick-action:hover svg[data-ai-icon="orbit"] circle {
+  #biliscript-player-ai-quick-action:is(:hover, :focus-visible) svg[data-ai-icon="orbit"] ellipse,
+  #biliscript-player-ai-quick-action:is(:hover, :focus-visible) svg[data-ai-icon="orbit"] circle {
     animation: none;
   }
 }
@@ -210,7 +247,7 @@
   pointer-events: none;
   position: absolute;
   right: 14px;
-  top: calc(50% + 30px);
+  top: calc(50% + 28px);
   transform: translateX(8px);
   transition: opacity 0.15s ease-out,
     transform var(--biliscript-reader-duration-base, 250ms) var(--biliscript-reader-ease-bounce, cubic-bezier(0.3, 1.2, 0.4, 1));
@@ -257,7 +294,8 @@
 
 #biliscript-watchlater-remove-btn svg {
   display: block;
-  filter: drop-shadow(0 1px 2px rgba(var(--biliscript-primitive-color-slate-900-rgb, 15, 23, 42), 0.45));
+  filter: drop-shadow(0 1px 2px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.48))
+    drop-shadow(0 0 6px rgba(var(--biliscript-primitive-color-slate-900-rgb, 15, 23, 42), 0.32));
   flex: 0 0 auto;
   height: 24px;
   overflow: visible;

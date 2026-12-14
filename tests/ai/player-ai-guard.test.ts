@@ -586,7 +586,7 @@ describe("player-ai 字幕控件门软化（工单 first-button-ux/01）", () =>
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
     expect(appendSpy).not.toHaveBeenCalled();
-    expect(button.style.getPropertyValue("--biliscript-player-ai-action-icon-size")).toBe("26px");
+    expect(button.style.getPropertyValue("--biliscript-player-ai-action-icon-size")).toBe("24px");
 
     aiState.setSuppressedUntil(Date.now() + 5000);
     schedulePlayerAiQuickActionSync(0);

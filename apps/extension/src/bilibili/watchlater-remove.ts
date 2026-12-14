@@ -573,7 +573,7 @@ function mountButtonToHost(playerHost: HTMLElement): void {
     button.className = "biliscript-watchlater-remove-btn";
     button.title = DEFAULT_BUTTON_LABEL;
     button.setAttribute("aria-label", DEFAULT_BUTTON_LABEL);
-    button.innerHTML = renderUiIcon("trash", { size: 24, strokeWidth: 1.85 });
+    button.innerHTML = renderUiIcon("trash", { size: 24, strokeWidth: 2 });
     button.addEventListener("click", handleWatchLaterRemoveClick, true);
     button.addEventListener("dblclick", stopButtonPropagation, true);
   }
