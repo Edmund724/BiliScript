@@ -94,6 +94,7 @@ class ShareActivity : ComponentActivity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
 
         val app = application as ReaderApplication
+        app.ensureFeaturesRegistered()
         app.windowCoordinator.registerShareWindow(this)
         notificationPermissionLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
