@@ -604,8 +604,8 @@ internal data class ChatMessageRecord(
             fromTurns: List<ChatToolStep>,
             fromMessage: List<ChatToolStep>
         ): List<ChatToolStep> {
-            if (fromTurns.isEmpty()) return fromMessage
-            if (fromMessage.isEmpty()) return fromTurns
+            if (fromTurns.isEmpty()) return fromMessage.toList()
+            if (fromMessage.isEmpty()) return fromTurns.toList()
             val byId = LinkedHashMap<String, ChatToolStep>()
             for (step in fromTurns) {
                 byId[step.id] = step

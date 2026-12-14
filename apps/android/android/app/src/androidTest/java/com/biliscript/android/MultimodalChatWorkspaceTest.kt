@@ -24,12 +24,11 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -402,40 +401,34 @@ class MultimodalChatWorkspaceTest {
         assertEquals(listOf("https://developer.android.com/develop/ui/views/layout/sw-keyboard"), openedUrls)
 
         // Embedded native widgets rendered inside MarkdownView
-        composeRule.onNodeWithText("精选片段", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("精选片段", substring = true).performScrollTo().assertIsDisplayed()
 
-        // Scroll further down within the tall assistant card so lower widgets & action bar are cleanly visible
-        composeRule.onNodeWithTag("reader_chat_messages").performTouchInput {
-            swipeUp(startY = bottom * 0.85f, endY = top + 40f)
-        }
+        // Scroll deterministically within the tall assistant card so lower widgets & action bar are cleanly visible
+        composeRule.onNodeWithText("随堂测验", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("复习词卡", substring = true).performScrollTo().assertIsDisplayed()
+
+        // Scroll to the streaming footer so isNearBottom=true hides the floating jump-to-bottom pill
+        // and leaves the assistant action bar cleanly unobstructed in the viewport
+        composeRule.onNodeWithTag("reader_chat_messages").performScrollToIndex(2)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("随堂测验", substring = true).assertIsDisplayed()
-
-        composeRule.onNodeWithTag("reader_chat_messages").performTouchInput {
-            swipeUp(startY = bottom * 0.85f, endY = top + 40f)
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("复习词卡", substring = true).assertIsDisplayed()
-
-        // Scroll to reveal the assistant message action bar cleanly
-        composeRule.onNodeWithTag("reader_chat_messages").performTouchInput {
-            swipeUp(startY = bottom * 0.85f, endY = top + 40f)
-        }
+        composeRule.onNodeWithTag("chat_msg_actions_a-1").performScrollTo()
         composeRule.waitForIdle()
 
         // Copy Markdown / Plain text & Save-to-notes
-        composeRule.onNodeWithTag("chat_msg_copy_a-1").performClick()
+        composeRule.onNodeWithTag("chat_msg_copy_a-1").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_msg_copy_plain").performClick()
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val copiedText = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
         assertTrue(copiedText.contains("核心总结"))
         assertFalse(copiedText.contains("## "))
 
-        composeRule.onNodeWithTag("chat_msg_save_note_a-1").performClick()
+        composeRule.onNodeWithTag("chat_msg_save_note_a-1").performScrollTo().performClick()
+        composeRule.waitForIdle()
         assertTrue(noteDraft.contains("核心总结"))
 
         // Partial text selection dialog -> select exact partial substring -> quote to composer
-        composeRule.onNodeWithTag("chat_msg_partial_select_a-1").performClick()
+        composeRule.onNodeWithTag("chat_msg_partial_select_a-1").performScrollTo().performClick()
         composeRule.onNodeWithTag("chat_partial_selection_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_partial_selection_field").performTextInputSelection(TextRange(3, 15))
         composeRule.waitForIdle()

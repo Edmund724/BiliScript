@@ -115,49 +115,51 @@ object RichMediaSandboxEngine {
         }
 
         val appContext = context.applicationContext
-        return renderMutex.withLock {
-            cache.get(cacheKey)?.let { cached ->
-                cacheHits.incrementAndGet()
-                return@withLock Result.success(cached)
-            }
-
-            runCatching {
-                val webView = ensureReadyWebView(appContext)
-                val requestId = "rm-${requestSeq.incrementAndGet()}"
-                val outcomeDeferred = CompletableDeferred<BlockRenderOutcome>()
-                pendingRenders[requestId] = outcomeDeferred
-
-                val cardBgColor = parseCssColor(theme.cardHex, if (theme.isDark) 0xFF181B1F.toInt() else 0xFFFFFFFF.toInt())
-                val payload = JSONObject().apply {
-                    put("kind", spec.kind.wireName())
-                    put("source", spec.source)
-                    put("maxWidthPx", safeWidthPx)
-                    put("theme", theme.toJsonObject())
+        return withContext(Dispatchers.Default) {
+            renderMutex.withLock {
+                cache.get(cacheKey)?.let { cached ->
+                    cacheHits.incrementAndGet()
+                    return@withLock Result.success(cached)
                 }
 
-                try {
-                    withContext(Dispatchers.Main) {
-                        val initialHeightPx = safeWidthPx.coerceIn(600, 1400)
-                        webView.setBackgroundColor(cardBgColor)
-                        layoutOffscreen(webView, safeWidthPx, initialHeightPx)
-                        val script =
-                            "window.__biliscriptRenderBlock(${JSONObject.quote(requestId)}, ${JSONObject.quote(payload.toString())});"
-                        webView.evaluateJavascript(script, null)
+                runCatching {
+                    val webView = ensureReadyWebView(appContext)
+                    val requestId = "rm-${requestSeq.incrementAndGet()}"
+                    val outcomeDeferred = CompletableDeferred<BlockRenderOutcome>()
+                    pendingRenders[requestId] = outcomeDeferred
+
+                    val cardBgColor = parseCssColor(theme.cardHex, if (theme.isDark) 0xFF181B1F.toInt() else 0xFFFFFFFF.toInt())
+                    val payload = JSONObject().apply {
+                        put("kind", spec.kind.wireName())
+                        put("source", spec.source)
+                        put("maxWidthPx", safeWidthPx)
+                        put("theme", theme.toJsonObject())
                     }
 
-                    val outcome = withTimeout(RENDER_TIMEOUT_MS) { outcomeDeferred.await() }
-                    if (outcome.errorMessage.isNotBlank()) {
-                        throw IllegalStateException(outcome.errorMessage)
-                    }
+                    try {
+                        withContext(Dispatchers.Main) {
+                            val initialHeightPx = safeWidthPx.coerceIn(600, 1400)
+                            webView.setBackgroundColor(cardBgColor)
+                            layoutOffscreen(webView, safeWidthPx, initialHeightPx)
+                            val script =
+                                "window.__biliscriptRenderBlock(${JSONObject.quote(requestId)}, ${JSONObject.quote(payload.toString())});"
+                            webView.evaluateJavascript(script, null)
+                        }
 
-                    val targetW = outcome.width.coerceIn(MIN_CAPTURE_EDGE_PX, MAX_CAPTURE_WIDTH_PX)
-                    val targetH = outcome.height.coerceIn(MIN_CAPTURE_EDGE_PX, MAX_CAPTURE_HEIGHT_PX)
-                    val bitmap = captureWebViewBitmap(webView, targetW, targetH, cardBgColor)
-                    cache.put(cacheKey, bitmap)
-                    rendersExecuted.incrementAndGet()
-                    bitmap
-                } finally {
-                    pendingRenders.remove(requestId)
+                        val outcome = withTimeout(RENDER_TIMEOUT_MS) { outcomeDeferred.await() }
+                        if (outcome.errorMessage.isNotBlank()) {
+                            throw IllegalStateException(outcome.errorMessage)
+                        }
+
+                        val targetW = outcome.width.coerceIn(MIN_CAPTURE_EDGE_PX, MAX_CAPTURE_WIDTH_PX)
+                        val targetH = outcome.height.coerceIn(MIN_CAPTURE_EDGE_PX, MAX_CAPTURE_HEIGHT_PX)
+                        val bitmap = captureWebViewBitmap(webView, targetW, targetH, cardBgColor)
+                        cache.put(cacheKey, bitmap)
+                        rendersExecuted.incrementAndGet()
+                        bitmap
+                    } finally {
+                        pendingRenders.remove(requestId)
+                    }
                 }
             }
         }

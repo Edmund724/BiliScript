@@ -248,18 +248,19 @@ internal fun CardsWidgetCard(
                         }
                         .clip(RoundedCornerShape(BiliScriptRadius.sm))
                         .background(colors.surface2)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = if (flipped) "翻回正面" else "翻看背面",
-                            onClick = toggleFlip
-                        )
-                        .padding(BiliScriptSpacing.lg)
                         .testTag(TAG_WIDGET_CARDS_FACE)
                 ) {
                     if (rotation <= 90f) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 152.dp)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "翻看背面",
+                                    onClick = toggleFlip
+                                )
+                                .padding(BiliScriptSpacing.lg)
                                 .testTag(TAG_WIDGET_CARDS_FRONT),
                             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
                         ) {
@@ -278,7 +279,14 @@ internal fun CardsWidgetCard(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 152.dp)
                                 .graphicsLayer { rotationY = 180f }
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "翻回正面",
+                                    onClick = toggleFlip
+                                )
+                                .padding(BiliScriptSpacing.lg)
                                 .testTag(TAG_WIDGET_CARDS_BACK),
                             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
                         ) {

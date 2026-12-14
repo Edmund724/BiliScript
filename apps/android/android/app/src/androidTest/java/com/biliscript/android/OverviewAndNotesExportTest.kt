@@ -16,11 +16,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -337,6 +340,10 @@ class OverviewAndNotesExportTest {
         // Core summary renders inline math without raw $ delimiters
         composeRule.onNodeWithTag("reader_overview_summary_section").assertIsDisplayed()
         composeRule.onNodeWithText("E = mc", substring = true).assertIsDisplayed()
+        // Let async Mermaid summary block settle before scrolling so list heights remain stable
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_SKELETON).fetchSemanticsNodes().isEmpty()
+        }
 
         // Chapter 44dp+ timestamp pill triggers jump
         composeRule.onNodeWithTag("reader_overview_panel")
@@ -558,6 +565,7 @@ class OverviewAndNotesExportTest {
 
         // Live draft edit & full-sheet request on focus
         composeRule.onNodeWithTag("reader_notes_input").performClick()
+        composeRule.onNodeWithTag("reader_notes_input").performTextInputSelection(TextRange(draft.length))
         composeRule.onNodeWithTag("reader_notes_input").performTextInput("\n补充 [1:05] 推导")
         composeRule.waitForIdle()
         assertTrue(draft.contains("补充 [1:05] 推导"))
@@ -614,6 +622,8 @@ class OverviewAndNotesExportTest {
             draft = "超长复习笔记段落。".repeat(700)
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reader_notes_panel")
+            .performScrollToNode(hasTestTag("reader_notes_export_obsidian"))
         composeRule.onNodeWithTag("reader_notes_export_obsidian").performClick()
         composeRule.waitForIdle()
         assertNotNull(openedObsidian)

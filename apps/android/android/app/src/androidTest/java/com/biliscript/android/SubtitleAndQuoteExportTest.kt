@@ -13,6 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -23,8 +25,10 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -414,16 +418,16 @@ class SubtitleAndQuoteExportTest {
         composeRule.onNodeWithTag("subtitle_search_prev").assertIsNotEnabled()
 
         // Open Subtitle Export dialog and verify format & bilingual switching
-        composeRule.onNodeWithTag("subtitle_export_button").performClick()
+        composeRule.onNodeWithTag("subtitle_export_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("subtitle_export_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".zh-CN+en.srt")
+        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".zh-CN+en.srt", substring = true)
         composeRule.onNodeWithText("VTT").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".zh-CN+en.vtt")
+        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".zh-CN+en.vtt", substring = true)
         composeRule.onNodeWithText("单语原文").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".zh-CN.vtt")
+        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".zh-CN.vtt", substring = true)
         composeRule.onNodeWithTag("subtitle_export_share_button").assertIsDisplayed()
         composeRule.onNodeWithTag("subtitle_export_downloads_button").assertIsDisplayed()
         composeRule.onNodeWithTag("subtitle_export_save_as_button").assertIsDisplayed()
@@ -574,73 +578,77 @@ class SubtitleAndQuoteExportTest {
         )
 
         composeRule.setContent {
-            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
-                // Wide dual-pane (900dp) so Subtitles stays on left and Chat quote banner opens on right
-                Box(modifier = Modifier.size(width = 900.dp, height = 720.dp)) {
-                    ReaderWorkspaceContent(
-                        snapshot = snapshot,
-                        loadingVideo = false,
-                        loadError = null,
-                        playerError = null,
-                        activeTab = activeTab,
-                        onSelectTab = { activeTab = it },
-                        onRetryLoad = {},
-                        onBack = {},
-                        onOpenMultiPagePicker = {},
-                        onJumpToBilibili = {},
-                        onOpenNotes = {},
-                        onOpenSettings = {},
-                        applySystemInsets = false,
-                        chatFocusNonce = chatFocusNonce,
-                        subtitlesContent = {
-                            SubtitlePanel(
-                                clip = clip,
-                                cues = cues,
-                                secondaryCues = secondary,
-                                subtitleLoading = false,
-                                activeAsrTask = null,
-                                asrProgress = "",
-                                searchQuery = "",
-                                onSearchQueryChange = {},
-                                onSelectTrack = {},
-                                onCancelTask = {},
-                                onJumpToBilibili = { sec -> jumpedTimes += sec },
-                                onOpenAuthLogin = {},
-                                onRequestFullSheet = {},
-                                bilingualEnabled = true,
-                                highlights = savedHighlights,
-                                onSaveHighlights = { savedHighlights = it },
-                                onQuoteToChat = { draft ->
-                                    handedOffQuote = draft
-                                    chatFocusNonce += 1
-                                    activeTab = READER_TAB_CHAT
-                                },
-                                onCopyText = { copiedPayloads += it }
-                            )
-                        },
-                        overviewContent = {},
-                        chatContent = {
-                            ReaderChatPanel(
-                                messages = emptyList(),
-                                activeConversationTitle = "当前对话",
-                                activeChatTask = null,
-                                streamingText = "",
-                                streamingThinking = "",
-                                streamingProgress = "",
-                                draftInput = "",
-                                onDraftInputChange = {},
-                                errorMessage = null,
-                                onSendMessage = {},
-                                onCancelTask = {},
-                                onOpenConversationHistory = {},
-                                onNewConversation = {},
-                                onRequestFullSheet = {},
-                                pendingQuote = handedOffQuote,
-                                onClearPendingQuote = { handedOffQuote = null }
-                            )
-                        },
-                        notesContent = {}
-                    )
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 720.dp))
+            ) {
+                BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                    // Wide dual-pane (900dp) so Subtitles stays on left and Chat quote banner opens on right
+                    Box(modifier = Modifier.size(width = 900.dp, height = 720.dp)) {
+                        ReaderWorkspaceContent(
+                            snapshot = snapshot,
+                            loadingVideo = false,
+                            loadError = null,
+                            playerError = null,
+                            activeTab = activeTab,
+                            onSelectTab = { activeTab = it },
+                            onRetryLoad = {},
+                            onBack = {},
+                            onOpenMultiPagePicker = {},
+                            onJumpToBilibili = {},
+                            onOpenNotes = {},
+                            onOpenSettings = {},
+                            applySystemInsets = false,
+                            chatFocusNonce = chatFocusNonce,
+                            subtitlesContent = {
+                                SubtitlePanel(
+                                    clip = clip,
+                                    cues = cues,
+                                    secondaryCues = secondary,
+                                    subtitleLoading = false,
+                                    activeAsrTask = null,
+                                    asrProgress = "",
+                                    searchQuery = "",
+                                    onSearchQueryChange = {},
+                                    onSelectTrack = {},
+                                    onCancelTask = {},
+                                    onJumpToBilibili = { sec -> jumpedTimes += sec },
+                                    onOpenAuthLogin = {},
+                                    onRequestFullSheet = {},
+                                    bilingualEnabled = true,
+                                    highlights = savedHighlights,
+                                    onSaveHighlights = { savedHighlights = it },
+                                    onQuoteToChat = { draft ->
+                                        handedOffQuote = draft
+                                        chatFocusNonce += 1
+                                        activeTab = READER_TAB_CHAT
+                                    },
+                                    onCopyText = { copiedPayloads += it }
+                                )
+                            },
+                            overviewContent = {},
+                            chatContent = {
+                                ReaderChatPanel(
+                                    messages = emptyList(),
+                                    activeConversationTitle = "当前对话",
+                                    activeChatTask = null,
+                                    streamingText = "",
+                                    streamingThinking = "",
+                                    streamingProgress = "",
+                                    draftInput = "",
+                                    onDraftInputChange = {},
+                                    errorMessage = null,
+                                    onSendMessage = {},
+                                    onCancelTask = {},
+                                    onOpenConversationHistory = {},
+                                    onNewConversation = {},
+                                    onRequestFullSheet = {},
+                                    pendingQuote = handedOffQuote,
+                                    onClearPendingQuote = { handedOffQuote = null }
+                                )
+                            },
+                            notesContent = {}
+                        )
+                    }
                 }
             }
         }
@@ -673,7 +681,7 @@ class SubtitleAndQuoteExportTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("subtitle_cue_body_3").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("subtitle_selection_count").assertTextContains("已选 3 条")
+        composeRule.onNodeWithTag("subtitle_selection_count").assertTextContains("已选 3 条", substring = true)
 
         // Highlight persists and displays accent vertical bar on cues 1, 2, 3
         composeRule.onNodeWithTag("subtitle_action_highlight").performClick()

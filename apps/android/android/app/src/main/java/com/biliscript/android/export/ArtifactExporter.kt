@@ -16,6 +16,8 @@ internal object ArtifactExporter {
     private const val MEDIA_SUBDIR_NAME: String = "BiliScript"
     private const val MAX_FILE_NAME_LENGTH: Int = 120
     private val INVALID_FILE_NAME_CHARS = Regex("""[\\/:*?"<>|\u0000-\u001F]""")
+    private val PATH_SEPARATOR_RUN = Regex("""[\\/]+""")
+    private val CONSECUTIVE_DOTS = Regex("""\.{2,}""")
     private val WHITESPACE_RUN = Regex("""\s+""")
 
     fun cleanExpiredExports(
@@ -155,9 +157,10 @@ internal object ArtifactExporter {
     }
 
     private fun normalizeFileNameSegment(value: String): String {
-        val leaf = value.substringAfterLast('/').substringAfterLast('\\')
-        val replaced = INVALID_FILE_NAME_CHARS.replace(leaf, "_")
-        val collapsed = WHITESPACE_RUN.replace(replaced, " ").trim().trim('.')
+        val noSeparators = PATH_SEPARATOR_RUN.replace(value, "_")
+        val replaced = INVALID_FILE_NAME_CHARS.replace(noSeparators, "_")
+        val noTraversal = CONSECUTIVE_DOTS.replace(replaced, ".")
+        val collapsed = WHITESPACE_RUN.replace(noTraversal, " ").trim().trim('.')
         if (collapsed.isEmpty() || collapsed == "." || collapsed == "..") return ""
         return collapsed.take(MAX_FILE_NAME_LENGTH).trim().trimEnd('.')
     }

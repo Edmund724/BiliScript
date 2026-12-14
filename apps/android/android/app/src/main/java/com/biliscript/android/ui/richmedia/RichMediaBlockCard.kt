@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,12 +70,13 @@ fun RichMediaBlockCard(
     val cardBorder = BorderStroke(1.dp, colors.border)
 
     if (!spec.closed) {
-        StreamingRichMediaSkeleton(
-            spec = spec,
-            shape = cardShape,
-            border = cardBorder,
-            modifier = modifier
-        )
+        Box(modifier = modifier.fillMaxWidth()) {
+            StreamingRichMediaSkeleton(
+                spec = spec,
+                shape = cardShape,
+                border = cardBorder
+            )
+        }
         return
     }
 
@@ -159,28 +161,26 @@ fun RichMediaBlockCard(
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .let { base ->
-                                if (expandable) {
-                                    base.clickable(
-                                        role = Role.Button,
-                                        onClickLabel = "全屏查看${spec.kind.displayLabel()}",
-                                        onClick = openAction
-                                    )
-                                } else {
-                                    base
-                                }
-                            }
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         Image(
                             bitmap = bitmap.asImageBitmap(),
                             contentDescription = spec.kind.displayLabel(),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(ratio)
+                                .heightIn(max = 360.dp)
+                                .aspectRatio(ratio, matchHeightConstraintsFirst = false)
+                                .let { base ->
+                                    if (expandable) {
+                                        base.clickable(
+                                            role = Role.Button,
+                                            onClickLabel = "全屏查看${spec.kind.displayLabel()}",
+                                            onClick = openAction
+                                        )
+                                    } else {
+                                        base
+                                    }
+                                }
                                 .testTag(TAG_RICH_MEDIA_IMAGE)
                         )
                         if (expandable) {

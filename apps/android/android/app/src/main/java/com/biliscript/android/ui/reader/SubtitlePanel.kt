@@ -776,26 +776,16 @@ internal fun SubtitlePanel(
                     },
                     trailingIcon = if (searchQuery.isNotEmpty()) {
                         {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = if (matchIndices.isEmpty()) "0/0" else "${safeMatchCursor + 1}/${matchIndices.size}",
-                                    style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
-                                    color = if (matchIndices.isEmpty()) colors.textFaint else colors.accent,
-                                    modifier = Modifier
-                                        .padding(end = 2.dp)
-                                        .testTag("subtitle_search_match_count")
+                            BiliTouchIconButton(
+                                onClick = { onSearchQueryChange("") },
+                                contentDescription = "清空字幕搜索",
+                                tint = colors.textSecondary
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                BiliTouchIconButton(
-                                    onClick = { onSearchQueryChange("") },
-                                    contentDescription = "清空字幕搜索",
-                                    tint = colors.textSecondary
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
                             }
                         }
                     } else {
@@ -810,6 +800,19 @@ internal fun SubtitlePanel(
                         cursorColor = colors.accent
                     )
                 )
+
+                if (searchQuery.isNotEmpty()) {
+                    Text(
+                        text = if (matchIndices.isEmpty()) "0/0" else "${safeMatchCursor + 1}/${matchIndices.size}",
+                        style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
+                        color = if (matchIndices.isEmpty()) colors.textFaint else colors.accent,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .padding(horizontal = 2.dp)
+                            .testTag("subtitle_search_match_count")
+                    )
+                }
 
                 if (trimmedQuery.isNotEmpty()) {
                     BiliTouchIconButton(

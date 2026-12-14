@@ -236,6 +236,16 @@ internal fun ReaderWorkspaceScreen(
     var loadedSubtitles by remember(session.clipKey) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
     var secondarySubtitles by remember(session.clipKey) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
     var secondaryLang by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var bilingualVisibleOverride by remember(session.clipKey) { mutableStateOf<Boolean?>(null) }
+    var lastSyncedBilingualSetting by remember(session.clipKey) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(settingsLoaded, settings.bilingualSubtitles) {
+        if (!settingsLoaded) return@LaunchedEffect
+        val previous = lastSyncedBilingualSetting
+        lastSyncedBilingualSetting = settings.bilingualSubtitles
+        if (previous != null && previous != settings.bilingualSubtitles) {
+            bilingualVisibleOverride = settings.bilingualSubtitles
+        }
+    }
     var liveOverview by remember(session.clipKey) { mutableStateOf<OverviewAnalysisModel?>(null) }
     var activeTasks by remember(session.clipKey) { mutableStateOf<List<ActiveTaskItem>>(emptyList()) }
     var asrProgress by remember(session.clipKey) { mutableStateOf("") }
@@ -587,6 +597,7 @@ internal fun ReaderWorkspaceScreen(
                     }
                     secondarySubtitles = event.body
                     secondaryLang = event.language ?: secondaryLang
+                    bilingualVisibleOverride = true
                     translationError = null
                     activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "translation" }
                 }
@@ -1281,6 +1292,8 @@ internal fun ReaderWorkspaceScreen(
     } else {
         secondarySubtitles.takeIf { it.isNotEmpty() } ?: matchedSnapshot?.secondaryBody.orEmpty()
     }
+    val effectiveBilingualEnabled = bilingualVisibleOverride
+        ?: (settings.bilingualSubtitles || effectiveSecondary.isNotEmpty())
     val effectiveOverview = liveOverview ?: matchedSnapshot?.overview
     val activeConversationTitle = conversations.firstOrNull { it.id == session.conversationId }?.title.orEmpty()
 
@@ -1575,7 +1588,7 @@ internal fun ReaderWorkspaceScreen(
                     asrAutoFallback = settings.asrAutoFallback,
                     activeTranslationTask = activeTasks.firstOrNull { it.kind == "translation" },
                     translationError = translationError,
-                    bilingualEnabled = settings.bilingualSubtitles,
+                    bilingualEnabled = effectiveBilingualEnabled,
                     bilingualDisplayOrder = settings.bilingualDisplayOrder,
                     targetLanguage = settings.readerBilingualTargetLang,
                     segmentationStrategy = settings.subtitleSegmentationStrategy,
@@ -1591,14 +1604,17 @@ internal fun ReaderWorkspaceScreen(
                         if (activeTrans != null) {
                             cancelTask(activeTrans.requestId)
                         } else if (effectiveSecondary.isNotEmpty()) {
+                            val nextEnabled = !effectiveBilingualEnabled
+                            bilingualVisibleOverride = nextEnabled
                             scope.launch {
-                                store.updateSettings(JSONObject().put("bilingualSubtitles", !settings.bilingualSubtitles))
+                                store.updateSettings(JSONObject().put("bilingualSubtitles", nextEnabled))
                             }
                         } else if (effectiveSubtitles.isNotEmpty()) {
                             val target = resolveEffectiveTargetLanguage(
                                 clip.selectedSubtitleLang,
                                 settings.readerBilingualTargetLang
                             )
+                            bilingualVisibleOverride = true
                             scope.launch {
                                 if (!settings.bilingualSubtitles) {
                                     store.updateSettings(JSONObject().put("bilingualSubtitles", true))

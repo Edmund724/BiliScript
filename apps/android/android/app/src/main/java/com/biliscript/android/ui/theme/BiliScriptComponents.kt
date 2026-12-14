@@ -443,12 +443,14 @@ internal fun BiliConfirmDialog(
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
     dismissLabel: String = "取消",
     destructive: Boolean = false,
     busy: Boolean = false
 ) {
     val colors = BiliScriptTheme.colors
     AlertDialog(
+        modifier = modifier,
         onDismissRequest = { if (!busy) onDismiss() },
         shape = RoundedCornerShape(BiliScriptRadius.xl),
         containerColor = colors.elevated,

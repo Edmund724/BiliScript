@@ -186,15 +186,14 @@ internal fun ChatPanel(
         ChatTextAttachmentPreviewDialog(attachment = file, onDismiss = { previewTextAttachment = null })
     }
     if (!input.costGuardMessage.isNullOrBlank()) {
-        Box(modifier = Modifier.testTag("chat_cost_guard_dialog")) {
-            BiliConfirmDialog(
-                title = "费用确认",
-                message = input.costGuardMessage,
-                confirmLabel = "确认继续",
-                onConfirm = input.onConfirmCostGuard,
-                onDismiss = input.onDismissCostGuard
-            )
-        }
+        BiliConfirmDialog(
+            title = "费用确认",
+            message = input.costGuardMessage,
+            confirmLabel = "确认继续",
+            onConfirm = input.onConfirmCostGuard,
+            onDismiss = input.onDismissCostGuard,
+            modifier = Modifier.testTag("chat_cost_guard_dialog")
+        )
     }
 
     Column(
