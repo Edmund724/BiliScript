@@ -18,6 +18,83 @@ export interface AsrPreviewSessionControllerOptions {
   onUpdate: () => void;
 }
 
+export const DEFAULT_ASR_PREVIEW_THROTTLE_MS = 180;
+
+export interface ThrottledPreviewNotifierOptions {
+  readonly intervalMs?: number;
+  readonly now?: () => number;
+  readonly setTimer?: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  readonly clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
+}
+
+export interface ThrottledPreviewNotifier {
+  schedule(): void;
+  flush(): void;
+  cancel(): void;
+}
+
+export function createThrottledPreviewNotifier(
+  notify: () => void,
+  options: ThrottledPreviewNotifierOptions = {}
+): ThrottledPreviewNotifier {
+  const intervalMs = Math.max(0, options.intervalMs ?? DEFAULT_ASR_PREVIEW_THROTTLE_MS);
+  const now = options.now ?? Date.now;
+  const setTimer = options.setTimer ?? ((cb, ms) => setTimeout(cb, ms));
+  const clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
+
+  let lastEmittedAt = Number.NEGATIVE_INFINITY;
+  let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+  let hasPending = false;
+
+  const clearPendingTimer = (): void => {
+    if (pendingTimer !== null) {
+      clearTimer(pendingTimer);
+      pendingTimer = null;
+    }
+  };
+
+  const emitNow = (): void => {
+    hasPending = false;
+    lastEmittedAt = now();
+    notify();
+  };
+
+  return {
+    schedule(): void {
+      if (intervalMs <= 0) {
+        emitNow();
+        return;
+      }
+      const elapsed = now() - lastEmittedAt;
+      if (pendingTimer === null && elapsed >= intervalMs) {
+        emitNow();
+        return;
+      }
+      hasPending = true;
+      if (pendingTimer === null) {
+        const delay = Math.max(0, intervalMs - elapsed);
+        pendingTimer = setTimer(() => {
+          pendingTimer = null;
+          if (!hasPending) {
+            return;
+          }
+          emitNow();
+        }, delay);
+      }
+    },
+    flush(): void {
+      clearPendingTimer();
+      if (hasPending) {
+        emitNow();
+      }
+    },
+    cancel(): void {
+      clearPendingTimer();
+      hasPending = false;
+    }
+  };
+}
+
 export function createAsrPreviewSessionController(
   options: AsrPreviewSessionControllerOptions
 ): AsrPreviewSessionController {

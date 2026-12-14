@@ -971,16 +971,26 @@ export function fromAtomicSubtitleEvents(events: readonly AtomicSubtitleEvent[])
   return out;
 }
 
-export function expandCoarseEvents(
+function expandCoarseEventsWithBoundaries(
   items: readonly CoarseSubtitleInput[],
   lang?: string
-): BrandedAtomicSubtitleEvent[] {
+): { events: BrandedAtomicSubtitleEvent[]; boundaryRawIndex: number[] } {
   if (!Array.isArray(items) || items.length === 0) {
-    return [];
+    return { events: [], boundaryRawIndex: [] };
   }
 
   const out: BrandedAtomicSubtitleEvent[] = [];
+  const boundaryRawIndex: number[] = [];
   const langIsNoSpace = isNoSpaceLanguage(lang);
+
+  const pushExpanded = (rawIndex: number, expanded: readonly BrandedAtomicSubtitleEvent[]) => {
+    for (let k = 0; k < expanded.length; k += 1) {
+      const ev = expanded[k];
+      if (!ev) continue;
+      out.push(ev);
+      boundaryRawIndex.push(k === 0 ? rawIndex : -1);
+    }
+  };
 
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
@@ -994,19 +1004,21 @@ export function expandCoarseEvents(
     const effectiveEndMs = computeEffectiveEndMs(startMs, rawEndMs, nextStartMs);
 
     if (isNonSpeechSegment(text)) {
-      out.push({
-        text,
-        startMs,
-        endMs: effectiveEndMs,
-        isNonSpeech: true
-      });
+      pushExpanded(i, [
+        {
+          text,
+          startMs,
+          endMs: effectiveEndMs,
+          isNonSpeech: true
+        }
+      ]);
       continue;
     }
 
     if (Array.isArray(item?.words) && item.words.length > 0) {
       const wordEvents = resolveWordTimestamps(item.words, startMs, effectiveEndMs);
       if (wordEvents.length > 0) {
-        out.push(...backfillWordPunctuationFromSegmentText(text, wordEvents));
+        pushExpanded(i, backfillWordPunctuationFromSegmentText(text, wordEvents));
         continue;
       }
     }
@@ -1015,10 +1027,10 @@ export function expandCoarseEvents(
     if (!isCjk) {
       const tokens = text.split(/\s+/).filter(Boolean);
       if (tokens.length > 3) {
-        out.push(...distributeTimeWindow(tokens, startMs, effectiveEndMs));
+        pushExpanded(i, distributeTimeWindow(tokens, startMs, effectiveEndMs));
         continue;
       }
-      out.push({ text, startMs, endMs: effectiveEndMs });
+      pushExpanded(i, [{ text, startMs, endMs: effectiveEndMs }]);
       continue;
     }
 
@@ -1031,15 +1043,22 @@ export function expandCoarseEvents(
     if (isCoarseCjk) {
       const fragments = splitCjkTextIntoFragments(text);
       if (fragments.length > 1) {
-        out.push(...distributeTimeWindow(fragments, startMs, effectiveEndMs));
+        pushExpanded(i, distributeTimeWindow(fragments, startMs, effectiveEndMs));
         continue;
       }
     }
 
-    out.push({ text, startMs, endMs: effectiveEndMs });
+    pushExpanded(i, [{ text, startMs, endMs: effectiveEndMs }]);
   }
 
-  return out;
+  return { events: out, boundaryRawIndex };
+}
+
+export function expandCoarseEvents(
+  items: readonly CoarseSubtitleInput[],
+  lang?: string
+): BrandedAtomicSubtitleEvent[] {
+  return expandCoarseEventsWithBoundaries(items, lang).events;
 }
 
 function joinEventBuffer(events: readonly AtomicSubtitleEvent[], lang?: string): string {
@@ -1214,10 +1233,21 @@ function pickSoftSplitIndex(
   return fallback ? fallback.splitLen : n;
 }
 
+export interface RuleSegmentationCheckpoint {
+  readonly rawIndex: number;
+  readonly outputIndex: number;
+}
+
+interface RuleCheckpointCollector {
+  readonly boundaryRawIndex: readonly number[];
+  readonly checkpoints: RuleSegmentationCheckpoint[];
+}
+
 function mergeSubtitlesByRuleInternal(
   events: readonly AtomicSubtitleEvent[],
   options: MergeRuleOptions,
-  allowSecondaryResplit: boolean
+  allowSecondaryResplit: boolean,
+  checkpointCollector?: RuleCheckpointCollector
 ): BrandedAtomicSubtitleEvent[] {
   const pauseTimeoutMs = options.pauseTimeoutMs ?? DEFAULT_PAUSE_TIMEOUT_MS;
   const maxWords = options.maxWords ?? DEFAULT_MAX_WORDS;
@@ -1285,11 +1315,16 @@ function mergeSubtitlesByRuleInternal(
     buffer = tail;
   };
 
-  for (const rawEv of events) {
+  for (let eventIdx = 0; eventIdx < events.length; eventIdx += 1) {
+    const rawEv = events[eventIdx];
     const text = String(rawEv?.text ?? "").trim();
-    if (!text) {
+    if (!rawEv || !text) {
       continue;
     }
+    const boundaryRawIdx =
+      allowSecondaryResplit && checkpointCollector
+        ? (checkpointCollector.boundaryRawIndex[eventIdx] ?? -1)
+        : -1;
     const startMs = toNonNegativeMs(rawEv.startMs);
     const rawEndMs = toNonNegativeMs(rawEv.endMs);
     const ev: BrandedAtomicSubtitleEvent = {
@@ -1301,6 +1336,12 @@ function mergeSubtitlesByRuleInternal(
 
     if (ev.isNonSpeech) {
       flushBuffer();
+      if (checkpointCollector && boundaryRawIdx > 0) {
+        checkpointCollector.checkpoints.push({
+          rawIndex: boundaryRawIdx,
+          outputIndex: result.length
+        });
+      }
       result.push(ev);
       continue;
     }
@@ -1338,12 +1379,23 @@ function mergeSubtitlesByRuleInternal(
 
       if (hardFlush) {
         flushBuffer();
+        if (checkpointCollector && boundaryRawIdx > 0) {
+          checkpointCollector.checkpoints.push({
+            rawIndex: boundaryRawIdx,
+            outputIndex: result.length
+          });
+        }
       } else if (
         durationMs > maxDurationMs ||
         (usePause && (reachedLimit || nextMetricExceedsLimit || wouldExceedCharLimit))
       ) {
         flushBufferSoft(ev, isCjk);
       }
+    } else if (checkpointCollector && boundaryRawIdx > 0) {
+      checkpointCollector.checkpoints.push({
+        rawIndex: boundaryRawIdx,
+        outputIndex: result.length
+      });
     }
 
     buffer.push(ev);
@@ -1679,6 +1731,192 @@ export function shouldSegmentTrack({
   }
 
   return !hasNormalPunctuationDensity(items);
+}
+
+export interface IncrementalSubtitleSegmentationState {
+  readonly rawItems: readonly CoarseSubtitleInput[];
+  readonly segmented: BrandedSubtitleOutputItem[];
+  readonly checkpoints: readonly RuleSegmentationCheckpoint[];
+  readonly mode: "rule" | "passthrough" | "full";
+}
+
+function coarseItemWordsEqual(
+  a: readonly CoarseWordTimestamp[] | undefined,
+  b: readonly CoarseWordTimestamp[] | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || a.length === 0) return !b || b.length === 0;
+  if (!b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const wa = a[i];
+    const wb = b[i];
+    if (wa === wb) continue;
+    if (
+      !wa ||
+      !wb ||
+      wa.word !== wb.word ||
+      wa.text !== wb.text ||
+      wa.punctuation !== wb.punctuation ||
+      wa.start !== wb.start ||
+      wa.end !== wb.end ||
+      wa.startMs !== wb.startMs ||
+      wa.endMs !== wb.endMs
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function coarseItemsEqual(a: CoarseSubtitleInput | undefined, b: CoarseSubtitleInput | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.from === b.from &&
+    a.to === b.to &&
+    a.content === b.content &&
+    coarseItemWordsEqual(a.words, b.words)
+  );
+}
+
+function findUnchangedCoarsePrefixLength(
+  prev: readonly CoarseSubtitleInput[],
+  next: readonly CoarseSubtitleInput[]
+): number {
+  const limit = Math.min(prev.length, next.length);
+  let i = 0;
+  while (i < limit && coarseItemsEqual(prev[i], next[i])) {
+    i += 1;
+  }
+  return i;
+}
+
+export function segmentSubtitlesIncremental(
+  items: readonly CoarseSubtitleInput[],
+  options: SegmentSubtitlesOptions = {},
+  previous?: IncrementalSubtitleSegmentationState | null
+): IncrementalSubtitleSegmentationState {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { rawItems: [], segmented: [], checkpoints: [], mode: "passthrough" };
+  }
+  const strategy = options.strategy ?? "auto";
+  const effectiveLang = options.lang ?? options.trackLan ?? options.selectedSubtitleLang;
+
+  if (
+    !shouldSegmentTrack({
+      strategy,
+      ...(options.selectedSubtitleId !== undefined ? { selectedSubtitleId: options.selectedSubtitleId } : {}),
+      ...(options.selectedSubtitleLang !== undefined ? { selectedSubtitleLang: options.selectedSubtitleLang } : {}),
+      ...(options.trackLan !== undefined ? { trackLan: options.trackLan } : {}),
+      ...(options.trackKind !== undefined ? { trackKind: options.trackKind } : {}),
+      ...(options.origin !== undefined ? { origin: options.origin } : {}),
+      ...(options.kind !== undefined ? { kind: options.kind } : {}),
+      ...(options.source !== undefined ? { source: options.source } : {}),
+      items
+    })
+  ) {
+    let prefixLen = 0;
+    if (previous && previous.mode === "passthrough") {
+      prefixLen = findUnchangedCoarsePrefixLength(previous.rawItems, items);
+    }
+    const out: BrandedSubtitleOutputItem[] =
+      previous && prefixLen > 0 ? previous.segmented.slice(0, prefixLen) : [];
+    for (let i = prefixLen; i < items.length; i += 1) {
+      const item = items[i];
+      out.push({
+        from: toNonNegativeSeconds(item?.from),
+        to: toNonNegativeSeconds(item?.to),
+        content: String(item?.content ?? "")
+      });
+    }
+    return { rawItems: items, segmented: out, checkpoints: [], mode: "passthrough" };
+  }
+
+  if (strategy === "stats") {
+    const atomicEvents = expandCoarseEvents(items, effectiveLang);
+    const segmentedEvents = breakSubtitlesByStats(atomicEvents, {
+      ...options.statsOptions,
+      ...(effectiveLang !== undefined ? { lang: effectiveLang } : {})
+    });
+    return {
+      rawItems: items,
+      segmented: fromAtomicSubtitleEvents(segmentedEvents),
+      checkpoints: [],
+      mode: "full"
+    };
+  }
+
+  const ruleOptions: MergeRuleOptions = {
+    ...options.ruleOptions,
+    ...(effectiveLang !== undefined ? { lang: effectiveLang } : {})
+  };
+
+  if (previous && previous.mode === "rule" && previous.checkpoints.length > 0) {
+    const unchangedLen = findUnchangedCoarsePrefixLength(previous.rawItems, items);
+    if (unchangedLen === previous.rawItems.length && unchangedLen === items.length) {
+      return {
+        rawItems: items,
+        segmented: previous.segmented,
+        checkpoints: previous.checkpoints,
+        mode: "rule"
+      };
+    }
+    let reusableIdx = -1;
+    for (let i = previous.checkpoints.length - 1; i >= 0; i -= 1) {
+      const candidate = previous.checkpoints[i];
+      if (candidate && candidate.rawIndex + 1 < unchangedLen) {
+        reusableIdx = i;
+        break;
+      }
+    }
+    const reusableCp = reusableIdx >= 0 ? previous.checkpoints[reusableIdx] : undefined;
+    if (reusableCp) {
+      const suffixRaw = items.slice(reusableCp.rawIndex);
+      const { events: suffixAtomic, boundaryRawIndex } = expandCoarseEventsWithBoundaries(
+        suffixRaw,
+        effectiveLang
+      );
+      const suffixCheckpoints: RuleSegmentationCheckpoint[] = [];
+      const suffixMerged = mergeSubtitlesByRuleInternal(suffixAtomic, ruleOptions, true, {
+        boundaryRawIndex,
+        checkpoints: suffixCheckpoints
+      });
+      const suffixOutput = fromAtomicSubtitleEvents(suffixMerged);
+      const nextOutput = previous.segmented.slice(0, reusableCp.outputIndex);
+      for (const outItem of suffixOutput) {
+        nextOutput.push(outItem);
+      }
+      const nextCheckpoints = previous.checkpoints.slice(0, reusableIdx + 1);
+      for (const scp of suffixCheckpoints) {
+        nextCheckpoints.push({
+          rawIndex: reusableCp.rawIndex + scp.rawIndex,
+          outputIndex: reusableCp.outputIndex + scp.outputIndex
+        });
+      }
+      return {
+        rawItems: items,
+        segmented: nextOutput,
+        checkpoints: nextCheckpoints,
+        mode: "rule"
+      };
+    }
+  }
+
+  const { events: atomicEvents, boundaryRawIndex } = expandCoarseEventsWithBoundaries(
+    items,
+    effectiveLang
+  );
+  const checkpoints: RuleSegmentationCheckpoint[] = [];
+  const segmentedEvents = mergeSubtitlesByRuleInternal(atomicEvents, ruleOptions, true, {
+    boundaryRawIndex,
+    checkpoints
+  });
+  return {
+    rawItems: items,
+    segmented: fromAtomicSubtitleEvents(segmentedEvents),
+    checkpoints,
+    mode: "rule"
+  };
 }
 
 export function segmentSubtitles(

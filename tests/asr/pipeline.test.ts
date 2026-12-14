@@ -1470,4 +1470,178 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
     expect(degradedTarget.cacheKey).toContain("yt~ytTarget002");
     expect(degradedTarget.cacheKey).not.toContain(":track~");
   });
+
+  it("增量分片合并在 640 片顺序与并发乱序（含跨片缝合、重叠去重与覆写）下与全量 mergeChunkResults 逐项等价", async () => {
+    const { createProgressiveChunkMerger, mergeChunkResults } = await import(
+      "@biliscript/core/asr/pipeline"
+    );
+
+    const buildVadChunk = (idx: number) => {
+      const startSec = idx * 8;
+      const mode = idx % 5;
+      const overlapLeadSec = mode === 3 && idx > 0 ? 1.5 : 0;
+      const text =
+        mode === 0
+          ? `第${idx}片未闭合前半句`
+          : mode === 1
+            ? `接上句结束${idx}。第二句${idx}。`
+            : mode === 2
+              ? `独立完整句${idx}。`
+              : mode === 3
+                ? `独立完整句${idx - 1}。重叠后新句${idx}。`
+                : `英文片段 ${idx} continues cleanly.`;
+      return {
+        index: idx,
+        startSec: overlapLeadSec > 0 ? startSec - overlapLeadSec : startSec,
+        durationSec: 8 + overlapLeadSec,
+        overlapLeadSec,
+        result: {
+          text,
+          segments:
+            mode === 0
+              ? [{ start: 6.2, end: 7.9, text }]
+              : mode === 1
+                ? [
+                    { start: 0.1, end: 2.4, text: `接上句结束${idx}。` },
+                    { start: 3.1, end: 6.0, text: `第二句${idx}。` }
+                  ]
+                : mode === 3
+                  ? [
+                      { start: 0.0, end: 1.4, text: `独立完整句${idx - 1}。` },
+                      { start: 1.5, end: 6.5, text: `重叠后新句${idx}。` }
+                    ]
+                  : [{ start: 0.3, end: 7.2, text }]
+        }
+      };
+    };
+
+    const records = Array.from({ length: 640 }, (_, i) => buildVadChunk(i));
+    const expectedFull = mergeChunkResults(records);
+
+    const seqMerger = createProgressiveChunkMerger();
+    const seqLast = records.reduce(
+      (_acc, rec) => seqMerger.push(rec),
+      seqMerger.getSnapshot()
+    );
+    expect(seqLast.mergedItems).toEqual(expectedFull);
+    expect(seqLast.islands).toHaveLength(1);
+    expect(seqLast.completedChunkIndices).toHaveLength(640);
+
+    const outOfOrder = records
+      .map((rec, i) => ({ rec, key: Math.floor(i / 8) * 8 + ((i * 5 + 3) % 8) }))
+      .sort((a, b) => a.key - b.key)
+      .map((entry) => entry.rec);
+    const oooMerger = createProgressiveChunkMerger();
+    const oooAfterAll = outOfOrder.reduce(
+      (_acc, rec) => oooMerger.push(rec),
+      oooMerger.getSnapshot()
+    );
+    expect(oooAfterAll.mergedItems).toEqual(expectedFull);
+
+    const overwritten = {
+      ...records[320]!,
+      result: { text: "覆写后的中间分片。", segments: [{ start: 0.5, end: 4.5, text: "覆写后的中间分片。" }] }
+    };
+    const nextRecords = records.map((rec, i) => (i === 320 ? overwritten : rec));
+    const afterOverwrite = oooMerger.push(overwritten);
+    expect(afterOverwrite.updatedChunkIndices).toContain(320);
+    expect(afterOverwrite.mergedItems).toEqual(mergeChunkResults(nextRecords));
+  });
+
+  it("增量规则断句 segmentSubtitlesIncremental 在中文/英文/非语音逐步追加与尾部改写下与全量 segmentSubtitles 逐项等价", async () => {
+    const { segmentSubtitles, segmentSubtitlesIncremental } = await import(
+      "@biliscript/core/subtitle/segmentation"
+    );
+
+    const rawItems = Array.from({ length: 180 }, (_, idx) => {
+      const from = idx * 3.2;
+      const kind = idx % 6;
+      const content =
+        kind === 0
+          ? "我们今天来聊一下长视频语音转写"
+          : kind === 1
+            ? "在前端流式渲染里的性能问题。"
+            : kind === 2
+              ? "[音乐]"
+              : kind === 3
+                ? "Let's check how incremental segmentation"
+                : kind === 4
+                  ? "handles streaming updates cleanly."
+                  : "短句停顿测试，继续补充下一段内容！";
+      return { from, to: from + (kind === 0 || kind === 3 ? 3.1 : 2.2), content };
+    });
+
+    const opts = {
+      strategy: "rule" as const,
+      selectedSubtitleId: "asr",
+      selectedSubtitleLang: "语音转写",
+      origin: "asr" as const
+    };
+
+    const checkpoints = [1, 2, 5, 12, 37, 89, 140, 179, 180];
+    const finalState = checkpoints.reduce((prevState, len) => {
+      const slice = rawItems.slice(0, len);
+      const nextState = segmentSubtitlesIncremental(slice, opts, prevState);
+      expect(nextState.segmented).toEqual(segmentSubtitles(slice, opts));
+      return nextState;
+    }, null as ReturnType<typeof segmentSubtitlesIncremental> | null);
+
+    const mutated = [
+      ...rawItems.slice(0, 178),
+      { from: 178 * 3.2, to: 178 * 3.2 + 3.0, content: "被接缝合并后的新句子。" },
+      { from: 179 * 3.2, to: 179 * 3.2 + 2.5, content: "新增尾句结束。" }
+    ];
+    const mutatedState = segmentSubtitlesIncremental(mutated, opts, finalState);
+    expect(mutatedState.segmented).toEqual(segmentSubtitles(mutated, opts));
+
+    const passthrough = segmentSubtitlesIncremental(mutated, { ...opts, strategy: "off" }, null);
+    expect(passthrough.segmented).toEqual(segmentSubtitles(mutated, { ...opts, strategy: "off" }));
+  });
+
+  it("createHeadlessAsrPreviewSessionController 增量覆盖时长准确且远端 chunk-queued 不触发冗余提交", async () => {
+    const {
+      computeAsrCoveredDurationSec,
+      createHeadlessAsrPreviewSessionController
+    } = await import("@biliscript/core/asr/preview-session");
+
+    const snapshots: Array<ReturnType<typeof Object>> = [];
+    const ac = new AbortController();
+    const controller = createHeadlessAsrPreviewSessionController({
+      runId: 7,
+      clipKey: "bilibili|BV1vadperf|1",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isGuardPassing: () => true,
+      onCommitSnapshot: (snap) => {
+        snapshots.push(snap);
+      },
+      onClearSnapshot: () => {}
+    });
+
+    expect(snapshots).toHaveLength(1);
+    controller.handleStreamEvent({ type: "chunk-queued", chunk: { index: 0, startSec: 0, durationSec: 8 } });
+    controller.handleStreamEvent({ type: "chunk-queued", chunk: { index: 1, startSec: 8, durationSec: 8 } });
+    expect(snapshots).toHaveLength(1);
+
+    const chunks = [
+      { index: 0, startSec: 0, durationSec: 10, result: { text: "片零。" } },
+      { index: 2, startSec: 18, durationSec: 12, result: { text: "片二。" } },
+      { index: 1, startSec: 9, durationSec: 11, result: { text: "片一。" } }
+    ];
+    chunks.forEach((record) => {
+      controller.handleStreamEvent({ type: "chunk-result", record });
+    });
+    expect(snapshots).toHaveLength(4);
+    const afterChunks = snapshots[snapshots.length - 1] as { coveredDurationSec: number; maxKnownChunkIndex: number };
+    expect(afterChunks.coveredDurationSec).toBeCloseTo(computeAsrCoveredDurationSec(chunks), 6);
+
+    controller.handleStreamEvent({ type: "chunk-queued", chunk: { index: 18, startSec: 150, durationSec: 8 } });
+    expect(snapshots).toHaveLength(4);
+
+    controller.handleStreamEvent({ type: "chunk-queued", chunk: { index: 5, startSec: 40, durationSec: 8 } });
+    expect(snapshots).toHaveLength(5);
+    const afterVisibleQueue = snapshots[snapshots.length - 1] as { maxKnownChunkIndex: number };
+    expect(afterVisibleQueue.maxKnownChunkIndex).toBe(18);
+  });
 });

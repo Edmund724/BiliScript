@@ -890,35 +890,78 @@ interface AssembledIslandResult {
   chunkItems: Map<number, RichSubtitleItem[]>;
 }
 
+function synthesizeRecordItems(record: AsrChunkRecord): RichSubtitleItem[] {
+  return record.result
+    ? synthesizeChunk({
+        startSec: record.startSec,
+        durationSec: record.durationSec,
+        result: record.result
+      })
+    : [];
+}
+
+function applyChunkSeam(
+  prevRecord: AsrChunkRecord,
+  prevList: RichSubtitleItem[],
+  nextRecord: AsrChunkRecord,
+  nextList: RichSubtitleItem[]
+): { prevItems: RichSubtitleItem[]; nextItems: RichSubtitleItem[] } {
+  let left = prevList;
+  let right = nextList;
+  let seamSec: number | undefined;
+  if ((Number(nextRecord.overlapLeadSec) || 0) > 0) {
+    const deduped = deduplicateOverlapBetweenChunks(prevRecord, left, nextRecord, right);
+    left = deduped.prevItems;
+    right = deduped.nextItems;
+    seamSec = deduped.seamSec;
+  }
+  return stitchUnclosedTrailingSentence(prevRecord, left, nextRecord, right, seamSec);
+}
+
+function clampChunkItems(
+  list: readonly RichSubtitleItem[],
+  initialLastTo: number
+): { items: RichSubtitleItem[]; exitLastTo: number } {
+  let lastTo = initialLastTo;
+  const clamped: RichSubtitleItem[] = [];
+  for (const item of list) {
+    if (item.from < lastTo) {
+      const clampedFrom = lastTo;
+      const clampedTo = Math.max(clampedFrom, item.to);
+      const nextItem: RichSubtitleItem = {
+        from: clampedFrom,
+        to: clampedTo,
+        content: item.content
+      };
+      if (item.words?.length) {
+        nextItem.words = item.words.map((w) => {
+          const start = Math.max(w.start, clampedFrom);
+          const end = Math.max(start, w.end);
+          return { ...w, start, end };
+        });
+      }
+      clamped.push(nextItem);
+      lastTo = clampedTo;
+    } else {
+      clamped.push(item);
+      lastTo = item.to;
+    }
+  }
+  return { items: clamped, exitLastTo: lastTo };
+}
+
 function assembleSingleIsland(islandRecords: AsrChunkRecord[]): AssembledIslandResult {
-  const synthesized: RichSubtitleItem[][] = islandRecords.map((record) =>
-    record.result
-      ? synthesizeChunk({
-          startSec: record.startSec,
-          durationSec: record.durationSec,
-          result: record.result
-        })
-      : []
-  );
+  const synthesized: RichSubtitleItem[][] = islandRecords.map(synthesizeRecordItems);
 
   for (let i = 0; i + 1 < islandRecords.length; i += 1) {
     const prevRecord = islandRecords[i];
     const nextRecord = islandRecords[i + 1];
-    let prevList = synthesized[i];
-    let nextList = synthesized[i + 1];
+    const prevList = synthesized[i];
+    const nextList = synthesized[i + 1];
     if (!prevRecord || !nextRecord || !prevList || !nextList) {
       continue;
     }
-
-    let seamSec: number | undefined;
-    if ((Number(nextRecord.overlapLeadSec) || 0) > 0) {
-      const deduped = deduplicateOverlapBetweenChunks(prevRecord, prevList, nextRecord, nextList);
-      prevList = deduped.prevItems;
-      nextList = deduped.nextItems;
-      seamSec = deduped.seamSec;
-    }
-
-    const stitched = stitchUnclosedTrailingSentence(prevRecord, prevList, nextRecord, nextList, seamSec);
+    const stitched = applyChunkSeam(prevRecord, prevList, nextRecord, nextList);
     synthesized[i] = stitched.prevItems;
     synthesized[i + 1] = stitched.nextItems;
   }
@@ -928,6 +971,7 @@ function assembleSingleIsland(islandRecords: AsrChunkRecord[]): AssembledIslandR
   const chunkIndices: number[] = [];
   let minStart = Number.POSITIVE_INFINITY;
   let maxEnd = 0;
+  let lastTo = Number.NEGATIVE_INFINITY;
 
   for (let i = 0; i < islandRecords.length; i += 1) {
     const record = islandRecords[i];
@@ -943,23 +987,12 @@ function assembleSingleIsland(islandRecords: AsrChunkRecord[]): AssembledIslandR
     if (recStart + recDur > maxEnd) {
       maxEnd = recStart + recDur;
     }
-    for (const item of list) {
-      const lastMerged = islandItems[islandItems.length - 1];
-      if (lastMerged && item.from < lastMerged.to) {
-        const clampedFrom = lastMerged.to;
-        item.from = clampedFrom;
-        item.to = Math.max(clampedFrom, item.to);
-        if (item.words?.length) {
-          item.words = item.words.map((w) => {
-            const start = Math.max(w.start, clampedFrom);
-            const end = Math.max(start, w.end);
-            return { ...w, start, end };
-          });
-        }
-      }
+    const clamped = clampChunkItems(list, lastTo);
+    lastTo = clamped.exitLastTo;
+    for (const item of clamped.items) {
       islandItems.push(item);
     }
-    chunkItems.set(chunkIndex, list);
+    chunkItems.set(chunkIndex, clamped.items);
   }
 
   const startChunkIndex = chunkIndices[0] ?? 0;
@@ -1033,93 +1066,358 @@ function assembleOrderedChunks(records: AsrChunkRecord[]): {
   return { mergedItems, chunkItems, islands, completedChunkIndices };
 }
 
-interface CachedIslandEntry {
+interface IncrementalIslandState {
+  startChunkIndex: number;
+  endChunkIndex: number;
   records: AsrChunkRecord[];
-  assembled: AssembledIslandResult;
+  afterLeftSeam: RichSubtitleItem[][];
+  postSeam: RichSubtitleItem[][];
+  clamped: RichSubtitleItem[][];
+  entryLastTo: number[];
+  exitLastTo: number[];
+  chunkItemOffsets: number[];
+  minStart: number;
+  maxEnd: number;
+  island: AsrProgressiveIsland;
 }
 
-function islandRecordsMatch(a: AsrChunkRecord[], b: AsrChunkRecord[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
+function recordTimeRange(record: AsrChunkRecord): { start: number; end: number } {
+  const start = Math.max(0, Number(record.startSec) || 0);
+  const dur = Math.max(0, Number(record.durationSec) || 0);
+  return { start, end: start + dur };
+}
+
+function computeIslandTimeRange(records: readonly AsrChunkRecord[]): { minStart: number; maxEnd: number } {
+  let minStart = Number.POSITIVE_INFINITY;
+  let maxEnd = 0;
+  for (const record of records) {
+    const { start, end } = recordTimeRange(record);
+    if (start < minStart) minStart = start;
+    if (end > maxEnd) maxEnd = end;
   }
-  return true;
+  return { minStart, maxEnd };
 }
 
 export function createProgressiveChunkMerger(): {
   push(record: AsrChunkRecord): AsrProgressiveMergeSnapshot;
   getSnapshot(): AsrProgressiveMergeSnapshot;
 } {
-  const received = new Map<number, AsrChunkRecord>();
-  let prevChunkItems = new Map<number, RichSubtitleItem[]>();
-  let islandCache = new Map<string, CachedIslandEntry>();
+  const synthesizedCache = new Map<number, { record: AsrChunkRecord; items: RichSubtitleItem[] }>();
+  const currentChunkItems = new Map<number, RichSubtitleItem[]>();
+  const islandStates: IncrementalIslandState[] = [];
   let latestMerged: RichSubtitleItem[] = [];
   let latestIslands: AsrProgressiveIsland[] = [];
   let latestCompleted: number[] = [];
 
-  function recompute(forceIncludeIndex?: number): AsrProgressiveMergeSnapshot {
-    const groups = groupContiguousChunkRecords(Array.from(received.values()));
-    const nextCache = new Map<string, CachedIslandEntry>();
-    const mergedItems: RichSubtitleItem[] = [];
-    const chunkItems = new Map<number, RichSubtitleItem[]>();
+  function getSynthesized(record: AsrChunkRecord): RichSubtitleItem[] {
+    const idx = Number(record.index) || 0;
+    const cached = synthesizedCache.get(idx);
+    if (cached && cached.record === record) {
+      return cached.items;
+    }
+    const items = synthesizeRecordItems(record);
+    synthesizedCache.set(idx, { record, items });
+    return items;
+  }
+
+  function rebuildIslandSuffix(
+    state: IncrementalIslandState,
+    startPos: number,
+    touchedIndices: Set<number>,
+    suffixReusableFrom?: { pos: number; source: IncrementalIslandState; sourceOffset: number }
+  ): void {
+    const records = state.records;
+    const len = records.length;
+    const clampedStartPos = Math.max(0, Math.min(startPos, len - 1));
+    const prevItems = state.island.items;
+    const prefixEndOffset =
+      clampedStartPos === 0 ? 0 : (state.chunkItemOffsets[clampedStartPos] ?? prevItems.length);
+    const nextItems = prefixEndOffset > 0 ? prevItems.slice(0, prefixEndOffset) : [];
+
+    let curLeft: RichSubtitleItem[];
+    if (clampedStartPos === 0) {
+      const firstRecord = records[0];
+      curLeft = firstRecord ? getSynthesized(firstRecord) : [];
+      state.afterLeftSeam[0] = curLeft;
+    } else {
+      const startRecord = records[clampedStartPos];
+      curLeft =
+        state.afterLeftSeam[clampedStartPos] ??
+        (startRecord ? getSynthesized(startRecord) : []);
+    }
+
+    let lastTo =
+      clampedStartPos === 0
+        ? Number.NEGATIVE_INFINITY
+        : (state.exitLastTo[clampedStartPos - 1] ?? Number.NEGATIVE_INFINITY);
+
+    for (let i = clampedStartPos; i < len; i += 1) {
+      const record = records[i];
+      if (!record) {
+        continue;
+      }
+      const chunkIndex = Number(record.index) || 0;
+
+      if (
+        suffixReusableFrom &&
+        i >= suffixReusableFrom.pos &&
+        i > clampedStartPos
+      ) {
+        const srcPos = i - suffixReusableFrom.pos + suffixReusableFrom.sourceOffset;
+        const src = suffixReusableFrom.source;
+        const srcAfterLeft = src.afterLeftSeam[srcPos];
+        const srcEntryLastTo = src.entryLastTo[srcPos];
+        if (
+          srcAfterLeft !== undefined &&
+          srcEntryLastTo === lastTo &&
+          itemsEqual(srcAfterLeft, curLeft)
+        ) {
+          const srcItemsStart = src.chunkItemOffsets[srcPos] ?? 0;
+          const baseOffset = nextItems.length;
+          for (let j = i; j < len; j += 1) {
+            const sj = j - suffixReusableFrom.pos + suffixReusableFrom.sourceOffset;
+            const sAfterLeft = src.afterLeftSeam[sj];
+            const sPostSeam = src.postSeam[sj];
+            const sClamped = src.clamped[sj];
+            if (sAfterLeft) state.afterLeftSeam[j] = sAfterLeft;
+            if (sPostSeam) state.postSeam[j] = sPostSeam;
+            if (sClamped) state.clamped[j] = sClamped;
+            state.entryLastTo[j] = src.entryLastTo[sj] ?? Number.NEGATIVE_INFINITY;
+            state.exitLastTo[j] = src.exitLastTo[sj] ?? Number.NEGATIVE_INFINITY;
+            state.chunkItemOffsets[j] =
+              baseOffset + ((src.chunkItemOffsets[sj] ?? 0) - srcItemsStart);
+          }
+          const tailSlice = src.island.items;
+          for (let k = srcItemsStart; k < tailSlice.length; k += 1) {
+            const tailItem = tailSlice[k];
+            if (tailItem) {
+              nextItems.push(tailItem);
+            }
+          }
+          break;
+        }
+      }
+
+      let nextLeft: RichSubtitleItem[] | null = null;
+      let finalForI: RichSubtitleItem[];
+      const nextRecord = i + 1 < len ? records[i + 1] : undefined;
+      if (nextRecord) {
+        const stitched = applyChunkSeam(record, curLeft, nextRecord, getSynthesized(nextRecord));
+        finalForI = stitched.prevItems;
+        nextLeft = stitched.nextItems;
+        state.afterLeftSeam[i + 1] = nextLeft;
+      } else {
+        finalForI = curLeft;
+      }
+
+      state.postSeam[i] = finalForI;
+      state.entryLastTo[i] = lastTo;
+      const clampedResult = clampChunkItems(finalForI, lastTo);
+      const prevClamped = currentChunkItems.get(chunkIndex);
+      if (!prevClamped || !itemsEqual(prevClamped, clampedResult.items)) {
+        touchedIndices.add(chunkIndex);
+      }
+      state.clamped[i] = clampedResult.items;
+      state.exitLastTo[i] = clampedResult.exitLastTo;
+      state.chunkItemOffsets[i] = nextItems.length;
+      for (const item of clampedResult.items) {
+        nextItems.push(item);
+      }
+      currentChunkItems.set(chunkIndex, clampedResult.items);
+      lastTo = clampedResult.exitLastTo;
+      if (nextLeft !== null) {
+        curLeft = nextLeft;
+      }
+    }
+
+    const chunkIndices = records.map((r) => Number(r.index) || 0);
+    state.startChunkIndex = chunkIndices[0] ?? 0;
+    state.endChunkIndex = chunkIndices[chunkIndices.length - 1] ?? state.startChunkIndex;
+    state.island = {
+      startChunkIndex: state.startChunkIndex,
+      endChunkIndex: state.endChunkIndex,
+      startSec: Number.isFinite(state.minStart) ? state.minStart : 0,
+      endSec: state.maxEnd,
+      chunkIndices,
+      items: nextItems
+    };
+  }
+
+  function createSingleChunkIsland(
+    record: AsrChunkRecord,
+    touchedIndices: Set<number>
+  ): IncrementalIslandState {
+    const idx = Number(record.index) || 0;
+    const { start, end } = recordTimeRange(record);
+    const state: IncrementalIslandState = {
+      startChunkIndex: idx,
+      endChunkIndex: idx,
+      records: [record],
+      afterLeftSeam: [],
+      postSeam: [],
+      clamped: [],
+      entryLastTo: [],
+      exitLastTo: [],
+      chunkItemOffsets: [0],
+      minStart: start,
+      maxEnd: end,
+      island: {
+        startChunkIndex: idx,
+        endChunkIndex: idx,
+        startSec: start,
+        endSec: end,
+        chunkIndices: [idx],
+        items: []
+      }
+    };
+    rebuildIslandSuffix(state, 0, touchedIndices);
+    return state;
+  }
+
+  function buildMergedSnapshot(updatedChunkIndices: number[]): AsrProgressiveMergeSnapshot {
     const islands: AsrProgressiveIsland[] = [];
-    const completedChunkIndices: number[] = [];
-
-    for (const group of groups) {
-      const startIdx = Number(group[0]?.index) || 0;
-      const endIdx = Number(group[group.length - 1]?.index) || startIdx;
-      const cacheKey = `${startIdx}:${endIdx}`;
-      const cached = islandCache.get(cacheKey);
-      const assembled =
-        cached && islandRecordsMatch(cached.records, group)
-          ? cached.assembled
-          : assembleSingleIsland(group);
-      nextCache.set(cacheKey, { records: group, assembled });
-      islands.push(assembled.island);
-      for (const idx of assembled.island.chunkIndices) {
-        completedChunkIndices.push(idx);
-      }
-      for (const [idx, list] of assembled.chunkItems.entries()) {
-        chunkItems.set(idx, list);
-      }
-      for (const item of assembled.island.items) {
-        mergedItems.push(item);
-      }
+    for (const entry of islandStates) {
+      islands.push(entry.island);
     }
 
-    const updatedSet = new Set<number>();
-    if (forceIncludeIndex !== undefined) {
-      updatedSet.add(forceIncludeIndex);
-    }
-    for (const [idx, items] of chunkItems.entries()) {
-      if (!prevChunkItems.has(idx) || !itemsEqual(prevChunkItems.get(idx), items)) {
-        updatedSet.add(idx);
+    let mergedItems: RichSubtitleItem[];
+    let completedChunkIndices: number[];
+    const onlyIsland = islands.length === 1 ? islands[0] : undefined;
+    if (islands.length === 0) {
+      mergedItems = [];
+      completedChunkIndices = [];
+    } else if (onlyIsland) {
+      mergedItems = onlyIsland.items;
+      completedChunkIndices = onlyIsland.chunkIndices;
+    } else {
+      mergedItems = [];
+      completedChunkIndices = [];
+      for (const island of islands) {
+        for (const idx of island.chunkIndices) {
+          completedChunkIndices.push(idx);
+        }
+        for (const item of island.items) {
+          mergedItems.push(item);
+        }
       }
     }
-    islandCache = nextCache;
-    prevChunkItems = chunkItems;
+
+    const chunkItemsCopy = new Map(currentChunkItems);
     latestMerged = mergedItems;
     latestIslands = islands;
     latestCompleted = completedChunkIndices;
     return {
       mergedItems,
-      chunkItems,
-      updatedChunkIndices: Array.from(updatedSet).sort((a, b) => a - b),
+      chunkItems: chunkItemsCopy,
+      updatedChunkIndices,
       islands,
       completedChunkIndices
     };
   }
 
+  function findIslandSlot(idx: number): number {
+    const n = islandStates.length;
+    const lastIsland = n > 0 ? islandStates[n - 1] : undefined;
+    if (lastIsland && idx > lastIsland.endChunkIndex) {
+      return n;
+    }
+    let lo = 0;
+    let hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const midIsland = islandStates[mid];
+      if (midIsland && midIsland.endChunkIndex < idx) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
   return {
     push(record: AsrChunkRecord): AsrProgressiveMergeSnapshot {
       const idx = Number(record.index) || 0;
-      received.set(idx, record);
-      return recompute(idx);
+      const touched = new Set<number>([idx]);
+      const slot = findIslandSlot(idx);
+      const existing = slot < islandStates.length ? islandStates[slot] : undefined;
+
+      if (existing && idx >= existing.startChunkIndex && idx <= existing.endChunkIndex) {
+        const pos = idx - existing.startChunkIndex;
+        const snapshotClone: IncrementalIslandState = {
+          ...existing,
+          afterLeftSeam: existing.afterLeftSeam.slice(),
+          postSeam: existing.postSeam.slice(),
+          clamped: existing.clamped.slice(),
+          entryLastTo: existing.entryLastTo.slice(),
+          exitLastTo: existing.exitLastTo.slice(),
+          chunkItemOffsets: existing.chunkItemOffsets.slice(),
+          island: existing.island
+        };
+        existing.records[pos] = record;
+        const range = computeIslandTimeRange(existing.records);
+        existing.minStart = range.minStart;
+        existing.maxEnd = range.maxEnd;
+        const startPos = Math.max(0, pos - 1);
+        rebuildIslandSuffix(existing, startPos, touched, {
+          pos: pos + 1,
+          source: snapshotClone,
+          sourceOffset: pos + 1
+        });
+      } else {
+        const left = slot > 0 ? islandStates[slot - 1] : undefined;
+        const right = existing;
+        const touchesLeft = Boolean(left && left.endChunkIndex + 1 === idx);
+        const touchesRight = Boolean(right && idx + 1 === right.startChunkIndex);
+        const { start, end } = recordTimeRange(record);
+
+        if (touchesLeft && touchesRight && left && right) {
+          const leftLen = left.records.length;
+          left.records.push(record, ...right.records);
+          left.minStart = Math.min(left.minStart, start, right.minStart);
+          left.maxEnd = Math.max(left.maxEnd, end, right.maxEnd);
+          islandStates.splice(slot, 1);
+          rebuildIslandSuffix(left, Math.max(0, leftLen - 1), touched, {
+            pos: leftLen + 1,
+            source: right,
+            sourceOffset: 0
+          });
+        } else if (touchesLeft && left) {
+          const prevLen = left.records.length;
+          left.records.push(record);
+          if (start < left.minStart) left.minStart = start;
+          if (end > left.maxEnd) left.maxEnd = end;
+          rebuildIslandSuffix(left, prevLen - 1, touched);
+        } else if (touchesRight && right) {
+          const prevRight: IncrementalIslandState = {
+            ...right,
+            afterLeftSeam: right.afterLeftSeam.slice(),
+            postSeam: right.postSeam.slice(),
+            clamped: right.clamped.slice(),
+            entryLastTo: right.entryLastTo.slice(),
+            exitLastTo: right.exitLastTo.slice(),
+            chunkItemOffsets: right.chunkItemOffsets.slice(),
+            island: right.island
+          };
+          right.records.unshift(record);
+          if (start < right.minStart) right.minStart = start;
+          if (end > right.maxEnd) right.maxEnd = end;
+          rebuildIslandSuffix(right, 0, touched, {
+            pos: 1,
+            source: prevRight,
+            sourceOffset: 0
+          });
+        } else {
+          islandStates.splice(slot, 0, createSingleChunkIsland(record, touched));
+        }
+      }
+
+      return buildMergedSnapshot(Array.from(touched).sort((a, b) => a - b));
     },
     getSnapshot(): AsrProgressiveMergeSnapshot {
       return {
         mergedItems: latestMerged,
-        chunkItems: prevChunkItems,
+        chunkItems: new Map(currentChunkItems),
         updatedChunkIndices: [],
         islands: latestIslands,
         completedChunkIndices: latestCompleted

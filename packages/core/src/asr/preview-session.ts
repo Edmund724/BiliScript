@@ -1,7 +1,10 @@
 import type { SubtitleSegmentationStrategy } from "../settings/defaults.js";
 import { normalizeSubtitleSegmentationStrategy } from "../settings/validators.js";
 import type { SubtitleBodyItem } from "../shared/video-dto.js";
-import { segmentSubtitles } from "../subtitle/segmentation.js";
+import {
+  segmentSubtitlesIncremental,
+  type IncrementalSubtitleSegmentationState
+} from "../subtitle/segmentation.js";
 import {
   ASR_SUBTITLE_TRACK_ID,
   getLangFamily,
@@ -103,7 +106,109 @@ export interface AsrPreviewSessionController {
 
 interface IslandSegmentCacheEntry {
   rawItemsRef: SubtitleBodyItem[];
+  segState: IncrementalSubtitleSegmentationState | null;
   segmented: SubtitleBodyItem[];
+}
+
+const STAGE2_VISIBLE_TAIL_LOOKAHEAD = 12;
+
+function isNonDecreasingByFrom(items: readonly SubtitleBodyItem[]): boolean {
+  let prev = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < items.length; i += 1) {
+    const from = Number(items[i]?.from) || 0;
+    if (from < prev) {
+      return false;
+    }
+    prev = from;
+  }
+  return true;
+}
+
+function ensureSortedSubtitleItems(items: SubtitleBodyItem[]): SubtitleBodyItem[] {
+  if (items.length <= 1 || isNonDecreasingByFrom(items)) {
+    return items;
+  }
+  const sorted = sortSubtitleBodyByFrom(items);
+  return Array.isArray(sorted) ? sorted : [];
+}
+
+function chunkMetaEqual(a: AsrPreviewChunkMeta | undefined, b: AsrPreviewChunkMeta): boolean {
+  if (!a) return false;
+  return (
+    a.index === b.index &&
+    a.startSec === b.startSec &&
+    a.durationSec === b.durationSec &&
+    a.overlapLeadSec === b.overlapLeadSec
+  );
+}
+
+function insertCoveredRange(
+  ranges: Array<[number, number]>,
+  start: number,
+  end: number
+): number {
+  if (!(end > start)) {
+    return 0;
+  }
+  const n = ranges.length;
+  const last = n > 0 ? ranges[n - 1] : undefined;
+  if (!last) {
+    ranges.push([start, end]);
+    return end - start;
+  }
+  if (start > last[1]) {
+    ranges.push([start, end]);
+    return end - start;
+  }
+  if (start >= last[0]) {
+    if (end <= last[1]) {
+      return 0;
+    }
+    const delta = end - last[1];
+    last[1] = end;
+    return delta;
+  }
+
+  let insertPos = 0;
+  while (insertPos < n) {
+    const cur = ranges[insertPos];
+    if (!cur || cur[1] >= start) {
+      break;
+    }
+    insertPos += 1;
+  }
+  let mergeEnd = insertPos;
+  let newStart = start;
+  let newEnd = end;
+  let removedDuration = 0;
+  while (mergeEnd < n) {
+    const r = ranges[mergeEnd];
+    if (!r || r[0] > newEnd) {
+      break;
+    }
+    if (r[0] < newStart) newStart = r[0];
+    if (r[1] > newEnd) newEnd = r[1];
+    removedDuration += r[1] - r[0];
+    mergeEnd += 1;
+  }
+  ranges.splice(insertPos, mergeEnd - insertPos, [newStart, newEnd]);
+  return newEnd - newStart - removedDuration;
+}
+
+function rebuildCoveredRanges(records: Iterable<AsrPreviewChunkMeta>): {
+  ranges: Array<[number, number]>;
+  total: number;
+} {
+  const ranges: Array<[number, number]> = [];
+  let total = 0;
+  for (const rec of records) {
+    const start = Math.max(0, Number(rec.startSec) || 0);
+    const dur = Math.max(0, Number(rec.durationSec) || 0);
+    if (dur > 0) {
+      total += insertCoveredRange(ranges, start, start + dur);
+    }
+  }
+  return { ranges, total };
 }
 
 export function createHeadlessAsrPreviewSessionController(
@@ -121,7 +226,10 @@ export function createHeadlessAsrPreviewSessionController(
   } = options;
   let plan: AudioChunkPlan = resolveChunkPlan(options.plan);
   const knownChunks: Record<number, AsrPreviewChunkMeta> = {};
+  let knownChunksSnapshot: Record<number, AsrPreviewChunkMeta> = {};
+  let knownChunksDirty = false;
   const completedMeta = new Map<number, AsrPreviewChunkMeta>();
+  let coveredRanges: Array<[number, number]> = [];
   let maxKnownChunkIndex = -1;
   let slicingCompleted = false;
   let totalChunks: number | null = null;
@@ -130,16 +238,21 @@ export function createHeadlessAsrPreviewSessionController(
   let latestCompletedIndices: number[] = [];
   let latestCoveredDurationSec = 0;
   let detectedTrackLan = toAsrTrackLan(options.configuredLanguage);
+  let lastStrategy: SubtitleSegmentationStrategy | null = null;
 
-  let islandSegmentCache = new Map<string, IslandSegmentCacheEntry>();
+  let islandSegmentCache = new Map<number, IslandSegmentCacheEntry>();
   let fallbackMerger: ReturnType<typeof createProgressiveChunkMerger> | null = null;
 
   function buildSessionSnapshot(): AsrPreviewSessionSnapshot {
+    if (knownChunksDirty) {
+      knownChunksSnapshot = { ...knownChunks };
+      knownChunksDirty = false;
+    }
     return {
       runId,
       clipKey,
       plan: { firstChunkSeconds: plan.firstChunkSeconds, chunkSeconds: plan.chunkSeconds },
-      knownChunks: { ...knownChunks },
+      knownChunks: knownChunksSnapshot,
       maxKnownChunkIndex,
       slicingCompleted,
       totalChunks,
@@ -155,25 +268,32 @@ export function createHeadlessAsrPreviewSessionController(
     onCommitSnapshot(buildSessionSnapshot());
   }
 
-  function segmentIslandItems(island: AsrProgressiveIsland): SubtitleBodyItem[] {
+  function segmentIslandItems(
+    island: AsrProgressiveIsland,
+    strategy: SubtitleSegmentationStrategy,
+    prevSegState: IncrementalSubtitleSegmentationState | null
+  ): { segState: IncrementalSubtitleSegmentationState | null; segmented: SubtitleBodyItem[] } {
     const rawItems = island.items;
     if (rawItems.length === 0) {
-      return [];
+      return { segState: null, segmented: [] };
     }
-    const sortedInput = sortSubtitleBodyByFrom(rawItems) ?? [];
+    const sortedInput = ensureSortedSubtitleItems(rawItems);
     if (sortedInput.length === 0) {
-      return [];
+      return { segState: null, segmented: [] };
     }
-    const strategy = normalizeSubtitleSegmentationStrategy(getSegmentationStrategy?.());
-    const segmented = segmentSubtitles(sortedInput, {
-      strategy,
-      selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
-      selectedSubtitleLang: sourceLabel,
-      trackLan: detectedTrackLan,
-      origin: "asr"
-    });
-    const sorted = sortSubtitleBodyByFrom(segmented);
-    return Array.isArray(sorted) ? sorted : [];
+    const segState = segmentSubtitlesIncremental(
+      sortedInput,
+      {
+        strategy,
+        selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
+        selectedSubtitleLang: sourceLabel,
+        trackLan: detectedTrackLan,
+        origin: "asr"
+      },
+      prevSegState
+    );
+    const segmented = ensureSortedSubtitleItems(segState.segmented);
+    return { segState, segmented };
   }
 
   commit();
@@ -191,7 +311,7 @@ export function createHeadlessAsrPreviewSessionController(
       case "chunk-queued": {
         const chunk = event.chunk;
         const idx = Math.max(0, Math.floor(Number(chunk.index) || 0));
-        knownChunks[idx] = {
+        const nextMeta: AsrPreviewChunkMeta = {
           index: idx,
           startSec: Math.max(0, Number(chunk.startSec) || 0),
           durationSec: Math.max(0, Number(chunk.durationSec) || 0),
@@ -199,10 +319,21 @@ export function createHeadlessAsrPreviewSessionController(
             ? { overlapLeadSec: Math.max(0, Number(chunk.overlapLeadSec) || 0) }
             : {})
         };
+        const prevMeta = knownChunks[idx];
+        const metaChanged = !chunkMetaEqual(prevMeta, nextMeta);
+        if (metaChanged) {
+          knownChunks[idx] = nextMeta;
+          knownChunksDirty = true;
+        }
         if (idx > maxKnownChunkIndex) {
           maxKnownChunkIndex = idx;
         }
-        commit();
+        if (metaChanged && latestCompletedIndices.length > 0) {
+          const lastCompletedIndex = latestCompletedIndices[latestCompletedIndices.length - 1] ?? 0;
+          if (idx <= lastCompletedIndex + STAGE2_VISIBLE_TAIL_LOOKAHEAD) {
+            commit();
+          }
+        }
         return;
       }
       case "slicing-done": {
@@ -228,8 +359,28 @@ export function createHeadlessAsrPreviewSessionController(
             ? { overlapLeadSec: Math.max(0, Number(record.overlapLeadSec) || 0) }
             : {})
         };
-        knownChunks[idx] = meta;
+        if (!chunkMetaEqual(knownChunks[idx], meta)) {
+          knownChunks[idx] = meta;
+          knownChunksDirty = true;
+        }
+        const prevCompleted = completedMeta.get(idx);
         completedMeta.set(idx, meta);
+        if (!prevCompleted) {
+          if (meta.durationSec > 0) {
+            latestCoveredDurationSec += insertCoveredRange(
+              coveredRanges,
+              meta.startSec,
+              meta.startSec + meta.durationSec
+            );
+          }
+        } else if (
+          prevCompleted.startSec !== meta.startSec ||
+          prevCompleted.durationSec !== meta.durationSec
+        ) {
+          const rebuilt = rebuildCoveredRanges(completedMeta.values());
+          coveredRanges = rebuilt.ranges;
+          latestCoveredDurationSec = rebuilt.total;
+        }
         if (idx > maxKnownChunkIndex) {
           maxKnownChunkIndex = idx;
         }
@@ -254,21 +405,35 @@ export function createHeadlessAsrPreviewSessionController(
             islandSegmentCache.clear();
           }
         }
-        const nextCache = new Map<string, IslandSegmentCacheEntry>();
+
+        const strategy = normalizeSubtitleSegmentationStrategy(getSegmentationStrategy?.());
+        if (lastStrategy !== null && lastStrategy !== strategy) {
+          islandSegmentCache.clear();
+        }
+        lastStrategy = strategy;
+
+        const nextCache = new Map<number, IslandSegmentCacheEntry>();
         const nextIslands: AsrPreviewIsland[] = [];
         const nextSegmentedItems: SubtitleBodyItem[] = [];
 
         for (const island of snapshot.islands) {
-          const key = `${island.startChunkIndex}:${island.endChunkIndex}`;
-          const cached = islandSegmentCache.get(key);
-          const segmented =
-            cached && cached.rawItemsRef === island.items
-              ? cached.segmented
-              : segmentIslandItems(island);
-          nextCache.set(key, { rawItemsRef: island.items, segmented });
+          const cacheKey = island.startChunkIndex;
+          const cached = islandSegmentCache.get(cacheKey);
+          let entry: IslandSegmentCacheEntry;
+          if (cached && cached.rawItemsRef === island.items) {
+            entry = cached;
+          } else {
+            const { segState, segmented } = segmentIslandItems(
+              island,
+              strategy,
+              cached?.segState ?? null
+            );
+            entry = { rawItemsRef: island.items, segState, segmented };
+          }
+          nextCache.set(cacheKey, entry);
 
           const itemStartOffset = nextSegmentedItems.length;
-          for (const item of segmented) {
+          for (const item of entry.segmented) {
             nextSegmentedItems.push(item);
           }
           const itemEndOffset = nextSegmentedItems.length;
@@ -278,7 +443,7 @@ export function createHeadlessAsrPreviewSessionController(
             endChunkIndex: island.endChunkIndex,
             startSec: island.startSec,
             endSec: island.endSec,
-            items: segmented,
+            items: entry.segmented,
             itemStartOffset,
             itemEndOffset
           });
@@ -288,7 +453,6 @@ export function createHeadlessAsrPreviewSessionController(
         latestIslands = nextIslands;
         latestSegmentedItems = nextSegmentedItems;
         latestCompletedIndices = snapshot.completedChunkIndices.slice();
-        latestCoveredDurationSec = computeAsrCoveredDurationSec(Array.from(completedMeta.values()));
         commit();
         return;
       }

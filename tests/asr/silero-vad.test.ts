@@ -65,7 +65,7 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
       env: { wasm: {} },
       InferenceSession: {
         create: vi.fn(async (_source, options) => {
-          createSpy(options?.executionProviders);
+          createSpy(options);
           const session: OnnxInferenceSessionLike = {
             inputNames: ["input", "state", "sr"],
             outputNames: ["output", "stateN"],
@@ -103,7 +103,13 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
     const scorer = await runner.createScorer();
     expect(scorer.kind).toBe("silero");
     expect(createSpy).toHaveBeenCalledTimes(1);
-    expect(createSpy).toHaveBeenCalledWith(["wasm"]);
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        executionProviders: ["wasm"],
+        intraOpNumThreads: 1,
+        interOpNumThreads: 1
+      })
+    );
     expect(runtimeManager.hasActiveSession(SILERO_VAD_MODEL_ID)).toBe(true);
 
     const frame1 = new Float32Array(VAD_FRAME_SAMPLES).fill(0.5);
@@ -125,13 +131,14 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
     expect(capturedCalls[1]?.input[SILERO_VAD_CONTEXT_SAMPLES - 1]).toBe(0.5);
     expect(capturedCalls[1]?.input[SILERO_VAD_CONTEXT_SAMPLES]).toBe(0.25);
     expect(capturedCalls[1]?.state[0]).toBeCloseTo(0.25, 5);
-    expect(disposeSpy).toHaveBeenCalledTimes(10);
+    expect(disposeSpy).toHaveBeenCalledTimes(8);
 
     const scorer2 = await runner.createScorer();
     expect(createSpy).toHaveBeenCalledTimes(1);
     expect(loadModelBytes).toHaveBeenCalledTimes(1);
     await scorer2.dispose();
     await scorer.dispose();
+    expect(disposeSpy).toHaveBeenCalledTimes(9);
     await runner.release();
     expect(runtimeManager.hasActiveSession(SILERO_VAD_MODEL_ID)).toBe(false);
   });

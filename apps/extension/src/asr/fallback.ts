@@ -7,7 +7,10 @@ import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage }
 import { isPlayurlRestrictedError } from "./audio-source.js";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
 import { buildChunkPlan } from "@biliscript/core/asr/chunker";
-import { createAsrPreviewSessionController } from "./preview-session.js";
+import {
+  createAsrPreviewSessionController,
+  createThrottledPreviewNotifier
+} from "./preview-session.js";
 import type { RunAsrPipelineArgs } from "./pipeline.js";
 import { normalizeAsrVideoMetadata, readAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode, AsrVideoMetadata } from "./protocol.js";
@@ -423,6 +426,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       emptyDiag = "";
       let outcome: AsrAttemptOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
       const previewDetachController = new AbortController();
+      const previewNotifier = createThrottledPreviewNotifier(() => {
+        notifyReaderPresenter({ kind: "asr-preview-updated" });
+      });
       const previewController = createAsrPreviewSessionController({
         runId,
         clipKey,
@@ -431,13 +437,15 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         ...(configuredLanguage !== undefined ? { configuredLanguage } : {}),
         signal: previewDetachController.signal,
         isActive: isRunCurrent,
-        onUpdate: () => {
-          notifyReaderPresenter({ kind: "asr-preview-updated" });
-        }
+        onUpdate: previewNotifier.schedule
       });
+      const clearPreviewImmediately = (): void => {
+        previewController.clearIfCurrent();
+        previewNotifier.flush();
+      };
       const onTranscribeAbort = (): void => {
         previewDetachController.abort();
-        previewController.clearIfCurrent();
+        clearPreviewImmediately();
       };
       transcribeAbortController.signal.addEventListener("abort", onTranscribeAbort, { once: true });
       const unbindBoundary = registerSubtitleSessionBoundaryHooks({
@@ -446,7 +454,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
             return;
           }
           previewDetachController.abort();
-          previewController.clearIfCurrent();
+          clearPreviewImmediately();
         }
       });
       const onProgress = (msg: string) => {
@@ -470,7 +478,12 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           trigger,
           ...(videoMeta !== undefined ? { videoMeta } : {}),
           onProgress,
-          onStreamEvent: previewController.handleStreamEvent,
+          onStreamEvent: (event) => {
+            previewController.handleStreamEvent(event);
+            if (event.type === "slicing-done") {
+              previewNotifier.flush();
+            }
+          },
           onEmptyDiagnostic: (diagText) => {
             emptyDiag = diagText;
           },
@@ -481,7 +494,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         });
         const body = Array.isArray(rawBody) ? rawBody : [];
         if (body.length === 0) {
-          previewController.clearIfCurrent();
+          clearPreviewImmediately();
         } else if (!isPreviewHint && !transcribeAbortController.signal.aborted) {
           const saveResult = await persistAsrSubtitleToCache({ bvid, cid, site, identity, body });
           if (saveResult && saveResult.ok === false) {
@@ -490,9 +503,10 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
         return { body, outcome };
       } catch (error) {
-        previewController.clearIfCurrent();
+        clearPreviewImmediately();
         throw error;
       } finally {
+        previewNotifier.cancel();
         transcribeAbortController.signal.removeEventListener("abort", onTranscribeAbort);
         unbindBoundary();
       }

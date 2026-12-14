@@ -139,7 +139,11 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
     const handle = await runtimeManager.acquireSession({
       modelId: SILERO_VAD_MODEL_ID,
       modelSource,
-      idleTimeoutMs
+      idleTimeoutMs,
+      sessionOptions: {
+        intraOpNumThreads: 1,
+        interOpNumThreads: 1
+      }
     });
     currentSession = handle;
     currentBindings = resolveSessionBindings(handle);
@@ -159,7 +163,32 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
 
       const context = new Float32Array(SILERO_VAD_CONTEXT_SAMPLES);
       const stateData = new Float32Array(SILERO_VAD_STATE_SIZE);
+      const combined = new Float32Array(SILERO_VAD_INPUT_SAMPLES);
       const srData = BigInt64Array.from([BigInt(VAD_SAMPLE_RATE)]);
+      let srTensor: OnnxTensorLike | null = null;
+      let inFlight = 0;
+
+      const fillCombinedInput = (src: Float32Array, take: number): void => {
+        combined.set(context, 0);
+        combined.set(src.subarray(0, take), SILERO_VAD_CONTEXT_SAMPLES);
+        if (take < VAD_FRAME_SAMPLES) {
+          combined.fill(0, SILERO_VAD_CONTEXT_SAMPLES + take);
+        }
+        context.set(
+          combined.subarray(
+            SILERO_VAD_INPUT_SAMPLES - SILERO_VAD_CONTEXT_SAMPLES,
+            SILERO_VAD_INPUT_SAMPLES
+          )
+        );
+      };
+
+      const disposeSrTensor = (): void => {
+        if (!srTensor) {
+          return;
+        }
+        disposeTensorMap({ sr: srTensor });
+        srTensor = null;
+      };
 
       return {
         kind: "silero",
@@ -168,42 +197,51 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
           if (signal?.aborted) {
             throw makeAbortError();
           }
-          const combined = new Float32Array(SILERO_VAD_INPUT_SAMPLES);
-          combined.set(context, 0);
           const take = Math.min(frame.length, VAD_FRAME_SAMPLES);
-          combined.set(frame.subarray(0, take), SILERO_VAD_CONTEXT_SAMPLES);
-
-          context.set(
-            combined.subarray(
-              SILERO_VAD_INPUT_SAMPLES - SILERO_VAD_CONTEXT_SAMPLES,
-              SILERO_VAD_INPUT_SAMPLES
-            )
-          );
+          const queuedCopy = inFlight > 0 ? frame.subarray(0, take).slice() : null;
+          if (!queuedCopy) {
+            fillCombinedInput(frame, take);
+          }
+          inFlight += 1;
 
           return runSerial(async () => {
-            if (signal?.aborted) {
-              throw makeAbortError();
-            }
-            const activeSession = await ensureSession();
-            const bindings = currentBindings;
-            const feeds: OnnxFeeds = {
-              [bindings.inputName]: await runtimeManager.createTensor("float32", combined, [1, SILERO_VAD_INPUT_SAMPLES]),
-              [bindings.stateName]: await runtimeManager.createTensor(
-                "float32",
-                new Float32Array(stateData),
-                [...SILERO_VAD_STATE_DIMS]
-              ),
-              [bindings.srName]: await runtimeManager.createTensor("int64", srData, [1])
-            };
-            let outputs: OnnxOutputs = {};
             try {
-              outputs = await activeSession.run(feeds);
-              const prob = readProbability(outputs[bindings.outputName]);
-              copyStateTensor(outputs[bindings.nextStateName], stateData);
-              return prob;
+              if (signal?.aborted) {
+                throw makeAbortError();
+              }
+              if (queuedCopy) {
+                fillCombinedInput(queuedCopy, take);
+              }
+
+              const activeSession = await ensureSession();
+              const bindings = currentBindings;
+              if (!srTensor) {
+                srTensor = await runtimeManager.createTensor("int64", srData, [1]);
+              }
+              const perFrameFeeds: OnnxFeeds = {
+                [bindings.inputName]: await runtimeManager.createTensor("float32", combined, [1, SILERO_VAD_INPUT_SAMPLES]),
+                [bindings.stateName]: await runtimeManager.createTensor(
+                  "float32",
+                  stateData,
+                  [...SILERO_VAD_STATE_DIMS]
+                )
+              };
+              const feeds: OnnxFeeds = {
+                ...perFrameFeeds,
+                [bindings.srName]: srTensor
+              };
+              let outputs: OnnxOutputs = {};
+              try {
+                outputs = await activeSession.run(feeds);
+                const prob = readProbability(outputs[bindings.outputName]);
+                copyStateTensor(outputs[bindings.nextStateName], stateData);
+                return prob;
+              } finally {
+                disposeTensorMap(perFrameFeeds);
+                disposeTensorMap(outputs);
+              }
             } finally {
-              disposeTensorMap(feeds);
-              disposeTensorMap(outputs);
+              inFlight -= 1;
             }
           });
         },
@@ -214,8 +252,10 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
         },
 
         dispose(): void {
+          disposeSrTensor();
           context.fill(0);
           stateData.fill(0);
+          combined.fill(0);
         }
       };
     },

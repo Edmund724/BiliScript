@@ -103,7 +103,7 @@ export function syncReadingViewPlayback(forceScroll = false, overrideTime?: numb
     syncReadingOverviewActiveChapter(currentTime);
   }
   updateReaderFollowState(currentTime);
-  syncTranscribeStatus();
+  syncTranscribeStatus({ syncAuxiliaryBanners: false });
 }
 
 const lastActiveItems: { subtitle: ActiveItemCache; overviewChapter: OverviewChapterCache } = {

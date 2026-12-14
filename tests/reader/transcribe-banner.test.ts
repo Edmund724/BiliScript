@@ -1046,4 +1046,130 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       window.cancelAnimationFrame = origCancelRaf;
     }
   });
+
+  it("createThrottledPreviewNotifier 支持 leading 立即触发、窗口内合并 trailing、flush 同步落盘与 cancel 取消", () => {
+    let fakeNow = 1000;
+    const timers: Array<{ id: number; delay: number; cb: () => void; cleared: boolean }> = [];
+    const notified: number[] = [];
+    const notifier = previewSessionMod.createThrottledPreviewNotifier(
+      () => {
+        notified.push(fakeNow);
+      },
+      {
+        intervalMs: 180,
+        now: () => fakeNow,
+        setTimer: (cb, ms) => {
+          const entry = { id: timers.length + 1, delay: ms, cb, cleared: false };
+          timers.push(entry);
+          return entry.id as unknown as ReturnType<typeof setTimeout>;
+        },
+        clearTimer: (id) => {
+          const found = timers.find((t) => t.id === (id as unknown as number));
+          if (found) found.cleared = true;
+        }
+      }
+    );
+
+    notifier.schedule();
+    expect(notified).toEqual([1000]);
+
+    fakeNow = 1040;
+    notifier.schedule();
+    fakeNow = 1090;
+    notifier.schedule();
+    expect(notified).toEqual([1000]);
+    expect(timers).toHaveLength(1);
+    expect(timers[0]?.delay).toBe(140);
+
+    fakeNow = 1180;
+    timers[0]!.cb();
+    expect(notified).toEqual([1000, 1180]);
+
+    fakeNow = 1220;
+    notifier.schedule();
+    expect(timers).toHaveLength(2);
+    fakeNow = 1250;
+    notifier.flush();
+    expect(notified).toEqual([1000, 1180, 1250]);
+    expect(timers[1]?.cleared).toBe(true);
+
+    fakeNow = 1280;
+    notifier.schedule();
+    notifier.cancel();
+    expect(timers[2]?.cleared).toBe(true);
+    expect(notified).toEqual([1000, 1180, 1250]);
+  });
+
+  it("Stage 2 增量 DOM 索引在尾部追加与乱序回填平移后均与真实 DOM 节点一一对应", async () => {
+    const { findSubtitleItem } = await import("@biliscript/reader/reader/subtitle-item-dom");
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+
+    const ac = new AbortController();
+    const merger = pipelineMod.createProgressiveChunkMerger();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+
+    const chunk0 = {
+      index: 0,
+      startSec: 0,
+      durationSec: 15,
+      overlapLeadSec: 0,
+      result: { segments: [{ start: 0.2, end: 4, text: "零片句。" }] }
+    };
+    const chunk2 = {
+      index: 2,
+      startSec: 75,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: { segments: [{ start: 0.2, end: 4, text: "二片句。" }] }
+    };
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk0, snapshot: merger.push(chunk0) });
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk2, snapshot: merger.push(chunk2) });
+
+    const list = document.getElementById(ids.readingSubtitleList)!;
+    const chunk2ElBefore = findSubtitleItem(list, 1);
+    expect(chunk2ElBefore?.textContent).toContain("二片句。");
+
+    const chunk1 = {
+      index: 1,
+      startSec: 15,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0.2, end: 3, text: "一片甲。" },
+          { start: 4.0, end: 7, text: "一片乙。" }
+        ]
+      }
+    };
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk1, snapshot: merger.push(chunk1) });
+
+    expect(findSubtitleItem(list, 0)?.textContent).toContain("零片句。");
+    expect(findSubtitleItem(list, 1)?.textContent).toContain("一片甲。");
+    expect(findSubtitleItem(list, 2)?.textContent).toContain("一片乙。");
+    expect(findSubtitleItem(list, 3)).toBe(chunk2ElBefore);
+    expect(findSubtitleItem(list, 4)).toBeNull();
+  });
+
+  it("syncTranscribeStatus({ syncAuxiliaryBanners: false }) 仅同步主横幅不触发异步存储读取", () => {
+    const syncGetSpy = vi.spyOn(chrome.storage.sync, "get");
+    const localGetSpy = vi.spyOn(chrome.storage.local, "get");
+    syncGetSpy.mockClear();
+    localGetSpy.mockClear();
+
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    syncGetSpy.mockClear();
+    localGetSpy.mockClear();
+
+    bannerCopy.syncTranscribeStatus({ syncAuxiliaryBanners: false });
+    expect(syncGetSpy).not.toHaveBeenCalled();
+    expect(localGetSpy).not.toHaveBeenCalled();
+  });
 });

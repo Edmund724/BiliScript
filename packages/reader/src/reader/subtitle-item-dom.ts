@@ -37,6 +37,24 @@ export function registerSubtitleItem(
   map.set(itemIndex, itemEl);
 }
 
+export function unregisterSubtitleItem(
+  listEl: Element | null | undefined,
+  itemIndex: number,
+  expectedEl?: Element | null
+): void {
+  if (!listEl) {
+    return;
+  }
+  const map = subtitleItemIndex.get(listEl);
+  if (!map) {
+    return;
+  }
+  if (expectedEl && map.get(itemIndex) !== expectedEl) {
+    return;
+  }
+  map.delete(itemIndex);
+}
+
 export function indexSubtitleItems(
   listEl: Element | null | undefined,
   elements?: Iterable<Element> | ArrayLike<Element>

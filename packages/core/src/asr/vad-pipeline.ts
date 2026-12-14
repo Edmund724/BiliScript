@@ -82,6 +82,20 @@ const VAD_GAP_MIN_EMIT_SEC = 8.0;
 const VAD_GAP_CONTINUATION_TAIL_MIN_SEC = 1.5;
 const VAD_GAP_CHUNK_SEARCH_START_SEC = 14.0;
 const VAD_GAP_CHUNK_MAX_SEC = 20.0;
+const VAD_YIELD_FRAME_INTERVAL = 64;
+const VAD_YIELD_MIN_ELAPSED_MS = 10;
+
+function nowMs(): number {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
 
 function decideAudioChunkCut(chunkSamplesBuf: Float32Array): { cutSamples: number; nextOverlapSamples: number } {
   const targetSamples = chunkSamplesBuf.length;
@@ -223,8 +237,22 @@ class SlidingPcmBuffer {
     if (clampedEnd <= clampedStart) {
       return new Float32Array(0);
     }
+    const out = new Float32Array(clampedEnd - clampedStart);
+    this.copyRangeInto(clampedStart, clampedEnd, out);
+    return out;
+  }
+
+  copyInto(startSample: number, target: Float32Array): number {
+    const clampedStart = Math.max(this.baseSample, Math.floor(startSample));
+    const clampedEnd = Math.min(this.endSample, clampedStart + target.length);
+    if (clampedEnd <= clampedStart) {
+      return 0;
+    }
+    return this.copyRangeInto(clampedStart, clampedEnd, target);
+  }
+
+  private copyRangeInto(clampedStart: number, clampedEnd: number, out: Float32Array): number {
     const need = clampedEnd - clampedStart;
-    const out = new Float32Array(need);
     let partCursor = this.baseSample;
     let outOffset = 0;
 
@@ -245,7 +273,7 @@ class SlidingPcmBuffer {
       out.set(part.subarray(copyStart, copyEnd), outOffset);
       outOffset += copyEnd - copyStart;
     }
-    return out;
+    return outOffset;
   }
 
   dropBefore(newBaseSample: number): void {
@@ -759,16 +787,29 @@ async function runVadStage(
     buffer.dropBefore(Math.min(segRetained, gapRetained, scoredUpToSample));
   };
 
+  const frameBuf = new Float32Array(VAD_FRAME_SAMPLES);
+  let framesSinceYield = 0;
+  let lastYieldAt = nowMs();
+
   try {
     do {
       while (buffer.end - scoredUpToSample >= VAD_FRAME_SAMPLES) {
-        const frame = buffer.slice(scoredUpToSample, scoredUpToSample + VAD_FRAME_SAMPLES);
+        buffer.copyInto(scoredUpToSample, frameBuf);
         scoredUpToSample += VAD_FRAME_SAMPLES;
         totalFrames += 1;
-        gapFallback?.recordFrameRms(computeCenteredFrameRms(frame));
-        await emitSegments(segmenter.pushFrame(await scorer.scoreFrame(frame)));
+        gapFallback?.recordFrameRms(computeCenteredFrameRms(frameBuf));
+        await emitSegments(segmenter.pushFrame(await scorer.scoreFrame(frameBuf)));
         await advanceGapToSafeBoundary();
         dropConsumedBuffer();
+        framesSinceYield += 1;
+        if (framesSinceYield >= VAD_YIELD_FRAME_INTERVAL) {
+          framesSinceYield = 0;
+          const now = nowMs();
+          if (now - lastYieldAt >= VAD_YIELD_MIN_ELAPSED_MS) {
+            await yieldToEventLoop();
+            lastYieldAt = nowMs();
+          }
+        }
       }
     } while (await stream.pull());
 

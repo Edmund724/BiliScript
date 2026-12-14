@@ -71,7 +71,9 @@ import {
   SUBTITLE_ITEM_CLASS,
   clearSubtitleItemIndex,
   findSubtitleItem,
-  indexSubtitleItems
+  indexSubtitleItems,
+  registerSubtitleItem,
+  unregisterSubtitleItem
 } from "@biliscript/reader/reader/subtitle-item-dom";
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { subtitleScrollFollow } from "./subtitle-scroll-follow.js";
@@ -745,6 +747,14 @@ function restoreStage2ScrollAnchor(
   }
 }
 
+function isNumericProgressStep(prevText: string, nextText: string): boolean {
+  if (!prevText || !nextText) {
+    return false;
+  }
+  const normalize = (value: string) => value.replace(/\d+/g, "#");
+  return normalize(prevText) === normalize(nextText);
+}
+
 function updateBannerElements(transcribing: boolean): boolean {
   const banner = activeById(ids.readingTranscribeBanner);
   if (!banner) {
@@ -793,8 +803,9 @@ function updateBannerElements(transcribing: boolean): boolean {
         : progress.text
       : statusText || "正在转写…";
     if (progressNode && progressNode.textContent !== text) {
+      const prevText = progressNode.textContent || "";
       progressNode.textContent = text;
-      if (wasOpen) {
+      if (wasOpen && !isNumericProgressStep(prevText, text)) {
         animateBannerTextCrossFade(progressNode);
       }
     }
@@ -831,17 +842,23 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
   const subtitleItems = getReadingSubtitleItems();
   const previewSession = getActiveAsrPreviewSession();
   const renderableBody = getRenderableSubtitleItems();
-  const withHours = shouldShowHoursInNote(state.clip, [...renderableBody]);
+  const withHours = shouldShowHoursInNote(state.clip, renderableBody);
 
   const subtitleList = requireActiveById(ids.readingSubtitleList);
   const prevSurfaceMode = surfaceModes.get(subtitleList);
   const transcribing = subtitleItems.length === 0 && isReaderTranscribing();
   const isStage2Preview =
     transcribing && Boolean(previewSession && previewSession.completedChunkIndices.length > 0);
-  const scrollAnchor =
-    subtitleItems.length > 0 || isStage2Preview
-      ? captureSubtitleScrollAnchor(subtitleList, isStage2Preview)
-      : null;
+  let capturedScrollAnchor: SubtitleScrollAnchor | null | undefined;
+  const getScrollAnchor = (): SubtitleScrollAnchor | null => {
+    if (capturedScrollAnchor === undefined) {
+      capturedScrollAnchor =
+        subtitleItems.length > 0 || isStage2Preview
+          ? captureSubtitleScrollAnchor(subtitleList, isStage2Preview)
+          : null;
+    }
+    return capturedScrollAnchor;
+  };
 
   if (subtitleItems.length === 0) {
     if (transcribing) {
@@ -915,6 +932,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
 
           const prevEnd = prevRows.length - suffix;
           const nextEnd = nextRows.length - suffix;
+          const scrollAnchor = getScrollAnchor();
           const anchorAffected =
             scrollAnchor !== null &&
             (scrollAnchor.childIndex === null || prefix <= scrollAnchor.childIndex);
@@ -925,7 +943,12 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
 
           const insertRef = subtitleList.children[prevEnd] ?? null;
           for (let i = prevEnd - 1; i >= prefix; i -= 1) {
-            subtitleList.children[i]?.remove();
+            const removedRow = prevRows[i];
+            const removedNode = subtitleList.children[i];
+            if (removedRow?.kind === "item" && removedNode) {
+              unregisterSubtitleItem(subtitleList, removedRow.sub, removedNode);
+            }
+            removedNode?.remove();
           }
           if (nextEnd > prefix) {
             let middleHtml = "";
@@ -938,6 +961,13 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
             const tpl = resolveCreationDocument(subtitleList).createElement("template");
             tpl.innerHTML = middleHtml;
             subtitleList.insertBefore(tpl.content, insertRef);
+            for (let i = prefix; i < nextEnd; i += 1) {
+              const row = nextRows[i];
+              const insertedNode = subtitleList.children[i];
+              if (row?.kind === "item" && isHtmlElement(insertedNode)) {
+                registerSubtitleItem(subtitleList, row.sub, insertedNode);
+              }
+            }
           }
 
           for (let k = 0; k < suffix; k += 1) {
@@ -948,9 +978,13 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
               continue;
             }
             if (b.kind === "item") {
+              if (a.kind === "item") {
+                unregisterSubtitleItem(subtitleList, a.sub, node);
+              }
               const idxStr = String(b.sub);
               node.dataset.index = idxStr;
               node.dataset.subtitleIndex = idxStr;
+              registerSubtitleItem(subtitleList, b.sub, node);
               if (node.classList.contains("is-active")) {
                 state.reader.setActiveSubtitleIndex(b.sub);
               }
@@ -962,8 +996,6 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
             }
           }
 
-          clearSubtitleItemIndex(subtitleList);
-          indexSubtitleItems(subtitleList, subtitleList.children);
           stage2RenderedRows.set(subtitleList, nextRows);
           if (anchorAffected && scrollAnchor) {
             restoreStage2ScrollAnchor(subtitleList, scrollAnchor, stage2Items);
@@ -973,6 +1005,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
           return;
         }
 
+        const scrollAnchor = getScrollAnchor();
         resetSubtitleSurface(subtitleList, "transcribe-stage2");
         let stage2Html = "";
         for (const row of nextRows) {
@@ -1050,6 +1083,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
     return;
   }
 
+  const scrollAnchor = getScrollAnchor();
   resetSubtitleSurface(subtitleList, "regular");
   const anchorSeconds = scrollAnchor ? scrollAnchor.target.seconds : null;
   const anchorPos =
@@ -1234,14 +1268,20 @@ export async function syncSiliconFlowPreBillingBanner(
   return true;
 }
 
-export function syncTranscribeStatus(): void {
+export interface SyncTranscribeStatusOptions {
+  readonly syncAuxiliaryBanners?: boolean;
+}
+
+export function syncTranscribeStatus(options?: SyncTranscribeStatusOptions): void {
   const transcribing = isReaderTranscribing();
   if (!updateBannerElements(transcribing)) {
     return;
   }
-  void syncSiliconFlowPreBillingBanner();
-  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-    void syncOfflineAsrBanner();
+  if (options?.syncAuxiliaryBanners !== false) {
+    void syncSiliconFlowPreBillingBanner();
+    if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+      void syncOfflineAsrBanner();
+    }
   }
   const subtitleList = activeById(ids.readingSubtitleList);
   if (!subtitleList) {
