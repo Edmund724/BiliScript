@@ -72,28 +72,6 @@ html[data-biliscript-side-panel="1"] #biliscript-reading-view:not([data-theme="d
   --biliscript-reader-mist-surface: linear-gradient(
     180deg,
     rgb(var(--biliscript-primitive-color-white-rgb)) 0px,
-    rgba(var(--biliscript-primitive-color-white-rgb), 0.96) 16px,
-    rgba(var(--biliscript-primitive-color-blue-mist-top-light-rgb), 0.92) 104px,
-    rgba(var(--biliscript-primitive-color-blue-mist-bot-light-rgb), 0.9) 240px
-  );
-  --biliscript-reader-mist-blobs:
-    radial-gradient(320px 220px at 15% 18%, rgba(var(--biliscript-primitive-color-blue-blob-l1-rgb), 0.36), rgba(var(--biliscript-primitive-color-blue-blob-l1-rgb), 0)),
-    radial-gradient(280px 200px at 88% 22%, rgba(var(--biliscript-primitive-color-blue-blob-l2-rgb), 0.5), rgba(var(--biliscript-primitive-color-blue-blob-l2-rgb), 0)),
-    radial-gradient(320px 240px at 5% 95%, rgba(var(--biliscript-primitive-color-blue-blob-l3-rgb), 0.45), rgba(var(--biliscript-primitive-color-blue-blob-l3-rgb), 0)),
-    radial-gradient(300px 240px at 95% 90%, rgba(var(--biliscript-primitive-color-blue-blob-l4-rgb), 0.5), rgba(var(--biliscript-primitive-color-blue-blob-l4-rgb), 0));
-}
-
-html[data-biliscript-side-panel="1"] #biliscript-reading-view:not([data-theme="dark"]):not([data-palette="editorial"]):not([data-biliscript-reduce-transparency="1"])::before {
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    transparent 0px,
-    transparent 16px,
-    rgb(var(--biliscript-primitive-color-black-rgb)) 104px
-  );
-  mask-image: linear-gradient(
-    180deg,
-    transparent 0px,
-    transparent 16px,
-    rgb(var(--biliscript-primitive-color-black-rgb)) 104px
+    rgba(var(--biliscript-primitive-color-blue-mist-bot-light-rgb), 0.9) 88px
   );
 }

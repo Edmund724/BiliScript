@@ -677,18 +677,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   box-shadow: none;
 }
 
-#biliscript-reading-view::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  corner-shape: inherit;
-  background: var(--biliscript-reader-mist-blobs);
-  filter: blur(28px);
-  pointer-events: none;
-}
-
 @scope (#biliscript-reading-view) {
   :scope#biliscript-reading-view :is(.biliscript-reading-tabs, .biliscript-settings-segmented, .agent-bridge-install-tabs) {
     --biliscript-tab-gap: 4px;
