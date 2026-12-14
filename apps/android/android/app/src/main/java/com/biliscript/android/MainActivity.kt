@@ -157,7 +157,8 @@ open class MainActivity : ComponentActivity() {
                     input = resolved.input,
                     clipKey = resolved.clipKey,
                     initialTab = resolved.activeTab,
-                    conversationId = resolved.conversationId
+                    conversationId = if (resolved.isNewConversation) "" else resolved.conversationId,
+                    isNewConversation = resolved.isNewConversation
                 )
             }
         }

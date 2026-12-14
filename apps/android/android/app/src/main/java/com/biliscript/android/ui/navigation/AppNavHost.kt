@@ -98,7 +98,8 @@ internal fun AppNavHost(
                     input = request.input,
                     clipKey = request.clipKey,
                     initialTab = request.initialTab,
-                    conversationId = request.conversationId
+                    conversationId = if (request.isNewConversation) "" else request.conversationId,
+                    isNewConversation = request.isNewConversation
                 )
                 val currentIsReader = navController.currentBackStackEntry?.destination?.hasRoute<ReaderRoute>() == true
                 navController.navigate(target) {

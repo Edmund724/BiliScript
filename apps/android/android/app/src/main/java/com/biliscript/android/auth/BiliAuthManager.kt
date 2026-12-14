@@ -19,16 +19,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.CookieJar
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URLEncoder
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.security.KeyFactory
 import java.security.spec.MGF1ParameterSpec
 import java.security.spec.X509EncodedKeySpec
@@ -606,7 +613,7 @@ internal class BiliAuthManager(
                     .header("Referer", "https://www.bilibili.com/")
                     .header("Cookie", cookieHeader)
                     .build()
-                val (needsRefresh, serverTimestamp) = secureClient.newCall(infoReq).execute().use { resp ->
+                val (needsRefresh, serverTimestamp) = secureClient.executeCancellable(infoReq).use { resp ->
                     if (!resp.isSuccessful) error("检查 Cookie 状态失败，HTTP ${resp.code}")
                     val json = JSONObject(resp.body?.string().orEmpty())
                     val code = json.optInt("code", -1)
@@ -633,7 +640,7 @@ internal class BiliAuthManager(
                     .header("Referer", "https://www.bilibili.com/")
                     .header("Cookie", cookieHeader)
                     .build()
-                val refreshCsrf = secureClient.newCall(correspondReq).execute().use { resp ->
+                val refreshCsrf = secureClient.executeCancellable(correspondReq).use { resp ->
                     if (!resp.isSuccessful) error("获取 refresh_csrf 失败，HTTP ${resp.code}")
                     extractRefreshCsrf(resp.body?.string().orEmpty())
                         ?: error("未能解析 refresh_csrf 令牌。")
@@ -654,7 +661,7 @@ internal class BiliAuthManager(
                     .header("Cookie", cookieHeader)
                     .post(refreshBody)
                     .build()
-                val rotated = secureClient.newCall(refreshReq).execute().use { resp ->
+                val rotated = secureClient.executeCancellable(refreshReq).use { resp ->
                     if (!resp.isSuccessful) error("刷新登录 Cookie 失败，HTTP ${resp.code}")
                     val setCookies = parseSetCookieHeaders(resp.headers("Set-Cookie"))
                     val json = JSONObject(resp.body?.string().orEmpty())
@@ -692,7 +699,7 @@ internal class BiliAuthManager(
                     .header("Cookie", credentialStore.toCookieHeader(rotated))
                     .post(confirmBody)
                     .build()
-                secureClient.newCall(confirmReq).execute().use { resp ->
+                secureClient.executeCancellable(confirmReq).use { resp ->
                     if (!resp.isSuccessful) error("确认刷新登录态失败，HTTP ${resp.code}")
                     val json = JSONObject(resp.body?.string().orEmpty())
                     val code = json.optInt("code", -1)
@@ -721,8 +728,8 @@ internal class BiliAuthManager(
         store: ReaderStore? = null,
         launchClearAuthProcess: (() -> Unit)? = null
     ) {
-        sessionEpoch.incrementAndGet()
         synchronized(stateLock) {
+            sessionEpoch.incrementAndGet()
             loaded.set(true)
             credentialStore.clear()
             cachedCredentials.set(null)
@@ -739,4 +746,23 @@ internal class BiliAuthManager(
             }
         }
     }
+
+    private suspend fun OkHttpClient.executeCancellable(request: Request): Response =
+        suspendCancellableCoroutine { cont ->
+            val call = newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (cont.isActive) {
+                        cont.resume(response)
+                    } else {
+                        response.close()
+                    }
+                }
+            })
+        }
 }

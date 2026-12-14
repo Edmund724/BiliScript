@@ -326,7 +326,8 @@ class ShareActivity : ComponentActivity() {
                 input = targetInput,
                 clipKey = targetClipKey,
                 initialTab = targetTab,
-                conversationId = targetConversationId
+                conversationId = targetConversationId,
+                isNewConversation = session?.isNewConversation == true
             )
         } else {
             Intent(this, MainActivity::class.java).addFlags(

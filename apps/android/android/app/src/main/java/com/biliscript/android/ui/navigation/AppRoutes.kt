@@ -59,6 +59,7 @@ internal data class MainLaunchRequest(
     val clipKey: String = "",
     val initialTab: String = "subtitles",
     val conversationId: String = "",
+    val isNewConversation: Boolean = false,
     val settingsGroup: String = "appearance"
 )
 
@@ -80,13 +81,15 @@ internal fun mainReaderIntent(
     input: String,
     clipKey: String = "",
     initialTab: String = "subtitles",
-    conversationId: String = ""
+    conversationId: String = "",
+    isNewConversation: Boolean = false
 ): Intent = internalMainHandoffIntent(context, MainLaunchTarget.READER)
     .putExtra("input", input)
     .putExtra("clipKey", clipKey)
     .putExtra("initialTab", initialTab)
+    .putExtra("isNewConversation", isNewConversation)
     .apply {
-        if (conversationId.isNotBlank()) putExtra("conversationId", conversationId)
+        if (!isNewConversation && conversationId.isNotBlank()) putExtra("conversationId", conversationId)
     }
 
 internal fun mainSettingsIntent(
@@ -133,13 +136,15 @@ internal fun parseMainLaunchIntent(intent: Intent?, requestId: Long): MainLaunch
                     val clipKey = intent.getStringExtra("clipKey").orEmpty().trim()
                     if (input.isEmpty() && clipKey.isEmpty()) return null
                     val explicitTab = intent.getStringExtra("initialTab")?.takeIf { it.isNotBlank() }
+                    val isNewConversation = intent.getBooleanExtra("isNewConversation", false)
                     MainLaunchRequest(
                         requestId = requestId,
                         target = MainLaunchTarget.READER,
                         input = input,
                         clipKey = clipKey,
                         initialTab = explicitTab ?: taskKindToInitialTab(intent.getStringExtra("kind")),
-                        conversationId = intent.getStringExtra("conversationId").orEmpty()
+                        conversationId = if (isNewConversation) "" else intent.getStringExtra("conversationId").orEmpty(),
+                        isNewConversation = isNewConversation
                     )
                 }
             }

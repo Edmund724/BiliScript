@@ -301,7 +301,17 @@ internal fun ReaderWorkspaceScreen(
         if (current.clip.subtitleBody.isNotEmpty()) {
             loadedSubtitles = current.clip.subtitleBody
         }
-        secondarySubtitles = current.secondaryBody
+        val preservedNonAsrTasks = if (switchedClip) {
+            emptyList()
+        } else {
+            activeTasks.filter { existing ->
+                existing.kind != "asr" && current.activeTasks.none { incoming -> incoming.requestId == existing.requestId }
+            }
+        }
+        activeTasks = current.activeTasks + preservedNonAsrTasks
+        if (switchedClip || current.secondaryBody.isNotEmpty() || activeTasks.none { it.kind == "translation" }) {
+            secondarySubtitles = current.secondaryBody
+        }
         if (current.overview != null) {
             liveOverview = current.overview
         }
@@ -309,7 +319,6 @@ internal fun ReaderWorkspaceScreen(
             noteDraft = current.noteDraft
         }
         highlights = current.highlights
-        activeTasks = current.activeTasks
     }
 
     // Fetch subtitles automatically when tracks exist and subtitleBody is not yet loaded.
