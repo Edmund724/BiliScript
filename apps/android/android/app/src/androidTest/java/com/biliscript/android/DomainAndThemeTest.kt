@@ -1,0 +1,638 @@
+package com.biliscript.android
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.AuthAccountState
+import com.biliscript.android.model.MobileSettings
+import com.biliscript.android.model.ProviderInput
+import com.biliscript.android.model.ProviderTestResult
+import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.model.ReaderSnapshotModel
+import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.model.ReaderUiEvent
+import com.biliscript.android.model.SlashSkillItem
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.store.WindowCoordinator
+import com.biliscript.android.ui.theme.BiliPrimaryButton
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliSectionHeader
+import com.biliscript.android.ui.theme.BiliSegmentOption
+import com.biliscript.android.ui.theme.BiliSegmentedControl
+import com.biliscript.android.ui.theme.BiliStatusDot
+import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.android.ui.theme.BiliSurfaceCard
+import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.EditorialDarkColors
+import com.biliscript.android.ui.theme.EditorialLightColors
+import com.biliscript.android.ui.theme.FlymeDarkColors
+import com.biliscript.android.ui.theme.FlymeLightColors
+import com.biliscript.android.ui.theme.buildBiliScriptTypography
+import com.biliscript.android.ui.theme.editorialQuoteStyle
+import com.biliscript.android.ui.theme.resolveBiliScriptColors
+import com.biliscript.android.ui.theme.resolveDarkTheme
+import com.biliscript.android.ui.theme.tabularNumberStyle
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.security.KeyStore
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class DomainAndThemeTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun mobileSettingsDefaultsParsingSlashSkillsAndDiffPatchWork() {
+        val defaults = MobileSettings()
+        assertFalse(defaults.onboarded)
+        assertEquals(ReaderThemeMode.SYSTEM, defaults.readerTheme)
+        assertEquals(ReaderPalette.FLYME, defaults.readerPalette)
+        assertEquals(100, defaults.readerFontSizeScale)
+        assertEquals("original-first", defaults.bilingualDisplayOrder)
+        assertEquals(MobileSettings.DEFAULT_TRANSLATE_PROVIDER_ID, defaults.subtitleTranslateProviderId)
+        assertEquals(MobileSettings.DEFAULT_TRANSLATE_MODEL, defaults.subtitleTranslateModel)
+        assertEquals("srt", defaults.defaultSubtitleExportFormat)
+        assertEquals(150, defaults.videoCacheMaxMb)
+        assertEquals(0, defaults.chatHistoryMaxCount)
+
+        val raw = JSONObject()
+            .put("onboarded", true)
+            .put("readerTheme", "dark")
+            .put("readerPalette", "editorial")
+            .put("readerFontSizeScale", 200)
+            .put("bilingualDisplayOrder", "translation-first")
+            .put("bilingualSubtitles", true)
+            .put("aiThinkingLevel", "high")
+            .put("defaultSubtitleExportFormat", JSONObject.NULL)
+            .put("downloadFormat", "vtt-bilingual")
+            .put("webSearchMaxToolCalls", 99)
+            .put("videoCacheMaxMb", 500)
+            .put("chatHistoryMaxCount", 50)
+            .put("obsidianVaultName", "Notes")
+            .put("obsidianFolder", JSONObject.NULL)
+            .put(
+                "slashSkills",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("id", "custom:summary")
+                            .put("command", "/Summary")
+                            .put("name", "深度总结")
+                            .put("description", "三点提炼")
+                            .put("template", "请总结：{{input}}")
+                            .put("enabled", true)
+                    )
+                    .put(
+                        JSONObject()
+                            .put("command", "")
+                            .put("template", "invalid")
+                    )
+            )
+
+        val parsed = MobileSettings.fromJson(raw)
+        assertTrue(parsed.onboarded)
+        assertEquals(ReaderThemeMode.DARK, parsed.readerTheme)
+        assertEquals(ReaderPalette.EDITORIAL, parsed.readerPalette)
+        assertEquals(130, parsed.readerFontSizeScale)
+        assertEquals("translation-first", parsed.bilingualDisplayOrder)
+        assertTrue(parsed.bilingualSubtitles)
+        assertEquals("high", parsed.aiThinkingLevel)
+        assertEquals("vtt", parsed.defaultSubtitleExportFormat)
+        assertEquals(20, parsed.webSearchMaxToolCalls)
+        assertEquals(500, parsed.videoCacheMaxMb)
+        assertEquals(50, parsed.chatHistoryMaxCount)
+        assertEquals("Notes", parsed.obsidianVaultName)
+        assertEquals("", parsed.obsidianFolder)
+        assertEquals(1, parsed.slashSkills.size)
+        assertEquals("summary", parsed.slashSkills.single().command)
+        assertEquals("深度总结", parsed.slashSkills.single().name)
+
+        val fullRoundTrip = MobileSettings.fromJson(parsed.toPatchJson())
+        assertEquals(parsed, fullRoundTrip)
+
+        val updated = parsed.copy(
+            readerTheme = ReaderThemeMode.LIGHT,
+            slashSkills = parsed.slashSkills + SlashSkillItem(
+                id = "custom:eli5",
+                command = "eli5",
+                name = "通俗解释",
+                template = "用通俗语言解释"
+            )
+        )
+        val diffPatch = updated.toPatchJson(parsed)
+        assertEquals(2, diffPatch.length())
+        assertEquals("light", diffPatch.getString("readerTheme"))
+        assertEquals(2, diffPatch.getJSONArray("slashSkills").length())
+        assertFalse(diffPatch.has("subtitleSegmentationStrategy"))
+        assertFalse(diffPatch.has("videoCacheMaxMb"))
+
+        val patched = parsed.applyPatch(diffPatch)
+        assertEquals(updated, patched)
+    }
+
+    @Test
+    fun providerCodecsPreserveKeySemanticsAndDetectLanErrors() {
+        val keepSavedKey = ProviderInput(
+            id = "openai",
+            name = "OpenAI",
+            baseUrl = "https://api.openai.com/v1",
+            models = listOf("gpt-4.1-mini"),
+            apiKey = null
+        ).toJson()
+        assertFalse(keepSavedKey.has("apiKey"))
+
+        val clearSavedKey = ProviderInput(
+            id = "openai",
+            name = "OpenAI",
+            baseUrl = "https://api.openai.com/v1",
+            apiKey = ""
+        ).toJson()
+        assertTrue(clearSavedKey.has("apiKey"))
+        assertEquals("", clearSavedKey.getString("apiKey"))
+
+        val lanResult = ProviderTestResult.fromJson(
+            JSONObject()
+                .put("ok", false)
+                .put("error", localNetworkNotice("AI 服务"))
+        )
+        assertFalse(lanResult.ok)
+        assertTrue(lanResult.isLocalNetworkError)
+
+        val normalError = ProviderTestResult.fromJson(
+            JSONObject()
+                .put("ok", false)
+                .put("error", "连接测试失败，请检查密钥。")
+        )
+        assertFalse(normalError.ok)
+        assertFalse(normalError.isLocalNetworkError)
+    }
+
+    @Test
+    fun readerSnapshotAndEventsParseAllProtocolShapes() {
+        val clipKey = "bilibili|BV1xx411c7mD|12345"
+        val snapshotPayload = JSONObject()
+            .put("type", "snapshot")
+            .put("clipKey", clipKey)
+            .put(
+                "snapshot",
+                JSONObject()
+                    .put(
+                        "clip",
+                        JSONObject()
+                            .put("site", "bilibili")
+                            .put("bvid", "BV1xx411c7mD")
+                            .put("aid", "98765")
+                            .put("cid", 12345)
+                            .put("pageIndex", 2)
+                            .put("pageCount", 3)
+                            .put("title", "测试视频")
+                            .put("author", "测试UP")
+                            .put("url", "https://www.bilibili.com/video/BV1xx411c7mD?p=2")
+                            .put("videoDuration", 185.5)
+                            .put("selectedSubtitleId", "track-1")
+                            .put("selectedSubtitleLang", "zh-CN")
+                            .put("subtitleFetchState", "ready")
+                            .put("noSubtitleReason", JSONObject.NULL)
+                            .put(
+                                "subtitleOptions",
+                                JSONArray().put(
+                                    JSONObject()
+                                        .put("id", "track-1")
+                                        .put("lan", "ai-zh")
+                                        .put("lanDoc", "中文（自动生成）")
+                                )
+                            )
+                            .put(
+                                "subtitleBody",
+                                JSONArray().put(
+                                    JSONObject().put("from", 1.0).put("to", 3.5).put("content", "第一句")
+                                )
+                            )
+                    )
+                    .put("asrEligible", false)
+                    .put(
+                        "pages",
+                        JSONArray().put(
+                            JSONObject().put("title", "P1").put("input", "https://www.bilibili.com/video/BV1xx411c7mD?p=1")
+                        )
+                    )
+                    .put(
+                        "secondary",
+                        JSONObject()
+                            .put("language", "en")
+                            .put("body", JSONArray().put(JSONObject().put("from", 1.0).put("to", 3.5).put("content", "First line")))
+                    )
+                    .put("conversationId", "conv-42")
+                    .put(
+                        "overview",
+                        JSONObject()
+                            .put("summary", "核心摘要")
+                            .put(
+                                "chapters",
+                                JSONArray().put(
+                                    JSONObject().put("from", 12).put("to", 60).put("title", "开场").put("summary", "背景")
+                                )
+                            )
+                            .put(
+                                "quotes",
+                                JSONArray().put(JSONObject().put("from", 20).put("content", "金句一条"))
+                            )
+                    )
+                    .put("noteDraft", "# 笔记")
+                    .put(
+                        "highlights",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("id", "hl-1")
+                                .put("text", "重点片段")
+                                .put("from", 1.0)
+                                .put("source", "subtitle")
+                                .put("subtitleIndex", 0)
+                                .put("createdAt", 1700000000000L)
+                        )
+                    )
+                    .put(
+                        "activeTasks",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("requestId", "req-1")
+                                .put("kind", "chat")
+                                .put("progress", "正在生成内容")
+                                .put("partialText", "回答中")
+                                .put("partialThinking", "思考中")
+                                .put("conversationId", "conv-42")
+                        )
+                    )
+            )
+
+        val snapshotEvent = ReaderEvent(snapshotPayload)
+        val parsedSnapshot = ReaderSnapshotModel.fromReaderEvent(snapshotEvent)
+        assertNotNull(parsedSnapshot)
+        parsedSnapshot!!
+        assertEquals(clipKey, parsedSnapshot.clipKey)
+        assertEquals(98765L, parsedSnapshot.clip.aid)
+        assertEquals(12345L, parsedSnapshot.clip.cid)
+        assertEquals(2, parsedSnapshot.clip.pageIndex)
+        assertEquals(3, parsedSnapshot.clip.totalPages)
+        assertEquals(185.5, parsedSnapshot.clip.durationSec, 0.001)
+        assertNull(parsedSnapshot.clip.noSubtitleReason)
+        assertTrue(parsedSnapshot.clip.subtitleTracks.single().isAuto)
+        assertEquals("第一句", parsedSnapshot.clip.subtitleBody.single().content)
+        assertEquals("First line", parsedSnapshot.secondaryBody.single().content)
+        assertEquals("en", parsedSnapshot.secondaryLang)
+        assertEquals("conv-42", parsedSnapshot.conversationId)
+        assertEquals("核心摘要", parsedSnapshot.overview?.summary)
+        assertEquals("开场", parsedSnapshot.overview?.chapters?.single()?.title)
+        assertEquals(12.0, parsedSnapshot.overview?.chapters?.single()?.timeSec ?: -1.0, 0.001)
+        assertEquals("金句一条", parsedSnapshot.overview?.quotes?.single()?.content)
+        assertEquals("# 笔记", parsedSnapshot.noteDraft)
+        assertEquals("hl-1", parsedSnapshot.highlights.single().id)
+        assertEquals("回答中", parsedSnapshot.activeTasks.single().partialText)
+
+        assertTrue(ReaderUiEvent.fromReaderEvent(snapshotEvent) is ReaderUiEvent.Snapshot)
+
+        val progress = ReaderUiEvent.fromReaderEvent(
+            ReaderEvent(
+                JSONObject()
+                    .put("type", "progress")
+                    .put("clipKey", clipKey)
+                    .put("requestId", "r1")
+                    .put("message", "转写中")
+                    .put("fraction", 0.5)
+            )
+        ) as ReaderUiEvent.Progress
+        assertEquals("转写中", progress.message)
+        assertEquals(0.5, progress.fraction ?: -1.0, 0.001)
+
+        val asrReady = ReaderUiEvent.fromReaderEvent(
+            ReaderEvent(
+                JSONObject()
+                    .put("type", "asr-ready")
+                    .put("clipKey", clipKey)
+                    .put("requestId", "r1")
+                    .put(
+                        "subtitles",
+                        JSONObject()
+                            .put("trackId", "asr")
+                            .put("language", "zh")
+                            .put("body", JSONArray().put(JSONObject().put("from", 0).put("to", 2).put("content", "你好")))
+                    )
+            )
+        ) as ReaderUiEvent.AsrReady
+        assertEquals("asr", asrReady.trackId)
+        assertEquals("你好", asrReady.body.single().content)
+
+        val translationDelta = ReaderUiEvent.fromReaderEvent(
+            ReaderEvent(
+                JSONObject()
+                    .put("type", "translation-delta")
+                    .put("clipKey", clipKey)
+                    .put("requestId", "r2")
+                    .put("startIndex", 4)
+                    .put("items", JSONArray().put(JSONObject().put("from", 4).put("to", 6).put("content", "Hello")))
+            )
+        ) as ReaderUiEvent.TranslationDelta
+        assertEquals(4, translationDelta.startIndex)
+        assertEquals("Hello", translationDelta.items.single().content)
+
+        val translationReady = ReaderUiEvent.fromReaderEvent(
+            ReaderEvent(
+                JSONObject()
+                    .put("type", "translation-ready")
+                    .put("clipKey", clipKey)
+                    .put("requestId", "r2")
+                    .put("subtitles", JSONObject().put("language", "en").put("body", JSONArray()))
+            )
+        ) as ReaderUiEvent.TranslationReady
+        assertEquals("en", translationReady.language)
+
+        val overviewDelta = ReaderUiEvent.fromReaderEvent(
+            ReaderEvent(
+                JSONObject()
+                    .put("type", "overview-delta")
+                    .put("clipKey", clipKey)
+                    .put("requestId", "r3")
+                    .put("text", "部分摘要")
+            )
+        ) as ReaderUiEvent.OverviewDelta
+        assertEquals("部分摘要", overviewDelta.text)
+
+        val overviewReady = ReaderUiEvent.fromReaderEvent(
+            ReaderEvent(
+                JSONObject()
+                    .put("type", "overview-ready")
+                    .put("clipKey", clipKey)
+                    .put("requestId", "r3")
+                    .put("analysis", JSONObject().put("summary", "完整摘要"))
+            )
+        ) as ReaderUiEvent.OverviewReady
+        assertEquals("完整摘要", overviewReady.analysis.summary)
+
+        val chatTool = ReaderUiEvent.fromReaderEvent(
+            ReaderEvent(
+                JSONObject()
+                    .put("type", "chat")
+                    .put("clipKey", clipKey)
+                    .put("requestId", "r4")
+                    .put("conversationId", "conv-42")
+                    .put(
+                        "event",
+                        JSONObject()
+                            .put("type", "tool-call")
+                            .put("name", "web_search")
+                            .put("args", JSONObject().put("query", "BiliScript"))
+                    )
+            )
+        ) as ReaderUiEvent.ChatStream
+        assertEquals("tool-call", chatTool.eventType)
+        assertEquals("web_search", chatTool.toolName)
+        assertEquals("BiliScript", chatTool.toolQuery)
+
+        assertTrue(
+            ReaderUiEvent.fromReaderEvent(
+                ReaderEvent(JSONObject().put("type", "cancelled").put("clipKey", clipKey).put("requestId", "r4"))
+            ) is ReaderUiEvent.Cancelled
+        )
+
+        val failedCost = ReaderUiEvent.fromReaderEvent(
+            ReaderEvent(
+                JSONObject()
+                    .put("type", "failed")
+                    .put("clipKey", clipKey)
+                    .put("requestId", "r5")
+                    .put("error", "费用确认：本次预计消耗较高。")
+            )
+        ) as ReaderUiEvent.Failed
+        assertTrue(failedCost.isCostGuardError)
+        assertFalse(failedCost.isLocalNetworkError)
+    }
+
+    @Test
+    fun readerStoreSeedsFromBootstrapPrefsAndPersistsSettings() = runBlocking {
+        val database = "store-${UUID.randomUUID()}.db"
+        val prefs = UiBootstrapPrefs(context)
+        val originalBootstrap = prefs.read()
+        val host = ReaderHost(context, NativeStorage(context, database))
+        var store: ReaderStore? = null
+        try {
+            prefs.syncFromSettings(
+                JSONObject()
+                    .put("readerTheme", "dark")
+                    .put("readerPalette", "editorial")
+                    .put("onboarded", true)
+            )
+            store = ReaderStore(context, host, prefs)
+            // Synchronous frame-0 seed without waiting for QuickJS
+            assertEquals(ReaderThemeMode.DARK, store.settings.value.readerTheme)
+            assertEquals(ReaderPalette.EDITORIAL, store.settings.value.readerPalette)
+            assertTrue(store.settings.value.onboarded)
+            assertFalse(store.settingsLoaded.value)
+
+            val updated = store.updateSettings(
+                JSONObject()
+                    .put("readerTheme", "light")
+                    .put("readerPalette", "editorial")
+                    .put("readerFontSizeScale", 115)
+            ).getOrThrow()
+            assertTrue(store.settingsLoaded.value)
+            assertEquals(ReaderThemeMode.LIGHT, updated.readerTheme)
+            assertEquals(ReaderPalette.EDITORIAL, updated.readerPalette)
+            assertEquals(115, updated.readerFontSizeScale)
+            assertEquals("light", prefs.read().readerTheme)
+            assertEquals("editorial", prefs.read().readerPalette)
+
+            val onboarded = store.completeOnboarding().getOrThrow()
+            assertTrue(onboarded.onboarded)
+            assertTrue(prefs.read().onboarded)
+
+            val exported = store.exportRedactedSettingsJson().getOrThrow()
+            assertEquals("biliscript", JSONObject(exported).getString("app"))
+
+            val clearedBytes = store.clearDerivedCache().getOrThrow()
+            assertEquals(0L, clearedBytes)
+            assertEquals(0L, store.cacheBytes.value)
+
+            store.updateAccountState(AuthAccountState.Authenticated(mid = 42L, uname = "Tester"))
+            assertTrue(store.accountState.value is AuthAccountState.Authenticated)
+        } finally {
+            store?.close()
+            host.close()
+            prefs.syncFromSettings(
+                JSONObject()
+                    .put("readerTheme", originalBootstrap.readerTheme)
+                    .put("readerPalette", originalBootstrap.readerPalette)
+                    .put("onboarded", originalBootstrap.onboarded)
+            )
+            context.deleteDatabase(database)
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                if (containsAlias(database)) deleteEntry(database)
+            }
+        }
+    }
+
+    @Test
+    fun fourQuadrantTokensAreOrthogonalAndRespectDesignRedlines() {
+        val quadrants = listOf(
+            resolveBiliScriptColors(darkTheme = false, palette = ReaderPalette.FLYME),
+            resolveBiliScriptColors(darkTheme = true, palette = ReaderPalette.FLYME),
+            resolveBiliScriptColors(darkTheme = false, palette = ReaderPalette.EDITORIAL),
+            resolveBiliScriptColors(darkTheme = true, palette = ReaderPalette.EDITORIAL)
+        )
+        assertEquals(FlymeLightColors, quadrants[0])
+        assertEquals(FlymeDarkColors, quadrants[1])
+        assertEquals(EditorialLightColors, quadrants[2])
+        assertEquals(EditorialDarkColors, quadrants[3])
+
+        // All 4 quadrants must have distinct canvases and accents
+        assertEquals(4, quadrants.map { it.canvas }.toSet().size)
+        assertEquals(4, quadrants.map { it.accent }.toSet().size)
+
+        // Exact palette/dark flags
+        assertFalse(FlymeLightColors.isEditorial)
+        assertFalse(FlymeLightColors.isDark)
+        assertFalse(FlymeDarkColors.isEditorial)
+        assertTrue(FlymeDarkColors.isDark)
+        assertTrue(EditorialLightColors.isEditorial)
+        assertFalse(EditorialLightColors.isDark)
+        assertTrue(EditorialDarkColors.isEditorial)
+        assertTrue(EditorialDarkColors.isDark)
+
+        // Dark quadrant filled CTA ink MUST be dark ink, NEVER pure white
+        assertNotEquals(Color.White, FlymeDarkColors.onAccent)
+        assertNotEquals(Color.White, EditorialDarkColors.onAccent)
+        assertEquals(Color(0xFF0F1215), FlymeDarkColors.onAccent)
+        assertEquals(Color(0xFF171412), EditorialDarkColors.onAccent)
+
+        // Theme mode resolution orthogonality
+        assertFalse(resolveDarkTheme(ReaderThemeMode.LIGHT, systemDark = true))
+        assertTrue(resolveDarkTheme(ReaderThemeMode.DARK, systemDark = false))
+        assertTrue(resolveDarkTheme(ReaderThemeMode.SYSTEM, systemDark = true))
+        assertFalse(resolveDarkTheme(ReaderThemeMode.SYSTEM, systemDark = false))
+
+        // Typography redlines: Editorial uses Serif on headings & quotes, Flyme uses SansSerif
+        val editorialType = buildBiliScriptTypography(ReaderPalette.EDITORIAL)
+        val flymeType = buildBiliScriptTypography(ReaderPalette.FLYME)
+        assertEquals(FontFamily.Serif, editorialType.headlineLarge.fontFamily)
+        assertEquals(FontFamily.Serif, editorialType.titleLarge.fontFamily)
+        assertEquals(FontFamily.Serif, editorialQuoteStyle(ReaderPalette.EDITORIAL).fontFamily)
+        assertEquals(FontFamily.SansSerif, flymeType.headlineLarge.fontFamily)
+        assertEquals(FontFamily.SansSerif, editorialQuoteStyle(ReaderPalette.FLYME).fontFamily)
+        assertEquals("tnum", tabularNumberStyle(TextStyle.Default).fontFeatureSettings)
+    }
+
+    @Test
+    fun composeThemeAndComponentsEnforceEditorialTypographyAndTouchTargets() {
+        var capturedHeadlineFamily: FontFamily? = null
+        var capturedOnAccent: Color? = null
+        var capturedIsEditorial = false
+        var selectedOption = ReaderPalette.FLYME
+        var primaryClicks = 0
+
+        composeRule.setContent {
+            BiliScriptTheme(
+                mode = ReaderThemeMode.DARK,
+                palette = ReaderPalette.EDITORIAL,
+                fontSizeScale = 110
+            ) {
+                capturedHeadlineFamily = MaterialTheme.typography.headlineMedium.fontFamily
+                capturedOnAccent = BiliScriptTheme.colors.onAccent
+                capturedIsEditorial = BiliScriptTheme.colors.isEditorial
+                BiliSurfaceCard {
+                    Column {
+                        BiliSectionHeader(title = "概览")
+                        BiliStatusDot(label = "已就绪", tone = BiliStatusTone.SUCCESS)
+                        BiliPrimaryButton(
+                            text = "开始",
+                            onClick = { primaryClicks++ },
+                            modifier = Modifier.testTag("primary-btn")
+                        )
+                        BiliPrimaryButton(
+                            text = "处理中按钮",
+                            onClick = { primaryClicks++ },
+                            busy = true,
+                            modifier = Modifier.testTag("busy-btn")
+                        )
+                        BiliTouchIconButton(
+                            onClick = {},
+                            contentDescription = "刷新",
+                            modifier = Modifier.testTag("icon-btn")
+                        ) {
+                            Text("R")
+                        }
+                        BiliSegmentedControl(
+                            options = listOf(
+                                BiliSegmentOption(ReaderPalette.FLYME, "默认"),
+                                BiliSegmentOption(ReaderPalette.EDITORIAL, "刊物")
+                            ),
+                            selected = selectedOption,
+                            onSelect = { selectedOption = it }
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertEquals(FontFamily.Serif, capturedHeadlineFamily)
+        assertEquals(Color(0xFF171412), capturedOnAccent)
+        assertTrue(capturedIsEditorial)
+
+        composeRule.onNodeWithText("概览").assertIsDisplayed()
+        composeRule.onNodeWithText("已就绪").assertIsDisplayed()
+        composeRule.onNodeWithTag("primary-btn")
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, primaryClicks)
+
+        composeRule.onNodeWithTag("busy-btn")
+            .assertHeightIsAtLeast(44.dp)
+            .assertIsNotEnabled()
+
+        composeRule.onNodeWithContentDescription("刷新")
+            .assertWidthIsAtLeast(44.dp)
+            .assertHeightIsAtLeast(44.dp)
+
+        composeRule.onNodeWithText("刊物").performClick()
+        composeRule.waitForIdle()
+        assertEquals(ReaderPalette.EDITORIAL, selectedOption)
+    }
+
+    @Test
+    fun windowCoordinatorHandlesEmptyStateSafely() {
+        val coordinator = WindowCoordinator()
+        assertFalse(coordinator.hasActiveShareWindow())
+        assertFalse(coordinator.closeActiveShareWindow())
+    }
+}

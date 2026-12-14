@@ -1,0 +1,600 @@
+package com.biliscript.android.model
+
+import androidx.compose.runtime.Immutable
+import com.biliscript.android.ReaderEvent
+import org.json.JSONArray
+import org.json.JSONObject
+
+@Immutable
+internal data class SubtitleCue(
+    val from: Double,
+    val to: Double,
+    val content: String
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("from", from)
+        .put("to", to)
+        .put("content", content)
+
+    companion object {
+        fun fromJson(json: JSONObject): SubtitleCue = SubtitleCue(
+            from = json.optDoubleOrNull("from") ?: 0.0,
+            to = json.optDoubleOrNull("to") ?: 0.0,
+            content = json.optStringOrDefault("content", "")
+        )
+
+        fun listFromJsonArray(array: JSONArray?): List<SubtitleCue> {
+            if (array == null) return emptyList()
+            return buildList(array.length()) {
+                for (index in 0 until array.length()) {
+                    array.optJSONObject(index)?.let { add(fromJson(it)) }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+internal data class SubtitleTrack(
+    val id: String,
+    val language: String,
+    val label: String,
+    val isAuto: Boolean = false
+) {
+    companion object {
+        fun fromJson(json: JSONObject): SubtitleTrack {
+            val id = json.optStringOrDefault("id", "")
+            val language = json.optNullableString("lan")
+                ?: json.optNullableString("language")
+                ?: ""
+            val label = json.optNullableString("lanDoc")
+                ?: json.optNullableString("label")
+                ?: language.ifBlank { id }
+            val origin = json.optNullableString("origin")
+            val kind = json.optNullableString("kind")
+            val source = json.optNullableString("source")
+            val isAuto = json.optBooleanOrDefault("isAuto", false) ||
+                language.startsWith("ai-", ignoreCase = true) ||
+                origin == "asr" ||
+                kind == "asr" ||
+                source == "ai"
+            return SubtitleTrack(
+                id = id,
+                language = language,
+                label = label,
+                isAuto = isAuto
+            )
+        }
+
+        fun listFromJsonArray(array: JSONArray?): List<SubtitleTrack> {
+            if (array == null) return emptyList()
+            return buildList(array.length()) {
+                for (index in 0 until array.length()) {
+                    array.optJSONObject(index)?.let { add(fromJson(it)) }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+internal data class VideoPageItem(
+    val title: String,
+    val input: String,
+    val pageIndex: Int = 0,
+    val cid: Long = 0L
+) {
+    companion object {
+        fun fromJson(json: JSONObject, fallbackPageIndex: Int = 0): VideoPageItem {
+            val pageIndex = json.optNullableInt("pageIndex")
+                ?: json.optNullableInt("page")
+                ?: fallbackPageIndex
+            return VideoPageItem(
+                title = json.optStringOrDefault("title", ""),
+                input = json.optStringOrDefault("input", ""),
+                pageIndex = pageIndex,
+                cid = json.optLongFlexible("cid", 0L)
+            )
+        }
+
+        fun listFromJsonArray(array: JSONArray?): List<VideoPageItem> {
+            if (array == null) return emptyList()
+            return buildList(array.length()) {
+                for (index in 0 until array.length()) {
+                    array.optJSONObject(index)?.let { add(fromJson(it, fallbackPageIndex = index + 1)) }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+internal data class VideoClip(
+    val clipKey: String,
+    val site: String = "bilibili",
+    val bvid: String = "",
+    val aid: Long = 0L,
+    val cid: Long = 0L,
+    val pageIndex: Int = 1,
+    val totalPages: Int = 1,
+    val title: String = "",
+    val author: String = "",
+    val url: String = "",
+    val durationSec: Double = 0.0,
+    val selectedSubtitleId: String? = null,
+    val selectedSubtitleLang: String? = null,
+    val subtitleFetchState: String = "idle",
+    val noSubtitleReason: String? = null,
+    val subtitleTracks: List<SubtitleTrack> = emptyList(),
+    val subtitleBody: List<SubtitleCue> = emptyList(),
+    val rawClipJson: JSONObject = JSONObject()
+) {
+    companion object {
+        fun fromJson(clipKey: String, json: JSONObject): VideoClip {
+            val tracksArray = json.optJSONArray("subtitleOptions") ?: json.optJSONArray("subtitleTracks")
+            val totalPages = json.optNullableInt("pageCount")
+                ?: json.optNullableInt("totalPages")
+                ?: 1
+            val duration = json.optDoubleOrNull("videoDuration")
+                ?: json.optDoubleOrNull("durationSec")
+                ?: json.optDoubleOrNull("duration")
+                ?: 0.0
+            return VideoClip(
+                clipKey = clipKey.ifBlank { json.optStringOrDefault("clipKey", "") },
+                site = json.optStringOrDefault("site", "bilibili"),
+                bvid = json.optStringOrDefault("bvid", ""),
+                aid = json.optLongFlexible("aid", 0L),
+                cid = json.optLongFlexible("cid", 0L),
+                pageIndex = json.optIntOrDefault("pageIndex", 1),
+                totalPages = totalPages,
+                title = json.optStringOrDefault("title", ""),
+                author = json.optStringOrDefault("author", ""),
+                url = json.optStringOrDefault("url", ""),
+                durationSec = duration,
+                selectedSubtitleId = json.optNullableString("selectedSubtitleId"),
+                selectedSubtitleLang = json.optNullableString("selectedSubtitleLang"),
+                subtitleFetchState = json.optStringOrDefault("subtitleFetchState", "idle"),
+                noSubtitleReason = json.optNullableString("noSubtitleReason"),
+                subtitleTracks = SubtitleTrack.listFromJsonArray(tracksArray),
+                subtitleBody = SubtitleCue.listFromJsonArray(json.optJSONArray("subtitleBody")),
+                rawClipJson = JSONObject(json.toString())
+            )
+        }
+    }
+}
+
+@Immutable
+internal data class ActiveTaskItem(
+    val requestId: String,
+    val kind: String,
+    val progress: String = "",
+    val partialText: String = "",
+    val partialThinking: String = "",
+    val conversationId: String? = null
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ActiveTaskItem = ActiveTaskItem(
+            requestId = json.optStringOrDefault("requestId", ""),
+            kind = json.optStringOrDefault("kind", ""),
+            progress = json.optStringOrDefault("progress", ""),
+            partialText = json.optStringOrDefault("partialText", ""),
+            partialThinking = json.optStringOrDefault("partialThinking", ""),
+            conversationId = json.optNullableString("conversationId")
+        )
+
+        fun listFromJsonArray(array: JSONArray?): List<ActiveTaskItem> {
+            if (array == null) return emptyList()
+            return buildList(array.length()) {
+                for (index in 0 until array.length()) {
+                    array.optJSONObject(index)?.let { add(fromJson(it)) }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+internal data class HighlightItem(
+    val id: String,
+    val text: String,
+    val from: Double? = null,
+    val source: String = "subtitle",
+    val subtitleIndex: Int? = null,
+    val createdAt: Long = 0L
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("text", text)
+        put("from", from ?: JSONObject.NULL)
+        put("source", source)
+        if (subtitleIndex != null) put("subtitleIndex", subtitleIndex)
+        put("createdAt", createdAt)
+    }
+
+    companion object {
+        fun fromJson(json: JSONObject): HighlightItem = HighlightItem(
+            id = json.optStringOrDefault("id", ""),
+            text = json.optStringOrDefault("text", ""),
+            from = json.optDoubleOrNull("from"),
+            source = if (json.optNullableString("source") == "overview") "overview" else "subtitle",
+            subtitleIndex = json.optNullableInt("subtitleIndex")?.takeIf { it >= 0 },
+            createdAt = json.optLongFlexible("createdAt", 0L)
+        )
+
+        fun listFromJsonArray(array: JSONArray?): List<HighlightItem> {
+            if (array == null) return emptyList()
+            return buildList(array.length()) {
+                for (index in 0 until array.length()) {
+                    array.optJSONObject(index)?.let { add(fromJson(it)) }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+internal data class OverviewChapter(
+    val title: String,
+    val timeSec: Double,
+    val summary: String = "",
+    val toSec: Double? = null
+) {
+    companion object {
+        fun fromJson(json: JSONObject): OverviewChapter = OverviewChapter(
+            title = json.optStringOrDefault("title", ""),
+            timeSec = json.optDoubleOrNull("from")
+                ?: json.optDoubleOrNull("timeSec")
+                ?: json.optDoubleOrNull("timestampSeconds")
+                ?: 0.0,
+            summary = json.optStringOrDefault("summary", ""),
+            toSec = json.optDoubleOrNull("to")
+        )
+    }
+}
+
+@Immutable
+internal data class OverviewQuote(
+    val content: String,
+    val timeSec: Double? = null
+) {
+    companion object {
+        fun fromJson(json: JSONObject): OverviewQuote = OverviewQuote(
+            content = json.optStringOrDefault("content", json.optStringOrDefault("quote", "")),
+            timeSec = json.optDoubleOrNull("from")
+                ?: json.optDoubleOrNull("timeSec")
+                ?: json.optDoubleOrNull("timestampSeconds")
+        )
+    }
+}
+
+@Immutable
+internal data class OverviewAnalysisModel(
+    val summary: String,
+    val chapters: List<OverviewChapter> = emptyList(),
+    val quotes: List<OverviewQuote> = emptyList(),
+    val communitySupplement: List<String> = emptyList(),
+    val rawJson: JSONObject = JSONObject()
+) {
+    companion object {
+        fun fromJson(json: JSONObject): OverviewAnalysisModel {
+            val chaptersArray = json.optJSONArray("chapters")
+            val chapters = buildList {
+                if (chaptersArray != null) {
+                    for (index in 0 until chaptersArray.length()) {
+                        chaptersArray.optJSONObject(index)?.let { add(OverviewChapter.fromJson(it)) }
+                    }
+                }
+            }
+            val quotesArray = json.optJSONArray("quotes") ?: json.optJSONArray("keyQuotes")
+            val quotes = buildList {
+                if (quotesArray != null) {
+                    for (index in 0 until quotesArray.length()) {
+                        when (val raw = quotesArray.opt(index)) {
+                            is JSONObject -> {
+                                val parsed = OverviewQuote.fromJson(raw)
+                                if (parsed.content.isNotBlank()) add(parsed)
+                            }
+                            is String -> {
+                                val text = raw.trim()
+                                if (text.isNotEmpty()) add(OverviewQuote(content = text))
+                            }
+                        }
+                    }
+                }
+            }
+            val supplementArray = json.optJSONArray("communitySupplement")
+            val supplement = buildList {
+                if (supplementArray != null) {
+                    for (index in 0 until supplementArray.length()) {
+                        val text = supplementArray.optString(index).trim()
+                        if (text.isNotEmpty()) add(text)
+                    }
+                }
+            }
+            return OverviewAnalysisModel(
+                summary = json.optStringOrDefault("summary", ""),
+                chapters = chapters,
+                quotes = quotes,
+                communitySupplement = supplement,
+                rawJson = JSONObject(json.toString())
+            )
+        }
+    }
+}
+
+@Immutable
+internal data class ReaderSnapshotModel(
+    val clipKey: String,
+    val clip: VideoClip,
+    val asrEligible: Boolean = false,
+    val pages: List<VideoPageItem> = emptyList(),
+    val secondaryBody: List<SubtitleCue> = emptyList(),
+    val secondaryLang: String? = null,
+    val conversationId: String? = null,
+    val overview: OverviewAnalysisModel? = null,
+    val noteDraft: String = "",
+    val highlights: List<HighlightItem> = emptyList(),
+    val activeTasks: List<ActiveTaskItem> = emptyList()
+) {
+    companion object {
+        fun fromSnapshotPayload(clipKey: String, snapshot: JSONObject): ReaderSnapshotModel {
+            val clipJson = snapshot.optJSONObject("clip") ?: JSONObject()
+            val secondary = snapshot.optJSONObject("secondary")
+            val overviewJson = snapshot.optJSONObject("overview")
+            return ReaderSnapshotModel(
+                clipKey = clipKey,
+                clip = VideoClip.fromJson(clipKey, clipJson),
+                asrEligible = snapshot.optBooleanOrDefault("asrEligible", false),
+                pages = VideoPageItem.listFromJsonArray(snapshot.optJSONArray("pages")),
+                secondaryBody = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body")),
+                secondaryLang = secondary?.optNullableString("language"),
+                conversationId = snapshot.optNullableString("conversationId"),
+                overview = overviewJson?.let(OverviewAnalysisModel::fromJson),
+                noteDraft = snapshot.optStringOrDefault("noteDraft", ""),
+                highlights = HighlightItem.listFromJsonArray(snapshot.optJSONArray("highlights")),
+                activeTasks = ActiveTaskItem.listFromJsonArray(snapshot.optJSONArray("activeTasks"))
+            )
+        }
+
+        fun fromEventJson(payload: JSONObject): ReaderSnapshotModel? {
+            if (payload.optString("type") != "snapshot") return null
+            val clipKey = payload.optNullableString("clipKey") ?: return null
+            val snapshot = payload.optJSONObject("snapshot") ?: return null
+            return fromSnapshotPayload(clipKey, snapshot)
+        }
+
+        fun fromReaderEvent(event: ReaderEvent): ReaderSnapshotModel? {
+            if (event.type != "snapshot") return null
+            return runCatching { fromEventJson(JSONObject(event.json)) }.getOrNull()
+        }
+    }
+}
+
+@Immutable
+internal data class HistoryItem(
+    val input: String,
+    val title: String,
+    val author: String,
+    val clipKey: String,
+    val excerpt: String = "",
+    val hasDraft: Boolean = false,
+    val hasOverview: Boolean = false,
+    val hasChat: Boolean = false
+) {
+    companion object {
+        fun fromJson(json: JSONObject): HistoryItem = HistoryItem(
+            input = json.optStringOrDefault("input", ""),
+            title = json.optStringOrDefault("title", ""),
+            author = json.optStringOrDefault("author", ""),
+            clipKey = json.optStringOrDefault("clipKey", ""),
+            excerpt = json.optStringOrDefault("excerpt", ""),
+            hasDraft = json.optBooleanOrDefault("hasDraft", false),
+            hasOverview = json.optBooleanOrDefault("hasOverview", false),
+            hasChat = json.optBooleanOrDefault("hasChat", false)
+        )
+
+        fun listFromJsonArray(array: JSONArray): List<HistoryItem> = buildList(array.length()) {
+            for (index in 0 until array.length()) {
+                array.optJSONObject(index)?.let { add(fromJson(it)) }
+            }
+        }
+    }
+}
+
+@Immutable
+internal data class ConversationSummaryModel(
+    val id: String,
+    val title: String,
+    val updatedAtMs: Long,
+    val messageCount: Int
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ConversationSummaryModel = ConversationSummaryModel(
+            id = json.optStringOrDefault("id", ""),
+            title = json.optStringOrDefault("title", "新对话"),
+            updatedAtMs = json.optLongFlexible("updatedAt", json.optLongFlexible("updatedAtMs", 0L)),
+            messageCount = json.optIntOrDefault("messageCount", 0)
+        )
+
+        fun listFromJsonArray(array: JSONArray): List<ConversationSummaryModel> = buildList(array.length()) {
+            for (index in 0 until array.length()) {
+                array.optJSONObject(index)?.let { add(fromJson(it)) }
+            }
+        }
+    }
+}
+
+@Immutable
+internal sealed interface ReaderUiEvent {
+    val clipKey: String
+    val requestId: String
+
+    @Immutable
+    data class Snapshot(
+        override val clipKey: String,
+        val snapshot: ReaderSnapshotModel,
+        override val requestId: String = ""
+    ) : ReaderUiEvent
+
+    @Immutable
+    data class Progress(
+        override val clipKey: String,
+        override val requestId: String,
+        val message: String,
+        val fraction: Double? = null,
+        val previewJson: JSONObject? = null
+    ) : ReaderUiEvent
+
+    @Immutable
+    data class AsrReady(
+        override val clipKey: String,
+        override val requestId: String,
+        val trackId: String? = null,
+        val language: String? = null,
+        val body: List<SubtitleCue> = emptyList()
+    ) : ReaderUiEvent
+
+    @Immutable
+    data class TranslationDelta(
+        override val clipKey: String,
+        override val requestId: String,
+        val startIndex: Int,
+        val items: List<SubtitleCue>
+    ) : ReaderUiEvent
+
+    @Immutable
+    data class TranslationReady(
+        override val clipKey: String,
+        override val requestId: String,
+        val language: String? = null,
+        val body: List<SubtitleCue> = emptyList()
+    ) : ReaderUiEvent
+
+    @Immutable
+    data class OverviewDelta(
+        override val clipKey: String,
+        override val requestId: String,
+        val text: String
+    ) : ReaderUiEvent
+
+    @Immutable
+    data class OverviewReady(
+        override val clipKey: String,
+        override val requestId: String,
+        val analysis: OverviewAnalysisModel
+    ) : ReaderUiEvent
+
+    @Immutable
+    data class ChatStream(
+        override val clipKey: String,
+        override val requestId: String,
+        val conversationId: String,
+        val eventType: String,
+        val data: String = "",
+        val toolName: String? = null,
+        val toolQuery: String? = null,
+        val code: String? = null,
+        val rawEventJson: JSONObject = JSONObject()
+    ) : ReaderUiEvent
+
+    @Immutable
+    data class Cancelled(
+        override val clipKey: String,
+        override val requestId: String
+    ) : ReaderUiEvent
+
+    @Immutable
+    data class Failed(
+        override val clipKey: String,
+        override val requestId: String,
+        val error: String,
+        val isLocalNetworkError: Boolean = false,
+        val isCostGuardError: Boolean = false
+    ) : ReaderUiEvent
+
+    companion object {
+        fun fromReaderEvent(event: ReaderEvent): ReaderUiEvent? {
+            val payload = runCatching { JSONObject(event.json) }.getOrNull() ?: return null
+            val clipKey = event.clipKey
+            val requestId = event.requestId
+            return when (event.type) {
+                "snapshot" -> {
+                    val snapshot = ReaderSnapshotModel.fromEventJson(payload) ?: return null
+                    Snapshot(clipKey = clipKey, snapshot = snapshot, requestId = requestId)
+                }
+                "progress" -> Progress(
+                    clipKey = clipKey,
+                    requestId = requestId,
+                    message = payload.optStringOrDefault("message", ""),
+                    fraction = payload.optDoubleOrNull("fraction"),
+                    previewJson = payload.optJSONObject("preview")?.let { JSONObject(it.toString()) }
+                )
+                "asr-ready" -> {
+                    val subtitles = payload.optJSONObject("subtitles")
+                    AsrReady(
+                        clipKey = clipKey,
+                        requestId = requestId,
+                        trackId = subtitles?.optNullableString("trackId"),
+                        language = subtitles?.optNullableString("language"),
+                        body = SubtitleCue.listFromJsonArray(subtitles?.optJSONArray("body"))
+                    )
+                }
+                "translation-delta" -> TranslationDelta(
+                    clipKey = clipKey,
+                    requestId = requestId,
+                    startIndex = payload.optIntOrDefault("startIndex", 0),
+                    items = SubtitleCue.listFromJsonArray(payload.optJSONArray("items"))
+                )
+                "translation-ready" -> {
+                    val subtitles = payload.optJSONObject("subtitles")
+                    TranslationReady(
+                        clipKey = clipKey,
+                        requestId = requestId,
+                        language = subtitles?.optNullableString("language"),
+                        body = SubtitleCue.listFromJsonArray(subtitles?.optJSONArray("body"))
+                    )
+                }
+                "overview-delta" -> OverviewDelta(
+                    clipKey = clipKey,
+                    requestId = requestId,
+                    text = payload.optStringOrDefault("text", "")
+                )
+                "overview-ready" -> {
+                    val analysisJson = payload.optJSONObject("analysis") ?: JSONObject()
+                    OverviewReady(
+                        clipKey = clipKey,
+                        requestId = requestId,
+                        analysis = OverviewAnalysisModel.fromJson(analysisJson)
+                    )
+                }
+                "chat" -> {
+                    val stream = payload.optJSONObject("event") ?: JSONObject()
+                    val args = stream.optJSONObject("args")
+                    ChatStream(
+                        clipKey = clipKey,
+                        requestId = requestId,
+                        conversationId = payload.optStringOrDefault("conversationId", ""),
+                        eventType = stream.optStringOrDefault("type", ""),
+                        data = stream.optStringOrDefault("data", ""),
+                        toolName = stream.optNullableString("name"),
+                        toolQuery = args?.optNullableString("query"),
+                        code = stream.optNullableString("code"),
+                        rawEventJson = JSONObject(stream.toString())
+                    )
+                }
+                "cancelled" -> Cancelled(clipKey = clipKey, requestId = requestId)
+                "failed" -> {
+                    val error = payload.optStringOrDefault("error", "操作失败，请重试。")
+                    Failed(
+                        clipKey = clipKey,
+                        requestId = requestId,
+                        error = error,
+                        isLocalNetworkError = error.contains("局域网"),
+                        isCostGuardError = error.startsWith("费用确认：")
+                    )
+                }
+                else -> null
+            }
+        }
+    }
+}

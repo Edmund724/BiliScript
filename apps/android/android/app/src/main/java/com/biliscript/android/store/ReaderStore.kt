@@ -1,0 +1,303 @@
+package com.biliscript.android.store
+
+import android.content.Context
+import com.biliscript.android.LocalNetworkFailure
+import com.biliscript.android.ReaderHost
+import com.biliscript.android.UiBootstrapPrefs
+import com.biliscript.android.model.AuthAccountState
+import com.biliscript.android.model.ConversationSummaryModel
+import com.biliscript.android.model.HighlightItem
+import com.biliscript.android.model.HistoryItem
+import com.biliscript.android.model.MobileSettings
+import com.biliscript.android.model.ProviderFamily
+import com.biliscript.android.model.ProviderInput
+import com.biliscript.android.model.ProviderItem
+import com.biliscript.android.model.ProviderTestResult
+import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.model.ReaderSnapshotModel
+import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.model.ReaderUiEvent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class ReaderStore(
+    @Suppress("unused")
+    private val context: Context,
+    val host: ReaderHost,
+    private val bootstrapPrefs: UiBootstrapPrefs
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val settingsMutex = Mutex()
+
+    private val _settings: MutableStateFlow<MobileSettings>
+    private val _settingsLoaded = MutableStateFlow(false)
+    private val _snapshot: MutableStateFlow<ReaderSnapshotModel?>
+    private val _history = MutableStateFlow<List<HistoryItem>>(emptyList())
+    private val _cacheBytes = MutableStateFlow(0L)
+    private val _accountState = MutableStateFlow<AuthAccountState>(AuthAccountState.Anonymous)
+    private val _uiEvents = MutableSharedFlow<ReaderUiEvent>(extraBufferCapacity = 64)
+
+    val settings: StateFlow<MobileSettings>
+    val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
+    val snapshot: StateFlow<ReaderSnapshotModel?>
+    val history: StateFlow<List<HistoryItem>> = _history.asStateFlow()
+    val cacheBytes: StateFlow<Long> = _cacheBytes.asStateFlow()
+    val accountState: StateFlow<AuthAccountState> = _accountState.asStateFlow()
+    val uiEvents: SharedFlow<ReaderUiEvent> = _uiEvents.asSharedFlow()
+
+    init {
+        val bootstrap = bootstrapPrefs.read()
+        _settings = MutableStateFlow(
+            MobileSettings(
+                onboarded = bootstrap.onboarded,
+                readerTheme = ReaderThemeMode.fromWire(bootstrap.readerTheme),
+                readerPalette = ReaderPalette.fromWire(bootstrap.readerPalette)
+            )
+        )
+        settings = _settings.asStateFlow()
+        _snapshot = MutableStateFlow(host.state.value?.let(ReaderSnapshotModel::fromReaderEvent))
+        snapshot = _snapshot.asStateFlow()
+
+        scope.launch {
+            host.state.collect { event ->
+                _snapshot.value = event?.let(ReaderSnapshotModel::fromReaderEvent)
+            }
+        }
+        scope.launch {
+            host.events.collect { event ->
+                ReaderUiEvent.fromReaderEvent(event)?.let { _uiEvents.emit(it) }
+            }
+        }
+    }
+
+    suspend fun refreshSettings(): Result<MobileSettings> = safeCall {
+        settingsMutex.withLock {
+            fetchSettingsLocked()
+        }
+    }
+
+    suspend fun updateSettings(patch: JSONObject): Result<MobileSettings> = safeCall {
+        settingsMutex.withLock {
+            val previous = _settings.value
+            val optimistic = previous.applyPatch(patch)
+            _settings.value = optimistic
+            bootstrapPrefs.syncFromSettings(patch)
+            try {
+                host.dispatch("saveSettings", JSONArray().put(patch))
+            } catch (error: Throwable) {
+                _settings.value = previous
+                syncBootstrapFromSettings(previous)
+                throw error
+            }
+            val refreshed = fetchSettingsLocked()
+            if (patch.has("videoCacheMaxMb")) {
+                refreshCacheBytes()
+            }
+            refreshed
+        }
+    }
+
+    suspend fun completeOnboarding(): Result<MobileSettings> =
+        updateSettings(JSONObject().put("onboarded", true))
+
+    suspend fun openVideo(input: String): Result<ReaderSnapshotModel> = safeCall {
+        val event = host.open(input)
+        val parsed = ReaderSnapshotModel.fromReaderEvent(event)
+            ?: error("无法解析视频快照，请重试。")
+        _snapshot.value = parsed
+        parsed
+    }
+
+    suspend fun pasteVideoFromClipboard(): Result<String> = safeCall {
+        val raw = host.dispatch("pasteVideo", JSONArray())
+        JSONArray("[$raw]").getString(0)
+    }
+
+    suspend fun refreshHistory(keyword: String = ""): Result<List<HistoryItem>> = safeCall {
+        val raw = host.dispatch("listHistory", JSONArray().put(keyword))
+        val items = HistoryItem.listFromJsonArray(JSONArray(raw))
+        _history.value = items
+        items
+    }
+
+    suspend fun deleteHistory(clipKey: String): Result<Unit> = safeCall {
+        host.dispatch("deleteHistory", JSONArray().put(clipKey))
+        _history.update { current -> current.filterNot { it.clipKey == clipKey } }
+        refreshCacheBytes()
+    }
+
+    suspend fun listPresets(family: ProviderFamily): Result<List<ProviderItem>> = safeCall {
+        val raw = host.dispatch("listPresets", JSONArray().put(family.wireValue))
+        ProviderItem.listFromJsonArray(JSONArray(raw))
+    }
+
+    suspend fun listProviders(family: ProviderFamily): Result<List<ProviderItem>> = safeCall {
+        val raw = host.dispatch("listProviders", JSONArray().put(family.wireValue))
+        ProviderItem.listFromJsonArray(JSONArray(raw))
+    }
+
+    suspend fun saveProviders(
+        family: ProviderFamily,
+        providers: List<ProviderInput>
+    ): Result<List<ProviderItem>> = safeCall {
+        val payload = JSONArray().apply { providers.forEach { put(it.toJson()) } }
+        val raw = host.dispatch("saveProviders", JSONArray().put(family.wireValue).put(payload))
+        val saved = ProviderItem.listFromJsonArray(JSONArray(raw))
+        refreshSettings()
+        saved
+    }
+
+    suspend fun deleteProvider(family: ProviderFamily, id: String): Result<List<ProviderItem>> = safeCall {
+        val raw = host.dispatch("deleteProvider", JSONArray().put(family.wireValue).put(id))
+        val remaining = ProviderItem.listFromJsonArray(JSONArray(raw))
+        refreshSettings()
+        remaining
+    }
+
+    suspend fun testProvider(
+        family: ProviderFamily,
+        input: ProviderInput
+    ): Result<ProviderTestResult> = safeCall {
+        try {
+            val raw = host.dispatch("testProvider", JSONArray().put(family.wireValue).put(input.toJson()))
+            ProviderTestResult.fromJson(JSONObject(raw))
+        } catch (local: LocalNetworkFailure) {
+            ProviderTestResult(
+                ok = false,
+                error = local.message,
+                isLocalNetworkError = true
+            )
+        }
+    }
+
+    suspend fun listModels(input: ProviderInput): Result<List<String>> = safeCall {
+        val raw = host.dispatch("listModels", JSONArray().put(input.toJson()))
+        val array = JSONArray(raw)
+        buildList(array.length()) {
+            for (index in 0 until array.length()) {
+                val model = array.optString(index).trim()
+                if (model.isNotEmpty()) add(model)
+            }
+        }
+    }
+
+    suspend fun importSettingsJson(text: String): Result<MobileSettings> = safeCall {
+        host.dispatch("importSettings", JSONArray().put(text))
+        val refreshed = settingsMutex.withLock { fetchSettingsLocked() }
+        refreshCacheBytes()
+        refreshed
+    }
+
+    suspend fun exportRedactedSettingsJson(): Result<String> = safeCall {
+        host.dispatch("exportSettings", JSONArray())
+    }
+
+    suspend fun refreshCacheBytes(): Result<Long> = safeCall {
+        val bytes = host.dispatch("cacheBytes", JSONArray()).trim().toLong()
+        _cacheBytes.value = bytes
+        bytes
+    }
+
+    suspend fun clearDerivedCache(): Result<Long> = safeCall {
+        host.dispatch("clearCache", JSONArray())
+        val bytes = host.dispatch("cacheBytes", JSONArray()).trim().toLong()
+        _cacheBytes.value = bytes
+        bytes
+    }
+
+    suspend fun loadSubtitles(clipKey: String, trackId: String? = null): Result<String> = safeCall {
+        host.loadSubtitles(clipKey, trackId)
+    }
+
+    suspend fun startTask(taskJson: JSONObject): Result<Unit> = safeCall {
+        host.dispatch("startTask", JSONArray().put(taskJson))
+    }
+
+    suspend fun cancelTask(clipKey: String, requestId: String): Result<Unit> = safeCall {
+        val payload = JSONObject()
+            .put("clipKey", clipKey)
+            .put("requestId", requestId)
+        host.dispatch("cancelTask", JSONArray().put(payload))
+    }
+
+    suspend fun saveNoteDraft(clipKey: String, markdown: String): Result<Unit> = safeCall {
+        host.dispatch("saveNoteDraft", JSONArray().put(clipKey).put(markdown))
+    }
+
+    suspend fun saveHighlights(clipKey: String, highlights: List<HighlightItem>): Result<Unit> = safeCall {
+        val array = JSONArray().apply { highlights.forEach { put(it.toJson()) } }
+        host.dispatch("saveHighlights", JSONArray().put(clipKey).put(array))
+    }
+
+    suspend fun listConversations(): Result<List<ConversationSummaryModel>> = safeCall {
+        val raw = host.dispatch("listConversations", JSONArray())
+        ConversationSummaryModel.listFromJsonArray(JSONArray(raw))
+    }
+
+    suspend fun loadConversation(id: String): Result<JSONObject?> = safeCall {
+        val raw = host.dispatch("loadConversation", JSONArray().put(id)).trim()
+        if (raw.isEmpty() || raw == "null") null else JSONObject(raw)
+    }
+
+    suspend fun saveConversation(conversation: JSONObject): Result<Unit> = safeCall {
+        host.dispatch("saveConversation", JSONArray().put(conversation))
+    }
+
+    suspend fun deleteConversation(id: String): Result<Unit> = safeCall {
+        host.dispatch("deleteConversation", JSONArray().put(id))
+    }
+
+    fun subscribeClip(clipKey: String): Flow<ReaderUiEvent> =
+        host.subscribe(clipKey).mapNotNull(ReaderUiEvent::fromReaderEvent)
+
+    fun updateAccountState(state: AuthAccountState) {
+        _accountState.value = state
+    }
+
+    fun close() {
+        scope.cancel()
+    }
+
+    private suspend fun fetchSettingsLocked(): MobileSettings {
+        val raw = host.dispatch("getSettings", JSONArray())
+        val parsed = MobileSettings.fromJson(JSONObject(raw))
+        _settings.value = parsed
+        _settingsLoaded.value = true
+        syncBootstrapFromSettings(parsed)
+        return parsed
+    }
+
+    private fun syncBootstrapFromSettings(value: MobileSettings) {
+        bootstrapPrefs.syncFromSettings(
+            JSONObject()
+                .put("readerTheme", value.readerTheme.wireValue)
+                .put("readerPalette", value.readerPalette.wireValue)
+                .put("onboarded", value.onboarded)
+        )
+    }
+
+    private suspend inline fun <T> safeCall(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Throwable) {
+        Result.failure(error)
+    }
+}

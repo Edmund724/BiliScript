@@ -8,14 +8,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.store.WindowCoordinator
+import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +33,9 @@ import org.json.JSONObject
 class ReaderApplication : Application() {
     internal val keepAlive by lazy { AndroidKeepAlive(this) }
     internal val reader by lazy { ReaderHost(this, keepAlive = keepAlive) }
+    internal val bootstrapPrefs by lazy { UiBootstrapPrefs(this) }
+    internal val store by lazy { ReaderStore(this, reader, bootstrapPrefs) }
+    internal val windowCoordinator by lazy { WindowCoordinator() }
     internal val navigation = Mutex()
 }
 
@@ -54,15 +62,26 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleLaunchIntent(intent)
+        val app = application as ReaderApplication
         setContent {
             val title by activeTitle.collectAsState()
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            val bootstrap = remember { app.bootstrapPrefs.read() }
+            BiliScriptTheme(
+                mode = ReaderThemeMode.fromWire(bootstrap.readerTheme),
+                palette = ReaderPalette.fromWire(bootstrap.readerPalette)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = BiliScriptTheme.colors.canvas
+                ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = title.ifEmpty { "BiliScript" })
+                        Text(
+                            text = title.ifEmpty { "BiliScript" },
+                            color = BiliScriptTheme.colors.textPrimary
+                        )
                     }
                 }
             }
