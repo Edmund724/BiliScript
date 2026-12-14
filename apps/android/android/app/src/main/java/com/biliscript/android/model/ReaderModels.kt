@@ -120,6 +120,7 @@ internal data class VideoClip(
     val title: String = "",
     val author: String = "",
     val url: String = "",
+    val uploadDate: String = "",
     val durationSec: Double = 0.0,
     val selectedSubtitleId: String? = null,
     val selectedSubtitleLang: String? = null,
@@ -150,6 +151,7 @@ internal data class VideoClip(
                 title = json.optStringOrDefault("title", ""),
                 author = json.optStringOrDefault("author", ""),
                 url = json.optStringOrDefault("url", ""),
+                uploadDate = json.optStringOrDefault("uploadDate", ""),
                 durationSec = duration,
                 selectedSubtitleId = json.optNullableString("selectedSubtitleId"),
                 selectedSubtitleLang = json.optNullableString("selectedSubtitleLang"),
@@ -425,6 +427,108 @@ internal data class ConversationSummaryModel(
 }
 
 @Immutable
+internal data class AsrPreviewCue(
+    val from: Double,
+    val to: Double,
+    val content: String
+) {
+    fun toSubtitleCue(): SubtitleCue = SubtitleCue(from = from, to = to, content = content)
+
+    companion object {
+        fun fromJson(json: JSONObject): AsrPreviewCue = AsrPreviewCue(
+            from = json.optDoubleOrNull("from") ?: 0.0,
+            to = json.optDoubleOrNull("to") ?: 0.0,
+            content = json.optStringOrDefault("content", "")
+        )
+
+        fun listFromJsonArray(array: JSONArray?): List<AsrPreviewCue> {
+            if (array == null) return emptyList()
+            return buildList(array.length()) {
+                for (index in 0 until array.length()) {
+                    array.optJSONObject(index)?.let { add(fromJson(it)) }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+internal data class AsrPreviewIsland(
+    val startChunkIndex: Int,
+    val endChunkIndex: Int,
+    val startSec: Double,
+    val endSec: Double,
+    val items: List<AsrPreviewCue>,
+    val itemStartOffset: Int = 0,
+    val itemEndOffset: Int = 0
+) {
+    companion object {
+        fun fromJson(json: JSONObject): AsrPreviewIsland {
+            val cues = AsrPreviewCue.listFromJsonArray(json.optJSONArray("items"))
+            return AsrPreviewIsland(
+                startChunkIndex = json.optIntOrDefault("startChunkIndex", 0),
+                endChunkIndex = json.optIntOrDefault("endChunkIndex", 0),
+                startSec = json.optDoubleOrNull("startSec") ?: 0.0,
+                endSec = json.optDoubleOrNull("endSec") ?: 0.0,
+                items = cues,
+                itemStartOffset = json.optIntOrDefault("itemStartOffset", 0),
+                itemEndOffset = json.optIntOrDefault("itemEndOffset", cues.size)
+            )
+        }
+
+        fun listFromJsonArray(array: JSONArray?): List<AsrPreviewIsland> {
+            if (array == null) return emptyList()
+            return buildList(array.length()) {
+                for (index in 0 until array.length()) {
+                    array.optJSONObject(index)?.let { add(fromJson(it)) }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+internal data class AsrPreviewSnapshot(
+    val islands: List<AsrPreviewIsland> = emptyList(),
+    val coveredDurationSec: Double = 0.0,
+    val completedChunkIndices: List<Int> = emptyList(),
+    val totalChunks: Int? = null
+) {
+    val flattenedCues: List<SubtitleCue>
+        get() = islands
+            .sortedWith(compareBy<AsrPreviewIsland> { it.startSec }.thenBy { it.startChunkIndex })
+            .flatMap { island -> island.items.map(AsrPreviewCue::toSubtitleCue) }
+            .filter { it.content.isNotBlank() }
+
+    companion object {
+        fun fromJson(json: JSONObject?): AsrPreviewSnapshot? {
+            if (json == null) return null
+            val islands = AsrPreviewIsland.listFromJsonArray(json.optJSONArray("islands"))
+            val completedArray = json.optJSONArray("completedChunkIndices")
+            val completed = buildList(completedArray?.length() ?: 0) {
+                if (completedArray != null) {
+                    for (index in 0 until completedArray.length()) {
+                        val value = completedArray.optInt(index, -1)
+                        if (value >= 0) add(value)
+                    }
+                }
+            }
+            val covered = json.optDoubleOrNull("coveredDurationSec") ?: 0.0
+            val total = json.optNullableInt("totalChunks")
+            if (islands.isEmpty() && completed.isEmpty() && covered <= 0.0 && total == null) {
+                return null
+            }
+            return AsrPreviewSnapshot(
+                islands = islands,
+                coveredDurationSec = covered,
+                completedChunkIndices = completed,
+                totalChunks = total
+            )
+        }
+    }
+}
+
+@Immutable
 internal sealed interface ReaderUiEvent {
     val clipKey: String
     val requestId: String
@@ -442,7 +546,8 @@ internal sealed interface ReaderUiEvent {
         override val requestId: String,
         val message: String,
         val fraction: Double? = null,
-        val previewJson: JSONObject? = null
+        val previewJson: JSONObject? = null,
+        val asrPreview: AsrPreviewSnapshot? = AsrPreviewSnapshot.fromJson(previewJson)
     ) : ReaderUiEvent
 
     @Immutable

@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.OverviewAnalysisModel
@@ -152,6 +154,14 @@ internal fun ReaderWorkspaceScreen(
     val conversationTextObserver = LocalReaderConversationTextObserver.current
     val navigationMutex = LocalReaderNavigationMutex.current
     val snapshot by store.snapshot.collectAsState()
+    val settings by store.settings.collectAsState()
+    val settingsLoaded by store.settingsLoaded.collectAsState()
+
+    LaunchedEffect(settingsLoaded) {
+        if (!settingsLoaded) {
+            store.refreshSettings()
+        }
+    }
 
     var session by rememberSaveable(stateSaver = ReaderSessionState.Saver) {
         mutableStateOf(ReaderSessionState.fromRoute(route))
@@ -200,9 +210,17 @@ internal fun ReaderWorkspaceScreen(
     var subtitleSearchQuery by rememberSaveable { mutableStateOf("") }
     var loadedSubtitles by remember(session.clipKey) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
     var secondarySubtitles by remember(session.clipKey) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
+    var secondaryLang by remember(session.clipKey) { mutableStateOf<String?>(null) }
     var liveOverview by remember(session.clipKey) { mutableStateOf<OverviewAnalysisModel?>(null) }
     var activeTasks by remember(session.clipKey) { mutableStateOf<List<ActiveTaskItem>>(emptyList()) }
     var asrProgress by remember(session.clipKey) { mutableStateOf("") }
+    var asrFraction by remember(session.clipKey) { mutableStateOf<Double?>(null) }
+    var asrPreview by remember(session.clipKey) { mutableStateOf<AsrPreviewSnapshot?>(null) }
+    var asrError by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var latestAsrRequestId by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var autoAsrAttemptedClipKey by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var translationError by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var latestTranslationRequestId by remember(session.clipKey) { mutableStateOf<String?>(null) }
     var overviewStreamingText by remember(session.clipKey) { mutableStateOf("") }
     var overviewStreamingProgress by remember(session.clipKey) { mutableStateOf("") }
     var overviewError by remember(session.clipKey) { mutableStateOf<String?>(null) }
@@ -211,6 +229,8 @@ internal fun ReaderWorkspaceScreen(
     var conversations by remember(session.clipKey) { mutableStateOf<List<ConversationSummaryModel>>(emptyList()) }
     var conversationsLoading by remember(session.clipKey) { mutableStateOf(false) }
     var chatDraftInput by rememberSaveable { mutableStateOf("") }
+    var pendingChatQuote by remember(session.clipKey) { mutableStateOf<SubtitleQuoteDraft?>(null) }
+    var chatFocusNonce by remember { mutableIntStateOf(0) }
     var chatStreamingText by remember(session.clipKey) { mutableStateOf("") }
     var chatStreamingThinking by remember(session.clipKey) { mutableStateOf("") }
     var chatStreamingProgress by remember(session.clipKey) { mutableStateOf("") }
@@ -309,8 +329,17 @@ internal fun ReaderWorkspaceScreen(
             }
         }
         activeTasks = current.activeTasks + preservedNonAsrTasks
+        current.activeTasks.firstOrNull { it.kind == "asr" }?.let { asrTask ->
+            if (latestAsrRequestId == null) latestAsrRequestId = asrTask.requestId
+        }
+        current.activeTasks.firstOrNull { it.kind == "translation" }?.let { transTask ->
+            if (latestTranslationRequestId == null) latestTranslationRequestId = transTask.requestId
+        }
         if (switchedClip || current.secondaryBody.isNotEmpty() || activeTasks.none { it.kind == "translation" }) {
             secondarySubtitles = current.secondaryBody
+            if (current.secondaryLang != null || switchedClip) {
+                secondaryLang = current.secondaryLang
+            }
         }
         if (current.overview != null) {
             liveOverview = current.overview
@@ -336,6 +365,7 @@ internal fun ReaderWorkspaceScreen(
                 loadedSubtitles = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
                 val secondary = track?.optJSONObject("secondary")
                 secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
+                secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
             }
         subtitleLoading = false
     }
@@ -372,11 +402,20 @@ internal fun ReaderWorkspaceScreen(
             when (event) {
                 is ReaderUiEvent.Snapshot -> {
                     activeTasks = event.snapshot.activeTasks
+                    event.snapshot.activeTasks.firstOrNull { it.kind == "asr" }?.let { asrTask ->
+                        if (latestAsrRequestId == null) latestAsrRequestId = asrTask.requestId
+                    }
+                    event.snapshot.activeTasks.firstOrNull { it.kind == "translation" }?.let { transTask ->
+                        if (latestTranslationRequestId == null) latestTranslationRequestId = transTask.requestId
+                    }
                     event.snapshot.overview?.let { liveOverview = it }
                     if (event.snapshot.clip.subtitleBody.isNotEmpty()) {
                         loadedSubtitles = event.snapshot.clip.subtitleBody
                     }
                     secondarySubtitles = event.snapshot.secondaryBody
+                    if (event.snapshot.secondaryLang != null || event.snapshot.secondaryBody.isEmpty()) {
+                        secondaryLang = event.snapshot.secondaryLang
+                    }
                     val chatTask = event.snapshot.activeTasks.firstOrNull { it.kind == "chat" }
                     if (chatTask != null) {
                         chatStreamingText = chatTask.partialText
@@ -391,18 +430,46 @@ internal fun ReaderWorkspaceScreen(
                 }
                 is ReaderUiEvent.Progress -> {
                     val task = activeTasks.firstOrNull { it.requestId == event.requestId }
-                    when (task?.kind) {
-                        "overview" -> overviewStreamingProgress = event.message
-                        "chat" -> chatStreamingProgress = event.message
-                        else -> asrProgress = event.message
+                    when {
+                        task?.kind == "overview" -> overviewStreamingProgress = event.message
+                        task?.kind == "chat" -> chatStreamingProgress = event.message
+                        else -> {
+                            val currentAsrId = latestAsrRequestId
+                            if (currentAsrId == null || event.requestId == currentAsrId) {
+                                asrProgress = event.message
+                                event.fraction?.let { asrFraction = it }
+                                event.asrPreview?.let { asrPreview = it }
+                            }
+                        }
                     }
                 }
                 is ReaderUiEvent.AsrReady -> {
+                    val currentAsrId = latestAsrRequestId
+                    if (currentAsrId != null && event.requestId != currentAsrId) {
+                        return@collect
+                    }
                     loadedSubtitles = event.body
                     asrProgress = ""
-                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                    asrFraction = null
+                    asrPreview = null
+                    asrError = null
+                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "asr" }
+                    scope.launch {
+                        store.loadSubtitles(clipKey, event.trackId ?: "asr").onSuccess { raw ->
+                            val track = runCatching { JSONObject(raw) }.getOrNull()
+                            val body = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
+                            if (body.isNotEmpty()) loadedSubtitles = body
+                            val secondary = track?.optJSONObject("secondary")
+                            secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
+                            secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
+                        }
+                    }
                 }
                 is ReaderUiEvent.TranslationDelta -> {
+                    val currentTransId = latestTranslationRequestId
+                    if (currentTransId != null && event.requestId != currentTransId) {
+                        return@collect
+                    }
                     val updated = secondarySubtitles.toMutableList()
                     event.items.forEachIndexed { offset, cue ->
                         val targetIndex = event.startIndex + offset
@@ -414,8 +481,14 @@ internal fun ReaderWorkspaceScreen(
                     secondarySubtitles = updated
                 }
                 is ReaderUiEvent.TranslationReady -> {
+                    val currentTransId = latestTranslationRequestId
+                    if (currentTransId != null && event.requestId != currentTransId) {
+                        return@collect
+                    }
                     secondarySubtitles = event.body
-                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                    secondaryLang = event.language ?: secondaryLang
+                    translationError = null
+                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "translation" }
                 }
                 is ReaderUiEvent.OverviewDelta -> {
                     overviewStreamingText += event.text
@@ -469,12 +542,12 @@ internal fun ReaderWorkspaceScreen(
                 is ReaderUiEvent.Cancelled -> {
                     val cancelledTask = activeTasks.firstOrNull { it.requestId == event.requestId }
                     activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
-                    when (cancelledTask?.kind) {
-                        "overview" -> {
+                    when {
+                        cancelledTask?.kind == "overview" -> {
                             overviewStreamingText = ""
                             overviewStreamingProgress = ""
                         }
-                        "chat" -> {
+                        cancelledTask?.kind == "chat" -> {
                             chatStreamingText = ""
                             chatStreamingThinking = ""
                             chatStreamingProgress = ""
@@ -486,26 +559,57 @@ internal fun ReaderWorkspaceScreen(
                                 }
                             }
                         }
-                        else -> asrProgress = ""
+                        cancelledTask?.kind == "translation" || event.requestId == latestTranslationRequestId || event.requestId.startsWith("translation-") -> {
+                            if (latestTranslationRequestId == null || event.requestId == latestTranslationRequestId) {
+                                secondarySubtitles = matchedSnapshot?.secondaryBody.orEmpty()
+                            }
+                        }
+                        else -> {
+                            if (latestAsrRequestId == null || event.requestId == latestAsrRequestId) {
+                                asrProgress = ""
+                                asrFraction = null
+                                asrPreview = null
+                            }
+                        }
                     }
                 }
                 is ReaderUiEvent.Failed -> {
                     val failedTask = activeTasks.firstOrNull { it.requestId == event.requestId }
                     activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
-                    when (failedTask?.kind) {
-                        "overview" -> {
+                    val isAsrFailure = failedTask?.kind == "asr" ||
+                        event.requestId == latestAsrRequestId ||
+                        event.requestId.startsWith("asr-")
+                    val isTranslationFailure = failedTask?.kind == "translation" ||
+                        event.requestId == latestTranslationRequestId ||
+                        event.requestId.startsWith("translation-")
+                    when {
+                        failedTask?.kind == "overview" -> {
                             overviewError = event.error
                             overviewStreamingText = ""
                             overviewStreamingProgress = ""
                         }
-                        "chat" -> {
+                        failedTask?.kind == "chat" -> {
                             chatError = event.error
                             chatStreamingText = ""
                             chatStreamingThinking = ""
                             chatStreamingProgress = ""
                         }
+                        isAsrFailure -> {
+                            // Ignore stale ASR failures whose requestId does not match the latest ASR run.
+                            if (latestAsrRequestId == null || event.requestId == latestAsrRequestId) {
+                                asrProgress = ""
+                                asrFraction = null
+                                asrPreview = null
+                                asrError = event.error
+                            }
+                        }
+                        isTranslationFailure -> {
+                            if (latestTranslationRequestId == null || event.requestId == latestTranslationRequestId) {
+                                translationError = event.error
+                                secondarySubtitles = matchedSnapshot?.secondaryBody.orEmpty()
+                            }
+                        }
                         else -> {
-                            asrProgress = ""
                             playerError = event.error
                         }
                     }
@@ -598,22 +702,109 @@ internal fun ReaderWorkspaceScreen(
         }
     }
 
+    fun startAsr() {
+        val current = matchedSnapshot ?: return
+        if (!current.asrEligible) return
+        if (activeTasks.any { it.kind == "asr" }) return
+        requestNotificationPermission()
+        // Retrying or starting ASR clears ONLY the previous ASR error without disturbing other panels.
+        asrError = null
+        asrPreview = null
+        asrFraction = null
+        asrProgress = "正在启动语音转写..."
+        val requestId = "asr-${UUID.randomUUID()}"
+        latestAsrRequestId = requestId
+        val task = ActiveTaskItem(requestId = requestId, kind = "asr", progress = asrProgress)
+        activeTasks = activeTasks.filterNot { it.kind == "asr" } + task
+        scope.launch {
+            store.startAsrTask(
+                clipKey = current.clipKey,
+                requestId = requestId,
+                providerId = settings.activeAsrProviderId.takeIf { it.isNotBlank() },
+                language = settings.asrLanguage.takeIf { it.isNotBlank() }
+            ).onFailure { error ->
+                if (latestAsrRequestId == requestId) {
+                    activeTasks = activeTasks.filterNot { it.requestId == requestId }
+                    asrProgress = ""
+                    asrFraction = null
+                    asrPreview = null
+                    asrError = error.message?.takeIf { it.isNotBlank() }
+                        ?: "无法启动语音转写，请在设置中检查语音识别平台配置。"
+                }
+            }
+        }
+    }
+
+    fun startTranslation(targetLanguage: String) {
+        val current = matchedSnapshot ?: return
+        val clip = current.clip
+        if (activeTasks.any { it.kind == "translation" }) return
+        translationError = null
+        val requestId = "translation-${UUID.randomUUID()}"
+        latestTranslationRequestId = requestId
+        secondarySubtitles = emptyList()
+        secondaryLang = targetLanguage
+        val task = ActiveTaskItem(requestId = requestId, kind = "translation", progress = "正在翻译...")
+        activeTasks = activeTasks.filterNot { it.kind == "translation" } + task
+        scope.launch {
+            store.startTranslationTask(
+                clipKey = current.clipKey,
+                requestId = requestId,
+                targetLanguage = targetLanguage,
+                trackId = clip.selectedSubtitleId
+            ).onFailure { error ->
+                if (latestTranslationRequestId == requestId) {
+                    activeTasks = activeTasks.filterNot { it.requestId == requestId }
+                    secondarySubtitles = matchedSnapshot?.secondaryBody.orEmpty()
+                    translationError = error.message?.takeIf { it.isNotBlank() }
+                        ?: "无法启动双语字幕翻译，请在设置中检查翻译平台配置。"
+                }
+            }
+        }
+    }
+
+    fun reloadSubtitlesTrack(clipKey: String, trackId: String?) {
+        scope.launch {
+            subtitleLoading = true
+            translationError = null
+            store.loadSubtitles(clipKey, trackId).onSuccess { raw ->
+                val track = runCatching { JSONObject(raw) }.getOrNull()
+                loadedSubtitles = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
+                val secondary = track?.optJSONObject("secondary")
+                secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
+                secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
+            }
+            subtitleLoading = false
+        }
+    }
+
     fun sendChatMessage() {
         val clipKey = matchedSnapshot?.clipKey ?: return
-        val prompt = chatDraftInput.trim()
-        if (prompt.isEmpty()) return
+        val rawPrompt = chatDraftInput.trim()
+        val attachedQuote = pendingChatQuote
+        if (rawPrompt.isEmpty() && attachedQuote == null) return
         requestNotificationPermission()
         chatError = null
+        val prompt = if (attachedQuote != null) {
+            attachedQuote.toPromptPrefix() + rawPrompt.ifEmpty { "请结合视频内容解析这段字幕。" }
+        } else {
+            rawPrompt
+        }
         val convId = session.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
         val requestId = "chat-${UUID.randomUUID()}"
         val nextMessages = chatMessages + ChatMessageItem(role = "user", content = prompt)
         val payloadMessages = JSONArray().apply {
-            nextMessages.forEach { msg ->
-                put(JSONObject().put("role", msg.role).put("content", msg.content))
+            nextMessages.forEachIndexed { idx, msg ->
+                val obj = JSONObject().put("role", msg.role).put("content", msg.content)
+                if (idx == nextMessages.lastIndex && attachedQuote != null) {
+                    obj.put("quote", attachedQuote.toChatMessageQuoteJson())
+                }
+                put(obj)
             }
         }
         chatMessages = nextMessages
         chatDraftInput = ""
+        pendingChatQuote = null
         chatStreamingText = ""
         chatStreamingThinking = ""
         chatStreamingProgress = "正在思考"
@@ -662,19 +853,60 @@ internal fun ReaderWorkspaceScreen(
         }
     }
 
-    fun deleteHighlight(id: String) {
+    fun saveHighlights(updated: List<HighlightItem>) {
         val clipKey = matchedSnapshot?.clipKey ?: return
-        val updated = highlights.filterNot { it.id == id }
         highlights = updated
         scope.launch {
             store.saveHighlights(clipKey, updated)
         }
     }
 
+    fun deleteHighlight(id: String) {
+        saveHighlights(highlights.filterNot { it.id == id })
+    }
+
     val effectiveSubtitles = matchedSnapshot?.clip?.subtitleBody?.takeIf { it.isNotEmpty() } ?: loadedSubtitles
-    val effectiveSecondary = matchedSnapshot?.secondaryBody?.takeIf { it.isNotEmpty() } ?: secondarySubtitles
+    val effectiveSecondary = if (activeTasks.any { it.kind == "translation" }) {
+        secondarySubtitles
+    } else {
+        secondarySubtitles.takeIf { it.isNotEmpty() } ?: matchedSnapshot?.secondaryBody.orEmpty()
+    }
     val effectiveOverview = liveOverview ?: matchedSnapshot?.overview
     val activeConversationTitle = conversations.firstOrNull { it.id == session.conversationId }?.title.orEmpty()
+
+    // 3-tier ASR auto-fallback policy: only auto-starts on video open when set to "always".
+    LaunchedEffect(
+        matchedSnapshot?.clipKey,
+        matchedSnapshot?.asrEligible,
+        effectiveSubtitles.isEmpty(),
+        settingsLoaded,
+        settings.asrAutoFallback
+    ) {
+        val current = matchedSnapshot ?: return@LaunchedEffect
+        if (!settingsLoaded) return@LaunchedEffect
+        if (!current.asrEligible || effectiveSubtitles.isNotEmpty()) return@LaunchedEffect
+        if (settings.asrAutoFallback != "always") return@LaunchedEffect
+        if (activeTasks.any { it.kind == "asr" }) return@LaunchedEffect
+        if (autoAsrAttemptedClipKey == current.clipKey) return@LaunchedEffect
+        autoAsrAttemptedClipKey = current.clipKey
+        startAsr()
+    }
+
+    var appliedSegmentationStrategy by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    LaunchedEffect(matchedSnapshot?.clipKey, settingsLoaded, settings.subtitleSegmentationStrategy) {
+        val current = matchedSnapshot ?: return@LaunchedEffect
+        if (!settingsLoaded) return@LaunchedEffect
+        val nextStrategy = settings.subtitleSegmentationStrategy
+        val previous = appliedSegmentationStrategy
+        appliedSegmentationStrategy = nextStrategy
+        if (previous != null &&
+            previous != nextStrategy &&
+            activeTasks.none { it.kind == "asr" || it.kind == "translation" } &&
+            (effectiveSubtitles.isNotEmpty() || current.clip.selectedSubtitleId != null)
+        ) {
+            reloadSubtitlesTrack(current.clipKey, current.clip.selectedSubtitleId)
+        }
+    }
 
     if (inlineSubpage != InlineSubpage.NONE) {
         BackHandler {
@@ -836,34 +1068,90 @@ internal fun ReaderWorkspaceScreen(
         onOpenSettings = { onOpenSettings("appearance") },
         onTransferToMain = onTransferToMain,
         applySystemInsets = applySystemInsets,
+        chatFocusNonce = chatFocusNonce,
         subtitlesContent = {
-            val clip = matchedSnapshot?.clip ?: return@ReaderWorkspaceContent
+            val currentSnapshot = matchedSnapshot ?: return@ReaderWorkspaceContent
+            val clip = currentSnapshot.clip
             panelSlots.subtitles(
-                clip,
-                effectiveSubtitles,
-                effectiveSecondary,
-                subtitleLoading,
-                activeTasks.firstOrNull { it.kind == "asr" },
-                asrProgress,
-                subtitleSearchQuery,
-                { subtitleSearchQuery = it },
-                { trackId ->
-                    scope.launch {
-                        subtitleLoading = true
-                        store.loadSubtitles(clip.clipKey, trackId).onSuccess { raw ->
-                            val track = runCatching { JSONObject(raw) }.getOrNull()
-                            loadedSubtitles = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
-                            secondarySubtitles = SubtitleCue.listFromJsonArray(
-                                track?.optJSONObject("secondary")?.optJSONArray("body")
+                SubtitlePanelInput(
+                    clip = clip,
+                    cues = effectiveSubtitles,
+                    secondaryCues = effectiveSecondary,
+                    secondaryLang = secondaryLang ?: currentSnapshot.secondaryLang,
+                    subtitleLoading = subtitleLoading,
+                    activeAsrTask = activeTasks.firstOrNull { it.kind == "asr" },
+                    asrProgress = asrProgress,
+                    asrFraction = asrFraction,
+                    asrPreview = asrPreview,
+                    asrError = asrError,
+                    asrEligible = currentSnapshot.asrEligible,
+                    asrAutoFallback = settings.asrAutoFallback,
+                    activeTranslationTask = activeTasks.firstOrNull { it.kind == "translation" },
+                    translationError = translationError,
+                    bilingualEnabled = settings.bilingualSubtitles,
+                    bilingualDisplayOrder = settings.bilingualDisplayOrder,
+                    targetLanguage = settings.readerBilingualTargetLang,
+                    segmentationStrategy = settings.subtitleSegmentationStrategy,
+                    fontSizeScale = settings.readerFontSizeScale,
+                    defaultExportFormat = settings.defaultSubtitleExportFormat,
+                    includeDateInFilename = settings.noteIncludeDateInFilename,
+                    highlights = highlights,
+                    searchQuery = subtitleSearchQuery,
+                    onSearchQueryChange = { subtitleSearchQuery = it },
+                    onSelectTrack = { trackId -> reloadSubtitlesTrack(clip.clipKey, trackId) },
+                    onToggleBilingual = {
+                        val activeTrans = activeTasks.firstOrNull { it.kind == "translation" }
+                        if (activeTrans != null) {
+                            cancelTask(activeTrans.requestId)
+                        } else if (effectiveSecondary.isNotEmpty()) {
+                            scope.launch {
+                                store.updateSettings(JSONObject().put("bilingualSubtitles", !settings.bilingualSubtitles))
+                            }
+                        } else if (effectiveSubtitles.isNotEmpty()) {
+                            val target = resolveEffectiveTargetLanguage(
+                                clip.selectedSubtitleLang,
+                                settings.readerBilingualTargetLang
                             )
+                            scope.launch {
+                                if (!settings.bilingualSubtitles) {
+                                    store.updateSettings(JSONObject().put("bilingualSubtitles", true))
+                                }
+                                startTranslation(target)
+                            }
                         }
-                        subtitleLoading = false
-                    }
-                },
-                ::cancelTask,
-                { sec -> jumpToBilibili(sec) },
-                onOpenAuthLogin,
-                onRequestFullSheet
+                    },
+                    onSelectTargetLanguage = { lang ->
+                        val target = resolveEffectiveTargetLanguage(clip.selectedSubtitleLang, lang)
+                        val shouldTranslate = settings.bilingualSubtitles || effectiveSecondary.isNotEmpty()
+                        val langChanged = subtitleLangFamily(secondaryLang ?: currentSnapshot.secondaryLang) !=
+                            subtitleLangFamily(target)
+                        scope.launch {
+                            store.updateSettings(JSONObject().put("readerBilingualTargetLang", lang))
+                            if (shouldTranslate && langChanged && effectiveSubtitles.isNotEmpty()) {
+                                startTranslation(target)
+                            }
+                        }
+                    },
+                    onSelectSegmentationStrategy = { strategy ->
+                        if (strategy != settings.subtitleSegmentationStrategy) {
+                            scope.launch {
+                                store.updateSettings(JSONObject().put("subtitleSegmentationStrategy", strategy))
+                            }
+                        }
+                    },
+                    onStartAsr = ::startAsr,
+                    onRetryAsr = ::startAsr,
+                    onCancelTask = ::cancelTask,
+                    onSaveHighlights = ::saveHighlights,
+                    onQuoteToChat = { draft ->
+                        pendingChatQuote = draft
+                        chatFocusNonce += 1
+                        session = session.copy(activeTab = READER_TAB_CHAT)
+                    },
+                    onJumpToBilibili = { sec -> jumpToBilibili(sec) },
+                    onOpenAuthLogin = onOpenAuthLogin,
+                    onRequestFullSheet = onRequestFullSheet
+                )
             )
         },
         overviewContent = {
@@ -907,9 +1195,12 @@ internal fun ReaderWorkspaceScreen(
                     session = session.copy(conversationId = "", isNewConversation = true)
                     chatMessages = emptyList()
                     chatError = null
+                    pendingChatQuote = null
                     conversationTextObserver("")
                 },
-                onRequestFullSheet
+                onRequestFullSheet,
+                pendingChatQuote,
+                { pendingChatQuote = null }
             )
         },
         notesContent = {
@@ -951,6 +1242,7 @@ internal fun ReaderWorkspaceContent(
     applySystemInsets: Boolean = true,
     initialSplitFraction: Float = WIDE_SPLIT_DEFAULT,
     onSplitFractionChange: (Float) -> Unit = {},
+    chatFocusNonce: Int = 0,
     subtitlesContent: @Composable () -> Unit,
     overviewContent: @Composable () -> Unit,
     chatContent: @Composable () -> Unit,
@@ -984,6 +1276,12 @@ internal fun ReaderWorkspaceContent(
         when (activeTab) {
             READER_TAB_SUBTITLES, READER_TAB_OVERVIEW -> wideLeftTab = activeTab
             READER_TAB_CHAT, READER_TAB_NOTES -> wideRightTab = activeTab
+        }
+    }
+
+    LaunchedEffect(chatFocusNonce) {
+        if (chatFocusNonce > 0) {
+            wideRightTab = READER_TAB_CHAT
         }
     }
 

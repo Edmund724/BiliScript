@@ -4,12 +4,13 @@ import android.content.Context
 import com.biliscript.android.LocalNetworkFailure
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.UiBootstrapPrefs
-import com.biliscript.android.export.ConfigBackupExporter
+import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.model.MobileSettings
+import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
 import com.biliscript.android.model.ProviderItem
@@ -85,6 +86,9 @@ internal class ReaderStore(
             host.events.collect { event ->
                 ReaderUiEvent.fromReaderEvent(event)?.let { _uiEvents.emit(it) }
             }
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching { ArtifactExporter.cleanExpiredExports(context) }
         }
     }
 
@@ -219,7 +223,7 @@ internal class ReaderStore(
     suspend fun clearDerivedCache(): Result<Long> = safeCall {
         host.dispatch("clearCache", JSONArray())
         withContext(Dispatchers.IO) {
-            runCatching { ConfigBackupExporter.cleanupExpiredExports(context) }
+            runCatching { ArtifactExporter.cleanExpiredExports(context) }
         }
         val bytes = host.dispatch("cacheBytes", JSONArray()).trim().toLong()
         _cacheBytes.value = bytes
@@ -230,8 +234,52 @@ internal class ReaderStore(
         host.loadSubtitles(clipKey, trackId)
     }
 
+    suspend fun loadCommunity(clipKey: String): Result<JSONObject> = safeCall {
+        val raw = host.dispatch("loadCommunity", JSONArray().put(clipKey)).trim()
+        if (raw.isEmpty() || raw == "null") JSONObject() else JSONObject(raw)
+    }
+
+    suspend fun loadOverview(clipKey: String): Result<OverviewAnalysisModel?> = safeCall {
+        val raw = host.dispatch("loadOverview", JSONArray().put(clipKey)).trim()
+        if (raw.isEmpty() || raw == "null") null else OverviewAnalysisModel.fromJson(JSONObject(raw))
+    }
+
     suspend fun startTask(taskJson: JSONObject): Result<Unit> = safeCall {
         host.dispatch("startTask", JSONArray().put(taskJson))
+    }
+
+    suspend fun startAsrTask(
+        clipKey: String,
+        requestId: String,
+        providerId: String? = null,
+        language: String? = null
+    ): Result<Unit> {
+        val payload = JSONObject()
+            .put("kind", "asr")
+            .put("clipKey", clipKey)
+            .put("requestId", requestId)
+            .apply {
+                if (!providerId.isNullOrBlank()) put("providerId", providerId)
+                if (!language.isNullOrBlank()) put("language", language)
+            }
+        return startTask(payload)
+    }
+
+    suspend fun startTranslationTask(
+        clipKey: String,
+        requestId: String,
+        targetLanguage: String,
+        trackId: String? = null
+    ): Result<Unit> {
+        val payload = JSONObject()
+            .put("kind", "translation")
+            .put("clipKey", clipKey)
+            .put("requestId", requestId)
+            .put("targetLanguage", targetLanguage)
+            .apply {
+                if (!trackId.isNullOrBlank()) put("trackId", trackId)
+            }
+        return startTask(payload)
     }
 
     suspend fun cancelTask(clipKey: String, requestId: String): Result<Unit> = safeCall {
