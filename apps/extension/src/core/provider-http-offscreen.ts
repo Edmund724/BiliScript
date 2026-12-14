@@ -1,4 +1,5 @@
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessage } from "../shared/messaging.js";
+import { logInfo } from "@biliscript/core/shared/logging";
 import {
   checkHostPermissionFromOffscreen,
   checkHostPermissionViaBackground,
@@ -400,17 +401,30 @@ function openProviderStream(
   });
 }
 
+type OffscreenHttpAbortReason = "port-disconnect" | "idle-timeout";
+
+interface InflightProviderStreamEntry {
+  controller: AbortController;
+  abortReason: OffscreenHttpAbortReason | null;
+  cancelRequestedAt: number | null;
+}
+
 export function attachProviderHttpPort(
   port: chrome.runtime.Port,
   options: AttachProviderHttpPortOptions = {}
 ): void {
   const streamIdleTimeoutMs = options.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
-  const inflight = new Set<AbortController>();
+  const inflight = new Set<InflightProviderStreamEntry>();
   port.onDisconnect.addListener(() => {
     consumeRuntimeLastError();
-    for (const controller of inflight) {
-      if (!controller.signal.aborted) {
-        controller.abort();
+    const requestedAt = Date.now();
+    for (const entry of inflight) {
+      if (entry.cancelRequestedAt === null) {
+        entry.cancelRequestedAt = requestedAt;
+        entry.abortReason = "port-disconnect";
+      }
+      if (!entry.controller.signal.aborted) {
+        entry.controller.abort();
       }
     }
     inflight.clear();
@@ -421,12 +435,26 @@ export function attachProviderHttpPort(
       return;
     }
     safePostMessage(port, { ok: true, accepted: true } satisfies OffscreenProviderHttpPortReply);
-    const controller = new AbortController();
-    inflight.add(controller);
+    const entry: InflightProviderStreamEntry = {
+      controller: new AbortController(),
+      abortReason: null,
+      cancelRequestedAt: null
+    };
+    inflight.add(entry);
     try {
-      await forwardProviderRequest(port, rawMsg, controller, streamIdleTimeoutMs);
+      await forwardProviderRequest(port, rawMsg, entry, streamIdleTimeoutMs);
     } finally {
-      inflight.delete(controller);
+      inflight.delete(entry);
+      if (entry.cancelRequestedAt !== null) {
+        const upstreamEndedAt = Date.now();
+        logInfo("[BILISCRIPT] cancel stop-loss", {
+          channel: "provider-http-offscreen",
+          reason: entry.abortReason ?? "port-disconnect",
+          cancelRequestedAt: entry.cancelRequestedAt,
+          upstreamEndedAt,
+          stopLatencyMs: Math.max(0, upstreamEndedAt - entry.cancelRequestedAt)
+        });
+      }
     }
   });
 }
@@ -434,7 +462,8 @@ export function attachProviderHttpPort(
 function readChunkWithIdleTimeout(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   controller: AbortController,
-  idleTimeoutMs: number
+  idleTimeoutMs: number,
+  onIdleTimeout?: () => void
 ): Promise<ReadableStreamReadResult<Uint8Array>> {
   if (idleTimeoutMs <= 0) {
     return reader.read();
@@ -446,15 +475,9 @@ function readChunkWithIdleTimeout(
         return;
       }
       settled = true;
+      onIdleTimeout?.();
       if (!controller.signal.aborted) {
         controller.abort();
-      }
-      try {
-        const cancelResult = typeof reader.cancel === "function" ? reader.cancel() : undefined;
-        if (cancelResult && typeof cancelResult.catch === "function") {
-          cancelResult.catch(() => {});
-        }
-      } catch {
       }
       reject(new Error(STREAM_IDLE_TIMEOUT_MESSAGE));
     }, idleTimeoutMs);
@@ -500,9 +523,10 @@ function readChunkWithIdleTimeout(
 async function forwardProviderRequest(
   port: chrome.runtime.Port,
   message: OffscreenProviderHttpPortMessage,
-  controller: AbortController,
+  entry: InflightProviderStreamEntry,
   streamIdleTimeoutMs: number
 ): Promise<void> {
+  const { controller } = entry;
   const target = resolveRequestTarget(message.url, extractOriginFromBaseUrl);
   if (!target) {
     safePostMessage(port, {
@@ -543,10 +567,37 @@ async function forwardProviderRequest(
   }
   const reader = body.getReader();
   const decoder = new TextDecoder();
+  let streamCompleted = false;
+  let readerCancelled = false;
+  const cancelReaderQuietly = (): void => {
+    if (readerCancelled || typeof reader.cancel !== "function") {
+      return;
+    }
+    readerCancelled = true;
+    try {
+      const cancelResult = reader.cancel();
+      if (cancelResult && typeof cancelResult.catch === "function") {
+        cancelResult.catch(() => {});
+      }
+    } catch {
+    }
+  };
   try {
     while (true) {
-      const { value, done } = await readChunkWithIdleTimeout(reader, controller, streamIdleTimeoutMs);
+      const { value, done } = await readChunkWithIdleTimeout(
+        reader,
+        controller,
+        streamIdleTimeoutMs,
+        () => {
+          if (entry.cancelRequestedAt === null) {
+            entry.cancelRequestedAt = Date.now();
+            entry.abortReason = "idle-timeout";
+          }
+          cancelReaderQuietly();
+        }
+      );
       if (done) {
+        streamCompleted = true;
         break;
       }
       const chunk = decoder.decode(value, { stream: true });
@@ -561,6 +612,10 @@ async function forwardProviderRequest(
   } catch (error) {
     safePostMessage(port, { ok: false, error: errorText(error) } satisfies OffscreenProviderHttpPortReply);
     return;
+  } finally {
+    if (!streamCompleted) {
+      cancelReaderQuietly();
+    }
   }
   safePostMessage(port, { ok: true, status: resp.status, done: true } satisfies OffscreenProviderHttpPortReply);
 }

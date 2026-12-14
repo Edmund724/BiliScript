@@ -68,7 +68,7 @@ import { deleteSearchProviderAndClearCache } from "../search/search-provider-del
 import { createSearchCacheHandler } from "../search/search-cache-handler.js";
 import { createSearchHealthHandler } from "../search/search-health-handler.js";
 import { createResolveSearchProviderHandler } from "../search/resolve-search-provider-handler.js";
-import { handleProviderHttpRequest } from "../core/provider-http.js";
+import { cancelProviderHttpRequest, handleProviderHttpRequest } from "../core/provider-http.js";
 import {
   createProviderMessageHandlers,
   createAsrRuntimeConfigHandler,
@@ -544,6 +544,14 @@ function handleProviderHttp(message: Msg<"provider-http">, _sender: MessageSende
   withOkResponse(handleProviderHttpRequest(req), sendResponse);
 }
 
+function handleProviderHttpCancel(
+  message: Msg<"provider-http-cancel">,
+  _sender: MessageSender,
+  sendResponse: Reply<"provider-http-cancel">
+): void {
+  sendResponse({ ok: true, cancelled: cancelProviderHttpRequest(message.requestId) });
+}
+
 const handleResolveSearchProvider = createResolveSearchProviderHandler({
   getSettings: getSettingsSnapshot,
   getSearchStore: () => getProviderStoreSnapshot("search"),
@@ -775,6 +783,7 @@ const messageHandlerTable = {
   "ai-providers-save": aiProviderHandlers.save,
   "ai-providers-delete": aiProviderHandlers.remove,
   "provider-http": handleProviderHttp,
+  "provider-http-cancel": handleProviderHttpCancel,
   "resolve-ai-provider": aiResolvedProviderHandler,
   "resolve-subtitle-translate-provider": subtitleTranslateProviderHandler,
   "subtitle-translate-siliconflow-key-status": subtitleTranslateSiliconFlowKeyHandlers.status,

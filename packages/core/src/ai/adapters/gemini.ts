@@ -1,6 +1,5 @@
 import type { ProviderHttpResponseLike } from "../../settings/provider-http-shared.js";
 import { formatClock } from "../../shared/clock-text.js";
-import { makeAbortedError } from "../../shared/error-helpers.js";
 import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
   dedupeNativeSearchSources,
@@ -10,6 +9,7 @@ import {
 } from "../native-web-search.js";
 import { formatModelListHttpError } from "./http-error.js";
 import { parseToolArgs } from "./openai.js";
+import { readSseLines } from "./stream-drain.js";
 import type { ChatRequest, ChatToolDefinition, DrainContext, DrainResult, ListModelsInput, ListModelsResult, ProtocolAdapter } from "../protocol-adapter.js";
 import type {
   ChatMessage,
@@ -839,12 +839,6 @@ function parseGeminiMediaToolResponse(
 }
 
 export async function drainGeminiSseStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
-  const reader = response.body?.getReader();
-  if (!reader) {
-    throw new Error("响应没有可读流");
-  }
-  const decoder = new TextDecoder();
-  let buffer = "";
   let content = "";
   let finishReason: string | null = null;
   let usage: ChatUsage | undefined;
@@ -955,25 +949,7 @@ export async function drainGeminiSseStream(response: ProviderHttpResponseLike, c
     }
   };
 
-  while (true) {
-    if (ctx.signal?.aborted) {
-      throw makeAbortedError();
-    }
-    const { value, done } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-
-    for (const rawLine of lines) {
-      processLine(rawLine);
-    }
-  }
-
-  if (buffer.trim()) {
-    processLine(buffer.trim());
-  }
+  await readSseLines(response, ctx.signal, processLine);
 
   if (toolCalls.length > 0) {
     finishReason = "tool_calls";

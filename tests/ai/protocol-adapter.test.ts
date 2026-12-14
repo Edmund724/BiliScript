@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PROTOCOL_ADAPTERS, resolveAdapter } from "@biliscript/core/ai/protocol-adapter";
 import { AI_PROTOCOLS, isAiProtocol } from "@biliscript/core/ai/protocol-vocab";
+import type { ProviderHttpResponseLike } from "@biliscript/core/settings/provider-http-shared";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -123,5 +124,69 @@ describe("listModels（模型列表拉取归 adapter）", () => {
       ],
       finishReason: "tool_calls"
     });
+  });
+});
+
+describe("drainStream 流读取器中止与错误清理", () => {
+  const encoder = new TextEncoder();
+
+  function makeControllableStreamResponse(firstChunk?: string) {
+    let pendingResolve: ((result: { done: true; value?: undefined } | { done: false; value: Uint8Array }) => void) | null = null;
+    let servedFirst = firstChunk === undefined;
+    const cancel = vi.fn(async () => {
+      pendingResolve?.({ done: true });
+      pendingResolve = null;
+    });
+    const releaseLock = vi.fn();
+    const read = vi.fn(async () => {
+      if (!servedFirst) {
+        servedFirst = true;
+        return { done: false as const, value: encoder.encode(firstChunk!) };
+      }
+      return await new Promise<{ done: true; value?: undefined } | { done: false; value: Uint8Array }>((resolve) => {
+        pendingResolve = resolve;
+      });
+    });
+    const response: ProviderHttpResponseLike = {
+      status: 200,
+      ok: true,
+      bodyUsed: false,
+      body: {
+        locked: false,
+        getReader: () => ({ read, cancel, releaseLock }),
+        cancel
+      },
+      text: async () => "",
+      json: async () => ({})
+    };
+    return { response, cancel, releaseLock, read };
+  }
+
+  it.each(AI_PROTOCOLS)("%s：signal 在 read 挂起期间中止 → 立即 cancel reader、释放锁并抛 aborted 错误", async (protocol) => {
+    const adapter = PROTOCOL_ADAPTERS[protocol];
+    const { response, cancel, releaseLock, read } = makeControllableStreamResponse();
+    const controller = new AbortController();
+
+    const draining = adapter.drainStream(response, { signal: controller.signal });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+
+    controller.abort();
+
+    await expect(draining).rejects.toMatchObject({ aborted: true });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(releaseLock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["openai", 'data: {"error":{"message":"upstream boom"}}\n\n'],
+    ["gemini", 'data: {"error":{"message":"upstream boom"}}\n\n'],
+    ["anthropic", 'data: {"type":"error","error":{"type":"overloaded_error","message":"upstream boom"}}\n\n']
+  ] as const)("%s：SSE 中途抛出 error 事件 → 立刻 cancel reader 并释放锁", async (protocol, errorChunk) => {
+    const adapter = PROTOCOL_ADAPTERS[protocol];
+    const { response, cancel, releaseLock } = makeControllableStreamResponse(errorChunk);
+
+    await expect(adapter.drainStream(response, {})).rejects.toThrow("upstream boom");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(releaseLock).toHaveBeenCalledTimes(1);
   });
 });

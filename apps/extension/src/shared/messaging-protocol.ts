@@ -531,6 +531,7 @@ export type AiProvidersDeleteResponse =
   | { ok: false; error?: string };
 export type ProviderHttpMessage = {
   type: "provider-http";
+  requestId?: string;
   url?: string;
   method?: string;
   headers?: Record<string, string>;
@@ -538,6 +539,13 @@ export type ProviderHttpMessage = {
 };
 export type ProviderHttpResponse =
   | { ok: true; status: number; body: string }
+  | { ok: false; error?: string };
+export type ProviderHttpCancelMessage = {
+  type: "provider-http-cancel";
+  requestId: string;
+};
+export type ProviderHttpCancelResponse =
+  | { ok: true; cancelled: boolean }
   | { ok: false; error?: string };
 export type ResolveAiProviderMessage = {
   type: "resolve-ai-provider";
@@ -1261,6 +1269,7 @@ export type BackgroundMessage =
   | AiProvidersSaveMessage
   | AiProvidersDeleteMessage
   | ProviderHttpMessage
+  | ProviderHttpCancelMessage
   | ResolveAiProviderMessage
   | ResolveSubtitleTranslateProviderMessage
   | SubtitleTranslateSiliconFlowKeyStatusMessage
@@ -1724,10 +1733,18 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   "provider-http": registerBackgroundMessage<ProviderHttpMessage, ProviderHttpResponse>({
     reply: "async",
     shape: (message) =>
-      isOptStr(message.url)
+      isOptStr(message.requestId)
+      && isOptStr(message.url)
       && isOptStr(message.method)
       && isOptStringRecord(message.headers)
       && isOptStr(message.body)
+  }),
+  "provider-http-cancel": registerBackgroundMessage<
+    ProviderHttpCancelMessage,
+    ProviderHttpCancelResponse
+  >({
+    reply: "sync",
+    shape: (message) => isNonEmptyStr(message.requestId)
   }),
   "resolve-ai-provider": registerBackgroundMessage<
     ResolveAiProviderMessage,

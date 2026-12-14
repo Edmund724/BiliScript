@@ -116,7 +116,7 @@ import {
   renderReaderPanels
 } from "./view-render.js";
 import { clearTurnCapturedFrameCache } from "@biliscript/reader/notes/turn-frame-cache";
-import { warmUpInitialQuickPrompts } from "./quick-prompts.js";
+import { cancelQuickPromptsWarmUp, warmUpInitialQuickPrompts } from "./quick-prompts.js";
 import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
@@ -417,6 +417,7 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       disposeAllWidgets();
       invalidateReaderSetupFlows("all");
       nativeVideoState.resetForClipSwitch(state.clip.currentClipSignature);
+      cancelQuickPromptsWarmUp();
       resetReaderOverviewState();
       if (state.reader.readingViewOpen && isReaderDetached()) {
         syncDetachedWindowHostTitle("文摘");
@@ -769,6 +770,7 @@ export function closeReadingView() {
   if (isReaderChatTabLoaded()) {
     void closeChatSessionQuietly();
   }
+  cancelQuickPromptsWarmUp();
   resetReaderOverviewState();
   stopReadingViewSync();
   closeScriptHost();

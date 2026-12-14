@@ -463,6 +463,22 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return true;
   }
 
+  function armStopWatchdog(mode: "stop" | "settle"): void {
+    if (settleWatchdogTimer) {
+      return;
+    }
+    settleWatchdogTimer = window.setTimeout(() => {
+      settleWatchdogTimer = 0;
+      if (mode === "stop" && activeTurn) {
+        handleAssistantStopped(activeTurn, "已停止生成");
+        return;
+      }
+      resetStreamState();
+      setStreamingUiState(false);
+      resolveTurnSettles();
+    }, TURN_SETTLE_FALLBACK_MS);
+  }
+
   function settleTurn(): Promise<void> {
     if (!isTurnActive()) {
       return Promise.resolve();
@@ -470,15 +486,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const settledPromise = new Promise<void>((resolveSettle) => {
       pendingSettles.push(resolveSettle);
     });
+    armStopWatchdog("settle");
     requestTurnStop();
-    if (!settleWatchdogTimer) {
-      settleWatchdogTimer = window.setTimeout(() => {
-        settleWatchdogTimer = 0;
-        resetStreamState();
-        setStreamingUiState(false);
-        resolveTurnSettles();
-      }, TURN_SETTLE_FALLBACK_MS);
-    }
     return settledPromise;
   }
 
@@ -2398,6 +2407,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     setStreamingUiState(true, { stopping: true });
     try {
       activePort.postMessage({ action: "stop" });
+      armStopWatchdog("stop");
     } catch {
       resetStreamState();
       setStreamingUiState(false);

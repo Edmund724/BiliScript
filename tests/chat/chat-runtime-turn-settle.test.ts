@@ -182,6 +182,31 @@ describe("stopActiveStream 停止中状态", () => {
     expect(deps.ui.setStreamingUiState).toHaveBeenLastCalledWith(false, { stopping: false });
     expect(runtime.isTurnActive()).toBe(false);
   });
+
+  it("点击停止后既不回 stopped 也不断连 → 兜底窗口后自动结算部分内容、断开端口并退出停止中", async () => {
+    vi.useFakeTimers();
+    const raf = holdRaf();
+    const { deps, runtime, session } = await makeRuntime("问题");
+    emitMessage(session, { type: "token", data: "已吐出的半截回答" });
+    raf.mock.calls[0][0](0);
+    deps.ui.setStreamingUiState.mockClear();
+
+    runtime.stopActiveStream();
+    expect(deps.ui.setStreamingUiState).toHaveBeenCalledWith(true, { stopping: true });
+    expect(runtime.isTurnActive()).toBe(true);
+
+    vi.advanceTimersByTime(TURN_SETTLE_FALLBACK_MS);
+    await flushMicrotasks();
+
+    expect(session.port.disconnect).toHaveBeenCalledTimes(1);
+    expect(deps.ui.setStreamingUiState).toHaveBeenLastCalledWith(false, { stopping: false });
+    expect(runtime.isTurnActive()).toBe(false);
+    expect(chatSessionState.chatHistory[1]).toMatchObject({
+      role: "assistant",
+      content: "已吐出的半截回答",
+      stopped: true
+    });
+  });
 });
 
 describe("settleTurn（在途回合结算）", () => {

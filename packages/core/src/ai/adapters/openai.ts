@@ -1,7 +1,7 @@
 import { parseOpenAiUsage, parseSsePayload } from "../sse-parser.js";
 import type { ProviderHttpResponseLike } from "../../settings/provider-http-shared.js";
-import { makeAbortedError } from "../../shared/error-helpers.js";
 import { formatModelListHttpError } from "./http-error.js";
+import { readSseLines } from "./stream-drain.js";
 import type { ThinkingWireOutput } from "../thinking-wire-map.js";
 import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
@@ -143,12 +143,6 @@ function buildOpenAiNativeSearch(sources: NormalizedSearchResult[]): NativeWebSe
 }
 
 async function drainSseStream({ response, signal, onEvent }: { response: ProviderHttpResponseLike } & DrainContext): Promise<DrainResult> {
-  const reader = response.body?.getReader();
-  if (!reader) {
-    throw new Error("响应没有可读流");
-  }
-  const decoder = new TextDecoder();
-  let buffer = "";
   let content = "";
   let finishReason: string | null = null;
   let usage: ChatUsage | undefined;
@@ -207,26 +201,7 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
     }
   };
 
-  while (true) {
-    if (signal?.aborted) {
-      throw makeAbortedError();
-    }
-
-    const { value, done } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-
-    for (const rawLine of lines) {
-      processLine(rawLine);
-    }
-  }
-
-  if (buffer.trim()) {
-    processLine(buffer);
-  }
+  await readSseLines(response, signal, processLine);
 
   if (!sawDataLine && nonDataLines.length > 0) {
     const rawText = nonDataLines.join("\n");

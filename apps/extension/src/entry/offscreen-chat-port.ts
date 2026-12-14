@@ -387,10 +387,12 @@ function withCachedContextKey<T extends ChatPortMessage>(
   port: PostMessagePort,
   contextKey: string,
   getTranscriptMode?: () => ChatTranscriptMode | undefined,
-  includeCachedContextKey = true
+  includeCachedContextKey = true,
+  onPost?: (data: T) => void
 ) {
   return {
     postMessage: (data: T): void => {
+      onPost?.(data);
       const transcriptMode =
         data.type === "done" || data.type === "stopped" ? getTranscriptMode?.() : undefined;
       safePostMessage(port, {
@@ -576,10 +578,21 @@ class PendingPortChannel<TResult, TMsg extends { requestId: string }> {
   }
 }
 
+type TurnAbortReason = "user-stop" | "disconnect" | "superseded" | "idle-timeout";
+
+interface ActiveTurnMeta {
+  generation: number;
+  controller: AbortController;
+  abortReason: TurnAbortReason | null;
+  cancelRequestedAt: number | null;
+}
+
 interface TurnHandle {
   readonly generation: number;
   readonly signal: AbortSignal;
   isCurrent(): boolean;
+  getAbortReason(): TurnAbortReason | null;
+  getCancelRequestedAt(): number | null;
   armIdleTimeout(targetPort: PostMessagePort): void;
   pauseIdleTimeout(): void;
   askCostGuard(targetPort: PostMessagePort, message: string): Promise<boolean>;
@@ -668,8 +681,7 @@ function parseVideoFrameResult(
 class TurnSession {
   private readonly streamIdleTimeoutMs: number;
   private generationSeq = 0;
-  private activeGeneration = 0;
-  private activeController: AbortController | null = null;
+  private activeTurn: ActiveTurnMeta | null = null;
   private pendingCostGuard: PendingCostGuard | null = null;
   private requestSeq = 0;
   private idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -782,15 +794,22 @@ class TurnSession {
   }
 
   begin(): TurnHandle {
-    this.abort();
+    this.abort("superseded");
     const generation = ++this.generationSeq;
     const controller = new AbortController();
-    this.activeGeneration = generation;
-    this.activeController = controller;
+    const meta: ActiveTurnMeta = {
+      generation,
+      controller,
+      abortReason: null,
+      cancelRequestedAt: null
+    };
+    this.activeTurn = meta;
     return {
       generation,
       signal: controller.signal,
       isCurrent: () => this.isCurrent(generation),
+      getAbortReason: () => meta.abortReason,
+      getCancelRequestedAt: () => meta.cancelRequestedAt,
       armIdleTimeout: (targetPort) => this.armIdleTimeout(generation, targetPort),
       pauseIdleTimeout: () => this.pauseIdleTimeout(generation),
       askCostGuard: (targetPort, message) => this.askCostGuard(generation, targetPort, message),
@@ -805,13 +824,13 @@ class TurnSession {
 
   isCurrent(generation: number): boolean {
     return (
-      generation === this.activeGeneration &&
-      this.activeController !== null &&
-      !this.activeController.signal.aborted
+      this.activeTurn !== null &&
+      generation === this.activeTurn.generation &&
+      !this.activeTurn.controller.signal.aborted
     );
   }
 
-  abort(): void {
+  abort(reason: TurnAbortReason = "user-stop"): void {
     if (this.pendingCostGuard) {
       const resolve = this.pendingCostGuard.resolve;
       this.pendingCostGuard = null;
@@ -820,11 +839,16 @@ class TurnSession {
     for (const channel of this.channels) {
       channel.abortAll();
     }
-    if (this.activeController && !this.activeController.signal.aborted) {
-      this.activeController.abort();
+    if (this.activeTurn) {
+      if (this.activeTurn.cancelRequestedAt === null) {
+        this.activeTurn.cancelRequestedAt = Date.now();
+        this.activeTurn.abortReason = reason;
+      }
+      if (!this.activeTurn.controller.signal.aborted) {
+        this.activeTurn.controller.abort();
+      }
+      this.activeTurn = null;
     }
-    this.activeController = null;
-    this.activeGeneration = 0;
     this.idlePauseCount = 0;
     this.clearIdleTimeout();
   }
@@ -837,7 +861,7 @@ class TurnSession {
     this.idleTimeoutGeneration = generation;
     this.idleTimeoutId = setTimeout(() => {
       if (this.isCurrent(generation)) {
-        this.abort();
+        this.abort("idle-timeout");
         targetPort.postMessage({
           type: "error",
           error: "请求超时（90 秒未返回任何数据），已自动中断"
@@ -870,7 +894,7 @@ class TurnSession {
   }
 
   private releaseIdlePause(generation: number, targetPort: PostMessagePort): void {
-    if (generation !== this.activeGeneration) {
+    if (this.activeTurn?.generation !== generation) {
       return;
     }
     this.idlePauseCount = Math.max(0, this.idlePauseCount - 1);
@@ -892,7 +916,7 @@ class TurnSession {
     }
     const { resolve, generation } = this.pendingCostGuard;
     this.pendingCostGuard = null;
-    resolve(generation === this.activeGeneration ? ok : false);
+    resolve(this.activeTurn?.generation === generation ? ok : false);
   }
 
   requestVideoFrame(
@@ -993,10 +1017,9 @@ class TurnSession {
 
   private finish(generation: number): void {
     this.clearIdleTimeout(generation);
-    if (generation === this.activeGeneration) {
+    if (this.activeTurn?.generation === generation) {
       this.idlePauseCount = 0;
-      this.activeController = null;
-      this.activeGeneration = 0;
+      this.activeTurn = null;
     }
   }
 }
@@ -1098,7 +1121,7 @@ export function attachOffscreenChatPort(
         void handleCompactHistory(msg);
         return;
       case "stop":
-        session.abort();
+        session.abort("user-stop");
         return;
       case "cost-guard-confirm":
         session.resolveCostGuard(msg.ok !== false);
@@ -1138,11 +1161,17 @@ export function attachOffscreenChatPort(
       settledContextKey = settled.contextKey;
     }
     let resolvedTranscriptMode: ChatTranscriptMode | undefined;
+    let terminalPosted = false;
     const ackedPort = withCachedContextKey<ChatPortMessage>(
       port,
       settledContextKey,
       () => resolvedTranscriptMode,
-      !isNativeVideoRequested
+      !isNativeVideoRequested,
+      (data) => {
+        if (data.type === "done" || data.type === "stopped" || data.type === "error") {
+          terminalPosted = true;
+        }
+      }
     );
 
     const turn = session.begin();
@@ -1391,12 +1420,27 @@ export function attachOffscreenChatPort(
         error: e instanceof Error && e.message ? e.message : String(e)
       });
     } finally {
+      if (turn.getAbortReason() === "user-stop" && !terminalPosted) {
+        ackedPort.postMessage({ type: "stopped", reason: "已停止生成" });
+      }
+      const cancelRequestedAt = turn.getCancelRequestedAt();
+      if (cancelRequestedAt !== null) {
+        const upstreamEndedAt = Date.now();
+        logInfo("[BILISCRIPT] cancel stop-loss", {
+          channel: "offscreen-chat",
+          generation: turn.generation,
+          reason: turn.getAbortReason() ?? "user-stop",
+          cancelRequestedAt,
+          upstreamEndedAt,
+          stopLatencyMs: Math.max(0, upstreamEndedAt - cancelRequestedAt)
+        });
+      }
       turn.finish();
     }
   });
 
   port.onDisconnect.addListener(() => {
     consumeRuntimeLastError();
-    session.abort();
+    session.abort("disconnect");
   });
 }

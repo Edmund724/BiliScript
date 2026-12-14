@@ -1,7 +1,8 @@
 import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { state } from "@biliscript/reader/core/state";
-import { logWarn } from "@biliscript/core/shared/logging";
+import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
+import { logInfo, logWarn } from "@biliscript/core/shared/logging";
 import { normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import {
   fromLegacyVideoStoragePair,
@@ -25,7 +26,16 @@ export interface QuickPromptSource {
   subtitleBody?: unknown;
 }
 
-const inflight = new Map<string, Promise<void>>();
+export interface WarmUpQuickPromptsOptions {
+  signal?: AbortSignal | null;
+}
+
+interface InflightQuickPromptTask {
+  promise: Promise<void>;
+  controller: AbortController;
+}
+
+const inflight = new Map<string, InflightQuickPromptTask>();
 
 function parseQuickPromptVideoRef(source: QuickPromptSource): VideoRef | null {
   const bvid = typeof source?.bvid === "string" ? source.bvid : undefined;
@@ -63,7 +73,25 @@ function resolveQuickPromptSite(source: QuickPromptSource, ref: VideoRef | null)
   return "bilibili";
 }
 
-export function warmUpInitialQuickPrompts(source: QuickPromptSource): Promise<void> {
+export function cancelQuickPromptsWarmUp(exceptKey?: string): void {
+  for (const [key, entry] of [...inflight.entries()]) {
+    if (exceptKey !== undefined && key === exceptKey) {
+      continue;
+    }
+    inflight.delete(key);
+    if (!entry.controller.signal.aborted) {
+      entry.controller.abort();
+    }
+  }
+}
+
+export function warmUpInitialQuickPrompts(
+  source: QuickPromptSource,
+  options?: WarmUpQuickPromptsOptions
+): Promise<void> {
+  if (options?.signal?.aborted) {
+    return Promise.resolve();
+  }
   const ref = parseQuickPromptVideoRef(source);
   const site = resolveQuickPromptSite(source, ref);
   const pair = ref ? toLegacyVideoStoragePair(ref) : null;
@@ -83,32 +111,67 @@ export function warmUpInitialQuickPrompts(source: QuickPromptSource): Promise<vo
   }
   const running = inflight.get(key);
   if (running) {
-    return running;
+    return running.promise;
   }
-  let task: Promise<void>;
-  task = generate(key, site, String(source?.title || ""), body)
+  const controller = new AbortController();
+  const externalSignal = options?.signal;
+  const onExternalAbort = (): void => {
+    if (!controller.signal.aborted) {
+      controller.abort();
+    }
+  };
+  if (externalSignal) {
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  let entry!: InflightQuickPromptTask;
+  const promise = generate(key, site, String(source?.title || ""), body, controller.signal)
     .catch(() => null)
     .then(() => {
-      if (inflight.get(key) === task) {
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+      if (inflight.get(key) === entry) {
         inflight.delete(key);
       }
     });
-  inflight.set(key, task);
-  return task;
+  entry = { promise, controller };
+  inflight.set(key, entry);
+  return promise;
 }
 
-async function generate(key: string, site: SiteId, title: string, body: unknown[]): Promise<void> {
+async function generate(
+  key: string,
+  site: SiteId,
+  title: string,
+  body: unknown[],
+  signal: AbortSignal
+): Promise<void> {
+  if (signal.aborted) {
+    return;
+  }
+  let cancelRequestedAt: number | null = null;
+  const onAbort = (): void => {
+    if (cancelRequestedAt === null) {
+      cancelRequestedAt = Date.now();
+    }
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
   try {
     const provider = await resolveActiveProvider();
+    if (signal.aborted) {
+      return;
+    }
     const [{ chatCompletion }, { providerFetchViaOffscreen }] = await Promise.all([
       import("../ai/completion.js"),
       import("../core/provider-http-offscreen.js")
     ]);
+    if (signal.aborted) {
+      return;
+    }
     let text = "";
     await chatCompletion({
       provider,
       messages: buildQuickPromptMessages({ site, title, excerpt: buildQuickPromptExcerpt(body) }),
       stream: true,
+      signal,
       thinkingLevel: "off",
       maxTokens: QUICK_PROMPT_MAX_TOKENS,
       retries: 0,
@@ -122,11 +185,28 @@ async function generate(key: string, site: SiteId, title: string, body: unknown[
       },
       fetchImpl: providerFetchViaOffscreen
     });
+    if (signal.aborted) {
+      return;
+    }
     const prompts = parseQuickPrompts(text);
     if (prompts.length) {
       writeCachedQuickPrompts(key, prompts);
     }
   } catch (error) {
+    if (signal.aborted || isAbortedMarkerError(error) || isAbortNamedError(error)) {
+      return;
+    }
     logWarn("[BILISCRIPT] quick prompt generation failed", { error });
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    if (cancelRequestedAt !== null) {
+      const upstreamEndedAt = Date.now();
+      logInfo("[BILISCRIPT] cancel stop-loss", {
+        channel: "quick-prompts",
+        cancelRequestedAt,
+        upstreamEndedAt,
+        stopLatencyMs: Math.max(0, upstreamEndedAt - cancelRequestedAt)
+      });
+    }
   }
 }

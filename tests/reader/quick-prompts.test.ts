@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
 const mocks = vi.hoisted(() => ({
@@ -18,6 +18,8 @@ vi.mock("../../apps/extension/src/core/provider-http-offscreen.js", () => ({
 }));
 
 let warmUpInitialQuickPrompts: typeof import("../../apps/extension/src/reader/quick-prompts.js").warmUpInitialQuickPrompts;
+let cancelQuickPromptsWarmUp: typeof import("../../apps/extension/src/reader/quick-prompts.js").cancelQuickPromptsWarmUp;
+let registerDebugGate: typeof import("@biliscript/core/shared/logging").registerDebugGate;
 let readCachedQuickPrompts: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").readCachedQuickPrompts;
 let writeCachedQuickPrompts: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
 let subscribeQuickPromptsChange: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").subscribeQuickPromptsChange;
@@ -53,12 +55,20 @@ function streamAnswer(text: string, opts: { reasoning?: string } = {}) {
 async function importModules() {
   const warmup = await import("../../apps/extension/src/reader/quick-prompts.js");
   const cache = await import("../../packages/reader/src/chat/quick-prompt-cache.js");
+  const logging = await import("@biliscript/core/shared/logging");
   warmUpInitialQuickPrompts = warmup.warmUpInitialQuickPrompts;
+  cancelQuickPromptsWarmUp = warmup.cancelQuickPromptsWarmUp;
+  registerDebugGate = logging.registerDebugGate;
   readCachedQuickPrompts = cache.readCachedQuickPrompts;
   writeCachedQuickPrompts = cache.writeCachedQuickPrompts;
   subscribeQuickPromptsChange = cache.subscribeQuickPromptsChange;
   resetQuickPromptCacheForTests = cache.resetQuickPromptCacheForTests;
 }
+
+afterEach(() => {
+  registerDebugGate(() => false);
+  vi.restoreAllMocks();
+});
 
 beforeEach(async () => {
   resetModuleState();
@@ -192,6 +202,67 @@ describe("失败静默（渲染侧回落固定三条）", () => {
   it("输出解析不出问题：不写缓存（不落垃圾 chip）", async () => {
     streamAnswer("抱歉，我无法根据这段字幕生成问题。");
     await warmUpInitialQuickPrompts(SOURCE);
+    expect(readCachedQuickPrompts(CONTEXT_KEY)).toBeNull();
+  });
+});
+
+describe("切视频 / 显式取消止损", () => {
+  it("cancelQuickPromptsWarmUp 中止在飞流式调用、不写脏缓存、不记告警并记录止损耗时", async () => {
+    registerDebugGate(() => true);
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let seenSignal: AbortSignal | undefined;
+    mocks.chatCompletion.mockImplementationOnce(
+      (args: Record<string, unknown>) =>
+        new Promise((_resolve, reject) => {
+          seenSignal = args.signal as AbortSignal | undefined;
+          seenSignal?.addEventListener("abort", () =>
+            reject(Object.assign(new Error("已中止"), { aborted: true }))
+          );
+        })
+    );
+
+    const pending = warmUpInitialQuickPrompts(SOURCE);
+    await vi.waitFor(() => expect(seenSignal).toBeDefined());
+    expect(seenSignal?.aborted).toBe(false);
+
+    cancelQuickPromptsWarmUp();
+    await pending;
+
+    expect(seenSignal?.aborted).toBe(true);
+    expect(readCachedQuickPrompts(CONTEXT_KEY)).toBeNull();
+    expect(warnSpy).not.toHaveBeenCalled();
+    expect(infoSpy).toHaveBeenCalledWith(
+      "[BILISCRIPT] cancel stop-loss",
+      expect.objectContaining({
+        channel: "quick-prompts",
+        cancelRequestedAt: expect.any(Number),
+        upstreamEndedAt: expect.any(Number),
+        stopLatencyMs: expect.any(Number)
+      })
+    );
+  });
+
+  it("传入外部 signal 在 resolveActiveProvider 阶段中止 → 不发起 chatCompletion 且不写缓存", async () => {
+    let resolveProvider!: (provider: Record<string, unknown>) => void;
+    mocks.resolveActiveProvider.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveProvider = resolve; })
+    );
+    const controller = new AbortController();
+
+    const pending = warmUpInitialQuickPrompts(SOURCE, { signal: controller.signal });
+    await vi.waitFor(() => expect(resolveProvider).toBeDefined());
+
+    controller.abort();
+    resolveProvider({
+      baseUrl: "https://api.test/v1",
+      apiKey: "sk-test",
+      model: "test-model",
+      presetId: "custom"
+    });
+    await pending;
+
+    expect(mocks.chatCompletion).not.toHaveBeenCalled();
     expect(readCachedQuickPrompts(CONTEXT_KEY)).toBeNull();
   });
 });

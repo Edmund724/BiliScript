@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installSendMessageHost } from "../helpers/chrome-runtime-host.js";
 import {
@@ -20,7 +20,10 @@ async function loadModule() {
 
 function installProxyBus(next?: ProxyResponder) {
   responder = next || (() => ({ ok: true, status: 200, body: "" }));
-  const host = installSendMessageHost({ "provider-http": (message: unknown) => responder(message) });
+  const host = installSendMessageHost({
+    "provider-http": (message: unknown) => responder(message),
+    "provider-http-cancel": () => ({ ok: true, cancelled: true })
+  });
   sent = host.sent;
 }
 
@@ -29,6 +32,11 @@ function stubChrome(overrides = {}) {
   vi.stubGlobal("chrome", { ...previous, ...overrides });
   installProxyBus();
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 beforeEach(() => {
   resetModuleState();
@@ -163,6 +171,98 @@ describe("handleProviderHttpRequest（SW 侧代发）", () => {
     expect(init.signal.aborted).toBe(true);
     expect(textMock).toHaveBeenCalledTimes(1);
   });
+
+  it("显式取消（cancelProviderHttpRequest）→ 立即 abort 在飞 fetch 并记录止损耗时观测", async () => {
+    const { registerDebugGate } = await import("@biliscript/core/shared/logging");
+    registerDebugGate(() => true);
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    let seenSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation(
+      (_url: unknown, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          seenSignal = init.signal!;
+          init.signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        })
+    );
+    const { cancelProviderHttpRequest, handleProviderHttpRequest } = await loadModule();
+
+    const pending = handleProviderHttpRequest({
+      requestId: "phttp-stop-1",
+      url: "https://api.example.com/v1/chat/completions?key=secret-token",
+      method: "POST",
+      headers: { authorization: "Bearer sk-secret" }
+    });
+    await vi.waitFor(() => expect(seenSignal).toBeDefined());
+    expect(seenSignal?.aborted).toBe(false);
+
+    expect(cancelProviderHttpRequest("phttp-stop-1")).toBe(true);
+    expect(cancelProviderHttpRequest("unknown-id")).toBe(false);
+
+    const resp = await pending;
+    expect(seenSignal?.aborted).toBe(true);
+    expect(resp.ok).toBe(false);
+    expect(infoSpy).toHaveBeenCalledWith(
+      "[BILISCRIPT] cancel stop-loss",
+      expect.objectContaining({
+        channel: "provider-http-bg",
+        requestId: "phttp-stop-1",
+        cancelRequestedAt: expect.any(Number),
+        upstreamEndedAt: expect.any(Number),
+        stopLatencyMs: expect.any(Number)
+      })
+    );
+    const logged = infoSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(logged.upstreamEndedAt).toBeGreaterThanOrEqual(logged.cancelRequestedAt as number);
+    expect(JSON.stringify(logged)).not.toContain("secret-token");
+    expect(JSON.stringify(logged)).not.toContain("sk-secret");
+  });
+
+  it("权限预检挂起期间取消 → 预检落定后不发 fetch", async () => {
+    let resolvePerm!: (granted: boolean) => void;
+    stubChrome({
+      permissions: {
+        contains: vi.fn(() => new Promise<boolean>((resolve) => { resolvePerm = resolve; }))
+      }
+    });
+    const { cancelProviderHttpRequest, handleProviderHttpRequest } = await loadModule();
+
+    const pending = handleProviderHttpRequest({
+      requestId: "phttp-perm-1",
+      url: "https://api.example.com/v1/chat/completions",
+      method: "POST"
+    });
+    await vi.waitFor(() => expect(resolvePerm).toBeDefined());
+
+    expect(cancelProviderHttpRequest("phttp-perm-1")).toBe(true);
+    resolvePerm(true);
+
+    const resp = await pending;
+    expect(resp.ok).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("响应头已到、正文读取中取消 → 立即取消 body 并结束等待，不等 15s 超时", async () => {
+    const bodyCancel = vi.fn(async () => {});
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: { cancel: bodyCancel },
+      text: vi.fn(() => new Promise<string>(() => {}))
+    });
+    const { cancelProviderHttpRequest, handleProviderHttpRequest } = await loadModule();
+
+    const pending = handleProviderHttpRequest({
+      requestId: "phttp-body-1",
+      url: "https://api.example.com/v1/chat/completions",
+      method: "POST"
+    });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    expect(cancelProviderHttpRequest("phttp-body-1")).toBe(true);
+    const resp = await pending;
+    expect(resp.ok).toBe(false);
+    expect(bodyCancel).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("providerFetchViaBackground（content 侧 fetch 兼容实现）", () => {
@@ -229,7 +329,7 @@ describe("providerFetchViaBackground（content 侧 fetch 兼容实现）", () =>
     expect(sent).toHaveLength(0);
   });
 
-  it("等待中中止 → 以 AbortError 拒绝（在飞请求无法撤回，只结束本端等待）", async () => {
+  it("等待中中止 → 立即以 AbortError 拒绝，并携带相同 requestId 通知 SW 取消在飞请求", async () => {
     installProxyBus(() => undefined);
     const { providerFetchViaBackground } = await loadModule();
     const controller = new AbortController();
@@ -241,9 +341,16 @@ describe("providerFetchViaBackground（content 侧 fetch 兼容实现）", () =>
     controller.abort();
 
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(sent).toHaveLength(2);
+    const req = sent[0] as { type: string; requestId?: string };
+    const cancel = sent[1] as { type: string; requestId?: string };
+    expect(req.type).toBe("provider-http");
+    expect(typeof req.requestId).toBe("string");
+    expect(req.requestId!.length).toBeGreaterThan(0);
+    expect(cancel).toEqual({ type: "provider-http-cancel", requestId: req.requestId });
   });
 
-  it("未中止的 signal 不干扰正常回包（落定后摘监听，无悬挂）", async () => {
+  it("未中止的 signal 不干扰正常回包（落定后摘监听，不再发取消消息）", async () => {
     const { providerFetchViaBackground } = await loadModule();
     const controller = new AbortController();
 
@@ -253,5 +360,6 @@ describe("providerFetchViaBackground（content 侧 fetch 兼容实现）", () =>
 
     expect(resp.ok).toBe(true);
     controller.abort();
+    expect(sent.filter((item) => (item as { type?: string }).type === "provider-http-cancel")).toHaveLength(0);
   });
 });

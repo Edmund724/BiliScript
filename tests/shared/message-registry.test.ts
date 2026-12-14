@@ -24,6 +24,7 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "ai-providers-save": "async",
   "ai-providers-delete": "async",
   "provider-http": "async",
+  "provider-http-cancel": "sync",
   "resolve-ai-provider": "async",
   "resolve-subtitle-translate-provider": "async",
   "subtitle-translate-siliconflow-key-status": "async",
@@ -106,6 +107,7 @@ const SHAPE_REGISTERED_TYPES = [
   "permission-grant-result",
   "player-ai-quick-action",
   "provider-http",
+  "provider-http-cancel",
   "request-optional-permission",
   "request-provider-origins",
   "resolve-ai-provider",
@@ -231,8 +233,16 @@ describe("SW 消息注册表：payload 最小 schema 判据", () => {
   it("高风险载荷消息：provider-http / download-note-artifact / permission-grant-result / search-cache / segment-cache", () => {
     const providerHttp = shapeOf("provider-http");
     expect(providerHttp({ type: "provider-http", url: "https://api.example.com", headers: { Authorization: "x" } })).toBe(true);
+    expect(providerHttp({ type: "provider-http", requestId: "phttp-1", url: "https://api.example.com" })).toBe(true);
+    expect(providerHttp({ type: "provider-http", requestId: 123, url: "https://api.example.com" })).toBe(false);
     expect(providerHttp({ type: "provider-http", headers: { Authorization: 123 } })).toBe(false);
     expect(providerHttp({ type: "provider-http", url: 123 })).toBe(false);
+
+    const providerHttpCancel = shapeOf("provider-http-cancel");
+    expect(providerHttpCancel({ type: "provider-http-cancel", requestId: "phttp-1" })).toBe(true);
+    expect(providerHttpCancel({ type: "provider-http-cancel", requestId: "" })).toBe(false);
+    expect(providerHttpCancel({ type: "provider-http-cancel", requestId: 123 })).toBe(false);
+    expect(providerHttpCancel({ type: "provider-http-cancel" })).toBe(false);
 
     const download = shapeOf("download-note-artifact");
     expect(download({ type: "download-note-artifact", markdown: "# md", fileName: "note.md" })).toBe(true);

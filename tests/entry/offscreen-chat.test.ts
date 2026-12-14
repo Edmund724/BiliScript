@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerDebugGate } from "@biliscript/core/shared/logging";
 import type { ChatEventSink, RunLadderChatArgs, RunLadderChatDeps } from "../../apps/extension/src/ai/ladder.js";
 import {
   HOST_INVALID_ORIGIN_HINT,
@@ -1780,5 +1781,106 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     await vi.waitFor(() => expect(capturedToolNames).toHaveLength(4));
     expect(capturedToolNames[3]).not.toContain("mcp__obsidian__read_note");
     expect(hostRequests).toHaveLength(1);
+  });
+});
+
+describe("attachOffscreenChatPort 预备期停止回执与止损观测", () => {
+  beforeEach(() => {
+    runLadderChatMock.mockReset();
+    installChatHost({
+      "resolve-ai-provider": defaultProviderReply
+    });
+  });
+
+  afterEach(() => {
+    registerDebugGate(() => false);
+    vi.restoreAllMocks();
+  });
+
+  it("在 resolveExtraTools 预备阶段收到 stop → 中止信号、不启动 ladder、补发 stopped 回执并记录止损耗时", async () => {
+    registerDebugGate(() => true);
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    let releaseTools!: () => void;
+    let seenSignal: AbortSignal | undefined;
+    const session = attachDirectPort({
+      resolveExtraTools: ({ signal }) => {
+        seenSignal = signal;
+        return new Promise((resolve) => {
+          releaseTools = () => resolve([]);
+        });
+      }
+    });
+
+    session.send({
+      action: "chat",
+      providerId: "p1",
+      contextKey: "video:BVprestop|1",
+      context: { title: "预备期停止", subtitleBody: [{ from: 0, to: 5, content: "正文" }] },
+      prompt: "帮我总结"
+    });
+    await vi.waitFor(() => expect(seenSignal).toBeDefined());
+    expect(seenSignal?.aborted).toBe(false);
+
+    session.send({ action: "stop" });
+    expect(seenSignal?.aborted).toBe(true);
+    releaseTools();
+
+    await vi.waitFor(() =>
+      expect(session.postedMessages).toContainEqual(
+        expect.objectContaining({ type: "stopped", reason: "已停止生成" })
+      )
+    );
+    expect(runLadderChatMock).not.toHaveBeenCalled();
+    expect(infoSpy).toHaveBeenCalledWith(
+      "[BILISCRIPT] cancel stop-loss",
+      expect.objectContaining({
+        channel: "offscreen-chat",
+        reason: "user-stop",
+        cancelRequestedAt: expect.any(Number),
+        upstreamEndedAt: expect.any(Number),
+        stopLatencyMs: expect.any(Number)
+      })
+    );
+  });
+
+  it("预备阶段被新 chat 覆盖（superseded）→ 中止旧回合但不误发 stopped 干扰新回合", async () => {
+    let releaseFirst!: () => void;
+    let callCount = 0;
+    let firstSignal: AbortSignal | undefined;
+    runLadderChatMock.mockImplementation(async ({ port }: { port: ChatEventSink }) => {
+      port.postMessage({ type: "done" });
+    });
+    const session = attachDirectPort({
+      resolveExtraTools: ({ signal }) => {
+        callCount += 1;
+        if (callCount === 1) {
+          firstSignal = signal;
+          return new Promise((resolve) => {
+            releaseFirst = () => resolve([]);
+          });
+        }
+        return [];
+      }
+    });
+
+    const baseMsg = {
+      action: "chat",
+      providerId: "p1",
+      contextKey: "video:BVsuperseded|1",
+      context: { title: "新回合覆盖", subtitleBody: [{ from: 0, to: 5, content: "正文" }] }
+    };
+    session.send({ ...baseMsg, prompt: "第一问" });
+    await vi.waitFor(() => expect(firstSignal).toBeDefined());
+
+    session.send({ ...baseMsg, prompt: "第二问" });
+    expect(firstSignal?.aborted).toBe(true);
+    releaseFirst();
+
+    await vi.waitFor(() =>
+      expect(session.postedMessages).toContainEqual(expect.objectContaining({ type: "done" }))
+    );
+    expect(
+      session.postedMessages.filter((msg) => (msg as { type?: string }).type === "stopped")
+    ).toHaveLength(0);
   });
 });

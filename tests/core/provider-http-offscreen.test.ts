@@ -961,4 +961,61 @@ describe("attachProviderHttpPort（offscreen 侧）", () => {
       vi.useRealTimers();
     }
   });
+
+  it("流式读取中端口断连 → abort fetch、cancel reader 并记录止损耗时观测", async () => {
+    const { registerDebugGate } = await import("@biliscript/core/shared/logging");
+    registerDebugGate(() => true);
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      let seenSignal: AbortSignal | undefined;
+      const cancelMock = vi.fn().mockResolvedValue(undefined);
+      fetchMock.mockImplementation(async (_url: unknown, init: RequestInit) => {
+        seenSignal = init.signal!;
+        return {
+          status: 200,
+          body: {
+            getReader: () => ({
+              read: () => new Promise<ReadableStreamReadResult<Uint8Array>>(() => {}),
+              cancel: cancelMock
+            })
+          }
+        };
+      });
+      const { attachProviderHttpPort } = await loadModule();
+      const port = makeFakePort("provider-http-offscreen");
+
+      attachProviderHttpPort(port as unknown as chrome.runtime.Port);
+      port.send({
+        action: "provider-http",
+        url: "https://api.example.com/v1/chat/completions?key=secret-key",
+        method: "POST",
+        headers: { authorization: "Bearer sk-offscreen" }
+      });
+      await vi.waitFor(() => expect(seenSignal).toBeDefined());
+
+      port.fireDisconnect();
+
+      await vi.waitFor(() => expect(cancelMock).toHaveBeenCalledTimes(1));
+      expect(seenSignal?.aborted).toBe(true);
+      await vi.waitFor(() =>
+        expect(infoSpy).toHaveBeenCalledWith(
+          "[BILISCRIPT] cancel stop-loss",
+          expect.objectContaining({
+            channel: "provider-http-offscreen",
+            reason: "port-disconnect",
+            cancelRequestedAt: expect.any(Number),
+            upstreamEndedAt: expect.any(Number),
+            stopLatencyMs: expect.any(Number)
+          })
+        )
+      );
+      const logged = infoSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(logged.upstreamEndedAt).toBeGreaterThanOrEqual(logged.cancelRequestedAt as number);
+      expect(JSON.stringify(logged)).not.toContain("secret-key");
+      expect(JSON.stringify(logged)).not.toContain("sk-offscreen");
+    } finally {
+      registerDebugGate(() => false);
+      infoSpy.mockRestore();
+    }
+  });
 });

@@ -1,5 +1,4 @@
 import type { ProviderHttpResponseLike } from "../../settings/provider-http-shared.js";
-import { makeAbortedError } from "../../shared/error-helpers.js";
 import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
   dedupeNativeSearchSources,
@@ -9,6 +8,7 @@ import {
 } from "../native-web-search.js";
 import { DEFAULT_MAX_TOKENS } from "../output-budget.js";
 import { listOpenAiCompatibleModels, parseToolArgs } from "./openai.js";
+import { readSseLines } from "./stream-drain.js";
 import type { ChatRequest, DrainContext, DrainResult, ListModelsInput, ListModelsResult, ProtocolAdapter } from "../protocol-adapter.js";
 import type { ChatMessage, ChatToolCall, ChatUsage, ThinkingBlock } from "../types.js";
 
@@ -332,12 +332,6 @@ export const anthropicAdapter: ProtocolAdapter = {
   },
 
   async drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
-    const reader = response.body?.getReader();
-    if (!reader) {
-      throw new Error("响应没有可读流");
-    }
-    const decoder = new TextDecoder();
-    let buffer = "";
     let content = "";
     let finishReason: string | null = null;
     let usage: ChatUsage | undefined;
@@ -464,26 +458,7 @@ export const anthropicAdapter: ProtocolAdapter = {
       }
     };
 
-    while (true) {
-      if (ctx.signal?.aborted) {
-        throw makeAbortedError();
-      }
-
-      const { value, done } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-
-      for (const rawLine of lines) {
-        processLine(rawLine);
-      }
-    }
-
-    if (buffer.trim()) {
-      processLine(buffer);
-    }
+    await readSseLines(response, ctx.signal, processLine);
 
     if (!sawDataLine && nonDataLines.length > 0) {
       const rawText = nonDataLines.join("\n");
