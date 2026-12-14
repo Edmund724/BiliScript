@@ -69,9 +69,25 @@ import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import org.json.JSONArray
 
 internal const val EXTRA_THEME_MODE = "com.biliscript.android.EXTRA_THEME_MODE"
 internal const val EXTRA_PALETTE = "com.biliscript.android.EXTRA_PALETTE"
+internal const val EXTRA_MODE = "com.biliscript.android.EXTRA_MODE"
+
+internal const val MODE_BROWSE = "browse"
+internal const val MODE_LOGIN = "login"
+internal const val MODE_CLEAR_ONLY = "clear_only"
+
+internal const val EXTRA_RESULT_SESSDATA = "sessdata"
+internal const val EXTRA_RESULT_BILI_JCT = "bili_jct"
+internal const val EXTRA_RESULT_DEDE_USER_ID = "dede_user_id"
+internal const val EXTRA_RESULT_DEDE_USER_ID_CK_MD5 = "dede_user_id_ck_md5"
+internal const val EXTRA_RESULT_REFRESH_TOKEN = "refresh_token"
+internal const val EXTRA_RESULT_BUVID3 = "buvid3"
+internal const val EXTRA_RESULT_BUVID4 = "buvid4"
+
+internal const val OFFICIAL_H5_LOGIN_URL = "https://passport.bilibili.com/h5-app/passport/login"
 
 internal fun libraryEntry(page: String?): Uri? = when (page) {
     "watchlater" -> Uri.parse("https://www.bilibili.com/watchlater/")
@@ -88,9 +104,24 @@ internal fun libraryIntent(
     val entry = requireNotNull(libraryEntry(page)) { "不支持的官方片单入口：$page" }
     return Intent(context, BiliLibraryActivity::class.java)
         .setData(entry)
+        .putExtra(EXTRA_MODE, MODE_BROWSE)
         .putExtra(EXTRA_THEME_MODE, themeMode.wireValue)
         .putExtra(EXTRA_PALETTE, palette.wireValue)
 }
+
+internal fun authLoginIntent(
+    context: Context,
+    themeMode: ReaderThemeMode,
+    palette: ReaderPalette
+): Intent = Intent(context, BiliLibraryActivity::class.java)
+    .setData(Uri.parse(OFFICIAL_H5_LOGIN_URL))
+    .putExtra(EXTRA_MODE, MODE_LOGIN)
+    .putExtra(EXTRA_THEME_MODE, themeMode.wireValue)
+    .putExtra(EXTRA_PALETTE, palette.wireValue)
+
+internal fun clearAuthWebDataIntent(context: Context): Intent =
+    Intent(context, BiliLibraryActivity::class.java)
+        .putExtra(EXTRA_MODE, MODE_CLEAR_ONLY)
 
 internal fun resolveLibraryTheme(
     intent: Intent,
@@ -116,6 +147,19 @@ internal fun libraryPage(uri: Uri): Boolean {
     }
 }
 
+internal fun loginAllowedPage(uri: Uri): Boolean {
+    if (uri.scheme != "https") return false
+    return when (uri.encodedAuthority) {
+        "passport.bilibili.com",
+        "account.bilibili.com",
+        "passport.biligame.com",
+        "www.bilibili.com",
+        "m.bilibili.com",
+        "space.bilibili.com" -> true
+        else -> false
+    }
+}
+
 internal fun librarySelection(uri: Uri, userGesture: Boolean): String? {
     if (!userGesture || uri.scheme != "https") return null
     if (uri.encodedAuthority != "www.bilibili.com" && uri.encodedAuthority != "m.bilibili.com") return null
@@ -127,11 +171,35 @@ internal fun librarySelection(uri: Uri, userGesture: Boolean): String? {
     return id?.takeIf(libraryVideoId::matches)
 }
 
+internal fun parseWebViewCookieString(raw: String?): Map<String, String> {
+    if (raw.isNullOrBlank()) return emptyMap()
+    val result = LinkedHashMap<String, String>()
+    for (part in cleanCredential(raw).split(';')) {
+        val eq = part.indexOf('=')
+        if (eq <= 0) continue
+        val name = part.substring(0, eq).trim()
+        val value = cleanCredential(part.substring(eq + 1)).trim()
+        if (name.isNotEmpty() && value.isNotEmpty()) {
+            result[name] = value
+        }
+    }
+    return result
+}
+
+private fun decodeJsStringResult(raw: String?): String? {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed == "null" || trimmed == "undefined") return null
+    val parsed = runCatching { JSONArray("[$trimmed]").optString(0) }.getOrNull() ?: trimmed
+    return cleanCredential(parsed).trim().ifEmpty { null }
+}
+
 // WebView 的数据目录必须在本进程首次使用 android.webkit 之前设置，且只能设置一次。
 private object LibraryBrowser {
     init {
         WebView.setDataDirectorySuffix("bili_auth")
     }
+
+    fun ensureSuffix() = Unit
 
     @SuppressLint("SetJavaScriptEnabled")
     fun create(activity: BiliLibraryActivity) = WebView(activity).apply {
@@ -156,19 +224,40 @@ class BiliLibraryActivity : ComponentActivity() {
 
     private var browser: WebView? = null
     private val activeBrowser = mutableStateOf<WebView?>(null)
+    private var loginHandedOff = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         check(Application.getProcessName() == "$packageName:bili_auth")
         activePickers++
-        val entry = intent.data?.takeIf(::libraryPage) ?: return finish()
+
+        val mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_BROWSE
+        if (mode == MODE_CLEAR_ONLY) {
+            LibraryBrowser.ensureSuffix()
+            wipeWebStorageAndFinish(resultOk = true)
+            return
+        }
+
+        val isLoginMode = mode == MODE_LOGIN
+        val entry = if (isLoginMode) {
+            intent.data?.takeIf(::loginAllowedPage) ?: Uri.parse(OFFICIAL_H5_LOGIN_URL)
+        } else {
+            intent.data?.takeIf(::libraryPage) ?: return finish()
+        }
         val (themeMode, palette) = resolveLibraryTheme(intent, UiBootstrapPrefs(this).read())
-        val pageTitle = if (entry == libraryEntry("space")) "个人空间 · 收藏与订阅" else "稍后再看"
+        val pageTitle = when {
+            isLoginMode -> "B 站官方网页登录"
+            entry == libraryEntry("space") -> "个人空间 · 收藏与订阅"
+            else -> "稍后再看"
+        }
 
         val web = LibraryBrowser.create(this).apply {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return request.url.scheme != "https"
+                    if (isLoginMode) {
+                        return !loginAllowedPage(request.url)
+                    }
                     if (libraryPage(request.url)) return false
                     val video = librarySelection(request.url, request.hasGesture() && !request.isRedirect)
                     if (video != null) {
@@ -182,12 +271,26 @@ class BiliLibraryActivity : ComponentActivity() {
 
                 // 部分表单提交不会经过 shouldOverrideUrlLoading。
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                    if (!request.isForMainFrame || libraryPage(request.url)) return null
+                    if (!request.isForMainFrame) return null
+                    val allowed = if (isLoginMode) loginAllowedPage(request.url) else libraryPage(request.url)
+                    if (allowed) return null
                     return WebResourceResponse("text/plain", "UTF-8", null)
                 }
 
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (isLoginMode) inspectLoginCookies(view)
+                }
+
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    if (isLoginMode) inspectLoginCookies(view)
+                }
+
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame) notice("官方网页加载失败，请检查网络后重新打开片单。")
+                    if (request.isForMainFrame) {
+                        notice(if (isLoginMode) "官方登录页加载失败，请检查网络后重试。" else "官方网页加载失败，请检查网络后重新打开片单。")
+                    }
                 }
             }
             loadUrl(entry.toString())
@@ -318,16 +421,54 @@ class BiliLibraryActivity : ComponentActivity() {
         }
     }
 
+    private fun inspectLoginCookies(view: WebView) {
+        if (loginHandedOff) return
+        val manager = CookieManager.getInstance()
+        val combined = LinkedHashMap<String, String>()
+        combined.putAll(parseWebViewCookieString(manager.getCookie("https://passport.bilibili.com")))
+        combined.putAll(parseWebViewCookieString(manager.getCookie("https://www.bilibili.com")))
+        val sessdata = combined["SESSDATA"]
+        val biliJct = combined["bili_jct"]
+        val dedeUserId = combined["DedeUserID"]
+        if (sessdata.isNullOrBlank() || biliJct.isNullOrBlank() || dedeUserId.isNullOrBlank()) return
+
+        loginHandedOff = true
+        view.evaluateJavascript(
+            "(function(){try{return window.localStorage.getItem('ac_time_value');}catch(e){return null;}})()"
+        ) { rawRefreshToken ->
+            val refreshToken = decodeJsStringResult(rawRefreshToken)
+            val resultIntent = Intent()
+                .putExtra(EXTRA_RESULT_SESSDATA, sessdata)
+                .putExtra(EXTRA_RESULT_BILI_JCT, biliJct)
+                .putExtra(EXTRA_RESULT_DEDE_USER_ID, dedeUserId)
+                .apply {
+                    combined["DedeUserID__ckMd5"]?.let { putExtra(EXTRA_RESULT_DEDE_USER_ID_CK_MD5, it) }
+                    refreshToken?.let { putExtra(EXTRA_RESULT_REFRESH_TOKEN, it) }
+                    combined["buvid3"]?.let { putExtra(EXTRA_RESULT_BUVID3, it) }
+                    combined["buvid4"]?.let { putExtra(EXTRA_RESULT_BUVID4, it) }
+                }
+            setResult(RESULT_OK, resultIntent)
+            clearLibrary()
+        }
+    }
+
     private fun clearLibrary() {
-        val web = browser ?: return
-        web.stopLoading()
-        web.clearHistory()
-        web.clearCache(true)
-        destroyBrowser()
+        val web = browser
+        if (web != null) {
+            web.stopLoading()
+            web.clearHistory()
+            web.clearCache(true)
+            destroyBrowser()
+        }
+        wipeWebStorageAndFinish(resultOk = false)
+    }
+
+    private fun wipeWebStorageAndFinish(resultOk: Boolean) {
         WebStorage.getInstance().deleteAllData()
         val cookies = CookieManager.getInstance()
         cookies.removeAllCookies {
             cookies.flush()
+            if (resultOk) setResult(RESULT_OK)
             finish()
         }
     }

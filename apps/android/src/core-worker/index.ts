@@ -6,6 +6,7 @@ import type { AiContext } from "@biliscript/core/ai/types";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
 import { AsrNotice, runAndroidAsr } from "./asr";
+import { createBiliAuthService } from "./auth";
 import { createHttpPort } from "./http";
 import { createSettings, generationConfig } from "./settings";
 import { createPublicReader, saveAsr } from "./public-reader";
@@ -16,6 +17,7 @@ declare function __asrBeginSave(): boolean;
 let http: ReturnType<typeof createHttpPort> | undefined;
 let storage: ReturnType<typeof createStoragePort> | undefined;
 let settings: ReturnType<typeof createSettings> | undefined;
+let auth: ReturnType<typeof createBiliAuthService> | undefined;
 let reader: ReturnType<typeof createPublicReader> | undefined;
 
 const biliscriptCore = {
@@ -45,8 +47,16 @@ const biliscriptCore = {
   get storage() {
     return storage ??= createStoragePort();
   },
+  get auth() {
+    return auth ??= createBiliAuthService(this.http);
+  },
+  get collections() {
+    return {
+      query: (rawInput?: Record<string, unknown>) => this.auth.queryPersonalLibrary(rawInput)
+    };
+  },
   get reader() {
-    return reader ??= createPublicReader(this.http, this.storage);
+    return reader ??= createPublicReader(this.http, this.storage, url => this.auth.signUrl(url));
   }
 };
 
