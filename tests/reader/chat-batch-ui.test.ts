@@ -126,21 +126,33 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     expect(callbacks.onStop).toHaveBeenCalledTimes(1);
 
     machine.resume();
-    machine.recordOutcome({ outcome: "success", conversationId: "conv-1" });
-    machine.beginVideo({
-      bvid: "BV1two000002",
-      pageIndex: 2,
-      title: "第二期视频",
-      url: "https://www.bilibili.com/video/BV1two000002/?p=2"
-    });
+    machine.recordOutcome({ outcome: "failed", reason: "语音转写失败" });
+    machine.beginVideo(
+      {
+        bvid: "BV1two000002",
+        pageIndex: 2,
+        title: "第二期视频",
+        url: "https://www.bilibili.com/video/BV1two000002/?p=2"
+      },
+      "summarizing"
+    );
+    ui.render(machine.getSnapshot());
+    expect(barEl.textContent).toContain("已完成 1/3 · 成功 0 · 失败 1");
+
     machine.recordOutcome({ outcome: "skipped", reason: "已有历史总结" });
-    machine.beginVideo({
-      bvid: "BV1thr000003",
-      pageIndex: 1,
-      title: "第三期视频",
-      url: "https://www.bilibili.com/video/BV1thr000003/"
-    });
-    machine.recordOutcome({ outcome: "failed", reason: "HTTP 429 限流" });
+    machine.beginVideo(
+      {
+        bvid: "BV1thr000003",
+        pageIndex: 1,
+        title: "第三期视频",
+        url: "https://www.bilibili.com/video/BV1thr000003/"
+      },
+      "summarizing"
+    );
+    ui.render(machine.getSnapshot());
+    expect(barEl.textContent).toContain("已完成 1/3 · 成功 0 · 跳过 1 · 失败 1");
+
+    machine.recordOutcome({ outcome: "success", conversationId: "conv-3" });
     ui.render(machine.finish("no-next-video"));
 
     expect(triggerBtn.classList.contains("is-batch-active")).toBe(false);
@@ -149,7 +161,7 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     const items = barEl.querySelectorAll<HTMLButtonElement>(".chat-batch-summary-item");
     expect(items).toHaveLength(3);
     expect(items[1]!.textContent).toContain("第二期视频 · P2");
-    expect(items[2]!.textContent).toContain("HTTP 429 限流");
+    expect(items[0]!.textContent).toContain("语音转写失败");
 
     items[1]!.click();
     expect(callbacks.onSelectItem).toHaveBeenCalledWith(

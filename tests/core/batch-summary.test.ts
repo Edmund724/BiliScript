@@ -112,7 +112,7 @@ describe("batch-summary 无字幕策略联动与视频身份键", () => {
 });
 
 describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停恢复", () => {
-  it("跳过项不消耗次数上限，成功达到 maxCount 时返回 max-count 停止", () => {
+  it("跳过项不消耗次数上限，失败项计入次数上限，成功与失败合计达到 maxCount 时返回 max-count 停止", () => {
     const machine = createBatchSummaryStateMachine({
       prompt: "总结",
       maxCount: 2,
@@ -131,22 +131,33 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
 
     machine.beginVideo({ bvid: "BV1v00000003", pageIndex: 1, title: "视频3", url: "https://www.bilibili.com/video/BV1v00000003/" });
     machine.recordOutcome({ outcome: "failed", reason: "HTTP 429" });
-    expect(machine.shouldStopAfterLastItem()).toBeNull();
-
-    machine.beginVideo({ bvid: "BV1v00000004", pageIndex: 1, title: "视频4", url: "https://www.bilibili.com/video/BV1v00000004/" });
-    machine.recordOutcome({ outcome: "success", conversationId: "c4" });
     expect(machine.shouldStopAfterLastItem()).toBe("max-count");
 
     const final = machine.finish("max-count");
     expect(final).toMatchObject({
       status: "completed",
       stopReason: "max-count",
-      processedCount: 4,
-      successCount: 2,
+      processedCount: 3,
+      successCount: 1,
       skippedCount: 1,
       failedCount: 1,
       currentItem: null
     });
+
+    const allFailedMachine = createBatchSummaryStateMachine({
+      prompt: "总结",
+      maxCount: 2,
+      stopBvid: null,
+      overwriteExisting: false,
+      skipNoSubtitle: false
+    });
+    allFailedMachine.beginVideo({ bvid: "BV1f00000001", pageIndex: 1, title: "失败1", url: "https://www.bilibili.com/video/BV1f00000001/" });
+    allFailedMachine.recordOutcome({ outcome: "failed", reason: "ASR 失败" });
+    expect(allFailedMachine.shouldStopAfterLastItem()).toBeNull();
+
+    allFailedMachine.beginVideo({ bvid: "BV1f00000002", pageIndex: 1, title: "失败2", url: "https://www.bilibili.com/video/BV1f00000002/" });
+    allFailedMachine.recordOutcome({ outcome: "failed", reason: "ASR 失败" });
+    expect(allFailedMachine.shouldStopAfterLastItem()).toBe("max-count");
   });
 
   it("命中截止 BV 号（包含语义）后立即返回 stop-bvid，并支持已访问循环检测与暂停恢复", () => {

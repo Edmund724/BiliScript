@@ -327,6 +327,12 @@ export interface BatchSummaryStateMachine {
   finish(reason: BatchStopReason): BatchSummarySnapshot;
 }
 
+export function getBatchConsumedCount(
+  counts: Pick<BatchSummarySnapshot, "successCount" | "failedCount">
+): number {
+  return counts.successCount + counts.failedCount;
+}
+
 export function createBatchSummaryStateMachine(
   config: BatchSummaryConfig
 ): BatchSummaryStateMachine {
@@ -426,7 +432,10 @@ export function createBatchSummaryStateMachine(
     if (last && doesVideoMatchStopBvid(config.stopBvid, last)) {
       return "stop-bvid";
     }
-    if (config.maxCount !== null && successCount >= config.maxCount) {
+    if (
+      config.maxCount !== null &&
+      getBatchConsumedCount({ successCount, failedCount }) >= config.maxCount
+    ) {
       return "max-count";
     }
     return null;

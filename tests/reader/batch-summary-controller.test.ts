@@ -430,6 +430,38 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
     expect(final.items[2]!.reason).toContain("无法发送");
   });
 
+  it("设定次数上限时失败项同样计入总次数，全部失败达到上限后立即停止而不顺延后续视频", async () => {
+    const playlist = [
+      makeClip(1, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: null }),
+      makeClip(2, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: null }),
+      makeClip(3),
+      makeClip(4)
+    ];
+    const h = makeHostHarness(playlist, {
+      asrAutoFallback: "on-demand",
+      asrBehavior: async () => ({ ok: false, status: "error", reason: "asr-auth" })
+    });
+
+    h.controller.start({ ...BASE_CONFIG, maxCount: 2 });
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+
+    const final = h.controller.getSnapshot()!;
+    expect(final).toMatchObject({
+      stopReason: "max-count",
+      processedCount: 2,
+      successCount: 0,
+      skippedCount: 0,
+      failedCount: 2
+    });
+    expect(final.items.map((item) => [item.bvid, item.outcome])).toEqual([
+      ["BV1batch00001", "failed"],
+      ["BV1batch00002", "failed"]
+    ]);
+    expect(h.asrCalls).toEqual(["BV1batch00001", "BV1batch00002"]);
+    expect(h.turnCalls).toEqual([]);
+    expect(h.getAdvanceClicks()).toBe(1);
+  });
+
   it("暂停完成当前视频后停步、继续后接力；停止立即中止当前生成并复位切集/转写等待信号", async () => {
     let releaseFirstTurn!: () => void;
     const pauseHarness = makeHostHarness([makeClip(1), makeClip(2)], {

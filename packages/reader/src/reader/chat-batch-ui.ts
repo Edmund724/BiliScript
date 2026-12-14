@@ -1,6 +1,7 @@
 import {
   BATCH_STAGE_LABELS,
   BATCH_STOP_REASON_LABELS,
+  getBatchConsumedCount,
   validateBatchSummaryConfig,
   type BatchSummaryConfig,
   type BatchSummaryItem,
@@ -109,11 +110,15 @@ function formatItemTitle(item: BatchSummaryItem): string {
 
 function buildRunningBarHtml(snapshot: BatchSummarySnapshot): string {
   const isPaused = snapshot.status === "paused";
-  const countText =
-    snapshot.config.maxCount !== null
-      ? `已完成 ${snapshot.successCount}/${snapshot.config.maxCount}`
-      : `已完成 ${snapshot.successCount}`;
+  const hasMaxCount = snapshot.config.maxCount !== null;
+  const consumedCount = getBatchConsumedCount(snapshot);
+  const countText = hasMaxCount
+    ? `已完成 ${consumedCount}/${snapshot.config.maxCount}`
+    : `已完成 ${snapshot.successCount}`;
   const metaParts = [countText];
+  if (hasMaxCount && snapshot.failedCount > 0) {
+    metaParts.push(`成功 ${snapshot.successCount}`);
+  }
   if (snapshot.skippedCount > 0) {
     metaParts.push(`跳过 ${snapshot.skippedCount}`);
   }
