@@ -549,6 +549,7 @@ export function createBatchSummaryController(
     expectedRunId: number;
     previousSignature: string;
     signal?: AbortSignal;
+    timeoutMs?: number | null;
   }): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
       if (!isRunActive(opts.expectedRunId) || opts.signal?.aborted || deps.readHostClip().sessionClosed) {
@@ -588,7 +589,10 @@ export function createBatchSummaryController(
       if (pollIntervalMs > 0) {
         poll = setInterval(check, pollIntervalMs);
       }
-      timer = setTimeout(() => finish(false), advanceTimeoutMs);
+      const timeoutMs = opts.timeoutMs === undefined ? advanceTimeoutMs : opts.timeoutMs;
+      if (timeoutMs !== null && timeoutMs > 0) {
+        timer = setTimeout(() => finish(false), timeoutMs);
+      }
       check();
     });
   }
@@ -643,6 +647,34 @@ export function createBatchSummaryController(
       let current = getCurrentVideo();
       const resolvedKey = buildBatchVideoKey(current);
       if (machine.hasVisited(resolvedKey)) {
+        if (config.advanceMode === "manual") {
+          machine.previewLoadingVideo(current, "waiting-next");
+          emit(machine.getSnapshot());
+          const visitedItem = [...machine.getSnapshot().items]
+            .reverse()
+            .find((item) => item.videoKey === resolvedKey && Boolean(item.conversationId));
+          if (visitedItem?.conversationId) {
+            await deps
+              .openConversation(
+                visitedItem.conversationId,
+                () =>
+                  !deps.readHostClip().sessionClosed &&
+                  isRunActive(expectedRunId) &&
+                  doesBatchItemMatchVideo(visitedItem, getCurrentVideo())
+              )
+              .catch(() => false);
+            if (!isRunActive(expectedRunId) || !machine) return;
+          }
+          previousProcessedVideo = toPreviousIdentity(current);
+          const switched = await waitForVideoSwitch({
+            expectedRunId,
+            previousSignature: current.signature,
+            timeoutMs: null,
+            ...(runAbortController ? { signal: runAbortController.signal } : {})
+          });
+          if (!switched || !isRunActive(expectedRunId) || !machine) return;
+          continue;
+        }
         emit(machine.finish("loop-detected"));
         return;
       }
@@ -655,7 +687,11 @@ export function createBatchSummaryController(
         });
         emit(machine.getSnapshot());
         previousProcessedVideo = toPreviousIdentity(current);
-        const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
+        const shouldContinue = await maybeAdvanceToNext(
+          expectedRunId,
+          current.signature,
+          config.advanceMode
+        );
         if (!shouldContinue) return;
         continue;
       }
@@ -667,15 +703,34 @@ export function createBatchSummaryController(
         const existingId = await deps.findExistingSummary(current).catch(() => null);
         if (!isRunActive(expectedRunId) || !machine) return;
         if (existingId) {
-          machine.recordOutcome({
+          const recorded = machine.recordOutcome({
             outcome: "skipped",
             reason: "已有历史总结",
             conversationId: existingId,
             video: current
           });
           emit(machine.getSnapshot());
+          const shouldOpenNow =
+            config.advanceMode === "manual" || machine.shouldStopAfterLastItem() !== null;
+          if (shouldOpenNow) {
+            await deps
+              .openConversation(
+                existingId,
+                () =>
+                  !deps.readHostClip().sessionClosed &&
+                  isRunActive(expectedRunId) &&
+                  doesBatchItemMatchVideo(recorded, getCurrentVideo())
+              )
+              .catch(() => false);
+            if (!isRunActive(expectedRunId) || !machine) return;
+          }
           previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
+          const shouldContinue = await maybeAdvanceToNext(
+            expectedRunId,
+            current.signature,
+            config.advanceMode,
+            shouldOpenNow ? undefined : recorded
+          );
           if (!shouldContinue) return;
           continue;
         }
@@ -690,7 +745,11 @@ export function createBatchSummaryController(
           });
           emit(machine.getSnapshot());
           previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
+          const shouldContinue = await maybeAdvanceToNext(
+            expectedRunId,
+            current.signature,
+            config.advanceMode
+          );
           if (!shouldContinue) return;
           continue;
         }
@@ -702,7 +761,11 @@ export function createBatchSummaryController(
           });
           emit(machine.getSnapshot());
           previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
+          const shouldContinue = await maybeAdvanceToNext(
+            expectedRunId,
+            current.signature,
+            config.advanceMode
+          );
           if (!shouldContinue) return;
           continue;
         }
@@ -714,7 +777,11 @@ export function createBatchSummaryController(
           });
           emit(machine.getSnapshot());
           previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
+          const shouldContinue = await maybeAdvanceToNext(
+            expectedRunId,
+            current.signature,
+            config.advanceMode
+          );
           if (!shouldContinue) return;
           continue;
         }
@@ -735,7 +802,11 @@ export function createBatchSummaryController(
           });
           emit(machine.getSnapshot());
           previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
+          const shouldContinue = await maybeAdvanceToNext(
+            expectedRunId,
+            current.signature,
+            config.advanceMode
+          );
           if (!shouldContinue) return;
           continue;
         }
@@ -763,7 +834,11 @@ export function createBatchSummaryController(
           }
           emit(machine.getSnapshot());
           previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
+          const shouldContinue = await maybeAdvanceToNext(
+            expectedRunId,
+            current.signature,
+            config.advanceMode
+          );
           if (!shouldContinue) return;
           continue;
         }
@@ -782,7 +857,11 @@ export function createBatchSummaryController(
           });
           emit(machine.getSnapshot());
           previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
+          const shouldContinue = await maybeAdvanceToNext(
+            expectedRunId,
+            current.signature,
+            config.advanceMode
+          );
           if (!shouldContinue) return;
           continue;
         }
@@ -828,14 +907,20 @@ export function createBatchSummaryController(
       emit(machine.getSnapshot());
 
       previousProcessedVideo = toPreviousIdentity(current);
-      const shouldContinue = await maybeAdvanceToNext(expectedRunId, current.signature);
+      const shouldContinue = await maybeAdvanceToNext(
+        expectedRunId,
+        current.signature,
+        config.advanceMode
+      );
       if (!shouldContinue) return;
     }
   }
 
   async function maybeAdvanceToNext(
     expectedRunId: number,
-    previousSignature: string
+    previousSignature: string,
+    advanceMode: BatchSummaryConfig["advanceMode"],
+    skippedItemToOpenOnStay?: BatchSummaryItem
   ): Promise<boolean> {
     if (!machine || !isRunActive(expectedRunId)) {
       return false;
@@ -855,8 +940,38 @@ export function createBatchSummaryController(
       return true;
     }
 
+    if (advanceMode === "manual") {
+      machine.setStage("waiting-next");
+      emit(machine.getSnapshot());
+      const switched = await waitForVideoSwitch({
+        expectedRunId,
+        previousSignature,
+        timeoutMs: null,
+        ...(runAbortController ? { signal: runAbortController.signal } : {})
+      });
+      return switched && isRunActive(expectedRunId) && Boolean(machine);
+    }
+
+    const openSkippedIfStaying = async (): Promise<void> => {
+      if (!skippedItemToOpenOnStay?.conversationId) {
+        return;
+      }
+      await deps
+        .openConversation(
+          skippedItemToOpenOnStay.conversationId,
+          () =>
+            !deps.readHostClip().sessionClosed &&
+            doesBatchItemMatchVideo(skippedItemToOpenOnStay, getCurrentVideo())
+        )
+        .catch(() => false);
+    };
+
     const advanceFn = deps.player.advanceToNextVideo;
     if (!advanceFn) {
+      await openSkippedIfStaying();
+      if (!isRunActive(expectedRunId) || !machine) {
+        return false;
+      }
       emit(machine.finish("no-next-video"));
       return false;
     }
@@ -870,6 +985,10 @@ export function createBatchSummaryController(
         return false;
       }
       if (!advanceResult.triggered) {
+        await openSkippedIfStaying();
+        if (!isRunActive(expectedRunId) || !machine) {
+          return false;
+        }
         emit(machine.finish("no-next-video"));
         return false;
       }
@@ -882,6 +1001,10 @@ export function createBatchSummaryController(
         return false;
       }
       if (!switched) {
+        await openSkippedIfStaying();
+        if (!isRunActive(expectedRunId) || !machine) {
+          return false;
+        }
         emit(machine.finish("advance-timeout"));
         return false;
       }

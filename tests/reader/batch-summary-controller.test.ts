@@ -254,7 +254,8 @@ const BASE_CONFIG: BatchSummaryConfig = {
   maxCount: null,
   stopBvid: null,
   overwriteExisting: false,
-  skipNoSubtitle: false
+  skipNoSubtitle: false,
+  advanceMode: "auto"
 };
 
 describe("batch-summary-controller 核心编排、异步竞态与跨视频定位", () => {
@@ -822,5 +823,89 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
       hasIdentifiableBatchVideo({ site: "bilibili", url: "https://www.bilibili.com/list/watchlater" })
     ).toBe(false);
     expect(hasIdentifiableBatchVideo({ site: "bilibili", bvid: "BV1batch00001" })).toBe(true);
+  });
+
+  it("手动切换模式：成功/已有历史总结/无字幕跳过均停留在当前视频等待切换，已有总结自动打开会话，切回已处理视频不终止批次", async () => {
+    const v1 = makeClip(1);
+    const v2 = makeClip(2);
+    const v3 = makeClip(3, {
+      hasSubtitles: false,
+      subtitleFetchState: "empty",
+      noSubtitleReason: "asr-disabled"
+    });
+    const v4 = makeClip(4);
+    const h = makeHostHarness([v1, v2, v3, v4], {
+      existingByBvid: { [v2.bvid]: "conv-existing-v2" },
+      advanceTimeoutMs: 20
+    });
+
+    expect(
+      h.controller.start({
+        ...BASE_CONFIG,
+        advanceMode: "manual",
+        skipNoSubtitle: true,
+        stopBvid: v4.bvid
+      })
+    ).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(h.controller.getSnapshot()?.currentItem?.stage).toBe("waiting-next");
+      expect(h.controller.getSnapshot()?.successCount).toBe(1);
+    });
+    expect(h.getAdvanceClicks()).toBe(0);
+    expect(h.turnCalls.map((c) => c.bvid)).toEqual([v1.bvid]);
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(h.controller.getSnapshot()?.status).toBe("running");
+    expect(h.controller.getSnapshot()?.currentItem?.stage).toBe("waiting-next");
+
+    h.applyClip(v2, true);
+    await vi.waitFor(() => {
+      expect(h.controller.getSnapshot()?.skippedCount).toBe(1);
+      expect(h.controller.getSnapshot()?.currentItem?.bvid).toBe(v2.bvid);
+      expect(h.controller.getSnapshot()?.currentItem?.stage).toBe("waiting-next");
+    });
+    expect(h.openedConversations).toEqual(["conv-existing-v2"]);
+    expect(h.getAdvanceClicks()).toBe(0);
+
+    h.applyClip(v3, true);
+    await vi.waitFor(() => {
+      expect(h.controller.getSnapshot()?.skippedCount).toBe(2);
+      expect(h.controller.getSnapshot()?.currentItem?.bvid).toBe(v3.bvid);
+      expect(h.controller.getSnapshot()?.currentItem?.stage).toBe("waiting-next");
+    });
+    expect(h.getAdvanceClicks()).toBe(0);
+
+    h.applyClip(v1, true);
+    await vi.waitFor(() => {
+      expect(h.controller.getSnapshot()?.currentItem?.bvid).toBe(v1.bvid);
+      expect(h.controller.getSnapshot()?.currentItem?.stage).toBe("waiting-next");
+    });
+    expect(h.controller.getSnapshot()?.status).toBe("running");
+    expect(h.openedConversations).toEqual(["conv-existing-v2", "conv-BV1batch00001-p1"]);
+    expect(h.turnCalls.map((c) => c.bvid)).toEqual([v1.bvid]);
+
+    h.applyClip(v4, true);
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    expect(h.controller.getSnapshot()).toMatchObject({
+      stopReason: "stop-bvid",
+      successCount: 2,
+      skippedCount: 2,
+      failedCount: 0
+    });
+    expect(h.turnCalls.map((c) => c.bvid)).toEqual([v1.bvid, v4.bvid]);
+    expect(h.getAdvanceClicks()).toBe(0);
+  });
+
+  it("自动切换模式在末尾命中已有历史总结停步时也会自动打开历史会话", async () => {
+    const v1 = makeClip(1);
+    const h = makeHostHarness([v1], {
+      existingByBvid: { [v1.bvid]: "conv-existing-v1" }
+    });
+
+    h.controller.start({ ...BASE_CONFIG, advanceMode: "auto" });
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    expect(h.controller.getSnapshot()?.stopReason).toBe("no-next-video");
+    expect(h.openedConversations).toEqual(["conv-existing-v1"]);
   });
 });

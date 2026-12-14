@@ -42,6 +42,7 @@ export type DownloadFormat =
   | "txt"
   | "txt-bilingual";
 export type PlayerAiActionMode = "summary" | "note" | "overview";
+export type BatchSummaryAdvanceMode = "manual" | "auto";
 export type NotePromptPreset = "general" | "tutorial" | "course" | "opinion" | "custom";
 export type NoteExportTarget = "download" | "obsidian";
 export type ChatHistoryMaxCount = 0 | 20 | 50 | 100 | 200;
@@ -130,6 +131,7 @@ export interface KnownSettings {
   obsidianFolder: string;
   playerAiActionMode: PlayerAiActionMode;
   playerAiAutoExportNote: boolean;
+  batchSummaryAdvanceMode: BatchSummaryAdvanceMode;
   notePromptPreset: NotePromptPreset;
   noteCustomPrompt: string;
   noteExportTarget: NoteExportTarget;
@@ -230,6 +232,7 @@ export const DEFAULT_SETTINGS: Settings = {
   obsidianFolder: "",
   playerAiActionMode: "summary",
   playerAiAutoExportNote: false,
+  batchSummaryAdvanceMode: "manual",
   notePromptPreset: "general",
   noteCustomPrompt: "",
   noteExportTarget: "download",

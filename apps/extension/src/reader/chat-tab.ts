@@ -1,7 +1,10 @@
 import { state } from "@biliscript/reader/core/state";
 import { toPermissionMatchPattern } from "../core/host-permissions.js";
 import { normalizeSettingField } from "../core/settings-store.js";
-import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
+import {
+  normalizeBatchSummaryAdvanceMode,
+  normalizeNoteExportTarget
+} from "@biliscript/core/settings/validators";
 import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 import {
@@ -56,7 +59,10 @@ import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { requestReaderManualAsr } from "../asr/asr-trigger.js";
 import { ensureOnDemandAsrSubtitle } from "./on-demand-asr.js";
 import { createChatBatchUi } from "@biliscript/reader/reader/chat-batch-ui";
-import type { BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
+import type {
+  BatchSummaryAdvanceMode,
+  BatchSummarySnapshot
+} from "@biliscript/core/ai/batch-summary";
 import { createBatchSummaryController } from "./batch-summary-controller.js";
 import { desktopPlayer } from "./sync.js";
 import { doesConversationMatchCurrentContext } from "@biliscript/core/ai/conversation";
@@ -1070,6 +1076,19 @@ const batchController = createBatchSummaryController({
   }
 });
 
+function getBatchAdvanceMode(): BatchSummaryAdvanceMode {
+  return normalizeBatchSummaryAdvanceMode(state.settings?.batchSummaryAdvanceMode);
+}
+
+function persistBatchAdvanceMode(mode: BatchSummaryAdvanceMode): void {
+  const normalized = normalizeBatchSummaryAdvanceMode(mode);
+  state.patchSettings({ batchSummaryAdvanceMode: normalized });
+  void sendRuntimeMessage({
+    type: "save-settings",
+    settings: { batchSummaryAdvanceMode: normalized }
+  }).catch(() => null);
+}
+
 const batchUi = createChatBatchUi({
   triggerBtn: els.batchBtn,
   exitFocusTarget: els.moreBtn ?? els.batchBtn,
@@ -1078,6 +1097,8 @@ const batchUi = createChatBatchUi({
   surfaceStack,
   getDefaultPrompt: () =>
     String(state.settings?.playerAiQuickPrompt || "").trim() || DEFAULT_PLAYER_AI_QUICK_PROMPT,
+  getAdvanceMode: getBatchAdvanceMode,
+  onAdvanceModeChange: persistBatchAdvanceMode,
   isBusy: () => chatDomain.isTurnActive(),
   onStart: (config) => {
     batchController.start(config);
@@ -1413,7 +1434,8 @@ function activateSessionTriggers(): void {
       "noteDownloadSubdir",
       "noteIncludeKeyframes",
       "playerAiActionMode",
-      "playerAiAutoExportNote"
+      "playerAiAutoExportNote",
+      "batchSummaryAdvanceMode"
     ] as const;
     for (const key of keys) {
       if (key in changes) {
@@ -1433,6 +1455,9 @@ function activateSessionTriggers(): void {
       syncSaveNoteButtons(els.messages, patch.noteExportTarget);
       noteDraftDrawer.syncExportTarget(patch.noteExportTarget);
     }
+    if ("batchSummaryAdvanceMode" in patch) {
+      batchUi.syncAdvanceMode();
+    }
   }, {
     sync: [
       "asrAutoFallback",
@@ -1442,7 +1467,8 @@ function activateSessionTriggers(): void {
       "noteDownloadSubdir",
       "noteIncludeKeyframes",
       "playerAiActionMode",
-      "playerAiAutoExportNote"
+      "playerAiAutoExportNote",
+      "batchSummaryAdvanceMode"
     ]
   });
   const unwatchCustomSlashSkills = watchStorageKeys((changes) => {

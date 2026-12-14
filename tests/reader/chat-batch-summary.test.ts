@@ -300,6 +300,8 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
 
     promptField.value = "当次临时批量总结词";
     promptField.dispatchEvent(new Event("input", { bubbles: true }));
+    popover.querySelector<HTMLButtonElement>('[data-batch-advance-mode="auto"]')!.click();
+    expect(state.settings.batchSummaryAdvanceMode).toBe("auto");
     stopBvidField.value = "BV1batch00002";
     popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
       new Event("submit", { cancelable: true, bubbles: true })
@@ -416,6 +418,7 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
       const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
 
       batchBtn.click();
+      popover.querySelector<HTMLButtonElement>('[data-batch-advance-mode="auto"]')!.click();
       popover.querySelector<HTMLInputElement>('[data-batch-field="skipNoSubtitle"]')!.checked = true;
       popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
         new Event("submit", { cancelable: true, bubbles: true })
@@ -438,6 +441,7 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
       state.clip.subtitleFetchState = "loading";
       state.clip.subtitleBody = [];
       batchBtn.click();
+      popover.querySelector<HTMLButtonElement>('[data-batch-advance-mode="auto"]')!.click();
       popover.querySelector<HTMLInputElement>('[data-batch-field="skipNoSubtitle"]')!.checked = true;
       popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
         new Event("submit", { cancelable: true, bubbles: true })
@@ -582,6 +586,7 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
       const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
 
       batchBtn.click();
+      popover.querySelector<HTMLButtonElement>('[data-batch-advance-mode="auto"]')!.click();
       popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
         new Event("submit", { cancelable: true, bubbles: true })
       );
@@ -614,5 +619,117 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
       unregisterBridge();
       delete document.documentElement.dataset.biliscriptSidePanel;
     }
+  });
+
+  it("默认手动切换模式：命中已有历史总结自动打开会话视图并停留等待，外部切集后自动总结下一集且持久化记住切换方式", async () => {
+    const { chatSessionState } = await import("@biliscript/reader/chat/chat-state");
+    const { nextBtn } = createPlayerHostDom();
+    const nextClickSpy = vi.fn();
+    nextBtn.addEventListener("click", nextClickSpy);
+
+    const savedPatches: Array<Record<string, unknown>> = [];
+    const chromeStub = window.chrome as unknown as {
+      runtime: {
+        sendMessage: (
+          msg: { type?: string; settings?: Record<string, unknown> },
+          cb?: (res: unknown) => void
+        ) => unknown;
+      };
+    };
+    const origSendMessage = chromeStub.runtime.sendMessage;
+    chromeStub.runtime.sendMessage = vi.fn(
+      (msg: { type?: string; settings?: Record<string, unknown> }, cb?: (res: unknown) => void) => {
+        if (msg?.type === "save-settings" && msg.settings) {
+          savedPatches.push(msg.settings);
+        }
+        return origSendMessage(msg, cb);
+      }
+    );
+
+    const v1Url = "https://www.bilibili.com/video/BV1man0000001/?biliscript_reader=1";
+    const existingConvId = parseConversationId("conv-manual-existing-v1")!;
+    await conversationStorage.saveConversationEntry(
+      {
+        id: existingConvId,
+        kind: "chat",
+        title: "手动模式已有总结（第一集）",
+        contextKey: "video:BV1man0000001|801",
+        contextTitle: "第一集",
+        contextUrl: v1Url,
+        isVideoContext: true,
+        createdAt: 1000,
+        updatedAt: 1000,
+        contextRef: {
+          site: "bilibili",
+          bvid: "BV1man0000001",
+          cid: "801",
+          pageIndex: 1,
+          title: "第一集",
+          url: v1Url
+        },
+        messages: [
+          { role: "user", content: "总结第一集" },
+          { role: "assistant", content: "这是第一集已有总结" }
+        ]
+      },
+      { storage: storageLocal }
+    );
+
+    setLocationUrl(v1Url);
+    state.clip.site = "bilibili";
+    state.clip.bvid = "BV1man0000001";
+    state.clip.cid = "801";
+    state.clip.pageIndex = 1;
+    state.clip.title = "第一集";
+    state.clip.currentClipSignature = "BV1man0000001|1";
+    state.clip.subtitleFetchState = "ready";
+    state.clip.subtitleBody = [{ from: 0, to: 15, content: "第一集字幕" }];
+
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+    const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+    const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+    batchBtn.click();
+    const manualBtn = popover.querySelector<HTMLButtonElement>('[data-batch-advance-mode="manual"]')!;
+    const autoBtn = popover.querySelector<HTMLButtonElement>('[data-batch-advance-mode="auto"]')!;
+    expect(manualBtn.getAttribute("aria-checked")).toBe("true");
+    expect(autoBtn.getAttribute("aria-checked")).toBe("false");
+
+    autoBtn.click();
+    expect(savedPatches).toContainEqual({ batchSummaryAdvanceMode: "auto" });
+    manualBtn.click();
+    expect(savedPatches).toContainEqual({ batchSummaryAdvanceMode: "manual" });
+
+    popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+      new Event("submit", { cancelable: true, bubbles: true })
+    );
+
+    await vi.waitFor(() => {
+      expect(bar.dataset.stage).toBe("waiting-next");
+      expect(chatSessionState.currentConversationId).toBe(existingConvId);
+    });
+    expect(nextClickSpy).not.toHaveBeenCalled();
+    expect(sentTurns).toEqual([]);
+    expect(bar.textContent).toContain("等待切换下一集 · 第一集");
+
+    scheduleAsyncClipSwitch({
+      nextUrl: "https://www.bilibili.com/video/BV1man0000002/?biliscript_reader=1",
+      nextSignature: "BV1man0000002|1",
+      bvid: "BV1man0000002",
+      cid: "802",
+      pageIndex: 1,
+      title: "第二集",
+      subtitleContent: "第二集字幕"
+    });
+
+    await vi.waitFor(() => {
+      expect(sentTurns.map((t) => t.bvid)).toEqual(["BV1man0000002"]);
+      expect(bar.dataset.stage).toBe("waiting-next");
+      expect(bar.textContent).toContain("等待切换下一集 · 第二集");
+    });
+    expect(nextClickSpy).not.toHaveBeenCalled();
   });
 });

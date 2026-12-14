@@ -624,6 +624,49 @@
     gap: var(--biliscript-space-sm);
   }
 
+  .chat-batch-segmented {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface);
+  }
+
+  .chat-batch-segment {
+    min-height: 28px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: max(0px, calc(var(--biliscript-radius-sm) - 3px));
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s ease-out, color 0.15s ease-out;
+  }
+
+  .chat-batch-segment:hover:not(.is-active) {
+    background: var(--biliscript-reader-fill-hover);
+    color: var(--biliscript-reader-text);
+  }
+
+  .chat-batch-segment.is-active {
+    background: var(--chip-active-bg, var(--biliscript-reader-accent-soft));
+    color: var(--biliscript-reader-accent);
+    font-weight: 600;
+  }
+
+  .chat-batch-segment:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 1px;
+  }
+
   .chat-batch-options {
     display: flex;
     flex-direction: column;
@@ -6549,6 +6592,7 @@
 
 :is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) :is(
   .biliscript-reading-chat-batch-popover,
+  .biliscript-reading-chat-batch-popover .chat-batch-segment,
   .biliscript-reading-chat-batch-popover .chat-batch-btn-secondary,
   .biliscript-reading-chat-batch-popover .chat-batch-btn-primary
 ) {

@@ -5,12 +5,23 @@ import {
   extractVideoId
 } from "../bilibili/video-id-shared.js";
 import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "../settings/current-default-prompts.js";
-import { shouldAutoTranscribeOnDemand } from "../settings/validators.js";
+import type { BatchSummaryAdvanceMode } from "../settings/defaults.js";
+import {
+  normalizeBatchSummaryAdvanceMode,
+  shouldAutoTranscribeOnDemand
+} from "../settings/validators.js";
 import { detectSiteFromUrl, type SiteId } from "../shared/site.js";
+
+export type { BatchSummaryAdvanceMode };
 
 export type BatchSummaryStatus = "idle" | "running" | "paused" | "completed" | "stopped";
 
-export type BatchItemStage = "loading-context" | "transcribing" | "summarizing" | "advancing";
+export type BatchItemStage =
+  | "loading-context"
+  | "transcribing"
+  | "summarizing"
+  | "advancing"
+  | "waiting-next";
 
 export type BatchItemOutcome = "success" | "skipped" | "failed";
 
@@ -30,6 +41,7 @@ export interface BatchSummaryConfig {
   readonly stopBvid: string | null;
   readonly overwriteExisting: boolean;
   readonly skipNoSubtitle: boolean;
+  readonly advanceMode: BatchSummaryAdvanceMode;
 }
 
 export interface BatchSummaryConfigInput {
@@ -38,6 +50,7 @@ export interface BatchSummaryConfigInput {
   stopBvid?: unknown;
   overwriteExisting?: unknown;
   skipNoSubtitle?: unknown;
+  advanceMode?: unknown;
 }
 
 export interface BatchVideoDescriptor {
@@ -96,7 +109,8 @@ export const BATCH_STAGE_LABELS: Readonly<Record<BatchItemStage, string>> = Obje
   "loading-context": "准备字幕",
   transcribing: "语音转写中",
   summarizing: "总结中",
-  advancing: "切换下一集"
+  advancing: "切换下一集",
+  "waiting-next": "等待切换下一集"
 });
 
 const RAW_BVID_RE = /^bv([0-9A-Za-z]{6,})$/i;
@@ -162,7 +176,8 @@ export function validateBatchSummaryConfig(
       maxCount: maxCountResult.maxCount,
       stopBvid: stopBvidResult.bvid,
       overwriteExisting: Boolean(input.overwriteExisting),
-      skipNoSubtitle: Boolean(input.skipNoSubtitle)
+      skipNoSubtitle: Boolean(input.skipNoSubtitle),
+      advanceMode: normalizeBatchSummaryAdvanceMode(input.advanceMode)
     }
   };
 }
@@ -312,7 +327,7 @@ export function shouldSkipNoSubtitleInBatch(opts: {
 export interface BatchSummaryStateMachine {
   getSnapshot(): BatchSummarySnapshot;
   hasVisited(videoKey: string): boolean;
-  previewLoadingVideo(video: BatchVideoDescriptor): BatchCurrentItem;
+  previewLoadingVideo(video: BatchVideoDescriptor, stage?: BatchItemStage): BatchCurrentItem;
   beginVideo(video: BatchVideoDescriptor, stage?: BatchItemStage): BatchCurrentItem;
   setStage(stage: BatchItemStage): void;
   recordOutcome(input: {
@@ -375,8 +390,11 @@ export function createBatchSummaryStateMachine(
     return visitedKeys.has(videoKey);
   }
 
-  function previewLoadingVideo(video: BatchVideoDescriptor): BatchCurrentItem {
-    const next = toCurrentItem(video, "loading-context");
+  function previewLoadingVideo(
+    video: BatchVideoDescriptor,
+    stage: BatchItemStage = "loading-context"
+  ): BatchCurrentItem {
+    const next = toCurrentItem(video, stage);
     currentItem = next;
     return next;
   }
