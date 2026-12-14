@@ -780,3 +780,90 @@ declare module "*/scripts/build.js" {
   }): string[];
   export function findFirefoxWasmViolations(relativeFiles?: readonly string[]): string[];
 }
+
+declare module "*/apps/android/scripts/run-android-tests.mjs" {
+  export interface ParsedAndroidTestCliOptions {
+    serial: string | null;
+    classes: string[];
+    args: Array<[string, string]>;
+    install: boolean;
+    idleTimeoutSec: number;
+    loadLimit: number;
+    allowDegraded: boolean;
+    skipHealth: boolean;
+    help: boolean;
+  }
+
+  export interface ParsedAdbDevices {
+    online: string[];
+    offline: string[];
+    unauthorized: string[];
+  }
+
+  export interface DeviceHealthResult {
+    ok: boolean;
+    warnings: string[];
+    errors: string[];
+    metrics: {
+      bootCompleted: boolean;
+      load1m: number | null;
+      load5m: number | null;
+      load15m: number | null;
+      memTotalMb: number | null;
+      memFreeMb: number | null;
+      swapUsedMb: number | null;
+    };
+  }
+
+  export interface InstrumentFailureRecord {
+    className: string;
+    testName: string;
+    fullName: string;
+    stack: string;
+  }
+
+  export interface InstrumentSummary {
+    passed: number;
+    failed: number;
+    skipped: number;
+    okReported: boolean;
+    okCount: number | null;
+    crashReason: string | null;
+    lastStarted: {
+      className: string;
+      testName: string;
+      current: number | null;
+      numtests: number | null;
+    } | null;
+    failures: InstrumentFailureRecord[];
+    suites: Record<string, { passed: number; failed: number; skipped: number }>;
+  }
+
+  export function parseArgs(argv: readonly string[]): ParsedAndroidTestCliOptions;
+  export function resolveAdbBinary(
+    env?: Readonly<Record<string, string | undefined>>,
+    platform?: string,
+    existsFn?: (path: string) => boolean
+  ): string;
+  export function parseAdbDevices(stdout: string): ParsedAdbDevices;
+  export function selectDeviceSerial(devices: ParsedAdbDevices, requestedSerial?: string | null): string;
+  export function normalizeTestClasses(rawClasses: readonly string[], defaultPackage?: string): string[];
+  export function parseDeviceHealth(
+    shellOutput: string,
+    options?: { loadLimit?: number }
+  ): DeviceHealthResult;
+  export function createInstrumentParser(
+    onEvent?: (event: Record<string, unknown>) => void
+  ): {
+    feedLine(rawLine: string): void;
+    feedOutput(text: string): void;
+    getSummary(): InstrumentSummary;
+  };
+  export function diagnoseCrash(
+    summary: InstrumentSummary,
+    logcatText?: string
+  ): {
+    category: "system_server_crash" | "startup_anr" | "compose_idling_stall" | "unknown_failure";
+    message: string;
+  };
+}

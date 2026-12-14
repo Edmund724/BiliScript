@@ -1,0 +1,636 @@
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const DEFAULT_PACKAGE = "com.biliscript.android";
+const DEFAULT_RUNNER = `${DEFAULT_PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner`;
+const DEFAULT_IDLE_TIMEOUT_SEC = 90;
+const DEFAULT_LOAD_LIMIT = 12;
+
+export function parseArgs(argv) {
+  const options = {
+    serial: null,
+    classes: [],
+    args: [],
+    install: false,
+    idleTimeoutSec: DEFAULT_IDLE_TIMEOUT_SEC,
+    loadLimit: DEFAULT_LOAD_LIMIT,
+    allowDegraded: false,
+    skipHealth: false,
+    help: false
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === "--help" || token === "-h") {
+      options.help = true;
+      continue;
+    }
+    if (token === "--install") {
+      options.install = true;
+      continue;
+    }
+    if (token === "--allow-degraded") {
+      options.allowDegraded = true;
+      continue;
+    }
+    if (token === "--skip-health") {
+      options.skipHealth = true;
+      continue;
+    }
+    if (token === "--serial" || token.startsWith("--serial=")) {
+      const value = token.includes("=") ? token.slice("--serial=".length) : argv[++i];
+      if (!value) throw new Error("--serial 需要传入设备序列号");
+      options.serial = value;
+      continue;
+    }
+    if (token === "--classes" || token.startsWith("--classes=")) {
+      const value = token.includes("=") ? token.slice("--classes=".length) : argv[++i];
+      if (!value) throw new Error("--classes 需要传入至少一个测试类名");
+      options.classes.push(...value.split(",").map((part) => part.trim()).filter(Boolean));
+      continue;
+    }
+    if (token === "--arg" || token.startsWith("--arg=")) {
+      const value = token.includes("=") ? token.slice("--arg=".length) : argv[++i];
+      const eq = value ? value.indexOf("=") : -1;
+      if (!value || eq <= 0) throw new Error("--arg 格式须为 key=value");
+      options.args.push([value.slice(0, eq), value.slice(eq + 1)]);
+      continue;
+    }
+    if (token === "--idle-timeout" || token.startsWith("--idle-timeout=")) {
+      const raw = token.includes("=") ? token.slice("--idle-timeout=".length) : argv[++i];
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error(`--idle-timeout 必须为正数秒值，收到: ${raw ?? ""}`);
+      }
+      options.idleTimeoutSec = parsed;
+      continue;
+    }
+    if (token === "--load-limit" || token.startsWith("--load-limit=")) {
+      const raw = token.includes("=") ? token.slice("--load-limit=".length) : argv[++i];
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error(`--load-limit 必须为正数，收到: ${raw ?? ""}`);
+      }
+      options.loadLimit = parsed;
+      continue;
+    }
+    throw new Error(`未知参数: ${token}`);
+  }
+
+  return options;
+}
+
+export function resolveAdbBinary(
+  env = process.env,
+  platform = process.platform,
+  existsFn = existsSync
+) {
+  const exe = platform === "win32" ? "adb.exe" : "adb";
+  for (const key of ["ANDROID_HOME", "ANDROID_SDK_ROOT"]) {
+    const root = env[key];
+    if (!root) continue;
+    const candidate = join(root, "platform-tools", exe);
+    if (existsFn(candidate)) return candidate;
+  }
+  return exe;
+}
+
+export function parseAdbDevices(stdout) {
+  const online = [];
+  const offline = [];
+  const unauthorized = [];
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("List of devices") || line.startsWith("*")) continue;
+    const parts = line.split(/\s+/);
+    if (parts.length < 2) continue;
+    const [serial, state] = parts;
+    if (state === "device") online.push(serial);
+    else if (state === "offline") offline.push(serial);
+    else if (state === "unauthorized") unauthorized.push(serial);
+  }
+  return { online, offline, unauthorized };
+}
+
+export function selectDeviceSerial(devices, requestedSerial = null) {
+  if (requestedSerial) {
+    if (devices.online.includes(requestedSerial)) return requestedSerial;
+    if (devices.offline.includes(requestedSerial)) {
+      throw new Error(`目标设备 ${requestedSerial} 当前处于 offline 状态，请重启宿主机模拟器进程后重试。`);
+    }
+    if (devices.unauthorized.includes(requestedSerial)) {
+      throw new Error(`目标设备 ${requestedSerial} 未授权（unauthorized），请先确认设备调试授权。`);
+    }
+    throw new Error(`未检测到目标设备 ${requestedSerial}（当前在线: ${devices.online.join(", ") || "无"}）。`);
+  }
+  if (devices.online.length === 1) return devices.online[0];
+  if (devices.online.length === 0) {
+    const extra = devices.offline.length > 0 ? `（发现 offline 设备: ${devices.offline.join(", ")}）` : "";
+    throw new Error(`未检测到在线 Android 设备${extra}，请先以持久守护模式启动模拟器。`);
+  }
+  throw new Error(`检测到多台在线设备（${devices.online.join(", ")}），请通过 --serial 指定唯一目标。`);
+}
+
+export function normalizeTestClasses(rawClasses, defaultPackage = DEFAULT_PACKAGE) {
+  const seen = new Set();
+  const normalized = [];
+  for (const item of rawClasses) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const hashIdx = trimmed.indexOf("#");
+    const classPart = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
+    const methodPart = hashIdx >= 0 ? trimmed.slice(hashIdx) : "";
+    const fullClass = classPart.includes(".") ? classPart : `${defaultPackage}.${classPart}`;
+    const fullSpec = `${fullClass}${methodPart}`;
+    if (!seen.has(fullSpec)) {
+      seen.add(fullSpec);
+      normalized.push(fullSpec);
+    }
+  }
+  return normalized;
+}
+
+export function parseDeviceHealth(shellOutput, options = {}) {
+  const loadLimit = options.loadLimit ?? DEFAULT_LOAD_LIMIT;
+  const bootMatch = /BOOT_COMPLETED=(\S*)/.exec(shellOutput);
+  const bootCompleted = bootMatch ? bootMatch[1] === "1" : false;
+  const loadMatch = /load average:\s*([0-9.]+),\s*([0-9.]+),\s*([0-9.]+)/.exec(shellOutput);
+  const load1m = loadMatch ? Number(loadMatch[1]) : null;
+  const load5m = loadMatch ? Number(loadMatch[2]) : null;
+  const load15m = loadMatch ? Number(loadMatch[3]) : null;
+  const memMatch = /Mem:\s+(\d+)\s+(\d+)\s+(\d+)/.exec(shellOutput);
+  const memTotalMb = memMatch ? Number(memMatch[1]) : null;
+  const memFreeMb = memMatch ? Number(memMatch[3]) : null;
+  const swapMatch = /Swap:\s+(\d+)\s+(\d+)\s+(\d+)/.exec(shellOutput);
+  const swapUsedMb = swapMatch ? Number(swapMatch[2]) : null;
+
+  const warnings = [];
+  const errors = [];
+
+  if (!bootCompleted) {
+    errors.push("设备尚未完成启动（sys.boot_completed != 1）。");
+  }
+  if (load1m !== null) {
+    if (load1m >= loadLimit) {
+      errors.push(
+        `设备 1 分钟负载过高（load=${load1m.toFixed(2)} >= ${loadLimit}），模拟器已明显劣化；请终止并冷重启宿主机 emulator/qemu 进程，不要仅执行 adb reboot。`
+      );
+    } else if (load1m >= loadLimit * 0.65) {
+      warnings.push(`设备当前负载偏高（load=${load1m.toFixed(2)}）。`);
+    }
+  }
+  if (swapUsedMb !== null && swapUsedMb >= 512) {
+    warnings.push(`设备 Swap 占用偏高（${swapUsedMb} MB），可能拖慢冷启动与字节码校验。`);
+  }
+
+  return {
+    ok: errors.length === 0,
+    warnings,
+    errors,
+    metrics: {
+      bootCompleted,
+      load1m,
+      load5m,
+      load15m,
+      memTotalMb,
+      memFreeMb,
+      swapUsedMb
+    }
+  };
+}
+
+export function createInstrumentParser(onEvent = () => {}) {
+  const suiteStats = new Map();
+  const failures = [];
+  let passed = 0;
+  let failed = 0;
+  let skipped = 0;
+  let okReported = false;
+  let okCount = null;
+  let crashReason = null;
+  let lastStarted = null;
+  let block = {};
+  let activeKey = null;
+
+  function ensureSuite(className) {
+    const key = className || "<unknown>";
+    if (!suiteStats.has(key)) {
+      suiteStats.set(key, { passed: 0, failed: 0, skipped: 0 });
+    }
+    return suiteStats.get(key);
+  }
+
+  function flushStatusCode(code) {
+    const className = block.class || "";
+    const testName = block.test || "";
+    const current = block.current ? Number(block.current) : null;
+    const numtests = block.numtests ? Number(block.numtests) : null;
+    const fullName = className && testName ? `${className}#${testName}` : className || testName || "<unknown>";
+
+    if (code === 1) {
+      lastStarted = { className, testName, current, numtests };
+      onEvent({ type: "test-start", className, testName, current, numtests });
+    } else if (code === 0) {
+      passed += 1;
+      ensureSuite(className).passed += 1;
+      onEvent({ type: "test-end", outcome: "pass", className, testName, current, numtests });
+    } else if (code === -1 || code === -2) {
+      failed += 1;
+      ensureSuite(className).failed += 1;
+      const stack = (block.stack || "").trim();
+      failures.push({ className, testName, fullName, stack });
+      onEvent({ type: "test-end", outcome: "fail", className, testName, current, numtests, stack });
+    } else if (code === -3 || code === -4) {
+      skipped += 1;
+      ensureSuite(className).skipped += 1;
+      onEvent({ type: "test-end", outcome: "skip", className, testName, current, numtests });
+    }
+    block = {};
+    activeKey = null;
+  }
+
+  function feedLine(rawLine) {
+    const line = rawLine.replace(/\r$/, "");
+
+    if (line.startsWith("INSTRUMENTATION_STATUS_CODE:")) {
+      const code = Number(line.slice("INSTRUMENTATION_STATUS_CODE:".length).trim());
+      if (Number.isFinite(code)) flushStatusCode(code);
+      return;
+    }
+
+    if (line.startsWith("INSTRUMENTATION_STATUS:")) {
+      const rest = line.slice("INSTRUMENTATION_STATUS:".length).trimStart();
+      const eq = rest.indexOf("=");
+      if (eq > 0) {
+        const key = rest.slice(0, eq).trim();
+        const val = rest.slice(eq + 1);
+        block[key] = val;
+        activeKey = key;
+      }
+      return;
+    }
+
+    if (line.startsWith("INSTRUMENTATION_ABORTED:")) {
+      crashReason = line.slice("INSTRUMENTATION_ABORTED:".length).trim() || "Instrumentation aborted";
+      activeKey = null;
+      onEvent({ type: "aborted", reason: crashReason });
+      return;
+    }
+
+    if (line.startsWith("INSTRUMENTATION_RESULT:")) {
+      const rest = line.slice("INSTRUMENTATION_RESULT:".length).trimStart();
+      const eq = rest.indexOf("=");
+      if (eq > 0) {
+        const key = rest.slice(0, eq).trim();
+        const val = rest.slice(eq + 1).trim();
+        if (key === "shortMsg" || key === "longMsg") {
+          crashReason = crashReason ? `${crashReason}; ${key}=${val}` : `${key}=${val}`;
+        }
+        onEvent({ type: "result", key, value: val });
+      }
+      activeKey = null;
+      return;
+    }
+
+    if (line.startsWith("INSTRUMENTATION_CODE:")) {
+      activeKey = null;
+      return;
+    }
+
+    const okMatch = /^OK \((\d+) tests?\)$/.exec(line.trim());
+    if (okMatch) {
+      okReported = true;
+      okCount = Number(okMatch[1]);
+      activeKey = null;
+      return;
+    }
+
+    if (activeKey === "stack") {
+      block.stack = block.stack ? `${block.stack}\n${line}` : line;
+    }
+  }
+
+  function getSummary() {
+    const suites = {};
+    for (const [k, v] of suiteStats.entries()) {
+      suites[k] = { ...v };
+    }
+    return {
+      passed,
+      failed,
+      skipped,
+      okReported,
+      okCount,
+      crashReason,
+      lastStarted,
+      failures: [...failures],
+      suites
+    };
+  }
+
+  function feedOutput(text) {
+    for (const rawLine of text.split("\n")) {
+      feedLine(rawLine);
+    }
+  }
+
+  return { feedLine, feedOutput, getSummary };
+}
+
+export function diagnoseCrash(summary, logcatText = "") {
+  const combined = `${summary.crashReason || ""}\n${logcatText}`;
+  const isStartupAnr =
+    /failed to complete startup/i.test(combined) ||
+    /failed to attach/i.test(combined) ||
+    (/Process crashed/i.test(combined) && summary.passed === 0 && summary.failed === 0);
+  const isSystemCrash =
+    /System has crashed/i.test(combined) ||
+    /DeadObjectException/i.test(combined) ||
+    /UsageStatsManagerInternal/i.test(combined);
+  const highKernelCpu = /\b([6-9]\d|100)% kernel\b/i.test(combined);
+
+  if (isSystemCrash) {
+    return {
+      category: "system_server_crash",
+      message:
+        "检测到模拟器 system_server 崩溃。请终止并冷重启宿主机 emulator/qemu 进程，不要在劣化实例内仅执行 adb reboot。"
+    };
+  }
+  if (isStartupAnr) {
+    const extra = highKernelCpu ? "（logcat 显示 guest 内核态 CPU 持续过高，疑似软渲染或长期运行劣化）" : "";
+    return {
+      category: "startup_anr",
+      message:
+        `检测到测试进程启动 ANR${extra}。请终止并冷重启宿主机 emulator/qemu 进程（优先使用硬件 GPU 加速），避免反复执行 adb reboot 或 cmd package compile -m verify。`
+    };
+  }
+  if (/These resources are not idle: \[Compose-Espresso link\]/i.test(combined)) {
+    const target = summary.lastStarted
+      ? `${summary.lastStarted.className}#${summary.lastStarted.testName}`
+      : "未知用例";
+    return {
+      category: "compose_idling_stall",
+      message:
+        `用例 ${target} 卡在 Compose-Espresso IdlingResource 未空闲状态；请优先检查该用例涉及的动画、WebView 生命周期或主线程协程，而不是盲目加长超时。`
+    };
+  }
+  return {
+    category: "unknown_failure",
+    message: summary.crashReason
+      ? `仪器测试异常中断（${summary.crashReason}）。请查看上方 logcat 摘录定位根因。`
+      : "仪器测试未通过，请查看失败用例堆栈。"
+  };
+}
+
+function runAdbSync(adb, args, timeoutMs = 30_000) {
+  return spawnSync(adb, args, {
+    encoding: "utf8",
+    timeout: timeoutMs,
+    windowsHide: true
+  });
+}
+
+function captureDiagnosticLogcat(adb, serial) {
+  const res = runAdbSync(
+    adb,
+    [
+      "-s",
+      serial,
+      "logcat",
+      "-d",
+      "-t",
+      "120",
+      "TestRunner:I",
+      "AndroidRuntime:E",
+      "ActivityManager:W",
+      "IdlingPolicy:W",
+      "DEBUG:F",
+      "*:S"
+    ],
+    20_000
+  );
+  return `${res.stdout || ""}${res.stderr || ""}`.trim();
+}
+
+function printHelp() {
+  process.stdout.write(
+    [
+      "Usage: node apps/android/scripts/run-android-tests.mjs [options]",
+      "",
+      "Options:",
+      "  --serial <id>           指定目标 adb 设备（仅连接一台在线设备时自动选择）",
+      "  --classes <A,B,...>     指定一个或多个测试类/方法（短类名自动补全 com.biliscript.android. 前缀）",
+      "  --arg <key=value>       追加 am instrument -e 参数（可重复，如 --arg readerService=denied）",
+      "  --install               运行前安装 app-debug.apk 与 app-debug-androidTest.apk",
+      `  --idle-timeout <sec>    无新测试进度时的看门狗超时秒数（默认 ${DEFAULT_IDLE_TIMEOUT_SEC}）`,
+      `  --load-limit <num>      健康预检 1 分钟负载熔断阈值（默认 ${DEFAULT_LOAD_LIMIT}）`,
+      "  --allow-degraded        健康预检超阈值时仅告警而不中止",
+      "  --skip-health           跳过启动前设备负载与内存预检",
+      "  -h, --help              显示帮助"
+    ].join("\n") + "\n"
+  );
+}
+
+async function runCli(argv) {
+  const options = parseArgs(argv);
+  if (options.help) {
+    printHelp();
+    return 0;
+  }
+
+  const adb = resolveAdbBinary();
+  const devicesRes = runAdbSync(adb, ["devices"], 15_000);
+  if (devicesRes.error) {
+    throw new Error(`无法调用 adb（${adb}）：${devicesRes.error.message}`);
+  }
+  const devices = parseAdbDevices(devicesRes.stdout || "");
+  const serial = selectDeviceSerial(devices, options.serial);
+  process.stdout.write(`[android-test] target=${serial} adb=${adb}\n`);
+
+  if (!options.skipHealth) {
+    const healthRes = runAdbSync(
+      adb,
+      [
+        "-s",
+        serial,
+        "shell",
+        "echo BOOT_COMPLETED=$(getprop sys.boot_completed); uptime; free -m"
+      ],
+      15_000
+    );
+    const healthOut = `${healthRes.stdout || ""}\n${healthRes.stderr || ""}`;
+    const health = parseDeviceHealth(healthOut, { loadLimit: options.loadLimit });
+    const m = health.metrics;
+    process.stdout.write(
+      `[android-test] health: boot=${m.bootCompleted ? "1" : "0"} load1m=${m.load1m ?? "?"} memFree=${m.memFreeMb ?? "?"}MB swapUsed=${m.swapUsedMb ?? "?"}MB\n`
+    );
+    for (const warning of health.warnings) {
+      process.stderr.write(`[android-test] WARN: ${warning}\n`);
+    }
+    if (!health.ok) {
+      for (const err of health.errors) {
+        process.stderr.write(`[android-test] ERROR: ${err}\n`);
+      }
+      if (!options.allowDegraded) return 2;
+    }
+  }
+
+  const scriptDir = dirname(fileURLToPath(import.meta.url));
+  const apkRoot = resolve(scriptDir, "..", "android", "app", "build", "outputs", "apk");
+  if (options.install) {
+    const apks = [
+      join(apkRoot, "debug", "app-debug.apk"),
+      join(apkRoot, "androidTest", "debug", "app-debug-androidTest.apk")
+    ];
+    for (const apkPath of apks) {
+      if (!existsSync(apkPath)) {
+        throw new Error(`未找到 APK：${apkPath}，请先构建 :app:assembleDebug :app:assembleDebugAndroidTest。`);
+      }
+      process.stdout.write(`[android-test] installing ${apkPath}\n`);
+      const installRes = runAdbSync(adb, ["-s", serial, "install", "-r", "-t", apkPath], 120_000);
+      if (installRes.status !== 0) {
+        throw new Error(
+          `安装失败（${apkPath}）：${(installRes.stderr || installRes.stdout || "").trim()}`
+        );
+      }
+    }
+  }
+
+  const normalizedClasses = normalizeTestClasses(options.classes);
+  const instrumentArgs = ["-s", serial, "shell", "am", "instrument", "-r", "-w"];
+  if (normalizedClasses.length > 0) {
+    instrumentArgs.push("-e", "class", normalizedClasses.join(","));
+  }
+  for (const [key, value] of options.args) {
+    instrumentArgs.push("-e", key, value);
+  }
+  instrumentArgs.push(DEFAULT_RUNNER);
+
+  const startedAt = Date.now();
+  let testStartedAt = startedAt;
+  let stalled = false;
+  let lineBuffer = "";
+
+  const parser = createInstrumentParser((event) => {
+    if (event.type === "test-start") {
+      testStartedAt = Date.now();
+      const idx = event.current && event.numtests ? `[${event.current}/${event.numtests}]` : "";
+      const shortClass = event.className.split(".").at(-1) || event.className;
+      process.stdout.write(`[android-test] ${idx} START ${shortClass}#${event.testName}\n`);
+      return;
+    }
+    if (event.type === "test-end") {
+      const elapsed = ((Date.now() - testStartedAt) / 1000).toFixed(1);
+      const idx = event.current && event.numtests ? `[${event.current}/${event.numtests}]` : "";
+      const shortClass = event.className.split(".").at(-1) || event.className;
+      const tag = event.outcome === "pass" ? "PASS" : event.outcome === "skip" ? "SKIP" : "FAIL";
+      process.stdout.write(`[android-test] ${idx} ${tag} ${shortClass}#${event.testName} (${elapsed}s)\n`);
+      if (event.outcome === "fail" && event.stack) {
+        process.stderr.write(`${event.stack.split("\n").slice(0, 12).join("\n")}\n`);
+      }
+      return;
+    }
+    if (event.type === "aborted") {
+      process.stderr.write(`[android-test] ABORTED: ${event.reason}\n`);
+    }
+  });
+
+  process.stdout.write(
+    `[android-test] running ${normalizedClasses.length > 0 ? normalizedClasses.length + " target(s)" : "all suites"} (idle-timeout=${options.idleTimeoutSec}s)\n`
+  );
+
+  const child = spawn(adb, instrumentArgs, {
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true
+  });
+
+  const idleTimeoutMs = options.idleTimeoutSec * 1000;
+  let watchdog = null;
+  const resetWatchdog = () => {
+    if (watchdog) clearTimeout(watchdog);
+    watchdog = setTimeout(() => {
+      stalled = true;
+      const cur = parser.getSummary().lastStarted;
+      const where = cur ? `${cur.className}#${cur.testName}` : "启动阶段（尚未进入首个用例）";
+      process.stderr.write(
+        `[android-test] STALL: 已超过 ${options.idleTimeoutSec}s 无新测试进度（停滞位置: ${where}），正在中止并采集 logcat。\n`
+      );
+      child.kill("SIGTERM");
+      setTimeout(() => child.kill("SIGKILL"), 3000).unref();
+    }, idleTimeoutMs);
+    watchdog.unref();
+  };
+  resetWatchdog();
+
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    resetWatchdog();
+    lineBuffer += chunk;
+    const lines = lineBuffer.split("\n");
+    lineBuffer = lines.pop() ?? "";
+    for (const line of lines) parser.feedLine(line);
+  });
+
+  let stderrText = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    resetWatchdog();
+    stderrText += chunk;
+    process.stderr.write(chunk);
+  });
+
+  const exitCode = await new Promise((resolveExit, rejectExit) => {
+    child.on("error", rejectExit);
+    child.on("close", (code) => resolveExit(code ?? 1));
+  });
+  if (watchdog) clearTimeout(watchdog);
+  if (lineBuffer) parser.feedLine(lineBuffer);
+
+  const summary = parser.getSummary();
+  const totalSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+
+  process.stdout.write(
+    `\n[android-test] SUMMARY (${totalSec}s): passed=${summary.passed} failed=${summary.failed} skipped=${summary.skipped}\n`
+  );
+  for (const [suite, stat] of Object.entries(summary.suites)) {
+    const shortSuite = suite.split(".").at(-1) || suite;
+    process.stdout.write(
+      `  - ${shortSuite}: passed=${stat.passed} failed=${stat.failed} skipped=${stat.skipped}\n`
+    );
+  }
+
+  const succeeded = !stalled && exitCode === 0 && summary.failed === 0 && !summary.crashReason && (summary.okReported || summary.passed > 0);
+  if (succeeded) {
+    return 0;
+  }
+
+  if (stalled) {
+    runAdbSync(adb, ["-s", serial, "shell", "am", "force-stop", DEFAULT_PACKAGE], 10_000);
+  }
+  const logcatText = captureDiagnosticLogcat(adb, serial);
+  const diagnosis = diagnoseCrash(summary, `${stderrText}\n${logcatText}`);
+  process.stderr.write(`\n[android-test] DIAGNOSIS (${diagnosis.category}): ${diagnosis.message}\n`);
+  if (logcatText) {
+    process.stderr.write("[android-test] === LOGCAT TAIL ===\n");
+    process.stderr.write(`${logcatText.split(/\r?\n/).slice(-40).join("\n")}\n`);
+  }
+  return 1;
+}
+
+const isCli =
+  typeof process !== "undefined" &&
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isCli) {
+  runCli(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error) => {
+      process.stderr.write(`[android-test] ${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    });
+}

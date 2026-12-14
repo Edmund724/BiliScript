@@ -59,6 +59,17 @@ Android 17 可能限制局域网访问。当前应用未申请 `ACCESS_LOCAL_NET
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
+日常快速重跑指定测试类或需要实时流式进度与卡死熔断时，可在仓库根目录使用内置包装脚本（自动执行设备健康预检、单次合并调用 `am instrument -r -w` 流式输出每条用例进度、无进展超时自动抓取 `logcat` 并快速失败）：
+
+```powershell
+pnpm --dir apps/android test:instrument -- --install --classes SubtitleAndQuoteExportTest,RichMediaSandboxTest
+```
+
+#### Windows 无头模拟器稳定性与恢复
+
+- 在命令退出会回收子进程的环境中，以持久守护模式启动 `medium_phone_37` 模拟器，并优先启用宿主机硬件 GPU 加速（如 `-gpu host`）；纯 `-no-window` 可能静默回退到 CPU 软渲染（`swiftshader` / `lavapipe`），长时间连续运行仪器测试易造成 guest 内核态 CPU 持续打满与进程启动 ANR（`shortMsg=Process crashed.`）。
+- 若健康预检报高负载或日志反复出现 `failed to complete startup`、`System has crashed`，直接终止并冷重启宿主机上的 `emulator.exe` 与 `qemu-system-*` 进程，不要在已劣化实例内仅执行 `adb reboot` 或反复运行 `cmd package compile -m verify`。
+
 以下命令仅验证音频解码和云端转写。测试在 OkHttp 层拦截请求并返回固定响应，无需密钥，不产生转写费用。
 
 ```powershell
