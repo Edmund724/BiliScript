@@ -11,6 +11,7 @@ import {
   type BiliContentKind,
   type SiteId
 } from "@biliscript/reader/shared/site";
+import { runOnDemandAsr } from "../asr/asr-trigger.js";
 import {
   buildPlayurlUrlForTarget,
   evaluatePlayurlAccess,
@@ -298,7 +299,7 @@ export async function handleSidePanelBridgeFetchSubtitles(
           await chain.refreshClip({ ...(forceRefresh ? { forceRefresh: true } : {}) });
         }
         if (clipState.subtitleBody.length === 0) {
-          await chain.runOnDemandAsr?.({ signal: getCurrentClipScope().signal });
+          await runOnDemandAsr({ signal: getCurrentClipScope().signal });
         }
         return;
       }

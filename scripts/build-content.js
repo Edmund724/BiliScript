@@ -201,6 +201,7 @@ const ALL_GROUPS = {
       "@biliscript/reader/ui/confirm-dialog.ts",
       "bilibili/gateway.ts",
       "asr/active-fallback.ts",
+      "asr/asr-trigger.ts",
       "asr/pipeline.ts",
       "asr/fallback.ts",
       "ai/subtitle-translate.ts",

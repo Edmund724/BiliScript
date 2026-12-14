@@ -98,6 +98,35 @@ vi.mock("../../apps/extension/src/reader/setup-resume.js", async (importActual) 
   };
 });
 
+vi.mock("../../apps/extension/src/asr/active-fallback.js", () => ({
+  loadActiveAsrFallback: vi.fn(async () => ({
+    loadAsrTrack: async (options: { runId: number; sourceLabel?: string; allowTranscribe?: boolean }) => {
+      lazy.asrCalls.push({
+        runId: options.runId,
+        ...(options.sourceLabel ? { sourceLabel: options.sourceLabel } : {}),
+        ...(options.allowTranscribe !== undefined ? { allowTranscribe: options.allowTranscribe } : {})
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      if (lazy.asrError) {
+        throw lazy.asrError;
+      }
+      const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
+      await acceptSubtitle({
+        body: lazy.asrBody as never,
+        selectedSubtitleId: "asr",
+        selectedSubtitleUrl: "",
+        selectedSubtitleLang: options.sourceLabel || "自配平台转写（中文）",
+        runId: options.runId
+      });
+      return "done" as const;
+    },
+    maybeRunAsrFallback: vi.fn(async () => "skip" as const),
+    hasActiveAsrTranscribe: vi.fn(() => false),
+    awaitActiveAsrTranscribe: vi.fn(async () => {}),
+    cancelActiveAsrTranscribe: vi.fn(() => false)
+  }))
+}));
+
 vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(defaultSummarizeChain)
 }));

@@ -2,12 +2,25 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import { createAsrNotConfiguredError, getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
+import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import { makeStaleRunError } from "@biliscript/core/shared/error-helpers";
 import type { TestState } from "./reader-test-env.d.ts";
 
-const { loadAsrSubtitleMock } = vi.hoisted(() => ({
-  loadAsrSubtitleMock: vi.fn(async (_options?: { runId?: number; allowTranscribe?: boolean }) => {})
+const { loadAsrTrackMock } = vi.hoisted(() => ({
+  loadAsrTrackMock: vi.fn(
+    async (_options?: { runId: number; allowTranscribe?: boolean }) =>
+      "done" as "done" | "skip" | "empty" | "error"
+  )
+}));
+
+vi.mock("../../apps/extension/src/asr/active-fallback.js", () => ({
+  loadActiveAsrFallback: vi.fn(async () => ({
+    loadAsrTrack: loadAsrTrackMock,
+    maybeRunAsrFallback: vi.fn(async () => "skip" as const),
+    hasActiveAsrTranscribe: vi.fn(() => false),
+    awaitActiveAsrTranscribe: vi.fn(async () => {}),
+    cancelActiveAsrTranscribe: vi.fn(() => false)
+  }))
 }));
 
 vi.mock("../../apps/extension/src/ai/analysis.js", async (importActual) => {
@@ -31,7 +44,7 @@ vi.mock("../../apps/extension/src/subtitle/lazy.js", async (importActual) => {
   return {
     ...actual,
     ensureSummarizeChain: vi.fn(async () => ({
-      loadAsrSubtitle: loadAsrSubtitleMock,
+      loadAsrSubtitle: vi.fn(async () => {}),
       refreshClip: vi.fn(async () => {})
     }))
   };
@@ -137,8 +150,8 @@ function seedClip({ chapters = [] as unknown[] } = {}) {
 
 beforeEach(async () => {
   resetModuleState();
-  loadAsrSubtitleMock.mockReset();
-  loadAsrSubtitleMock.mockResolvedValue(undefined);
+  loadAsrTrackMock.mockReset();
+  loadAsrTrackMock.mockResolvedValue("done");
   document.body.innerHTML = "";
   await loadModules();
   mountReaderSkeleton(ids);
@@ -1517,10 +1530,10 @@ describe("概览空态手动语音转写（manual-asr）", () => {
 
   it("在飞防重入与转写中守卫：连点仅触发一次 loadAsrSubtitle 且结束后恢复按钮状态", async () => {
     let releaseAsr!: () => void;
-    loadAsrSubtitleMock.mockImplementation(
+    loadAsrTrackMock.mockImplementation(
       () =>
-        new Promise<void>((resolve) => {
-          releaseAsr = resolve;
+        new Promise<"done">((resolve) => {
+          releaseAsr = () => resolve("done");
         })
     );
     const manualBtn = await mountOverviewManualAsrButton();
@@ -1530,11 +1543,13 @@ describe("概览空态手动语音转写（manual-asr）", () => {
     expect(manualBtn.getAttribute("aria-busy")).toBe("true");
     reader.onReadingOverviewClick({ target: manualBtn } as unknown as MouseEvent);
 
-    await vi.waitFor(() => expect(loadAsrSubtitleMock).toHaveBeenCalledTimes(1));
-    expect(loadAsrSubtitleMock).toHaveBeenCalledWith({
-      runId: 9,
-      allowTranscribe: true
-    });
+    await vi.waitFor(() => expect(loadAsrTrackMock).toHaveBeenCalledTimes(1));
+    expect(loadAsrTrackMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: 9,
+        allowTranscribe: true
+      })
+    );
 
     releaseAsr();
     await vi.waitFor(() => expect(manualBtn.disabled).toBe(false));
@@ -1543,7 +1558,7 @@ describe("概览空态手动语音转写（manual-asr）", () => {
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
     manualBtn.click();
     await vi.waitFor(() => expect(manualBtn.disabled).toBe(false));
-    expect(loadAsrSubtitleMock).toHaveBeenCalledTimes(1);
+    expect(loadAsrTrackMock).toHaveBeenCalledTimes(1);
   });
 
   it("未配置分流至 openTranscribeSettings；普通错误在概览页展示错误条且 stale 错误静默过滤", async () => {
@@ -1557,13 +1572,13 @@ describe("概览空态手动语音转写（manual-asr）", () => {
       openTranscribeSettings
     };
 
-    loadAsrSubtitleMock.mockRejectedValueOnce(createAsrNotConfiguredError("未配置语音转写服务"));
+    loadAsrTrackMock.mockResolvedValueOnce("skip");
     overviewUi.onReadingOverviewClick({ target: manualBtn } as unknown as MouseEvent, actions);
     await vi.waitFor(() => expect(openTranscribeSettings).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(manualBtn.disabled).toBe(false));
     expect(overviewBody().querySelector("[data-overview-manual-asr-error='1']")).toBeNull();
 
-    loadAsrSubtitleMock.mockRejectedValueOnce(new Error("音频提取失败"));
+    loadAsrTrackMock.mockRejectedValueOnce(new Error("音频提取失败"));
     overviewUi.onReadingOverviewClick({ target: manualBtn } as unknown as MouseEvent, actions);
     await vi.waitFor(() => {
       const strip = overviewBody().querySelector<HTMLElement>("[data-overview-manual-asr-error='1']");
@@ -1572,9 +1587,9 @@ describe("概览空态手动语音转写（manual-asr）", () => {
     });
     expect(manualBtn.disabled).toBe(false);
 
-    loadAsrSubtitleMock.mockRejectedValueOnce(makeStaleRunError());
+    loadAsrTrackMock.mockRejectedValueOnce(makeStaleRunError());
     overviewUi.onReadingOverviewClick({ target: manualBtn } as unknown as MouseEvent, actions);
-    await vi.waitFor(() => expect(loadAsrSubtitleMock).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(loadAsrTrackMock).toHaveBeenCalledTimes(3));
     await vi.waitFor(() => expect(manualBtn.disabled).toBe(false));
     expect(overviewBody().querySelector("[data-overview-manual-asr-error='1']")).toBeNull();
   });

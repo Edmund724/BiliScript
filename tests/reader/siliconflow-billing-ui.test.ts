@@ -14,7 +14,7 @@ import {
 } from "@biliscript/core/settings/presets";
 import { createAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
 import { clipState, state } from "../../packages/reader/src/core/state.js";
-import { requestReaderManualAsr } from "../../apps/extension/src/reader/manual-asr-trigger.js";
+import { requestReaderManualAsr } from "../../apps/extension/src/asr/asr-trigger.js";
 import { ids } from "../../packages/reader/src/reader/state.js";
 import { makeStaleRunError } from "@biliscript/core/shared/error-helpers";
 import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";

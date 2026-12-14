@@ -8,11 +8,10 @@ import {
   SILICONFLOW_BILLING_PRICE_LABEL
 } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { SILICONFLOW_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
-import { createAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
 import { dismissConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
 import type { TestState } from "./reader-test-env.js";
 
-const { gatewayMock, gatewayCoreMock, summarizeChainMock } = vi.hoisted(() => ({
+const { gatewayMock, gatewayCoreMock, asrFallbackMock } = vi.hoisted(() => ({
   gatewayMock: {
     getCurrentAid: vi.fn(() => 0),
     fetchHotComments: vi.fn(async (_count?: number) => [])
@@ -21,9 +20,22 @@ const { gatewayMock, gatewayCoreMock, summarizeChainMock } = vi.hoisted(() => ({
     bgFetchJson: vi.fn(),
     isBiliUrl: vi.fn(() => true)
   },
-  summarizeChainMock: {
-    loadAsrSubtitle: vi.fn(async (_options?: { runId?: number; allowTranscribe?: boolean }) => {}),
-    runOnDemandAsr: vi.fn(async (_options?: { runId?: number }) => "skip" as "done" | "skip" | "empty" | "error")
+  asrFallbackMock: {
+    loadAsrTrack: vi.fn(
+      async (_options?: {
+        runId: number;
+        sourceLabel?: string;
+        allowTranscribe?: boolean;
+        force?: boolean;
+      }) => "done" as "done" | "skip" | "empty" | "error"
+    ),
+    maybeRunAsrFallback: vi.fn(
+      async (_options?: { runId: number; trigger?: string; signal?: AbortSignal }) =>
+        "skip" as "done" | "skip" | "empty" | "error"
+    ),
+    hasActiveAsrTranscribe: vi.fn(() => false),
+    awaitActiveAsrTranscribe: vi.fn(async () => {}),
+    cancelActiveAsrTranscribe: vi.fn(() => false)
   }
 }));
 
@@ -38,11 +50,12 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
 
+vi.mock("../../apps/extension/src/asr/active-fallback.js", () => ({
+  loadActiveAsrFallback: vi.fn(async () => asrFallbackMock)
+}));
+
 vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
-  ensureSummarizeChain: vi.fn(async () => ({
-    loadAsrSubtitle: summarizeChainMock.loadAsrSubtitle,
-    runOnDemandAsr: summarizeChainMock.runOnDemandAsr
-  }))
+  ensureSummarizeChain: vi.fn(async () => ({}))
 }));
 
 interface FakePort {
@@ -153,10 +166,14 @@ beforeEach(async () => {
   asrProviders = [];
   runtimeSettings = { asrAutoFallback: "manual", asrSiliconFlowPaidConfirmed: false };
   saveSettingsCalls = [];
-  summarizeChainMock.loadAsrSubtitle.mockReset();
-  summarizeChainMock.loadAsrSubtitle.mockResolvedValue(undefined);
-  summarizeChainMock.runOnDemandAsr.mockReset();
-  summarizeChainMock.runOnDemandAsr.mockResolvedValue("skip");
+  asrFallbackMock.loadAsrTrack.mockReset();
+  asrFallbackMock.loadAsrTrack.mockResolvedValue("done");
+  asrFallbackMock.maybeRunAsrFallback.mockReset();
+  asrFallbackMock.maybeRunAsrFallback.mockResolvedValue("skip");
+  asrFallbackMock.hasActiveAsrTranscribe.mockReset();
+  asrFallbackMock.hasActiveAsrTranscribe.mockReturnValue(false);
+  asrFallbackMock.awaitActiveAsrTranscribe.mockReset();
+  asrFallbackMock.awaitActiveAsrTranscribe.mockResolvedValue(undefined);
 
   state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
   state.settings.asrAutoFallback = "manual";
@@ -181,8 +198,9 @@ afterEach(() => {
 describe("AI 对话页手动语音转写与一键总结自动续发（#156）", () => {
   it("关闭自动语音转写打开无字幕视频：输入框上方提示条显示「使用语音转写」并可启动转写切为进行中态", async () => {
     seedNoSubtitleClip("asr-disabled");
-    summarizeChainMock.loadAsrSubtitle.mockImplementation(async () => {
+    asrFallbackMock.loadAsrTrack.mockImplementation(async () => {
       statusBus.publishSubtitleStatusPhase("asr-transcribing");
+      return "done";
     });
 
     const chat = await lazyChat.ensureReaderChatTab();
@@ -197,11 +215,13 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
 
     manualBtn!.click();
 
-    await vi.waitFor(() => expect(summarizeChainMock.loadAsrSubtitle).toHaveBeenCalledTimes(1));
-    expect(summarizeChainMock.loadAsrSubtitle).toHaveBeenCalledWith({
-      runId: 7,
-      allowTranscribe: true
-    });
+    await vi.waitFor(() => expect(asrFallbackMock.loadAsrTrack).toHaveBeenCalledTimes(1));
+    expect(asrFallbackMock.loadAsrTrack).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: 7,
+        allowTranscribe: true
+      })
+    );
     const asrNotice = document.getElementById(ids.readingChatAsrNotice) as HTMLElement;
     expect(asrNotice.hidden).toBe(false);
     expect(asrNotice.textContent).toBe("当前视频无字幕，正在进行语音转写…");
@@ -211,12 +231,13 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
   it("AI 按钮一键总结被无字幕拦截后点一次「使用语音转写」：转写中显示自动续发提示，完成后自动输出总结", async () => {
     seedNoSubtitleClip("asr-disabled");
     let finishTranscribe!: () => void;
-    summarizeChainMock.loadAsrSubtitle.mockImplementation(async () => {
+    asrFallbackMock.loadAsrTrack.mockImplementation(async () => {
       statusBus.publishSubtitleStatusPhase("asr-transcribing");
       await new Promise<void>((resolve) => {
         finishTranscribe = resolve;
       });
       completeAsrWithSubtitles("转写后的核心内容");
+      return "done";
     });
 
     const chat = await lazyChat.ensureReaderChatTab();
@@ -332,9 +353,7 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
 
   it("点击「使用语音转写」时未配置 ASR 平台：引导打开语音转写设置页且不进入转写态", async () => {
     seedNoSubtitleClip("asr-disabled");
-    summarizeChainMock.loadAsrSubtitle.mockRejectedValue(
-      createAsrNotConfiguredError("未配置语音转写服务且无本地缓存，无法切换到语音转写字幕。")
-    );
+    asrFallbackMock.loadAsrTrack.mockResolvedValue("skip");
     const uiCommands: Array<{ name: string; payload?: unknown }> = [];
     readerBus.subscribeUiCommand((name, payload) => {
       uiCommands.push({ name, payload });
@@ -364,9 +383,10 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
       asrSiliconFlowPaidConfirmed: false
     };
     seedNoSubtitleClip("asr-siliconflow-paid-blocked");
-    summarizeChainMock.loadAsrSubtitle.mockImplementation(async () => {
+    asrFallbackMock.loadAsrTrack.mockImplementation(async () => {
       statusBus.publishSubtitleStatusPhase("asr-transcribing");
       completeAsrWithSubtitles("确认计费后转写完成的字幕");
+      return "done";
     });
 
     const chat = await lazyChat.ensureReaderChatTab();
@@ -392,7 +412,7 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
     document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!.click();
     await vi.waitFor(() => expect(document.querySelector(".confirm-dialog-message")).toBeNull());
     await flushMicrotasks();
-    expect(summarizeChainMock.loadAsrSubtitle).not.toHaveBeenCalled();
+    expect(asrFallbackMock.loadAsrTrack).not.toHaveBeenCalled();
     expect(saveSettingsCalls).toHaveLength(0);
     expect(ports).toHaveLength(0);
 
@@ -400,7 +420,7 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
     await vi.waitFor(() => expect(document.querySelector(".confirm-dialog-confirm")).not.toBeNull());
     document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
 
-    await vi.waitFor(() => expect(summarizeChainMock.loadAsrSubtitle).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(asrFallbackMock.loadAsrTrack).toHaveBeenCalledTimes(1));
     expect(saveSettingsCalls).toEqual([{ asrSiliconFlowPaidConfirmed: true }]);
     await vi.waitFor(() => {
       expect(ports).toHaveLength(1);
@@ -417,11 +437,11 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
 
-    expect(summarizeChainMock.runOnDemandAsr).not.toHaveBeenCalled();
+    expect(asrFallbackMock.maybeRunAsrFallback).not.toHaveBeenCalled();
     expect(document.querySelector(".chat-context-notice")?.textContent).toContain("发送消息时将自动转写");
 
     let finishQuickAsr!: () => void;
-    summarizeChainMock.runOnDemandAsr.mockImplementationOnce(async () => {
+    asrFallbackMock.maybeRunAsrFallback.mockImplementationOnce(async () => {
       statusBus.publishSubtitleStatusPhase("asr-transcribing");
       await new Promise<void>((resolve) => {
         finishQuickAsr = resolve;
@@ -431,7 +451,7 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
     });
 
     const quickPromise = chat.runQuickActionPrompt("一键总结按需转写");
-    await vi.waitFor(() => expect(summarizeChainMock.runOnDemandAsr).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(asrFallbackMock.maybeRunAsrFallback).toHaveBeenCalledTimes(1));
     expect(ports).toHaveLength(0);
 
     finishQuickAsr();
@@ -451,7 +471,7 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
 
-    summarizeChainMock.runOnDemandAsr.mockImplementationOnce(async () => {
+    asrFallbackMock.maybeRunAsrFallback.mockImplementationOnce(async () => {
       statusBus.publishSubtitleStatusPhase("asr-transcribing");
       completeAsrWithSubtitles("按需对话发消息字幕");
       return "done";
@@ -463,7 +483,7 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
     input.dispatchEvent(new Event("input", { bubbles: true }));
     sendBtn.click();
 
-    await vi.waitFor(() => expect(summarizeChainMock.runOnDemandAsr).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(asrFallbackMock.maybeRunAsrFallback).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => {
       expect(ports).toHaveLength(1);
       expect(ports[0].postMessage).toHaveBeenCalledTimes(1);
@@ -479,7 +499,7 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
     await expect(chat.runQuickActionPrompt("手动模式一键总结")).resolves.toBe(false);
-    expect(summarizeChainMock.runOnDemandAsr).not.toHaveBeenCalled();
+    expect(asrFallbackMock.maybeRunAsrFallback).not.toHaveBeenCalled();
     expect(ports).toHaveLength(0);
 
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
@@ -491,7 +511,7 @@ describe("AI 对话页手动语音转写与一键总结自动续发（#156）", 
     await vi.waitFor(() => {
       expect(document.querySelector(".chat-context-notice")?.textContent).toContain("自动转写未开启");
     });
-    expect(summarizeChainMock.runOnDemandAsr).not.toHaveBeenCalled();
+    expect(asrFallbackMock.maybeRunAsrFallback).not.toHaveBeenCalled();
     expect(ports).toHaveLength(0);
   });
 });

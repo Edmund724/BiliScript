@@ -43,6 +43,7 @@ vi.mock("../../apps/extension/src/subtitle/core.js", () => ({
   refreshDerivedContent: vi.fn(async () => {})
 }));
 
+import * as asrTrigger from "../../apps/extension/src/asr/asr-trigger.js";
 import * as fetcher from "../../apps/extension/src/subtitle/fetcher.js";
 import {
   contentFetchJson as fetchBodyMock,
@@ -407,7 +408,7 @@ describe("loadAsrSubtitle 失败原因透传（密钥无效不误报未识别到
 
       let caught: unknown = null;
       try {
-        await fetcher.loadAsrSubtitle({ runId: 1, allowTranscribe: true });
+        await asrTrigger.loadAsrSubtitle({ runId: 1, allowTranscribe: true });
       } catch (err) {
         caught = err;
       }
@@ -457,7 +458,7 @@ describe("loadAsrSubtitle 失败原因透传（密钥无效不误报未识别到
       clipState.setSubtitleFetchState("empty");
       clipState.setFetchRunId(2);
 
-      await expect(fetcher.loadAsrSubtitle({ runId: 2, allowTranscribe: true })).rejects.toThrow(
+      await expect(asrTrigger.loadAsrSubtitle({ runId: 2, allowTranscribe: true })).rejects.toThrow(
         "语音转写未识别到有效字幕内容。"
       );
       expect(clipState.noSubtitleReason).toBe("asr-empty");

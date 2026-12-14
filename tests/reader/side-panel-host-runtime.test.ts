@@ -939,7 +939,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       "../../apps/extension/src/shared/side-panel-runtime-hooks.js"
     );
     const { state, clipState } = await import("../../packages/reader/src/core/state.js");
-    const { runOnDemandAsr } = await import("../../apps/extension/src/subtitle/fetcher.js");
+    const { runOnDemandAsr } = await import("../../apps/extension/src/asr/asr-trigger.js");
 
     clipState.setSite("youtube");
     clipState.setBvid("yt_dQw4w9WgXcQ");

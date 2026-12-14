@@ -35,6 +35,24 @@ export interface SummarizeChain {
   }): Promise<boolean>;
 }
 
+async function loadAsrSubtitleViaTrigger(options?: {
+  runId?: number;
+  sourceLabel?: string;
+  allowTranscribe?: boolean;
+  force?: boolean;
+}): Promise<void> {
+  const trigger = await import("../asr/asr-trigger.js");
+  return trigger.loadAsrSubtitle(options);
+}
+
+async function runOnDemandAsrViaTrigger(options?: {
+  runId?: number;
+  signal?: AbortSignal;
+}): Promise<AsrFallbackOutcome> {
+  const trigger = await import("../asr/asr-trigger.js");
+  return trigger.runOnDemandAsr(options);
+}
+
 async function loadSummarizeChain(): Promise<SummarizeChain> {
   const [fetcher, chainUi, asrTranslation] = await Promise.all([
     import("./fetcher.js"),
@@ -45,8 +63,8 @@ async function loadSummarizeChain(): Promise<SummarizeChain> {
   return {
     refreshClip: fetcher.refreshClip,
     loadSubtitle: fetcher.loadSubtitle,
-    loadAsrSubtitle: fetcher.loadAsrSubtitle,
-    runOnDemandAsr: fetcher.runOnDemandAsr,
+    loadAsrSubtitle: loadAsrSubtitleViaTrigger,
+    runOnDemandAsr: runOnDemandAsrViaTrigger,
     fetchSubtitleTrackBody: fetcher.fetchSubtitleTrackBody,
     loadSecondarySubtitle: fetcher.loadSecondarySubtitle,
     isYoutubeCoarseTranscriptLoaded: fetcher.isYoutubeCoarseTranscriptLoaded,

@@ -75,6 +75,7 @@ function toRawTrack(track: { id: string; lan: string; lanDoc: string; subtitleUr
 
 let coreState: typeof import("../../packages/reader/src/core/state.js");
 let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
+let asrTrigger: typeof import("../../apps/extension/src/asr/asr-trigger.js");
 let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
 let selection: typeof import("@biliscript/core/subtitle/selection");
 
@@ -228,6 +229,7 @@ beforeEach(async () => {
 
   coreState = await import("../../packages/reader/src/core/state.js");
   fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
+  asrTrigger = await import("../../apps/extension/src/asr/asr-trigger.js");
   cache = await import("../../apps/extension/src/subtitle/cache.js");
   selection = await import("@biliscript/core/subtitle/selection");
 
@@ -452,7 +454,7 @@ describe("loadAsrSubtitle：显式切回 ASR 伪轨（缓存 / 重建 / 失败�
       }
     });
 
-    await fetcher.loadAsrSubtitle({
+    await asrTrigger.loadAsrSubtitle({
       runId: clipState.fetchRunId,
       sourceLabel: "自配平台转写（中文）",
       allowTranscribe: true
@@ -480,7 +482,7 @@ describe("loadAsrSubtitle：显式切回 ASR 伪轨（缓存 / 重建 / 失败�
     clipState.setSubtitleBody(NATIVE_BODY);
     clipState.setSubtitleFetchState("ready");
 
-    await fetcher.loadAsrSubtitle({
+    await asrTrigger.loadAsrSubtitle({
       runId: clipState.fetchRunId,
       sourceLabel: "自配平台转写（中文）",
       allowTranscribe: true
@@ -510,7 +512,7 @@ describe("loadAsrSubtitle：显式切回 ASR 伪轨（缓存 / 重建 / 失败�
     clipState.setSubtitleFetchState("ready");
 
     await expect(
-      fetcher.loadAsrSubtitle({
+      asrTrigger.loadAsrSubtitle({
         runId: clipState.fetchRunId,
         sourceLabel: "自配平台转写（中文）",
         allowTranscribe: true

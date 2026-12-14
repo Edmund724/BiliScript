@@ -34,8 +34,8 @@ import {
   toLegacyVideoStoragePair,
   type VideoRef
 } from "@biliscript/core/shared/video-ref";
+import { loadAsrSubtitle } from "../asr/asr-trigger.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
-import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { fetchYoutubeHotCommentsResult, fetchYoutubeVideoBundle } from "../youtube/gateway.js";
 import type {
@@ -392,8 +392,7 @@ export async function transcribeAgentBridgeSubtitles(
   ) {
     throw new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
   }
-  const chain = await ensureSummarizeChain();
-  await chain.loadAsrSubtitle({
+  await loadAsrSubtitle({
     runId: state.clip.fetchRunId,
     allowTranscribe: true,
     ...(options.force ? { force: true } : {})

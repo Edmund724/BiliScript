@@ -42,6 +42,12 @@ export function configureCommitUi({ setStatus }: CommitUiCallbacks) {
   commitUi = { setStatus };
 }
 
+export function ensureCommitUi({ setStatus }: CommitUiCallbacks) {
+  if (!commitUi) {
+    commitUi = { setStatus };
+  }
+}
+
 export interface AcceptSubtitleArgs {
   body: SubtitleBodyItem[];
   selectedSubtitleId: string;

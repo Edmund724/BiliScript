@@ -69,13 +69,9 @@ import {
   type AudioChunkPlan
 } from "@biliscript/core/asr/chunker";
 import { loadActiveAsrFallback } from "../asr/active-fallback.js";
+import { confirmSiliconFlowManualTranscribeIfNeeded } from "../asr/asr-trigger.js";
 import { resolveActiveAsrRuntimeState, type AsrProviderListEntry } from "../asr/asr-setup.js";
 import { shouldAutoTranscribeOnDemand } from "@biliscript/core/settings/validators";
-import {
-  SILICONFLOW_MANUAL_CONFIRM_MESSAGE,
-  SILICONFLOW_MANUAL_CONFIRM_TITLE,
-  shouldRequireSiliconFlowManualConfirm
-} from "@biliscript/core/asr/siliconflow-billing-guard";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "../asr/site-session.js";
 import { buildAsrSubtitleLabel, resolveSubtitleTrackLabel } from "@biliscript/core/subtitle/labels";
 import type { translateSubtitleTrack } from "../ai/subtitle-translate.js";
@@ -1769,39 +1765,20 @@ export function createInterpretSessionController(
         return false;
       }
 
-      if (shouldRequireSiliconFlowManualConfirm(asrTarget.runtime.activeProvider, asrSettings)) {
-        const confirmed = await confirmModal({
-          title: SILICONFLOW_MANUAL_CONFIRM_TITLE,
-          message: SILICONFLOW_MANUAL_CONFIRM_MESSAGE,
-          confirmText: "确认继续转写",
-          cancelText: "取消",
-          danger: true,
-          allowHostPortal: true
-        });
-        if (isSessionStale(currentGeneration)) return false;
-        if (!confirmed) {
-          await stopInternal();
-          return false;
+      const confirmOutcome = await confirmSiliconFlowManualTranscribeIfNeeded({
+        activeProvider: asrTarget.runtime.activeProvider,
+        settings: asrSettings,
+        allowHostPortal: true,
+        isStillActive: () => !isSessionStale(currentGeneration),
+        deps: {
+          confirm: confirmModal,
+          ...(hasCustomSaveSettings ? { saveSettings } : {})
         }
-        const saveResp = hasCustomSaveSettings
-          ? await saveSettings({ asrSiliconFlowPaidConfirmed: true })
-          : await sendRuntimeMessage({
-              type: "save-settings",
-              settings: { asrSiliconFlowPaidConfirmed: true }
-            });
-        if (isSessionStale(currentGeneration)) return false;
-        const respObj = saveResp && typeof saveResp === "object" ? saveResp : null;
-        const failed = hasCustomSaveSettings
-          ? Boolean(respObj && "ok" in respObj && respObj.ok === false)
-          : !respObj || !("ok" in respObj) || !respObj.ok;
-        if (failed) {
-          const errMsg =
-            respObj && "error" in respObj && typeof respObj.error === "string" && respObj.error
-              ? respObj.error
-              : "保存按量计费确认状态失败";
-          throw new Error(errMsg);
-        }
-        state.patchSettings({ asrSiliconFlowPaidConfirmed: true });
+      });
+      if (confirmOutcome === "stale") return false;
+      if (confirmOutcome === "cancelled") {
+        await stopInternal();
+        return false;
       }
 
       const runAsr = customRunAsr ?? (await asrPipelineLoader.load()).runAsrPipeline;

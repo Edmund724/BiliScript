@@ -506,6 +506,7 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
     createFakeVideo(120);
     const { clipState } = await import("../../packages/reader/src/core/state.js");
     const fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
+    const asrTrigger = await import("../../apps/extension/src/asr/asr-trigger.js");
     const { handleSidePanelBridgeFetchSubtitles } = await import(
       "../../apps/extension/src/reader/side-panel-tab-bridge.js"
     );
@@ -517,7 +518,7 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
     clipState.setSubtitleBody([]);
 
     const refreshSpy = vi.spyOn(fetcher, "refreshClip").mockResolvedValue(undefined);
-    const onDemandSpy = vi.spyOn(fetcher, "runOnDemandAsr").mockImplementation(async () => {
+    const onDemandSpy = vi.spyOn(asrTrigger, "runOnDemandAsr").mockImplementation(async () => {
       clipState.setSubtitleFetchState("ready");
       clipState.setSubtitleBody([{ from: 0, to: 4, content: "按需转写字幕" }]);
       return "done";

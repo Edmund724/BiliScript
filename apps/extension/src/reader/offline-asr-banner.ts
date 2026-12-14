@@ -43,7 +43,7 @@ import {
   isBannerVisuallyOpen
 } from "@biliscript/reader/ui/banner-motion";
 import { getReadingSubtitleItems } from "../subtitle/core.js";
-import { ensureSummarizeChain } from "../subtitle/lazy.js";
+import { loadAsrSubtitle } from "../asr/asr-trigger.js";
 import { notifyReaderPresenter } from "./reader-bus.js";
 import { ids } from "@biliscript/reader/reader/state";
 
@@ -115,12 +115,10 @@ function defaultConnectProgressPort(): chrome.runtime.Port | null {
 }
 
 function defaultStartTranscribe({ runId }: { runId: number }): Promise<void> {
-  return ensureSummarizeChain().then((chain) =>
-    chain.loadAsrSubtitle({
-      runId,
-      allowTranscribe: true
-    })
-  );
+  return loadAsrSubtitle({
+    runId,
+    allowTranscribe: true
+  });
 }
 
 function defaultVideoKey(): string {
