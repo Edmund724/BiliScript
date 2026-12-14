@@ -45,9 +45,25 @@ function isHttpPageContext(): boolean {
   return protocol === "http:" || protocol === "https:";
 }
 
-function isInvalidatedContentScriptContext(): boolean {
+function isExtensionPageContext(): boolean {
+  if (typeof window === "undefined") return false;
+  const protocol = String(window.location?.protocol || "").toLowerCase();
   return (
-    isHttpPageContext() &&
+    protocol === "chrome-extension:" ||
+    protocol === "moz-extension:" ||
+    protocol === "extension:" ||
+    protocol === "extensions:"
+  );
+}
+
+function isRpcClientPageContext(): boolean {
+  if (isHttpPageContext()) return true;
+  return isExtensionPageContext() && !getDirectSubtitleStoreIfAvailable();
+}
+
+function isInvalidatedRpcClientContext(): boolean {
+  return (
+    isRpcClientPageContext() &&
     !getSubtitleStoreOverrideForTests() &&
     !getDirectSubtitleStoreIfAvailable() &&
     typeof __BILISCRIPT_TARGET__ !== "undefined" &&
@@ -58,7 +74,7 @@ function isInvalidatedContentScriptContext(): boolean {
 export function shouldRouteViaBackground(): boolean {
   if (getSubtitleStoreOverrideForTests()) return false;
   if (typeof chrome === "undefined" || typeof chrome.runtime?.sendMessage !== "function") return false;
-  return isHttpPageContext();
+  return isRpcClientPageContext();
 }
 
 type SubtitleCacheHandledResponse<K extends SubtitleCacheOp> =
@@ -87,7 +103,7 @@ async function resolveFallbackSubtitleStore(): Promise<SubtitleIdbStore | null> 
 }
 
 async function requireFallbackSubtitleStore(): Promise<SubtitleIdbStore> {
-  if (isInvalidatedContentScriptContext()) {
+  if (isInvalidatedRpcClientContext()) {
     throw new Error("Extension context invalidated.");
   }
   const store = await resolveFallbackSubtitleStore();
@@ -101,7 +117,7 @@ async function sendSubtitleStoreRpcDetailed<M extends SubtitleCacheMessage>(
   message: M
 ): Promise<SubtitleRpcOutcome<M["op"]>> {
   if (!shouldRouteViaBackground()) {
-    if (isInvalidatedContentScriptContext()) {
+    if (isInvalidatedRpcClientContext()) {
       return { status: "error", error: new Error("Extension context invalidated.") };
     }
     return { status: "unhandled" };
@@ -866,7 +882,7 @@ export function resolveActiveSubtitleStore(): SubtitleIdbStore {
   if (shouldRouteViaBackground()) return rpcSubtitleIdbStore;
   const direct = getDirectSubtitleStoreIfAvailable();
   if (direct) return direct;
-  if (typeof __BILISCRIPT_TARGET__ === "undefined" || isHttpPageContext()) {
+  if (typeof __BILISCRIPT_TARGET__ === "undefined" || isRpcClientPageContext()) {
     return rpcSubtitleIdbStore;
   }
   return resolveDirectSubtitleStore();

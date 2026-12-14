@@ -476,4 +476,86 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("侧边栏扩展页无直连 IDB 时经 background RPC 正常读写，有直连 IDB 的扩展页仍优先直连", async () => {
+    const jsdomApi = (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom;
+    const prevUrl = window.location.href;
+    const prevDirectStore = getRegisteredDefaultDirectSubtitleStore();
+    const backendStore = createSubtitleIdbStore({ indexedDB: null });
+    const handler = createSubtitleCacheHandler(backendStore);
+    const sendMessage = vi.fn((message: unknown, callback?: (response: unknown) => void) => {
+      handler(message as SubtitleCacheMessage, {}, (response: SubtitleCacheResponse) => {
+        callback?.(response);
+      });
+    });
+    const runtime = globalThis.chrome.runtime as unknown as { sendMessage?: unknown };
+    const prevSendMessage = runtime.sendMessage;
+
+    vi.stubGlobal("__BILISCRIPT_TARGET__", "chrome");
+    jsdomApi.reconfigure({ url: "chrome-extension://test-ext/side-panel.html" });
+    runtime.sendMessage = sendMessage;
+
+    try {
+      expect(shouldRouteViaBackground()).toBe(false);
+      expect(resolveActiveSubtitleStore()).toBe(prevDirectStore);
+
+      registerDefaultDirectSubtitleStore(null as unknown as SubtitleIdbStore);
+      expect(shouldRouteViaBackground()).toBe(true);
+
+      const writeRes = await saveRawSubtitleTrack({
+        bvid: BVID,
+        cid: CID,
+        trackKey: TRACK_KEY,
+        lang: "en-US",
+        kind: "manual-cc",
+        items: READONLY_RAW_ITEMS
+      });
+      expect(writeRes.ok).toBe(true);
+      expect(sendMessage).toHaveBeenCalled();
+
+      const loaded = await loadRawSubtitleTrack({
+        bvid: BVID,
+        cid: CID,
+        trackKey: TRACK_KEY
+      });
+      expect(loaded).toEqual(READONLY_RAW_ITEMS);
+      expect(await backendStore.getRawTrack(BVID, CID, TRACK_KEY)).toEqual(READONLY_RAW_ITEMS);
+    } finally {
+      jsdomApi.reconfigure({ url: prevUrl });
+      runtime.sendMessage = prevSendMessage;
+      if (prevDirectStore) {
+        registerDefaultDirectSubtitleStore(prevDirectStore);
+      }
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("侧边栏扩展页上下文失效且无直连 IDB 时按 Extension context invalidated 收敛", async () => {
+    const jsdomApi = (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom;
+    const prevUrl = window.location.href;
+    const prevDirectStore = getRegisteredDefaultDirectSubtitleStore();
+    const runtime = globalThis.chrome.runtime as unknown as { sendMessage?: unknown };
+    const prevSendMessage = runtime.sendMessage;
+
+    vi.stubGlobal("__BILISCRIPT_TARGET__", "chrome");
+    jsdomApi.reconfigure({ url: "chrome-extension://test-ext/side-panel.html" });
+    registerDefaultDirectSubtitleStore(null as unknown as SubtitleIdbStore);
+    runtime.sendMessage = undefined;
+
+    try {
+      expect(shouldRouteViaBackground()).toBe(false);
+      const store = resolveActiveSubtitleStore();
+      await expect(store.getPageRecord(BVID, CID)).rejects.toThrow("Extension context invalidated");
+      await expect(
+        loadRawSubtitleTrack({ bvid: BVID, cid: CID, trackKey: TRACK_KEY })
+      ).resolves.toBeNull();
+    } finally {
+      jsdomApi.reconfigure({ url: prevUrl });
+      runtime.sendMessage = prevSendMessage;
+      if (prevDirectStore) {
+        registerDefaultDirectSubtitleStore(prevDirectStore);
+      }
+      vi.unstubAllGlobals();
+    }
+  });
 });
