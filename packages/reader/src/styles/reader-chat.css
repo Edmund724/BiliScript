@@ -464,9 +464,9 @@
   .biliscript-reading-chat-more-menu {
     --chat-more-item-radius: max(0px, calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm) - 1px));
     position: absolute;
-    top: calc(100% + 6px);
+    top: calc(100% + 8px);
     right: 0;
-    width: 220px;
+    width: 232px;
     box-sizing: border-box;
     padding: 8px;
     border-radius: var(--biliscript-radius-lg);
@@ -478,7 +478,7 @@
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
     z-index: 30;
     transform-origin: top right;
     opacity: 1;
@@ -523,7 +523,7 @@
 
   .biliscript-reading-chat-batch-popover {
     position: absolute;
-    top: calc(100% + 6px);
+    top: calc(100% + 8px);
     right: 0;
     width: min(312px, calc(100cqi - 24px));
     max-height: min(72vh, 520px);
@@ -752,11 +752,22 @@
     color: currentColor;
   }
 
+  .biliscript-reading-chat-more-link {
+    justify-content: space-between;
+    color: var(--biliscript-reader-muted);
+  }
+
+  .biliscript-reading-chat-more-link:hover:not(:disabled) {
+    color: var(--biliscript-reader-text);
+  }
+
   .biliscript-reading-chat-more-typography {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 4px 4px 2px;
+    gap: 10px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--biliscript-reader-border);
+    border-bottom: 1px solid var(--biliscript-reader-border);
   }
 
   .biliscript-reading-chat-more-typography .biliscript-slider-row {

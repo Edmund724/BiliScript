@@ -333,6 +333,7 @@
     position: relative;
     grid-column: 3;
     justify-self: end;
+    align-self: stretch;
     display: flex;
     align-items: center;
     gap: 2px;

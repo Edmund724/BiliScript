@@ -178,7 +178,7 @@ export function buildUiHtml(): string {
                     resetBtnId: ids.readingChatSpeechVolumeResetBtn
                   })}
                   </div>
-                  <button id="${ids.readingChatDisplaySettingsBtn}" type="button" class="biliscript-reading-chat-more-item">更多显示设置</button>
+                  <button id="${ids.readingChatDisplaySettingsBtn}" type="button" class="biliscript-reading-chat-more-item biliscript-reading-chat-more-link"><span>更多显示设置</span>${renderUiIcon("chevronRight", { size: 15 })}</button>
                 </div>
                 ${supportsBatchSummary ? buildChatBatchPopoverHtml() : ""}
               </div>
