@@ -10,118 +10,219 @@ import { resolveSafeVideoNavigationUrl } from "@biliscript/core/bilibili/video-i
 import type { AsrAutoFallbackMode } from "@biliscript/core/settings/defaults";
 import {
   createBatchSummaryController,
-  type BatchCurrentVideoState,
-  type BatchSummaryTurnResult,
+  type BatchHostClipSnapshot,
+  type BatchHostEventHandlers,
+  type BatchSummarySendVerdict,
+  type BatchSummaryTurnCommitInfo,
   type CreateBatchSummaryControllerDeps
 } from "../../apps/extension/src/reader/batch-summary-controller.js";
 import type { EnsureOnDemandAsrResult } from "../../apps/extension/src/reader/on-demand-asr.js";
 
-function makeVideo(
+function makeClip(
   index: number,
-  overrides: Partial<BatchCurrentVideoState> = {}
-): BatchCurrentVideoState {
+  overrides: Partial<BatchHostClipSnapshot> = {}
+): BatchHostClipSnapshot {
   const bvid = overrides.bvid ?? `BV1batch0000${index}`;
   const pageIndex = overrides.pageIndex ?? 1;
+  const url =
+    overrides.url ??
+    `https://www.bilibili.com/video/${bvid}/${pageIndex > 1 ? `?p=${pageIndex}` : ""}`;
   return {
-    site: "bilibili",
+    url,
+    preferClipSignature: false,
     bvid,
     aid: String(1000 + index),
     cid: String(2000 + index),
     pageIndex,
     title: `测试视频 ${index}`,
-    url: `https://www.bilibili.com/video/${bvid}/${pageIndex > 1 ? `?p=${pageIndex}` : ""}`,
-    signature: `${bvid}|${pageIndex}`,
-    contextKey: `bilibili:${bvid}:p${pageIndex}`,
+    currentUrl: url,
+    currentClipSignature: `${bvid}|${pageIndex}`,
+    liveContextKey: `bilibili:${bvid}:p${pageIndex}`,
     subtitleFetchState: "ready",
     noSubtitleReason: null,
     hasSubtitles: true,
+    isTranscribing: false,
+    sessionClosed: false,
     ...overrides
   };
 }
 
-function makePlaylistHarness(
-  playlist: BatchCurrentVideoState[],
-  options: {
-    loopToIndex?: number;
-    asrAutoFallback?: AsrAutoFallbackMode;
-    existingByBvid?: Record<string, string>;
-    asrBehavior?: (
-      video: BatchCurrentVideoState,
-      opts?: { signal?: AbortSignal }
-    ) => Promise<EnsureOnDemandAsrResult>;
-    turnBehavior?: (video: BatchCurrentVideoState, prompt: string) => Promise<BatchSummaryTurnResult>;
-    switchReturns?: boolean;
-    onWaitForSwitch?: (opts: { signal?: AbortSignal }) => Promise<boolean>;
-    autoAdvanceAfterTurnIndex?: number;
-  } = {}
-) {
+interface HostHarnessOptions {
+  loopToIndex?: number;
+  asrAutoFallback?: AsrAutoFallbackMode;
+  existingByBvid?: Record<string, string>;
+  asrBehavior?: (
+    clip: BatchHostClipSnapshot,
+    opts?: { signal?: AbortSignal }
+  ) => Promise<EnsureOnDemandAsrResult>;
+  onSendTurn?: (
+    clip: BatchHostClipSnapshot,
+    prompt: string,
+    actions: {
+      commit: (info: BatchSummaryTurnCommitInfo) => void;
+      fail: (error: string) => void;
+    }
+  ) => Promise<BatchSummarySendVerdict> | BatchSummarySendVerdict;
+  switchStalls?: boolean;
+  onAdvance?: (nextIndex: number) => void;
+  navigateResult?: boolean;
+  onNavigate?: (safeUrl: string) => Promise<boolean> | boolean;
+  autoAdvanceAfterTurnIndex?: number;
+  advanceTimeoutMs?: number;
+  contextReadyTimeoutMs?: number;
+}
+
+function makeHostHarness(playlist: BatchHostClipSnapshot[], options: HostHarnessOptions = {}) {
   let cursor = 0;
+  let currentClip: BatchHostClipSnapshot = { ...playlist[0]! };
+  let suppressedFlag = false;
+  let handlers: BatchHostEventHandlers | null = null;
+  let advanceClicks = 0;
+  let subtitleFetchStarts = 0;
+  let contextSyncCalls = 0;
+
   const snapshots: Array<BatchSummarySnapshot | null> = [];
   const suppressEvents: boolean[] = [];
   const startFreshCalls: string[] = [];
-  const turnCalls: Array<{ bvid: string; prompt: string }> = [];
+  const turnCalls: Array<{ bvid: string; cid: string; prompt: string }> = [];
   const asrCalls: string[] = [];
-  let advanceClicks = 0;
+  const navigatedUrls: string[] = [];
+  const openedConversations: string[] = [];
+  const stopActiveTurn = vi.fn(async () => {});
+
+  const emitHostUrlChange = () => handlers?.onHostUrlChange();
+  const emitClipSwitchStart = (signature?: string) => handlers?.onClipSwitchStart(signature);
+  const emitClipSwitchSettled = (signature?: string) => handlers?.onClipSwitchSettled(signature);
+  const emitSubtitleStateChange = () => handlers?.onSubtitleStateChange();
+
+  const applyClip = (next: BatchHostClipSnapshot, emitSwitch = false) => {
+    currentClip = { ...next };
+    const matchedIndex = playlist.findIndex(
+      (item) => item.bvid && item.bvid === next.bvid && item.pageIndex === next.pageIndex
+    );
+    if (matchedIndex >= 0) {
+      cursor = matchedIndex;
+    }
+    if (emitSwitch) {
+      emitClipSwitchStart(next.currentClipSignature);
+      emitHostUrlChange();
+      emitClipSwitchSettled(next.currentClipSignature);
+    }
+  };
+
+  let controller!: ReturnType<typeof createBatchSummaryController>;
 
   const deps: CreateBatchSummaryControllerDeps = {
     player: {
       canAdvanceToNextVideo: async () =>
         cursor + 1 < playlist.length || options.loopToIndex !== undefined,
       advanceToNextVideo: async () => {
+        let nextIndex = -1;
         if (cursor + 1 < playlist.length) {
-          advanceClicks += 1;
-          cursor += 1;
-          return { triggered: true };
+          nextIndex = cursor + 1;
+        } else if (options.loopToIndex !== undefined) {
+          nextIndex = options.loopToIndex;
         }
-        if (options.loopToIndex !== undefined) {
-          advanceClicks += 1;
-          cursor = options.loopToIndex;
-          return { triggered: true };
+        if (nextIndex < 0) {
+          return { triggered: false, reason: "no-next-button" };
         }
-        return { triggered: false, reason: "no-next-button" };
+        advanceClicks += 1;
+        cursor = nextIndex;
+        if (options.onAdvance) {
+          options.onAdvance(nextIndex);
+        } else if (!options.switchStalls) {
+          applyClip(playlist[nextIndex]!, true);
+        }
+        return { triggered: true };
       }
     },
-    getCurrentVideo: () => playlist[cursor]!,
+    readHostClip: () => currentClip,
     readSettings: async () => ({ asrAutoFallback: options.asrAutoFallback ?? "on-demand" }),
-    ensureContextReady: async () => true,
-    reloadContext: async () => true,
+    startSubtitleFetch: () => {
+      subtitleFetchStarts += 1;
+    },
+    syncContext: async () => {
+      contextSyncCalls += 1;
+      return true;
+    },
     findExistingSummary: async (video) => options.existingByBvid?.[video.bvid ?? ""] ?? null,
     ensureOnDemandAsr: async (opts) => {
-      const current = playlist[cursor]!;
-      asrCalls.push(current.bvid ?? "");
+      asrCalls.push(currentClip.bvid);
       if (options.asrBehavior) {
-        return options.asrBehavior(current, opts);
+        return options.asrBehavior(currentClip, opts);
       }
-      playlist[cursor] = { ...current, hasSubtitles: true, subtitleFetchState: "ready", noSubtitleReason: null };
+      currentClip = {
+        ...currentClip,
+        hasSubtitles: true,
+        subtitleFetchState: "ready",
+        noSubtitleReason: null
+      };
       return { ok: true, status: "transcribed" };
     },
     startFreshConversation: async () => {
-      startFreshCalls.push(playlist[cursor]!.bvid ?? "");
+      startFreshCalls.push(currentClip.bvid);
     },
-    runSummaryTurn: async ({ prompt }) => {
-      const current = playlist[cursor]!;
+    sendSummaryTurn: async ({ prompt }) => {
       const turnIndex = turnCalls.length;
-      turnCalls.push({ bvid: current.bvid ?? "", prompt });
+      const clipAtSend = { ...currentClip };
+      turnCalls.push({ bvid: clipAtSend.bvid, cid: clipAtSend.cid, prompt });
       if (options.autoAdvanceAfterTurnIndex === turnIndex && cursor + 1 < playlist.length) {
         cursor += 1;
+        currentClip = { ...playlist[cursor]! };
       }
-      if (options.turnBehavior) {
-        return options.turnBehavior(current, prompt);
+      if (options.onSendTurn) {
+        return options.onSendTurn(clipAtSend, prompt, {
+          commit: (info) => controller.handleTurnCommitted(info),
+          fail: (err) => controller.handleTurnFailed(err)
+        });
       }
-      return { ok: true, conversationId: `conv-${current.bvid}` };
+      queueMicrotask(() => {
+        controller.handleTurnCommitted({
+          stopped: false,
+          conversationId: `conv-${clipAtSend.bvid}-p${clipAtSend.pageIndex}`
+        });
+      });
+      return "accepted";
     },
-    stopActiveTurn: vi.fn(async () => {}),
-    waitForVideoSwitch: async (opts) =>
-      options.onWaitForSwitch ? options.onWaitForSwitch(opts) : (options.switchReturns ?? true),
+    stopActiveTurn,
+    openConversation: async (conversationId, verify) => {
+      if (!verify()) {
+        return false;
+      }
+      openedConversations.push(conversationId);
+      return true;
+    },
+    navigateToUrl: async (safeUrl) => {
+      navigatedUrls.push(safeUrl);
+      if (options.onNavigate) {
+        return options.onNavigate(safeUrl);
+      }
+      return options.navigateResult ?? true;
+    },
+    subscribeHostEvents: (nextHandlers) => {
+      handlers = nextHandlers;
+      return () => {
+        if (handlers === nextHandlers) {
+          handlers = null;
+        }
+      };
+    },
+    setAutoAsrSuppressed: (suppressed) => {
+      suppressedFlag = suppressed;
+      suppressEvents.push(suppressed);
+    },
+    isAutoAsrSuppressed: () => suppressedFlag,
     onSnapshot: (snap) => {
       snapshots.push(snap);
     },
-    onSuppressAutoAsrChange: (suppressed) => {
-      suppressEvents.push(suppressed);
-    }
+    pollIntervalMs: 0,
+    ...(options.advanceTimeoutMs !== undefined ? { advanceTimeoutMs: options.advanceTimeoutMs } : {}),
+    ...(options.contextReadyTimeoutMs !== undefined
+      ? { contextReadyTimeoutMs: options.contextReadyTimeoutMs }
+      : {})
   };
 
-  const controller = createBatchSummaryController(deps);
+  controller = createBatchSummaryController(deps);
   return {
     controller,
     deps,
@@ -130,8 +231,21 @@ function makePlaylistHarness(
     startFreshCalls,
     turnCalls,
     asrCalls,
+    navigatedUrls,
+    openedConversations,
+    stopActiveTurn,
+    getClip: () => currentClip,
+    setClip: (next: Partial<BatchHostClipSnapshot>) => {
+      currentClip = { ...currentClip, ...next };
+    },
+    applyClip,
+    emitHostUrlChange,
+    emitClipSwitchStart,
+    emitClipSwitchSettled,
+    emitSubtitleStateChange,
     getAdvanceClicks: () => advanceClicks,
-    getCursor: () => cursor
+    getSubtitleFetchStarts: () => subtitleFetchStarts,
+    getContextSyncCalls: () => contextSyncCalls
   };
 }
 
@@ -143,68 +257,13 @@ const BASE_CONFIG: BatchSummaryConfig = {
   skipNoSubtitle: false
 };
 
-function makePlaceholderPlaylistHarness(resolvedVideos: BatchCurrentVideoState[]) {
-  let cursor = 0;
-  let resolved = false;
-  const summarized: string[] = [];
-  const controller = createBatchSummaryController({
-    player: {
-      canAdvanceToNextVideo: async () => cursor + 1 < resolvedVideos.length,
-      advanceToNextVideo: async () => {
-        if (cursor + 1 >= resolvedVideos.length) {
-          return { triggered: false, reason: "no-next-button" };
-        }
-        cursor += 1;
-        resolved = false;
-        return { triggered: true };
-      }
-    },
-    getCurrentVideo: () =>
-      resolved
-        ? resolvedVideos[cursor]!
-        : {
-            site: "bilibili",
-            bvid: "",
-            aid: "",
-            cid: "",
-            pageIndex: 1,
-            title: "",
-            url: "https://www.bilibili.com/list/watchlater",
-            signature: "",
-            contextKey: "",
-            subtitleFetchState: "idle",
-            noSubtitleReason: null,
-            hasSubtitles: false
-          },
-    readSettings: async () => ({ asrAutoFallback: "on-demand" }),
-    ensureContextReady: async () => {
-      resolved = true;
-      return true;
-    },
-    reloadContext: async () => true,
-    findExistingSummary: async () => null,
-    ensureOnDemandAsr: async () => ({ ok: false, status: "error", reason: null }),
-    startFreshConversation: async () => {},
-    runSummaryTurn: async () => {
-      const current = resolvedVideos[cursor]!;
-      summarized.push(current.bvid ?? "");
-      return { ok: true, conversationId: `conv-${current.bvid}` };
-    },
-    stopActiveTurn: vi.fn(async () => {}),
-    waitForVideoSwitch: async () => true,
-    onSnapshot: () => {}
-  });
-  return { controller, summarized };
-}
-
-describe("batch-summary-controller 编排与全终止条件", () => {
+describe("batch-summary-controller 核心编排、异步竞态与跨视频定位", () => {
   it("无上限连播片单：依次为各视频新建会话总结并切集，末尾无下一集正常结束", async () => {
-    const playlist = [
-      makeVideo(1, { pageIndex: 1 }),
-      makeVideo(1, { bvid: "BV1batch00001", pageIndex: 2, title: "分P二" }),
-      makeVideo(3)
-    ];
-    const h = makePlaylistHarness(playlist);
+    const h = makeHostHarness([
+      makeClip(1, { pageIndex: 1 }),
+      makeClip(1, { bvid: "BV1batch00001", cid: "2012", pageIndex: 2, title: "分P二" }),
+      makeClip(3)
+    ]);
 
     expect(h.controller.start(BASE_CONFIG)).toBe(true);
     await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
@@ -215,25 +274,27 @@ describe("batch-summary-controller 编排与全终止条件", () => {
     expect(final.skippedCount).toBe(0);
     expect(final.failedCount).toBe(0);
     expect(h.turnCalls).toEqual([
-      { bvid: "BV1batch00001", prompt: "当次批量总结提示词" },
-      { bvid: "BV1batch00001", prompt: "当次批量总结提示词" },
-      { bvid: "BV1batch00003", prompt: "当次批量总结提示词" }
+      { bvid: "BV1batch00001", cid: "2001", prompt: "当次批量总结提示词" },
+      { bvid: "BV1batch00001", cid: "2012", prompt: "当次批量总结提示词" },
+      { bvid: "BV1batch00003", cid: "2003", prompt: "当次批量总结提示词" }
     ]);
     expect(h.startFreshCalls).toHaveLength(3);
     expect(h.getAdvanceClicks()).toBe(2);
   });
 
   it("设定次数上限（maxCount）与截止 BV 号（包含语义）在准确位置停止且不再切集", async () => {
-    const maxPlaylist = [makeVideo(1), makeVideo(2), makeVideo(3)];
-    const maxHarness = makePlaylistHarness(maxPlaylist);
+    const maxHarness = makeHostHarness([makeClip(1), makeClip(2), makeClip(3)]);
     maxHarness.controller.start({ ...BASE_CONFIG, maxCount: 2 });
     await vi.waitFor(() => expect(maxHarness.controller.getSnapshot()?.status).toBe("completed"));
     expect(maxHarness.controller.getSnapshot()?.stopReason).toBe("max-count");
     expect(maxHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00001", "BV1batch00002"]);
     expect(maxHarness.getAdvanceClicks()).toBe(1);
 
-    const stopPlaylist = [makeVideo(1), makeVideo(2, { bvid: "BV1StopHere02" }), makeVideo(3)];
-    const stopHarness = makePlaylistHarness(stopPlaylist);
+    const stopHarness = makeHostHarness([
+      makeClip(1),
+      makeClip(2, { bvid: "BV1StopHere02" }),
+      makeClip(3)
+    ]);
     stopHarness.controller.start({ ...BASE_CONFIG, stopBvid: "BV1StopHere02" });
     await vi.waitFor(() => expect(stopHarness.controller.getSnapshot()?.status).toBe("completed"));
     expect(stopHarness.controller.getSnapshot()?.stopReason).toBe("stop-bvid");
@@ -242,21 +303,24 @@ describe("batch-summary-controller 编排与全终止条件", () => {
   });
 
   it("列表循环回到已处理视频时触发 loop-detected 停止，切集超时触发 advance-timeout 停止", async () => {
-    const loopHarness = makePlaylistHarness([makeVideo(1), makeVideo(2)], { loopToIndex: 0 });
+    const loopHarness = makeHostHarness([makeClip(1), makeClip(2)], { loopToIndex: 0 });
     loopHarness.controller.start(BASE_CONFIG);
     await vi.waitFor(() => expect(loopHarness.controller.getSnapshot()?.status).toBe("completed"));
     expect(loopHarness.controller.getSnapshot()?.stopReason).toBe("loop-detected");
     expect(loopHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00001", "BV1batch00002"]);
 
-    const timeoutHarness = makePlaylistHarness([makeVideo(1), makeVideo(2)], { switchReturns: false });
+    const timeoutHarness = makeHostHarness([makeClip(1), makeClip(2)], {
+      switchStalls: true,
+      advanceTimeoutMs: 25
+    });
     timeoutHarness.controller.start(BASE_CONFIG);
     await vi.waitFor(() => expect(timeoutHarness.controller.getSnapshot()?.status).toBe("completed"));
     expect(timeoutHarness.controller.getSnapshot()?.stopReason).toBe("advance-timeout");
     expect(timeoutHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00001"]);
   });
 
-  it("已有历史总结默认跳过且不消耗次数上限，勾选覆盖后重新生成", async () => {
-    const skipHarness = makePlaylistHarness([makeVideo(1), makeVideo(2)], {
+  it("已有历史总结默认跳过并携带 conversationId（不消耗次数上限），勾选覆盖后重新生成", async () => {
+    const skipHarness = makeHostHarness([makeClip(1), makeClip(2)], {
       existingByBvid: { BV1batch00001: "old-conv-1" }
     });
     skipHarness.controller.start({ ...BASE_CONFIG, maxCount: 1, overwriteExisting: false });
@@ -274,7 +338,7 @@ describe("batch-summary-controller 编排与全终止条件", () => {
     });
     expect(skipHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00002"]);
 
-    const overwriteHarness = makePlaylistHarness([makeVideo(1)], {
+    const overwriteHarness = makeHostHarness([makeClip(1)], {
       existingByBvid: { BV1batch00001: "old-conv-1" }
     });
     overwriteHarness.controller.start({ ...BASE_CONFIG, overwriteExisting: true });
@@ -284,26 +348,26 @@ describe("batch-summary-controller 编排与全终止条件", () => {
   });
 
   it("无字幕视频严格联动三档 ASR 策略与「跳过无字幕视频」开关", async () => {
-    const noSubVideo = () =>
-      makeVideo(1, {
+    const noSub = () =>
+      makeClip(1, {
         hasSubtitles: false,
         subtitleFetchState: "empty",
         noSubtitleReason: "asr-disabled"
       });
 
-    const onDemandRun = makePlaylistHarness([noSubVideo()], { asrAutoFallback: "on-demand" });
+    const onDemandRun = makeHostHarness([noSub()], { asrAutoFallback: "on-demand" });
     onDemandRun.controller.start({ ...BASE_CONFIG, skipNoSubtitle: false });
     await vi.waitFor(() => expect(onDemandRun.controller.getSnapshot()?.status).toBe("completed"));
     expect(onDemandRun.asrCalls).toEqual(["BV1batch00001"]);
     expect(onDemandRun.controller.getSnapshot()?.successCount).toBe(1);
 
-    const alwaysRun = makePlaylistHarness([noSubVideo()], { asrAutoFallback: "always" });
+    const alwaysRun = makeHostHarness([noSub()], { asrAutoFallback: "always" });
     alwaysRun.controller.start({ ...BASE_CONFIG, skipNoSubtitle: false });
     await vi.waitFor(() => expect(alwaysRun.controller.getSnapshot()?.status).toBe("completed"));
     expect(alwaysRun.asrCalls).toEqual(["BV1batch00001"]);
     expect(alwaysRun.controller.getSnapshot()?.successCount).toBe(1);
 
-    const manualSkip = makePlaylistHarness([noSubVideo()], { asrAutoFallback: "manual" });
+    const manualSkip = makeHostHarness([noSub()], { asrAutoFallback: "manual" });
     manualSkip.controller.start({ ...BASE_CONFIG, skipNoSubtitle: false });
     await vi.waitFor(() => expect(manualSkip.controller.getSnapshot()?.status).toBe("completed"));
     expect(manualSkip.asrCalls).toEqual([]);
@@ -312,7 +376,7 @@ describe("batch-summary-controller 编排与全终止条件", () => {
       reason: "手动转写策略，已跳过"
     });
 
-    const explicitSkip = makePlaylistHarness([noSubVideo()], { asrAutoFallback: "on-demand" });
+    const explicitSkip = makeHostHarness([noSub()], { asrAutoFallback: "on-demand" });
     explicitSkip.controller.start({ ...BASE_CONFIG, skipNoSubtitle: true });
     await vi.waitFor(() => expect(explicitSkip.controller.getSnapshot()?.status).toBe("completed"));
     expect(explicitSkip.asrCalls).toEqual([]);
@@ -322,22 +386,30 @@ describe("batch-summary-controller 编排与全终止条件", () => {
     });
   });
 
-  it("遇受限视频与接口限流报错记入失败清单并自动跳往下一集，不中断整批任务", async () => {
+  it("遇受限视频、接口限流报错与被拒绝回合均记入失败清单并继续下一集", async () => {
     const playlist = [
-      makeVideo(1, {
+      makeClip(1, {
         hasSubtitles: false,
         subtitleFetchState: "empty",
         noSubtitleReason: "upower-exclusive"
       }),
-      makeVideo(2),
-      makeVideo(3)
+      makeClip(2),
+      makeClip(3),
+      makeClip(4)
     ];
-    const h = makePlaylistHarness(playlist, {
-      turnBehavior: async (video) => {
-        if (video.bvid === "BV1batch00002") {
-          return { ok: false, error: "HTTP 429 请求过于频繁" };
+    const h = makeHostHarness(playlist, {
+      onSendTurn: async (clip, _prompt, actions) => {
+        if (clip.bvid === "BV1batch00002") {
+          queueMicrotask(() => actions.fail("HTTP 429 请求过于频繁"));
+          return "accepted";
         }
-        return { ok: true, conversationId: `conv-${video.bvid}` };
+        if (clip.bvid === "BV1batch00003") {
+          return "blocked";
+        }
+        queueMicrotask(() =>
+          actions.commit({ stopped: false, conversationId: `conv-${clip.bvid}` })
+        );
+        return "accepted";
       }
     });
 
@@ -347,25 +419,28 @@ describe("batch-summary-controller 编排与全终止条件", () => {
     const final = h.controller.getSnapshot()!;
     expect(final.stopReason).toBe("no-next-video");
     expect(final.successCount).toBe(1);
-    expect(final.failedCount).toBe(2);
+    expect(final.failedCount).toBe(3);
     expect(final.items.map((item) => [item.bvid, item.outcome])).toEqual([
       ["BV1batch00001", "failed"],
       ["BV1batch00002", "failed"],
-      ["BV1batch00003", "success"]
+      ["BV1batch00003", "failed"],
+      ["BV1batch00004", "success"]
     ]);
     expect(final.items[1]!.reason).toContain("429");
+    expect(final.items[2]!.reason).toContain("无法发送");
   });
 
-  it("运行中支持随时暂停与继续（暂停后完成当前视频再停步），停止立即中止当前生成并不切集", async () => {
+  it("暂停完成当前视频后停步、继续后接力；停止立即中止当前生成并复位切集/转写等待信号", async () => {
     let releaseFirstTurn!: () => void;
-    const pauseHarness = makePlaylistHarness([makeVideo(1), makeVideo(2)], {
-      turnBehavior: async (video) => {
-        if (video.bvid === "BV1batch00001") {
-          await new Promise<void>((resolve) => {
-            releaseFirstTurn = resolve;
-          });
+    const pauseHarness = makeHostHarness([makeClip(1), makeClip(2)], {
+      onSendTurn: (clip, _prompt, actions) => {
+        if (clip.bvid === "BV1batch00001") {
+          releaseFirstTurn = () =>
+            actions.commit({ stopped: false, conversationId: "conv-1" });
+          return "accepted";
         }
-        return { ok: true, conversationId: `conv-${video.bvid}` };
+        queueMicrotask(() => actions.commit({ stopped: false, conversationId: "conv-2" }));
+        return "accepted";
       }
     });
 
@@ -383,95 +458,12 @@ describe("batch-summary-controller 编排与全终止条件", () => {
     expect(pauseHarness.controller.getSnapshot()?.successCount).toBe(2);
     expect(pauseHarness.getAdvanceClicks()).toBe(1);
 
-    const stopHarness = makePlaylistHarness([makeVideo(1), makeVideo(2)], {
-      turnBehavior: () => new Promise<BatchSummaryTurnResult>(() => {})
-    });
-    stopHarness.controller.start(BASE_CONFIG);
-    await vi.waitFor(() => expect(stopHarness.turnCalls).toHaveLength(1));
-
-    await stopHarness.controller.stop();
-    expect(stopHarness.controller.getSnapshot()?.status).toBe("stopped");
-    expect(stopHarness.controller.getSnapshot()?.stopReason).toBe("user-stopped");
-    expect(stopHarness.deps.stopActiveTurn).toHaveBeenCalledTimes(1);
-    expect(stopHarness.getAdvanceClicks()).toBe(0);
-  });
-
-  it("原生连播在总结期间已自动切至下一集时不再二次点击下一集，直接续跑新视频", async () => {
-    const h = makePlaylistHarness([makeVideo(1), makeVideo(2)], {
-      autoAdvanceAfterTurnIndex: 0
-    });
-
-    h.controller.start(BASE_CONFIG);
-    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
-
-    expect(h.getAdvanceClicks()).toBe(0);
-    expect(h.turnCalls.map((item) => item.bvid)).toEqual(["BV1batch00001", "BV1batch00002"]);
-    expect(h.controller.getSnapshot()?.successCount).toBe(2);
-  });
-
-  it("停止批次时同步中止切集等待器上的 AbortSignal", async () => {
-    let capturedSignal: AbortSignal | undefined;
-    const h = makePlaylistHarness([makeVideo(1), makeVideo(2)], {
-      onWaitForSwitch: ({ signal }) => {
-        capturedSignal = signal;
-        return new Promise<boolean>((resolve) => {
-          signal?.addEventListener("abort", () => resolve(false), { once: true });
-        });
-      }
-    });
-
-    h.controller.start(BASE_CONFIG);
-    await vi.waitFor(() => expect(capturedSignal).toBeDefined());
-    expect(capturedSignal?.aborted).toBe(false);
-
-    await h.controller.stop();
-    expect(capturedSignal?.aborted).toBe(true);
-    expect(h.controller.getSnapshot()?.stopReason).toBe("user-stopped");
-  });
-
-  it("裸播单页加载前占位键不污染 visitedKeys，上下文就绪解析出真实 BV 后再判重与总结", async () => {
-    const h = makePlaceholderPlaylistHarness([
-      makeVideo(1, { bvid: "BV1wl0000001", url: "https://www.bilibili.com/list/watchlater" }),
-      makeVideo(2, { bvid: "BV1wl0000002", url: "https://www.bilibili.com/list/watchlater" })
-    ]);
-
-    h.controller.start(BASE_CONFIG);
-    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
-
-    expect(h.controller.getSnapshot()?.stopReason).toBe("no-next-video");
-    expect(h.summarized).toEqual(["BV1wl0000001", "BV1wl0000002"]);
-    expect(h.controller.getSnapshot()?.successCount).toBe(2);
-  });
-
-  it("always 策略勾选跳过无字幕时抑制自动 ASR、将无字幕/ASR失败原因记为 skipped（受限视频仍记 failed），结束恢复抑制", async () => {
-    const playlist = [
-      makeVideo(1, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: null }),
-      makeVideo(2, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: "asr-empty" }),
-      makeVideo(3, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: "upower-exclusive" }),
-      makeVideo(4)
-    ];
-    const h = makePlaylistHarness(playlist, { asrAutoFallback: "always" });
-
-    h.controller.start({ ...BASE_CONFIG, skipNoSubtitle: true });
-    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
-
-    expect(h.asrCalls).toEqual([]);
-    expect(h.suppressEvents).toEqual([true, false]);
-    expect(h.controller.getSnapshot()?.items.map((item) => [item.bvid, item.outcome])).toEqual([
-      ["BV1batch00001", "skipped"],
-      ["BV1batch00002", "skipped"],
-      ["BV1batch00003", "failed"],
-      ["BV1batch00004", "success"]
-    ]);
-  });
-
-  it("转写阶段点击停止时同步中止传入 ensureOnDemandAsr 的 AbortSignal", async () => {
     let capturedAsrSignal: AbortSignal | undefined;
-    const h = makePlaylistHarness(
-      [makeVideo(1, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: null })],
+    const stopAsrHarness = makeHostHarness(
+      [makeClip(1, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: null })],
       {
         asrAutoFallback: "on-demand",
-        asrBehavior: (_video, opts) => {
+        asrBehavior: (_clip, opts) => {
           capturedAsrSignal = opts?.signal;
           return new Promise<EnsureOnDemandAsrResult>((resolve) => {
             opts?.signal?.addEventListener(
@@ -484,38 +476,258 @@ describe("batch-summary-controller 编排与全终止条件", () => {
       }
     );
 
-    h.controller.start({ ...BASE_CONFIG, skipNoSubtitle: false });
+    stopAsrHarness.controller.start(BASE_CONFIG);
     await vi.waitFor(() => expect(capturedAsrSignal).toBeDefined());
     expect(capturedAsrSignal?.aborted).toBe(false);
 
-    await h.controller.stop();
+    await stopAsrHarness.controller.stop();
     expect(capturedAsrSignal?.aborted).toBe(true);
-    expect(h.controller.getSnapshot()?.status).toBe("stopped");
-    expect(h.controller.getSnapshot()?.stopReason).toBe("user-stopped");
+    expect(stopAsrHarness.controller.getSnapshot()?.status).toBe("stopped");
+    expect(stopAsrHarness.controller.getSnapshot()?.stopReason).toBe("user-stopped");
+    expect(stopAsrHarness.stopActiveTurn).toHaveBeenCalledTimes(1);
   });
 
-  it("跳过已存在总结的批次条目必须携带命中的 conversationId（#233）", async () => {
-    const playlist = [makeVideo(1), makeVideo(2)];
-    const h = makePlaylistHarness(playlist, {
-      existingByBvid: { BV1batch00001: "conv-existing-1" }
+  it("同 BV 分 P（P1→P2）异步切集期间拒绝消费 P1 残留 ready 态与旧 cid，待 switch-settled 且 P2 就绪后总结", async () => {
+    const p1 = makeClip(1, { bvid: "BV1multiP0001", cid: "201", pageIndex: 1, title: "多P第一集" });
+    const p2 = makeClip(2, { bvid: "BV1multiP0001", cid: "202", pageIndex: 2, title: "多P第二集" });
+    const h = makeHostHarness([p1, p2], {
+      onAdvance: () => {
+        h.setClip({
+          url: p2.url,
+          currentUrl: p2.url,
+          currentClipSignature: p2.currentClipSignature
+        });
+        h.emitHostUrlChange();
+        h.emitClipSwitchStart(p2.currentClipSignature);
+      }
     });
 
-    h.controller.start({ ...BASE_CONFIG, overwriteExisting: false });
+    h.controller.start(BASE_CONFIG);
+    await vi.waitFor(() => expect(h.getAdvanceClicks()).toBe(1));
+
+    await Promise.resolve();
+    expect(h.turnCalls).toHaveLength(1);
+
+    h.setClip({ bvid: "", cid: "", pageIndex: 1, subtitleFetchState: "idle", hasSubtitles: false });
+    h.emitClipSwitchSettled(p2.currentClipSignature);
+    await vi.waitFor(() => expect(h.getSubtitleFetchStarts()).toBe(1));
+    expect(h.turnCalls).toHaveLength(1);
+
+    h.setClip({ bvid: p2.bvid, cid: p1.cid, pageIndex: 2, subtitleFetchState: "ready", hasSubtitles: true });
+    h.emitSubtitleStateChange();
+    await Promise.resolve();
+    expect(h.turnCalls).toHaveLength(1);
+
+    h.setClip({ cid: p2.cid, title: p2.title, liveContextKey: p2.liveContextKey });
+    h.emitSubtitleStateChange();
+
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    expect(h.turnCalls.map((t) => [t.bvid, t.cid])).toEqual([
+      ["BV1multiP0001", "201"],
+      ["BV1multiP0001", "202"]
+    ]);
+  });
+
+  it("裸播单页占位态不污染 visitedKeys，等真实 BV 与字幕就绪后依次完成总结", async () => {
+    const v1 = makeClip(1, {
+      bvid: "BV1wl0000001",
+      cid: "301",
+      url: "https://www.bilibili.com/list/watchlater",
+      preferClipSignature: true
+    });
+    const v2 = makeClip(2, {
+      bvid: "BV1wl0000002",
+      cid: "302",
+      url: "https://www.bilibili.com/list/watchlater",
+      preferClipSignature: true
+    });
+    const placeholder = makeClip(0, {
+      bvid: "",
+      aid: "",
+      cid: "",
+      title: "",
+      url: "https://www.bilibili.com/list/watchlater",
+      currentUrl: "https://www.bilibili.com/list/watchlater",
+      currentClipSignature: "",
+      preferClipSignature: true,
+      liveContextKey: "",
+      subtitleFetchState: "loading",
+      hasSubtitles: false
+    });
+    const h = makeHostHarness([placeholder, v2], {
+      onAdvance: () => {
+        h.setClip(placeholder);
+        h.emitClipSwitchStart(v2.currentClipSignature);
+        queueMicrotask(() => {
+          h.applyClip(v2, true);
+          h.emitSubtitleStateChange();
+        });
+      }
+    });
+
+    h.controller.start(BASE_CONFIG);
+    await Promise.resolve();
+    expect(h.turnCalls).toHaveLength(0);
+
+    h.setClip(v1);
+    h.emitSubtitleStateChange();
+
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    expect(h.turnCalls.map((t) => t.bvid)).toEqual(["BV1wl0000001", "BV1wl0000002"]);
+  });
+
+  it("原生连播已自动切至下一集时不再二次点击下一集；回合生成中切视频立即中止当轮", async () => {
+    const autoAdv = makeHostHarness([makeClip(1), makeClip(2)], {
+      autoAdvanceAfterTurnIndex: 0
+    });
+    autoAdv.controller.start(BASE_CONFIG);
+    await vi.waitFor(() => expect(autoAdv.controller.getSnapshot()?.status).toBe("completed"));
+    expect(autoAdv.getAdvanceClicks()).toBe(0);
+    expect(autoAdv.turnCalls.map((t) => t.bvid)).toEqual(["BV1batch00001", "BV1batch00002"]);
+
+    const v1 = makeClip(1);
+    const v2 = makeClip(2);
+    const switchMidTurn = makeHostHarness([v1, v2], {
+      onSendTurn: (clip, _prompt, actions) => {
+        if (clip.bvid === v1.bvid) {
+          return "accepted";
+        }
+        queueMicrotask(() => actions.commit({ stopped: false, conversationId: "conv-v2" }));
+        return "accepted";
+      }
+    });
+    switchMidTurn.controller.start(BASE_CONFIG);
+    await vi.waitFor(() => expect(switchMidTurn.turnCalls).toHaveLength(1));
+
+    switchMidTurn.applyClip(v2, true);
+    await vi.waitFor(() => expect(switchMidTurn.controller.getSnapshot()?.status).toBe("completed"));
+    expect(switchMidTurn.controller.getSnapshot()?.items[0]).toMatchObject({
+      bvid: v1.bvid,
+      outcome: "failed",
+      reason: "视频已切换，总结中止"
+    });
+    expect(switchMidTurn.controller.getSnapshot()?.items[1]).toMatchObject({
+      bvid: v2.bvid,
+      outcome: "success"
+    });
+  });
+
+  it("always 策略勾选跳过无字幕时抑制自动 ASR 并在结束或 closeSession 时同步复位", async () => {
+    const playlist = [
+      makeClip(1, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: null }),
+      makeClip(2, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: "asr-empty" }),
+      makeClip(3, { hasSubtitles: false, subtitleFetchState: "empty", noSubtitleReason: "upower-exclusive" }),
+      makeClip(4)
+    ];
+    const h = makeHostHarness(playlist, { asrAutoFallback: "always" });
+
+    h.controller.start({ ...BASE_CONFIG, skipNoSubtitle: true });
     await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
 
-    const items = h.controller.getSnapshot()?.items ?? [];
-    expect(items).toHaveLength(2);
-    expect(items[0]).toMatchObject({
-      bvid: "BV1batch00001",
-      outcome: "skipped",
-      reason: "已有历史总结",
-      conversationId: "conv-existing-1"
+    expect(h.asrCalls).toEqual([]);
+    expect(h.suppressEvents).toEqual([true, false]);
+    expect(h.controller.getSnapshot()?.items.map((item) => [item.bvid, item.outcome])).toEqual([
+      ["BV1batch00001", "skipped"],
+      ["BV1batch00002", "skipped"],
+      ["BV1batch00003", "failed"],
+      ["BV1batch00004", "success"]
+    ]);
+
+    const closeHarness = makeHostHarness([makeClip(1, { subtitleFetchState: "loading", hasSubtitles: false })]);
+    closeHarness.controller.start({ ...BASE_CONFIG, skipNoSubtitle: true });
+    expect(closeHarness.controller.isActive()).toBe(true);
+    expect(closeHarness.suppressEvents).toEqual([true]);
+
+    closeHarness.controller.closeSession();
+    expect(closeHarness.controller.isActive()).toBe(false);
+    expect(closeHarness.controller.getSnapshot()).toBeNull();
+    expect(closeHarness.suppressEvents).toEqual([true, false]);
+  });
+
+  it("跨视频 selectItem：原位打开当前视频、跨视频等 switch-settled 与 liveContextSynced 双就绪后精准打开，忽略源视频迟到事件", async () => {
+    const v1 = makeClip(1, { preferClipSignature: true });
+    const v2 = makeClip(2, { preferClipSignature: true });
+    const h = makeHostHarness([v1, v2], {
+      existingByBvid: { [v1.bvid]: "conv-existing-v1" }
     });
-    expect(items[1]).toMatchObject({
-      bvid: "BV1batch00002",
-      outcome: "success",
-      conversationId: "conv-BV1batch00002"
+
+    h.controller.start(BASE_CONFIG);
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    const items = h.controller.getSnapshot()!.items;
+
+    h.controller.selectItem(items[1]!);
+    await vi.waitFor(() => expect(h.openedConversations).toEqual(["conv-BV1batch00002-p1"]));
+    expect(h.navigatedUrls).toEqual([]);
+
+    h.controller.selectItem(items[0]!);
+    expect(h.navigatedUrls).toEqual([v1.url]);
+
+    h.controller.handleLiveContextSynced();
+    h.emitClipSwitchSettled(v2.currentClipSignature);
+    await Promise.resolve();
+    expect(h.openedConversations).toEqual(["conv-BV1batch00002-p1"]);
+
+    h.setClip(v1);
+    h.emitClipSwitchStart(v1.currentClipSignature);
+    h.emitHostUrlChange();
+    h.controller.handleLiveContextSynced();
+    await Promise.resolve();
+    expect(h.openedConversations).toEqual(["conv-BV1batch00002-p1"]);
+
+    h.emitClipSwitchSettled(v1.currentClipSignature);
+    await vi.waitFor(() =>
+      expect(h.openedConversations).toEqual(["conv-BV1batch00002-p1", "conv-existing-v1"])
+    );
+  });
+
+  it("跨视频 selectItem：途中切往清单外视频、dismiss、导航失败或非法协议 URL 均清空待定位意图", async () => {
+    const v1 = makeClip(1, { preferClipSignature: true });
+    const v2 = makeClip(2, { preferClipSignature: true });
+    const external = makeClip(99, { bvid: "BV1ext0000099", cid: "2099", preferClipSignature: true });
+    let nextNavOk = true;
+    let lastNavPromise: Promise<boolean> = Promise.resolve(true);
+    const h = makeHostHarness([v1, v2], {
+      onNavigate: () => {
+        lastNavPromise = Promise.resolve(nextNavOk);
+        return lastNavPromise;
+      }
     });
+
+    h.controller.start(BASE_CONFIG);
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    const itemV1 = h.controller.getSnapshot()!.items[0]!;
+
+    h.controller.selectItem(itemV1);
+    h.applyClip(external, true);
+    h.controller.handleLiveContextSynced();
+    h.applyClip(v1, true);
+    h.controller.handleLiveContextSynced();
+    await Promise.resolve();
+    expect(h.openedConversations).toEqual([]);
+
+    h.applyClip(v2, true);
+    nextNavOk = false;
+    h.controller.selectItem(itemV1);
+    await lastNavPromise;
+    await Promise.resolve();
+    await Promise.resolve();
+    h.applyClip(v1, true);
+    h.controller.handleLiveContextSynced();
+    await Promise.resolve();
+    expect(h.openedConversations).toEqual([]);
+
+    nextNavOk = true;
+    h.applyClip(v2, true);
+    const navCountBefore = h.navigatedUrls.length;
+    h.controller.selectItem({ ...itemV1, url: "javascript:alert(1)" });
+    expect(h.navigatedUrls).toHaveLength(navCountBefore);
+
+    h.controller.selectItem(itemV1);
+    h.controller.dismiss();
+    h.applyClip(v1, true);
+    h.controller.handleLiveContextSynced();
+    await Promise.resolve();
+    expect(h.openedConversations).toEqual([]);
   });
 
   it("resolveSafeVideoNavigationUrl 与 doesBatchItemMatchVideo 校验安全协议并准确区分分 P 与站点（#233）", () => {
@@ -574,9 +786,9 @@ describe("batch-summary-controller 编排与全终止条件", () => {
         url: "https://www.youtube.com/shorts/otherVideoId"
       })
     ).toBe(false);
-    expect(hasIdentifiableBatchVideo({ site: "bilibili", url: "https://www.bilibili.com/list/watchlater" })).toBe(
-      false
-    );
+    expect(
+      hasIdentifiableBatchVideo({ site: "bilibili", url: "https://www.bilibili.com/list/watchlater" })
+    ).toBe(false);
     expect(hasIdentifiableBatchVideo({ site: "bilibili", bvid: "BV1batch00001" })).toBe(true);
   });
 });
