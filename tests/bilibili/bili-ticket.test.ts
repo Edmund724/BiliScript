@@ -291,8 +291,10 @@ describe("bili-ticket: createBiliTicketProvider 缓存、提前续期与并发�
     });
 
     const staleCall = provider.getTicket();
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
     provider.invalidate();
     const freshCall = provider.getTicket();
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
 
     firstDeferred.resolve(
       makeJsonResponse(makeTicketPayload({ ticket: "ticket-stale", created_at: 1700000000, ttl: 300 }))

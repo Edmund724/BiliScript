@@ -34,6 +34,9 @@ function getSlot(): SidePanelPageStateSlot {
 }
 
 export function isBrowserSidePanelModeEnabled(): boolean {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return false;
+  }
   if (!supportsBrowserSidePanel()) {
     return false;
   }
@@ -41,10 +44,16 @@ export function isBrowserSidePanelModeEnabled(): boolean {
 }
 
 export function isSidePanelOpenForTab(): boolean {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return false;
+  }
   return isBrowserSidePanelModeEnabled() && getSlot().sidePanelOpen === true;
 }
 
 export function syncSidePanelModePreference(enabled: boolean): void {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return;
+  }
   const slot = getSlot();
   const next = supportsBrowserSidePanel() && Boolean(enabled);
   const wasOpen = slot.sidePanelOpen;
@@ -58,11 +67,17 @@ export function syncSidePanelModePreference(enabled: boolean): void {
 }
 
 export function setSidePanelOpenForTab(open: boolean): void {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return;
+  }
   const slot = getSlot();
   slot.sidePanelOpen = Boolean(open);
 }
 
 export function initSidePanelPageState(): void {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return;
+  }
   const slot = getSlot();
   if (slot.initialized) {
     return;

@@ -5461,7 +5461,7 @@ function normalizeBridgeSubtitleSource({
   const langLower = languageRaw.toLowerCase();
   const siteHint = normalizeLowerText(site);
   const isYoutube = siteHint === "youtube" || explicit === "youtube" || explicit === "youtube-cc" || explicit === "youtube-auto" || id.startsWith("yt-auto-") || id.startsWith("yt-cc-") || id.startsWith("yt-tlang-");
-  if (explicit === "asr" || explicit === "offscreen_asr" || explicit === "offscreen-asr" || id === "asr" || langLower === "asr" || langLower.startsWith("asr-") || languageRaw.startsWith("\u81EA\u914D\u5E73\u53F0\u8F6C\u5199")) {
+  if (explicit === "asr" || explicit === "offscreen_asr" || explicit === "offscreen-asr" || id === "asr" || langLower === "asr" || langLower.startsWith("asr-") || languageRaw.startsWith("\u8BED\u97F3\u8F6C\u5199") || languageRaw.startsWith("\u81EA\u914D\u5E73\u53F0\u8F6C\u5199")) {
     return "offscreen_asr";
   }
   if (explicit === "bili-ai" || explicit === "ai_subtitle" || explicit === "ai-subtitle" || explicit === "youtube-auto" || explicit === "yt-auto" || isYoutube && (id.startsWith("yt-auto-") || id.startsWith("youtube-auto") || id.startsWith("yt-tlang-yt-auto-")) || id.startsWith("yt-auto-") || id.startsWith("youtube-auto") || id.startsWith("yt-tlang-yt-auto-") || langLower.startsWith("ai-") || langLower.startsWith("ai_") || AI_LANGUAGE_LABEL_PATTERN.test(languageRaw)) {

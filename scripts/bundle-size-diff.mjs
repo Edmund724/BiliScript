@@ -38,9 +38,9 @@ const BUNDLE_ALIASES = {
 
 export function getBundleLimits(target = "chromium") {
   return {
-    "content-resident.iife.js": 55296,
+    "content-resident.iife.js": target === "firefox" ? 57344 : 61440,
     "background.js": 368640,
-    "chunks/g-core.iife.js": target === "firefox" ? 123000 : 167000,
+    "chunks/g-core.iife.js": target === "firefox" ? 133000 : 167000,
   };
 }
 

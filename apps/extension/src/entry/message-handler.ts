@@ -65,12 +65,16 @@ import {
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 
 type SidePanelTabBridgeModule = typeof import("../reader/side-panel-tab-bridge.js");
-const sidePanelTabBridgeLoader = createLazyLoader<SidePanelTabBridgeModule>(
-  () => import("../reader/side-panel-tab-bridge.js")
-);
+const sidePanelTabBridgeLoader =
+  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? null
+    : createLazyLoader<SidePanelTabBridgeModule>(() => import("../reader/side-panel-tab-bridge.js"));
 
 function syncSidePanelBridgeForOpenState(open: boolean): void {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+  if (
+    (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") ||
+    !sidePanelTabBridgeLoader
+  ) {
     return;
   }
   if (open) {
@@ -92,11 +96,13 @@ export function bindRuntimeEvents() {
   }
   uiState.setRuntimeEventsBound(true);
 
-  contentEventBus.on("side-panel:state-changed", ({ open }) => {
-    syncSidePanelBridgeForOpenState(Boolean(open));
-  });
-  if (isSidePanelOpenForTab()) {
-    syncSidePanelBridgeForOpenState(true);
+  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+    contentEventBus.on("side-panel:state-changed", ({ open }) => {
+      syncSidePanelBridgeForOpenState(Boolean(open));
+    });
+    if (isSidePanelOpenForTab()) {
+      syncSidePanelBridgeForOpenState(true);
+    }
   }
 
   registerContentScriptDispatcher(dispatchContentScriptMessage);
@@ -191,7 +197,10 @@ function handleSidePanelBridgeMessage<K extends SidePanelBridgeContentMessage["t
   sendResponse: ContentScriptReply<K>,
   run: (mod: SidePanelTabBridgeModule) => Promise<ResponseOf<Msg<K>>> | ResponseOf<Msg<K>>
 ): boolean {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+  if (
+    (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") ||
+    !sidePanelTabBridgeLoader
+  ) {
     return runAsyncMessage(sendResponse, () =>
       Promise.reject(new Error("当前浏览器不支持原生侧边栏。"))
     );
@@ -199,7 +208,12 @@ function handleSidePanelBridgeMessage<K extends SidePanelBridgeContentMessage["t
   return runAsyncMessage(sendResponse, async () => run(await sidePanelTabBridgeLoader.load()));
 }
 
-const contentMessageHandlerTable = {
+type SidePanelContentMessageType =
+  | "side-panel-state-changed"
+  | SidePanelBridgeContentMessage["type"];
+type BaseContentMessageType = Exclude<ContentScriptMessageType, SidePanelContentMessageType>;
+
+const baseContentMessageHandlers = {
   "reader-enter": handleReaderShellEnter,
   "reader-restore": handleReaderShellEnter,
   "reader-close": (_message, sendResponse) =>
@@ -235,6 +249,22 @@ const contentMessageHandlerTable = {
     }
     return false;
   },
+  "agent-bridge-snapshot": (_m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, async (mod) => ({
+      ok: true,
+      snapshot: mod.collectAgentBridgeTabSnapshot()
+    })),
+  "agent-bridge-subtitles": (_m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeSubtitles()),
+  "agent-bridge-transcribe": (m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeTranscribe(m.force)),
+  "agent-bridge-comments": (_m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeComments()),
+  "agent-bridge-frame": (m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeFrame(m))
+} satisfies { [K in BaseContentMessageType]: ContentScriptHandler<K> };
+
+const sidePanelContentMessageHandlers = {
   "side-panel-state-changed": (message, sendResponse) => {
     const open = Boolean(message.open);
     setSidePanelOpenForTab(open);
@@ -302,21 +332,13 @@ const contentMessageHandlerTable = {
   "side-panel-bridge-set-auto-asr-suppressed": (m, sendResponse) =>
     handleSidePanelBridgeMessage(sendResponse, (mod) =>
       mod.handleSidePanelBridgeSetAutoAsrSuppressed(m)
-    ),
-  "agent-bridge-snapshot": (_m, sendResponse) =>
-    handleAgentBridgeMessage(sendResponse, async (mod) => ({
-      ok: true,
-      snapshot: mod.collectAgentBridgeTabSnapshot()
-    })),
-  "agent-bridge-subtitles": (_m, sendResponse) =>
-    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeSubtitles()),
-  "agent-bridge-transcribe": (m, sendResponse) =>
-    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeTranscribe(m.force)),
-  "agent-bridge-comments": (_m, sendResponse) =>
-    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeComments()),
-  "agent-bridge-frame": (m, sendResponse) =>
-    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeFrame(m))
-} satisfies { [K in ContentScriptMessageType]: ContentScriptHandler<K> };
+    )
+} satisfies { [K in SidePanelContentMessageType]: ContentScriptHandler<K> };
+
+const contentMessageHandlerTable: Partial<{ [K in ContentScriptMessageType]: ContentScriptHandler<K> }> =
+  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? baseContentMessageHandlers
+    : { ...baseContentMessageHandlers, ...sidePanelContentMessageHandlers };
 
 export function dispatchContentScriptMessage(rawMessage: unknown, sendResponse: SendResponse): boolean {
   if (!rawMessage || typeof rawMessage !== "object" || !("type" in rawMessage)) {

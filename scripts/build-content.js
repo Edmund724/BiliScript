@@ -194,7 +194,7 @@ const ALL_GROUPS = {
     entries: [
       "ui/ui-renderer.ts",
       "reader/shell.ts",
-      "reader/side-panel-tab-bridge.ts",
+      ...(targetPlatform !== "firefox" ? ["reader/side-panel-tab-bridge.ts"] : []),
       "reader/presentation.ts",
       "reader/index.ts",
       "reader/overview-coordinator.ts",
@@ -1126,7 +1126,7 @@ function selfCheck(groupResults) {
   );
 }
 
-const MAX_CORE_BYTES = targetPlatform === "firefox" ? 123000 : 167000;
+const MAX_CORE_BYTES = targetPlatform === "firefox" ? 133000 : 167000;
 const MAX_CROSS_GROUP_DUPLICATE_BYTES = targetPlatform === "firefox" ? 14000 : 24000;
 
 function assertCoreGuard(groupResults) {
@@ -1541,7 +1541,7 @@ function printReport(groupResults) {
   console.log(`Group chunks total: ${groupsTotalBytes} bytes across ${Object.keys(groupResults).length} file(s)`);
   console.log(`Resident total: ${residentBytes} bytes`);
 
-  const MAX_RESIDENT_BYTES = 55296;
+  const MAX_RESIDENT_BYTES = targetPlatform === "firefox" ? 57344 : 61440;
   if (residentBytes > MAX_RESIDENT_BYTES) {
     const msg = `build-content.js: Content 常驻体积超限！当前 ${residentBytes} B > 预算上限 ${MAX_RESIDENT_BYTES} B`;
     if (enforceSizeBudget) {

@@ -4,6 +4,7 @@ import {
   computeBundleDiff,
   computeSnapshotDiff,
   formatDiffReport,
+  getBundleLimits,
   normalizeInputPath,
   normalizeOutputName,
   parseMetaLog,
@@ -224,13 +225,16 @@ describe("bundle-size-diff", () => {
   });
 
   it("formats diff report with status markers and supports sameAsCurrent top modules", () => {
+    const residentLimit = getBundleLimits("chromium")["content-resident.iife.js"];
+    const baseResidentBytes = residentLimit - 896;
+    const contentEntryBytes = baseResidentBytes - 2200;
     const baseSnap = {
       target: "chromium",
       bundles: {
         "content-resident.iife.js": {
-          bytes: 54400,
+          bytes: baseResidentBytes,
           overheadBytes: 200,
-          modules: { "extension/shared/site.ts": 2000, "extension/entry/content.ts": 52200 },
+          modules: { "extension/shared/site.ts": 2000, "extension/entry/content.ts": contentEntryBytes },
         },
         "background.js": {
           bytes: 305000,
@@ -243,11 +247,11 @@ describe("bundle-size-diff", () => {
       target: "chromium",
       bundles: {
         "content-resident.iife.js": {
-          bytes: 55400,
+          bytes: baseResidentBytes + 1000,
           overheadBytes: 200,
           modules: {
             "extension/shared/site.ts": 2800,
-            "extension/entry/content.ts": 52200,
+            "extension/entry/content.ts": contentEntryBytes,
             "extension/shared/extra.ts": 200,
           },
         },

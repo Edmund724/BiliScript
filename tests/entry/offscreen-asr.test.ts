@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
   HOST_INVALID_ORIGIN_HINT,
@@ -160,6 +160,10 @@ function createHostContext() {
     swapHost
   };
 }
+
+beforeAll(async () => {
+  await import("../../apps/extension/src/entry/offscreen-asr.js");
+});
 
 afterEach(() => {
   vi.useRealTimers();

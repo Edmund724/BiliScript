@@ -600,7 +600,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
     <section class="workflow-section" aria-labelledby="features-heading">
       <div class="section-header">
         <h2 id="features-heading" class="section-title">围绕视频理解的完整工作流</h2>
-        <p class="section-desc">从字幕采集、结构化精读、交互式图解到多模态问答和本地编码 Agent 联动，原生融入 B 站与 YouTube 播放页，支持侧边分栏、置顶画中画与蓝雾 / 刊物双主题切换。</p>
+        <p class="section-desc">从字幕采集、结构化精读、交互式图解到多模态问答和本地编码 Agent 联动，原生融入 B 站与 YouTube 播放页，支持浏览器原生侧边栏、置顶画中画与蓝雾 / 刊物双主题切换。</p>
       </div>
 
       <div class="workflow-list">
@@ -646,7 +646,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
         <article class="workflow-row workflow-row--reverse">
           <div class="workflow-copy">
             <h3 class="workflow-title">长视频多模态追问、模型与思考强度调节</h3>
-            <p class="workflow-text">长视频走章节路由 + BM25 混合召回与区间逐字稿精读，支持 <code>@</code> 跨视频引用、<code>/</code> 技能指令、划词解释、粘贴图片与多时间点截帧。内置多厂商模型切换、无级思考强度调节与免 Key 联网搜索，所有回答附带可点击溯源时间戳。</p>
+            <p class="workflow-text">长视频走章节路由 + BM25 混合召回与区间逐字稿精读，支持批量总结、<code>@</code> 跨视频引用、<code>/</code> 技能指令、划词解释与引用追问、截图提问标注、粘贴图片与多时间点截帧。内置多厂商模型切换、无级思考强度调节与免 Key 联网搜索，所有回答附带可点击溯源时间戳。</p>
             <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}#联网搜索免-key-开箱即用">了解联网搜索与模型能力 ${ICONS.arrowRight}</a>
           </div>
           <div class="workflow-media workflow-media--pair">
